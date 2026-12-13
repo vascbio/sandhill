@@ -696,18 +696,19 @@ fn slash_group(kind: &str) -> &str {
     }
 }
 
-/// Puts Sandhill's own commands first in the "/" list: "/model", which
+/// Puts Sandhill's own commands first in the "/" list: Model, which
 /// opens the model popup (Juanjose, 2026-11-27), and Compact while the
-/// conversation runs (`compact`). A person's own command or skill named
-/// "model" keeps its place under Commands or Skills.
+/// conversation runs (`compact`), named as agents.md names them (they
+/// showed as "model" and "compact" until 2026-12-13, Q1298). A person's own
+/// command or skill named "model" keeps its place under Commands or Skills.
 pub fn sandhill_commands(listed: &mut Vec<Value>, compact: bool) {
     if compact {
         listed.insert(
             0,
-            json!({"kind":"compact","name":"compact","description":"Compact this conversation"}),
+            json!({"kind":"compact","name":"Compact","description":"Compact this conversation"}),
         );
     }
-    listed.insert(0, json!({"kind":"model","name":"model"}));
+    listed.insert(0, json!({"kind":"model","name":"Model"}));
 }
 
 /// The "/" list's items matching `query` (any part of the name or
@@ -1011,7 +1012,7 @@ mod tests {
         assert_eq!(
             names,
             [
-                ("Sandhill".to_owned(), vec!["model", "compact", "rnaseq"]),
+                ("Sandhill".to_owned(), vec!["Model", "Compact", "rnaseq"]),
                 ("Commands".to_owned(), vec!["model"]),
             ]
         );
@@ -1022,7 +1023,7 @@ mod tests {
         // Without a running conversation, no Compact.
         let mut listed = Vec::new();
         sandhill_commands(&mut listed, false);
-        assert_eq!(listed, [json!({"kind": "model", "name": "model"})]);
+        assert_eq!(listed, [json!({"kind": "model", "name": "Model"})]);
     }
 
     #[test]

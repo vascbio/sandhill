@@ -426,14 +426,26 @@ pub fn stepper(
 
 // ---- Inputs ------------------------------------------------------------
 
+/// A field's placeholder: the panes' muted colour, never Welcome's brighter
+/// muted (`wp`), which in Dark is the text at 85% and made the words look
+/// typed (look.md; Juanjose, 2026-12-13, Q1298).
+pub fn placeholder() -> AdaptiveColor {
+    placeholder_of(&crate::look::palette())
+}
+
+fn placeholder_of(p: &crate::look::Palette) -> AdaptiveColor {
+    p.muted
+}
+
 /// A one-line text field (Kit's small Input): 26 high, an edge, round 6.
 pub fn field(value: Signal<String>, placeholder: &str) -> Input {
     let p = wp();
+    let hint = self::placeholder();
     nsh_core::element::input()
         .value(move || value.get())
         .on_change(move |t: &str| value.set(t.to_string()))
         .placeholder(placeholder.to_string())
-        .placeholder_color(move || if dark() { p.muted.dark } else { p.muted.light })
+        .placeholder_color(move || if dark() { hint.dark } else { hint.light })
         .auto_correct(false)
         .auto_capitalize(AutoCapitalize::None)
         .h(move || px(look::control_card()))
@@ -602,3 +614,24 @@ pub trait Tip: Interactive + Sized {
 }
 
 impl<T: Interactive + Sized> Tip for T {}
+
+#[cfg(test)]
+mod tests {
+    use crate::look::{Palette, contrast::contrast};
+
+    /// A field's placeholder never reads as typed text: in both
+    /// appearances it is opaque and well apart from the text (in Dark it
+    /// was the text at 85%; Juanjose, 2026-12-13, Q1298).
+    #[test]
+    fn a_placeholder_never_reads_as_typed_text() {
+        for glass in [false, true] {
+            let p = Palette::new(glass);
+            let hint = super::placeholder_of(&p);
+            for (text, hint) in [(p.text.light, hint.light), (p.text.dark, hint.dark)] {
+                assert!((hint.a - 1.0).abs() < f32::EPSILON, "{glass}: see-through");
+                let apart = contrast(text, hint);
+                assert!(apart >= 2.0, "{glass}: {apart:.2}:1 from the text");
+            }
+        }
+    }
+}

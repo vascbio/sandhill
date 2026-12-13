@@ -149,6 +149,9 @@ pub enum Item {
         state: WorkState,
         start_ms: Option<i64>,
         end_ms: Option<i64>,
+        /// While it waits for the user: since when ("Waiting for you ·
+        /// 7m 05s"; Juanjose, 2026-12-13, Q1299).
+        waiting_ms: Option<i64>,
     },
     /// What a finished turn made: its plots as small pictures and each
     /// file it changed, with Review.
@@ -298,6 +301,8 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
         let mut events = turn.events.clone();
         events.sort_by_key(|e| (e.event["at_ms"].as_i64().unwrap_or(0), e.seq));
         let mut waiting_here = false;
+        // When it began waiting for the user: its first unanswered request.
+        let mut waiting_from: Option<i64> = None;
         let mut failed = false;
         let mut last_ms = None;
         // Where this turn's items start (after its message).
@@ -388,6 +393,9 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                     if ask.answer.is_none() && !ended {
                         chat.waiting.push(ask.clone());
                         waiting_here = true;
+                        if let Some(at) = event["at_ms"].as_i64() {
+                            waiting_from = Some(waiting_from.map_or(at, |from| from.min(at)));
+                        }
                     }
                     match asked_step(&chat.items, &steps, &ask, str_of(&event, "step")) {
                         Some(at) => {
@@ -497,7 +505,10 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                 .collect::<Vec<_>>()
                 .join("\n\n")
         });
-        arrange_work(&mut chat.items, first, &turn.id, state, start, end);
+        let waiting = (state == WorkState::Waiting)
+            .then_some(waiting_from)
+            .flatten();
+        arrange_work(&mut chat.items, first, &turn.id, state, start, end, waiting);
         if let Some(text) = footer_text {
             chat.items.push(Item::Footer {
                 key: format!("f{}", turn.id),
@@ -523,8 +534,10 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
 /// Gathers a turn's steps, and what the agent said before its last step,
 /// into one [`Item::Work`] at `first` (where the turn's items start). Its
 /// last words stay after it, with its errors and the questions that aren't
-/// about a step. A turn still going shows its work even before a step; one
-/// that ended without a step has none.
+/// about a step. A turn still going shows its work even before a step, and
+/// so does one stopped or failed before it ("Stopped after 0.6s"; Juanjose,
+/// 2026-12-13, Q1298: it showed only the time, and History said Done); one
+/// that ended well without a step has none.
 fn arrange_work(
     items: &mut Vec<Item>,
     first: usize,
@@ -532,6 +545,7 @@ fn arrange_work(
     state: WorkState,
     start_ms: Option<i64>,
     end_ms: Option<i64>,
+    waiting_ms: Option<i64>,
 ) {
     let tail: Vec<Item> = items.drain(first..).collect();
     let last_step = tail
@@ -566,7 +580,7 @@ fn arrange_work(
         .ended()
         .then(|| story::made(&parts))
         .filter(|(plots, files)| !plots.is_empty() || !files.is_empty());
-    if !parts.is_empty() || !state.ended() {
+    if !parts.is_empty() || state != WorkState::Done {
         items.push(Item::Work {
             key: format!("w{turn}"),
             turn: turn.to_string(),
@@ -574,6 +588,7 @@ fn arrange_work(
             state,
             start_ms,
             end_ms,
+            waiting_ms,
         });
     }
     items.extend(after);
@@ -963,6 +978,22 @@ pub fn ask_view(ask: &Ask, linked: Option<&str>, agent: &str) -> AskView {
     }
     let file_name = || base_name(view.file.as_deref().unwrap_or_default());
     match view.name.as_str() {
+        // Claude Code's notebook edit, in a sentence like the others (it
+        // read "wants to use edit_notebook"; Juanjose, 2026-12-13, Q1298).
+        "edit_notebook" => {
+            let name = file_name();
+            let name = if name.is_empty() {
+                "a notebook".into()
+            } else {
+                name
+            };
+            let verb = match input["edit_mode"].as_str() {
+                Some("insert") => "add a cell to",
+                Some("delete") => "delete a cell in",
+                _ => "edit a cell in",
+            };
+            plain(wants(&format!("{verb} {name}")), None, view)
+        }
         "add_cell" => {
             let mut detail = match input["after"].as_str() {
                 Some(after) => format!("Below {after}"),

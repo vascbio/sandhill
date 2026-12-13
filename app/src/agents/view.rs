@@ -131,7 +131,7 @@ fn header(wb: &Workbench) -> AnyElement {
             .child(
                 c.as_ref()
                     .is_some_and(Conversation::active)
-                    .then(|| look::dot(palette().busy)),
+                    .then(|| look::motion::spinner(look::icon_small)),
             )
             .child(icon_button("add", "New conversation", "agent-new", {
                 let a = this.clone();
@@ -387,7 +387,10 @@ fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> 
     let waiting = matches!(row.state, super::history::State::Waiting(_));
     let a = a.clone();
     let id = row.id.clone();
-    view()
+    // The open conversation is raised as a selected row is, never the grey
+    // of a row under the pointer (look.md, question 7; Juanjose, 2026-12-13,
+    // Q1298).
+    look::selected_when(view(), move || open)
         .w_full()
         .px(px(look::GAP_8))
         .py(px(look::GAP_6))
@@ -395,9 +398,18 @@ fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> 
         .rounded(px(look::CONTROL_RADIUS))
         .test_id("agent-history-item")
         .role(AccessibilityRole::Button)
+        .accessibility_state(AccessibilityState {
+            selected: open,
+            ..Default::default()
+        })
         .label(row.name.clone())
-        .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
-        .style_when(move || open, move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .hover(move |s| {
+            if open {
+                s
+            } else {
+                s.bg(p.ink(look::ROW_HOVER))
+            }
+        })
         .on_press(move || a.select(Some(id.clone())))
         .child(
             view()
@@ -1008,8 +1020,9 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
             state,
             start_ms,
             end_ms,
+            waiting_ms,
             ..
-        } => work(wb, turn, parts, state, start_ms, end_ms),
+        } => work(wb, turn, parts, state, start_ms, end_ms, waiting_ms),
         Item::Made { plots, files, .. } => made_card(wb, plots, files),
     }
 }
@@ -1225,6 +1238,7 @@ fn work(
     state: chat::WorkState,
     start_ms: Option<i64>,
     end_ms: Option<i64>,
+    waiting_ms: Option<i64>,
 ) -> AnyElement {
     use chat::WorkState;
     let p = palette();
@@ -1240,24 +1254,9 @@ fn work(
             now.set(crate::workbench::now_ms())
         });
     }
-    let label = move || {
-        let took = if state.ended() {
-            start_ms.zip(end_ms).map(|(s, e)| e - s)
-        } else {
-            start_ms.map(|s| now.get() - s)
-        };
-        let took = took.map(crate::units::duration);
-        let (words, joined) = match state {
-            WorkState::Working | WorkState::Waiting => ("Working", "for"),
-            WorkState::Done => ("Worked", "for"),
-            WorkState::Stopped => ("Stopped", "after"),
-            WorkState::Failed => ("Failed", "after"),
-        };
-        match took {
-            Some(took) => format!("{words} {joined} {took}"),
-            None => words.to_string(),
-        }
-    };
+    let label = move || work_label(state, start_ms, end_ms, waiting_ms, now.get());
+    // Nothing to open: a turn stopped or failed before its first step.
+    let empty = parts.is_empty();
     let header = row()
         .test_id("agent-work")
         .child(
@@ -1270,18 +1269,20 @@ fn work(
                     p.muted
                 }),
         )
-        .child(dynamic(move || {
-            icon(
-                if open.get() {
-                    "chevron.down"
-                } else {
-                    "chevron.right"
-                },
-                look::icon_small,
-                p.muted,
-            )
+        .child((!empty).then(|| {
+            dynamic(move || {
+                icon(
+                    if open.get() {
+                        "chevron.down"
+                    } else {
+                        "chevron.right"
+                    },
+                    look::icon_small,
+                    p.muted,
+                )
+            })
         }));
-    let header = if state.ended() {
+    let header = if state.ended() && !empty {
         header.on_press(move || {
             // The steps open and close smoothly (motion).
             look::motion::smoothly();
@@ -1330,6 +1331,44 @@ fn work(
     contents.into_element()
 }
 
+/// The turn's line: "Working for 48s"; "Waiting for you · 7m 05s", how
+/// long it has waited (Juanjose, 2026-12-13, Q1299: it read "Working for …"
+/// and counted on); then "Worked for 1m 56s", "Stopped after 40s", "Failed
+/// after 12s". Durations in the one format (look.md).
+fn work_label(
+    state: chat::WorkState,
+    start_ms: Option<i64>,
+    end_ms: Option<i64>,
+    waiting_ms: Option<i64>,
+    now_ms: i64,
+) -> String {
+    use chat::WorkState;
+    let since = |from: Option<i64>| from.map(|s| crate::units::duration((now_ms - s).max(0)));
+    if state == WorkState::Waiting {
+        return match since(waiting_ms.or(start_ms)) {
+            Some(waited) => format!("Waiting for you · {waited}"),
+            None => "Waiting for you".into(),
+        };
+    }
+    let took = if state.ended() {
+        start_ms
+            .zip(end_ms)
+            .map(|(s, e)| crate::units::duration((e - s).max(0)))
+    } else {
+        since(start_ms)
+    };
+    let (words, joined) = match state {
+        WorkState::Working | WorkState::Waiting => ("Working", "for"),
+        WorkState::Done => ("Worked", "for"),
+        WorkState::Stopped => ("Stopped", "after"),
+        WorkState::Failed => ("Failed", "after"),
+    };
+    match took {
+        Some(took) => format!("{words} {joined} {took}"),
+        None => words.to_string(),
+    }
+}
+
 /// One line of a turn's story: its mark, its words, the lines it added and
 /// removed and how long it ran; a click shows its code and output.
 fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View {
@@ -1357,14 +1396,13 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
     let mark_view = match mark {
         Mark::Done => icon("step.done", look::icon, p.faint).into_element(),
         Mark::Failed => icon("step.failed", look::icon, p.err).into_element(),
+        // The one working spinner (look.md, Q925–Q927; Juanjose, 2026-12-13,
+        // Q1298: it had a grey ring of its own), in the icon's room.
         Mark::Running => view()
-            .size(move || px(look::icon_small()))
-            .m(px(1.0))
-            .rounded_full()
-            .border(px(1.5))
-            .border_color(p.ink(14.0))
-            .border_t_color(p.muted)
-            .animate_spin()
+            .size(move || px(look::icon()))
+            .items_center()
+            .justify_center()
+            .child(look::motion::spinner(look::icon_small))
             .into_element(),
         Mark::Waiting => view()
             .size(px(look::GAP_8))
@@ -1380,8 +1418,13 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
         .gap(px(look::GAP_4))
         .flex_1()
         .min_w(px(0.0))
+        // It wraps, never running past the column (Juanjose, 2026-12-13,
+        // Q1298: a long command's line ran off the right edge).
         .child(
             text(words)
+                .min_w(px(0.0))
+                .flex_shrink(1.0)
+                .test_id("agent-step-words")
                 .text_size(move || px(look::small()))
                 .text_color(p.text),
         );
@@ -1475,7 +1518,7 @@ fn step_detail(wb: &Workbench, step: &chat::Step) -> View {
             info.diff = Some(diff.lines().map(str::to_string).collect());
         }
     }
-    let mut detail = popup().test_id("agent-step-detail");
+    let mut detail = detail_card().test_id("agent-step-detail");
     if let Some(text) = &info.detail {
         detail = detail.child(small(text.clone()).select_text());
     }
@@ -1708,49 +1751,45 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
             );
         }
     };
-    let mut controls = row().flex_wrap();
+    // Ordinary buttons, one size, with room between them and what it would
+    // run (Juanjose, 2026-12-13, Q1300).
+    let mut controls = row().flex_wrap().gap(px(look::GAP_6));
     let mut answers = Vec::new();
+    let state = wb.agents.clone();
     for question in caption.questions {
-        let picked = signal(Vec::<String>::new());
-        let other = signal(String::new());
+        let key = pick_key(&ask.id, &question.question);
+        let picks = state.ask_picks;
+        let picked = {
+            let key = key.clone();
+            move || picks.with(|all| all.get(&key).cloned().unwrap_or_default())
+        };
+        // "Other…" words, kept with the picks.
+        let other = signal(
+            state
+                .ask_other
+                .with_untracked(|all| all.get(&key).cloned().unwrap_or_default()),
+        );
+        {
+            let (key, kept) = (key.clone(), state.ask_other);
+            effect(move || {
+                let words = other.get();
+                kept.update(|all| {
+                    all.insert(key.clone(), words);
+                });
+            });
+        }
         let multi = question.multi_select;
-        let mut choices = view()
-            .gap(px(look::GAP_4))
-            .child(heading(&question.question));
+        // Its short name over the question, then what to do.
+        let mut choices = view().gap(px(look::GAP_4));
         if let Some(header) = question.header {
             choices = choices.child(small(header));
         }
+        choices = choices.child(heading(&question.question));
         if multi {
             choices = choices.child(small("Pick any that apply"));
         }
         for (name, detail) in question.options {
-            let value = name.clone();
-            let pick = {
-                let name = name.clone();
-                move || {
-                    picked.update(|options| {
-                        if !multi {
-                            options.clear();
-                        }
-                        if let Some(i) = options.iter().position(|old| old == &name) {
-                            options.remove(i);
-                        } else {
-                            options.push(name.clone());
-                        }
-                    });
-                }
-            };
-            choices = choices.child(
-                view()
-                    .gap(px(look::GAP_4))
-                    .child(
-                        widgets::enabled(button(&name, pick), can_answer).style_when(
-                            move || picked.with(|options| options.contains(&value)),
-                            |s| s.bg(palette().ink(look::MENU_TINT)),
-                        ),
-                    )
-                    .child(detail.map(small)),
-            );
+            choices = choices.child(option_row(&state, &key, name, detail, multi, can_answer));
         }
         contents = contents
             .child(choices.child(widgets::field(other, "Other…").test_id("agent-other-answer")));
@@ -1762,7 +1801,7 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
             let responses = answers
                 .iter()
                 .map(|(question, picked, other)| {
-                    let mut parts = picked.get();
+                    let mut parts = picked();
                     let custom = other.get();
                     let custom = custom.trim();
                     if !custom.is_empty() {
@@ -1773,7 +1812,8 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
                 .collect::<std::collections::BTreeMap<_, _>>();
             let ready = responses.values().all(|text| !text.is_empty());
             let submit = submit.clone();
-            let action = widgets::button("Answer", None, Kind::Primary, Size::Card)
+            // Skip's size (it was the larger card size).
+            let action = widgets::button("Answer", None, Kind::Primary, Size::Row)
                 .test_id("agent-answer-question")
                 .on_press(move || submit(json!({"behavior":"allow", "answers":responses})));
             widgets::enabled(action, can_answer && ready)
@@ -1836,6 +1876,93 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
     contents.child(controls).into_element()
 }
 
+/// Where a question's picks are kept: its request and its words.
+pub(super) fn pick_key(ask: &str, question: &str) -> String {
+    format!("{ask}\u{1f}{question}")
+}
+
+/// Picks `name` for the question at `key`, or takes it back; one only
+/// unless `multi`.
+pub(super) fn toggle_pick(a: &Agents, key: &str, name: &str, multi: bool) {
+    a.ask_picks.update(|all| {
+        let options = all.entry(key.to_owned()).or_default();
+        if let Some(i) = options.iter().position(|old| old == name) {
+            options.remove(i);
+        } else {
+            if !multi {
+                options.clear();
+            }
+            options.push(name.to_owned());
+        }
+    });
+}
+
+/// One of a question's options: a row holding its name and description,
+/// the picked one tinted with its check at the right, as a picked menu
+/// item is (look.md; Juanjose, 2026-12-13, Q1298: it was a button with its
+/// description under it, and a pick was a faint grey).
+fn option_row(
+    a: &Agents,
+    key: &str,
+    name: String,
+    detail: Option<String>,
+    multi: bool,
+    can_answer: bool,
+) -> View {
+    let p = palette();
+    let picks = a.ask_picks;
+    let picked = {
+        let (key, name) = (key.to_owned(), name.clone());
+        move || picks.with(|all| all.get(&key).is_some_and(|o| o.contains(&name)))
+    };
+    let press = {
+        let (a, key, name) = (a.clone(), key.to_owned(), name.clone());
+        move || toggle_pick(&a, &key, &name, multi)
+    };
+    let shown = picked.clone();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .w_full()
+        .min_h(move || px(look::row()))
+        .px(px(look::GAP_8))
+        .py(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
+        .role(AccessibilityRole::Button)
+        .accessibility_state({
+            let picked = picked.clone();
+            move || AccessibilityState {
+                selected: picked(),
+                ..Default::default()
+            }
+        })
+        .label(name.clone())
+        .test_id("agent-question-option")
+        .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+        .style_when(picked.clone(), move |s| s.bg(p.ink(look::MENU_TINT)))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_2))
+                .child(
+                    text(name)
+                        .text_size(move || px(look::label()))
+                        .text_color(p.text),
+                )
+                .child(detail.map(small)),
+        )
+        .child(dynamic(move || {
+            shown()
+                .then(|| icon("check", look::icon, palette().text).test_id("agent-question-picked"))
+        }))
+        .off_when(move || !can_answer)
+        .on_press(press)
+}
+
 fn message_box(wb: &Workbench) -> AnyElement {
     let selected = wb.agents.selected;
     let workbench = wb.clone();
@@ -1857,8 +1984,8 @@ fn message_box(wb: &Workbench) -> AnyElement {
 
 /// One quiet line under the box (Juanjose, 2026-11-26; idea B): what is left
 /// of the conversation's account limit closest to running out and when it
-/// resets, amber under 30% left and red under 10%; a click opens Welcome →
-/// Usage. It reads what the agent reported while it ran, else the last
+/// resets, amber under 30% left and red under 10%; a click opens Settings
+/// → Agents → Usage. It reads what the agent reported while it ran, else the last
 /// check saved on the device (with its age), and asks nothing.
 fn allowance_line(wb: &Workbench) -> Option<View> {
     let a = &wb.agents;
@@ -1906,7 +2033,7 @@ fn allowance_line(wb: &Workbench) -> Option<View> {
             .pb(px(look::GAP_8))
             .test_id("agent-allowance")
             .role(AccessibilityRole::Button)
-            .label("Plan limits on Welcome → Agents → Usage")
+            .label("Plan limits on Settings → Agents → Usage")
             .on_press(move || welcome::show_page_on(welcome::Page::Usage, &host))
             .child(
                 view()
@@ -2792,10 +2919,18 @@ fn composer_popup(
 ) -> Option<Overlay> {
     let a = &wb.agents;
     let menu = a.menu.get()?;
+    // The mode menu is as wide as its words, at the box's left end where
+    // its pill is (Juanjose, 2026-12-13, Q1298: it spanned the box).
     let width = match menu {
-        Menu::Models => super::picker::view::WIDTH,
-        Menu::Context => 360.0,
-        _ => frame.get().size.width.0.max(190.0),
+        Menu::Models => Some(super::picker::view::WIDTH),
+        Menu::Context => Some(360.0),
+        Menu::Mode => None,
+        _ => Some(frame.get().size.width.0.max(190.0)),
+    };
+    let align = if menu == Menu::Mode {
+        Align::Start
+    } else {
+        Align::End
     };
     // Each in a scope of its own, so a press inside doesn't build the popup
     // again (it would open again); the @ and # list follows typing, so it
@@ -2825,7 +2960,7 @@ fn composer_popup(
         overlay()
             .anchor(&anchor)
             .placement(Placement::Top)
-            .align(Align::End)
+            .align(align)
             .on_press_outside(move |at: &Point<Points>| {
                 if !frame.get_untracked().contains(at) {
                     close_mention(
@@ -2843,7 +2978,7 @@ fn composer_popup(
                 look::float_surface()
                     .p(px(look::GAP_6))
                     .gap(px(look::GAP_4))
-                    .w(px(width))
+                    .when_some(width, |v, width| v.w(px(width)))
                     // The model popup grows from the message box's right
                     // end, where its pill is.
                     .when(models, |v| {
@@ -2858,22 +2993,39 @@ fn composer_popup(
     )
 }
 
+/// The mode pill's menu, a menu like the others: each mode with its icon,
+/// the chosen one tinted with its check at the right, the group's name
+/// muted (Juanjose, 2026-12-13, Q1298: it marked no mode).
 fn mode_popup(wb: &Workbench) -> AnyElement {
-    let kind = wb.agents.provider();
-    let mut contents = view().child(heading("Mode"));
+    let a = &wb.agents;
+    let kind = a.provider();
+    let chosen = composer::mode(&kind, a.options(a.current().as_ref()).permission.as_deref())
+        .map(|mode| mode.permission);
+    let mut contents = view()
+        .gap(px(look::GAP_2))
+        .test_id("agent-mode-menu")
+        .child(look::menu_heading("Mode"));
     for mode in composer::modes(&kind) {
         let wb = wb.clone();
+        let picked = chosen == Some(mode.permission);
         contents = contents.child(
-            widgets::menu_item(mode.icon, mode.label, true, move || {
-                let a = &wb.agents;
-                a.set_choice(
-                    &wb,
-                    a.current(),
-                    |o| o.permission = Some(mode.permission.into()),
-                    json!({"permission":mode.permission}),
-                );
-            })
-            .tooltip(look::tip(mode.detail)),
+            look::menu_row(Some(mode.icon), mode.label, None, picked)
+                .test_id("agent-mode-item")
+                .accessibility_state(AccessibilityState {
+                    selected: picked,
+                    ..Default::default()
+                })
+                .child(picked.then(|| icon("check", look::icon, palette().text)))
+                .tooltip(look::tip(mode.detail))
+                .on_press(move || {
+                    let a = &wb.agents;
+                    a.set_choice(
+                        &wb,
+                        a.current(),
+                        |o| o.permission = Some(mode.permission.into()),
+                        json!({"permission":mode.permission}),
+                    );
+                }),
         );
     }
     contents.into_element()
@@ -2912,22 +3064,33 @@ fn mentions_popup(
     };
     let mut index = 0;
     for (group, items) in Agents::mention_groups(&items, sign, query) {
-        body = body.child(heading(&group));
+        // Groups named as every menu's are: small, semibold, muted
+        // (look.md; Juanjose, 2026-12-13, Q1298).
+        body = body.child(look::menu_heading(&group));
         for item in items {
             let picked = index == active;
             index += 1;
             let label = item.name().to_owned();
             let tip = item.detail.clone();
+            // Files with their pictures, as Files shows them.
+            let file = (item.item["kind"] == "file").then(|| crate::icons::file_icon(&label));
             let wb = wb.clone();
-            let mut button = menu_row(&label, move || {
+            let mut button = menu_row_base(&label, move || {
                 close_mention(&wb.agents, reference, typed);
                 wb.agents.pick_mention(&wb, item.clone(), sign);
                 if let Some(api) = reference.api::<RichEditorApi>() {
                     api.focus();
                 }
             })
+            .gap(move || px(look::icon_gap()))
             .test_id("agent-mention-item")
-            .style_when(move || picked, |s| s.bg(palette().ink(look::MENU_TINT)));
+            .style_when(move || picked, |s| s.bg(palette().ink(look::MENU_TINT)))
+            .child(file.map(|file| crate::icons::picture(&file, look::icon)))
+            .child(
+                widgets::line(&label)
+                    .text_size(move || px(look::label()))
+                    .text_color(palette().text),
+            );
             if let Some(tip) = tip {
                 button = button.tooltip(look::tip(&tip));
             }
@@ -2941,16 +3104,23 @@ fn mentions_popup(
             "No matches."
         }));
     }
+    let mut popup = view().child(scroll().max_h(px(280.0)).child(body));
+    // The ways on to # and /, always in view under the rows that scroll
+    // (they were under the fold; Juanjose, 2026-12-13, Q1298).
     if sign == '@' {
+        popup = popup.child(look::menu_separator());
         for (title, sign) in [("Notebook cells…", '#'), ("Commands and skills…", '/')] {
             let wb = wb.clone();
-            body = body.child(menu_row(title, move || {
-                close_mention(&wb.agents, reference, typed);
-                wb.agents.mention(&wb, sign, String::new(), false);
-            }));
+            popup = popup.child(
+                menu_row(title, move || {
+                    close_mention(&wb.agents, reference, typed);
+                    wb.agents.mention(&wb, sign, String::new(), false);
+                })
+                .test_id("agent-mention-more"),
+            );
         }
     }
-    scroll().max_h(px(280.0)).child(body).into_element()
+    popup.into_element()
 }
 
 fn toggle(a: &Agents, menu: Menu) -> impl Fn() + 'static {
@@ -2964,14 +3134,21 @@ pub(super) fn small(label: impl Into<String>) -> Text {
 fn heading(label: &str) -> Text {
     widgets::small(label, palette().text).style_with(|s| s.font_weight(FontWeight::SEMIBOLD))
 }
+/// A card in the conversation (an approval, a question, Claude's folder
+/// trust) on the one floating surface: it drew on the window's darkest
+/// colour, a hole in Dark (look.md; Juanjose, 2026-12-13, Q1298).
 fn popup() -> View {
-    view()
-        .p(px(look::GAP_6))
-        .gap(px(look::GAP_4))
-        .rounded(px(look::RADIUS))
-        .border(px(look::HAIRLINE))
-        .border_color(palette().line)
-        .bg(palette().bg)
+    look::float_surface()
+        .p(px(look::GAP_12))
+        .gap(px(look::GAP_8))
+}
+
+/// A step's code, diff and output under its line, on the same surface,
+/// closer in.
+fn detail_card() -> View {
+    look::float_surface()
+        .p(px(look::GAP_8))
+        .gap(px(look::GAP_6))
 }
 fn row() -> View {
     view().flex_row().items_center().gap(px(look::GAP_4))
@@ -3042,6 +3219,30 @@ fn chip(label: &str) -> View {
 
 #[cfg(test)]
 mod tests {
+    /// The turn's line in each state (Juanjose, 2026-12-13, Q1299: waiting
+    /// read "Working for …" and counted the turn).
+    #[test]
+    fn a_turns_line_says_what_it_is_doing() {
+        use super::chat::WorkState;
+        let now = 1_000_000;
+        assert_eq!(
+            super::work_label(WorkState::Waiting, Some(0), None, Some(now - 425_000), now),
+            "Waiting for you · 7m 05s"
+        );
+        assert_eq!(
+            super::work_label(WorkState::Working, Some(now - 48_000), None, None, now),
+            "Working for 48s"
+        );
+        assert_eq!(
+            super::work_label(WorkState::Stopped, Some(1_000), Some(1_600), None, now),
+            "Stopped after 0.6s"
+        );
+        assert_eq!(
+            super::work_label(WorkState::Done, Some(0), Some(116_000), None, now),
+            "Worked for 1m 56s"
+        );
+    }
+
     use super::project_file;
     use proptest::prelude::*;
 

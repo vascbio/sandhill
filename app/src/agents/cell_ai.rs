@@ -281,7 +281,7 @@ pub fn deleted_lines(wb: &Workbench, at: usize) -> AnyElement {
                     .border_color(p.line)
                     .test_id("agent-deleted")
                     .child(icon("delete", look::icon_small, p.faint))
-                    .child(widgets::small(format!("Deleted by {}", d.by), p.faint))
+                    .child(widgets::small(deleted_line(&d.by), p.faint))
                     .child(
                         widgets::line(first)
                             .flex_1()
@@ -430,7 +430,19 @@ pub fn under_cell(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
 /// "Codex changed this cell · +3 −1", as the agent's story tells an edit.
 fn story_line(by: &str, before: &str, now: &str) -> String {
     let (added, removed) = super::chat::story::line_changes(before, now);
-    format!("{by} changed this cell · +{added} −{removed}")
+    format!("{} changed this cell · +{added} −{removed}", agent_name(by))
+}
+
+/// The agent's full name, as the rest of the pane says it: the daemon
+/// names Claude Code "Claude" (Juanjose, 2026-12-13, Q1298).
+fn agent_name(by: &str) -> &str {
+    super::kind_of(&by.to_lowercase()).map_or(by, |kind| kind.name)
+}
+
+/// Under a cell the agent deleted, told as its story tells an edit (it
+/// read "Deleted by …" until 2026-12-13).
+fn deleted_line(by: &str) -> String {
+    format!("{} deleted this cell", agent_name(by))
 }
 
 /// Asks the agent in the AI pane to fix cell `id`'s error, or to explain
@@ -802,7 +814,7 @@ pub(super) fn check(wb: &Workbench, arg: &str) -> Result<Option<String>, String>
 
 #[cfg(test)]
 mod tests {
-    use super::{NotebookAction, outputs_text, story_line};
+    use super::{NotebookAction, deleted_line, outputs_text, story_line};
 
     #[test]
     fn a_cells_change_reads_as_the_agents_story() {
@@ -810,6 +822,14 @@ mod tests {
             story_line("Codex", "x <- 1\ny <- 2", "x <- 1\ny <- 3\nz <- 4\n"),
             "Codex changed this cell · +2 −1"
         );
+        // The daemon's "Claude" is Claude Code, as everywhere else in the
+        // pane (Juanjose, 2026-12-13, Q1298).
+        assert_eq!(
+            story_line("Claude", "a", "b"),
+            "Claude Code changed this cell · +1 −1"
+        );
+        assert_eq!(deleted_line("Claude"), "Claude Code deleted this cell");
+        assert_eq!(deleted_line("Codex"), "Codex deleted this cell");
     }
     use sandhill_proto::AgentOptions;
     use serde_json::json;

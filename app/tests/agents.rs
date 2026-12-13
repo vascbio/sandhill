@@ -377,6 +377,38 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.press("id:agent-history-item >> nth=0").unwrap();
     app.wait_for_within("text:Local agent reply.", wait)
         .unwrap();
+    // The open conversation's row is raised as a selected row, and says so
+    // to VoiceOver; the others aren't (Juanjose, 2026-12-13, Q1298).
+    app.press("id:agent-history").unwrap();
+    app.wait_for_within("id:agent-history-item", wait).unwrap();
+    let selected = |app: &Headless, selector: &str| {
+        app.screen().accessibility_state(selector).unwrap().selected
+    };
+    assert!(selected(&app, "id:agent-history-item >> nth=0"));
+    assert!(!selected(&app, "id:agent-history-item >> nth=1"));
+    app.press("id:agent-history").unwrap();
+    app.wait_for_within("text:Local agent reply.", wait)
+        .unwrap();
+    // The mode menu marks the mode in use, and only it (Q1298).
+    app.press("id:agent-mode").unwrap();
+    app.wait_for_within("id:agent-mode-menu", wait).unwrap();
+    let modes = app.screen().count("id:agent-mode-item").unwrap();
+    assert_eq!(modes, 5, "Codex's own five modes");
+    let chosen: Vec<String> = (0..modes)
+        .map(|n| format!("id:agent-mode-item >> nth={n}"))
+        .filter(|row| selected(&app, row))
+        .filter_map(|row| {
+            app.screen()
+                .accessibility(Some(&row))
+                .ok()
+                .flatten()
+                .and_then(|view| view.label)
+                .map(|label| label.to_string())
+        })
+        .collect();
+    assert_eq!(chosen, ["Default"]);
+    app.press("id:agent-mode").unwrap();
+    app.wait_for_gone("id:agent-mode-menu", wait).unwrap();
     assert!(
         std::fs::read_to_string(bin.join("messages.jsonl"))
             .unwrap()
@@ -468,9 +500,11 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.wait_for_within("id:ai-dot", wait).unwrap();
     app.press("id:tab-ai").unwrap();
     app.wait_for_gone("id:ai-dot", wait).unwrap();
+    // While it waits, the turn's line says so, and for how long
+    // (Juanjose, 2026-12-13, Q1299: it read "Working for …").
     assert!(
         app.screen()
-            .matches("id:agent-work >> text:/^Working for /")
+            .matches("id:agent-work >> text:/^Waiting for you · /")
             .unwrap()
     );
     app.press("id:agent-ask >> text:Allow once").unwrap();
@@ -480,6 +514,21 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         .unwrap();
     send(&mut app, wait);
     app.wait_for_within("text:Which chart?", wait).unwrap();
+    // An option is a row holding its description; picked, it is tinted with
+    // its check and says so, and a second press takes it back (Q1298).
+    app.wait_for_within("id:agent-question-option >> text:Counts", wait)
+        .unwrap();
+    app.press("id:agent-question-option").unwrap();
+    app.wait_for_within("id:agent-question-picked", wait)
+        .unwrap();
+    assert!(
+        app.screen()
+            .accessibility_state("id:agent-question-option")
+            .unwrap()
+            .selected
+    );
+    app.press("id:agent-question-option").unwrap();
+    app.wait_for_gone("id:agent-question-picked", wait).unwrap();
     app.type_text("id:agent-other-answer", "A scatter plot")
         .unwrap();
     app.press("id:agent-answer-question").unwrap();

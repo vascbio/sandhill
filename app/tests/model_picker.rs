@@ -373,7 +373,7 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     app.wait_for_within("id:agent-mention-item", wait).unwrap();
     assert!(
         app.screen()
-            .matches("id:agent-mention-item >> text:model")
+            .matches("id:agent-mention-item >> text:Model")
             .unwrap()
     );
     app.press_key("enter").unwrap();

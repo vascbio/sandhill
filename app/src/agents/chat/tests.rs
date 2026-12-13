@@ -296,7 +296,12 @@ fn shows_questions_codex_requests_and_errors() {
         ]),
         false,
     );
-    assert_eq!(kinds(&chat), ["error", "user", "error", "footer", "note"]);
+    // A turn that failed before a step keeps its line, "Failed after …"
+    // (Juanjose, 2026-12-13, Q1298).
+    assert_eq!(
+        kinds(&chat),
+        ["error", "user", "work", "error", "footer", "note"]
+    );
 }
 
 #[test]
@@ -580,4 +585,101 @@ mod titles {
             prop_assert!(title.len() >= kept.min(2));
         }
     }
+}
+
+/// Juanjose, 2026-12-13, Q1298: a turn stopped before its first step still
+/// says so on its own line (it showed only the time, and History said Done).
+#[test]
+fn a_turn_stopped_before_its_first_step_keeps_its_line() {
+    let stopped = build(
+        &turn(vec![
+            json!({"kind": "stop", "status": "interrupted", "at_ms": 1_600}),
+        ]),
+        false,
+    );
+    assert_eq!(kinds(&stopped), ["user", "work", "footer"]);
+    let (parts, state, start, end) = work_of(&stopped);
+    assert!(parts.is_empty());
+    assert_eq!(state, WorkState::Stopped);
+    assert_eq!(end.zip(start).map(|(e, s)| e - s), Some(600));
+    // Failed before a step: the line, then the error.
+    let failed = build(
+        &turn(vec![
+            json!({"kind": "error", "text": "stream disconnected", "at_ms": 1_200}),
+            json!({"kind": "stop", "status": "failed", "at_ms": 1_300}),
+        ]),
+        false,
+    );
+    assert_eq!(work_of(&failed).1, WorkState::Failed);
+    // One that ended well with only an answer still has none.
+    let done = build(
+        &turn(vec![
+            json!({"kind": "text", "message": "m", "index": 0, "text": "Hello.", "at_ms": 1_100}),
+            json!({"kind": "stop", "status": "completed", "at_ms": 1_200}),
+        ]),
+        false,
+    );
+    assert_eq!(kinds(&done), ["user", "reply", "footer"]);
+}
+
+/// Juanjose, 2026-12-13, Q1299: a turn waiting for the user knows since
+/// when, for "Waiting for you · 7m 05s".
+#[test]
+fn a_waiting_turn_knows_since_when() {
+    let waiting = build(
+        &turn(vec![
+            json!({"kind": "step", "id": "s1", "tool": "Bash", "input": {"command": "Rscript -e 'install()'"}, "at_ms": 2_000}),
+            json!({"kind": "ask", "id": "a1", "step": "s1", "tool": "Bash", "input": {}, "at_ms": 2_500}),
+        ]),
+        true,
+    );
+    let since = waiting.items.iter().find_map(|item| match item {
+        Item::Work {
+            state, waiting_ms, ..
+        } => Some((*state, *waiting_ms)),
+        _ => None,
+    });
+    assert_eq!(since, Some((WorkState::Waiting, Some(2_500))));
+    // Answered: working again, waiting for nothing.
+    let answered = build(
+        &turn(vec![
+            json!({"kind": "step", "id": "s1", "tool": "Bash", "input": {}, "at_ms": 2_000}),
+            json!({"kind": "ask", "id": "a1", "step": "s1", "tool": "Bash", "input": {}, "at_ms": 2_500}),
+            json!({"kind": "answered", "id": "a1", "answer": {"behavior": "allow"}, "at_ms": 3_000}),
+        ]),
+        true,
+    );
+    let since = answered.items.iter().find_map(|item| match item {
+        Item::Work {
+            state, waiting_ms, ..
+        } => Some((*state, *waiting_ms)),
+        _ => None,
+    });
+    assert_eq!(since, Some((WorkState::Working, None)));
+}
+
+/// Juanjose, 2026-12-13, Q1298: Claude Code's notebook edit is asked in a
+/// sentence, as every approval is (it read "wants to use edit_notebook").
+#[test]
+fn a_notebook_edit_is_asked_in_a_sentence() {
+    let ask = |mode: Option<&str>| Ask {
+        id: "a".into(),
+        tool: "NotebookEdit".into(),
+        input: json!({"notebook_path": "/p/de.ipynb", "new_source": "x", "edit_mode": mode}),
+        answer: None,
+        remember: vec![],
+        scopes: None,
+    };
+    assert_eq!(
+        ask_view(&ask(None), None, "Claude Code").title,
+        "Claude Code wants to edit a cell in de.ipynb"
+    );
+    assert_eq!(
+        ask_view(&ask(Some("insert")), None, "Claude Code").title,
+        "Claude Code wants to add a cell to de.ipynb"
+    );
+    assert_eq!(
+        ask_view(&ask(Some("delete")), None, "Claude Code").title,
+        "Claude Code wants to delete a cell in de.ipynb"
+    );
 }

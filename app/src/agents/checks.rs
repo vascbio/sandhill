@@ -15,6 +15,7 @@
 //!   (`account`: the model popup's accounts' menu, over it);
 //! - `draft TEXT`, `attach PATH`, `mention @|#|/QUERY`, `send`;
 //! - `cells …`: the agent's cell work (`agents::cell_ai::check`);
+//! - `answer N`: the open question's option N picked, as a click does;
 //! - `trust yes|no`: the pinned folder-trust card's answer;
 //! - `items`: log the open @, # or / list; `pick N`: choose its item N;
 //! - `select N`: conversation N of History (from 1, newest first);
@@ -158,6 +159,30 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
             });
         }
         "cells" => return super::cell_ai::check(wb, value),
+        // Option N (from 1) of the open question's first question, as a
+        // click on its row does.
+        "answer" => {
+            let c = a.current().ok_or("no conversation")?;
+            let ask = c
+                .chart()
+                .waiting
+                .last()
+                .cloned()
+                .ok_or("nothing is asked")?;
+            let agent = super::kind_of(&c.info.kind).map_or("the agent", |k| k.name);
+            let caption = chat::ask_view(&ask, None, agent);
+            let question = caption.questions.first().ok_or("it asks no question")?;
+            let (name, _) = question
+                .options
+                .get(number(value)? - 1)
+                .ok_or("no such option")?;
+            view::toggle_pick(
+                a,
+                &view::pick_key(&ask.id, &question.question),
+                name,
+                question.multi_select,
+            );
+        }
         "trust" => {
             let c = a.current().ok_or("no conversation")?;
             if !c.screen.as_ref().is_some_and(|s| s.asks_trust()) {

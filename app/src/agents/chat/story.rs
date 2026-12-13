@@ -176,9 +176,8 @@ fn words(step: &Step, mark: Mark) -> String {
         "Read" => tense(&format!("Read {}", name("file_path"))),
         "Bash" => match s(&input["description"]).filter(|d| !d.is_empty()) {
             Some(description) => tense(&description),
-            None => tense(&format!(
-                "Run {}",
-                first_line(input["command"].as_str().unwrap_or_default())
+            None => tense(&command_words(
+                input["command"].as_str().unwrap_or_default(),
             )),
         },
         "Edit" | "MultiEdit" => tense(&format!("Edit {}", name("file_path"))),
@@ -200,6 +199,11 @@ fn words(step: &Step, mark: Mark) -> String {
         )),
         "TodoWrite" => tense("Update the to-do list"),
         "ExitPlanMode" => tense("Share a plan"),
+        // One question in its words; several as "Asked 3 questions" (they
+        // read "Asked “Ask 3 questions”" until 2026-12-13).
+        "AskUserQuestion" if input["questions"].as_array().is_some_and(|q| q.len() > 1) => {
+            tense(&view.desc)
+        }
         "AskUserQuestion" => tense(&format!("Ask “{}”", view.desc)),
         "view_image" => tense(&format!("Look at {}", name("path"))),
         // Its summary of what it thinks, as it wrote it.
@@ -248,8 +252,49 @@ fn language(input: &Value) -> Option<String> {
         .map(super::step_details::language_name)
 }
 
-fn first_line(text: &str) -> String {
-    text.trim().lines().next().unwrap_or_default().to_string()
+/// The most characters of a command a step's line tells; the whole
+/// command is in its details (Juanjose, 2026-12-13, Q1298).
+pub const COMMAND_WORDS: usize = 48;
+
+/// A command the agent ran without describing it, as an instruction
+/// ("Run R code", "Run sed -n 1,20p counts.csv"): code given inline to R or
+/// Python is told as that code; any other command by its first line, cut
+/// after its first words with "…" when it is long or goes on.
+pub fn command_words(command: &str) -> String {
+    let mut lines = command
+        .trim()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty());
+    let first = lines.next().unwrap_or_default();
+    let more = lines.next().is_some();
+    let words: Vec<&str> = first.split_whitespace().collect();
+    let program = words
+        .first()
+        .map(|w| w.rsplit('/').next().unwrap_or(w))
+        .unwrap_or_default();
+    let has = |flag: &str| words.iter().skip(1).any(|w| *w == flag);
+    let python = program == "python"
+        || program
+            .strip_prefix("python3")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+    if matches!(program, "Rscript" | "R") && has("-e") {
+        return "Run R code".into();
+    }
+    if python && has("-c") {
+        return "Run Python code".into();
+    }
+    let chars = first.chars().count();
+    if chars <= COMMAND_WORDS && !more {
+        return format!("Run {first}");
+    }
+    // Cut at the last space that keeps it short, else in the word.
+    let head: String = first.chars().take(COMMAND_WORDS).collect();
+    let cut = match head.rfind(' ') {
+        Some(at) if chars > COMMAND_WORDS && at >= COMMAND_WORDS / 2 => &head[..at],
+        _ => head.as_str(),
+    };
+    format!("Run {} …", cut.trim_end())
 }
 
 /// `sentence`, an instruction ("Run the tests"), told as done ("Ran the
@@ -1344,5 +1389,80 @@ mod tests {
         assert!(diff.contains("-y <- 2\n+y <- 3"));
         assert_eq!(total(&files[1].changes), (Some(2), Some(0)));
         assert_eq!(joined(&files[1].changes), "@@ -0,0 +1,2 @@\n+a\n+b\n");
+    }
+
+    /// Juanjose, 2026-12-13, Q1298: a command run without a description is
+    /// told shortly; the whole command stays in its details.
+    #[test]
+    fn long_commands_are_told_shortly() {
+        let done = StepStatus::Done;
+        let told = |command: &str| {
+            texts(&lines(
+                &[part(step("Bash", json!({"command": command}), done))],
+                0,
+            ))[0]
+                .clone()
+        };
+        assert_eq!(
+            told(
+                "Rscript -e 'x <- read.csv(\"data/counts.csv\", row.names = 1); round(colSums(x) / 1e6, 1)' --vanilla"
+            ),
+            "Ran R code"
+        );
+        assert_eq!(told("R --vanilla -e 'sessionInfo()'"), "Ran R code");
+        assert_eq!(
+            told("/usr/bin/python3.12 -c 'import scanpy'"),
+            "Ran Python code"
+        );
+        assert_eq!(told("Rscript fit.R"), "Ran Rscript fit.R");
+        assert_eq!(told("ls -la"), "Ran ls -la");
+        assert_eq!(
+            told(
+                "sed -n 1,20p data/counts.csv | awk -F, '{print $1, $2, $3}' | sort -k2 -n | head -40"
+            ),
+            "Ran sed -n 1,20p data/counts.csv | awk -F, '{print …"
+        );
+        assert_eq!(told("cd data\nls"), "Ran cd data …");
+        let mut running = step(
+            "Bash",
+            json!({"command": "Rscript -e '1'"}),
+            StepStatus::Run,
+        );
+        running.at_ms = Some(0);
+        assert_eq!(texts(&lines(&[part(running)], 0))[0], "Running R code");
+    }
+
+    #[test]
+    fn several_questions_read_as_a_count() {
+        let asked = step(
+            "AskUserQuestion",
+            json!({"questions": [{"question": "Which chart?"}, {"question": "Colours?"}, {"question": "Title?"}]}),
+            StepStatus::Done,
+        );
+        let one = step(
+            "AskUserQuestion",
+            json!({"questions": [{"question": "Which chart?"}]}),
+            StepStatus::Done,
+        );
+        assert_eq!(
+            texts(&lines(&[part(asked), part(one)], 0)),
+            ["Asked 3 questions", "Asked “Which chart?”"]
+        );
+    }
+
+    proptest::proptest! {
+        /// Whatever the agent runs, its line is one short line: no new
+        /// line, at most the command's first words and "…" (the long ones
+        /// ran off the column until 2026-12-13, Q1298).
+        #[test]
+        fn a_commands_words_stay_one_short_line(command in "(?s).{0,400}") {
+            let words = command_words(&command);
+            proptest::prop_assert!(!words.contains('\n'), "{words:?}");
+            proptest::prop_assert!(words.starts_with("Run "), "{words:?}");
+            proptest::prop_assert!(
+                words.chars().count() <= "Run ".len() + COMMAND_WORDS + " …".len(),
+                "{} chars: {words:?}", words.chars().count()
+            );
+        }
     }
 }

@@ -442,4 +442,21 @@ mod tests {
         assert_eq!(when(now - 3 * 24 * HOUR, now), "Mon");
         assert_eq!(when(now - 30 * 24 * HOUR, now), "Oct 27");
     }
+
+    /// Juanjose, 2026-12-13, Q1298: stopped before its first step, it reads
+    /// Stopped (it said Done: the turn had no work line to say how it ended).
+    #[test]
+    fn a_turn_stopped_before_a_step_reads_stopped() {
+        let stopped = summary(
+            "s",
+            1,
+            false,
+            None,
+            vec![
+                json!({"turn": "t", "kind": "prompt", "text": "Stream reports", "at_ms": 1}),
+                json!({"turn": "t", "kind": "stop", "status": "interrupted", "at_ms": 600}),
+            ],
+        );
+        assert!(matches!(state(&stopped), State::Stopped));
+    }
 }

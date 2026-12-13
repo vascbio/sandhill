@@ -252,6 +252,11 @@ pub struct Agents {
     /// a reply coming in doesn't close them.
     pub(crate) open_turns: Signal<std::collections::HashSet<String>>,
     pub(crate) open_steps: Signal<std::collections::HashSet<String>>,
+    /// A question's picks and its "Other…" words, by request and question,
+    /// kept while another conversation is open (Juanjose, 2026-12-13,
+    /// Q1298: they were lost).
+    pub(crate) ask_picks: Signal<std::collections::HashMap<String, Vec<String>>>,
+    pub(crate) ask_other: Signal<std::collections::HashMap<String, String>>,
     /// What History is searched for.
     pub(crate) history_search: Signal<String>,
     /// What file history said each step replaced (`earlier`).
@@ -295,6 +300,8 @@ impl Default for Agents {
             focus_report: signal(None),
             open_turns: signal(Default::default()),
             open_steps: signal(Default::default()),
+            ask_picks: signal(Default::default()),
+            ask_other: signal(Default::default()),
             history_search: signal(String::new()),
             earlier: signal(Default::default()),
             editor_changes: signal(0),
@@ -931,7 +938,7 @@ impl Agents {
         };
         if turned_off(&kind) {
             self.problem.set(Some(
-                "This agent is turned off. Choose an agent on Welcome → Agents.".into(),
+                "This agent is turned off. Choose an agent on Settings → Agents.".into(),
             ));
             return;
         }
