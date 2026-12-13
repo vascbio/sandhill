@@ -1,0 +1,335 @@
+{
+ "stage": "running",
+ "terminal": "made-up-pipeline",
+ "terminal_running": true,
+ "started_at": 1,
+ "elapsed_seconds": 4320,
+ "estimated_remaining_seconds": 6000,
+ "completed_samples": 2,
+ "samples": [
+  {
+   "name": "ctrl_1",
+   "stage": "done",
+   "retrying": false,
+   "paired": true,
+   "reads": 31200000,
+   "percent_aligned": 91.4,
+   "reused_steps": 0,
+   "message": null
+  },
+  {
+   "name": "ctrl_2",
+   "stage": "done",
+   "retrying": false,
+   "paired": true,
+   "reads": 31200000,
+   "percent_aligned": 91.4,
+   "reused_steps": 0,
+   "message": null
+  },
+  {
+   "name": "ctrl_3",
+   "stage": "measuring_quality",
+   "retrying": false,
+   "paired": true,
+   "reads": null,
+   "percent_aligned": null,
+   "reused_steps": 0,
+   "message": null
+  },
+  {
+   "name": "ctrl_4",
+   "stage": "counting",
+   "retrying": false,
+   "paired": true,
+   "reads": null,
+   "percent_aligned": null,
+   "reused_steps": 0,
+   "message": null
+  },
+  {
+   "name": "tgfb_1",
+   "stage": "measuring_quality",
+   "retrying": false,
+   "paired": true,
+   "reads": null,
+   "percent_aligned": null,
+   "reused_steps": 0,
+   "message": null
+  },
+  {
+   "name": "tgfb_2",
+   "stage": "aligning",
+   "retrying": false,
+   "paired": true,
+   "reads": null,
+   "percent_aligned": null,
+   "reused_steps": 0,
+   "message": null
+  },
+  {
+   "name": "tgfb_3",
+   "stage": "aligning",
+   "retrying": false,
+   "paired": true,
+   "reads": null,
+   "percent_aligned": null,
+   "reused_steps": 0,
+   "message": null
+  },
+  {
+   "name": "tgfb_4",
+   "stage": "waiting",
+   "retrying": false,
+   "paired": true,
+   "reads": null,
+   "percent_aligned": null,
+   "reused_steps": 0,
+   "message": null
+  }
+ ],
+ "study": [
+  {
+   "step": "adding_up_counts",
+   "state": "waiting"
+  },
+  {
+   "step": "comparing_samples",
+   "state": "waiting"
+  },
+  {
+   "step": "making_report",
+   "state": "waiting"
+  }
+ ],
+ "setup": [
+  {
+   "step": "installing_nextflow",
+   "state": "done",
+   "bytes": null,
+   "total_bytes": null
+  },
+  {
+   "step": "preparing_reference",
+   "state": "done",
+   "bytes": null,
+   "total_bytes": null
+  }
+ ],
+ "message": null,
+ "failures": [],
+ "can_continue": false,
+ "reused_steps": 0,
+ "counts": null,
+ "counts_in_use": false,
+ "missing_samples": [],
+ "multiqc_report": null,
+ "alignments": null,
+ "work_folder": null,
+ "left_out": [],
+ "star_index": null,
+ "map": {
+  "pipeline": "nf-core/rnaseq",
+  "release": "3.28.0",
+  "commit": "f24c6c0e9469d04975d87c3a8bf9020800978782",
+  "line": "star_salmon",
+  "stations": [
+   {
+    "id": "fastq_in",
+    "route": "stop",
+    "state": "done",
+    "done": 8,
+    "total": 8
+   },
+   {
+    "id": "cat_fastq",
+    "route": "pass",
+    "state": "not_in_run",
+    "done": 0,
+    "total": 8
+   },
+   {
+    "id": "fastqc_raw",
+    "route": "stop",
+    "state": "done",
+    "done": 8,
+    "total": 8
+   },
+   {
+    "id": "umi_tools_extract",
+    "route": "pass",
+    "state": "not_in_run",
+    "done": 0,
+    "total": 8
+   },
+   {
+    "id": "trimgalore",
+    "route": "stop",
+    "state": "done",
+    "done": 8,
+    "total": 8
+   },
+   {
+    "id": "fastqc_trimmed",
+    "route": "pass",
+    "state": "not_in_run",
+    "done": 0,
+    "total": 8
+   },
+   {
+    "id": "bbsplit",
+    "route": "pass",
+    "state": "not_in_run",
+    "done": 0,
+    "total": 8
+   },
+   {
+    "id": "ribodetector",
+    "route": "pass",
+    "state": "not_in_run",
+    "done": 0,
+    "total": 8
+   },
+   {
+    "id": "fastqc_filtered",
+    "route": "pass",
+    "state": "not_in_run",
+    "done": 0,
+    "total": 8
+   },
+   {
+    "id": "infer_strandedness",
+    "route": "stop",
+    "state": "done",
+    "done": 8,
+    "total": 8
+   },
+   {
+    "id": "star",
+    "route": "stop",
+    "state": "part_done",
+    "done": 5,
+    "total": 8
+   },
+   {
+    "id": "umi_tools_dedup",
+    "route": "pass",
+    "state": "not_in_run",
+    "done": 0,
+    "total": 8
+   },
+   {
+    "id": "salmon_quant",
+    "route": "stop",
+    "state": "part_done",
+    "done": 4,
+    "total": 8
+   },
+   {
+    "id": "tximport_ga",
+    "route": "stop",
+    "state": "waiting",
+    "done": 0,
+    "total": 1
+   },
+   {
+    "id": "summarized_exp_ga",
+    "route": "stop",
+    "state": "waiting",
+    "done": 0,
+    "total": 1
+   },
+   {
+    "id": "picard",
+    "route": "stop",
+    "state": "part_done",
+    "done": 3,
+    "total": 8
+   },
+   {
+    "id": "bedtools",
+    "route": "stop",
+    "state": "part_done",
+    "done": 3,
+    "total": 8
+   },
+   {
+    "id": "bedgraph",
+    "route": "stop",
+    "state": "part_done",
+    "done": 2,
+    "total": 8
+   },
+   {
+    "id": "stringtie",
+    "route": "stop",
+    "state": "part_done",
+    "done": 3,
+    "total": 8
+   },
+   {
+    "id": "rseqc",
+    "route": "stop",
+    "state": "part_done",
+    "done": 2,
+    "total": 8
+   },
+   {
+    "id": "preseq",
+    "route": "pass",
+    "state": "not_in_run",
+    "done": 0,
+    "total": 8
+   },
+   {
+    "id": "qualimap",
+    "route": "stop",
+    "state": "part_done",
+    "done": 2,
+    "total": 8
+   },
+   {
+    "id": "dupradar",
+    "route": "stop",
+    "state": "part_done",
+    "done": 2,
+    "total": 8
+   },
+   {
+    "id": "featurecounts",
+    "route": "stop",
+    "state": "part_done",
+    "done": 2,
+    "total": 8
+   },
+   {
+    "id": "deseq2_pca",
+    "route": "stop",
+    "state": "waiting",
+    "done": 0,
+    "total": 1
+   },
+   {
+    "id": "kraken2",
+    "route": "pass",
+    "state": "not_in_run",
+    "done": 0,
+    "total": 8
+   },
+   {
+    "id": "multiqc_final",
+    "route": "stop",
+    "state": "waiting",
+    "done": 0,
+    "total": 1
+   },
+   {
+    "id": "report_final",
+    "route": "stop",
+    "state": "waiting",
+    "done": 0,
+    "total": 1
+   }
+  ]
+ }
+}

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>“正在运行”不再转：静止的图标和地铁图，5 个问题</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. Each drawing is a
+     picture of the mockup in drawings.html at its real size, one for each
+     theme. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .shot img { max-width: 100%; height: auto; box-sizing: border-box; }
+  .how { margin: 2px 0 10px; font-size: 14px; line-height: 1.6; color: var(--gx-muted); }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  table.cmp td.n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tw { overflow-x: auto; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 待批准的计划</span>
+    <h1>“正在运行”不再转：静止的图标和地铁图，5 个问题</h1>
+    <p class="gx-lede">你问能不能把转圈和地铁图上移动的小点换成不动的图，用不同的图标或颜色来区分；后来又问地铁图的小点能不能取消。计划写在 <code>docs/design/static-running-mark-plan.md</code>。下面是今天在动的地方、它们的开销、我建议的样子，和 5 个要你定的问题（Q1290 到 Q1294）。还没有改任何程序。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>22</b> 处转圈</span>
+      <span class="gx-chip">地铁图的小点</span>
+      <span class="gx-chip"><b>5</b> 个问题</span>
+      <span class="gx-chip">屏幕锁着：今天没测成</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good"><b>一句话：</b>费电的是“动”本身，不是图。窗口里只要有一样东西一直在动，整个窗口每秒就要重画 60 次；macOS 负责把窗口画到屏幕上的程序（WindowServer）每一次都要重新拼一遍，因此多用大约 40% 个处理器核心。动的是一个转圈还是六个小点，花的都差不多。所以<b>只取消地铁图的小点，省得很少</b>（运行页和 Pipeline map 页上，小点旁边本来就有转圈在转）；<b>转圈也换成不动的图标</b>、时间每秒跳一下，窗口大约每秒只画一次。</div>
+
+  <h2>1. 今天在动的地方</h2>
+  <p>转圈一共画在 22 个地方（15 个文件），都用同一个函数画，所以换图标只改一处。另外会一直动的还有两样：地铁图的小点，和笔记本打开时顶上来回滑的“Opening…”细条。</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>地方</th><th>旁边有没有在走的时间</th></tr>
+    <tr><td>Guide 左边的步骤列表：正在跑的那一步</td><td>有：“Running · 1m 12s”（窄的步骤列表只有图标）</td></tr>
+    <tr><td>Guide 的底栏</td><td>有：“1m 12s so far · last time 1m 52s”，3 秒后出现</td></tr>
+    <tr><td>Console 的提示符；Terminal 或 Jobs 在前面时的 Console 标签</td><td>有：“running 48s”，3 秒后出现</td></tr>
+    <tr><td>笔记本的格子、Quarto 的代码块</td><td>有：“running 12s”</td></tr>
+    <tr><td>数 reads 的页面、免疫荧光 Guide 的底栏；完整流程的准备行；删除 work 文件夹；地铁站的弹出框；Pipeline map 页的顶栏；Jobs 列表</td><td>有</td></tr>
+    <tr><td>这些页面里每个样本的一行（Counting、Aligning…）</td><td>没有，看底栏或顶上一行的时间</td></tr>
+    <tr><td>Signal 页等轨迹、存图；“Reading what to copy…”；Explore a Table 计算时的一行</td><td>没有（一般几秒就完）</td></tr>
+    <tr><td>地铁图上每个正在工作的站：一个小点沿着线跑进去，每秒 30 帧</td><td>—</td></tr>
+    <tr><td>笔记本打开时：顶上一条细线来回滑，最多一分钟</td><td>没有</td></tr>
+  </table></div>
+  <p>已经是不动的，不改：Kernels 列表里的忙碌圆点、文件树里内核启动时的圆点、AI 标签上的圆点、AI 回答时的 “Working for 1m 12s”、能数清的细进度条。</p>
+
+  <h2>2. 花多少</h2>
+  <p>12 月 9 日屏幕没锁时测的（地铁图第 0 阶段：正式版程序，1650 × 962 的窗口在最前面，每项 3 分钟；和同一个窗口什么都不动时比）：</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>什么在动</th><th>Sandhill</th><th>WindowServer</th><th>每秒画几次</th></tr>
+    <tr><td>一个转圈</td><td class="n">+3.6%</td><td class="n">+40%</td><td class="n">59</td></tr>
+    <tr><td>八个地铁小点（现在的做法，每秒 30 帧）</td><td class="n">+1.6%</td><td class="n">+20%</td><td class="n">29</td></tr>
+    <tr><td>不动的图标，时间每秒跳一下（估算）</td><td class="n">不到 0.1%</td><td class="n">约 +0.6%</td><td class="n">1</td></tr>
+  </table></div>
+  <p>运行页上（第 1 阶段测的）：地图和 6 个小点让 Sandhill 多用约 0.4%。那时没测 WindowServer；按第 0 阶段的结果，它花多少跟着“每秒画几次”走，而运行页上本来就有转圈让窗口每秒画 60 次，所以去掉小点它几乎省不了什么。这是从数字推出来的，还要测。</p>
+  <div class="gx-callout" data-tone="warn"><b>今天没测成。</b>从我开始到现在，Mac 的屏幕一直锁着。锁屏时 macOS 一帧也不给窗口画，所以不管转圈转不转，Sandhill 都用约 1.3%，WindowServer 的数也没有意义。我只确认了测量脚本能打开项目、在各个状态之间切换（见第 7 节）。上表最后一行是估算。屏幕解锁 12 分钟就能测准（Q1294）。</div>
+
+  <h2>3. 用哪个不动的图标</h2>
+  <p>一个图标换掉所有地方的转圈，大小和现在一样（12 点；Console 提示符里 9 点），颜色还是表示“忙”的青色。先看所有候选和其它状态放在一起：</p>
+  <figure class="gx-figure shot"><img class="dk" src="marks-dark.png" width="636" alt="五个候选图标和其它状态，深色"><img class="lt" src="marks-light.png" width="636" alt="五个候选图标和其它状态，浅色"><figcaption>每个候选：12 点和 9 点，旁边是完成、失败、有问题、过期了、还没运行。E 播放三角我不推荐：它是每个格子、每一步上的 Run 按钮，放在正在跑的步骤旁边，会像一个要按的按钮。</figcaption></figure>
+  <p>下面每张图是同样几个地方，只换了图标：步骤列表、笔记本格子的一行、数 reads 的样本行、Guide 的底栏、缩小的 Console。</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:520px">
+    <section data-question="Q1290" data-choice="half">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 半满的圆</h3>
+      <p class="how">和“完成 ✓”“失败 ✕”是同一个圆：空圈是还没开始，半满是正在跑，✓ 和 ✕ 是结束。任务看板常用它表示“进行中”，不动也看得出“在做”。缺点：可能被看成“做了一半”，其实不是这个意思；能数清的工作还是看细进度条和 “9 of 14”。</p>
+      <figure class="gx-figure shot"><img class="dk" src="mark-half-dark.png" width="516" alt="半满的圆，深色"><img class="lt" src="mark-half-light.png" width="516" alt="半满的圆，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>新画</small><b>1 个</b></div><div class="gx-stat"><small>像按钮</small><b>否</b></div></div>
+    </section>
+    <section data-question="Q1290" data-choice="quarter">
+      <h3>B. 停住的转圈</h3>
+      <p class="how">现在开“减少动态效果”（Reduce Motion）时就是这样，不用新画。缺点：停住的转圈正是程序卡死时的样子，意思刚好相反。</p>
+      <figure class="gx-figure shot"><img class="dk" src="mark-quarter-dark.png" width="516" alt="停住的转圈，深色"><img class="lt" src="mark-quarter-light.png" width="516" alt="停住的转圈，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>新画</small><b>0 个</b></div><div class="gx-stat"><small>像卡住</small><b>是</b></div></div>
+    </section>
+    <section data-question="Q1290" data-choice="hourglass">
+      <h3>C. 沙漏</h3>
+      <p class="how">一看就是“等”。用 Lucide 的沙漏（图标库本来就用 Lucide，按原来的办法加进来）。缺点：12 点时线条很细，9 点更小；“等”是排队样本（Waiting）的意思，不是“正在算”。</p>
+      <figure class="gx-figure shot"><img class="dk" src="mark-hourglass-dark.png" width="516" alt="沙漏，深色"><img class="lt" src="mark-hourglass-light.png" width="516" alt="沙漏，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>新画</small><b>0 个</b></div><div class="gx-stat"><small>9 点看得清</small><b>勉强</b></div></div>
+    </section>
+    <section data-question="Q1290" data-choice="dot">
+      <h3>D. 实心圆点</h3>
+      <p class="how">最小。12 月 7 日以前 Console 用的就是它。缺点：你当时就是因为它看起来像什么都没发生才换成转圈；而且步骤列表里“选中但还没运行”的一步是圈里一个点，只靠颜色区分。</p>
+      <figure class="gx-figure shot"><img class="dk" src="mark-dot-dark.png" width="516" alt="实心圆点，深色"><img class="lt" src="mark-dot-light.png" width="516" alt="实心圆点，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>新画</small><b>0 个</b></div><div class="gx-stat"><small>和别的记号相近</small><b>是</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1290" title="用哪个不动的图标表示“正在运行”？">
+    <p>选一个：所有地方用同一个，“正在运行”到处一个样子。</p>
+    <gx-choice value="half" recommended>A. 半满的圆</gx-choice>
+    <gx-choice value="quarter">B. 停住的转圈</gx-choice>
+    <gx-choice value="hourglass">C. 沙漏</gx-choice>
+    <gx-choice value="dot">D. 实心圆点</gx-choice>
+  </gx-question>
+
+  <h2>4. 颜色：运行中、等待、完成、失败怎么分开</h2>
+  <p>现在：完成是绿色 ✓，失败是红色 ✕，有问题是黄色三角，过期是灰色 ↻，还没运行是空的灰圈，排队的样本是灰字 “Waiting”，运行中是青色转圈。不动以后，“运行中”要靠形状和颜色一起认出来。</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:520px">
+    <section data-question="Q1291" data-choice="shape and colour">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 形状加颜色</h3>
+      <p class="how">和现在一样，只把转圈换成上面选的图标，还是青色；字的颜色不变。每种状态的形状也不一样，色盲的人能分清，浅色模式下很淡的青色也不怕。</p>
+      <figure class="gx-figure shot"><img class="dk" src="colour-shape-dark.png" width="516" alt="形状加颜色，深色"><img class="lt" src="colour-shape-light.png" width="516" alt="形状加颜色，浅色"></figure>
+    </section>
+    <section data-question="Q1291" data-choice="colour only">
+      <h3>B. 只用颜色</h3>
+      <p class="how">一种圆点，四种颜色：绿、青、灰、红。最直接的“不同颜色”。缺点：只靠颜色，色盲的人分不清；完成和失败丢掉了到处都在用的 ✓ 和 ✕。</p>
+      <figure class="gx-figure shot"><img class="dk" src="colour-only-dark.png" width="516" alt="只用颜色，深色"><img class="lt" src="colour-only-light.png" width="516" alt="只用颜色，浅色"></figure>
+    </section>
+    <section data-question="Q1291" data-choice="stronger row">
+      <h3>C. 形状加颜色，运行中那一行再加强</h3>
+      <p class="how">A 再加：运行中那一行左边一条青色的线（像笔记本格子运行时边上变青），字和时间也变青色。长列表里更好找。缺点：浅色模式下青色的字在白底上太淡（对比度约 2.4:1，小字要 4.5:1）。</p>
+      <figure class="gx-figure shot"><img class="dk" src="colour-edge-dark.png" width="516" alt="运行中那一行加强，深色"><img class="lt" src="colour-edge-light.png" width="516" alt="运行中那一行加强，浅色"></figure>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1291" title="运行中、等待、完成、失败用什么分开？">
+    <p>选一个。</p>
+    <gx-choice value="shape and colour" recommended>A. 形状加颜色</gx-choice>
+    <gx-choice value="colour only">B. 只用颜色</gx-choice>
+    <gx-choice value="stronger row">C. 形状加颜色，运行中那一行再加强</gx-choice>
+  </gx-question>
+
+  <h2>5. 时间：说明它没卡住</h2>
+  <p>不动的图标分不出“在算”和“卡住”。其实转圈也分不出：它是 Sandhill 自己转的，只说明 Sandhill 的窗口还活着，不说明 R、Python 或流程在往前走。走着的时间也说明这一点，而且多说一件事：和 “last time 1m 52s” 一比，就知道这次是不是比上次慢。它每秒只重画自己那几个字。所以时间留下来，当作“还活着”的标志。</p>
+  <p>下面是一条要跑 1 分 56 秒的命令：Console 缩小时的提示符那一行，在 0.5 秒、2 秒、48 秒和结束后的样子。</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:500px">
+    <section data-question="Q1292" data-choice="from 1 second">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 从第 1 秒起</h3>
+      <p class="how">图标马上出现；时间从 1 秒开始，每秒跳一次；结束后，3 秒以上的命令显示 “took 1m 56s”（Q932 定的）。一秒内就完的命令什么也不闪；不动的图标最多单独待一秒。</p>
+      <figure class="gx-figure shot"><img class="dk" src="time-1s-dark.png" width="484" alt="时间从第 1 秒起，深色"><img class="lt" src="time-1s-light.png" width="484" alt="时间从第 1 秒起，浅色"></figure>
+    </section>
+    <section data-question="Q1292" data-choice="from 3 seconds">
+      <h3>B. 从第 3 秒起，和现在一样</h3>
+      <p class="how">前 3 秒只有图标，其它和现在一样。</p>
+      <figure class="gx-figure shot"><img class="dk" src="time-3s-dark.png" width="484" alt="时间从第 3 秒起，深色"><img class="lt" src="time-3s-light.png" width="484" alt="时间从第 3 秒起，浅色"></figure>
+    </section>
+    <section data-question="Q1292" data-choice="only at the end">
+      <h3>C. 只在结束时</h3>
+      <p class="how">运行中不显示时间，结束前窗口一次也不用重画，最省。缺点：跑几分钟的时候画面一直不变，这正是看起来像卡住的样子。</p>
+      <figure class="gx-figure shot"><img class="dk" src="time-end-dark.png" width="484" alt="只在结束时，深色"><img class="lt" src="time-end-light.png" width="484" alt="只在结束时，浅色"></figure>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1292" title="运行时的时间怎么显示？">
+    <p>选 A 或 B 时，还有两件事一起做：现在完全没有时间的几个短等待（Signal 页等轨迹和存图、“Reading what to copy…”、Explore a Table 计算时的一行）3 秒后也加上时间，比如 “Reading what to copy… 12s”；样本行还是看底栏的时间。另外，页面上所有的时间用同一个钟、一起跳，窗口每秒只画一次（现在每个时间各有各的钟，不动以后一页三个时间就会每秒画三次）。</p>
+    <gx-choice value="from 1 second" recommended>A. 从第 1 秒起</gx-choice>
+    <gx-choice value="from 3 seconds">B. 从第 3 秒起，和现在一样</gx-choice>
+    <gx-choice value="only at the end">C. 只在结束时</gx-choice>
+  </gx-question>
+
+  <h2>6. 地铁图：取消移动的小点</h2>
+  <p>你问小点能不能取消：可以。现在正在工作的站有青色的边，里面按做完的样本数填绿色（“STAR 5/8”），还有一个小点沿着线跑进去。地铁图的规定是任何状态都不能只靠颜色区分（照顾色盲），运行中原来靠的是小点；没有小点以后，要换一个不靠颜色的记号。我建议：像失败的站有一圈红色外圈一样，正在工作的站加一圈不动的青色外圈。</p>
+  <gx-wide><figure class="gx-figure shot"><img src="today-page-dark.jpg" width="1100" alt="今天的运行页：步骤列表、样本行和底栏的转圈，地图上的小点，深色"><figcaption>今天的样子：测试用 Sandhill 的真实截图（示意数据，深色，窗口 1650 点宽、右边栏收起）。步骤列表、每个样本的一行、底栏都有转圈在转；地图上每个正在工作的站有一个小点在跑（截图那一刻刚好跑到站上）。</figcaption></figure></gx-wide>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="map-ring-page-dark.png" width="1116" alt="整张地铁图，正在工作的站带青色外圈，深色"><img class="lt" src="map-ring-page-light.png" width="1116" alt="整张地铁图，正在工作的站带青色外圈，浅色"><figcaption>建议的样子，整张图：运行页上 1,100 点宽（右边栏收起时）。图例里的 Running 也换成带外圈的站；Pipeline map 页画的是同一张图，它图例里的 “a dot travels in” 也改掉。示意数据，没有真的在跑。</figcaption></figure></gx-wide>
+  <p>下面三张是 STAR 和 Salmon 附近那一段，和运行页一样大：</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:610px">
+    <section data-question="Q1293" data-choice="no dot, a ring">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 不要小点，正在工作的站加一圈青色外圈</h3>
+      <p class="how">地图上什么都不动。外圈和失败的站的红圈是同一种记号，边和绿色的填充不变。</p>
+      <figure class="gx-figure shot"><img class="dk" src="map-ring-dark.png" width="588" alt="不要小点，加青色外圈，深色"><img class="lt" src="map-ring-light.png" width="588" alt="不要小点，加青色外圈，浅色"></figure>
+    </section>
+    <section data-question="Q1293" data-choice="still dot">
+      <h3>B. 保留小点，但不动</h3>
+      <p class="how">小点停在那段线的 60% 处，现在开“减少动态效果”时就是这样。缺点：不动的小点看起来像一个站或者某种标记，不像在工作。</p>
+      <figure class="gx-figure shot"><img class="dk" src="map-still-dark.png" width="588" alt="不动的小点，深色"><img class="lt" src="map-still-light.png" width="588" alt="不动的小点，浅色"></figure>
+    </section>
+    <section data-question="Q1293" data-choice="travelling dot">
+      <h3>C. 保留会跑的小点，和现在一样</h3>
+      <p class="how">每 1.6 秒跑一趟，每秒 30 帧。图里画的是它跑到三分之一的那一刻。</p>
+      <figure class="gx-figure shot"><img class="dk" src="map-moving-dark.png" width="588" alt="会跑的小点，深色"><img class="lt" src="map-moving-light.png" width="588" alt="会跑的小点，浅色"></figure>
+    </section>
+  </div></gx-wide>
+  <div class="gx-callout"><b>只去掉小点能省多少，直说：</b>运行页和 Pipeline map 页上，地图旁边本来就有转圈在转（步骤列表、底栏、每个样本的一行、Pipeline map 页的顶栏），所以去掉小点以后窗口还是每秒画 60 次：Sandhill 省约 0.4% 个核心，WindowServer 几乎不省。要省下那 40%，转圈也要换成不动的（Q1290）。两样都改以后，整个页面大约每秒只画一次。</div>
+  <gx-question tag="Q1293" title="地铁图上移动的小点，取消吗？">
+    <p>选一个。</p>
+    <gx-choice value="no dot, a ring" recommended>A. 不要小点，正在工作的站加一圈青色外圈</gx-choice>
+    <gx-choice value="still dot">B. 保留小点，但不动</gx-choice>
+    <gx-choice value="travelling dot">C. 保留会跑的小点，和现在一样</gx-choice>
+  </gx-question>
+
+  <h2>7. 减少动态效果、“Opening…” 细条，和要改的规定</h2>
+  <ul class="pts">
+    <li><b>“减少动态效果”那条路可以直接用。</b>现在开了它，转圈会停住、小点会停住、时间从第一秒就显示、“Opening…”细条也停住。所以“不动”的样子每个页面上都已经画好了，测量也是用它来测“不动”的。要改的是：这些地方不管开没开“减少动态效果”都不动，再把停住的转圈换成 Q1290 选的图标。菜单、弹出框这些别的动画照旧听“减少动态效果”的。</li>
+    <li><b>笔记本打开时的“Opening…”细条也停住</b>（一条不动的细线）。这样 Sandhill 里就没有任何东西循环地动了。这一条不单独问，批准计划就算定了。</li>
+    <li><b>要改的已定规定</b>，都写进 <code>docs/decisions/look.md</code> 的 Motion：“除了转圈和地铁图的小点，什么都不循环”改成“什么都不循环”；小点那一段换成青色外圈；转圈那一段换成“运行中的图标”（不动，12 点，提示符里 9 点；时间从 1 秒起，每秒一跳，全屏一个钟）。<code>window.md</code> 和 <code>editor-and-kernels.md</code> 里提到转圈和“3 秒后显示时间”的地方跟着改。Q932（3 秒以上才显示 took）不变。</li>
+  </ul>
+
+  <h2>8. 测量：要屏幕解锁 12 分钟</h2>
+  <p>脚本已经写好（<code>tools/perf/running_marks.sh</code>），测 10 个状态：什么都不动的运行页（开头和结尾各一次）；Guide 跑 Find changed genes 时（现在的转圈 / 全部不动）；完整流程的运行页（现在 / 同一个运行但没有小点、转圈照转 / 全部不动）；Pipeline map 页（同样三种）。每个状态测 45 秒 Sandhill 和 WindowServer 的用量，再测每秒画几次，各拍两张隔 0.25 秒的窗口照片看它动没动。用的是测试用的 Sandhill 和它自己的临时文件夹，不碰你的 <code>~/.sandhill</code>，也不跑 R 或 Python。屏幕锁着的时候我试跑了两次：项目能打开，每个状态都切换对了，但锁屏时什么都画不出来，数没有意义；屏幕锁着它会拒绝正式测。</p>
+  <gx-question tag="Q1294" title="什么时候跑这 12 分钟的测量？">
+    <p>需要：屏幕不锁、测试窗口在 U28H75x 最前面、没有别的窗口盖住。</p>
+    <gx-choice value="a time I name" recommended>A. 你说一个不用 Mac 的时间（午饭、开会），屏幕不锁就行<small>脚本自己让屏幕保持亮着，跑完自己关掉窗口。</small></gx-choice>
+    <gx-choice value="while I work">B. 你用 Mac 的时候跑，窗口放在 U28H75x 的一角<small>等得少；但你的窗口一盖住它，WindowServer 的数就不准。</small></gx-choice>
+    <gx-choice value="skip">C. 不测了，按 12 月 9 日的数决定<small>做完以后再测一次。</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
