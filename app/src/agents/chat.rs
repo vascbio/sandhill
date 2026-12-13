@@ -136,6 +136,13 @@ pub enum Item {
     Error {
         key: String,
         text: String,
+        /// The message of the turn it ended, while that turn is the
+        /// latest: Try again puts it back in the box (Juanjose, 2026-12-13,
+        /// Q1301).
+        retry: Option<String>,
+        /// It ended a turn (else the conversation's own, "Codex couldn't
+        /// compact", told in its own words).
+        turn: bool,
     },
     Thinking {
         key: String,
@@ -254,6 +261,8 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                     chat.items.push(Item::Error {
                         key: format!("e{}", entry.seq),
                         text: str_of(&entry.event, "text").unwrap_or_default().into(),
+                        retry: None,
+                        turn: false,
                     });
                 } else if str_of(&entry.event, "kind") == Some("account") {
                     chat.items.push(Item::Account {
@@ -414,6 +423,12 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                     chat.items.push(Item::Error {
                         key: format!("e{seq}"),
                         text: str_of(&event, "text").unwrap_or_default().into(),
+                        retry: turn
+                            .prompt
+                            .as_ref()
+                            .and_then(|p| str_of(p, "text"))
+                            .map(str::to_string),
+                        turn: true,
                     })
                 }
                 "text" => {
@@ -508,7 +523,20 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
         let waiting = (state == WorkState::Waiting)
             .then_some(waiting_from)
             .flatten();
-        arrange_work(&mut chat.items, first, &turn.id, state, start, end, waiting);
+        // Said to have ended badly: an error, or the agent's own "stopped" or
+        // "failed". A turn with no steps keeps its line only then, not while
+        // its end is merely not here yet (the agent goes idle a moment
+        // before its "completed" arrives).
+        let said = failed || matches!(status, Some("interrupted" | "failed"));
+        arrange_work(
+            &mut chat.items,
+            first,
+            &turn.id,
+            state,
+            (start, end),
+            waiting,
+            said,
+        );
         if let Some(text) = footer_text {
             chat.items.push(Item::Footer {
                 key: format!("f{}", turn.id),
@@ -517,6 +545,19 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                 text,
                 next,
             });
+        }
+    }
+    // Try again only for the latest turn's failure.
+    let latest = chat
+        .items
+        .iter()
+        .rposition(|item| matches!(item, Item::User { .. }))
+        .unwrap_or(0);
+    for (at, item) in chat.items.iter_mut().enumerate() {
+        if let Item::Error { retry, .. } = item
+            && at < latest
+        {
+            *retry = None;
         }
     }
     // Suggestions only while their turn is the last thing in the chat.
@@ -535,17 +576,17 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
 /// into one [`Item::Work`] at `first` (where the turn's items start). Its
 /// last words stay after it, with its errors and the questions that aren't
 /// about a step. A turn still going shows its work even before a step, and
-/// so does one stopped or failed before it ("Stopped after 0.6s"; Juanjose,
-/// 2026-12-13, Q1298: it showed only the time, and History said Done); one
-/// that ended well without a step has none.
+/// so does one the agent `said` stopped or failed before it ("Stopped after
+/// 0.6s"; Juanjose, 2026-12-13, Q1298: it showed only the time, and History
+/// said Done); one that ended well without a step has none.
 fn arrange_work(
     items: &mut Vec<Item>,
     first: usize,
     turn: &str,
     state: WorkState,
-    start_ms: Option<i64>,
-    end_ms: Option<i64>,
+    (start_ms, end_ms): (Option<i64>, Option<i64>),
     waiting_ms: Option<i64>,
+    said: bool,
 ) {
     let tail: Vec<Item> = items.drain(first..).collect();
     let last_step = tail
@@ -580,7 +621,7 @@ fn arrange_work(
         .ended()
         .then(|| story::made(&parts))
         .filter(|(plots, files)| !plots.is_empty() || !files.is_empty());
-    if !parts.is_empty() || state != WorkState::Done {
+    if !parts.is_empty() || !state.ended() || (state != WorkState::Done && said) {
         items.push(Item::Work {
             key: format!("w{turn}"),
             turn: turn.to_string(),
@@ -633,6 +674,43 @@ pub fn split_next(text: &str) -> (&str, Vec<String>) {
 }
 
 /// Only the latest reply/error turn can offer continuation after a usage limit.
+/// What went wrong, in a plain sentence; the agent's own words stay one
+/// click away (Juanjose, 2026-12-13, Q1301).
+pub fn plain_error(agent: &str, text: &str) -> String {
+    let lower = text.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
+    if usage_limit_text(text) {
+        format!("{agent} reached a usage limit and couldn't finish.")
+    } else if has(&[
+        "stream disconnected",
+        "error sending request",
+        "connection",
+        "network",
+        "timed out",
+        "timeout",
+    ]) {
+        format!("{agent} lost its connection and couldn't finish.")
+    } else if has(&[
+        "context window",
+        "context length",
+        "too long",
+        "maximum context",
+    ]) {
+        format!(
+            "The conversation got too long for {agent} to finish. Compact it or start a new one."
+        )
+    } else if has(&[
+        "not logged in",
+        "unauthorized",
+        "please log in",
+        "sign in again",
+    ]) {
+        format!("{agent} isn't signed in. Sign in on Settings → Agents.")
+    } else {
+        format!("{agent} couldn't finish this turn.")
+    }
+}
+
 pub fn latest_usage_limit(chat: &Chat) -> bool {
     chat.items
         .iter()

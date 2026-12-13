@@ -535,6 +535,43 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.wait_for_within("text:Got your answer: A scatter plot", wait)
         .unwrap();
 
+    // A failed turn says so in a plain sentence, the agent's own words under
+    // Details; Try again puts its message back in the box and sends nothing
+    // (Juanjose, 2026-12-13, Q1301).
+    app.type_text("id:agent-composer", "Fail this turn")
+        .unwrap();
+    send(&mut app, wait);
+    app.wait_for_within(
+        "id:agent-error >> text:/^Codex lost its connection and couldn.t finish\\.$/",
+        wait,
+    )
+    .unwrap();
+    assert!(
+        app.screen()
+            .matches("id:agent-work >> text:/^Failed after /")
+            .unwrap()
+    );
+    assert!(
+        !app.screen()
+            .matches("text:stream disconnected before completion")
+            .unwrap()
+    );
+    app.press("id:agent-error-details").unwrap();
+    app.wait_for_within("text:stream disconnected before completion", wait)
+        .unwrap();
+    let sent = || {
+        std::fs::read_to_string(bin.join("messages.jsonl"))
+            .unwrap()
+            .lines()
+            .count()
+    };
+    let before = sent();
+    app.press("id:agent-try-again").unwrap();
+    app.wait_for_within("id:agent-composer >> text:Fail this turn", wait)
+        .unwrap();
+    app.wait_for_gone("id:agent-box-hint", wait).unwrap();
+    assert_eq!(sent(), before, "Try again sent nothing");
+
     // The usage line under the message box opens Welcome on Settings →
     // Agents' Usage tab, for this window's device (Juanjose, 2026-11-27).
     app.press("id:agent-allowance").unwrap();

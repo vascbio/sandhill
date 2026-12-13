@@ -683,3 +683,74 @@ fn a_notebook_edit_is_asked_in_a_sentence() {
         "Claude Code wants to delete a cell in de.ipynb"
     );
 }
+
+/// The agent goes idle a moment before its turn's "completed" arrives: a
+/// turn with only an answer must not flash "Stopped after …" meanwhile
+/// (only an end the agent said keeps an empty turn's line).
+#[test]
+fn an_answer_whose_end_is_not_here_yet_has_no_line() {
+    let waiting_for_end = build(
+        &turn(vec![
+            json!({"kind": "text", "message": "m", "index": 0, "text": "Hello.", "at_ms": 1_100}),
+        ]),
+        false,
+    );
+    assert_eq!(kinds(&waiting_for_end), ["user", "reply", "footer"]);
+}
+
+/// Juanjose, 2026-12-13, Q1301: a failed turn offers Try again with its own
+/// message, only while it is the latest turn; the conversation's own errors
+/// keep their words and offer nothing.
+#[test]
+fn try_again_brings_back_the_latest_failed_message() {
+    let chat = build(
+        &entries(vec![
+            json!({"kind": "error", "text": "Codex couldn't compact"}),
+            json!({"turn": "t1", "kind": "prompt", "text": "First", "at_ms": 1}),
+            json!({"turn": "t1", "kind": "error", "text": "stream disconnected", "at_ms": 2}),
+            json!({"turn": "t1", "kind": "stop", "status": "failed", "at_ms": 3}),
+            json!({"turn": "t2", "kind": "prompt", "text": "Second", "at_ms": 4}),
+            json!({"turn": "t2", "kind": "error", "text": "stream disconnected", "at_ms": 5}),
+            json!({"turn": "t2", "kind": "stop", "status": "failed", "at_ms": 6}),
+        ]),
+        false,
+    );
+    let errors: Vec<(Option<&str>, bool)> = chat
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Error { retry, turn, .. } => Some((retry.as_deref(), *turn)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        errors,
+        [(None, false), (None, true), (Some("Second"), true)]
+    );
+}
+
+#[test]
+fn a_failure_reads_as_a_plain_sentence() {
+    assert_eq!(
+        plain_error(
+            "Codex",
+            "stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)"
+        ),
+        "Codex lost its connection and couldn't finish."
+    );
+    assert_eq!(
+        plain_error("Claude Code", "You've hit your usage limit · resets 5pm"),
+        "Claude Code reached a usage limit and couldn't finish."
+    );
+    assert_eq!(
+        plain_error(
+            "Codex",
+            "Your input exceeds the context window of this model"
+        ),
+        "The conversation got too long for Codex to finish. Compact it or start a new one."
+    );
+    assert_eq!(
+        plain_error("Codex", "Something odd: 42"),
+        "Codex couldn't finish this turn."
+    );
+}

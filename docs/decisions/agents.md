@@ -301,16 +301,22 @@ differs, this wins.
   "Working for …" and counted the turn). A turn stopped or failed before
   its first step still has its line, "Stopped after 0.6s" with nothing to
   open, and History calls it Stopped or Failed (it showed only the time,
-  and History said Done). The approval card's buttons stay ordinary
+  and History said Done), when the agent says how it ended: Codex does,
+  and an error does; Claude Code says nothing when stopped, so its line
+  shows once the turn has a step (an answer whose end hasn't arrived yet
+  never reads as stopped). The approval card's buttons stay ordinary
   buttons, all one size, with room between what it would run and them
   (Q1300). A question's options are rows holding their own description,
   the picked one tinted with its check, its picks kept while another
   conversation is open, and Answer and Skip are one size. The cards in
   the conversation (approvals, questions, a step's details, Claude's
   folder trust) stand on the floating surface (`look.md`). A failed turn
-  will say in a plain sentence what went wrong, the agent's own words one
-  click away, with Try again, which only puts the last message back in
-  the box and never sends it (Q1301; decided, built after this batch).
+  says in a plain sentence what went wrong ("Codex lost its connection
+  and couldn't finish."), the agent's own words under Details, with Try
+  again, which only puts that turn's message back in the box and never
+  sends it, offered on the latest turn only (Q1301; built the same day,
+  after the batch was checked). The conversation's own errors ("Codex
+  couldn't compact") keep their words.
   The words follow the settled ones: "Settings → Agents" (never "Welcome
   → Agents"), "Asked 3 questions", a notebook edit asked as one ("Claude
   Code wants to edit a cell in de.ipynb"), and under a cell the agent's

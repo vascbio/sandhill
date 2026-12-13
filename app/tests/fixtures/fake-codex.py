@@ -200,6 +200,16 @@ elif "app-server" in sys.argv:
                 answer = ("412 genes differ between treated and control (adjusted p below 0.05, "
                           "more than 2-fold): 231 up and 181 down. The volcano plot is in the "
                           "Plots pane.\n<!-- next: Run pathway enrichment | List the top 20 genes -->")
+            elif text == "Fail this turn":
+                # A turn that fails before any step: its plain sentence and
+                # Try again (Juanjose, 2026-12-13, Q1301).
+                message = "stream disconnected before completion"
+                send({"method": "error", "params": {"turnId": turn["id"], "willRetry": False,
+                                                    "error": {"message": message}}})
+                turn["status"] = "failed"
+                turn["error"] = {"message": message}
+                send({"method": "turn/completed", "params": {"turn": turn}})
+                continue
             elif text == "Take your time":
                 # A step that runs a while, to see the work going on.
                 item = {"type": "commandExecution", "id": "slow", "command": "Rscript fit.R",

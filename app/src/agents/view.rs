@@ -995,23 +995,12 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
         }
         Item::Note { text, .. } => small(text).into_element(),
         Item::Account { name, .. } => small(format!("Continued with {name}")).into_element(),
-        Item::Error { text, .. } => {
-            let mut contents = view().child(widgets::small(text, palette().err).select_text());
-            if let Some(c) = a.current().filter(|c| chat::latest_usage_limit(&c.chart())) {
-                for account in a.accounts.get().into_iter().filter(|account| {
-                    account.kind == c.info.kind
-                        && account.signed_in == Some(true)
-                        && c.info.options.account.as_deref().unwrap_or(&c.info.kind) != account.id
-                }) {
-                    let label = format!("Continue with {}", account.name);
-                    let wb = wb.clone();
-                    contents = contents.child(button(&label, move || {
-                        wb.agents.switch_account(&wb, account.clone())
-                    }));
-                }
-            }
-            contents.into_element()
-        }
+        Item::Error {
+            key,
+            text,
+            retry,
+            turn,
+        } => error_note(wb, &key, text, retry, turn),
         Item::Thinking { .. } => small("Thinking…").into_element(),
         Item::Ask { .. } => view().into_element(),
         Item::Work {
@@ -1025,6 +1014,116 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
         } => work(wb, turn, parts, state, start_ms, end_ms, waiting_ms),
         Item::Made { plots, files, .. } => made_card(wb, plots, files),
     }
+}
+
+/// A turn that failed (Juanjose, 2026-12-13, Q1301): what went wrong in a
+/// plain sentence, the agent's own words one click away under Details, and
+/// Try again, which only puts the turn's message back in the box and never
+/// sends it; at a usage limit, "Continue with <account>" as before. The
+/// conversation's own errors keep their words.
+fn error_note(
+    wb: &Workbench,
+    key: &str,
+    said: String,
+    retry: Option<String>,
+    turn: bool,
+) -> AnyElement {
+    let a = wb.agents.clone();
+    let p = palette();
+    let current = a.current();
+    if !turn {
+        return view()
+            .test_id("agent-error")
+            .child(widgets::small(said, p.err).select_text())
+            .into_element();
+    }
+    let agent = current
+        .as_ref()
+        .and_then(|c| kind_of(&c.info.kind).map(|k| k.name))
+        .unwrap_or("The agent");
+    let mut actions = row().flex_wrap().gap(px(look::GAP_6));
+    if let Some(message) = retry {
+        let a = a.clone();
+        actions = actions.child(
+            button("Try again", move || {
+                // Back in the box, the caret in it; nothing is sent.
+                a.update_draft(|draft| draft.text = message.clone());
+                if let Some(api) = a.composer.api::<RichEditorApi>() {
+                    api.focus();
+                }
+            })
+            .test_id("agent-try-again"),
+        );
+    }
+    if let Some(c) = current.filter(|c| chat::latest_usage_limit(&c.chart())) {
+        for account in a.accounts.get().into_iter().filter(|account| {
+            account.kind == c.info.kind
+                && account.signed_in == Some(true)
+                && c.info.options.account.as_deref().unwrap_or(&c.info.kind) != account.id
+        }) {
+            let label = format!("Continue with {}", account.name);
+            let wb = wb.clone();
+            actions = actions.child(button(&label, move || {
+                wb.agents.switch_account(&wb, account.clone())
+            }));
+        }
+    }
+    // Details: the agent's own words, as it said them.
+    let open_steps = a.open_steps;
+    let shown_key = format!("error:{key}");
+    let shown = {
+        let shown_key = shown_key.clone();
+        computed(move || open_steps.with(|o| o.contains(&shown_key)))
+    };
+    let details = row()
+        .gap(px(look::GAP_4))
+        .test_id("agent-error-details")
+        .role(AccessibilityRole::Button)
+        .label("Details".to_owned())
+        .child(
+            text(move || {
+                if shown.get() {
+                    "Hide details"
+                } else {
+                    "Details"
+                }
+            })
+            .text_size(move || px(look::small()))
+            .text_color(p.muted),
+        )
+        .child(dynamic(move || {
+            icon(
+                if shown.get() {
+                    "chevron.down"
+                } else {
+                    "chevron.right"
+                },
+                look::icon_small,
+                p.muted,
+            )
+        }))
+        .on_press(move || {
+            look::motion::smoothly();
+            open_steps.update(|o| {
+                if !o.remove(&shown_key) {
+                    o.insert(shown_key.clone());
+                }
+            })
+        });
+    view()
+        .gap(px(look::GAP_6))
+        .test_id("agent-error")
+        .child(widgets::small(chat::plain_error(agent, &said), p.err).test_id("agent-error-plain"))
+        .child(actions.child(details))
+        .child(when(
+            move || shown.get(),
+            move || {
+                detail_card()
+                    .fades_in()
+                    .child(widgets::small(said.clone(), p.muted).select_text())
+            },
+        ))
+        .into_element()
 }
 
 /// What a finished turn made, in one card (Juanjose, 2026-11-26; idea A):
