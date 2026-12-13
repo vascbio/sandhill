@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 对话界面检查：18 个问题，先修哪些</title>
+<style>
+  .p { margin-top: 28px; }
+  .p h3 { margin-bottom: 6px; }
+  .kind { display: inline-block; white-space: nowrap; flex: none; font-size: 13px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--gx-line-strong); color: var(--gx-muted); margin-left: 6px; vertical-align: 2px; }
+  .kind.bug { color: var(--gx-bad); border-color: var(--gx-bad); }
+  .kind.rule { color: var(--gx-warn); border-color: var(--gx-warn); }
+  .kind.plan { color: var(--gx-accent); border-color: var(--gx-accent); }
+  .where code, .p code { overflow-wrap: anywhere; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .pics { --gx-grid-min: 260px; }
+  .pics figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 8px; }
+  .mock { width: 320px; background: #262626; color: #e5e5e5; font: 13px/1.4 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; padding: 10px 12px; border-radius: 10px; border: 0.5px solid rgba(255,255,255,.14); }
+  .mock .w { color: #9b9b9b; font-size: 12px; margin-bottom: 6px; white-space: nowrap; }
+  .mock .s { white-space: nowrap; }
+  .mock .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #f5a623; margin-right: 8px; }
+  [data-gx-theme=light] .mock { background: #ececec; color: #262626; border-color: rgba(0,0,0,.14); }
+  [data-gx-theme=light] .mock .w { color: #6e6e6e; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">AI 对话 · 检查</span>
+    <h1>AI 对话界面检查：18 个问题，先修哪些</h1>
+    <p class="gx-lede">回答你的问题“现在的 AI 对话 UI 有什么问题没有”。大体是好的：2026-11-26 那份外观计划里的 A、B、C 三部分都做了。但有 4 个地方是坏的，7 个和你定下的规则不一致，6 个能用但粗糙，1 个旧计划里的东西没做。每个都配了截图、代码位置、怎么修、要多久。有 6 个问题请你选：5 个放在相关的问题下面，“先修哪些”在最后。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>4</b> 个错误</span>
+      <span class="gx-chip"><b>7</b> 个违反已定规则</span>
+      <span class="gx-chip"><b>6</b> 个粗糙</span>
+      <span class="gx-chip"><b>1</b> 个计划没做</span>
+      <span class="gx-chip">没改产品代码</span>
+    </div>
+  </header>
+
+  <h2>怎么查的</h2>
+  <ul>
+    <li>在我自己的工作副本里编了一个测试用的 Sandhill，用它自己的临时 HOME 打开，没碰 <code>~/.sandhill</code>、装好的 Sandhill 和它的 sandhilld，也没登录任何账号。</li>
+    <li>对话用的是 app 自己测试里用的“假 Codex”（不连网，按写好的剧本回答）。我在它的一个临时副本里加了几种情况：一个失败的回合、一个很长的回答、几种不同的步骤。这个副本没提交。</li>
+    <li>每个界面都看了浅色和深色，窗口宽 1650、1280 和 1100（最窄时右栏约 330 点，和笔记本差不多）。</li>
+    <li>屏幕当时是锁着的，所以截图是 app 自己把窗口画出来的（检查工具的 <code>shot-views</code>），不是从屏幕上截的。玻璃效果后面看不到桌面，所以侧栏是平的灰色；其他和真实窗口一样。</li>
+    <li>代码读了 <code>app/src/agents/</code> 全部和 daemon 里对应的部分，对照 <code>docs/decisions/agents.md</code>、<code>look.md</code>、两份计划和 CLAUDE.md 的 UI 规则。</li>
+  </ul>
+  <p>先说一个词：下面的“回合”指代理从收到你的一条消息，到回答完的这一次工作。</p>
+
+  <h2>已经做好的</h2>
+  <p>外观计划 <code>docs/design/look-refresh-plan.md</code> 开头还写着“什么都还没做”，这已经过时了。A（代理的工作讲成一个小故事）、B（输入框是安静的中心）、C（显示状态的历史列表）都在 2026-11-26 做完了（第 3 到 7 步）。只有第 1 步（指针过去才出现的按钮）做了又收回。B 里模型按钮上的“四个小条”在 2026-11-27 换成了“名字 + 级别文字”，窄的时候仍然用小条。下面几张图是现在能正常工作的样子：</p>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img src="img/g01-story.png" alt="步骤展开、卡片、回复下的按钮"><figcaption>步骤用白话写，一行一个，有时长；做完折成“Worked for 1.8s”；画了图、改了文件的回合最后有一张卡片和 Review。（回复里的“Plots pane”是假 Codex 剧本里的话，不是 Sandhill 的字。）</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="img/g02-history.png" alt="历史列表"><figcaption>History：搜索框、Waiting for you / Today 分组，每行有代理标志、文件和一个状态词，和 agents.md 一致。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="img/g04-models.png" alt="模型和级别弹窗"><figcaption>模型和级别弹窗：按你 11-27 选的样子做的，Astra 在 Sol 上面，名字写成 “Sol 6.2”。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="img/g03-dark-story.png" alt="深色下的对话"><figcaption>深色下的同一段对话。输入框下面那行额度（“5-hour: 69% left”）也在。</figcaption></figure></div>
+  </div>
+  <p>另外检查过、没问题的：AI 标签在别的标签后面时会显示等待的点；删除对话的问题按 Escape 会取消；引用的读文件会合成一行；改动的 +2 −1 是真实比较出来的。</p>
+
+  <h2>问题，按你最容易注意到的顺序</h2>
+  <p>标签的意思：<span class="kind bug">错误</span> 东西坏了；<span class="kind rule">违反已定规则</span> 和 <code>docs/decisions/</code> 或 CLAUDE.md 里你定下的不一致；<span class="kind plan">计划没做</span> 计划里有但没做；<span class="kind">粗糙</span> 能用，但可以更好。大小：“一行”到“一天”。</p>
+
+  <section class="p">
+    <h3>1. 长的步骤被右边切掉了<span class="kind bug">错误</span></h3>
+    <p>代理跑一条长命令时，步骤那一行不换行，也没有“…”，直接从右边出去了。比较短的那条还能把时长挤到下一行，长的连时长都看不到。而且“白话”其实就是整条命令（<code>Ran Rscript -e '…'</code>），并不白。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p01-step-cut.png" alt="跑着的步骤被切掉"><figcaption>最后一行 “Running Rscript -e …” 在右边被切掉。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p01b-step-cut-done.png" alt="做完的步骤也被切掉"><figcaption>做完以后也一样，4.1s 被挤到下一行，命令还是被切。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/view.rs:1376–1386</code>（<code>story_line</code> 里的文字没有允许缩小，所以不换行）；命令的说法在 <code>app/src/agents/chat/story.rs</code>。</p>
+    <p class="meta"><b>怎么修：</b>让文字换行（或一行加“…”）：几行，1 小时。再把长命令说成“Ran R code · 4.1s”，命令本身留在点开后的详情里：半天。</p>
+  </section>
+
+  <section class="p">
+    <h3>2. 深色模式里，批准卡、问题卡、步骤详情是黑洞<span class="kind rule">违反已定规则</span></h3>
+    <p>这些卡片用的是窗口最深的底色，在深色侧栏上像挖了一个黑洞。规则是所有卡片、弹窗用同一个浮层表面，深色时比面板亮一级（<code>#2C2C2C</code>）。Claude 的“信任这个文件夹”卡也用的同一个函数。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p02-dark-approval.png" alt="深色的批准卡"><figcaption>批准卡：比周围还黑。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p02b-dark-question.png" alt="深色的问题卡"><figcaption>问题卡：同样。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>规则：</b><code>docs/decisions/look.md</code> “Popups and dropdowns”（2026-11-26，同一个浮层表面），深色浮层亮一级（2026-12-08，Q960）。</p>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/view.rs:2967</code>（<code>popup()</code> 用的是 <code>palette().bg</code>）。</p>
+    <p class="meta"><b>怎么修：</b>改用 <code>look::float_surface()</code>：一个函数，1 小时，再看一遍三处用到它的地方。</p>
+  </section>
+
+  <section class="p">
+    <h3>3. 在等你回答时，顶上还写“Working for 7m 05s”，一直往上数<span class="kind">粗糙</span></h3>
+    <p>代理问你要不要批准、或者问你问题的时候，它其实停下来在等你。但那一行还写“Working”，而且一直数下去，看起来像代理在忙。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p03-waiting-light.png" alt="等待批准时写 Working"><figcaption>批准等着你，顶上写 “Working for 19s”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p03b-waiting-dark.png" alt="等你回答问题时写 Working"><figcaption>问题等了 7 分钟，还写 “Working for 7m 05s”。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/view.rs:1249–1254</code>（等待和工作用了同一个词）。</p>
+    <p class="meta"><b>怎么修：</b>一行。写成什么请看问题 Q1299。</p>
+  </section>
+
+  <gx-wide><div class="gx-options" style="--gx-option-min:360px">
+    <section data-question="Q1299" data-choice="Waiting for you · 7m"><span class="gx-ribbon">推荐</span><h3>“Waiting for you · 7m”</h3><div class="gx-frame"><div class="mock"><div class="w">Waiting for you · 7m ⌄</div><div class="s"><span class="dot"></span>Waiting for you</div></div></div></section>
+    <section data-question="Q1299" data-choice="时钟停住：Worked for 12s · waiting for you"><h3>时钟停住</h3><div class="gx-frame"><div class="mock"><div class="w">Worked for 12s · waiting for you ⌄</div><div class="s"><span class="dot"></span>Waiting for you</div></div></div></section>
+    <section data-question="Q1299" data-choice="不变"><h3>不变（今天）</h3><div class="gx-frame"><div class="mock"><div class="w">Working for 7m 05s ⌄</div><div class="s"><span class="dot"></span>Waiting for you</div></div></div></section>
+  </div></gx-wide>
+  <gx-question tag="Q1299" title="代理等你回答时，那一行写什么？（第 3 个）">
+    <p>现在写 “Working for 7m 05s”，像是代理在忙。</p>
+    <gx-choice value="Waiting for you · 7m" recommended>“Waiting for you · 7m”<small>说清在等你，也看得出等了多久。</small></gx-choice>
+    <gx-choice value="时钟停住：Worked for 12s · waiting for you">时钟停住：“Worked for 12s · waiting for you”<small>只数代理真正干活的时间。</small></gx-choice>
+    <gx-choice value="不变">不变</gx-choice>
+  </gx-question>
+
+  <section class="p">
+    <h3>4. 还没做第一步就被停下的回合：不写“Stopped after …”，History 里还写 Done<span class="kind bug">错误</span></h3>
+    <p>计划里说没做完的回合要说出来（“Stopped after 40s”）。但如果你在代理做第一步之前就按了停止，对话里只剩一个孤零零的时间，History 里这段对话还写着 “Done”（应该是 Stopped）。两个现象是同一个原因。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p04-stopped.png" alt="停下的回合只剩时间"><figcaption>按了停止，只剩 “09:57”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p04b-history-done.png" alt="History 写 Done"><figcaption>History 里同一段对话写 “Done”。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/chat.rs:569</code>（没有步骤的回合结束后不画那一行）；<code>app/src/agents/history.rs:155–166</code> 因此读不到 Stopped。</p>
+    <p class="meta"><b>怎么修：</b>停下或失败的回合即使没有步骤也加上那一行：几行加一个测试，1 到 2 小时。</p>
+  </section>
+
+  <section class="p">
+    <h3>5. 模式菜单不标出现在用的是哪个<span class="kind rule">违反已定规则</span></h3>
+    <p>打开 Default 那个按钮，五个模式全是一样的灰字，看不出现在是哪个；菜单和整个输入框一样宽，右边空一大块；“Mode” 这个组名是黑色的。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p05-mode.png" alt="浅色模式菜单"><figcaption>现在用的是 Default，但看不出来。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p05b-mode-dark.png" alt="深色模式菜单"><figcaption>深色也一样。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>规则：</b><code>look.md</code> “Popups and dropdowns”（2026-11-26）：选中的项浅灰底，文字色的勾；组名用小号灰色粗体。</p>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/view.rs:2861</code>（<code>mode_popup</code>）和 <code>app/src/welcome/widgets.rs:526</code>（<code>menu_item</code> 没有“选中”）。</p>
+    <p class="meta"><b>怎么修：</b>用 look 里带勾的菜单行，菜单按内容的宽度：1 小时。</p>
+  </section>
+
+  <section class="p">
+    <h3>6. 问题卡和批准卡的按钮不整齐<span class="kind">粗糙</span></h3>
+    <p>问题卡里 “Answer” 是大的深蓝按钮，旁边 “Skip” 是小的，高度和圆角都不一样。选项的小标题 “Chart” 在选项上面，选项的说明 “Counts” 在选项下面，看起来像是 “Other…” 的标签。选中的选项只深了一点点灰，没有勾。切到别的对话再回来，选过的会丢。批准卡的三个按钮紧贴在代码下面。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p06-question.png" alt="问题卡"><figcaption>已经选了 Bar，只看得出一点灰；Answer 和 Skip 大小不一。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p06b-approval.png" alt="批准卡"><figcaption>批准卡：三个一样的普通按钮，挤在代码下面。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/view.rs:1674–1836</code>（<code>ask_card</code>）。</p>
+    <p class="meta"><b>怎么修：</b>按钮同一大小、说明放进选项里、选中加勾、选择记住：半天。批准卡要不要有一个主按钮，请看 Q1300。</p>
+  </section>
+
+  <gx-question tag="Q1300" title="批准卡要不要一个深蓝的主按钮？（第 6 个）">
+    <p>现在 Allow once、For this chat、Deny 都是普通按钮。</p>
+    <gx-choice value="都保持普通按钮，只整理大小和间距" recommended>都保持普通按钮，只把大小和间距整理好<small>批准是要想一想的事，不用颜色推你点 Allow。</small></gx-choice>
+    <gx-choice value="Allow once 用深蓝主按钮">Allow once 用深蓝主按钮<small>点得更快，但更容易随手就批准。</small></gx-choice>
+  </gx-question>
+
+  <section class="p">
+    <h3>7. 深色模式里，输入框的提示字和真正打的字一样亮<span class="kind bug">错误</span></h3>
+    <p>“Search conversations”、问题卡的 “Other…” 这种提示字，浅色时是灰的，深色时变成和正文一样的白色，看起来像已经填了字。我重新用深色启动 app 也一样，不是切换外观时才出现。这个输入框是全 app 共用的，别的页面很可能也一样。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p07-placeholder-dark.png" alt="深色提示字"><figcaption>深色：提示字是白的。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p07b-placeholder-light.png" alt="浅色提示字"><figcaption>浅色：提示字是灰的（正确）。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>在哪里：</b><code>app/src/welcome/widgets.rs:436</code>（<code>field</code> 设了提示色，但深色下没有生效，要查 nsh 的输入框）。</p>
+    <p class="meta"><b>怎么修：</b>1 到 3 小时（先找出深色下提示色为什么没生效）。</p>
+  </section>
+
+  <section class="p">
+    <h3>8. 宽表格和长代码行在右边被切掉，看不出还有<span class="kind">粗糙</span></h3>
+    <p>回复里的表格比右栏宽时，右边几列直接看不见；窄窗口里 PC1 和 Flag 两整列都不见了。代码块的长行也在右边被切。可能可以横着滚，但我在锁屏下没法确认，界面上也没有任何提示。另外，表格的 Copy、Save as CSV…、Open in Data Explorer 在表格<em>上面</em>，agents.md（2026-11-16）写的是在表格下面。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p08-table-narrow.png" alt="窄窗口表格"><figcaption>1100 宽的窗口：只看得到 Sample 和 Reads 两列。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p08b-code-cut.png" alt="代码行被切"><figcaption>代码第二行 “design = ~ …” 在右边被切。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/edits.rs</code>（<code>table_actions</code>）和 nsh 画表格、代码块的部分（<code>app/src/agents/view.rs:1626</code> 接上去）。</p>
+    <p class="meta"><b>怎么修：</b>右边加渐隐或横向滚动条、按钮挪到下面：半天到一天（要碰 nsh 的表格）。</p>
+  </section>
+
+  <section class="p">
+    <h3>9. 代码块的 Copy 和 ⋯ 盖在代码字上<span class="kind">粗糙</span></h3>
+    <p>指针移到代码块上，右上角出现 Copy 和 ⋯，但它们下面没有底色，直接压在代码文字上（图里压在 “row.names” 上）。</p>
+    <figure class="gx-figure"><img src="img/p09-copy-overlap.png" alt="Copy 盖住代码"><figcaption>两个小图标和代码叠在一起。</figcaption></figure>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/view.rs:1626</code>（<code>with_reply_actions</code>，位置是 nsh 画的）。</p>
+    <p class="meta"><b>怎么修：</b>图标下面垫一块底色，或者代码右边留出位置：1 到 2 小时。</p>
+  </section>
+
+  <section class="p">
+    <h3>10. History 里，正打开的那条和指针指着的那条一模一样<span class="kind rule">违反已定规则</span></h3>
+    <p>图里 “Take your time” 是正打开的对话，“Install apeglm” 只是指针停在上面，两条是同一种灰。看不出哪条是开着的。</p>
+    <figure class="gx-figure"><img src="img/p10-history-rows.png" alt="两行一样的灰"><figcaption>开着的和指着的看起来一样。</figcaption></figure>
+    <p class="meta"><b>规则：</b><code>look.md</code>（2026-11-26，问题 7）：选中的行要像选中的标签一样凸起，用 <code>look::selected()</code>。</p>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/view.rs:400</code>。</p>
+    <p class="meta"><b>怎么修：</b>换成 <code>look::selected_when</code>：一行。</p>
+  </section>
+
+  <section class="p">
+    <h3>11. 跑着的步骤用自己画的灰色转圈；标题旁是不动的点<span class="kind">粗糙</span></h3>
+    <p>12-07 你定了全 app 只用一个转圈（忙碌色，所有转圈一起转，减少动态时停住）。AI 对话里跑着的步骤还是另外画的灰色圈，对话标题旁边是一个不动的蓝点。那次的决定列出的地方里没有 AI 对话，所以我没算它“违反规则”，但看起来不一致。</p>
+    <figure class="gx-figure"><img src="img/p11-spinner.png" alt="灰色转圈和不动的点"><figcaption>标题旁的蓝点不动；步骤前是灰色的圈。</figcaption></figure>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/view.rs:1360–1367</code>（自己的转圈）和 <code>view.rs:134</code>（不动的点）。</p>
+    <p class="meta"><b>怎么修：</b>换成 <code>look::motion::spinner</code>：两行。</p>
+  </section>
+
+  <section class="p">
+    <h3>12. 失败的回合：英文原样报错，没有“再试一次”<span class="kind">粗糙</span></h3>
+    <p>回合失败时，红字是代理原样的报错，里面有网址；没有再试一次的按钮；下面只剩一个时间。</p>
+    <figure class="gx-figure"><img src="img/p12-failed.png" alt="失败的回合"><figcaption>“stream disconnected before completion: error sending request for url (https://…)”。</figcaption></figure>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/view.rs:986–1003</code>（错误）和 <code>view.rs:936–981</code>（回复下面那行）。</p>
+    <p class="meta"><b>怎么修：</b>一句白话（“Codex 断线了，回合没做完。”），原文点开再看，加 Try again：半天。要不要加，请看 Q1301。</p>
+  </section>
+
+  <gx-question tag="Q1301" title="失败的回合要不要加“Try again”？（第 12 个）">
+    <gx-choice value="加：白话一句加 Try again（只放回输入框，不自动发送）" recommended>加：一句白话，加 Try again<small>Try again 只把上一条消息放回输入框，不会自己发出去；原来的英文报错点开能看。</small></gx-choice>
+    <gx-choice value="只把报错改成白话">不加按钮，只把报错改成白话</gx-choice>
+    <gx-choice value="不变">不变</gx-choice>
+  </gx-question>
+
+  <section class="p">
+    <h3>13. 删除对话时，没说会发生什么<span class="kind rule">违反已定规则</span></h3>
+    <p>⚙ 菜单里的 Remove… 只问 “Remove Look for outliers in the counts?”。实际上它会停下代理，并且<em>永久</em>删除这段对话存下的消息，没法恢复，但一句都没说。另外这个 ⚙ 菜单是横跨整个右栏的一大块，只有两项。（Escape 能取消，这点是对的。）</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p13-remove.png" alt="删除的问题"><figcaption>只有问题，没有“会发生什么”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p13b-actions.png" alt="很宽的菜单"><figcaption>两项的菜单横跨整个右栏。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>规则：</b>CLAUDE.md 的 UI 规则：删除前在那一行问 “Verb name?”，一行说会发生什么，Cancel 在红色按钮前面，Escape 是 Cancel。</p>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/view.rs:203–250</code>；删除做的事在 <code>crates/daemon/src/server.rs:1688</code>。</p>
+    <p class="meta"><b>怎么修：</b>加一行 “Stops Codex and deletes this conversation's messages. This can't be undone.”，菜单靠右变窄：1 小时。</p>
+  </section>
+
+  <section class="p">
+    <h3>14. 额度那一行：换到同一账号的另一段对话就不见了，重开 app 才回来<span class="kind bug">错误</span></h3>
+    <p>第一段对话里 Codex 报了额度，输入框下面显示 “5-hour: 69% left”。在同一次打开里换到另一段对话，这行就没了。关掉 app 再开，同一段对话又显示了（“checked 11m ago”）。看起来是代理报的额度没有马上存到账号上。假 Codex 没有真正登录的账号，所以我只有八成把握，要用真账号再看一次。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p14-allowance-gone.png" alt="额度行不见"><figcaption>同一次打开里的第二段对话：没有额度行。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p14b-allowance-back.png" alt="重开后额度行回来"><figcaption>重开 app 后同一段对话：额度行回来了。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/view.rs:1863</code>（<code>allowance_line</code> 读的账号列表，代理报告后没更新）。</p>
+    <p class="meta"><b>怎么修：</b>代理报告额度时顺便更新账号存下的值：1 到 2 小时。</p>
+  </section>
+
+  <section class="p">
+    <h3>15. 几处文字和已定的说法不一致<span class="kind rule">违反已定规则</span></h3>
+    <ul>
+      <li>“This agent is turned off. Choose an agent on Welcome → Agents.”（<code>app/src/agents/mod.rs:933</code>）；VoiceOver 读额度行时说 “Plan limits on Welcome → Agents → Usage”（<code>view.rs:1909</code>）。agents.md（2026-11-27）写的是 Settings → Agents。</li>
+      <li>Claude 一次问几个问题时，步骤写成 “Asked “Ask 3 questions””（<code>app/src/agents/chat/step_details.rs:339</code>）。</li>
+      <li>Claude 改 notebook 的批准写 “Claude Code wants to use edit_notebook”，History 写 “Asks to use edit_notebook”（<code>app/src/agents/chat.rs:1048</code>）。规则是“批准用一句话说代理想做什么”（2026-11-26）。</li>
+      <li>单元格下面写 “Claude changed this cell”，别的地方都叫 Claude Code；还剩一个旧说法 “Deleted by …”（<code>app/src/agents/cell_ai.rs:397</code>、<code>284</code>）。</li>
+    </ul>
+    <p class="meta"><b>为什么没有截图：</b>这些要么只在 Claude Code 登录后才出现，要么要先把代理关掉；我没有登录任何账号，是读代码发现的。</p>
+    <p class="meta"><b>怎么修：</b>每处一行，一共 1 小时。</p>
+  </section>
+
+  <section class="p">
+    <h3>16. @ 和 / 列表里的小问题<span class="kind rule">违反已定规则</span></h3>
+    <p>“/” 列表里写的是小写的 model、compact（agents.md 写的是 Model、Compact）。@ 列表的组名（Files、Variables、Plots）是黑色的，规则是小号灰色；文件没有图标；“Commands and skills…” 被挤到最下面，要往下滚才看得到，但看不出能滚。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p16-slash.png" alt="斜杠列表"><figcaption>“/” 列表：小写的 model、compact。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="img/p16b-at.png" alt="@ 列表"><figcaption>@ 列表：组名黑色；“Commands and skills…” 在下面看不到。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>规则：</b><code>look.md</code> 菜单组名（2026-11-26）；<code>agents.md</code> “/” 的说法（2026-11-16）。</p>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/view.rs:2900–2966</code>（<code>mentions_popup</code>、<code>heading</code>）。</p>
+    <p class="meta"><b>怎么修：</b>几行，1 小时。</p>
+  </section>
+
+  <section class="p">
+    <h3>17. 点开的步骤：时长写法不统一，还有内部用的字<span class="kind rule">违反已定规则</span></h3>
+    <p>点开 “Plotted the genes that change 1.8s”，里面写 “Python · 0.1 s”：多了一个空格，而且和外面那行不是同一个数（一个是整步，一个是 Python 里跑的时间），看了会糊涂。输出里是 “Run ID: … [plot 1]” 这种内部的字，而不是那张图。</p>
+    <figure class="gx-figure"><img src="img/p17-step-detail.png" alt="点开的步骤"><figcaption>“Python · 0.1 s” 和 “Run ID: …”。</figcaption></figure>
+    <p class="meta"><b>规则：</b><code>look.md</code>（2026-11-26）：时长只有一种写法，“0.4s”“41s”“1m 56s”。</p>
+    <p class="meta"><b>在哪里：</b><code>app/src/agents/chat/step_details.rs:482–516</code>。</p>
+    <p class="meta"><b>怎么修：</b>用统一的时长函数：一行。Run ID 换成图的缩略图：半天。</p>
+  </section>
+
+  <section class="p">
+    <h3>18. 两份计划的状态过时了；旧计划里有两样没做<span class="kind plan">计划没做</span></h3>
+    <ul>
+      <li><code>docs/design/look-refresh-plan.md</code> 开头写“什么都还没做”，其实第 3 到 7 步在 2026-11-26 都做了（上面“已经做好的”）。</li>
+      <li><code>docs/design/agents-v2-plan.md</code> 开头写“对话窗格等 draft 18 的草图”，其实早就做了。</li>
+      <li>这份旧计划（2026-10-12）里有、后来的决定也没有否掉、但没做的：代理做完或等你时，发一个 macOS 通知；把对话导出成 Markdown / HTML / JSON，以及 /report、/notebook、/savememory。（网页搜索开关、每条消息自动带上下文，后来的决定已经不要了，那些以决定为准。）</li>
+    </ul>
+    <figure class="gx-figure"><img src="img/p18-tab-dot.png" alt="AI 标签上的点"><figcaption>现在代理等你时，只有 AI 标签上这个橙色点（在别的标签后面时）。app 不在前面时就看不到。</figcaption></figure>
+    <p class="meta"><b>怎么做：</b>改两份计划的开头：10 分钟。通知和导出要先写计划（Q1302、Q1303）。</p>
+  </section>
+
+  <gx-question tag="Q1302" title="旧计划里没做的两样，要不要写计划？（第 18 个）">
+    <p>一是代理做完或等你时发 macOS 通知（Guide 数完、流程跑完已经会发通知）；二是导出对话。</p>
+    <gx-choice value="只写通知的计划" recommended>只写通知的计划<small>代理在后台等你批准时最容易被忘掉。</small></gx-choice>
+    <gx-choice value="两个都写计划">两个都写计划</gx-choice>
+    <gx-choice value="都不要">都不要</gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1303" title="要不要顺手把两份计划开头的过时状态改掉？（第 18 个）">
+    <gx-choice value="改" recommended>改<small>look-refresh 写清 3 到 7 步已做、第 1 步收回；agents-v2 写清已做和没做的。只改文档。</small></gx-choice>
+    <gx-choice value="不改">不改</gx-choice>
+  </gx-question>
+
+  <h2>先修哪些</h2>
+  <gx-question tag="Q1298" title="先修哪些？">
+    <p>1 到 7 是每天用都会碰到的。只要一两行的 10、11、15、16 可以顺手一起修。</p>
+    <gx-choice value="先修 1-7 加一两行的 10、11、15、16" recommended>先修 1–7，再顺手修 10、11、15、16<small>一批，大约 1 天。</small></gx-choice>
+    <gx-choice value="全部 1-17 一起修">1–17 全部一起修<small>大约 3 天；8 要碰 nsh 的表格。</small></gx-choice>
+    <gx-choice value="只修错误 1、4、7、14">只修坏掉的 1、4、7、14<small>大约半天。</small></gx-choice>
+    <gx-choice value="先修深色模式 2、7">先修深色模式的 2 和 7<small>大约半天。</small></gx-choice>
+  </gx-question>
+
+</gx-questions>
+</body>
+</html>
