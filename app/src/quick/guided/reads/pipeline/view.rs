@@ -256,8 +256,8 @@ fn wide_text(s: impl Into<String>) -> View {
     view().child(t(s).max_w(|| px(look::reading_measure())))
 }
 
-/// The working spinner in a line's mark slot (Juanjose, 2026-12-07: it
-/// replaced the still busy dot).
+/// The running mark in a line's mark slot (Juanjose, 2026-12-07: the
+/// spinner replaced the still busy dot; still since 2026-12-13, Q1292).
 pub(crate) fn busy_line(s: impl Into<String>) -> View {
     view()
         .flex_row()

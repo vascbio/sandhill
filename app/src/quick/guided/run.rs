@@ -1247,7 +1247,7 @@ impl Workbench {
         self.update_quick(|q| {
             q.busy = Some(words.into());
             q.error = None;
-            // The Report step runs (its spinner in the step list); the
+            // The Report step runs (its running mark in the step list); the
             // daemon writes it, so Stop can't reach it.
             q.work = Some(Work {
                 step: Some(GuidedStepId::Report),

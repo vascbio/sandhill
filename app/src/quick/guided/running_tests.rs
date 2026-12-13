@@ -1,8 +1,11 @@
 //! The Guide while a step runs (Juanjose, 2026-12-07, Q925–Q927,
-//! `docs/design/done/running-indicator-plan.md`): the footer's spinner, its time
-//! from 3 seconds and "last time", Stop asked in the row, Stopping… and
-//! Stopped after, the step list's "Running", and a counted phase's bar.
-//! Drawn without a window, from a made-up human bulk RNA-seq analysis.
+//! `docs/design/done/running-indicator-plan.md`; still since 2026-12-13,
+//! Q1292–Q1294, `docs/design/static-running-mark-plan.md`): the footer's
+//! running mark (test id `spinner`), its time from 1 second and "last
+//! time", Stop asked in the row, Stopping… and Stopped after, the step
+//! list's "Running", and a counted phase's bar; nothing loops, with or
+//! without Reduce Motion. Drawn without a window, from a made-up human
+//! bulk RNA-seq analysis.
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
@@ -76,9 +79,13 @@ static SERIAL: Mutex<()> = Mutex::new(());
 
 #[component]
 fn Footer() -> impl IntoElement {
-    let wb = Workbench::new("local".into());
     let make = CASE.lock().unwrap().take().expect("a case");
-    let q = make();
+    drawn(make())
+}
+
+/// The footer of `q`'s open step, and the step list's word for its run.
+fn drawn(q: Quick) -> View {
+    let wb = Workbench::new("local".into());
     let analysis = q.analysis.clone().unwrap();
     let open = q.step_open.unwrap();
     let step = analysis
@@ -136,14 +143,43 @@ fn a_running_step_shows_the_spinner_its_time_last_time_and_stop() {
     assert!(all.contains("rail Since("), "{all}");
 }
 
-/// The 3-second rule: a step just started shows no time yet.
+/// The 1-second rule (Q1294): a step just started shows its mark and no
+/// time yet; from 1 second the time counts.
 #[test]
-fn the_time_waits_three_seconds() {
-    let (app, _turn) = draw(|| changed_running(500));
+fn the_time_waits_one_second() {
+    let (app, _turn) = draw(|| changed_running(400));
     let all = texts(&app);
     assert!(all.contains("Finding changed genes…"), "{all}");
     assert!(!all.contains("so far"), "{all}");
     assert!(all.contains(" · last time 1m 52s"), "{all}");
+    assert!(has_id(&app, "spinner"), "{all}");
+    drop((app, _turn));
+    let (app, _turn) = draw(|| changed_running(2_500));
+    let all = texts(&app);
+    assert!(all.contains("s so far"), "{all}");
+}
+
+/// The footer is still (Q1292–Q1294): the running mark, nothing that
+/// loops, and the same words with Reduce Motion as without.
+#[test]
+fn the_running_footer_is_still_with_or_without_reduce_motion() {
+    let mut said = Vec::new();
+    for reduce_motion in [false, true] {
+        let (mut app, looped, _turn) =
+            crate::look::motion::tests::watched(|| drawn(changed_running(72_000)), reduce_motion);
+        app.wait_for_within("id:guided-footer", LIMIT).unwrap();
+        app.wait(Duration::from_millis(500)).unwrap();
+        let all = texts(&app);
+        assert!(all.contains(" · 1m 1"), "{all}");
+        assert!(has_id(&app, "spinner"), "{all}");
+        assert!(
+            !looped.load(std::sync::atomic::Ordering::SeqCst),
+            "a loop with Reduce Motion {reduce_motion}"
+        );
+        // The time may tick between the two: its digits aside.
+        said.push(all.replace(|c: char| c.is_ascii_digit(), "#"));
+    }
+    assert_eq!(said[0], said[1]);
 }
 
 #[test]

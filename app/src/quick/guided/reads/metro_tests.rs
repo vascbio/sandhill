@@ -118,62 +118,20 @@ fn a_map_of_another_commit_or_pipeline_is_not_drawn() {
 }
 
 #[test]
-fn a_dot_travels_from_the_stop_before_through_the_stations_passed() {
+fn a_line_runs_from_the_stop_before_through_the_stations_passed() {
     let run = MapRun::pipeline(&map(&[]), true).unwrap();
-    let star = run.stretches_into("star");
+    let line = run.lines[0].clone();
+    let star = run.stretches_on(&line, "star");
     assert_eq!(star.first().unwrap().start, "infer_strandedness");
     assert_eq!(star.last().unwrap().end, "star");
-    let trim = run.stretches_into("trimgalore");
+    let trim = run.stretches_on(&line, "trimgalore");
     assert_eq!(trim.first().unwrap().start, "fastqc_raw");
     assert!(trim.iter().any(|s| s.start == "umi_tools_extract"));
-    let strand = run.stretches_into("infer_strandedness");
+    let strand = run.stretches_on(&line, "infer_strandedness");
     assert_eq!(strand.first().unwrap().start, "trimgalore");
     assert!(strand.iter().any(|s| s.end == "ribodetector"));
     // The first stop has no stretch in.
-    assert!(run.stretches_into("fastq_in").is_empty());
-}
-
-#[test]
-fn a_dots_points_run_evenly_from_one_station_to_the_next() {
-    let run = MapRun::pipeline(&map(&[]), true).unwrap();
-    let (s, ..) = RNASEQ.fit(800.0);
-    let points = dot_points(&run, "star", Frame::at_scale(s), 48);
-    assert_eq!(points.len(), 48);
-    let at = |id: &str| {
-        let st = RNASEQ.stations.iter().find(|st| st.id == id).unwrap();
-        RNASEQ.at(Frame::at_scale(s), st.x, st.y)
-    };
-    let close = |a: (f32, f32), b: (f32, f32), within: f32| {
-        (a.0 - b.0).abs() <= within && (a.1 - b.1).abs() <= within
-    };
-    assert!(close(points[0], at("infer_strandedness"), 12.0));
-    assert!(close(points[47], at("star"), 12.0));
-    // Evenly: no step is more than twice another.
-    let steps: Vec<f32> = points
-        .windows(2)
-        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-        .collect();
-    let (least, most) = steps
-        .iter()
-        .fold((f32::MAX, 0.0f32), |(a, b), s| (a.min(*s), b.max(*s)));
-    assert!(most <= least * 2.0 + 0.5, "{least} to {most}");
-}
-
-#[test]
-fn a_trip_starts_where_the_clock_is_and_comes_back_to_it() {
-    let values: Vec<f32> = (0..11).map(|i| i as f32 * 10.0).collect();
-    for phase in [0.0, 0.25, 0.5, 0.93] {
-        let frames = motion::trip_frames(&values, phase);
-        let first = frames.first().unwrap();
-        let last = frames.last().unwrap();
-        assert_eq!(first.offset, Some(0.0));
-        assert!((first.value - phase * 100.0).abs() < 0.01, "{phase}");
-        assert_eq!(last.offset, Some(1.0));
-        assert!((last.value - first.value).abs() < 0.01 || phase == 0.0);
-        let offsets: Vec<f32> = frames.iter().map(|f| f.offset.unwrap()).collect();
-        assert!(offsets.windows(2).all(|w| w[0] <= w[1]), "{offsets:?}");
-    }
-    assert_eq!(motion::along(&[(0.0, 0.0), (10.0, 0.0)], 0.6), (6.0, 0.0));
+    assert!(run.stretches_on(&line, "fastq_in").is_empty());
 }
 
 #[test]
@@ -487,8 +445,6 @@ fn an_atac_run_draws_its_groups_line_beside_the_samples() {
     }
     assert!(run.stretches_on("samples", "merge_groups").is_empty());
     assert!(!run.stretches_on("samples", "picard_metrics").is_empty());
-    // A dot into a groups-only station travels on the groups' line.
-    assert_eq!(run.stretches_into("merge_groups")[0].line, "groups");
     // A run without merged groups draws the samples' line alone.
     let mut one = atac_map(&[]);
     one.more_lines.clear();
@@ -606,8 +562,6 @@ fn a_chip_run_draws_its_controls_line_as_far_as_macs3() {
         assert!(run.stretches_on("controls", id).is_empty(), "{id}");
         assert!(!run.stretches_on("samples", id).is_empty(), "{id}");
     }
-    // A dot into a station travels on the samples' line first.
-    assert_eq!(run.stretches_into("macs3")[0].line, "samples");
 }
 
 /// The CUT&RUN and CUT&Tag route as the daemon's table has it for the
@@ -756,4 +710,114 @@ fn a_cut_run_draws_its_controls_line_as_far_as_its_peak_finder() {
         (into.first().map(|s| s.start.as_str()), into.len()),
         (Some("correlation"), 2)
     );
+}
+
+// ---- A working station, still (Q1295) ------------------------------------------
+
+/// Whether the map drawn for `run` strokes a ring in the busy colour at 40%,
+/// 2 points wide, as the canvas's drawing ops say.
+fn rings_in_busy(run: MapRun) -> bool {
+    use std::sync::{Arc, Mutex};
+
+    use nsh_core::MountItem;
+    use nsh_core::canvas::{CanvasOp, Num, Paint};
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+
+    static RUN: Mutex<Option<MapRun>> = Mutex::new(None);
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    #[component]
+    fn Page() -> impl IntoElement {
+        let run = RUN.lock().unwrap().take().expect("a run");
+        view().w(px(1100.0)).child(section(run, None))
+    }
+
+    let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    *RUN.lock().unwrap() = Some(run);
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<Page>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1120.0), px(900.0));
+    let mut app = Headless::start(config).unwrap();
+    let busy = look::palette().busy.light.to_rgb();
+    let rgb = |c: u32| [(c >> 24) as u8, (c >> 16) as u8, (c >> 8) as u8];
+    let want = [
+        (busy.r * 255.0).round() as u8,
+        (busy.g * 255.0).round() as u8,
+        (busy.b * 255.0).round() as u8,
+    ];
+    let near = move |a: [u8; 3]| a.iter().zip(want).all(|(x, y)| x.abs_diff(y) <= 1);
+    let seen = Arc::new(Mutex::new((false, false)));
+    let record = seen.clone();
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Canvas { drawing, .. } = item {
+                let (mut colour, mut width) = (0u32, 0.0f32);
+                for op in &drawing.ops {
+                    match op {
+                        CanvasOp::StrokeStyle(Paint::Color(c)) => colour = c.0,
+                        CanvasOp::LineWidth(Num::Const(w)) => width = *w,
+                        CanvasOp::Stroke(_) => {
+                            let alpha = (colour & 0xff) as f32 / 255.0;
+                            let mut s = record.lock().unwrap();
+                            // The map was drawn; and a busy ring among it.
+                            s.0 = true;
+                            if near(rgb(colour)) && (alpha - 0.4).abs() < 0.01 && width == 2.0 {
+                                s.1 = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    });
+    app.wait_for_within("id:pipeline-map", std::time::Duration::from_secs(10))
+        .unwrap();
+    app.wait_until("the map drawn", std::time::Duration::from_secs(10), |_| {
+        seen.lock().unwrap().0
+    })
+    .unwrap();
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    seen.lock().unwrap().1
+}
+
+/// A working station has a still ring in the busy colour while the run
+/// works (Juanjose, 2026-12-13, Q1295, where a dot travelled in), none
+/// once it stopped, and nothing else is ringed in that colour.
+#[test]
+fn a_working_station_is_ringed_while_the_run_works() {
+    let states = [
+        ("star", State::Running, 5, 8),
+        ("salmon_quant", State::PartDone, 4, 8),
+    ];
+    assert!(rings_in_busy(
+        MapRun::pipeline(&map(&states), true).unwrap()
+    ));
+    assert!(!rings_in_busy(
+        MapRun::pipeline(&map(&states), false).unwrap()
+    ));
+    let done = [("star", State::Done, 8, 8)];
+    assert!(!rings_in_busy(MapRun::pipeline(&map(&done), true).unwrap()));
+}
+
+/// The run page's map is still (Q1295): nothing on it loops, and the
+/// legend's Running has its ring.
+#[test]
+fn the_map_of_a_working_run_is_still() {
+    let (mut app, looped, _turn) = crate::look::motion::tests::watched(
+        || {
+            let run =
+                MapRun::pipeline(&map(&[("star", State::Running, 5, 8)]), true).expect("drawn");
+            view().w(px(1090.0)).child(section(run, None))
+        },
+        false,
+    );
+    app.wait_for_within("id:pipeline-map", std::time::Duration::from_secs(10))
+        .unwrap();
+    app.wait_for_within("id:metro-legend-ring", std::time::Duration::from_secs(10))
+        .unwrap();
+    app.wait(std::time::Duration::from_millis(500)).unwrap();
+    assert!(!looped.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!app.screen().matches("id:metro-dot").unwrap());
 }

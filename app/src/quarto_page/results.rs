@@ -235,13 +235,6 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
                 || id().is_some_and(|id| waiting.with(|w| w.contains(&id)))
         })
     };
-    let tick = signal(0u64);
-    // A running chunk counts its seconds.
-    set_interval(std::time::Duration::from_secs(1), move || {
-        if running.get_untracked() {
-            tick.update(|t| *t += 1);
-        }
-    });
     let number = move || {
         chunks.with(|c| {
             c.iter()
@@ -269,16 +262,22 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
                 .unwrap_or_default()
         }
     };
+    // A running chunk counts its seconds on the one clock (Q1294); one
+    // that doesn't run reads no clock.
     let status = {
         let run = run.clone();
         move || {
-            tick.get();
-            crate::cells::status_text(run().as_ref())
+            let run = run();
+            crate::cells::status_text(run.as_ref(), crate::cells::run_clock(run.as_ref()))
         }
     };
-    let tone = status.clone();
-    // The working spinner before "running 12s" (Juanjose, 2026-12-07,
-    // `docs/design/done/running-indicator-plan.md`); not while it waits.
+    let tone = {
+        let run = run.clone();
+        move || crate::cells::status_text(run().as_ref(), 0)
+    };
+    // The running mark before "running 12s" (Juanjose, 2026-12-07 and
+    // 2026-12-13, `docs/design/static-running-mark-plan.md`); not while it
+    // waits.
     let spinning = {
         let run = run.clone();
         computed(move || run().as_ref().is_some_and(crate::cells::spins))

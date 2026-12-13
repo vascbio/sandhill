@@ -913,8 +913,8 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
     body
 }
 
-/// The mark of a footer whose work runs: the working spinner (Juanjose,
-/// 2026-12-07, Q925; it was the warning triangle, which stays for
+/// The mark of a footer whose work runs: the running mark (Juanjose,
+/// 2026-12-07, Q925, still since 2026-12-13, Q1292; it was the warning triangle, which stays for
 /// problems).
 pub(crate) const SPINNER: &str = "spinner";
 

@@ -1913,8 +1913,9 @@ fn marks_column(marks: (&'static str, &'static str), rows: usize, busy: bool) ->
 }
 
 /// The prompt line's right end (Juanjose, 2026-12-07, Q926): "running 48s"
-/// in the busy colour from 3 seconds into a run (`look::motion::time_since`;
-/// none for the Guide's runs, whose footer has it), then "took 1m 56s" in
+/// in the busy colour from 1 second into a run, counted on the one clock
+/// (Juanjose, 2026-12-13, Q1294; `look::motion::time_since`; none for the
+/// Guide's runs, whose footer has it), then "took 1m 56s" in
 /// grey, or "failed after 12s" in red, until something is typed. It shows
 /// minimized too, where the prompt line is all that is left.
 fn prompt_end(console: &Console) -> View {
@@ -2615,8 +2616,8 @@ mod tests {
         }
     }
 
-    /// The prompt's spinner and time follow the oldest run still going;
-    /// the Guide's runs turn the spinner but have no time (Q926).
+    /// The prompt's running mark and time follow the oldest run still
+    /// going; the Guide's runs show the mark but have no time (Q926).
     #[test]
     fn the_prompt_times_the_oldest_run_that_isnt_the_guides() {
         assert_eq!(Running::of(&[]), Running::Idle);
@@ -2675,7 +2676,7 @@ mod tests {
             let ended = run(None, 0, Some(took), Some(status));
             let words = crate::units::duration(took);
             let expected = match status {
-                "ok" => (took >= look::motion::TIME_AFTER_MS)
+                "ok" => (took >= look::motion::TOOK_AFTER_MS)
                     .then(|| (format!("took {words}"), false)),
                 _ => Some((format!("failed after {words}"), true)),
             };

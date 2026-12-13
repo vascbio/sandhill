@@ -503,7 +503,7 @@ pub fn icon_tick() -> f32 {
 pub fn icon_small() -> f32 {
     (ui_size() - 2.0).max(LEAST_TEXT)
 }
-/// The working spinner in the Console's prompt mark, where the busy dot
+/// The running mark in the Console's prompt mark, where the busy dot
 /// stood: the code size − 5 (9 at the default code size 14; Juanjose,
 /// 2026-12-07, Q926), never smaller than the dot it replaced.
 pub fn icon_prompt() -> f32 {
@@ -1566,7 +1566,7 @@ pub fn pill_tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -
 }
 
 /// [`pill_tab`] with something before and after its name (the Console
-/// tab's spinner and running time while the Terminal or Jobs is in
+/// tab's running mark and time while the Terminal or Jobs is in
 /// front).
 pub fn pill_tab_around(
     label: &str,

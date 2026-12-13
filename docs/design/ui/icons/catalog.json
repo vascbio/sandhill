@@ -965,6 +965,13 @@
         "i-cx"
       ]
     },
+    "step.running": {
+      "file": "system/step.running.svg",
+      "kind": "system",
+      "group": "agent",
+      "label": "Step running",
+      "v31": []
+    },
     "warning": {
       "file": "system/warning.svg",
       "kind": "system",

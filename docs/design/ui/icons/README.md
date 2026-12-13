@@ -1,6 +1,6 @@
 # Sandhill icons
 
-Sandhill's 186 shared interface, file, folder, language and integration icons
+Sandhill's 188 shared interface, file, folder, language and integration icons
 use [Gruvbox Material Icons](https://github.com/navernoedenis/gruvbox-material-icons),
 [Lucide](https://github.com/lucide-icons/lucide) and
 [Developer Icons](https://github.com/xandemon/developer-icons), selected by
@@ -44,6 +44,11 @@ of the bigWig file icon, drawn for Sandhill as a line in Lucide's stroke
 The Pipeline map tab (2026-12-09, `../../metro-map-plan.md`) takes the
 drawing `tab`'s mark, two metro lines with their stations, drawn for
 Sandhill in Lucide's stroke (`pipeline.map`).
+Running (2026-12-13, Q1292, `../../static-running-mark-plan.md`) is the
+circle of a done or failed step (`step.done`, `step.failed`) with its
+left half filled, drawn for Sandhill in Lucide's stroke
+(`step.running`): the still mark in the busy colour that stands where the
+working spinner turned.
 Sandhill's crane and macOS app icon remain separate in
 [`../brand/`](../brand/README.md). Code is in SF Mono and the interface in
 the system font (2026-11-18).
@@ -52,7 +57,7 @@ Open [`preview.html`](preview.html) for every current icon in light and dark the
 
 | Output folder | Purpose | Count |
 |---|---|---|
-| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 122 |
+| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 124 |
 | `bio/` | File types, including bioinformatics formats | 43 |
 | `folders/` | Project, data, results, figures, notebooks, QC, FASTQ, BAM, 10x output and other folders: one quiet folder, the emblem in its family's colour | 14 |
 | `agents/` | Claude Code, Codex and saved conversation history | 3 |

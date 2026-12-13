@@ -111,6 +111,7 @@
   "permissions": {"library": "lucide", "path": "icons/shield-check.svg"},
   "step.done": {"library": "lucide", "path": "icons/circle-check.svg"},
   "step.failed": {"library": "lucide", "path": "icons/circle-x.svg"},
+  "step.running": {"library": "sandhill", "path": "icons/step-running.svg", "note": "Running: the circle of step.done and step.failed with its left half filled, in the busy colour, never moving; in place of the working spinner (Juanjose, 2026-12-13, Q1292; docs/design/static-running-mark-plan.md)."},
   "warning": {"library": "lucide", "path": "icons/triangle-exclamation-point.svg"},
   "close": {"library": "lucide", "path": "icons/x.svg"},
   "chevron.down": {"library": "lucide", "path": "icons/chevron-down.svg"},

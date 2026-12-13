@@ -122,6 +122,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `permissions` | i-shield | `lucide/icons/shield-check.svg` |  |
 | `step.done` | i-ccheck | `lucide/icons/circle-check.svg` |  |
 | `step.failed` | i-cx | `lucide/icons/circle-x.svg` |  |
+| `step.running` |  | `sandhill/icons/step-running.svg` | Running: the circle of step.done and step.failed with its left half filled, in the busy colour, never moving; in place of the working spinner (Juanjose, 2026-12-13, Q1292; docs/design/static-running-mark-plan.md). |
 | `warning` |  | `lucide/icons/triangle-exclamation-point.svg` |  |
 | `close` | i-x | `lucide/icons/x.svg` |  |
 | `chevron.down` | i-chev | `lucide/icons/chevron-down.svg` |  |

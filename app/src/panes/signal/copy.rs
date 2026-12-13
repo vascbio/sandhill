@@ -708,6 +708,10 @@ async fn copy_files(
 pub fn review_card(wb: &Workbench, tab: &SignalTab) -> View {
     let (wb, tab) = (wb.clone(), tab.clone());
     let review = tab.inner().copy_review;
+    // When reading what to copy began, for its time from 3 seconds (Q1294).
+    let reading_since = look::motion::since_when(move || {
+        review.with(|r| r.as_ref().is_some_and(|r| r.listing.is_none()))
+    });
     // Over the whole Signal; only the card and its dimmed back take the
     // pointer, and nothing does while there is no review.
     view()
@@ -755,7 +759,11 @@ pub fn review_card(wb: &Workbench, tab: &SignalTab) -> View {
                             .items_center()
                             .gap(px(look::GAP_6))
                             .child(look::motion::spinner(look::icon_small))
-                            .child(text("Reading what to copy…").text_color(p.muted)),
+                            .child(text("Reading what to copy…").text_color(p.muted))
+                            .child(
+                                look::motion::wait_time_since(move || reading_since.get(), |t| t)
+                                    .text_color(p.muted),
+                            ),
                     );
                 }
                 Some(Err(err)) => {

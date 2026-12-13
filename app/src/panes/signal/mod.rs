@@ -15,7 +15,8 @@
 //! - Dragging, two fingers, a pinch, ⌘-scroll and − and + move and zoom;
 //!   ← and → move a third of a screen; ⌘F goes to the field.
 //! - What is drawn stays while new pieces come, stretched when zoomed;
-//!   the working spinner turns after a third of a second of waiting; with
+//!   the running mark shows after a third of a second of waiting, its
+//!   time from 3 seconds (Q1294); with
 //!   the server away the footer says so and places read before can still
 //!   be looked at.
 //! - Phase 2, "Step through the changed regions": the Changed regions
@@ -53,7 +54,7 @@ pub use ui::{tab, view_in_editor};
 
 /// What the Mac keeps of the tracks, at most (section 3).
 const KEPT_BYTES: usize = 64 * 1024 * 1024;
-/// The wait before the working spinner turns (section 3, "Slow").
+/// The wait before the running mark shows (section 3, "Slow").
 const SPINNER_AFTER: Duration = Duration::from_millis(333);
 /// A drag asks for what it shows once it rests this long, so a fast drag
 /// asks only for where it ends (section 3).
@@ -670,8 +671,8 @@ impl SignalTab {
                 tab.check_waiting(&rows_paths(&missing));
             });
         }
-        // The spinner turns if what is in view still waits after a third
-        // of a second.
+        // The running mark shows if what is in view still waits after a
+        // third of a second.
         let tab = self.clone();
         let in_view = place::pieces(w.start, w.end(), 0.0, detail, length);
         wb.task(async move {

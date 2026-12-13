@@ -332,9 +332,21 @@ fn bar(wb: &Workbench, tab: &SignalTab) -> View {
                 .on_press(move || zoom_in.zoom(0.5, 0.5)),
         )
         .child(dynamic(move || {
-            waiting
-                .get()
-                .then(|| look::motion::spinner(look::icon_small).test_id("signal-waiting"))
+            waiting.get().then(|| {
+                // How long it has waited, from 3 seconds (Q1294).
+                let since = crate::workbench::now_ms();
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_4))
+                    .test_id("signal-waiting")
+                    .child(look::motion::spinner(look::icon_small))
+                    .child(
+                        look::motion::wait_time_since(move || Some(since), |t| t)
+                            .text_size(move || px(look::small()))
+                            .text_color(palette().muted),
+                    )
+            })
         }))
         .child(view().flex_1())
         .child(
@@ -1340,6 +1352,11 @@ fn footer(wb: &Workbench, tab: &SignalTab) -> View {
     let host = wb.host.clone();
     let regions_wb = wb.clone();
     let saving = s.saving;
+    // When Save as Figure began, for its time from 3 seconds (Q1294).
+    let saving_since = look::motion::since_when(move || {
+        use crate::quick::guided::signal_figures::Saving;
+        saving.with(|s| matches!(s, Some(Saving::Waiting(_) | Saving::Drawing(_))))
+    });
     let left = dynamic(move || {
         // Save as Figure's drawing, or why it didn't draw.
         if let Some(state) = saving.get() {
@@ -1366,7 +1383,12 @@ fn footer(wb: &Workbench, tab: &SignalTab) -> View {
                         .text_color(p.muted)
                         .number_of_lines(1)
                         .select_text(),
-                ),
+                )
+                .children((!failed).then(|| {
+                    look::motion::wait_time_since(move || saving_since.get(), |t| t)
+                        .text_size(move || px(look::small()))
+                        .text_color(p.muted)
+                })),
             );
         }
         if away.get() {

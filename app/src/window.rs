@@ -1688,7 +1688,7 @@ fn console_frame(
                 })
                 .child(dynamic(move || {
                     let shown = picked.get() == tab;
-                    // The Console tab carries the spinner and the time while
+                    // The Console tab carries the running mark and the time while
                     // the Terminal or Jobs is in front (Juanjose, 2026-12-07,
                     // Q926 B); in front, the prompt has them.
                     let running = (tab == Tab::Console(ConsoleTab::Console) && !shown)

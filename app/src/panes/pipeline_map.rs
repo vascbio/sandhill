@@ -172,7 +172,8 @@ pub(crate) fn frame_in(
     Some(frame)
 }
 
-/// The run works now: its dots travel and its bar turns.
+/// The run works now: its working stations are ringed and its bar has the
+/// running mark.
 fn working(state: &PipelineRunState) -> bool {
     matches!(
         state.stage,
@@ -543,12 +544,10 @@ pub(crate) fn tab_body(tab: MapTab, state: StateOf, acts: MapActs) -> View {
         .child(rows)
 }
 
-/// The map in its area: drawn in the tab's frame, the dots and stations
-/// over it, the legend in its corner; a drag moves it, a pinch or
-/// ⌘-scroll zooms.
+/// The map in its area: drawn in the tab's frame, the stations over it,
+/// the legend in its corner; a drag moves it, a pinch or ⌘-scroll zooms.
 fn map_area(tab: MapTab, run_of: Rc<dyn Fn() -> Option<MapRun>>, acts: MapActs) -> View {
     let p = palette();
-    let window = nsh_core::element::desktop::current_window();
     let run = computed(move || run_of());
     let start = Rc::new(std::cell::Cell::new(None::<(f64, f64)>));
     let (grant, drag) = (start.clone(), start);
@@ -628,7 +627,6 @@ fn map_area(tab: MapTab, run_of: Rc<dyn Fn() -> Option<MapRun>>, acts: MapActs) 
                             .accessible(true)
                             .label(label),
                     )
-                    .child(dynamic(metro::dots(run.clone(), frame, window.clone())))
                     .child(stations::hit_layer(&run, frame, Some(&acts), Where::Tab)),
             )
         }))

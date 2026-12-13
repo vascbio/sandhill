@@ -326,6 +326,37 @@ mod tests {
         );
     }
 
+    /// The running mark (Juanjose, 2026-12-13, Q1292) is the circle of a
+    /// done or failed step with its left half filled, Sandhill's own
+    /// drawing, with the same line as theirs at every size.
+    #[test]
+    fn the_running_mark_is_a_steps_circle_half_filled() {
+        let running = super::markup("system/step.running.svg").unwrap();
+        let done = super::markup("system/step.done.svg").unwrap();
+        let circle = "<circle cx=\"12\" cy=\"12\" r=\"10\"";
+        assert!(
+            running.contains(circle) && done.contains(circle),
+            "{running}"
+        );
+        assert!(
+            running.contains("d=\"M12 2a10 10 0 0 0 0 20z\" fill=\"currentColor\" stroke=\"none\""),
+            "{running}"
+        );
+        let registry: serde_json::Value =
+            serde_json::from_str(&super::markup("registry.json").unwrap()).unwrap();
+        let icon = &registry["icons"]["step.running"];
+        assert_eq!(icon["paint"], "stroke", "{icon}");
+        assert_eq!(icon["source"]["library"], "sandhill", "{icon}");
+        for (size, line) in [(12.0, 1.0), (9.0, 1.0), (14.0, 1.5)] {
+            let width = |name: &str| {
+                let svg = super::lined_markup(name, size, line).unwrap();
+                let at = svg.find("stroke-width=\"").unwrap() + 14;
+                svg[at..at + 6].to_string()
+            };
+            assert_eq!(width("step.running"), width("step.done"), "{size}");
+        }
+    }
+
     /// Every control icon is drawn with one line, the same at every size:
     /// 1 point at the default 14 is 24/14 of Lucide's units, 1.5 points at
     /// 18 is 2; filled shapes keep their markup.

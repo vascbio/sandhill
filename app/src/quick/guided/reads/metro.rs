@@ -11,10 +11,10 @@
 //! - This run's line is green, faint ahead of the work and solid behind
 //!   it; other routes and the stations this run's settings skip are grey.
 //!   A station fills as its samples finish; a working station has a busy
-//!   outline and a dot travels into it (Q1092, as nsh views at 30 frames a
-//!   second, Q1154), still under Reduce Motion, gone while the window
-//!   isn't seen; failed is red with a ring and its name in red; reused is
-//!   a paler green.
+//!   outline and, while the run works, a still ring in the busy colour
+//!   around it (Juanjose, 2026-12-13, Q1295: the dot that travelled into
+//!   it is gone, `docs/design/static-running-mark-plan.md`); failed is red
+//!   with a ring and its name in red; reused is a paler green.
 //! - Names are placed failed first, then running, part done, done,
 //!   waiting; one that would cover one already placed is left out.
 //! - The legend line names the states the run has and the pipeline.
@@ -29,8 +29,6 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin};
-use nsh_core::element::desktop;
-use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     PipelineMap, PipelineStation, PipelineStationRoute as Route, PipelineStationState as State,
@@ -38,7 +36,7 @@ use sandhill_proto::{
 };
 use serde::Deserialize;
 
-use crate::look::{self, motion, palette};
+use crate::look::{self, palette};
 use crate::quick::view::small_button;
 use crate::welcome::widgets::Kind;
 
@@ -247,7 +245,7 @@ pub(crate) struct MapRun {
     pub caption: String,
     /// Steps with no place on the map, and their state.
     pub unplaced: Vec<(String, PipelineStepState)>,
-    /// The run is working now: dots travel.
+    /// The run is working now: its working stations are ringed.
     pub running: bool,
     pub test_id: &'static str,
 }
@@ -306,16 +304,6 @@ impl MapRun {
 
     fn state(&self, id: &str) -> State {
         self.look(id).map_or(State::NotInRun, |s| s.state)
-    }
-
-    /// The stretches of the run's first line into `id` that reach it, else
-    /// another of its lines' (a station only the groups' line stops at).
-    pub(crate) fn stretches_into(&self, id: &str) -> Vec<&'static Stretch> {
-        self.lines
-            .iter()
-            .map(|line| self.stretches_on(line, id))
-            .find(|chain| !chain.is_empty())
-            .unwrap_or_default()
     }
 
     /// The stretches of `line` into `id` from the stop before it, through
@@ -413,88 +401,6 @@ impl Frame {
 
 /// The margin around a map in its box, in points.
 pub(crate) const MAP_PAD: f64 = PAD;
-
-/// A path's points in map units, its curves in short straight steps.
-fn flatten(d: &str) -> Vec<(f64, f64)> {
-    let toks: Vec<&str> = d
-        .split([' ', ','])
-        .filter(|t| !t.is_empty())
-        .flat_map(|t| {
-            if t.starts_with(['M', 'L', 'Q']) && t.len() > 1 {
-                vec![&t[..1], &t[1..]]
-            } else {
-                vec![t]
-            }
-        })
-        .collect();
-    let num = |i: usize| {
-        toks.get(i)
-            .and_then(|t| t.parse::<f64>().ok())
-            .unwrap_or(0.0)
-    };
-    let (mut pts, mut i, mut cur) = (Vec::new(), 0, (0.0, 0.0));
-    while i < toks.len() {
-        match toks[i] {
-            "M" | "L" => {
-                cur = (num(i + 1), num(i + 2));
-                pts.push(cur);
-                i += 3;
-            }
-            "Q" => {
-                let (c, e) = ((num(i + 1), num(i + 2)), (num(i + 3), num(i + 4)));
-                for k in 1..=8 {
-                    let t = f64::from(k) / 8.0;
-                    let u = 1.0 - t;
-                    pts.push((
-                        u * u * cur.0 + 2.0 * u * t * c.0 + t * t * e.0,
-                        u * u * cur.1 + 2.0 * u * t * c.1 + t * t * e.1,
-                    ));
-                }
-                cur = e;
-                i += 5;
-            }
-            _ => i += 1,
-        }
-    }
-    pts
-}
-
-/// The stretch into a working station as `n` points spread evenly along it,
-/// in the map's points.
-fn dot_points(run: &MapRun, id: &str, frame: Frame, n: usize) -> Vec<(f32, f32)> {
-    let mut pts: Vec<(f64, f64)> = Vec::new();
-    for st in run.stretches_into(id) {
-        for q in flatten(&st.d) {
-            if pts.last() != Some(&q) {
-                pts.push(q);
-            }
-        }
-    }
-    if pts.len() < 2 {
-        return Vec::new();
-    }
-    let mut length = vec![0.0f64];
-    for w in pts.windows(2) {
-        let l = length.last().copied().unwrap_or(0.0);
-        length.push(l + (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1));
-    }
-    let total = length.last().copied().unwrap_or(1.0).max(1e-6);
-    let mut at = 0;
-    (0..n)
-        .map(|k| {
-            let want = total * k as f64 / (n - 1) as f64;
-            while at + 2 < length.len() && length[at + 1] < want {
-                at += 1;
-            }
-            let f = ((want - length[at]) / (length[at + 1] - length[at]).max(1e-9)).clamp(0.0, 1.0);
-            run.data.at(
-                frame,
-                pts[at].0 + (pts[at + 1].0 - pts[at].0) * f,
-                pts[at].1 + (pts[at + 1].1 - pts[at].1) * f,
-            )
-        })
-        .collect()
-}
 
 // ---- Drawing --------------------------------------------------------------------
 
@@ -680,7 +586,15 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
             .stroke_color(stroke)
             .line_width(width_)
             .stroke();
-        if state == State::Failed {
+        // A ring 3 points out: red around a failed station, and in the busy
+        // colour around one working now while the run works (Q1295), the
+        // still sign of work where a dot travelled in.
+        let ring = match state {
+            State::Failed => Some(err),
+            State::Running if run.running => Some(busy),
+            _ => None,
+        };
+        if let Some(colour) = ring {
             let ring = bounds(
                 point(px(cx - w / 2.0 - 3.0), px(cy - h / 2.0 - 3.0)),
                 size(px(w + 6.0), px(h + 6.0)),
@@ -688,7 +602,7 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
             paint = paint
                 .begin_path()
                 .round_rect(ring, px(w.min(h) / 2.0 + 3.0))
-                .stroke_color(err.alpha(0.4))
+                .stroke_color(colour.alpha(0.4))
                 .line_width(2.0)
                 .stroke();
         }
@@ -870,15 +784,31 @@ pub(crate) fn legend_mark(state: State) -> View {
     match state {
         State::Done => base.bg(p.ok).border_color(p.ok),
         State::Reused => base.bg(p.ok).opacity(0.5).border_color(p.ok),
-        State::Running => base.border_color(p.busy).child(
-            view()
-                .absolute()
-                .bottom(px(0.0))
-                .left(px(0.0))
-                .w_full()
-                .h(px(5.0))
-                .bg(p.ok),
-        ),
+        State::Running => base
+            .border_color(p.busy)
+            .child(
+                view()
+                    .absolute()
+                    .bottom(px(0.0))
+                    .left(px(0.0))
+                    .w_full()
+                    .h(px(5.0))
+                    .bg(p.ok),
+            )
+            // The still ring around a working station (Q1295), 3 points out.
+            .child(
+                view()
+                    .absolute()
+                    .top(px(-4.0))
+                    .left(px(-4.0))
+                    .right(px(-4.0))
+                    .bottom(px(-4.0))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(p.busy)
+                    .opacity(0.4)
+                    .test_id("metro-legend-ring"),
+            ),
         State::Failed => base.bg(p.err).border_color(p.err),
         State::Waiting | State::PartDone => base.border_color(p.muted),
         State::NotInRun => base.border_color(p.muted).opacity(0.4),
@@ -940,7 +870,7 @@ pub(crate) fn legend_list() -> View {
         (
             State::Running,
             "Running",
-            "the fill is the share of samples done; a dot travels in",
+            "the fill is the share of samples done; a ring around it",
         ),
         (
             State::Reused,
@@ -977,35 +907,6 @@ pub(crate) fn legend_list() -> View {
         );
     }
     list
-}
-
-/// The dots: one into each working station, while the run works and the
-/// window is seen (shown, not minimized, the app not out of sight).
-pub(crate) fn dots(
-    run: MapRun,
-    frame: Frame,
-    window: desktop::WindowRef,
-) -> impl Fn() -> Option<View> {
-    move || {
-        let seen = nsh_core::element::lifecycle() != Lifecycle::Background
-            && window.state().is_none_or(|w| w.visible);
-        if !seen || !run.running {
-            return None;
-        }
-        let mut layer = view()
-            .absolute()
-            .top(px(0.0))
-            .left(px(0.0))
-            .size_full()
-            .pointer_events(PointerEvents::None);
-        for st in run.stations.iter().filter(|st| st.state == State::Running) {
-            let points = dot_points(&run, &st.id, frame, 48);
-            if points.len() >= 2 {
-                layer = layer.child(motion::travelling_dot(&points));
-            }
-        }
-        Some(layer)
-    }
 }
 
 /// What VoiceOver reads for the map: its working and failed stations.
@@ -1056,7 +957,6 @@ pub(crate) fn section(run: MapRun, acts: Option<MapActs>) -> View {
                 .number_of_lines(1),
         );
     let room = signal(ROOM.with(Cell::get));
-    let window = desktop::current_window();
     let shown = run.clone();
     let body = dynamic(move || {
         if folded.get() {
@@ -1109,7 +1009,6 @@ pub(crate) fn section(run: MapRun, acts: Option<MapActs>) -> View {
                             .accessible(true)
                             .label(label),
                     )
-                    .child(dynamic(dots(run.clone(), frame, window.clone())))
                     .child(stations::hit_layer(
                         &run,
                         frame,

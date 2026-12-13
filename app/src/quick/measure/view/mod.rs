@@ -1238,6 +1238,10 @@ fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let p = gp();
     let change = ui;
     let r_ready = d.r_ready;
+    // When working the result out again began, for its time from 3
+    // seconds (Q1294); typing isn't working.
+    let working_since =
+        look::motion::since_when(move || ui.live.with(|l| l.behind()) && !ui.typing() && r_ready);
     let head = column()
         .gap(px(look::GAP_4))
         .child(title("Compare groups"))
@@ -1269,14 +1273,20 @@ fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                         )
                     }
                 });
-                col = col.child(busy_line(format!(
-                    "{at} is being changed: the result is worked out again half a second after you stop typing."
-                )));
+                col = col.child(busy_line(
+                    format!(
+                        "{at} is being changed: the result is worked out again half a second after you stop typing."
+                    ),
+                    None,
+                ));
             } else if behind && !r_ready {
                 // Q1071: without R the result waits, and says so.
                 col = col.child(check("Out of date: run it again.", true));
             } else if behind {
-                col = col.child(busy_line("Working the result out again…".to_string()));
+                col = col.child(busy_line(
+                    "Working the result out again…".to_string(),
+                    Some(working_since),
+                ));
             }
             Some(
                 col.child(
@@ -1342,8 +1352,9 @@ fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     beside_notes(d.beside, head, results, notes_view)
 }
 
-/// A line with the working spinner.
-fn busy_line(s: String) -> View {
+/// A line with the running mark, and how long the work has gone on from
+/// 3 seconds when it began at `since` (Q1294).
+fn busy_line(s: String, since: Option<Signal<Option<i64>>>) -> View {
     let p = gp();
     view()
         .flex_row()
@@ -1351,6 +1362,9 @@ fn busy_line(s: String) -> View {
         .gap(px(look::GAP_6))
         .child(look::motion::spinner(look::icon_small))
         .child(t(s).text_color(p.muted))
+        .children(since.map(|since| {
+            look::motion::wait_time_since(move || since.get(), |t| t).text_color(p.muted)
+        }))
 }
 
 /// Opens Change… on the card's choices.

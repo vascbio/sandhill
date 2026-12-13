@@ -10,7 +10,7 @@ use crate::look::{self, palette};
 use crate::notebook::{self, CellKind, Shown};
 use crate::panes::files::names::NewKind;
 use crate::units::duration;
-use crate::workbench::{Picture, RunView, Session, Workbench, now_ms};
+use crate::workbench::{Picture, RunView, Session, Workbench};
 
 pub fn editor_pane(wb: &Workbench) -> View {
     let wb2 = wb.clone();
@@ -135,41 +135,13 @@ pub fn editor_pane(wb: &Workbench) -> View {
         )
 }
 
-/// Where the "Opening…" bar is `at` (0..1) along its loop, as (its left
-/// edge, its width) in shares of the pane: a third of the pane sliding
-/// across, or with Reduce Motion (`moving` false) a still line across the
-/// whole top (Juanjose, 2026-12-07, the motion rule of 2026-11-26).
-pub(crate) fn opening_bar(at: f32, moving: bool) -> (f32, f32) {
-    if moving {
-        (at * 1.3 - 0.3, 0.3)
-    } else {
-        (0.0, 1.0)
-    }
-}
-
-/// While a document opens: a thin bar moving along the pane's top and
-/// "Opening…"; the pointer never changes (Juanjose, 2026-11-11). With
-/// Reduce Motion the bar stands still ([`opening_bar`]).
-fn opening(wb: &Workbench) -> View {
+/// While a document opens: a thin still line across the pane's top and
+/// "Opening…"; the pointer never changes (Juanjose, 2026-11-11). The line
+/// slid along the top until 2026-12-13, when nothing in Sandhill loops any
+/// more (Q1292–Q1295, `docs/design/static-running-mark-plan.md`); it
+/// stands as Reduce Motion drew it.
+fn opening(_wb: &Workbench) -> View {
     let p = palette();
-    let at = signal(0.0_f32);
-    let moving = look::motion::moves();
-    let (nb, open, err) = (wb.notebook, wb.open_file, wb.doc_error);
-    if moving {
-        spawn(async move {
-            // At most a minute; it stops once the document shows or fails.
-            for step in 0..1200_u32 {
-                timer(std::time::Duration::from_millis(50)).await;
-                if nb.with_untracked(Option::is_some)
-                    || open.with_untracked(Option::is_none)
-                    || err.with_untracked(Option::is_some)
-                {
-                    break;
-                }
-                at.set((step % 40) as f32 / 40.0);
-            }
-        });
-    }
     view()
         .flex_1()
         .child(
@@ -178,18 +150,8 @@ fn opening(wb: &Workbench) -> View {
                 .mt(move || px(look::side_bar()))
                 .h(px(2.0))
                 .w_full()
-                .relative()
-                .overflow_hidden()
-                .test_id("opening-bar")
-                .child(
-                    view()
-                        .absolute()
-                        .top(px(0.0))
-                        .h(px(2.0))
-                        .w(relative(opening_bar(0.0, moving).1))
-                        .left(move || relative(opening_bar(at.get(), moving).0))
-                        .bg(p.accent),
-                ),
+                .bg(p.accent)
+                .test_id("opening-bar"),
         )
         .child(empty("Opening…", p.faint))
 }
@@ -632,26 +594,18 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
     let id = cell.id.clone();
     let (ran_id, busy_id) = (id.clone(), id.clone());
     let saved_count = cell.execution_count;
-    let tick = signal(0u64);
-    // Running cells count their seconds. A cell that isn't running draws
-    // nothing again: every cell ticked each second, running or not, and
-    // each tick copied the cell's whole run, its outputs included
+    // A running cell counts its seconds on the one clock (Q1294); a cell
+    // that isn't running reads no clock and draws nothing again: every
+    // cell ticked each second, running or not, and each tick copied the
+    // cell's whole run, its outputs included
     // (`docs/design/performance-plan.md`, phase 3).
-    let ticking = id.clone();
-    set_interval(std::time::Duration::from_secs(1), move || {
-        if runs.with_untracked(|r| r.get(&ticking).is_some_and(|r| !r.finished)) {
-            tick.update(|t| *t += 1);
-        }
-    });
     let id2 = id.clone();
-    let status = move || {
-        tick.get();
-        runs.with(|r| status_text(r.get(&id2)))
-    };
+    let status = move || runs.with(|r| status_text(r.get(&id2), run_clock(r.get(&id2))));
     let id3 = id.clone();
     let id4 = id.clone();
-    // The working spinner before "running 12s" (Juanjose, 2026-12-07,
-    // `docs/design/done/running-indicator-plan.md`); not while it waits.
+    // The running mark before "running 12s" (Juanjose, 2026-12-07 and
+    // 2026-12-13, `docs/design/static-running-mark-plan.md`); not while
+    // it waits.
     let spinning = computed(move || runs.with(|r| r.get(&id4).is_some_and(spins)));
     view()
         .flex_row()
@@ -688,7 +642,7 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
             text(move || status().0)
                 .font_family(look::mono_family)
                 .text_size(move || px(look::caption()))
-                .text_color(move || match runs.with(|r| status_text(r.get(&id3))).1 {
+                .text_color(move || match runs.with(|r| status_text(r.get(&id3), 0)).1 {
                     Tone::Busy => p.busy,
                     Tone::Err => p.err,
                     Tone::Faint => p.faint,
@@ -702,10 +656,21 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
         ))
 }
 
-/// Whether a run's working spinner turns: it started and hasn't ended
-/// (waiting has none; it stops when the run ends or fails).
+/// Whether a run shows the running mark: it started and hasn't ended
+/// (waiting has none; it goes when the run ends or fails).
 pub(crate) fn spins(run: &RunView) -> bool {
     run.started_ms.is_some() && !run.finished
+}
+
+/// The time a run's words count to: the one clock's while it runs
+/// (`look::motion::second`, which draws them again at each tick), else
+/// none, so a run that doesn't run reads no clock.
+pub(crate) fn run_clock(run: Option<&RunView>) -> i64 {
+    if run.is_some_and(spins) {
+        look::motion::second()
+    } else {
+        0
+    }
 }
 
 pub(crate) enum Tone {
@@ -715,14 +680,19 @@ pub(crate) enum Tone {
 }
 
 /// How a run went, in words, and their tone (a Quarto page's run line too).
-pub(crate) fn status_text(run: Option<&RunView>) -> (String, Tone) {
+/// What a run's line says at `now_ms` on the one clock: "waiting",
+/// "running 12s" from 1 second (`look::motion::running_time`), how long it
+/// took, or "failed after 12s".
+pub(crate) fn status_text(run: Option<&RunView>, now_ms: i64) -> (String, Tone) {
     let Some(run) = run else {
         return (String::new(), Tone::Faint);
     };
     match (run.started_ms, run.finished) {
         (None, false) => ("waiting".into(), Tone::Faint),
         (Some(start), false) => (
-            format!("running {}", duration(now_ms() - start)),
+            look::motion::running_time(now_ms - start)
+                .map(|t| format!("running {t}"))
+                .unwrap_or_default(),
             Tone::Busy,
         ),
         (start, true) => {
@@ -1219,26 +1189,11 @@ mod plot_tests {
 
 #[cfg(test)]
 mod running_tests {
-    use super::opening_bar;
-
-    /// With Reduce Motion the "Opening…" bar is a still line across the
-    /// pane's top wherever its loop would be; otherwise a third slides
-    /// across from off the left to off the right.
+    /// The running mark shows only while a cell runs, not while it waits,
+    /// and goes when the run ends or fails: the same rule as its words,
+    /// which say the time from 1 second (Q1294).
     #[test]
-    fn the_opening_bar_stands_still_with_reduce_motion() {
-        for at in [0.0, 0.25, 0.5, 0.975] {
-            assert_eq!(opening_bar(at, false), (0.0, 1.0));
-        }
-        assert_eq!(opening_bar(0.0, true), (-0.3, 0.3));
-        let (left, width) = opening_bar(1.0, true);
-        assert!((left - 1.0).abs() < 1e-6 && width == 0.3);
-        assert!(opening_bar(0.5, true).0 > opening_bar(0.25, true).0);
-    }
-
-    /// The spinner turns only while a cell runs, not while it waits, and
-    /// stops when the run ends or fails: the same rule as its words.
-    #[test]
-    fn a_cell_spins_only_while_it_runs() {
+    fn a_cell_shows_the_running_mark_only_while_it_runs() {
         use super::spins;
         use crate::workbench::RunView;
         let waiting = RunView::default();
@@ -1248,10 +1203,9 @@ mod running_tests {
             ..RunView::default()
         };
         assert!(spins(&running));
-        assert_eq!(
-            super::status_text(Some(&running)).0.split(' ').next(),
-            Some("running")
-        );
+        assert_eq!(super::status_text(Some(&running), 1_500).0, "");
+        assert_eq!(super::status_text(Some(&running), 2_000).0, "running 1.0s");
+        assert_eq!(super::status_text(Some(&running), 13_000).0, "running 12s");
         let failed = RunView {
             started_ms: Some(1_000),
             finished: true,
@@ -1260,6 +1214,8 @@ mod running_tests {
             ..RunView::default()
         };
         assert!(!spins(&failed));
-        assert_eq!(super::status_text(Some(&failed)).0, "failed after 12s");
+        assert_eq!(super::status_text(Some(&failed), 0).0, "failed after 12s");
+        assert_eq!(super::run_clock(Some(&failed)), 0);
+        assert_eq!(super::run_clock(None), 0);
     }
 }

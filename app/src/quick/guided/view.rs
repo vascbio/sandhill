@@ -1388,7 +1388,7 @@ fn own_running(s: &Shown) -> Option<GuidedStepId> {
 }
 
 /// A step's line: its mark, number and name, then what it found or is for.
-/// While it runs, the working spinner is its mark, and the Guide's own run
+/// While it runs, the running mark is its mark, and the Guide's own run
 /// says "Running · 1m 12s" (Juanjose, 2026-12-07, Q925 A).
 fn step_row(
     s: &Shown,
@@ -3044,9 +3044,9 @@ pub(crate) fn preview(s: &Shown, id: GuidedStepId) -> View {
 
 // ---- The footer --------------------------------------------------------------
 
-/// What a running footer shows beside the working spinner (Juanjose,
-/// 2026-12-07, Q925 C): its line, the time so far from `since` (after 3
-/// seconds), the step's "last time", Stop, and a counted phase's bar.
+/// What a running footer shows beside the running mark (Juanjose,
+/// 2026-12-07, Q925 C; still since 2026-12-13, Q1292–Q1294): its line,
+/// the time so far from `since` (from 1 second), the step's "last time", Stop, and a counted phase's bar.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FooterRunning {
     pub since: Option<i64>,
@@ -3317,9 +3317,9 @@ fn footer_frame() -> View {
 pub const GUIDE_PHASE_BAR: f32 = 160.0;
 
 /// The footer while the Guide works (Juanjose, 2026-12-07, Q925 C and
-/// Q927): the working spinner, its line ("Finding changed genes…", or a
-/// counted phase's name, its bar and "9 of 14"), " · 1m 12s so far" from 3
-/// seconds, " · last time 1m 52s" in grey for a step that ran before, and
+/// Q927; still since 2026-12-13, Q1292–Q1294): the running mark, its line
+/// ("Finding changed genes…", or a counted phase's name, its bar and "9 of
+/// 14"), " · 1m 12s so far" from 1 second, " · last time 1m 52s" in grey for a step that ran before, and
 /// Stop for a step's run. Nothing else is offered meanwhile.
 fn running_footer(wb: &Workbench, line: String, running: FooterRunning) -> View {
     let p = gp();

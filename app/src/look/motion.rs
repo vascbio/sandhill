@@ -3,10 +3,13 @@
 //! The picked tab's pill slides to the new tab; Sandhill's menus and
 //! popups open with a short fade and a slight grow; cards fade and rise;
 //! notices slide up; the agent's steps fold and unfold smoothly. Numbers
-//! don't count up, nothing loops but a working spinner and the metro map's
-//! travelling dot (Juanjose, 2026-12-09, Q1092), menus the Mac
-//! draws itself are left alone, and with the Mac's Reduce Motion on
-//! everything lands where it ends at once.
+//! don't count up, nothing loops (Juanjose, 2026-12-13, Q1292–Q1295: the
+//! working spinner and the metro map's travelling dot stand still now,
+//! `docs/design/static-running-mark-plan.md`), menus the Mac draws itself
+//! are left alone, and with the Mac's Reduce Motion on everything lands
+//! where it ends at once. What runs shows the still running mark and its
+//! time, counted on one clock that ticks once a second ([`spinner`],
+//! [`time_since`]).
 //!
 //! A failsafe (2026-11-26): whatever becomes of its animation, a view that
 //! opens faded, small or offset is fully shown, at full size and in place
@@ -16,11 +19,11 @@
 //! what a layout change brings in is not used, since only display frames
 //! finish it and nothing can.
 
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::cell::Cell;
+use std::time::Duration;
 
 use nsh_core::animation::{Easing, KeyframeTiming, MotionChannel, MotionSpec};
-use nsh_core::element::{ImageSrc, Motion, Spring, motion, reduce_motion, set_timeout, svg};
+use nsh_core::element::{Motion, Spring, create_root, motion, reduce_motion, set_timeout};
 use nsh_core::prelude::*;
 use nsh_core::{LayoutAnimation, LayoutCurve, LayoutTransition};
 
@@ -134,265 +137,205 @@ fn timing(ms: f32) -> KeyframeTiming {
     KeyframeTiming::new(ms).easing(Easing::EaseOut)
 }
 
-// ---- The working spinner ------------------------------------------------------
+// ---- The running mark and its time ----------------------------------------------
 
-/// The working spinner turns once in this long, at an even speed
-/// (Juanjose, 2026-12-07, Q925–Q927, `docs/design/done/running-indicator-plan.md`).
-pub const TURN_MS: u128 = 1000;
-/// A running time beside a spinner shows after this long while things
-/// move, so the many commands that finish in under a second say nothing;
-/// with Reduce Motion it shows from the first second.
-pub const TIME_AFTER_MS: i64 = 3000;
-/// The share of the ring drawn in the full busy colour; the rest is its
-/// track.
-pub const ARC_SHARE: f32 = 0.25;
-/// The track's opacity: the busy colour at 25%.
-pub const TRACK_ALPHA: f32 = 0.25;
+/// A running time shows from this far into a run, whatever Reduce Motion
+/// says (Juanjose, 2026-12-13, Q1294): the mark alone for the first
+/// second, so the many commands that end in under a second show no time,
+/// and never a still mark alone for longer.
+pub const RUNNING_AFTER_MS: i64 = 1000;
+/// A run that ended well says how long it took ("took 1m 56s") only from
+/// this long (Juanjose, 2026-12-07, Q932; kept by Q1294). A failed run
+/// always says "failed after 12s", however short.
+pub const TOOK_AFTER_MS: i64 = 3000;
+/// A short wait with no time of its own before (the Signal tab's tracks
+/// and figure, Reading what to copy, Explore a Table's working lines)
+/// shows how long it has waited from this long: they are usually quick,
+/// but a slow server can make them long (Q1294).
+pub const WAIT_AFTER_MS: i64 = 3000;
 
-/// The one clock every spinner turns on: the first time any asked.
-fn clock() -> Instant {
-    static START: OnceLock<Instant> = OnceLock::new();
-    *START.get_or_init(Instant::now)
+/// Whether a running time shows `elapsed_ms` in: from [`RUNNING_AFTER_MS`].
+pub fn shows_time(elapsed_ms: i64) -> bool {
+    elapsed_ms >= RUNNING_AFTER_MS
 }
 
-/// Where in its turn a spinner is `elapsed_ms` into the one clock, in
-/// degrees clockwise from the top: every spinner shows the same angle at
-/// the same moment, whenever it appeared.
-pub fn turn_at(elapsed_ms: u128) -> f32 {
-    (elapsed_ms % TURN_MS) as f32 * 360.0 / TURN_MS as f32
-}
-
-/// The spinner's loop from `from` degrees: a whole turn a second, linear,
-/// until the view goes.
-pub fn spin(from: f32) -> MotionSpec {
-    MotionSpec::new(
-        KeyframeTiming::new(TURN_MS as f32)
-            .easing(Easing::Linear)
-            .infinite(),
-    )
-    .values(MotionChannel::Rotate, [from, from + 360.0])
-}
-
-/// Whether a running time shows `elapsed_ms` in: after
-/// [`TIME_AFTER_MS`] while things move (`moving`), at once with Reduce
-/// Motion.
-pub fn shows_time(elapsed_ms: i64, moving: bool) -> bool {
-    !moving || elapsed_ms >= TIME_AFTER_MS
-}
-
-/// Whether a run that ended well says how long it took ("took 1m 56s"):
-/// only one of [`TIME_AFTER_MS`] or more, the running time's 3 seconds
-/// (Juanjose, 2026-12-07, Q932). A failed run always says "failed after
-/// 12s", however short.
+/// Whether a run that ended well says how long it took: from
+/// [`TOOK_AFTER_MS`].
 pub fn shows_took(took_ms: i64) -> bool {
-    took_ms >= TIME_AFTER_MS
+    took_ms >= TOOK_AFTER_MS
 }
 
 /// A running time in the settled format (`crate::units::duration`), or
 /// nothing yet ([`shows_time`]).
-pub fn running_time(elapsed_ms: i64, moving: bool) -> Option<String> {
-    shows_time(elapsed_ms, moving).then(|| crate::units::duration(elapsed_ms))
+pub fn running_time(elapsed_ms: i64) -> Option<String> {
+    shows_time(elapsed_ms).then(|| crate::units::duration(elapsed_ms))
 }
 
-/// The spinner's ring as SVG, `size` points across: its track in `busy`
-/// at [`TRACK_ALPHA`], a quarter of it in full `busy` from the top.
-pub fn spinner_svg(size: f32, busy: Hsla) -> String {
-    let stroke = (size / 8.0).max(1.25);
-    let radius = (size - stroke) / 2.0;
-    let c = size / 2.0;
-    let rgb = busy.to_rgb();
-    let colour = format!(
-        "#{:02x}{:02x}{:02x}",
-        (rgb.r * 255.0).round() as u8,
-        (rgb.g * 255.0).round() as u8,
-        (rgb.b * 255.0).round() as u8
-    );
-    let round = std::f32::consts::TAU * radius;
-    format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{size}\" height=\"{size}\" viewBox=\"0 0 {size} {size}\">\
-         <circle cx=\"{c}\" cy=\"{c}\" r=\"{radius}\" fill=\"none\" stroke=\"{colour}\" stroke-opacity=\"{track}\" stroke-width=\"{stroke}\"/>\
-         <circle cx=\"{c}\" cy=\"{c}\" r=\"{radius}\" fill=\"none\" stroke=\"{colour}\" stroke-opacity=\"{alpha}\" stroke-width=\"{stroke}\" stroke-linecap=\"round\" stroke-dasharray=\"{arc} {round}\" transform=\"rotate(-90 {c} {c})\"/>\
-         </svg>",
-        track = TRACK_ALPHA * busy.a,
-        alpha = busy.a,
-        arc = round * ARC_SHARE,
-    )
-}
-
-/// The working spinner (Juanjose, 2026-12-07, Q925–Q927): a ring `size`
-/// points across (`look::icon_small`, or `look::icon_prompt` in the
-/// Console's prompt mark) turning once a second on the one clock, so
-/// every spinner on screen moves together; still with Reduce Motion. The
-/// one loop the motion rule allows. It stands wherever something is
-/// working now, in place of the still busy dot.
+/// The running mark (Juanjose, 2026-12-13, Q1292–Q1295,
+/// `docs/design/static-running-mark-plan.md`): the circle of a done or
+/// failed step with its left half filled (the icon `step.running`), in
+/// the busy colour, `size` points across (`look::icon_small`, or
+/// `look::icon_prompt` in the Console's prompt mark), never moving. It
+/// stands wherever something is working now, where the working spinner of
+/// 2026-12-07 (Q925–Q927) turned; the name and the test id `spinner` are
+/// kept for its callers. Its sign of life is the time beside it, on the
+/// one clock ([`time_since`]).
 pub fn spinner(size: impl Fn() -> f32 + Copy + 'static) -> View {
-    let busy = super::palette().busy;
-    let ring = view()
+    view()
         .size(move || px(size()))
         .flex_none()
         .test_id("spinner")
-        .child(
-            svg(move || {
-                let colour = if nsh_core::element::dark() {
-                    busy.dark
-                } else {
-                    busy.light
-                };
-                ImageSrc::svg_markup(&spinner_svg(size(), colour))
-            })
-            .size(move || px(size())),
-        );
-    if !moves() {
-        return ring;
-    }
-    let from = turn_at(clock().elapsed().as_millis());
-    let m = motion();
-    m.value(MotionChannel::Rotate).set(from);
-    drop(m.play(spin(from)));
-    ring.bind_motion(&m)
+        .child(crate::icons::icon(
+            "step.running",
+            size,
+            super::palette().busy,
+        ))
 }
 
-// ---- The metro map's travelling dot -------------------------------------------
-
-/// A dot's trip along its stretch into a working station (Juanjose,
-/// 2026-12-09, Q1092: the one loop beside the spinner;
-/// `docs/design/metro-map-plan.md`).
-pub const DOT_TRIP_MS: u128 = 1600;
-/// The dot asks for this many frames a second: Sandhill's own share stays
-/// under 2% of one core with eight dots (Q1154, phase 0's second cost
-/// check: 1.6%).
-pub const DOT_FRAMES: f32 = 30.0;
-/// Where a dot stands still with Reduce Motion: this share of its trip.
-pub const DOT_STILL_AT: f32 = 0.6;
-/// The dot's size, in points.
-pub const DOT_SIZE: f32 = 7.5;
-
-/// Where in its trip every dot is now, 0 to 1, on the one clock the
-/// spinners turn on: a dot drawn again (the page rebuilt by a new state)
-/// goes on where it was.
-pub fn dot_phase() -> f32 {
-    (clock().elapsed().as_millis() % DOT_TRIP_MS) as f32 / DOT_TRIP_MS as f32
+/// The one clock every running time counts on (Q1294): one timer for the
+/// app, ticking at each whole second of the wall clock while anything
+/// shown reads it, so every time on screen changes at the same moment and
+/// the window draws once a second; nothing ticks while no time shows.
+struct Clock {
+    /// The wall clock's whole second at the last tick, in milliseconds
+    /// since the epoch.
+    second: Signal<i64>,
+    /// When the timer last started: what a time read before its first tick
+    /// counts to.
+    started: Cell<i64>,
+    /// The bindings that read the clock the last time they ran.
+    readers: Cell<usize>,
+    /// Whether the timer runs.
+    ticking: Cell<bool>,
+    /// The timer's owner, which lives as long as the app.
+    owner: Owner,
 }
 
-/// The point `share` (0 to 1) of the way along `points`, which are spread
-/// evenly along the stretch.
-pub fn along(points: &[(f32, f32)], share: f32) -> (f32, f32) {
-    let n = points.len();
-    if n < 2 {
-        return points.first().copied().unwrap_or_default();
-    }
-    let at = share.clamp(0.0, 1.0) * (n - 1) as f32;
-    let i = (at.floor() as usize).min(n - 2);
-    let f = at - i as f32;
-    let (a, b) = (points[i], points[i + 1]);
-    (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f)
-}
-
-/// The keyframes of one trip along `values` (spread evenly along the
-/// stretch), starting `phase` of the way in: on to the end, back to the
-/// start at once, and on to where it began.
-pub fn trip_frames(values: &[f32], phase: f32) -> Vec<nsh_core::animation::Keyframe> {
-    use nsh_core::animation::Keyframe;
-    let n = values.len();
-    if n < 2 {
-        return values.iter().map(|v| Keyframe::at(0.0, *v)).collect();
-    }
-    let value_at = |share: f32| {
-        let at = share * (n - 1) as f32;
-        let i = (at.floor() as usize).min(n - 2);
-        values[i] + (values[i + 1] - values[i]) * (at - i as f32)
+thread_local! {
+    static CLOCK: Clock = Clock {
+        second: Owner::detached().run(|| signal(0)),
+        started: Cell::new(0),
+        readers: Cell::new(0),
+        ticking: Cell::new(false),
+        owner: create_root(|| ()).0,
     };
-    let share = |k: usize| k as f32 / (n - 1) as f32;
-    let phase = phase.clamp(0.0, 0.999);
-    let mut frames = vec![Keyframe::at(0.0, value_at(phase))];
-    frames.extend(
-        (0..n)
-            .filter(|k| share(*k) > phase)
-            .map(|k| Keyframe::at(share(k) - phase, values[k])),
-    );
-    if phase > 0.0 {
-        let back = (1.0 - phase + 0.0005).min(1.0);
-        frames.push(Keyframe::at(back, values[0]));
-        frames.extend(
-            (1..n)
-                .filter(|k| share(*k) < phase)
-                .map(|k| Keyframe::at(share(k) + 1.0 - phase, values[k])),
-        );
-        frames.push(Keyframe::at(1.0, value_at(phase)));
-    }
-    frames
 }
 
-/// The travelling dot (Q1092, Q1154): a small ring in the busy colour,
-/// white inside, going along `points` (in its layer's points, spread
-/// evenly along the stretch) once every [`DOT_TRIP_MS`], on the one clock,
-/// asking for [`DOT_FRAMES`] frames a second. With Reduce Motion it stands
-/// still [`DOT_STILL_AT`] of the way along.
-pub fn travelling_dot(points: &[(f32, f32)]) -> View {
-    let p = super::palette();
-    let half = DOT_SIZE / 2.0;
-    let ring = view()
-        .absolute()
-        .top(px(0.0))
-        .left(px(0.0))
-        .size(px(DOT_SIZE))
-        .rounded_full()
-        .bg(p.busy)
-        .items_center()
-        .justify_center()
-        .pointer_events(PointerEvents::None)
-        .test_id("metro-dot")
-        .child(
-            view()
-                .size(px(DOT_SIZE - 3.5))
-                .rounded_full()
-                .bg(AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF)),
-        );
-    let m = motion();
-    if !moves() {
-        let (x, y) = along(points, DOT_STILL_AT);
-        m.value(MotionChannel::TranslateX).set(x - half);
-        m.value(MotionChannel::TranslateY).set(y - half);
-        return ring.bind_motion(&m);
-    }
-    let xs: Vec<f32> = points.iter().map(|q| q.0 - half).collect();
-    let ys: Vec<f32> = points.iter().map(|q| q.1 - half).collect();
-    let phase = dot_phase();
-    let (x, y) = along(points, phase);
-    m.value(MotionChannel::TranslateX).set(x - half);
-    m.value(MotionChannel::TranslateY).set(y - half);
-    drop(
-        m.play(
-            MotionSpec::new(
-                KeyframeTiming::new(DOT_TRIP_MS as f32)
-                    .easing(Easing::Linear)
-                    .infinite()
-                    .frame_rate(DOT_FRAMES),
-            )
-            .track(MotionChannel::TranslateX, trip_frames(&xs, phase))
-            .track(MotionChannel::TranslateY, trip_frames(&ys, phase)),
-        ),
-    );
-    ring.bind_motion(&m)
+/// The one clock's time, in milliseconds since the epoch: the wall
+/// clock's whole second at its last tick (or when it started, before its
+/// first). Read in a binding, that binding draws again at the next tick,
+/// and the clock ticks while any binding that read it in its last run
+/// lives.
+pub fn second() -> i64 {
+    CLOCK.with(|c| {
+        if Owner::current() != Owner::detached() {
+            c.readers.set(c.readers.get() + 1);
+            cleanup(|| CLOCK.with(|c| c.readers.set(c.readers.get().saturating_sub(1))));
+            if !c.ticking.replace(true) {
+                c.started.set(crate::workbench::now_ms());
+                let second = c.second;
+                c.owner.run(|| drop(spawn(tick(second))));
+            }
+        }
+        c.second.get().max(c.started.get())
+    })
 }
 
-/// A running time beside a spinner, counting each second in fixed-width
-/// digits: `words` of the time since `started_ms` (milliseconds since the
-/// epoch, as `crate::workbench::now_ms` and the daemon's events give
-/// them), and nothing while [`running_time`] says not yet or nothing
-/// runs. Only this text redraws each second.
+/// How many bindings read the clock the last time they ran (for tests).
+pub fn clock_readers() -> usize {
+    CLOCK.with(|c| c.readers.get())
+}
+
+/// Whether the clock's timer runs (for tests).
+pub fn clock_ticking() -> bool {
+    CLOCK.with(|c| c.ticking.get())
+}
+
+/// The clock's timer: at each whole second of the wall clock, its time,
+/// until a tick finds no binding reading it.
+async fn tick(second: Signal<i64>) {
+    loop {
+        let now = crate::workbench::now_ms();
+        timer(Duration::from_millis(next_tick_in(now))).await;
+        if CLOCK.with(|c| c.readers.get()) == 0 {
+            CLOCK.with(|c| c.ticking.set(false));
+            return;
+        }
+        second.set(whole_second(crate::workbench::now_ms()));
+    }
+}
+
+/// How long from `now_ms` to the wall clock's next whole second.
+pub fn next_tick_in(now_ms: i64) -> u64 {
+    (1000 - now_ms.rem_euclid(1000)) as u64
+}
+
+/// The whole second nearest `now_ms`: a tick a little late still counts
+/// the second it was for, so a time never skips or repeats a second.
+pub fn whole_second(now_ms: i64) -> i64 {
+    (now_ms + 500).div_euclid(1000) * 1000
+}
+
+/// What a time that began at `started_ms` says at `at_ms` on the clock,
+/// shown from `after_ms`: `words` of its time in the settled format, or
+/// nothing.
+pub fn time_words(
+    started_ms: i64,
+    at_ms: i64,
+    after_ms: i64,
+    words: impl Fn(String) -> String,
+) -> Option<String> {
+    let elapsed = at_ms - started_ms;
+    (elapsed >= after_ms).then(|| words(crate::units::duration(elapsed)))
+}
+
+/// A running time beside the running mark, counting each second on the one
+/// clock in fixed-width digits: `words` of the time since `started_ms`
+/// (milliseconds since the epoch, as `crate::workbench::now_ms` and the
+/// daemon's events give them), from 1 second ([`RUNNING_AFTER_MS`]), and
+/// nothing while nothing runs. Only this text draws again, at each tick.
 pub fn time_since(
     started_ms: impl Fn() -> Option<i64> + 'static,
     words: impl Fn(String) -> String + 'static,
 ) -> Text {
-    let tick = signal(0u64);
-    set_interval(Duration::from_secs(1), move || tick.update(|t| *t += 1));
-    let moving = moves();
+    time_after(RUNNING_AFTER_MS, started_ms, words)
+}
+
+/// [`time_since`] for a short wait: from 3 seconds ([`WAIT_AFTER_MS`]).
+pub fn wait_time_since(
+    started_ms: impl Fn() -> Option<i64> + 'static,
+    words: impl Fn(String) -> String + 'static,
+) -> Text {
+    time_after(WAIT_AFTER_MS, started_ms, words)
+}
+
+/// When `busy` last became true, while it stays true (else nothing): the
+/// start of a wait for [`wait_time_since`], kept while the view that
+/// shows the wait is drawn again for other reasons.
+pub fn since_when(busy: impl Fn() -> bool + 'static) -> Signal<Option<i64>> {
+    let since = signal(None);
+    effect(move || {
+        let now = busy();
+        let was = since.get_untracked();
+        if now && was.is_none() {
+            since.set(Some(crate::workbench::now_ms()));
+        } else if !now && was.is_some() {
+            since.set(None);
+        }
+    });
+    since
+}
+
+fn time_after(
+    after_ms: i64,
+    started_ms: impl Fn() -> Option<i64> + 'static,
+    words: impl Fn(String) -> String + 'static,
+) -> Text {
+    // A time drawn between two ticks counts to when it appeared.
+    let born = crate::workbench::now_ms();
     text(move || {
-        tick.get();
         started_ms()
-            .and_then(|start| running_time(crate::workbench::now_ms() - start, moving))
-            .map(&words)
+            .and_then(|start| time_words(start, second().max(born), after_ms, &words))
             .unwrap_or_default()
     })
     .tabular_nums()
@@ -457,89 +400,242 @@ impl Moves for View {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use proptest::prelude::*;
 
     proptest! {
-        /// The 3-second rule: a running time shows from 3 s while things
-        /// move and at once with Reduce Motion, always in the settled
-        /// format.
+        /// The 1-second rule (Q1294): a running time shows from 1 s,
+        /// whatever Reduce Motion says, always in the settled format;
+        /// "took" keeps Q932's 3 seconds, and a short wait's time its 3.
         #[test]
-        fn a_running_time_shows_after_three_seconds(
-            elapsed in prop_oneof![any::<i64>(), (0..10_000_i64), (2_900..3_100_i64)],
-            moving in any::<bool>(),
+        fn a_running_time_shows_from_one_second(
+            elapsed in prop_oneof![any::<i64>(), (0..10_000_i64), (900..1_100_i64), (2_900..3_100_i64)],
+            started in 0..2_000_000_000_000_i64,
         ) {
-            let shown = running_time(elapsed, moving);
-            prop_assert_eq!(shown.is_none(), moving && elapsed < TIME_AFTER_MS);
-            if let Some(words) = shown {
-                prop_assert_eq!(words, crate::units::duration(elapsed));
+            let shown = running_time(elapsed);
+            prop_assert_eq!(shown.is_none(), elapsed < RUNNING_AFTER_MS);
+            if let Some(words) = &shown {
+                prop_assert_eq!(words, &crate::units::duration(elapsed));
             }
-            // The same 3 seconds for "took" once a run ended well (Q932),
-            // whatever Reduce Motion says: nothing moves then.
-            prop_assert_eq!(shows_took(elapsed), elapsed >= TIME_AFTER_MS);
-            prop_assert_eq!(shows_took(elapsed), shows_time(elapsed, true));
+            prop_assert_eq!(shows_took(elapsed), elapsed >= TOOK_AFTER_MS);
+            // The words a time on the clock says: the same rule, at any
+            // start.
+            let at = started.saturating_add(elapsed);
+            let span = at - started;
+            let said = time_words(started, at, RUNNING_AFTER_MS, |t| format!("running {t}"));
+            prop_assert_eq!(said, running_time(span).map(|t| format!("running {t}")));
+            let waited = time_words(started, at, WAIT_AFTER_MS, |t| t);
+            prop_assert_eq!(waited.is_some(), span >= WAIT_AFTER_MS);
         }
 
-        /// One clock: two spinners that appear at any two moments show
-        /// the same angle at any later moment.
+        /// One clock: a tick up to 0.4 s late still counts its own whole
+        /// second, so a time that began at any moment says exactly one
+        /// second more at each tick, never skipping or repeating one.
         #[test]
-        fn every_spinner_turns_together(
-            first in 0..10_000_000_u128,
-            second in 0..10_000_000_u128,
-            later in 0..10_000_000_u128,
+        fn a_time_counts_one_second_a_tick(
+            started in 0..2_000_000_000_000_i64,
+            ticks in 10_i64..1_000_000,
+            late in 0_i64..400,
+            later in 0_i64..400,
         ) {
-            let angle = |appeared: u128| {
-                let at = appeared.max(first).max(second) + later;
-                let from = turn_at(appeared);
-                // How far it has turned since, a whole turn a second.
-                let since = ((at - appeared) % TURN_MS) as f32 * 360.0 / TURN_MS as f32;
-                (from + since) % 360.0
-            };
-            let (a, b) = (angle(first), angle(second));
-            let apart = (a - b).abs().min(360.0 - (a - b).abs());
-            prop_assert!(apart < 0.01, "{a} {b}");
+            let tick = (started.div_euclid(1000) + ticks) * 1000;
+            let first = whole_second(tick + late);
+            let next = whole_second(tick + 1000 + later);
+            prop_assert_eq!(first, tick);
+            prop_assert_eq!(next - first, 1000);
+            // The settled format rounds to the second from 10 s.
+            let whole = |ms: i64| ms / 1000 + i64::from(ms % 1000 >= 500);
+            prop_assert_eq!(whole(next - started), whole(first - started) + 1);
+        }
+
+        /// The timer waits for the wall clock's next whole second.
+        #[test]
+        fn the_clock_ticks_on_whole_seconds(now in 0..2_000_000_000_000_i64) {
+            let wait = next_tick_in(now);
+            prop_assert!((1..=1000).contains(&wait));
+            prop_assert_eq!((now + wait as i64) % 1000, 0);
         }
     }
 
-    /// proptest's shrunk case (2026-12-07): a spinner from 2,963,913 ms
-    /// and one from 7,765,384 ms agree, counted in whole turns first (the
-    /// test's own sum lost the angle in f32 when it didn't).
-    #[test]
-    fn spinners_far_apart_still_agree() {
-        let (first, second) = (7_765_384_u128, 2_963_913_u128);
-        let since = ((first - second) % TURN_MS) as f32 * 360.0 / TURN_MS as f32;
-        let late = (turn_at(second) + since) % 360.0;
-        assert!((late - turn_at(first)).abs() < 0.01, "{late}");
+    /// Whether `batch` starts a motion that never ends (a loop with no
+    /// end): what made the window draw at the screen's rate for as long as
+    /// a spinner or a travelling dot showed.
+    pub(crate) fn starts_a_loop(batch: &nsh_core::MountBatch) -> bool {
+        use nsh_core::animation::{AnimationOp, Composite};
+        fn forever(c: &Composite) -> bool {
+            match c {
+                Composite::Loop {
+                    iterations: None, ..
+                } => true,
+                Composite::Loop { child, .. } => forever(child),
+                Composite::Sequence(all) | Composite::Parallel { children: all, .. } => {
+                    all.iter().any(forever)
+                }
+                _ => false,
+            }
+        }
+        batch.items.iter().any(|item| {
+            matches!(
+                item,
+                nsh_core::MountItem::Animation(AnimationOp::StartComposite { spec, .. })
+                    if forever(spec)
+            )
+        })
     }
 
+    /// What a test's window shows once "show" is pressed, so the batches
+    /// that draw it are watched from the first ([`watched`]).
+    static CASE: std::sync::Mutex<Option<fn() -> View>> = std::sync::Mutex::new(None);
+    /// The tests take turns: one case at a time.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[component]
+    fn Gated() -> impl IntoElement {
+        let make = CASE.lock().unwrap().take().expect("a case");
+        let on = signal(false);
+        let said = signal(String::new());
+        view()
+            .size_full()
+            .child(
+                view()
+                    .test_id("show")
+                    .on_press(move || on.set(!on.get_untracked()))
+                    .child(text("Show")),
+            )
+            .child(
+                view()
+                    .test_id("ask")
+                    .on_press(move || {
+                        said.set(format!(
+                            "readers {} ticking {}",
+                            clock_readers(),
+                            clock_ticking()
+                        ))
+                    })
+                    .child(text("Ask")),
+            )
+            .child(text(move || said.get()).test_id("said"))
+            .child(dynamic(move || on.get().then(make)))
+    }
+
+    /// `make`'s view shown in a window of its own (with the Mac's Reduce
+    /// Motion `reduce_motion`), every batch watched for a loop from before
+    /// it shows: the app, and whether any batch started one.
+    pub(crate) fn watched(
+        make: fn() -> View,
+        reduce_motion: bool,
+    ) -> (
+        nsh_testing::Headless,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+        std::sync::MutexGuard<'static, ()>,
+    ) {
+        let turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        *CASE.lock().unwrap() = Some(make);
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Gated>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.environment.reduce_motion = reduce_motion;
+        config.viewport = nsh_core::geometry::size(px(1100.0), px(700.0));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        let looped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = looped.clone();
+        app.observe(move |_, batch| {
+            if starts_a_loop(batch) {
+                seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+        app.wait_for_within("id:show", Duration::from_secs(10))
+            .unwrap();
+        app.press("id:show").unwrap();
+        (app, looped, turn)
+    }
+
+    /// The control: a view that turns as the working spinner did is seen
+    /// starting a loop, so the tests that find none see what they look for.
     #[test]
-    fn a_turn_a_second_at_an_even_speed() {
-        assert_eq!(turn_at(0), 0.0);
-        assert_eq!(turn_at(250), 90.0);
-        assert_eq!(turn_at(1_000), 0.0);
-        assert_eq!(turn_at(12_750), 270.0);
-        let spec = spin(90.0);
-        assert_eq!(spec.timing.iterations, None, "it loops until the view goes");
-        assert_eq!(spec.timing.duration_ms, TURN_MS as f32);
-        assert_eq!(spec.timing.easing, Easing::Linear);
-        assert!(spec.spring.is_none());
-        let frames = &spec.tracks[0].1;
-        assert_eq!(spec.tracks[0].0, MotionChannel::Rotate);
-        assert_eq!(
-            (frames.first().unwrap().value, frames.last().unwrap().value),
-            (90.0, 450.0)
+    fn a_turning_view_is_seen_looping() {
+        let (mut app, looped, _turn) = watched(
+            || {
+                let m = motion();
+                drop(
+                    m.play(
+                        MotionSpec::new(
+                            KeyframeTiming::new(1000.0)
+                                .easing(Easing::Linear)
+                                .infinite(),
+                        )
+                        .values(MotionChannel::Rotate, [0.0, 360.0]),
+                    ),
+                );
+                view().size(px(12.0)).test_id("turning").bind_motion(&m)
+            },
+            false,
         );
+        app.wait_for_within("id:turning", Duration::from_secs(10))
+            .unwrap();
+        app.wait(Duration::from_millis(300)).unwrap();
+        assert!(looped.load(std::sync::atomic::Ordering::SeqCst));
     }
 
+    /// A running time and its mark: still, the time counting once a second
+    /// on the one clock (one commit a tick), and the clock stops once no
+    /// time shows (Q1294).
     #[test]
-    fn the_ring_is_a_faint_track_with_a_quarter_in_full() {
-        let ring = spinner_svg(12.0, super::super::hex(0x0891B2));
-        assert_eq!(ring.matches("<circle").count(), 2);
-        assert!(ring.contains("stroke-opacity=\"0.25\""), "{ring}");
-        assert!(ring.contains("stroke-opacity=\"1\""), "{ring}");
-        assert!(ring.contains("#0891b2"), "{ring}");
-        assert!(ring.contains("width=\"12\""), "{ring}");
+    fn a_running_time_draws_once_a_second_and_its_clock_stops() {
+        for reduce_motion in [false, true] {
+            let (mut app, looped, _turn) = watched(
+                || {
+                    let started = crate::workbench::now_ms() - 12_000;
+                    view()
+                        .flex_row()
+                        .child(spinner(super::super::icon_small))
+                        .child(
+                            time_since(move || Some(started), |t| format!("running {t}"))
+                                .test_id("time"),
+                        )
+                },
+                reduce_motion,
+            );
+            app.wait_for_within("id:time", Duration::from_secs(10))
+                .unwrap();
+            app.wait_for_within("text:/^running 1[23]s$/", Duration::from_secs(10))
+                .unwrap();
+            assert!(app.screen().matches("id:spinner").unwrap());
+            let seconds = |app: &nsh_testing::Headless| {
+                app.screen().texts().iter().find_map(|t| {
+                    t.strip_prefix("running ")?
+                        .strip_suffix('s')?
+                        .parse::<i64>()
+                        .ok()
+                })
+            };
+            let (first, before) = (seconds(&app), app.work_counts().unwrap().commits);
+            app.wait(Duration::from_millis(3_200)).unwrap();
+            let ticks = app.work_counts().unwrap().commits - before;
+            let then = seconds(&app);
+            // About three ticks, each a second more, whatever the load.
+            assert!((2..=6).contains(&ticks), "{ticks} commits in 3.2 s");
+            let counted = then.zip(first).map(|(b, a)| b - a);
+            assert!(
+                counted.is_some_and(|n| (2..=4).contains(&n)),
+                "{first:?} then {then:?}"
+            );
+            app.press("id:ask").unwrap();
+            app.wait_for_within("text:readers 1 ticking true", Duration::from_secs(5))
+                .unwrap();
+            // Gone: no binding reads the clock, and the next tick stops it.
+            app.press("id:show").unwrap();
+            app.wait_for_gone("id:time", Duration::from_secs(5))
+                .unwrap();
+            app.wait(Duration::from_millis(1_600)).unwrap();
+            let before = app.work_counts().unwrap().commits;
+            app.wait(Duration::from_millis(2_000)).unwrap();
+            assert_eq!(app.work_counts().unwrap().commits, before, "nothing draws");
+            app.press("id:ask").unwrap();
+            app.wait_for_within("text:readers 0 ticking false", Duration::from_secs(5))
+                .unwrap();
+            assert!(!looped.load(std::sync::atomic::Ordering::SeqCst));
+        }
     }
 
     /// About 0.2 s, never past a quarter second, and no bounce.

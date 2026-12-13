@@ -1329,12 +1329,10 @@ fn work(
         let turn = turn.clone();
         computed(move || !state.ended() || open_turns.with(|o| o.contains(&turn)))
     };
-    // The time, once a second while the turn goes on.
+    // The time, on the one clock while the turn goes on (Q1294).
     let now = signal(crate::workbench::now_ms());
     if !state.ended() {
-        set_interval(std::time::Duration::from_secs(1), move || {
-            now.set(crate::workbench::now_ms())
-        });
+        effect(move || now.set(look::motion::second().max(now.get_untracked())));
     }
     let label = move || work_label(state, start_ms, end_ms, waiting_ms, now.get());
     // Nothing to open: a turn stopped or failed before its first step.

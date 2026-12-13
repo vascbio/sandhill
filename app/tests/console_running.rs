@@ -1,12 +1,13 @@
 //! The Console while code runs (Juanjose, 2026-12-07, Q926,
-//! `docs/design/done/running-indicator-plan.md`), with a real Python kernel
-//! against a home and a daemon of the test's own: the working spinner in
-//! the prompt mark's place, "running 4s" at the line's end only from 3
-//! seconds, then "took 5.0s" in its place and after the run's first line
-//! until something is typed; a quick command says neither, a quick failure
-//! still says "failed after" (Juanjose, 2026-12-07, Q932), and the Console
-//! tab's spinner and time while the Terminal is in front. Python only, so
-//! no R starts.
+//! `docs/design/done/running-indicator-plan.md`; still since 2026-12-13,
+//! Q1292–Q1294, `docs/design/static-running-mark-plan.md`), with a real
+//! Python kernel against a home and a daemon of the test's own: the
+//! running mark (test id `spinner`) in the prompt mark's place, "running
+//! 1.0s" at the line's end from 1 second, then "took 5.0s" in its place and
+//! after the run's first line until something is typed; a quick command
+//! says neither, a quick failure still says "failed after" (Juanjose,
+//! 2026-12-07, Q932), and the Console tab's mark and time while the
+//! Terminal is in front. Python only, so no R starts.
 //!
 //! Skips (with a message) without sandhilld, or without a Python with
 //! ipykernel (`SANDHILL_TEST_PYTHON` or `tests/.venv`).
@@ -125,7 +126,7 @@ fn the_console_shows_a_command_running_and_how_long_it_took() {
     })
     .unwrap();
 
-    // A long one: the spinner at once, the time only from 3 seconds.
+    // A long one: the running mark at once, the time from 1 second.
     app.type_text("id:console-input", "import time; time.sleep(5)")
         .unwrap();
     app.press_key("enter").unwrap();
@@ -134,18 +135,12 @@ fn the_console_shows_a_command_running_and_how_long_it_took() {
         wait,
     )
     .unwrap();
-    assert_eq!(
-        starting(app.screen(), "running "),
-        0,
-        "no time before 3 seconds: {:?}",
-        app.screen().texts()
-    );
-    app.wait_until("running from 3 seconds", wait, |s| {
+    app.wait_until("running from 1 second", wait, |s| {
         starting(s, "running ") == 1
     })
     .unwrap();
 
-    // The Terminal in front: the Console tab carries the spinner and time.
+    // The Terminal in front: the Console tab carries the mark and time.
     app.press("id:tab-terminal").unwrap();
     app.wait_for_within("id:tab-console >> id:spinner", wait)
         .unwrap();
@@ -155,7 +150,7 @@ fn the_console_shows_a_command_running_and_how_long_it_took() {
     app.wait_for_gone("id:tab-console >> id:spinner", wait)
         .unwrap();
 
-    // It ends: the prompt mark is back, "took" in the spinner's time's
+    // It ends: the prompt mark is back, "took" in the running time's
     // place and after the run's first line.
     app.wait_for_gone("id:console-input-box >> id:console-busy", slow)
         .unwrap();
