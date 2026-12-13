@@ -18,12 +18,18 @@
   .pics { --gx-grid-min: 260px; }
   .pics figure { margin: 0; min-width: 0; }
   figure.gx-figure img { border-radius: 8px; }
-  .mock { width: 320px; background: #262626; color: #e5e5e5; font: 13px/1.4 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; padding: 10px 12px; border-radius: 10px; border: 0.5px solid rgba(255,255,255,.14); }
+  .mock { width: 390px; background: #262626; color: #e5e5e5; font: 13px/1.4 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; padding: 10px 12px; border-radius: 10px; border: 0.5px solid rgba(255,255,255,.14); }
   .mock .w { color: #9b9b9b; font-size: 12px; margin-bottom: 6px; white-space: nowrap; }
   .mock .s { white-space: nowrap; }
   .mock .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #f5a623; margin-right: 8px; }
   [data-gx-theme=light] .mock { background: #ececec; color: #262626; border-color: rgba(0,0,0,.14); }
   [data-gx-theme=light] .mock .w { color: #6e6e6e; }
+  .mock .t { font-weight: 600; margin-bottom: 8px; white-space: nowrap; }
+  .mock .row { display: flex; gap: 8px; flex-wrap: nowrap; }
+  .mock .b { white-space: nowrap; padding: 3px 10px; border-radius: 6px; background: #3a3a3a; border: 0.5px solid rgba(255,255,255,.18); }
+  .mock .b.main { background: #8fb4ff; color: #142844; border-color: transparent; }
+  [data-gx-theme=light] .mock .b { background: #f5f5f5; border-color: rgba(0,0,0,.18); }
+  [data-gx-theme=light] .mock .b.main { background: #142844; color: #fff; }
 </style>
 </head>
 <body>
@@ -98,7 +104,7 @@
     <p class="meta"><b>怎么修：</b>一行。写成什么请看问题 Q1299。</p>
   </section>
 
-  <gx-wide><div class="gx-options" style="--gx-option-min:360px">
+  <gx-wide><div class="gx-options" style="--gx-option-min:430px">
     <section data-question="Q1299" data-choice="Waiting for you · 7m"><span class="gx-ribbon">推荐</span><h3>“Waiting for you · 7m”</h3><div class="gx-frame"><div class="mock"><div class="w">Waiting for you · 7m ⌄</div><div class="s"><span class="dot"></span>Waiting for you</div></div></div></section>
     <section data-question="Q1299" data-choice="时钟停住：Worked for 12s · waiting for you"><h3>时钟停住</h3><div class="gx-frame"><div class="mock"><div class="w">Worked for 12s · waiting for you ⌄</div><div class="s"><span class="dot"></span>Waiting for you</div></div></div></section>
     <section data-question="Q1299" data-choice="不变"><h3>不变（今天）</h3><div class="gx-frame"><div class="mock"><div class="w">Working for 7m 05s ⌄</div><div class="s"><span class="dot"></span>Waiting for you</div></div></div></section>
@@ -144,6 +150,10 @@
     <p class="meta"><b>怎么修：</b>按钮同一大小、说明放进选项里、选中加勾、选择记住：半天。批准卡要不要有一个主按钮，请看 Q1300。</p>
   </section>
 
+  <gx-wide><div class="gx-options" style="--gx-option-min:430px">
+    <section data-question="Q1300" data-choice="都保持普通按钮，只整理大小和间距"><span class="gx-ribbon">推荐</span><h3>都是普通按钮</h3><div class="gx-frame"><div class="mock"><div class="t">Codex wants to run a command</div><div class="row"><span class="b">Allow once</span><span class="b">For this chat</span><span class="b">Deny</span></div></div></div></section>
+    <section data-question="Q1300" data-choice="Allow once 用深蓝主按钮"><h3>Allow once 用深蓝</h3><div class="gx-frame"><div class="mock"><div class="t">Codex wants to run a command</div><div class="row"><span class="b main">Allow once</span><span class="b">For this chat</span><span class="b">Deny</span></div></div></div></section>
+  </div></gx-wide>
   <gx-question tag="Q1300" title="批准卡要不要一个深蓝的主按钮？（第 6 个）">
     <p>现在 Allow once、For this chat、Deny 都是普通按钮。</p>
     <gx-choice value="都保持普通按钮，只整理大小和间距" recommended>都保持普通按钮，只把大小和间距整理好<small>批准是要想一想的事，不用颜色推你点 Allow。</small></gx-choice>
