@@ -84,6 +84,12 @@ its test id `spinner` and draws the mark.
   bars of counted work; the AI allowance line still refreshes every 30
   seconds and a PDF preview still polls its page every 0.15 seconds
   (neither draws unless something changed).
+- **Proof:** before and after pictures of each kind of place, light and
+  dark, on the Live page
+  `docs/design/ui/static-running-mark/proof.html` (Chinese; pictures in
+  `proof/`), taken with the check aid's `shot-views` because the screen
+  was locked, each build with a new test home, its own test daemon, the
+  tests' Python as its only kernel and the tests' fake Codex.
 - **The measurement** (Q1296) waits for Juanjose's time. On the new
   build `running_marks.sh`'s "as today" and "still" states draw the same,
   so it has to compare the build before this change with the one after.

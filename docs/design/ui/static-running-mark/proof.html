@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>“正在运行”不再转了：修前修后对照</title>
+<style>
+  .p { margin-top: 28px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code { overflow-wrap: anywhere; }
+  .pics figure { margin: 0; min-width: 0; }
+  .pics img { max-width: 100%; height: auto; box-sizing: border-box; border-radius: 6px; }
+  .pics figcaption { font-size: 13px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">静止的运行图标 · 做好了</span>
+    <h1>“正在运行”不再转了：修前修后对照</h1>
+    <p class="gx-lede">按你 12-13 的回答（Q1292–Q1295，全部是推荐的那个），所有表示“正在运行”的地方都不再动：转圈换成半满的圆（忙碌色，不动），旁边的时间从 1 秒起显示、每秒走一次，屏幕上所有时间用同一个钟；地铁图去掉了往站里跑的小点，正在做的站外面一圈静止的光环；打开笔记本时的 “Opening…” 细线也不再滑动。下面每一类地方都有浅色和深色的修前修后截图。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>22</b> 处标记（15 个文件）</span>
+      <span class="gx-chip">地铁图没有小点了</span>
+      <span class="gx-chip">有时间时每秒画一次，没有就不画</span>
+      <span class="gx-chip">屏幕锁着：用 shot-views 拍</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <div class="gx-callout">花费的测量（Q1296，大约 15 分钟、屏幕要解锁）还没做，等你说时间。注意：新版本里已经没有会动的东西了，所以测量要拿这次改之前的版本和之后的版本对比，两个版本我都留着。</div>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>修改前和修改后的两个版本各跑一遍同一个脚本：同样的窗口（1650 × 962）、同样的步骤，浅色和深色各一次。每次都用新的临时 HOME 和自己的测试后台；内核是测试用的 Python（只用来跑 <code>time.sleep</code>，不碰任何数据）；AI 对话用测试里的假 Codex（不连网，不登录）。没碰 <code>~/.sandhill</code>、装好的 Sandhill 和真实剪贴板。</li>
+    <li>引导和地铁图的页面是检查工具做的假数据（人的 bulk RNA-seq：肺成纤维细胞，对照和 TGF-β 各 4 个样本），什么都没真的跑。</li>
+    <li>屏幕当时是锁着的，所以截图是 app 自己画出来的（检查工具的 <code>shot-views</code>），左右两边看不到桌面。截图是 2 倍像素，这里按实际大小显示。</li>
+    <li>图里的时间（“1m 14s”“running 25s”之类）是拍照那一刻的，修前修后差几秒很正常。修前的转圈停在哪个角度也只是拍照那一刻。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 引导的步骤列表：正在跑的那一步</h3>
+    <p>正在跑的步骤，标记从转圈变成半满的圆（忙碌色，不动），右边仍是 “Running · 1m 14s”，每秒加一。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:254px">
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/steps-before-light.png" alt="浅色 · 修前：转圈（拍下的一刻转到某个角度）。" width="220" height="270"><figcaption>浅色 · 修前：转圈（拍下的一刻转到某个角度）。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/steps-after-light.png" alt="浅色 · 修后：半满的圆，不动；时间照常走。" width="220" height="270"><figcaption>浅色 · 修后：半满的圆，不动；时间照常走。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/steps-before-dark.png" alt="深色 · 修前：转圈（拍下的一刻转到某个角度）。" width="220" height="270"><figcaption>深色 · 修前：转圈（拍下的一刻转到某个角度）。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/steps-after-dark.png" alt="深色 · 修后：半满的圆，不动；时间照常走。" width="220" height="270"><figcaption>深色 · 修后：半满的圆，不动；时间照常走。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/look/motion.rs</code>（<code>spinner</code> 现在画 <code>step.running</code>）。</p>
+    <p class="meta"><b>测试：</b><code>a_running_step_shows_the_spinner_its_time_last_time_and_stop</code>、<code>the_running_footer_is_still_with_or_without_reduce_motion</code>。</p>
+  </section>
+  <section class="p">
+    <h3>2. 引导的底栏：在跑什么、跑了多久</h3>
+    <p>底栏同样换成半满的圆；“1m 14s so far” 从 1 秒起显示（以前是 3 秒），和步骤列表的时间用同一个钟，同一刻变。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:484px">
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/footer-before-light.png" alt="浅色 · 修前：转圈。" width="450" height="37"><figcaption>浅色 · 修前：转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/footer-after-light.png" alt="浅色 · 修后：半满的圆。" width="450" height="37"><figcaption>浅色 · 修后：半满的圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/footer-before-dark.png" alt="深色 · 修前：转圈。" width="450" height="37"><figcaption>深色 · 修前：转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/footer-after-dark.png" alt="深色 · 修后：半满的圆。" width="450" height="37"><figcaption>深色 · 修后：半满的圆。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/look/motion.rs</code>（<code>time_since</code> 走同一个钟，从 1 秒起）。</p>
+    <p class="meta"><b>测试：</b><code>the_time_waits_one_second</code>（0.4 秒时没有时间，2.5 秒时有）、属性测试 <code>a_running_time_shows_from_one_second</code>。</p>
+  </section>
+  <section class="p">
+    <h3>3. 快速计数页：小地铁图、样本行、底栏</h3>
+    <p>小地铁图上正在做的站（fastp、Salmon）不再有往站里跑的小点，而是一圈静止的忙碌色光环；正在 Counting 的样本行和底栏换成半满的圆。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:699px">
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/counting-before-light.png" alt="浅色 · 修前：小点在线上跑，行和底栏是转圈。" width="665" height="460"><figcaption>浅色 · 修前：小点在线上跑，行和底栏是转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/counting-after-light.png" alt="浅色 · 修后：站外一圈光环，没有小点；行和底栏是半满的圆。" width="665" height="460"><figcaption>浅色 · 修后：站外一圈光环，没有小点；行和底栏是半满的圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/counting-before-dark.png" alt="深色 · 修前：小点在线上跑，行和底栏是转圈。" width="665" height="460"><figcaption>深色 · 修前：小点在线上跑，行和底栏是转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/counting-after-dark.png" alt="深色 · 修后：站外一圈光环，没有小点；行和底栏是半满的圆。" width="665" height="460"><figcaption>深色 · 修后：站外一圈光环，没有小点；行和底栏是半满的圆。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/quick/guided/reads/metro.rs</code>（去掉小点那一层，<code>draw</code> 给正在做的站画光环）。</p>
+    <p class="meta"><b>测试：</b><code>a_working_station_is_ringed_while_the_run_works</code>、<code>the_map_of_a_working_run_is_still</code>。</p>
+  </section>
+  <section class="p">
+    <h3>4. 完整流程的运行页：地铁图和底栏</h3>
+    <p>STAR、Salmon、Picard、BEDTools、bedGraphToBigWig、StringTie、dupRadar、featureCounts、RSeQC 这些正在做的站，原来各有一个小点沿线跑进去（每秒 30 帧）；现在每个站外一圈静止的光环，和失败的站的红圈同一个样子，只是颜色是忙碌色。图例里的 Running 也有这一圈。</p>
+    <gx-wide>
+    <div class="gx-grid pics" style="--gx-grid-min:1100px">
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/page-before-light.png" alt="浅色 · 修前：每个正在做的站有一个小点（图里是白色的小圈）。" width="1085" height="460"><figcaption>浅色 · 修前：每个正在做的站有一个小点（图里是白色的小圈）。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/page-after-light.png" alt="浅色 · 修后：没有小点；正在做的站外面一圈光环，图例的 Running 也带光环。" width="1085" height="460"><figcaption>浅色 · 修后：没有小点；正在做的站外面一圈光环，图例的 Running 也带光环。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/page-before-dark.png" alt="深色 · 修前：每个正在做的站有一个小点（图里是白色的小圈）。" width="1085" height="460"><figcaption>深色 · 修前：每个正在做的站有一个小点（图里是白色的小圈）。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/page-after-dark.png" alt="深色 · 修后：没有小点；正在做的站外面一圈光环，图例的 Running 也带光环。" width="1085" height="460"><figcaption>深色 · 修后：没有小点；正在做的站外面一圈光环，图例的 Running 也带光环。</figcaption></figure></div>
+    </div>
+    </gx-wide>
+    <p class="meta"><b>改了：</b><code>app/src/quick/guided/reads/metro.rs</code>（光环、图例）。</p>
+    <p class="meta"><b>测试：</b><code>a_working_station_is_ringed_while_the_run_works</code>：运行时有光环，停下后没有，做完的站没有。</p>
+  </section>
+  <section class="p">
+    <h3>5. 地铁站的弹出框：每个样本的状态</h3>
+    <p>正在跑和 “Trying again” 的样本行，标记换成半满的圆。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:384px">
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/station-before-light.png" alt="浅色 · 修前：转圈。" width="350" height="350"><figcaption>浅色 · 修前：转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/station-after-light.png" alt="浅色 · 修后：半满的圆。" width="350" height="350"><figcaption>浅色 · 修后：半满的圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/station-before-dark.png" alt="深色 · 修前：转圈。" width="350" height="350"><figcaption>深色 · 修前：转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/station-after-dark.png" alt="深色 · 修后：半满的圆。" width="350" height="350"><figcaption>深色 · 修后：半满的圆。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b>无需单独改：它用的是同一个 <code>spinner</code>。</p>
+  </section>
+  <section class="p">
+    <h3>6. Pipeline map 标签页：顶栏、地图、图例、样本行</h3>
+    <p>顶栏、地图、样本行都静止了；图例 Running 那一行的说明从 “a dot travels in” 改成 “a ring around it”。</p>
+    <gx-wide>
+    <div class="gx-grid pics" style="--gx-grid-min:1100px">
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/tab-before-light.png" alt="浅色 · 修前：顶栏和样本行是转圈，地图上有小点，图例写 “a dot travels in”。" width="1320" height="605"><figcaption>浅色 · 修前：顶栏和样本行是转圈，地图上有小点，图例写 “a dot travels in”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/tab-after-light.png" alt="浅色 · 修后：全部静止；图例写 “a ring around it”。" width="1320" height="605"><figcaption>浅色 · 修后：全部静止；图例写 “a ring around it”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/tab-before-dark.png" alt="深色 · 修前：顶栏和样本行是转圈，地图上有小点，图例写 “a dot travels in”。" width="1320" height="605"><figcaption>深色 · 修前：顶栏和样本行是转圈，地图上有小点，图例写 “a dot travels in”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/tab-after-dark.png" alt="深色 · 修后：全部静止；图例写 “a ring around it”。" width="1320" height="605"><figcaption>深色 · 修后：全部静止；图例写 “a ring around it”。</figcaption></figure></div>
+    </div>
+    </gx-wide>
+    <p class="meta"><b>改了：</b><code>app/src/panes/pipeline_map.rs</code>（去掉小点那一层）、<code>metro.rs</code>（图例）。</p>
+    <p class="meta"><b>测试：</b><code>the_map_of_a_working_run_is_still</code>：画出地图的所有批次里没有永远循环的动画。</p>
+  </section>
+  <section class="p">
+    <h3>7. Console 的提示符：正在跑的命令</h3>
+    <p>提示符的位置换成小一号的半满的圆（9 点），右边 “running 25s” 照常每秒走。</p>
+    <gx-wide>
+    <div class="gx-grid pics" style="--gx-grid-min:859px">
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/console-before-light.png" alt="浅色 · 修前：转圈。" width="825" height="90"><figcaption>浅色 · 修前：转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/console-after-light.png" alt="浅色 · 修后：半满的圆。" width="825" height="90"><figcaption>浅色 · 修后：半满的圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/console-before-dark.png" alt="深色 · 修前：转圈。" width="825" height="90"><figcaption>深色 · 修前：转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/console-after-dark.png" alt="深色 · 修后：半满的圆。" width="825" height="90"><figcaption>深色 · 修后：半满的圆。</figcaption></figure></div>
+    </div>
+    </gx-wide>
+    <p class="meta"><b>改了：</b><code>app/src/panes/bottom/console.rs</code>（只改了注释和 took 的常量名；画法来自 <code>spinner</code>）。</p>
+    <p class="meta"><b>测试：</b><code>tests/console_running.rs</code>（真的 Python 内核）：标记马上出现，时间从 1 秒起，Terminal 在前面时 Console 标签上有标记和时间。</p>
+  </section>
+  <section class="p">
+    <h3>8. Console 标签：Terminal 或 Jobs 在前面时</h3>
+    <p>Console 标签上的标记换成半满的圆，后面的时间照常。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:584px">
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/console-tab-before-light.png" alt="浅色 · 修前：转圈。" width="550" height="30"><figcaption>浅色 · 修前：转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/console-tab-after-light.png" alt="浅色 · 修后：半满的圆。" width="550" height="30"><figcaption>浅色 · 修后：半满的圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/console-tab-before-dark.png" alt="深色 · 修前：转圈。" width="550" height="30"><figcaption>深色 · 修前：转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/console-tab-after-dark.png" alt="深色 · 修后：半满的圆。" width="550" height="30"><figcaption>深色 · 修后：半满的圆。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b>无需单独改：同一个 <code>spinner</code> 和 <code>time_since</code>。</p>
+    <p class="meta"><b>测试：</b><code>tests/console_running.rs</code>。</p>
+  </section>
+  <section class="p">
+    <h3>9. 笔记本单元格：运行那一行</h3>
+    <p>“running 3.0s” 前面的标记换成半满的圆；单元格自己的每秒计时器去掉了，改走同一个钟，而且只在它真的在跑时才读这个钟（不在跑的单元格什么都不重画）。</p>
+    <gx-wide>
+    <div class="gx-grid pics" style="--gx-grid-min:824px">
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/cell-before-light.png" alt="浅色 · 修前：转圈和运行时间。" width="790" height="105"><figcaption>浅色 · 修前：转圈和运行时间。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/cell-after-light.png" alt="浅色 · 修后：半满的圆和运行时间（几次拍照的时刻不同，秒数不一样是正常的）。" width="790" height="105"><figcaption>浅色 · 修后：半满的圆和运行时间（几次拍照的时刻不同，秒数不一样是正常的）。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/cell-before-dark.png" alt="深色 · 修前：转圈和运行时间。" width="790" height="105"><figcaption>深色 · 修前：转圈和运行时间。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/cell-after-dark.png" alt="深色 · 修后：半满的圆和运行时间（几次拍照的时刻不同，秒数不一样是正常的）。" width="790" height="105"><figcaption>深色 · 修后：半满的圆和运行时间（几次拍照的时刻不同，秒数不一样是正常的）。</figcaption></figure></div>
+    </div>
+    </gx-wide>
+    <p class="meta"><b>改了：</b><code>app/src/cells.rs</code>（<code>status_text</code>、<code>run_clock</code>），Quarto 的分块也一样（<code>app/src/quarto_page/results.rs</code>）。</p>
+    <p class="meta"><b>测试：</b><code>a_cell_shows_the_running_mark_only_while_it_runs</code>（1.5 秒时没有字，2 秒时 “running 1.0s”）。</p>
+  </section>
+  <section class="p">
+    <h3>10. Jobs 列表：正在跑的任务</h3>
+    <p>正在跑的任务行换成半满的圆。</p>
+    <gx-wide>
+    <div class="gx-grid pics" style="--gx-grid-min:859px">
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/jobs-before-light.png" alt="浅色 · 修前：转圈。" width="825" height="95"><figcaption>浅色 · 修前：转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/jobs-after-light.png" alt="浅色 · 修后：半满的圆。" width="825" height="95"><figcaption>浅色 · 修后：半满的圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/jobs-before-dark.png" alt="深色 · 修前：转圈。" width="825" height="95"><figcaption>深色 · 修前：转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/jobs-after-dark.png" alt="深色 · 修后：半满的圆。" width="825" height="95"><figcaption>深色 · 修后：半满的圆。</figcaption></figure></div>
+    </div>
+    </gx-wide>
+    <p class="meta"><b>改了：</b>无需单独改：同一个 <code>spinner</code>。Jobs 的时间本来就跟着任务的状态更新，没有自己的计时器。</p>
+  </section>
+  <section class="p">
+    <h3>11. AI 对话：标题行和正在跑的步骤</h3>
+    <p>对话标题旁和正在跑的步骤（“Running Rscript fit.R”）都换成半满的圆。步骤后面的时间和 “Working for …” 改走同一个钟。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:529px">
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/ai-before-light.png" alt="浅色 · 修前：两处都是转圈。" width="495" height="130"><figcaption>浅色 · 修前：两处都是转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/ai-after-light.png" alt="浅色 · 修后：两处都是半满的圆。" width="495" height="130"><figcaption>浅色 · 修后：两处都是半满的圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/ai-before-dark.png" alt="深色 · 修前：两处都是转圈。" width="495" height="130"><figcaption>深色 · 修前：两处都是转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="proof/ai-after-dark.png" alt="深色 · 修后：两处都是半满的圆。" width="495" height="130"><figcaption>深色 · 修后：两处都是半满的圆。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/agents/view.rs</code>（只改了一处：这个回合的时间改由同一个钟驱动，三行）。</p>
+  </section>
+
+  <h2>没拍到的地方</h2>
+  <p>下面这些地方用的是同一个 <code>spinner</code>（现在画半满的圆），只是检查工具到不了那个状态，所以没有截图，我也没有摆拍：</p>
+  <ul>
+    <li><b>Quarto 文档的分块</b>：和笔记本单元格是同一套运行那一行，计时也改到了同一个钟（<code>app/src/quarto_page/results.rs</code>）。</li>
+    <li><b>Signal 标签</b>：等某个位置的轨道、保存图片时，标记旁边现在会在等了 3 秒以后显示等了多久；<b>Copy the Tracks</b> 的 “Reading what to copy…” 和 <b>Explore a Table</b> 的 “Working the result out again…” 也一样。这些需要真的服务器或 R 计算。</li>
+    <li><b>免疫荧光引导</b>的运行底栏和行、<b>完整流程页</b>的准备行（Nextflow、基因组、索引）和删除工作文件夹那一行。</li>
+    <li><b>打开笔记本时的 “Opening…”</b>：现在是一条不动的细线（原来是三分之一宽的一段来回滑）。检查工具会等文件打开完再做下一步，所以拍不到这一刻。</li>
+  </ul>
+
+  <h2>测试</h2>
+  <ul>
+    <li><b>什么都不循环</b>：在引导的运行底栏（开和关“减少动态”各一次）和运行页的地铁图上，检查画出它们的所有批次里没有一个永远循环的动画；另有一个对照测试，证明一个像原来那样转的视图会被查出来，所以这个检查不是空的。</li>
+    <li><b>每秒画一次，没有时间就不画</b>：一个运行时间显示时，3.2 秒里大约 3 次重画、每次多一秒；时间消失后，钟在下一秒自己停下，2 秒里一次重画都没有。</li>
+    <li><b>同一个钟</b>（属性测试）：钟晚到最多 0.4 秒，时间也正好每次多一秒，不会跳过或重复一秒；运行时间从 1 秒起，“took” 仍然从 3 秒起（Q932），短的等待从 3 秒起。</li>
+    <li><b>标记本身</b>：<code>step.running</code> 和 <code>step.done</code> 是同一个圆、同样粗的线，左半边填满。</li>
+    <li><b>地铁图</b>：运行时正在做的站有忙碌色光环，停下后没有，做完的站没有；图例的 Running 有光环。</li>
+  </ul>
+
+  <h2>改了的设定</h2>
+  <ul>
+    <li><code>docs/decisions/look.md</code>（Motion）：“除了转圈和地铁图的小点，什么都不循环” 改成 “什么都不循环”；运行标记、它的时间和同一个钟、地铁图的光环、静止的 “Opening…” 各写了一段，换掉原来转圈和小点的两段。</li>
+    <li><code>docs/decisions/window.md</code>：引导的步骤列表和底栏用运行标记，时间从 1 秒起；运行页地铁图上正在做的站是光环，不再是小点。</li>
+    <li><code>docs/decisions/editor-and-kernels.md</code>：Console 的提示符和标签用运行标记，时间从 1 秒起（took 仍然 3 秒）；Signal 标签的等待；打开文档的细线不动。</li>
+    <li>计划 <code>docs/design/static-running-mark-plan.md</code> 记下了你的回答和做了什么。</li>
+  </ul>
+
+  <h2>顺便看到的</h2>
+  <ul>
+    <li>地铁站弹出框里，“Trying again with more memory” 这几个字太长，压到了右边的时间上（见上面第 5 处的图，修前修后都一样）。这是原来就有的问题，这次没改。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
