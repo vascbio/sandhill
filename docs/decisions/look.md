@@ -471,38 +471,54 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Older models unfold smoothly; the pill's words fade across and its
   chevron turns up while it is open (the levels' 0.12 s fade across is
   gone). Closing doesn't fade yet (the plan's 0.12 s fade out
-  is not built). Numbers don't count up, nothing
-  loops but a working spinner and the metro map's travelling dot, menus
-  the Mac draws itself are left alone, and with the Mac's Reduce Motion
-  on everything lands at once.
-  The metro map's dot (Juanjose, 2026-12-09, Q1092, Q1154;
-  `docs/design/metro-map-plan.md`): one dot into each station working
-  now, a ring in the busy colour, white inside, 7.5 points across,
-  travelling the stretch of line into the station once every 1.6
-  seconds on the spinners' one clock, as a small view nsh moves, asking
-  for 30 frames a second (alone in phase 0's trial, eight dots cost
-  Sandhill 1.6% of one core). On the run page the working spinners
-  already draw at the screen's rate, so the page draws 60 frames a
-  second anyway; there the map with six dots adds about 0.4% of one core
-  (phase 1). It stands still 60% of the way along with
-  Reduce Motion, and is gone when the run is stopped and while the
-  window isn't seen: minimized or hidden, or the whole app out of sight
-  (a project window covered while another Sandhill window shows keeps
-  its dots). The
+  is not built). Numbers don't count up, nothing loops [Juanjose,
+  2026-12-13, Q1292–Q1295, `docs/design/static-running-mark-plan.md`:
+  until then a working spinner and the metro map's travelling dot did,
+  and while either showed the window drew 60 or 30 times a second],
+  menus the Mac draws itself are left alone, and with the Mac's Reduce
+  Motion on everything lands at once.
+  The running mark (Juanjose, 2026-12-13, Q1292–Q1294,
+  `docs/design/static-running-mark-plan.md`; it replaces the working
+  spinner of 2026-12-07, Q925–Q927, a ring with a quarter in the busy
+  colour turning once a second): the circle of a done or failed step
+  with its left half filled (`step.running`, drawn for Sandhill in
+  Lucide's stroke, with the same line as `step.done`), in the busy
+  colour, 12 points across (9 in the Console's prompt mark), never
+  moving. Running, waiting, done and failed stay apart by shape and
+  colour as before (Q1293): ✓ in green, ✕ in red, the triangle in
+  yellow, ↻ in grey, an empty grey ring, "Waiting" in grey, and the half
+  circle in the busy colour. It stands wherever something is working
+  now, where the spinner turned and the still busy dot stood before it:
+  the Guide's step list and footer, the Console's prompt and its tab, a
+  notebook cell's or chunk's run line before "running 12s", the reads
+  and images pages' footers and rows, the full pipeline's lines and
+  rows, a station's popup, the Pipeline map tab's bar, the Signal tab's
+  waits, Copy the Tracks' "Reading what to copy…", the Jobs list,
+  Explore a Table's working lines, and the AI conversation's running
+  step and the conversation's row while its agent works (Q1298); the
+  Kernels list keeps its still dot, read every 5 seconds. Its sign of
+  life is the time beside it (Q1294): a running time shows from 1 second,
+  whatever Reduce Motion says, and counts each second; every time on
+  screen counts on one clock, which ticks at the wall clock's whole
+  seconds while any time shows and not at all while none does, so a page
+  with times draws once a second and one without draws nothing. "took
+  1m 56s" stays for runs of 3 seconds or more (Q932). The short waits
+  that had no time (the Signal tab's tracks and figure, Copy the Tracks'
+  reading, Explore a Table's working out again) say how long they have
+  waited from 3 seconds.
+  The metro map (Juanjose, 2026-12-13, Q1295; it replaces the dot of
+  2026-12-09, Q1092, Q1154, that travelled the stretch of line into each
+  working station at 30 frames a second): a station working now keeps
+  its busy outline and its green fill and, while the run works, has a
+  still ring in the busy colour at 40%, 3 points out and 2 points wide, as
+  a failed one has a red ring; the legend's Running shows the ring, and
+  the Pipeline map tab's legend says "the fill is the share of samples
+  done; a ring around it". Nothing on the map moves. The
   map's line of the run is `look::METRO_LINE`, nf-core's green for STAR
   and Salmon (#2DB572, #34C57E in Dark).
-  The working spinner (Juanjose, 2026-12-07, Q925–Q927,
-  `docs/design/done/running-indicator-plan.md`): a ring 12 points across (9
-  in the Console's prompt mark), its track the busy colour at 25% and a
-  quarter of it in the full busy colour, turning once a second at an
-  even speed; every spinner on screen turns on one clock. With Reduce
-  Motion on it stands still, and any time beside it shows from the
-  first second. It replaces the still busy dot wherever that means
-  "working now" (the Console's prompt, the reads and images pages'
-  footers, and since 2026-12-13 the AI conversation's running step and
-  the conversation's row while its agent works, Q1298; they had a grey
-  ring of their own and a still dot) and goes before a notebook cell's or chunk's "running 12s";
-  the Kernels list keeps its still dot, read every 5 seconds.
+  The notebook's "Opening…" line stands still across the pane's top
+  (2026-12-13, as Reduce Motion drew it; a third of the pane slid along
+  it before).
   A failsafe (2026-11-26, asked for before Juanjose first sees motion):
   whatever opens faded, small or offset (menus, popups, cards, notices,
   the steps' content) is fully shown, at full size and in place 0.3 s

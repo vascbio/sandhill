@@ -35,7 +35,8 @@ by sentence); where an older plan differs, this wins.
   at every save, for 30 days.
 - Opening documents
   never changes the pointer; the editor shows a thin progress bar instead
-  (Juanjose, 2026-11-11). A Wrap toggle in the editor's bar wraps long
+  (Juanjose, 2026-11-11; a still line across its top since 2026-12-13,
+  when nothing loops any more, Q1292–Q1295). A Wrap toggle in the editor's bar wraps long
   lines, remembered per file type on this Mac; Markdown and plain text wrap
   by default, code does not (Juanjose, 2026-11-13). [2026-12-04: Quarto
   pages (`.qmd`, `.Rmd`) wrap by default too, as Markdown does;
@@ -184,17 +185,19 @@ by sentence); where an older plan differs, this wins.
   through Jupyter's is-complete request; right after a run, while the
   kernel still reads the Variables list, Enter waits up to a second for
   it before asking (2026-12-03). Shift+Enter always adds a line.
-  While code runs, the working spinner stands in the prompt mark's place
-  and, after 3 seconds, "running 48s" shows at the line's right end in
+  While code runs, the running mark stands in the prompt mark's place
+  (the working spinner until 2026-12-13, when it stood still, Q1292–Q1294,
+  `docs/design/static-running-mark-plan.md`) and, from 1 second (3 until
+  then), "running 48s" shows at the line's right end in
   the busy colour; when it ends the mark comes back and the right end
   says "took 1m 56s" in grey until you type, and the run's first line
   keeps "· took 1m 56s" after its source ("failed after 12s" in red for
   a failure) [Juanjose, 2026-12-07, Q932: "took" only for a run of 3 seconds or
-  more, the same 3 seconds as "running", so a quick command says
-  nothing; "failed after" stays for every failed run, however short].
-  The Console tab carries the spinner and the time while the
+  more, so a quick command says nothing (kept on 2026-12-13, when
+  "running" moved to 1 second, Q1294); "failed after" stays for every failed run, however short].
+  The Console tab carries the running mark and the time while the
   Terminal or Jobs is in front. The Guide's own runs (source "Sandhill")
-  show the spinner without a time, which the Guide's footer has
+  show the running mark without a time, which the Guide's footer has
   (Juanjose, 2026-12-07, Q926, `docs/design/done/running-indicator-plan.md`,
   replacing the still busy dot of 2026-12-03). Typing ahead still works,
   and Enter queues. Minimized, the panel shows its tab
@@ -767,8 +770,9 @@ by sentence); where an older plan differs, this wins.
     drawn transcript is out of view, though the gene overlaps it, has no
     name in the row (2026-12-08).
   - **States.** What was drawn stays while new pieces come, stretched when
-    zoomed; the working spinner turns beside the place after a third of a
-    second of waiting; with the server away the footer says "Not
+    zoomed; the running mark shows beside the place after a third of a
+    second of waiting (the working spinner turned there until 2026-12-13),
+    with how long it has waited from 3 seconds (Q1294); with the server away the footer says "Not
     connected to lab-server. Showing what was read before." and a place
     not read shows "Not read yet"; a track whose file is gone says so in
     its row while the others draw.

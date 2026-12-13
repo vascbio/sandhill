@@ -454,12 +454,15 @@ differs, this wins.
   `docs/design/done/running-indicator-plan.md`), it never shows the warning
   triangle, which stays for problems; Starting R…, Waiting for R. and
   Python's progress lines get the busy mark too. In the step list, the
-  step that runs has the working spinner for its mark and "Running ·
-  1m 12s" for its line; the reads and images steps, followed by their
-  own running state, keep their own running line ("Sample 5 of 12 ·
-  counting") with the spinner for its mark; work that belongs to no step (a plot drawn again, gene
-  symbols added) turns nothing there and has no Stop. The footer shows
-  the spinner, its line and, after 3 seconds, the time so far ("Finding
+  step that runs has the running mark for its mark (the working spinner
+  until 2026-12-13, when it stood still, Q1292–Q1294,
+  `docs/design/static-running-mark-plan.md`) and "Running · 1m 12s" for
+  its line; the reads and images steps, followed by their own running
+  state, keep their own running line ("Sample 5 of 12 · counting") with
+  the running mark; work that belongs to no step (a plot drawn again, gene
+  symbols added) marks nothing there and has no Stop. The footer shows
+  the running mark, its line and, from 1 second (3 until 2026-12-13,
+  Q1294), the time so far ("Finding
   changed genes… · 1m 12s so far"), then "· last time 1m 52s" for a
   step that ran before; Python's progress lines keep their place, the
   time after them. Stop is asked in the footer's row ("Stop finding
@@ -647,7 +650,9 @@ differs, this wins.
   away (remembered). This run's line is green, faint ahead of the work;
   the routes and stations it doesn't take are grey; a station fills as
   its samples finish and shows "STAR 5/8" while part done; a working
-  station has the busy outline and a dot travelling into it; failed is
+  station has the busy outline and, while the run works, a still ring
+  in the busy colour around it (Juanjose, 2026-12-13, Q1295; a dot
+  travelled into it before); failed is
   red with a ring and its name in red; steps kept by Continue Counting
   are a paler green. A line under it names the states the run has
   (Done, Running, Waiting, Reused or Failed when there are any, Not in

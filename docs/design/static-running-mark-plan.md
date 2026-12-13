@@ -1,8 +1,10 @@
 # Still marks for "working now": the spinner and the metro map's dot
 
 A plan, with drawings, for showing that something is running without
-anything moving. Drawn on 2026-12-13. **Not approved yet: nothing is
-built.** Its questions are Q1292–Q1296 on the Live page
+anything moving. Drawn on 2026-12-13, **approved by Juanjose the same
+day (every recommendation, Q1292–Q1296) and built the same day**; only
+the measurement waits (Q1296: at a time he names). See "Juanjose's
+answers" and "Built" below. Its questions are Q1292–Q1296 on the Live page
 `docs/design/ui/static-running-mark/static-running-mark-page.html`, in
 Chinese, light and dark. The drawings are in the same folder, each as
 `-light.png` and `-dark.png`, made by `build.py` there from
@@ -10,11 +12,81 @@ Chinese, light and dark. The drawings are in the same folder, each as
 analysis of lung fibroblasts, control and TGF-β, four samples each, as
 the check aid's made-up Guide.
 
-It changes settled decisions, all in `docs/decisions/look.md` (Motion):
+It changed settled decisions, all in `docs/decisions/look.md` (Motion):
 the working spinner (Juanjose, 2026-12-07, Q925–Q927), the metro map's
 dot (2026-12-09, Q1092, Q1154), and "nothing loops but a working spinner
 and the metro map's travelling dot". Section 9 lists every sentence that
-would change, there and in `window.md` and `editor-and-kernels.md`.
+changed, there and in `window.md` and `editor-and-kernels.md` (changed
+on 2026-12-13 with the answers).
+
+## Juanjose's answers (2026-12-13)
+
+Every recommendation, which approves the plan for building:
+
+- **Q1292:** the half-filled circle as the still "running" mark (A).
+- **Q1293:** running, waiting, done and failed stay apart by shape and
+  colour, as now (A).
+- **Q1294:** the running time ticks from 1 second, every time on screen
+  on one shared clock (A).
+- **Q1295:** no dot on the metro map, and a still ring around each
+  working station (A).
+- **Q1296:** the 15-minute measurement runs at a time he names (A); not
+  run yet.
+
+## Built (2026-12-13)
+
+On the branch after local main had moved: the AI conversation pane now
+draws the app's one spinner too (Q1298), in its conversation's row and
+its running step, so the running mark stands in **22 places in 15
+files**, all through `look::motion::spinner`, which keeps its name and
+its test id `spinner` and draws the mark.
+
+- **The mark** is the icon `step.running`, drawn for Sandhill in
+  Lucide's stroke through the icon pipeline
+  (`docs/design/ui/icons/vendor/sandhill/icons/step-running.svg`): the
+  circle of `step.done` with its left half filled, with the same line at
+  every size; in the busy colour, never moving.
+- **The time** (`look::motion::time_since`) shows from 1 second
+  (`RUNNING_AFTER_MS`) whatever Reduce Motion says; "took" keeps 3
+  seconds (`TOOK_AFTER_MS`, Q932). Every time counts on **one clock**
+  (`look::motion::second`): one timer for the app at the wall clock's
+  whole seconds, counted by the bindings that read it, which stops at
+  the first tick that finds none. The notebook cells', the Quarto
+  chunks' and the agent's turn clocks moved onto it; the Jobs list had
+  none (its times come with each job's state).
+- **The short waits** (`look::motion::wait_time_since`, from 3 seconds):
+  the Signal tab's waiting mark and Save as Figure's line, Copy the
+  Tracks' "Reading what to copy…" and Explore a Table's "Working the
+  result out again…" (not its typing line, which isn't work). Each
+  wait's start is kept in a signal (`look::motion::since_when`), so the
+  page drawn again meanwhile doesn't start it again.
+- **The metro map**: its dots and their layer are gone from the run
+  page, the quick count's small map and the Pipeline map tab, with
+  `travelling_dot`, the trip's keyframes and the path flattening that
+  fed them; a working station has a ring in the busy colour at 40%, 3
+  points out and 2 wide, while the run works (as a failed one has a red
+  ring); the legend's Running mark has the ring, and the tab's legend
+  says "the fill is the share of samples done; a ring around it".
+- **The notebook's "Opening…" line** stands still across the pane's
+  top, with no timer.
+- **Reduce Motion** stays as it was for everything else that moves
+  (menus, popups, cards, notices, the steps unfolding); the running mark,
+  the times and the map no longer read it, since they never move.
+- **Tests:** the 1-second rule, the clock's whole seconds (a property
+  test that a time says exactly one second more at each tick, never
+  skipping or repeating one), the mark's icon, a running time drawing
+  once a second and its clock stopping once no time shows, the map's
+  ring only while the run works, and **nothing loops**: the batches
+  that draw the Guide's running footer (with and without Reduce Motion)
+  and the run page's map start no animation that never ends, with a
+  control that a view turning as the spinner did is caught.
+- **Not changed:** the Kernels list's dot, the AI tab's dot, the thin
+  bars of counted work; the AI allowance line still refreshes every 30
+  seconds and a PDF preview still polls its page every 0.15 seconds
+  (neither draws unless something changed).
+- **The measurement** (Q1296) waits for Juanjose's time. On the new
+  build `running_marks.sh`'s "as today" and "still" states draw the same,
+  so it has to compare the build before this change with the one after.
 
 ## What Juanjose asked (2026-12-13)
 

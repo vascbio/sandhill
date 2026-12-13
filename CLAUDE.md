@@ -278,6 +278,16 @@ like PR and CI.
   The AI pane's review, the fixes that followed (Q1298–Q1303) and the
   notifications' proof page (all 2026-12-13) are in
   `docs/design/ui/chat-review/`.
+- `docs/design/static-running-mark-plan.md`: still marks for "working
+  now" in place of the working spinner and the metro map's travelling
+  dot, which made the window draw 60 and 30 times a second: the circle
+  of a done step half filled in the busy colour (`step.running`), the
+  running time from 1 second on one clock that ticks once a second, a
+  still ring around a working station, nothing looping; approved by
+  Juanjose on 2026-12-13 (Q1292–Q1296, every recommendation) and built
+  the same day; the measured cost check waits for an unlocked screen at
+  the time he names (Q1296). Drawings in
+  `docs/design/ui/static-running-mark/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
