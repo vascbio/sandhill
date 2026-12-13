@@ -28,11 +28,18 @@
 # FOLDER must be new. A window shows in front on the main display (the
 # U28H75x) for the whole check, Glass off, 1650 x 962 points, in Dark,
 # the right column hidden.
+#
+# Since 2026-12-13 (Q1292-Q1295) nothing moves in a build of today's
+# Sandhill, so "as today" and "still" draw alike there: compare a build
+# from before that change (main at 52da1c84 or earlier) with one after, by
+# running the script once for each with APP_BIN naming the app's
+# program (the test daemon stays app/target/release/sandhilld).
 set -eu
 S="$1"
 MODE="${2:-full}"
 R=$(cd "$(dirname "$0")/../.." && pwd)
 BUILD="$R/app/target/release"
+APP_BIN="${APP_BIN:-$BUILD/sandhill}"
 NO_DOTS="$R/tools/perf/running_marks_no_dots.json"
 [ -e "$S" ] && { echo "$S exists: give a new folder" >&2; exit 1; }
 LOCKED=0
@@ -53,7 +60,7 @@ mkdir -p "$S"
 WS=$(pgrep -x WindowServer | head -1)
 APP="" DAEMON="" CAFF=""
 stop() { # PID: stopped if it is still this check's own app or daemon
-    if [ -n "$1" ] && ps -p "$1" -o command= 2>/dev/null | grep -q -e "$S" -e "$BUILD/sandhill"; then kill "$1" 2>/dev/null; fi
+    if [ -n "$1" ] && ps -p "$1" -o command= 2>/dev/null | grep -q -e "$S" -e "$APP_BIN" -e "$BUILD/sandhilld"; then kill "$1" 2>/dev/null; fi
     return 0
 }
 cleanup() { stop "$APP"; stop "$DAEMON"; if [ -n "$CAFF" ]; then kill "$CAFF" 2>/dev/null; fi; return 0; }
@@ -102,7 +109,7 @@ start() { # RUN EXTRA-ENV: a new home, its daemon and the app, the project open
     # shellcheck disable=SC2086
     env -i $ENV SANDHILL_CHECKS="$H/checks" SANDHILL_DAEMON="$H/.app-sandhilld" \
         SANDHILL_SOCKET="$H/state/sandhilld.sock" SANDHILL_STATE_DIR="$H/state" SANDHILL_GLASS=0 $2 \
-        "$BUILD/sandhill" > "$H/app.log" 2>&1 &
+        "$APP_BIN" > "$H/app.log" 2>&1 &
     APP=$!
     # The project opens as a click on its row in Welcome does; its folder is
     # trusted, so the made-up Guide shows. The right column hidden: with the

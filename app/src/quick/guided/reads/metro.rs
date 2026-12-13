@@ -836,12 +836,18 @@ fn legend_line(run: &MapRun, open: Option<&Rc<dyn Fn()>>) -> View {
         .text_color(p.muted)
         .test_id("metro-legend");
     for (state, said) in legend(run) {
+        // The running mark's ring reaches 3 points out: room for it.
+        let mark = if state == State::Running {
+            view().px(px(3.0)).child(legend_mark(state))
+        } else {
+            legend_mark(state)
+        };
         row = row.child(
             view()
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_4))
-                .child(legend_mark(state))
+                .child(mark)
                 .child(
                     text(said)
                         .text_size(move || px(look::small()))

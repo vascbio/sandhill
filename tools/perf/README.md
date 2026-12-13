@@ -112,7 +112,10 @@ Run the Python ones with `/usr/bin/python3 -I` (never a personal Python).
   picture of the window by its id, and each state's average. Each of its
   two runs makes a new throwaway home and test daemon of its own. About
   15 minutes with the screen unlocked; it refuses a locked screen, where
-  `locked` only tries the steps (nothing is drawn then).
+  `locked` only tries the steps (nothing is drawn then). Since the still
+  marks were built (2026-12-13) nothing moves in today's build, so run
+  it once on a build from before them and once after, `APP_BIN` naming
+  each app's program.
 
 ## Sandhill's own meters
 
