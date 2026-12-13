@@ -262,11 +262,13 @@ like PR and CI.
   from the measured runs (2 h 57 min for a run of 2 h 56 min, where it
   said 5.8 hours); measured and found already cheap: the Guide page's
   rebuilds and the cells' clocks; tried and not adopted: the compiler's
-  link-time optimisation (nothing faster, three times the build); not built
-  and asked: the kernel started as its notebook opens (Q1282: it meets
-  the Console's rule of 2026-11-13 and holds 100 MB a notebook) and each
-  figure drawn once (Q1283: the saved figures change); the frame rates
-  on an unlocked screen wait for a time (Q1265). The timing scripts are
+  link-time optimisation (nothing faster, three times the build); asked
+  and turned down by Juanjose on 2026-12-13: the kernel started as its
+  notebook opens (Q1282: it stays as it is, started by the first Run)
+  and each figure drawn once (Q1283: the saved figures would change);
+  so phases 0 to 4 are built, and only the frame-rate check on an
+  unlocked screen is left, waiting for the time he names (Q1265). The
+  timing scripts are
   in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.

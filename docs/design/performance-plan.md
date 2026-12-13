@@ -8,10 +8,12 @@ end): phase 0 and then phase 1 are built first; phases 2 to 4 wait.
 Phase 2 was chosen next (Q1278) and built by 2026-12-13, and its one
 question answered the same day (Q1279: the alignments' first ask stays
 at 36 GB). Phases 3 and 4 were both chosen (Q1281) and built on
-2026-12-13, but for two things that change what Juanjose sees and are
-asked instead (Q1282, the kernel started as its notebook opens; Q1283,
-each figure drawn once), and the frame rates, which wait for a time
-(Q1265).
+2026-12-13, but for two things that change what Juanjose sees, which
+were asked and turned down the same day (Q1282: the kernel stays as it
+is, started by the first Run; Q1283: each figure is still drawn for the
+Console and again for its file). All that is left of the plan is the
+frame-rate check on an unlocked screen, which waits for the time
+Juanjose names (Q1265).
 
 The same plan as a page for Juanjose, in Chinese, with the chart of the
 measurements and the questions:
@@ -951,7 +953,7 @@ commit before this phase (`d76488fe`).
 | The same: memory the app gains | 104 MB | 17, 18, 18 MB | 30 MB or less | yes |
 | The Console printing 20,000 lines from R: longest hold | 127, 129, 153 ms | 9, 9, 19 ms | 30 ms or less | yes |
 | Selection and copy across a long output | | every gesture copies the printed file's text, to the byte | still work | yes |
-| The first run of a notebook | 1.7 s (Python), 0.4 s (R) | not built: asked as Q1282 | 0.3 s | no |
+| The first run of a notebook | 1.7 s (Python), 0.4 s (R) | not built: turned down, Q1282 | 0.3 s | no |
 | The Python Guide's request (its sample sheet, median of 60) | 49.3 ms | 5.7 ms | none set | |
 | A project at launch: every first request answered | 548 ms (446 to 560) | 315 ms (297 to 376) | 350 ms or less | yes |
 | ENCODE's ATAC-seq on the lab server, with HOMER's smaller ask | 2 h 56 min | 2 h 45 min, the same peaks | none set | |
@@ -1036,6 +1038,8 @@ end); it was fixed and checked again from near the start.
 
 ### The kernel as its notebook opens: not built, asked (Q1282)
 
+Juanjose's answer on 2026-12-13: no, the kernel stays as it is.
+
 Today the first Run starts the kernel: 1.62 to 1.71 s for Python (1.0 s
 of it the kernel's own start), 0.41 s for R; after that a run answers in
 3 to 4 ms. Started as the notebook opens, the first Run would answer in
@@ -1095,7 +1099,8 @@ settled decision (`docs/decisions/editor-and-kernels.md`):
   later: 350 ms where it was 331 (the medians of 24 launches each
   without the tap, 304 to 373 in all), drawing with its first answers
   already there.
-- **Each figure drawn once: tried, not built, asked (Q1283).** A Guide
+- **Each figure drawn once: tried, not built, asked (Q1283; Juanjose's
+  answer on 2026-12-13: no).** A Guide
   figure is built twice, for the Console and for its file. Built once
   and drawn in both places, PBMC3k's steps took 35.7 s where they took
   37.3 and 37.8, and five of its six saved figures changed: 0.9 to 6.3%
@@ -1190,7 +1195,8 @@ settled decision (`docs/decisions/editor-and-kernels.md`):
 
 The page for Juanjose, in Chinese, with the numbers and two questions
 (Q1282, the kernel as its notebook opens; Q1283, each figure drawn
-once): `docs/design/ui/performance/phase-3-4-page.html`.
+once; both answered no on 2026-12-13):
+`docs/design/ui/performance/phase-3-4-page.html`.
 
 ## Questions for Juanjose
 
@@ -1308,9 +1314,12 @@ once): `docs/design/ui/performance/phase-3-4-page.html`.
   but keep the Console where it is until the first Run; or start it and
   move the Console too? Recommended: leave it as it is. Asked on
   2026-12-13.
+  **Answer (Juanjose, 2026-12-13):** no, leave the kernel as it is now.
 - **Q1283. Each figure drawn once.** Building a Guide figure once for
   both the Console and its file saves about 2 of PBMC3k's 37 s of steps,
   and one of the two then differs a little from today's (0.9 to 6.3% of
   the pixels, the layout shifted). Leave it; keep the saved files as they
   are and let the Console's picture differ; or keep the Console's and let
   the saved files differ? Recommended: leave it. Asked on 2026-12-13.
+  **Answer (Juanjose, 2026-12-13):** no, don't draw each figure only
+  once.
