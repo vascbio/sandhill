@@ -158,7 +158,13 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   colours: Juanjose, 2026-12-08, Q960), a hairline edge, 12-point
   corners (6 for one-line tooltips) and one soft shadow (Juanjose, 2026-11-26;
   `docs/design/look-refresh-plan.md`, the shared rules; `look::menu()`,
-  `look::float_surface()`). Menus have 6 points inside their edge, rows
+  `look::float_surface()`). The AI conversation's cards (an approval, a
+  question, a step's details, Claude's folder trust) take it too: they
+  drew on the window's darkest colour, a hole in Dark, until 2026-12-13
+  (Juanjose, Q1298). A text field's placeholder is the panes' muted
+  colour in both appearances (#737373, #A3A3A3), never Welcome's brighter
+  muted, which in Dark made it look typed (2026-12-13, Q1298). Menus have
+  6 points inside their edge, rows
   24 high at the default size (growing with General's size), 14-point
   muted icons, shortcuts faint at the right, a half-point line between
   groups (1 point until Juanjose, 2026-12-08, Q964) and group names in
@@ -493,7 +499,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Motion on it stands still, and any time beside it shows from the
   first second. It replaces the still busy dot wherever that means
   "working now" (the Console's prompt, the reads and images pages'
-  footers) and goes before a notebook cell's or chunk's "running 12s";
+  footers, and since 2026-12-13 the AI conversation's running step and
+  the conversation's row while its agent works, Q1298; they had a grey
+  ring of their own and a still dot) and goes before a notebook cell's or chunk's "running 12s";
   the Kernels list keeps its still dot, read every 5 seconds.
   A failsafe (2026-11-26, asked for before Juanjose first sees motion):
   whatever opens faded, small or offset (menus, popups, cards, notices,

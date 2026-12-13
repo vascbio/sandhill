@@ -1,10 +1,17 @@
 # Look and feel refresh
 
-Juanjose, 2026-11-26. Status: **Juanjose answered questions 1 to 17 on
-2026-11-26** (see "Juanjose's answers" at the end); questions 18 and 19
-(file and folder colours) are open; building starts after the switch.
-Design only: nothing is built yet, and `docs/decisions/` changes with
-each step as it is built. It covers every surface, not only the main window (Juanjose,
+Juanjose, 2026-11-26. Status (corrected 2026-12-13, Q1303): **built.**
+Juanjose answered questions 1 to 21 (see "Juanjose's answers" at the
+end), and steps 2 to 8 and 10 to 31 were built from 2026-11-26 on, each
+recorded in `docs/decisions/` as it was built; the conversation's parts,
+A (steps 3 and 4), B (steps 5 and 6) and C (step 7), on 2026-11-26. Step 1
+(pane buttons on reach) was built and taken back the same day; step 9
+(one sheet, F) was not built, as question 1 decided. B's effort as four
+small bars in the model pill was replaced on 2026-11-27 by the model's
+name with its level in words (the bars stay where the row is narrow;
+`docs/decisions/agents.md`, Message box). Where this plan and
+`docs/decisions/` differ, the decisions win. This header said "nothing is
+built yet" until 2026-12-13. It covers every surface, not only the main window (Juanjose,
 2026-11-26: see "Every other surface"). Drawings in light and dark, with
 the questions below on them:
 `docs/design/ui/look-refresh/plan-page.html`. The page Juanjose picked the

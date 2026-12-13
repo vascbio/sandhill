@@ -270,6 +270,12 @@ like PR and CI.
   unlocked screen is left, waiting for the time he names (Q1265). The
   timing scripts are
   in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
+- `docs/design/agent-notifications-plan.md`: a macOS notification when an
+  agent waits for you or finishes a long turn, only while you can't see
+  its conversation; design only, written on 2026-12-13 after Juanjose's
+  answer to Q1302, its questions Q1305–Q1307 open. The AI pane's review
+  and the fixes that followed (Q1298–Q1303, 2026-12-13) are in
+  `docs/design/ui/chat-review/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

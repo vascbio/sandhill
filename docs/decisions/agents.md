@@ -86,7 +86,10 @@ differs, this wins.
   Earlier; each row the name and when, then the agent's mark, the file
   (or Console) and one word of state: Working, "Asks to …" (waiting),
   Done, Stopped, Failed. Only a running conversation's own report is
-  trusted; others read how their last turn ended.
+  trusted; others read how their last turn ended. The open conversation's
+  row is raised as a selected row is (`look::selected`), so it never looks
+  like a row under the pointer (Juanjose, 2026-12-13, Q1298; both were the
+  same grey).
 - New conversation has no separate agent buttons. Agent/model selection stays
   in the composer picker.
 
@@ -211,7 +214,15 @@ differs, this wins.
   box's edge with the hint far under it). Modes are each agent's own, in its
   own words, starting in its own default (Claude Code: Manual, Accept
   edits, Plan mode, Auto mode, Bypass permissions; Codex: Read Only,
-  Default, Approve for me, Full Access, Plan mode). Sandhill's own
+  Default, Approve for me, Full Access, Plan mode). The mode pill's menu
+  is a menu like the others: its rows with their icons, the chosen mode
+  tinted with its check at the right, the group's name muted, as wide as
+  its words and opening from the box's left end, where the pill is
+  (Juanjose, 2026-12-13, Q1298; it marked no mode and spanned the box).
+  The "/" list shows Sandhill's own as Model and Compact, and the @ list
+  keeps "Notebook cells…" and "Commands and skills…" in view under its
+  scrolling rows, its groups' names muted and files with their icons
+  (2026-12-13). Sandhill's own
   Restricted and Ask modes are gone. There is
   no web-search switch: each agent keeps its own default. Following the
   agent's edits is only in Settings → General. How full the conversation
@@ -279,6 +290,36 @@ differs, this wins.
   hunks. Under a cell an agent changed, the note reads as the story tells
   an edit, "Codex changed this cell · +2 −1", with Keep and Undo (Juanjose,
   2026-11-26; it said "Changed by Codex").
+- The conversation, put right (Juanjose, 2026-12-13, Q1298–Q1301, after
+  the review on `docs/design/ui/chat-review/chat-review.html`): a step's
+  line wraps and never runs past the column, and a command the agent runs
+  without describing it is told shortly ("Ran R code" for `Rscript -e`,
+  "Ran Python code" for `python -c`, a long command cut after its first
+  words with "…"), the whole command in the step's details. While the
+  agent waits for you, the turn's line reads "Waiting for you · 7m 05s",
+  how long it has waited in the one duration format (Q1299; it read
+  "Working for …" and counted the turn). A turn stopped or failed before
+  its first step still has its line, "Stopped after 0.6s" with nothing to
+  open, and History calls it Stopped or Failed (it showed only the time,
+  and History said Done). The approval card's buttons stay ordinary
+  buttons, all one size, with room between what it would run and them
+  (Q1300). A question's options are rows holding their own description,
+  the picked one tinted with its check, its picks kept while another
+  conversation is open, and Answer and Skip are one size. The cards in
+  the conversation (approvals, questions, a step's details, Claude's
+  folder trust) stand on the floating surface (`look.md`). A failed turn
+  will say in a plain sentence what went wrong, the agent's own words one
+  click away, with Try again, which only puts the last message back in
+  the box and never sends it (Q1301; decided, built after this batch).
+  The words follow the settled ones: "Settings → Agents" (never "Welcome
+  → Agents"), "Asked 3 questions", a notebook edit asked as one ("Claude
+  Code wants to edit a cell in de.ipynb"), and under a cell the agent's
+  full name ("Claude Code changed this cell", "Claude Code deleted this
+  cell").
+- Notifications when an agent waits or finishes (Juanjose, 2026-12-13,
+  Q1302): a plan only, `docs/design/agent-notifications-plan.md`, nothing
+  built. Exporting a conversation (from `docs/design/agents-v2-plan.md`)
+  is not planned.
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,

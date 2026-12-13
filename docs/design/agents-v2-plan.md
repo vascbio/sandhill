@@ -1,8 +1,20 @@
 # Agents pane, version 2: plan
 
-Status: approved (Juanjose answered "1A, 2 file, 3 yes, 4 Posit, 5 yes"). Steps 1 and 3
-are built (PRs #24 and #25); the chat pane waits for the draft 18 mockup.
-Revision 3, 2026-10-12.
+Status (corrected 2026-12-13, Q1303): history. Juanjose approved it ("1A, 2
+file, 3 yes, 4 Posit, 5 yes"), and the chat pane it describes is built:
+Codex and Claude Code in one conversation pane, steps, approvals and
+questions, History, the mode and model pickers. Later decisions changed
+much of it, and they win (`docs/decisions/agents.md`): no implicit
+session context with each message (2026-11-12), the agents' own modes in
+their own words (2026-11-16), no web-search switch, "/" listing Model,
+Compact and skills (2026-11-16, in place of `/report`, `/notebook` and
+`/savememory`), and the look refresh's story of the steps (2026-11-26).
+Not built and not decided against: exporting a conversation (Markdown,
+HTML, JSON), not planned (Juanjose, 2026-12-13, Q1302); and a macOS
+notification when an agent finishes or waits, planned in
+`docs/design/agent-notifications-plan.md` (design only, Q1302). This
+header said "the chat pane waits for the draft 18 mockup" until
+2026-12-13. Revision 3, 2026-10-12.
 - Revision 1 answered the five issues Juanjose found testing the draft 17 build
   (PR #23).
 - Revision 2 follows Juanjose's direction that the AI chat should be "very similar
