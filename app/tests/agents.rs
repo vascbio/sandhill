@@ -147,6 +147,9 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     support::large_code_setting(&home);
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
+    // The notifications are recorded, never posted, and macOS is never
+    // asked (Juanjose, 2026-12-13, Q1305–Q1307).
+    sandhill::agents::notify::record_instead();
 
     let mut app = Headless::start(config::<sandhill::App>()).unwrap();
     let wait = Duration::from_secs(45);
@@ -285,6 +288,9 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     )
     .unwrap();
     send(&mut app, wait);
+    // The first message asks macOS whether Sandhill may notify (here only
+    // recorded).
+    assert!(sandhill::agents::notify::asked());
     let scoped = |needle: &str| format!("id:agent-transcript >> text:/{needle}/");
     app.wait_for_within(&scoped("to find the average"), wait)
         .unwrap();
@@ -486,10 +492,36 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         eprintln!("skipping the live-kernel portion: Python has no ipykernel");
     }
 
-    // An approval: the turn waits, open, and says what Codex wants.
+    // Nothing so far was news: every wait and end happened in view.
+    assert_eq!(shown_notices(), Vec::<(String, String)>::new());
+    // An approval while the Viewer shows: a notification says so, in
+    // History's words, and a click on it brings back the AI tab and the
+    // conversation, its question in view (Q1305, Q1306).
     app.type_text("id:agent-composer", "Install apeglm")
         .unwrap();
     send(&mut app, wait);
+    app.press("id:tab-viewer").unwrap();
+    app.wait_for_within("id:ai-dot", wait).unwrap();
+    app.wait_until("the wait's notification", wait, |_| {
+        !shown_notices().is_empty()
+    })
+    .unwrap();
+    let notices = shown_notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    let (id, body) = &notices[0];
+    assert!(id.starts_with("agent:local:"), "{id}");
+    assert!(id.contains(":ask:"), "{id}");
+    assert!(body.starts_with("Codex asks to run a command\n"), "{body}");
+    // Pressed, as macOS reports a press to the app.
+    app.engine().control().dispatch_event(
+        nsh_core::ROOT_ID,
+        nsh_core::EventKind::Notification,
+        nsh_core::EventPayload::Map(vec![(
+            nsh_core::notifications::NotificationEvent::PRESSED,
+            nsh_core::PayloadValue::Str(id.clone()),
+        )]),
+    );
+    app.wait_for_gone("id:ai-dot", wait).unwrap();
     app.wait_for_within("id:agent-ask >> text:Codex wants to run a command", wait)
         .unwrap();
     app.wait_for_within("id:agent-steps >> text:Waiting for you", wait)
@@ -509,6 +541,13 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     );
     app.press("id:agent-ask >> text:Allow once").unwrap();
     app.wait_for_within("text:Installed apeglm.", wait).unwrap();
+    // Answered: its notification is taken off.
+    app.wait_until("the notification taken off", wait, |_| {
+        sandhill::agents::notify::recorded()
+            .iter()
+            .any(|act| matches!(act, sandhill::agents::notify::Act::Close(closed) if closed == id))
+    })
+    .unwrap();
 
     app.type_text("id:agent-composer", "Ask me a question")
         .unwrap();
@@ -534,6 +573,8 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.press("id:agent-answer-question").unwrap();
     app.wait_for_within("text:Got your answer: A scatter plot", wait)
         .unwrap();
+    // Asked while its conversation was on screen: no notification.
+    assert_eq!(shown_notices().len(), 1);
 
     // A failed turn says so in a plain sentence, the agent's own words under
     // Details; Try again puts its message back in the box and sends nothing
@@ -617,6 +658,17 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     drop(app);
     let _ = serve.kill();
     let _ = serve.wait();
+}
+
+/// The notifications recorded as shown: their ids and words.
+fn shown_notices() -> Vec<(String, String)> {
+    sandhill::agents::notify::recorded()
+        .into_iter()
+        .filter_map(|act| match act {
+            sandhill::agents::notify::Act::Show { id, body, .. } => Some((id, body)),
+            sandhill::agents::notify::Act::Close(_) => None,
+        })
+        .collect()
 }
 
 fn write_json(path: &Path, value: Value) {

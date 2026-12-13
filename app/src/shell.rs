@@ -105,6 +105,15 @@ impl Shell {
             .and_then(|id| self.workbench(id))
     }
 
+    /// Every open project's id and workbench.
+    pub fn projects(&self) -> Vec<(u64, Workbench)> {
+        self.workbenches
+            .borrow()
+            .iter()
+            .map(|(id, wb)| (*id, wb.clone()))
+            .collect()
+    }
+
     pub fn id_of(&self, wb: &Workbench) -> Option<u64> {
         self.workbenches
             .borrow()

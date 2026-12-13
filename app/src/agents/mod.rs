@@ -11,6 +11,7 @@ mod earlier;
 mod edits;
 pub mod history;
 mod mentions;
+pub mod notify;
 mod picker;
 pub mod quick;
 mod terminal;
@@ -191,6 +192,28 @@ impl Conversation {
         )
     }
 
+    /// What History, and the notifications, know of it.
+    fn summary(&self) -> history::Summary {
+        history::Summary {
+            id: self.info.id.clone(),
+            name: self.name(),
+            kind: self.info.kind.clone(),
+            agent: kind_of(&self.info.kind)
+                .map_or_else(|| self.info.kind.clone(), |k| k.name.to_string()),
+            last_ms: chat::last_active(&self.entries.values().cloned().collect::<Vec<_>>())
+                .unwrap_or(self.info.created_ms),
+            running: self.info.running && !self.read_only(),
+            reported: self
+                .info
+                .agent
+                .as_ref()
+                .and_then(|agent| agent["state"].as_str())
+                .map(str::to_string),
+            chat: self.chart(),
+            file: history::file_of(&self.info.options, self.info.agent.as_ref()),
+        }
+    }
+
     fn name(&self) -> String {
         self.info
             .name
@@ -261,6 +284,8 @@ pub struct Agents {
     pub(crate) history_search: Signal<String>,
     /// What file history said each step replaced (`earlier`).
     pub(crate) earlier: Signal<earlier::Lookups>,
+    /// The notifications of this window's conversations (`notify`).
+    pub(crate) notify: notify::Follow,
 }
 
 impl Default for Agents {
@@ -305,6 +330,7 @@ impl Default for Agents {
             history_search: signal(String::new()),
             earlier: signal(Default::default()),
             editor_changes: signal(0),
+            notify: notify::Follow::default(),
         }
     }
 }
@@ -364,6 +390,7 @@ impl Agents {
             self.select(None);
         });
         let list = daemon.call::<Vec<TerminalInfo>>(Call::ListTerminals);
+        self.notify.begin();
         let this = self.clone();
         let load = wb.clone();
         wb.task(async move {
@@ -609,6 +636,60 @@ impl Agents {
             self.recall.set(None);
         });
         self.scroll_to_end();
+    }
+
+    /// The conversations `ids`, as the notifications read them.
+    pub(crate) fn glances(&self, ids: &[String]) -> Vec<notify::Glance> {
+        self.conversations.with_untracked(|all| {
+            all.iter()
+                .filter(|c| !c.read_only() && ids.contains(&c.info.id))
+                .map(|c| {
+                    let chat = c.chart();
+                    let agent = kind_of(&c.info.kind)
+                        .map_or_else(|| c.info.kind.clone(), |k| k.name.to_string());
+                    let asks = if c.info.running {
+                        chat.waiting
+                            .iter()
+                            .map(|ask| notify::Asked {
+                                id: ask.id.clone(),
+                                words: history::asks_words(Some(ask), &agent),
+                                at_ms: ask.at_ms,
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    notify::Glance {
+                        id: c.info.id.clone(),
+                        name: c.name(),
+                        agent,
+                        asks,
+                        turn: chat.last_turn,
+                    }
+                })
+                .collect()
+        })
+    }
+
+    /// Whether `conversation` is the one open, History closed.
+    pub(crate) fn shows(&self, conversation: &str) -> bool {
+        self.selected.get_untracked().as_deref() == Some(conversation)
+            && self.menu.get_untracked() != Some(Menu::History)
+    }
+
+    /// The conversation whose id `rest` (a notification's id, past its
+    /// device) starts with.
+    pub(crate) fn conversation_in(&self, rest: &str) -> Option<String> {
+        self.conversations.with_untracked(|all| {
+            all.iter()
+                .map(|c| c.info.id.clone())
+                .find(|id| rest.starts_with(&format!("{id}:")))
+        })
+    }
+
+    /// Opens `conversation`, as a click on its History row does.
+    pub(crate) fn open_conversation(&self, conversation: &str) {
+        self.select(Some(conversation.to_owned()));
     }
 
     fn current(&self) -> Option<Conversation> {
@@ -942,6 +1023,9 @@ impl Agents {
             ));
             return;
         }
+        // The first message of the run asks macOS whether Sandhill may
+        // notify (Q1307; never at launch).
+        notify::ask_once();
         if c.as_ref().is_some_and(|c| {
             c.active()
                 || !c.chart().waiting.is_empty()

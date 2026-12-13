@@ -452,12 +452,16 @@ pub struct General {
     pub ghost_cells: bool,
     pub follow_agent: bool,
     pub use_pubomixr_for_ai_plots: bool,
+    /// A macOS notification when an agent waits or a long turn ends
+    /// (Juanjose, 2026-12-13, Q1307: on by default).
+    pub agent_notifications: bool,
     pub tree_sort: String,
     pub plot_settings: bool,
     pub column_panel: bool,
 }
 
 pub const USE_PUBOMIXR_FOR_AI_PLOTS: &str = "usePubOmixRForAiPlots";
+pub const AGENT_NOTIFICATIONS: &str = "agentNotifications";
 
 pub fn general() -> General {
     let all = read();
@@ -467,6 +471,7 @@ pub fn general() -> General {
         ghost_cells: all["ghostCells"].as_bool().unwrap_or(false),
         use_pubomixr_for_ai_plots: all[USE_PUBOMIXR_FOR_AI_PLOTS].as_bool().unwrap_or(true),
         follow_agent: all["followAgent"].as_bool().unwrap_or(true),
+        agent_notifications: all[AGENT_NOTIFICATIONS].as_bool().unwrap_or(true),
         tree_sort: all["treeSort"].as_str().unwrap_or("name").to_string(),
         plot_settings: all["plotSettingsShown"].as_bool().unwrap_or(true),
         column_panel: all["deColumnStats"].as_bool().unwrap_or(true),
@@ -1157,6 +1162,9 @@ mod tests {
             save_flag(USE_PUBOMIXR_FOR_AI_PLOTS, false);
             assert!(!general().use_pubomixr_for_ai_plots);
             assert!(g.follow_agent && g.plot_settings && g.column_panel);
+            assert!(g.agent_notifications);
+            save_flag(AGENT_NOTIFICATIONS, false);
+            assert!(!general().agent_notifications);
             assert!(!g.ghost_cells && !g.notebook_console);
             assert_eq!(g.tree_sort, "name");
             assert!(editor_soft_wrap("markdown"));

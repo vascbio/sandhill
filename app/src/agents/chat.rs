@@ -29,6 +29,8 @@ pub struct Ask {
     pub remember: Vec<String>,
     /// For how long it can be allowed (`chat`, `project`); both when `None`.
     pub scopes: Option<Vec<String>>,
+    /// When the agent asked (the daemon's clock).
+    pub at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,6 +178,20 @@ pub struct Chat {
     pub waiting: Vec<Ask>,
     /// The first message, as a title.
     pub title: Option<String>,
+    /// How the latest turn stands, for the notifications (`notify`).
+    pub last_turn: Option<TurnState>,
+}
+
+/// A turn's state, with or without steps to show it on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnState {
+    pub turn: String,
+    pub state: WorkState,
+    pub start_ms: Option<i64>,
+    pub end_ms: Option<i64>,
+    /// The agent said how it ended (its stop entry, or an error), rather
+    /// than only going idle: Codex is idle a moment before it says.
+    pub said: bool,
 }
 
 fn str_of<'a>(event: &'a Value, key: &str) -> Option<&'a str> {
@@ -398,6 +414,7 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                         input: object_or_empty(&event["input"]),
                         remember: strings(&event["remember"]).unwrap_or_default(),
                         scopes: strings(&event["scopes"]),
+                        at_ms: event["at_ms"].as_i64(),
                     };
                     if ask.answer.is_none() && !ended {
                         chat.waiting.push(ask.clone());
@@ -528,6 +545,13 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
         // its end is merely not here yet (the agent goes idle a moment
         // before its "completed" arrives).
         let said = failed || matches!(status, Some("interrupted" | "failed"));
+        chat.last_turn = Some(TurnState {
+            turn: turn.id.clone(),
+            state,
+            start_ms: start,
+            end_ms: end,
+            said: failed || turn.stop.is_some(),
+        });
         arrange_work(
             &mut chat.items,
             first,

@@ -669,6 +669,7 @@ fn a_notebook_edit_is_asked_in_a_sentence() {
         answer: None,
         remember: vec![],
         scopes: None,
+        at_ms: None,
     };
     assert_eq!(
         ask_view(&ask(None), None, "Claude Code").title,
@@ -752,5 +753,52 @@ fn a_failure_reads_as_a_plain_sentence() {
     assert_eq!(
         plain_error("Codex", "Something odd: 42"),
         "Codex couldn't finish this turn."
+    );
+}
+
+/// The notifications read how the latest turn stands, and when each
+/// question was asked (Juanjose, 2026-12-13, Q1305).
+#[test]
+fn the_latest_turn_and_its_questions_are_kept_for_the_notifications() {
+    let waiting = build(
+        &turn(vec![
+            json!({"kind": "step", "id": "s1", "tool": "Bash", "input": {}, "at_ms": 2_000}),
+            json!({"kind": "ask", "id": "a1", "step": "s1", "tool": "Bash", "input": {}, "at_ms": 2_500}),
+        ]),
+        true,
+    );
+    assert_eq!(waiting.waiting[0].at_ms, Some(2_500));
+    assert_eq!(
+        waiting.last_turn,
+        Some(TurnState {
+            turn: "t".into(),
+            state: WorkState::Waiting,
+            start_ms: Some(1_000),
+            end_ms: None,
+            said: false,
+        })
+    );
+    // Idle before its stop arrives: it ended, without saying how.
+    let idle = build(
+        &turn(vec![
+            json!({"kind": "step", "id": "s1", "tool": "Bash", "input": {}, "at_ms": 2_000}),
+            json!({"kind": "step_done", "id": "s1", "tool": "Bash", "output": "", "at_ms": 3_000}),
+        ]),
+        false,
+    );
+    let last = idle.last_turn.unwrap();
+    assert!(last.state.ended() && !last.said);
+    let done = build(
+        &turn(vec![
+            json!({"kind": "step", "id": "s1", "tool": "Bash", "input": {}, "at_ms": 2_000}),
+            json!({"kind": "step_done", "id": "s1", "tool": "Bash", "output": "", "at_ms": 3_000}),
+            json!({"kind": "stop", "status": "completed", "at_ms": 3_100}),
+        ]),
+        false,
+    );
+    let last = done.last_turn.unwrap();
+    assert_eq!(
+        (last.state, last.said, last.end_ms),
+        (WorkState::Done, true, Some(3_100))
     );
 }

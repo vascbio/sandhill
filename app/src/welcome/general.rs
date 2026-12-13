@@ -262,12 +262,21 @@ pub fn page(w: &Welcome) -> AnyElement {
         // conversations.
         .child(widgets::settings_group(
             "AI agents",
-            vec![widgets::switch_row(
-                "Use PubOmixR for AI-made R plots",
-                "Agents write your PubOmixR theme and colours into the R plots they make. Applies to new conversations.",
-                now.use_pubomixr_for_ai_plots,
-                flag(prefs::USE_PUBOMIXR_FOR_AI_PLOTS),
-            )],
+            vec![
+                widgets::switch_row(
+                    "Use PubOmixR for AI-made R plots",
+                    "Agents write your PubOmixR theme and colours into the R plots they make. Applies to new conversations.",
+                    now.use_pubomixr_for_ai_plots,
+                    flag(prefs::USE_PUBOMIXR_FOR_AI_PLOTS),
+                ),
+                // Juanjose, 2026-12-13, Q1305–Q1307: on by default.
+                widgets::switch_row(
+                    "Notify when an agent waits or finishes",
+                    "A macOS notification when an agent asks you something, or a turn of a minute or more ends, while its conversation isn't on screen.",
+                    now.agent_notifications,
+                    flag(prefs::AGENT_NOTIFICATIONS),
+                ),
+            ],
         ))
         .child(widgets::settings_group(
             "Editor",

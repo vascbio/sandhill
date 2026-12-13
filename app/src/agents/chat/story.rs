@@ -1289,6 +1289,7 @@ mod tests {
             answer: None,
             remember: vec![],
             scopes: None,
+            at_ms: None,
         });
         let failed = step(
             "Bash",

@@ -326,24 +326,7 @@ fn history_list(wb: &Workbench) -> AnyElement {
         conversations.with(|all| {
             all.iter()
                 .filter(|c| c.in_history())
-                .map(|c| super::history::Summary {
-                    id: c.info.id.clone(),
-                    name: c.name(),
-                    kind: c.info.kind.clone(),
-                    agent: kind_of(&c.info.kind)
-                        .map_or_else(|| c.info.kind.clone(), |k| k.name.to_string()),
-                    last_ms: chat::last_active(&c.entries.values().cloned().collect::<Vec<_>>())
-                        .unwrap_or(c.info.created_ms),
-                    running: c.info.running && !c.read_only(),
-                    reported: c
-                        .info
-                        .agent
-                        .as_ref()
-                        .and_then(|agent| agent["state"].as_str())
-                        .map(str::to_string),
-                    chat: c.chart(),
-                    file: super::history::file_of(&c.info.options, c.info.agent.as_ref()),
-                })
+                .map(super::Conversation::summary)
                 .collect::<Vec<_>>()
         })
     });

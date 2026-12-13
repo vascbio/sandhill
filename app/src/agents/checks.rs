@@ -30,6 +30,9 @@
 //! - `ask-cell N`: code cell N's (from 1) Ask AI in the notebook in front;
 //! - `work open|close`: every finished turn's steps opened or folded;
 //!   `review`: the latest card's Review;
+//! - `notices`: what the notifications would have shown and taken off
+//!   (never posted while the check aid drives the app);
+//!   `press-notice N`: a click on recorded notification N (from 1);
 //! - `status`: the conversation, and whether it is busy;
 //! - `state`: the box (text and chips), the open popup, the problem shown,
 //!   the agent's status line and the latest reply's suggestions.
@@ -300,6 +303,42 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                 })
                 .ok_or("no such code cell in the notebook in front")?;
             edits::ask_cell(wb, &id);
+        }
+        // What the notifications would have shown and taken off, never
+        // posted while the check aid drives the app (`notify`).
+        "notices" => {
+            let lines: Vec<String> = super::notify::recorded()
+                .into_iter()
+                .map(|act| match act {
+                    super::notify::Act::Show {
+                        id, title, body, ..
+                    } => {
+                        format!("show {id} | {title} | {}", body.replace('\n', " / "))
+                    }
+                    super::notify::Act::Close(id) => format!("close {id}"),
+                })
+                .collect();
+            return Ok(Some(format!(
+                "notices ({}, asked {}):\n{}",
+                lines.len(),
+                super::notify::asked(),
+                lines.join("\n")
+            )));
+        }
+        // A click on recorded notification N (from 1), as macOS reports it.
+        "press-notice" => {
+            let n: usize = value.parse().map_err(|_| "press-notice N")?;
+            let id = super::notify::recorded()
+                .into_iter()
+                .filter_map(|act| match act {
+                    super::notify::Act::Show { id, .. } => Some(id),
+                    super::notify::Act::Close(_) => None,
+                })
+                .nth(n.saturating_sub(1))
+                .ok_or("no such notification")?;
+            if !super::notify::pressed(&id) && !super::notify::open_from(wb, &id) {
+                return Err(format!("{id} opens nothing"));
+            }
         }
         "status" => {
             let current = a.current();

@@ -169,19 +169,37 @@ fn state(c: &Summary) -> State {
 
 /// What a waiting conversation asks, short: "Asks to run a command".
 fn asks(c: &Summary) -> String {
-    let Some(ask) = c.chat.waiting.first() else {
+    asks_words(c.chat.waiting.first(), &c.agent)
+}
+
+/// What `ask` asks, short, as History says it: "Asks to run a command",
+/// "Has a question", "Asks for more access", else "Waiting".
+pub(crate) fn asks_words(ask: Option<&chat::Ask>, agent: &str) -> String {
+    let Some(ask) = ask else {
         return "Waiting".into();
     };
-    let title = chat::ask_view(ask, None, &c.agent).title;
-    let wants = format!("{} wants to ", c.agent);
+    let title = chat::ask_view(ask, None, agent).title;
+    let wants = format!("{agent} wants to ");
     if let Some(what) = title.strip_prefix(&wants) {
         format!("Asks to {what}")
-    } else if title == format!("{} has a question", c.agent) {
+    } else if title == format!("{agent} has a question") {
         "Has a question".into()
-    } else if title == format!("{} wants more access", c.agent) {
+    } else if title == format!("{agent} wants more access") {
         "Asks for more access".into()
     } else {
         "Waiting".into()
+    }
+}
+
+/// History's short words as a sentence about `agent`: "Codex asks to run
+/// a command", "Claude Code has a question", "Codex is waiting for you".
+pub(crate) fn asks_sentence(agent: &str, words: &str) -> String {
+    if let Some(rest) = words.strip_prefix("Asks ") {
+        format!("{agent} asks {rest}")
+    } else if let Some(rest) = words.strip_prefix("Has ") {
+        format!("{agent} has {rest}")
+    } else {
+        format!("{agent} is waiting for you")
     }
 }
 

@@ -766,6 +766,7 @@ impl Workbench {
                         break;
                     }
                     terminal_wb.agents.event(&event);
+                    crate::agents::notify::changed(&terminal_wb, &event);
                     terminal_wb.bottom.terminal_event(&terminal_wb, event);
                 }
             });
