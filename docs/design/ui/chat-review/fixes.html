@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 对话界面修好了：12 处，修前修后对照</title>
+<style>
+  .p { margin-top: 28px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code { overflow-wrap: anywhere; }
+  .pics { --gx-grid-min: 260px; }
+  .pics figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 8px; }
+  .pair { width: 680px; display: flex; gap: 24px; align-items: flex-start; }
+  .pair > div { display: flex; flex-direction: column; gap: 4px; flex: none; }
+  .pair small { color: var(--gx-muted); white-space: nowrap; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">AI 对话 · 修好了</span>
+    <h1>AI 对话界面修好了：12 处，修前修后对照</h1>
+    <p class="gx-lede">按你 12-13 的选择（Q1298），修了 1 到 7，以及只要一两行的 10、11、15、16。每一处都有浅色和深色的修前修后截图。等你的那一行写成 “Waiting for you · …”（Q1299）；批准卡的按钮保持普通按钮，只整理了大小和间距（Q1300）。这一批做完、自己查过之后，接着做了失败回合的白话说明和 Try again（Q1301，第 12 处）。通知只写了计划（Q1302），它的三个问题在另一页（链接在下面）。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>12</b> 处修好</span>
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">新增 12 个测试</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <div class="gx-callout">通知计划（只设计，什么都不做）有三个问题，在另一页：<a href="notifications.html">通知计划的三个问题</a>。</div>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>修改前和修改后各跑一遍同一个脚本：同样的对话（假 Codex，不连网），同样的窗口大小（1650 宽），同样的步骤，浅色和深色各拍一次。每次都用新的临时 HOME，没碰 <code>~/.sandhill</code>、装好的 Sandhill 和真实剪贴板，也没登录。</li>
+    <li>屏幕当时是锁着的，所以截图是 app 自己画出来的（检查工具的 <code>shot-views</code>），侧栏后面看不到桌面，是平的灰色。</li>
+    <li>图里的时间（“5m 11s”这类）是拍照那一刻的，修前修后不一样很正常。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 长的步骤不再被切掉</h3>
+    <p>代理没说明就跑的命令，现在写成短的一句：<code>Rscript -e '…'</code> 写成 “Ran R code”，<code>python -c '…'</code> 写成 “Ran Python code”，别的长命令只留前面几个词再加 “…”；完整的命令点开那一步就能看到。步骤那一行也会换行，不会再从右边出去。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/f1-before-light.png" alt="修前浅色"><figcaption>浅色 · 修前：两条 “Ran Rscript -e …” 都被右边切掉。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/f1-after-light.png" alt="修后浅色"><figcaption>浅色 · 修后：“Ran R code 2.3s”“Ran R code 4.1s”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/f1-before-dark.png" alt="修前深色"><figcaption>深色 · 修前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/f1-after-dark.png" alt="修后深色"><figcaption>深色 · 修后。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/f1-narrow-after-light.png" alt="窄窗口换行浅色"><figcaption>修后，1100 宽的窗口：长的一行换到第二行，不再出界。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/f1-narrow-after-dark.png" alt="窄窗口换行深色"><figcaption>同上，深色。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/agents/chat/story.rs</code>（<code>command_words</code>）、<code>app/src/agents/view.rs</code>（步骤文字可以缩小换行）。</p>
+    <p class="meta"><b>测试：</b><code>long_commands_are_told_shortly</code>；属性测试 <code>a_commands_words_stay_one_short_line</code>：随便什么命令，这一行都没有换行符、不超过 “Run ” 加 48 个字加 “ …”。</p>
+  </section>
+
+  <section class="p">
+    <h3>2 和 3. 深色的卡片不再是黑洞；等你时写 “Waiting for you · …”</h3>
+    <p>批准卡、问题卡、步骤详情和 Claude 的“信任文件夹”卡，现在都用同一个浮层表面：深色时比面板亮一级（#2C2C2C），有细边和柔和的阴影，里面也宽松了一点。代理等你时，那一行写 “Waiting for you · 7m 07s”，数的是它等了多久（以前写 “Working for …”，数的是整个回合）。时长用的是统一的写法（“7m 07s”）。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/card-before-light.png" alt="修前浅色"><figcaption>浅色 · 修前：写 “Working for …”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/card-after-light.png" alt="修后浅色"><figcaption>浅色 · 修后：“Waiting for you · …”，卡片有阴影、更宽松。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/card-before-dark.png" alt="修前深色"><figcaption>深色 · 修前：卡片比周围还黑。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/card-after-dark.png" alt="修后深色"><figcaption>深色 · 修后：比周围亮一级。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>注意：</b>按你选的那张草图，等你时上面写 “Waiting for you · …”，下面那一步也还写 “Waiting for you”，同一句出现两次。我没有改下面那句，要不要改成说代理想做什么（比如 “Asks to run a command”），等你决定。</p>
+    <p class="meta"><b>改了：</b><code>app/src/agents/view.rs</code>（卡片用 <code>look::float_surface()</code>；<code>work_label</code>）、<code>app/src/agents/chat.rs</code>（记下开始等你的时刻）。</p>
+    <p class="meta"><b>测试：</b><code>a_turns_line_says_what_it_is_doing</code>、<code>a_waiting_turn_knows_since_when</code>；屏幕测试里等批准时检查 “Waiting for you · ”。</p>
+  </section>
+
+  <section class="p">
+    <h3>4. 还没做第一步就停下的回合，现在写 “Stopped after …”，History 写 Stopped</h3>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/stopped-before-light.png" alt="修前浅色"><figcaption>浅色 · 修前：只剩一个时间。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/stopped-after-light.png" alt="修后浅色"><figcaption>浅色 · 修后：“Stopped after 0.4s”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/stoppedhist-before-dark.png" alt="修前深色 History"><figcaption>深色 · 修前：History 写 Done。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/stoppedhist-after-dark.png" alt="修后深色 History"><figcaption>深色 · 修后：History 写 Stopped。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/stopped-before-dark.png" alt="修前深色"><figcaption>深色 · 修前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/stopped-after-dark.png" alt="修后深色"><figcaption>深色 · 修后。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/stoppedhist-before-light.png" alt="修前浅色 History"><figcaption>浅色 · 修前：History 写 Done。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/stoppedhist-after-light.png" alt="修后浅色 History"><figcaption>浅色 · 修后：History 写 Stopped。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/agents/chat.rs</code>（停下或失败的回合即使没有步骤也有那一行；没有可以点开的东西时不画小箭头）。失败但没有步骤的回合也一样（“Failed after …”，下面是错误）。正常结束、只有回答的回合不变。只有代理自己说了“停了”或“失败了”（或者有错误）时才画这一行：Codex 会说；Claude Code 被停下时什么都不说，所以它要等这个回合有了一步才显示。这样只有回答、结束信号还没到的那一瞬间，不会误写成 “Stopped”。</p>
+    <p class="meta"><b>测试：</b><code>a_turn_stopped_before_its_first_step_keeps_its_line</code>、<code>an_answer_whose_end_is_not_here_yet_has_no_line</code>、History 的 <code>a_turn_stopped_before_a_step_reads_stopped</code>。</p>
+  </section>
+
+  <section class="p">
+    <h3>5. 模式菜单标出现在用的是哪个</h3>
+    <p>现在是一个和别的菜单一样的菜单：每个模式有图标，用着的那个浅灰底、右边一个勾；组名 “Mode” 是灰色的；宽度按文字，从输入框左边（按钮所在的一边）弹出。VoiceOver 也会读出“已选”。</p>
+    <figure class="gx-figure"><div class="gx-frame"><div class="pair"><div><img src="fixes/mode-before-light.png" alt="修前浅色" style="width:495px"><small>修前</small></div><div><img src="fixes/mode-after-light.png" alt="修后浅色" style="width:150px"><small>修后</small></div></div></div><figcaption>浅色，两张是同样的比例：修前菜单和整个输入框一样宽，看不出用的是哪个；修后按文字宽，Default 有勾。</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div class="pair"><div><img src="fixes/mode-before-dark.png" alt="修前深色" style="width:495px"><small>修前</small></div><div><img src="fixes/mode-after-dark.png" alt="修后深色" style="width:150px"><small>修后</small></div></div></div><figcaption>深色，两张是同样的比例：修前菜单和整个输入框一样宽，看不出用的是哪个；修后按文字宽，Default 有勾。</figcaption></figure>
+    <p class="meta"><b>改了：</b><code>app/src/agents/view.rs</code>（<code>mode_popup</code> 用 <code>look::menu_row</code> 和 <code>look::menu_heading</code>）。</p>
+    <p class="meta"><b>测试：</b>屏幕测试打开模式菜单，检查只有 Default 是“已选”。</p>
+  </section>
+
+  <section class="p">
+    <h3>6. 问题卡整齐了，选过的会记住</h3>
+    <p>每个选项是一行，名字和说明都在这一行里；选中的浅灰底、右边一个勾；问题的小标题（“Chart”）放到问题上面；Answer 和 Skip 一样大。切到别的对话再回来，选过的还在。批准卡的按钮仍然是普通按钮，只是大小一致、和上面的代码隔开了（见上面第 2 处的图）。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/question-before-light.png" alt="修前浅色"><figcaption>浅色 · 修前：选了 Bar 只深一点点；“Counts” 像是下面输入框的标签；Answer 比 Skip 大。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/question-after-light.png" alt="修后浅色"><figcaption>浅色 · 修后：Bar 一行里带说明，有勾；两个按钮一样大。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/question-before-dark.png" alt="修前深色"><figcaption>深色 · 修前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/question-after-dark.png" alt="修后深色"><figcaption>深色 · 修后：选了 Bar 后切到别的对话再回来拍的，选择还在。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/agents/view.rs</code>（<code>option_row</code>、<code>toggle_pick</code>）、<code>app/src/agents/mod.rs</code>（选择存在 AI 窗格里）。检查工具加了 <code>agent answer N</code>。</p>
+    <p class="meta"><b>测试：</b>屏幕测试点选项，检查勾出现、“已选”，再点一下取消。</p>
+  </section>
+
+  <section class="p">
+    <h3>7 和 10. 深色的提示字变灰；History 里开着的那条凸起</h3>
+    <p>输入框的提示字现在用面板的灰色（深色时 #A3A3A3），不再像已经打了字。原因是共用的输入框用了 Welcome 的“灰”，它在深色时是 85% 的白；这个输入框全 app 共用，所以别处的输入框（包括 Welcome 和 Settings 里的）也一起变了；那些地方我没有拍修前修后的图。History 里正打开的那条现在像选中的标签一样凸起（浅色是白底加阴影），指针指着的那条还是浅灰，两者分得开；VoiceOver 也会读出“已选”。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/history-before-light.png" alt="修前浅色"><figcaption>浅色 · 修前：开着的 “Take your time” 和指着的 “Install apeglm” 一样灰。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/history-after-light.png" alt="修后浅色"><figcaption>浅色 · 修后：开着的那条是白底凸起。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/history-before-dark.png" alt="修前深色"><figcaption>深色 · 修前：“Search conversations” 像打好的字。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/history-after-dark.png" alt="修后深色"><figcaption>深色 · 修后：提示字是灰的；开着的那条更亮。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/welcome/widgets.rs</code>（<code>field</code> 的提示色）、<code>app/src/agents/view.rs</code>（<code>look::selected_when</code>）。</p>
+    <p class="meta"><b>测试：</b><code>a_placeholder_never_reads_as_typed_text</code>（两种外观下提示字都不透明、和正文至少差 2:1）；屏幕测试检查 History 只有开着的那条“已选”。</p>
+  </section>
+
+  <section class="p">
+    <h3>11. 只用一个转圈</h3>
+    <p>跑着的步骤和对话标题旁边，现在都用全 app 统一的那个转圈（忙碌色，一起转，减少动态时停住），不再是灰色的圈和不动的点。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/spinner-before-light.png" alt="修前浅色"><figcaption>浅色 · 修前：标题旁不动的蓝点，步骤前灰色的圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/spinner-after-light.png" alt="修后浅色"><figcaption>浅色 · 修后：两处都是统一的转圈。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/spinner-before-dark.png" alt="修前深色"><figcaption>深色 · 修前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/spinner-after-dark.png" alt="修后深色"><figcaption>深色 · 修后。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/agents/view.rs</code>（<code>look::motion::spinner</code>）。</p>
+  </section>
+
+  <section class="p">
+    <h3>12. 失败的回合：一句白话，加 Try again</h3>
+    <p>回合失败时，红字先用一句白话说出了什么事（“Codex lost its connection and couldn't finish.”），代理的原话放在 Details 里，点开才看。Try again 只把这个回合的那条消息放回输入框，不会自己发出去；只在最新的那个回合出现。到了用量上限时，原来的 “Continue with …” 还在。不是某个回合的错误（比如 “Codex couldn't compact”）仍然照原话写。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/failed-before-light.png" alt="修前浅色"><figcaption>浅色 · 修前：代理的英文原话，带网址；没有再试一次。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/failed-after-light.png" alt="修后浅色"><figcaption>浅色 · 修后：一句白话，Try again，Details。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/failed-before-dark.png" alt="修前深色"><figcaption>深色 · 修前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/failed-after-dark.png" alt="修后深色"><figcaption>深色 · 修后。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/tryagain-after-light.png" alt="按了 Try again 浅色"><figcaption>浅色 · 点开 Details、按了 Try again：原话在卡片里，“Break please” 回到了输入框，没有发出去。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/tryagain-after-dark.png" alt="按了 Try again 深色"><figcaption>同上，深色。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/agents/chat.rs</code>（<code>plain_error</code>；错误记下它那个回合的消息）、<code>app/src/agents/view.rs</code>（<code>error_note</code>）。</p>
+    <p class="meta"><b>测试：</b><code>a_failure_reads_as_a_plain_sentence</code>、<code>try_again_brings_back_the_latest_failed_message</code>；屏幕测试用假 Codex 新加的一个失败回合：检查那句白话、Details 里的原话，按 Try again 后消息回到输入框，而且没有多发一条。</p>
+  </section>
+
+  <section class="p">
+    <h3>15. 几处文字改成已定的说法</h3>
+    <ul>
+      <li>“Choose an agent on Settings → Agents.”（原来写 Welcome → Agents）；额度那行 VoiceOver 读 “Plan limits on Settings → Agents → Usage”。</li>
+      <li>Claude 一次问几个问题时，步骤写 “Asked 3 questions”（原来是 “Asked “Ask 3 questions””）。</li>
+      <li>Claude 改 notebook 的批准写 “Claude Code wants to edit a cell in de.ipynb”（加一个单元格、删一个单元格也各有一句），History 也跟着这样写。</li>
+      <li>单元格下面写 “Claude Code changed this cell”“Claude Code deleted this cell”（原来是 “Claude changed …”“Deleted by Claude”）。</li>
+    </ul>
+    <p class="meta"><b>为什么没有截图：</b>这些要么只在 Claude Code 登录后出现，要么要先把代理关掉，要么是 VoiceOver 才读的；我没有登录任何账号。每一处都有测试：<code>several_questions_read_as_a_count</code>、<code>a_notebook_edit_is_asked_in_a_sentence</code>、<code>a_cells_change_reads_as_the_agents_story</code>。</p>
+  </section>
+
+  <section class="p">
+    <h3>16. @ 和 / 列表</h3>
+    <p>“/” 列表里 Sandhill 自己的两项写成 Model 和 Compact。@ 列表的组名是灰色的，文件前面有和 Files 一样的图标，“Notebook cells…” 和 “Commands and skills…” 固定在下面，用一条细线隔开，不用滚动就能看到。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/slash-before-light.png" alt="修前浅色"><figcaption>浅色 · 修前：小写 model、compact。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/slash-after-light.png" alt="修后浅色"><figcaption>浅色 · 修后：Model、Compact，组名灰色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/at-before-dark.png" alt="修前深色"><figcaption>深色 · 修前：组名白色；“Commands and skills…” 在下面看不到。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/at-after-dark.png" alt="修后深色"><figcaption>深色 · 修后：文件有图标，两项固定在下面。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/at-before-light.png" alt="修前浅色 @"><figcaption>浅色 · 修前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/at-after-light.png" alt="修后浅色 @"><figcaption>浅色 · 修后。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/slash-before-dark.png" alt="修前深色 /"><figcaption>深色 · 修前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixes/slash-after-dark.png" alt="修后深色 /"><figcaption>深色 · 修后。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/agents/composer.rs</code>（名字）、<code>app/src/agents/view.rs</code>（<code>mentions_popup</code>）。</p>
+    <p class="meta"><b>测试：</b><code>slash_lists_model_first_with_sandhills_own</code> 和模型弹窗的屏幕测试改成 Model。</p>
+  </section>
+
+  <h2>记下来的决定</h2>
+  <ul>
+    <li><code>docs/decisions/agents.md</code>：对话的这些改动（Q1298–Q1301，2026-12-13），模式菜单和 @ / “/” 列表，History 开着的那条，通知只写计划、导出对话不做（Q1302）。</li>
+    <li><code>docs/decisions/look.md</code>：AI 对话里的卡片用浮层表面，输入框提示字用面板的灰色，统一转圈也用在 AI 对话里。</li>
+    <li>两份计划开头的状态改正了（Q1303）：<code>look-refresh-plan.md</code> 写清 2 到 8、10 到 31 步都做了，第 1 步做了又收回；<code>agents-v2-plan.md</code> 写清哪些做了、哪些被后来的决定代替、哪些没做。</li>
+    <li>新的计划 <code>docs/design/agent-notifications-plan.md</code>（只设计），下面是它的三个问题。</li>
+  </ul>
+
+  <h2>测试</h2>
+  <p id="tests">新增 12 个单元测试（其中 1 个属性测试），屏幕测试里加了 History、模式菜单、问题选项、等待那一行和 Try again 的检查，改了 4 个因为说法变了的旧测试。最后跑了一遍全部：根目录的 <code>cargo test --workspace</code> 和 <code>app/</code> 的 <code>cargo test</code>，测试用的 daemon 已经编好放在那里。结果见下一行。</p>
+  <p class="meta"><b>结果：</b>全部通过。根目录：<code>cargo fmt --check</code>、<code>cargo clippy --workspace --all-targets -D warnings</code> 干净，<code>cargo test --workspace</code> 1540 个通过、0 个失败、14 个按设计不跑（ignored：要你实验室或公开数据文件的 qPCR 核对、几个只在要求时跑的计时和真实数据试验）。<code>app/</code>：fmt、clippy 干净，<code>cargo test</code> 1276 个通过、0 个失败、1 个 ignored。测试用的 HOME 是临时文件夹，Python 用的是测试用的那个环境。注意：通过的测试不显示输出，所以如果有测试因为缺某个工具而自己跳过，这里看不出来。跑完后没有留下测试的 daemon 或 kernel。</p>
+
+</gx-page>
+</body>
+</html>

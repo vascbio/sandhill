@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>代理等你或做完时的通知：三个问题</title>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">AI 对话 · 通知计划</span>
+    <h1>代理等你或做完时的通知：三个问题</h1>
+    <p class="gx-lede">你 12-13 说通知只写计划（Q1302）。计划写好了，只是设计，什么都没做；回答这三个问题、你同意计划之后才会做。</p>
+  </header>
+  <p>计划在 <code>docs/design/agent-notifications-plan.md</code>：代理等你批准、问你问题，或者一个较长的回合结束时，如果你看不到那段对话，就发一个 macOS 通知；点一下回到那段对话。现在没有任何东西会在 app 不在前面时提醒你。</p>
+
+  <ul>
+    <li>点通知会把那个项目窗口带到前面，打开 AI 标签和那段对话。</li>
+    <li>同一个问题、同一个回合只通知一次；在 Sandhill 里回答了，通知中心里的那条会撤掉。</li>
+    <li>macOS 第一次给代理发消息时问一次能不能发通知，不在启动时问；你说不行就不再问。</li>
+    <li>Sandhill 关着时不会有通知；服务器上的 daemon 够不到 Mac 的通知中心。</li>
+  </ul>
+  <gx-question tag="Q1305" title="哪些时候发通知？">
+    <gx-choice value="等你的时候，和跑了一分钟以上的回合结束时" recommended>等你的时候，和跑了一分钟以上的回合结束时<small>短的回合不打扰你。</small></gx-choice>
+    <gx-choice value="只在等你的时候">只在等你的时候</gx-choice>
+    <gx-choice value="每次等你和每次结束都发">每次等你和每次结束都发，不管多短</gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1306" title="只在你看不到那段对话时才发？">
+    <gx-choice value="是，那段对话在屏幕上时不发" recommended>是，那段对话在屏幕上时不发<small>app 在后面、最小化、在别的标签或别的对话时才发。</small></gx-choice>
+    <gx-choice value="总是发">总是发，在屏幕上也发</gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1307" title="Settings → General 里要不要一个开关？">
+    <gx-choice value="要，默认打开" recommended>要，默认打开</gx-choice>
+    <gx-choice value="要，默认关闭">要，默认关闭</gx-choice>
+    <gx-choice value="不要开关，总是打开">不要开关，总是打开</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
