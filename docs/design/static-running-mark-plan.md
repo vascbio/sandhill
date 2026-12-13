@@ -348,7 +348,9 @@ Salmon at the run page's scale (the map 1,100 points wide); drawing
 Pipeline map tab, spinners turn beside the map (the step list, the
 footer, the rows, the tab's bar), so the window draws 60 frames a
 second with the dots or without them. Removing only the dots saves
-Sandhill about 0.4% of one core and the window server almost nothing.
+Sandhill about 0.4% of one core (measured in the map's phase 1) and,
+by phase 0's finding that the window server's cost follows the frames
+drawn, the window server little (inferred, not yet measured).
 With every mark still as well (Q1292), the whole page draws about once
 a second. The check (Q1296) measures both on the page and in the tab.
 
@@ -434,7 +436,8 @@ If Juanjose picks the recommendations:
 - **The metro map** (`quick/guided/reads/metro.rs`): `dots()` and its
   layer go from the page, the tab and the quick count's small map; a
   working station gets its ring in `draw`; the legend's Running mark
-  shows it.
+  shows it, and the tab's legend line "the fill is the share of samples
+  done; a dot travels in" ends "…; a ring around it" instead.
 - **The "Opening…" bar** (`cells.rs`): its still line always.
 - **Tests**: the time rule (1 second, the one clock: a property test, as
   for the old rule), the running mark's SVG, the map's ring for a
