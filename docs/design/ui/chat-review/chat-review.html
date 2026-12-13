@@ -31,11 +31,11 @@
   <header>
     <span class="gx-eyebrow">AI 对话 · 检查</span>
     <h1>AI 对话界面检查：18 个问题，先修哪些</h1>
-    <p class="gx-lede">回答你的问题“现在的 AI 对话 UI 有什么问题没有”。大体是好的：2026-11-26 那份外观计划里的 A、B、C 三部分都做了。但有 4 个地方是坏的，7 个和你定下的规则不一致，6 个能用但粗糙，1 个旧计划里的东西没做。每个都配了截图、代码位置、怎么修、要多久。有 6 个问题请你选：5 个放在相关的问题下面，“先修哪些”在最后。</p>
+    <p class="gx-lede">回答你的问题“现在的 AI 对话 UI 有什么问题没有”。大体是好的：2026-11-26 那份外观计划里的 A、B、C 三部分都做了。但有 4 个地方是坏的，8 个和你定下的规则不一致，5 个能用但粗糙，1 个旧计划里的东西没做。每个都配了截图、代码位置、怎么修、要多久。有 6 个问题请你选：5 个放在相关的问题下面，“先修哪些”在最后。</p>
     <div class="gx-chips">
       <span class="gx-chip"><b>4</b> 个错误</span>
-      <span class="gx-chip"><b>7</b> 个违反已定规则</span>
-      <span class="gx-chip"><b>6</b> 个粗糙</span>
+      <span class="gx-chip"><b>8</b> 个违反已定规则</span>
+      <span class="gx-chip"><b>5</b> 个粗糙</span>
       <span class="gx-chip"><b>1</b> 个计划没做</span>
       <span class="gx-chip">没改产品代码</span>
     </div>
@@ -46,7 +46,7 @@
     <li>在我自己的工作副本里编了一个测试用的 Sandhill，用它自己的临时 HOME 打开，没碰 <code>~/.sandhill</code>、装好的 Sandhill 和它的 sandhilld，也没登录任何账号。</li>
     <li>对话用的是 app 自己测试里用的“假 Codex”（不连网，按写好的剧本回答）。我在它的一个临时副本里加了几种情况：一个失败的回合、一个很长的回答、几种不同的步骤。这个副本没提交。</li>
     <li>每个界面都看了浅色和深色，窗口宽 1650、1280 和 1100（最窄时右栏约 330 点，和笔记本差不多）。</li>
-    <li>屏幕当时是锁着的，所以截图是 app 自己把窗口画出来的（检查工具的 <code>shot-views</code>），不是从屏幕上截的。玻璃效果后面看不到桌面，所以侧栏是平的灰色；其他和真实窗口一样。</li>
+    <li>屏幕当时是锁着的，所以截图是 app 自己把窗口画出来的（检查工具的 <code>shot-views</code>），不是从屏幕上截的。玻璃效果后面看不到桌面，所以侧栏是平的灰色。其他部分应该和真实窗口一样，但没有在真实屏幕上对过。</li>
     <li>代码读了 <code>app/src/agents/</code> 全部和 daemon 里对应的部分，对照 <code>docs/decisions/agents.md</code>、<code>look.md</code>、两份计划和 CLAUDE.md 的 UI 规则。</li>
   </ul>
   <p>先说一个词：下面的“回合”指代理从收到你的一条消息，到回答完的这一次工作。</p>
@@ -162,8 +162,8 @@
   </section>
 
   <section class="p">
-    <h3>8. 宽表格和长代码行在右边被切掉，看不出还有<span class="kind">粗糙</span></h3>
-    <p>回复里的表格比右栏宽时，右边几列直接看不见；窄窗口里 PC1 和 Flag 两整列都不见了。代码块的长行也在右边被切。可能可以横着滚，但我在锁屏下没法确认，界面上也没有任何提示。另外，表格的 Copy、Save as CSV…、Open in Data Explorer 在表格<em>上面</em>，agents.md（2026-11-16）写的是在表格下面。</p>
+    <h3>8. 宽表格和长代码行在右边被切掉，看不出还有；表格按钮在上面<span class="kind rule">违反已定规则</span></h3>
+    <p>回复里的表格比右栏宽时，右边几列直接看不见；窄窗口里 PC1 和 Flag 两整列都不见了。代码块的长行也在右边被切。可能可以横着滚，但我在锁屏下没法确认，界面上也没有任何提示。另外，表格的 Copy、Save as CSV…、Open in Data Explorer 在表格<em>上面</em>，agents.md（2026-11-16）写的是在表格下面，这一点和已定规则不一致。</p>
     <div class="gx-grid pics">
       <div class="gx-card"><figure class="gx-figure"><img src="img/p08-table-narrow.png" alt="窄窗口表格"><figcaption>1100 宽的窗口：只看得到 Sample 和 Reads 两列。</figcaption></figure></div>
       <div class="gx-card"><figure class="gx-figure"><img src="img/p08b-code-cut.png" alt="代码行被切"><figcaption>代码第二行 “design = ~ …” 在右边被切。</figcaption></figure></div>
@@ -272,7 +272,7 @@
     <ul>
       <li><code>docs/design/look-refresh-plan.md</code> 开头写“什么都还没做”，其实第 3 到 7 步在 2026-11-26 都做了（上面“已经做好的”）。</li>
       <li><code>docs/design/agents-v2-plan.md</code> 开头写“对话窗格等 draft 18 的草图”，其实早就做了。</li>
-      <li>这份旧计划（2026-10-12）里有、后来的决定也没有否掉、但没做的：代理做完或等你时，发一个 macOS 通知；把对话导出成 Markdown / HTML / JSON，以及 /report、/notebook、/savememory。（网页搜索开关、每条消息自动带上下文，后来的决定已经不要了，那些以决定为准。）</li>
+      <li>这份旧计划（2026-10-12）里有、后来的决定也没有否掉、但没做的：代理做完或等你时，发一个 macOS 通知；把对话导出成 Markdown / HTML / JSON。（旧计划里的 /report、/notebook、/savememory 已被 2026-11-16 “/” 列表的决定代替；网页搜索开关、每条消息自动带上下文，后来的决定也不要了。这些以决定为准，不算没做。）</li>
     </ul>
     <figure class="gx-figure"><img src="img/p18-tab-dot.png" alt="AI 标签上的点"><figcaption>现在代理等你时，只有 AI 标签上这个橙色点（在别的标签后面时）。app 不在前面时就看不到。</figcaption></figure>
     <p class="meta"><b>怎么做：</b>改两份计划的开头：10 分钟。通知和导出要先写计划（Q1302、Q1303）。</p>
