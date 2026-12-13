@@ -106,11 +106,13 @@ Run the Python ones with `/usr/bin/python3 -I` (never a personal Python).
   the metro map's dots on the check aid's made-up Guide, run page and
   Pipeline map tab, each as today, without the dots
   (`running_marks_no_dots.json`, the same made-up run with no station
-  working) and all still (`reduce-motion on`); Sandhill's CPU and the
-  window server's from `ps`, the frames shown from nsh's monitor, and
-  two pictures of the window by its id. It makes its own throwaway home
-  and test daemon. About 12 minutes with the screen unlocked; it refuses
-  a locked screen, where `locked` only tries it (nothing is drawn then).
+  working) and all still (`reduce-motion on`), the pairs with and
+  without the dots read twice, alternately; Sandhill's CPU and the
+  window server's from `ps`, the frames shown from nsh's monitor, a
+  picture of the window by its id, and each state's average. Each of its
+  two runs makes a new throwaway home and test daemon of its own. About
+  15 minutes with the screen unlocked; it refuses a locked screen, where
+  `locked` only tries the steps (nothing is drawn then).
 
 ## Sandhill's own meters
 

@@ -276,6 +276,31 @@ def timeline(way):
     return f'<div class="timeline">{cells}</div>'
 
 
+def places(kind='half'):
+    """The mark `kind` in the places the option drawings don't show: the
+    Console tab while the Terminal is in front, a counting page's footer,
+    the full pipeline's rows, the Pipeline map tab's bar, the Jobs list."""
+    m = mark(kind)
+    head = ('<div class="sh crop" style="width:500px"><div class="con min"><div class="chead"><span class="ctrack">'
+            f'<span class="ctab">{m}Console<span class="busyt num">48s</span></span><span class="ctab on">Terminal</span>'
+            '<span class="ctab">Jobs</span></span><span class="grow"></span>'
+            f'<span class="cbtn">{ic("history")}</span><span class="cbtn">{ic("delete")}</span>'
+            f'<span class="cbtn" style="transform:scaleY(-1)">{ic("chevron.down")}</span></div></div></div>')
+    foot = ('<div class="sh crop" style="width:640px"><div class="gfoot"><span class="msg">'
+            f'<span class="mark">{m}</span><span>Sample 5 of 8 · counting · <span class="num">42m 10s</span> so far · about '
+            '<span class="num">31m</span> left</span></span><span class="btn">Show Log</span><span class="btn">Stop</span></div></div>')
+    bar = ('<div class="sh crop" style="width:640px"><div class="topline"><b>nf-core/rnaseq 3.28.0</b>'
+           '<span style="color:var(--mu)">STAR and Salmon · nf-core’s default settings</span><span class="grow"></span>'
+           f'{m}<span style="flex:none">2 of 8 samples done · 2 measuring quality · <span class="num">1h 12m</span> so far</span></div></div>')
+    rows = count_rows([('ctrl_4', m, 'Counting', '', ''), ('tgfb_2', m, 'Aligning', '', ''),
+                       ('tgfb_4', '', '<span class="mu">Waiting</span>', '', '')])
+    job = ('<div class="sh crop" style="width:372px"><div class="rows"><div class="rrow" style="gap:8px">'
+           f'<span class="slot">{m}</span><span>nextflow run nf-core/rnaseq</span>'
+           '<span class="rd"><span class="num">12m 04s</span> · 3% CPU · 1.2 GB</span></div></div></div>')
+    return ('<div class="scene" style="width:640px">' + head + foot + bar
+            + f'<div class="top">{rows}{job}</div></div>')
+
+
 def marks_sheet():
     """Every candidate beside the marks of the other states, at real size."""
     states = [f'<span class="ok">{ic("step.done", "s12")}</span>', f'<span class="err">{ic("step.failed", "s12")}</span>',
@@ -468,6 +493,7 @@ def drawings():
     return [
         ('marks', 'Every candidate at 12 points (and 9 in the prompt), beside the other states', marks_sheet()),
         ('mark-half', 'A: a half-filled circle', scene('half')),
+        ('places', 'A in the other places: the Console tab, a counting page’s footer, the pipeline’s rows, the map tab’s bar, the Jobs list', places('half')),
         ('mark-quarter', 'B: the ring with its quarter, standing still', scene('quarter')),
         ('mark-hourglass', 'C: an hourglass', scene('hourglass')),
         ('mark-dot', 'D: a filled dot', scene('dot')),

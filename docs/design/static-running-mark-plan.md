@@ -2,7 +2,7 @@
 
 A plan, with drawings, for showing that something is running without
 anything moving. Drawn on 2026-12-13. **Not approved yet: nothing is
-built.** Its questions are Q1290–Q1294 on the Live page
+built.** Its questions are Q1292–Q1296 on the Live page
 `docs/design/ui/static-running-mark/static-running-mark-page.html`, in
 Chinese, light and dark. The drawings are in the same folder, each as
 `-light.png` and `-dark.png`, made by `build.py` there from
@@ -32,40 +32,43 @@ about 20% more.
 
 And whether the metro map's travelling dots can be removed. That is the
 direction for the map: the first option for it below has no dot, and
-Q1293 asks him to confirm it.
+Q1295 asks him to confirm it.
 
 ## In short
 
 - **The cost is the motion, not the picture.** Anything that keeps
   moving makes the window draw again on every refresh of the screen,
   60 times a second, and the window server pays for each of those
-  frames whatever moved: one spinner costs it about as much as six.
+  frames whatever moved: six spinners cost it about as much as one,
+  since they all draw 60 times a second; the dots, which draw 30 times,
+  about half as much.
 - **So the dots alone are cheap to remove but save little.** On the run
   page and in the Pipeline map tab, spinners turn beside the dots, so
   the window draws 60 frames a second with or without them. Removing
   only the dots saves about 0.4% of one core in Sandhill (measured in
-  the map's phase 1) and almost nothing in the window server. The saving
-  comes when the spinners stand still too.
+  the map's phase 1) and, by phase 0's numbers, little in the window
+  server (inferred, still to be measured). The saving comes when the
+  spinners stand still too.
 - **Recommended:** one still mark for "running" in every place the
-  spinner turns today: a circle half filled in the busy colour (Q1290);
-  the other states keep their shapes and colours (Q1291); the running
+  spinner turns today: a circle half filled in the busy colour (Q1292);
+  the other states keep their shapes and colours (Q1293); the running
   time stays and ticks once a second, from 1 second, every time on the
-  page on one clock so the window draws once a second (Q1292); the metro
+  page on one clock so the window draws once a second (Q1294); the metro
   map without its travelling dot, a working station ringed in the busy
-  colour as a failed one is ringed in red (Q1293). The notebook's
+  colour as a failed one is ringed in red (Q1295). The notebook's
   "Opening…" bar stands still too, so nothing in Sandhill loops.
 - **Measured today:** nothing that counts. The Mac's screen was locked
   all along, and a locked Mac shows the window no frames, so neither
   Sandhill's share nor the window server's means anything. The numbers
   below are the ones measured unlocked on 2026-12-09, and estimates for
-  the still marks. A script that measures every case in about 12
+  the still marks. A script that measures every case in about 15
   minutes is ready (`tools/perf/running_marks.sh`); it needs the screen
-  unlocked (Q1294).
+  unlocked (Q1296).
 
 ## 1. Where Sandhill shows "working now" today
 
-Found by reading `app/src/`: the working spinner is drawn in 22 places
-in 15 files, all through one helper, `look::motion::spinner`. "A time"
+Found by reading `app/src/`: the working spinner is drawn in 20 places
+in 14 files, all through one helper, `look::motion::spinner`. "A time"
 means words beside it that count each second.
 
 | Where | What moves | A time beside it? | Code |
@@ -102,7 +105,7 @@ counted work.
 Signal tab's tracks and figure, Reading what to copy, Explore a Table's
 working lines) and rows whose page has the time in its footer or top
 line (sample rows, the pipeline's rows, the images rows). With a still
-mark these would show no sign of life, so Q1292's recommendation gives
+mark these would show no sign of life, so Q1294's recommendation gives
 the short waits a time of their own after 3 seconds ("Reading what to
 copy… 12s"); the rows keep relying on their footer's time.
 
@@ -147,7 +150,7 @@ reasoning from the numbers, still to be measured (below).
 - **So a still mark with a time that ticks once a second** should cost
   the window server about one frame a second, roughly +0.6% of a core,
   and Sandhill well under 0.1% (the spinner's 3.61% over 59 frames is
-  0.06% a frame). These are **estimates**, to be measured (Q1294).
+  0.06% a frame). These are **estimates**, to be measured (Q1296).
 - **Stopping only the dots** on a page where a spinner turns saves
   Sandhill about 0.4% and the window server almost nothing.
 
@@ -182,14 +185,19 @@ So nothing was measured today; the cost check needs the screen unlocked.
 ### The check, ready to run unlocked
 
 `tools/perf/running_marks.sh FOLDER` (with `tools/perf/running_marks_no_dots.json`):
-the release app and its own test daemon in a throwaway home, the window
-1650 × 962 in front on the main display, Glass off, Dark, the made-up
-pages of the check aid (nothing runs, no R or Python). Each state is read
-for 45 seconds, Sandhill's CPU and the window server's from `ps`; then
-again with nsh's monitor for the frames shown; and two pictures of the
-window a quarter second apart, by its window id, to see whether it
-moved. About 12 minutes, the display kept awake by `caffeinate`, which
-stops by itself. It refuses to measure on a locked screen.
+the release app and its own test daemon, the window 1650 × 962 in front
+on the main display with the right column hidden (else the run page has
+no room for its map), Glass off, Dark, the made-up pages of the check
+aid (nothing runs, no R or Python). Each state is read for 40 seconds,
+Sandhill's CPU and the window server's from `ps`, with a picture of the
+window by its id; then everything again with nsh's monitor for the
+frames shown, which say whether the window moved. Each of the two runs
+has a new throwaway home and daemon of its own, so the second starts as
+the first did. The pairs with and without the dots are read twice,
+alternately, since their difference (about 0.4% for Sandhill) is the
+smallest the check looks for; the script prints each state's average.
+About 15 minutes, the display kept awake by `caffeinate`, which stops by
+itself. It refuses to measure on a locked screen.
 
 | State | What it shows |
 | --- | --- |
@@ -205,14 +213,28 @@ own saving is `page` − `page-no-dots` and `tab` − `tab-no-dots`; the
 still marks' saving is `guide` − `guide-still`, `page` − `page-still`,
 `tab` − `tab-still`.
 
-## 3. The still mark (Q1290)
+Two things to know when reading it. The Guide's still state keeps two
+times ticking (the step list's and the footer's), each on its own timer,
+so it should draw about twice a second, not once: the "several clocks" of
+section 1. And the made-up run page's times don't tick (its "1h 12m so
+far" is the made-up state's), so its still state should draw nothing at
+all; a real run's page draws again whenever a new state comes, every few
+seconds.
+
+## 3. The still mark (Q1292)
 
 One mark in place of the spinner, everywhere it turns today, at the
 spinner's sizes (12 points; 9 in the Console's prompt) and in the busy
 colour (#06B6D4, #22D3EE in Dark). Drawing `marks` shows every candidate
 beside the marks of the other states; each option's drawing shows the
 same places with its mark: the step list, a notebook cell's run line,
-the quick count's rows, the Guide's footer and the minimized Console.
+the quick count's rows, the Guide's footer and the minimized Console;
+drawing `places` shows A in the other places (the Console tab, the
+counting page's footer, the full pipeline's rows, the Pipeline map
+tab's bar, the Jobs list). Apple's SF Symbols are not among the
+candidates: nothing in Sandhill or nsh can draw them today, so they
+would need new code; the candidates are shapes Sandhill already draws
+or icons through its own pipeline.
 
 - **A (recommended): a half-filled circle.** The circle of `step.done`
   (✓ done) and `step.failed` (✕ failed), its left half filled: one
@@ -240,7 +262,7 @@ the quick count's rows, the Guide's footer and the minimized Console.
   button on every cell, chunk and step, so a ▶ beside a running step
   would look like something to press. It is in drawing `marks` only.
 
-## 4. Colours: how running, waiting, done and failed stay apart (Q1291)
+## 4. Colours: how running, waiting, done and failed stay apart (Q1293)
 
 Today: done is ✓ in green, failed ✕ in red, a problem the triangle in
 yellow, out of date ↻ in grey, not run an empty grey ring, a waiting row
@@ -248,7 +270,7 @@ the word "Waiting" in grey, and running the spinner in the busy colour.
 Without motion, shape and colour together have to carry "running".
 
 - **A (recommended): a shape and a colour for each state.** Everything
-  as today with the still mark of Q1290 in the busy colour; the words
+  as today with the still mark of Q1292 in the busy colour; the words
   keep their colours (the Console's time is already in the busy colour).
   Each state differs in shape as well as colour, so colour-blind readers
   and Light's pale cyan are covered. Drawing `colour-shape`.
@@ -265,7 +287,7 @@ Without motion, shape and colour together have to carry "running".
   4.5 to 1 small text needs), and it adds a third mark to one row.
   Drawing `colour-edge`.
 
-## 5. The time: the sign that it isn't stuck (Q1292)
+## 5. The time: the sign that it isn't stuck (Q1294)
 
 A still mark can't tell "working" from "stuck". Neither, in fact, can a
 spinner: it turns on Sandhill's own clock, so it says only that
@@ -299,7 +321,7 @@ lines) get one after 3 seconds ("Reading what to copy… 12s"): they are
 usually quick, but a slow server can make them long. The rows keep
 relying on their footer's or top line's time.
 
-## 6. The metro map without its dot (Q1293)
+## 6. The metro map without its dot (Q1295)
 
 Today a working station has the busy outline, a green fill as high as
 its samples done ("STAR 5/8"), and a dot travelling along the stretch of
@@ -327,8 +349,8 @@ Pipeline map tab, spinners turn beside the map (the step list, the
 footer, the rows, the tab's bar), so the window draws 60 frames a
 second with the dots or without them. Removing only the dots saves
 Sandhill about 0.4% of one core and the window server almost nothing.
-With every mark still as well (Q1290), the whole page draws about once
-a second. The check (Q1294) measures both on the page and in the tab.
+With every mark still as well (Q1292), the whole page draws about once
+a second. The check (Q1296) measures both on the page and in the tab.
 
 ## 7. Reduce Motion
 
@@ -345,7 +367,7 @@ a second. The check (Q1294) measures both on the page and in the tab.
 So "still" is already built and drawn on every page; the cost check uses
 it to measure the still marks. The change is to make these loops still
 always, whatever Reduce Motion says, and to draw the mark chosen in
-Q1290 in place of the ring. Reduce Motion then changes nothing about
+Q1292 in place of the ring. Reduce Motion then changes nothing about
 them; it keeps stilling everything else that moves (menus, popups,
 cards, notices, the steps unfolding).
 
@@ -393,7 +415,7 @@ If Juanjose picks the recommendations:
 
 ## 10. How it would be built (after Juanjose's answers)
 
-- **`look::motion`**: `spinner(size)` keeps its name and its 22 callers
+- **`look::motion`**: `spinner(size)` keeps its name and its 20 callers
   but draws the chosen mark (`running_mark_svg`, replacing
   `spinner_svg`) and never plays a motion; `spin`, `turn_at` and the
   marks' share of the one clock go. `travelling_dot`, `trip_frames`,
@@ -403,7 +425,9 @@ If Juanjose picks the recommendations:
   seconds) instead of a timer each; the notebook cells' and Quarto's
   clocks (`cells.rs:641`, `quarto_page/results.rs:240`), the agent's
   (`agents/view.rs:1239`) and the Jobs list's move onto it too. Shown
-  from 1 second (`TIME_AFTER_MS` 1000), whatever Reduce Motion says.
+  from 1 second, whatever Reduce Motion says. `TIME_AFTER_MS` is split
+  in two: the running time's 1 second, and "took"'s 3 seconds, which
+  `shows_took` keeps (Q932).
 - **The short waits** get the time after 3 seconds: the Signal tab's
   waiting and saving, Reading what to copy, Explore a Table's working
   lines.
@@ -423,20 +447,20 @@ If Juanjose picks the recommendations:
 
 On the Live page, in Chinese, with the drawings:
 
-- **Q1290. Which still mark for "running"?** A (recommended): a
+- **Q1292. Which still mark for "running"?** A (recommended): a
   half-filled circle; B: the spinner standing still; C: an hourglass;
   D: a filled dot.
-- **Q1291. How do running, waiting, done and failed stay apart?** A
+- **Q1293. How do running, waiting, done and failed stay apart?** A
   (recommended): a shape and a colour each, as today with the still mark;
   B: one dot in four colours; C: as A with a busy line and busy words on
   the running row.
-- **Q1292. The running time?** A (recommended): from 1 second, ticking
+- **Q1294. The running time?** A (recommended): from 1 second, ticking
   each second on one clock; B: from 3 seconds, as now; C: only at the
   end.
-- **Q1293. The metro map's travelling dots: remove them?** A
+- **Q1295. The metro map's travelling dots: remove them?** A
   (recommended): no dot, a still busy ring around each working station;
   B: the dot standing still; C: keep the travelling dot.
-- **Q1294. When may the 12-minute check run, with the screen unlocked?**
+- **Q1296. When may the 15-minute check run, with the screen unlocked?**
   A (recommended): a time Juanjose names, away from the Mac with the
   screen unlocked (lunch, a meeting); the display kept awake by the
   script, the window in front on the U28H75x, closed after. B: while he
@@ -452,13 +476,16 @@ In `docs/design/ui/static-running-mark/`, each as `-light.png` and
 Chromium named in `CHROME` and a fresh `PROFILES` folder):
 
 - `marks`: every candidate at 12 and 9 points beside the other states.
-- `mark-half`, `mark-quarter`, `mark-hourglass`, `mark-dot`: Q1290's
+- `mark-half`, `mark-quarter`, `mark-hourglass`, `mark-dot`: Q1292's
   options in the step list, a notebook cell, the quick count's rows, the
   Guide's footer and the minimized Console.
-- `colour-shape`, `colour-only`, `colour-edge`: Q1291's options.
-- `time-1s`, `time-3s`, `time-end`: Q1292's options, the minimized
+- `places`: A in the other places: the Console tab while the Terminal is
+  in front, a counting page's footer, the Pipeline map tab's bar, the
+  full pipeline's rows and the Jobs list.
+- `colour-shape`, `colour-only`, `colour-edge`: Q1293's options.
+- `time-1s`, `time-3s`, `time-end`: Q1294's options, the minimized
   Console at 0.5 seconds, 2 seconds, 48 seconds and after the end.
-- `map-ring`, `map-still`, `map-moving`: Q1293's options, the map around
+- `map-ring`, `map-still`, `map-moving`: Q1295's options, the map around
   STAR and Salmon at the run page's scale; `map-ring-page`: A on the
   whole map, 1,100 points wide, with its legend.
 - `today-page-dark.jpg`: not a drawing but the test copy's own picture
