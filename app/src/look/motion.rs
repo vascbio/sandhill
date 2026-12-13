@@ -165,10 +165,19 @@ pub fn shows_took(took_ms: i64) -> bool {
     took_ms >= TOOK_AFTER_MS
 }
 
-/// A running time in the settled format (`crate::units::duration`), or
-/// nothing yet ([`shows_time`]).
+/// A running time in the settled format (`crate::units::duration`), in
+/// whole seconds ([`seconds_counted`]), or nothing yet ([`shows_time`]).
 pub fn running_time(elapsed_ms: i64) -> Option<String> {
-    shows_time(elapsed_ms).then(|| crate::units::duration(elapsed_ms))
+    shows_time(elapsed_ms).then(|| crate::units::duration(seconds_counted(elapsed_ms)))
+}
+
+/// The whole seconds a running time says, `elapsed_ms` cut down to the
+/// second: it counts on the clock's whole seconds, and a run starts at any
+/// moment, so its tenths would stay the same at every tick ("1.6s, 2.6s")
+/// and rounding past 10 seconds would skip one ("9.6s, 11s"). Cut down,
+/// it says "1.0s" first and each second once.
+pub fn seconds_counted(elapsed_ms: i64) -> i64 {
+    elapsed_ms.div_euclid(1000) * 1000
 }
 
 /// The running mark (Juanjose, 2026-12-13, Q1292–Q1295,
@@ -286,7 +295,7 @@ pub fn time_words(
     words: impl Fn(String) -> String,
 ) -> Option<String> {
     let elapsed = at_ms - started_ms;
-    (elapsed >= after_ms).then(|| words(crate::units::duration(elapsed)))
+    (elapsed >= after_ms).then(|| words(crate::units::duration(seconds_counted(elapsed))))
 }
 
 /// A running time beside the running mark, counting each second on the one
@@ -416,7 +425,7 @@ pub(crate) mod tests {
             let shown = running_time(elapsed);
             prop_assert_eq!(shown.is_none(), elapsed < RUNNING_AFTER_MS);
             if let Some(words) = &shown {
-                prop_assert_eq!(words, &crate::units::duration(elapsed));
+                prop_assert_eq!(words, &crate::units::duration(seconds_counted(elapsed)));
             }
             prop_assert_eq!(shows_took(elapsed), elapsed >= TOOK_AFTER_MS);
             // The words a time on the clock says: the same rule, at any
@@ -430,23 +439,28 @@ pub(crate) mod tests {
         }
 
         /// One clock: a tick up to 0.4 s late still counts its own whole
-        /// second, so a time that began at any moment says exactly one
-        /// second more at each tick, never skipping or repeating one.
+        /// second, and whatever moment a time began, the words it shows say
+        /// exactly one second more at each tick ("9.0s", "10s", "11s"),
+        /// "1.0s" first: no second is skipped or said twice.
         #[test]
-        fn a_time_counts_one_second_a_tick(
+        fn a_time_says_one_second_more_at_each_tick(
             started in 0..2_000_000_000_000_i64,
-            ticks in 10_i64..1_000_000,
+            ticks in 1_i64..3_500,
             late in 0_i64..400,
             later in 0_i64..400,
         ) {
             let tick = (started.div_euclid(1000) + ticks) * 1000;
-            let first = whole_second(tick + late);
+            let at = whole_second(tick + late);
             let next = whole_second(tick + 1000 + later);
-            prop_assert_eq!(first, tick);
-            prop_assert_eq!(next - first, 1000);
-            // The settled format rounds to the second from 10 s.
-            let whole = |ms: i64| ms / 1000 + i64::from(ms % 1000 >= 500);
-            prop_assert_eq!(whole(next - started), whole(first - started) + 1);
+            prop_assert_eq!(at, tick);
+            prop_assert_eq!(next - at, 1000);
+            let said = |at: i64| time_words(started, at, RUNNING_AFTER_MS, |t| t);
+            match (said(at), said(next)) {
+                (Some(a), Some(b)) => prop_assert_eq!(seconds_in(&b), seconds_in(&a) + 1, "{} then {}", a, b),
+                (None, Some(b)) => prop_assert_eq!(b, "1.0s"),
+                (None, None) => prop_assert!(next - started < RUNNING_AFTER_MS),
+                (Some(a), None) => prop_assert!(false, "{} went", a),
+            }
         }
 
         /// The timer waits for the wall clock's next whole second.
@@ -456,6 +470,27 @@ pub(crate) mod tests {
             prop_assert!((1..=1000).contains(&wait));
             prop_assert_eq!((now + wait as i64) % 1000, 0);
         }
+    }
+
+    /// The whole seconds a time's words say: "9.0s", "41s", "1m 05s".
+    fn seconds_in(words: &str) -> i64 {
+        let words = words.strip_suffix('s').expect("seconds");
+        match words.split_once("m ") {
+            Some((m, s)) => m.parse::<i64>().unwrap() * 60 + s.parse::<i64>().unwrap(),
+            None => words.parse::<f64>().unwrap() as i64,
+        }
+    }
+
+    /// The seconds' words around 10 seconds, where the settled format
+    /// changes from tenths to whole seconds: a time begun 0.6 s into a
+    /// second said "9.6s" and then "11s" before it counted whole seconds.
+    #[test]
+    fn a_time_says_ten_seconds_on_its_way_to_eleven() {
+        let started = 1_000_600;
+        let said: Vec<String> = (10..=13)
+            .filter_map(|s| time_words(started, 1_000_000 + s * 1000, RUNNING_AFTER_MS, |t| t))
+            .collect();
+        assert_eq!(said, ["9.0s", "10s", "11s", "12s"]);
     }
 
     /// Whether `batch` starts a motion that never ends (a loop with no

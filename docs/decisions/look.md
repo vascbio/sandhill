@@ -498,7 +498,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   step and the conversation's row while its agent works (Q1298); the
   Kernels list keeps its still dot, read every 5 seconds. Its sign of
   life is the time beside it (Q1294): a running time shows from 1 second,
-  whatever Reduce Motion says, and counts each second; every time on
+  whatever Reduce Motion says, and counts each second in whole seconds
+  ("1.0s", "2.0s" … "9.0s", "10s", so none is skipped); every time on
   screen counts on one clock, which ticks at the wall clock's whole
   seconds while any time shows and not at all while none does, so a page
   with times draws once a second and one without draws nothing. "took

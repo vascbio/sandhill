@@ -1423,7 +1423,10 @@ fn work_label(
     now_ms: i64,
 ) -> String {
     use chat::WorkState;
-    let since = |from: Option<i64>| from.map(|s| crate::units::duration((now_ms - s).max(0)));
+    // Whole seconds, as every running time on the one clock (Q1294).
+    let since = |from: Option<i64>| {
+        from.map(|s| crate::units::duration(look::motion::seconds_counted((now_ms - s).max(0))))
+    };
     if state == WorkState::Waiting {
         return match since(waiting_ms.or(start_ms)) {
             Some(waited) => format!("Waiting for you · {waited}"),
@@ -1525,7 +1528,7 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
             text(move || {
                 let took = now.get() - since;
                 if took >= chat::story::SHOWN_FROM_MS {
-                    crate::units::duration(took)
+                    crate::units::duration(look::motion::seconds_counted(took))
                 } else {
                     String::new()
                 }

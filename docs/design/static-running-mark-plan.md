@@ -47,7 +47,11 @@ its test id `spinner` and draws the mark.
   circle of `step.done` with its left half filled, with the same line at
   every size; in the busy colour, never moving.
 - **The time** (`look::motion::time_since`) shows from 1 second
-  (`RUNNING_AFTER_MS`) whatever Reduce Motion says; "took" keeps 3
+  (`RUNNING_AFTER_MS`) whatever Reduce Motion says, in whole seconds
+  ("1.0s" first, then "2.0s" … "9.0s", "10s"; `seconds_counted`): it
+  ticks on the wall clock's whole seconds and a run starts at any moment,
+  so its tenths would otherwise stay the same at every tick and the
+  rounding past 10 seconds would skip one ("9.6s", "11s"); "took" keeps 3
   seconds (`TOOK_AFTER_MS`, Q932). Every time counts on **one clock**
   (`look::motion::second`): one timer for the app at the wall clock's
   whole seconds, counted by the bindings that read it, which stops at
@@ -74,7 +78,7 @@ its test id `spinner` and draws the mark.
   the times and the map no longer read it, since they never move.
 - **Tests:** the 1-second rule, the clock's whole seconds (a property
   test that a time says exactly one second more at each tick, never
-  skipping or repeating one), the mark's icon, a running time drawing
+  skipping or repeating one, from "1.0s"), the mark's icon, a running time drawing
   once a second and its clock stopping once no time shows, the map's
   ring only while the run works, and **nothing loops**: the batches
   that draw the Guide's running footer (with and without Reduce Motion)
@@ -92,7 +96,11 @@ its test id `spinner` and draws the mark.
   tests' Python as its only kernel and the tests' fake Codex.
 - **The measurement** (Q1296) waits for Juanjose's time. On the new
   build `running_marks.sh`'s "as today" and "still" states draw the same,
-  so it has to compare the build before this change with the one after.
+  so it has to compare the build before this change with the one after:
+  the program from before is kept as
+  `app/target/release/sandhill-before-still-marks` (built from main at
+  52da1c84), the one after is `app/target/release/sandhill`; the script
+  takes either as `APP_BIN`.
 
 ## What Juanjose asked (2026-12-13)
 
