@@ -5,8 +5,9 @@ Status: written on 2026-12-11 for Juanjose's request to make Sandhill
 in the product was changed for the plan itself. Juanjose answered
 Q1260–Q1265 on 2026-12-12 (the answers are under each question at the
 end): phase 0 and then phase 1 are built first; phases 2 to 4 wait.
-Phase 2 was chosen next (Q1278) and built by 2026-12-13; phases 3 and 4
-wait.
+Phase 2 was chosen next (Q1278) and built by 2026-12-13, and its one
+question answered the same day (Q1279: the alignments' first ask stays
+at 36 GB); phases 3 and 4 wait.
 
 The same plan as a page for Juanjose, in Chinese, with the chart of the
 measurements and the questions:
@@ -849,7 +850,7 @@ Not done, and to know:
   read; a Salmon in his `simpleaf` environment was run, never changed).
 
 The page for Juanjose, in Chinese, with the numbers and one question
-(Q1279, the alignments' memory ask):
+(Q1279, the alignments' memory ask, answered on 2026-12-13: keep it):
 `docs/design/ui/performance/phase-2-page.html`.
 
 
@@ -1032,3 +1033,5 @@ The reads were not trimmed with fastp first. The script is
   now ask 36 GB for the first try. Keep it, or undo it and keep only the
   30 processors (about 17 minutes more on the gate run, which would then
   miss 3 hours)? Recommended: keep. Asked on 2026-12-13.
+  **Answer (Juanjose, 2026-12-13):** keep the alignments' first ask at
+  36 GB.

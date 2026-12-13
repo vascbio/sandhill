@@ -146,7 +146,8 @@ where an older plan differs, this wins.
   then used offline.
 - What a pipeline run may use, and what it leaves out (Juanjose,
   2026-12-12, Q1262, Q1263 and Q1278; built 2026-12-13, `docs/design/performance-plan.md`, phase
-  2). A run uses all but two of the server's processors unless Change…
+  2; the alignments' 36 GB kept by Juanjose, 2026-12-13, Q1279). A run
+  uses all but two of the server's processors unless Change…
   says otherwise (the rule stopped at 16 before), and the server's memory
   less 8 GB, as before. For the two pipelines that align with BWA
   (ATAC-seq and ChIP-seq) the settings file asks 36 GB for an
