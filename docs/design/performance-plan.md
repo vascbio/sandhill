@@ -7,7 +7,11 @@ Q1260–Q1265 on 2026-12-12 (the answers are under each question at the
 end): phase 0 and then phase 1 are built first; phases 2 to 4 wait.
 Phase 2 was chosen next (Q1278) and built by 2026-12-13, and its one
 question answered the same day (Q1279: the alignments' first ask stays
-at 36 GB); phases 3 and 4 wait.
+at 36 GB). Phases 3 and 4 were both chosen (Q1281) and built on
+2026-12-13, but for two things that change what Juanjose sees and are
+asked instead (Q1282, the kernel started as its notebook opens; Q1283,
+each figure drawn once), and the frame rates, which wait for a time
+(Q1265).
 
 The same plan as a page for Juanjose, in Chinese, with the chart of the
 measurements and the questions:
@@ -932,6 +936,262 @@ priority), and the adding up was run on this Mac with its Homebrew R
 The reads were not trimmed with fastp first. The script is
 `tools/perf/adding_up.R`.
 
+## Built: phases 3 and 4, the window and small things (2026-12-13)
+
+Juanjose chose both (Q1281), with two things he saw in the report of
+phase 2: HOMER's ask, and the review's time estimate. Every item was
+measured before and after, the way phase 0 measures: a release build, a
+throwaway home with its own test sandhilld, human data (the airway
+table, PBMC3k, ENCODE's GM12878 and K562). "Before" is the build of the
+commit before this phase (`d76488fe`).
+
+| Gate or item | Before | After | The gate | Passed |
+|---|---|---|---|---|
+| A cell printing 39,377 lines: the window's longest hold | 302, 303, 305 ms | 5, 5, 12 ms | 30 ms or less | yes |
+| The same: memory the app gains | 104 MB | 17, 18, 18 MB | 30 MB or less | yes |
+| The Console printing 20,000 lines from R: longest hold | 127, 129, 153 ms | 9, 9, 19 ms | 30 ms or less | yes |
+| Selection and copy across a long output | | every gesture copies the printed file's text, to the byte | still work | yes |
+| The first run of a notebook | 1.7 s (Python), 0.4 s (R) | not built: asked as Q1282 | 0.3 s | no |
+| The Python Guide's request (its sample sheet, median of 60) | 49.3 ms | 5.7 ms | none set | |
+| A project at launch: every first request answered | 548 ms (446 to 560) | 315 ms (297 to 376) | 350 ms or less | yes |
+| ENCODE's ATAC-seq on the lab server, with HOMER's smaller ask | 2 h 56 min | 2 h 45 min, the same peaks | none set | |
+| The review's time for that run | 5.8 hours, shown as "about 6 hours" (9.6 on 16 cores) | 2 h 57 min, shown as "about 3 hours" | from the measured runs | |
+
+### Long outputs
+
+An output was one text, and macOS measured all of it at once on the
+window's engine: a profile of the 39,377-line cell shows one call into
+CoreText's line breaking for the whole 1.2 MB. Nothing else was slow:
+the output arrives as one message.
+
+A text output of more than 500 lines is now a list of pieces of 50 lines
+(`app/src/long_output.rs`), in nsh's own list that makes views only near
+the screen, lying at its full length in the scroll view around it (the
+cell's output box, the Console's transcript). Shorter outputs are one
+text, as before.
+
+- **The look is the same, to the pixel.** Pictures of the "before" and
+  the new build, taken with the check aid at the same places: the first
+  screen of the 1,000-line output with a selection, and three places in a
+  600-line Console output with empty lines on purpose at the pieces'
+  ends, are the same files byte for byte. The first try was not: a piece
+  that ended with an empty line lost it on screen (a text's last line end
+  draws no line), so a piece now never ends with one.
+- **The holds**, three runs each in a new home (`tools/perf/long_outputs.py`):
+  1,000 lines 5 to 8 ms (none over 50 ms before), 10,000 lines 5 to 7 ms
+  (74 to 76 before), 39,377 lines 5, 5 and 12 ms (302 to 305), the
+  Console's 20,000 lines 9, 9 and 19 ms (127 to 153). Opening the
+  notebook with the three outputs saved in it: 101 to 104 ms (415 before),
+  which is what the window's own start costs.
+- **The meter** now also says the longest hold under 50 ms, and a step's
+  holds are read in the two seconds after it: doing nothing, the app
+  shows a hold of 20 to 40 ms of its own now and then (once in six
+  20-second stretches), which the first readings mistook for the
+  output's. What that is was not looked for.
+- **Stream text is added in place.** A run's outputs are built again
+  from all its events for each event that arrives, and each join copied
+  everything so far (`crates/daemon/src/outputs.rs`). With one event for
+  39,377 lines this was not the stall, but an output arriving in many
+  pieces copied itself once for each.
+
+**Selection and copy.** The pieces select together (nsh's selection
+across the texts of a view). macOS copies from the views, and a piece off
+screen has none, so the whole text is kept for the copy and each piece's
+view says which piece it is: Sandhill's change to its copy of nsh's macOS
+layer (`app/vendor/nsh-platform-macos/src/long_text.rs` and
+`selectable_view.rs`, described in its `SANDHILL.md`). Checked in the app
+with the check aid, which now has `selected` (what Copy would take,
+through a pasteboard of its own, never the clipboard), `select-all` and
+`mouse-click`; each was compared with the printed file by length, lines
+and a sum:
+
+| Gesture | Where | Copied | The file's text |
+|---|---|---|---|
+| A drag over three lines | a cell's 1,000 lines; the Console's 20,000 | 81 and 68 characters | the same |
+| The selection stretched by Shift+Cmd+Down, piece by piece | the cell | 49, 99 and 199 lines | the same |
+| Two clicks | the cell | the word `100287102` | the same |
+| Three clicks | the cell | 31,869 characters, 1,000 lines | the same |
+| Select All (the Edit menu's) | the cell; the Console | 31,869 characters; 611,619 characters, 20,000 lines | the same |
+| Shift+Cmd+Up from a press near the end | the Console | 611,501 characters, 19,996 lines | the same |
+| Shift+Cmd+Down from a press near the start | the Console | 606,598 characters, 19,844 lines | the same |
+| Three clicks | the Console | 611,619 characters, 20,000 lines | the same |
+| A letter typed after a press in the output | the Console | it goes to the prompt | as before |
+
+Search: Find searches the document's source and never searched outputs;
+that is unchanged.
+
+Tests: `app/tests/long_output.rs` on nsh's headless driver with a real
+Python kernel (a saved 3,000-line output and the Console's 2,000 lines:
+a few pieces have views, the output keeps its whole length, scrolling
+brings later pieces in, the pieces are in one selectable view, the whole
+text is kept for copies and a copy between two pieces is every row
+between them; the Console still ends at the prompt and a typed letter
+goes to it); the pieces' own tests and the copy's in `long_output.rs`,
+the app's unit tests (the vendored copy's own tests are never run). The
+driver has no selection of its own, so the gestures above are the app's
+check, not a test that runs by itself. One of those unit tests found a
+fault the first check in the app had missed: "to the end" took only what
+was on screen when the end was far away (the check had started near the
+end); it was fixed and checked again from near the start.
+
+### The kernel as its notebook opens: not built, asked (Q1282)
+
+Today the first Run starts the kernel: 1.62 to 1.71 s for Python (1.0 s
+of it the kernel's own start), 0.41 s for R; after that a run answers in
+3 to 4 ms. Started as the notebook opens, the first Run would answer in
+those 3 to 4 ms, inside the gate's 0.3 s.
+
+It was not built, because it changes what Juanjose sees and meets a
+settled decision (`docs/decisions/editor-and-kernels.md`):
+
+- The Console, Variables, Help and Packages follow a document's session
+  when the document is activated or run, "so opening a file without one
+  keeps them" (2026-11-13). With a kernel started on open, every
+  notebook has a session, and either opening a notebook always moves the
+  Console, or a new rule says it doesn't until the first Run.
+- The kernel's capsule would say "Starting kernel…" and show its dot as
+  a notebook opens, where it says "Kernel not started" until Run; the
+  Files pane's dot beside the notebook would appear on open.
+- The device menu's Kernels would list a running kernel for every
+  notebook opened, each holding about 100 MB doing nothing (97 MB for
+  Python, 101 MB for Ark, measured), until it is shut down: kernels
+  outlive their tab and the daemon by design.
+
+### The Guide's page, the cells' clocks, the Python Guide's code
+
+- **The Guide's page is rebuilt in full, and it costs nothing to
+  speak of.** With a finished PBMC3k analysis open (eight steps, its
+  figures), switching steps, which rebuilds the page as a followed run
+  does every two seconds, held the window for 4 to 5 ms each time, the
+  meter's own floor. Nothing was changed.
+- **The cells' clocks.** Every cell ticked each second, running or not,
+  and each tick copied the cell's run with its outputs. With the
+  44-cell notebook open and nothing running, the app used 0.06 s of a
+  processor in a minute (0.10% of one) before and 0.05 s (0.08%) after:
+  already next to nothing. A cell now ticks only while it runs
+  (`app/src/cells.rs`).
+- **The Python Guide sent its code with every request**: 150 KB, which
+  Python read and set aside each time, 45.9 of a request's 49.3 ms. The
+  session is now asked first whether it has this version, as R has been
+  since phase 1, and the code and its digest are worked out once:
+  5.7 ms (`tools/perf/python_floor.py`, the median of 60; the test Python
+  has no pandas, so each request ends after the set-up with pandas
+  missing, before and after alike).
+
+### Phase 4 on This Mac
+
+- **Connecting while the window is built.** The app asked for its
+  connections to This Mac only when the window was there, 0.31 s after
+  the program started, and then waited for `sandhilld attach` to start
+  and answer. Both are now begun as the program starts
+  (`Daemon::connect_early`) and taken when the project's window and the
+  devices' list ask. With the airway project and no document open, seven
+  launches each (`tools/perf/project_open.py`): the app's first message
+  at 137 ms where it was 312, the folder's list answered at 228 ms where
+  it was 462, and every first request answered at 315 ms (297 to 376)
+  where it was 548 (446 to 560). With the 44-cell notebook reopening,
+  403 ms where it was 629: its 44 language-server calls go one after
+  another, 2.5 ms each. The window itself comes on screen a little
+  later: 350 ms where it was 331 (the medians of 24 launches each
+  without the tap, 304 to 373 in all), drawing with its first answers
+  already there.
+- **Each figure drawn once: tried, not built, asked (Q1283).** A Guide
+  figure is built twice, for the Console and for its file. Built once
+  and drawn in both places, PBMC3k's steps took 35.7 s where they took
+  37.3 and 37.8, and five of its six saved figures changed: 0.9 to 6.3%
+  of their pixels, the whole layout shifted a little, because a figure
+  built for the Console's device measures its text for that device. Two
+  runs of the unchanged build gave the same six files byte for byte. A
+  saved figure is a result, so the change was taken out again.
+- **The compiler's settings: tried, not changed.** The release build
+  uses the compiler's plain settings. Built once with link-time
+  optimisation across crates and one code unit (`lto = "thin"`,
+  `codegen-units = 1`), the app is 105 MB where it is 134 and sandhilld
+  52 MB where it is 69, and nothing measured is faster: the window on
+  screen at 350 ms against 347 (two rounds of 12 launches each), a
+  project ready at 313 ms against 317, a Guide request 9.7 ms against
+  9.8, a page of a table's rows 8 ms both, a search of the table 57 ms
+  both, the Python Guide's request 5.7 ms both. The waits that are left
+  are R's, Python's and macOS's own work, not Sandhill's code. The app's
+  whole build took 13 min 20 s where it takes 4 min 7 s, and sandhilld's
+  8 min 50 s (its ordinary whole build was not timed by itself; its last
+  step alone takes 2 min), and every push builds both. So the settings
+  stay as they are; a smaller download is the one thing they would
+  give.
+
+### Phase 4 on the lab server
+
+- **HOMER's ask.** In four runs of ENCODE's ATAC-seq its 32
+  nearest-gene steps each used one processor (99 to 100% of one) and
+  17.7 to 17.8 GB whatever the number of peaks, and nf-core asks 6
+  processors and 36 GB for each, so three ran at a time. ATAC-seq's now
+  ask for 1 and 24 GB for the first try and nf-core's 36 GB for a second
+  (`files::HOMER_ASK`). HOMER's command gets `-cpu 1` where it had
+  `-cpu 6`.
+
+  The run of phase 2's gate again, the same way (a test sandhilld with
+  its own home in a fresh folder on the data disk, the index built,
+  `tools/perf/server_run.py`): Nextflow's start to its end 2 h 45 min
+  (164.7 min) where it was 2 h 56 min (176.4), 181 steps, none failed
+  or tried again. The eight HOMER steps asked 1 processor and 24 GB
+  and used 17.5 to 17.7 GB, 9 to 10 minutes each as before; up to four
+  ran at once, and the run's end now waits for the last peaks and one
+  HOMER step after them. Not all 12 minutes are HOMER's: the twelve
+  sorts took 58 minutes of work where they took 81, on a disk that had
+  less to read that day (65 GB read against 181). From the alignments'
+  end to the run's end it was 94 minutes where it was 104. The server's
+  most memory in use was 89 GB of 132, as in the gate run.
+
+  **The same peaks.** All 23 peak files are the same, byte for byte, as
+  the analysis of 2026-12-06 that the runs of phase 2 matched
+  (`tools/perf/same_peaks.sh`), and Read quality is the same bytes as
+  the gate run's. HOMER's own tables differ from that analysis in 23 to
+  51 rows of each (of 62,117 to 145,309), inside the 22 to 80 that any
+  two runs differ by; the peaks in them are the same.
+- **The review's time estimate.** ATAC-seq's was a first guess: half an
+  hour for each GB of compressed reads on 14 cores, and an hour and a
+  half for BWA's index. From the measured runs it is 950 seconds for
+  each GB on 14 cores, more cores than 30 promising nothing more, and 40
+  minutes for the index (38.2 and 38.9 measured, on one processor
+  whatever the server has). For ENCODE's 18.6 GB the review said 9.6
+  hours on 16 cores and, since phase 2, 5.8 hours on 30 ("about 6
+  hours" in the review's words); it now works out 2 h 57 min ("about 3
+  hours"; the run took 2 h 56 min) and, on 16 cores, 4 h 58 min (4 h 40
+  min measured before the gene-body matrix was left out). The
+  40 minutes also show where the index is named: the review's "…of it
+  building the BWA index", the run page's "Building the BWA index…:
+  about…" and "starts about… sooner" said an hour and a half, for
+  ChIP-seq too, which builds the same index. ChIP-seq's, CUT&RUN's and
+  Bulk RNA-seq's own estimates are unchanged.
+
+### Tests, and what was not done
+
+- **The full test runs**, once at the end, with the test daemon in
+  place: the workspace's 1,540 tests, 1,539 passed and 14 are marked to
+  be left out; the one that failed is `measures_this_machine`, which
+  reads the processor's use over 0.4 s and read none while the other
+  tests ran, as it did once in phase 2; alone it passed three times of
+  three. The app's 1,264 tests all passed (1 marked to be left out).
+  The format check and clippy are clean on both.
+- **Not looked at in the window by a person.** The pictures and the
+  selection checks were taken by the check aid from a test app with its
+  own home, on the main display.
+- **The frame rates on an unlocked screen** (phase 3, item 4) wait for
+  the time Juanjose names (Q1265).
+- **One slip to own:** to compare the old build's selection I sent it
+  the check aid's `copy`, which puts the selection on the Mac's own
+  clipboard: 81 characters of the airway table replaced whatever was on
+  it. The new `selected` command exists so that this isn't needed again.
+- Only ENCODE's ATAC-seq was run on the server. ChIP-seq's HOMER keeps
+  nf-core's ask, and its review and CUT&RUN's still scale with the cores
+  past what was measured.
+- The server's test folder was deleted by its path and the test daemon
+  stopped by its id; Juanjose's Sandhill there was only read.
+
+The page for Juanjose, in Chinese, with the numbers and two questions
+(Q1282, the kernel as its notebook opens; Q1283, each figure drawn
+once): `docs/design/ui/performance/phase-3-4-page.html`.
+
 ## Questions for Juanjose
 
 - **Q1260. The goal.** 100 times overall is not reachable. Aim instead
@@ -1035,3 +1295,22 @@ The reads were not trimmed with fastp first. The script is
   miss 3 hours)? Recommended: keep. Asked on 2026-12-13.
   **Answer (Juanjose, 2026-12-13):** keep the alignments' first ask at
   36 GB.
+- **Q1281.** Juanjose chose both phase 3 (the window) and phase 4
+  (small things), with HOMER's ask and the review's time estimate from
+  the report of phase 2 (2026-12-13).
+- **Q1282. The kernel as its notebook opens.** The first Run of a
+  notebook waits for its kernel: 1.7 s for Python, 0.4 s for R. Started
+  as the notebook opens, the first Run answers in milliseconds, but the
+  kernel's capsule and the Files pane's dot light up on open, the
+  Console's rule of 2026-11-13 needs a new answer (does the Console move
+  to a notebook as it opens?), and every notebook opened keeps a kernel
+  of about 100 MB until it is shut down. Leave it as it is; start it
+  but keep the Console where it is until the first Run; or start it and
+  move the Console too? Recommended: leave it as it is. Asked on
+  2026-12-13.
+- **Q1283. Each figure drawn once.** Building a Guide figure once for
+  both the Console and its file saves about 2 of PBMC3k's 37 s of steps,
+  and one of the two then differs a little from today's (0.9 to 6.3% of
+  the pixels, the layout shifted). Leave it; keep the saved files as they
+  are and let the Console's picture differ; or keep the Console's and let
+  the saved files differ? Recommended: leave it. Asked on 2026-12-13.

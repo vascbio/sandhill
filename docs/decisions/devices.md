@@ -8,6 +8,11 @@ where an older plan differs, this wins.
 - The app reaches the daemon only through the wire protocol, by running
   `sandhilld attach --start` (later through ssh). It never opens notebooks
   or kernels itself, so local and remote work the same way.
+  The connections to This Mac that a start needs (the project's window
+  and the devices' list) are begun as the program starts, not when the
+  window is built, and taken when asked for; one nobody took is closed
+  after 30 seconds (Juanjose, 2026-12-13, Q1281;
+  `docs/design/performance-plan.md`, phase 4; `Daemon::connect_early`).
 - Daemon (`sandhilld`): Rust, tokio. Runs on Linux (systemd user service) and
   macOS (launchd agent). Kernels speak the Jupyter protocol (ipykernel for
   Python, Ark for R; IRkernel also works).
@@ -29,7 +34,9 @@ where an older plan differs, this wins.
 - A Guide or Explore request first asks R whether it already has this
   version of Sandhill's R templates, and sends them only when it hasn't
   (the same plan, phase 1): sending all 606 KB each time cost 90 of each
-  request's 100 ms.
+  request's 100 ms. The Python Guide asks Python the same way before
+  sending its 150 KB (phase 3, 2026-12-13): a request's floor went from
+  49 to 6 ms.
 - The app requires the same protocol version from the daemon and a readable
   `sandhilld` bridge. A manually installed server daemon can connect without an
   app build if it meets both checks. A protocol mismatch gives an update
@@ -166,6 +173,20 @@ where an older plan differs, this wins.
   132 GB. The work folder stays inside the analysis by default: on the
   lab server's fast disk the same run was 14% shorter (2 h 32 min), under
   the fifth Juanjose set for moving it (Q1263); Change… still offers it.
+  ATAC-seq's HOMER steps (the gene nearest each peak) ask for 1
+  processor and 24 GB for their first try, where nf-core asks 6 and
+  36 GB, because each uses one processor and 17.8 GB (Juanjose,
+  2026-12-13, Q1281; the same plan, phase 4): ENCODE's run took 2 h 45
+  min where it took 2 h 56 min, with every peak file the same bytes and
+  the same Read quality. ChIP-seq's
+  HOMER keeps nf-core's ask until a run of its has been measured. The
+  review's time for ATAC-seq is set from these runs: on 14 cores, 950
+  seconds for each GB of compressed reads, at least an hour, more cores
+  than 30 promising nothing more, and 40 minutes for BWA's index, which
+  measured 38 and 39 (ChIP-seq's review uses the same 40 minutes; an
+  hour and a half was the first estimate). For ENCODE's run on 30 cores
+  it works out 2 h 57 min ("about 3 hours" in the review), where it
+  worked out 5.8 hours; on 16 it said 9.6.
 - The quick count's adding up reads the annotation with Perl when the
   device has it, and with R otherwise (the same plan, phase 2): one rule
   for both, held to the same tables by a test. tximport's own summing is

@@ -633,15 +633,20 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
     let (ran_id, busy_id) = (id.clone(), id.clone());
     let saved_count = cell.execution_count;
     let tick = signal(0u64);
-    // Running cells count their seconds.
+    // Running cells count their seconds. A cell that isn't running draws
+    // nothing again: every cell ticked each second, running or not, and
+    // each tick copied the cell's whole run, its outputs included
+    // (`docs/design/performance-plan.md`, phase 3).
+    let ticking = id.clone();
     set_interval(std::time::Duration::from_secs(1), move || {
-        tick.update(|t| *t += 1)
+        if runs.with_untracked(|r| r.get(&ticking).is_some_and(|r| !r.finished)) {
+            tick.update(|t| *t += 1);
+        }
     });
     let id2 = id.clone();
     let status = move || {
         tick.get();
-        let run = runs.with(|r| r.get(&id2).cloned());
-        status_text(run.as_ref())
+        runs.with(|r| status_text(r.get(&id2)))
     };
     let id3 = id.clone();
     let id4 = id.clone();
@@ -683,13 +688,10 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
             text(move || status().0)
                 .font_family(look::mono_family)
                 .text_size(move || px(look::caption()))
-                .text_color(move || {
-                    let run = runs.with(|r| r.get(&id3).cloned());
-                    match status_text(run.as_ref()).1 {
-                        Tone::Busy => p.busy,
-                        Tone::Err => p.err,
-                        Tone::Faint => p.faint,
-                    }
+                .text_color(move || match runs.with(|r| status_text(r.get(&id3))).1 {
+                    Tone::Busy => p.busy,
+                    Tone::Err => p.err,
+                    Tone::Faint => p.faint,
                 }),
         )
         // "· edited since run", in the warning colour.
@@ -827,7 +829,12 @@ pub(crate) fn render_output(
 ) -> AnyElement {
     let p = palette();
     let mono = |s: String, color: AdaptiveColor| {
-        text(s.trim_end_matches('\n').to_string())
+        let s = s.trim_end_matches('\n');
+        // A long output in pieces, only those near the screen laid out.
+        if let Some(pieces) = crate::long_output::Pieces::of(s) {
+            return crate::long_output::shown(pieces, color);
+        }
+        text(s.to_string())
             .font_family(look::mono_family)
             .text_size(move || px(look::code()))
             .line_height(move || px(look::code_line()))

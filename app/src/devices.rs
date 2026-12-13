@@ -289,7 +289,7 @@ impl Devices {
             }
         };
         let attempt = self.set_machine(host, Link::Connecting);
-        let connect = Daemon::connect(target);
+        let connect = Daemon::connect_first(target);
         let d = self.clone();
         let host = host.to_string();
         self.task(async move {

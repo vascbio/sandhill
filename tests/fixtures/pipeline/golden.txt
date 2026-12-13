@@ -349,6 +349,15 @@ process {
         ext.when = false
     }
 }
+// HOMER's nearest-gene step uses one processor and 17.8 GB at most, where
+// nf-core asks 6 and 36 GB, so only three ran at a time: the first try
+// asks for 1 and 24 GB, and a second try for nf-core's own memory.
+process {
+    withName: '.*:HOMER_ANNOTATEPEAKS' {
+        cpus = 1
+        memory = { task.attempt == 1 ? 24.GB : 36.GB * task.attempt }
+    }
+}
 apptainer {
     cacheDir = '/refs/images'
     pullTimeout = '3h'
@@ -433,6 +442,15 @@ process {
         ext.when = false
     }
 }
+// HOMER's nearest-gene step uses one processor and 17.8 GB at most, where
+// nf-core asks 6 and 36 GB, so only three ran at a time: the first try
+// asks for 1 and 24 GB, and a second try for nf-core's own memory.
+process {
+    withName: '.*:HOMER_ANNOTATEPEAKS' {
+        cpus = 1
+        memory = { task.attempt == 1 ? 24.GB : 36.GB * task.attempt }
+    }
+}
 singularity {
     cacheDir = '/refs/images'
     pullTimeout = '3h'
@@ -515,6 +533,15 @@ process {
 process {
     withName: '.*:DEEPTOOLS_COMPUTEMATRIX_SCALE_REGIONS' {
         ext.when = false
+    }
+}
+// HOMER's nearest-gene step uses one processor and 17.8 GB at most, where
+// nf-core asks 6 and 36 GB, so only three ran at a time: the first try
+// asks for 1 and 24 GB, and a second try for nf-core's own memory.
+process {
+    withName: '.*:HOMER_ANNOTATEPEAKS' {
+        cpus = 1
+        memory = { task.attempt == 1 ? 24.GB : 36.GB * task.attempt }
     }
 }
 trace {

@@ -359,7 +359,7 @@ pub(super) fn setup_line(
         (S::PreparingReference, _) => "Preparing the reference for BWA".into(),
         (S::BuildingBwaIndex, T::Done) => "BWA index: built.".into(),
         (S::BuildingBwaIndex, _) => {
-            let seconds = page.guide.plan.as_ref().and_then(|plan| plan.atac.as_ref()).map_or(5_400, |atac| atac.bwa_index.build_seconds);
+            let seconds = page.guide.plan.as_ref().and_then(|plan| plan.atac.as_ref()).map_or(2_400, |atac| atac.bwa_index.build_seconds);
             format!("Building the BWA index for the {} genome, once on {}: about {}.", page.organism, page.device.label, time(seconds))
         }
         (S::KeepingBwaIndex, T::Done) => "BWA index: kept for later runs.".into(),
@@ -884,7 +884,7 @@ pub(super) fn handover(
                 .plan
                 .as_ref()
                 .and_then(|plan| plan.atac.as_ref())
-                .map_or(5_400, |atac| atac.bwa_index.build_seconds);
+                .map_or(2_400, |atac| atac.bwa_index.build_seconds);
             notes = notes.child(ok_line(format!(
                 "BWA index: kept in {}, so the next run on {} starts about {} sooner.",
                 words::parent(index),

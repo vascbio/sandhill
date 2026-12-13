@@ -238,6 +238,35 @@ struct Active {
     /// The selected text and its box last reported to the area's
     /// `onSelectionChange`.
     reported: Selected,
+    /// Sandhill: how far the selection of a long text's pieces
+    /// ([`crate::long_text`]) reaches past the pieces that have views,
+    /// until it is changed another way.
+    reach: Reach,
+}
+
+/// Sandhill: what a selection in a long text takes besides what lies
+/// between its two ends' views.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Reach {
+    /// Between its ends.
+    #[default]
+    Ends,
+    /// Everything (Select All).
+    All,
+    /// From its anchor to the text's start or end (Shift+Cmd+Up or Down).
+    Edge(Direction),
+}
+
+/// Sandhill: whether `texts` are the pieces of a long text.
+fn long_pieces(texts: &Texts) -> bool {
+    texts.views.first().is_some_and(|v| {
+        v.state()
+            .props()
+            .test_id
+            .as_deref()
+            .and_then(crate::long_text::piece_of)
+            .is_some()
+    })
 }
 
 impl Active {
@@ -251,6 +280,31 @@ impl Active {
             pointer: Cell::new(None),
             kept: KeptRows::default(),
             reported: Selected::default(),
+            reach: Reach::Ends,
+        }
+    }
+
+    /// Sandhill: the selected text when both ends are pieces of one long
+    /// text ([`crate::long_text`]): everything between them, whichever
+    /// pieces have views.
+    fn long_text(&self, texts: &Texts) -> Option<String> {
+        let piece = |(node, offset): (u64, u32)| {
+            let view = texts.views.iter().find(|v| u64::from(v.id()) == node)?;
+            let (id, piece) = crate::long_text::piece_of(view.state().props().test_id.as_deref()?)?;
+            Some((id, (piece, offset)))
+        };
+        let [anchor, focus] = self.model.ends(texts)?;
+        let ((id, a), (other, b)) = (piece(anchor)?, piece(focus)?);
+        if id != other {
+            return None;
+        }
+        match self.reach {
+            Reach::All => crate::long_text::whole(id),
+            Reach::Edge(Direction::Backward) => crate::long_text::between(id, a, (0, 0)),
+            Reach::Edge(Direction::Forward) => {
+                crate::long_text::between(id, a, (usize::MAX, u32::MAX))
+            }
+            Reach::Ends => crate::long_text::between(id, a, b),
         }
     }
 
@@ -442,6 +496,9 @@ impl AreaSelection {
         let active = self.active.borrow();
         let active = active.as_ref().filter(|a| !a.model.is_empty())?;
         let texts = collect(&active.area()?);
+        if let Some(text) = active.long_text(&texts) {
+            return Some(text).filter(|t| !t.is_empty());
+        }
         Some(active.model.text(&texts)).filter(|t| !t.is_empty())
     }
 
@@ -452,6 +509,10 @@ impl AreaSelection {
         let active = self.active.borrow();
         let active = active.as_ref().filter(|a| !a.model.is_empty())?;
         let texts = collect(&active.area()?);
+        // Sandhill: a long text's pieces are plain text.
+        if let Some(text) = active.long_text(&texts) {
+            return (!text.is_empty()).then_some((text, None));
+        }
         let text = active.model.text(&texts);
         (!text.is_empty()).then(|| (text, active.model.html(&texts)))
     }
@@ -468,6 +529,12 @@ impl AreaSelection {
         };
         let texts = collect(&area);
         active.model.select_all(&texts);
+        // Sandhill: every piece of a long text, with a view or not.
+        active.reach = if long_pieces(&texts) {
+            Reach::All
+        } else {
+            Reach::Ends
+        };
         active.show(surface, &texts);
         // `report` borrows the area again.
         drop(guard);
@@ -491,6 +558,7 @@ pub(crate) fn select_range(surface: &Surface, view: &NshView, range: Range<u32>)
     }
     let mut guard = surface.selection.area.active.borrow_mut();
     let active = guard.get_or_insert_with(|| Active::new(&area));
+    active.reach = Reach::Ends;
     active.model.select_range(
         &texts,
         TextPosition::new(index, range.start),
@@ -529,9 +597,16 @@ pub(crate) fn down(
     active.dragging.set(clicks > 1 || shift);
     // Content may have changed since the last batch looked.
     active.model.texts_changed(&texts);
+    active.reach = Reach::Ends;
     active
         .model
         .press(&texts, point(Points(lx), Points(ly)), clicks, shift);
+    // Sandhill: three clicks select a text, and a long text's pieces are
+    // one text: all of it, as when it was one view.
+    if clicks >= 3 && !shift && long_pieces(&texts) {
+        active.model.select_all(&texts);
+        active.reach = Reach::All;
+    }
     active.show(surface, &texts);
     drop(selection_slot);
     report(surface);
@@ -560,6 +635,12 @@ pub(crate) fn extend_by_key(
         if active.model.focus().is_none() {
             return false;
         }
+        // Sandhill: to a long text's own start or end, past its views.
+        active.reach = if movement == Movement::Document && long_pieces(&texts) {
+            Reach::Edge(direction)
+        } else {
+            Reach::Ends
+        };
         if active.model.extend(&texts, movement, direction) {
             active.show(surface, &texts);
         }
@@ -764,6 +845,16 @@ pub(crate) fn end_batch(surface: &Surface) {
     }
     let texts = collect(&area);
     active.model.texts_changed(&texts);
+    // Sandhill: the pieces that came into view are selected too.
+    match active.reach {
+        Reach::All => {
+            active.model.select_all(&texts);
+        }
+        Reach::Edge(direction) => {
+            active.model.extend(&texts, Movement::Document, direction);
+        }
+        Reach::Ends => {}
+    }
     active.show(surface, &texts);
     drop(slot);
     report(surface);

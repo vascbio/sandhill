@@ -214,15 +214,22 @@ pub(super) fn review_for(
     }
 }
 
-/// Half an hour for each GB of compressed reads on 14 cores, at least an
-/// hour, plus the BWA index once: the review's first estimate.
+/// On 14 cores, 950 seconds for each GB of compressed reads, at least an
+/// hour, plus the BWA index once (Juanjose, 2026-12-13, Q1281,
+/// `docs/design/performance-plan.md`, phase 4). Measured on the lab server
+/// with ENCODE's GM12878 and K562, 18.6 GB paired-end, the index built by
+/// each run: 2 h 56 min on 30 cores, and 4 h 40 min on 16 before the
+/// gene-body matrix was left out. The first estimate, half an hour for each
+/// GB, said 9.6 hours for the second. Past 30 cores nothing has been
+/// measured and memory is what limits a run, so more cores than that don't
+/// shorten the estimate.
 pub(super) fn estimate(bytes: super::plan::ReadBytes, cores: u32, building: bool) -> u64 {
     bytes
         .total()
-        .saturating_mul(1800)
+        .saturating_mul(950)
         .div_ceil(1_000_000_000)
         .saturating_mul(14)
-        .div_ceil(u64::from(cores.max(1)))
+        .div_ceil(u64::from(cores.clamp(1, 30)))
         .max(3600)
         + if building {
             index::BWA_BUILD_SECONDS
@@ -333,4 +340,32 @@ pub(super) fn too_few_reads(sample: &str) -> PipelineFailure {
             PipelineAction::Continue,
         ],
     )
+}
+
+#[cfg(test)]
+mod estimate_tests {
+    use super::super::plan::ReadBytes;
+    use super::estimate;
+
+    /// The two measured runs of ENCODE's GM12878 and K562 on the lab
+    /// server, each building the index, within a tenth.
+    #[test]
+    fn the_estimate_follows_the_measured_runs() {
+        let near = |seconds: u64, measured: u64| seconds.abs_diff(measured) * 10 <= measured;
+        let encode = ReadBytes {
+            single: 0,
+            paired: 18_600_000_000,
+        };
+        assert!(near(estimate(encode, 30, true), 2 * 3600 + 56 * 60));
+        assert!(near(estimate(encode, 16, true), 4 * 3600 + 40 * 60));
+        // More cores than were measured promise nothing more.
+        assert_eq!(estimate(encode, 64, false), estimate(encode, 30, false));
+        assert!(estimate(encode, 30, true) > estimate(encode, 30, false));
+        // A small study still says an hour.
+        let small = ReadBytes {
+            single: 0,
+            paired: 1_000_000,
+        };
+        assert_eq!(estimate(small, 30, false), 3600);
+    }
 }

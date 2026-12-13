@@ -122,6 +122,22 @@ by sentence); where an older plan differs, this wins.
 - Plain output/table text owns a local selection invalidation boundary
   (`output_text.rs`); keep drag highlight updates local rather than polling or
   refreshing the whole notebook. Verify while the mouse is still held down.
+- A long text output is drawn in pieces (Juanjose, 2026-12-13, Q1281;
+  `docs/design/performance-plan.md`, phase 3; `app/src/long_output.rs`).
+  An output of more than 500 lines, under a cell or in the Console, is a
+  list of pieces of 50 lines, lying at its full length in the scroll view
+  around it; only the pieces near the screen are laid out. It looks as it
+  did, to the pixel: the pieces are cut at line ends, never after an
+  empty line (a text's last line end draws no line), and stack without a
+  gap. Shorter outputs stay one text. The pieces select together as the
+  one text did: a drag across them, two clicks for a word, three for the
+  whole output, Select All, and Shift+Cmd+Up or Down to its start or end;
+  Copy takes the whole selection from the output's own text, also the
+  pieces that have no view, through Sandhill's change to its copy of
+  nsh's macOS layer (its `SANDHILL.md`). Find still searches the
+  document's source only, never outputs. A run's outputs are built again
+  for each event that arrives, so stream text is added in place
+  (`crates/daemon/src/outputs.rs`).
 - The Console's code for each run can be selected and copied, keeping its
   colours; right-click copies the selection, else the run's code (Juanjose,
   2026-11-16).

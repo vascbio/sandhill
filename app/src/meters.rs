@@ -9,7 +9,8 @@
 //! Sandhill wakes for nothing.
 //!
 //! The check aid's `timings` command logs the stalls since it was last
-//! asked, and the daemon's record of where its latest requests' time
+//! asked with the longest hold of any length (phase 3's gates are 30 ms,
+//! under a stall), and the daemon's record of where its latest requests' time
 //! went, stage by stage (`sandhill_daemon::timings`).
 
 use std::cell::{Cell, RefCell};
@@ -27,6 +28,8 @@ const KEPT: usize = 1000;
 thread_local! {
     static STARTED: Cell<bool> = const { Cell::new(false) };
     static STALLS: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+    /// The longest hold since the stalls were last asked for, in ms.
+    static LONGEST: Cell<f64> = const { Cell::new(0.0) };
 }
 
 fn wanted() -> bool {
@@ -42,8 +45,9 @@ pub fn start() {
     set_interval(TICK, move || {
         let now = Instant::now();
         let late = (now - last.replace(now)).saturating_sub(TICK);
+        let ms = late.as_secs_f64() * 1000.0;
+        LONGEST.with(|longest| longest.set(longest.get().max(ms)));
         if late >= LIMIT {
-            let ms = late.as_secs_f64() * 1000.0;
             tracing::debug!(target: "sandhill::meters", "the engine was held for {ms:.0} ms");
             STALLS.with(|s| {
                 let mut s = s.borrow_mut();
@@ -57,12 +61,18 @@ pub fn start() {
 
 /// The stalls since this was last asked, as one line, and forgets them.
 pub fn stalls() -> String {
-    summary(&STALLS.with(|s| std::mem::take(&mut *s.borrow_mut())))
+    summary(
+        &STALLS.with(|s| std::mem::take(&mut *s.borrow_mut())),
+        LONGEST.with(|longest| longest.replace(0.0)),
+    )
 }
 
-fn summary(stalls: &[f64]) -> String {
+fn summary(stalls: &[f64], longest_hold: f64) -> String {
     if stalls.is_empty() {
-        return format!("no stall over {} ms", LIMIT.as_millis());
+        return format!(
+            "no stall over {} ms (longest hold {longest_hold:.0} ms)",
+            LIMIT.as_millis()
+        );
     }
     let longest = stalls.iter().copied().fold(0.0, f64::max);
     let total: f64 = stalls.iter().sum();
@@ -94,9 +104,12 @@ mod tests {
 
     #[test]
     fn the_summary_counts_the_stalls_and_names_the_longest() {
-        assert_eq!(summary(&[]), "no stall over 50 ms");
         assert_eq!(
-            summary(&[318.4, 84.0]),
+            summary(&[], 12.4),
+            "no stall over 50 ms (longest hold 12 ms)"
+        );
+        assert_eq!(
+            summary(&[318.4, 84.0], 318.4),
             "2 stalls over 50 ms: longest 318 ms, 402 ms in all"
         );
     }

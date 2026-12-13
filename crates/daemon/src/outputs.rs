@@ -333,8 +333,14 @@ impl OutputBuilder {
                     && last.value["output_type"] == "stream"
                     && last.value["name"] == name
                 {
-                    let joined = format!("{}{text}", last.value["text"].as_str().unwrap_or(""));
-                    last.value["text"] = Value::String(joined);
+                    // Added in place: a run's outputs are built again for
+                    // each event that arrives, and joining into a new
+                    // string each time copied a long output once for
+                    // every piece of it.
+                    match &mut last.value["text"] {
+                        Value::String(joined) => joined.push_str(text),
+                        other => *other = Value::String(text.to_string()),
+                    }
                     return;
                 }
                 self.add(

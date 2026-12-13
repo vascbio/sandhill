@@ -92,12 +92,73 @@ fn link_options() -> Options {
     }
 }
 
+/// A connection to This Mac's sandhilld on its way: `sandhilld attach`
+/// started, greeted and its streams taken, on the link's own threads.
+type Connecting = tokio::task::JoinHandle<Result<(sandhill_link::Connection, Streams)>>;
+
+/// The connections to This Mac begun as the program starts
+/// ([`Daemon::connect_early`]), until they are taken: the first project's
+/// window makes one and the devices' list another, at the same moment.
+static EARLY: std::sync::Mutex<Vec<Connecting>> = std::sync::Mutex::new(Vec::new());
+
+/// How many are begun.
+const EARLY_CONNECTIONS: usize = 2;
+
+/// How long an early connection nobody took is kept.
+const EARLY_KEPT: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl Daemon {
+    /// Begins the connections to This Mac's sandhilld now, as the program
+    /// starts, so that they are made while the window is built
+    /// (`docs/design/performance-plan.md`, phase 4): the window's project
+    /// and the devices' list asked for theirs only once the window was
+    /// there, 0.3 s in, and then waited for `sandhilld attach` to start
+    /// and answer. The first [`Self::connect_first`]s to This Mac take
+    /// them; one nobody took is closed after [`EARLY_KEPT`].
+    pub fn connect_early() {
+        let rt = runtime();
+        let Ok(mut early) = EARLY.lock() else {
+            return;
+        };
+        early.extend((0..EARLY_CONNECTIONS).map(|_| Self::begin(&rt, Target::Local)));
+        drop(early);
+        rt.spawn(async {
+            tokio::time::sleep(EARLY_KEPT).await;
+            let untaken = EARLY
+                .lock()
+                .map(|mut early| std::mem::take(&mut *early))
+                .unwrap_or_default();
+            for connecting in untaken {
+                // Dropped with its `sandhilld attach`, which ends with it.
+                drop(connecting.await);
+            }
+        });
+    }
+
+    /// [`Self::connect`] for what connects as the program starts (a
+    /// project's window, the devices' list): to This Mac, with a
+    /// connection begun as the program started while one is still there.
+    pub fn connect_first(target: Target) -> impl Future<Output = Result<(Daemon, Streams)>> {
+        let early = matches!(target, Target::Local)
+            .then(|| EARLY.lock().ok()?.pop())
+            .flatten();
+        let rt = runtime();
+        let task = early.unwrap_or_else(|| Self::begin(&rt, target));
+        Self::finish(rt, task)
+    }
+
     /// Connects to the daemon on `target`, starting it if needed. Also
     /// returns the stream of session events, stamped as they arrive.
     pub fn connect(target: Target) -> impl Future<Output = Result<(Daemon, Streams)>> {
         let rt = runtime();
-        let task = rt.spawn(async move {
+        let task = Self::begin(&rt, target);
+        Self::finish(rt, task)
+    }
+
+    /// The part of connecting that needs nothing of a window: on the
+    /// link's threads from the moment this is called.
+    fn begin(rt: &Arc<Runtime>, target: Target) -> Connecting {
+        rt.spawn(async move {
             let progress = |message: &str| tracing::info!("{message}");
             let mut conn = sandhill_link::connect(&target, &link_options(), &progress).await?;
             // This Mac's file history limits, sent on every connect as
@@ -140,35 +201,37 @@ impl Daemon {
                     requests,
                 },
             ))
+        })
+    }
+
+    /// The rest, where the window's task waits for it.
+    async fn finish(rt: Arc<Runtime>, task: Connecting) -> Result<(Daemon, Streams)> {
+        let (mut conn, events) = task.await??;
+        let lsp = conn.client.take_lsp_messages();
+        let client = Arc::new(conn.client);
+        let (queue, mut queued) = tokio::sync::mpsc::unbounded_channel::<Queued>();
+        let sender = client.clone();
+        rt.spawn(async move {
+            while let Some((call, reply)) = queued.recv().await {
+                let _ = reply.send(
+                    sender
+                        .call::<serde_json::Value>(call)
+                        .await
+                        .map_err(Into::into),
+                );
+            }
         });
-        async move {
-            let (mut conn, events) = task.await??;
-            let lsp = conn.client.take_lsp_messages();
-            let client = Arc::new(conn.client);
-            let (queue, mut queued) = tokio::sync::mpsc::unbounded_channel::<Queued>();
-            let sender = client.clone();
-            rt.spawn(async move {
-                while let Some((call, reply)) = queued.recv().await {
-                    let _ = reply.send(
-                        sender
-                            .call::<serde_json::Value>(call)
-                            .await
-                            .map_err(Into::into),
-                    );
-                }
-            });
-            Ok((
-                Daemon {
-                    rt,
-                    client,
-                    queue,
-                    lsp: std::sync::Mutex::new(lsp),
-                    _child: Arc::new(tokio::sync::Mutex::new(conn.child)),
-                    missing: conn.missing,
-                },
-                events,
-            ))
-        }
+        Ok((
+            Daemon {
+                rt,
+                client,
+                queue,
+                lsp: std::sync::Mutex::new(lsp),
+                _child: Arc::new(tokio::sync::Mutex::new(conn.child)),
+                missing: conn.missing,
+            },
+            events,
+        ))
     }
 
     /// Runs `work` with the connection's client on the daemon link's own

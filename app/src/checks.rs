@@ -75,7 +75,11 @@
 //! - `place-main W H`: put the visible check windows on the U28H75x;
 //!   `fullscreen`: the project window in or out of full screen;
 //! - `copy`: the Edit menu's Copy, sent to the view with the keyboard
-//!   (a posted Cmd+C reaches no menu while the screen is locked);
+//!   (a posted Cmd+C reaches no menu while the screen is locked), and
+//!   `select-all`, its Select All; `mouse-click X Y N`: N presses in a
+//!   row at one place (three select a text); `selected`: log what Copy would take
+//!   now (its length, lines, a sum and its first and last lines) without
+//!   putting it on the clipboard, which is the user's;
 //! - `press KEYS`: a key pressed in the project window (`mod+z`: a letter,
 //!   a digit, `space`, `tab`, `enter`, `escape`, `up`, `down`, `left`, `right`,
 //!   `plus` or `minus`, alone or with `mod`, `shift`,
@@ -769,6 +773,28 @@ async fn run(dir: &std::path::Path, line: &str) {
                 return;
             }
         }
+        // N presses in a row at one place (2: a word, 3: a text).
+        "mouse-click" => {
+            let v: Vec<f64> = arg
+                .split_whitespace()
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            let [x, y, n] = v[..] else {
+                log(dir, "mouse-click needs X Y N");
+                return;
+            };
+            for click in 1..=n as isize {
+                for kind in [Mouse::Down, Mouse::Up] {
+                    if let Ok(Err(err)) =
+                        run_on_main_thread(move || mouse_click(kind, x, y, click)).await
+                    {
+                        log(dir, &err);
+                        return;
+                    }
+                    timer(Duration::from_millis(30)).await;
+                }
+            }
+        }
         "mouse-drag" => {
             let v: Vec<f64> = arg
                 .split_whitespace()
@@ -811,11 +837,42 @@ async fn run(dir: &std::path::Path, line: &str) {
             let _ = run_on_main_thread(move || keyboard(key)).await;
         }
         "copy" => {
-            let sent = run_on_main_thread(copy).await;
+            let sent = run_on_main_thread(|| edit_action(false)).await;
             if !sent.unwrap_or(false) {
                 log(dir, "copy: nothing in the app took it");
                 return;
             }
+        }
+        // Edit ▸ Select All, as the menu item sends it.
+        "select-all" => {
+            let sent = run_on_main_thread(|| edit_action(true)).await;
+            if !sent.unwrap_or(false) {
+                log(dir, "select-all: nothing in the app took it");
+                return;
+            }
+        }
+        // What Copy would put on the clipboard now, read through a
+        // pasteboard of its own: the clipboard is the user's.
+        "selected" => {
+            let said = match run_on_main_thread(selected).await {
+                Ok(Some(text)) => {
+                    let lines = text.lines().count();
+                    // FNV-1a, to compare long texts by one number.
+                    let sum = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |sum, b| {
+                        (sum ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+                    });
+                    let first: String =
+                        text.lines().next().unwrap_or("").chars().take(40).collect();
+                    let last: String = text.lines().last().unwrap_or("").chars().take(40).collect();
+                    format!(
+                        "selected: {} characters, {lines} lines, sum {sum:016x}, first {first:?}, last {last:?}",
+                        text.chars().count(),
+                    )
+                }
+                _ => "selected: nothing".to_string(),
+            };
+            log(dir, &said);
+            return;
         }
         "frames" => {
             let listed = run_on_main_thread(frames).await;
@@ -1103,6 +1160,12 @@ pub(crate) enum Mouse {
 /// The left button's `kind` at (`x`, `y`), points from the top left of the
 /// project window's content, posted to the app as the system posts it.
 pub(crate) fn mouse(kind: Mouse, x: f64, y: f64) -> Result<(), String> {
+    mouse_click(kind, x, y, 1)
+}
+
+/// [`mouse`] as the `clicks`th click in a row (two select a word, three a
+/// text).
+fn mouse_click(kind: Mouse, x: f64, y: f64, clicks: isize) -> Result<(), String> {
     use nsh_platform_macos::objc2::MainThreadMarker;
     use nsh_platform_macos::objc2_app_kit::{
         NSApplication, NSEvent, NSEventModifierFlags, NSEventType,
@@ -1130,7 +1193,7 @@ pub(crate) fn mouse(kind: Mouse, x: f64, y: f64) -> Result<(), String> {
         window.windowNumber(),
         None,
         0,
-        1,
+        clicks,
         if matches!(kind, NSEventType::LeftMouseUp | NSEventType::MouseMoved) {
             0.0
         } else {
@@ -1156,11 +1219,11 @@ pub(crate) fn mouse(kind: Mouse, x: f64, y: f64) -> Result<(), String> {
     Ok(())
 }
 
-/// The Edit menu's Copy as its item sends it: `copy:` to the responder
-/// chain, from the view with the window's keyboard (with the screen
+/// The Edit menu's Copy (or Select All) as its item sends it: `copy:` to
+/// the responder chain, from the view with the window's keyboard (with the screen
 /// locked no window is key, and an action with no target finds none).
 /// Whether something in the app took it.
-fn copy() -> bool {
+fn edit_action(select_all: bool) -> bool {
     use nsh_platform_macos::objc2::{MainThreadMarker, sel};
     use nsh_platform_macos::objc2_app_kit::NSApplication;
     let Some(mtm) = MainThreadMarker::new() else {
@@ -1178,7 +1241,54 @@ fn copy() -> bool {
     };
     // SAFETY: AppKit's own action, with no sender, on the main thread, as
     // the menu item sends it.
-    unsafe { app.sendAction_to_from(sel!(copy:), Some(&responder), None) }
+    let action = if select_all {
+        sel!(selectAll:)
+    } else {
+        sel!(copy:)
+    };
+    unsafe { app.sendAction_to_from(action, Some(&responder), None) }
+}
+
+/// The text Copy would take from the view with the window's keyboard, or
+/// the views above it, asked as a service asks for the selection: written
+/// to a pasteboard made for this and read back, never the clipboard.
+fn selected() -> Option<String> {
+    use nsh_platform_macos::objc2::runtime::AnyObject;
+    use nsh_platform_macos::objc2::{MainThreadMarker, msg_send, sel};
+    use nsh_platform_macos::objc2_app_kit::{NSApplication, NSPasteboard, NSPasteboardTypeString};
+    use nsh_platform_macos::objc2_foundation::NSArray;
+    let mtm = MainThreadMarker::new()?;
+    let app = NSApplication::sharedApplication(mtm);
+    let window = app
+        .mainWindow()
+        .or_else(|| app.windows().iter().find(|w| w.isVisible()))?;
+    let board = NSPasteboard::pasteboardWithUniqueName();
+    // SAFETY: an immutable AppKit constant.
+    let kind = unsafe { NSPasteboardTypeString };
+    let types = NSArray::from_slice(&[kind]);
+    let mut responder = window.firstResponder();
+    let mut text = None;
+    while let Some(r) = responder {
+        let takes: bool =
+            unsafe { msg_send![&*r, respondsToSelector: sel!(writeSelectionToPasteboard:types:)] };
+        // SAFETY: AppKit's own service method, on the main thread, with a
+        // pasteboard and types that live through the call.
+        let wrote: bool = takes
+            && unsafe {
+                let r: &AnyObject = &r;
+                msg_send![r, writeSelectionToPasteboard: &*board, types: &*types]
+            };
+        if wrote {
+            text = board.stringForType(kind).map(|s| s.to_string());
+            break;
+        }
+        // SAFETY: AppKit's responder chain, read on the main thread.
+        responder = unsafe { r.nextResponder() };
+    }
+    // SAFETY: AppKit's own method, on the main thread; the pasteboard was
+    // made here and nothing else knows its name.
+    let _: () = unsafe { msg_send![&*board, releaseGlobally] };
+    text
 }
 
 /// Puts the app's windows in front of other apps' (not taking the keyboard)

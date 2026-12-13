@@ -458,6 +458,28 @@ process {
 }
 ";
 
+/// ATAC-seq's HOMER steps asking for what they use (Juanjose, 2026-12-13,
+/// Q1281, `docs/design/performance-plan.md`, phase 4). HOMER's
+/// annotatePeaks names the gene nearest each peak: one processor (99 to
+/// 100% of one, 32 steps in four runs of ENCODE's GM12878 and K562) and
+/// 17.7 to 17.8 GB whatever the number of peaks, which is the annotation
+/// read into memory. nf-core asks 6 processors and 36 GB for each, so three
+/// ran at a time and held 18 of the run's processors for 9 minutes each.
+/// The command gets `-cpu 1` where it had `-cpu 6`; HOMER used one either
+/// way. ChIP-seq's HOMER keeps nf-core's ask until a run of its has been
+/// measured.
+pub(crate) const HOMER_ASK: &str =
+    "// HOMER's nearest-gene step uses one processor and 17.8 GB at most, where
+// nf-core asks 6 and 36 GB, so only three ran at a time: the first try
+// asks for 1 and 24 GB, and a second try for nf-core's own memory.
+process {
+    withName: '.*:HOMER_ANNOTATEPEAKS' {
+        cpus = 1
+        memory = { task.attempt == 1 ? 24.GB : 36.GB * task.attempt }
+    }
+}
+";
+
 /// ATAC-seq without deepTools' matrix over every gene body: 13 minutes a
 /// sample and 16 GB on the lab server, one sample at a time at the run's
 /// end, for a profile figure Sandhill never shows (Juanjose, 2026-12-12,
@@ -496,6 +518,7 @@ pub(crate) fn limits(inputs: &Inputs) -> String {
     }
     if inputs.pipeline.name == PipelineName::Atacseq {
         text.push_str(NO_GENE_BODY_MATRIX);
+        text.push_str(HOMER_ASK);
     }
     if let Some(images) = inputs.images {
         let scope = match inputs.container {
@@ -900,15 +923,19 @@ mod tests {
         let atac = limits_of(&ATACSEQ);
         assert!(atac.contains(memory) && atac.contains(matrix), "{atac}");
         assert!(!atac.contains("REFERENCE_POINT"), "{atac}");
+        // ATAC-seq's HOMER steps ask for what they use (Q1281); the plot
+        // of their tables keeps nf-core's ask.
+        let homer = "withName: '.*:HOMER_ANNOTATEPEAKS' {\n        cpus = 1\n        memory = { task.attempt == 1 ? 24.GB : 36.GB * task.attempt }\n    }";
+        assert!(atac.contains(homer), "{atac}");
         let chip = limits_of(&CHIPSEQ);
         assert!(
-            chip.contains(memory) && !chip.contains("ext.when"),
+            chip.contains(memory) && !chip.contains("ext.when") && !chip.contains("HOMER"),
             "{chip}"
         );
         for other in [&RNASEQ, &CUTANDRUN] {
             let text = limits_of(other);
             assert!(
-                !text.contains("BWA_MEM") && !text.contains("ext.when"),
+                !text.contains("BWA_MEM") && !text.contains("ext.when") && !text.contains("HOMER"),
                 "{text}"
             );
         }

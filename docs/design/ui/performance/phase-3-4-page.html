@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>第三、四阶段：窗口和小事，改前和改后</title>
+<style>
+  .pf-chart { display: grid; gap: 14px; }
+  .pf-row { display: grid; gap: 4px; min-width: 0; }
+  .pf-label { min-width: 0; }
+  .pf-label small { display: block; opacity: .7; }
+  .pf-bar { display: grid; gap: 2px; min-width: 0; }
+  .pf-fill { display: block; height: 10px; border-radius: 5px; min-width: 3px; }
+  .pf-now { background: var(--chart-1); }
+  .pf-goal { background: var(--chart-2); }
+  .pf-val { font-size: .9em; overflow-wrap: anywhere; }
+  .pf-good { color: var(--gx-good); }
+  .pf-bad { color: var(--gx-bad); }
+  .pf-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; }
+  .pf-key span { display: inline-flex; align-items: center; gap: 6px; }
+  .pf-key i { display: inline-block; width: 22px; height: 10px; border-radius: 5px; flex: none; }
+  .rp-table { width: 100%; border-collapse: collapse; }
+  .rp-table th, .rp-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--gx-line, rgba(128,128,128,.35)); vertical-align: top; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给黑熊精">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 性能 · 第三、四阶段</span>
+    <h1>第三、四阶段：窗口和小事，改前和改后</h1>
+    <p class="gx-lede">两个阶段里能做的都做完、测完了。很长的输出不再让窗口卡住（3 万 9 千行：从卡 0.3 秒到 0.01 秒，内存从多占 104 MB 到 18 MB），选中和复制照旧；打开项目时“一切就绪”从 0.55 秒到 0.32 秒；Python 向导每个请求从 49 毫秒到 6 毫秒；审阅页的预计时间按实测重算；服务器上那次 ATAC-seq 让 HOMER 少申请以后是 2 小时 45 分（原来 2 小时 56 分），峰逐字节相同。有两件事会改变您看到的东西，所以没有做，放在下面请您决定（Q1282、Q1283）。</p>
+  </header>
+
+  <h2>有验收线的几项</h2>
+  <div class="pf-key"><span><i style="background:var(--chart-1)"></i>改前</span><span><i style="background:var(--chart-2)"></i>改后</span></div>
+  <figure class="gx-figure">
+  <div class="pf-chart">
+    <div class="pf-row">
+      <div class="pf-label"><b>笔记本的一个单元打印 39,377 行：窗口最长卡住多久</b><small>各测 3 次；改前 302、303、305 毫秒，改后 5、5、12 毫秒</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:100%"></span><span class="pf-val">改前 303 毫秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:1.7%"></span><span class="pf-val">改后 5 毫秒　·　验收：30 毫秒以内：<b class="pf-good">通过</b></span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>同一个单元：程序多占的内存</b><small>改后 3 次：17、18、18 MB</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:100%"></span><span class="pf-val">改前 104 MB</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:17%"></span><span class="pf-val">改后 18 MB　·　验收：30 MB 以内：<b class="pf-good">通过</b></span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>控制台里 R 打印 20,000 行：窗口最长卡住多久</b><small>改前 127、129、153 毫秒，改后 9、9、19 毫秒</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:100%"></span><span class="pf-val">改前 129 毫秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:7%"></span><span class="pf-val">改后 9 毫秒　·　验收：30 毫秒以内：<b class="pf-good">通过</b></span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>带着项目启动：最初的请求全部得到回答</b><small>airway 项目、没有打开文档，各启动 7 次；改前 446 到 560 毫秒，改后 297 到 376 毫秒</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:100%"></span><span class="pf-val">改前 548 毫秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:57%"></span><span class="pf-val">改后 315 毫秒　·　验收：350 毫秒以内：<b class="pf-good">通过</b></span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>笔记本第一次按“运行”到有回答</b><small>Python 1.7 秒，R 0.4 秒；之后每次运行 3 到 4 毫秒</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:100%"></span><span class="pf-val">现在 1.7 秒（Python）</span></div>
+      <div class="pf-bar"><span class="pf-val">验收：0.3 秒以内：<b class="pf-bad">没有做</b>，见 Q1282</span></div>
+    </div>
+  </div>
+  <figcaption>这台 Mac（M1 Ultra），发布版程序，一次性的主目录和它自己的测试后台程序，人的数据（airway 计数表、PBMC3k）。测量脚本在 tools/perf/（long_outputs.py、project_open.py、python_floor.py）。</figcaption>
+  </figure>
+
+  <h2>很长的输出</h2>
+  <p>以前一段输出是一整块文字，macOS 要把它从头到尾量一遍才能画，3 万 9 千行就是 0.3 秒，行数越多越久。现在超过 500 行的输出切成每 50 行一小段，只有屏幕附近的几段真的排版；不到 500 行的输出和以前完全一样。</p>
+  <ul>
+    <li><b>看上去一模一样。</b>改前、改后的程序在同样的位置截图（1,000 行输出的第一屏带选中、控制台里一段 600 行输出的三处），截图文件逐字节相同。第一版不是这样：某一小段如果以空行结尾，那个空行就不见了。现在切的时候不会让一小段以空行结尾。</li>
+    <li><b>选中和复制照旧。</b>拖选、双击选词、三击选整段输出、“全选”、Shift+Cmd+上/下选到开头/结尾，都和以前一样；复制出来的文字逐项和打印的那个文件对过，长度、行数、校验和都相同（比如控制台 20,000 行“全选”后复制：611,619 个字符、20,000 行，和文件一致）。屏幕外的那些小段没有画出来，所以复制时要从输出自己的全文里取，这一处改在 Sandhill 自带的那份 nsh macOS 代码里，它的说明文件里记了。</li>
+    <li><b>查找：</b>“查找”一直只搜文档的源代码，不搜输出；这一点没有变。</li>
+    <li>打开一个存着这三段输出的笔记本：窗口卡住从 415 毫秒到 约 100 毫秒（这 100 毫秒是窗口启动本身的）。</li>
+  </ul>
+
+  <h2>没有验收线、量出来再定的几项</h2>
+  <table class="rp-table">
+    <tr><th>项目</th><th>改前</th><th>改后</th><th>说明</th></tr>
+    <tr><td>Python 向导的每个请求（取样本表，60 次的中位数）</td><td>49.3 毫秒</td><td>5.7 毫秒</td><td>以前每个请求都把 150 KB 的 Python 代码重发一遍；现在先问一句“这一版你有了吗”，和 R 在第一阶段的做法一样。</td></tr>
+    <tr><td>向导页面整页重画一次（PBMC3k 做完的分析，切换步骤）</td><td>4 到 5 毫秒</td><td>没有改</td><td>已经是测量仪器的底噪。跟着一次运行时每 2 秒重画一次，也就是这么多。不值得改。</td></tr>
+    <tr><td>44 个单元的笔记本开着、什么都不做，一分钟用的处理器时间</td><td>0.06 秒</td><td>0.05 秒</td><td>每个单元每秒“醒”一次，这个怀疑属实，但几乎不花什么。现在只有正在运行的单元才计时。</td></tr>
+    <tr><td>带着项目启动：文件列表得到回答</td><td>462 毫秒</td><td>228 毫秒</td><td>程序一启动就开始连接后台程序，不再等窗口造好。</td></tr>
+    <tr><td>同上，但项目上次开着那个 44 个单元的笔记本</td><td>629 毫秒</td><td>403 毫秒</td><td>多出来的是 44 个单元各问一次语言服务，一个接一个。</td></tr>
+    <tr><td>窗口本身出现在屏幕上（各 24 次的中位数）</td><td>331 毫秒</td><td>350 毫秒</td><td>晚了一点：窗口第一次画的时候，最初的回答已经到了，要一起画。</td></tr>
+    <tr><td>审阅页给 ENCODE 那次 ATAC-seq 的预计时间</td><td>5.8 小时，页面上写“about 6 hours”（16 核时 9.6 小时）</td><td>2 小时 57 分，页面上写“about 3 hours”</td><td>实际 2 小时 56 分。见下面。</td></tr>
+  </table>
+
+  <h2>服务器上的两件</h2>
+  <ul>
+    <li><b>HOMER 的申请。</b>HOMER 给每个峰找最近的基因。四次运行里它的 32 个步骤每个都只用 1 个处理器、17.7 到 17.8 GB 内存，nf-core 却各申请 6 个处理器和 36 GB，所以一次只能跑 3 份。现在 ATAC-seq 里它第一次申请 1 个处理器和 24 GB（万一因内存被停，第二次按 nf-core 的 36 GB）。HOMER 的命令里 <code>-cpu 6</code> 变成了 <code>-cpu 1</code>，它本来也只用 1 个。<br>把第二阶段验收的那次运行照原样再跑了一遍：2 小时 45 分（原来 2 小时 56 分），181 个步骤没有失败或重试，23 个峰文件和 12 月 6 日那次分析逐字节相同，Read quality 也逐字节相同；HOMER 自己的表有 23 到 51 行不同，在任意两次运行本来就有的 22 到 80 行之内。这 11 分钟不全是 HOMER 的功劳：那天排序也快了一些（磁盘要读的更少）。服务器内存最高还是 89 GB。</li>
+    <li><b>预计时间。</b>ATAC-seq 的预计时间原来是一个最初的估计（每 GB 压缩读段半小时，建 BWA 索引一个半小时）。现在按实测：每 GB 950 秒（按 14 核折算，超过 30 核不再往下算），建索引 40 分钟（实测 38 和 39 分钟）。所以凡是提到建 BWA 索引要多久的地方（审阅页、运行页、“下次能早……开始”），“an hour and a half”都变成“40 minutes”，ChIP-seq 也一样，因为建的是同一个索引。ChIP-seq、CUT&amp;RUN、RNA-seq 自己的预计时间没有动。</li>
+  </ul>
+
+  <h2>没有做、请您决定的两件</h2>
+  <div class="gx-callout" data-tone="warn">
+    <p><b>笔记本一打开就启动内核。</b>现在是第一次按“运行”才启动内核，Python 要 1.7 秒（其中 1.0 秒是 Python 内核自己启动），R 要 0.4 秒。改成一打开笔记本就启动，第一次“运行”就只要 3 到 4 毫秒。但它会改变您看到的东西，也碰到一条已经定下的规则，所以没有做：</p>
+    <ul>
+      <li>2026-11-13 定过：控制台、变量、帮助、包跟着“被激活或被运行的文档”的会话走，“打开一个没有会话的文件不会把它们带走”。如果一打开就有内核，要么每打开一个笔记本控制台就跟过去，要么得加一条新规则：第一次运行之前不跟。</li>
+      <li>内核那个小胶囊现在写“Kernel not started”，会变成一打开就“Starting kernel…”然后亮点；文件列表里笔记本旁边的点也会一打开就出现。</li>
+      <li>设备菜单的内核列表里，每打开一个笔记本就多一个在运行的内核，每个空着也占约 100 MB（实测 Python 97 MB，R 的 Ark 101 MB），而且关掉标签后它还在，要手动关。</li>
+    </ul>
+  </div>
+  <gx-question tag="Q1282" title="笔记本一打开就启动内核吗？">
+    <p>验收线是“第一次运行 0.3 秒内有回答”（现在 Python 1.7 秒）。</p>
+    <gx-choice value="不做，保持现在这样" recommended>不做，保持现在这样<small>第一次运行等 1.7 秒（Python）或 0.4 秒（R），之后都是几毫秒。不多占内存，不多出内核，现有规则都不动。</small></gx-choice>
+    <gx-choice value="做，但第一次运行之前控制台不跟过去">做，但第一次运行之前控制台不跟过去<small>只对当前显示的笔记本启动。胶囊和文件列表的点会一打开就亮；每个打开过的笔记本多一个约 100 MB 的内核；要画一下再给您看。</small></gx-choice>
+    <gx-choice value="做，控制台也跟过去">做，控制台也跟过去<small>和“运行过”的笔记本完全一样对待：一打开，控制台、变量就切到它的会话。也要先画给您看。</small></gx-choice>
+  </gx-question>
+
+  <div class="gx-callout" data-tone="note">
+    <p><b>每张图只画一次：试了，结果会变，所以撤回了。</b>向导的每张图现在画两遍：一遍给控制台，一遍存成文件。改成只构建一次、两处各画一下，PBMC3k 的全部步骤从 37.3 到 37.8 秒变成 35.7 秒（省约 2 秒，5%）。但 6 张存下来的图有 5 张变了：0.9% 到 6.3% 的像素不同，整张图的排布都挪了一点，因为“为控制台构建”的图是按控制台那个画布量的字。同一个程序跑两遍，6 张图是逐字节相同的。存下来的图是结果，所以我把这个改动撤回了。</p>
+  </div>
+  <gx-question tag="Q1283" title="每张图只画一次，换来约 5% 的步骤时间，做吗？">
+    <p>要省这 2 秒，就得接受有一处的图和现在略有不同：要么存下来的文件，要么控制台里那张。</p>
+    <gx-choice value="不做" recommended>不做<small>图和现在逐字节相同；每一步多花零点几秒。</small></gx-choice>
+    <gx-choice value="做，存下来的文件保持不变，控制台里那张略有不同">做，文件不变，控制台那张略变<small>报告、幻灯片里的图不变；控制台和图窗里看到的那张排布略有不同。要先做出来对比给您看。</small></gx-choice>
+    <gx-choice value="做，控制台里那张保持不变，存下来的文件略有不同">做，控制台那张不变，文件略变<small>就是这次试的做法；已有分析再跑会得到略不同的图文件。</small></gx-choice>
+  </gx-question>
+
+  <h2>编译器的设置</h2>
+  <p>发布版用的是编译器的普通设置。我用“跨模块的链接时优化”（<code>lto = "thin"</code>、<code>codegen-units = 1</code>）完整构建了一次来比：</p>
+  <table class="rp-table">
+    <tr><th></th><th>普通设置</th><th>链接时优化</th></tr>
+    <tr><td>程序大小（Sandhill；sandhilld）</td><td>134 MB；69 MB</td><td>105 MB；52 MB</td></tr>
+    <tr><td>完整构建一次（Sandhill）</td><td>4 分 7 秒</td><td>13 分 20 秒</td></tr>
+    <tr><td>窗口出现（两轮各 12 次的中位数）</td><td>347 毫秒</td><td>350 毫秒</td></tr>
+    <tr><td>项目就绪</td><td>317 毫秒</td><td>313 毫秒</td></tr>
+    <tr><td>向导的一个请求；表格的一页；在表格里搜索；Python 向导的一个请求</td><td>9.8；8；57；5.7 毫秒</td><td>9.7；8；57；5.7 毫秒</td></tr>
+  </table>
+  <p>量得到的地方都没有变快：剩下的等待是 R、Python 和 macOS 自己在干活，不是 Sandhill 的代码。构建却要三倍的时间，而每次推送都要构建。所以<b>没有改</b>；它唯一的好处是下载小四分之一。</p>
+
+  <h2>没有测的，和要知道的</h2>
+  <ul>
+    <li>没有人在窗口里亲手点过。截图和选中、复制的核对，是测试程序在它自己的主目录里、在主显示器上，用检查工具做的。</li>
+    <li>未解锁屏幕上的帧率（第三阶段第 4 项）还在等您定时间（Q1265）。</li>
+    <li><b>我的一个失误：</b>为了对比旧程序的选中，我对旧程序用了检查工具的“复制”，它会真的写到这台 Mac 的剪贴板：当时剪贴板上的内容被 81 个字符的 airway 表格文字替换了。现在检查工具有了“selected”命令，只看“会复制什么”，不碰剪贴板。</li>
+    <li>服务器上只跑了 ENCODE 那一个 ATAC-seq。ChIP-seq 的 HOMER 没有实测过，申请没有动。</li>
+    <li>程序空着的时候，偶尔自己会卡 20 到 40 毫秒（6 个 20 秒里出现 1 次），和输出无关；是什么没有查。</li>
+    <li>完整测试最后跑了一遍：程序这边 1,264 个全部通过；后台程序那边 1,540 个里 1,539 个通过，没过的那一个（<code>measures_this_machine</code>）是量处理器占用的计时测试，和这次改动无关，第二阶段也出现过一次，单独重跑 3 次都通过。格式检查和 clippy 都干净。</li>
+  </ul>
+</gx-questions>
+</body>
+</html>

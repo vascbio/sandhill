@@ -58,11 +58,30 @@ again when the copy is made from a newer release.
   All take their surface from the root above a focused view, and so does
   the check of whether Copy can copy, without entering the input as a
   key does.
+- `src/long_text.rs` (new), `src/lib.rs` and `src/selectable_view.rs`:
+  a copy from a long output drawn as a virtual list of pieces takes the
+  whole selection (2026-12-13, `docs/design/performance-plan.md`, phase
+  3; `app/src/long_output.rs`). nsh 0.9.0 selects across the texts of a
+  selectable view and keeps the list rows at the selection's two ends
+  rendered, but a copy takes only the texts that have views, and Select
+  All and Shift+Cmd+Up or Down reach only those: with 39,377 lines in
+  pieces of 50, a selection past the screen copied its ends and what was
+  on screen. The app registers the whole text with where each piece
+  starts (`long_text::register`) and names each piece's view
+  (`long_text::piece_id` as its test id). When both ends of a selection
+  are pieces of one registered text, Copy, the Services and Speech take
+  what lies between them from that text; Select All, three clicks and
+  Shift+Cmd+Up or Down are remembered (`Reach`) so that they take all of
+  it, or from the anchor to its start or end, and the pieces that come
+  into view while scrolling are highlighted too. Anything else selected
+  in a selectable view copies as nsh copies it. Checked in the app with
+  the check aid's `selected` against the printed file (the plan has the
+  numbers).
 
 nsh 0.8.1 has none of these (checked 2026-12-04): a scroll view at its
 edge still keeps the rest of a scroll, web views still take every scroll
 over them, the host still follows only its root view's appearance,
 `fontVariant` still has no ligature setting, and Copy and Select All
 still ask the view itself. Nor has 0.9.0 (checked 2026-12-11), as each
-item says. Return to the crates.io release once upstream offers the same
+item says; the long text's copy was added on 0.9.0. Return to the crates.io release once upstream offers the same
 behavior.

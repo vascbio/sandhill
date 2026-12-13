@@ -26,7 +26,10 @@ use crate::quick::record;
 pub(crate) const BUILD_BYTES: u64 = 32_000_000_000;
 pub(crate) const BUILD_SECONDS: u64 = 3600;
 pub(crate) const BWA_BUILD_BYTES: u64 = 6_000_000_000;
-pub(crate) const BWA_BUILD_SECONDS: u64 = 5400;
+/// BWA's human index: measured on the lab server at 38.2 and 38.9 minutes
+/// on its one processor (2026-12-12, two runs of ENCODE's ATAC-seq); 40
+/// minutes, where the first estimate said an hour and a half.
+pub(crate) const BWA_BUILD_SECONDS: u64 = 2400;
 /// Bowtie2's human index: measured on the lab server (2026-12-09, the CUT&Tag
 /// tutorial's first run), 4.19 GB built in 10 min 17 s on 16 cores; a
 /// quarter of an hour allows a slower server.

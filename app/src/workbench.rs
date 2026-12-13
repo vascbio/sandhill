@@ -720,7 +720,7 @@ impl Workbench {
         self.task(async move {
             let current = move |wb: &Workbench| wb.inner.generation.get() == generation;
             wb.link.set(Link::Connecting);
-            let connected = Daemon::connect(target).await;
+            let connected = Daemon::connect_first(target).await;
             if !current(&wb) {
                 if let Ok((daemon, _)) = connected {
                     daemon.close();

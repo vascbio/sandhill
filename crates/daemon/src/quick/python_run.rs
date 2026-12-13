@@ -80,10 +80,32 @@ pub(super) fn write_templates(project: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The Guide's Python code and its digest, worked out once: both were
+/// made again for every request.
+fn script_and_digest() -> &'static (String, String) {
+    static SCRIPT_AND_DIGEST: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+    SCRIPT_AND_DIGEST.get_or_init(|| {
+        let script = source();
+        let digest = hex(&Sha256::digest(script.as_bytes()));
+        (script, digest)
+    })
+}
+
+/// Quiet code that prints `True` when this version of the Guide's code is
+/// already in the session: a few bytes, where [`define_code`] carries all
+/// 150 KB of it, which cost 98 ms of every request for Python to read and
+/// set aside (`docs/design/performance-plan.md`, phase 3), as R's did
+/// before phase 1.
+pub(crate) fn defined_code() -> String {
+    let (_, digest) = script_and_digest();
+    format!(
+        "print(globals().get('_sandhill_quick_py_digest') == '{digest}' and callable(globals().get('_sandhill_quick_py')))"
+    )
+}
+
 pub(crate) fn define_code() -> String {
-    let script = source();
-    let digest = hex(&Sha256::digest(script.as_bytes()));
-    let source = literal(&script);
+    let (script, digest) = script_and_digest();
+    let source = literal(script);
     format!(
         "if globals().get('_sandhill_quick_py_digest') != '{digest}':\n    \
              _sandhill_quick_py_scope = {{}}\n    \

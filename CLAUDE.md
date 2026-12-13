@@ -250,8 +250,24 @@ like PR and CI.
   peaks, the adding up
   from 65.9 to 8.0 s with the same tables; the work folder on the fast
   disk was tried and not adopted (14% shorter, under the fifth of Q1263);
-  phases 3 and 4 (the window, small things) waiting. The timing scripts
-  are in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
+  phases 3 and 4 (the window, small things; both chosen, Q1281) built on
+  2026-12-13: a text output of more than 500 lines is drawn in pieces of
+  50, only those near the screen laid out, looking the same and copying
+  whole (39,377 lines held the window 303 ms and now 5, for 18 MB where
+  it took 104); the Python Guide asks before sending its code (a request
+  49 to 6 ms); the app begins its connections to This Mac as it starts
+  (a project ready at 315 ms where it was 548); ATAC-seq's HOMER steps
+  ask for the 1 processor and 24 GB they use (ENCODE's run 2 h 45 min
+  where it took 2 h 56, the same peaks), and its review's time comes
+  from the measured runs (2 h 57 min for a run of 2 h 56 min, where it
+  said 5.8 hours); measured and found already cheap: the Guide page's
+  rebuilds and the cells' clocks; tried and not adopted: the compiler's
+  link-time optimisation (nothing faster, three times the build); not built
+  and asked: the kernel started as its notebook opens (Q1282: it meets
+  the Console's rule of 2026-11-13 and holds 100 MB a notebook) and each
+  figure drawn once (Q1283: the saved figures change); the frame rates
+  on an unlocked screen wait for a time (Q1265). The timing scripts are
+  in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

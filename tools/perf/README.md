@@ -83,6 +83,24 @@ Run the Python ones with `/usr/bin/python3 -I` (never a personal Python).
   result, with the SHA-256 of its three tables, so two copies of
   `quick.R` can be timed and compared.
 
+- `long_outputs.py APP PROJECT [R_KERNEL]`: phase 3's long outputs in
+  the app. A notebook's cells print 1,000, 10,000 and 39,377 lines and
+  the Console 20,000 from R; for each, the window's longest hold in the
+  two seconds after (from the app's own meter) and the memory the app
+  gained. Then the notebook is opened again with the outputs saved in
+  it. Each run needs a new throwaway home: the test daemon remembers a
+  cell's outputs, and a cell that prints the same text again lays
+  nothing out.
+- `python_floor.py SOCKET KERNEL PARENT MATRIX`: the Python Guide's
+  request floor: a Python single-cell analysis's sample sheet asked for
+  60 times, with the daemon's record of each stage (`set up` is where
+  the Guide's Python code was sent with every request).
+- `project_open.py LAUNCHTIME APP PROJECT [RUNS]`: a project opening at
+  launch, with `attachtap.py` between the app and the daemon: from the
+  program's start, the window on screen, the app's first message, the
+  folder's list answered and the last answer to the requests of its
+  first second.
+
 ## Sandhill's own meters
 
 Since phase 0 (2026-12-12) Sandhill keeps its own record:
@@ -92,8 +110,15 @@ Since phase 0 (2026-12-12) Sandhill keeps its own record:
   `checked`, `set up`, `ran`, `read back`, `recorded`, and the total.
 - In the app, the check aid's `timings` command logs those and the
   window's stalls (the engine held for over 50 ms) since it was last
-  asked. The stall watch runs only with `SANDHILL_CHECKS` or
-  `SANDHILL_METERS` set.
+  asked, with the longest hold of any length (phase 3's gates are 30 ms).
+  The stall watch runs only with `SANDHILL_CHECKS` or `SANDHILL_METERS`
+  set. Doing nothing, the app now and then shows a hold of 20 to 40 ms
+  of its own (once in six 20-second stretches on 2026-12-13), so read a
+  step's holds soon after it.
+- The check aid's `selected` logs what Copy would take now (its length,
+  its lines, a sum, its first and last lines) through a pasteboard of its
+  own, never the clipboard; `select-all` is the Edit menu's Select All
+  and `mouse-click X Y N` presses N times in a row at one place.
 - Each pipeline run's Nextflow trace now also has `%cpu`, `rchar`,
   `wchar`, `read_bytes` and `write_bytes` for every step.
 

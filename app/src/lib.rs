@@ -19,6 +19,7 @@ pub mod images;
 pub mod layout;
 pub mod linked_save;
 pub mod locked;
+pub mod long_output;
 #[allow(
     dead_code,
     reason = "the named values of app/src/look.rs, used as screens are ported"
@@ -146,6 +147,8 @@ pub fn run() -> std::process::ExitCode {
         eprintln!("sandhill: {err:#}");
         return std::process::ExitCode::FAILURE;
     }
+    // This Mac's sandhilld is connected to while the window is built.
+    daemon::Daemon::connect_early();
     // A folder on this Mac can be given relative to here.
     let folder = std::env::args().nth(1).map(|p| {
         std::fs::canonicalize(&p)

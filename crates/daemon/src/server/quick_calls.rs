@@ -1114,19 +1114,22 @@ impl Daemon {
         } else {
             "set up exploring tables"
         };
-        // R is asked first whether it already has this version of the
-        // templates: sending all 606 KB of them for R to read and set
-        // aside cost 34 ms of every request (docs/design/performance-plan.md,
-        // section 4).
-        let defined = !python
-            && self
-                .quietly_for(&session, set_up, Duration::from_secs(60), |_| {
-                    Some(run::defined_code())
+        // The session is asked first whether it already has this version
+        // of the templates: sending all 606 KB of them for R to read and
+        // set aside cost 34 ms of every request, and Python's 150 KB cost
+        // 98 ms (docs/design/performance-plan.md, section 4 and phase 3).
+        let defined = self
+            .quietly_for(&session, set_up, Duration::from_secs(60), |_| {
+                Some(if python {
+                    python_run::defined_code()
+                } else {
+                    run::defined_code()
                 })
-                .await?
-                .stdout
-                .trim()
-                == "TRUE";
+            })
+            .await?
+            .stdout
+            .trim()
+            == if python { "True" } else { "TRUE" };
         if !defined {
             self.quietly_for(&session, set_up, Duration::from_secs(60), |_| {
                 Some(if python {
