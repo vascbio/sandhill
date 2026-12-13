@@ -329,6 +329,8 @@ ROUTE = [('fastq_in', True), ('cat_fastq', False), ('fastqc_raw', True), ('umi_t
          ('qualimap', True), ('dupradar', True), ('featurecounts', True), ('deseq2_pca', True),
          ('kraken2', False), ('multiqc_final', True), ('report_final', True)]
 STOP = {sid for sid, stop in ROUTE if stop}
+# The same in the route's order, so the drawings come out the same each time.
+STOPS = [sid for sid, stop in ROUTE if stop]
 ON_ROUTE = {sid for sid, _ in ROUTE}
 AT = {'fastq_in': (8, 0), 'fastqc_raw': (8, 0), 'trimgalore': (8, 0), 'infer_strandedness': (8, 0),
       'star': (5, 2), 'salmon_quant': (4, 1), 'picard': (3, 1), 'bedtools': (3, 0), 'stringtie': (3, 0),
@@ -389,7 +391,7 @@ def metro(width, view=None, look='ring', dot_at=0.6, pad=8):
         out.append(f'<text class="sect{off}" x="{x + 2:.1f}" y="{y - 3:.1f}">{sec["label"]}</text>')
     out.append(f'<g transform="matrix({s:.5f} 0 0 {s:.5f} {ox:.2f} {oy:.2f})" stroke-linecap="round" stroke-linejoin="round">')
     mine = {}
-    for sid in STOP:
+    for sid in STOPS:
         for stretch in chain_into(sid):
             mine[id(stretch)] = sid
     for stretch in MAP['stretches']:
@@ -402,7 +404,7 @@ def metro(width, view=None, look='ring', dot_at=0.6, pad=8):
             solid = done > 0 or state == 'done'
             out.append(f'<path class="mine{"" if solid else " ahead"}" d="{stretch["d"]}" stroke-width="{lw / s:.3f}"/>')
     # The path each dot travels, hidden: its stretch from the stop before.
-    for sid in STOP:
+    for sid in STOPS:
         if state_of(sid)[0] == 'running' and look != 'ring':
             d = ' '.join(st['d'] for st in chain_into(sid))
             out.append(f'<path class="trip" data-station="{sid}" d="{d}" fill="none" stroke="none"/>')
@@ -453,7 +455,7 @@ def metro(width, view=None, look='ring', dot_at=0.6, pad=8):
                    + (f'<tspan class="cnt">{count}</tspan>' if count else '') + '</text>')
     if look != 'ring':
         share = 0.6 if look == 'still' else dot_at
-        for sid in STOP:
+        for sid in STOPS:
             if state_of(sid)[0] == 'running':
                 out.append(f'<g class="dot" data-station="{sid}" data-share="{share}" data-s="{s:.5f}" data-ox="{ox:.2f}" data-oy="{oy:.2f}">'
                            '<circle class="dot-ring" r="3.75"/><circle class="dot-in" r="2"/></g>')
