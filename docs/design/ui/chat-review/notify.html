@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>代理等你或做完时的通知：做好了</title>
+<style>
+  .p { margin-top: 28px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code, td code { overflow-wrap: anywhere; }
+  .pics { --gx-grid-min: 260px; }
+  .pics.wide { --gx-grid-min: 420px; }
+  .pics figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 8px; }
+  .log { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">AI 对话 · 通知</span>
+    <h1>代理等你或做完时的通知：做好了</h1>
+    <p class="gx-lede">按你 12-13 的回答做好了：代理等你（要你批准、问你问题），或者一个跑了一分钟以上的回合结束时（Q1305），只要那段对话不在屏幕上（Q1306），就发一个 macOS 通知；点一下回到那段对话。Settings → General 里有开关，默认打开（Q1307）。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">新增 12 个测试</span>
+      <span class="gx-chip">没有真的发通知</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>怎么查的</h2>
+  <ul>
+    <li>测试用的 Sandhill 有自己的临时 HOME、自己的 daemon 和一个假 Codex（不连网）；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和真实剪贴板，也没登录。</li>
+    <li>测试和检查工具从来不真的发通知，也从来不让 macOS 问你要不要允许通知：它们只把“本来要发什么”记下来（检查工具的 <code>agent notices</code>，测试里的 <code>notify::record_instead</code>）。所以下面没有通知横幅的截图，通知说了什么写成文字。</li>
+    <li>屏幕当时是锁着的，截图是 app 自己画出来的（<code>shot-views</code>），窗口后面看不到桌面。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. Settings → General 的开关</h3>
+    <p>在 “AI agents” 一组里，PubOmixR 那个开关下面：“Notify when an agent waits or finishes”，默认打开。关掉之后，同一次运行里新的等待一条都没有记下来（见第 3 节）。开关存在这台 Mac 上。</p>
+    <div class="gx-grid pics wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="notify/switch-light.png" alt="开关，浅色"><figcaption>浅色：默认打开。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="notify/switch-dark.png" alt="开关，深色"><figcaption>深色：默认打开。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="notify/switch-off-dark.png" alt="开关关掉，深色"><figcaption>深色：关掉的样子。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/welcome/general.rs</code>（这一行）、<code>app/src/settings.rs</code>（<code>agentNotifications</code>，没设过就是开）。</p>
+    <p class="meta"><b>测试：</b><code>general_has_todays_defaults</code> 加了：默认开，关掉后读出来是关。</p>
+  </section>
+
+  <section class="p">
+    <h3>2. 点通知回到那段对话</h3>
+    <p>右栏开着 Viewer 时，代理要求批准一条命令：AI 标签上有黄点，同时记下一条通知。点它（这里由检查工具按 macOS 报告点击的方式送进 app）之后，AI 标签回到前面，打开的是那段对话，批准卡就在眼前。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="notify/press-before-light.png" alt="点之前，浅色"><figcaption>浅色 · 点之前：右栏是 Viewer，AI 标签上有黄点。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="notify/press-after-light.png" alt="点之后，浅色"><figcaption>浅色 · 点之后：AI 标签，“Install apeglm” 这段对话，批准卡。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="notify/press-before-dark.png" alt="点之前，深色"><figcaption>深色 · 点之前。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="notify/press-after-dark.png" alt="点之后，深色"><figcaption>深色 · 点之后。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/agents/notify.rs</code>（<code>pressed</code>、<code>open_from</code>：带到前面的是那个项目、AI 标签和那段对话）、<code>app/src/shell.rs</code>（列出打开的项目）。</p>
+    <p class="meta"><b>测试：</b>屏幕测试里：开着 Viewer 时发 “Install apeglm”，记下一条 “Codex asks to run a command”；按 macOS 的方式点它，AI 标签的黄点消失、批准卡出现；点 Allow once 之后，这条通知被撤掉。</p>
+  </section>
+
+  <section class="p">
+    <h3>3. 通知说什么（这次运行记下来的原文）</h3>
+    <p>标题是对话的名字；正文第一行是 History 和那一行的说法，第二行是项目名（在服务器上的项目会写 “项目 on 服务器名”）。nsh 的通知没有副标题，所以项目名放在正文第二行，这是和计划不同的一点，已经写进计划。</p>
+    <table class="gx-table">
+      <thead><tr><th>发生了什么</th><th>标题</th><th>正文</th></tr></thead>
+      <tbody>
+        <tr><td>开着 Viewer，代理要求批准命令</td><td>Install apeglm</td><td>Codex asks to run a command<br>project</td></tr>
+        <tr><td>在 Sandhill 里点了 Allow once</td><td colspan="2">这条通知被撤掉（close）</td></tr>
+        <tr><td>“Take your time” 跑了 65 秒，结束时没在看它</td><td>Take your time</td><td>Codex worked for 1m 05s<br>project</td></tr>
+        <tr><td>代理问了一个问题</td><td>Ask me a question</td><td>Codex has a question<br>project</td></tr>
+        <tr><td>开关关掉后，又一个批准请求</td><td colspan="2">什么都没记（开关关着）</td></tr>
+      </tbody>
+    </table>
+    <p>检查工具 <code>agent notices</code> 的原文（“ / ” 是换行）：</p>
+    <pre class="log"><code>notices (4, asked true):
+show agent:local:549e71265dd4:ask:183da048e461 | Ask me a question | Codex has a question / project
+show agent:local:f94d210cf17c:ask:e14bd23af62f | Install apeglm | Codex asks to run a command / project
+close agent:local:f94d210cf17c:ask:e14bd23af62f
+show agent:local:ef823c23f81a:turn:test-turn-1 | Take your time | Codex worked for 1m 05s / project</code></pre>
+    <p>“asked true” 是说第一次发消息时本来会问 macOS 一次（这里只记下，没有真的问）。</p>
+    <div class="gx-callout">“Ask me a question” 是在 AI 标签开着那段对话时问的，也记了通知：因为屏幕锁着，测试窗口不是最前面的窗口，按规则（Sandhill 在后面也算看不到）就该发。“对话在屏幕上时不发”这一条在屏幕测试里查过：那里窗口算在最前面，问题出现时一条通知都没有。</div>
+    <p class="meta"><b>说法：</b>等你的那句来自 History（“Asks to run a command” 变成 “Codex asks to run a command”，“Has a question” 变成 “Codex has a question”）；结束的那句和回合那一行一样：“Codex worked for 3m 12s”、“Stopped after 1m 40s”、“Failed after 2m 05s”。</p>
+  </section>
+
+  <section class="p">
+    <h3>4. 什么时候发、什么时候不发</h3>
+    <ul>
+      <li><b>发：</b>代理开始等你的那一刻（批准或问题），和跑了一分钟以上的回合结束（做完、被停或失败），而那段对话不在屏幕上。</li>
+      <li><b>“在屏幕上”</b>是四样都成立：窗口在最前面、没最小化，那个项目在前面，右栏是 AI 标签，开着的就是那段对话（History 没盖住）。</li>
+      <li><b>每件事只发一次。</b>问题出现时你正看着它，之后你走开也不会再补发。在 Sandhill 里回答了，通知中心里的那条撤掉。</li>
+      <li><b>打开项目时读回来的旧对话从不发：</b>等你的只在开始等的那一刻发（窗口开始跟着对话之前就在等的，不算新消息）；结束的只发这次运行里看见它在跑的回合。</li>
+      <li><b>回合没说怎么结束时等 4 秒：</b>Codex 先报“空闲”再说“完成了”，Claude Code 被停时什么都不说；等一下，就不会先说成 “Stopped” 再改口。</li>
+      <li><b>问 macOS：</b>这次运行里第一次给代理发消息时问一次，不在启动时问，开关关着不问；你说不行，macOS 自己不会再问。</li>
+      <li>Sandhill 关着时不发。</li>
+    </ul>
+    <p class="meta"><b>改了：</b><code>app/src/agents/notify.rs</code>（新）、<code>app/src/agents/mod.rs</code>（每段对话给通知看的样子、第一次发消息时问 macOS）、<code>app/src/agents/chat.rs</code>（记下每个问题什么时候问的、最后一个回合的状态）、<code>app/src/agents/history.rs</code>（History 的说法给通知共用）、<code>app/src/agents/view.rs</code>（History 的摘要搬到对话上，两边不会说法不一）、<code>app/src/workbench.rs</code>（对话一变就告诉通知）、<code>app/src/agents/checks.rs</code>（检查工具的 <code>agent notices</code> 和 <code>agent press-notice N</code>）。</p>
+    <p class="meta"><b>测试：</b><code>app/src/agents/notify/tests.rs</code> 里 10 个例子：问题只发一次、回答后撤掉；窗口打开前就在问的不发；看着时不发；一分钟以上的回合结束才发，59.4 秒的不发；读回来的旧回合不发；没说怎么结束的等一下再说，说了 “完成” 就是 “worked for”；一直不说就是 “Stopped after”；失败写 “Failed after”；说法和 History 一样。一个属性测试：不管状态以什么顺序来，一件事最多发一次，看着时从不发，撤掉的只会是发过的。<code>chat/tests.rs</code> 一个：最后一个回合的状态和问题的时间。</p>
+  </section>
+
+  <h2>记下来的决定</h2>
+  <ul>
+    <li><code>docs/decisions/agents.md</code>：通知这一条（2026-12-13，Q1305–Q1307），代替原来“只写计划”的那句。</li>
+    <li><code>docs/design/agent-notifications-plan.md</code>：状态改成“做好了”，加上你的三个回答和“做的时候和计划不同的地方”。</li>
+    <li><code>CLAUDE.md</code> 里这份计划的那一行也改了。</li>
+  </ul>
+
+  <h2>测试</h2>
+  <p id="tests">最后跑了一遍全部：根目录的 <code>cargo test --workspace</code> 和 <code>app/</code> 的 <code>cargo test</code>，测试用的 daemon 已经编好放在那里。</p>
+  <p class="meta"><b>结果：</b>（跑完后填在这里）</p>
+
+</gx-page>
+</body>
+</html>

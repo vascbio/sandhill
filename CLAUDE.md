@@ -271,10 +271,12 @@ like PR and CI.
   timing scripts are
   in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
 - `docs/design/agent-notifications-plan.md`: a macOS notification when an
-  agent waits for you or finishes a long turn, only while you can't see
-  its conversation; design only, written on 2026-12-13 after Juanjose's
-  answer to Q1302, its questions Q1305–Q1307 open. The AI pane's review
-  and the fixes that followed (Q1298–Q1303, 2026-12-13) are in
+  agent waits for you or a turn of a minute or more ends, only while you
+  can't see its conversation, with a switch in Settings → General on by
+  default; written on 2026-12-13 after Juanjose's answer to Q1302,
+  answered (Q1305–Q1307, every recommendation) and built the same day.
+  The AI pane's review, the fixes that followed (Q1298–Q1303) and the
+  notifications' proof page (all 2026-12-13) are in
   `docs/design/ui/chat-review/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.

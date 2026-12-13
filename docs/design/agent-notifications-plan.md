@@ -1,9 +1,10 @@
 # Notifications when an agent waits or finishes
 
-Status: **design only**, written on 2026-12-13 after Juanjose's answer to
-Q1302 ("write a plan only for the notifications; build nothing for it").
-Nothing is built. Questions Q1305 to Q1307 are open; building waits for
-his answers and his approval of this plan.
+Status: **built**. Written on 2026-12-13 after Juanjose's answer to Q1302
+("write a plan only for the notifications; build nothing for it");
+answered by Juanjose the same day (Q1305–Q1307, every recommendation),
+which approved it for building, and built the same day. What changed
+from the proposal while building is under "As built" below.
 
 ## Why
 
@@ -102,7 +103,43 @@ how an agent's wait or end notifies, as answered.
 - A question answered on another Mac (the same server conversation) still
   shows here until this app sees the answer; it is taken off then.
 
-## Questions for Juanjose
+## Answers (Juanjose, 2026-12-13)
+
+- **Q1305:** A. A notification when the agent waits for him, and when a
+  turn that ran for over a minute ends.
+- **Q1306:** A. Only when that conversation isn't on screen; none while it
+  is visible.
+- **Q1307:** A. A switch in Settings → General, on by default.
+
+## As built (2026-12-13)
+
+- `app/src/agents/notify.rs`: `decide` is the one function over plain
+  values (each changed conversation's waiting questions and its latest
+  turn, what was decided before, whether it is seen); the project window
+  looks at a changed conversation 0.4 s after the change, so a reply's
+  many pieces are read once.
+- No subtitle: nsh's notifications have a title and words only, so the
+  project (and its device when it isn't This Mac) is the words' second
+  line: "Codex asks to run a command" over "pbmc3k".
+- Replay never notifies: a wait notifies only at the moment it begins
+  (a question asked before the window began following its conversations,
+  less ten seconds for the clocks, is not news), and a turn's end only
+  when this run saw the turn going.
+- A turn that ends without saying how (Codex is idle a moment before its
+  "completed"; Claude Code's stopped turn says nothing) waits four
+  seconds, so it never reads "Stopped" for a moment.
+- A question seen as it began never notifies later, even when you look
+  away while it still waits.
+- macOS is asked at the first message of a run while the switch is on,
+  through nsh, which asks only once; the check aid and the tests never
+  ask and never post: they record what would show (`agent notices` in
+  the check aid; `notify::record_instead` in tests), and a test presses
+  a notification as macOS reports a press.
+- The switch is read only when something is to show; off, nothing shows
+  and an answered question's notification is still taken off.
+- Proof page: `docs/design/ui/chat-review/notify.html`.
+
+## Questions for Juanjose (answered above)
 
 - **Q1305. Which moments notify?** A. Waiting for you, and the end of a
   turn that ran a minute or more (**recommended**). B. Only waiting for

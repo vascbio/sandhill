@@ -323,9 +323,29 @@ differs, this wins.
   full name ("Claude Code changed this cell", "Claude Code deleted this
   cell").
 - Notifications when an agent waits or finishes (Juanjose, 2026-12-13,
-  Q1302): a plan only, `docs/design/agent-notifications-plan.md`, nothing
-  built. Exporting a conversation (from `docs/design/agents-v2-plan.md`)
-  is not planned.
+  Q1302 for the plan, Q1305–Q1307 answered and built the same day;
+  `docs/design/agent-notifications-plan.md`): a macOS notification when
+  an agent starts waiting for you (an approval or a question) and when a
+  turn that ran a minute or more ends (done, stopped or failed), only
+  while that conversation isn't on screen: the window in front and not
+  minimised, its project in front, the AI tab showing and that
+  conversation open; seen as it began, it never notifies later. The
+  title is the conversation's name; the words are History's and the
+  turn's line ("Codex asks to run a command", "Codex worked for 3m 12s",
+  "Stopped after 1m 40s"), with the project, and its device when it isn't
+  This Mac, on the line under them (nsh's notifications have no
+  subtitle). Each wait and each end notifies once; an answered question's
+  notification is taken off. A wait notifies only at the moment it
+  begins, and an end only for a turn this run saw going, so the history
+  read back when a project opens never notifies; a turn that ends without
+  saying how waits four seconds before it is told. A click brings the
+  project, the AI tab and the conversation to the front. macOS is asked
+  once, at the first message sent to an agent in a run, never at launch
+  and never while the switch is off. Settings → General, AI agents:
+  "Notify when an agent waits or finishes", on by default (Q1307). Only
+  while Sandhill runs. Tests and the check aid record what would show and
+  never post or ask. Exporting a conversation (from
+  `docs/design/agents-v2-plan.md`) is not planned.
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,
