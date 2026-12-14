@@ -290,7 +290,8 @@ like PR and CI.
   the same day; measured that evening, unlocked, at the time he named
   (Q1296): on the Guide, the run page and the Pipeline map tab Sandhill
   went from 7.2–9.9% of one core to 1.2–1.4%, as with nothing on screen,
-  and the window from 58–60 frames a second to none. Drawings and the
+  and the window from 58–60 frames a second to one change a second
+  where a time shows. Drawings and the
   measured page in `docs/design/ui/static-running-mark/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.

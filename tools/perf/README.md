@@ -115,7 +115,8 @@ Run the Python ones with `/usr/bin/python3 -I` (never a personal Python).
   `locked` only tries the steps (nothing is drawn then). Since the still
   marks were built (2026-12-13) nothing moves in today's build, so run
   it once on a build from before them and once after, `APP_BIN` naming
-  each app's program.
+  each app's program. Run that way on 2026-12-13 in the evening, about
+  16 minutes a build: the numbers are in the plan's section 2.
 
 ## Sandhill's own meters
 

@@ -1246,10 +1246,11 @@ a pinch does, counting the frames the graphics card drew.
 About 3 to 5 frames in 300 came a refresh late. The cell map plan's
 trial with four buffers (2026-12-04, nothing compiling, load about 2)
 zoomed at 60.0 (and turned by itself at 59.5 and 60.0), every gap
-16.7 ms but two as the first turn started. This time Safari's web content was drawing on the other
-display (WebKit's GPU process at about 12% of a core), and it shares the
-graphics card; that may be what took the odd refresh, but the map wasn't
-measured again on a quiet Mac, so it isn't known.
+16.7 ms but two as the first turn started. This time other programs were busy too: a WebKit GPU process
+at about 12% of a core, Ghostex, and system services. They share the
+graphics card and the window server, and that may be what took the odd
+refresh, but the map wasn't measured again on a quiet Mac, so it isn't
+known.
 
 **The metro map: nothing to check.** Its travelling dots are gone
 (Q1295), so there is no 30 a second left: in the still marks' check

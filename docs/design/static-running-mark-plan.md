@@ -153,8 +153,9 @@ Q1295 asks him to confirm it.
 - **Measured after building** (2026-12-13 in the evening, the screen
   unlocked, Q1296): with every mark still, the Guide, the run page and
   the Pipeline map tab cost Sandhill 1.2–1.4% of one core where the
-  moving marks cost 7.2–9.9%; the window draws no frames where it drew
-  58–60 a second; and the window server stays within 3% of its rest
+  moving marks cost 7.2–9.9%; the window no longer asks for frames
+  where it drew 58–60 a second, and changes once a second where a time
+  shows; and the window server stays within 3% of its rest
   where the moving marks added 17–21% (section 2, "Measured on
   2026-12-13 in the evening"). During the day the screen was locked, so
   nothing measured then counted; section 2 also keeps the numbers
@@ -363,11 +364,12 @@ second.
 | The Pipeline map tab | +17.6% | +0.6% |
 | `base` itself | 27.4% | 37.6% |
 
-- Its rest rose from 27.4% to 37.6% between the runs: during the second,
-  Safari's web content was drawing on the other display (WebKit's GPU
-  process at 10–12% of a core, the audio process busy). So the two
-  runs' raw numbers aren't compared, only each run against its own
-  `base`.
+- Its rest rose from 27.4% to 37.6% between the runs: while the new
+  build was measured, other programs were busier (a WebKit GPU process
+  and a web content process at about 10% of a core each, an audio
+  service, and at moments system services such as duetexpertd at up to
+  85%). So the two runs' raw numbers aren't compared, only each run
+  against its own `base`.
 - The new Guide's +2.9% (and +2.6% for the same still page read again)
   came while Notification Center was busy too (29% of a core at one
   point). The old build's Guide under Reduce Motion also changed its time
@@ -388,8 +390,9 @@ station read the same.
 
 **So:** with every mark still, the Guide, the run page and the Pipeline
 map tab cost Sandhill what the window costs with nothing on it (within
-0.2% of `base`), the window draws no frames, and the window server stays
-within 3% of its own rest. The numbers, with the window as it was
+0.2% of `base`), the window no longer asks for frames (it changes once a
+second where a time shows, and not at all elsewhere), and the window
+server stays within 3% of its own rest. The numbers, with the window as it was
 measured, are on the page
 `docs/design/ui/static-running-mark/measured.html`, in Chinese. The
 program from before was deleted afterwards.
