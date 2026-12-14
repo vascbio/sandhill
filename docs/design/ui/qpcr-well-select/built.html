@@ -38,14 +38,14 @@
     <li><b>按列号、行字母：</b>这一列（这一行）有东西的孔都加进来；如果它们已经全选上了，再按一下就取消。别的已选的孔不动，和按一个孔一样。</li>
     <li><b>按左上角的空格：</b>整块板，同样再按一下取消。</li>
     <li><b>空孔永远选不上</b>（和以前一样）；拖可以从空孔开始。</li>
-    <li>选中的那一行字：整块长方形写成 “B2–D5 · 12 wells”，不再把 12 个孔名都列出来；超过 6 个孔时，Cq 写成范围（“23.29–26.26”），样本写前三个加 “and 3 more”。These Wells Are Another Target…、Change the Sample… 和提示里的 Select Them 都照常。</li>
+    <li>选中的那一行字：整块长方形写成 “B2–D5 · 12 wells”，不再把 12 个孔名都列出来；超过 6 个孔时，Cq 写成范围（“23.29–26.26”）；超过 4 个样本时，写前三个加 “and 3 more”。</li>
   </ul>
 
   <h2>怎么拍的</h2>
   <ul>
     <li>测试用的 Sandhill，有自己的临时 HOME 和自己的后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和真实剪贴板，也没登录。</li>
     <li>数据是你 Downloads 里 “Sandhill RT-qPCR test files/Kerwin” 的 72 个 Bio-Rad CFX 导出（Kerwin 2020，人的 DU145 细胞），先复制到临时文件夹再开分析，你的文件夹没动。按 README 先按了 Swap Sample and Target。</li>
-    <li>拍的时候屏幕是锁着的，所以拖和按是检查工具发给测试 app 的真正的 AppKit 鼠标事件（按下、移动 8 步、松开），走的是 Mac 自己的输入路线；图是测试 app 自己按窗口拍的。</li>
+    <li>拍的时候屏幕是锁着的，所以拖和按是检查工具发给测试 app 的真正的 AppKit 鼠标事件（按下、移动 8 步、松开），走的是 Mac 自己的输入路线；图是测试 app 按窗口拍的，后面几张（第 4 节）是 app 自己画的窗口（shot-views）。</li>
   </ul>
 
   <section class="p">
@@ -75,6 +75,14 @@
     </div>
   </section>
 
+  <section class="p">
+    <h3>4. 拖过之后，别的按钮照常</h3>
+    <p>在新开的测试 app 里一个一个按过：拖 B2–D5 之后按 These Wells Are Another Target…，出来 “Which target do B2–D5 hold?” 和 “Change 12 Wells”，按 Cancel 收起；按提示里的 Select Them，换到 Plate 6，选中 “H1–H3 · 3 wells”；拖过之后按 Clear，选中的全取消；左上角的空格按一下，Plate 1 的 75 个孔全选上（“A1–G12 · 75 wells”，G4–G12 是空孔），再按一下全取消。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/corner-light.jpg" alt="按左上角的空格，整块板，浅色"><figcaption>按左上角的空格：整块板 75 个孔 · 浅色</figcaption></figure></div>
+    </div>
+  </section>
+
   <h2>测试</h2>
   <p id="tests" class="meta"><b>结果：</b>全部通过。<code>app/</code> 里 <code>cargo fmt --check</code> 干净，<code>cargo clippy --all-targets -D warnings</code> 干净；qPCR 的测试 30 个通过、0 个失败。新加的：9 个选孔规则的单元测试（长方形、⌘ 加、整行、整列、整块板、再按取消、空孔跳过、384 孔、长方形的名字），选中那一行字的测试加了长方形、整块板和中间有空孔的情况，还有一个不开窗口的屏幕测试：真的拖（按下、移动、不松开），看 A1–B3 显示选中、原来选的 C3 不再显示；⌘ 拖时 C3 留着；拖出有东西的孔外面时空孔不选；表头是按钮，空的第 4 列没有按钮。</p>
 
@@ -87,7 +95,7 @@
   <h2>没有试到的</h2>
   <ul>
     <li>⌘ 拖只在不开窗口的测试里试过：检查工具发的鼠标事件不带 ⌘。384 孔只在单元测试里试过，手头这套导出是 96 孔。</li>
-    <li>检查工具发的点按，按不动选中那一行里的 Clear 按钮（Swap、表头、孔都按得动）。Clear 的代码这次没动，我没有查下去。</li>
+    <li>Change the Sample… 在这次没有按过（它和 These Wells Are Another Target… 用的是同一个问题和同一行选中的孔）。</li>
   </ul>
 </gx-page>
 </body>

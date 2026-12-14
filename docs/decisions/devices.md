@@ -344,8 +344,8 @@ where an older plan differs, this wins.
   the export lists, those that hold something, are ever selected; a drag
   may start on an empty well. 96- and 384-well plates work alike. The
   selection's line names a whole rectangle by its corners ("B2–D5 · 12
-  wells") and, past six wells, gives the Cqs as their range and the
-  samples as the first three and how many more.
+  wells"); past six wells it gives the Cqs as their range, and past four
+  samples it names the first three and how many more.
 
 ## Western blot
 
