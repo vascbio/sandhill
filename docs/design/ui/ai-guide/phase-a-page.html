@@ -143,7 +143,7 @@
   <ul class="pts">
     <li>后台：读 Guide 和建议的单元测试；属性测试（任何建议要么被拒绝、要么是表单本来能做的改动；一步的数字只有短的才整段给）；经过 agent 所用的工具服务的集成测试；用真实 R 的 guided 测试里，现在逐步对比“工具说的”和“记录里的”。</li>
     <li>app：用替身 Codex 的整条流程测试（消息只带一行关于 Guide 的话、不带表格；Apply 之前记录不变；Apply 不在 R 里运行任何东西；Dismiss 什么都不改；步骤不提供的改动不会变成卡片），没有登录 agent 时不显示 Ask AI 和小标签的测试，Apply 的属性测试。</li>
-    <li>最后整个工作区和 app 的测试各完整跑了一遍，结果见我的报告。</li>
+    <li>最后整个工作区和 app 的检查和测试各完整跑了一遍（测试后台就位，R 和测试用的 Python 都在，没有一项被跳过）：工作区 1,551 项通过、0 项失败；app 1,302 项通过、0 项失败；格式和严格检查（clippy）两边都通过。</li>
   </ul>
   <p>完整的计划和“实际建成的样子”在 <code>docs/design/ai-guide-plan.md</code>；规则记在 <code>docs/decisions/agents.md</code> 和 <code>window.md</code>。没有 push。</p>
 </gx-questions>

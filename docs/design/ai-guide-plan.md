@@ -630,6 +630,12 @@ step of ATAC-seq and ChIP-seq; Q1329):
   `docs/design/ui/ai-guide/proof/`.
 - No real agent was started and nothing was signed in: every agent in
   the tests and pictures is the stand-in.
+- The full runs, once at the end (2026-12-13, the test daemon in place,
+  R and the test Python there, nothing skipped): the workspace's `cargo
+  fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and
+  `cargo test --workspace` (1,551 passed, 0 failed, 14 ignored), and the
+  app's `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and
+  `cargo test` (1,302 passed, 0 failed, 1 ignored).
 
 ## The measured trial phase B needs first (Q1333)
 
