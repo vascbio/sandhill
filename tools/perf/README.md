@@ -129,9 +129,9 @@ Since phase 0 (2026-12-12) Sandhill keeps its own record:
   window's stalls (the engine held for over 50 ms) since it was last
   asked, with the longest hold of any length (phase 3's gates are 30 ms).
   The stall watch runs only with `SANDHILL_CHECKS` or `SANDHILL_METERS`
-  set. Doing nothing, the app now and then shows a hold of 20 to 40 ms
-  of its own (once in six 20-second stretches on 2026-12-13), so read a
-  step's holds soon after it.
+  set. The meter also picks up late wakes while the engine is idle.
+  On 2026-12-14 the traced delays came from nsh's message receiver
+  yielding to macOS. Read a step's holds soon after it.
 - The check aid's `selected` logs what Copy would take now (its length,
   its lines, a sum, its first and last lines) through a pasteboard of its
   own, never the clipboard; `select-all` is the Edit menu's Select All

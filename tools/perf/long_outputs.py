@@ -30,8 +30,8 @@ import time
 
 # The seconds an output is given to arrive and be drawn before the stalls
 # are read: the kernel prints 39,377 lines in about 0.1 s. The window is
-# kept short because the app, doing nothing, now and then shows a hold of
-# 20 to 40 ms of its own (once in six 20-second stretches on 2026-12-13).
+# kept short because the meter also picks up the engine's late wakes
+# while idle (see the 2026-12-14 follow-up in the performance plan).
 ARRIVES = 2.0
 
 

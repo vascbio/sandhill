@@ -995,10 +995,26 @@ text, as before.
   notebook with the three outputs saved in it: 101 to 104 ms (415 before),
   which is what the window's own start costs.
 - **The meter** now also says the longest hold under 50 ms, and a step's
-  holds are read in the two seconds after it: doing nothing, the app
-  shows a hold of 20 to 40 ms of its own now and then (once in six
-  20-second stretches), which the first readings mistook for the
-  output's. What that is was not looked for.
+  holds are read in the two seconds after it. The idle meter sometimes
+  reported 20 to 40 ms (once in six 20-second stretches on 2026-12-13),
+  which the first readings attributed to the output.
+
+  **Idle follow-up (2026-12-14).** A release build of local main
+  (`beb3222f`) ran with an empty project open and no kernel, in a home
+  made by `tools/perf/testhome.sh` with its own test daemon. The display
+  stayed locked. The original `timings` meter reported a peak above
+  16.7 ms in 5 of 18 stretches of 20 seconds. Those peaks were 21, 26,
+  38, 39 and 41 ms. In a second six-minute run, logging each tick over
+  the same threshold gave four delays of 19.0, 30.1, 31.7 and 32.9 ms.
+  The engine used 0.19 to 0.23 ms of CPU between ticks in those gaps.
+
+  Stack snapshots during seven more delays (16.8 to 40.4 ms) put the
+  engine in macOS's `swtch_pri` through `cthread_yield` every time.
+  nsh 0.9.0 was waiting for a message in Crossbeam's receive loop,
+  which yields the thread to the scheduler while retrying the empty
+  queue. The engine could run the meter again when macOS resumed it.
+  The stack snapshots and a separate `sample` covered only the test
+  process. These are timer delays on the locked Mac.
 - **Stream text is added in place.** A run's outputs are built again
   from all its events for each event that arrives, and each join copied
   everything so far (`crates/daemon/src/outputs.rs`). With one event for
