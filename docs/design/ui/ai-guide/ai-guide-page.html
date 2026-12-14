@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 和 Guide 合体：计划、6 张图和 13 个问题</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. Each drawing is a
+     picture of the mockup in drawings.html at its real size, one for each
+     theme (docs/design/ui/ai-guide/build.py makes them). */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .shot img { max-width: 100%; height: auto; box-sizing: border-box; }
+  .how { margin: 2px 0 0; font-size: 14px; line-height: 1.6; color: var(--gx-muted); }
+  .how b { color: var(--gx-fg); font-weight: 600; }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  .tw { overflow-x: auto; }
+  .pair { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; }
+  .pair figure { margin: 0; min-width: 0; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 待批准的计划</span>
+    <h1>AI 和 Guide 合体：计划、6 张图和 13 个问题</h1>
+    <p class="gx-lede">你选了 A+B（Q1313），先做 A。这一页是设计，什么都还没建。A：AI 看得见 Guide，每一步、每张图、每条警告都能“问 AI”，AI 的建议变成 Guide 里的一张卡片，你点了才算数。B：你说一句话，AI 替你填好这一步，你点了 Run 才运行；Guide 没有的分析，AI 在旁边的 notebook 里做。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">只是设计，没改程序</span>
+      <span class="gx-chip"><b>13</b> 个问题</span>
+      <span class="gx-chip">先 A，后 B</span>
+      <span class="gx-chip"><b>6</b> 张图，浅色和深色</span>
+    </div>
+  </header>
+
+  <h2>先说现在是什么样（只读了代码，没有运行）</h2>
+  <ul class="pts">
+    <li><b>AI 现在看不见 Guide 的步骤。</b>它在 guided analysis 里拿到的工具是给 Explore a Table 做的：只有表格和 “What we know” 卡片，没有步骤、状态、检查、警告、图和设置。</li>
+    <li><b>Guide 的步骤是窗口（app）运行的</b>，不是后台程序。所以 AI 要替你运行一步，必须经过打开着的那个窗口。</li>
+    <li><b>Guide 不记“谁在什么时候运行了这一步”。</b>只记上一次用了多久。</li>
+    <li><b>报告只放步骤自己保存的图</b>，没有办法加你自己的内容。</li>
+  </ul>
+  <p>图里的数据是编的（人类 LNCaP 细胞，Vehicle 和 R1881 各 3 个样本，每天各做一个）。窗口、Guide、对话和消息框按现在已经建好的样子画；新东西是：Ask AI、Guide 小标签（chip）、建议卡片、运行卡片、History、notebook 的第一段和 Add to Report…。图里的字都是 Sandhill 会显示的英文原文。</p>
+
+  <h2>A 第一步：在 Guide 里问 AI</h2>
+  <p>三个地方有 Ask AI：这一步标题那一行的右边（带字的按钮）；每张图 Options… 旁边的小星星；每条警告末尾的小星星。小星星就是 notebook 单元格工具条上已经有的那个 Ask AI 图标，不新画图标。</p>
+  <p>下面是你点了警告末尾的小星星之后：右边切到 AI，消息框里放好一个小标签 “Quality check · warning” 和一句现成的问题（选中状态，直接打字就替换掉）。<b>点击本身什么都不发送</b>，你按回车才发。</p>
+  <gx-wide>
+    <figure class="gx-figure shot"><img class="dk" src="ask-dark.png" width="1512" alt="带 Ask AI 的 Guide 步骤，深色"><img class="lt" src="ask-light.png" width="1512" alt="带 Ask AI 的 Guide 步骤，浅色"><figcaption>整个窗口：Quality check 这一步，右边是新对话，消息框已填好，还没发送。</figcaption></figure>
+    <figure class="gx-figure shot"><img class="dk" src="ask-step-dark.png" width="826" alt="三处 Ask AI，深色"><img class="lt" src="ask-step-light.png" width="826" alt="三处 Ask AI，浅色"><figcaption>原大小：标题行的 Ask AI，图下面和警告末尾的小星星（鼠标停在第一张图的小星星上）。</figcaption></figure>
+  </gx-wide>
+  <div class="tw"><table class="cmp">
+    <tr><th>问的是</th><th>消息框里先写好的话</th></tr>
+    <tr><td>还没运行的一步</td><td>What does this step do, and are its choices right for my samples?</td></tr>
+    <tr><td>运行完的一步</td><td>Explain this step's result in plain words.</td></tr>
+    <tr><td>一张图</td><td>What does this figure show for my samples?</td></tr>
+    <tr><td>一条警告</td><td>Is this a problem for my analysis, and what can I do about it?</td></tr>
+    <tr><td>停住或运行失败</td><td>Why did this stop, and how do I fix it?</td></tr>
+  </table></div>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1320" data-choice="fill">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 填好，不发送</h3>
+      <p class="how">放好小标签和一句现成的问题，你按回车才发。和 notebook 单元格上已有的 Ask AI 一样；第一次用时，你也先看得到“会发给谁”的那句话。</p>
+    </section>
+    <section data-question="Q1320" data-choice="send">
+      <h3>B. 一点就发送</h3>
+      <p class="how">少按一次回车。缺点：点一下就把内容发给了 Anthropic 或 OpenAI，没机会改问题；和已有的 Ask AI 不一样。</p>
+    </section>
+    <section data-question="Q1320" data-choice="chip">
+      <h3>C. 只放小标签</h3>
+      <p class="how">不替你写问题，你自己打字。缺点：新手常常不知道该怎么问。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1320" title="点 Ask AI 之后发生什么？">
+    <p>选一个。</p>
+    <gx-choice value="fill" recommended>A. 填好，不发送</gx-choice>
+    <gx-choice value="send">B. 一点就发送</gx-choice>
+    <gx-choice value="chip">C. 只放小标签</gx-choice>
+  </gx-question>
+
+  <h2>A 第二步：AI 怎么知道你在哪一步</h2>
+  <p>AI 用这一步真实的结果回答：下图里它先 “Read the Guide: Quality check”（读 Guide 的这一步），再读 samples.csv，答案里的数字（21.0 million reads、PC2、day 2）都是这一步自己的。</p>
+  <p>建议的做法是两样合起来：</p>
+  <ul class="pts">
+    <li><b>一个小标签</b>（下图消息框里的 “Guide · Quality check”）：跟着你打开的那一步走，随消息带一行字（哪个分析、哪一步、什么状态）。你看得见，点 × 这条消息就不带。</li>
+    <li><b>一个工具</b>：AI 自己去读这一步的设置、结果、检查、警告、图的名字和背后的表。Sandhill 决定给什么、用 Guide 自己的话；表格的内容它不给，AI 要看表还是像现在一样自己读。</li>
+  </ul>
+  <div class="gx-callout" data-tone="warn">这会改两条已定的规则，所以要问你：① 2026-11-12 “消息不带看不见的上下文，只带你用 @ 和 # 加的”，会变成“只带消息框里看得见的：你加的，和 guided analysis 里的 Guide 小标签”。② 2026-11-21 “guided analysis 的对话一开始带上分析的表格小标签”，会换成这个 Guide 小标签（Explore a Table 不变）。</div>
+  <gx-wide>
+    <figure class="gx-figure shot"><img class="dk" src="answer-dark.png" width="1512" alt="AI 回答这一步，深色"><img class="lt" src="answer-light.png" width="1512" alt="AI 回答这一步，浅色"><figcaption>整个窗口：AI 回答了，并提了一个建议。左边步骤列表里第 4 步多了一行 “1 suggestion”；Guide 没有自己跳走。</figcaption></figure>
+    <figure class="gx-figure shot"><img class="dk" src="answer-chat-dark.png" width="454" alt="AI 的回答，深色"><img class="lt" src="answer-chat-light.png" width="454" alt="AI 的回答，浅色"><figcaption>原大小：AI 标签页。最下面消息框里是 Guide 小标签。</figcaption></figure>
+  </gx-wide>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1318" data-choice="chip and tool">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 小标签 + 工具</h3>
+      <p class="how">小标签说“在哪一步”，你看得见、能去掉；其余的 AI 用工具去读。发出去的东西最少，Claude Code 和 Codex 一样。</p>
+    </section>
+    <section data-question="Q1318" data-choice="tool only">
+      <h3>B. 只有工具</h3>
+      <p class="how">消息不带任何东西，规则一个字不用改。缺点：AI 不去问就不知道你开着哪一步，“这一步”“这张图”它可能猜错。</p>
+    </section>
+    <section data-question="Q1318" data-choice="silent context">
+      <h3>C. 每条消息悄悄带上整步的内容</h3>
+      <p class="how">AI 永远知道。缺点：你看不见发了什么；同样的内容每条消息都发一遍；直接违反 2026-11-12 的规则。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1318" title="AI 怎么知道你在 Guide 的哪一步？">
+    <p>选一个。A 要改上面两条规则的措辞。</p>
+    <gx-choice value="chip and tool" recommended>A. 小标签 + 工具</gx-choice>
+    <gx-choice value="tool only">B. 只有工具</gx-choice>
+    <gx-choice value="silent context">C. 每条消息悄悄带上整步的内容</gx-choice>
+  </gx-question>
+
+  <h2>A 第三步：什么会发给 Anthropic 或 OpenAI</h2>
+  <p>Sandhill 自己不会主动发任何东西。你发的消息带小标签那一行；其余的，只有 AI 在你发起的这一轮里去读，才会发出去：</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>内容</th><th>什么时候发出去</th></tr>
+    <tr><td>分析和步骤的名字、状态；一步的设置、结果那句话、数字、检查、方法</td><td>AI 读这一步的时候</td></tr>
+    <tr><td><b>样本名、分组名、文件名</b>（它们就在设置和检查里）</td><td>同上</td></tr>
+    <tr><td>表格里的行（基因名、counts、统计值）</td><td>AI 读某张表的时候</td></tr>
+    <tr><td>图的图片</td><td>AI 打开图片文件的时候</td></tr>
+    <tr><td>原始数据（counts、FASTQ、照片）</td><td>只有 AI 自己去打开；Sandhill 的工具从不发</td></tr>
+  </table></div>
+  <p>所以第一条消息之前的那句提示要改，才是实话。现在：“Your messages, and any part of your tables the AI reads, are sent to …”。建议改成下图这句。样本名可能认得出病人：计划不藏它们（AI 本来就能读文件夹里的文件），但提示里会明说。</p>
+  <gx-wide>
+    <figure class="gx-figure shot"><img class="dk" src="ask-box-dark.png" width="454" alt="新对话和提示，深色"><img class="lt" src="ask-box-light.png" width="454" alt="新对话和提示，浅色"><figcaption>原大小：新对话。中间是改过的提示和 Continue Without AI。</figcaption></figure>
+  </gx-wide>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1319" data-choice="with pictures">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 设置、结果、表和图片都可以读</h3>
+      <p class="how">AI 能回答“这张图说明什么”。提示改成图里那句。图片只是数据的一个概括，比表格本身更不敏感。</p>
+    </section>
+    <section data-question="Q1319" data-choice="no pictures">
+      <h3>B. 一样，但不看图片</h3>
+      <p class="how">只给图背后的数字。缺点：Sandhill 只能“告诉” AI 别看图片，锁不住——它自己的程序能打开文件夹里的文件，提示里得这样写。</p>
+    </section>
+    <section data-question="Q1319" data-choice="tables only">
+      <h3>C. 和现在一样，只有表格</h3>
+      <p class="how">什么都不用改。缺点：AI 还是看不见步骤，A 就做不成。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1319" title="AI 可以读什么、发给提供方什么？">
+    <p>选一个。</p>
+    <gx-choice value="with pictures" recommended>A. 设置、结果、表和图片都可以读</gx-choice>
+    <gx-choice value="no pictures">B. 一样，但不看图片</gx-choice>
+    <gx-choice value="tables only">C. 和现在一样，只有表格</gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1321" title="没有登录任何 agent 的时候，Guide 里显示 Ask AI 吗？">
+    <p>已定的规则是“没有 AI 账号时一切照常能用”，右边的 AI 标签页会说怎么登录。</p>
+    <gx-choice value="hidden" recommended>A. 不显示<small>Guide 和今天一模一样；AI 标签页照旧说怎么登录。点过 Continue Without AI 之后也不显示，直到你再打开右边一栏。</small></gx-choice>
+    <gx-choice value="shown">B. 照样显示<small>点了就带你去看登录那句话。缺点：每张图上都有一个用不了的按钮。</small></gx-choice>
+  </gx-question>
+
+  <h2>A 第四步：建议卡片</h2>
+  <p>AI 想改某一步的设置时，只能“提建议”：卡片出现在那一步的最上面，写明谁提的、为什么、改哪几项（用 Guide 自己的字：Batch handling None → Batch in the model）、会带来什么（这一步和后面的步骤会过期）。Sandhill 只接受这一步的 Change… 里本来就能选的东西；建议是数据，不是代码。</p>
+  <ul class="pts">
+    <li><b>Dismiss</b>：卡片消失。<b>Apply</b>：只把设置改过去，像你自己在 Change… 里选的一样。如果这一步已经运行过，它和后面的步骤变成 “Out of date: run it again”，旧结果留在屏幕上，直到你自己按 Run Again。</li>
+    <li>这一步没打开时，步骤列表里它那一行写 “1 suggestion”；Guide 不会自己跳过去。对话里有一行 “Suggested a change to Find changed genes” 和 Show in Guide。</li>
+    <li>建议之后这一步的设置又变了：卡片写明，只剩 Dismiss。建议存在分析文件夹里，关了窗口再开还在。</li>
+  </ul>
+  <gx-wide>
+    <figure class="gx-figure shot"><img class="dk" src="card-dark.png" width="1512" alt="Guide 里的建议卡片，深色"><img class="lt" src="card-light.png" width="1512" alt="Guide 里的建议卡片，浅色"><figcaption>整个窗口：Find changed genes 已经运行过，最上面是 Codex 的建议。</figcaption></figure>
+    <figure class="gx-figure shot"><img class="dk" src="card-step-dark.png" width="826" alt="建议卡片，深色"><img class="lt" src="card-step-light.png" width="826" alt="建议卡片，浅色"><figcaption>原大小：建议卡片。</figcaption></figure>
+  </gx-wide>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1322" data-choice="apply only">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. Apply 只改设置</h3>
+      <p class="how">运行永远是你自己按 Run Again。你先看到改完的设置，再决定跑不跑；A 阶段里 AI 完全不会让任何东西运行。</p>
+    </section>
+    <section data-question="Q1322" data-choice="apply and run">
+      <h3>B. 卡片上再加 Apply and Run</h3>
+      <p class="how">少点一次。缺点：一次点击就可能覆盖结果、跑很久；和 B 阶段的“运行卡片”重复。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1322" title="建议卡片上的 Apply 做什么？">
+    <p>选一个。</p>
+    <gx-choice value="apply only" recommended>A. Apply 只改设置</gx-choice>
+    <gx-choice value="apply and run">B. 卡片上再加 Apply and Run</gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1329" title="建议卡片先做哪些 Guide？">
+    <p>“读 Guide”和 Ask AI 所有 Guide 一次都有（它们共用一份记录）。建议卡片不一样：每一步都要写清“能改哪些设置、用什么字显示”，要一步一步做。</p>
+    <gx-choice value="bulk first" recommended>A. 先 Bulk RNA-seq，再一个一个加<small>你测得最多、最容易看出对错；之后是 single-cell（R 和 Python）、ATAC-seq、ChIP-seq/CUT&amp;RUN、RT-qPCR、Western blot、免疫荧光。</small></gx-choice>
+    <gx-choice value="bulk and single-cell">B. Bulk RNA-seq 和 single-cell 一起先做</gx-choice>
+    <gx-choice value="all">C. 所有 Guide 都做完再给你</gx-choice>
+  </gx-question>
+
+  <h2>B 第一步：AI 替你运行一步</h2>
+  <p>你说 “Add day to the design and run it again”。AI 填好这一步的改动，然后<b>等你点 Sandhill 自己的卡片</b>。不管 agent 开的是什么模式（Codex 的 Full Access、Claude Code 的 Bypass permissions 也一样），没有你的 Run 就不运行；只读和计划模式下直接拒绝。</p>
+  <p>同一张卡片出现在两个地方：对话里，和 Guide 那一步的最上面。点哪一个都行，另一个跟着关掉；你永远只被问一次。等的时候，对话写 “Waiting for you · 12s”，AI 标签页有等待的小点，通知也是已定的那种。点了 Run 之后，它和你自己按 Run 完全一样地跑（同样的模板、同样的记录、底下有时间和 Stop）。</p>
+  <div class="gx-callout" data-tone="warn">这也会改已定规则的措辞：“AI 从不自己运行一步”（2026-11-21）会写成“没有你在 Sandhill 卡片上的点击，AI 从不运行一步”；“只有你在 Guide 里点了才生效”会写成“在 Guide 里，或对话里的同一张卡片上”。</div>
+  <gx-wide>
+    <figure class="gx-figure shot"><img class="dk" src="approve-dark.png" width="1512" alt="AI 请求运行，深色"><img class="lt" src="approve-light.png" width="1512" alt="AI 请求运行，浅色"><figcaption>整个窗口：同一张卡片在 Guide 里和对话里。步骤列表里写 “Codex asks to run it”。</figcaption></figure>
+    <div class="pair">
+      <figure class="gx-figure shot"><img class="dk" src="approve-chat-dark.png" width="454" alt="对话里的运行卡片，深色"><img class="lt" src="approve-chat-light.png" width="454" alt="对话里的运行卡片，浅色"><figcaption>原大小：对话里。</figcaption></figure>
+      <figure class="gx-figure shot"><img class="dk" src="approve-step-dark.png" width="826" alt="Guide 里的运行卡片，深色"><img class="lt" src="approve-step-light.png" width="826" alt="Guide 里的运行卡片，浅色"><figcaption>Guide 里（缩小了；点开看原大小）。</figcaption></figure>
+    </div>
+  </gx-wide>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1323" data-choice="both">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. Guide 和对话里都能点</h3>
+      <p class="how">你在对话里说的话，眼睛就在对话上；通知点进来也是到对话。Guide 里能同时看到这一步现在的样子。要改规则的措辞。</p>
+    </section>
+    <section data-question="Q1323" data-choice="guide only">
+      <h3>B. 只能在 Guide 里点</h3>
+      <p class="how">规则一个字不改。缺点：你正在看 notebook 或别的标签时，要先回到 Guide 才能点。</p>
+    </section>
+    <section data-question="Q1323" data-choice="conversation only">
+      <h3>C. 只能在对话里点</h3>
+      <p class="how">和别的批准一样。缺点：点的时候看不到这一步；而且违反“在 Guide 里点”的规则。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1323" title="AI 请求运行一步时，你在哪里批准？">
+    <p>选一个。</p>
+    <gx-choice value="both" recommended>A. Guide 和对话里都能点</gx-choice>
+    <gx-choice value="guide only">B. 只能在 Guide 里点</gx-choice>
+    <gx-choice value="conversation only">C. 只能在对话里点</gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1324" title="AI 每次运行一步都要问你吗？">
+    <p>运行可能覆盖结果，也可能很久。</p>
+    <gx-choice value="every run" recommended>A. 每次都问，任何模式都问<small>卡片上没有 “For this chat”。一张卡片可以列出“这一步，然后 Pathways”，点一次 Run 管这一串；报告永远不由 AI 的运行来写。</small></gx-choice>
+    <gx-choice value="for this chat">B. This Mac 上的步骤可以选 “For this chat”<small>同一个对话里之后不再问。服务器上的照旧每次问。</small></gx-choice>
+    <gx-choice value="agent mode">C. 跟着 agent 自己的模式<small>Full Access 或 Bypass permissions 时不问。不推荐：一句话就能重跑整个分析。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1325" title="AI 可以启动服务器上的流程（Count the reads、Find the peaks）吗？">
+    <p>这些要跑几个小时，占很多硬盘；现在启动前有一页检查（时间、硬盘）。</p>
+    <gx-choice value="suggest only" recommended>A. 不可以：AI 只提建议，Start 还是你点<small>它可以把设置做成建议卡片；启动仍然在你看过检查那一页之后由你点。</small></gx-choice>
+    <gx-choice value="with card">B. 可以，用同一张运行卡片<small>卡片上写出检查页里的时间和硬盘。</small></gx-choice>
+  </gx-question>
+
+  <h2>B 第二步：怎么记下来</h2>
+  <p>为 AI 运行的一步，和你手动运行的是同一个模板、同一条记录，所以 <code>steps.R</code>、脚本和报告照旧可以重现。新增的只是“谁提的”：</p>
+  <ul class="pts">
+    <li><b>History（新）</b>：每一步记最近几次运行——什么时候、多久、谁要求的（“Run by you”“Run for Codex, approved by you”）、和上一次比改了什么。显示在 What to look at 下面，有 Show All。采纳一条建议也记一行。</li>
+    <li><b>steps.R</b>：那一次运行的上面多一行注释（时间、“choices proposed by Codex (Sol 6.2), approved in Sandhill”）；运行那一行本身不变。</li>
+    <li><b>报告的 Methods</b>：只要有一步是为 AI 运行的或采纳了它的建议，就加一句：“The choices of Find changed genes were proposed by an AI assistant (Codex, Sol 6.2) and approved by the analyst; every step was run by Sandhill's templates.” 越来越多的期刊要求写明这一点。</li>
+  </ul>
+  <gx-wide>
+    <figure class="gx-figure shot"><img class="dk" src="ran-dark.png" width="1512" alt="运行之后，深色"><img class="lt" src="ran-light.png" width="1512" alt="运行之后，浅色"><figcaption>整个窗口：运行完了。新结果、新通过的检查、History；第 5 步 Pathways 过期了。</figcaption></figure>
+    <figure class="gx-figure shot"><img class="dk" src="ran-step-dark.png" width="826" alt="带 History 的步骤，深色"><img class="lt" src="ran-step-light.png" width="826" alt="带 History 的步骤，浅色"><figcaption>原大小：右边一栏最下面是 History。</figcaption></figure>
+  </gx-wide>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1326" data-choice="history and methods">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. History + Methods 里一句话</h3>
+      <p class="how">Guide 里看得到每次是谁要求的；报告里如实说一句。</p>
+    </section>
+    <section data-question="Q1326" data-choice="history only">
+      <h3>B. 只记在 History</h3>
+      <p class="how">报告里不提 AI。缺点：投稿时要自己记得补上。</p>
+    </section>
+    <section data-question="Q1326" data-choice="every choice">
+      <h3>C. Methods 里列出 AI 提的每一项</h3>
+      <p class="how">最详细。缺点：Methods 变长，读的人关心的是做了什么，不是谁点的。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1326" title="AI 参与的部分怎么记录？">
+    <p>选一个。</p>
+    <gx-choice value="history and methods" recommended>A. History + Methods 里一句话</gx-choice>
+    <gx-choice value="history only">B. 只记在 History</gx-choice>
+    <gx-choice value="every choice">C. Methods 里列出 AI 提的每一项</gx-choice>
+  </gx-question>
+
+  <h2>B 第三步：Guide 没有的分析，在旁边的 notebook 里做</h2>
+  <p>比如“画 Hallmark androgen response 基因的热图”。Guide 没有这一步，AI 就在分析文件夹的 <code>notebooks/</code> 里建一个文件，在 Guide 标签旁边开一个标签；Guide 留在原处不动。</p>
+  <ul class="pts">
+    <li><b>第一段是 Sandhill 写的，不是 AI 写的</b>：按路径读入 Guide 保存的结果，写明来自哪一步、哪次运行（图里 “From the Guide · Find changed genes, run today 14:32”），并记下每个文件的指纹。</li>
+    <li><b>它有自己的 R 或 Python</b>，碰不到 Guide 的；Guide 的步骤本来就只从文件读输入。</li>
+    <li><b>AI 加的每一段</b>照旧有 “Codex changed this cell · +6 −0”，Keep 和 Undo。</li>
+    <li><b>过期</b>：Guide 那一步重新运行之后，notebook 会写明 “Find changed genes ran again since: Run All to bring this up to date.”</li>
+    <li>R 的 Guide 用 Quarto 文档（.qmd），Python 的 Guide 用 Jupyter notebook（.ipynb）。</li>
+  </ul>
+  <gx-wide>
+    <figure class="gx-figure shot"><img class="dk" src="notebook-dark.png" width="1512" alt="Guide 旁边的 notebook，深色"><img class="lt" src="notebook-light.png" width="1512" alt="Guide 旁边的 notebook，浅色"><figcaption>整个窗口：标题栏里 Guide 旁边多了 androgen-genes.qmd。</figcaption></figure>
+    <figure class="gx-figure shot"><img class="dk" src="notebook-page-dark.png" width="1058" alt="notebook，深色"><img class="lt" src="notebook-page-light.png" width="1058" alt="notebook，浅色"><figcaption>原大小：第一段来自 Guide；第二段是 Codex 写的；图下面是 Add to Report… 和 “Made by AI code”。</figcaption></figure>
+  </gx-wide>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1327" data-choice="notebook">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. notebooks/ 里的 notebook</h3>
+      <p class="how">在 Guide 旁边的标签里，有自己的 R 或 Python，从 Guide 保存的结果开始。代码和图都留得下来，能重跑，能进报告。</p>
+    </section>
+    <section data-question="Q1327" data-choice="console">
+      <h3>B. 只在 Console 里做</h3>
+      <p class="how">最简单。缺点：什么都没留下，进不了报告，下次要重来。</p>
+    </section>
+    <section data-question="Q1327" data-choice="script">
+      <h3>C. 一个普通脚本文件</h3>
+      <p class="how">留得下代码。缺点：结果不在代码下面，图和代码对不上，“加到报告”也没处点。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1327" title="Guide 没有的分析，AI 在哪里做？">
+    <p>选一个。</p>
+    <gx-choice value="notebook" recommended>A. notebooks/ 里的 notebook</gx-choice>
+    <gx-choice value="console">B. 只在 Console 里做</gx-choice>
+    <gx-choice value="script">C. 一个普通脚本文件</gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1328" title="notebook 里的结果怎么进报告？">
+    <p>报告现在只放步骤保存的图，而且从不重新运行。AI 没有“加到报告”的工具：这一下永远是你点。</p>
+    <gx-choice value="one figure" recommended>A. 一次加一张图，你点 Add to Report…<small>问你要一句图注（AI 的话先填好，你可以改），把图存下来。报告在各步骤之后多一节 “Further analysis”：图注、存好的图、一行 “Made in notebooks/androgen-genes.qmd with code written by Codex, outside the Guide's tested steps.”，代码折叠在下面。幻灯片每张图一页，scripts/ 里放一份 notebook。Guide 的 Report 步骤里列出它们，可以 Remove。</small></gx-choice>
+    <gx-choice value="whole notebook">B. 把整个 notebook 接在报告后面<small>缺点：试错的代码和中间输出全进了报告。</small></gx-choice>
+    <gx-choice value="link only">C. 不进报告，只在报告里提一句 notebook 的名字<small>缺点：读报告的人看不到图。</small></gx-choice>
+  </gx-question>
+
+  <h2>读代码时发现的三个问题（没有运行确认过）</h2>
+  <div class="gx-callout" data-tone="warn">这三条是读代码读出来的，我没有运行程序去确认。如果是真的，它们要先修，A 才站得住。</div>
+  <ul class="pts">
+    <li><b>AI 的 Explore 工具很可能已经用不了。</b>后台只把 <code>quick_state</code>、<code>quick_suggest</code>、<code>quick_make</code> 交给一个报告“我是 Explore”的窗口，而 app 从 2026-11-26 换到 nsh 之后就再也没报告过。后台的测试是手动填的这一项，check aid 的 <code>quick suggest</code> 不经过后台，所以两边都发现不了。如果属实，从那天起 AI 得到的是 “Open this session in Explore a Table first.”，AI 给 cluster 起名的建议也到不了。</li>
+    <li><b>guided analysis 里 AI 收到的是 Explore a Table 的说明</b>（“There is no editor in this window”）。</li>
+    <li><b>guided analysis 的对话一开始很可能没有表格小标签。</b>规则说有，但代码只列文件夹最上面一层的表，而 guided analysis 的表在 <code>data/</code> 和 <code>results/</code> 里。</li>
+  </ul>
+  <gx-question tag="Q1330" title="这三个读代码发现的问题怎么办？">
+    <p>确认需要在一个测试用的 app 上运行（它自己的临时 HOME，不碰你的 ~/.sandhill）；第一条还需要一个登录过的 agent 才能从头走到尾。</p>
+    <gx-choice value="confirm and fix" recommended>A. 先确认，再修，作为 A 阶段的第一步<small>并补上本该抓到第一条的那个测试。</small></gx-choice>
+    <gx-choice value="confirm only">B. 只确认并报告，先不修</gx-choice>
+    <gx-choice value="leave">C. 先放着</gx-choice>
+  </gx-question>
+
+  <h2>分期，和每一期怎么检查</h2>
+  <div class="tw"><table class="cmp">
+    <tr><th>期</th><th>做什么</th><th>怎么检查</th></tr>
+    <tr><td>A-1</td><td>确认并修好上面三条</td><td>测试 app 上确认；补一个经过真实窗口的测试</td></tr>
+    <tr><td>A-2</td><td>“读 Guide”的工具、给 AI 的说明、小标签、新提示</td><td>用真实 R 和一张小的人类基因表：工具给出的话、检查和图与记录一致；工具永远不带表格的行</td></tr>
+    <tr><td>A-3</td><td>Ask AI</td><td>每个入口只填不发；没有 agent 时不显示；浅色深色对图</td></tr>
+    <tr><td>A-4</td><td>建议卡片，先 Bulk RNA-seq</td><td>任何建议要么被拒绝，要么等于 Change… 里能做的改动；Apply 之前记录不变；Apply 再 Run Again 和手动选的记录相同</td></tr>
+    <tr><td>A-5</td><td>其余 Guide，一个一个</td><td>同 A-4</td></tr>
+    <tr><td>B-0</td><td>实测：两个 agent 的每种模式下，工具能等你多久、它自己会不会再问一次</td><td>需要你为这次实测登录一个 agent</td></tr>
+    <tr><td>B-1</td><td>运行卡片、History、Methods 那句话、steps.R 注释</td><td>无论点击、停止、关窗口的顺序如何，没有 Run 就不运行、一张卡片不被回答两次；为 AI 运行的结果与手动运行相同</td></tr>
+    <tr><td>B-2</td><td>notebook 和它的第一段</td><td>第一段读得到保存的结果；Guide 那步重跑后 notebook 标为过期</td></tr>
+    <tr><td>B-3</td><td>Add to Report…</td><td>报告只放存好的图，不运行；改过的报告仍然不被覆盖</td></tr>
+  </table></div>
+  <p>每一期单独都有用：只做完 A，就已经能用真实结果回答“我的 PCA 为什么这样”。Sandhill 的测试从不登录 agent；真正和 agent 一起用，由你在人类数据上试。两个 agent 得到的工具和卡片完全一样；已经开着的旧对话拿不到新工具，要开新对话。</p>
+  <p>完整的计划（英文）在 <code>docs/design/ai-guide-plan.md</code>。</p>
+</gx-questions>
+</body>
+</html>

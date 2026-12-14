@@ -297,6 +297,16 @@ like PR and CI.
   and the window from 58–60 frames a second to one change a second
   where a time shows. Drawings and the
   measured page in `docs/design/ui/static-running-mark/`.
+- `docs/design/ai-guide-plan.md`: the AI and the Guide together, after
+  Juanjose's choice of A+B (Q1313): A, the agent reads the open step
+  (a Guide chip in the message box and a tool), Ask AI on each step,
+  figure and warning, and a suggestion card in the Guide that takes his
+  Apply; B, a step run for the agent only after his Run on Sandhill's
+  own card, a notebook beside the Guide that starts from its saved
+  results, and Add to Report…; written on 2026-12-13, waiting for his
+  answers (Q1318–Q1330), not built. It also lists three faults found
+  by reading the code, not yet confirmed by running. Drawings and the
+  page in `docs/design/ui/ai-guide/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

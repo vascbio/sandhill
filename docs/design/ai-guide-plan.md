@@ -1,0 +1,591 @@
+# The AI and the Guide together: plan
+
+Status: **design only, waiting for Juanjose's answers** (Q1318–Q1330).
+Written on 2026-12-13 after his question "怎么将AI和guided analysis合体"
+and his choice of direction A+B (Q1313), built in two phases, A first.
+Nothing here is built, and no product code changed. Drawings, light and
+dark, and the page with the questions (in Chinese) are in
+`docs/design/ui/ai-guide/`; `build.py` there makes them.
+
+## The short version
+
+- **A. The AI sees the Guide.** The agent (Claude Code or Codex in the
+  right column's AI tab) knows which Guide and step is open, and reads
+  that step's choices, results, checks and warnings from Sandhill, in the
+  Guide's own words. Every step, figure and warning gets an **Ask AI**
+  entry. A change the agent suggests shows in the Guide as a card and
+  takes effect only when he presses Apply there.
+- **B. The AI can work the Guide for him.** He says "add day to the design
+  and run it again"; the agent fills the step's choices and asks; the step
+  runs only after he presses Run on Sandhill's own card. For what the
+  Guide doesn't offer, the agent writes a notebook beside the Guide that
+  starts from the Guide's saved results; a figure from it goes into the
+  report by his click, marked as made outside the Guide's steps.
+- **The Guide stays the record.** A step run for the agent is the same
+  tested template, with the same recorded request, as one he runs by
+  hand. `steps.R`, the scripts and the report are made the same way; they
+  gain a note of who asked.
+- **Without an agent nothing changes.** The Guide works as today and shows
+  no Ask AI.
+
+## What there is today (read from the code; nothing was run)
+
+**The Guide's record.** `.sandhill/analysis.json` is `GuidedAnalysis`
+(`crates/proto/src/guided.rs:21-65`). Each step (`GuidedStep`, :882-920)
+keeps its status (`not-run`, `done`, `warning`, `out-of-date`), the
+requests it ran (these are its settings, as JSON, never code), the files
+it wrote, its figures (file, label, the table behind), its checks (pass,
+warning or fail, each with its reason), its sentence, its methods
+paragraph, the samples left out and why, the template's numbers
+(`facts`) and how long it took last time. It has **no history**: nothing
+says when a step ran or who ran it.
+
+**Who runs a step.** The app, not the daemon: the Guide page sends each
+request as `Call::QuickRun` and then saves the whole record with
+`Call::GuidedSave` (`app/src/quick/guided/run.rs:320-581`). The daemon has
+no "run this step" call. The pipeline steps on a server (Count the reads,
+Find the peaks) are the exception: the daemon's background job owns them.
+So anything that runs or changes a step for the agent goes through the
+analysis's open window, as the Explore tools do today.
+
+**What the agent is given today.**
+- Sandhill's tool server (`crates/daemon/src/mcp/`) gives both agents the
+  same tools. In a guided analysis they get three more, made for Explore
+  a Table: `quick_state` (the What we know card, the tables, and for
+  single-cell the clusters), `quick_suggest` and `quick_make`
+  (`mcp/quick.rs:81-141`). **`quick_state` returns no steps, statuses,
+  checks, figures or settings.**
+- Its instructions are Explore's: "You are helping in Sandhill's Explore
+  a Table window… There is no editor in this window"
+  (`mcp/quick.rs:15-43`). Only the Python single-cell text says to read
+  `.sandhill/analysis.json`.
+- With each message goes only what he added with @ and #
+  (`Tools::prompt`, `mcp/documents.rs:71-133`; the 2026-11-12 rule). The
+  window's report of where he is (`Focus`) has no Guide fields.
+- The agent's own program can read any file in the analysis folder, in
+  its own mode's limits. Sandhill doesn't control that.
+- The notice before the first message: "Your messages, and any part of
+  your tables the AI reads, are sent to {Anthropic (Claude Code) | OpenAI
+  (Codex)}." (`app/src/agents/view.rs:858-894`).
+
+**Ask AI today.** A notebook cell's toolbar has Ask AI (the `sparkle.ai`
+icon), and the editor's right-click has Ask AI About Selection: both put
+a chip in the message box and send nothing (`agents.md`). The Guide has
+none. Its one AI entry is Suggest Names with AI on Name the clusters,
+which only opens the AI tab.
+
+**Suggestions that take a click today.** Explore's "Suggested by AI" box
+with Accept and Accept All (`app/src/quick/view/card.rs:764-817`), and a
+cluster's "AI suggests {name}, from {markers}" with Use. Cluster-name
+suggestions live in the window's memory only and are lost when it closes.
+
+**Approvals today.** Every approval is the agent's own request, shown as
+a card in the conversation ("Codex wants to run a command": Allow once,
+For this chat, Deny). No Sandhill tool waits for a click of Sandhill's
+own. A tool Sandhill has no words for reads "Codex wants to use
+quick_suggest".
+
+**The report.** It places only figures a step recorded, from
+`results/figures/*.png` (`crates/daemon/src/quick/guided.rs:1855-1935`),
+and `GuidedSave` refuses any other figure. There is no way to add
+content of his own; a report he edited is never written over (the next
+goes to `report-2.qmd`).
+
+### Three faults found while reading (not confirmed by running; Q1330)
+
+1. **The agent's Explore tools look unreachable.** The daemon passes
+   `quick_state`, `quick_suggest` and `quick_make` only to a window that
+   reports `explore: true` (`crates/daemon/src/windows.rs:130-154`). The
+   app builds that report in one place and never sets it
+   (`app/src/agents/edits.rs:40-67`); the line went with the move to nsh
+   (commit 0debaaed, 2026-11-26). The daemon's test sets it by hand, and
+   the check aid's `quick suggest` skips the daemon, so neither would
+   catch it. If so, since 2026-11-26 the agent has been told "Open this
+   session in Explore a Table first." and AI cluster names cannot arrive.
+2. **A guided analysis gets Explore's instructions** ("There is no
+   editor in this window"), because every guided project also has
+   `.sandhill/quick.json`.
+3. **Guided analyses probably start with no table chips.** The settled
+   rule (2026-11-21) says a conversation starts with the analysis's
+   tables as @ chips, but the code lists only tables at the top of the
+   folder, and a guided analysis keeps them under `data/` and `results/`
+   (`app/src/agents/quick.rs:26-54`).
+
+## A. The AI sees the Guide
+
+### A1. What the agent is given, and how (Q1318)
+
+Three ways were weighed:
+
+| Way | For | Against |
+|---|---|---|
+| **A tool the agent calls** | Sandhill decides the words and the amount; the same for both agents; nothing leaves the Mac until the agent asks | The agent doesn't know where he is until it calls |
+| **Context sent with every message** | The agent always knows | Goes against the 2026-11-12 rule (no silent context); sends the same text again and again; he can't see what went |
+| **Files the agent reads** (`analysis.json`) | Nothing to build | The file is Sandhill's own format and changes; it holds raw requests, not the Guide's words; nothing is checked |
+
+**Proposed: a tool for the substance, and one visible chip for where he
+is.**
+
+1. **`guide_state`**, a new read-only tool. The daemon answers it from
+   the record and from the window's report of the open step, so it works
+   with both agents and without asking. It gives:
+   - the analysis: kind, name, R or Python, where it runs, the input
+     files' names;
+   - every step in one line each: number, name, status, its sentence,
+     how many warnings;
+   - for one step (the open one unless the agent names another): its
+     choices in the Guide's own words ("Batch handling: None"), its
+     sentence, its numbers, each check with its reason, each figure
+     (label, file, the table it was drawn from), each table it wrote
+     (file, rows, columns), samples left out and why, its methods
+     paragraph, when it last ran and for how long, what "What to look
+     at" says, and the suggestions waiting on it and what became of
+     earlier ones (applied, dismissed).
+   It never returns a table's rows: the agent reads those itself, as
+   today (`view_table`, or its own file reading).
+2. **The Guide chip.** In a guided analysis the message box holds one
+   chip, "Guide · Quality check", that follows the open step. Sent with
+   a message it adds one line: which analysis, which step, its state,
+   and to call `guide_state`. He sees it and can remove it with its ×
+   for that message. Ask AI (A2) makes the same chip more exact:
+   "Quality check · PCA" or "Quality check · warning".
+3. **Instructions of its own** for guided analyses, in place of
+   Explore's: call `guide_state` first; answer from its numbers; say
+   what the data can't show; never name a direction or a cutoff the
+   analysis doesn't record; a change to a step goes through
+   `guide_suggest`; don't read or write `.sandhill/` files. The Python
+   helper's "read `analysis.json` first" becomes "call `guide_state`
+   first"; its other rules stay (`agents.md`, 2026-11-27).
+
+**Settled rules this touches, so it is asked (Q1318):**
+- *2026-11-12, "messages carry no implicit document context".* The chip
+  is not silent: it is in the box, named, and removable. The rule's
+  words would become "only what the box shows: what he adds with @ and
+  #, and in a guided analysis the Guide chip".
+- *2026-11-21, "guided analyses start with the analysis's tables as @
+  chips".* The Guide chip would take their place in guided analyses:
+  `guide_state` names every table, so the chips add nothing (and today
+  they probably don't appear: fault 3). Explore a Table keeps its table
+  chips.
+
+The words that explain a step exist twice today (the Guide page's in
+the app, the report's in the daemon), and "What to look at" only in the
+app. They move to one place both can read, so the agent explains a step
+in the words he sees.
+
+### A2. What goes to Anthropic or OpenAI (Q1319)
+
+Nothing new is sent by Sandhill by itself. A message he sends carries
+the chip's one line. Everything else leaves only when the agent reads
+it during a turn he started:
+
+| What | When it is sent |
+|---|---|
+| The analysis's and steps' names and states; a step's choices, sentence, numbers, checks, methods | When the agent calls `guide_state` |
+| **Sample, group and file names** (they are in the choices and checks) | With the above |
+| Rows of a table (gene names, counts, statistics) | When the agent reads a table |
+| A figure's picture | When the agent opens the picture file |
+| The raw inputs (counts, FASTQ, images) | Only if the agent opens them itself; Sandhill's tools never send them |
+
+The notice before the first message must say this. Proposed words:
+"Your messages, and what the AI reads of this analysis (its choices,
+results, tables and figures), are sent to OpenAI (Codex)." Explore a
+Table keeps today's sentence. Sample names can identify patients; the
+plan does not hide them (the agent can read them in the files anyway)
+but says so in the notice's Details ("Sample and group names are part
+of it.").
+
+Whether the agent may open figure pictures is asked (Q1319). Sandhill
+can leave the picture's path out of `guide_state` and give only the
+table behind the figure; it cannot stop the agent's own program opening
+a file in the folder, so "no pictures" would be an instruction, not a
+lock, and the notice would say so.
+
+### A3. The Ask AI entries (Q1320)
+
+Where they sit (drawing `ask`):
+- **A step:** an Ask AI button at the right end of the open step's
+  title line.
+- **A figure:** the `sparkle.ai` icon button beside Options… under the
+  figure; its tip reads "Ask AI About This Figure".
+- **A warning or a failed check:** the same icon button at the end of
+  its line in the notes column; its tip reads "Ask AI About This
+  Warning". A stop ("These look normalized…") and a failed run get the
+  labelled button beside their message.
+
+What a click does: shows the right column and the AI tab if they are
+hidden, makes the Guide chip exact, and writes a question in the box,
+selected, so typing replaces it and Return sends it. **Nothing is sent
+by the click**, as with the cell toolbar's Ask AI:
+
+| Asked about | The box says |
+|---|---|
+| A step not yet run | What does this step do, and are its choices right for my samples? |
+| A finished step | Explain this step's result in plain words. |
+| A figure | What does this figure show for my samples? |
+| A warning | Is this a problem for my analysis, and what can I do about it? |
+| A stop or a failed run | Why did this stop, and how do I fix it? |
+
+It goes to the conversation on screen; with none open, to a new one,
+where the provider notice shows before anything is sent. While the
+agent is working, the chip and the words wait in the box.
+
+The icon is `sparkle.ai`, which already means Ask AI in a cell's
+toolbar. No new icon.
+
+### A4. The suggestion card (Q1322)
+
+**`guide_suggest`**, a new tool: a step, the choices to change, a title
+and a one-sentence reason. It runs without asking and in every mode,
+because it changes nothing by itself. The daemon accepts only what the
+step's own Change… could make: a choice the step has, a value it
+offers, a sample or a factor that exists. Anything else is refused with
+a sentence the agent can read. A suggestion is choices as data, never
+code.
+
+The card (drawing `card`) stands at the top of that step, on the
+floating surface:
+- the agent's mark and "Codex suggests", the title, the reason;
+- each change on a line, in the Guide's words: "Batch handling  None →
+  Batch in the model";
+- one line on what it costs: "This step has run. Apply changes its
+  choices; it, Pathways and the Report will then be out of date.";
+- **Dismiss** and **Apply**.
+
+Rules:
+- **Apply only changes the choices.** The step shows them as if he had
+  set them under Change…, and, if it had run, it and the steps after it
+  become "Out of date: run it again", exactly as today. Its old results
+  stay on screen until he presses Run Again. Nothing runs.
+- **Dismiss** takes the card away. Both are told to the agent the next
+  time it calls `guide_state`.
+- A step that isn't open shows "1 suggestion" on its line in the step
+  list; the Guide never jumps there by itself. The conversation says
+  "Suggested a change to Find changed genes" with Show in Guide.
+- A suggestion whose step has changed since it was made says "This
+  step's choices changed since this was suggested." and offers only
+  Dismiss.
+- A newer suggestion for the same choice from the same conversation
+  replaces the older; otherwise each has its own card, newest first.
+- Suggestions are kept in the analysis folder
+  (`.sandhill/suggestions.json`), so they are there when the window
+  opens again.
+- An applied suggestion is written into the step's history (B2).
+
+Cluster names keep their own row with Use (2026-11-22); they move onto
+the same store so they stop being lost when the window closes.
+
+## B. The AI can work the Guide
+
+### B1. Running a step for him (Q1323–Q1325)
+
+**`guide_run`**, a new tool: a step, and the choices to change first
+(checked as `guide_suggest`'s are). It runs **only after his click on
+Sandhill's own card**, whatever the agent's mode: in Codex's Full Access
+and Claude Code's Bypass permissions too. In the agents' read-only and
+plan modes it is refused.
+
+The card (drawing `approve`) is the same card in two places, the
+conversation and the top of the step in the Guide:
+- "Codex wants to run Find changed genes";
+- each change on a line;
+- what follows: "Pathways and the Report will then be out of date." and
+  "On This Mac · last time 48s";
+- **Run** and **Don't Run**; in the conversation also Show in Guide.
+
+Either place answers it; the other closes with it. One card, one
+answer: where the agent's own approval request would also appear for
+this tool, Sandhill's card stands in its place, so he is never asked
+twice. While it waits, the turn reads "Waiting for you · 2m 05s", the AI
+tab shows its waiting dot and the notification is the settled one
+("Codex asks to run Find changed genes").
+
+After Run, the step runs as his own Run would: the same requests, the
+running mark in the step list, the footer's time and Stop. Stop is his
+at any time. When it ends, the agent gets the step's sentence, checks
+and warnings back and answers from them. Don't Run tells the agent he
+declined; nothing changed.
+
+Limits, as proposed:
+- **Every run asks** (Q1324): no "For this chat", because a run can
+  replace results and take a long time.
+- One step a card. To run the out-of-date steps after it too, the card
+  lists them ("Runs Find changed genes, then Pathways") and one Run
+  covers the list; the Report is never written by the agent's run.
+- **Pipeline runs on a server stay his** (Q1325): Count the reads and
+  Find the peaks take hours and many gigabytes; the agent can suggest
+  their choices as a card, and Start stays his click, behind the
+  review Sandhill already shows.
+- The window must be open: the app runs the steps. With it closed the
+  agent is told "Open this analysis in Sandhill first."
+- A step already running, or a waiting card for the same step, refuses
+  a second request.
+
+Settled rules this changes, so it is asked (Q1323): "The AI explains and
+answers questions; it never runs a step on its own" (2026-11-21) stays
+true in spirit and would read "…never runs a step without his click on
+Sandhill's card"; and "a change the AI suggests takes effect only when
+the user clicks it in the Guide" would read "…in the Guide, or on the
+same card in the conversation".
+
+How long the agents let a tool wait for his click is not known for sure
+(Sandhill sets 12 minutes for Explore's tools today), so phase 2 starts
+with a measured trial (Phases). If a wait is cut short, the card stays
+in the Guide, and the result of his later Run goes to the agent with his
+next message.
+
+### B2. How it is recorded (Q1326)
+
+- **History, new.** Each step keeps its last runs: when, how long, who
+  asked ("Run by you", "Run for Codex, approved by you"), and which
+  choices changed from the run before ("Batch handling: None → Batch in
+  the model"). An applied suggestion is a line too ("Choices changed on
+  Codex's suggestion"). The step shows the latest line under What to
+  look at, with Show All (drawing `ran`). This is a new field in the
+  step's record; older analyses simply have none.
+- **`steps.R`** gets a comment above the run's line: `# 2026-12-14
+  14:32 · choices proposed by Codex (Sol 6.2), approved in Sandhill`.
+  The line itself is the same call as a run by hand, so the script
+  repeats the analysis exactly as before. Python analyses have no
+  `steps.py`; their record carries the history.
+- **Methods.** The step's methods paragraph says what was done, as
+  today. The report's Methods gain one sentence when any step was run
+  for an agent or took its suggestion: "The choices of Find changed
+  genes were proposed by an AI assistant (Codex, Sol 6.2) and approved
+  by the analyst; every step was run by Sandhill's templates." Journals
+  increasingly ask for this, and it is true.
+- The conversation is not copied into the analysis folder; the history
+  names it.
+
+### B3. The notebook beside the Guide (Q1327)
+
+For work the Guide has no step for (a heatmap of chosen genes, a
+different plot, another package), the agent works in a notebook.
+
+- **Where.** `notebooks/` in the analysis folder, one file per piece of
+  work, named for it (`notebooks/androgen-genes.qmd`). A Quarto document
+  in an R Guide and a Jupyter notebook in a Python Guide, since those
+  are the forms Sandhill already shows best for each. It opens as a tab
+  beside the Guide tab (drawing `notebook`); the Guide stays where it
+  was.
+- **How it starts.** **`guide_notebook`**, a new tool, makes the file.
+  Its first chunk is written by Sandhill, not by the agent: it loads the
+  saved results the work needs by path (`results/…csv`, `sc_named.rds`,
+  `sc_named.h5ad`) and names the steps and the time they ran. The chunk
+  is marked "From the Guide" and records each file's fingerprint
+  (SHA-256).
+- **Its own R or Python.** The notebook has its own session, so nothing
+  it does touches the Guide's (the Guide's steps read their inputs from
+  files in any case). It writes under `notebooks/`; if a file of the
+  Guide's is changed from outside, the Guide already has its fingerprint
+  and the step says "Changed outside the Guide: run it again".
+- **The agent's cells** are added with the tools it has (`add_cell`,
+  `edit_cell`), asked and shown as today: "Codex changed this cell ·
+  +12 −0" with Keep and Undo. The conversation starts on Code File for
+  this work.
+- **Out of date.** When a step the notebook reads runs again, its first
+  chunk's fingerprints no longer match: the notebook's tab and its "From
+  the Guide" line say "Find changed genes ran again since: Run All to
+  bring this up to date."
+- A plot made there is marked as made by AI code, as settled
+  (`agents.md`).
+
+### B4. From the notebook into the report (Q1328)
+
+- **Add to Report…** is a button under a figure in such a notebook. It is
+  his click; the agent has no tool for it. It asks for a caption (the
+  agent's words are offered, he can change them) and saves the picture
+  as shown to `results/figures/extra-<name>.png`.
+- The Guide's Report step lists them under "Also in the report", each
+  with Remove (asked in its row: "Remove androgen-genes?").
+- **In the report** they come after the steps, under "Further analysis",
+  each with its caption, the picture as saved (the report never runs
+  it), and a line: "Made in notebooks/androgen-genes.qmd with code
+  written by Codex, outside the Guide's tested steps." The code is
+  folded under it, shown and not run, as the steps' code is. In the
+  slides each is one slide after the steps' figures. `scripts/` gets a
+  copy of the notebook, named in its README.
+- **Methods** gain: "Further analyses were written with an AI assistant
+  and are in notebooks/."
+- An added figure whose notebook is out of date shows in the Report
+  step with "Out of date"; the report still places the saved picture and
+  says "made before Find changed genes last ran".
+- The report's rule stands: one he has edited is never written over.
+
+## With no agent, and Claude Code beside Codex
+
+**No agent signed in on that device (Q1321).** The Guide is as today:
+no Ask AI entries, no cards. The right column opens on the AI tab with
+the settled sign-in line. After Continue Without AI the entries stay
+hidden until he shows the right column again. An agent turned off on
+Settings → Agents counts as not there.
+
+**The two agents get the same tools and the same cards.** What differs:
+
+| | Claude Code | Codex |
+|---|---|---|
+| Read-only tools (`guide_state`, `guide_suggest`) | Allowed by Sandhill's list when it starts | Codex decides; checked in phase 1 that it doesn't ask |
+| Its own approval for `guide_run` | A permission request Sandhill answers with its own card | A request Sandhill answers with its own card |
+| A mode that asks nothing (Bypass permissions, Full Access) | Sandhill's card still shows | Sandhill's card still shows |
+| Read-only and plan modes | `guide_run` refused; suggestions allowed | The same |
+| New tools | Seen by conversations started after the update | The same |
+
+A conversation started before the update keeps its old tools; the Guide
+chip's line tells such an agent nothing it can use, so Ask AI in an old
+conversation offers "Start a new conversation to ask about the Guide."
+
+## What changes in code, in plain words
+
+- **Protocol:** the window's report gains the open Guide step (and says
+  again that it is an Explore session); `GuidedStep` gains `history`;
+  a small record for suggestions and waiting runs; a chip kind `guide`.
+- **Daemon:** the three tools and `guide_notebook` beside the Explore
+  ones; `guide_state` built from the record; checking a suggestion
+  against each step's choices; the suggestions file under the record's
+  lock; guided instructions; the report's "Further analysis", the
+  history sentence and the `steps.R` comment.
+- **App:** the Ask AI entries, the Guide chip, the two cards (one
+  component, used in the Guide and in the conversation), Apply filling a
+  step's form as Change… does, the history lines, Add to Report, the
+  notebook's "From the Guide" chunk and its out-of-date line.
+- No new package, no new icon, no change to how either agent is started
+  or signed in.
+
+## Phases, each with its checks
+
+**Phase 1: A, the AI sees the Guide.**
+
+1. *Put right what the reading found* (Q1330): confirm the three faults
+   on a test app, fix them, and add the test that would have caught the
+   first (the tool called through a real window's report).
+2. *`guide_state`, the instructions, the chip, the notice.* Checks: a
+   daemon test with a real R kernel on a small table of real human
+   genes, after each Bulk RNA-seq step: the tool's sentence, checks and
+   figures are the record's; a property test that `guide_state` never
+   carries a table's rows, whatever the record holds; app tests that the
+   chip follows the open step, that removing it sends nothing about the
+   Guide, and that the notice shows before a first message.
+3. *Ask AI.* Checks: app tests that each entry fills the box and sends
+   nothing, and that none shows with no agent; the screens in light and
+   dark beside the drawings.
+4. *The suggestion card, Bulk RNA-seq first* (Q1329). Checks: a
+   property test that any suggestion is either refused or equal to a
+   change the step's own form can make, and that none changes the
+   record before Apply; a real-kernel test that Apply, then Run Again,
+   records the same request as choosing it by hand; a stale suggestion
+   can't be applied.
+5. *The other Guides' steps*, one Guide at a time, with the same checks:
+   single-cell (R and Python), ATAC-seq, ChIP-seq and CUT&RUN, RT-qPCR,
+   Western blot, immunofluorescence.
+
+Juanjose tries each step with his own agent on human data; Sandhill's
+tests never sign in to an agent.
+
+**Phase 2: B, the AI works the Guide.**
+
+0. *A measured trial*, with an agent he signs in for it: in each mode
+   of each agent, does its own approval show for a Sandhill tool, how
+   long may a tool wait, and what the agent sees after a late answer.
+   The card's wiring follows what is measured.
+1. *`guide_run`, the card, history, methods, the `steps.R` comment.*
+   Checks: a property test over every order of asks, clicks, stops and
+   closed windows that no step runs without a Run click and no card is
+   answered twice; a real-kernel test that a run for the agent leaves
+   the same files and record as a run by hand, plus its history line;
+   the report's sentence appears only when it is true.
+2. *The notebook.* Checks: a real-kernel test that the first chunk loads
+   the saved results and that running the step again marks the notebook
+   out of date; a test that the Guide notices its file changed from
+   outside.
+3. *Add to Report.* Checks: the report places the saved picture and runs
+   nothing; removing it takes it out; an edited report is still never
+   written over; the slides and `scripts/` carry it.
+
+Each phase is useful without the next, and phase 1 alone already answers
+"why does my PCA look like this" from the real results.
+
+## Decisions this would add or change
+
+- `docs/decisions/agents.md`, Conversations: the Guide chip and its
+  line; `guide_state` in place of the table chips in guided analyses;
+  the notice's words; Ask AI in the Guide; the suggestion card; in
+  phase 2 the run card (every run, every mode), the notebook, Add to
+  Report.
+- `docs/decisions/window.md`, guided projects: where Ask AI sits, the
+  card at the top of a step, "1 suggestion" in the step list, the
+  history lines, "Also in the report".
+- `docs/decisions/editor-and-kernels.md`: the "From the Guide" chunk and
+  a notebook's out-of-date line.
+- `docs/design/report-slides-plan.md`'s rules gain "Further analysis".
+
+## Risks
+
+- **A confident wrong explanation.** The agent answers from the Guide's
+  numbers and is told to say what the data can't show, but it can still
+  be wrong. The settled line stands: checks establish technical facts;
+  biological conclusions need a person. The cards make every change
+  visible before it counts.
+- **Too many buttons.** Three kinds of Ask AI on a step with four
+  figures is seven small entries. They are icon buttons beside controls
+  that are already there; if it reads as clutter, figures and warnings
+  can keep theirs on the right-click only.
+- **Names leave the Mac.** Sample names go to the provider with the
+  first `guide_state`. The notice says so; nothing hides them.
+- **The agents change.** How each agent treats a tool that waits is
+  theirs to change; the trial in phase 2 is repeated when either agent
+  is updated, and the card in the Guide works whatever they do.
+- **Notebook code is not Sandhill's tested code.** The report says which
+  is which, on every added figure.
+
+## Questions for Juanjose
+
+Each is on the page with its drawing.
+
+- **Q1318. How does the agent learn where he is in the Guide?** A. A
+  visible Guide chip in the message box for the step, and a tool the
+  agent calls for the rest (**recommended**). B. The tool only: nothing
+  goes with a message, and the agent may not know which step is open.
+  C. The open step's full state sent silently with every message.
+- **Q1319. What may the agent read and send to the provider?** A. The
+  step's choices and results, the tables it reads, and the figures'
+  pictures, with the notice rewritten to say so (**recommended**). B.
+  The same without pictures: only the numbers behind each figure. C. As
+  today: tables only, so it cannot explain a step.
+- **Q1320. What does a click on Ask AI do?** A. Puts the chip and a
+  ready question in the box; he presses Return (**recommended**). B.
+  Sends the question at once. C. Puts only the chip; he types.
+- **Q1321. With no agent signed in?** A. No Ask AI entries; the AI tab
+  says how to sign in, as today (**recommended**). B. The entries show
+  and lead to the sign-in line.
+- **Q1322. What does Apply do on a suggestion?** A. Changes the choices
+  only; Run Again stays his own click (**recommended**). B. The card
+  also offers Apply and Run.
+- **Q1323. Where does he approve a run the agent asks for?** A. On the
+  same card in the Guide or in the conversation, either one
+  (**recommended**; rewords the 2026-11-21 rule). B. In the Guide only.
+  C. In the conversation only.
+- **Q1324. How often does a run ask?** A. Every run, in every mode
+  (**recommended**). B. "For this chat" may be chosen for steps on This
+  Mac. C. The agent's own mode decides.
+- **Q1325. May the agent start a pipeline run on the server?** A. No:
+  it suggests the choices, Start stays his (**recommended**). B. Yes,
+  with the same card showing the review's time and disk.
+- **Q1326. How is the AI's part recorded?** A. In the step's history
+  and in one sentence of the report's Methods (**recommended**). B. In
+  the history only. C. Methods list every choice the AI proposed.
+- **Q1327. Where does the agent work when the Guide has no step for
+  it?** A. A notebook in `notebooks/`, in a tab beside the Guide, with
+  its own R or Python, starting from the Guide's saved results
+  (**recommended**). B. In the Console only, nothing kept. C. A plain
+  script file.
+- **Q1328. How does notebook work reach the report?** A. One figure at a
+  time by his Add to Report…, placed and marked under "Further analysis"
+  (**recommended**). B. The whole notebook appended. C. Not in the
+  report: the report only names the notebook.
+- **Q1329. Which Guides get the suggestion card first?** A. Bulk
+  RNA-seq, then the others one at a time (**recommended**). B. Bulk
+  RNA-seq and single-cell together first. C. Every Guide before any
+  ships.
+- **Q1330. The three faults found while reading?** A. Confirm them on a
+  test app and fix them as phase 1's first step (**recommended**). B.
+  Confirm and report only. C. Leave them for now.
