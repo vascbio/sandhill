@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>项目设置卡片：下拉列表不再被挡住</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code, li code { overflow-wrap: anywhere; }
+  .pics { --gx-grid-min: 380px; }
+  .pics figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">项目设置卡片 · 修好了</span>
+    <h1>下拉列表不再被挡住</h1>
+    <p class="gx-lede">按你 12-14 的截图修好了：“Which R and Python should … use?” 卡片里，R 的列表被下面的 “Install IRkernel…” 盖住，Python 的列表被这一节的边缘切掉、藏在下一节下面。现在两个列表都画在卡片所有东西的上面，不被切。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">没装任何东西</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>原因和改法</h2>
+  <ul>
+    <li><b>原因：</b>列表是放在选择按钮那一行里面的一个“绝对定位”的子视图，所以它按视图树的顺序画：后面的行（“has no IRkernel” 那行和它的按钮）画在它上面；它所在的圆角小节和卡片的滚动区还会把它切掉。</li>
+    <li><b>改法：</b>列表改放进 app 其他菜单用的同一种浮层（<code>overlay()</code>），挂在选择按钮下面、右边对齐，和“通用”设置里代码字体的下拉一样。浮层在最上层，不属于任何小节或滚动区，所以不会被盖住或切掉。点列表外面会关上，点按钮还是开关它。按钮的位置一点没动。</li>
+    <li>其他地方没有用同样做法的列表（查过：只有这张卡片的 R 和 Python 选择器这样放）。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录。项目是测试 HOME 里的 airway（人的 GSE52778）。</li>
+    <li>“没有 IRkernel 的 R”：在测试 app 的 PATH 最前面放了一个代用的 <code>R</code> 小脚本，它只回答 <code>R --version</code>（说自己是 4.3.3），什么都不运行。后台程序就是靠 PATH 上的 R 和已装的 IRkernel 来列“has no IRkernel”的，所以出现了那一行。没有在任何地方装 IRkernel，也没碰你的 R 和 Python。</li>
+    <li>屏幕锁着，图是 app 自己画的窗口（shot-views）。修好后列表在它自己的浮层小窗口里，所以“修改后”是把那个小窗口的图按它在屏幕上的位置（<code>frames</code> 报的坐标）叠到主窗口上合成的；app 自己画的图不带阴影。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. R 的列表</h3>
+    <p>修改前：列表的第二行被 “Install IRkernel…” 按钮盖住。修改后：列表在最上面，两行都完整。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/r-before-light.jpg" alt="R 列表，修改前，浅色"><figcaption>修改前 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/r-after-light.jpg" alt="R 列表，修改后，浅色"><figcaption>修改后 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/r-before-dark.jpg" alt="R 列表，修改前，深色"><figcaption>修改前 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/r-after-dark.jpg" alt="R 列表，修改后，深色"><figcaption>修改后 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. Python 的列表</h3>
+    <p>修改前：列表在这一节的下边缘被切掉，只露出第一行的上半，下面藏在 “This project's packages” 后面。修改后：整个列表盖在下一节上面，两行都能看见、都能点。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/py-before-light.jpg" alt="Python 列表，修改前，浅色"><figcaption>修改前 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/py-after-light.jpg" alt="Python 列表，修改后，浅色"><figcaption>修改后 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/py-before-dark.jpg" alt="Python 列表，修改前，深色"><figcaption>修改前 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/py-after-dark.jpg" alt="Python 列表，修改后，深色"><figcaption>修改后 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>测试</h2>
+  <p id="tests" class="meta"><b>结果：</b>全部通过。<code>app/</code> 里 <code>cargo fmt --check</code>、<code>cargo clippy --all-targets -D warnings</code> 干净；项目设置卡片的测试 2 个通过。新加的测试不开窗口画出这张卡片（两个 R、一个没有 IRkernel 的 R、两个 Python），打开 R 的列表：列表没被切；按它下面的 “Install IRkernel…” 按不到（测试工具说被列表挡住了）；列表的每一行都能按。再打开 Python 的列表：列表和每一行都没被切，都能按。把列表改回原来的放法，这个测试就失败（“the R list is cut”）。</p>
+</gx-page>
+</body>
+</html>

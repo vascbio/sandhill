@@ -620,7 +620,11 @@ fn card_body(card: &Card, d: &Dialog) -> View {
     )
 }
 
-/// A kernel choice: the round picker the Console uses, its list below it.
+/// A kernel choice: the round picker the Console uses, its list below it
+/// in an overlay anchored to the picker, as the app's other menus are, so
+/// it is drawn above the rows after it and the card's section and scroll
+/// area don't cut it (Juanjose, 2026-12-14: the R list sat under the
+/// "Install IRkernel…" rows and the Python list under the next section).
 fn select(
     card: &Card,
     menu: Menu,
@@ -640,6 +644,7 @@ fn select(
         _ => "lang/python",
     };
     let toggle = card.menu;
+    let anchor = element_ref();
     let trigger = view()
         .flex_row()
         .items_center()
@@ -651,6 +656,7 @@ fn select(
         .rounded_full()
         .bg(p.cap_bg)
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .element_ref(&anchor)
         .test_id(&format!("settings-{language}"))
         .child(picture(lead, look::icon))
         .child(widgets::line(shown).text_size(move || px(look::label())))
@@ -661,11 +667,8 @@ fn select(
         // The one kernel picker's list (`panes::kernels::picker`): each
         // kernel with its language's mark, the chosen one tinted with its
         // check at the right.
-        let mut list = crate::panes::kernels::picker::surface()
-            .absolute()
-            .right(px(0.0))
-            .top(px(look::control_row() + look::GAP_2))
-            .test_id(&format!("settings-{language}-menu"));
+        let mut list =
+            crate::panes::kernels::picker::surface().test_id(&format!("settings-{language}-menu"));
         for (ix, (value, label)) in options.into_iter().enumerate() {
             let c = card.clone();
             list = list.child(crate::panes::kernels::picker::row(
@@ -686,7 +689,17 @@ fn select(
                 },
             ));
         }
-        wrap = wrap.child(list);
+        // A press elsewhere closes it; one on the picker toggles it.
+        let close = card.menu;
+        wrap = wrap.child(
+            overlay()
+                .anchor(&anchor)
+                .placement(Placement::Bottom)
+                .align(Align::End)
+                .offset(px(look::GAP_2))
+                .on_press_outside(move |_: &Point<Points>| close.set(None))
+                .child(list),
+        );
     }
     wrap
 }
@@ -695,6 +708,141 @@ fn select(
 mod tests {
     use super::{found_note, worth_asking};
     use sandhill_proto::{FoundEnvironment, KernelspecInfo, ProjectSettings, ProjectSetup};
+
+    mod lists {
+        use std::time::Duration;
+
+        use nsh_core::prelude::*;
+        use nsh_testing::Headless;
+        use sandhill_proto::{
+            ChatHistory, DocumentsRunIn, KernelspecInfo, ProjectSettings, ProjectSetup,
+            RWithoutIrkernel,
+        };
+
+        use super::super::{Card, Dialog, view_card};
+        use crate::workbench::Workbench;
+
+        fn spec(name: &str, shown: &str, language: &str) -> KernelspecInfo {
+            serde_json::from_value(serde_json::json!({
+                "name": name, "display_name": shown, "language": language,
+            }))
+            .unwrap()
+        }
+
+        /// The card as Juanjose saw it (2026-12-14): two R kernels, an R
+        /// without IRkernel under them, two Pythons.
+        #[component]
+        fn Shown() -> impl IntoElement {
+            let wb = Workbench::new("local".into());
+            let offer: RWithoutIrkernel = serde_json::from_value(serde_json::json!({
+                "r": "/usr/bin/R", "version": "4.6.2", "plan": "Install IRkernel into it.",
+            }))
+            .unwrap();
+            wb.packages.irkernel.list.set(vec![offer]);
+            let dialog = Dialog {
+                setup: ProjectSetup {
+                    settings: ProjectSettings::default(),
+                    saved: false,
+                    problem: None,
+                    found: Vec::new(),
+                    r: None,
+                    python: None,
+                },
+                first: true,
+                kernels: vec![
+                    spec("ark", "R 4.6.2 · Ark", "R"),
+                    spec("ir", "R 4.6.2 · IRkernel", "R"),
+                    spec("python3", "Python 3.12 (simple)", "python"),
+                    spec("tests", "Python 3.9 (tests)", "python"),
+                ],
+                r: String::new(),
+                python: String::new(),
+                documents: DocumentsRunIn::default(),
+                history: ChatHistory::default(),
+                saving: false,
+                error: None,
+            };
+            let card = Card {
+                wb,
+                dialog: signal(Some(dialog)),
+                menu: signal(None),
+                env: signal(String::new()),
+            };
+            view().size_full().child(view_card(&card))
+        }
+
+        /// Juanjose, 2026-12-14: the R list opened under the "Install
+        /// IRkernel…" row after it, and the Python list was cut by its
+        /// section and hidden under the next. Each list is above
+        /// everything in the card now, and nothing cuts it.
+        #[test]
+        fn an_open_list_is_above_the_rows_after_it_and_not_cut() {
+            let limit = Duration::from_secs(10);
+            let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
+            config.environment.os = nsh_core::platform::Os::MacOs;
+            config.viewport = nsh_core::geometry::size(px(1100.0), px(800.0));
+            let mut app = Headless::start(config).unwrap();
+            app.wait_for_within("id:settings-r", limit).unwrap();
+
+            app.press("id:settings-r").unwrap();
+            app.wait_for_within("id:settings-r-menu", limit).unwrap();
+            let at = |app: &Headless, id: &str| {
+                app.screen()
+                    .layout(&format!("id:{id}"))
+                    .unwrap()
+                    .unwrap_or_else(|| panic!("{id} is not drawn"))
+            };
+            let list = at(&app, "settings-r-menu");
+            assert!(!list.clipped, "the R list is cut");
+            let install = at(&app, "settings-install-irkernel").bounds;
+            let (lb, ib) = (list.bounds, install);
+            let overlap = lb.origin.y.0 < ib.origin.y.0 + ib.size.height.0
+                && ib.origin.y.0 < lb.origin.y.0 + lb.size.height.0
+                && lb.origin.x.0 < ib.origin.x.0 + ib.size.width.0
+                && ib.origin.x.0 < lb.origin.x.0 + lb.size.width.0;
+            assert!(
+                overlap,
+                "the list {lb:?} and the button {ib:?} don't meet here"
+            );
+            // The button under the list can't be pressed through it...
+            let through = app.press("id:settings-install-irkernel");
+            let rows = [
+                "Automatic: R 4.6.2 · Ark",
+                "R 4.6.2 · Ark",
+                "R 4.6.2 · IRkernel",
+            ];
+            assert!(
+                through.as_ref().is_err_and(|e| e.contains("is covered")
+                    && rows
+                        .iter()
+                        .any(|row| e.contains(&format!("reaches `{row}`")))),
+                "the Install IRkernel… button is over the list: {through:?}"
+            );
+            // ...and every row of the list can.
+            for row in ["settings-r-0", "settings-r-1", "settings-r-2"] {
+                assert!(!at(&app, row).clipped, "{row} is cut");
+            }
+            app.press("id:settings-r-2").unwrap();
+            assert!(!app.screen().matches("id:settings-r-menu").unwrap());
+
+            app.press("id:settings-python").unwrap();
+            app.wait_for_within("id:settings-python-menu", limit)
+                .unwrap();
+            assert!(
+                !at(&app, "settings-python-menu").clipped,
+                "the Python list is cut"
+            );
+            for row in [
+                "settings-python-0",
+                "settings-python-1",
+                "settings-python-2",
+            ] {
+                assert!(!at(&app, row).clipped, "{row} is cut");
+            }
+            app.press("id:settings-python-2").unwrap();
+            assert!(!app.screen().matches("id:settings-python-menu").unwrap());
+        }
+    }
 
     #[test]
     fn notes_what_the_folder_suggests() {
