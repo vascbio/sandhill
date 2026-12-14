@@ -7,15 +7,16 @@
 %%metro line: controls | Each control (IgG or input DNA) | #0570b0
 %%metro legend: bl
 
-%% The sections in the order of nf-core's own picture (cutandrun-flow-
-%% diagram-v3.0.png): four along the top, the peaks under the right two,
-%% the report to their left.
+%% Three boxes in each row (Juanjose, 2026-12-13, Q1308), in the order of
+%% nf-core's own picture (cutandrun-flow-diagram-v3.0.png): the first three
+%% along the top, then Tracks, the peaks and the report right to left under
+%% them; tools/metro-map/pack.py then draws each box round its stations.
 %%metro grid: preprocessing | 0,0
 %%metro grid: alignment | 1,0
 %%metro grid: duplicates | 2,0
-%%metro grid: tracks | 3,0
-%%metro grid: peaks | 2,1,1,2
-%%metro grid: report | 1,1
+%%metro grid: tracks | 2,1
+%%metro grid: peaks | 1,1
+%%metro grid: report | 0,1
 
 %% Sandhill's map of nf-core/cutandrun 3.3.0dev (commit 4dbdddb2), written
 %% for nf-metro from the pipeline's own steps (docs/design/metro-map-plan.md,
@@ -99,7 +100,7 @@ graph LR
 
     subgraph duplicates [Duplicates]
         %%metro entry: left | samples, controls
-        %%metro exit: right | samples, controls
+        %%metro exit: bottom | samples, controls
         preseq[Preseq]
         picard[Picard]
         dedup[Remove duplicates]
@@ -109,8 +110,9 @@ graph LR
     end
 
     subgraph tracks [Tracks]
-        %%metro entry: left | samples, controls
-        %%metro exit: bottom | samples, controls
+        %%metro direction: RL
+        %%metro entry: top | samples, controls
+        %%metro exit: left | samples, controls
         bigwig[bigWig tracks]
         deeptools[deepTools]
         correlation[Correlation]
@@ -121,7 +123,7 @@ graph LR
 
     subgraph peaks [Peaks and merged peaks]
         %%metro direction: RL
-        %%metro entry: top | samples, controls
+        %%metro entry: right | samples, controls
         %%metro exit: left | samples
         seacr[SEACR]
         macs2[MACS2]

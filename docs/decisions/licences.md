@@ -93,7 +93,10 @@ are in `look.md`.
   2026-12-11) is made the same way from nf-core/cutandrun's step names,
   in the order of the flow picture the release ships; both programs'
   notices carry nf-core/cutandrun's MIT licence
-  (`notices/nf-core-cutandrun-MIT.txt`).
+  (`notices/nf-core-cutandrun-MIT.txt`). Since 2026-12-13 (Juanjose,
+  Q1308) these three of Sandhill's own put three boxes in each row, in the
+  pipelines' order, and `tools/metro-map/pack.py` draws each box round its
+  stations from nf-metro's layout; Bulk RNA-seq's stays nf-core's.
 - Bulk ATAC-seq (Juanjose, 2026-11-29) uses nf-core/atacseq (MIT), fetched
   by Nextflow with the tools' images after review. Sandhill ships two human
   reference files from ENCODE (GRCh38 problem regions and gene starts) and

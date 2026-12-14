@@ -646,8 +646,10 @@ differs, this wins.
   the rows, the metro map (Juanjose, 2026-12-09, Q1090, Q1091; built in
   phase 1 of `docs/design/metro-map-plan.md`): nf-core/rnaseq's map drawn
   by Sandhill from the release's own stations and lines, as wide as the
-  column up to 1,100 points, under a "Map" heading whose chevron folds it
-  away (remembered). This run's line is green, faint ahead of the work;
+  column, at most 2 points per unit of the map and 560 points tall, its
+  station names and box titles growing with it from 12 to 16 points
+  (Juanjose, 2026-12-13, Q1311; up to 1,100 points before), under a "Map"
+  heading whose chevron folds it away (remembered). This run's line is green, faint ahead of the work;
   the routes and stations it doesn't take are grey; a station fills as
   its samples finish and shows "STAR 5/8" while part done; a working
   station has the busy outline and, while the run works, a still ring
@@ -670,17 +672,25 @@ differs, this wins.
   or a click elsewhere closes it (Q1095). Open the Map, at the end of the
   legend line and after the narrow window's line, and Show the Map open
   the "Pipeline map" tab beside the Guide, as the Signal tab is: every
-  station named, the legend with what each state means in the
-  bottom-left corner, − + and Fit, a drag or two fingers to move, a
-  pinch or ⌘-scroll to zoom, the top line in its bar and the rows under
-  the map; another project closes it (built in phase 2, 2026-12-09). The
+  station named, the map across the top of the tab (at most 2 points per
+  unit, its names growing to 16 points), the legend's line under it with
+  what each state means on hover, the rows under that with at most 42% of
+  the tab (the map smaller when they are long), − + and Fit always in its
+  bar (its long status line giving way), a drag or two fingers to move, a
+  pinch or ⌘-scroll to zoom; another project closes it (built in phase 2,
+  2026-12-09; the map at the top since Juanjose's answer to Q1310,
+  2026-12-13, where it sat in the middle with the legend in the corner). The
   rows stay. The
   quick count on This Mac has a small map of Sandhill's own in the same
   place (fastp, Salmon, tximport, MultiQC; Juanjose, 2026-12-09, Q1096),
+  its line across the column up to 1,100 points (Q1312, 2026-12-13),
   with the hover box and, since Juanjose's answer to Q1181 (2026-12-09),
   the popup: each sample's fastp and Salmon state, time and Log; no tab.
   The ChIP-seq run page has the map too (phase 4, 2026-12-09, Q1201):
-  Sandhill's own map of nf-core/chipseq, laid out by nf-metro, each
+  Sandhill's own map of nf-core/chipseq, laid out by nf-metro with three
+  boxes in each row and each box drawn round its stations by Sandhill's
+  converter (Juanjose, 2026-12-13, Q1308, as for ATAC-seq's and
+  CUT&RUN's; Bulk RNA-seq's stays as nf-core drew it, Q1309), each
   sample's line green and each control's blue as far as MACS3, which calls
   each sample's peaks against its control; the legend line says "controls
   in blue"; stations nf-core runs only for some sheets (the antibody's

@@ -216,9 +216,12 @@ like PR and CI.
   map for both methods, its legend naming which; SEACR or MACS2 by the
   controls), built on 2026-12-11 (Q1243) and checked on a real human run
   on the lab server; the maps' empty space measured, drawn and asked on
-  2026-12-13, waiting for his answers (Q1308–Q1312; recommended: boxes
-  packed round their stations, three in a row, the map filling the page's
-  column and the tab's width), not built.
+  2026-12-13 (Q1308–Q1312, every recommendation) and built the same day:
+  Sandhill's three maps three boxes in a row and packed round their
+  stations by `tools/metro-map/pack.py`, Bulk RNA-seq's as nf-core drew it,
+  the map filling the page's column (at most 2 points per unit, 560 tall,
+  names growing to 16 points), the tab's map across the top with its
+  legend line and the rows under it, − + and Fit always in the bar.
   Drawings in `docs/design/ui/metro-map/`.
 - `docs/design/performance-plan.md`: where Sandhill's time goes,
   measured on a release build with human data, and what to make faster:

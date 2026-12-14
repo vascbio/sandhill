@@ -6,8 +6,12 @@
 //! (Q1091), between the top line and the rows.
 //!
 //! - A "Map" heading folds it away; the choice is remembered.
-//! - The map is as wide as the column, up to 1,100 points; under 640 a
-//!   line says it needs a wider window, and the rows stay.
+//! - The map is as wide as the column, at most 2 points per unit of the
+//!   map and 560 points tall (Juanjose, 2026-12-13, Q1311; up to 1,100
+//!   points before), its names and box titles growing with it from
+//!   `look::small()` to a third larger; under 640 a line says it needs a
+//!   wider window, and the rows stay. The quick count's small map runs its
+//!   line across the column, at most 1,100 points (Q1312).
 //! - This run's line is green, faint ahead of the work and solid behind
 //!   it; other routes and the stations this run's settings skip are grey.
 //!   A station fills as its samples finish; a working station has a busy
@@ -26,7 +30,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin};
 use nsh_core::prelude::*;
@@ -52,17 +56,20 @@ pub(crate) struct MapData {
     pub sections: Vec<Section>,
     pub stations: Vec<Station>,
     pub stretches: Vec<Stretch>,
-    /// Points per unit at most (the quick count's small map is drawn at
-    /// its own size).
-    #[serde(skip, default = "one")]
+    /// Points per unit at most: 2 for the pipelines' maps (Q1311), 1 for
+    /// the quick count's small map, laid out in points.
+    #[serde(skip, default = "two")]
     pub max_scale: f64,
     /// Under this many points of room the page shows a line instead.
     #[serde(skip, default = "narrow")]
     pub narrow_below: f64,
+    /// The drawn part, worked out once (`MapData::crop`).
+    #[serde(skip)]
+    pub drawn: OnceLock<(f64, f64, f64, f64)>,
 }
 
-fn one() -> f64 {
-    1.0
+fn two() -> f64 {
+    2.0
 }
 
 fn narrow() -> f64 {
@@ -140,25 +147,33 @@ pub(crate) static CHIPSEQ: LazyLock<MapData> = LazyLock::new(|| {
 /// the file the daemon carries (phase 5). nf-core runs CUT&RUN and CUT&Tag
 /// alike, so it is the same map for both.
 pub(crate) static CUTANDRUN: LazyLock<MapData> = LazyLock::new(|| {
-    serde_json::from_str(include_str!(
+    let mut map: MapData = serde_json::from_str(include_str!(
         "../../../../../crates/daemon/assets/quick/metro/nf-core-cutandrun.json"
     ))
-    .expect("the map file reads")
+    .expect("the map file reads");
+    // Under 720 points "Correlation" and "bigWig tracks" would meet, and
+    // one would be left out: the page says the map needs a wider window.
+    map.narrow_below = 720.0;
+    map
 });
 
 /// The quick count's small map of Sandhill's own (Q1096): the reads,
 /// fastp, Salmon, tximport, MultiQC and the report, on one line, placed
-/// by hand in points.
+/// by hand in points across 1,100 points (Q1312), drawn smaller in a
+/// narrower column.
 pub(crate) static QUICK: LazyLock<MapData> = LazyLock::new(|| {
-    let y = 62.0;
-    let xs = [52.0, 142.0, 262.0, 382.0, 502.0, 592.0];
+    let y = 32.0;
+    let (first, last) = (34.0, 1050.0);
+    let xs: Vec<f64> = (0..6)
+        .map(|i| first + (last - first) * f64::from(i) / 5.0)
+        .collect();
     let ids = [
         "fastq_in", "fastp", "salmon", "tximport", "multiqc", "report",
     ];
     let names = ["", "fastp", "Salmon", "tximport", "MultiQC", ""];
     let stations = ids
         .iter()
-        .zip(xs)
+        .zip(xs.iter().copied())
         .zip(names)
         .enumerate()
         .map(|(i, ((id, x), name))| Station {
@@ -197,15 +212,17 @@ pub(crate) static QUICK: LazyLock<MapData> = LazyLock::new(|| {
         sections: vec![Section {
             id: "quick".into(),
             label: "Sandhill's quick count".into(),
-            x: 18.0,
-            y: 30.0,
-            w: 608.0,
+            x: 0.0,
+            y: 0.0,
+            w: 1084.0,
             h: 64.0,
         }],
         stations,
         stretches,
         max_scale: 1.0,
-        narrow_below: 360.0,
+        // Its smallest is about half its size, as before (Q1312).
+        narrow_below: 600.0,
+        drawn: OnceLock::new(),
     }
 });
 
@@ -333,39 +350,95 @@ impl MapRun {
 
 // ---- Places -------------------------------------------------------------------
 
-/// Margin around the map in its box, in points.
+/// Margin round the map in its box, in points, at its sides and under it.
 const PAD: f64 = 8.0;
-/// The widest the map is drawn, in points.
-const MOST: f64 = 1100.0;
+/// The tallest the page draws a map, in points (Q1311).
+const TALLEST: f64 = 560.0;
 /// The legend line's height under the map.
-const LEGEND_H: f32 = 27.0;
+pub(crate) const LEGEND_H: f32 = 27.0;
+
+/// How much larger than `look::small()` the map's names and box titles
+/// are at `s` points per unit: the same up to one point per unit, then
+/// growing with the map to a third larger (16 points at Interface size 14;
+/// Juanjose, 2026-12-13, Q1310, Q1311).
+pub(crate) fn text_scale(s: f64) -> f64 {
+    s.clamp(1.0, 4.0 / 3.0)
+}
+
+/// The room above the map's boxes for their titles, in points, at `s`.
+pub(crate) fn map_top(s: f64) -> f64 {
+    10.0 + f64::from(look::small()) * text_scale(s)
+}
+
+/// Every coordinate in a path of M, L and Q, in pairs.
+fn path_points(d: &str) -> Vec<(f64, f64)> {
+    let numbers: Vec<f64> = d
+        .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == 'e'))
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    numbers
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[x, y]| (x, y))
+        .collect()
+}
 
 impl MapData {
-    /// The part of the map drawn: the sections and their titles.
-    fn crop(&self) -> (f64, f64, f64, f64) {
-        let x0 = self.sections.iter().map(|s| s.x).fold(f64::MAX, f64::min) - 8.0;
-        let y0 = self.sections.iter().map(|s| s.y).fold(f64::MAX, f64::min) - 32.0;
-        let x1 = self
-            .sections
-            .iter()
-            .map(|s| s.x + s.w)
-            .fold(f64::MIN, f64::max)
-            + 8.0;
-        let y1 = self
-            .sections
-            .iter()
-            .map(|s| s.y + s.h)
-            .fold(f64::MIN, f64::max)
-            + 8.0;
-        (x0, y0, x1, y1)
+    /// The part of the map drawn, in its units: the boxes and every line,
+    /// with a little room round the lines.
+    pub(crate) fn crop(&self) -> (f64, f64, f64, f64) {
+        *self.drawn.get_or_init(|| {
+            let mut c = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for s in &self.sections {
+                c = (
+                    c.0.min(s.x),
+                    c.1.min(s.y),
+                    c.2.max(s.x + s.w),
+                    c.3.max(s.y + s.h),
+                );
+            }
+            for (x, y) in self.stretches.iter().flat_map(|s| path_points(&s.d)) {
+                c = (
+                    c.0.min(x - 2.0),
+                    c.1.min(y - 2.0),
+                    c.2.max(x + 2.0),
+                    c.3.max(y + 2.0),
+                );
+            }
+            c
+        })
     }
 
-    /// For `room` points across: the scale, the map's width and height.
-    fn fit(&self, room: f64) -> (f64, f64, f64) {
-        let (x0, y0, x1, y1) = self.crop();
-        let width = room.min(MOST);
-        let s = ((width - 2.0 * PAD) / (x1 - x0)).min(self.max_scale);
-        ((s), (x1 - x0) * s + 2.0 * PAD, (y1 - y0) * s + 2.0 * PAD)
+    /// The page's map for `room` points across (Q1311): as wide as the
+    /// room, at most `max_scale` points per unit and `TALLEST` points tall.
+    /// The scale, the map's width and height.
+    pub(crate) fn fit(&self, room: f64) -> (f64, f64, f64) {
+        let (u, _) = self.extent();
+        let s = ((room - 2.0 * PAD) / u)
+            .min(self.max_scale)
+            .min(self.scale_for_height(TALLEST));
+        let (w, h) = self.size_at(s);
+        (s, w, h)
+    }
+
+    /// The scale at which the map, its margins in, is `height` points
+    /// tall (the titles' room grows with the names, so it is found by
+    /// halving).
+    pub(crate) fn scale_for_height(&self, height: f64) -> f64 {
+        let (mut lo, mut hi) = (0.0, 64.0);
+        if self.size_at(hi).1 <= height {
+            return hi;
+        }
+        for _ in 0..60 {
+            let mid = (lo + hi) / 2.0;
+            if self.size_at(mid).1 <= height {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
     }
 
     /// A place in map units, in points in `frame`.
@@ -373,7 +446,16 @@ impl MapData {
         let (x0, y0, ..) = self.crop();
         (
             ((x - x0) * frame.s + PAD + frame.x) as f32,
-            ((y - y0) * frame.s + PAD + frame.y) as f32,
+            ((y - y0) * frame.s + map_top(frame.s) + frame.y) as f32,
+        )
+    }
+
+    /// The map unit at a point of `frame` (the inverse of `at`).
+    pub(crate) fn unit_at(&self, frame: Frame, x: f64, y: f64) -> (f64, f64) {
+        let (x0, y0, ..) = self.crop();
+        (
+            (x - frame.x - PAD) / frame.s + x0,
+            (y - frame.y - map_top(frame.s)) / frame.s + y0,
         )
     }
 
@@ -381,6 +463,12 @@ impl MapData {
     pub(crate) fn extent(&self) -> (f64, f64) {
         let (x0, y0, x1, y1) = self.crop();
         (x1 - x0, y1 - y0)
+    }
+
+    /// The map's size in points at `s` points per unit, its margins in.
+    pub(crate) fn size_at(&self, s: f64) -> (f64, f64) {
+        let (u, v) = self.extent();
+        (u * s + 2.0 * PAD, v * s + map_top(s) + PAD)
     }
 }
 
@@ -399,7 +487,7 @@ impl Frame {
     }
 }
 
-/// The margin around a map in its box, in points.
+/// The margin at a map's sides and under it, in points.
 pub(crate) const MAP_PAD: f64 = PAD;
 
 // ---- Drawing --------------------------------------------------------------------
@@ -439,7 +527,8 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
     let err = now(p.err);
     let panel = now(p.panel);
     let green = now(look::METRO_LINE);
-    let small = look::small();
+    // Names and titles grow with the map from one point per unit (Q1310).
+    let small = look::small() * text_scale(s) as f32;
     let lw = (3.0 * s).max(1.6) as f32;
     let mut paint = Painter::new();
     // Sections: dashed where this run stops at none of its stations.
@@ -821,9 +910,24 @@ fn open_button(open: &Rc<dyn Fn()>) -> View {
     small_button("Open the Map", Kind::Plain, true, move || open()).test_id("open-the-map")
 }
 
+/// What a state means on the map: the tab's legend says it on hover.
+pub(crate) fn means(state: State) -> &'static str {
+    match state {
+        State::Done => "every sample has finished this step",
+        State::Running | State::PartDone => {
+            "the fill is the share of samples done; a ring around it"
+        }
+        State::Reused => "kept from the run before; not run again",
+        State::Waiting => "not started yet",
+        State::Failed => "a sample's step failed here",
+        State::NotInRun => "other routes and steps these settings skip",
+    }
+}
+
 /// The line under the map: the states, the pipeline and its route, and
-/// Open the Map.
-fn legend_line(run: &MapRun, open: Option<&Rc<dyn Fn()>>) -> View {
+/// Open the Map. In the tab (`explained`) each state says what it means on
+/// hover (Q1310: the line under the map took the corner list's place).
+pub(crate) fn legend_line(run: &MapRun, open: Option<&Rc<dyn Fn()>>, explained: bool) -> View {
     let p = palette();
     let mut row = view()
         .flex_row()
@@ -831,10 +935,11 @@ fn legend_line(run: &MapRun, open: Option<&Rc<dyn Fn()>>) -> View {
         .gap(px(look::GAP_12))
         .h(px(LEGEND_H))
         .px(px(look::GAP_8))
-        .border_t_1()
-        .border_color(p.line)
         .text_color(p.muted)
         .test_id("metro-legend");
+    if !explained {
+        row = row.border_t_1().border_color(p.line);
+    }
     for (state, said) in legend(run) {
         // The running mark's ring reaches 3 points out: room for it.
         let mark = if state == State::Running {
@@ -842,18 +947,22 @@ fn legend_line(run: &MapRun, open: Option<&Rc<dyn Fn()>>) -> View {
         } else {
             legend_mark(state)
         };
-        row = row.child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_4))
-                .child(mark)
-                .child(
-                    text(said)
-                        .text_size(move || px(look::small()))
-                        .number_of_lines(1),
-                ),
-        );
+        let mut item = view()
+            .flex_row()
+            .items_center()
+            .flex_none()
+            .gap(px(look::GAP_4))
+            .test_id(&format!("metro-legend-{said}"))
+            .child(mark)
+            .child(
+                text(said)
+                    .text_size(move || px(look::small()))
+                    .number_of_lines(1),
+            );
+        if explained {
+            item = item.tooltip(look::tip(means(state)));
+        }
+        row = row.child(item);
     }
     row.child(view().flex_1())
         .child(
@@ -861,58 +970,10 @@ fn legend_line(run: &MapRun, open: Option<&Rc<dyn Fn()>>) -> View {
                 .text_size(move || px(look::small()))
                 .number_of_lines(1)
                 .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .flex_shrink(1.0)
                 .min_w(px(0.0)),
         )
         .children(open.map(open_button))
-}
-
-/// Every state, with what it means: the tab's legend, in the corner where
-/// nf-core's own sits.
-pub(crate) fn legend_list() -> View {
-    let p = palette();
-    let mut list = view().gap(px(look::GAP_4)).test_id("metro-legend-list");
-    for (state, said, means) in [
-        (State::Done, "Done", "every sample has finished this step"),
-        (
-            State::Running,
-            "Running",
-            "the fill is the share of samples done; a ring around it",
-        ),
-        (
-            State::Reused,
-            "Reused",
-            "kept from the run before; not run again",
-        ),
-        (State::Waiting, "Waiting", "not started yet"),
-        (State::Failed, "Failed", "a sample's step failed here"),
-        (
-            State::NotInRun,
-            "Not in this run",
-            "other routes and steps these settings skip",
-        ),
-    ] {
-        list = list.child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_8))
-                .child(legend_mark(state))
-                .child(
-                    text(said)
-                        .text_size(move || px(look::small()))
-                        .font_weight(FontWeight::MEDIUM)
-                        .number_of_lines(1)
-                        .w(px(104.0)),
-                )
-                .child(
-                    text(means)
-                        .text_size(move || px(look::small()))
-                        .text_color(p.muted)
-                        .number_of_lines(1),
-                ),
-        );
-    }
-    list
 }
 
 /// What VoiceOver reads for the map: its working and failed stations.
@@ -1027,7 +1088,7 @@ pub(crate) fn section(run: MapRun, acts: Option<MapActs>) -> View {
                         },
                     )),
             )
-            .child(legend_line(&run, open.as_ref()));
+            .child(legend_line(&run, open.as_ref(), false));
         let unplaced = (!run.unplaced.is_empty()).then(|| {
             let (n, list) = (
                 run.unplaced.len(),

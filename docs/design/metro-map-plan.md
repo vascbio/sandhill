@@ -2499,3 +2499,93 @@ answer; Q1308's all with D's fit, so only the map's layout differs) and
 `all-1512` (every map with the recommendation). `maps/` holds nf-metro's
 layouts (three in each row, and its tighter gaps) with their sources;
 `runs/` the runs' states.
+
+### Juanjose's answers (2026-12-13, Q1308–Q1312)
+
+Every recommendation:
+1. (Q1308) **A:** Sandhill's three maps (Bulk ATAC-seq, ChIP-seq,
+   CUT&RUN and CUT&Tag) are laid out by nf-metro with three boxes in each
+   row and then packed: each box drawn round its stations, names and bends,
+   the boxes closer, the lines between them drawn again (B and C).
+2. (Q1309) **A:** Bulk RNA-seq's map stays as nf-core drew it; only the fit
+   and the margins change.
+3. (Q1310) **A:** in the Pipeline map tab the map runs across the top, its
+   names growing with it from 12 to 16 points, its legend's line under it
+   with each state's meaning on hover, and the rows under that with
+   today's room (at most 42% of the tab); the map is smaller when the rows
+   are long.
+4. (Q1311) **A:** on the run page the map fills the column, at most 2
+   points per unit and 560 points tall, its names growing to 16 points.
+5. (Q1312) **A:** the quick count's small map runs its line across the
+   column, at most 1,100 points.
+
+Asked with them: the tab's bar keeps − + and Fit in view at every width,
+its long status line giving way instead (found at 1,512 points).
+
+### Built (2026-12-13)
+
+As drawn and answered, in the converter and the app:
+- **The three maps of Sandhill's own** put three boxes in each row
+  (`tools/metro-map/nf-core-*/metro_map.mmd`), laid out again by nf-metro
+  2.1.0 from its container in a fresh folder on the lab server (deleted
+  afterwards, 980 MB), converted, then packed by the new
+  `tools/metro-map/pack.py`: each box round its stations, names and bends,
+  the boxes 24 units apart and the rows 30, the lines between boxes drawn
+  again. A line nf-metro routes through a box with no stop of its own
+  (ATAC-seq's groups through Alignment quality) keeps its path there; the
+  packer's first try dropped it, and its own check (no line crosses a box
+  it doesn't pass through) stopped it. The drawn part is 59% of before for
+  ATAC-seq, 57% for ChIP-seq and 45% for CUT&RUN. Every station keeps its
+  name, section, steps and lines, and every stretch its two ends (checked
+  against the files before), so the daemon's tables and what a run reports
+  don't change: no real run was needed.
+- **The page** (`metro.rs`): the map's crop is its boxes and every line,
+  with 8 points at the sides and under it and room for the titles above
+  (`map_top`); the map fills the column, at most 2 points per unit and 560
+  points tall (`fit`, the height found by halving as the titles' room grows
+  with the names); names and box titles are `look::small()` times
+  `text_scale`, from 1 at one point per unit to 4/3. The quick count's
+  small map is laid out across 1,100 points at one point per unit and drawn
+  smaller in a narrower column.
+- **The tab** (`pipeline_map.rs`): the map's area is as tall as the map at
+  Fit (at most 2 points per unit, or the room left by the rows and the
+  legend line when that is tighter, never under 120 points), its corner the
+  area's; the legend's line (each state's meaning on hover) and the rows
+  (at most 42% of the tab) follow. Zoom keeps the map's place under the
+  pointer (`unit_at`). The corner legend and the lift of phase 5 are gone.
+- **The bar**: the route and the top line shrink and end in "…"; − + and
+  Fit never do.
+
+Different from the drawings:
+- **CUT&RUN's narrowest page**: under 720 points of room (640 for the
+  others) the page shows "The map needs a wider window to be read here."
+  At 640 its scale is 0.68 and "Correlation" met "bigWig tracks", so one
+  was left out; at 720 (0.75) every name fits. Before, at 640 the old map
+  was at 0.50 and left names out too.
+- **The quick count's small map** is drawn smaller in a column under 1,100
+  points (its stations at 0.86 in the 1,512-point window's 954) rather than
+  spaced wider at full size; under 600 points of room it gives the narrow
+  window's line (360 before), so it is never under about half its size, as
+  before. At 0.86 its FASTQ page is too small for its word, which is left
+  out (the HTML page keeps it).
+
+Checks:
+- New app tests: the page's fill rule for every map at 640, 954, 1,792 and
+  3,000 points of room; the quick count's width; the names' size; every
+  station name drawn on the three packed maps on the page at their
+  narrowest, at 1,512 and 2,560 and in the tab at both widths (and Bulk
+  RNA-seq's at 2,560), read from what the map draws; the tab's map at the
+  top with its legend and the rows under it at both widths; long rows
+  keeping their room with the map fitted to what is left; − + and Fit
+  inside the bar at 1,512, 900 and 700 points; zoom about a point. The
+  tab's old tests changed where they named the corner legend or the lift.
+- `pack.py` checks itself on every map it writes; the three maps pass.
+- Bulk RNA-seq's map, as nf-core drew it (Q1309), still leaves out the names
+  that would cover others on the page at 1,512 points and in the tab at
+  1,512 (tximport, Qualimap, DESeq2 PCA and others), as before.
+
+Pictures: before and after of each map on the run page and in the tab at
+1,512 and 2,560 points, light and dark, taken by the check aid's
+shot-views on a temporary home (the screen was not locked), with the
+popups and the hover box at the new sizes laid over the window where they
+stood. A compact set is in [`ui/metro-map/space/built/`](ui/metro-map/space/built/).

@@ -4,13 +4,16 @@
 //! legend line or the narrow window's line, and by Show the Map on a
 //! finished run.
 //!
-//! - Every station named; Sandhill's legend in the bottom-left corner
-//!   where nf-core's own sits.
-//! - − + and Fit in the bar; a drag moves the map, a trackpad's two
-//!   fingers too; a pinch, ⌘-scroll or a mouse wheel zooms about the
-//!   pointer.
-//! - The run's top line stands in the bar; the page's rows are under the
-//!   map.
+//! - Every station named. The map runs across the top of the tab, at most
+//!   2 points per unit, its names growing with it (Juanjose, 2026-12-13,
+//!   Q1310); the legend's line is under it, each state saying what it
+//!   means on hover, and the page's rows under that with at most 42% of
+//!   the tab; the map is smaller when they are long. Before, the map sat in
+//!   the middle of the tab with the legend in its corner.
+//! - − + and Fit in the bar, always in view: the run's top line and the
+//!   route give way at a narrow width (they ran − + and Fit off the window
+//!   at 1,512 points); a drag moves the map, a trackpad's two fingers too;
+//!   a pinch, ⌘-scroll or a mouse wheel zooms about the pointer.
 //! - A station pressed opens its popup, as on the page.
 //!
 //! The run's state is the page's (`wb.guide.reads`), which the page keeps
@@ -27,13 +30,17 @@ use crate::icons::icon;
 use crate::layout::Panel;
 use crate::look::{self, palette};
 use crate::quick::guided::reads::metro::{
-    self, Frame, MAP_PAD, MapActs, MapRun, MapUi, Where, stations,
+    self, Frame, MAP_PAD, MapActs, MapData, MapRun, MapUi, Where, map_top, stations,
 };
 use crate::workbench::Workbench;
 
 /// The tab's zoom bounds, times the fitted scale.
 const LEAST: f64 = 0.5;
 const MOST: f64 = 8.0;
+/// Fit's points per map unit at most (Q1310).
+const FIT_MOST: f64 = 2.0;
+/// The map's area at least, in points, however long the rows.
+const AREA_LEAST: f64 = 120.0;
 /// What − and + zoom by.
 const STEP: f64 = 1.25;
 
@@ -50,8 +57,10 @@ pub struct MapTab {
     pub pan: Signal<(f64, f64)>,
     /// The map's area: its width and height.
     area: Signal<(f64, f64)>,
-    /// The legend's width and height, in the area's bottom-left corner.
-    legend: Signal<(f64, f64)>,
+    /// The room under the bar for the map, its legend and the rows.
+    room: Signal<(f64, f64)>,
+    /// The rows' height.
+    rows: Signal<f64>,
     /// The project it belongs to.
     project: Signal<Option<String>>,
     /// What the page's and the tab's maps have open.
@@ -72,7 +81,8 @@ impl MapTab {
             zoom: signal(1.0),
             pan: signal((0.0, 0.0)),
             area: signal((0.0, 0.0)),
-            legend: signal((0.0, 0.0)),
+            room: signal((0.0, 0.0)),
+            rows: signal(0.0),
             project: signal(None),
             ui: MapUi::new(),
         }
@@ -80,43 +90,33 @@ impl MapTab {
 
     /// The map's frame in the tab's area at its zoom and place (tracked).
     fn frame(&self, run: &MapRun) -> Option<Frame> {
-        let (w, h) = self.area.get();
-        frame_in(
-            run,
-            (w, h),
-            self.zoom.get(),
-            self.pan.get(),
-            self.legend.get(),
-        )
+        frame_in(run, self.area.get(), self.zoom.get(), self.pan.get())
     }
 
     /// Zooms by `by` about `at` (a point of the area), keeping the map's
     /// place under it.
     fn zoom_about(&self, run: &MapRun, by: f64, at: (f64, f64)) {
-        let (area, zoom, pan, legend) = (
+        let (area, zoom, pan) = (
             self.area.get_untracked(),
             self.zoom.get_untracked(),
             self.pan.get_untracked(),
-            self.legend.get_untracked(),
         );
         let next = (zoom * by).clamp(LEAST, MOST);
         if (next - zoom).abs() < 1e-9 {
             return;
         }
-        let (Some(was), Some(fit)) = (
-            frame_in(run, area, zoom, pan, legend),
-            frame_in(run, area, next, (0.0, 0.0), legend),
+        let (Some(was), Some(base)) = (
+            frame_in(run, area, zoom, pan),
+            frame_in(run, area, next, (0.0, 0.0)),
         ) else {
             return;
         };
-        let k = fit.s / was.s;
-        // The map's corner, now and after, so `at` keeps its place.
-        let corner = |at: f64, c: f64| at - (at - c) * k;
-        let x = corner(at.0, was.x + MAP_PAD) - MAP_PAD;
-        let y = corner(at.1, was.y + MAP_PAD) - MAP_PAD;
+        // The map's unit under `at`, and where it falls at the next scale.
+        let (ux, uy) = run.data.unit_at(was, at.0, at.1);
+        let (bx, by) = run.data.at(base, ux, uy);
         batch(|| {
             self.zoom.set(next);
-            self.pan.set((x - fit.x, y - fit.y));
+            self.pan.set((at.0 - f64::from(bx), at.1 - f64::from(by)));
         });
     }
 
@@ -128,52 +128,44 @@ impl MapTab {
     }
 }
 
+/// Fit's scale for a map in an area of `(w, h)` points: as wide as the
+/// area, at most `FIT_MOST` points per unit, or as tall as the area when
+/// that is tighter (Q1310).
+pub(crate) fn fit_scale(data: &MapData, (w, h): (f64, f64)) -> f64 {
+    let (u, _) = data.extent();
+    ((w - 2.0 * MAP_PAD) / u)
+        .min(FIT_MOST)
+        .min(data.scale_for_height(h))
+        .max(0.05)
+}
+
+/// The map area's height for a map in `room` (the width and the height
+/// under the bar) with `rows` points of rows and the legend's line under
+/// it: the map's own height at Fit, never under `AREA_LEAST`.
+pub(crate) fn area_height(data: &MapData, (w, h): (f64, f64), rows: f64) -> f64 {
+    let left = (h - rows - f64::from(metro::LEGEND_H)).max(AREA_LEAST);
+    data.size_at(fit_scale(data, (w, left))).1.min(left)
+}
+
 /// The map's frame in an area of `(w, h)` points at `zoom` times its fitted
-/// scale, moved by `pan` from the middle; lifted, as far as the room above
-/// allows, when a section box would run under the `legend` (its width and
-/// height) in the area's bottom-left corner. A wide, short map (CUT&RUN's)
-/// left its Report box under the legend at 1,512 points with the files
-/// shown (phase 5).
+/// scale, moved by `pan`: at Fit its top-left corner is the area's
+/// (Q1310; it sat in the middle before, lifted clear of a corner legend).
 pub(crate) fn frame_in(
     run: &MapRun,
     (w, h): (f64, f64),
     zoom: f64,
     pan: (f64, f64),
-    (legend_w, legend_h): (f64, f64),
 ) -> Option<Frame> {
-    if w <= 2.0 * MAP_PAD || h <= 2.0 * MAP_PAD {
+    if w <= 2.0 * MAP_PAD || h <= MAP_PAD + map_top(1.0) {
         return None;
     }
-    let data = run.data;
-    let (u, v) = data.extent();
-    let fit = ((w - 2.0 * MAP_PAD) / u).min((h - 2.0 * MAP_PAD) / v);
-    let s = fit * zoom;
-    let mut frame = Frame {
-        s,
-        x: (w - u * s) / 2.0 - MAP_PAD,
-        y: (h - v * s) / 2.0 - MAP_PAD,
-    };
-    if legend_h > 0.0 {
-        let inset = f64::from(look::GAP_12);
-        // The legend's top, with a little room above it.
-        let top = h - inset - legend_h - f64::from(look::GAP_8);
-        let lowest = data
-            .sections
-            .iter()
-            .filter(|sec| f64::from(data.at(frame, sec.x, sec.y).0) < inset + legend_w)
-            .map(|sec| f64::from(data.at(frame, sec.x, sec.y + sec.h).1))
-            .fold(f64::MIN, f64::max);
-        if lowest > top {
-            frame.y = (frame.y - (lowest - top)).max(-MAP_PAD).min(frame.y);
-        }
-    }
-    frame.x += pan.0;
-    frame.y += pan.1;
-    Some(frame)
+    Some(Frame {
+        s: fit_scale(run.data, (w, h)) * zoom,
+        x: pan.0,
+        y: pan.1,
+    })
 }
 
-/// The run works now: its working stations are ringed and its bar has the
-/// running mark.
 fn working(state: &PipelineRunState) -> bool {
     matches!(
         state.stage,
@@ -465,6 +457,8 @@ pub(crate) fn tab_body(tab: MapTab, state: StateOf, acts: MapActs) -> View {
                         .number_of_lines(1)
                         .flex_none(),
                 )
+                // The route and the top line give way at a narrow width,
+                // the longer the more; − + and Fit never do.
                 .child(
                     text(if route.is_empty() {
                         String::new()
@@ -474,7 +468,9 @@ pub(crate) fn tab_body(tab: MapTab, state: StateOf, acts: MapActs) -> View {
                     .text_color(p.muted)
                     .number_of_lines(1)
                     .text_overflow(nsh_core::EllipsizeMode::Tail)
-                    .min_w(px(0.0)),
+                    .flex_shrink(1.0)
+                    .min_w(px(0.0))
+                    .test_id("pipeline-map-route"),
                 )
                 .child(view().flex_1())
                 .children(running.then(|| look::motion::spinner(look::icon_small)))
@@ -482,11 +478,13 @@ pub(crate) fn tab_body(tab: MapTab, state: StateOf, acts: MapActs) -> View {
                     text(t)
                         .number_of_lines(1)
                         .text_overflow(nsh_core::EllipsizeMode::Tail)
+                        .flex_shrink(1.0)
                         .min_w(px(0.0))
                         .test_id("pipeline-map-top-line")
                 }))
                 .child(
                     crate::window::button("−", false)
+                        .flex_none()
                         .test_id("pipeline-map-zoom-out")
                         .tooltip(look::tip("Zoom Out"))
                         .on_press(move || {
@@ -497,6 +495,7 @@ pub(crate) fn tab_body(tab: MapTab, state: StateOf, acts: MapActs) -> View {
                 )
                 .child(
                     crate::window::button("+", false)
+                        .flex_none()
                         .test_id("pipeline-map-zoom-in")
                         .tooltip(look::tip("Zoom In"))
                         .on_press(move || {
@@ -507,6 +506,7 @@ pub(crate) fn tab_body(tab: MapTab, state: StateOf, acts: MapActs) -> View {
                 )
                 .child(
                     crate::window::button("Fit", false)
+                        .flex_none()
                         .test_id("pipeline-map-fit")
                         .tooltip(look::tip("Fit the whole map"))
                         .on_press(move || tab.fit()),
@@ -523,6 +523,12 @@ pub(crate) fn tab_body(tab: MapTab, state: StateOf, acts: MapActs) -> View {
                 .max_h(relative(0.42))
                 .border_t(px(look::HAIRLINE))
                 .border_t_color(p.line)
+                .on_layout(move |b: &Bounds<Points>| {
+                    let now = f64::from(b.size.height.0);
+                    if (tab.rows.get_untracked() - now).abs() > 0.5 {
+                        tab.rows.set(now);
+                    }
+                })
                 .child(view().px(px(look::PANE_PAD_X)).py(px(look::GAP_8)).child(
                     crate::quick::guided::reads::pipeline::view::rows(
                         &state,
@@ -535,13 +541,40 @@ pub(crate) fn tab_body(tab: MapTab, state: StateOf, acts: MapActs) -> View {
     let run_state = map_state.clone();
     let run: Rc<dyn Fn() -> Option<MapRun>> =
         Rc::new(move || run_state().as_ref().and_then(run_of));
+    let legend_run = run.clone();
+    let legend = dynamic(move || {
+        let run = legend_run()?;
+        Some(
+            view()
+                .w_full()
+                .flex_none()
+                .px(px(MAP_PAD as f32))
+                .child(metro::legend_line(&run, None, true)),
+        )
+    });
     view()
         .flex_1()
         .min_h(px(0.0))
         .test_id("pipeline-map-body")
         .child(bar)
-        .child(map_area(tab, run, acts))
-        .child(rows)
+        // The map at the top, its legend's line, the rows; what is left of
+        // the tab stays under them (Q1310).
+        .child(
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .w_full()
+                .on_layout(move |b: &Bounds<Points>| {
+                    let now = (f64::from(b.size.width.0), f64::from(b.size.height.0));
+                    let was = tab.room.get_untracked();
+                    if (now.0 - was.0).abs() > 0.5 || (now.1 - was.1).abs() > 0.5 {
+                        tab.room.set(now);
+                    }
+                })
+                .child(map_area(tab, run, acts))
+                .child(legend)
+                .child(rows),
+        )
 }
 
 /// The map in its area: drawn in the tab's frame, the stations over it,
@@ -551,10 +584,15 @@ fn map_area(tab: MapTab, run_of: Rc<dyn Fn() -> Option<MapRun>>, acts: MapActs) 
     let run = computed(move || run_of());
     let start = Rc::new(std::cell::Cell::new(None::<(f64, f64)>));
     let (grant, drag) = (start.clone(), start);
+    let height = move || {
+        let (room, rows) = (tab.room.get(), tab.rows.get());
+        run.get()
+            .map_or(AREA_LEAST, |r| area_height(r.data, room, rows)) as f32
+    };
     view()
         .relative()
-        .flex_1()
-        .min_h(px(240.0))
+        .flex_none()
+        .h(move || px(height()))
         .w_full()
         .overflow_hidden()
         .bg(p.panel)
@@ -630,21 +668,6 @@ fn map_area(tab: MapTab, run_of: Rc<dyn Fn() -> Option<MapRun>>, acts: MapActs) 
                     .child(stations::hit_layer(&run, frame, Some(&acts), Where::Tab)),
             )
         }))
-        .child(
-            view()
-                .absolute()
-                .left(px(look::GAP_12))
-                .bottom(px(look::GAP_12))
-                .pointer_events(PointerEvents::None)
-                .on_layout(move |b: &Bounds<Points>| {
-                    let now = (f64::from(b.size.width.0), f64::from(b.size.height.0));
-                    let was = tab.legend.get_untracked();
-                    if (now.0 - was.0).abs() > 0.5 || (now.1 - was.1).abs() > 0.5 {
-                        tab.legend.set(now);
-                    }
-                })
-                .child(metro::legend_list()),
-        )
 }
 
 #[cfg(test)]

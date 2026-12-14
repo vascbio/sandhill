@@ -131,8 +131,8 @@ fn the_tab_fits_the_whole_map_at_1512_and_2560_points() {
             );
         }
         assert!(has(&app, "id:pipeline-map-top-line"));
-        // The legend in its corner, and the rows under the map.
-        assert!(has(&app, "id:metro-legend-list >> text:Not in this run"));
+        // The legend's line, and the rows under the map.
+        assert!(has(&app, "id:metro-legend >> text:Not in this run"));
         assert!(has(&app, "id:pipeline-map-body >> text:WT_1"));
         // + zooms about the middle; Fit brings the whole map back.
         let fitted = apart(app.screen()).expect("both stations on screen");
@@ -351,10 +351,9 @@ fn a_drag_moves_the_map() {
     let mut app = headless(1512.0, 860.0);
     app.wait_for_within("id:station-star", LIMIT).unwrap();
     let before = middle(app.screen(), "star").expect("STAR on screen");
-    // From the legend's corner, where no station is (the legend lets the
-    // pointer through to the map).
+    // From the map's area (a station pressed and dragged moves it too).
     app.drag(
-        "id:metro-legend-list",
+        "id:pipeline-map-area",
         point(px(-120.0), px(-40.0)),
         Default::default(),
     )
@@ -394,59 +393,140 @@ fn a_drag_that_starts_on_a_station_moves_the_map_and_opens_nothing() {
 fn a_zoom_about_a_point_keeps_that_place_under_it() {
     let run = run_of(&state()).unwrap();
     let area = (1400.0, 700.0);
-    let was = frame_in(&run, area, 1.0, (0.0, 0.0), (0.0, 0.0)).unwrap();
+    let was = frame_in(&run, area, 1.0, (0.0, 0.0)).unwrap();
     let at = (300.0, 200.0);
-    // The map's place under `at` before.
-    let (u, v) = (
-        (at.0 - was.x - MAP_PAD) / was.s,
-        (at.1 - was.y - MAP_PAD) / was.s,
-    );
+    // The map's place under `at` before, and back again.
+    let (u, v) = run.data.unit_at(was, at.0, at.1);
+    let (x, y) = run.data.at(was, u, v);
+    assert!((f64::from(x) - at.0).abs() < 1e-3 && (f64::from(y) - at.1).abs() < 1e-3);
     // As MapTab::zoom_about computes it, without a window.
-    let next = frame_in(&run, area, 2.0, (0.0, 0.0), (0.0, 0.0)).unwrap();
-    let k = next.s / was.s;
-    let x = at.0 - (at.0 - (was.x + MAP_PAD)) * k - MAP_PAD;
-    let y = at.1 - (at.1 - (was.y + MAP_PAD)) * k - MAP_PAD;
-    let moved = frame_in(&run, area, 2.0, (x - next.x, y - next.y), (0.0, 0.0)).unwrap();
-    let back = (
-        u * moved.s + moved.x + MAP_PAD,
-        v * moved.s + moved.y + MAP_PAD,
-    );
+    let base = frame_in(&run, area, 2.0, (0.0, 0.0)).unwrap();
+    assert!((base.s / was.s - 2.0).abs() < 1e-9);
+    let (bx, by) = run.data.at(base, u, v);
+    let moved = frame_in(
+        &run,
+        area,
+        2.0,
+        (at.0 - f64::from(bx), at.1 - f64::from(by)),
+    )
+    .unwrap();
+    let back = run.data.at(moved, u, v);
     assert!(
-        (back.0 - at.0).abs() < 1e-6 && (back.1 - at.1).abs() < 1e-6,
+        (f64::from(back.0) - at.0).abs() < 1e-3 && (f64::from(back.1) - at.1).abs() < 1e-3,
         "{back:?}"
     );
 }
 
-/// At 1,512 points with the files shown, the CUT&RUN map's Report box ran
-/// under the legend in the area's corner (phase 5): a map whose box would
-/// is lifted into the room above it, and a map whose corner is clear
-/// (ChIP-seq's in a wide area) keeps its place in the middle.
+/// The tab since Juanjose's answer to Q1310: the map across the top, as
+/// wide as the area at most 2 points per unit (its corner the area's, where
+/// it sat in the middle before), its legend's line right under it and the
+/// rows under that; what is left of the tab is under the rows.
 #[test]
-fn a_map_is_lifted_clear_of_the_legend() {
-    use crate::quick::guided::reads::metro::tests::{chip_map, cut_map};
-    // The area and the legend as the picture measured them.
-    let (area, legend) = ((1176.0, 520.0), (413.0, 150.0));
-    let cut = MapRun::pipeline(&cut_map(&[]), true).unwrap();
-    let centred = frame_in(&cut, area, 1.0, (0.0, 0.0), (0.0, 0.0)).unwrap();
-    let lifted = frame_in(&cut, area, 1.0, (0.0, 0.0), legend).unwrap();
-    assert!(lifted.y < centred.y, "{lifted:?} {centred:?}");
-    assert!(lifted.y >= -MAP_PAD);
-    let top = area.1 - f64::from(look::GAP_12) - legend.1;
-    for sec in &cut.data.sections {
-        let (x, _) = cut.data.at(lifted, sec.x, sec.y);
-        let (_, bottom) = cut.data.at(lifted, sec.x, sec.y + sec.h);
-        if f64::from(x) < f64::from(look::GAP_12) + legend.0 {
-            assert!(f64::from(bottom) <= top, "{} under the legend", sec.id);
-        }
+fn the_map_runs_across_the_top_with_its_legend_and_the_rows_under_it() {
+    for (width, height) in [(1512.0, 860.0), (2560.0, 1340.0)] {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<CutTab>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(width), px(height));
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for_within("id:station-seacr", LIMIT).unwrap();
+        let bounds = |q: &str| app.screen().layout(q).unwrap().unwrap().bounds;
+        let (bar, area, legend) = (
+            bounds("id:pipeline-map-bar"),
+            bounds("id:pipeline-map-area"),
+            bounds("id:metro-legend"),
+        );
+        let bottom = |b: Bounds<Points>| b.origin.y.0 + b.size.height.0;
+        assert!(
+            (area.origin.y.0 - bottom(bar)).abs() < 1.5,
+            "{area:?} under {bar:?}"
+        );
+        assert!(
+            (legend.origin.y.0 - bottom(area)).abs() < 1.5,
+            "{legend:?} under {area:?}"
+        );
+        // The map as wide as its area: its right box near the area's edge,
+        // at most 2 points per unit.
+        let s = fit_scale(
+            &crate::quick::guided::reads::metro::CUTANDRUN,
+            (f64::from(area.size.width.0), 1e9),
+        );
+        let (map_w, map_h) = crate::quick::guided::reads::metro::CUTANDRUN.size_at(s);
+        assert!(s <= 2.0 + 1e-9);
+        assert!(
+            map_w <= f64::from(area.size.width.0) + 0.5
+                && (s == 2.0 || map_w > f64::from(area.size.width.0) - 1.0),
+            "{map_w} in {area:?}"
+        );
+        assert!(
+            (f64::from(area.size.height.0) - map_h).abs() < 1.0,
+            "{map_h} {area:?}"
+        );
+        // The rows under the legend.
+        let rows = app
+            .screen()
+            .layout("id:pipeline-map-body >> text:WT_1")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        assert!(
+            rows.origin.y.0 > bottom(legend),
+            "{rows:?} under {legend:?}"
+        );
     }
-    // A pan moves the lifted map as it moves any.
-    let panned = frame_in(&cut, area, 1.0, (5.0, -7.0), legend).unwrap();
-    assert!((panned.x - lifted.x - 5.0).abs() < 1e-9 && (panned.y - lifted.y + 7.0).abs() < 1e-9);
-    // ChIP-seq's map in the tab at 2,560 points: its corner is clear.
-    let chip = MapRun::pipeline(&chip_map(&[]), true).unwrap();
-    let wide = (2300.0, 1000.0);
-    assert_eq!(
-        frame_in(&chip, wide, 1.0, (0.0, 0.0), legend),
-        frame_in(&chip, wide, 1.0, (0.0, 0.0), (0.0, 0.0))
-    );
+}
+
+/// Long rows keep today's room (at most 42% of the tab) and the map fits
+/// what is left: ChIP-seq's map with 12 rows at 1,512 points is drawn by
+/// its height, smaller than its width would allow.
+#[test]
+fn long_rows_keep_their_room_and_the_map_fits_what_is_left() {
+    use crate::quick::guided::reads::metro::CHIPSEQ;
+    let room = (1210.0, 813.0);
+    let rows = 0.42 * room.1;
+    let h = area_height(&CHIPSEQ, room, rows);
+    assert!(h <= room.1 - rows - f64::from(crate::quick::guided::reads::metro::LEGEND_H) + 1e-6);
+    let by_height = fit_scale(&CHIPSEQ, (room.0, h));
+    let by_width = fit_scale(&CHIPSEQ, (room.0, 1e9));
+    assert!(by_height < by_width - 0.05, "{by_height} {by_width}");
+    assert!((CHIPSEQ.size_at(by_height).1 - h).abs() < 1e-6);
+    // Short rows leave the map its width's size.
+    let short = area_height(&CHIPSEQ, room, 60.0);
+    assert!((CHIPSEQ.size_at(by_width).1 - short).abs() < 1e-6);
+    // However long the rows, the area keeps some room.
+    assert!(area_height(&CHIPSEQ, room, room.1) >= AREA_LEAST - 1e-6);
+}
+
+/// The bar kept − + and Fit off the window at 1,512 points with CUT&Tag's
+/// long top line: now the top line and the route give way, at every width.
+#[test]
+fn the_bar_keeps_its_buttons_in_view_at_a_narrow_width() {
+    for (width, height) in [(1512.0, 860.0), (900.0, 700.0), (700.0, 600.0)] {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<CutTab>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(width), px(height));
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for_within("id:pipeline-map-fit", LIMIT).unwrap();
+        let bar = app
+            .screen()
+            .layout("id:pipeline-map-bar")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        for id in [
+            "pipeline-map-zoom-out",
+            "pipeline-map-zoom-in",
+            "pipeline-map-fit",
+        ] {
+            let at = app.screen().layout(&format!("id:{id}")).unwrap().unwrap();
+            assert!(!at.clipped, "{id} cut at {width}");
+            let b = at.bounds;
+            assert!(
+                b.origin.x.0 >= bar.origin.x.0
+                    && b.origin.x.0 + b.size.width.0 <= bar.origin.x.0 + bar.size.width.0 + 0.5
+                    && b.origin.x.0 + b.size.width.0 <= width + 0.5,
+                "{id} at {b:?} out of the bar {bar:?} at {width}"
+            );
+        }
+        assert!(has(&app, "id:pipeline-map-top-line"));
+    }
 }

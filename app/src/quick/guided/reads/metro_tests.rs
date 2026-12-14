@@ -821,3 +821,145 @@ fn the_map_of_a_working_run_is_still() {
     assert!(!looped.load(std::sync::atomic::Ordering::SeqCst));
     assert!(!app.screen().matches("id:metro-dot").unwrap());
 }
+
+// ---- The empty space (Juanjose, 2026-12-13, Q1308–Q1312) -------------------------
+
+/// The page's map fills the column (Q1311): as wide as the room, at most 2
+/// points per unit and 560 points tall; the quick count's line runs across
+/// the column, at most 1,100 points (Q1312).
+#[test]
+fn the_page_map_fills_the_column_at_most_2_points_per_unit_and_560_tall() {
+    for data in [&*RNASEQ, &*ATACSEQ, &*CHIPSEQ, &*CUTANDRUN] {
+        for room in [640.0, 954.0, 1792.0, 3000.0] {
+            let (s, w, h) = data.fit(room);
+            assert!(s <= 2.0 + 1e-9, "{s} at {room}");
+            assert!(h <= 560.0 + 1e-6, "{h} tall at {room}");
+            assert!(w <= room + 1e-6, "{w} wide at {room}");
+            assert!(
+                (w - room).abs() < 0.5 || (h - 560.0).abs() < 0.5 || (s - 2.0).abs() < 1e-9,
+                "neither the room's width, 560 tall nor 2 per unit: {s} {w} {h} at {room}"
+            );
+            assert_eq!(data.size_at(s), (w, h));
+        }
+    }
+    // Packed, the CUT&Tag map fills the 2,560-point window's whole column.
+    let (_, w, _) = CUTANDRUN.fit(1792.0);
+    assert!((w - 1792.0).abs() < 0.5, "{w}");
+    // The quick count's small map: the column's width up to 1,100 points.
+    assert!((QUICK.fit(954.0).1 - 954.0).abs() < 0.5);
+    assert!((QUICK.fit(1792.0).1 - 1100.0).abs() < 0.5);
+    assert!(QUICK.fit(1792.0).0 <= 1.0);
+}
+
+/// Names and box titles grow with the map from one point per unit, to a
+/// third larger at most (16 points at Interface size 14), and the titles'
+/// room above the boxes with them.
+#[test]
+fn names_grow_with_the_map_to_a_third_larger() {
+    assert_eq!(text_scale(0.5), 1.0);
+    assert_eq!(text_scale(1.0), 1.0);
+    assert!((text_scale(1.2) - 1.2).abs() < 1e-12);
+    assert!((text_scale(2.0) - 4.0 / 3.0).abs() < 1e-12);
+    assert!(map_top(2.0) > map_top(1.0));
+    assert!((map_top(1.0) - (10.0 + f64::from(look::small()))).abs() < 1e-9);
+}
+
+/// Every station name is drawn on Sandhill's packed maps (Q1308), on the
+/// page at its narrowest, at 1,512 and at 2,560 points, and in the tab at
+/// both widths (where every station is named), at the size the scale
+/// gives it; Bulk RNA-seq's, as nf-core drew it (Q1309), at 2,560.
+#[test]
+fn every_station_name_is_drawn_at_the_pages_and_the_tabs_widths() {
+    use std::sync::{Arc, Mutex};
+
+    use nsh_core::MountItem;
+    use nsh_core::canvas::CanvasOp;
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+
+    static ARGS: Mutex<Option<(PipelineMap, f64, bool)>> = Mutex::new(None);
+
+    #[component]
+    fn Drawn() -> impl IntoElement {
+        let (map, s, every) = ARGS.lock().unwrap().clone().unwrap();
+        let run = MapRun::pipeline(&map, false).unwrap();
+        let (w, h) = run.data.size_at(s);
+        view().w(px(w as f32)).h(px(h as f32)).child(
+            canvas(move || draw(&run, Frame::at_scale(s), every))
+                .size_full()
+                .test_id("drawn-map"),
+        )
+    }
+
+    let tab =
+        |data: &MapData, width: f64| crate::panes::pipeline_map::fit_scale(data, (width, 1e9));
+    let mut cases: Vec<(&str, PipelineMap, f64, bool)> = Vec::new();
+    for (name, map, data) in [
+        ("ATAC-seq", atac_map(&[]), &*ATACSEQ),
+        ("ChIP-seq", chip_map(&[]), &*CHIPSEQ),
+        ("CUT&Tag", cut_map(&[]), &*CUTANDRUN),
+    ] {
+        for room in [data.narrow_below, 954.0, 1792.0] {
+            cases.push((name, map.clone(), data.fit(room).0, false));
+        }
+        for width in [1210.0, 2048.0] {
+            cases.push((name, map.clone(), tab(data, width), true));
+        }
+    }
+    cases.push(("Bulk RNA-seq", map(&[]), RNASEQ.fit(1792.0).0, false));
+    cases.push(("Bulk RNA-seq", map(&[]), tab(&RNASEQ, 2048.0), true));
+    let mut missing = Vec::new();
+    for (name, map, s, every) in cases {
+        *ARGS.lock().unwrap() = Some((map.clone(), s, every));
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<Drawn>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(3200.0), px(1200.0));
+        let mut app = Headless::start(config).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = seen.clone();
+        app.observe(move |_, batch| {
+            for item in &batch.items {
+                if let MountItem::Canvas { drawing, .. } = item {
+                    let mut size = 0.0;
+                    for op in &drawing.ops {
+                        match op {
+                            CanvasOp::Font(font) => size = font.size.0,
+                            CanvasOp::FillText { text, .. } => {
+                                record.lock().unwrap().push((text.to_string(), size));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        });
+        app.wait_for_within("id:drawn-map", std::time::Duration::from_secs(10))
+            .unwrap();
+        let run = MapRun::pipeline(&map, false).unwrap();
+        // Drawn once its boxes' titles are (always drawn, before the names).
+        let last = run.data.sections.last().unwrap().label.clone();
+        app.wait_until("the map drawn", std::time::Duration::from_secs(10), |_| {
+            seen.lock().unwrap().iter().any(|(t, _)| *t == last)
+        })
+        .unwrap();
+        let size = look::small() * text_scale(s) as f32;
+        let drawn = seen.lock().unwrap().clone();
+        for st in &run.data.stations {
+            let Some(nm) = &st.name else { continue };
+            if !every && run.state(&st.id) == State::NotInRun {
+                continue;
+            }
+            if !drawn
+                .iter()
+                .any(|(t, sz)| *t == nm.text && (sz - size).abs() < 0.01)
+            {
+                missing.push(format!(
+                    "{name} {} at {s:.2}{}",
+                    nm.text,
+                    if every { " (tab)" } else { "" }
+                ));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "names left out: {missing:?}");
+}

@@ -66,6 +66,12 @@ under the MIT licence, whose notice is in notices/nf-core-cutandrun-MIT.txt
 and in both programs' notices. Nothing of nf-core's name, logo or picture
 is drawn.
 
+Since 2026-12-13 (Juanjose, Q1308) those three maps of Sandhill's own put
+three boxes in each row, and tools/metro-map/pack.py, run after
+convert.py, draws each box round its stations from nf-metro's layout and
+draws the lines between boxes again; every station keeps its name and its
+steps. nf-core-rnaseq.json is not packed: it stays as nf-core drew it.
+
 ----------------------------------------------------------------------
 
 MIT License

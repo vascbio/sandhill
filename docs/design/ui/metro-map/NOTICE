@@ -103,6 +103,12 @@ how) and from its maps/ folder:
 - runs/: the states the real runs of phases 3 to 5 sent; the Bulk RNA-seq
   run and the quick count's are made up. The "packed" maps are made in
   build.py from nf-metro's layouts.
+- built/: pictures of the app as built after Juanjose's answers
+  (Q1308–Q1312), taken by the check aid, drawn from
+  crates/daemon/assets/quick/metro/*.json as packed by
+  tools/metro-map/pack.py (Bulk RNA-seq's as above); the states are the
+  check aid's made-up Bulk RNA-seq run and quick count and the real runs'
+  of phases 3 to 5, the popups' rows made by hand to match them.
 
 ----------------------------------------------------------------------
 

@@ -70,6 +70,8 @@ mkdir src && tar -xzf src.tar.gz -C src
     nf-core/atacseq 2.2.0dev $C \
     tools/metro-map/nf-core-atacseq/metro_map.svg \
     tools/metro-map/nf-core-atacseq/metro_map.mmd \
+    > atacseq-unpacked.json
+/usr/bin/python3 -I tools/metro-map/pack.py atacseq-unpacked.json \
     > crates/daemon/assets/quick/metro/nf-core-atacseq.json
 ```
 
@@ -100,6 +102,8 @@ mkdir src && tar -xzf src.tar.gz -C src
     nf-core/chipseq 2.2.0dev $C \
     tools/metro-map/nf-core-chipseq/metro_map.svg \
     tools/metro-map/nf-core-chipseq/metro_map.mmd \
+    > chipseq-unpacked.json
+/usr/bin/python3 -I tools/metro-map/pack.py chipseq-unpacked.json \
     > crates/daemon/assets/quick/metro/nf-core-chipseq.json
 ```
 
@@ -134,6 +138,8 @@ mkdir src && tar -xzf src.tar.gz -C src
     nf-core/cutandrun 3.3.0dev $C \
     tools/metro-map/nf-core-cutandrun/metro_map.svg \
     tools/metro-map/nf-core-cutandrun/metro_map.mmd \
+    > cutandrun-unpacked.json
+/usr/bin/python3 -I tools/metro-map/pack.py cutandrun-unpacked.json \
     > crates/daemon/assets/quick/metro/nf-core-cutandrun.json
 ```
 
@@ -143,3 +149,22 @@ The daemon's table for it is `CUTANDRUN` in
 spike-in only when named). Its tests check every one of the pin's steps
 lands at the station written out for it, and a real run's steps
 (`tests/fixtures/pipeline/nf-core-cutandrun-3.3.0dev-*.txt`).
+
+## Packing Sandhill's own maps (2026-12-13)
+
+nf-metro keeps 50 units round every box's content and as much between boxes,
+and widens the gaps again to fit its curves; none of its settings removes
+that room (measured in `docs/design/metro-map-plan.md`, "The empty space").
+So the three maps of Sandhill's own put three boxes in each row (Juanjose,
+2026-12-13, Q1308) and go through `pack.py` after `convert.py` (the
+commands above): each box drawn round its stations, their names and its
+lines' bends (14 units left and right, 12 above and below, never narrower
+than its title), the boxes 24 units apart in a row and the rows 30 apart,
+a row keeping its lines' height, and the lines between boxes drawn again
+with rounded corners. A line nf-metro routes through a box with no stop of
+its own (ATAC-seq's groups through Alignment quality) keeps its path there.
+Every station keeps its name and steps, so the daemon's tables and a run's
+report don't change. `pack.py` stops, saying why, when a line no longer
+starts and ends at its stations, a station or its name leaves its box, two
+boxes overlap, or a line crosses a box it doesn't pass through. Bulk
+RNA-seq's map stays as nf-core drew it (Q1309) and is not packed.
