@@ -856,6 +856,7 @@ impl Workbench {
                 self.reads_review();
             }
             Fix::TryAgain => self.reads_continue(),
+            Fix::Review => self.reads_review(),
             Fix::PickLeaveOut => self.reads_pick_leave_out(),
             Fix::CancelAsk => self.reads_update(|r| r.leave_out_asked = None),
             Fix::AskCleanup => {

@@ -32,6 +32,7 @@ pub enum Remedy {
     FreeSpace,
     Repair,
     TryAgain,
+    Review,
     /// Download on This Mac and Send, on a server only: single-cell's
     /// transfer (`reference_send`).
     Send,
@@ -49,6 +50,7 @@ impl Remedy {
             Remedy::FreeSpace => "Free Up Space",
             Remedy::Repair => "Check and Repair",
             Remedy::TryAgain => "Try Again",
+            Remedy::Review => "Review Count",
             Remedy::Send => super::reference_send::DOWNLOAD_AND_SEND,
             Remedy::ReferenceFolder => "Change…",
             Remedy::Organism => "Change the Organism…",
@@ -63,6 +65,7 @@ impl Remedy {
             Remedy::FreeSpace => "reads-failure-space",
             Remedy::Repair => "reads-repair",
             Remedy::TryAgain => "reads-try-again",
+            Remedy::Review => "reads-review-again",
             Remedy::Send => "reads-send",
             Remedy::ReferenceFolder => "reads-failure-folder",
             Remedy::Organism => "reads-failure-organism",
@@ -77,6 +80,7 @@ impl Remedy {
             Remedy::FreeSpace => Fix::Space,
             Remedy::Repair => Fix::RepairTools,
             Remedy::TryAgain => Fix::TryAgain,
+            Remedy::Review => Fix::Review,
             Remedy::Send => Fix::Transfer(super::reference_send::TransferAction::Open),
             Remedy::ReferenceFolder => Fix::ReferenceFolder,
             Remedy::Organism => Fix::Organism,
@@ -322,7 +326,11 @@ pub fn run_failure(f: &ReadsFailure, state: &ReadsRunState, device: &Device) -> 
             top: Some(counting_stopped(state)),
             message: Some(curly(&f.message)),
             advice: (!f.advice.is_empty()).then(|| curly(&f.advice)),
-            buttons: Vec::new(),
+            buttons: if wants(ReadsAction::Run) {
+                vec![Remedy::Review]
+            } else {
+                Vec::new()
+            },
             footer: first_sentence(&f.message),
             resume: if wants(ReadsAction::Continue) {
                 Resume::Continue

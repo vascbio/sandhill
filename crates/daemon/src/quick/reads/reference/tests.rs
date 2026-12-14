@@ -8,6 +8,29 @@ use std::thread::JoinHandle;
 pub(in crate::quick::reads) const FIXTURE: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/reads");
 
+#[test]
+fn full_salmon_index_has_one_fasta_and_uses_genome_names_for_decoys() {
+    let folder = tempdir().unwrap();
+    let transcripts = folder.path().join("transcripts.fa");
+    let genome = folder.path().join("genome.fa.gz");
+    let fasta = folder.path().join("combined.fa");
+    let decoys = folder.path().join("decoys.txt");
+    fs::write(&transcripts, b">target\nAACCGG").unwrap();
+    let mut gzip =
+        flate2::write::GzEncoder::new(File::create(&genome).unwrap(), Default::default());
+    gzip.write_all(b">chr1 first contig\nACTG\n>chr2\nTGCA")
+        .unwrap();
+    gzip.finish().unwrap();
+
+    write_decoy_reference(&transcripts, &genome, &fasta, &decoys, &|| Ok(())).unwrap();
+
+    assert_eq!(
+        fs::read(fasta).unwrap(),
+        b">target\nAACCGG\n>chr1 first contig\nACTG\n>chr2\nTGCA"
+    );
+    assert_eq!(fs::read(decoys).unwrap(), b"chr1\nchr2\n");
+}
+
 pub(super) fn serve(
     requests: usize,
     mut send: impl FnMut(usize, &str, &mut TcpStream) + Send + 'static,

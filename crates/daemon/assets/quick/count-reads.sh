@@ -197,8 +197,8 @@ count_sample() {
         args=(--unmatedReads "${first[@]}")
     fi
     local status=0
-    sample_tool "$name" "${lower_priority[@]}" "$salmon" quant --index "$index" --threads "$threads" \
-        --libType A --seqBias --gcBias --no-version-check "${args[@]}" \
+    sample_tool "$name" "${lower_priority[@]}" "$salmon" --no-version-check quant --index "$index" --threads "$threads" \
+        --libType A --seqBias --gcBias "${args[@]}" \
         --output "$temporary/salmon" > "$logs/$name.salmon.log" 2>&1 || status=$?
     if discard_if_left_out "$name" "$temporary"; then return 0; fi
     if (( status != 0 )); then

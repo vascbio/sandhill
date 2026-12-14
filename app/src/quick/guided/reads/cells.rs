@@ -47,6 +47,7 @@ pub(crate) enum Fix {
     SmallerIndex,
     /// Try Again: the same count, picked up again.
     TryAgain,
+    Review,
     /// Leave Out a Sample…: ask in its row (a menu first for several).
     PickLeaveOut,
     /// Cancel a question asked in its row.

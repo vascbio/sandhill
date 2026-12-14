@@ -305,6 +305,7 @@ fn unresolved(work: &Work, check: &ReadsQuickCheck) -> Vec<ReadsFailure> {
 pub(crate) fn launch(executable: &Path, project: &Path, record: &Path) -> Result<Launch> {
     let _lease = try_project_lock(project)?;
     let mut work = work(project)?;
+    check_salmon_version(project, &work)?;
     upgrade_script(project, &mut work)?;
     Ok(Launch {
         kind: TERMINAL_JOB.into(),
@@ -326,6 +327,50 @@ pub(crate) fn launch(executable: &Path, project: &Path, record: &Path) -> Result
         // analysis. Generic Run Again doesn't know about that review.
         job: None,
     })
+}
+
+fn changed_salmon(project: &Path, work: &Work) -> Option<ReadsFailure> {
+    let reference = &work.plan.reference.reference;
+    if reference.index == ReadsIndex::SingleCell {
+        return None;
+    }
+    let pinned = tools::salmon_version();
+    if reference.salmon_version == pinned {
+        return None;
+    }
+    let (advice, actions) = if work
+        .samples
+        .iter()
+        .any(|sample| complete(project, &sample.name))
+    {
+        (
+            "Start a new count to use this version and keep the counts already made.",
+            &[][..],
+        )
+    } else {
+        (
+            "Choose Review Count to set up the tools and rebuild the index.",
+            &[ReadsAction::Run][..],
+        )
+    };
+    Some(failure::issue(
+        ReadsFailureKind::Other,
+        None,
+        None,
+        format!(
+            "This count was set up for Salmon {}. Sandhill now uses Salmon {pinned}.",
+            reference.salmon_version
+        ),
+        advice,
+        actions,
+    ))
+}
+
+fn check_salmon_version(project: &Path, work: &Work) -> Result<()> {
+    if let Some(issue) = changed_salmon(project, work) {
+        return Err(failure::Reported(issue).into());
+    }
+    Ok(())
 }
 
 pub(crate) fn leave_out_failed(project: &Path, name: &str) -> Result<()> {
@@ -637,6 +682,7 @@ fn run_worker(project: &Path, record: &Path, work: &Work) -> Result<()> {
             .map(str::to_owned)
     });
     event(project, "begin", "", terminal.as_deref().unwrap_or(""))?;
+    check_salmon_version(project, work)?;
     let approved_tools = &work.plan.tools;
     let reference = &work.plan.reference;
     let single_cell = reference.reference.index == ReadsIndex::SingleCell;
@@ -1923,6 +1969,20 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
         progress.message = issue.message.clone();
         progress.failures.push(issue);
     }
+    let changed_salmon = if !running && progress.stage != ReadsStage::Done {
+        work.as_ref().and_then(|work| changed_salmon(project, work))
+    } else {
+        None
+    };
+    let needs_new_review = changed_salmon.is_some();
+    if let Some(issue) = changed_salmon {
+        progress.stage = ReadsStage::Failed;
+        if progress.quick.stage == ReadsCheckStage::Paused {
+            progress.quick.stage = ReadsCheckStage::Waiting;
+        }
+        progress.message = issue.message.clone();
+        progress.failures.insert(0, issue);
+    }
     let duration = terminal.and_then(|job| {
         job.exit
             .as_ref()
@@ -1998,6 +2058,7 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
         rows.iter().map(|row| row.name.clone()).collect()
     };
     let can_continue = !running
+        && !needs_new_review
         && work.is_some()
         && progress.stage != ReadsStage::Done
         && (progress.quick.stage != ReadsCheckStage::Paused || progress.quick.problems.is_empty());

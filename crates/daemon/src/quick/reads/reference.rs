@@ -483,7 +483,9 @@ fn build_cost(reference: &ReadsReferenceUsed) -> (u64, u64) {
         (ReadsOrganism::Human, ReadsIndex::Small) => (4_700_000_000, 11),
         (ReadsOrganism::Mouse, ReadsIndex::Small) => (3_000_000_000, 8),
         (ReadsOrganism::Other, ReadsIndex::Small) => (5_000_000_000, 20),
-        (_, ReadsIndex::Full) => (22_000_000_000, 186),
+        // The full build also stages the uncompressed transcripts and genome
+        // together for Salmon's single FASTA argument.
+        (_, ReadsIndex::Full) => (26_000_000_000, 186),
         (_, ReadsIndex::SingleCell)
             if matches!(&reference.origin,
                 ReadsReferenceOrigin::Ensembl { species, .. } if species == "danio_rerio") =>
@@ -1346,38 +1348,6 @@ fn build_index(
     } else {
         Command::new(salmon)
     };
-    command
-        .args(["index", "--no-version-check", "--threads"])
-        .arg(threads.to_string())
-        .arg("--index")
-        .arg(&index)
-        .arg("--transcripts")
-        .arg(&transcript);
-    if gencode {
-        command.arg("--gencode");
-    }
-    if reference.reference.index == ReadsIndex::Full
-        && let Some(genome) = inputs.genome
-    {
-        let decoys = build.join("decoys.txt");
-        let mut out = File::create(&decoys)?;
-        let mut input = annotation::text(&genome)?;
-        let mut line = Vec::new();
-        while input.read_until(b'\n', &mut line)? != 0 {
-            if let Some(header) = line.strip_prefix(b">") {
-                check()?;
-                let id = header
-                    .split(u8::is_ascii_whitespace)
-                    .next()
-                    .context("The genome FASTA has an empty name.")?;
-                ensure!(!id.is_empty(), "The genome FASTA has an empty name.");
-                out.write_all(id)?;
-                out.write_all(b"\n")?;
-            }
-            line.clear();
-        }
-        command.arg(&genome).arg("--decoys").arg(&decoys);
-    }
     println!(
         "Building {} {} ({}) with {} threads.",
         reference.reference.origin.provider(),
@@ -1385,6 +1355,30 @@ fn build_index(
         reference.reference.index.name(),
         threads
     );
+    command.args(["--no-version-check", "index"]);
+    let combined = if reference.reference.index == ReadsIndex::Full {
+        let genome = inputs
+            .genome
+            .as_deref()
+            .context("A full index needs a genome FASTA.")?;
+        let fasta = build.join("transcripts-and-decoys.fa");
+        let decoys = build.join("decoys.txt");
+        write_decoy_reference(&transcript, genome, &fasta, &decoys, check)?;
+        command.arg("--decoys").arg(decoys);
+        Some(fasta)
+    } else {
+        None
+    };
+    command
+        .arg("--threads")
+        .arg(threads.to_string())
+        .arg("--index")
+        .arg(&index)
+        .arg("--transcripts")
+        .arg(combined.as_ref().unwrap_or(&transcript));
+    if gencode {
+        command.arg("--gencode");
+    }
     let log = build.join("salmon-index.log");
     let redirect = File::create(&log)?;
     let status = command
@@ -1429,9 +1423,62 @@ fn build_index(
         return Err(failure::Reported(issue)).context("Salmon couldn't build the reference index.");
     }
     fs::remove_file(log)?;
+    if let Some(combined) = combined {
+        fs::remove_file(combined)?;
+    }
     if !gencode {
         fs::remove_file(transcript)?;
     }
+    Ok(())
+}
+
+/// Salmon 1.x takes one FASTA. Put the transcript targets first, then the
+/// genomic decoys, and list each decoy's name as the genome is copied.
+fn write_decoy_reference(
+    transcripts: &Path,
+    genome: &Path,
+    fasta: &Path,
+    decoys: &Path,
+    check: &dyn Fn() -> Result<()>,
+) -> Result<()> {
+    let mut fasta = io::BufWriter::new(File::create(fasta)?);
+    let mut transcript = annotation::text(transcripts)?;
+    loop {
+        check()?;
+        let bytes = transcript.fill_buf()?;
+        if bytes.is_empty() {
+            break;
+        }
+        fasta.write_all(bytes)?;
+        let read = bytes.len();
+        transcript.consume(read);
+    }
+    // The transcript FASTA may end without a newline.
+    fasta.write_all(b"\n")?;
+    let mut names = io::BufWriter::new(File::create(decoys)?);
+    let mut genome = annotation::text(genome)?;
+    let mut line = Vec::new();
+    let mut copied = 0;
+    while genome.read_until(b'\n', &mut line)? != 0 {
+        if let Some(header) = line.strip_prefix(b">") {
+            let id = header
+                .split(u8::is_ascii_whitespace)
+                .next()
+                .unwrap_or_default();
+            ensure!(!id.is_empty(), "The genome FASTA has an empty name.");
+            names.write_all(id)?;
+            names.write_all(b"\n")?;
+        }
+        fasta.write_all(&line)?;
+        copied += line.len();
+        if copied >= 128 * 1024 {
+            check()?;
+            copied = 0;
+        }
+        line.clear();
+    }
+    fasta.flush()?;
+    names.flush()?;
     Ok(())
 }
 

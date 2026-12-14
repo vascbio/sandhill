@@ -126,6 +126,13 @@ where an older plan differs, this wins.
   Sandhill left them. The read-counting tools are owned by Sandhill in
   its separate `sandhill-rnaseq` environment. The review asks before
   installing the tools or downloading a reference.
+- Bulk RNA-seq's quick count (Juanjose, 2026-12-14) pins Salmon
+  1.12.1 on This Mac and servers. A full index passes one FASTA
+  containing the transcripts and genome decoys. If an older count
+  stopped before any sample finished, Review Count asks to replace the
+  tools and build an index for the pinned version from the reference
+  files already on that device. A count that has finished a sample
+  keeps its results. The full nf-core pipeline supplies its own Salmon.
 - The full pipeline's storage (Juanjose, 2026-11-27,
   [the nf-core plan](../design/fastq-nfcore-plan.md)): on servers only,
   with Apptainer, Singularity or Docker already there; Sandhill installs

@@ -307,15 +307,9 @@ impl Probe<'_> {
             Command::new(self.salmon)
         };
         command
-            .args(["quant", "--index"])
+            .args(["--no-version-check", "quant", "--index"])
             .arg(self.index)
-            .args([
-                "--libType",
-                "A",
-                "--skipQuant",
-                "--no-version-check",
-                "--threads",
-            ])
+            .args(["--libType", "A", "--skipQuant", "--threads"])
             .arg(self.threads.to_string())
             .arg("--output")
             .arg(&out)

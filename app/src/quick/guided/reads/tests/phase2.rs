@@ -499,6 +499,28 @@ fn Failures() -> impl IntoElement {
 }
 
 #[test]
+fn changed_salmon_offers_review_count() {
+    use super::super::failures::{Remedy, Resume, run_failure};
+
+    let f = failure(
+        ReadsFailureKind::Other,
+        None,
+        "This count was set up for Salmon 2.12.0. Sandhill now uses Salmon 1.12.1.",
+        "Choose Review Count to set up the tools and rebuild the index.",
+        &[ReadsAction::Run],
+    );
+    let state = failed_state(ReadsStage::Failed, 0, f.clone());
+    let device = Device {
+        label: "This Mac",
+        mac: true,
+    };
+    let failed = run_failure(&f, &state, &device);
+    assert_eq!(failed.buttons, [Remedy::Review]);
+    assert_eq!(failed.buttons[0].label(), "Review Count");
+    assert_eq!(failed.resume, Resume::None);
+}
+
+#[test]
 fn each_failure_says_what_happened_and_one_way_forward() {
     let mut app = headless::<Failures>(16000.0);
     app.wait_for_within("id:mem >> text:Count the reads", LIMIT)

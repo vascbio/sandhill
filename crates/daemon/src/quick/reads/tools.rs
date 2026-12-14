@@ -1231,3 +1231,65 @@ pub(in crate::quick) fn removal_lease(prefix: &Path) -> Result<File> {
     spec.lease(environment, false, false)
         .context("A reads job is using these tools.")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn quick_count_pins_salmon_one_on_mac_and_linux() {
+        for platform in ["osx-arm64", "linux-64"] {
+            assert_eq!(
+                builds(&RNASEQ_PINS.platforms[platform])["salmon"].0,
+                "1.12.1"
+            );
+        }
+    }
+
+    #[test]
+    fn quick_count_offers_repair_for_salmon_two() {
+        let folder = crate::quick::test_common::tempdir().unwrap();
+        let environment = folder.path().canonicalize().unwrap();
+        let prefix = RNASEQ.prefix(&environment);
+        let metadata = prefix.join("conda-meta");
+        fs::create_dir_all(&metadata).unwrap();
+        fs::write(RNASEQ.managed(&environment), RNASEQ.name).unwrap();
+        for (_, _, program) in RNASEQ.requested {
+            let path = prefix.join(program);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "").unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let Some(pins) = RNASEQ.pins() else {
+            return;
+        };
+        let expected = builds(pins);
+        for (name, (version, build)) in &expected {
+            fs::write(
+                metadata.join(format!("{name}-{version}-{build}.json")),
+                "{}",
+            )
+            .unwrap();
+        }
+        assert_eq!(RNASEQ.plan(&environment).state, ReadsToolsState::Ready);
+        let (version, build) = &expected["salmon"];
+        fs::rename(
+            metadata.join(format!("salmon-{version}-{build}.json")),
+            metadata.join("salmon-2.12.0-fixture_0.json"),
+        )
+        .unwrap();
+        assert_eq!(
+            RNASEQ.plan(&environment).state,
+            ReadsToolsState::NeedsRepair
+        );
+        assert_eq!(
+            RNASEQ.differences(&prefix, pins),
+            vec![ReadsToolDifference {
+                name: "salmon".into(),
+                expected: Some(format!("{version}={build}")),
+                installed: Some("2.12.0=fixture_0".into()),
+            }]
+        );
+    }
+}
