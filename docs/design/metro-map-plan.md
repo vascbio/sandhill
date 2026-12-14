@@ -2562,7 +2562,8 @@ Different from the drawings:
   others) the page shows "The map needs a wider window to be read here."
   At 640 its scale is 0.68 and "Correlation" met "bigWig tracks", so one
   was left out; at 720 (0.75) every name fits. Before, at 640 the old map
-  was at 0.50 and left names out too.
+  was at 0.50 and left names out too. Juanjose kept the 720-point line
+  (2026-12-13, Q1331, answer A) rather than 640 with a name left out.
 - **The window's default layout** (the right column open) leaves the page
   a column of about 732 points at 1,512: CUT&RUN's map is drawn there at
   0.77 with every name, just above its 720. The pictures were taken with
