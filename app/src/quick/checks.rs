@@ -9,6 +9,9 @@
 //!   changed genes runs again 1m 12s in, or while the quick count counts
 //!   sample 5 of 8, to picture the running indicators (nothing runs;
 //!   Juanjose, 2026-12-07, Q925–Q927);
+//! - `quick guided-send downloading|sending|ready`: the same analysis's
+//!   Count the reads with Download on This Mac and Send under way, made up
+//!   (nothing downloads; 2026-12-14, the Stop Download button's width);
 //! - `quick guided-pipeline running|stopped|failed|continued|unplaced|nomap`: the
 //!   same analysis while the full pipeline runs (nf-core/rnaseq on
 //!   lab-server), with its metro map as the drawings `run`, `failed` and
@@ -245,6 +248,36 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         }
         "guided-counting" => {
             let (quick, reads) = wb.in_window(guided_counting_session);
+            wb.guide.reads.set(reads);
+            wb.quick.set(Some(quick));
+            Ok(String::new())
+        }
+        "guided-send" => {
+            use crate::quick::guided::reads::reference_send::Transfer;
+            let (quick, mut reads) = wb.in_window(guided_counting_session);
+            reads.reference_transfer = Some(match rest.trim() {
+                "sending" => Transfer::Sending {
+                    received: 297_000_000,
+                    bytes: 849_000_000,
+                    stopping: false,
+                },
+                "ready" => Transfer::Ready,
+                _ => Transfer::Downloading {
+                    job: Some(Box::new(crate::welcome::install_job::Job {
+                        id: "made-up".into(),
+                        log: None,
+                        title: "Download on This Mac and Send".into(),
+                        output: "GRCh38.primary_assembly.genome.fa.gz: 297 MB of 849 MB downloaded\n"
+                            .into(),
+                        finished: None,
+                        details: false,
+                        change: None,
+                        failure: None,
+                        developer_tools: None,
+                    })),
+                    stopping: false,
+                },
+            });
             wb.guide.reads.set(reads);
             wb.quick.set(Some(quick));
             Ok(String::new())

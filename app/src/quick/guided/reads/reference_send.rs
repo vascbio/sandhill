@@ -222,7 +222,12 @@ pub(super) fn transfer_view(
         let act = act.clone();
         small_button(label, kind, enabled, move || act(action))
     };
+    // Each line and button at its own width from the left, as the Guide's
+    // steps place theirs: a button alone under a line (Stop Download, Stop
+    // Sending, the Continue button) was stretched across the column
+    // (Juanjose, 2026-12-14).
     let body = column()
+        .items_start()
         .test_id("reads-reference-transfer")
         .child(bold(DOWNLOAD_AND_SEND));
     match transfer {
@@ -680,6 +685,102 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The panel drawn without a window, in a column as wide as Juanjose's.
+    mod drawn {
+        use std::rc::Rc;
+        use std::sync::Mutex;
+        use std::time::Duration;
+
+        use nsh_core::prelude::*;
+        use nsh_testing::Headless;
+
+        use super::super::{Card, Transfer, TransferAction, transfer_view};
+        use crate::look;
+        use crate::welcome::install_job::Job;
+
+        static CASE: Mutex<Option<fn() -> Transfer>> = Mutex::new(None);
+        static SERIAL: Mutex<()> = Mutex::new(());
+
+        #[component]
+        fn Panel() -> impl IntoElement {
+            let make = CASE.lock().unwrap().take().expect("a case");
+            let act: Rc<dyn Fn(TransferAction)> = Rc::new(|_| {});
+            let card = Card {
+                resume: "Continue Counting",
+                server: "lab-server",
+            };
+            view()
+                .size_full()
+                .test_id("panel")
+                .child(transfer_view(&make(), &card, &act))
+        }
+
+        fn downloading() -> Transfer {
+            Transfer::Downloading {
+                job: Some(Box::new(Job {
+                    id: "job".into(),
+                    log: None,
+                    title: "Download on This Mac and Send".into(),
+                    output: "GRCh38.primary_assembly.genome.fa.gz: 297 MB of 849 MB downloaded\n"
+                        .into(),
+                    finished: None,
+                    details: false,
+                    change: None,
+                    failure: None,
+                    developer_tools: None,
+                })),
+                stopping: false,
+            }
+        }
+
+        fn sending() -> Transfer {
+            Transfer::Sending {
+                received: 297_000_000,
+                bytes: 849_000_000,
+                stopping: false,
+            }
+        }
+
+        /// Juanjose, 2026-12-14: Stop Download stretched across the whole
+        /// column. Each button alone under a line is as wide as its label
+        /// and its padding, at the panel's left edge.
+        #[test]
+        fn a_button_alone_in_the_panel_is_as_wide_as_its_label() {
+            for (make, label) in [
+                (downloading as fn() -> Transfer, "Stop Download"),
+                (sending, "Stop Sending"),
+                (|| Transfer::Ready, "Continue Counting"),
+            ] {
+                let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+                *CASE.lock().unwrap() = Some(make);
+                let mut config =
+                    nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Panel>());
+                config.environment.os = nsh_core::platform::Os::MacOs;
+                config.viewport = nsh_core::geometry::size(px(1400.0), px(400.0));
+                let mut app = Headless::start(config).unwrap();
+                app.wait_for_within(&format!("text:{label}"), Duration::from_secs(10))
+                    .unwrap();
+                let at = |q: &str| app.screen().layout(q).unwrap().unwrap().bounds;
+                let button = at(&format!("role:button[{label}]"));
+                let words = at(&format!("text:{label}"));
+                let panel = at("id:reads-reference-transfer");
+                let most = words.size.width.0 + 2.0 * look::GAP_8 + 2.0;
+                assert!(
+                    button.size.width.0 <= most + 0.5,
+                    "{label} is {} wide for words {} wide",
+                    button.size.width.0,
+                    words.size.width.0
+                );
+                assert!(
+                    (button.origin.x.0 - panel.origin.x.0).abs() < 0.5,
+                    "{label} starts at {} in a panel at {}",
+                    button.origin.x.0,
+                    panel.origin.x.0
+                );
+            }
+        }
+    }
 
     fn alive(pid: u32) -> bool {
         std::process::Command::new("/bin/kill")

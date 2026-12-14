@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Count the reads：Stop Download 不再撑满整栏</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code, li code { overflow-wrap: anywhere; }
+  .wide { --gx-grid-min: 640px; }
+  .wide figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Bulk RNA-seq 向导 · Count the reads · 修好了</span>
+    <h1>Stop Download 不再撑满整栏</h1>
+    <p class="gx-lede">按你 12-14 的截图修好了：“Download on This Mac and Send” 下载时，“Stop Download” 按钮横跨整栏。现在它和向导里别的按钮一样，按文字的宽度，靠左放在进度那一行下面。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">没下载任何东西</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>原因和改法</h2>
+  <ul>
+    <li><b>原因：</b>这一块的各行放在一个竖排的容器里，这个容器默认把每个子元素拉到和自己一样宽。一个单独放的按钮（不在一排按钮里）就被拉满了整栏。</li>
+    <li><b>改法：</b>只改这个容器：让它的子元素都从左边开始、按自己的宽度放（<code>items_start</code>）。按钮本身没动，还是 Sandhill 的按钮。文字行照样在栏宽处换行。</li>
+    <li><b>同一块里别的状态：</b>一起查了。单独放的按钮有四个，都被同样拉满过，这次一起好了：Stop Download（下载中）、Stop Sending（发送中）、完成时的 Continue Counting / Continue Finding Peaks，还有空间不够时的 “Choose Another Folder…”。检查中、失败、停止时的按钮本来就放在一排里，没有拉满。</li>
+    <li><b>图像向导的 Stop Download</b>（<code>images/view/find.rs</code>）：它本来就放在一排按钮里，按文字宽度，没有这个问题（看了代码，没拍图）。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录，没连实验室服务器。</li>
+    <li>下载是编的：给检查工具加了一个命令 <code>quick guided-send downloading|sending|ready</code>，把一个编出来的“下载到 297 MB / 849 MB”的状态放进检查工具已有的那个编出来的人肺成纤维细胞分析里，什么都不下载。屏幕锁着，图是 app 自己画的窗口。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 下载中：修改前</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/before-light.jpg" alt="修改前，浅色"><figcaption>修改前 · 浅色：Stop Download 横跨整栏</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/before-dark.jpg" alt="修改前，深色"><figcaption>修改前 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. 下载中：修改后</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/after-light.jpg" alt="修改后，浅色"><figcaption>修改后 · 浅色：按文字宽度，靠左</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/after-dark.jpg" alt="修改后，深色"><figcaption>修改后 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. 同一块的别的状态（修改后）</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/after-sending.jpg" alt="发送中"><figcaption>发送中：Stop Sending</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/after-ready.jpg" alt="完成"><figcaption>完成：Continue Counting（编出来的分析里设备是 This Mac，所以句子说 This Mac）</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>测试</h2>
+  <p id="tests" class="meta"><b>结果：</b>全部通过。<code>app/</code> 里 <code>cargo fmt --check</code>、<code>cargo clippy --all-targets -D warnings</code> 干净；这一块的测试 2 个通过。新加的测试不开窗口，在 1,400 点宽的栏里画出下载中、发送中、完成三种状态，量单独那个按钮：宽度不超过它的文字加两边的留白和边框，而且从这一块的左边开始。去掉这次的改动，测试就失败（“Stop Download is 1400 wide for words 93 wide”）。</p>
+</gx-page>
+</body>
+</html>
