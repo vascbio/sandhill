@@ -66,6 +66,10 @@ pub(crate) struct MapData {
     /// The drawn part, worked out once (`MapData::crop`).
     #[serde(skip)]
     pub drawn: OnceLock<(f64, f64, f64, f64)>,
+    /// Spread across the room at full size rather than drawn smaller: the
+    /// quick count's small map, whose line runs across the column (Q1312).
+    #[serde(skip)]
+    pub spread: bool,
 }
 
 fn two() -> f64 {
@@ -159,8 +163,8 @@ pub(crate) static CUTANDRUN: LazyLock<MapData> = LazyLock::new(|| {
 
 /// The quick count's small map of Sandhill's own (Q1096): the reads,
 /// fastp, Salmon, tximport, MultiQC and the report, on one line, placed
-/// by hand in points across 1,100 points (Q1312), drawn smaller in a
-/// narrower column.
+/// by hand in points across 1,100 points (Q1312) and spread across a
+/// narrower column at full size.
 pub(crate) static QUICK: LazyLock<MapData> = LazyLock::new(|| {
     let y = 32.0;
     let (first, last) = (34.0, 1050.0);
@@ -220,9 +224,9 @@ pub(crate) static QUICK: LazyLock<MapData> = LazyLock::new(|| {
         stations,
         stretches,
         max_scale: 1.0,
-        // Its smallest is about half its size, as before (Q1312).
-        narrow_below: 600.0,
+        narrow_below: 360.0,
         drawn: OnceLock::new(),
+        spread: true,
     }
 });
 
@@ -414,12 +418,35 @@ impl MapData {
     /// room, at most `max_scale` points per unit and `TALLEST` points tall.
     /// The scale, the map's width and height.
     pub(crate) fn fit(&self, room: f64) -> (f64, f64, f64) {
+        let (frame, w, h) = self.page_frame(room);
+        (frame.s, w, h)
+    }
+
+    /// The page's frame for `room` points across, and the map's width and
+    /// height: `fit`'s scale, or for a map spread across the room (the quick
+    /// count's) its own size with only its places across following the room.
+    pub(crate) fn page_frame(&self, room: f64) -> (Frame, f64, f64) {
         let (u, _) = self.extent();
-        let s = ((room - 2.0 * PAD) / u)
+        let across = (room - 2.0 * PAD) / u;
+        if self.spread {
+            let (s, sx) = (self.max_scale, across.min(self.max_scale));
+            let (_, h) = self.size_at(s);
+            return (
+                Frame {
+                    s,
+                    sx,
+                    x: 0.0,
+                    y: 0.0,
+                },
+                u * sx + 2.0 * PAD,
+                h,
+            );
+        }
+        let s = across
             .min(self.max_scale)
             .min(self.scale_for_height(TALLEST));
         let (w, h) = self.size_at(s);
-        (s, w, h)
+        (Frame::at_scale(s), w, h)
     }
 
     /// The scale at which the map, its margins in, is `height` points
@@ -445,7 +472,7 @@ impl MapData {
     pub(crate) fn at(&self, frame: Frame, x: f64, y: f64) -> (f32, f32) {
         let (x0, y0, ..) = self.crop();
         (
-            ((x - x0) * frame.s + PAD + frame.x) as f32,
+            ((x - x0) * frame.sx + PAD + frame.x) as f32,
             ((y - y0) * frame.s + map_top(frame.s) + frame.y) as f32,
         )
     }
@@ -454,7 +481,7 @@ impl MapData {
     pub(crate) fn unit_at(&self, frame: Frame, x: f64, y: f64) -> (f64, f64) {
         let (x0, y0, ..) = self.crop();
         (
-            (x - frame.x - PAD) / frame.s + x0,
+            (x - frame.x - PAD) / frame.sx + x0,
             (y - frame.y - map_top(frame.s)) / frame.s + y0,
         )
     }
@@ -477,13 +504,21 @@ impl MapData {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Frame {
     pub s: f64,
+    /// Points per map unit across: `s`, but for a map spread across the
+    /// room (`MapData::spread`), where only its places follow the room.
+    pub sx: f64,
     pub x: f64,
     pub y: f64,
 }
 
 impl Frame {
     pub(crate) fn at_scale(s: f64) -> Self {
-        Frame { s, x: 0.0, y: 0.0 }
+        Frame {
+            s,
+            sx: s,
+            x: 0.0,
+            y: 0.0,
+        }
     }
 }
 
@@ -544,7 +579,7 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
         let (x, y) = data.at(frame, sec.x, sec.y);
         let rect = bounds(
             point(px(x), px(y)),
-            size(px((sec.w * s) as f32), px((sec.h * s) as f32)),
+            size(px((sec.w * frame.sx) as f32), px((sec.h * s) as f32)),
         );
         let dash: &[Points] = if used { &[] } else { DASH };
         paint = paint
@@ -574,7 +609,7 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
     let (ox, oy) = data.at(frame, 0.0, 0.0);
     paint = paint
         .save()
-        .transform([s as f32, 0.0, 0.0, s as f32, ox, oy])
+        .transform([frame.sx as f32, 0.0, 0.0, s as f32, ox, oy])
         .line_cap(LineCap::Round)
         .line_join(LineJoin::Round);
     let stops: Vec<&PipelineStation> = run
@@ -1048,8 +1083,7 @@ pub(crate) fn section(run: MapRun, acts: Option<MapActs>) -> View {
                     .children(open.as_ref().map(open_button)),
             );
         }
-        let (s, w, h) = run.data.fit(width);
-        let frame = Frame::at_scale(s);
+        let (frame, w, h) = run.data.page_frame(width);
         let drawn = run.clone();
         let label = spoken(&run);
         let map_box = view()

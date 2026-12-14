@@ -845,10 +845,20 @@ fn the_page_map_fills_the_column_at_most_2_points_per_unit_and_560_tall() {
     // Packed, the CUT&Tag map fills the 2,560-point window's whole column.
     let (_, w, _) = CUTANDRUN.fit(1792.0);
     assert!((w - 1792.0).abs() < 0.5, "{w}");
-    // The quick count's small map: the column's width up to 1,100 points.
-    assert!((QUICK.fit(954.0).1 - 954.0).abs() < 0.5);
-    assert!((QUICK.fit(1792.0).1 - 1100.0).abs() < 0.5);
-    assert!(QUICK.fit(1792.0).0 <= 1.0);
+    // The quick count's small map: the column's width up to 1,100 points,
+    // its stations and names at full size wherever it is drawn (Q1312).
+    for (room, wide) in [
+        (360.0, 360.0),
+        (732.0, 732.0),
+        (954.0, 954.0),
+        (1792.0, 1100.0),
+    ] {
+        let (frame, w, h) = QUICK.page_frame(room);
+        assert!((w - wide).abs() < 0.5, "{w} at {room}");
+        assert_eq!(frame.s, 1.0);
+        assert!(frame.sx <= 1.0 && (frame.sx * 1084.0 + 16.0 - w).abs() < 1.0);
+        assert_eq!(h, QUICK.size_at(1.0).1);
+    }
 }
 
 /// Names and box titles grow with the map from one point per unit, to a

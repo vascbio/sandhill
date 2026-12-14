@@ -660,7 +660,10 @@ differs, this wins.
   (Done, Running, Waiting, Reused or Failed when there are any, Not in
   this run) and "nf-core/rnaseq 3.28.0 · STAR and Salmon". Under 640
   points of room it is one line, "The map needs a wider window to be
-  read here."; a step with no place on the map is named in a muted line
+  read here." (under 720 for the CUT&RUN and CUT&Tag map, where
+  "Correlation" and "bigWig tracks" would meet and one be left out, so
+  every name stays readable: 2026-12-13, with Q1308; the quick count's
+  small map under 360); a step with no place on the map is named in a muted line
   under it. It shows from Nextflow's first step, stays under a stop's or
   failure's lines, and is not on the finished page, which has a "Show
   the Map" line instead. The pointer over a station gives its name and

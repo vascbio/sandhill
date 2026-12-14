@@ -2545,8 +2545,9 @@ As drawn and answered, in the converter and the app:
   points tall (`fit`, the height found by halving as the titles' room grows
   with the names); names and box titles are `look::small()` times
   `text_scale`, from 1 at one point per unit to 4/3. The quick count's
-  small map is laid out across 1,100 points at one point per unit and drawn
-  smaller in a narrower column.
+  small map is laid out across 1,100 points at one point per unit and, in
+  a narrower column, spread across it at full size (`MapData::spread`: only
+  its places across follow the room, the frame's `sx`), as drawn.
 - **The tab** (`pipeline_map.rs`): the map's area is as tall as the map at
   Fit (at most 2 points per unit, or the room left by the rows and the
   legend line when that is tighter, never under 120 points), its corner the
@@ -2562,19 +2563,18 @@ Different from the drawings:
   At 640 its scale is 0.68 and "Correlation" met "bigWig tracks", so one
   was left out; at 720 (0.75) every name fits. Before, at 640 the old map
   was at 0.50 and left names out too.
-- **The quick count's small map** is drawn smaller in a column under 1,100
-  points (its stations at 0.86 in the 1,512-point window's 954) rather than
-  spaced wider at full size; under 600 points of room it gives the narrow
-  window's line (360 before), so it is never under about half its size, as
-  before. At 0.86 its FASTQ page is too small for its word, which is left
-  out (the HTML page keeps it).
+- **The window's default layout** (the right column open) leaves the page
+  a column of about 732 points at 1,512: CUT&RUN's map is drawn there at
+  0.77 with every name, just above its 720. The pictures were taken with
+  the right column shut, as in phases 1 to 5, and one with it open.
 
 Checks:
 - New app tests: the page's fill rule for every map at 640, 954, 1,792 and
   3,000 points of room; the quick count's width; the names' size; every
   station name drawn on the three packed maps on the page at their
   narrowest, at 1,512 and 2,560 and in the tab at both widths (and Bulk
-  RNA-seq's at 2,560), read from what the map draws; the tab's map at the
+  RNA-seq's at 2,560), read from what the map draws; the quick count's map
+  spread at full size at 360, 732, 954 and 1,792 points; the tab's map at the
   top with its legend and the rows under it at both widths; long rows
   keeping their room with the map fitted to what is left; − + and Fit
   inside the bar at 1,512, 900 and 700 points; zoom about a point. The

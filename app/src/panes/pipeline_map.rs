@@ -159,8 +159,10 @@ pub(crate) fn frame_in(
     if w <= 2.0 * MAP_PAD || h <= MAP_PAD + map_top(1.0) {
         return None;
     }
+    let s = fit_scale(run.data, (w, h)) * zoom;
     Some(Frame {
-        s: fit_scale(run.data, (w, h)) * zoom,
+        s,
+        sx: s,
         x: pan.0,
         y: pan.1,
     })
