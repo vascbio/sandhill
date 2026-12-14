@@ -178,9 +178,10 @@ where an older plan differs, this wins.
   36 GB, because each uses one processor and 17.8 GB (Juanjose,
   2026-12-13, Q1281; the same plan, phase 4): ENCODE's run took 2 h 45
   min where it took 2 h 56 min, with every peak file the same bytes and
-  the same Read quality. ChIP-seq's
-  HOMER keeps nf-core's ask until a run of its has been measured. The
-  review's time for ATAC-seq is set from these runs: on 14 cores, 950
+  the same Read quality. ChIP-seq uses the same HOMER request for its
+  sample and consensus annotations (Juanjose, 2026-12-14). In ENCODE's
+  CTCF run, all five annotations used one processor and at most 17.5 GB.
+  The review's time for ATAC-seq is set from these runs: on 14 cores, 950
   seconds for each GB of compressed reads, at least an hour, more cores
   than 30 promising nothing more, and 40 minutes for BWA's index, which
   measured 38 and 39 (ChIP-seq's review uses the same 40 minutes; an

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Compares two finished Bulk ATAC-seq analyses' peaks, file by file:
+# Compares two finished Bulk ATAC-seq or sharp-peak ChIP-seq analyses' peaks,
+# file by file:
 #   bash tools/perf/same_peaks.sh <analysis A> <analysis B>
 # Every peak file nf-core wrote (each sample's and each group's narrow
 # peaks and summits, the merged regions, which samples have each, and
@@ -16,6 +17,7 @@ A="$1"; B="$2"
 sums() {
   cd "$1"
   find results/pipeline/bwa -type f \( -name '*.narrowPeak' -o -name '*_summits.bed' -o -name 'consensus_peaks.*.bed' \
+    -o -name '*.consensus_peaks.bed' \
     -o -name '*.saf' -o -name '*.boolean.txt' -o -name '*.featureCounts.tsv' \) | sort | while read -r f; do
     printf '%s  %s  %s\n' "$(grep -v '^# Program' "$f" | sha256sum | cut -d' ' -f1)" "$(wc -l < "$f")" "$f"
   done

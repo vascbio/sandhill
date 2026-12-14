@@ -1191,6 +1191,41 @@ settled decision (`docs/decisions/editor-and-kernels.md`):
   the gate run's. HOMER's own tables differ from that analysis in 23 to
   51 rows of each (of 62,117 to 145,309), inside the 22 to 80 that any
   two runs differ by; the peaks in them are the same.
+- **ChIP-seq's HOMER (2026-12-14).** ENCODE's human CTCF from the
+  ChIP-seq Guide's phase 1: two replicates and two input controls each
+  for GM12878 and K562. The Guide ran the pinned nf-core/chipseq on
+  30 processors on the data disk, with the copied BWA index resealed
+  and the container images ready.
+
+  Each baseline annotation asked for 6 processors and 36 GiB and ran
+  with `-cpu 6`. All five used 99.9% of one processor. ChIP-seq now
+  shares `files::HOMER_ASK` with ATAC-seq. Each annotation asks for 1
+  processor and 24 GiB and runs with `-cpu 1`. A retry uses nf-core's
+  memory rule of 36 GiB times the attempt number. The pinned CUT&RUN
+  pipeline has no HOMER annotation step.
+
+  | Annotation | Peak memory before → after (GB) | Time before → after (min) | One processor used before → after (%) |
+  |---|---:|---:|---:|
+  | GM12878 replicate 1 | 16.8 → 16.7 | 9.7 → 10.1 | 99.9 → 100.1 |
+  | GM12878 replicate 2 | 17.3 → 16.7 | 9.4 → 9.5 | 99.9 → 99.8 |
+  | K562 replicate 1 | 17.4 → 17.4 | 9.3 → 9.7 | 99.9 → 100.0 |
+  | K562 replicate 2 | 17.5 → 17.4 | 9.5 → 9.5 | 99.9 → 99.9 |
+  | CTCF consensus | 17.5 → 17.5 | 9.4 → 9.3 | 99.9 → 99.9 |
+
+  Nextflow's report went from **47 min 54 s to 44 min 11 s** (3 min
+  43 s shorter). All 236 tasks in each run completed on their first
+  attempt. The traces (`tools/perf/pipeline_trace.py`) show up to four
+  HOMER annotations running together, up from three. The last alignment
+  also finished 1.5 minutes earlier in the second run, before HOMER ran.
+
+  **The same peaks.** The four samples' peaks and summits, the 58,610
+  consensus regions and Sandhill's regions were identical by checksum
+  (`tools/perf/same_peaks.sh` covered 15 files, of which 13 matched).
+  The other two were the featureCounts and Sandhill count tables. The
+  tables listed samples in a different order, and every count matched
+  after lining up the columns by sample name. HOMER's tables had the
+  same peaks, with 7 to 20 annotation rows differing per table.
+
 - **The review's time estimate.** ATAC-seq's was a first guess: half an
   hour for each GB of compressed reads on 14 cores, and an hour and a
   half for BWA's index. From the measured runs it is 950 seconds for
@@ -1225,9 +1260,9 @@ settled decision (`docs/decisions/editor-and-kernels.md`):
   the check aid's `copy`, which puts the selection on the Mac's own
   clipboard: 81 characters of the airway table replaced whatever was on
   it. The new `selected` command exists so that this isn't needed again.
-- Only ENCODE's ATAC-seq was run on the server. ChIP-seq's HOMER keeps
-  nf-core's ask, and its review and CUT&RUN's still scale with the cores
-  past what was measured.
+- Phase 4's server runs covered ENCODE's ATAC-seq and human CTCF
+  ChIP-seq. The ChIP-seq and CUT&RUN review estimates still scale with
+  the cores past what was measured.
 - The server's test folder was deleted by its path and the test daemon
   stopped by its id; Juanjose's Sandhill there was only read.
 
