@@ -92,11 +92,6 @@ impl Workbench {
             .guide
             .images
             .with_untracked(|g| g.imaging.as_ref().map(|i| i.revision) != Some(imaging.revision));
-        // The AI pane's new conversation starts with the field table as
-        // its @ chip, never an image (question 478).
-        if let Some(table) = &imaging.table {
-            crate::agents::quick::add_explore_files(self, vec![table.file.clone()]);
-        }
         self.images_update(|g| {
             if changed || g.draft.is_none() {
                 g.draft = Some(draft);

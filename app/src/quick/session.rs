@@ -813,7 +813,7 @@ impl Workbench {
                         sentence,
                         ..
                     }) => {
-                        combined = Some((table.name.clone(), table.file.clone(), sentence));
+                        combined = Some((table.name.clone(), sentence));
                         loaded.push((table, None));
                     }
                     Ok(_) => problems.push("The combined counts table didn't come back.".into()),
@@ -827,12 +827,11 @@ impl Workbench {
             {
                 return;
             }
-            let sentence = if let Some((name, file, sentence)) = combined {
+            let sentence = if let Some((name, sentence)) = combined {
                 wb.update_quick(|quick| {
                     quick.shown = Some(name);
                     quick.made = true;
                 });
-                crate::agents::quick::add_explore_files(&wb, vec![file]);
                 sentence
             } else {
                 None
@@ -858,9 +857,8 @@ impl Workbench {
         // files are missing) left no table in the session to show.
         let all = matches!(mode, TableLoad::All);
         let read_nothing = all && new_names.is_empty() && !problems.is_empty();
-        // The session's tables start the new conversation as @ chips.
-        if all {
-            crate::agents::quick::seed_explore_files(self);
+        if !loaded.is_empty() {
+            crate::agents::quick::add_explore_tables(self, loaded.iter().map(|(table, _)| table));
         }
         let mut shown = None;
         self.update_quick(|quick| {
@@ -1652,7 +1650,7 @@ impl Workbench {
                         tables,
                     })
                     .await
-                    .map(|files| (files, None))
+                    .map(|_| None)
             } else {
                 daemon
                     .call::<QuickArchiveOpened>(Call::QuickOpenArchives {
@@ -1662,30 +1660,25 @@ impl Workbench {
                         combine,
                     })
                     .await
-                    .map(|opened| (opened.files, opened.combine))
+                    .map(|opened| opened.combine)
             };
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
             let mut session = None;
-            let mut added_files = None;
             wb.update_quick(|quick| {
                 quick.busy = None;
                 match added {
-                    Ok((files, counts)) => {
+                    Ok(counts) => {
                         quick.sheet_wanted = sample_sheet;
                         if counts.is_some() {
                             quick.pending_counts = counts;
                         }
                         session = quick.loaded_in.clone();
-                        added_files = Some(files);
                     }
                     Err(err) => quick.error = Some(format!("Could not add the tables: {err:#}")),
                 }
             });
-            if let Some(files) = added_files {
-                crate::agents::quick::add_explore_files(&wb, files);
-            }
             if let Some(session) = session {
                 wb.quick_load(session, TableLoad::New);
             }
