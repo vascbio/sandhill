@@ -335,6 +335,7 @@ fn bind_run_key(wb: &Workbench) {
 fn cell_list(wb: &Workbench) -> impl IntoElement {
     bind_run_key(wb);
     let nb = wb.notebook.get_untracked().expect("a notebook is open");
+    crate::editor::language::notebook_shown(wb, nb.path.clone());
     let language = nb.language.clone().unwrap_or_else(|| "r".into());
     let find = wb.find.clone();
     let bar_wb = wb.clone();

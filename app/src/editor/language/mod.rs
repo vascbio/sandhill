@@ -11,7 +11,11 @@ pub mod items;
 pub mod signature;
 pub mod transport;
 
-use crate::notebook::CellKind;
+use std::collections::HashSet;
+
+use nsh_core::prelude::spawn;
+
+use crate::notebook::{CellKind, Notebook};
 use crate::workbench::{Session, Workbench};
 pub use completion::{Language, Source};
 
@@ -48,42 +52,62 @@ fn sessions(wb: &Workbench, language: &str) -> (Option<String>, Option<String>) 
 /// a script's one editor (whose kernel would be the Console's: until the
 /// editor follows it, Ark has no session to serve an R script).
 pub fn cell_source(wb: &Workbench, id: &str) -> Option<Source> {
-    let project = wb.project_path()?;
     let nb = wb.notebook.get_untracked()?;
     let index = nb.cells.iter().position(|c| c.id == id)?;
-    let main = nb.language.clone().unwrap_or_else(|| "r".into());
-    let lang_of = |i: usize| nb.cell_language(i).unwrap_or(&main).to_string();
+    source_at(wb, &nb, index, notebook_language(&nb, index)?)
+}
+
+fn notebook_language(nb: &Notebook, index: usize) -> Option<&'static str> {
+    code_language(
+        nb.cell_language(index)
+            .or(nb.language.as_deref())
+            .unwrap_or("r"),
+    )
+}
+
+fn source_at(wb: &Workbench, nb: &Notebook, index: usize, language: &str) -> Option<Source> {
     // The cells of this cell's language ({python} chunks in an R document
     // are a document of their own).
-    let language = code_language(&lang_of(index))?.to_string();
-    let mut cell = None;
-    let cells: Vec<(usize, String)> = nb
+    let project = wb.project_path()?;
+    let cells = nb
         .cells
         .iter()
         .enumerate()
-        .filter(|(i, c)| {
-            c.kind == CellKind::Code && code_language(&lang_of(*i)) == Some(language.as_str())
-        })
-        .map(|(i, c)| {
-            if c.id == id {
-                cell = Some(i);
-            }
-            (i, wb.source_text(&c.id).unwrap_or_else(|| c.source.clone()))
-        })
+        .filter(|(i, c)| c.kind == CellKind::Code && notebook_language(nb, *i) == Some(language))
+        .map(|(i, c)| (i, wb.source_text(&c.id).unwrap_or_else(|| c.source.clone())))
         .collect();
-    let (lsp_session, kernel_session) = sessions(wb, &language);
-    let revision = wb.language.diagnostics.revision(&nb.path, &language);
+    let (lsp_session, kernel_session) = sessions(wb, language);
+    let revision = wb.language.diagnostics.revision(&nb.path, language);
     Some(Source {
         project,
         path: nb.path.clone(),
-        language,
+        language: language.into(),
         script: nb.single_editor(),
         cells,
-        cell: cell?,
+        cell: index,
         lsp_session,
         kernel_session,
         revision,
     })
+}
+
+/// Send one document per language when the notebook's editors first show.
+pub(crate) fn notebook_shown(wb: &Workbench, path: String) {
+    let wb = wb.clone();
+    spawn(async move {
+        let Some(nb) = wb.notebook.get_untracked().filter(|nb| nb.path == path) else {
+            return;
+        };
+        let mut shown = HashSet::new();
+        for index in 0..nb.cells.len() {
+            if let Some(language) = notebook_language(&nb, index)
+                && shown.insert(language)
+                && let Some(source) = source_at(&wb, &nb, index, language)
+            {
+                wb.language.diagnostics.edited(&wb, source, true);
+            }
+        }
+    });
 }
 
 /// Cell (or script) `id`'s text changed: its document goes to the

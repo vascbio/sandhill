@@ -577,13 +577,6 @@ pub fn complete(
     let lang = wb.language.clone();
     let (hover_wb, hover_source) = (wb.clone(), source.clone());
     let end_lang = lang.clone();
-    // The language server learns of the text once the editor shows.
-    let (sync_wb, sync_source) = (wb.clone(), source.clone());
-    spawn(async move {
-        if let Some(source) = untracked(|| sync_source()) {
-            sync_wb.language.diagnostics.edited(&sync_wb, source, true);
-        }
-    });
     // Its problems, as squiggles.
     let (marks, mark_source) = (lang.diagnostics.clone(), source.clone());
     let key = move || untracked(|| mark_source()).map(|s| (s.path, s.cell));

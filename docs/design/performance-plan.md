@@ -1103,11 +1103,24 @@ settled decision (`docs/decisions/editor-and-kernels.md`):
   at 137 ms where it was 312, the folder's list answered at 228 ms where
   it was 462, and every first request answered at 315 ms (297 to 376)
   where it was 548 (446 to 560). With the 44-cell notebook reopening,
-  403 ms where it was 629: its 44 language-server calls go one after
-  another, 2.5 ms each. The window itself comes on screen a little
-  later: 350 ms where it was 331 (the medians of 24 launches each
+  403 ms where it was 629. At the time, it made 44 consecutive calls to
+  start the language server, 2.5 ms each. The window itself came on screen
+  a little later, at 350 ms where it was 331 (the medians of 24 launches each
   without the tap, 304 to 373 in all), drawing with its first answers
   already there.
+- **Opening a notebook (2026-12-14).** The editor now sends one document
+  per language, with the code cells in their original order. The same
+  human airway notebook (GEO GSE52778, 44 code cells) reopened seven times
+  per release build with `tools/perf/project_open.py`, using a fresh test
+  home and daemon for each launch after warming each binary once. With
+  the Python language server unavailable, each opening went from 44
+  start requests to one. The median from the first language request to
+  its last answer fell from 31.0 to 1.4 ms. The median for all first
+  project requests was 352 ms (276 to 363) before and 350 ms (283 to
+  371) after. Other startup requests often finished later than the
+  notebook's language request. A test with a stand-in server checks the
+  single document, diagnostic marks in all 44 cells, and a completion
+  request from a cell.
 - **Each figure drawn once: tried, not built, asked (Q1283; Juanjose's
   answer on 2026-12-13: no).** A Guide
   figure is built twice, for the Console and for its file. Built once
