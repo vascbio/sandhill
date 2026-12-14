@@ -320,6 +320,14 @@ like PR and CI.
   figures, as built (Q1334, 2026-12-14). Drawings, proof pictures and
   pages in
   `docs/design/ui/ai-guide/`.
+- `docs/design/guide-calm-plan.md`: a calmer Bulk RNA-seq Guide page
+  after Juanjose's "向导页面看起来有点乱" (2026-12-13): 19 things that
+  make it look busy, each with its place in the code, and two options
+  (A: each fact said once, fewer boxes, the explanation and passed checks
+  folded; B: also a figure's buttons only under the pointer), with room
+  for the AI entries of `docs/design/ai-guide-plan.md` (built); design only,
+  written on 2026-12-14, waiting for his answers (Q1335–Q1340), not built.
+  Drawings and the page in `docs/design/ui/guide-calm/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

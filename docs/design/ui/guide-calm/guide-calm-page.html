@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Bulk RNA-seq 向导页面：哪里乱，怎么更简洁</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code, li code, td code { overflow-wrap: anywhere; }
+  .pics { --gx-grid-min: 300px; }
+  .pics.wide { --gx-grid-min: 520px; }
+  .pics figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 8px; }
+  .gx-frame img { border-radius: 6px; }
+  ol.issues > li { margin-bottom: 8px; }
+  .tag { font-size: 12px; color: var(--gx-muted); }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">Bulk RNA-seq 向导 · 更简洁</span>
+    <h1>Bulk RNA-seq 向导页面：哪里乱，怎么更简洁</h1>
+    <p class="gx-lede">回答你的问题“bulk rna seq 向导页面看起来有点乱，能否看起来更简洁”。我在测试 app 里用真的人类数据把每一步都跑了一遍，浅色、深色，1,512 和 2,560 两种宽度都拍了。乱主要来自四件事：同一句话说好几遍、框太多、按钮散、间距都一样。下面先列出 19 处，再给两个方案的真实大小的图（每个结果、检查和按钮都还在），最后 6 个问题请你选。这一步只设计，什么都没做。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>19</b> 处让页面显乱</span>
+      <span class="gx-chip"><b>2</b> 个方案</span>
+      <span class="gx-chip"><b>6</b> 个问题</span>
+      <span class="gx-chip">只设计，没改代码</span>
+    </div>
+  </header>
+
+  <h2>怎么看的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和自己的后台程序，在这台 Mac 上，R 4.6.2。没碰 <code>~/.sandhill</code>、装好的 Sandhill 和真实剪贴板，也没登录。</li>
+    <li>数据是人的：GEO 的 GSE52778（气道平滑肌细胞，8 个样本，未处理和地塞米松，4 个细胞系），从计数表开始。每一步都跑了：Your samples（加了基因名）、Quality check、Find changed genes（988 个基因变了：534 个升高，454 个降低）、Pathways（166 个条目）、Report。</li>
+    <li>为了看到警告，用同一份计数另做了一个分析，把 GSM1275863 标成 untreated，Quality check 就给出真实的警告：“GSM1275863 is more like the dexamethasone samples than the other untreated samples.”</li>
+    <li>“跑着”的页面（快速计数、完整流程和它的地铁图、一步重新跑）用的是检查工具自带的假的人类数据状态，因为真的在服务器上跑要几个小时。</li>
+    <li>屏幕没有锁，截图是按窗口号拍的测试 app 自己的窗口，在主显示器上。</li>
+    <li>七仙女正在 <code>ghostex/ai-a</code> 上做的 Ask AI 和建议卡片（<code>docs/design/ai-guide-plan.md</code> 的 “As built”）还没合进来。新图里把它们画在了将来的位置，所以简洁后的页面给它们留好了地方。</li>
+  </ul>
+
+  <h2>现在哪里乱（19 处）</h2>
+  <p>每一处都写了代码在哪里。<code>view.rs</code> 指 <code>app/src/quick/guided/view.rs</code>。</p>
+
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img src="page/now-quality-warn-light.jpg" alt="现在：Quality check 有一个警告"><figcaption>现在 · Quality check（有一个警告）：警告被截成一行 “…is more like the dexame…”（17），格子写 “1 Warnings”（5），底下却是绿色的 “Ready to continue”（6），四张图下各一个居中的 Options…（11、15）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/now-changed-light.jpg" alt="现在：Find changed genes"><figcaption>现在 · Find changed genes：右栏第一句又是 Your samples 那句分组的话（2）；三个带框的数字格子（7）；两行各一个 “Open Table”（12）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/now-changed-2560-dark.jpg" alt="现在：2560 宽，深色"><figcaption>现在 · 2,560 宽，深色：热图左右是黑色的条（8），四周灰边框里的白图很亮。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/now-samples-light.jpg" alt="现在：Your samples"><figcaption>现在 · Your samples：分组说了四遍（1）；每个值一个胶囊，共 16 个；右边三张分开的卡片（9）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/now-run-light.jpg" alt="现在：完整流程在跑"><figcaption>现在 · 完整流程在跑（假数据）：进度在左栏、进度条上面、底栏各说一遍（4）；样本表里夹着第二个表头 “The study”（10）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/now-design-light.jpg" alt="现在：Experiment design 跳过"><figcaption>现在 · Experiment design：“Skipped: started from a count table” 说了三遍（3）。</figcaption></figure></div>
+  </div>
+
+  <section class="p">
+    <h3>一、同一句话说好几遍</h3>
+    <ol class="issues">
+      <li><b>Your samples 的分组说了四遍</b>：顶上 “8 samples”、左栏 “8 samples · 2 conditions”、勾那一行 “2 groups: untreated (4), dexamethasone (4). untreated is the reference…”、下面粗体 “8 samples · 2 conditions (untreated 4, dexamethasone 4)”。<span class="tag"><code>app/src/quick/guided/mod.rs:461</code>，<code>view.rs:827</code></span></li>
+      <li><b>同一句分组的话又出现在 Find changed genes 右栏第一行</b>：这一步把 Your samples 的检查抄成了自己的。<span class="tag"><code>app/src/quick/guided/run.rs:799</code></span></li>
+      <li><b>Experiment design 的 “Skipped: started from a count table” 说了三遍</b>：左栏、页面、底栏。<span class="tag"><code>app/src/quick/guided/design/mod.rs:123</code></span></li>
+      <li><b>跑着的页面把进度说三遍</b>：左栏、进度条上面、底栏；一步重新跑时，时间在左栏和底栏各说一遍。<span class="tag"><code>view.rs:3967</code>，<code>view.rs:3324</code></span></li>
+      <li><b>Quality check 的警告数说三遍</b>：左栏 “No warnings”、绿色的 “0 Warnings” 格子、通过的检查；“8 Libraries” 又重复顶上的 8 个样本；有一个警告时格子写 “1 Warnings”。<span class="tag"><code>view.rs:1904–1909</code></span></li>
+      <li><b>有警告的步骤，底栏还是绿色的 “Ready to continue”</b>：左栏和右栏是黄色警告，底下却是绿的。<span class="tag"><code>view.rs:3267</code></span></li>
+    </ol>
+    <h3>二、框太多</h3>
+    <ol class="issues" start="7">
+      <li><b>数字格子既有边又有底色</b>（1 点的边、chrome 底色、<code>look::RADIUS</code>）。look.md（2026-11-26）说一组东西只用一种样子：<code>look::group()</code>，细线边、12 点圆角、没有底色。<span class="tag"><code>view.rs:476–496</code></span></li>
+      <li><b>每张图都在一个有细线边、面板底色的框里</b>。不是 4:3 的图（热图 1600×2500、Pathways 的条形图 2800×1400）两边露出底色：浅色是灰条，深色是黑条。深色下白图在灰边里很刺眼。<span class="tag"><code>app/src/guide/figures.rs:354–366</code>，<code>view.rs:602</code></span></li>
+      <li><b>Your samples 有四个框、十六个胶囊</b>：表格一个框，右边三张分开的卡片（Sample sheet、Gene symbols、View assignments），每个值一个带箭头的胶囊。<span class="tag"><code>app/src/quick/samples_view.rs:264–270, 954–990</code></span></li>
+      <li><b>跑着的页面里样本表中间夹了第二个表头</b>（“The study · State”），看起来像一张表半路换了列。</li>
+    </ol>
+    <h3>三、按钮散</h3>
+    <ol class="issues" start="11">
+      <li><b>每张图下面：名字和 Options… 居中</b>。加上 ai-a 的 Ask AI 星号以后，Quality check 的图下面会有 4 个 Options… 加 4 个星号，标题行还有一个 Ask AI。<span class="tag"><code>view.rs:554–596</code></span></li>
+      <li><b>每张表一行、各一个 “Open Table”</b>：Find changed genes 两个，Pathways 两个。<span class="tag"><code>view.rs:528</code>，<code>view.rs:2180–2230</code>，<code>view.rs:2418</code></span></li>
+      <li><b>Report 先用一句话说了三个文件名，后面四个按钮又说一遍</b>。<span class="tag"><code>view.rs:2429–2530</code></span>（小，这次不改）</li>
+    </ol>
+    <h3>四、字和间距</h3>
+    <ol class="issues" start="14">
+      <li><b>一步里所有间距都是 6 点</b>（<code>look::GAP_6</code>）：标题和下一行、数字和图、图和表都一样，东西分不出组，读起来像一长串。</li>
+      <li><b>图的名字居中</b>，可是文字、数字、表格都从左边开始（2026-12-08 定的 Q1039：文字和表格左边对齐）。</li>
+      <li><b>做完的步骤每次都先显示说明</b>（1,512 宽时两行）：第一次有用，之后每次都把结果往下推。<span class="tag"><code>view.rs:184</code></span></li>
+      <li><b>警告是页面上最重要的一句，却被截成一行加 “…”</b>，整句只在悬停提示里。<span class="tag"><code>view.rs:390–437</code>（<code>number_of_lines(1)</code>）</span></li>
+      <li><b>“What to look at” 的句子小写开头</b>（“in the PCA, samples of one group…”），在 Quality check 和 Pathways 里。<span class="tag"><code>view.rs:284, 296, 300</code></span></li>
+      <li><b>2,560 宽时 Your samples 和 Report 挤在左边三分之一</b>。这是按阅读宽度（Q1039）来的，是对的，但分开的框让空的地方显得更空。这次不加宽。</li>
+    </ol>
+    <p class="meta"><b>和已定规则对比：</b>违反 look.md 一组一种样子的是 7 和 9；违反 Q1039 左对齐的是 15。右栏 30%（Q919）、图的宽度（Q920）、不动的“正在跑”标记（Q1292–Q1296）、地铁图（Q1308–Q1312）都对，这次不动。</p>
+  </section>
+
+  <h2>方案 A（推荐）：都还在，只是每件事说一次、框少了、能收起的收起</h2>
+  <p>每个结果、检查和按钮都还在。做法：同一句话只说一次；数字不要框；图放在白底上、去掉边框，名字靠左、按钮靠右；表格放在一行；做完的步骤把说明收在 “About this step” 下面；通过的检查收成一行 “2 checks passed”，警告永远打开、整句显示；间距分三档（2、12、16 点）。下面的图都是真实大小，图是这次 GSE52778 真跑出来的。</p>
+  <div class="gx-grid pics wide">
+    <div class="gx-card"><figure class="gx-figure"><img src="page/a-quality-light.png" alt="方案 A：Quality check，浅色"><figcaption>A · Quality check，没有代理。对照上面的“现在”：没有格子，说明收起，图没有边框，名字靠左、Options… 靠右，通过的检查收成一行。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/a-quality-warn-dark.png" alt="方案 A：有警告和代理，深色"><figcaption>A · 有警告、有代理，深色：警告在最前面，整句，在一个淡黄的行里，后面是它的 Ask AI；底栏写 “1 warning · you can still continue”。标题行和每张图都有 ai-a 的 Ask AI。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/a-changed-light.png" alt="方案 A：Find changed genes，浅色"><figcaption>A · Find changed genes：三个数字不加框，用火山图的颜色；热图在白底上，没有灰条；两张表是一行里的两个按钮；右栏不再重复分组那句话。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/a-changed-card-dark.png" alt="方案 A：有建议卡片，深色"><figcaption>A · 有 ai-a 的建议卡片，深色：卡片在结果上面，左栏这一步多一行 “1 suggestion”。结果往下移，别的不变。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/a-changed-2560-dark.png" alt="方案 A：2560 宽，深色"><figcaption>A · 2,560 宽，深色：图的宽度和右栏 30% 都按已定的（Q920、Q919）；深色下图是白底圆角，没有黑条。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/a-samples-light.png" alt="方案 A：Your samples，浅色"><figcaption>A · Your samples：分组只说一行；值是普通文字加一个小箭头（菜单一样）；三张卡片合成一组。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/a-samples-2560-dark.png" alt="方案 A：Your samples 2560 宽，深色"><figcaption>A · Your samples，2,560 宽，深色：表格和它旁边那一组靠左放在一起，和文字一样。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/a-run-light.png" alt="方案 A：完整流程在跑，浅色"><figcaption>A · 完整流程在跑（假数据，人类）：进度只在进度条上面说一次；底栏只留时间、Show Log 和 Stop；“The study” 自己一张小表。地铁图是现在做好的那个，没动。</figcaption></figure></div>
+  </div>
+  <p class="meta"><b>深色和浅色都有：</b>每张图都有另一种颜色的版本，在同一个文件夹里（<code>a-quality-dark.png</code>、<code>a-changed-dark.png</code> 等）。</p>
+
+  <h2>方案 B：比 A 再安静一点</h2>
+  <p>和 A 一样，再加两条：图下面只显示名字，Options… 和 Ask AI 只在鼠标移到那张图上（或键盘选中它）时出现，位置先留好，所以不会跳；三个数字写进结果那一句话里，不单独一行。缺点：新用户可能找不到 Options… 和 Ask AI；Find changed genes 上最先要看的就是这三个数字。所以推荐 A。</p>
+  <div class="gx-grid pics wide">
+    <div class="gx-card"><figure class="gx-figure"><img src="page/b-quality-light.png" alt="方案 B：Quality check，浅色"><figcaption>B · Quality check：只有 PCA（鼠标在它上面）显示 Options… 和 Ask AI，别的图只有名字。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="page/b-changed-dark.png" alt="方案 B：Find changed genes，深色"><figcaption>B · Find changed genes，深色：数字在那一句里，图下只有名字。</figcaption></figure></div>
+  </div>
+
+  <h2>不变的</h2>
+  <ul>
+    <li>左栏的位置和宽度、右栏 30% 从标题开始（Q919）、图两张一行最大 560 点（Q920）、阅读宽度（Q1039）、不动的“正在跑”标记（Q1292–Q1296）、地铁图（Q1308–Q1312）、底栏的按钮（Change…、Run Again、Continue）、顶上那一行和文件按钮。</li>
+    <li>2026-12-07 你否掉的四种放法一个都没再画：步骤和注释还在向导里，左栏不缩成数字。</li>
+    <li>每张图下的 Options…（Q864）：A 一直显示；B 只在鼠标移上去时显示，这会改那条决定，所以放在 Q1335 里问。</li>
+  </ul>
+
+  <h2>要多久</h2>
+  <table>
+    <thead><tr><th>改什么</th><th>多大</th><th>会变的测试</th></tr></thead>
+    <tbody>
+      <tr><td>分组只说一次（Your samples）</td><td>小</td><td><code>guided/mod.rs</code> 的单元测试、单细胞 Python 的测试</td></tr>
+      <tr><td>Find changed genes 不再抄 Your samples 的检查</td><td>小</td><td>没找到按字检查的测试</td></tr>
+      <tr><td>Experiment design、跑着的页面只说一次</td><td>小</td><td><code>design/tests.rs</code>、<code>tests/guided.rs</code>、<code>tests/fastq_start.rs</code>、<code>reads/metro_stations_tests.rs</code></td></tr>
+      <tr><td>Quality check 去掉格子；有警告时底栏说警告</td><td>小</td><td>没有警告的步骤还是 “Ready to continue”，读它的测试只在有警告时改</td></tr>
+      <tr><td>数字不加框；图白底、深色不加边；名字靠左；表格一行</td><td>小</td><td>读 “Open Table” 的三个测试；<code>tests/figure_options.rs</code> 的按钮名不变</td></tr>
+      <tr><td>Your samples 的值和合成一组（Explore a Table 共用这些卡片，也会一起变）</td><td>中</td><td>样本表的界面测试</td></tr>
+      <tr><td>“About this step” 收起；通过的检查收起；警告整句</td><td>中</td><td><code>notes_column_tests.rs</code>、<code>tests/guided_python_steps.rs</code>、<code>tests/guided_python_pbmc3k.rs</code></td></tr>
+      <tr><td>间距三档；“What to look at” 大写开头</td><td>小</td><td>没有</td></tr>
+      <tr><td>方案 B：按钮只在鼠标移上去时出现</td><td>中</td><td><code>tests/figure_options.rs</code>（要先移上去再按）</td></tr>
+    </tbody>
+  </table>
+  <p class="meta"><b>合起来：</b>方案 A 连测试大约两天；方案 B 再加半天。每一部分能单独做、单独查，可以从 Your samples 开始。小：一小时以内；中：大约半天。</p>
+  <p class="meta"><b>会影响哪些向导：</b><code>view.rs</code> 画的步骤页面也给 Bulk ATAC-seq、ChIP-seq / CUT&amp;RUN / CUT&amp;Tag 和单细胞（R 和 Python）用；<code>app/src/guide/figures.rs</code> 画所有向导的缩略图。RT-qPCR、Western blot 和免疫荧光有自己的页面，不受影响。见 Q1340。</p>
+  <p class="meta"><b>写在哪里：</b>计划 <code>docs/design/guide-calm-plan.md</code>（英文）；图由 <code>docs/design/ui/guide-calm/build.py</code> 生成。</p>
+
+  <h2>请你选</h2>
+
+  <gx-wide><div class="gx-options" style="--gx-option-min:430px">
+    <section data-question="Q1335" data-choice="方案 A"><span class="gx-ribbon">推荐</span><h3>方案 A</h3><div class="gx-frame"><img src="page/a-changed-light.png" alt="方案 A"></div></section>
+    <section data-question="Q1335" data-choice="方案 B"><h3>方案 B</h3><div class="gx-frame"><img src="page/b-changed-light.png" alt="方案 B"></div></section>
+    <section data-question="Q1335" data-choice="保持现在的页面"><h3>现在</h3><div class="gx-frame"><img src="page/now-changed-light.jpg" alt="现在的页面"></div></section>
+  </div></gx-wide>
+  <gx-question tag="Q1335" title="用哪个页面？">
+    <p>A：都显示，每件事说一次，框少了。B：在 A 的基础上，图下的按钮只在鼠标移上去时出现，数字写进句子里。</p>
+    <gx-choice value="方案 A" recommended>方案 A<small>都看得见，安静了很多，新用户也找得到按钮。</small></gx-choice>
+    <gx-choice value="方案 B">方案 B<small>更安静，但 Options… 和 Ask AI 要移上去才看到；这会改 Q864。</small></gx-choice>
+    <gx-choice value="保持现在的页面">保持现在的页面</gx-choice>
+  </gx-question>
+
+  <gx-wide><div class="gx-options" style="--gx-option-min:430px">
+    <section data-question="Q1336" data-choice="做完后收在 About this step 下面"><span class="gx-ribbon">推荐</span><h3>收起</h3><div class="gx-frame"><img src="page/a-quality-light.png" alt="说明收起"></div></section>
+    <section data-question="Q1336" data-choice="一直显示"><h3>一直显示（现在）</h3><div class="gx-frame"><img src="page/now-quality-light.jpg" alt="说明一直显示"></div></section>
+  </div></gx-wide>
+  <gx-question tag="Q1336" title="做完的步骤，说明怎么放？">
+    <p>没跑之前说明照样打开；跑完以后收在标题下的 “About this step” 里，按一下就打开。说明还在中间栏，Q1039 的规则不变。</p>
+    <gx-choice value="做完后收在 About this step 下面" recommended>做完后收在 “About this step” 下面<small>结果往上移，第一次看时它是打开的。</small></gx-choice>
+    <gx-choice value="一直显示">一直显示，和现在一样</gx-choice>
+  </gx-question>
+
+  <gx-wide><div class="gx-options" style="--gx-option-min:430px">
+    <section data-question="Q1337" data-choice="收成一行，警告永远打开、整句显示"><span class="gx-ribbon">推荐</span><h3>收成一行</h3><div class="gx-frame"><img src="page/a-quality-warn-light.png" alt="通过的检查收成一行"></div></section>
+    <section data-question="Q1337" data-choice="全部列出"><h3>全部列出（现在）</h3><div class="gx-frame"><img src="page/now-quality-warn-light.jpg" alt="全部列出"></div></section>
+  </div></gx-wide>
+  <gx-question tag="Q1337" title="通过的检查怎么显示？">
+    <p>两种都把警告整句写出来（现在是截成一行）。区别只在通过的那些。</p>
+    <gx-choice value="收成一行，警告永远打开、整句显示" recommended>收成一行 “2 checks passed”，按一下展开；警告永远打开、整句<small>右栏先看到的是要注意的。</small></gx-choice>
+    <gx-choice value="全部列出">全部列出，和现在一样（警告也整句）</gx-choice>
+  </gx-question>
+
+  <gx-wide><div class="gx-options" style="--gx-option-min:430px">
+    <section data-question="Q1338" data-choice="不加框的数字，Quality check 去掉格子"><span class="gx-ribbon">推荐</span><h3>不加框</h3><div class="gx-frame"><img src="page/a-changed-dark.png" alt="不加框的数字"></div></section>
+    <section data-question="Q1338" data-choice="保留格子"><h3>格子（现在）</h3><div class="gx-frame"><img src="page/now-changed-dark.jpg" alt="带框的格子"></div></section>
+  </div></gx-wide>
+  <gx-question tag="Q1338" title="Find changed genes 和 Pathways 的数字怎么放？">
+    <gx-choice value="不加框的数字，Quality check 去掉格子" recommended>不加框，用向导的颜色；Quality check 去掉 “Warnings / Libraries” 两个格子<small>和 look.md 一组一种样子一致；警告数已经在左栏和右栏。</small></gx-choice>
+    <gx-choice value="保留格子">保留格子，和现在一样</gx-choice>
+  </gx-question>
+
+  <gx-wide><div class="gx-options" style="--gx-option-min:430px">
+    <section data-question="Q1339" data-choice="普通文字加小箭头，三张卡片合成一组"><span class="gx-ribbon">推荐</span><h3>合成一组</h3><div class="gx-frame"><img src="page/a-samples-light.png" alt="合成一组"></div></section>
+    <section data-question="Q1339" data-choice="和现在一样"><h3>现在</h3><div class="gx-frame"><img src="page/now-samples-light.jpg" alt="现在的 Your samples"></div></section>
+  </div></gx-wide>
+  <gx-question tag="Q1339" title="Your samples 怎么放？">
+    <p>Explore a Table 也用这三张卡片，会跟着一起变。</p>
+    <gx-choice value="普通文字加小箭头，三张卡片合成一组" recommended>值用普通文字加一个小箭头，三张卡片合成一组<small>按法一样，少了 16 个胶囊和 3 个框。</small></gx-choice>
+    <gx-choice value="和现在一样">和现在一样</gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1340" title="改哪些向导？">
+    <p>同一个步骤页面也给 ATAC-seq、ChIP-seq / CUT&amp;RUN / CUT&amp;Tag 和单细胞（R 和 Python）用。只改 Bulk RNA-seq 的话，几个向导会长得不一样。</p>
+    <gx-choice value="所有用这个页面的向导" recommended>所有用这个步骤页面的向导<small>样子一致；RT-qPCR、Western blot、免疫荧光有自己的页面，不受影响。</small></gx-choice>
+    <gx-choice value="只改 Bulk RNA-seq">只改 Bulk RNA-seq</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
