@@ -48,12 +48,12 @@
   <p>每一处都写了代码在哪里。<code>view.rs</code> 指 <code>app/src/quick/guided/view.rs</code>。</p>
 
   <div class="gx-grid pics">
-    <div class="gx-card"><figure class="gx-figure"><img src="page/now-quality-warn-light.jpg" alt="现在：Quality check 有一个警告"><figcaption>现在 · Quality check（有一个警告）：警告被截成一行 “…is more like the dexame…”（17），格子写 “1 Warnings”（5），底下却是绿色的 “Ready to continue”（6），四张图下各一个居中的 Options…（11、15）。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/now-changed-light.jpg" alt="现在：Find changed genes"><figcaption>现在 · Find changed genes：右栏第一句又是 Your samples 那句分组的话（2）；三个带框的数字格子（7）；两行各一个 “Open Table”（12）。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/now-changed-2560-dark.jpg" alt="现在：2560 宽，深色"><figcaption>现在 · 2,560 宽，深色：热图左右是黑色的条（8），四周灰边框里的白图很亮。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/now-samples-light.jpg" alt="现在：Your samples"><figcaption>现在 · Your samples：分组说了四遍（1）；每个值一个胶囊，共 16 个；右边三张分开的卡片（9）。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/now-run-light.jpg" alt="现在：完整流程在跑"><figcaption>现在 · 完整流程在跑（假数据）：进度在左栏、进度条上面、底栏各说一遍（4）；样本表里夹着第二个表头 “The study”（10）。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/now-design-light.jpg" alt="现在：Experiment design 跳过"><figcaption>现在 · Experiment design：“Skipped: started from a count table” 说了三遍（3）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/now-quality-warn-light.jpg" alt="现在：Quality check 有一个警告"><figcaption>现在 · Quality check（有一个警告）：警告被截成一行 “…is more like the dexame…”（17），格子写 “1 Warnings”（5），底下却是绿色的 “Ready to continue”（6），四张图下各一个居中的 Options…（11、15）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/now-changed-light.jpg" alt="现在：Find changed genes"><figcaption>现在 · Find changed genes：右栏第一句又是 Your samples 那句分组的话（2）；三个带框的数字格子（7）；两行各一个 “Open Table”（12）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/now-changed-2560-dark.jpg" alt="现在：2560 宽，深色"><figcaption>现在 · 2,560 宽，深色：热图左右是黑色的条（8），四周灰边框里的白图很亮。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/now-samples-light.jpg" alt="现在：Your samples"><figcaption>现在 · Your samples：分组说了四遍（1）；每个值一个胶囊，共 16 个；右边三张分开的卡片（9）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/now-run-light.jpg" alt="现在：完整流程在跑"><figcaption>现在 · 完整流程在跑（假数据）：进度在左栏、进度条上面、底栏各说一遍（4）；样本表里夹着第二个表头 “The study”（10）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/now-design-light.jpg" alt="现在：Experiment design 跳过"><figcaption>现在 · Experiment design：“Skipped: started from a count table” 说了三遍（3）。</figcaption></figure></div>
   </div>
 
   <section class="p">
@@ -88,28 +88,37 @@
       <li><b>“What to look at” 的句子小写开头</b>（“in the PCA, samples of one group…”），在 Quality check 和 Pathways 里。<span class="tag"><code>view.rs:284, 296, 300</code></span></li>
       <li><b>2,560 宽时 Your samples 和 Report 挤在左边三分之一</b>。这是按阅读宽度（Q1039）来的，是对的，但分开的框让空的地方显得更空。这次不加宽。</li>
     </ol>
-    <p class="meta"><b>和已定规则对比：</b>违反 look.md 一组一种样子的是 7 和 9；违反 Q1039 左对齐的是 15。右栏 30%（Q919）、图的宽度（Q920）、不动的“正在跑”标记（Q1292–Q1296）、地铁图（Q1308–Q1312）都对，这次不动。</p>
+    <p class="meta"><b>和已定规则对比：</b>和 look.md 一组一种样子不一致的是 7 和 9；可是数字格子和 Your samples 旁边的三张卡片是你 2026-11-22 定的（window.md），所以改它们要你同意，在 Q1338、Q1339 里问。和 Q1039 左对齐不一致的是 15。右栏 30%（Q919）、图的宽度（Q920）、不动的“正在跑”标记（Q1292–Q1296）、地铁图（Q1308–Q1312）都对，这次不动。</p>
   </section>
 
   <h2>方案 A（推荐）：都还在，只是每件事说一次、框少了、能收起的收起</h2>
   <p>每个结果、检查和按钮都还在。做法：同一句话只说一次；数字不要框；图放在白底上、去掉边框，名字靠左、按钮靠右；表格放在一行；做完的步骤把说明收在 “About this step” 下面；通过的检查收成一行 “2 checks passed”，警告永远打开、整句显示；间距分三档（2、12、16 点）。下面的图都是真实大小，图是这次 GSE52778 真跑出来的。</p>
   <div class="gx-grid pics wide">
-    <div class="gx-card"><figure class="gx-figure"><img src="page/a-quality-light.png" alt="方案 A：Quality check，浅色"><figcaption>A · Quality check，没有代理。对照上面的“现在”：没有格子，说明收起，图没有边框，名字靠左、Options… 靠右，通过的检查收成一行。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/a-quality-warn-dark.png" alt="方案 A：有警告和代理，深色"><figcaption>A · 有警告、有代理，深色：警告在最前面，整句，在一个淡黄的行里，后面是它的 Ask AI；底栏写 “1 warning · you can still continue”。标题行和每张图都有 ai-a 的 Ask AI。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/a-changed-light.png" alt="方案 A：Find changed genes，浅色"><figcaption>A · Find changed genes：三个数字不加框，用火山图的颜色；热图在白底上，没有灰条；两张表是一行里的两个按钮；右栏不再重复分组那句话。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/a-changed-card-dark.png" alt="方案 A：有建议卡片，深色"><figcaption>A · 有 ai-a 的建议卡片，深色：卡片在结果上面，左栏这一步多一行 “1 suggestion”。结果往下移，别的不变。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/a-changed-2560-dark.png" alt="方案 A：2560 宽，深色"><figcaption>A · 2,560 宽，深色：图的宽度和右栏 30% 都按已定的（Q920、Q919）；深色下图是白底圆角，没有黑条。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/a-samples-light.png" alt="方案 A：Your samples，浅色"><figcaption>A · Your samples：分组只说一行；值是普通文字加一个小箭头（菜单一样）；三张卡片合成一组。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/a-samples-2560-dark.png" alt="方案 A：Your samples 2560 宽，深色"><figcaption>A · Your samples，2,560 宽，深色：表格和它旁边那一组靠左放在一起，和文字一样。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/a-run-light.png" alt="方案 A：完整流程在跑，浅色"><figcaption>A · 完整流程在跑（假数据，人类）：进度只在进度条上面说一次；底栏只留时间、Show Log 和 Stop；“The study” 自己一张小表。地铁图是现在做好的那个，没动。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-quality-light.jpg" alt="A · Quality check，没有代理。对照上面的“现在”，浅色"><figcaption>A · Quality check，没有代理。对照上面的“现在”：没有格子，说明收起，图没有边框，名字靠左、Options… 靠右，通过的检查收成一行。（浅色）</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-quality-dark.jpg" alt="A · Quality check，没有代理。对照上面的“现在”，深色"><figcaption>同上，深色。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-quality-warn-light.jpg" alt="A · 有警告、有代理，浅色"><figcaption>A · 有警告、有代理：警告在最前面，整句，在一个淡黄的行里，后面是它的 Ask AI；底栏写 “1 warning · you can still continue”。标题行和每张图都有 ai-a 的 Ask AI。（浅色）</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-quality-warn-dark.jpg" alt="A · 有警告、有代理，深色"><figcaption>同上，深色。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-changed-light.jpg" alt="A · Find changed genes，浅色"><figcaption>A · Find changed genes：三个数字不加框，用火山图的颜色；热图在白底上，没有灰条或黑条；两张表是一行里的两个按钮；右栏不再重复分组那句话。（浅色）</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-changed-dark.jpg" alt="A · Find changed genes，深色"><figcaption>同上，深色。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-changed-card-light.jpg" alt="A · 有 ai-a 的建议卡片，浅色"><figcaption>A · 有 ai-a 的建议卡片：卡片在结果上面，左栏这一步多一行 “1 suggestion”。结果往下移，别的不变。（浅色）</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-changed-card-dark.jpg" alt="A · 有 ai-a 的建议卡片，深色"><figcaption>同上，深色。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-changed-2560-light.jpg" alt="A · 2,560 宽，浅色"><figcaption>A · 2,560 宽：图的宽度和右栏 30% 都按已定的（Q920、Q919）；深色下图是白底圆角，没有黑条。（浅色）</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-changed-2560-dark.jpg" alt="A · 2,560 宽，深色"><figcaption>同上，深色。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-samples-light.jpg" alt="A · Your samples，浅色"><figcaption>A · Your samples：分组只说一行；值是普通文字加一个小箭头（菜单一样）；三张卡片合成一组。（浅色）</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-samples-dark.jpg" alt="A · Your samples，深色"><figcaption>同上，深色。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-samples-2560-light.jpg" alt="A · Your samples，2,560 宽，浅色"><figcaption>A · Your samples，2,560 宽：表格和它旁边那一组靠左放在一起，和文字一样。（浅色）</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-samples-2560-dark.jpg" alt="A · Your samples，2,560 宽，深色"><figcaption>同上，深色。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-run-light.jpg" alt="A · 完整流程在跑（假数据，人类），浅色"><figcaption>A · 完整流程在跑（假数据，人类）：进度只在进度条上面说一次；底栏只留时间、Show Log 和 Stop；“The study” 自己一张小表。地铁图是现在做好的那个，没动。（浅色）</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/a-run-dark.jpg" alt="A · 完整流程在跑（假数据，人类），深色"><figcaption>同上，深色。</figcaption></figure></div>
   </div>
-  <p class="meta"><b>深色和浅色都有：</b>每张图都有另一种颜色的版本，在同一个文件夹里（<code>a-quality-dark.png</code>、<code>a-changed-dark.png</code> 等）。</p>
 
   <h2>方案 B：比 A 再安静一点</h2>
   <p>和 A 一样，再加两条：图下面只显示名字，Options… 和 Ask AI 只在鼠标移到那张图上（或键盘选中它）时出现，位置先留好，所以不会跳；三个数字写进结果那一句话里，不单独一行。缺点：新用户可能找不到 Options… 和 Ask AI；Find changed genes 上最先要看的就是这三个数字。所以推荐 A。</p>
   <div class="gx-grid pics wide">
-    <div class="gx-card"><figure class="gx-figure"><img src="page/b-quality-light.png" alt="方案 B：Quality check，浅色"><figcaption>B · Quality check：只有 PCA（鼠标在它上面）显示 Options… 和 Ask AI，别的图只有名字。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="page/b-changed-dark.png" alt="方案 B：Find changed genes，深色"><figcaption>B · Find changed genes，深色：数字在那一句里，图下只有名字。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/b-quality-light.jpg" alt="B · Quality check，浅色"><figcaption>B · Quality check：只有 PCA（鼠标在它上面）显示 Options… 和 Ask AI，别的图只有名字。（浅色）</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/b-quality-dark.jpg" alt="B · Quality check，深色"><figcaption>同上，深色。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/b-changed-light.jpg" alt="B · Find changed genes，浅色"><figcaption>B · Find changed genes：数字在那一句里，图下只有名字。（浅色）</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="web/b-changed-dark.jpg" alt="B · Find changed genes，深色"><figcaption>同上，深色。</figcaption></figure></div>
   </div>
 
   <h2>不变的</h2>
@@ -135,15 +144,16 @@
     </tbody>
   </table>
   <p class="meta"><b>合起来：</b>方案 A 连测试大约两天；方案 B 再加半天。每一部分能单独做、单独查，可以从 Your samples 开始。小：一小时以内；中：大约半天。</p>
+  <p class="meta"><b>先后顺序：</b>七仙女的 <code>ghostex/ai-a</code> 改的是 <code>view.rs</code> 里同样几行（标题行、图下那一行、检查那几行），所以要等它合进来以后在它上面做；在那之前，只有它不碰的部分（Your samples、跑着的页面、Experiment design、数字）可以先做。</p>
   <p class="meta"><b>会影响哪些向导：</b><code>view.rs</code> 画的步骤页面也给 Bulk ATAC-seq、ChIP-seq / CUT&amp;RUN / CUT&amp;Tag 和单细胞（R 和 Python）用；<code>app/src/guide/figures.rs</code> 画所有向导的缩略图。RT-qPCR、Western blot 和免疫荧光有自己的页面，不受影响。见 Q1340。</p>
   <p class="meta"><b>写在哪里：</b>计划 <code>docs/design/guide-calm-plan.md</code>（英文）；图由 <code>docs/design/ui/guide-calm/build.py</code> 生成。</p>
 
   <h2>请你选</h2>
 
   <gx-wide><div class="gx-options" style="--gx-option-min:430px">
-    <section data-question="Q1335" data-choice="方案 A"><span class="gx-ribbon">推荐</span><h3>方案 A</h3><div class="gx-frame"><img src="page/a-changed-light.png" alt="方案 A"></div></section>
-    <section data-question="Q1335" data-choice="方案 B"><h3>方案 B</h3><div class="gx-frame"><img src="page/b-changed-light.png" alt="方案 B"></div></section>
-    <section data-question="Q1335" data-choice="保持现在的页面"><h3>现在</h3><div class="gx-frame"><img src="page/now-changed-light.jpg" alt="现在的页面"></div></section>
+    <section data-question="Q1335" data-choice="方案 A"><span class="gx-ribbon">推荐</span><h3>方案 A</h3><div class="gx-frame"><img src="web/a-changed-light.jpg" alt="方案 A"></div></section>
+    <section data-question="Q1335" data-choice="方案 B"><h3>方案 B</h3><div class="gx-frame"><img src="web/b-changed-light.jpg" alt="方案 B"></div></section>
+    <section data-question="Q1335" data-choice="保持现在的页面"><h3>现在</h3><div class="gx-frame"><img src="web/now-changed-light.jpg" alt="现在的页面"></div></section>
   </div></gx-wide>
   <gx-question tag="Q1335" title="用哪个页面？">
     <p>A：都显示，每件事说一次，框少了。B：在 A 的基础上，图下的按钮只在鼠标移上去时出现，数字写进句子里。</p>
@@ -153,8 +163,8 @@
   </gx-question>
 
   <gx-wide><div class="gx-options" style="--gx-option-min:430px">
-    <section data-question="Q1336" data-choice="做完后收在 About this step 下面"><span class="gx-ribbon">推荐</span><h3>收起</h3><div class="gx-frame"><img src="page/a-quality-light.png" alt="说明收起"></div></section>
-    <section data-question="Q1336" data-choice="一直显示"><h3>一直显示（现在）</h3><div class="gx-frame"><img src="page/now-quality-light.jpg" alt="说明一直显示"></div></section>
+    <section data-question="Q1336" data-choice="做完后收在 About this step 下面"><span class="gx-ribbon">推荐</span><h3>收起</h3><div class="gx-frame"><img src="web/a-quality-light.jpg" alt="说明收起"></div></section>
+    <section data-question="Q1336" data-choice="一直显示"><h3>一直显示（现在）</h3><div class="gx-frame"><img src="web/now-quality-light.jpg" alt="说明一直显示"></div></section>
   </div></gx-wide>
   <gx-question tag="Q1336" title="做完的步骤，说明怎么放？">
     <p>没跑之前说明照样打开；跑完以后收在标题下的 “About this step” 里，按一下就打开。说明还在中间栏，Q1039 的规则不变。</p>
@@ -163,8 +173,8 @@
   </gx-question>
 
   <gx-wide><div class="gx-options" style="--gx-option-min:430px">
-    <section data-question="Q1337" data-choice="收成一行，警告永远打开、整句显示"><span class="gx-ribbon">推荐</span><h3>收成一行</h3><div class="gx-frame"><img src="page/a-quality-warn-light.png" alt="通过的检查收成一行"></div></section>
-    <section data-question="Q1337" data-choice="全部列出"><h3>全部列出（现在）</h3><div class="gx-frame"><img src="page/now-quality-warn-light.jpg" alt="全部列出"></div></section>
+    <section data-question="Q1337" data-choice="收成一行，警告永远打开、整句显示"><span class="gx-ribbon">推荐</span><h3>收成一行</h3><div class="gx-frame"><img src="web/a-quality-warn-light.jpg" alt="通过的检查收成一行"></div></section>
+    <section data-question="Q1337" data-choice="全部列出"><h3>全部列出（现在）</h3><div class="gx-frame"><img src="web/now-quality-warn-light.jpg" alt="全部列出"></div></section>
   </div></gx-wide>
   <gx-question tag="Q1337" title="通过的检查怎么显示？">
     <p>两种都把警告整句写出来（现在是截成一行）。区别只在通过的那些。</p>
@@ -173,20 +183,21 @@
   </gx-question>
 
   <gx-wide><div class="gx-options" style="--gx-option-min:430px">
-    <section data-question="Q1338" data-choice="不加框的数字，Quality check 去掉格子"><span class="gx-ribbon">推荐</span><h3>不加框</h3><div class="gx-frame"><img src="page/a-changed-dark.png" alt="不加框的数字"></div></section>
-    <section data-question="Q1338" data-choice="保留格子"><h3>格子（现在）</h3><div class="gx-frame"><img src="page/now-changed-dark.jpg" alt="带框的格子"></div></section>
+    <section data-question="Q1338" data-choice="不加框的数字，Quality check 去掉格子"><span class="gx-ribbon">推荐</span><h3>不加框</h3><div class="gx-frame"><img src="web/a-changed-dark.jpg" alt="不加框的数字"></div></section>
+    <section data-question="Q1338" data-choice="保留格子"><h3>格子（现在）</h3><div class="gx-frame"><img src="web/now-changed-dark.jpg" alt="带框的格子"></div></section>
   </div></gx-wide>
   <gx-question tag="Q1338" title="Find changed genes 和 Pathways 的数字怎么放？">
+    <p>这会改 2026-11-22 定的“做完的步骤显示数字格子”（window.md）。</p>
     <gx-choice value="不加框的数字，Quality check 去掉格子" recommended>不加框，用向导的颜色；Quality check 去掉 “Warnings / Libraries” 两个格子<small>和 look.md 一组一种样子一致；警告数已经在左栏和右栏。</small></gx-choice>
     <gx-choice value="保留格子">保留格子，和现在一样</gx-choice>
   </gx-question>
 
   <gx-wide><div class="gx-options" style="--gx-option-min:430px">
-    <section data-question="Q1339" data-choice="普通文字加小箭头，三张卡片合成一组"><span class="gx-ribbon">推荐</span><h3>合成一组</h3><div class="gx-frame"><img src="page/a-samples-light.png" alt="合成一组"></div></section>
-    <section data-question="Q1339" data-choice="和现在一样"><h3>现在</h3><div class="gx-frame"><img src="page/now-samples-light.jpg" alt="现在的 Your samples"></div></section>
+    <section data-question="Q1339" data-choice="普通文字加小箭头，三张卡片合成一组"><span class="gx-ribbon">推荐</span><h3>合成一组</h3><div class="gx-frame"><img src="web/a-samples-light.jpg" alt="合成一组"></div></section>
+    <section data-question="Q1339" data-choice="和现在一样"><h3>现在</h3><div class="gx-frame"><img src="web/now-samples-light.jpg" alt="现在的 Your samples"></div></section>
   </div></gx-wide>
   <gx-question tag="Q1339" title="Your samples 怎么放？">
-    <p>Explore a Table 也用这三张卡片，会跟着一起变。</p>
+    <p>这会改 2026-11-22 定的“表格旁边放样本表、基因名和 Open as Table 三张卡片”（window.md）。Explore a Table 也用这三张卡片，会跟着一起变。</p>
     <gx-choice value="普通文字加小箭头，三张卡片合成一组" recommended>值用普通文字加一个小箭头，三张卡片合成一组<small>按法一样，少了 16 个胶囊和 3 个框。</small></gx-choice>
     <gx-choice value="和现在一样">和现在一样</gx-choice>
   </gx-question>

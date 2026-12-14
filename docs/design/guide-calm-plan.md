@@ -134,6 +134,11 @@ Each item says where it is drawn. `view.rs` is
 - `look.md`, groups (2026-11-26): the tiles' edge with a fill (7) and the
   three sample cards as three boxes (9).
 - `window.md`, Q1039 (2026-12-08): the centred figure names (15).
+- `window.md`, the Guide (2026-11-22, `docs/design/guide-editor-plan.md`)
+  settled "cards for the sample sheet (by its file name), gene symbols and
+  Open as Table" beside Your samples' table, and "a finished step shows
+  number tiles". So items 7 and 9 are what he chose then; option A changes
+  that decision (asked, Q1338 and Q1339).
 - The notes column at 30% beside the results from the title down (Q919),
   the figure widths (Q920), the still running marks (Q1292–Q1296) and the
   metro map (Q1308–Q1312) are kept as they are; nothing found against
@@ -228,6 +233,9 @@ recommended.
   (`docs/design/done/guide-side-columns-plan.md`) is drawn again: the
   steps and notes stay in the Guide, and the step list doesn't fold to
   numbers.
+- What option A changes of `window.md` (2026-11-22): the number tiles
+  become plain numbers (Q1338) and the three cards beside Your samples'
+  table become one group of rows (Q1339).
 - Options… under each figure (Q864): option A keeps it always shown;
   option B shows it only under the pointer, which would change that
   decision (asked, Q1335).
@@ -272,13 +280,21 @@ each with its tests.
 All of option A is about two days with its tests; option B adds about half
 a day. Each part can be built and checked on its own, Your samples' first.
 
+**Order with `ghostex/ai-a`.** The AI thread's branch changes the same rows
+of `view.rs` (the title line, a figure's caption row, the check lines). So
+the calm page is built on top of that branch once it is merged into main,
+not beside it; until then only the parts it doesn't touch (Your samples,
+the run pages, Experiment design, the numbers) can start.
+
 ## Decisions this would add
 
 A bullet in `docs/decisions/window.md`, beside the Guide's layout: each
 fact said once, the numbers without boxes, figures on white with the name
 at the left, tables on one line, About this step and the passed checks
 folded, the warning written whole, and the footer naming a warning, as
-answered.
+answered. If Q1338 and Q1339 are answered A, it replaces the 2026-11-22
+words "cards for the sample sheet (by its file name), gene symbols and Open
+as Table" and "a finished step shows number tiles".
 
 ## Questions for Juanjose
 
@@ -292,10 +308,12 @@ answered.
   always shown, whole (**recommended**). B. All listed, as today.
 - **Q1338. The numbers on Find changed genes and Pathways?** A. Plain
   numbers in the Guide's colours, without boxes; Quality check without its
-  tiles (**recommended**). B. The tiles as today.
+  tiles (**recommended**). B. The tiles as today. A changes the number
+  tiles settled on 2026-11-22 (`window.md`).
 - **Q1339. Your samples?** A. Values as plain text with a small arrow, and
   one group for the sample sheet, gene symbols and the table
-  (**recommended**). B. As today.
+  (**recommended**). B. As today. A changes the three cards settled on
+  2026-11-22 (`window.md`).
 - **Q1340. Which Guides?** A. Every Guide that uses the same step page
   (Bulk RNA-seq, ATAC-seq, ChIP-seq / CUT&RUN / CUT&Tag, single-cell in R
   and Python) (**recommended**). B. Bulk RNA-seq only.
