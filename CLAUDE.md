@@ -216,8 +216,9 @@ like PR and CI.
   map for both methods, its legend naming which; SEACR or MACS2 by the
   controls), built on 2026-12-11 (Q1243) and checked on a real human run
   on the lab server; the maps' empty space measured, drawn and asked on
-  2026-12-13 (Q1308–Q1312: boxes packed round their stations, three in a
-  row, the map filling the page's column and the tab's width), not built.
+  2026-12-13, waiting for his answers (Q1308–Q1312; recommended: boxes
+  packed round their stations, three in a row, the map filling the page's
+  column and the tab's width), not built.
   Drawings in `docs/design/ui/metro-map/`.
 - `docs/design/performance-plan.md`: where Sandhill's time goes,
   measured on a release build with human data, and what to make faster:

@@ -2413,12 +2413,21 @@ units, against today's:
   to 16 points with it, 22 points above the boxes for the titles; the quick
   count's line across the column; in the tab, the map across the top at
   most 2 points per unit, its legend's line under it and the rows under
-  that. With B and C, at 2,560 points the page's empty right goes from 692
-  points to 0 for CUT&Tag, 350 for ATAC-seq, 358 for ChIP-seq and 96 for
-  Bulk RNA-seq (the 560-point height stops them); in the tab the blank above
-  the map goes from 217 points to 12, and what is left (about 437 points for
-  CUT&Tag) is at the bottom, under the rows. A tab with the rows beside the
-  map was drawn too: it leaves 634 to 886 points blank under both.
+  that. The rows keep today's room (at most 42% of the tab, scrolling
+  inside it) and the map fits what is left, by its width or, when that is
+  tighter, its height: at 1,512 points ChIP-seq's map, with its 12 rows, is
+  drawn at 1.18 points per unit (1.37 by its width) and reaches the tab's
+  bottom; Bulk RNA-seq's rows scroll, as today. With B and C, at 2,560
+  points the page's empty right goes from 692 points to 0 for CUT&Tag, 350
+  for ATAC-seq, 358 for ChIP-seq and 96 for Bulk RNA-seq (the 560-point
+  height stops them); in the tab the blank above the map goes from 217
+  points to 12, and what is left is at the bottom, under the rows: 0 to 164
+  points at 1,512, 116 to 421 at 2,560 (CUT&Tag the most). A map filling
+  the tab's height can't be had at these sizes: packed CUT&Tag is about 4.8
+  times as wide as tall and the tab's room for it about 2.3, so its width
+  stops it first, and a taller fit would cut its sides, which + already
+  does. A tab with the rows beside the map was drawn too: it leaves 634 to
+  749 points blank under both.
 
 ### What each costs
 
@@ -2459,7 +2468,8 @@ rows. About a day and a half.
   packing step would need to route them; about half a day more).
 - **Q1310. The Pipeline map tab.** A: the map across the top, its names 12
   to 16 points, its legend's line under it (each state's meaning on hover),
-  the rows under that (recommended). B: the map at the top, the legend and
+  the rows under that with today's room, the map smaller when they are
+  long (recommended). B: the map at the top, the legend and
   the rows beside it at wide windows. C: as now.
 - **Q1311. The run page at a wide window.** A: the map fills the column, at
   most 2 points per unit and 560 points tall, its names growing to 16
@@ -2483,7 +2493,9 @@ In [`ui/metro-map/space/`](ui/metro-map/space/), light and dark, at their
 real size, made by its `build.py` (with `--measure`, the numbers above):
 `today-tab-2560` and `today-tab-1512` (today, drawn), `a-gaps`, `b-three`,
 `c-packed`, `d-page-2560`, `d-quick`, `d-tab-2560`, `d-tab-2560-side`,
-`d-tab-2560-alone` (D with today's map), `d-tab-1512`, `rna-page` and
+`d-tab-2560-alone` (D with today's map), `d-tab-1512`, `d-tab-1512-chip`
+(the longest rows), `rna-page`, `q1308-…` to `q1312-…` (one for each
+answer; Q1308's all with D's fit, so only the map's layout differs) and
 `all-1512` (every map with the recommendation). `maps/` holds nf-metro's
 layouts (three in each row, and its tighter gaps) with their sources;
 `runs/` the runs' states.

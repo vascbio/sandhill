@@ -727,6 +727,21 @@ TABLE = {
                    ['Making the report', '', '', 'Waiting', '', '', ''],
                    ['Counting the fragments in the peaks', '', '', 'Waiting', '', '', '']],
                   [150, 70, 120, 120, 80, 120, 50]),
+    'atacseq': (['Sample', 'Group', 'State', 'Read pairs', 'Usable fragments', 'Peaks'],
+                [['K562_rep1', 'K562', 'Done', '', '', ''], ['K562_rep2', 'K562', 'Calling peaks', '', '', ''],
+                 ['HepG2_rep1', 'HepG2', 'Calling peaks', '', '', ''], ['HepG2_rep2', 'HepG2', 'Calling peaks', '', '', ''],
+                 ['Groups', '', '', '', '', ''], ['K562', '', 'Waiting', '', '', ''], ['HepG2', '', 'Waiting', '', '', '']],
+                [150, 90, 140, 80, 120, 50]),
+    'chipseq': (['Sample', 'Group', 'Control', 'State', 'Read pairs', 'Usable fragments', 'Peaks'],
+                [['K562_CTCF_rep1', 'K562', 'K562_input', 'Aligning', '', '', ''],
+                 ['K562_CTCF_rep2', 'K562', 'K562_input', 'Aligning', '', '', ''],
+                 ['GM12878_CTCF_rep1', 'GM12878', 'GM12878_input', 'Aligning', '', '', ''],
+                 ['GM12878_CTCF_rep2', 'GM12878', 'GM12878_input', 'Aligning', '', '', ''],
+                 ['Controls', '', '', '', '', '', ''], ['K562_input', '–', '', 'Aligning', '', '', '–'],
+                 ['GM12878_input', '–', '', 'Aligning', '', '', '–'], ['The study', '', '', 'State', '', '', ''],
+                 ['Merging the peaks', '', '', 'Waiting', '', '', ''], ['Comparing the samples', '', '', 'Waiting', '', '', ''],
+                 ['Making the report', '', '', 'Waiting', '', '', '']],
+                [150, 80, 120, 110, 80, 120, 50]),
     'rnaseq': (['Sample', 'State', 'Read pairs', 'Aligned'],
                [['ctrl_1', 'Done', '31.2 M', '91%'], ['ctrl_2', 'Done', '31.2 M', '91%'], ['ctrl_3', 'Measuring quality', '', ''],
                 ['ctrl_4', 'Counting', '', ''], ['tgfb_1', 'Measuring quality', '', ''], ['tgfb_2', 'Aligning', '', ''],
@@ -738,7 +753,7 @@ TABLE = {
 
 def table(name):
     head, rows, widths = TABLE.get(name, TABLE['cutandrun'])
-    cell = lambda t, w, i: f'<span style="width:{w}px" class="{"r" if i >= 4 or (name == "rnaseq" and i >= 2) else ""}">{t}</span>'  # noqa: E731
+    cell = lambda t, w, i: f'<span style="width:{w}px" class="{"r" if i >= {"rnaseq": 2, "atacseq": 3}.get(name, 4) else ""}">{t}</span>'  # noqa: E731
     out = ['<div class="rtab">', '<div class="tr h">' + ''.join(cell(t, w, i) for i, (t, w) in enumerate(zip(head, widths))) + '</div>']
     for k, r in enumerate(rows):
         sub = r[0] in ('Controls', 'The study')
@@ -780,28 +795,39 @@ def tab_today(name, m, width):
 def tab_new(name, m, width, rule='tight', layout='stack', most=2.0):
     """The tab with the map at the top. `stack`: the map across the tab, its
     names and titles growing with it from 12 to 16 points, the legend's line
-    under it and the rows under that. `side`: the legend and the rows beside
-    the map, the map at most 1.6 points per unit."""
+    under it and the rows under that; the rows keep today's room (at most 42%
+    of the tab, scrolling inside it) and the map fits what is left, by its
+    width or, when that is tighter, its height. `side`: the legend and the
+    rows beside the map, the map at most 1.6 points per unit."""
     W = TAB_AREA[name][width][0]
     body_h = TAB_AREA[name][width][1] + ROWS_H.get(name, 314)
     run = run_of(name)
     side = layout == 'side'
     rows_w = 720 if side else 0
     map_w = W - (rows_w + 12 if side else 0) - 24
+    rows_natural = 16 + 27 * (len(TABLE.get(name, TABLE['cutandrun'])[1]) + 1)
+    rows_box = min(rows_natural, 0.42 * body_h)
     s = scale_for(m, map_w + 16, rule, 1.6 if side else most)
+    if not side:
+        (x0, y0, x1, y1), (l, tp, r, b) = frame_of(m, rule)
+        room_h = body_h - 24 - 24 - 12 - rows_box
+        s = min(s, (room_h - tp - b) / (y1 - y0))
     k = 1.0 if side else min(max(s, 1.0), 4 / 3)
     svg, info = map_svg(m, run, s, rule, every_name=True, k=k)
+    rows = f'<div class="rbox" style="max-height:{rows_box:.0f}px">{table(name)}</div>'
     if side:
         left = f'<div class="tleft" style="width:{map_w}px">{svg}</div>'
         right = (f'<div class="tright" style="width:{rows_w}px">{legend_list([q for q, _ in STATES_OF[name]])}'
-                 f'<div class="tsp"></div>{table(name)}</div>')
+                 f'<div class="tsp"></div>{rows}</div>')
         inner = f'<div class="tnew side" style="height:{body_h}px">{left}{right}</div>'
+        used = 24 + max(info['h'], 110 + 12 + rows_box)
     else:
         inner = (f'<div class="tnew" style="height:{body_h}px"><div class="tleft" style="width:{map_w}px">{svg}'
-                 f'{legend_line(STATES_OF[name], CAPTION[name], False)}</div><div class="tsp"></div>{table(name)}</div>')
-    used = info['h'] + (0 if side else 24 + 12 + 27 * (len(TABLE.get(name, TABLE['cutandrun'])[1]) + 1)) + 24
+                 f'{legend_line(STATES_OF[name], CAPTION[name], False)}</div><div class="tsp"></div>{rows}</div>')
+        used = 24 + info['h'] + 24 + 12 + rows_box
     return (f'<div class="sh tab" style="width:{W}px">{bar(name, W)}{inner}</div>',
-            dict(info, W=W, body_h=body_h, map_w=map_w, k=k, free_below=body_h - used))
+            dict(info, W=W, body_h=body_h, map_w=map_w, k=k, free_below=body_h - used,
+                 rows_cut=rows_natural > rows_box + 0.5))
 
 
 # ---- Measures ----------------------------------------------------------------------
@@ -909,6 +935,7 @@ CSS = BASE_CSS + r'''
   .tnew .tsp { height: 12px; flex: none; }
   .tnew .mlegend { border-top: 0; padding: 0; height: 24px; }
   .tnew .rtab { background: var(--mid); }
+  .rbox { overflow: hidden; flex: none; }
   /* ---- The sheets ---- */
   .pair { display: flex; flex-direction: column; gap: 6px; }
   .pair .lab { font: 600 12px -apple-system, sans-serif; color: var(--mu); }
@@ -960,6 +987,8 @@ def drawings():
          tab_new('cutandrun', cut, 2560)[0]),
         ('d-tab-1512', 'D. The tab at 1,512 points: the map across the top (B and C), its legend line, the rows under it',
          tab_new('cutandrun', cutp, 1512)[0]),
+        ('d-tab-1512-chip', 'D at 1,512 points with the longest rows (ChIP-seq): the rows keep today’s room and scroll, the map fits the rest',
+         tab_new('chipseq', chipp, 1512)[0]),
         ('today-tab-1512', 'Today: CUT&Tag in the tab at 1,512 points (drawn)', tab_today('cutandrun', cut, 1512)[0]),
         ('rna-page', 'Bulk RNA-seq on the page at 1,512 points: today, nf-metro’s tighter gaps, and packed by Sandhill',
          maps_sheet([('Today (nf-core’s own drawing)', 'rnaseq', rna, 'today', None),
@@ -971,8 +1000,8 @@ def drawings():
         # One picture for each answer of Q1308–Q1312.
         ('q1308-a', 'Q1308 A: packed, three in each row (CUT&Tag, page at 1,512)', page('cutandrun', cutp, 954, 'tight', GROW)[0]),
         ('q1308-b', 'Q1308 B: packed, four and two', page('cutandrun', cut_today_packed, 954, 'tight', GROW)[0]),
-        ('q1308-c', 'Q1308 C: three in each row by nf-metro', page('cutandrun', cut3, 954)[0]),
-        ('q1308-d', 'Q1308 D: as today', page('cutandrun', cut, 954)[0]),
+        ('q1308-c', 'Q1308 C: three in each row by nf-metro', page('cutandrun', cut3, 954, 'tight', GROW)[0]),
+        ('q1308-d', 'Q1308 D: the map as today', page('cutandrun', cut, 954, 'tight', GROW)[0]),
         ('q1309-a', 'Q1309 A: Bulk RNA-seq as nf-core drew it, the margins of D', page('rnaseq', rna, 954, 'tight', GROW)[0]),
         ('q1309-b', 'Q1309 B: laid out again by nf-metro, gaps of 16', page('rnaseq', drawn('rnaseq-tight'), 954, 'tight', GROW)[0]),
         ('q1311-a', 'Q1311 A: the page at 2,560 points, the map filling the column', page('cutandrun', cutp, 1792, 'tight', GROW)[0]),
@@ -1088,7 +1117,8 @@ def measures():
             for layout in ('stack', 'side'):
                 _, info = tab_new(name, pm, width, 'tight', layout)
                 print(f'tab {layout:5s} {name:9s} {width}: scale {info["s"]:.2f}, names {12 * info["k"]:.0f}pt, map {info["w"]:.0f} x {info["h"]:.0f}, '
-                      f'free below about {info["free_below"]:.0f} of {info["body_h"]:.0f}, names out {len(info["left_out"])} {info["left_out"]}')
+                      f'free below about {info["free_below"]:.0f} of {info["body_h"]:.0f}, rows scroll {info["rows_cut"]}, '
+                      f'names out {len(info["left_out"])} {info["left_out"]}')
 
 
 if __name__ == '__main__':
