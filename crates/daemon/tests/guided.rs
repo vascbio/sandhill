@@ -1292,6 +1292,67 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         })
         .await
         .unwrap();
+    // The agent's guide_state says each step as the record has it: its
+    // sentence, its checks and its figures, and never a table's rows
+    // (`docs/design/ai-guide-plan.md`, Q1318).
+    let saved: GuidedAnalysis = client
+        .call(Call::GuidedRead {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    for step in &saved.steps {
+        let state: Value = client
+            .call(Call::GuideAgent {
+                project: folder.clone(),
+                tool: sandhill_proto::GuideAgentTool::State,
+                params: serde_json::json!({"step": step.id}),
+                agent: None,
+                conversation: None,
+            })
+            .await
+            .unwrap();
+        let said = &state["step"];
+        assert_eq!(said["step"], serde_json::json!(step.id));
+        assert_eq!(
+            said["result"],
+            serde_json::json!(step.sentence),
+            "{:?}",
+            step.id
+        );
+        let checks: Vec<&str> = said["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|check| check["text"].as_str())
+            .collect();
+        assert_eq!(
+            checks,
+            step.checks
+                .iter()
+                .map(|c| c.text.as_str())
+                .collect::<Vec<_>>(),
+            "{:?}",
+            step.id
+        );
+        let figures: Vec<&str> = said["figures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|figure| figure["file"].as_str())
+            .collect();
+        assert_eq!(
+            figures,
+            step.figures
+                .iter()
+                .map(|f| f.file.as_str())
+                .collect::<Vec<_>>(),
+            "{:?}",
+            step.id
+        );
+        // The fixture's genes are in its tables only.
+        assert!(!state.to_string().contains("ENSG0000"), "{:?}", step.id);
+    }
     let written: GuidedReportWritten = client
         .call(Call::GuidedReport {
             project: folder.clone(),

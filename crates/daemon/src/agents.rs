@@ -363,7 +363,6 @@ fn mcp_args(context: &Context<'_>, use_pubomixr: bool) -> Vec<String> {
 
 fn claude_args(options: &AgentOptions, context: &Context<'_>, help: &str) -> Vec<String> {
     let exe = context.executable.to_string_lossy();
-    let explore = crate::mcp::quick::is_explore(context.project);
     let mcp = json!({"mcpServers": {"sandhill": {"type": "stdio", "command": exe, "args": mcp_args(context, options.use_pubomixr_for_ai_plots.unwrap_or(true))}}});
     // One command for every hook: it reports the agent's state, keeps its
     // conversation for the chat, adds what the user added with @ and # to
@@ -395,7 +394,7 @@ fn claude_args(options: &AgentOptions, context: &Context<'_>, help: &str) -> Vec
         },
         // Sandhill's tools that only look, like Claude Code's own Read and
         // Grep, don't ask first.
-        "permissions": {"allow": crate::mcp::read_only_tools_for(explore).iter().map(|t| format!("mcp__sandhill__{t}")).collect::<Vec<_>>()},
+        "permissions": {"allow": crate::mcp::never_ask_tools_in(context.project).iter().map(|t| format!("mcp__sandhill__{t}")).collect::<Vec<_>>()},
         "statusLine": {"type": "command", "command": format!("{} terminal-event status", shell_quote(&exe)), "padding": 0},
     });
     let mut args = vec!["--mcp-config".to_string(), mcp.to_string()];
@@ -508,9 +507,10 @@ pub(crate) fn append_plot_guidance(text: &mut String, enabled: bool) {
     }
 }
 
-/// Explore has its own tools and no editor to put code in.
+/// Explore has its own tools and no editor to put code in; a guided
+/// analysis has the Guide's (`docs/design/ai-guide-plan.md`).
 pub fn instructions_for(options: &AgentOptions, project: Option<&str>) -> String {
-    if crate::mcp::quick::is_explore(project) {
+    if crate::mcp::quick::is_explore(project) || crate::mcp::guide::is_guided(project) {
         explore_instructions(project, options.use_pubomixr_for_ai_plots.unwrap_or(true))
     } else {
         instructions(options)
@@ -522,15 +522,22 @@ pub(crate) fn explore_instructions(project: Option<&str>, pubomixr: bool) -> Str
     let python = project
         .and_then(|path| crate::quick::guided::read(Path::new(path)).ok())
         .is_some_and(|analysis| analysis.language == sandhill_proto::GuidedLanguage::Python);
-    let mut text = format!(
-        "{}\n\n{}",
-        crate::mcp::quick::GUIDANCE,
-        if python {
-            crate::mcp::quick::GUIDANCE_PYTHON
-        } else {
-            crate::mcp::quick::GUIDANCE_R
-        }
-    );
+    // A guided analysis is told about the Guide, not about Explore a
+    // Table's window (it got Explore's words until 2026-12-13, Q1330).
+    let (general, r, py) = if crate::mcp::guide::is_guided(project) {
+        (
+            crate::mcp::guide::GUIDANCE,
+            crate::mcp::guide::GUIDANCE_R,
+            crate::mcp::guide::GUIDANCE_PYTHON,
+        )
+    } else {
+        (
+            crate::mcp::quick::GUIDANCE,
+            crate::mcp::quick::GUIDANCE_R,
+            crate::mcp::quick::GUIDANCE_PYTHON,
+        )
+    };
+    let mut text = format!("{general}\n\n{}", if python { py } else { r });
     append_plot_guidance(&mut text, !python && pubomixr);
     text
 }
@@ -873,7 +880,14 @@ mod tests {
         assert_eq!(record.language, GuidedLanguage::Python);
         let prompt = instructions_for(&AgentOptions::default(), project.to_str());
         assert!(prompt.contains("This guided analysis uses Python"));
-        assert!(prompt.contains(".sandhill/analysis.json"));
+        // The Guide's own words and tools (Q1318, Q1330): it reads the
+        // steps through guide_state, not the record's file, and is not
+        // told it sits in Explore a Table's window.
+        assert!(prompt.contains("Call guide_state first"));
+        assert!(prompt.contains("guide_suggest"));
+        assert!(!prompt.contains(".sandhill/analysis.json"));
+        assert!(!prompt.contains("Explore a Table window"));
+        assert!(!prompt.contains("There is no editor"));
         assert!(prompt.contains("Compare conditions"));
         assert!(prompt.contains("two of that cluster's top markers"));
         assert!(prompt.contains("`quick_suggest` with `cluster_names`"));

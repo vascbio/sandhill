@@ -24,8 +24,9 @@ pub struct Choices {
 }
 
 /// Something added to a message: `kind` is `file`, `chunk`, `variable`,
-/// `plot`, `attach` (a file from the user's Mac), or `skill` (native Codex
-/// input); `name` is how the app showed it.
+/// `plot`, `attach` (a file from the user's Mac), `skill` (native Codex
+/// input), or `guide` (the Guide's step, figure or check the message is
+/// about; `docs/design/ai-guide-plan.md`); `name` is how the app showed it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Ref {
     pub kind: String,
@@ -45,6 +46,60 @@ pub struct Ref {
     /// The code a `selection` chip carries, as the user selected it.
     #[serde(default)]
     pub text: Option<String>,
+    /// A `guide` chip: the step's id and name, its state in words, and the
+    /// analysis ("Bulk RNA-seq analysis LNCaP R1881").
+    #[serde(default)]
+    pub step: Option<String>,
+    #[serde(default)]
+    pub step_name: Option<String>,
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default)]
+    pub analysis: Option<String>,
+    /// A `guide` chip about one figure: its label (its file is `path`).
+    #[serde(default)]
+    pub figure: Option<String>,
+    /// A `guide` chip about one check or warning: its words.
+    #[serde(default)]
+    pub check: Option<String>,
+}
+
+/// The most of a check's words that go with a message.
+const CHECK_LIMIT: usize = 400;
+
+/// What the agent is told of the Guide chip: which step, figure or check
+/// the message is about, and to read it with `guide_state`. One line;
+/// the step's contents never go with a message (Juanjose, 2026-12-13,
+/// Q1318).
+fn guide_line(r: &Ref) -> String {
+    let step = r.step_name.as_deref().unwrap_or(&r.name);
+    let id = r.step.as_deref().unwrap_or_default();
+    let state = r
+        .state
+        .as_deref()
+        .map(|state| format!(" ({state})"))
+        .unwrap_or_default();
+    let analysis = r
+        .analysis
+        .as_deref()
+        .map(|analysis| format!(" of the {analysis}"))
+        .unwrap_or_default();
+    let read = format!("guide_state with step \"{id}\" reads it");
+    if let Some(figure) = &r.figure {
+        let saved = r
+            .path
+            .as_deref()
+            .map(|path| format!(", saved as {path}"))
+            .unwrap_or_default();
+        format!(
+            "the figure {figure} of the step {step}{state}{analysis}{saved}: {read} and names the table the figure was drawn from"
+        )
+    } else if let Some(check) = &r.check {
+        let words: String = check.chars().take(CHECK_LIMIT).collect();
+        format!("this check of the step {step}{state}{analysis}: \"{words}\": {read}")
+    } else {
+        format!("the step {step}{state}{analysis}: {read}")
+    }
 }
 
 /// The choices in the terminal in `dir` now.
@@ -69,11 +124,24 @@ pub fn of(report: &Value) -> Choices {
 
 /// What the agent is told of the things added to a message.
 pub fn refs_text(refs: &[Ref]) -> Option<String> {
-    if !refs.iter().any(|r| r.kind != "skill") {
-        return None;
+    let guide: Vec<String> = refs
+        .iter()
+        .filter(|r| r.kind == sandhill_proto::GUIDE_REF)
+        .map(guide_line)
+        .collect();
+    let about = (!guide.is_empty()).then(|| {
+        format!(
+            "Sandhill: the user is asking about the Guide: {}.",
+            guide.join("; ")
+        )
+    });
+    let added = |r: &&Ref| r.kind != "skill" && r.kind != sandhill_proto::GUIDE_REF;
+    if !refs.iter().any(|r| added(&r)) {
+        return about;
     }
-    let mut text = String::from("Sandhill: the user added these to this message:");
-    for r in refs.iter().filter(|r| r.kind != "skill") {
+    let mut text = about.map(|about| format!("{about}\n")).unwrap_or_default();
+    text.push_str("Sandhill: the user added these to this message:");
+    for r in refs.iter().filter(added) {
         let path = r.path.as_deref().unwrap_or(&r.name);
         let line = match r.kind.as_str() {
             "file" => format!("the file {path}"),
@@ -160,6 +228,40 @@ mod tests {
              - gel.png, a file from their Mac, saved as .sandhill/attachments/gel.png"
         );
         assert_eq!(refs_text(&[]), None);
+        // The Guide chip says where the user is, in one line, and nothing
+        // of the step itself (Q1318).
+        let guide: Vec<Ref> = serde_json::from_value(json!([
+            {"kind": "guide", "name": "Guide · Quality check", "step": "quality",
+             "step_name": "Quality check", "state": "done, with a warning",
+             "analysis": "Bulk RNA-seq analysis LNCaP R1881"},
+        ]))
+        .unwrap();
+        assert_eq!(
+            refs_text(&guide).unwrap(),
+            "Sandhill: the user is asking about the Guide: the step Quality check (done, with a warning) \
+             of the Bulk RNA-seq analysis LNCaP R1881: guide_state with step \"quality\" reads it."
+        );
+        let figure: Vec<Ref> = serde_json::from_value(json!([
+            {"kind": "guide", "name": "Quality check · PCA", "step": "quality",
+             "step_name": "Quality check", "figure": "PCA",
+             "path": "results/figures/quality-check-pca.png"},
+            {"kind": "file", "name": "data/samples.csv", "path": "data/samples.csv"},
+        ]))
+        .unwrap();
+        assert_eq!(
+            refs_text(&figure).unwrap(),
+            "Sandhill: the user is asking about the Guide: the figure PCA of the step Quality check, \
+             saved as results/figures/quality-check-pca.png: guide_state with step \"quality\" reads it \
+             and names the table the figure was drawn from.\n\
+             Sandhill: the user added these to this message:\n\
+             - the file data/samples.csv"
+        );
+        let check: Vec<Ref> = serde_json::from_value(json!([
+            {"kind": "guide", "name": "Quality check · warning", "step": "quality",
+             "step_name": "Quality check", "check": "x".repeat(5000)},
+        ]))
+        .unwrap();
+        assert!(refs_text(&check).unwrap().len() < 600);
         let skills = serde_json::from_value::<Vec<Ref>>(json!([
             {"kind": "skill", "name": "scan", "path": "/skills/scan/SKILL.md"}
         ]))

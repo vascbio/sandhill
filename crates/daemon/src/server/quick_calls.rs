@@ -763,6 +763,79 @@ impl Daemon {
             .await
     }
 
+    /// An agent's Guide tools (`docs/design/ai-guide-plan.md`): the state
+    /// from the record and the step open in the window; a suggestion kept
+    /// beside the record, which the open window then shows as a card.
+    pub(super) async fn guide_agent(
+        &self,
+        project: String,
+        tool: sandhill_proto::GuideAgentTool,
+        params: Value,
+        agent: Option<String>,
+        conversation: Option<String>,
+    ) -> Result<Value> {
+        use crate::quick::guide_ai;
+        let project = projects::normalize(&project)?;
+        if !guide_ai::is_guided(Some(&project)) {
+            bail!("This folder is not a guided analysis.");
+        }
+        let root = PathBuf::from(&project);
+        match tool {
+            sandhill_proto::GuideAgentTool::State => {
+                let open = self.windows.guide_step(&project);
+                let asked = match params.get("step") {
+                    None | Some(Value::Null) => None,
+                    Some(step) => Some(serde_json::from_value(step.clone()).context(
+                        "No step has that id. Use a step's id from guide_state's `steps`.",
+                    )?),
+                };
+                blocking(move || guide_ai::state(&root, open, asked)).await
+            }
+            sandhill_proto::GuideAgentTool::Suggest => {
+                let input: guide_ai::Suggested = serde_json::from_value(params).context(
+                    "A suggestion takes a step, a title, a reason, and changes holding only method or batch.",
+                )?;
+                let now = crate::journal::now_ms();
+                let (kind, suggestion) = blocking(move || {
+                    let kept = guide_ai::suggest(&root, input, agent, conversation, now)?;
+                    Ok((guided::read(&root)?.kind, kept))
+                })
+                .await?;
+                self.windows.tell(
+                    &project,
+                    sandhill_proto::GUIDE_SUGGESTED,
+                    serde_json::json!({"id": suggestion.id}),
+                );
+                Ok(guide_ai::suggested_reply(kind, &suggestion))
+            }
+        }
+    }
+
+    pub(super) async fn guide_suggestions(&self, project: String) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        Ok(serde_json::to_value(
+            blocking(move || crate::quick::guide_ai::suggestions(&root)).await?,
+        )?)
+    }
+
+    pub(super) async fn guide_suggestion_set(
+        &self,
+        project: String,
+        id: String,
+        state: sandhill_proto::GuideSuggestionState,
+    ) -> Result<Value> {
+        let project = projects::normalize(&project)?;
+        let root = PathBuf::from(&project);
+        blocking(move || crate::quick::guide_ai::set_state(&root, &id, state)).await?;
+        // Another window of the same analysis takes the card away too.
+        self.windows.tell(
+            &project,
+            sandhill_proto::GUIDE_SUGGESTED,
+            serde_json::json!({}),
+        );
+        Ok(Value::Null)
+    }
+
     /// Saves what the user changed on the card; where the session lives and
     /// its tables' sources stay the daemon's.
     pub(super) async fn save_quick_card(&self, project: String, card: QuickCard) -> Result<Value> {

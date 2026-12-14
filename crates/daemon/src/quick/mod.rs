@@ -15,6 +15,7 @@ pub(crate) mod environments;
 pub(crate) mod figure_options;
 pub mod folder;
 pub(crate) mod geo;
+pub mod guide_ai;
 pub(crate) mod guide_r_packages;
 pub(crate) mod guide_workbook;
 pub mod guided;

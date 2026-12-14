@@ -21,6 +21,7 @@ mod figure;
 mod files;
 mod geo;
 mod git;
+mod guide_ai;
 mod guided;
 mod h5ad;
 mod install;
@@ -50,6 +51,7 @@ pub use figure::*;
 pub use files::*;
 pub use geo::*;
 pub use git::*;
+pub use guide_ai::*;
 pub use guided::*;
 mod imaging;
 pub use blots::*;
@@ -2742,6 +2744,30 @@ pub enum Call {
         project: String,
         tool: QuickAgentTool,
         params: Value,
+    },
+    /// An agent's Guide tool for a guided analysis
+    /// (`docs/design/ai-guide-plan.md`): its steps as the record has them,
+    /// or a change suggested to a step, which waits as a card in the Guide.
+    /// `agent` and `conversation` say who suggests.
+    GuideAgent {
+        project: String,
+        tool: GuideAgentTool,
+        params: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<String>,
+    },
+    /// The suggestions an analysis keeps. Returns `Vec<GuideSuggestion>`.
+    GuideSuggestions {
+        project: String,
+    },
+    /// Apply or Dismiss on a suggestion's card: records what the user
+    /// chose. It changes nothing in the analysis.
+    GuideSuggestionSet {
+        project: String,
+        id: String,
+        state: GuideSuggestionState,
     },
     /// What the machine is doing: CPU, memory, GPUs, the disk `path` is on
     /// (the home folder without it), and the memory each running kernel

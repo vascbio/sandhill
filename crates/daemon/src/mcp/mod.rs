@@ -13,6 +13,7 @@
 
 pub(crate) mod connectors;
 mod documents;
+pub(crate) mod guide;
 mod jobs;
 pub(crate) mod quick;
 mod session;
@@ -64,6 +65,8 @@ pub struct Tools {
     /// are left alone unless named.
     project: Option<String>,
     explore: bool,
+    /// The project is a guided analysis: the Guide's tools are offered.
+    guided: bool,
     use_pubomixr_for_ai_plots: bool,
     /// The Sandhill terminal the agent runs in, whose session names the
     /// documents it is about.
@@ -130,10 +133,12 @@ fn error_reply(id: Value, code: i64, message: &str) -> Value {
 impl Tools {
     pub fn new(socket: PathBuf, project: Option<String>) -> Self {
         let explore = quick::is_explore(project.as_deref());
+        let guided = guide::is_guided(project.as_deref());
         Tools {
             socket,
             project,
             explore,
+            guided,
             use_pubomixr_for_ai_plots: true,
             terminal: None,
             terminal_dir: None,
@@ -164,7 +169,7 @@ impl Tools {
                     .iter()
                     .find(|v| **v == asked)
                     .unwrap_or(&PROTOCOL_VERSIONS[0]);
-                let instructions = if self.explore {
+                let instructions = if self.explore || self.guided {
                     format!(
                         "{} {} {}",
                         crate::agents::explore_instructions(
@@ -192,7 +197,7 @@ impl Tools {
                 })
             }
             "ping" => json!({}),
-            "tools/list" => json!({"tools": tool_list(self.explore)}),
+            "tools/list" => json!({"tools": tool_list(self.explore, self.guided)}),
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or("");
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
@@ -222,6 +227,9 @@ impl Tools {
     pub async fn call(&self, name: &str, args: &Value) -> Result<Vec<Value>> {
         if let Some(tool) = sandhill_proto::QuickAgentTool::from_method(name) {
             return self.quick_tool(tool, args).await;
+        }
+        if let Some(tool) = sandhill_proto::GuideAgentTool::from_method(name) {
+            return self.guide_tool(tool, args).await;
         }
         let text = |s: &str| args[s].as_str().map(str::trim).filter(|s| !s.is_empty());
         match name {
@@ -785,17 +793,34 @@ pub fn read_only_tools() -> Vec<String> {
 }
 
 pub(crate) fn read_only_tools_for(explore: bool) -> Vec<String> {
-    let tools = tool_list(explore);
+    never_ask_tools_for(explore, false)
+}
+
+/// The tools an agent uses without asking in `project`: those that only
+/// look, and in a guided analysis `guide_suggest`, which leaves a card
+/// that takes the user's Apply and so changes nothing by itself
+/// (`docs/design/ai-guide-plan.md`).
+pub(crate) fn never_ask_tools_in(project: Option<&str>) -> Vec<String> {
+    never_ask_tools_for(quick::is_explore(project), guide::is_guided(project))
+}
+
+fn never_ask_tools_for(explore: bool, guided: bool) -> Vec<String> {
+    let tools = tool_list(explore, guided);
     tools
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|t| t["annotations"]["readOnlyHint"] == true)
+        .filter(|t| {
+            t["annotations"]["readOnlyHint"] == true
+                || t["name"]
+                    .as_str()
+                    .is_some_and(|name| guide::NEVER_ASK.contains(&name))
+        })
         .filter_map(|t| t["name"].as_str().map(String::from))
         .collect()
 }
 
-fn tool_list(explore: bool) -> Value {
+fn tool_list(explore: bool, guided: bool) -> Value {
     let mut tools = json!([
         {
             "name": "list_sessions",
@@ -972,6 +997,9 @@ fn tool_list(explore: bool) -> Value {
         .extend(connectors::tool_list());
     if explore {
         tools.as_array_mut().unwrap().extend(quick::tool_list());
+    }
+    if guided {
+        tools.as_array_mut().unwrap().extend(guide::tool_list());
     }
     tools
 }

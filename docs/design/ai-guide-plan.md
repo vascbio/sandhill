@@ -1,10 +1,11 @@
 # The AI and the Guide together: plan
 
-Status: **design only, waiting for Juanjose's answers** (Q1318–Q1330).
-Written on 2026-12-13 after his question "怎么将AI和guided analysis合体"
-and his choice of direction A+B (Q1313), built in two phases, A first.
-Nothing here is built, and no product code changed. Drawings, light and
-dark, and the page with the questions (in Chinese) are in
+Status: **approved; phase 1 (A) being built, phase 2 (B) waits for its
+measured trial.** Written on 2026-12-13 after Juanjose's question
+"怎么将AI和guided analysis合体" and his choice of direction A+B (Q1313),
+built in two phases, A first. He answered all thirteen questions the same
+day, every recommendation (Q1318–Q1330; "Answers" below). Drawings, light
+and dark, and the page with the questions (in Chinese) are in
 `docs/design/ui/ai-guide/`; `build.py` there makes them.
 
 ## The short version
@@ -537,7 +538,33 @@ Each phase is useful without the next, and phase 1 alone already answers
 - **Notebook code is not Sandhill's tested code.** The report says which
   is which, on every added figure.
 
-## Questions for Juanjose
+## Answers (Juanjose, 2026-12-13)
+
+Every recommendation.
+
+- **Q1318:** A. A visible Guide chip in the message box, and a tool the
+  agent calls. The 2026-11-12 and 2026-11-21 rules are reworded
+  (`docs/decisions/agents.md`).
+- **Q1319:** A. The agent may read the step's choices and results, the
+  tables it reads and the figures' pictures; the notice says so.
+- **Q1320:** A. Ask AI fills the box and sends nothing.
+- **Q1321:** A. No Ask AI with no agent signed in.
+- **Q1322:** A. Apply changes the choices only; Run Again stays his.
+- **Q1329:** A. Bulk RNA-seq first for the suggestion card, then the
+  others one at a time.
+- **Q1323:** A. He approves a run on the same card in the Guide or in the
+  conversation.
+- **Q1324:** A. Every run asks, in every mode.
+- **Q1325:** A. The agent only suggests a server pipeline's choices; Start
+  stays his.
+- **Q1326:** A. The step's history, and one sentence in the report's
+  Methods.
+- **Q1327:** A. A notebook in `notebooks/`, in a tab beside the Guide.
+- **Q1328:** A. One figure at a time by his Add to Report….
+- **Q1330:** A. Confirm the three faults and fix them as phase 1's first
+  step.
+
+## Questions for Juanjose (answered above)
 
 Each is on the page with its drawing.
 

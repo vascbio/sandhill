@@ -126,6 +126,41 @@ impl Windows {
         }))
     }
 
+    /// The step open in the Guide of a window that has `project` open now.
+    pub fn guide_step(&self, project: &str) -> Option<sandhill_proto::GuidedStepId> {
+        let open = self
+            .connections
+            .lock()
+            .unwrap()
+            .values()
+            .any(|c| c.projects.contains_key(project));
+        open.then(|| self.focus(project)?.guide_step).flatten()
+    }
+
+    /// Tells every window that has `project` open, without waiting for an
+    /// answer: a suggestion was kept, so its Guide reads them again.
+    pub fn tell(&self, project: &str, method: &str, params: Value) {
+        let outs: Vec<_> = self
+            .connections
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|c| c.projects.contains_key(project))
+            .map(|c| c.out.clone())
+            .collect();
+        for out in outs {
+            let id = self.next_request.fetch_add(1, Ordering::Relaxed) + 1;
+            let _ = out.send(ServerMessage::Request {
+                request: AppRequest {
+                    id,
+                    project: project.to_string(),
+                    method: method.into(),
+                    params: params.clone(),
+                },
+            });
+        }
+    }
+
     /// Only the Explore window for this session can read or change its card.
     pub async fn ask_explore(
         &self,

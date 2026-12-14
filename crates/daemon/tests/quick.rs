@@ -487,10 +487,254 @@ async fn the_tools_tell_the_python_guide_helper_to_use_python() {
         .await;
     let prompt = init["instructions"].as_str().unwrap();
     assert!(prompt.contains("This guided analysis uses Python"));
-    assert!(prompt.contains(".sandhill/analysis.json"));
+    assert!(prompt.contains("Call guide_state first"));
+    assert!(!prompt.contains(".sandhill/analysis.json"));
+    assert!(!prompt.contains("Explore a Table window"));
     assert!(prompt.contains("Compare conditions"));
     assert!(!prompt.contains("only write your own R code"));
     assert!(!prompt.contains("PubOmixR"));
+}
+
+/// The Guide's tools for agents (`docs/design/ai-guide-plan.md`, Q1318,
+/// Q1322, Q1330), through the tool server an agent is given: a guided
+/// analysis is told about the Guide, reads its steps from the record and
+/// the window's open step, and a suggestion is kept as a card that
+/// changes nothing in the analysis. No kernel is needed: the tools read
+/// and write files only.
+#[tokio::test]
+async fn the_guides_tools_read_the_steps_and_keep_a_suggestion_without_changing_them() {
+    use sandhill_proto::{
+        GuideSuggestion, GuideSuggestionState, GuidedStepId, Known, QuickCard, QuickFactor,
+    };
+
+    let dir = common::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let (_daemon, socket) = start(&state).await;
+    let client = Client::connect_unix(&socket).await.unwrap();
+    let counts = dir.path().join("counts.csv");
+    let mut table = String::from("gene,Vehicle_1,Vehicle_2,Vehicle_3,R1881_1,R1881_2,R1881_3\n");
+    for i in 0..50 {
+        writeln!(table, "ENSG{:011},10,12,11,30,28,31", i + 1).unwrap();
+    }
+    std::fs::write(&counts, table).unwrap();
+    let project: String = client
+        .call(Call::GuidedCreate {
+            kind: GuidedKind::BulkRnaseq,
+            language: GuidedLanguage::R,
+            parent: dir.path().to_str().unwrap().into(),
+            name: "LNCaP R1881".into(),
+            inputs: vec![counts.to_str().unwrap().into()],
+            sheet: None,
+        })
+        .await
+        .unwrap();
+    let folder = Path::new(&project);
+    // The samples' factors, as Your samples saves them on the card.
+    let mut card: QuickCard = client
+        .call(Call::QuickCard {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    let samples = [
+        "Vehicle_1",
+        "Vehicle_2",
+        "Vehicle_3",
+        "R1881_1",
+        "R1881_2",
+        "R1881_3",
+    ];
+    let factor = |name: &str, level: &dyn Fn(usize) -> String| {
+        QuickFactor::from_pairs(
+            name.into(),
+            samples
+                .iter()
+                .enumerate()
+                .map(|(i, s)| ((*s).to_string(), level(i)))
+                .collect(),
+        )
+    };
+    card.factors = Some(Known::told(vec![
+        factor("group", &|i| {
+            if i < 3 { "Vehicle" } else { "R1881" }.to_string()
+        }),
+        factor("day", &|i| format!("day{}", i % 3 + 1)),
+    ]));
+    client
+        .call::<Value>(Call::SaveQuickCard {
+            project: project.clone(),
+            card,
+        })
+        .await
+        .unwrap();
+    let record = || std::fs::read(folder.join(".sandhill/analysis.json")).unwrap();
+    let before = record();
+
+    let mut mcp = Mcp::start(&state, &socket, folder).unwrap();
+    let init = mcp
+        .rpc("initialize", json!({"protocolVersion": "2025-06-18"}))
+        .await;
+    let told = init["instructions"].as_str().unwrap();
+    assert!(told.contains("Call guide_state first"), "{told}");
+    // It got Explore a Table's words until 2026-12-13 (Q1330).
+    assert!(!told.contains("Explore a Table window"), "{told}");
+    assert!(!told.contains("There is no editor"), "{told}");
+    let listed = mcp.rpc("tools/list", json!({})).await;
+    let tools: Vec<&str> = listed["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    for name in ["guide_state", "guide_suggest", "quick_state", "view_table"] {
+        assert!(tools.contains(&name), "{name} in {tools:?}");
+    }
+
+    // With no window, the first step not done is given.
+    let state_now = tool_json(&mcp.tool("guide_state", json!({})).await);
+    assert_eq!(state_now["analysis"]["kind"], "Bulk RNA-seq");
+    assert_eq!(state_now["open_step"], Value::Null);
+    let names: Vec<&str> = state_now["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|step| step["name"].as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Experiment design",
+            "Your samples",
+            "Quality check",
+            "Find changed genes",
+            "Pathways",
+            "Report"
+        ]
+    );
+    let changed = names
+        .iter()
+        .position(|name| *name == "Find changed genes")
+        .unwrap();
+    let first_open = state_now["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|step| !step["status"].as_str().unwrap().starts_with("done"))
+        .unwrap();
+    assert_eq!(state_now["step"]["name"], first_open["name"]);
+    // A window with the Guide on Find changed genes: that step is given.
+    let mut window = Client::connect_unix(&socket).await.unwrap();
+    window
+        .set_focus(
+            &project,
+            Focus {
+                explore: true,
+                guide_step: Some(GuidedStepId::Changed),
+                ..Focus::default()
+            },
+        )
+        .await
+        .unwrap();
+    let state_now = tool_json(&mcp.tool("guide_state", json!({})).await);
+    assert_eq!(state_now["open_step"], "changed");
+    assert_eq!(state_now["step"]["name"], "Find changed genes");
+    assert_eq!(state_now["step"]["status"], "not run");
+    assert_eq!(
+        state_now["step"]["can_suggest"]["batch_factors"],
+        json!(["day"])
+    );
+    let named = tool_json(&mcp.tool("guide_state", json!({"step": "quality"})).await);
+    assert_eq!(named["step"]["name"], "Quality check");
+    assert_eq!(named["step"]["can_suggest"], Value::Null);
+
+    // What a step doesn't offer is refused with the reason: code, a factor
+    // that isn't there, a step that takes no suggestion yet.
+    let refused = |result: &Value| {
+        assert_eq!(result["isError"], true, "{result}");
+        result["content"][0]["text"].as_str().unwrap().to_string()
+    };
+    let suggestion = |changes: Value| {
+        json!({"step": "changed", "title": "Compare within each day",
+            "reason": "The day-2 samples sit apart on the PCA.", "changes": changes})
+    };
+    let code = mcp
+        .tool(
+            "guide_suggest",
+            suggestion(json!({"code": "dds <- DESeq(dds)"})),
+        )
+        .await;
+    assert!(refused(&code).contains("only method or batch"));
+    let donor = mcp
+        .tool(
+            "guide_suggest",
+            suggestion(json!({"batch": {"mode": "model", "factor": "donor"}})),
+        )
+        .await;
+    assert!(refused(&donor).contains("It offers: day."));
+    let mut quality = suggestion(json!({"method": "edger"}));
+    quality["step"] = json!("quality");
+    let quality = mcp.tool("guide_suggest", quality).await;
+    assert!(refused(&quality).contains("Quality check can't take a suggestion yet"));
+    assert!(!folder.join(".sandhill/suggestions.json").exists());
+
+    // A suggestion the step can take waits as a card: the window is told,
+    // the agent is told nothing changed, and nothing did.
+    let kept = tool_json(
+        &mcp.tool(
+            "guide_suggest",
+            suggestion(json!({"batch": {"mode": "model", "factor": "day"}})),
+        )
+        .await,
+    );
+    assert_eq!(kept["state"], "waiting");
+    assert_eq!(kept["step"], "Find changed genes");
+    assert_eq!(kept["shown_as"][0]["label"], "Batch handling");
+    assert_eq!(kept["shown_as"][0]["to"], "Batch in the model");
+    let request = window.next_request().await.unwrap();
+    assert_eq!(request.method, "guide_suggested");
+    assert_eq!(request.project, project);
+    let waiting: Vec<GuideSuggestion> = client
+        .call(Call::GuideSuggestions {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].state, GuideSuggestionState::Waiting);
+    assert_eq!(waiting[0].title, "Compare within each day");
+    assert_eq!(record(), before);
+    let state_now = tool_json(&mcp.tool("guide_state", json!({})).await);
+    assert_eq!(state_now["step"]["suggestions"][0]["state"], "waiting");
+    assert_eq!(state_now["steps"][changed]["suggestions_waiting"], 1);
+
+    // Apply on the card is recorded once, and the agent reads it.
+    client
+        .call::<Value>(Call::GuideSuggestionSet {
+            project: project.clone(),
+            id: waiting[0].id.clone(),
+            state: GuideSuggestionState::Applied,
+        })
+        .await
+        .unwrap();
+    assert!(
+        client
+            .call::<Value>(Call::GuideSuggestionSet {
+                project: project.clone(),
+                id: waiting[0].id.clone(),
+                state: GuideSuggestionState::Dismissed,
+            })
+            .await
+            .is_err()
+    );
+    let state_now = tool_json(&mcp.tool("guide_state", json!({})).await);
+    assert_eq!(state_now["step"]["suggestions"][0]["state"], "applied");
+    assert_eq!(state_now["steps"][changed]["suggestions_waiting"], 0);
+    // Recording Apply is not applying: the record is the window's to save.
+    assert_eq!(record(), before);
+
+    // An ordinary project has none of these tools.
+    let mut normal = Mcp::start(&state, &socket, dir.path()).unwrap();
+    assert_eq!(normal.tool("guide_state", json!({})).await["isError"], true);
 }
 
 #[tokio::test]

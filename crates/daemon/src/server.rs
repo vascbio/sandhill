@@ -918,6 +918,20 @@ impl Daemon {
                 self.guided_start_again(project, language).await?
             }
             Call::GuidedRead { project } => self.guided_read(project).await?,
+            Call::GuideAgent {
+                project,
+                tool,
+                params,
+                agent,
+                conversation,
+            } => {
+                self.guide_agent(project, tool, params, agent, conversation)
+                    .await?
+            }
+            Call::GuideSuggestions { project } => self.guide_suggestions(project).await?,
+            Call::GuideSuggestionSet { project, id, state } => {
+                self.guide_suggestion_set(project, id, state).await?
+            }
             Call::GuidedPythonReadiness { kernel, project } => {
                 self.guided_python_readiness(kernel, project).await?
             }
