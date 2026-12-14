@@ -531,6 +531,92 @@ fn the_bar_keeps_its_buttons_in_view_at_a_narrow_width() {
     }
 }
 
+/// The run's time was cut in a crowded bar (a window 1,512 points wide):
+/// now the pipeline and its route give way first, the route before the
+/// name, and the run's line stays whole with − + and Fit while any of
+/// them shows; only a bar with room for nothing else cuts the run's line,
+/// and − + and Fit stay in view even then (Juanjose, 2026-12-14).
+#[test]
+fn a_crowded_bar_shortens_the_pipeline_first_and_keeps_the_run_time_whole() {
+    let width_of = |app: &Headless, id: &str| {
+        app.screen()
+            .layout(&format!("id:{id}"))
+            .unwrap()
+            .map_or(0.0, |n| n.bounds.size.width.0)
+    };
+    let start = |width: f32| {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<CutTab>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(width), px(700.0));
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for_within("id:pipeline-map-top-line", LIMIT)
+            .unwrap();
+        app
+    };
+    // With room, every part at its own width.
+    let wide = start(2560.0);
+    let (top, pipeline, route) = (
+        width_of(&wide, "pipeline-map-top-line"),
+        width_of(&wide, "pipeline-map-pipeline"),
+        width_of(&wide, "pipeline-map-route"),
+    );
+    assert!(top > 100.0 && pipeline > 50.0 && route > 50.0);
+    let (mut squeezed, mut route_gone) = (false, false);
+    for width in [
+        1512.0, 1000.0, 900.0, 800.0, 700.0, 640.0, 560.0, 480.0, 380.0,
+    ] {
+        let app = start(width);
+        let at = |id: &str| {
+            app.screen()
+                .layout(&format!("id:{id}"))
+                .unwrap()
+                .unwrap()
+                .bounds
+        };
+        let bar = at("pipeline-map-bar");
+        let right = |b: Bounds<Points>| b.origin.x.0 + b.size.width.0;
+        for id in [
+            "pipeline-map-zoom-out",
+            "pipeline-map-zoom-in",
+            "pipeline-map-fit",
+        ] {
+            let b = at(id);
+            assert!(
+                b.origin.x.0 >= bar.origin.x.0 && right(b) <= right(bar) + 0.5,
+                "{id} at {b:?} out of the bar {bar:?} at {width}"
+            );
+        }
+        let line = at("pipeline-map-top-line");
+        assert!(
+            right(line) <= at("pipeline-map-zoom-out").origin.x.0 + 0.5,
+            "the run's line runs under − at {width}"
+        );
+        let (names_now, route_now) = (
+            width_of(&app, "pipeline-map-names"),
+            width_of(&app, "pipeline-map-route"),
+        );
+        // While any of the pipeline's words shows, the run's line is whole;
+        // the name is whole while any of the route shows.
+        if names_now > 0.5 {
+            assert!(
+                (line.size.width.0 - top).abs() < 0.5,
+                "the run's line cut to {} of {top} at {width}, the pipeline's words {names_now} wide",
+                line.size.width.0
+            );
+        }
+        if route_now > 0.5 {
+            assert!(
+                (width_of(&app, "pipeline-map-pipeline") - pipeline).abs() < 0.5,
+                "the name cut while the route shows at {width}"
+            );
+        }
+        squeezed |= names_now > 0.5 && names_now < pipeline + route;
+        route_gone |= route_now < 0.5;
+    }
+    assert!(squeezed, "no width shortened the pipeline's words");
+    assert!(route_gone, "no width left the route out");
+}
+
 /// The tab's legend line says what each state means on hover (the corner
 /// list said it in words before; Q1310).
 #[test]

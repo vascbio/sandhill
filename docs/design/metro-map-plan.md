@@ -2597,3 +2597,28 @@ Pictures: before and after of each map on the run page and in the tab at
 shot-views on a temporary home (the screen was not locked), with the
 popups and the hover box at the new sizes laid over the window where they
 stood. A compact set is in [`ui/metro-map/space/built/`](ui/metro-map/space/built/).
+
+### The tab's bar when it is crowded (Juanjose, 2026-12-14)
+
+At a window 1,512 points wide (the right column open) the Pipeline map
+tab's bar cut the run's line, "0 of 4 samples done · 26m 39s since you
+contin…", so its time was the part lost, while the pipeline's route still
+showed. The rule now: when the bar is crowded, the pipeline and its route
+give way first, the route before the name, each cut at its end with "…"
+(the legend's line under the map says them again); the run's line, with
+its time, and − + and Fit stay whole. Only a bar with room for nothing
+else (near the middle column's narrowest, 360 points) cuts the run's line,
+and − + and Fit stay in view even then. With room nothing changes.
+
+Built in `pipeline_map.rs`: the name and the route in one group that
+shrinks, the name kept whole while any of the route shows; the run's line
+(with the spinner) in a group that does not shrink but is never wider than
+the room left of −; − + and Fit as before. Checked by
+`a_crowded_bar_shortens_the_pipeline_first_and_keeps_the_run_time_whole`
+(CUT&Tag's long line, the tab from 2,560 down to 380 points: while any of
+the pipeline's words shows the run's line is at its full width, the name is
+whole while any of the route shows, − + and Fit inside the bar, the run's
+line never under −; it fails with the old shrinking, "cut to 333 of 532 at
+1000"). Pictures on ENCODE's HepG2 and K562 ATAC-seq run (human), at 1,512
+points in light and dark and a window of 2,560, before and after, in
+[`ui/metro-map/bar/built.html`](ui/metro-map/bar/built.html).

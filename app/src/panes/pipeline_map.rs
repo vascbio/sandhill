@@ -10,9 +10,11 @@
 //!   means on hover, and the page's rows under that with at most 42% of
 //!   the tab; the map is smaller when they are long. Before, the map sat in
 //!   the middle of the tab with the legend in its corner.
-//! - − + and Fit in the bar, always in view: the run's top line and the
-//!   route give way at a narrow width (they ran − + and Fit off the window
-//!   at 1,512 points); a drag moves the map, a trackpad's two fingers too;
+//! - − + and Fit in the bar, always in view, and the run's line with its
+//!   time whole: at a narrow width the pipeline and its route give way
+//!   first, said again by the legend under the map (Juanjose, 2026-12-14;
+//!   before, the run's time was cut at 1,512 points, and before that − +
+//!   and Fit ran off the window); a drag moves the map, a trackpad's two fingers too;
 //!   a pinch, ⌘-scroll or a mouse wheel zooms about the pointer.
 //! - A station pressed opens its popup, as on the page.
 //!
@@ -453,37 +455,72 @@ pub(crate) fn tab_body(tab: MapTab, state: StateOf, acts: MapActs) -> View {
                 .border_b(px(look::HAIRLINE))
                 .border_b_color(p.line)
                 .test_id("pipeline-map-bar")
+                // When the bar is crowded the pipeline and its route give
+                // way first, the route before the name, each cut at its end:
+                // the legend under the map says them too. The run's line,
+                // with its time, and − + and Fit stay whole (Juanjose,
+                // 2026-12-14); the run's line is cut only when the bar has
+                // room for nothing else.
                 .child(
-                    text(pipeline)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .number_of_lines(1)
-                        .flex_none(),
-                )
-                // The route and the top line give way at a narrow width,
-                // the longer the more; − + and Fit never do.
-                .child(
-                    text(if route.is_empty() {
-                        String::new()
-                    } else {
-                        format!("{route} · nf-core's default settings")
-                    })
-                    .text_color(p.muted)
-                    .number_of_lines(1)
-                    .text_overflow(nsh_core::EllipsizeMode::Tail)
-                    .flex_shrink(1.0)
-                    .min_w(px(0.0))
-                    .test_id("pipeline-map-route"),
-                )
-                .child(view().flex_1())
-                .children(running.then(|| look::motion::spinner(look::icon_small)))
-                .children(top.map(|t| {
-                    text(t)
-                        .number_of_lines(1)
-                        .text_overflow(nsh_core::EllipsizeMode::Tail)
-                        .flex_shrink(1.0)
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .flex_1()
                         .min_w(px(0.0))
-                        .test_id("pipeline-map-top-line")
-                }))
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(look::GAP_8))
+                                .flex_shrink(1.0)
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .test_id("pipeline-map-names")
+                                .child(
+                                    text(pipeline)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .number_of_lines(1)
+                                        .text_overflow(nsh_core::EllipsizeMode::Tail)
+                                        .flex_shrink(0.0)
+                                        .max_w(relative(1.0))
+                                        .test_id("pipeline-map-pipeline"),
+                                )
+                                .child(
+                                    text(if route.is_empty() {
+                                        String::new()
+                                    } else {
+                                        format!("{route} · nf-core's default settings")
+                                    })
+                                    .text_color(p.muted)
+                                    .number_of_lines(1)
+                                    .text_overflow(nsh_core::EllipsizeMode::Tail)
+                                    .flex_shrink(1.0)
+                                    .min_w(px(0.0))
+                                    .test_id("pipeline-map-route"),
+                                ),
+                        )
+                        .child(view().flex_1())
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(look::GAP_8))
+                                .pl(px(look::GAP_8))
+                                .flex_none()
+                                .max_w(relative(1.0))
+                                .min_w(px(0.0))
+                                .test_id("pipeline-map-run-line")
+                                .children(running.then(|| look::motion::spinner(look::icon_small)))
+                                .children(top.map(|t| {
+                                    text(t)
+                                        .number_of_lines(1)
+                                        .text_overflow(nsh_core::EllipsizeMode::Tail)
+                                        .flex_shrink(1.0)
+                                        .min_w(px(0.0))
+                                        .test_id("pipeline-map-top-line")
+                                })),
+                        ),
+                )
                 .child(
                     crate::window::button("−", false)
                         .flex_none()

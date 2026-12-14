@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Pipeline map 标签的顶栏：挤的时候先缩流程名</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code, li code { overflow-wrap: anywhere; }
+  .bars { --gx-grid-min: 600px; }
+  .pics { --gx-grid-min: 420px; }
+  .bars figure, .pics figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Pipeline map 标签 · 顶栏 · 做好了</span>
+    <h1>顶栏挤的时候，先缩流程名，运行时间留全</h1>
+    <p class="gx-lede">按你 12-14 说的改好了：窗口 1,512 点宽时，Pipeline map 标签顶栏里被截掉的是运行时间。现在顶栏挤的时候，先把流程名和路线缩短（末尾 “…”），运行的那一行（带时间）和 − + Fit 一直完整；地图下面的图例行本来就写着流程名。有地方的时候什么都不变。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">人的数据（ENCODE HepG2、K562）</span>
+      <span class="gx-chip">宽窗口不变</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>规则</h2>
+  <ul>
+    <li>顶栏挤的时候，先缩流程名和路线：路线先缩，路线没了才缩名字，都是末尾加 “…”。</li>
+    <li>运行的那一行（“0 of 4 samples done · 26m 39s since you continued”）和 − + Fit 不缩。</li>
+    <li>只有顶栏窄到除了这些什么都放不下（中间栏最窄 360 点附近），运行的那一行才缩；即使那时 − + Fit 也看得见。</li>
+    <li>有地方的时候和以前一模一样。规则写在 <code>docs/design/metro-map-plan.md</code> 最后的已做记录里（决定文件里没有这个顶栏的位置）。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和自己的后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和真实剪贴板，没登录，也没连实验室服务器。</li>
+    <li>运行状态是 12-13 那次地图留白检查留下的 ENCODE HepG2 和 K562 ATAC-seq 运行（人的细胞系），用检查工具放进一个分析里，再打开 Pipeline map 标签。窗口 1,512 点宽，右栏开着（默认布局），就是你看到问题的样子。</li>
+    <li>“修改前” 是今天 main 的代码，“修改后” 是这次的改动，同一个运行状态。屏幕锁着，图是 app 自己画的窗口（shot-views）。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 1,512 点宽：顶栏</h3>
+    <p>修改前：运行时间被截成 “26m 39s since you contin…”，路线还占着地方。修改后：运行时间完整，“nf-core's default set…” 让出了地方。</p>
+    <div class="gx-grid bars">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/bar-before-light.jpg" alt="修改前，浅色顶栏"><figcaption>修改前 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/bar-after-light.jpg" alt="修改后，浅色顶栏"><figcaption>修改后 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/bar-before-dark.jpg" alt="修改前，深色顶栏"><figcaption>修改前 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/bar-after-dark.jpg" alt="修改后，深色顶栏"><figcaption>修改后 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. 1,512 点宽：整个窗口</h3>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/window-before-light.jpg" alt="修改前，浅色窗口"><figcaption>修改前 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/window-after-light.jpg" alt="修改后，浅色窗口"><figcaption>修改后 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/window-before-dark.jpg" alt="修改前，深色窗口"><figcaption>修改前 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/window-after-dark.jpg" alt="修改后，深色窗口"><figcaption>修改后 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. 宽窗口（2,560 点）：不变</h3>
+    <p>有地方的时候，修改前后的顶栏一样：流程名、路线、运行时间都完整。</p>
+    <div class="gx-grid bars">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/bar-wide-before.jpg" alt="宽窗口，修改前的顶栏"><figcaption>修改前 · 顶栏</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/bar-wide-after.jpg" alt="宽窗口，修改后的顶栏"><figcaption>修改后 · 顶栏</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/window-wide-after.jpg" alt="宽窗口，修改后的整个窗口"><figcaption>修改后 · 整个窗口</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>测试</h2>
+  <p id="tests" class="meta"><b>结果：</b>全部通过。<code>app/</code> 里 <code>cargo fmt --check</code> 干净，<code>cargo clippy --all-targets -D warnings</code> 干净；地图标签的测试 12 个通过、0 个失败。新加的测试用 CUT&amp;Tag 很长的运行行，把标签从 2,560 点一路缩到 380 点：只要流程名还露着一点，运行的那一行就是完整宽度；路线还露着时名字完整；− + Fit 一直在顶栏里，运行的那一行不会压到 − 下面。把运行的那一行改回以前那样一起缩，这个测试就失败（“cut to 333 of 532 at 1000”）。</p>
+</gx-page>
+</body>
+</html>
