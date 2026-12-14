@@ -103,7 +103,7 @@
   </ul>
 
   <h2>测试</h2>
-  <p id="tests" class="meta"><b>结果：</b>（跑完后填在这里）</p>
+  <p id="tests" class="meta"><b>结果：</b>全部通过。根目录：<code>cargo fmt --check</code>、<code>cargo clippy --workspace --all-targets -D warnings</code> 干净，<code>cargo test --workspace</code> 1551 个通过、0 个失败、14 个按设计不跑。<code>app/</code>：<code>cargo test</code> 1305 个通过、0 个失败、1 个不跑；新加的测试有 <code>tests/guide_calm.rs</code>（收起、整句警告、底栏、通过的检查、一行表格）和两个单元测试（三组时的分组那一行、底栏的警告数）。最后一次跑时 <code>cargo fmt --check</code> 只发现我最后改的一行没排版好，已排版，clippy 再查一遍干净（排版不改动作，测试没有重跑）。测试用的 HOME 是临时文件夹；通过的测试不显示输出，所以如果有测试因为缺工具自己跳过，这里看不出来。</p>
 </gx-page>
 </body>
 </html>

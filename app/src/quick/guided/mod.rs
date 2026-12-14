@@ -816,7 +816,9 @@ pub fn left_out(quick: &Quick) -> Vec<String> {
 /// Said under the groups' line in Your samples, in the muted colour: how to
 /// compare against another group (Juanjose, 2026-12-14, Q1335).
 pub fn reference_hint(factor: &str) -> String {
-    format!("To compare against another group, open Levels… in {factor}’s menu and move it to the top.")
+    format!(
+        "To compare against another group, open Levels… in {factor}’s menu and move it to the top."
+    )
 }
 
 /// The guided sample checks, as the card has them now.
