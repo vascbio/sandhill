@@ -136,7 +136,9 @@ differs, this wins.
     Dismiss and Apply. Apply changes the form as Change… does and opens
     it; a step that had run, and the finished steps after it, become
     "Out of date: run it again"; nothing runs, and Run Again stays the
-    user's. Dismiss takes the card away. A suggestion made before the
+    user's. Until Run Again the step shows its choices, as it does before
+    a run, and its old figures are hidden (Juanjose, 2026-12-14, Q1334).
+    Dismiss takes the card away. A suggestion made before the
     step's choices changed says so and offers only Dismiss. A newer
     suggestion for the same choice from the same conversation takes the
     older one's place. The step list says "1 suggestion" on its step,
@@ -144,8 +146,10 @@ differs, this wins.
     reads "Suggested a change to Find changed genes" with Show in Guide.
     The cutoffs are not suggested: changing them draws the figures
     again at once, and Apply runs nothing.
-  - *Phase B, the AI works the Guide, decided and not built* (it waits
-    for a measured trial with an agent Juanjose signs in for it): a step
+  - *Phase B, the AI works the Guide, decided and not built.* It needs a
+    measured trial first, with an agent Juanjose signs in for it, and he
+    answered "not now" (2026-12-14, Q1333): the trial and phase B wait
+    for his word, and no agent is signed in for them. As decided: a step
     the agent asks to run runs only after the user's Run on Sandhill's
     own card, the same card in the Guide and in the conversation, either
     answering it (Q1323; "the AI never runs a step on its own",

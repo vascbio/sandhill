@@ -1,7 +1,9 @@
 # The AI and the Guide together: plan
 
 Status: **phase 1 (A) built for the Bulk Guides on 2026-12-13; phase 2
-(B) waits for its measured trial** (Q1333). Written on 2026-12-13 after
+(B) waits for Juanjose's word.** On 2026-12-14 he answered "not now" to
+its measured trial (Q1333): he signs in to no agent for now, and nothing
+of B is built until he says so. Written on 2026-12-13 after
 Juanjose's question "怎么将AI和guided analysis合体" and his choice of
 direction A+B (Q1313), built in two phases, A first. He answered all
 thirteen questions the same day, every recommendation (Q1318–Q1330;
@@ -587,7 +589,8 @@ step of ATAC-seq and ChIP-seq; Q1329):
   applied. Its old figures are not on screen until Run Again (the
   proposal said they would stay); its files are untouched until then.
   Changing a choice by hand under Change… still marks nothing, as before:
-  only Apply does. Asked as Q1334.
+  only Apply does. Asked as Q1334 and kept as built (Juanjose,
+  2026-12-14: the step shows its choices and hides the old figures).
 - *The form shows what the step last ran with* when a project opens
   (method and Batch handling). Before, it opened on Sandhill's own
   choices whatever the step had run with, so the card could not say the
@@ -638,6 +641,9 @@ step of ATAC-seq and ChIP-seq; Q1329):
   `cargo test` (1,302 passed, 0 failed, 1 ignored).
 
 ## The measured trial phase B needs first (Q1333)
+
+Not now (Juanjose, 2026-12-14): the trial waits for his word, and so does
+phase B. What follows is what it will need when he asks for it.
 
 Phase B puts Sandhill's own card in front of a tool call, and how each
 agent treats a tool that waits is theirs to decide, so it is measured
@@ -702,10 +708,12 @@ Every recommendation.
 - **Q1330:** A. Confirm the three faults and fix them as phase 1's first
   step.
 
-- **Q1333** (asked on the proof page, 2026-12-13): which agent he signs in
-  for phase B's measured trial. Waiting.
-- **Q1334** (asked on the proof page): whether a step keeps its old
-  figures on screen after Apply. Waiting.
+Asked on the proof page on 2026-12-13 and answered on 2026-12-14:
+
+- **Q1334:** A. After Apply and before Run Again, the step shows its
+  choices and hides the old figures, as built.
+- **Q1333:** D. Not now: phase B's measured trial waits, and he signs in
+  to no agent for now. Phase B waits for his word.
 
 ## Questions for Juanjose (answered above)
 
