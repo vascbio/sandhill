@@ -31,7 +31,10 @@ differs, this wins.
   Files). The side columns' tabs are Xcode's (Juanjose, 2026-11-29: "use
   xcode's style of tabs in left and right columns"; how, in look.md's
   Tabs and capsules). Middle: the editor, with the Console panel under it, whose header
-  holds Console, Terminal and Jobs as tabs (question 323). Right: the AI,
+  holds Console, Terminal and Jobs as tabs (question 323) and what the
+  one in front puts beside them: the Console's kernel picker and tools,
+  the Terminal's "+" and its terminals' tabs (Juanjose, 2026-12-14,
+  Q1354, Q1355; `editor-and-kernels.md`). Right: the AI,
   the Viewer and Help as icon tabs (question 324; Plots was the second
   until Juanjose removed it, 2026-12-07, question 847). A pane with
   tools (Files, Git, Packages) keeps them in a row under the icon

@@ -1,16 +1,20 @@
 # The Terminal's bars and tabs: plan
 
-Status: **written, waiting for Juanjose's answers** (Q1354–Q1358). Written
-on 2026-12-14 after his note with a picture of the bottom pane:
+Status: **answered and built**. Written on 2026-12-14 after Juanjose's
+note with a picture of the bottom pane:
 "terminal界面重新设计一下，第一行上面有大量空白区域，另外需不需要多标签？"
 (redesign the Terminal screen; there is a lot of empty space above the
-first line; and are several tabs needed at all?). This is a plan with
-drawings. No app code is changed; building starts after he answers.
+first line; and are several tabs needed at all?). He answered every
+question the same day, each with the recommended answer (Q1354–Q1358;
+"Answers" below), and it was built the same day; "As built" says where
+it differs from the drawings.
 
 Drawings, light and dark, at real size: `docs/design/ui/terminal-redesign/`
 (`build.py` makes them; `measured/` holds the test app's own pictures). The
 page with the measurements, the drawings and the questions, in Chinese:
-`docs/design/ui/terminal-redesign/terminal-redesign-page.html`.
+`docs/design/ui/terminal-redesign/terminal-redesign-page.html`. Before
+and after pictures of the built Terminal, in Chinese:
+`docs/design/ui/terminal-redesign/built.html` (pictures in `built/`).
 
 ## How it was measured
 
@@ -240,9 +244,63 @@ Each has a recommended answer, picked already on the page.
   a New Terminal button (recommended: what it printed can still be read);
   or a new shell starts at once.
 
+## Answers
+
+Juanjose, 2026-12-14, on the page:
+
+- **Q1354. Layout:** A, one bar.
+- **Q1355. With two or more terminals:** their tabs go in the same bar.
+- **Q1356. In a narrow pane, when the tabs don't fit:** they fold into
+  one capsule that lists them all when pressed.
+- **Q1357. The leftover height:** under the last line; the first line
+  starts right under the bar's padding.
+- **Q1358. When the only terminal ends:** its screen stays, with a New
+  Terminal button under it.
+
+They are written into `docs/decisions/editor-and-kernels.md` (The
+Terminal, and the panel's header), `window.md` (the middle column's
+header) and `look.md` (tabs outside a track; the close button).
+
+## As built
+
+Built on 2026-12-14, in one go. Where it differs from the drawings, and
+what the drawings did not say:
+
+- **The folded capsule is the Console's kernel picker's capsule**: 23
+  points high with small text (drawn 19 high), so the two pickers match.
+- **A tab's name is at most 240 points** (`look::TERMINAL_TAB_MAX`),
+  cut with an ellipsis. Names don't shorten step by step: the tabs fold
+  as soon as they don't all fit, and come back as soon as they do.
+- **The ended shell's line is at the pane's bottom**, under the
+  terminal's whole screen, not right under its last line.
+- **New Terminal under an ended shell replaces it**: the ended terminal
+  closes and a new shell takes its place. The line and button show for
+  any ended terminal, also when there are several.
+- **Names start again at "Terminal"** once no terminal is left, so the
+  one that replaces an ended shell is not "Terminal 2".
+- **The list** is a menu 280 points wide under the capsule; a row picks
+  its terminal, its × closes that terminal.
+- **"+" shows only for a trusted, open project**, as the Terminal itself
+  does.
+
+Measured again in a test app with a plain shell: under the pane's top
+line the first line now starts at 36.5 points (the bar's 30 and the
+padding's 6) with one terminal, with three, folded, and at three pane
+heights (as it was, 7 points taller, 8 points taller); it was 64.5 to
+84. A prompt that prints a blank line still adds its 20.
+
+Tests: `app/tests/terminal_bar.rs` (a home, daemon and plain shell of
+its own: the ended shell and New Terminal, one terminal, three, the
+folded capsule and its list, the tabs back, the Console's and Jobs' bar
+unchanged); `terminals.rs`'s own (what the bar shows by count and room,
+names); `app/terminal/src/native.rs`'s (the first line at the top, the
+leftover under the last, a press on the row drawn there), which run with
+`cargo test -p sandhill-terminal`, not with the app's plain `cargo test`.
+The check aid has `terminal-close`, `terminal-list` and `terminal-bar`.
+
 ## What building would touch
 
-Only after his answers. For A with every recommended answer:
+Written before his answers, for A with every recommended answer:
 
 1. **The leftover under the last line** (Q1357): `app/terminal/src/native.rs`
    places rows from the top in the three places that use the leftover
@@ -264,7 +322,7 @@ written into `docs/decisions/editor-and-kernels.md`, `window.md` and
 
 - Terminals side by side (VS Code's split), naming a terminal by hand,
   and a mark for a terminal with a program running (RStudio's "(busy)").
-- Asking before closing a terminal whose program still runs: today × closes
-  it at once.
+- Asking before closing a terminal whose program still runs: × closes
+  it at once, as before.
 - A keyboard shortcut for New Terminal.
 - His prompt's blank line, which is his prompt's own.

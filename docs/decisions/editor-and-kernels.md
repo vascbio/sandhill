@@ -146,10 +146,13 @@ by sentence); where an older plan differs, this wins.
 ## Kernels and the Console
 - The Console panel under the editor (Juanjose's design for the window,
   2026-11-28, question 323): its header holds Console, Terminal and Jobs
-  as tabs, the Console's kernel picker and tools (restart, shut down,
-  interrupt; the ⋯ that held Plots' two items went with Plots, Juanjose,
-  2026-12-07, question 847) and a fold button ("Fold the Console", "Unfold the
-  Console"; question 362). The fold button minimizes the panel (Juanjose,
+  as tabs, then what the tab in front puts there, and a fold button
+  ("Fold the Console", "Unfold the Console"; question 362). The Console
+  puts its kernel picker and tools there (restart, shut down, interrupt;
+  the ⋯ that held Plots' two items went with Plots, Juanjose, 2026-12-07,
+  question 847); the Terminal its "+" and, from two terminals on, their
+  tabs (Juanjose, 2026-12-14, Q1354, Q1355; The Terminal, below); Jobs
+  nothing. The fold button minimizes the panel (Juanjose,
   2026-11-29, replacing the fold to the header: "when minized it, only the
   tab bar and the single line input area are shown."): the tab bar with
   its buttons and the Console's prompt line (2026-12-03); no output.
@@ -209,6 +212,40 @@ by sentence); where an older plan differs, this wins.
   included, goes to the prompt (or to the answer the kernel waits for)
   and brings it into view, while Cmd+C and the keys that move or extend
   a selection still act on the old output, as in RStudio (2026-12-03).
+- The Terminal (Juanjose, 2026-12-14, Q1354–Q1358,
+  `docs/design/terminal-redesign-plan.md`, after his "第一行上面有大量
+  空白区域，另外需不需要多标签？"; until then it had a row of its own
+  under the panel's header, 28 points, with "Terminal ×" and "+", which
+  was built without being asked). It has one bar, the panel's header:
+  while the Terminal is in front the header holds "+" (New Terminal) at
+  its right, before the fold button. One terminal has no tab and no ×:
+  the header's "Terminal" names it (Q1354). From two terminals on their
+  tabs are in the same header, after the Console, Terminal and Jobs tabs
+  and a thin divider, the picked one with its ×; never a second row
+  (Q1355). A tab is named by the title its shell sets, else "Terminal",
+  "Terminal 2"…, and is at most 240 points wide
+  (`look::TERMINAL_TAB_MAX`), a longer name cut with an ellipsis. Short
+  of room the terminals' tabs give way first, before the Console,
+  Terminal and Jobs tabs scroll sideways: when they don't all fit they
+  fold into one capsule that names the picked terminal, with a chevron,
+  as the Console's kernel picker; a press lists every terminal in a
+  menu, the picked one tinted with its check, each with its ×, then New
+  Terminal; a press outside or Escape closes it (Q1356). "+" and the
+  fold button keep their size, and the tabs come back when they fit.
+  Several terminals stay: a login on a server beside a shell on the Mac,
+  or something watched while typing in another; work that only has to
+  run belongs in Jobs. The terminal's lines are drawn from its top edge:
+  the first line starts right under the 6 points of padding, whatever
+  the pane's height, and the height that doesn't make a whole line is
+  under the last line (Q1357; the lines stood against the bottom edge,
+  which put up to 19.5 points above the first line and moved it as the
+  pane was dragged). Jobs' log and an agent's terminal are the same view
+  and changed with it. When a terminal's shell ends (`exit`), its screen
+  stays, with "Shell exited (0)" and a New Terminal button under it,
+  which puts a new shell in its place (Q1358): the one terminal has no ×
+  to close it with, and what it printed can still be read. A blank line
+  that a shell's prompt prints before itself is the prompt's own:
+  Sandhill never changes a shell's settings.
 - Variables is the left column's list tab (Juanjose, 2026-11-28, question
   322); in the column's width a row shows the name and type, and the
   summary takes what is left (the design, 2026-11-28).

@@ -101,6 +101,12 @@ pub fn console_tools(wb: &Workbench) -> View {
     console::tools(wb)
 }
 
+/// What the Terminal puts in the panel's bar: "+" and, from two terminals
+/// on, their tabs (`terminals::tools`).
+pub fn terminal_tools(wb: &Workbench) -> View {
+    terminals::tools(wb)
+}
+
 fn icon_button(name: &str, label: &'static str) -> View {
     look::icon_button(name, false, || false)
         .tooltip(look::tip(label))

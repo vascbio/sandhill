@@ -337,9 +337,14 @@ like PR and CI.
   above the first line 0 to 19.5, and 20 for a prompt's own blank line,
   which Sandhill never changes), three layouts (A: one bar, a tab only
   from two terminals on; B: one terminal and no tabs; C: two slimmer
-  rows) and the rules each changes; written on 2026-12-14, its questions
-  Q1354–Q1358 not answered yet, nothing built. Drawings, the measured
-  pictures and the page in `docs/design/ui/terminal-redesign/`.
+  rows) and the rules each changes; written on 2026-12-14, answered the
+  same day (Q1354–Q1358, every recommendation: A) and built the same
+  day: "+" and, from two terminals on, their tabs in the Console,
+  Terminal, Jobs bar, one terminal with no tab, tabs that don't fit
+  folded into one capsule with a list, the lines drawn from the top so
+  the leftover is under the last, and an ended shell's screen kept with
+  New Terminal. Drawings, the measured pictures, the page and the
+  before and after page in `docs/design/ui/terminal-redesign/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

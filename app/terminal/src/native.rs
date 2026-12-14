@@ -243,9 +243,8 @@ define_class!(
             let Some(frame) = self.frame_data() else { return };
             let font = self.ivars().font.borrow();
             let rows = &frame.rows;
-            let top = (self.bounds().size.height - rows.len() as f64 * font.height).max(0.0);
             for (row, line) in rows.iter().enumerate() {
-                let y = top + row as f64 * font.height;
+                let y = row_top(row, font.height);
                 if y + font.height > dirty.origin.y && y < dirty.origin.y + dirty.size.height {
                     draw_line(&line.line, &font, y);
                     if let Some((left, right)) = line.selection {
@@ -260,7 +259,7 @@ define_class!(
             if let Some(cursor) = frame.cursor {
                 NSColor::textColor().colorWithAlphaComponent(0.55).setFill();
                 NSRectFill(NSRect::new(
-                    NSPoint::new(f64::from(cursor.col) * font.width, top + f64::from(cursor.row) * font.height),
+                    NSPoint::new(f64::from(cursor.col) * font.width, row_top(usize::from(cursor.row), font.height)),
                     NSSize::new(font.width, font.height),
                 ));
             }
@@ -270,6 +269,23 @@ define_class!(
         }
     }
 );
+
+/// Where row `row` starts, in points from the view's top. The rows stand
+/// against the top edge: the first line starts where the view does,
+/// whatever its height, and the height left after the last whole line is
+/// under it (Juanjose, 2026-12-14, Q1357,
+/// `docs/design/terminal-redesign-plan.md`). They stood against the bottom
+/// edge until then, which put up to a line of empty space above the first
+/// line and moved it as the pane was dragged.
+fn row_top(row: usize, line: f64) -> f64 {
+    row as f64 * line
+}
+
+/// The row at `y` points from the view's top, with the share of the row
+/// above `y` as its fraction: what a press there is on.
+fn row_at(y: f64, line: f64) -> f64 {
+    y / line
+}
 
 impl GridView {
     fn new(mtm: MainThreadMarker, cx: ComponentContext) -> Retained<Self> {
@@ -289,8 +305,6 @@ impl GridView {
     fn pointer(&self, action: &str, button: u32, event: &NSEvent, lines: f64) {
         let pt = self.convertPoint_fromView(event.locationInWindow(), None);
         let font = self.ivars().font.borrow();
-        let rows = self.ivars().last_size.get()[1];
-        let top = (self.bounds().size.height - f64::from(rows) * font.height).max(0.0);
         let flags = event.modifierFlags();
         let mut mods = Mods::empty();
         mods.set(Mods::SHIFT, flags.contains(NSEventModifierFlags::Shift));
@@ -303,7 +317,7 @@ impl GridView {
                 action.into(),
                 button.into(),
                 (pt.x / font.width).into(),
-                ((pt.y - top) / font.height).into(),
+                row_at(pt.y, font.height).into(),
                 event.timestamp().into(),
                 u32::from(mods.bits()).into(),
                 lines.into(),
@@ -351,9 +365,8 @@ impl GridView {
         if first < end {
             let height = self.ivars().font.borrow().height;
             let bounds = self.bounds().size;
-            let top = (bounds.height - latest.rows.len() as f64 * height).max(0.0);
             self.setNeedsDisplayInRect(NSRect::new(
-                NSPoint::new(0.0, top + first as f64 * height),
+                NSPoint::new(0.0, row_top(first, height)),
                 NSSize::new(bounds.width, (end - first) as f64 * height),
             ));
         }
@@ -536,4 +549,48 @@ fn draw_text(text: &str, attrs: &NSDictionary<NSString, AnyObject>, x: f64, y: f
         )
     };
     text.drawAtPoint(NSPoint::new(x, y));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{row_at, row_top};
+
+    /// How many whole lines fit, as `report_size` counts them.
+    fn rows(height: f64, line: f64) -> usize {
+        (height / line).floor().max(1.0) as usize
+    }
+
+    /// Juanjose, 2026-12-14 (Q1357): the height that doesn't make a whole
+    /// line is under the last line. The first line starts at the view's
+    /// top at every height; it used to start up to a line lower, and moved
+    /// by 19 points when the pane grew by one.
+    #[test]
+    fn the_first_line_starts_at_the_top_and_the_leftover_is_under_the_last() {
+        let line = 20.0;
+        for tenths in 2000..=2800 {
+            let height = f64::from(tenths) / 10.0;
+            let rows = rows(height, line);
+            assert_eq!(row_top(0, line), 0.0, "at {height}");
+            let end = row_top(rows, line);
+            let leftover = height - end;
+            assert!((0.0..line).contains(&leftover), "{leftover} at {height}");
+        }
+        // The heights measured in the test app: 252.5 points left 12.5
+        // above the first line, 259.5 left 19.5 and 260.5 left 0.5.
+        for (height, under) in [(252.5, 12.5), (259.5, 19.5), (260.5, 0.5)] {
+            assert_eq!(height - row_top(rows(height, line), line), under);
+        }
+    }
+
+    /// A press lands on the row drawn under it.
+    #[test]
+    fn a_press_is_on_the_row_drawn_there() {
+        for line in [17.0, 20.0, 21.0, 34.0] {
+            for row in 0..40 {
+                let top = row_top(row, line);
+                assert_eq!(row_at(top, line).floor() as usize, row);
+                assert_eq!(row_at(top + line - 0.5, line).floor() as usize, row);
+            }
+        }
+    }
 }

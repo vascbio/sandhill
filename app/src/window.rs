@@ -1743,9 +1743,11 @@ fn console_frame(
             move || floating.get(),
             |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
         )
-        // Crowded, the Console kernel picker's name gives way first
-        // (`console::tools`), then the tabs scroll sideways; the buttons
-        // keep their size (today's pane_sizes.rs).
+        // Crowded, what the tab in front put in the bar gives way first:
+        // the Console kernel picker's name (`console::tools`), the
+        // terminals' tabs, which fold into one capsule (`terminals::tools`;
+        // Juanjose, 2026-12-14, Q1356). Then these tabs scroll sideways;
+        // the buttons keep their size (today's pane_sizes.rs).
         .child(
             scroll()
                 .horizontal()
@@ -1755,7 +1757,8 @@ fn console_frame(
                 .child(track),
         )
         // Minimized too, the tab bar keeps its buttons (Juanjose,
-        // 2026-11-29).
+        // 2026-11-29). The Terminal's "+" and tabs stand here while it is
+        // in front (2026-12-14, Q1354).
         .child({
             let wb = wb.clone();
             dynamic(move || panes::tools(&wb, picked.get()))

@@ -103,6 +103,13 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   (white in light mode, text colour at 20% in dark, soft shadow, no edge).
   Since Juanjose's design for the window (2026-11-28) the Console's header
   keeps these text tabs, and the side columns have icon tabs instead.
+  The terminals' tabs are the one set outside a track (Juanjose,
+  2026-12-14, Q1355, `docs/design/terminal-redesign-plan.md`): from two
+  terminals on they stand in the Console's header after the Console,
+  Terminal and Jobs track and a capsule divider, the picked one raised
+  as any picked tab, so that header can show two raised pills, the
+  pane's and the terminal's. Folded for want of room (Q1356) they are
+  one capsule on the neutral wash, as a kernel picker.
   They are Xcode's (Juanjose, 2026-11-29: "use xcode's style of tabs in
   left and right columns", from his picture of Xcode 26; they were
   grouped tightly in the middle of the column's top with a raised square
@@ -245,8 +252,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   One icon button: a `tab_track()` square with 6-point corners in bars
   and rows, a `control_card()` circle in the title bar; nothing to press
   under 20. One close button (`look::close_button`) for cards, notices,
-  banners, Welcome's rows, the Terminal's
-  and the Data Explorer's tabs and
+  banners, Welcome's rows, the terminals' tabs and the rows of their
+  list (2026-12-14, Q1356), the Data Explorer's tabs and
   filter chips: an `n + 2` circle with a small cross, answering in 20
   points. The title bar's file tabs keep their own close (today's 16-point
   circle and behaviour, answering in 20 points like the rest; Juanjose,

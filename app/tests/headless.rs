@@ -882,13 +882,16 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
 
     app.press("id:tab-terminal").unwrap();
     app.wait_for_within("id:terminal-grid", long).unwrap();
+    // One terminal has no tab; with a second, both are in the bar
+    // (Juanjose, 2026-12-14, Q1354, Q1355; `tests/terminal_bar.rs`).
+    assert_eq!(app.screen().count("id:terminal-1").unwrap(), 0);
     app.press("id:terminal-new").unwrap();
     app.wait_for_within("id:terminal-2", long).unwrap();
     app.press("id:terminal-1").unwrap();
     app.press("id:terminal-close").unwrap();
     app.wait_for_gone("id:terminal-1", long).unwrap();
-    app.press("id:terminal-close").unwrap();
     app.wait_for_gone("id:terminal-2", long).unwrap();
+    assert!(app.screen().matches("id:terminal-grid").unwrap());
 
     app.press("id:tab-jobs").unwrap();
     app.press("id:job-new").unwrap();

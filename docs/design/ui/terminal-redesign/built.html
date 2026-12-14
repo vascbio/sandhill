@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Terminal 一条栏：做好了，前后对比</title>
+<style>
+  .lt { display: none; }
+  [data-gx-theme=light] .lt { display: block; }
+  [data-gx-theme=light] .dk { display: none; }
+  .gx-frame img { border-radius: 6px; max-width: 100%; height: auto; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pairs { --gx-grid-min: 380px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Terminal · 做好了</span>
+    <h1>Terminal 一条栏：做好了，前后对比</h1>
+    <p class="gx-lede">你选的五个答案（Q1354–Q1358，都是 A）已经做完。Terminal 自己那一行没有了，“+” 和标签都在 Console | Terminal | Jobs 这一栏里；第一行字紧贴在栏的下面。下面是同一个测试 app 里改之前和改之后的图，浅色、深色跟着这页的主题换。还没有推送。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">第一行上面 <b>64.5–84</b> → <b>36.5</b> 点</span>
+      <span class="gx-chip"><b>5</b> 个回答都做了</span>
+      <span class="gx-chip">Console、Jobs 不变</span>
+      <span class="gx-chip">没有推送</span>
+    </div>
+  </header>
+
+  <h2>一个终端</h2>
+  <p>没有标签，也没有第二行。“+” 在栏的右边，折叠按钮前面。</p>
+  <gx-wide><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="built/before-one-dark.png" alt="以前：一个终端（深色）" width="1320"><img class="lt" src="built/before-one-light.png" alt="以前：一个终端（浅色）" width="1320"></div><figcaption><b>以前。</b>栏下面还有一行 “Terminal ×” 和 “+”，第一行字上面还有一段空白。</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="built/after-one-dark.png" alt="现在：一个终端（深色）" width="1320"><img class="lt" src="built/after-one-light.png" alt="现在：一个终端（浅色）" width="1320"></div><figcaption><b>现在。</b>第一行字就在栏下面 6 点的内边距之后。</figcaption></figure></gx-wide>
+
+  <h2>三个终端，第二个在（编的）服务器上</h2>
+  <p>标签在同一条栏里，前面隔一条细线；选中的那个后面有 ×。服务器的名字和提示符是编的，没有连任何服务器。</p>
+  <gx-wide><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="built/before-three-dark.png" alt="以前：三个终端（深色）" width="1320"><img class="lt" src="built/before-three-light.png" alt="以前：三个终端（浅色）" width="1320"></div><figcaption><b>以前。</b>标签在自己的一行里。</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="built/after-three-dark.png" alt="现在：三个终端（深色）" width="1320"><img class="lt" src="built/after-three-light.png" alt="现在：三个终端（浅色）" width="1320"></div><figcaption><b>现在。</b>标签在 Console | Terminal | Jobs 后面，“+” 在最右边。</figcaption></figure></gx-wide>
+
+  <h2>窄面板（360 点）</h2>
+  <p>标签放不下时收成一个胶囊，写着当前终端的名字；按一下列出全部，每个后面有 ×，最下面是 New Terminal。面板变宽，标签自己回来。</p>
+  <div class="gx-grid pairs">
+    <div class="gx-card"><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="built/before-narrow-dark.png" alt="以前：窄面板（深色）" width="360"><img class="lt" src="built/before-narrow-light.png" alt="以前：窄面板（浅色）" width="360"></div><figcaption><b>以前。</b>第二行里的标签被切掉，第三个看不到。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="built/after-narrow-dark.png" alt="现在：窄面板（深色）" width="360"><img class="lt" src="built/after-narrow-light.png" alt="现在：窄面板（浅色）" width="360"></div><figcaption><b>现在。</b>一个胶囊，“+” 和折叠按钮都完整。</figcaption></figure></div>
+  </div>
+  <figure class="gx-figure"><div class="gx-frame"><img class="dk" src="built/after-list-dark.png" alt="现在：胶囊按开（深色）" width="500"><img class="lt" src="built/after-list-light.png" alt="现在：胶囊按开（浅色）" width="500"></div><figcaption><b>现在，按开胶囊。</b>当前的终端有一个勾；按一行就换过去，按 × 关掉那一个，按别处或 Esc 收起。</figcaption></figure>
+
+  <h2>结束的终端</h2>
+  <p>只有一个终端时没有 × 可以关。打了 <code>exit</code> 之后，屏幕留着，下面是 “Shell exited (0)” 和 New Terminal 按钮；按它，原来的位置换成一个新的终端。</p>
+  <gx-wide><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="built/before-ended-dark.png" alt="以前：结束的终端（深色）" width="1320"><img class="lt" src="built/before-ended-light.png" alt="以前：结束的终端（浅色）" width="1320"></div><figcaption><b>以前。</b>只有一行 “Shell exited (0)”，要先按 × 再按 “+”。</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="built/after-ended-dark.png" alt="现在：结束的终端（深色）" width="1320"><img class="lt" src="built/after-ended-light.png" alt="现在：结束的终端（浅色）" width="1320"></div><figcaption><b>现在。</b>多了 New Terminal 按钮；这一行在面板最下面，屏幕上的字都还在。</figcaption></figure></gx-wide>
+
+  <h2>量出来的数</h2>
+  <p>同一个测试 app、同一个不读任何启动文件的 shell，从面板顶上的线到第一行字，单位是点。</p>
+  <table>
+    <thead><tr><th>情况</th><th class="n">以前</th><th class="n">现在</th></tr></thead>
+    <tbody>
+      <tr><td>一个终端</td><td class="n">77</td><td class="n">36.5</td></tr>
+      <tr><td>面板高 7 点</td><td class="n">84</td><td class="n">36.5</td></tr>
+      <tr><td>面板再高 1 点</td><td class="n">65</td><td class="n">36.5</td></tr>
+      <tr><td>三个终端，标签在栏里</td><td class="n">—</td><td class="n">36.5</td></tr>
+      <tr><td>窄面板，收成胶囊</td><td class="n">—</td><td class="n">36.5</td></tr>
+    </tbody>
+  </table>
+  <p>36.5 = 面板顶上的线 0.5 + 栏 30 + 内边距 6。凑不满一行的那点高度现在在最后一行下面，所以拖面板时第一行不再跳。你的提示符自己打的那行空行还在（20 点），Sandhill 不改你的 shell 设置。</p>
+
+  <h2>和图纸不一样的地方</h2>
+  <ul>
+    <li>胶囊和 Console 选内核的胶囊一样高（23 点），图纸上画的是 19 点。</li>
+    <li>标签的名字最多 240 点宽，再长就用 “…” 截断；放不下就直接收成胶囊。</li>
+    <li>“Shell exited (0)” 那一行在面板最下面，不是紧跟在最后一行字后面。</li>
+    <li>New Terminal 会关掉已经结束的那个，在原地开一个新的；有几个终端时，结束的那个也有这个按钮。</li>
+  </ul>
+
+  <h2>怎么检查的</h2>
+  <ul>
+    <li>新写的屏幕测试（用测试自己的主目录、后台程序和一个普通的 shell）：结束的终端和 New Terminal；一个终端没有标签、“+” 在栏里；三个终端的标签在栏里；窄窗口里收成胶囊、列表里的每一项；变宽后标签回来；Console 和 Jobs 的栏没有变。</li>
+    <li>终端部件自己的测试：第一行从最上面开始，余高在最后一行下面，鼠标按在哪一行就是哪一行。</li>
+    <li>最后把全部检查跑了一遍：格式和 clippy 都通过；仓库根目录的测试 1554 个通过、0 个失败；app 的测试 1324 个通过、0 个失败；终端部件自己的 6 个也通过。第一遍有两个和这次改动无关的失败（一个量 CPU 的测试在电脑正忙时失败，单独再跑通过；一个 Console 测试因为这个工作目录里没有测试用的 Python），第二遍用项目自己的测试 Python 完整重跑，全部通过。</li>
+  </ul>
+  <div class="gx-callout"><p><b>关于这些图。</b>拍图时屏幕是锁着的，所以图是测试 app 自己画的，没有阴影：浅色下，选中的标签那块白色的浮起来的底看不出边。真屏幕上它和别的选中标签一样有阴影。按开的列表是 app 画在自己的小窗口里的，我按它在屏幕上的位置叠回到了窗口的图上。</p></div>
+</gx-page>
+</body>
+</html>

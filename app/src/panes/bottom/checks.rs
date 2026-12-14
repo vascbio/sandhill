@@ -53,6 +53,14 @@ pub(crate) fn run(
             "console-picker" => console.popup.update(|o| *o = !*o),
             "terminal-new" => terminals.start(wb),
             "terminal-pick" => terminals.pick(arg.parse().map_err(|_| "Expected a tab number.")?),
+            // The shown terminal closed, as its × does; the folded tabs'
+            // list opened or closed; and what the bar shows of them.
+            "terminal-close" => {
+                let id = terminals.active_id().ok_or("No terminal is showing.")?;
+                terminals.close(wb, id);
+            }
+            "terminal-list" => terminals.toggle_list(),
+            "terminal-bar" => return Ok(Some(terminals.check_bar())),
             "terminal-run" => grid()?.send_keys(format!("{arg}\r")),
             "terminal-keys" => grid()?.send_keys(arg.replace(r"\e", "\x1b")),
             "terminal-scroll" => {

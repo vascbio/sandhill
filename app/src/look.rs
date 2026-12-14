@@ -461,6 +461,16 @@ pub const CONTROL_RADIUS: f32 = 6.0;
 /// Small corners inside code and tables.
 pub const CODE_RADIUS: f32 = 4.0;
 pub const TAB_PAD: f32 = 8.0;
+/// The widest a terminal's tab is in the Console panel's bar: a longer
+/// name, such as the title a server's shell sets, is cut with an ellipsis
+/// (Juanjose, 2026-12-14, Q1355, `docs/design/terminal-redesign-plan.md`).
+pub const TERMINAL_TAB_MAX: f32 = 240.0;
+/// The width the terminals' tabs are laid out in, wider than any bar, so
+/// they keep their own width where the bar is short of room and the bar
+/// can tell when they fit (Q1356).
+pub const TERMINAL_TABS_SPAN: f32 = 8000.0;
+/// The width of the list under the terminals' folded capsule (Q1356).
+pub const TERMINAL_LIST_WIDTH: f32 = 280.0;
 /// A project capsule's room after its close button. (It was the gap
 /// between floating panes, which meet edge to edge since Juanjose's design
 /// for the window, 2026-11-28.)

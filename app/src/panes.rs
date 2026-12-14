@@ -143,11 +143,14 @@ pub fn console_body(wb: &Workbench, tab: ConsoleTab) -> AnyElement {
     })
 }
 
-/// The buttons a tab puts in its bar: the Console's after its tabs, a side
-/// pane's in the row naming it. A flexible space when it has none.
+/// The buttons a tab puts in its bar: the Console's after its tabs, the
+/// Terminal's "+" and its terminals' tabs there too (Juanjose, 2026-12-14,
+/// Q1354), a side pane's in the row naming it. A flexible space when it
+/// has none.
 pub fn tools(wb: &Workbench, tab: Tab) -> View {
     match tab {
         Tab::Console(ConsoleTab::Console) => bottom::console_tools(wb),
+        Tab::Console(ConsoleTab::Terminal) => bottom::terminal_tools(wb),
         Tab::Left(LeftTab::Files) => files::tools(wb),
         Tab::Left(LeftTab::Git) => git::tools(wb),
         Tab::Left(LeftTab::Packages) => packages::tools(wb),

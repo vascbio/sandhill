@@ -167,7 +167,8 @@ with resets, then its display switch and refresh, then "All AI accounts…"
 status line of a running Sandhill Claude conversation and the popup says so.
 
 Console controls share the Console/Terminal/Jobs tab strip, only on the Console
-tab while expanded. Outer left/right pane margins are 7px; other gaps remain.
+tab while expanded; the Terminal's "+" and its terminals' tabs share it on the
+Terminal tab (2026-12-14, `docs/design/terminal-redesign-plan.md`). Outer left/right pane margins are 7px; other gaps remain.
 Terminal replay reconstructs the screen without sending historical query
 responses back to the process; live terminal queries must still work.
 

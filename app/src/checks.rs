@@ -123,7 +123,10 @@
 //!   a `+` line);
 //! - `terminal-new`, `terminal-pick N`, `terminal-run COMMAND`, `terminal-keys TEXT`,
 //!   `terminal-scroll LINES` (negative goes back), `terminal-screen`,
-//!   `terminal-select X1 Y1 X2 Y2` (in grid cells), `terminal-selection`;
+//!   `terminal-select X1 Y1 X2 Y2` (in grid cells), `terminal-selection`,
+//!   `terminal-close` (the shown terminal, as its ×), `terminal-list` (the
+//!   folded tabs' list, opened or closed), `terminal-bar` (log how many
+//!   terminals there are and whether their tabs show, folded or not);
 //! - `job-start COMMAND`, `job-latest`, `quit` (at once);
 //! - `project-settings`: Project settings… (the title bar menu's);
 //!   `project-settings close`: its Not now or Cancel (called `settings`
