@@ -453,6 +453,7 @@ fn the_header_and_lines_name_every_reference_as_single_cell_does() {
             counts: None,
             pipeline: None,
             compare_in_report: false,
+            fastq_checksum_issues: Default::default(),
             atac: None,
         }),
         imaging: None,

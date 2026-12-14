@@ -1359,7 +1359,7 @@ fn md_escape(text: &str) -> String {
     out
 }
 
-fn markdown_table(header: &[&str], rows: &[Vec<String>]) -> String {
+pub(super) fn markdown_table(header: &[&str], rows: &[Vec<String>]) -> String {
     let mut out = format!("| {} |\n", header.join(" | "));
     out.push_str(&format!("|{}|\n", vec!["---"; header.len()].join("|")));
     for row in rows {

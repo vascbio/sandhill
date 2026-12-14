@@ -18,6 +18,7 @@ mod cutrun_outputs;
 mod cutrun_quality;
 mod events;
 mod failure;
+pub(crate) mod fastq_checksums;
 pub(crate) mod files;
 mod handover;
 pub(crate) mod index;

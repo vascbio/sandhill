@@ -470,6 +470,7 @@ fn analysis(counts: &str) -> GuidedAnalysis {
             counts: Some(counts.into()),
             pipeline: None,
             compare_in_report: false,
+            fastq_checksum_issues: Default::default(),
             atac: None,
         }),
         imaging: None,

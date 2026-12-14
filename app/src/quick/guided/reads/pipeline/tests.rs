@@ -1104,6 +1104,7 @@ fn which_way_count_the_reads_shows() {
             counts: None,
             pipeline: None,
             compare_in_report: false,
+            fastq_checksum_issues: Default::default(),
             atac: None,
         }),
         imaging: None,

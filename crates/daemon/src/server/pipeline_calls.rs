@@ -202,6 +202,18 @@ impl Daemon {
             self.terminals.start(launch).await?
         };
         self.keep_awake(&started.id);
+        let checksum_project = project.clone();
+        let state = self.state.root().to_path_buf();
+        if let Err(error) = std::thread::Builder::new()
+            .name("fastq-checksums".into())
+            .spawn(move || {
+                if let Err(error) = pipeline::fastq_checksums::record(&checksum_project, &state) {
+                    tracing::warn!(%error, "could not record FASTQ checksums");
+                }
+            })
+        {
+            tracing::warn!(%error, "could not start FASTQ checksums");
+        }
         let deleting = false;
         Ok(serde_json::to_value(
             blocking(move || pipeline::run_state(&project, Some(&started), deleting)).await?,

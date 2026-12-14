@@ -151,6 +151,14 @@ where an older plan differs, this wins.
   JASPAR 2024's motif database is downloaded once into the analysis's
   `results/motifs`, after its line and the button that names the download,
   then used offline.
+- FASTQ checksums for the nf-core Guides (Juanjose, 2026-12-14). The
+  daemon reads the approved files on the device holding them while
+  Nextflow runs. The run and report can finish while checksums are
+  still being read. The daemon reuses the SHA-256 of the same file
+  while its size and timestamps agree, and checks them again before
+  saving the checksum and byte count to the analysis record. The report
+  gives each FASTQ's full SHA-256 or says why it is unavailable, including
+  when an older run never recorded one.
 - What a pipeline run may use, and what it leaves out (Juanjose,
   2026-12-12, Q1262, Q1263 and Q1278; built 2026-12-13, `docs/design/performance-plan.md`, phase
   2; the alignments' 36 GB kept by Juanjose, 2026-12-13, Q1279). A run

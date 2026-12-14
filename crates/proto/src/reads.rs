@@ -253,6 +253,30 @@ pub struct GuidedReads {
     /// (the tick at the end of Read quality's comparison).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compare_in_report: bool,
+    /// Why a FASTQ in the full pipeline's report has no checksum yet.
+    /// An empty map means the pipeline's checksum job found no issues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fastq_checksum_issues: Option<std::collections::BTreeMap<String, FastqChecksumIssue>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FastqChecksumIssue {
+    Unfinished,
+    Missing,
+    Unreadable,
+    Changed,
+}
+
+impl FastqChecksumIssue {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Unfinished => "checksum has not finished for this run",
+            Self::Missing => "file moved or was removed",
+            Self::Unreadable => "file could not be read",
+            Self::Changed => "file changed after the run was reviewed or during the checksum",
+        }
+    }
 }
 
 impl GuidedReads {

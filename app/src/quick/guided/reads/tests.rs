@@ -945,6 +945,7 @@ fn counted_analysis(counts: Option<&str>, input: &str) -> sandhill_proto::Guided
             counts: counts.map(str::to_owned),
             pipeline: None,
             compare_in_report: false,
+            fastq_checksum_issues: Default::default(),
             atac: None,
         }),
         imaging: None,

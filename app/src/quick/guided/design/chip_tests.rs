@@ -418,6 +418,7 @@ fn your_samples_counts_the_samples_alone() {
         counts: None,
         pipeline: None,
         compare_in_report: false,
+        fastq_checksum_issues: Default::default(),
         atac: Some(Box::new(sandhill_proto::AtacReadGroups {
             assignments: vec![row("Vehicle_1", false), row("Vehicle_IgG", true)],
             needs_confirmation: false,

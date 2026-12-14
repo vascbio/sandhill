@@ -125,6 +125,7 @@ fn create_with_groups(
                     counts: None,
                     pipeline: None,
                     compare_in_report: false,
+                    fastq_checksum_issues: Default::default(),
                     atac: atac.map(|rows| {
                         let (pending, chip) = groups
                             .map(|(_, pending, chip)| (pending, chip))
@@ -204,6 +205,7 @@ pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Resu
         counts: None,
         pipeline: None,
         compare_in_report: false,
+        fastq_checksum_issues: Default::default(),
         atac: rows.map(|rows| record_groups(rows, confirm, choice)),
     });
     if let Some(step) = analysis

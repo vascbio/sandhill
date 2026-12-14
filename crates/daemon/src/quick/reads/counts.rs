@@ -169,6 +169,7 @@ pub(crate) mod tests {
                 counts: None,
                 pipeline: None,
                 compare_in_report: false,
+                fastq_checksum_issues: Default::default(),
                 atac: None,
             }),
             imaging: None,

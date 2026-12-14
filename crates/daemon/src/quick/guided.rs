@@ -1377,6 +1377,31 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
     report_text_in(analysis, date, compared, None, &|_| true)
 }
 
+fn report_fastqs(analysis: &GuidedAnalysis, exists: &dyn Fn(&str) -> bool) -> Vec<Vec<String>> {
+    analysis
+        .inputs
+        .iter()
+        .filter(|input| input.role == GuidedInputRole::Fastq)
+        .map(|input| {
+            let issue = analysis
+                .reads
+                .as_ref()
+                .and_then(|reads| reads.fastq_checksum_issues.as_ref())
+                .and_then(|issues| issues.get(&input.file));
+            let sha = if let Some(issue) = issue {
+                format!("not computed: {}", issue.reason())
+            } else if !input.sha256.is_empty() {
+                input.sha256.clone()
+            } else if !exists(&input.file) {
+                "not computed: file moved or was removed".into()
+            } else {
+                "not computed: no checksum was recorded for this run".into()
+            };
+            vec![input.file.clone(), sha]
+        })
+        .collect()
+}
+
 /// The report as `write_report` writes it: `exists` says whether a project
 /// file is there, and `compared_figure` is the two countings' picture.
 /// The Bulk RNA-seq and ATAC-seq Guides in R place what their steps saved,
@@ -1409,9 +1434,15 @@ pub(crate) fn report_text_in(
         // JSON's quoting is also YAML's.
         serde_json::to_string(&analysis.name).expect("a string always serializes")
     );
-    let inputs: Vec<String> = analysis
+    let full_pipeline = analysis.kind.peaks()
+        || analysis
+            .reads
+            .as_ref()
+            .is_some_and(|reads| reads.pipeline.is_some() || reads.fastq_checksum_issues.is_some());
+    let mut inputs: Vec<String> = analysis
         .inputs
         .iter()
+        .filter(|input| !full_pipeline || input.role != GuidedInputRole::Fastq)
         .filter(|input| input.role != GuidedInputRole::CellRanger || input.sample.is_some())
         .map(|input| {
             let role = match input.role {
@@ -1430,6 +1461,14 @@ pub(crate) fn report_text_in(
             format!("{role} `{}` (SHA-256 `{sha}`)", input.file)
         })
         .collect();
+    let fastqs = if full_pipeline {
+        report_fastqs(analysis, exists)
+    } else {
+        Vec::new()
+    };
+    if !fastqs.is_empty() {
+        inputs.insert(0, "the FASTQ files below".into());
+    }
     out.push_str(&format!(
         "{} {} analysis made with Sandhill, reported on {date}, from {}.\n\n",
         // "An RT-qPCR analysis".
@@ -1441,6 +1480,13 @@ pub(crate) fn report_text_in(
         analysis.kind.label(),
         run::listed(&inputs)
     ));
+    if !fastqs.is_empty() {
+        out.push_str(&super::design::markdown_table(
+            &["FASTQ file", "SHA-256"],
+            &fastqs,
+        ));
+        out.push('\n');
+    }
     if single_cell {
         out.push_str(SC_PLACED_NOTE);
         if integrated(analysis) {
