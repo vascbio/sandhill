@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use nsh_core::prelude::*;
+use nsh_core::{TouchEvent, TouchPhase};
 use sandhill_proto::{
     GuidedAnalysis, GuidedCheck, GuidedOutcome, GuidedQpcr, ImageSampleUnit, QpcrColumnRole,
     QpcrFinding, QpcrFindingKind, QpcrLayout, QpcrPlate, QpcrReplicates, QpcrRole, QpcrTable,
@@ -15,6 +16,7 @@ use sandhill_proto::{
 };
 
 use super::run::{COLUMN_ROLES, role_label};
+use super::select::{self, Line};
 use super::{Asking, ColourBy, Efficiency, QpcrGuide};
 use crate::look;
 use crate::quick::guided::images::view::{
@@ -46,16 +48,74 @@ pub fn hu(x: f64) -> String {
     qpcr_half_up(x, 2)
 }
 
-/// "D5–D7" for a run along a row or column, else "A1, B5"; with the count.
-pub fn selection_line(wells: &[String]) -> String {
+/// "D5–D7" for a run along a row or column, "B2–D5" for every well that
+/// holds something (`filled`) in a rectangle (a dragged block, a whole
+/// row, column or plate, Q1347), else "A1, B5"; in plate order, with the
+/// count.
+pub fn selection_line(wells: &[String], filled: &[String]) -> String {
+    let mut wells = wells.to_vec();
+    select::in_plate_order(&mut wells);
     let n = wells.len();
-    let names = match wells {
+    let names = match wells.as_slice() {
         [] => String::new(),
         [one] => one.clone(),
-        [first, .., last] if runs(wells) => format!("{first}–{last}"),
-        many => many.join(", "),
+        [first, .., last] if runs(&wells) => format!("{first}–{last}"),
+        many => match select::block(many, filled) {
+            Some((top_left, bottom_right)) => format!("{top_left}–{bottom_right}"),
+            None => many.join(", "),
+        },
     };
     format!("{names} · {n} {}", if n == 1 { "well" } else { "wells" })
+}
+
+/// A plate's wells that hold something: those its export lists.
+fn filled_of(plate: Option<&QpcrPlate>) -> Vec<String> {
+    plate
+        .map(|p| p.wells.iter().map(|w| w.well.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// Names, each once, in their first order; past four, the first three and
+/// how many more.
+fn few(names: Vec<&str>) -> String {
+    let mut once: Vec<&str> = Vec::new();
+    for name in names {
+        if !once.contains(&name) {
+            once.push(name);
+        }
+    }
+    match once.len() {
+        0..=4 => once.join(", "),
+        n => format!("{} and {} more", once[..3].join(", "), n - 3),
+    }
+}
+
+/// The selected wells' Cqs: each up to six wells, past that their range
+/// and how many have none.
+fn cq_words(wells: &[&QpcrWell]) -> String {
+    if wells.len() <= 6 {
+        return wells
+            .iter()
+            .map(|w| w.cq.map_or_else(|| "no Cq".into(), hu))
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
+    let cqs: Vec<f64> = wells.iter().filter_map(|w| w.cq).collect();
+    let none = wells.len() - cqs.len();
+    let low = cqs.iter().copied().fold(f64::INFINITY, f64::min);
+    let high = cqs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let range = if cqs.is_empty() {
+        String::new()
+    } else if hu(low) == hu(high) {
+        hu(low)
+    } else {
+        format!("{}–{}", hu(low), hu(high))
+    };
+    match (range.is_empty(), none) {
+        (true, _) => "no Cq".into(),
+        (false, 0) => range,
+        (false, n) => format!("{range}, {n} with no Cq"),
+    }
 }
 
 /// The wells run along one row or one column without a gap.
@@ -567,6 +627,55 @@ fn plate_grid(page: &Page, plate: &QpcrPlate, d: &Do) -> View {
         ))
 }
 
+/// A drag across the plate while the mouse is down (Q1347): the well it
+/// started on, the well under it now, whether ⌘ adds it to the selection,
+/// whether it has left its first well, and whether the button is still
+/// down. Kept in the grid alone, so the page is drawn again once, when it
+/// is let go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PlateDrag {
+    from: (u8, u32),
+    to: (u8, u32),
+    add: bool,
+    moved: bool,
+    down: bool,
+}
+
+impl PlateDrag {
+    fn spans(&self, (row, column): (u8, u32)) -> bool {
+        (self.from.0.min(self.to.0)..=self.from.0.max(self.to.0)).contains(&row)
+            && (self.from.1.min(self.to.1)..=self.from.1.max(self.to.1)).contains(&column)
+    }
+}
+
+/// The well a drag is over: from the well it started on, `at`, and where
+/// the pointer is in that well, by the wells' size and the gap between
+/// them, kept on the plate.
+fn well_under(at: (u8, u32), x: f32, y: f32, step: (f32, f32), size: (u8, u32)) -> (u8, u32) {
+    let columns = (x / step.0).floor() as i64;
+    let rows = (y / step.1).floor() as i64;
+    (
+        (i64::from(at.0) + rows).clamp(0, i64::from(size.0) - 1) as u8,
+        (i64::from(at.1) + columns).clamp(1, i64::from(size.1)) as u32,
+    )
+}
+
+/// A row letter, a column number or the corner as a button (Q1347): the
+/// rows' hover wash and the arrow, when its line holds a well.
+fn header_cell(cell: View, line: Line, holds: bool, d: &Do, id: String) -> View {
+    if !holds {
+        return cell;
+    }
+    let p = gp();
+    let act = d.act(move |wb| wb.qpcr_select_line(line));
+    cell.rounded(px(look::CONTROL_RADIUS))
+        .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+        .role(AccessibilityRole::Button)
+        .label(line.label())
+        .test_id(&id)
+        .on_press(move || act())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn grid_rows(
     page: &Page,
@@ -581,37 +690,73 @@ fn grid_rows(
     let p = gp();
     let by_name: BTreeMap<&str, &QpcrWell> =
         plate.wells.iter().map(|w| (w.well.as_str(), w)).collect();
+    let places: Vec<(u8, u32)> = plate
+        .wells
+        .iter()
+        .filter_map(|w| select::place(&w.well))
+        .collect();
+    let drag: Signal<Option<PlateDrag>> = signal(None);
+    let commit = d.act(move |wb| {
+        if let Some(dr) = drag.get_untracked() {
+            wb.qpcr_drag_select(dr.from, dr.to, dr.add);
+        }
+    });
     let mut grid = view().gap(px(look::GAP_2)).test_id("qpcr-plate");
-    let mut head = view()
-        .flex_row()
-        .gap(px(look::GAP_2))
-        .child(view().w(px(18.0)));
+    let corner = header_cell(
+        view().w(px(18.0)),
+        Line::Plate,
+        !places.is_empty(),
+        d,
+        "qpcr-plate-all".into(),
+    );
+    let mut head = view().flex_row().gap(px(look::GAP_2)).child(corner);
     for c in 1..=cols {
-        head = head.child(
-            view()
-                .w(move || px(look::row() * w))
-                .items_center()
-                .child(t(c.to_string()).text_color(p.muted)),
-        );
+        let cell = view()
+            .w(move || px(look::row() * w))
+            .items_center()
+            .child(t(c.to_string()).text_color(p.muted));
+        head = head.child(header_cell(
+            cell,
+            Line::Column(c),
+            places.iter().any(|at| at.1 == c),
+            d,
+            format!("qpcr-col-{c}"),
+        ));
     }
     grid = grid.child(head);
     for r in 0..rows {
         let letter = (b'A' + r) as char;
-        let mut line_view = view().flex_row().gap(px(look::GAP_2)).child(
-            view()
-                .w(px(18.0))
-                .justify_center()
-                .child(t(letter.to_string()).text_color(p.muted)),
-        );
+        let letter_cell = view()
+            .w(px(18.0))
+            .justify_center()
+            .items_center()
+            .child(t(letter.to_string()).text_color(p.muted));
+        let mut line_view = view().flex_row().gap(px(look::GAP_2)).child(header_cell(
+            letter_cell,
+            Line::Row(r),
+            places.iter().any(|at| at.0 == r),
+            d,
+            format!("qpcr-row-{letter}"),
+        ));
         for c in 1..=cols {
             let name = format!("{letter}{c}");
+            let at = (r, c);
             let selected = page.g.selected.contains(&name);
+            let held = by_name.get(name.as_str()).copied();
+            let filled = held.is_some();
             // Phase 5: the export and the plate layout differ here.
             let differs = page
                 .qpcr
                 .plan_differs
                 .iter()
                 .any(|x| x.plate == plate.id && x.well == name);
+            // Selected as it shows: while a drag is under way, the wells it
+            // spans (with ⌘, the selection as well); otherwise the selection.
+            let shown = move || match drag.get() {
+                Some(dr) if dr.down && dr.moved && filled => dr.spans(at) || (dr.add && selected),
+                _ => selected,
+            };
+            let commit = commit.clone();
             let mut box_ = view()
                 .w(move || px(look::row() * w))
                 .h(move || px(look::row() * h))
@@ -620,20 +765,73 @@ fn grid_rows(
                 .items_center()
                 .justify_center()
                 .overflow_hidden()
-                .border(px(if selected || differs {
-                    2.0
-                } else {
-                    look::HAIRLINE
-                }))
-                .border_color(if selected {
-                    p.accent
-                } else if differs {
-                    p.warn
-                } else {
-                    p.line
+                .border(move || {
+                    px(if shown() || differs {
+                        2.0
+                    } else {
+                        look::HAIRLINE
+                    })
                 })
-                .test_id(&format!("qpcr-well-{name}"));
-            match by_name.get(name.as_str()) {
+                .border_color(move || {
+                    if shown() {
+                        p.accent
+                    } else if differs {
+                        p.warn
+                    } else {
+                        p.line
+                    }
+                })
+                .test_id(&format!("qpcr-well-{name}"))
+                // A drag may start on any well, an empty one too; only the
+                // wells that hold something are selected.
+                .on_touch(move |e: &TouchEvent| {
+                    let Some(point) = e.points.iter().find(|p| p.changed).or(e.points.first())
+                    else {
+                        return;
+                    };
+                    match e.phase {
+                        TouchPhase::Start => drag.set(Some(PlateDrag {
+                            from: at,
+                            to: at,
+                            add: e.modifiers.cmd,
+                            moved: false,
+                            down: true,
+                        })),
+                        TouchPhase::Move => {
+                            let step =
+                                (look::row() * w + look::GAP_2, look::row() * h + look::GAP_2);
+                            let to = well_under(
+                                at,
+                                point.location.x.0,
+                                point.location.y.0,
+                                step,
+                                (rows, cols),
+                            );
+                            if let Some(dr) = drag.get_untracked()
+                                && dr.down
+                                && dr.to != to
+                            {
+                                drag.set(Some(PlateDrag {
+                                    to,
+                                    moved: dr.moved || to != dr.from,
+                                    ..dr
+                                }));
+                            }
+                        }
+                        TouchPhase::End => {
+                            if let Some(dr) = drag.get_untracked()
+                                && dr.down
+                            {
+                                drag.set(Some(PlateDrag { down: false, ..dr }));
+                                if dr.moved {
+                                    commit();
+                                }
+                            }
+                        }
+                        TouchPhase::Cancel => drag.set(None),
+                    }
+                });
+            match held {
                 Some(well) => {
                     let key = colour_key(page, well);
                     if let Some(ix) = keys.iter().position(|k| *k == key) {
@@ -645,16 +843,33 @@ fn grid_rows(
                         well.sample.clone()
                     };
                     let value = well.cq.map_or_else(|| "–".to_string(), hu);
-                    let act = d.act(move |wb| wb.qpcr_select(name.clone()));
+                    let toggle = d.act(move |wb| wb.qpcr_select(name.clone()));
                     box_ = box_
+                        .accessibility_state(move || AccessibilityState {
+                            selected: shown(),
+                            ..Default::default()
+                        })
+                        // The texts take no pointer, so a drag's place is
+                        // read in the well itself.
                         .child(
                             t(top)
                                 .text_color(p.muted)
                                 .number_of_lines(1)
-                                .text_overflow(nsh_core::EllipsizeMode::Tail),
+                                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                                .pointer_events(PointerEvents::None),
                         )
-                        .child(t(value).font_weight(FontWeight::SEMIBOLD))
-                        .on_press(move || act());
+                        .child(
+                            t(value)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .pointer_events(PointerEvents::None),
+                        )
+                        // A click puts the well in or out; the end of a drag
+                        // that left its first well has set the selection.
+                        .on_press(move |e: &PressEvent| {
+                            if e.clicks == 0 || !drag.get_untracked().is_some_and(|dr| dr.moved) {
+                                toggle();
+                            }
+                        });
                 }
                 None => box_ = box_.bg(p.ink(2.0)),
             }
@@ -670,20 +885,17 @@ fn selection(page: &Page, plate: &QpcrPlate, d: &Do) -> Option<View> {
     if page.g.selected.is_empty() {
         return None;
     }
-    let wells: Vec<&QpcrWell> = plate
+    let mut wells: Vec<&QpcrWell> = plate
         .wells
         .iter()
         .filter(|w| page.g.selected.contains(&w.well))
         .collect();
-    let mut samples: Vec<&str> = wells.iter().map(|w| w.sample.as_str()).collect();
-    samples.dedup();
-    let mut targets: Vec<&str> = wells.iter().map(|w| w.target.as_str()).collect();
-    targets.dedup();
+    wells.sort_by_key(|w| select::place(&w.well).unwrap_or((u8::MAX, u32::MAX)));
+    let samples = few(wells.iter().map(|w| w.sample.as_str()).collect());
+    let targets = few(wells.iter().map(|w| w.target.as_str()).collect());
     let role = wells.first().map(|w| w.role).unwrap_or_default();
-    let cqs: Vec<String> = wells
-        .iter()
-        .map(|w| w.cq.map_or_else(|| "no Cq".into(), hu))
-        .collect();
+    let cqs = cq_words(&wells);
+    let filled = filled_of(Some(plate));
     let roles: Vec<(String, bool, Act)> = [
         QpcrRole::Sample,
         QpcrRole::Ntc,
@@ -704,15 +916,15 @@ fn selection(page: &Page, plate: &QpcrPlate, d: &Do) -> Option<View> {
         row()
             .gap(px(look::GAP_8))
             .test_id("qpcr-selection")
-            .child(bold(selection_line(&page.g.selected)))
+            .child(bold(selection_line(&page.g.selected, &filled)))
             .child(muted("Sample"))
-            .child(t(samples.join(", ")))
+            .child(t(samples))
             .child(muted("Target"))
-            .child(t(targets.join(", ")))
+            .child(t(targets))
             .child(muted("Holds"))
             .child(dropdown(role.label(), 110.0, "qpcr-holds", roles))
             .child(muted("Cq"))
-            .child(t(cqs.join(", ")))
+            .child(t(cqs))
             .child(button(
                 "Change the Sample…",
                 Kind::Plain,
@@ -736,7 +948,7 @@ fn selection(page: &Page, plate: &QpcrPlate, d: &Do) -> Option<View> {
             )),
     );
     if let Some((asking, value)) = page.g.asking {
-        let names = selection_line(&page.g.selected);
+        let names = selection_line(&page.g.selected, &filled);
         let names = names.split(" · ").next().unwrap_or_default().to_string();
         let n = page.g.selected.len();
         let (question, verb, placeholder) = match asking {
@@ -869,7 +1081,13 @@ fn changes(page: &Page, d: &Do) -> Option<View> {
         v = v.child(
             row()
                 .gap(px(look::GAP_8))
-                .child(t(format!("{plate}, {}: {what}", selection_line(&e.wells))))
+                .child(t(format!(
+                    "{plate}, {}: {what}",
+                    selection_line(
+                        &e.wells,
+                        &filled_of(page.qpcr.plates.iter().find(|p| p.id == e.plate))
+                    )
+                )))
                 .child(button(
                     "Undo",
                     Kind::Plain,

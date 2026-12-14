@@ -13,10 +13,29 @@ use crate::quick::guided::images::view::Do;
 #[test]
 fn a_selection_reads_as_a_run_or_a_list() {
     let w = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
-    assert_eq!(selection_line(&w(&["D5", "D6", "D7"])), "D5–D7 · 3 wells");
-    assert_eq!(selection_line(&w(&["A9", "B9", "C9"])), "A9–C9 · 3 wells");
-    assert_eq!(selection_line(&w(&["A1", "B5"])), "A1, B5 · 2 wells");
-    assert_eq!(selection_line(&w(&["C9"])), "C9 · 1 well");
+    let full: Vec<String> = (0..8u8)
+        .flat_map(|r| (1..=12u32).map(move |c| format!("{}{c}", (b'A' + r) as char)))
+        .collect();
+    let line = |names: &[&str]| selection_line(&w(names), &full);
+    assert_eq!(line(&["D5", "D6", "D7"]), "D5–D7 · 3 wells");
+    assert_eq!(line(&["A9", "B9", "C9"]), "A9–C9 · 3 wells");
+    assert_eq!(line(&["A1", "B5"]), "A1, B5 · 2 wells");
+    assert_eq!(line(&["C9"]), "C9 · 1 well");
+    // In plate order, whatever order they were picked in.
+    assert_eq!(line(&["D7", "D5", "D6"]), "D5–D7 · 3 wells");
+    // A dragged block, a whole column and the whole plate (Q1347).
+    assert_eq!(
+        line(&["B2", "B3", "C2", "C3", "D2", "D3"]),
+        "B2–D3 · 6 wells"
+    );
+    let all: Vec<&str> = full.iter().map(String::as_str).collect();
+    assert_eq!(line(&all), "A1–H12 · 96 wells");
+    // An empty well inside a row: still the row, by its ends.
+    let gap: Vec<String> = full.iter().filter(|n| *n != "A2").cloned().collect();
+    assert_eq!(
+        selection_line(&w(&["A1", "A3", "A4"]), &gap),
+        "A1–A4 · 3 wells"
+    );
 }
 
 /// Phase 5: Paste a Layout… takes the plate layout Experiment design
@@ -256,6 +275,118 @@ fn texts_with(
     app.wait_for_within(wait, std::time::Duration::from_secs(5))
         .unwrap();
     app.screen().texts().iter().map(|t| t.to_string()).collect()
+}
+
+/// The step drawn in a headless window, ready for the pointer.
+fn shown_app(
+    qpcr: GuidedQpcr,
+    set: fn(&mut QpcrGuide),
+    step: GuidedStepId,
+    wait: &str,
+) -> (std::sync::MutexGuard<'static, ()>, nsh_testing::Headless) {
+    let one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    *SHOW.lock().unwrap() = Some((qpcr, set, |_| {}, step));
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1500.), px(1000.));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.wait_for_within(wait, std::time::Duration::from_secs(5))
+        .unwrap();
+    (one, app)
+}
+
+/// Q1347: a drag across the wells shows the rectangle it spans selected
+/// while the mouse is down, in place of the selection, and with ⌘ beside
+/// it; empty wells stay out; the row letters, column numbers that hold a
+/// well and the corner are buttons.
+#[test]
+fn a_drag_across_the_plate_selects_the_rectangle_it_spans() {
+    let mut qpcr = swapped_record();
+    for p in &mut qpcr.plates {
+        p.swap = None;
+    }
+    qpcr.waiting.clear();
+    qpcr.plate_checks.clear();
+    let (_one, mut app) = shown_app(
+        qpcr,
+        |g| g.selected = vec!["C3".into()],
+        GuidedStepId::Plates,
+        "id:qpcr-well-A1",
+    );
+    let selected = |app: &nsh_testing::Headless, well: &str| {
+        app.screen()
+            .selected(&format!("id:qpcr-well-{well}"))
+            .unwrap()
+    };
+    // A 96-well plate's wells: 2.35 rows wide and 1.35 high, 2 points apart.
+    let across = |n: f32| n * (crate::look::row() * 2.35 + crate::look::GAP_2);
+    let down = |n: f32| n * (crate::look::row() * 1.35 + crate::look::GAP_2);
+    assert!(selected(&app, "C3"));
+
+    // From A1 to B3, the mouse still down: A1 to B3 show selected, C3 not.
+    app.drag_and_hold(
+        "id:qpcr-well-A1",
+        nsh_core::geometry::point(px(across(2.0)), px(down(1.0))),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    for well in ["A1", "A2", "A3", "B1", "B2", "B3"] {
+        assert!(selected(&app, well), "{well} is in the rectangle");
+    }
+    for well in ["C1", "C2", "C3"] {
+        assert!(!selected(&app, well), "{well} is outside it");
+    }
+    // Let go: the selection is the workbench's (none here), so the plate
+    // shows it again.
+    app.drop_held().unwrap();
+    assert!(selected(&app, "C3") && !selected(&app, "A1"));
+
+    // ⌘-drag from A1 to A2: added to C3.
+    app.hold_keys("meta", true).unwrap();
+    app.drag_and_hold(
+        "id:qpcr-well-A1",
+        nsh_core::geometry::point(px(across(1.0)), px(0.0)),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    assert!(selected(&app, "A1") && selected(&app, "A2") && selected(&app, "C3"));
+    assert!(!selected(&app, "B1") && !selected(&app, "A3"));
+    app.drop_held().unwrap();
+    app.hold_keys("meta", false).unwrap();
+
+    // A drag past the wells that hold something: A4 to A5 stay empty, the
+    // rectangle stops at the plate's last row.
+    app.drag_and_hold(
+        "id:qpcr-well-B2",
+        nsh_core::geometry::point(px(across(3.0)), px(down(9.0))),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    for well in ["B2", "B3", "C2", "C3"] {
+        assert!(selected(&app, well), "{well} is in the rectangle");
+    }
+    for well in ["B5", "H5", "A1", "B1"] {
+        assert!(!selected(&app, well), "{well} is empty or outside");
+    }
+    app.drop_held().unwrap();
+
+    // The headers that hold a well are buttons; column 4 holds none.
+    let screen = app.screen();
+    for id in [
+        "qpcr-col-1",
+        "qpcr-col-3",
+        "qpcr-row-A",
+        "qpcr-row-C",
+        "qpcr-plate-all",
+    ] {
+        assert!(
+            screen.selected(&format!("id:{id}")).is_ok(),
+            "{id} is there"
+        );
+    }
+    assert!(screen.selected("id:qpcr-col-4").is_err());
+    assert!(screen.selected("id:qpcr-row-D").is_err());
+    assert!(screen.selected("label:Select column 3").is_ok());
 }
 
 /// Q1161: a gene tied between two plates shows under the plate, with On

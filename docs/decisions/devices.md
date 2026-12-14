@@ -332,6 +332,20 @@ where an older plan differs, this wins.
   figures, and reads none of the machine's exports as a table; the
   reference genes and each sample's relative expression are still
   worked out by the daemon.
+- Selecting wells on Your plates (Juanjose, 2026-12-14, Q1347, "A 加上"):
+  a drag across the wells selects the rectangle it spans in place of the
+  selection, and a ⌘-drag adds the rectangle to it; a click on a well
+  still puts that one well in or out. A column number, a row letter or the
+  empty corner above A1 adds that column, row or the whole plate to the
+  selection, and takes it out again when all of it was already selected;
+  the rest of the selection stays, as with a click on one well. The
+  headers answer the pointer as rows do, with the hover wash and the
+  Mac's arrow (the pointing hand stays for links, Q962). Only the wells
+  the export lists, those that hold something, are ever selected; a drag
+  may start on an empty well. 96- and 384-well plates work alike. The
+  selection's line names a whole rectangle by its corners ("B2–D5 · 12
+  wells") and, past six wells, gives the Cqs as their range and the
+  samples as the first three and how many more.
 
 ## Western blot
 

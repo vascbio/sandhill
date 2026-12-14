@@ -13,6 +13,7 @@
 //!   the latest revision;
 //! - `pages`: the steps' pages and footers, drawn from plain values;
 //! - `answer` and `answer_pages`: phase 2's two steps;
+//! - `select`: the rules for selecting wells on the plate (Q1347);
 //! - `guide`: the hooks into the Guide's frame (`quick::guided::view`).
 
 pub(crate) mod answer;
@@ -20,6 +21,7 @@ pub(crate) mod answer_pages;
 pub(crate) mod guide;
 pub(crate) mod pages;
 pub(crate) mod run;
+pub(crate) mod select;
 
 #[cfg(test)]
 mod tests;

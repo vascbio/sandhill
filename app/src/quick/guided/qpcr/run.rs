@@ -11,6 +11,7 @@ use sandhill_proto::{
 };
 
 use super::pages::parse_layout_on;
+use super::select;
 use super::{Asking, ColourBy, Efficiency, QpcrGuide, SampleRow, TargetRow};
 use crate::workbench::Workbench;
 
@@ -281,12 +282,32 @@ impl Workbench {
     /// A well pressed: in or out of the selection.
     pub fn qpcr_select(&self, well: String) {
         self.qpcr_update(|g| {
-            match g.selected.iter().position(|w| *w == well) {
-                Some(at) => {
-                    g.selected.remove(at);
-                }
-                None => g.selected.push(well),
+            g.selected = select::toggled(&g.selected, &well);
+            if g.selected.is_empty() {
+                g.asking = None;
             }
+        });
+    }
+
+    /// A drag across the plate let go: the wells it spans that hold
+    /// something, in place of the selection or, with ⌘, added to it
+    /// (Q1347).
+    pub fn qpcr_drag_select(&self, from: (u8, u32), to: (u8, u32), add: bool) {
+        self.qpcr_update(|g| {
+            let filled = shown_wells(g);
+            g.selected = select::dragged(&filled, &g.selected, from, to, add);
+            if g.selected.is_empty() {
+                g.asking = None;
+            }
+        });
+    }
+
+    /// A row letter, a column number or the corner pressed: that line's
+    /// wells join the selection, or leave it when all were in (Q1347).
+    pub fn qpcr_select_line(&self, line: select::Line) {
+        self.qpcr_update(|g| {
+            let filled = shown_wells(g);
+            g.selected = select::header_pressed(&filled, &g.selected, line);
             if g.selected.is_empty() {
                 g.asking = None;
             }
@@ -739,6 +760,15 @@ impl Workbench {
 /// A field for each plate whose target is typed once: after a swap, a
 /// file without targets, a table whose columns name none; filled with
 /// the person's answer, else the guess from the file's name.
+/// The shown plate's wells that hold something: those its export lists.
+fn shown_wells(g: &QpcrGuide) -> Vec<String> {
+    g.qpcr
+        .as_ref()
+        .and_then(|q| q.plates.get(g.plate))
+        .map(|p| p.wells.iter().map(|w| w.well.clone()).collect())
+        .unwrap_or_default()
+}
+
 fn plate_fields(qpcr: &GuidedQpcr) -> Vec<(String, Signal<String>)> {
     qpcr.plates
         .iter()

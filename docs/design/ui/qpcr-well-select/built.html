@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>RT-qPCR 板子上拖选孔：做好了</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code, li code { overflow-wrap: anywhere; }
+  .pics { --gx-grid-min: 420px; }
+  .small { --gx-grid-min: 300px; }
+  .pics figure, .small figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 8px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">RT-qPCR 向导 · Your plates · 做好了</span>
+    <h1>RT-qPCR 板子上拖选孔：做好了</h1>
+    <p class="gx-lede">按你 12-14 的回答（Q1347，“A 加上”）做好了：在孔上拖，选中拖过的长方形；按一下列号、行字母或左上角的空格，选中整列、整行或整块板。下面是真的 Kerwin 导出文件上拍的图，浅色和深色。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">人的数据（DU145）</span>
+      <span class="gx-chip">96 孔和 384 孔一样</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>现在怎么选</h2>
+  <ul>
+    <li><b>拖：</b>从一个孔拖到另一个孔，选中这个长方形，原来选的换掉；按住 ⌘ 拖，长方形加到原来选的上面。</li>
+    <li><b>按一下孔：</b>和以前一样，这一个孔选上或取消。</li>
+    <li><b>按列号、行字母：</b>这一列（这一行）有东西的孔都加进来；如果它们已经全选上了，再按一下就取消。别的已选的孔不动，和按一个孔一样。</li>
+    <li><b>按左上角的空格：</b>整块板，同样再按一下取消。</li>
+    <li><b>空孔永远选不上</b>（和以前一样）；拖可以从空孔开始。</li>
+    <li>选中的那一行字：整块长方形写成 “B2–D5 · 12 wells”，不再把 12 个孔名都列出来；超过 6 个孔时，Cq 写成范围（“23.29–26.26”），样本写前三个加 “and 3 more”。These Wells Are Another Target…、Change the Sample… 和提示里的 Select Them 都照常。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和自己的后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和真实剪贴板，也没登录。</li>
+    <li>数据是你 Downloads 里 “Sandhill RT-qPCR test files/Kerwin” 的 72 个 Bio-Rad CFX 导出（Kerwin 2020，人的 DU145 细胞），先复制到临时文件夹再开分析，你的文件夹没动。按 README 先按了 Swap Sample and Target。</li>
+    <li>拍的时候屏幕是锁着的，所以拖和按是检查工具发给测试 app 的真正的 AppKit 鼠标事件（按下、移动 8 步、松开），走的是 Mac 自己的输入路线；图是测试 app 自己按窗口拍的。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 从 B2 拖到 D5</h3>
+    <p>选中 B2–D5 这 12 个孔（深蓝边框；深色下是浅蓝）；下面那一行写 “B2–D5 · 12 wells”，样本 “Untransfec-rep5, siLUC-rep1, siLUC-rep4 and 3 more”，Cq “23.29–26.26”。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/drag-light.jpg" alt="拖选 B2 到 D5，浅色"><figcaption>浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/drag-dark.jpg" alt="拖选 B2 到 D5，深色"><figcaption>深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. 按列号 7：整列</h3>
+    <p>第 7 列有东西的 6 个孔选上，G7、H7 是空孔，没选；写成 “A7–F7 · 6 wells”。在 app 里又按了一次 7，这一列取消了，原来选的 B2–D5 还在。拍之前先在两个空孔上拖了一下，把原来选的换成空的（拖只选有东西的孔）。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/col-light.jpg" alt="整列 7，浅色"><figcaption>浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/col-dark.jpg" alt="整列 7，深色"><figcaption>深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. 表头看得出能按</h3>
+    <p>指针放在行字母 C 上：和列表的行一样，出现淡淡的底色。指针还是 Mac 的箭头，不是手形，见下面 “要你决定”。只有这一列（这一行）里有东西的表头才能按。</p>
+    <div class="gx-grid small">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/hover-light.jpg" alt="指针在行字母 C 上，浅色"><figcaption>浅色：C 上的底色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/hover-dark.jpg" alt="指针在行字母 C 上，深色"><figcaption>深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>测试</h2>
+  <p id="tests" class="meta"><b>结果：</b>全部通过。<code>app/</code> 里 <code>cargo fmt --check</code> 干净，<code>cargo clippy --all-targets -D warnings</code> 干净；qPCR 的测试 30 个通过、0 个失败。新加的：9 个选孔规则的单元测试（长方形、⌘ 加、整行、整列、整块板、再按取消、空孔跳过、384 孔、长方形的名字），选中那一行字的测试加了长方形、整块板和中间有空孔的情况，还有一个不开窗口的屏幕测试：真的拖（按下、移动、不松开），看 A1–B3 显示选中、原来选的 C3 不再显示；⌘ 拖时 C3 留着；拖出有东西的孔外面时空孔不选；表头是按钮，空的第 4 列没有按钮。</p>
+
+  <h2>要你决定</h2>
+  <ul>
+    <li><b>指针：</b>王母娘娘的说明里写了表头要显示 “手形”。但 12-08 你定过（Q962）：按钮和列表行上指针一直是箭头，手形只给链接。所以现在是箭头加淡底色，和列表行一样。如果 Q1347 是要把这里改成手形，说一声，改一行就行。</li>
+    <li><b>按表头是 “加进来” 还是 “换掉”：</b>现在是加进来（再按取消），和按一个孔一样；只有拖是换掉。要是你想按列号就只剩这一列（像表格软件那样，⌘ 再加），也是一处小改。</li>
+  </ul>
+
+  <h2>没有试到的</h2>
+  <ul>
+    <li>⌘ 拖只在不开窗口的测试里试过：检查工具发的鼠标事件不带 ⌘。384 孔只在单元测试里试过，手头这套导出是 96 孔。</li>
+    <li>检查工具发的点按，按不动选中那一行里的 Clear 按钮（Swap、表头、孔都按得动）。Clear 的代码这次没动，我没有查下去。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
