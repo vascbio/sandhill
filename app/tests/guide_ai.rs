@@ -176,6 +176,37 @@ fn the_ai_sees_the_guide() {
     // The chip alone sends nothing: Send waits for words.
     assert!(!app.screen().enabled("id:agent-send").unwrap());
 
+    // Q1344: the current step has a results row and, only while the step
+    // has a warning, a separate warning row. Pressing it restores the
+    // Guide chip even if the user took it off the draft.
+    let warning_row = "id:agent-starter >> text:Explain the warning in";
+    wait_for(&mut app, warning_row);
+    app.press("id:agent-guide-chip-off").unwrap();
+    app.press(warning_row).unwrap();
+    wait_for(&mut app, "text:Explain the warning in Quality check.");
+    wait_for(
+        &mut app,
+        "id:agent-guide-chip >> text:Guide · Quality check",
+    );
+    assert!(app.screen().matches("id:agent-start").unwrap());
+    assert!(messages(&w.messages).is_empty());
+
+    open_step(
+        &mut app,
+        changed,
+        "id:agent-starter >> text:Guide · Find changed genes",
+    );
+    assert!(!app.screen().matches(warning_row).unwrap());
+    app.press("id:agent-starter >> text:Guide · Find changed genes")
+        .unwrap();
+    wait_for(&mut app, "text:Explain the results of Find changed genes.");
+    wait_for(
+        &mut app,
+        "id:agent-guide-chip >> text:Guide · Find changed genes",
+    );
+    assert!(messages(&w.messages).is_empty());
+    open_step(&mut app, quality, &format!("text:{WARNING}"));
+
     // Ask AI: at the end of the step's title line, beside the figure's
     // name and at the end of the warning.
     for entry in [

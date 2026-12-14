@@ -10,11 +10,11 @@ use nsh_core::{
     element::desktop::{MenuItem, popup_menu_at},
     prelude::*,
 };
-use sandhill_proto::{Call, SessionStatus, TerminalInfo};
+use sandhill_proto::{Call, GUIDE_REF, GuidedOutcome, GuidedStatus, SessionStatus, TerminalInfo};
 use serde_json::{Value, json};
 
 use super::{
-    Agents, Conversation, Menu,
+    Agents, Conversation, GuideChip, Menu,
     chat::{self, Ask, Item},
     composer, kind_of, turned_off,
 };
@@ -585,55 +585,133 @@ fn trust_card(wb: &Workbench) -> Option<View> {
     )
 }
 
-/// A way to start (today's `app/src/agents/start.rs`): words around the
-/// chip of what it attaches, and what it puts in the message box.
+/// The words around a starter's chip and the draft it fills.
+#[derive(Clone, PartialEq)]
 struct Starter {
-    before: String,
-    after: String,
+    before: &'static str,
+    after: &'static str,
     text: String,
-    refs: Vec<Value>,
+    reference: Value,
 }
 
-/// Explain the project, always; then look over the open file and summarise
-/// a live table, or, with neither, suggest what to do next.
 fn starters(file: Option<&str>, table: Option<&Value>) -> Vec<Starter> {
-    let mut starters = vec![Starter {
-        before: "Explain what this project does".into(),
-        after: String::new(),
-        text: "Explain what this project does: its data, its analysis and where it stands.".into(),
-        refs: Vec::new(),
-    }];
+    let mut starters = Vec::new();
     // Never a microscope picture or a preview: a helper is offered no
     // image (question 478).
     if let Some(file) =
         file.filter(|f| !crate::images::files::is_microscope(f) && !crate::media::is_media(f))
     {
-        let name = welcome::base_name(file).to_string();
+        let name = welcome::base_name(file);
         starters.push(Starter {
-            before: "Look over".into(),
-            after: "for problems".into(),
+            before: "Look over",
+            after: "for problems",
             text: format!("Look over {name} for problems."),
-            refs: vec![composer::Mention::file(file).item],
+            reference: composer::Mention::file(file).item,
         });
     }
     if let Some(table) = table {
-        let name = table["name"].as_str().unwrap_or_default().to_string();
         starters.push(Starter {
-            before: "Summarise".into(),
-            after: String::new(),
-            text: format!("Summarise {name}: its columns, missing values and anything odd."),
-            refs: vec![table.clone()],
-        });
-    }
-    if starters.len() == 1 {
-        starters.push(Starter {
-            before: "Suggest what to do next in this analysis".into(),
-            after: String::new(),
-            text: "Suggest what to do next in this analysis.".into(),
-            refs: Vec::new(),
+            before: "Summarise",
+            after: "",
+            text: format!(
+                "Summarise {}: its columns, missing values and anything odd.",
+                composer::ref_name(table)
+            ),
+            reference: table.clone(),
         });
     }
     starters
+}
+
+fn guide_starters(wb: &Workbench) -> Option<Vec<Starter>> {
+    use crate::quick::guided::{ai, finished, open_step, step};
+    wb.quick.with(|quick| {
+        let q = quick.as_ref().filter(|q| q.ai_ready)?;
+        let analysis = q.analysis.as_ref()?;
+        let step = step(analysis, open_step(analysis, q.step_open)?)?;
+        let reference = ai::guide_ref(analysis, step, &ai::About::Step);
+        let label = step.id.label_in(analysis.kind);
+        let (before, text) = if finished(step.status) {
+            (
+                "Explain the results of",
+                format!("Explain the results of {label}."),
+            )
+        } else {
+            ("Explain", format!("What does {label} do?"))
+        };
+        let mut rows = vec![Starter {
+            before,
+            after: "",
+            text,
+            reference: reference.clone(),
+        }];
+        if step.status == GuidedStatus::Warning {
+            let multiple = step
+                .checks
+                .iter()
+                .filter(|check| check.outcome != GuidedOutcome::Pass)
+                .nth(1)
+                .is_some();
+            let before = if multiple {
+                "Explain the warnings in"
+            } else {
+                "Explain the warning in"
+            };
+            rows.push(Starter {
+                before,
+                after: "",
+                text: format!("{before} {label}."),
+                reference,
+            });
+        }
+        Some(rows)
+    })
+}
+
+fn starter_rows(a: &Agents, starters: Vec<Starter>) -> Option<View> {
+    if starters.is_empty() {
+        return None;
+    }
+    let p = palette();
+    let mut rows = view()
+        .gap(px(look::GAP_4))
+        .test_id("agent-starters")
+        .child(heading("Start with"));
+    for starter in starters {
+        let a = a.clone();
+        let Starter {
+            before,
+            after,
+            text: words,
+            reference,
+        } = starter;
+        let row = row()
+            .flex_wrap()
+            .min_h(move || px(look::row()))
+            .gap(px(look::GAP_4))
+            .px(px(look::GAP_12))
+            .py(px(look::GAP_4))
+            .rounded(px(look::CONTROL_RADIUS))
+            .bg(p.ink(4.0))
+            .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
+            .test_id("agent-starter")
+            .child(text(before).text_color(p.text))
+            .child(chip(composer::ref_name(&reference)))
+            .child((!after.is_empty()).then(|| text(after).text_color(p.text)))
+            .on_press(move || {
+                a.update_draft(|draft| {
+                    draft.text = words.clone();
+                    if composer::ref_kind(&reference) == GUIDE_REF {
+                        draft.refs.clear();
+                        draft.guide = GuideChip::About(reference.clone());
+                    } else {
+                        draft.refs = vec![reference.clone()];
+                    }
+                });
+            });
+        rows = rows.child(row);
+    }
+    Some(rows)
 }
 
 /// "14:05" today, else "Nov 24".
@@ -656,6 +734,10 @@ fn start(wb: &Workbench) -> AnyElement {
     let guided = {
         let wb = wb.clone();
         computed(move || wb.quick.with(Option::is_some))
+    };
+    let guide_rows = {
+        let wb = wb.clone();
+        computed(move || guide_starters(&wb))
     };
     view()
         .flex_1()
@@ -744,47 +826,17 @@ fn start(wb: &Workbench) -> AnyElement {
                 }
                 center = center.child(chips);
             }
-            let mut rows = view().gap(px(look::GAP_4));
             let open = wb.open_file.get().filter(|file| !file.starts_with('/'));
             let tables = a.starter_tables.get();
-            rows = rows.child(heading("Start with"));
-            for starter in starters(open.as_deref(), tables.first()) {
-                let a = a.clone();
-                let Starter {
-                    before,
-                    after,
-                    text: words,
-                    refs,
-                } = starter;
-                let mut row_view = row()
-                    .flex_wrap()
-                    .min_h(move || px(look::row()))
-                    .gap(px(look::GAP_4))
-                    .px(px(look::GAP_12))
-                    .py(px(look::GAP_4))
-                    .rounded(px(look::CONTROL_RADIUS))
-                    .bg(p.ink(4.0))
-                    .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
-                    .test_id("agent-starter")
-                    .child(text(before).text_color(p.text));
-                if let Some(item) = refs.first() {
-                    row_view = row_view.child(chip(composer::ref_name(item)));
-                }
-                if !after.is_empty() {
-                    row_view = row_view.child(text(after).text_color(p.text));
-                }
-                rows = rows.child(row_view.on_press(move || {
-                    // It fills the box, chips and all; nothing is sent.
-                    a.update_draft(|draft| {
-                        draft.refs = refs.clone();
-                        draft.text = words.clone();
-                    });
-                }));
-            }
+            let mut suggestions = starters(open.as_deref(), tables.first());
+            suggestions.extend(guide_rows.get().into_iter().flatten());
+            let start_with = starter_rows(a, suggestions);
             // The latest active first, as today's app (`start.rs`).
             let mut past = a.conversations.get();
             past.retain(|c| !c.read_only());
             past.sort_by_key(|c| std::cmp::Reverse(last_active(c)));
+            let has_rows = start_with.is_some() || !past.is_empty();
+            let mut rows = view().gap(px(look::GAP_4)).child(start_with);
             if !past.is_empty() {
                 rows = rows.child(heading("Continue"));
                 for c in past.iter().take(3) {
@@ -814,7 +866,7 @@ fn start(wb: &Workbench) -> AnyElement {
                 .gap(px(look::GAP_8))
                 .p(px(look::PANE_PAD_X))
                 .child(center)
-                .child(rows)
+                .child(has_rows.then_some(rows))
                 .child(explore_notice(&wb, &kind))
         }))
         .into_element()
@@ -3375,6 +3427,26 @@ fn chip(label: &str) -> View {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_live_table_has_one_starter_with_its_session_reference() {
+        let table = serde_json::json!({
+            "kind": "variable",
+            "name": "airway_counts",
+            "session": "r-session",
+            "language": "r",
+        });
+        let rows = super::starters(None, Some(&table));
+        let [row] = rows.as_slice() else {
+            panic!("expected one row for a live table, got {}", rows.len());
+        };
+        assert_eq!(row.before, "Summarise");
+        assert_eq!(
+            row.text,
+            "Summarise airway_counts: its columns, missing values and anything odd."
+        );
+        assert_eq!(row.reference, table);
+    }
+
     /// The turn's line in each state (Juanjose, 2026-12-13, Q1299: waiting
     /// read "Working for …" and counted the turn).
     #[test]

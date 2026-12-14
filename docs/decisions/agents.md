@@ -65,11 +65,13 @@ differs, this wins.
   File); a conversation keeps what it was started with.
   A new conversation (Juanjose, 2026-11-14; `docs/design/done/new-conversation-plan.md`)
   shows the agent centred (mark, name, model and account, the project's live
-  sessions as chips), then over the message box "Start with" rows that only
-  fill the box (an open file or a live table as @ chips, never sent by
-  themselves) and "Continue" with the three latest conversations; the @ /
-  # / / hints are in the empty box itself (Juanjose, 2026-11-26), not in a line
-  over it.
+  sessions as chips), then over the message box "Start with" for an open
+  file or live table (as @ chips) and, when the Guide chip is available,
+  the current step and its warning if it has one. Pressing a row fills the
+  box and sends nothing. The whole "Start with" block is hidden when no
+  row applies (Juanjose, 2026-12-14, Q1344). "Continue" shows the three
+  latest conversations. The @ / # / / hints are in the empty box itself
+  (Juanjose, 2026-11-26).
   Explore a Table conversations (Juanjose, 2026-11-19) start with the session's
   tables as visible, removable @ chips; elsewhere messages still carry
   only what the user adds. Guided analyses start with the Guide chip

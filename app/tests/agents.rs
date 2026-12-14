@@ -173,6 +173,24 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     );
     app.press("id:agent-new").unwrap();
     app.wait_for_within("id:agent-composer", wait).unwrap();
+    // Q1344: no heading or rows until there is something to ask about.
+    assert!(!app.screen().matches("id:agent-starters").unwrap());
+    assert!(!app.screen().shows("Start with"));
+    app.press("text:sample.ipynb").unwrap();
+    app.wait_for_within("id:agent-starter >> text:Look over", wait)
+        .unwrap();
+    assert_eq!(app.screen().count("id:agent-starter").unwrap(), 1);
+    app.press("id:agent-starter").unwrap();
+    app.wait_for_within("text:Look over sample.ipynb for problems.", wait)
+        .unwrap();
+    app.wait_for_within("id:agent-refs >> text:sample.ipynb", wait)
+        .unwrap();
+    assert!(app.screen().matches("id:agent-start").unwrap());
+    assert!(!bin.join("messages.jsonl").exists());
+    app.press("id:agent-remove-ref").unwrap();
+    app.clear("id:agent-composer").unwrap();
+    app.press("id:close-sample.ipynb").unwrap();
+    app.wait_for_gone("id:agent-starters", wait).unwrap();
     // The empty box says what @, # and / do; the separate hint line over a
     // new conversation's box is gone, and Send waits for words (Juanjose,
     // 2026-11-26).

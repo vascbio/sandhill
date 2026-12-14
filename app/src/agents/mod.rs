@@ -141,7 +141,7 @@ pub(crate) enum GuideChip {
     Follow,
     /// Taken off this message with its ×.
     Off,
-    /// What Ask AI was pressed on: a step, one of its figures or checks.
+    /// The subject picked from the Guide or a new conversation's starter.
     About(Value),
 }
 
