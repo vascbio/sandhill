@@ -419,6 +419,20 @@ differs, this wins.
   Reset to Sandhill's brings back Sandhill's. They are kept with the
   project, also when the step runs again (Juanjose, 2026-12-07, question
   864, with question 831; `docs/design/figure-options-plan.md`).
+  The AI in the Guide (Juanjose, 2026-12-13, Q1320–Q1322;
+  `docs/design/ai-guide-plan.md`; its rules in `agents.md`): while an
+  agent is signed in and the right column shows, the open step has Ask AI
+  at the end of its title line (a labelled button with the `sparkle.ai`
+  icon), the same icon as a button beside each figure's name (after
+  Options… where the figure has it; "Ask AI About This Figure") and at
+  the end of each warning's line in the notes ("Ask AI About This
+  Warning"). A change an agent suggested is a card at the top of its
+  step, under the title, on the floating surface and no wider than a
+  Guide card (560 points): who suggests, the title, the reason, the
+  changes on a quiet block (the choice, what the step ran with, an arrow,
+  what it would be), what Apply will cost, then Dismiss and Apply as
+  plain card buttons. The step list shows "1 suggestion" with the icon
+  under that step's line.
   A finished step's notes, its checks and What to look at, sit in a
   right column beside its results that is 30% of the step's width
   (Juanjose, 2026-12-07, Q919, `docs/design/done/guide-side-columns-plan.md`,

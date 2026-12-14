@@ -268,7 +268,7 @@ elif "app-server" in sys.argv:
                 item["result"] = reply
                 send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
                 answer = "Tidied the first cell." if item["status"] == "completed" else f"Notebook problem: {reply}"
-            elif text in GUIDE_QUESTIONS or text.startswith("Guide:"):
+            elif text in GUIDE_QUESTIONS or text.startswith("Guide:") or "account for" in text:
                 # The Guide's tools (docs/design/ai-guide-plan.md): the
                 # step the message's chip names is read with guide_state,
                 # and the answer is made from what it returned. A warning
@@ -300,20 +300,27 @@ elif "app-server" in sys.argv:
                     if warnings:
                         answer += " Its warning: " + warnings[0]
                     change = None
-                    if text == GUIDE_QUESTIONS[0]:
-                        change = {"batch": {"mode": "model", "factor": "day"}}
+                    if text == GUIDE_QUESTIONS[0] or "account for" in text:
+                        # The batch factor is one the step offers, read
+                        # from the Guide like everything else.
+                        offered = call("guide_state", {"step": "changed"}, f"guide-changed-{number}")
+                        factors = json.loads(offered["content"][0]["text"])["step"]["can_suggest"]["batch_factors"]
+                        factor = factors[0] if factors else "batch"
+                        change = {"batch": {"mode": "model", "factor": factor}}
                     elif text == "Guide: suggest code":
+                        factor = "batch"
                         change = {"code": "dds <- DESeq(dds)"}
                     elif text == "Guide: suggest edgeR":
+                        factor = "batch"
                         change = {"method": "edger"}
                     if change is not None:
                         kept = call("guide_suggest", {
-                            "step": "changed", "title": "Compare R1881 with Vehicle within each day",
-                            "reason": "The two day-2 samples sit apart from days 1 and 3, and each day has one sample of each group.",
+                            "step": "changed", "title": f"Compare the groups within each {factor}",
+                            "reason": f"On the PCA the samples sit by {factor} as well as by group, and each {factor} has a sample of every group.",
                             "changes": change}, f"guide-suggest-{number}")
                         if kept and not kept["isError"]:
                             answer += (" I put a suggestion in the Guide; nothing changes until you press Apply there."
-                                       "\n<!-- next: What would leaving R1881_2 out cost? | Explain PC2 -->")
+                                       "\n<!-- next: What would leaving a sample out cost? | Explain PC2 -->")
                         else:
                             answer += " The Guide refused that: " + (kept["content"][0]["text"] if kept else "no answer")
             elif text.startswith("Show me `mean(x)`"):

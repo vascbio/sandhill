@@ -104,6 +104,12 @@
 //!   shown|hidden`, `same on|off`, `other higher|lower|unchanged|group-N`);
 //!   `options-keep`, `options-cancel`, `options-reset`; `options-state`
 //!   logs the panel;
+//! - the AI and the Guide (`quick::guided::ai`): `ask step`, `ask figure N`
+//!   and `ask check N` (from 1, the open step's warnings): Ask AI on the
+//!   step's title line, under a figure or at the end of a warning;
+//!   `suggestion apply N` and `suggestion dismiss N`: the buttons of the
+//!   open step's waiting card N (from 1, newest first); `suggestions`
+//!   logs every suggestion the analysis keeps and its state;
 //! - `state`: logs the Guide's state: shown or not, the layout, the steps
 //!   and their status, the open step and the footer's problem; in a Python
 //!   analysis also the Python it uses (kernel, OmicVerse's version and
@@ -174,6 +180,66 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 .ok_or(format!("no figure {n} in the open step"))?;
             wb.open_guide_figure(id, &file);
             return Ok(Some(format!("figure: {file}")));
+        }
+        "ask" => {
+            use crate::quick::guided::ai::About;
+            let id = open()?;
+            if !nsh_core::prelude::untracked(|| wb.guide_ai_shown()) {
+                return Err("the Guide shows no Ask AI: no agent is signed in, or the right column is hidden".into());
+            }
+            let step = wb
+                .guided_analysis()
+                .and_then(|a| a.steps.iter().find(|s| s.id == id).cloned())
+                .ok_or("no open step")?;
+            let (what, n) = arg.split_once(' ').unwrap_or((arg, "1"));
+            let n: usize = n.parse().map_err(|_| format!("no number {n:?}"))?;
+            let about = match what {
+                "step" => About::Step,
+                "figure" => step
+                    .figures
+                    .get(n.saturating_sub(1))
+                    .map(|f| About::Figure {
+                        file: f.file.clone(),
+                        label: f.label.clone(),
+                    })
+                    .ok_or(format!("no figure {n} in the open step"))?,
+                "check" => step
+                    .checks
+                    .iter()
+                    .filter(|c| c.outcome != sandhill_proto::GuidedOutcome::Pass)
+                    .nth(n.saturating_sub(1))
+                    .map(|c| About::Check {
+                        text: c.text.clone(),
+                        outcome: c.outcome,
+                    })
+                    .ok_or(format!("no warning {n} in the open step"))?,
+                other => return Err(format!("ask step, figure N or check N, not {other:?}")),
+            };
+            wb.guide_ask(id, about);
+        }
+        "suggestion" => {
+            let id = open()?;
+            let (what, n) = arg.split_once(' ').unwrap_or((arg, "1"));
+            let n: usize = n.parse().map_err(|_| format!("no number {n:?}"))?;
+            let waiting = wb.guide.suggestions.with_untracked(|list| {
+                crate::quick::guided::ai::waiting(list, id)
+                    .get(n.saturating_sub(1))
+                    .map(|s| s.id.clone())
+            });
+            let waiting = waiting.ok_or(format!("no waiting suggestion {n} on the open step"))?;
+            match what {
+                "apply" => wb.guide_suggestion_apply(&waiting),
+                "dismiss" => wb.guide_suggestion_dismiss(&waiting),
+                other => return Err(format!("suggestion apply or dismiss, not {other:?}")),
+            }
+        }
+        "suggestions" => {
+            let list = wb.guide.suggestions.with_untracked(|list| {
+                list.iter()
+                    .map(|s| format!("{} {:?} {:?} {:?}", s.id, s.step, s.state, s.title))
+                    .collect::<Vec<_>>()
+            });
+            return Ok(Some(format!("suggestions: {}", list.join(" · "))));
         }
         "tab" => wb.select_guide(),
         "toggle" => wb.toggle_guide_from_menu(),

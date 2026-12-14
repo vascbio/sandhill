@@ -1,12 +1,15 @@
 # The AI and the Guide together: plan
 
-Status: **approved; phase 1 (A) being built, phase 2 (B) waits for its
-measured trial.** Written on 2026-12-13 after Juanjose's question
-"怎么将AI和guided analysis合体" and his choice of direction A+B (Q1313),
-built in two phases, A first. He answered all thirteen questions the same
-day, every recommendation (Q1318–Q1330; "Answers" below). Drawings, light
-and dark, and the page with the questions (in Chinese) are in
-`docs/design/ui/ai-guide/`; `build.py` there makes them.
+Status: **phase 1 (A) built for the Bulk Guides on 2026-12-13; phase 2
+(B) waits for its measured trial** (Q1333). Written on 2026-12-13 after
+Juanjose's question "怎么将AI和guided analysis合体" and his choice of
+direction A+B (Q1313), built in two phases, A first. He answered all
+thirteen questions the same day, every recommendation (Q1318–Q1330;
+"Answers" below). "As built" says what was built and where it differs
+from the proposal; "The measured trial" says what phase B needs from him
+first. Drawings, light and dark, the page with the questions and the
+proof page (both in Chinese) are in `docs/design/ui/ai-guide/`;
+`build.py` there makes the drawings.
 
 ## The short version
 
@@ -538,6 +541,135 @@ Each phase is useful without the next, and phase 1 alone already answers
 - **Notebook code is not Sandhill's tested code.** The report says which
   is which, on every added figure.
 
+## As built (2026-12-13): phase 1, the AI sees the Guide
+
+**The three faults were real** (Q1330), each confirmed before it was
+fixed, on a test app with its own daemon and temporary home:
+
+1. *The Explore tools were unreachable.* With a guided analysis open in
+   the app, `quick_state` through the daemon answered "Open this session
+   in Explore a Table first." The window now says it holds the session
+   (and which step its Guide shows), and the same call answers with the
+   card. `app/tests/guide_ai.rs` asks through a real window.
+2. *A guided analysis got Explore's instructions.* The daemon's own
+   tests had pinned it: a guided project's instructions held Explore's
+   sentences. It is now told about the Guide
+   (`crates/daemon/src/mcp/guide.rs`).
+3. *No chips at the start.* A new conversation's box in a guided
+   analysis was empty. It now starts with the Guide chip (Q1318).
+
+**Built, for the Bulk Guides** (Bulk RNA-seq, and the same Find changed
+step of ATAC-seq and ChIP-seq; Q1329):
+
+- `guide_state` and `guide_suggest` in the daemon
+  (`crates/daemon/src/quick/guide_ai.rs`), the suggestions kept in
+  `.sandhill/suggestions.json` under the record's lock.
+- The Guide chip, the notice's new words, Ask AI in three places, the
+  card with Apply and Dismiss, "1 suggestion" in the step list, the
+  conversation's words for the two tools and Show in Guide
+  (`app/src/quick/guided/ai.rs`).
+- `guide_state` reads every Guide's record, so every Guide's agent can
+  read its steps. Ask AI shows on the steps the shared step page draws
+  (the Bulk Guides' and the single-cell Guides' steps after the reads);
+  the pages with a layout of their own (the reads and pipeline steps,
+  Experiment design, RT-qPCR, Western blot, immunofluorescence) have
+  none yet. The suggestion card takes only Find changed genes' choices
+  so far.
+
+**Where it differs from the proposal:**
+
+- *What a suggestion may change:* the method and Batch handling with its
+  factor. The cutoffs are left out: changing them in the Guide draws the
+  figures again at once, and Apply runs nothing.
+- *What Apply does to a step that had run:* it and the finished steps
+  after it become "Out of date: run it again", and the step shows its
+  choices again, as it does before a run, with Change… open on what was
+  applied. Its old figures are not on screen until Run Again (the
+  proposal said they would stay); its files are untouched until then.
+  Changing a choice by hand under Change… still marks nothing, as before:
+  only Apply does. Asked as Q1334.
+- *The form shows what the step last ran with* when a project opens
+  (method and Batch handling). Before, it opened on Sandhill's own
+  choices whatever the step had run with, so the card could not say the
+  change truthfully.
+- *The words that explain a step* were not moved to one place: the agent
+  is given the report's explanation of each step; "What to look at"
+  stays in the app.
+- *`guide_suggest` in Codex:* Sandhill puts it on Claude Code's list of
+  tools that never ask. Codex decides for itself which tools it asks
+  about, and that could not be checked without a signed-in Codex; if it
+  asks, the card reads "Codex wants to suggest a change to …". The trial
+  below checks it.
+- *A conversation started before this build* keeps its old tools. Ask AI
+  there fills the box as anywhere; the agent will say it has no
+  `guide_state`. "Start a new conversation to ask about the Guide." was
+  not built.
+- *A stop or a failed run* has no button of its own: the title line's
+  Ask AI writes "Why did this stop, and how do I fix it?" while the step
+  shows a stop or an error.
+
+**Checks made:**
+
+- Daemon: unit tests of the state and of a suggestion's life; property
+  tests that any suggestion is refused or one the form can make, and
+  that a step's numbers go whole only when short; an integration test
+  through the tool server an agent is given; and the real-kernel guided
+  test now compares `guide_state` with the record after its steps ran.
+- App: `guide_ai.rs` on the headless driver with a Codex stand-in that
+  uses only the test daemon's tools: the message carries one line about
+  the Guide and none of the count table; nothing of the record changes
+  before Apply; Apply runs nothing in R; Dismiss changes nothing; what a
+  step doesn't offer never becomes a card. `guide_ai_signed_out.rs`: no
+  Ask AI and no chip with no agent signed in. Property tests of Apply.
+- On real human data (GEO's GSE52778, airway smooth muscle cells, eight
+  samples; a test app on a temporary home, R 4.6.2): the Quality check
+  and Find changed genes ran; the stand-in read both steps and suggested
+  the cell line as the batch; Apply left the record's request as it was
+  ("~ treatment", 988 changed) and marked the step out of date; Run
+  Again then ran "~ cell_line + treatment" (1,163 changed). Pictures in
+  `docs/design/ui/ai-guide/proof/`.
+- No real agent was started and nothing was signed in: every agent in
+  the tests and pictures is the stand-in.
+
+## The measured trial phase B needs first (Q1333)
+
+Phase B puts Sandhill's own card in front of a tool call, and how each
+agent treats a tool that waits is theirs to decide, so it is measured
+before B is built. It needs a real, signed-in agent, which only Juanjose
+can give.
+
+**What it needs from him:**
+
+- *Which agent:* Codex and Claude Code, one after the other (or one of
+  them, if he prefers; B's card is then built from that one and checked
+  on the other later).
+- *What he does:* one sign-in for each agent, in a temporary folder made
+  for the trial, never his own login's folder. In a terminal he runs the
+  one line he is given (`CODEX_HOME=<temp folder> codex login`, and
+  `CLAUDE_CONFIG_DIR=<temp folder> claude` with its `/login`) and signs
+  in through his browser. About five minutes in all. He types no
+  passwords for anyone else and approves nothing during the trial.
+- *How long:* about 45 minutes for each agent, most of it waiting on
+  purpose (a tool held for 1, 5 and 13 minutes), with a few dozen short
+  turns from his plan's allowance.
+- *Afterwards:* the temporary folders are deleted, which signs those
+  copies out. His own Codex and Claude Code logins are never read or
+  changed.
+
+**What is measured**, in each mode of each agent, on a test Sandhill
+with its own daemon and a made-up human analysis:
+
+1. whether the agent's own approval appears for a Sandhill tool that
+   changes something, and for `guide_suggest` and `guide_state`;
+2. how long a tool call may wait for his click before the agent gives up
+   (Sandhill asks for 12 minutes today), and what the agent then shows;
+3. what the agent does with an answer that arrives after it gave up;
+4. whether a mode that asks nothing (Full Access, Bypass permissions)
+   can skip a tool that Sandhill itself holds.
+
+The card's wiring in B follows what is measured. Nothing of B is built
+before it.
+
 ## Answers (Juanjose, 2026-12-13)
 
 Every recommendation.
@@ -563,6 +695,11 @@ Every recommendation.
 - **Q1328:** A. One figure at a time by his Add to Report….
 - **Q1330:** A. Confirm the three faults and fix them as phase 1's first
   step.
+
+- **Q1333** (asked on the proof page, 2026-12-13): which agent he signs in
+  for phase B's measured trial. Waiting.
+- **Q1334** (asked on the proof page): whether a step keeps its old
+  figures on screen after Apply. Waiting.
 
 ## Questions for Juanjose (answered above)
 

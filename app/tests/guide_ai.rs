@@ -261,7 +261,7 @@ fn the_ai_sees_the_guide() {
     wait_for(&mut app, &card);
     for words in [
         "Codex suggests",
-        "Compare R1881 with Vehicle within each day",
+        "Compare the groups within each day",
         "Batch handling",
         "None",
         "Batch in the model",

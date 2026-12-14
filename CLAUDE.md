@@ -301,15 +301,22 @@ like PR and CI.
   where a time shows. Drawings and the
   measured page in `docs/design/ui/static-running-mark/`.
 - `docs/design/ai-guide-plan.md`: the AI and the Guide together, after
-  Juanjose's choice of A+B (Q1313): A, the agent reads the open step
-  (a Guide chip in the message box and a tool), Ask AI on each step,
-  figure and warning, and a suggestion card in the Guide that takes his
-  Apply; B, a step run for the agent only after his Run on Sandhill's
-  own card, a notebook beside the Guide that starts from its saved
-  results, and Add to Report…; written on 2026-12-13, waiting for his
-  answers (Q1318–Q1330), not built. It also lists three faults found
-  by reading the code, not yet confirmed by running. Drawings and the
-  page in `docs/design/ui/ai-guide/`.
+  Juanjose's choice of A+B (Q1313), written and answered on 2026-12-13
+  (Q1318–Q1330, every recommendation). Phase A, the AI sees the Guide,
+  built the same day for the Bulk Guides: the agent's `guide_state` and
+  `guide_suggest` tools, the Guide chip in the message box, Ask AI on
+  each step, figure and warning (it fills the box and sends nothing),
+  and a suggested change as a card in the Guide whose Apply changes the
+  choices and runs nothing; the three faults found by reading were real
+  and are fixed (the agent's Explore tools never reached the window, a
+  guided analysis got Explore's instructions, a new conversation started
+  with no chips). Checked on GEO's GSE52778 with a stand-in agent; no
+  real agent was started. Phase B (a step run for the agent after his
+  Run on Sandhill's card, the step's history, a notebook beside the
+  Guide, Add to Report…) is decided and not built: it waits for a
+  measured trial with an agent he signs in for it (Q1333; and Q1334, what
+  a step shows after Apply). Drawings, proof pictures and pages in
+  `docs/design/ui/ai-guide/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

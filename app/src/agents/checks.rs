@@ -382,6 +382,10 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                 })
                 .unwrap_or_default();
             let options = a.options(current.as_ref());
+            // The Guide chip, as the box shows it in a guided analysis.
+            let guide = nsh_core::prelude::untracked(|| a.guide_chip_shown(wb))
+                .and_then(|chip| chip["name"].as_str().map(str::to_owned));
+            let refs: Vec<String> = guide.into_iter().chain(refs).collect();
             return Ok(Some(format!(
                 "agent-state: kind {} · conversation {:?} · box {:?} · chips {refs:?} · menu {:?} · model {:?} · effort {:?} · picker {:?} · problem {:?} · next {next:?} · status {}",
                 current

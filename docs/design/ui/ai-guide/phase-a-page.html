@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 看得见 Guide 了：A 阶段建好，三个毛病都是真的，B 之前的两个问题</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. Each picture is the
+     test app's own window, one for each theme (docs/design/ui/ai-guide/proof). */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .shot img { max-width: 100%; height: auto; box-sizing: border-box; }
+  .how { margin: 2px 0 0; font-size: 14px; line-height: 1.6; color: var(--gx-muted); }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  .tw { overflow-x: auto; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · A 阶段的证明</span>
+    <h1>AI 看得见 Guide 了：A 阶段建好，三个毛病都是真的，B 之前的两个问题</h1>
+    <p class="gx-lede">你的 13 个回答（全部按推荐）已经记进计划和决定文件。读代码发现的三个毛病，先在测试 app 上确认，全是真的，都修了。A 阶段按计划建好（先做 Bulk 的 Guide）。B 阶段没有动：它要先用一个你登录的 agent 做一次实测，下面问你。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>3</b> 个毛病：都是真的，都修了</span>
+      <span class="gx-chip">A 阶段：已建，Bulk 的 Guide</span>
+      <span class="gx-chip">没有启动真的 agent</span>
+      <span class="gx-chip"><b>2</b> 个问题</span>
+    </div>
+  </header>
+
+  <h2>三个毛病，哪些是真的</h2>
+  <p>每一个都先在测试 app（自己的临时 HOME、自己的测试后台）上确认，再修，再加测试。</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>毛病</th><th>确认到的</th><th>现在</th></tr>
+    <tr><td>AI 的 Explore 工具用不了</td><td><b>真的。</b>guided analysis 开着的时候，经过后台调用 <code>quick_state</code>，得到的是 “Open this session in Explore a Table first.”</td><td>窗口重新告诉后台“这个会话在我这里”，同一个调用现在返回卡片内容。新加了一个经过真实窗口的测试。</td></tr>
+    <tr><td>guided analysis 里 AI 收到的是 Explore a Table 的说明</td><td><b>真的。</b>后台自己的旧测试就钉着这一点：guided 项目的说明里是 Explore 的句子（“There is no editor in this window”）。</td><td>换成了讲 Guide 的说明：先读 Guide 的步骤，用 Guide 自己的数字回答，要改设置只能提建议。</td></tr>
+    <tr><td>新对话一开始没有小标签</td><td><b>真的。</b>规则说“带上分析的表格”，实际消息框是空的。</td><td>按你 Q1318 的回答：一开始就带 Guide 小标签（取代表格小标签）。</td></tr>
+  </table></div>
+
+  <h2>A 阶段，在真的人类数据上</h2>
+  <p>下面的图是测试 app 自己窗口的照片（屏幕没有锁，用的是 check aid 的 <code>shot</code>，只拍这个 app 自己的窗口），浅色和深色各一张。数据是 GEO 的 GSE52778（人的气道平滑肌细胞，8 个样本：4 个细胞系，各有未处理和地塞米松），Quality check 和 Find changed genes 是在 R 4.6.2 里真的跑出来的。</p>
+  <div class="gx-callout" data-tone="warn">图里的 “Codex” 是<b>测试用的替身</b>，不是真的 Codex：我没有启动任何真的 agent，也没有登录任何账号。所以它的回答是一句固定的话，不代表真 agent 会怎么说。真的部分是：它确实通过新工具读了这两步、确实提了一条建议，Guide、小标签、卡片和 Apply 都是真的。</div>
+
+  <h3>1. 在 Guide 里问 AI</h3>
+  <p>标题行右边有 Ask AI；每张图 Options… 旁边、每条警告末尾有小星星（这份数据没有警告）。点了 PCA 图的小星星：小标签变成 “Quality check · PCA”，消息框里是一句选中的问题，<b>什么都没发送</b>。新对话里“发给谁”的那句话也换成了新的。</p>
+  <gx-wide>
+    <figure class="gx-figure shot"><img class="dk" src="proof/p1-ask-dark.png" width="1650" alt="Guide 里的 Ask AI，深色"><img class="lt" src="proof/p1-ask-light.png" width="1650" alt="Guide 里的 Ask AI，浅色"><figcaption>Quality check：Ask AI 的三处入口，消息框已填好、未发送。</figcaption></figure>
+  </gx-wide>
+
+  <h3>2. AI 读了这一步，提了一条建议</h3>
+  <p>我把问题改成 “Should I account for the cell line?” 发出去。对话里用白话写出它做了什么：“Read the Guide: Quality check”“Read the Guide: Find changed genes”“Suggested a change to Find changed genes”，后面有 Show in Guide。左边步骤列表第 4 步多了一行 “1 suggestion”；Guide 没有自己跳走。随消息发出去的只有一行关于 Guide 的话，没有表格内容（测试里检查了）。</p>
+  <gx-wide>
+    <figure class="gx-figure shot"><img class="dk" src="proof/p2-answer-dark.png" width="1650" alt="替身读了 Guide 并提建议，深色"><img class="lt" src="proof/p2-answer-light.png" width="1650" alt="替身读了 Guide 并提建议，浅色"><figcaption>对话里的三步，和步骤列表里的 “1 suggestion”。回答那句话是替身的固定回答。</figcaption></figure>
+  </gx-wide>
+
+  <h3>3. 建议卡片</h3>
+  <p>卡片在 Find changed genes 这一步的最上面：谁提的、标题、原因、每一项改动（用 Guide 自己的字，从这一步上次运行的设置说起）、Apply 会带来什么，然后是 Dismiss 和 Apply。这时分析的记录一个字都没变。</p>
+  <gx-wide>
+    <figure class="gx-figure shot"><img class="dk" src="proof/p3-card-dark.png" width="1650" alt="建议卡片，深色"><img class="lt" src="proof/p3-card-light.png" width="1650" alt="建议卡片，浅色"><figcaption>Batch handling：None → Batch in the model；Which factor identifies the batches?：not set → cell_line。</figcaption></figure>
+  </gx-wide>
+
+  <h3>4. 点了 Apply 之后</h3>
+  <p>设置改过去了（设计变成 <code>~ cell_line + treatment</code>），Change… 自动展开给你看；这一步变成 “Out of date: run it again”。<b>什么都没运行</b>：记录里这一步上次运行的请求还是 <code>~ treatment</code>、988 个基因，R 里没有新的运行。</p>
+  <gx-wide>
+    <figure class="gx-figure shot"><img class="dk" src="proof/p4-applied-dark.png" width="1650" alt="Apply 之后，深色"><img class="lt" src="proof/p4-applied-light.png" width="1650" alt="Apply 之后，浅色"><figcaption>Apply 之后：这一步像运行之前那样显示它的设置，旧的图不在屏幕上。</figcaption></figure>
+  </gx-wide>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1334" data-choice="choices">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 像现在这样：显示设置，旧图先不显示</h3>
+      <p class="how">这一步“过期”以后，和运行之前一个样子，Change… 展开着，底下是 Run Again。旧的结果文件还在硬盘上，直到你重新运行。好处：屏幕上不会有“和现在的设置对不上”的旧图。Guide 里别的“过期”步骤也都是这样显示的。</p>
+    </section>
+    <section data-question="Q1334" data-choice="keep figures">
+      <h3>B. 旧的图和数字留在屏幕上，标成“过期”</h3>
+      <p class="how">计划里原来写的是这样。好处：还能对照旧结果。缺点：要为“过期”的步骤新做一种显示方式（现在所有 Guide 都没有），而且旧图配着新设置，容易看错。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1334" title="点了 Apply 之后、重新运行之前，这一步显示什么？">
+    <p>这是建的时候和计划不一样的一处：计划写“旧结果留在屏幕上”，但 Guide 里“过期”的步骤现在都是显示设置、不显示旧图。</p>
+    <gx-choice value="choices" recommended>A. 像现在这样：显示设置，旧图先不显示</gx-choice>
+    <gx-choice value="keep figures">B. 旧的图和数字留在屏幕上，标成“过期”</gx-choice>
+  </gx-question>
+
+  <h3>5. 你自己按 Run Again 之后</h3>
+  <p>我替你按了一次 Run Again（这一步永远是你的点击，AI 没有这个工具），确认 Apply 改的设置就是实际运行的设置：这次用的是 <code>~ cell_line + treatment</code>，改变的基因从 988 个变成 1,163 个，Batch handling 选着 “Batch in the model”、cell_line。</p>
+  <gx-wide>
+    <figure class="gx-figure shot"><img class="dk" src="proof/p6-ran-dark.png" width="1650" alt="重新运行之后，深色"><img class="lt" src="proof/p6-ran-light.png" width="1650" alt="重新运行之后，浅色"><figcaption>重新运行之后：1,163 changed genes；记录里是 batch = cell_line。</figcaption></figure>
+  </gx-wide>
+
+  <h2>B 阶段之前：一次实测，需要你登录一个 agent</h2>
+  <p>B 阶段要让 Sandhill 自己的卡片挡在“AI 请求运行一步”的前面。agent 对一个“在等人点击”的工具会怎么做（等多久、自己会不会再问一次、超时后怎么办），是 Codex 和 Claude Code 各自决定的，读代码看不出来，所以要先测，再建。这只能用真的、登录过的 agent 做，而登录只有你能做。</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>需要你做的</th><th>具体</th></tr>
+    <tr><td>登录</td><td>每个 agent 登录一次，登录在<b>为实测新建的临时文件夹</b>里，不是你自己的登录。你在终端里运行我给你的一行命令（Codex：<code>CODEX_HOME=临时文件夹 codex login</code>；Claude Code：<code>CLAUDE_CONFIG_DIR=临时文件夹 claude</code>，然后 <code>/login</code>），在浏览器里登录。两个加起来大约 5 分钟。</td></tr>
+    <tr><td>时间</td><td>每个 agent 大约 45 分钟，大部分是故意在等（让一个工具分别等 1、5、13 分钟）。会用掉你套餐里几十次很短的对话。实测期间你不用在场，也不用批准任何东西。</td></tr>
+    <tr><td>之后</td><td>临时文件夹删掉，那两份登录就没有了。你自己的 Codex 和 Claude Code 登录不会被读，也不会被改。</td></tr>
+    <tr><td>测什么</td><td>每个 agent 的每种模式下：① 它自己会不会对 Sandhill 的工具再问一次（包括 A 阶段的 <code>guide_suggest</code>，Codex 这一点现在没法确认）；② 一个工具最多能等你多久；③ 超时之后你才点，它怎么办；④ “什么都不问”的模式（Full Access、Bypass permissions）能不能绕过 Sandhill 自己挡着的工具。</td></tr>
+  </table></div>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1333" data-choice="both">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. Codex 和 Claude Code 都测</h3>
+      <p class="how">一个接一个，各登录一次。B 的卡片对两个都按实测来接。</p>
+    </section>
+    <section data-question="Q1333" data-choice="codex">
+      <h3>B. 只测 Codex</h3>
+      <p class="how">B 先按 Codex 建，Claude Code 以后再测。</p>
+    </section>
+    <section data-question="Q1333" data-choice="claude">
+      <h3>C. 只测 Claude Code</h3>
+      <p class="how">B 先按 Claude Code 建，Codex 以后再测。</p>
+    </section>
+    <section data-question="Q1333" data-choice="not now">
+      <h3>D. 现在先不测</h3>
+      <p class="how">B 阶段先放着。A 阶段照常可用。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1333" title="B 阶段的实测，你登录哪个 agent？">
+    <p>在得到你的回答之前，B 阶段什么都不建，我也不会登录任何东西。</p>
+    <gx-choice value="both" recommended>A. Codex 和 Claude Code 都测</gx-choice>
+    <gx-choice value="codex">B. 只测 Codex</gx-choice>
+    <gx-choice value="claude">C. 只测 Claude Code</gx-choice>
+    <gx-choice value="not now">D. 现在先不测</gx-choice>
+  </gx-question>
+
+  <h2>和计划不一样的地方，和没做的</h2>
+  <ul class="pts">
+    <li><b>建议能改什么：</b>现在只有 Find changed genes（和 ATAC、ChIP 的 Find changed regions）的方法和 Batch handling（连同它的因子）。cutoffs 不在里面：在 Guide 里改 cutoffs 会立刻重画图，而 Apply 不能运行任何东西。别的步骤，AI 会被告知“这一步还不能接受建议，用话说”。</li>
+    <li><b>项目重新打开时，表单显示这一步上次运行用的方法和 Batch handling。</b>以前不管上次用了什么，重新打开都回到 Sandhill 的默认选择；不改这一点，卡片上“从什么改成什么”就说不准。</li>
+    <li><b>Ask AI 现在出现在通用步骤页上</b>（Bulk 和 single-cell 的步骤）。有自己版面的页面（读 reads 和流程的步骤、Experiment design、RT-qPCR、Western blot、免疫荧光）还没有。读 Guide 的工具对所有 Guide 都能用。</li>
+    <li><b>停住或运行失败</b>没有单独的按钮：标题行的 Ask AI 这时会写 “Why did this stop, and how do I fix it?”。</li>
+    <li><b>这次更新之前开始的旧对话</b>拿不到新工具，要开新对话。计划里“在旧对话里提示你开新对话”没有做。</li>
+    <li><b>没有用真的 agent 试过。</b>特别是：Codex 会不会在 <code>guide_suggest</code> 之前自己问一次，现在不知道（Claude Code 这边 Sandhill 已经把它放进“不用问”的名单）。如果它问，卡片会写 “Codex wants to suggest a change to …”。这一条放在上面的实测里。</li>
+  </ul>
+
+  <h2>测试</h2>
+  <ul class="pts">
+    <li>后台：读 Guide 和建议的单元测试；属性测试（任何建议要么被拒绝、要么是表单本来能做的改动；一步的数字只有短的才整段给）；经过 agent 所用的工具服务的集成测试；用真实 R 的 guided 测试里，现在逐步对比“工具说的”和“记录里的”。</li>
+    <li>app：用替身 Codex 的整条流程测试（消息只带一行关于 Guide 的话、不带表格；Apply 之前记录不变；Apply 不在 R 里运行任何东西；Dismiss 什么都不改；步骤不提供的改动不会变成卡片），没有登录 agent 时不显示 Ask AI 和小标签的测试，Apply 的属性测试。</li>
+    <li>最后整个工作区和 app 的测试各完整跑了一遍，结果见我的报告。</li>
+  </ul>
+  <p>完整的计划和“实际建成的样子”在 <code>docs/design/ai-guide-plan.md</code>；规则记在 <code>docs/decisions/agents.md</code> 和 <code>window.md</code>。没有 push。</p>
+</gx-questions>
+</body>
+</html>
