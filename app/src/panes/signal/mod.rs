@@ -41,8 +41,8 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, SignalColumns, SignalDescription, SignalFound, SignalGene, SignalGenes, SignalRegions,
-    decode_signal,
+    Call, SignalChangedPage, SignalColumns, SignalDescription, SignalFound, SignalGene,
+    SignalGenes, SignalRegions, decode_signal,
 };
 
 use crate::layout::Panel;
@@ -250,6 +250,13 @@ pub struct Inner {
     pub text: Signal<String>,
     pub found: Signal<Vec<SignalFound>>,
     pub field_note: Signal<Option<String>>,
+    /// After a gene search that left some of its changed regions out of
+    /// view: the window it went to and the bar's line, "2 more changed
+    /// regions of KLK3 lie farther away" (Juanjose, 2026-12-14), said while
+    /// that window is in view.
+    pub gene_more: Signal<Option<(Window, String)>>,
+    /// The latest gene search, so an answer for an earlier one is dropped.
+    gene_asked: Cell<u64>,
     pub editing: Signal<bool>,
     pub field: ElementRef,
     cache: RefCell<Cache>,
@@ -328,6 +335,8 @@ impl SignalTab {
             text: signal(String::new()),
             found: signal(Vec::new()),
             field_note: signal(None),
+            gene_more: signal(None),
+            gene_asked: Cell::new(0),
             editing: signal(false),
             field: element_ref(),
             cache: RefCell::default(),
@@ -893,13 +902,14 @@ impl SignalTab {
             text: text.clone(),
         });
         let tab = self.clone();
-        wb.task(async move {
+        let wb = wb.clone();
+        wb.clone().task(async move {
             match call.await {
                 Ok(found) => match found
                     .iter()
                     .find(|f| tab.length_of(&f.chromosome).is_some())
                 {
-                    Some(gene) => tab.go_to_gene(gene),
+                    Some(gene) => tab.go_to_gene(&wb, gene),
                     None => tab.0.field_note.set(Some(format!("No gene named {text}"))),
                 },
                 Err(error) => tab.0.field_note.set(Some(format!("{error:#}"))),
@@ -907,20 +917,67 @@ impl SignalTab {
         });
     }
 
-    /// Shows a gene whole, with room on each side.
-    pub fn go_to_gene(&self, gene: &SignalFound) {
+    /// Shows a gene whole, with room on each side, and the changed regions
+    /// that belong to it (Juanjose, 2026-12-14): the daemon says which
+    /// (`SignalChangedNear`), then the view moves once, to the gene and
+    /// the nearest of them within 100 kb (`place::around_gene_and_regions`);
+    /// the bar says how many more lie farther away. Without an answer, or
+    /// before Find changed regions has run, the gene alone, as before.
+    pub fn go_to_gene(&self, wb: &Workbench, gene: &SignalFound) {
         let Some(length) = self.length_of(&gene.chromosome) else {
             return;
         };
         self.0.field_note.set(None);
         self.0.found.set(Vec::new());
+        self.0.gene_more.set(None);
         self.0.text.set(gene.name.clone());
-        self.go(place::around_gene(
-            &gene.chromosome,
-            gene.start,
-            gene.end,
-            length,
-        ));
+        let alone = place::around_gene(&gene.chromosome, gene.start, gene.end, length);
+        let (Some(daemon), Some(project)) = (wb.daemon(), self.0.project.borrow().clone()) else {
+            self.go(alone);
+            return;
+        };
+        let asked = self.0.gene_asked.get() + 1;
+        self.0.gene_asked.set(asked);
+        let call = daemon.call::<SignalChangedPage>(Call::SignalChangedNear {
+            project,
+            gene: gene.name.clone(),
+            chromosome: gene.chromosome.clone(),
+            start: gene.start,
+            end: gene.end,
+        });
+        let (tab, gene) = (self.clone(), gene.clone());
+        wb.task(async move {
+            let answer = call.await;
+            if tab.0.gene_asked.get() != asked {
+                return;
+            }
+            let near = answer.ok().filter(|page| page.ran && page.total > 0);
+            let Some(page) = near else {
+                tab.go(alone);
+                return;
+            };
+            let regions: Vec<(u32, u32)> = page
+                .rows
+                .iter()
+                .filter(|r| r.chromosome == gene.chromosome)
+                .map(|r| (r.start, r.end))
+                .collect();
+            let (window, more) = place::around_gene_and_regions(
+                &gene.chromosome,
+                gene.start,
+                gene.end,
+                &regions,
+                page.total as usize,
+                length,
+            );
+            if more > 0 {
+                tab.0.gene_more.set(Some((
+                    window.clone().clamped(length),
+                    place::more_regions_said(more, &gene.name, page.chip),
+                )));
+            }
+            tab.go(window);
+        });
     }
 
     /// The field's suggestions for what is typed.

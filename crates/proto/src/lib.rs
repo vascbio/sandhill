@@ -973,6 +973,20 @@ pub enum Call {
         end: u32,
         columns: u32,
     },
+    /// The changed regions of `project` that belong to the gene named
+    /// `gene` at `start..end` of `chromosome` (Juanjose, 2026-12-14): those
+    /// Nearby genes gives it as their nearest gene, and those within
+    /// [`ATAC_PROMOTER`] bases of either end of it, the nearest first: at
+    /// most [`SIGNAL_MAX_ROWS`] in `rows`, all of them counted in `total`.
+    /// A gene searched in the Signal is shown with them. Returns
+    /// [`SignalChangedPage`].
+    SignalChangedNear {
+        project: String,
+        gene: String,
+        chromosome: String,
+        start: u32,
+        end: u32,
+    },
     /// What Copy the Tracks to This Mac copies from the ATAC-seq analysis
     /// in `project`: its tracks, the open regions and, once Find changed
     /// regions has run, the opened and closed regions as BED files in

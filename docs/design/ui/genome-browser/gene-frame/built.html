@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Signal 标签：搜一个基因，旁边的变化区域也框进来</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code, li code { overflow-wrap: anywhere; }
+  .pics { --gx-grid-min: 460px; }
+  .bars { --gx-grid-min: 640px; }
+  .pics figure, .bars figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Signal 标签（基因组浏览器）· 做好了</span>
+    <h1>搜一个基因，旁边的变化区域也框进来</h1>
+    <p class="gx-lede">按你 12-14 说的改好了：以前搜一个基因，画面只框住基因本身，旁边的变化区域（比如 KLK3 上游那个 gained 区域）正好在画面外。现在搜基因时，画面会放宽到把属于这个基因的变化区域也框进来，最多 100 kb；再远的不框，顶栏里说还有几个。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">人的数据（代用，见下）</span>
+      <span class="gx-chip">坐标搜索不变</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>规则</h2>
+  <ul>
+    <li><b>哪些区域算这个基因的：</b>Nearby genes 把它算作“最近基因”的变化区域，加上离基因任一端 3 kb 以内的变化区域。3 kb 就是 Nearby genes 自己用的启动子范围（ChIPseeker 的 <code>tssRegion</code>，代码里的 <code>ATAC_PROMOTER</code>）。</li>
+    <li><b>怎么框：</b>基因和这些区域一起，两边各留五分之一的空（和以前框基因一样，最少 10 kb）。</li>
+    <li><b>上限：</b>画面最宽 100 kb（Nearby genes 的距离图最后一档就到 100 kb）；基因本身比这还长时，以基因自己的画面为准，基因照样整个看得见。超过上限时，从最近的区域往外加，加到会超的那一个就停，后面的都不框，顶栏里写“1 more changed region of GATA1 lies farther away”（ChIP-seq 写 changed peaks）。这句话在画面挪动后就不再显示；顶栏挤的时候它最先缩。</li>
+    <li><b>不变的：</b>没有变化区域在基因画面外的基因、输入坐标、从列表里点一个区域，都和以前一样；Find changed regions 还没跑、或者后台程序没回答时，也只框基因。</li>
+    <li>规则写在 <code>docs/decisions/editor-and-kernels.md</code> 的 Signal 部分。</li>
+  </ul>
+
+  <h2>数据：这次是代用的</h2>
+  <ul>
+    <li>这台 Mac 上找不到 LNCaP 雄激素受体 ChIP-seq 的副本（没有 bigWig、结果表和基因文件），按规矩没有去实验室服务器取。所以 KLK3 这次拍不了。</li>
+    <li>代用：后台程序测试用的那段真的 ENCODE K562 ATAC-seq 信号（chrX 48–50 Mb，人），加上同一段的真的 GENCODE 50 基因；变化区域表是编的（5 行，数字是编的），放在 GATA1 旁边：一个在 GATA1 上游 6.5 kb（和 KLK3 的情况一样，在基因画面外），一个在 GATA1 里面，一个是 HDAC6 的、在 GATA1 末端 1.7 kb 外，还有一个算 GATA1 的但在 130 kb 外（超过上限，用来显示“还有 1 个”）。</li>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录。屏幕锁着，图是 app 自己画的窗口；开了“减少动态效果”，画面直接跳到位。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 搜 GATA1：修改前</h3>
+    <p>画面 chrX:48,780,884-48,796,549（16 kb），只框住 GATA1；它上游那个 gained 区域（chrX:48,776,001-48,776,600）在画面左边外面。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/before-light.jpg" alt="修改前，浅色"><figcaption>修改前 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/before-dark.jpg" alt="修改前，深色"><figcaption>修改前 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. 搜 GATA1：修改后</h3>
+    <p>画面 chrX:48,771,901-48,800,600（29 kb）：上游的 gained 区域、GATA1 整个、HDAC6 那个 closed 区域都在画面里。130 kb 外那个没框进来，顶栏说“1 more changed region of GATA…”（右栏开着、顶栏挤，这句话先缩了）。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/after-light.jpg" alt="修改后，浅色"><figcaption>修改后 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/after-dark.jpg" alt="修改后，深色"><figcaption>修改后 · 深色</figcaption></figure></div>
+    </div>
+    <div class="gx-grid bars">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/bar-roomy.jpg" alt="右栏关上时的顶栏"><figcaption>右栏关上、顶栏有地方时，这句话完整：“1 more changed region of GATA1 lies farther away”</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>测试</h2>
+  <p id="tests" class="meta"><b>结果：</b>全部通过。根目录：<code>cargo fmt --check</code>、<code>cargo clippy --workspace --all-targets -D warnings</code> 干净；后台程序的 Signal 测试 34 个和 <code>tests/signal.rs</code> 8 个通过。<code>app/</code>：<code>cargo fmt --check</code>、<code>cargo clippy --all-targets -D warnings</code> 干净；Signal 的测试 34 个通过。新加的：后台程序挑区域的单元测试（用 KLK3 在 GRCh38 的真实位置：基因里的、离末端 1.2 kb 的邻居区域、上游 3.8 kb 的、200 kb 外但算 KLK3 的都算；40 kb 外邻居的、别的染色体的、没变化的不算；从近到远；数量上限）；<code>tests/signal.rs</code> 里通过后台程序真的调用一次；app 里框画面的测试（只有基因时和以前一样，一个碱基都不差；基因里的区域不改变画面；加上上游区域时两个都整个看得见；超过上限只框最近的，其余计数；比上限还长的 AR 基因照样整个看得见）。把框画面改回只框基因，这个测试就失败。</p>
+</gx-page>
+</body>
+</html>

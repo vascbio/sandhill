@@ -1472,6 +1472,24 @@ impl Daemon {
                 })
                 .await?,
             )?,
+            Call::SignalChangedNear {
+                project,
+                gene,
+                chromosome,
+                start,
+                end,
+            } => serde_json::to_value(
+                blocking(move || {
+                    crate::signal::changed::near_gene(
+                        Path::new(&project),
+                        &gene,
+                        &chromosome,
+                        start,
+                        end,
+                    )
+                })
+                .await?,
+            )?,
             Call::SignalCopy { project, write } => serde_json::to_value(
                 blocking(move || crate::signal::copy::list(Path::new(&project), write)).await?,
             )?,

@@ -734,6 +734,22 @@ by sentence); where an older plan differs, this wins.
     pages; its top edge drags. Before the step has run the list's place
     says so; after it runs again, the list follows by itself. The footer
     gives the comparison and its counts.
+  - **A gene typed** shows its changed regions too (Juanjose,
+    2026-12-14; KLK3's gained region just upstream of it in the LNCaP
+    androgen receptor analysis sat just outside the gene's view): the
+    regions Nearby genes gives the gene as their nearest gene, and those
+    within 3 kb of either end of it (Nearby genes' promoter reach,
+    ChIPseeker's `tssRegion`, `ATAC_PROMOTER`), with the room a gene has
+    (a fifth of the stretch on each side, never under 10 kb). The view
+    opens to at most 100 kb, where Nearby genes' distance figure ends its
+    last measured bin, or to the gene's own view when the gene is longer;
+    past that it shows the gene and its nearest regions only, nearest
+    first, and the bar says "2 more changed regions of KLK3 lie farther
+    away" ("changed peaks" in a ChIP-seq analysis) while that view stays,
+    the first words to give way in a crowded bar. A gene with no changed
+    region outside its own view, a place typed, and a region chosen from
+    the list go where they went before; so does a gene before Find
+    changed regions has run, or when the daemon gives no answer.
   - **The gene file** is made once per reference release from the run's
     annotation, beside Nearby genes' gene table with the same lock and
     receipt, the first time a gene is drawn or typed. It has its row in

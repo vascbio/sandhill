@@ -312,6 +312,55 @@ impl Changed {
     }
 }
 
+impl Changed {
+    /// The changed regions that belong to the gene `name` at `start..end`
+    /// of `chromosome` (Juanjose, 2026-12-14): those whose nearest gene it
+    /// is, and those within `reach` bases of either end of it, the nearest
+    /// first (by the bases between the region and the gene, 0 inside it),
+    /// at most `limit`; with how many there are.
+    pub fn near_gene(
+        &self,
+        name: &str,
+        chromosome: &str,
+        start: u32,
+        end: u32,
+        reach: u32,
+        limit: usize,
+    ) -> (Vec<SignalChange>, u32) {
+        let Some((list, _)) = self.by_chromosome.get(chromosome) else {
+            return (Vec::new(), 0);
+        };
+        let (from, to) = (start.saturating_sub(reach), end.saturating_add(reach));
+        let name = name.trim();
+        let mut near: Vec<(u32, u32)> = list
+            .iter()
+            .filter(|&&at| {
+                let row = &self.rows[at as usize];
+                (!name.is_empty() && row.gene.trim().eq_ignore_ascii_case(name))
+                    || (row.end > from && row.start < to)
+            })
+            .map(|&at| {
+                let row = &self.rows[at as usize];
+                // The bases between the region and the gene, 0 across it.
+                let apart = if row.end <= start {
+                    start - row.end
+                } else {
+                    row.start.saturating_sub(end)
+                };
+                (apart, at)
+            })
+            .collect();
+        near.sort_by_key(|&(apart, at)| (apart, self.rows[at as usize].start));
+        let total = near.len() as u32;
+        let rows = near
+            .into_iter()
+            .take(limit)
+            .map(|(_, at)| self.rows[at as usize].clone())
+            .collect();
+        (rows, total)
+    }
+}
+
 fn keeps(filter: SignalChangeFilter, row: &SignalChange) -> bool {
     match filter {
         SignalChangeFilter::All => true,
@@ -494,6 +543,48 @@ pub fn in_window(
     Ok(changed.window(chromosome, start, end, columns, SIGNAL_MAX_REGIONS))
 }
 
+/// Answers [`sandhill_proto::Call::SignalChangedNear`]: the changed
+/// regions that belong to a gene searched in the Signal, with Nearby
+/// genes' promoter reach ([`sandhill_proto::ATAC_PROMOTER`], ChIPseeker's
+/// `tssRegion`).
+pub fn near_gene(
+    project: &Path,
+    gene: &str,
+    chromosome: &str,
+    start: u32,
+    end: u32,
+) -> Result<SignalChangedPage> {
+    let Some(source) = source(project)? else {
+        return Ok(SignalChangedPage::default());
+    };
+    let (changed, size, mtime_ms) = changed_of(&source)?;
+    let (rows, total) = changed.near_gene(
+        gene,
+        chromosome,
+        start,
+        end,
+        sandhill_proto::ATAC_PROMOTER,
+        SIGNAL_MAX_ROWS as usize,
+    );
+    Ok(SignalChangedPage {
+        ran: true,
+        chip: source.chip,
+        table: source.table,
+        file: source.file,
+        higher: source.higher,
+        lower: source.lower,
+        padj: source.cutoffs.padj,
+        lfc: source.cutoffs.lfc,
+        size,
+        mtime_ms,
+        opened: changed.opened,
+        closed: changed.closed,
+        total,
+        rows,
+        ..SignalChangedPage::default()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -604,6 +695,98 @@ mod tests {
             }]
         );
         assert!(changed.window("chr4", 0, 1000, 10, 10).regions.is_empty());
+    }
+
+    /// A gene searched in the Signal (Juanjose, 2026-12-14): its own
+    /// regions and those within the promoter reach of either end, nearest
+    /// first; not a neighbour's far off, another chromosome's or an
+    /// unchanged one.
+    #[test]
+    fn a_genes_changed_regions_are_its_own_and_those_within_reach() {
+        // KLK3 is chr19:50,854,915-50,860,764 in GRCh38 (0-based start).
+        let (start, end) = (50_854_914, 50_860_764);
+        let text = [
+            HEADER.to_string(),
+            // Its enhancer, 3.8 kb before it, given to it by Nearby genes.
+            line(
+                "chr19:50850403-50851090",
+                "KLK3",
+                -4194,
+                "Distal intergenic",
+                2.4,
+                "1e-30",
+            ),
+            line(
+                "chr19:50856001-50856500",
+                "KLK3",
+                1086,
+                "First intron",
+                -1.6,
+                "1e-8",
+            ),
+            // KLK2's, 1.2 kb past KLK3's end: within the reach.
+            line(
+                "chr19:50862001-50862400",
+                "KLK2",
+                -300,
+                "Promoter",
+                1.3,
+                "1e-6",
+            ),
+            // KLK2's, 40 kb off: not KLK3's.
+            line(
+                "chr19:50900001-50900400",
+                "KLK2",
+                5000,
+                "Downstream",
+                3.0,
+                "1e-12",
+            ),
+            // KLK3's own, 200 kb off, still its own.
+            line(
+                "chr19:51060001-51060400",
+                "KLK3",
+                205_000,
+                "Distal intergenic",
+                1.1,
+                "1e-3",
+            ),
+            // Another chromosome's, and an unchanged one beside the gene.
+            line("chr1:1001-1500", "KLK3", 0, "Promoter", 2.0, "1e-9"),
+            line(
+                "chr19:50854001-50854400",
+                "KLK3",
+                -800,
+                "Promoter",
+                0.2,
+                "0.9",
+            ),
+        ]
+        .join("\n");
+        let changed = Changed::parse(&text, &table_columns(), CUTOFFS).unwrap();
+        let (rows, total) = changed.near_gene("klk3", "chr19", start, end, 3000, 1000);
+        let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "chr19:50856001-50856500",
+                "chr19:50862001-50862400",
+                "chr19:50850403-50851090",
+                "chr19:51060001-51060400",
+            ]
+        );
+        assert_eq!(total, 4);
+        // Kept to the limit, all of them counted.
+        let (rows, total) = changed.near_gene("KLK3", "chr19", start, end, 3000, 2);
+        assert_eq!((rows.len(), total), (2, 4));
+        // A gene with nothing near, and a chromosome the table lacks.
+        assert_eq!(
+            changed
+                .near_gene("GAPDH", "chr12", 6_534_000, 6_538_000, 3000, 10)
+                .1,
+            0
+        );
+        assert_eq!(changed.near_gene("KLK3", "chrY", start, end, 3000, 10).1, 0);
     }
 
     #[test]

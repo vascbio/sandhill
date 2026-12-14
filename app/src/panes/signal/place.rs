@@ -30,6 +30,13 @@ impl Window {
         self.start + self.width
     }
 
+    /// The same place as `other`, to within a base.
+    pub fn same_as(&self, other: &Window) -> bool {
+        self.chromosome == other.chromosome
+            && (self.start - other.start).abs() < 1.0
+            && (self.width - other.width).abs() < 1.0
+    }
+
     /// The window kept inside its chromosome of `length` bases, no
     /// narrower than [`LEAST_BASES`] and no wider than the chromosome.
     pub fn clamped(mut self, length: f64) -> Window {
@@ -121,6 +128,75 @@ pub fn around_gene(chromosome: &str, start: u32, end: u32, length: f64) -> Windo
         width,
     }
     .clamped(length)
+}
+
+/// The widest a gene search opens the view to take in the gene's changed
+/// regions (Juanjose, 2026-12-14): 100 kb, where Nearby genes' own
+/// distance figure ends its last measured bin (10 to 100 kb); a gene
+/// longer than that is still shown whole.
+pub const GENE_REGIONS_MOST: f64 = 100_000.0;
+
+/// A searched gene's window with the changed regions that belong to it
+/// (`regions`, nearest first, of `total`; the daemon's
+/// `SignalChangedNear`): the gene and its regions together, with the room
+/// [`around_gene`] gives, while that is at most [`GENE_REGIONS_MOST`] bases
+/// or the gene's own window when wider. Past that the nearest only: the
+/// first region that would go past it and every farther one are left out,
+/// and counted. Regions already inside the gene's own window change
+/// nothing (Juanjose, 2026-12-14).
+pub fn around_gene_and_regions(
+    chromosome: &str,
+    start: u32,
+    end: u32,
+    regions: &[(u32, u32)],
+    total: usize,
+    length: f64,
+) -> (Window, usize) {
+    let own = around_gene(chromosome, start, end, length);
+    let most = GENE_REGIONS_MOST.max(own.width);
+    let in_own = |&(s, e): &(u32, u32)| f64::from(s) >= own.start && f64::from(e) <= own.end();
+    let (mut from, mut to) = (start, end);
+    let (mut taken, mut widened) = (0, false);
+    for region in regions {
+        let (f, t) = (from.min(region.0), to.max(region.1));
+        // One the gene's own window shows already costs nothing, and stays
+        // in view if another widens it.
+        if in_own(region) {
+            (from, to) = (f, t);
+            taken += 1;
+            continue;
+        }
+        if around_gene(chromosome, f, t, length).width > most + 0.5 {
+            break;
+        }
+        (from, to, widened) = (f, t, true);
+        taken += 1;
+    }
+    let left_out = total.max(regions.len()) - taken;
+    let window = if widened {
+        around_gene(chromosome, from, to, length)
+    } else {
+        own
+    };
+    (window, left_out)
+}
+
+/// The bar's line after a gene search that left `more` of the gene's
+/// changed regions (a ChIP-seq analysis's peaks) out of view.
+pub fn more_regions_said(more: usize, gene: &str, chip: bool) -> String {
+    let what = if chip {
+        "changed peak"
+    } else {
+        "changed region"
+    };
+    if more == 1 {
+        format!("1 more {what} of {gene} lies farther away")
+    } else {
+        format!(
+            "{} more {what}s of {gene} lie farther away",
+            grouped(more as u64)
+        )
+    }
 }
 
 /// Going to a changed region shows it in the middle with room on both
@@ -572,6 +648,81 @@ mod tests {
         // Near the chromosome's start, the window stays inside it.
         let w = around_gene("chrM", 10, 100, 16_569.0);
         assert_eq!(w.start, 0.0);
+    }
+
+    /// A gene searched (Juanjose, 2026-12-14): KLK3's enhancer, 3.8 kb
+    /// before it, was just outside its own window.
+    #[test]
+    fn a_searched_gene_is_shown_with_its_changed_regions_up_to_a_cap() {
+        let chr19 = 58_617_616.0;
+        let (start, end) = (50_854_914, 50_860_767);
+        let own = around_gene("chr19", start, end, chr19);
+        let enhancer = (50_850_402, 50_851_090);
+        assert!(f64::from(enhancer.1) < own.start, "outside before");
+
+        // Alone: as before, to the base.
+        assert_eq!(
+            around_gene_and_regions("chr19", start, end, &[], 0, chr19),
+            (own.clone(), 0)
+        );
+        // A region inside the gene's own window changes nothing.
+        let inside = (50_856_000, 50_856_500);
+        assert_eq!(
+            around_gene_and_regions("chr19", start, end, &[inside], 1, chr19),
+            (own.clone(), 0)
+        );
+
+        // With the enhancer: both whole, with a fifth of the span's room.
+        let (w, more) = around_gene_and_regions("chr19", start, end, &[inside, enhancer], 2, chr19);
+        assert_eq!(more, 0);
+        assert!(w.start < f64::from(enhancer.0) && w.end() > f64::from(end));
+        let span = f64::from(end - enhancer.0);
+        assert!((w.width - span * 1.4).abs() < 1e-6, "{} {span}", w.width);
+        assert!(w.width <= GENE_REGIONS_MOST);
+
+        // Past the cap: the nearest only, the rest counted, those the
+        // daemon didn't send too.
+        let near = (50_870_000, 50_870_600);
+        let far = (51_060_000, 51_060_400);
+        let farther = (51_200_000, 51_200_400);
+        let (w, more) = around_gene_and_regions(
+            "chr19",
+            start,
+            end,
+            &[enhancer, near, far, farther],
+            6,
+            chr19,
+        );
+        assert_eq!(more, 4);
+        assert!(w.width <= GENE_REGIONS_MOST + 0.5);
+        assert!(w.start < f64::from(enhancer.0) && w.end() > f64::from(near.1));
+        assert!(w.end() < f64::from(far.0));
+        // Nearest first: 35 kb after it, then 37 kb before it, which would
+        // pass the cap, so 38 kb after it is left out too though it would
+        // fit: the nearest only.
+        let after = (50_895_767, 50_896_267);
+        let before = (50_817_414, 50_817_914);
+        let after_farther = (50_898_767, 50_899_267);
+        let (w, more) = around_gene_and_regions(
+            "chr19",
+            start,
+            end,
+            &[after, before, after_farther],
+            3,
+            chr19,
+        );
+        assert_eq!(more, 2);
+        assert_eq!(w, around_gene("chr19", start, after.1, chr19));
+
+        // A gene longer than the cap (AR, about 186 kb) is still whole.
+        let (ar_start, ar_end) = (67_544_020, 67_730_619);
+        let chrx = 156_040_895.0;
+        let ar = around_gene("chrX", ar_start, ar_end, chrx);
+        assert!(ar.width > GENE_REGIONS_MOST);
+        let beside = (67_740_000, 67_740_500);
+        let (w, more) = around_gene_and_regions("chrX", ar_start, ar_end, &[beside], 1, chrx);
+        assert_eq!(more, 0);
+        assert!(w.start <= f64::from(ar_start) && w.end() >= f64::from(beside.1));
     }
 
     #[test]

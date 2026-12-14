@@ -727,6 +727,37 @@ async fn an_atac_analysis_lists_its_changed_regions() {
     assert_eq!(row.total, 1);
     assert!(!row.regions[0].opened);
 
+    // KLK3 searched (Juanjose, 2026-12-14): its enhancer 3.8 kb before it,
+    // given to it by Nearby genes; TMPRSS2's region and other genes' are
+    // not KLK3's.
+    let near: SignalChangedPage = client
+        .call(Call::SignalChangedNear {
+            project: path.clone(),
+            gene: "KLK3".into(),
+            chromosome: "chr19".into(),
+            start: 50_854_914,
+            end: 50_860_764,
+        })
+        .await
+        .unwrap();
+    assert!(near.ran);
+    assert_eq!(near.total, 1);
+    assert_eq!(
+        (near.rows[0].id.as_str(), near.rows[0].gene.as_str()),
+        ("chr19:50850403-50851090", "KLK3")
+    );
+    let none: SignalChangedPage = client
+        .call(Call::SignalChangedNear {
+            project: path.clone(),
+            gene: "GAPDH".into(),
+            chromosome: "chr12".into(),
+            start: 6_534_516,
+            end: 6_538_374,
+        })
+        .await
+        .unwrap();
+    assert_eq!((none.total, none.rows.len()), (0, 0));
+
     // Run again with another result: the list follows.
     changed_step(
         &project,

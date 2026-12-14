@@ -246,6 +246,7 @@ fn bar(wb: &Workbench, tab: &SignalTab) -> View {
     let s = tab.inner();
     let (text_now, field, editing, window, waiting, every) =
         (s.text, s.field, s.editing, s.window, s.waiting, s.every);
+    let gene_more = s.gene_more;
     let (change_wb, change_tab) = (wb.clone(), tab.clone());
     let (submit_wb, submit_tab) = (wb.clone(), tab.clone());
     let (out, zoom_in) = (tab.clone(), tab.clone());
@@ -316,6 +317,24 @@ fn bar(wb: &Workbench, tab: &SignalTab) -> View {
                             .text_size(move || px(look::small()))
                             .text_color(p.muted)
                             .number_of_lines(1),
+                    )
+                    // After a gene search, how many of its changed regions
+                    // lie farther away, while its window is in view; the
+                    // first to give way in a crowded bar (2026-12-14).
+                    .children(
+                        gene_more
+                            .get()
+                            .filter(|(at, _)| at.same_as(&w))
+                            .map(|(_, said)| {
+                                text(said)
+                                    .text_size(move || px(look::small()))
+                                    .text_color(p.muted)
+                                    .number_of_lines(1)
+                                    .text_overflow(nsh_core::EllipsizeMode::Tail)
+                                    .flex_shrink(1.0)
+                                    .min_w(px(0.0))
+                                    .test_id("signal-gene-more")
+                            }),
                     ),
             )
         }))
@@ -475,7 +494,7 @@ fn dropdown(wb: &Workbench, tab: &SignalTab) -> View {
             }
             let mut menu = look::menu().test_id("signal-found");
             for gene in list {
-                let (go_tab, field) = (tab.clone(), tab.inner().field);
+                let (go_tab, go_wb, field) = (tab.clone(), wb.clone(), tab.inner().field);
                 let said = format!(
                     "{}  {}",
                     gene.name,
@@ -485,7 +504,7 @@ fn dropdown(wb: &Workbench, tab: &SignalTab) -> View {
                     look::menu_row(None, &said, None, false)
                         .test_id(&format!("signal-found-{}", gene.name))
                         .on_press(move || {
-                            go_tab.go_to_gene(&gene);
+                            go_tab.go_to_gene(&go_wb, &gene);
                             field.blur();
                         }),
                 );
