@@ -81,6 +81,11 @@ pub struct Guide {
     /// The changes agents suggested to the analysis's steps, as the daemon
     /// keeps them, newest first (`crate::quick::guided::ai`).
     pub suggestions: Signal<Vec<sandhill_proto::GuideSuggestion>>,
+    /// The folds opened on the steps' pages while the window is open:
+    /// "About this step" (`about:<step>`) and the passed checks
+    /// (`passes:<step>`), closed until pressed (Juanjose, 2026-12-14,
+    /// Q1336, Q1337).
+    pub opened: Signal<std::collections::HashSet<String>>,
 }
 
 impl Default for Guide {
@@ -118,6 +123,7 @@ impl Guide {
             design_antibody: signal(String::new()),
             page: element_ref(),
             suggestions: signal(Vec::new()),
+            opened: signal(Default::default()),
         }
     }
 }

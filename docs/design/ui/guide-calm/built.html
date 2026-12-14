@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>向导页面更简洁：做好了，前后对照</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code, li code { overflow-wrap: anywhere; }
+  .pics { --gx-grid-min: 420px; }
+  .pics figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 8px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Bulk RNA-seq 向导 · 更简洁 · 做好了</span>
+    <h1>向导页面更简洁：做好了，前后对照</h1>
+    <p class="gx-lede">按你 12-14 的回答（Q1335–Q1340 都选 A）做好了，用在所有共用这个步骤页面的向导上：Bulk RNA-seq、ATAC-seq、ChIP-seq / CUT&amp;RUN / CUT&amp;Tag、单细胞（R 和 Python）。下面是 Bulk RNA-seq 和单细胞 R 向导的前后对照，浅色和深色。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">人的数据</span>
+      <span class="gx-chip">AI 部分照常</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和自己的后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和真实剪贴板，也没登录。屏幕没锁，按窗口号拍的测试 app 自己的窗口，在主显示器上。</li>
+    <li>Bulk RNA-seq 用 GEO 的 GSE52778（人的气道平滑肌细胞，8 个样本），每一步都真的跑过；有警告的那张，是同一份计数里把 GSM1275863 标成 untreated 的第二个分析。单细胞用 10x 的 pbmc3k（人），R 4.6.2 里跑了 Quality check 和 Clusters。</li>
+    <li>“修改前”是改代码之前的程序拍的（今天的 main）。Find changed genes 和 Pathways 的“修改前”用的是昨天在同一个分析上拍的图：这个分析的结果表昨天被检查工具的假状态写坏了，今天的修改前图里没有图；没有登录代理时，昨天和今天 main 上这一页是一样的。“修改后”是重新跑过这两步之后拍的。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 有警告的一步（Quality check）</h3>
+    <p>警告整句写出来，放在淡黄的一行里（以前截成一行加 “…”）；通过的检查收成一行 “1 check passed”，按一下展开；说明收在 “About this step” 下面；两个格子换成一行 “1 warning · 8 libraries”；图在白底上，名字靠左、Options… 靠右；底栏写 “1 warning · you can still continue”，不再是绿色的 “Ready to continue”。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/warn-before-light.jpg" alt="修改前，浅色"><figcaption>修改前 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/warn-after-light.jpg" alt="修改后，浅色"><figcaption>修改后 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/warn-before-dark.jpg" alt="修改前，深色"><figcaption>修改前 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/warn-after-dark.jpg" alt="修改后，深色"><figcaption>修改后 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. Find changed genes</h3>
+    <p>三个数字不加框，用向导的颜色；右栏不再重复 Your samples 那句分组的话；热图在白底上，深色下没有黑条；两张表放在一行，按钮就是表名（“All results”“Changed genes”），没有 “Open Table”；数字、图、表之间留 16 点。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/changed-before-light.jpg" alt="修改前，浅色"><figcaption>修改前 · 浅色（昨天拍的）</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/changed-after-light.jpg" alt="修改后，浅色"><figcaption>修改后 · 浅色。重新跑过后图上的基因名是编号：这个分析的基因名也被昨天的假状态弄丢了。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/changed-before-dark.jpg" alt="修改前，深色"><figcaption>修改前 · 深色（昨天拍的）</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/changed-after-dark.jpg" alt="修改后，深色"><figcaption>修改后 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/changed-2560-before-dark.jpg" alt="修改前，2560 宽，深色"><figcaption>修改前 · 2,560 宽，深色：热图两边是黑条（昨天拍的）</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/changed-2560-after-dark.jpg" alt="修改后，2560 宽，深色"><figcaption>修改后 · 2,560 宽，深色：白底，没有黑条</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. Your samples</h3>
+    <p>分组只说一行（“8 samples in 2 groups: untreated 4 (the reference) and dexamethasone 4.”），下面一行灰字说怎么换参照组；粗体的那行总结不再重复（有样本被去掉、或者有警告时它还在）；每个值是普通文字加一个小箭头，菜单一样；右边三张卡片合成一组。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/samples-before-light.jpg" alt="修改前，浅色"><figcaption>修改前 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/samples-after-light.jpg" alt="修改后，浅色"><figcaption>修改后 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/samples-before-dark.jpg" alt="修改前，深色"><figcaption>修改前 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/samples-after-dark.jpg" alt="修改后，深色"><figcaption>修改后 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>4. Experiment design 和 Pathways</h3>
+    <p>Experiment design：左栏只写 “Skipped”，原因只在页面上说一次，底栏只留 Fill In。Pathways：数字不加框，两张表放在一行。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/design-before-light.jpg" alt="Experiment design 修改前"><figcaption>Experiment design · 修改前</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/design-after-light.jpg" alt="Experiment design 修改后"><figcaption>Experiment design · 修改后</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/pathways-before-light.jpg" alt="Pathways 修改前"><figcaption>Pathways · 修改前（昨天拍的）</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/pathways-after-light.jpg" alt="Pathways 修改后"><figcaption>Pathways · 修改后</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>5. 另一个向导：单细胞（R，pbmc3k）</h3>
+    <p>同一套改动也到了这里：说明收在 “About this step” 下面；“Cells read / kept / removed” 三个数字不加框（这几个数是真的结果，所以留着，只是去掉框）；“What to look at” 大写开头；图在白底上，名字靠左。</p>
+    <div class="gx-grid pics">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/sc-quality-before-light.jpg" alt="单细胞 Quality check 修改前，浅色"><figcaption>Quality check · 修改前 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/sc-quality-after-light.jpg" alt="单细胞 Quality check 修改后，浅色"><figcaption>Quality check · 修改后 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/sc-quality-before-dark.jpg" alt="单细胞 Quality check 修改前，深色"><figcaption>Quality check · 修改前 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/sc-quality-after-dark.jpg" alt="单细胞 Quality check 修改后，深色"><figcaption>Quality check · 修改后 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/sc-clusters-before-dark.jpg" alt="单细胞 Clusters 修改前，深色"><figcaption>Clusters · 修改前 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/sc-clusters-after-dark.jpg" alt="单细胞 Clusters 修改后，深色"><figcaption>Clusters · 修改后 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>没拍图的</h2>
+  <ul>
+    <li><b>跑着的页面</b>（快速计数、完整流程、ATAC-seq 找峰）：底栏现在只说在做什么和用了多久（“Full pipeline running · 5h 20m so far”），样本数只在进度条上面和左栏说；“The study” 自己一张小表。检查工具的假“跑着”状态会写进打开的项目，上面那个分析就是这样被写坏的，所以这次没拍，用测试查过。</li>
+    <li><b>代理登录时</b>的 Ask AI 和建议卡片：位置没动，AI 的测试（<code>tests/guide_ai.rs</code>、<code>tests/guide_ai_signed_out.rs</code>）都通过。</li>
+  </ul>
+
+  <h2>测试</h2>
+  <p id="tests" class="meta"><b>结果：</b>（跑完后填在这里）</p>
+</gx-page>
+</body>
+</html>

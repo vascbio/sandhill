@@ -230,11 +230,11 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     app.wait_for_within("id:guide-tab", long).unwrap();
     app.wait_for_within("id:guide-header", long).unwrap();
     app.wait_for_within("text:Bulk RNA-seq", long).unwrap();
-    // Experiment design first, skipped: made from a count table (Q844).
+    // Experiment design first, skipped: made from a count table (Q844);
+    // the step list says "Skipped", its page why (Q1335).
     app.wait_for_within("text:1 Experiment design", long)
         .unwrap();
-    app.wait_for_within("text:Skipped: started from a count table", long)
-        .unwrap();
+    app.wait_for_within("text:Skipped", long).unwrap();
     app.wait_for_within("text:2 Your samples", long).unwrap();
     app.wait_for_within("text:3 Quality check", long).unwrap();
     app.wait_for_within("id:guided-footer", long).unwrap();

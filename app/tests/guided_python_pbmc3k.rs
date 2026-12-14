@@ -391,7 +391,7 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
     );
     assert!(app.screen().shows("What to look at"));
     assert!(app.screen().shows(
-        "where the cutoff lines fall on each violin plot, and whether one sample loses many more cells than the others."
+        "Where the cutoff lines fall on each violin plot, and whether one sample loses many more cells than the others."
     ));
     // The rail says what it kept; the footer offers Change..., Run Again
     // and Continue.
@@ -444,7 +444,7 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
         )));
     assert!(
         app.screen()
-            .shows("where the PCA line flattens: dimensions past it add little.")
+            .shows("Where the PCA line flattens: dimensions past it add little.")
     );
     assert!(app.screen().shows("2,000 variable genes · 50 dimensions"));
 
@@ -512,7 +512,7 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
     );
     assert!(app.screen().shows(caution));
     assert!(app.screen().shows(
-        "larger dots mean more cells express the gene; warmer colours show higher average expression, scaled for each gene."
+        "Larger dots mean more cells express the gene; warmer colours show higher average expression, scaled for each gene."
     ));
     app.press("id:py-open-table-sc_markers").unwrap();
     app.wait_until(

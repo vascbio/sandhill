@@ -562,7 +562,7 @@ fn running_shows_words_and_a_row_per_sample() {
             "Building the STAR index, once on lab-server",
             "Trimming",
             "Checking the reads",
-            "Full pipeline: 0 of 12 samples done",
+            "Full pipeline running · 38m 20s so far",
         ],
     );
     all(
@@ -584,7 +584,7 @@ fn running_shows_words_and_a_row_per_sample() {
             "Comparing the samples",
             "Making the report",
             "Waiting",
-            "Full pipeline: 4 of 12 samples done",
+            "Full pipeline running · 5h 20m so far",
             "Show Log",
             "Stop",
         ],

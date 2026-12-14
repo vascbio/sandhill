@@ -474,6 +474,9 @@ pub const GAP_4: f32 = 4.0;
 pub const GAP_6: f32 = 6.0;
 pub const GAP_8: f32 = 8.0;
 pub const GAP_12: f32 = 12.0;
+/// The room between a Guide step's parts: its numbers, figures and tables
+/// (Juanjose, 2026-12-14, Q1335, `docs/design/guide-calm-plan.md`).
+pub const GAP_16: f32 = 16.0;
 /// The room above and below the Console input's lines: its drawn box is
 /// 36 points around a 20-point line (`plan-page.html`'s `.cin`).
 pub const INPUT_PAD_Y: f32 = 7.0;
@@ -1484,6 +1487,21 @@ pub fn menu_separator() -> View {
         .my(px(3.0))
         .mx(px(GAP_6))
         .bg(palette().line)
+}
+
+/// What a saved figure sits on: white in both themes, as R saves its
+/// figures, so one that isn't 4:3 shows no grey or black bands beside it
+/// (Juanjose, 2026-12-14, Q1335, `docs/design/guide-calm-plan.md`).
+pub fn figure_paper() -> AdaptiveColor {
+    let white = palette().content.light;
+    AdaptiveColor::new(white, white)
+}
+
+/// A saved figure's edge: a hairline in Light, where the white figure
+/// meets the white page; none in Dark, where its own edge shows.
+pub fn figure_edge() -> AdaptiveColor {
+    let line = palette().line;
+    AdaptiveColor::new(line.light, line.dark.alpha(0.0))
 }
 
 /// A page's group of rows (Welcome's lists and settings, R and Python's

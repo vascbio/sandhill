@@ -541,7 +541,7 @@ fn each_failure_says_what_happened_and_one_way_forward() {
             "live-leave",
             "Counting goes on for the other samples. WT_5’s files stay where they are.",
         ),
-        ("cut", "Counting the reads: sample 9 of 12. KO_2 failed."),
+        ("cut", "Counting the reads · 1h 12m so far · KO_2 failed"),
         ("cut", "Failed"),
         (
             "unexplained",
@@ -549,7 +549,7 @@ fn each_failure_says_what_happened_and_one_way_forward() {
         ),
         (
             "unexplained",
-            "Counting the reads: sample 9 of 12. KO_2 failed.",
+            "Counting the reads · 1h 12m so far · KO_2 failed",
         ),
         ("tool", "Counting stopped: 3 of 12 samples are done."),
         ("tool", "Check and Repair"),
@@ -674,7 +674,7 @@ fn counting_footer_leaves_out_a_failed_sample_even_when_its_row_remains() {
     }];
     assert_eq!(
         super::super::failures::running_footer(&state, "Counting the reads".into()),
-        "Counting the reads. GAPDH failed."
+        "Counting the reads · GAPDH failed"
     );
 }
 

@@ -237,11 +237,11 @@ fn start_from_fastq_files_and_review_the_count() {
         .unwrap();
     app.wait_for_within("text:fastq · 13 FASTQ files", long)
         .unwrap();
-    // Experiment design first, skipped: started from the reads (Q844).
+    // Experiment design first, skipped: started from the reads (Q844);
+    // the step list says "Skipped", its page why (Q1335).
     app.wait_for_within("text:1 Experiment design", long)
         .unwrap();
-    app.wait_for_within("text:Skipped: started from the reads", long)
-        .unwrap();
+    app.wait_for_within("text:Skipped", long).unwrap();
     app.wait_for_within("text:2 Your reads", long).unwrap();
     app.wait_for_within("text:3 Count the reads", long).unwrap();
     app.wait_for_within("text:4 Read quality", long).unwrap();

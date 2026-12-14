@@ -869,7 +869,7 @@ fn running_reads_as_drawn() {
     );
     assert_eq!(
         footer_running(&state),
-        "Full pipeline: 4 of 12 samples done"
+        "Full pipeline running · 5h 20m so far"
     );
     assert_eq!(
         rail_line(&state).as_deref(),

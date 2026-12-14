@@ -1113,7 +1113,6 @@ pub fn top_line(state: &ReadsRunState, device: &Device, organism: ReadsOrganism)
 
 /// The footer's line while the count runs.
 pub fn footer_running(state: &ReadsRunState, organism: ReadsOrganism) -> String {
-    let n = state.samples.len();
     match state.stage {
         ReadsStage::NotStarted | ReadsStage::WaitingForReference => "Setting up".into(),
         ReadsStage::InstallingTools => "Setting up: making sandhill-rnaseq".into(),
@@ -1130,13 +1129,12 @@ pub fn footer_running(state: &ReadsRunState, organism: ReadsOrganism) -> String 
         ReadsStage::CountingSamples if super::check::checking(state) => {
             super::check::checking_line(state)
         }
-        ReadsStage::CountingSamples => match current(state) {
-            Some((at, _)) => format!("Counting the reads: sample {at} of {n}"),
-            None => format!(
-                "Counting the reads: sample {} of {n}",
-                (state.completed_samples + 1).min(n)
-            ),
-        },
+        // Which sample is said over the page's bar and in the step list;
+        // the footer says what runs and for how long (Q1335).
+        ReadsStage::CountingSamples => format!(
+            "Counting the reads · {} so far",
+            duration(state.elapsed_seconds as i64 * 1000)
+        ),
         ReadsStage::AddingUpCounts => {
             "Counting the reads: adding the transcripts up to genes".into()
         }

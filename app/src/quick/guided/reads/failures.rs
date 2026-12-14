@@ -559,14 +559,15 @@ pub(crate) fn leftovers(
     )
 }
 
-/// The failed sample's footer while the others count: "Counting the
-/// reads: sample 9 of 12. KO_2 failed."
+/// The failed sample's footer while the others count: "Counting the reads
+/// · 1h 12m so far · KO_2 failed" (which sample counts is said over the
+/// page's bar; Juanjose, 2026-12-14, Q1335).
 pub fn running_footer(state: &ReadsRunState, base: String) -> String {
     let names = failed_names(state);
     if names.is_empty() {
         return base;
     }
-    format!("{base}. {} failed.", listed(&names))
+    format!("{base} · {} failed", listed(&names))
 }
 
 /// Every sample that failed: those with the background program's reason,

@@ -407,9 +407,14 @@ differs, this wins.
   open step on the right with a bar at its bottom (its state, Change…,
   Continue) [2026-12-07: and Stop while a step runs, Q925]. Your
   samples is a table with a column per factor (the
-  column's menu renames it, opens Levels… and removes it) beside
-  cards for the sample sheet (by its file name), gene symbols and Open as
-  Table; a finished step shows number tiles, thumbnails of its plots saved
+  column's menu renames it, opens Levels… and removes it), its values
+  plain text with a small arrow that opens the same menu, beside one
+  group of rows for the sample sheet (by its file name), gene symbols and
+  Open as Table (2026-12-14, Q1339; three cards and a capsule round each
+  value until then); a finished step shows its numbers as plain figures
+  in the Guide's colours, without boxes (2026-12-14, Q1338; number tiles
+  until then, and Quality check's Warnings and Libraries tiles went),
+  thumbnails of its plots saved
   in `results/figures/` (a click opens the plot's zoom window, Juanjose,
   2026-11-23), and its tables. In the Bulk RNA-seq and ATAC-seq Guides,
   each figure Sandhill draws from a saved table has Options… under its
@@ -464,6 +469,34 @@ differs, this wins.
   start at the tables' left edge and fill the step's middle column up to
   the editor's reading width (Juanjose, 2026-12-08, Q1039, “文字跟表格一样宽”).
   The reading width follows General's text size.
+  A calmer step page (Juanjose, 2026-12-14, Q1335–Q1340, every
+  recommendation, `docs/design/guide-calm-plan.md`), in every Guide that
+  uses the shared step page (Bulk RNA-seq, ATAC-seq, ChIP-seq / CUT&RUN /
+  CUT&Tag, single-cell in R and Python; Q1340): each fact is said once
+  (Your samples' groups in one line, "8 samples in 2 groups: untreated 4
+  (the reference) and dexamethasone 4.", how to change the reference under
+  it in the muted colour, and the bold summary only when samples are left
+  out or a warning takes that line's place; Find changed genes' notes leave
+  out Your samples' passed groups line, their warnings staying; a skipped
+  Experiment design says "Skipped" in the step list, why on its page, and
+  its footer has Fill In only; a run page says its progress over its bar,
+  its footer what runs and the time so far ("Full pipeline running · 5h
+  20m so far"), Show Log and Stop, and the study's own steps are a small
+  table under the samples'; Quality check says "No warnings · 8 libraries"
+  under its title). A finished
+  step's explanation folds under "About this step", open before the step
+  has run (Q1336). Passed checks fold into one line ("2 checks passed")
+  that opens them; warnings are always shown, written whole, each in a
+  tinted row (Q1337). A step with a warning says "1 warning · you can
+  still continue" in its footer with the warning mark. Figures sit on
+  white without an edge in dark (a hairline in light), so a figure that
+  isn't 4:3 never shows grey or black bands; each figure's name starts at
+  its left edge and its Options… (and Ask AI) sit at its right (Western
+  blot's and immunofluorescence's pictures keep their own look). A step's
+  tables are one line: "Tables" and a button named for each. A finished
+  step's results are 12 points apart, Find changed genes' numbers, figures
+  and tables 16 (Q1335). Every "What to look at" sentence starts with a
+  capital.
   While a step runs (Juanjose, 2026-12-07, Q925,
   `docs/design/done/running-indicator-plan.md`), it never shows the warning
   triangle, which stays for problems; Starting R…, Waiting for R. and

@@ -19,7 +19,7 @@ use crate::look;
 use crate::quick::guided::count;
 use crate::quick::view::{GUIDE_FORM_FIELD, gp, line, small_button};
 use crate::quick::{Edit, Quick, factors, sheet_columns};
-use crate::welcome::widgets::{self, Kind, Size, Tip as _};
+use crate::welcome::widgets::{self, Kind, Tip as _};
 use crate::workbench::Workbench;
 
 /// The rows the table shows at least, in a short window.
@@ -65,21 +65,40 @@ fn panel_card(title: &str, done: View) -> View {
         )
 }
 
-/// A card beside the table: a bold title over its contents.
+/// A row of the group beside the table ([`card_group`]): its name in the
+/// muted colour over its contents (Juanjose, 2026-12-14, Q1339; a card of
+/// its own with a bold title until then).
 fn sample_card(title: &str) -> View {
     let p = gp();
     view()
+        .w_full()
         .items_start()
         .gap(px(look::GAP_4))
         .p(px(look::GAP_8))
-        .rounded(px(look::RADIUS))
-        .border(px(look::HAIRLINE))
-        .border_color(p.line)
         .child(
             text(title.to_string())
-                .text_size(move || px(look::group_heading()))
-                .font_weight(FontWeight::SEMIBOLD),
+                .text_size(move || px(look::small()))
+                .text_color(p.muted),
         )
+}
+
+/// The rows beside the table as one group (`look::group()`): the sample
+/// sheet, gene symbols or regions, and Open as Table (Q1339).
+fn card_group(width: f32, rows: Vec<View>) -> View {
+    let p = gp();
+    let mut group = look::group()
+        .w(px(width))
+        .max_w(relative(1.0))
+        .flex_none()
+        .self_start()
+        .test_id("your-samples-group");
+    for (at, row) in rows.into_iter().enumerate() {
+        if at > 0 {
+            group = group.child(view().w_full().h(px(look::HAIRLINE)).bg(p.line));
+        }
+        group = group.child(row);
+    }
+    group
 }
 
 fn cell(width: f32) -> View {
@@ -95,12 +114,31 @@ fn cell_text(s: impl Into<String>) -> Text {
     widgets::line(s).text_size(move || px(look::small()))
 }
 
-/// A small button with a caret that opens a menu.
+/// A value, a factor's name or + Factor with a small arrow that opens its
+/// menu: plain text, a wash under the pointer (Juanjose, 2026-12-14, Q1339;
+/// a button's capsule round each until then).
 fn caret_button(label: &str, on: bool, max_w: f32, id: &str, open: impl Fn() + 'static) -> View {
     let p = gp();
-    let b = widgets::button(label, None, Kind::Plain, Size::Row)
+    let b = view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_2))
+        .h(move || px(look::control_row()))
+        .px(px(look::GAP_4))
         .max_w(px(max_w))
-        .child(icon("chevron.down", look::icon_small, p.muted))
+        .min_w(px(0.0))
+        .rounded(px(look::CONTROL_RADIUS))
+        .hover(move |st| st.bg(p.ink(look::ROW_HOVER)))
+        .role(AccessibilityRole::Button)
+        .label(label.to_string())
+        .child(
+            text(label.to_string())
+                .text_size(move || px(look::small()))
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .min_w(px(0.0)),
+        )
+        .child(icon("chevron.down", look::icon_small, p.faint))
         .test_id(id);
     if on {
         b.on_press(open)
@@ -251,26 +289,25 @@ pub fn your_samples_with(
     .test_id("guided-open-samples-table");
     let card_width = look::row() * 7.0;
     let stacked = step_width < look::row() * 11.0 + card_width + look::GAP_8;
-    let cards = view()
-        .w(px(card_width))
-        .max_w(relative(1.0))
-        .flex_none()
-        .self_start()
-        .gap(px(look::GAP_8))
-        .child(sample_sheet_card(wb, q, busy))
-        .child(regions_card(q).or_else(|| {
-            counts
-                .map(|table| {
-                    sample_card("Gene symbols")
-                        .child(crate::quick::view::symbols_line(wb, q, table, false))
-                })
-                .or_else(|| symbols.map(|s| sample_card("Gene symbols").child(note(s))))
-        }))
-        .child(
-            sample_card("View assignments")
-                .child(note("Open the sample data frame in the Data Explorer."))
-                .child(assignments),
-        );
+    let middle = regions_card(q).or_else(|| {
+        counts
+            .map(|table| {
+                sample_card("Gene symbols")
+                    .child(crate::quick::view::symbols_line(wb, q, table, false))
+            })
+            .or_else(|| symbols.map(|s| sample_card("Gene symbols").child(note(s))))
+    });
+    let cards = card_group(
+        card_width,
+        std::iter::once(sample_sheet_card(wb, q, busy))
+            .chain(middle)
+            .chain(std::iter::once(
+                sample_card("View assignments")
+                    .child(note("Open the sample data frame in the Data Explorer."))
+                    .child(assignments),
+            ))
+            .collect(),
+    );
     let table = sample_table(wb, q, rows, single_cell, busy, true);
     let layout = if stacked {
         view().gap(px(look::GAP_8))
@@ -287,11 +324,19 @@ pub fn your_samples_with(
         .w_full()
         .gap(px(look::GAP_6))
         .test_id("your-samples")
-        .child(
-            text(summary)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text)
-                .test_id("your-samples-summary"),
+        // A bulk analysis's groups are said once, by the line above the
+        // table (Juanjose, 2026-12-14, Q1335); the summary stays when
+        // samples are left out, which nothing else says, and when a
+        // warning takes that line's place.
+        .children(
+            (single_cell || q.analysis.is_none() || !left.is_empty() || !groups_said(q)).then(
+                || {
+                    text(summary)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .test_id("your-samples-summary")
+                },
+            ),
         )
         .child(layout.child(table).children((!python).then_some(cards)))
 }
@@ -312,12 +357,20 @@ pub fn sample_factors(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View
         .items_start()
         .gap(px(look::GAP_8))
         .child(sample_table(wb, q, &rows, false, busy, false))
-        .child(
-            view()
-                .w(px(look::row() * 7.0))
-                .max_w(relative(1.0))
-                .child(sample_sheet_card(wb, q, busy)),
-        )
+        .child(card_group(
+            look::row() * 7.0,
+            vec![sample_sheet_card(wb, q, busy)],
+        ))
+}
+
+/// Whether the line above the table says the groups: the samples' checks
+/// all pass, the last of them being the groups' line (`sample_checks`).
+fn groups_said(q: &Quick) -> bool {
+    let checks = crate::quick::guided::quick_sample_checks(q);
+    !checks.is_empty()
+        && checks
+            .iter()
+            .all(|c| c.outcome == sandhill_proto::GuidedOutcome::Pass)
 }
 
 /// The factor compared: single-cell's condition, else the first.

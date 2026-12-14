@@ -27,7 +27,7 @@ use crate::quick::pathways::enrich_runs;
 use crate::quick::single_cell::{self as sc, ScGuide};
 use crate::quick::view::{GUIDE_FOLD, GUIDE_FORM_FIELD, field, gp, line, small_button};
 use crate::quick::{Item, Quick};
-use crate::welcome::widgets::Kind;
+use crate::welcome::widgets::{self, Kind, Size};
 use crate::workbench::Workbench;
 
 /// The rail of steps beside the open one (`look::GUIDE_RAIL`).
@@ -40,8 +40,6 @@ pub const GUIDE_RESULT_SPLIT: f32 = 760.0;
 /// (Juanjose, 2026-12-07, Q919, `docs/design/done/guide-side-columns-plan.md`;
 /// 40% before).
 pub const GUIDE_NOTES_SHARE: f32 = 0.3;
-/// A result number's tile (`look::GUIDE_TILE`).
-pub const GUIDE_TILE: f32 = 88.0;
 /// The compact cards and action rows on a Guide page.
 pub(crate) const GUIDE_CARD_WIDTH: f32 = 560.0;
 
@@ -387,65 +385,173 @@ pub fn sample_checks(checks: &[GuidedCheck]) -> View {
     list
 }
 
-fn guide_checks(step: &GuidedStep, show_passes: bool, ask: Option<&Workbench>) -> Option<View> {
+fn guide_checks(
+    wb: &Workbench,
+    step: &GuidedStep,
+    show_passes: bool,
+    ask: bool,
+    repeated: &[String],
+) -> Option<View> {
     let p = gp();
     let warnings: Vec<&GuidedCheck> = step
         .checks
         .iter()
         .filter(|c| c.outcome != GuidedOutcome::Pass)
         .collect();
-    let n = warnings.len();
-    if n == 0 && (!show_passes || step.checks.is_empty()) {
+    // Passed checks another step already shows (Find changed genes keeps
+    // Your samples' checks in its record: their warnings stay, the groups'
+    // line isn't said twice; Q1335).
+    let passes: Vec<&GuidedCheck> = step
+        .checks
+        .iter()
+        .filter(|c| show_passes && c.outcome == GuidedOutcome::Pass && !repeated.contains(&c.text))
+        .collect();
+    if warnings.is_empty() && passes.is_empty() {
         return None;
     }
-    let mut list = column();
-    if n > 0 {
-        list = list.child(bold(format!(
-            "{n} {}",
-            if n == 1 { "warning" } else { "warnings" }
-        )));
-        for (at, check) in warnings.into_iter().enumerate() {
-            let (mark, color) = check_mark(check.outcome, &p);
-            list = list.child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .min_w(px(0.0))
-                    .gap(px(look::GAP_4))
-                    .tooltip(look::tip(&check.text))
-                    .child(icon(mark, look::icon_small, color))
-                    .child(
-                        t(check.text.clone())
-                            .number_of_lines(1)
-                            .text_overflow(nsh_core::EllipsizeMode::Tail)
-                            .flex_1()
-                            .min_w(px(0.0)),
+    let mut list = view()
+        .gap(px(look::GAP_6))
+        .min_w(px(0.0))
+        .test_id("guide-checks");
+    // Warnings first, each written whole in a tinted row, its Ask AI at
+    // the end (Juanjose, 2026-12-14, Q1337; one line ended with "…" and a
+    // "1 warning" heading over them until then).
+    for (at, check) in warnings.into_iter().enumerate() {
+        let (mark, color) = check_mark(check.outcome, &p);
+        let tint = AdaptiveColor::new(
+            color.light.alpha(look::ROW_HOVER / 100.0),
+            color.dark.alpha(look::ROW_HOVER / 100.0),
+        );
+        list = list.child(
+            view()
+                .flex_row()
+                .items_start()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_4))
+                .p(px(look::GAP_6))
+                .rounded(px(look::CONTROL_RADIUS))
+                .bg(tint)
+                .test_id(&format!("guide-warning-{at}"))
+                .child(
+                    view()
+                        .mt(px(look::GAP_2))
+                        .child(icon(mark, look::icon_small, color)),
+                )
+                .child(t(check.text.clone()).flex_1().min_w(px(0.0)))
+                // Ask AI about this warning, at the end of its row.
+                .children(ask.then(|| {
+                    super::ai::ask_icon(
+                        wb,
+                        step.id,
+                        super::ai::About::Check {
+                            text: check.text.clone(),
+                            outcome: check.outcome,
+                        },
+                        &format!("guide-ask-check-{at}"),
                     )
-                    // Ask AI about this warning, at the end of its line.
-                    .children(ask.map(|wb| {
-                        super::ai::ask_icon(
-                            wb,
-                            step.id,
-                            super::ai::About::Check {
-                                text: check.text.clone(),
-                                outcome: check.outcome,
-                            },
-                            &format!("guide-ask-check-{at}"),
-                        )
-                    })),
-            );
-        }
+                })),
+        );
     }
-    if show_passes {
-        for check in step
-            .checks
-            .iter()
-            .filter(|c| c.outcome == GuidedOutcome::Pass)
-        {
-            list = list.child(check_line(check));
+    // The passed checks as one line that opens them (Q1337).
+    if !passes.is_empty() {
+        let key = format!("passes:{:?}", step.id);
+        let open = wb.guide.opened.with(|o| o.contains(&key));
+        let n = passes.len();
+        let words = format!("{n} {} passed", if n == 1 { "check" } else { "checks" });
+        list = list.child(
+            fold_line(
+                wb,
+                key,
+                open,
+                words.clone(),
+                Some(view().child(icon("step.done", look::icon_small, p.ok))),
+            )
+            .test_id("guide-passed-checks"),
+        );
+        if open {
+            for check in passes {
+                list = list.child(check_line(check));
+            }
         }
     }
     Some(list)
+}
+
+/// The passed checks a step's notes leave out because Your samples says
+/// them: Find changed genes keeps Your samples' checks in its record (their
+/// warnings matter there), but not the groups' line again (Q1335).
+fn repeated_checks(s: &Shown, id: GuidedStepId) -> Vec<String> {
+    if id != GuidedStepId::Changed {
+        return Vec::new();
+    }
+    let mut said: Vec<String> = super::step(&s.analysis, GuidedStepId::Samples)
+        .map(|samples| {
+            samples
+                .checks
+                .iter()
+                .map(|c| c.text.clone())
+                .chain(samples.sentence.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    said.extend(
+        s.wb.with_quick_untracked(super::quick_sample_checks)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|c| c.text),
+    );
+    // Records written before this rule: the groups' line in its old words.
+    if let Some(changed) = super::step(&s.analysis, id) {
+        said.extend(
+            changed
+                .checks
+                .iter()
+                .filter(|c| {
+                    c.outcome == GuidedOutcome::Pass && c.text.contains(" is the reference")
+                })
+                .map(|c| c.text.clone()),
+        );
+    }
+    said
+}
+
+/// A line that opens and closes what it names, kept in
+/// `Guide::opened` under `key` while the window is open: the passed
+/// checks, About this step (Juanjose, 2026-12-14, Q1336, Q1337).
+fn fold_line(wb: &Workbench, key: String, open: bool, words: String, lead: Option<View>) -> View {
+    let p = gp();
+    let toggle = wb.clone();
+    view()
+        .flex_row()
+        .items_center()
+        .self_start()
+        .gap(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .hover(move |st| st.bg(p.ink(look::ROW_HOVER)))
+        .role(AccessibilityRole::Button)
+        .label(words.clone())
+        .accessibility_state(AccessibilityState {
+            expanded: Some(open),
+            ..Default::default()
+        })
+        .on_press(move || {
+            toggle.guide.opened.update(|o| {
+                if !o.remove(&key) {
+                    o.insert(key.clone());
+                }
+            })
+        })
+        .children(lead)
+        .child(t(words).text_color(p.muted))
+        .child(icon(
+            if open {
+                "chevron.down"
+            } else {
+                "chevron.right"
+            },
+            look::icon_small,
+            p.muted,
+        ))
 }
 
 /// The numbers higher, lower and in all, in PubOmixR's volcano colours.
@@ -484,18 +590,15 @@ pub fn number_tile(label: &'static str, value: u64, color: AdaptiveColor) -> Vie
     text_tile(label, count(value), color)
 }
 
-/// A result's tile whose value isn't a count ("0.6", Resolution, chosen).
+/// A result's number whose value isn't a count ("0.6", Resolution,
+/// chosen): the number in its colour over its label, without a box
+/// (Juanjose, 2026-12-14, Q1338; a tile with an edge and a fill until
+/// then), room after it to the next.
 pub fn text_tile(label: &'static str, value: String, color: AdaptiveColor) -> View {
     let p = gp();
     view()
         .flex_none()
-        .min_w(px(GUIDE_TILE))
-        .px(px(look::GAP_8))
-        .py(px(look::GAP_4))
-        .border_1()
-        .border_color(p.glass_edge)
-        .rounded(px(look::RADIUS))
-        .bg(p.chrome)
+        .mr(px(look::GAP_12))
         .child(
             text(value)
                 .text_size(move || px(look::title()))
@@ -503,7 +606,7 @@ pub fn text_tile(label: &'static str, value: String, color: AdaptiveColor) -> Vi
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color),
         )
-        .child(t(label))
+        .child(t(label).text_color(p.muted))
 }
 
 /// A figure's cell in [`plot_grid`]: its thumbnail and its name under it.
@@ -551,7 +654,37 @@ pub fn result_table(label: impl Into<String>, button: View) -> View {
         .child(button)
 }
 
+/// A finished step's tables on one line: "Tables", then a button named
+/// for each (Juanjose, 2026-12-14, Q1335; a row with its own "Open Table"
+/// for each until then).
+pub fn tables_line(buttons: Vec<View>) -> View {
+    row()
+        .gap(px(look::GAP_6))
+        .test_id("guide-tables")
+        .child(t("Tables").text_color(gp().muted))
+        .children(buttons)
+}
+
+/// A table's button on [`tables_line`]: its name with the table icon,
+/// faded and inert when not `on`.
+pub fn table_button(label: &str, on: bool, open: impl Fn() + 'static) -> View {
+    let b = widgets::button(label, Some("table"), Kind::Plain, Size::Row);
+    if on {
+        b.on_press(open)
+    } else {
+        widgets::enabled(b, false)
+    }
+}
+
 pub(crate) fn look_at_note(text: impl Into<String>) -> View {
+    // A sentence, with its capital (Juanjose, 2026-12-14, Q1335: the
+    // steps' words began "in the PCA, …").
+    let text: String = text.into();
+    let mut chars = text.chars();
+    let text = match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => text,
+    };
     // Keep the notes' wrap when they stack below the results.
     view()
         .gap(px(look::GAP_2))
@@ -564,20 +697,30 @@ pub(crate) fn look_at_note(text: impl Into<String>) -> View {
 /// options has Options… beside its name, and "Your options" under it when
 /// they are the user's own (`docs/design/figure-options-plan.md`).
 pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> View {
-    let (options, panel_open) = wb
+    let (options, panel_open, calm) = wb
         .with_quick_untracked(|q| {
+            let analysis = q.analysis.as_ref();
             (
-                q.analysis
-                    .as_ref()
+                analysis
                     .and_then(|a| super::figure_options::figure_has_options(a, step, &figure.file)),
                 q.figure_options.is_some(),
+                // Figures R saved, on white: the Guides of the shared step
+                // page (Q1340). Western blot's and immunofluorescence's
+                // pictures keep their own look.
+                !analysis.is_some_and(|a| images::is_images(a) || super::blots::is_blots(a)),
             )
         })
-        .unwrap_or((None, false));
+        .unwrap_or((None, false, true));
     let name = t(figure.label.clone())
         .number_of_lines(1)
         .text_overflow(nsh_core::EllipsizeMode::Tail);
-    let mut cell = figure_cell().child(figures::thumbnail(wb, step, &figure.file, &figure.label));
+    let mut cell = figure_cell().child(figures::thumbnail(
+        wb,
+        step,
+        &figure.file,
+        &figure.label,
+        calm,
+    ));
     // Ask AI about this figure, beside its name (`ai`).
     let ask = wb.guide_ai_shown().then(|| {
         super::ai::ask_icon(
@@ -590,18 +733,26 @@ pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> V
             &format!("guide-ask-figure-{}", figure.file),
         )
     });
+    // The name at the figure's left edge, its buttons at its right
+    // (Juanjose, 2026-12-14, Q1335); centred under it before.
+    let caption = |name: Text| {
+        let row = view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_6))
+            .min_w(px(0.0));
+        if calm {
+            row.child(name.flex_1().min_w(px(0.0)))
+        } else {
+            row.justify_center().child(name.min_w(px(0.0)))
+        }
+    };
     match options {
         Some(own) => {
             let open = wb.clone();
             let file = figure.file.clone();
             cell = cell.child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(look::GAP_6))
-                    .min_w(px(0.0))
-                    .child(name.min_w(px(0.0)))
+                caption(name)
                     .child(
                         small_button("Options…", Kind::Plain, !panel_open, move || {
                             open.figure_options_open(step, &file)
@@ -611,23 +762,15 @@ pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> V
                     .children(ask),
             );
             if own {
-                cell = cell.child(
-                    line("Your options", gp().muted)
-                        .text_center()
-                        .test_id(&format!("figure-own-options-{}", figure.file)),
-                );
+                let mine = line("Your options", gp().muted)
+                    .test_id(&format!("figure-own-options-{}", figure.file));
+                cell = cell.child(if calm { mine } else { mine.text_center() });
             }
         }
         None => {
             cell = cell.child(match ask {
-                Some(ask) => view()
-                    .flex_row()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(look::GAP_6))
-                    .min_w(px(0.0))
-                    .child(name.min_w(px(0.0)))
-                    .child(ask),
+                Some(ask) => caption(name).child(ask),
+                None if calm => view().child(name),
                 None => view().child(name.text_center()),
             })
         }
@@ -988,13 +1131,14 @@ fn frame(s: &Shown) -> View {
         // Experiment design: skipped (and pressable) in an analysis made
         // from data; its short suggestion once the sheet is made.
         if step.id == GuidedStepId::Design {
-            if let Some(summary) = super::design::skipped(&s.analysis, step.id) {
+            if super::design::skipped(&s.analysis, step.id).is_some() {
+                // "Skipped": its page says why (Q1335).
                 rows.push(super::design::view::skipped_row(
                     &s.wb,
                     ix,
                     step.id,
                     step.id.label(),
-                    summary,
+                    "Skipped",
                     open == Some(step.id),
                 ));
             } else if s.analysis.kind == GuidedKind::ChipCut {
@@ -1704,23 +1848,27 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     });
     // A change an agent suggested to this step, as a card at its top.
     body = body.children(super::ai::cards(s, step));
-    if !ran
-        || !matches!(
-            id,
-            GuidedStepId::Changed
-                | GuidedStepId::Compare
-                | GuidedStepId::Pathways
-                | GuidedStepId::Motifs
-        )
-    {
-        let explained = atac
-            .then(|| super::atac_steps::explanation(s.analysis.kind, id))
-            .flatten()
-            .unwrap_or_else(|| {
-                slides_report_sentence(&s.analysis, id)
-                    .unwrap_or_else(|| explanation(id, single_cell))
-            });
+    let explained = atac
+        .then(|| super::atac_steps::explanation(s.analysis.kind, id))
+        .flatten()
+        .unwrap_or_else(|| {
+            slides_report_sentence(&s.analysis, id).unwrap_or_else(|| explanation(id, single_cell))
+        });
+    if explained.is_empty() {
+        // Nothing to say, nothing to fold.
+    } else if !ran || id == GuidedStepId::Samples {
         body = body.child(prose(explained));
+    } else {
+        // Once the step has run, what it is for folds under About this
+        // step (Juanjose, 2026-12-14, Q1336).
+        let key = format!("about:{id:?}");
+        let open = s.wb.guide.opened.with(|o| o.contains(&key));
+        body = body.child(
+            fold_line(&s.wb, key, open, "About this step".into(), None).test_id("guide-about"),
+        );
+        if open {
+            body = body.child(prose(explained));
+        }
     }
     if id == GuidedStepId::Samples && s.links.status.linked {
         body = body.child(prose(
@@ -1753,10 +1901,10 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         body = body.child(line(error.clone(), p.err).max_w(|| px(look::reading_measure())));
     }
     let header = (ran && id != GuidedStepId::Samples)
-        .then(|| std::mem::replace(&mut body, view().gap(px(look::GAP_8)).min_w(px(0.0))));
+        .then(|| std::mem::replace(&mut body, view().gap(px(look::GAP_12)).min_w(px(0.0))));
     if !ran && id != GuidedStepId::Samples {
         if step.status != GuidedStatus::OutOfDate {
-            body = body.children(guide_checks(step, false, None));
+            body = body.children(guide_checks(&s.wb, step, false, false, &[]));
         }
         body = body.child(preview(s, id));
     }
@@ -1836,7 +1984,13 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             let notes_col = view()
                 .min_w(px(0.0))
                 .gap(px(look::GAP_8))
-                .children(guide_checks(step, true, ask_ai.then_some(&s.wb)))
+                .children(guide_checks(
+                    &s.wb,
+                    step,
+                    true,
+                    ask_ai,
+                    &repeated_checks(s, id),
+                ))
                 .children(notes.map(look_at_note));
             beside_notes(s.notes_beside(), header, body, notes_col)
         } else {
@@ -1944,6 +2098,15 @@ fn bulk_samples(s: &Shown) -> View {
     if !checks.is_empty() {
         body = body.child(sample_checks(&checks));
     }
+    // How to change the reference, once the groups pass (Q1335).
+    let all_pass = !checks.is_empty() && checks.iter().all(|c| c.outcome == GuidedOutcome::Pass);
+    if all_pass && let Some(factor) = crate::quick::factors(&s.q.card).first() {
+        body = body.child(
+            line(super::reference_hint(&factor.name), gp().muted)
+                .max_w(|| px(look::reading_measure()))
+                .test_id("samples-reference-hint"),
+        );
+    }
     body.child(samples_table(s))
 }
 
@@ -1951,20 +2114,24 @@ fn quality_body(s: &Shown, step: &GuidedStep, mut body: View, busy: bool) -> Vie
     let p = gp();
     let id = step.id;
     if finished(step.status) {
+        // One line where its two tiles were (Juanjose, 2026-12-14, Q1338):
+        // the step list, the notes and the footer say the warnings too.
         let warnings = step
             .checks
             .iter()
             .filter(|c| c.outcome != GuidedOutcome::Pass)
-            .count() as u64;
-        let mut tiles = row().gap(px(look::GAP_6)).child(number_tile(
-            "Warnings",
-            warnings,
-            if warnings == 0 { p.ok } else { p.warn },
-        ));
+            .count();
+        let mut said = match warnings {
+            0 => "No warnings".to_owned(),
+            1 => "1 warning".to_owned(),
+            n => format!("{n} warnings"),
+        };
         if let Some(rows) = step.facts["libraries"].as_array() {
-            tiles = tiles.child(number_tile("Libraries", rows.len() as u64, p.text));
+            said.push_str(&format!(" · {} libraries", rows.len()));
         }
-        body = body.child(tiles).child(quality_plots(s, step, busy));
+        body = body
+            .child(line(said, p.muted).test_id("quality-line"))
+            .child(quality_plots(s, step, busy));
     }
     if s.q.guide_choices == Some(id) || !step.left_out.is_empty() {
         body = body.child(leave_out_row(s, step, busy));
@@ -2233,11 +2400,12 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         }
         let open = {
             let (wb, name) = (s.wb.clone(), table_name.clone());
-            small_button("Open Table", Kind::Plain, !busy, move || {
+            table_button("All results", !busy, move || {
                 wb.guided_view_table(name.clone())
             })
         };
-        let mut visuals = column();
+        // The numbers, the figures and the tables, 16 points apart (Q1335).
+        let mut visuals = view().gap(px(look::GAP_16)).min_w(px(0.0));
         if let Some(mut counts) = counts {
             // Nothing changed (Q1231, as drawn): the third card is how many
             // were tested.
@@ -2270,20 +2438,19 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
                     .test_id("changed-nothing-line"),
             );
         }
-        visuals = visuals
-            .child(result_table("All results", open))
-            .child(result_table(
+        let changed = {
+            let (wb, name) = (s.wb.clone(), table_name.clone());
+            table_button(
                 if atac {
                     "Changed regions"
                 } else {
                     "Changed genes"
                 },
-                button(
-                    QuickPlot::TopGenes,
-                    "Open Table",
-                    !busy && !counts.is_some_and(|c| c.total == 0),
-                ),
-            ));
+                !busy && !counts.is_some_and(|c| c.total == 0),
+                move || wb.guided_draw_result(QuickPlot::TopGenes, &name),
+            )
+        };
+        visuals = visuals.child(tables_line(vec![open, changed]));
         body = body.child(line(subtitle, p.muted)).child(visuals);
     }
     // The way into the Signal, for its first comparison (phase 2 of
@@ -2409,7 +2576,12 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
             .map_or_else(|| from.clone(), comparison_label);
         let counts = bulk_counts(step, &settings.object);
         let atac = settings.regions.is_some();
-        let mut group = column().items_start().child(bold(label));
+        let mut group = view()
+            .gap(px(look::GAP_12))
+            .min_w(px(0.0))
+            .items_start()
+            .child(bold(label));
+        let mut tables = Vec::new();
         if let Some(counts) = counts {
             group = group.child(if atac {
                 super::atac_steps::region_tiles(
@@ -2469,12 +2641,12 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
                 "Lower terms".to_owned()
             };
             let (wb, name, file) = (s.wb.clone(), table.name.clone(), table.file.clone());
-            group = group.child(result_table(
-                label,
-                small_button("Open Table", Kind::Plain, !busy, move || {
-                    wb.sc_open_result_table(name.clone(), file.clone())
-                }),
-            ));
+            tables.push(table_button(&label, !busy, move || {
+                wb.sc_open_result_table(name.clone(), file.clone())
+            }));
+        }
+        if !tables.is_empty() {
+            group = group.child(tables_line(tables));
         }
         body = body.child(group);
     }
@@ -3319,6 +3491,10 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         && let Some(line) = super::nothing_changed_footer(analysis)
     {
         (line.into(), "step.done", p.ok)
+    } else if ready && let Some(line) = warnings_footer(step) {
+        // The step's warnings, not a green "Ready to continue" under them
+        // (Juanjose, 2026-12-14, Q1335).
+        (line, "warning", p.warn)
     } else if ready {
         ("Ready to continue".into(), "step.done", p.ok)
     } else if step.status == GuidedStatus::OutOfDate {
@@ -3349,6 +3525,22 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             || stopped_for_python,
         open_ready: blocked.is_some() || stopped_for_python,
     }
+}
+
+/// A finished step's footer line when it has warnings: "1 warning · you
+/// can still continue" (Q1335). A failed check keeps its own way.
+pub(crate) fn warnings_footer(step: &GuidedStep) -> Option<String> {
+    let n = step
+        .checks
+        .iter()
+        .filter(|c| c.outcome == GuidedOutcome::Warning)
+        .count();
+    (n > 0 && finished(step.status)).then(|| {
+        format!(
+            "{n} {} · you can still continue",
+            if n == 1 { "warning" } else { "warnings" }
+        )
+    })
 }
 
 /// The footer's bar, under the open step.

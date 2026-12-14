@@ -82,7 +82,7 @@ fn the_run_counts_samples_and_controls_apart() {
     );
     assert_eq!(
         super::super::atac::footer_running(&state),
-        "Finding peaks: 2 of 4 samples done"
+        "Finding peaks · 5h 20m so far"
     );
     assert_eq!(
         super::super::atac::rail_line(&state).as_deref(),
@@ -596,7 +596,7 @@ fn images_still_coming_are_not_setting_up_once_samples_run() {
     running.setup = vec![images];
     assert_eq!(
         super::super::atac::footer_running(&running),
-        "Finding peaks: 1 of 4 samples done"
+        "Finding peaks · 5h 20m so far"
     );
     assert_eq!(
         super::super::atac::rail_line(&running).as_deref(),

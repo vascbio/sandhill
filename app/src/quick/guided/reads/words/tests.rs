@@ -603,7 +603,7 @@ fn counting_reads_in_the_settled_time_format() {
     );
     assert_eq!(
         footer_running(&state, ReadsOrganism::Human),
-        "Counting the reads: sample 5 of 12"
+        "Counting the reads · 1h 12m so far"
     );
     let (title, line) = stop_question(&state);
     assert_eq!(title, "Stop counting?");

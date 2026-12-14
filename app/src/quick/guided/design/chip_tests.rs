@@ -192,7 +192,7 @@ fn a_cut_and_run_plan_asks_the_method_and_antibody_first_and_lists_its_iggs() {
         "Each group has its IgG, and every sample a control: nf-core/cutandrun compares each with it.",
         "Paired-end and one antibody: what nf-core/cutandrun and this Guide take.",
         "Advice, not orders",
-        "the spike-in line: it is the one thing that can’t be added after sequencing.",
+        "The spike-in line: it is the one thing that can’t be added after sequencing.",
         "CUT&RUN · 500,000 cells a tube · an IgG for each group",
         "Make the sheet to send to your sequencing facility.",
     ] {

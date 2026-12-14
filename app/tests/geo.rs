@@ -308,8 +308,13 @@ fn a_geo_study_becomes_a_guided_analysis() {
         app.wait_for_gone("id:settings-card", long).unwrap();
         app.wait_for_within("id:quick-keep-all-samples", long)
             .unwrap();
-        app.wait_for_within("text:/^12 samples · 3 conditions \\(/", long)
-            .unwrap();
+        // The groups in one line, or the summary when a warning takes
+        // that line's place (Q1335).
+        app.wait_for_within(
+            "text:/^12 samples( in 3 groups: | · 3 conditions \\()/",
+            long,
+        )
+        .unwrap();
         // Levels… from the factor's menu: the reference, then a level moved.
         app.press("id:quick-factor-menu-source name").unwrap();
         app.choose_menu_item("Levels…").unwrap();

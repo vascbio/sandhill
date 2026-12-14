@@ -1,10 +1,11 @@
 # A calmer Bulk RNA-seq Guide page: plan
 
-Status: **design only**, written on 2026-12-14 (asked the evening
+Status: **answered and built**. Written on 2026-12-14 (asked the evening
 before) after Juanjose's request
 "bulk rna seq 向导页面看起来有点乱，能否看起来更简洁" (the Bulk RNA-seq
-Guide page looks a bit messy; can it look cleaner?). Nothing is built.
-Questions Q1335 to Q1340 are open; building waits for his answers.
+Guide page looks a bit messy; can it look cleaner?). He answered every
+question the same day, all A (Q1335–Q1340; "Answers" below), and it was
+built the same day; "As built" says where it differs.
 Drawings, light and dark, at real size: `docs/design/ui/guide-calm/`
 (`build.py` makes them). The page with the drawings and the questions, in
 Chinese: `docs/design/ui/guide-calm/guide-calm-page.html`.
@@ -296,7 +297,75 @@ answered. If Q1338 and Q1339 are answered A, it replaces the 2026-11-22
 words "cards for the sample sheet (by its file name), gene symbols and Open
 as Table" and "a finished step shows number tiles".
 
-## Questions for Juanjose
+## As built (2026-12-14)
+
+Option A, in every Guide that uses the shared step page (Q1340): Bulk
+RNA-seq, ATAC-seq, ChIP-seq / CUT&RUN / CUT&Tag and single-cell in R and
+Python, by changing the shared parts in `app/src/quick/guided/view.rs`,
+`app/src/guide/figures.rs`, `app/src/quick/samples_view.rs`, the reads
+pages' words and `app/src/look.rs` (`GAP_16`, `figure_paper`,
+`figure_edge`). RT-qPCR, Western blot and immunofluorescence keep their
+own pages; the figure thumbnail they share keeps its old look there.
+
+Where it differs from the proposal and the drawings:
+
+- **Find changed genes' checks.** Its record keeps Your samples' checks, as
+  before (a warning such as "the same samples are grouped by X and Y"
+  matters on this step and drives its state); the notes column leaves out
+  only Your samples' passed groups line, also in records written before.
+- **Your samples' groups line** reads "8 samples in 2 groups: untreated 4
+  (the reference) and dexamethasone 4." and the muted line under it "To
+  compare against another group, open Levels… in treatment's menu and move
+  it to the top." The bold summary stays when samples are left out (the
+  only place that says how many were kept) or when a warning takes the
+  groups line's place.
+- **Quality check's line** is "No warnings · 8 libraries" (the libraries'
+  range stays in its passed check).
+- **The numbers** keep their labels as they were ("Higher", "Lower", "In
+  all"), each number over its label without a box, so the single-cell
+  steps' "Cells read · Cells kept · Cells removed" lost their boxes, not
+  their numbers.
+- **About this step** sits under the title, above the result's line (the
+  drawing put it under the line). A step with no explanation has no fold.
+  Your samples keeps its instruction open.
+- **The warnings' "1 warning" heading** in the notes column went: the step
+  list, the warning's own row and the footer say it.
+- **Run pages:** the footer says what runs and for how long ("Full pipeline
+  running · 5h 20m so far", "Counting the reads · 1h 12m so far", "Finding
+  peaks · 5h 20m so far"); a failed sample joins it with " · KO_2 failed".
+- **Gaps:** a finished step's results are 12 points apart and Find changed
+  genes' numbers, figures and tables 16; the title's own gaps are as
+  before.
+- **"What to look at"** gets its capital where it is shown, so every
+  Guide's sentences, and the agent's copies of them, are unchanged.
+
+Checks: unit tests (the groups line with three groups, the footer's
+warnings and their number), the updated tests whose words changed, and a
+screen test of the finished step (`app/tests/guide_calm.rs`: About this
+step folded and opened, the warning whole, "1 warning · you can still
+continue", the passed checks folded and opened, the tables line with no
+"Open Table", Options… kept). The AI and Guide tests (`guide_ai.rs`,
+`guide_ai_signed_out.rs`) pass unchanged. Before and after pictures, light
+and dark, on GSE52778 and pbmc3k (human):
+`docs/design/ui/guide-calm/built.html`.
+
+## Answers (Juanjose, 2026-12-14)
+
+- **Q1335:** A. Option A: everything shown, said once, fewer boxes.
+- **Q1336:** A. A finished step's explanation folds under "About this
+  step" once the step has run; open before.
+- **Q1337:** A. Passed checks fold into one line ("2 checks passed");
+  warnings always shown, written whole.
+- **Q1338:** A. Find changed genes and Pathways show plain numbers in the
+  Guide's colours, without boxes; Quality check loses its tiles. This
+  replaces the 2026-11-22 "number tiles" in `docs/decisions/window.md`.
+- **Q1339:** A. Your samples: values as plain text with a small arrow;
+  the sample sheet, gene symbols and Open as Table become one group. This
+  replaces the 2026-11-22 "cards" in `window.md`.
+- **Q1340:** A. Every Guide that uses the same step page: Bulk RNA-seq,
+  ATAC-seq, ChIP-seq / CUT&RUN / CUT&Tag, single-cell in R and Python.
+
+## Questions for Juanjose (answered above)
 
 - **Q1335. Which page?** A. Option A: everything shown, said once, fewer
   boxes (**recommended**). B. Option B: as A, and a figure's buttons only

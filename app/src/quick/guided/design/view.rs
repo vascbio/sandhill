@@ -105,11 +105,10 @@ pub fn body(s: &Shown, step: &GuidedStep) -> View {
         .gap(px(look::GAP_8))
         .test_id("design-page")
         .child(title("Experiment design"));
+    // Why it was skipped, said once: the step list says "Skipped" and the
+    // footer has Fill In (Juanjose, 2026-12-14, Q1335).
     let Some(answers) = d.answers.clone() else {
-        return body.child(prose(skipped_page(&s.analysis))).child(line(
-            super::skipped(&s.analysis, step.id).unwrap_or_default(),
-            p.muted,
-        ));
+        return body.child(prose(skipped_page(&s.analysis)));
     };
     if answers.bench() {
         return super::bench::body(s, step, &d, &answers);
@@ -1015,12 +1014,9 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> View {
     let d = s.wb.guide.design.get();
     let wb = s.wb.clone();
     let Some(answers) = d.answers.as_ref() else {
-        let message = super::skipped(&s.analysis, step.id)
-            .map(|line| format!("{line}."))
-            .unwrap_or_default();
         return footer_bar(
             None,
-            message,
+            String::new(),
             vec![
                 small_button("Fill In", Kind::Primary, true, move || wb.design_fill_in())
                     .test_id("design-fill-in"),

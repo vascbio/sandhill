@@ -546,8 +546,9 @@ pub(super) fn footer_running(state: &PipelineRunState) -> String {
     } else if state.completed_samples == state.samples.len() && !state.samples.is_empty() {
         "Finding peaks: the study’s last steps".into()
     } else {
-        let ((done, n), _) = counted(state);
-        format!("Finding peaks: {done} of {n} samples done")
+        // The samples done are said over the page's bar and in the step
+        // list; the footer says what runs and for how long (Q1335).
+        format!("Finding peaks · {} so far", time(state.elapsed_seconds))
     }
 }
 

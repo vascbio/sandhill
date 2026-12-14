@@ -323,13 +323,17 @@ impl Workbench {
 /// A figure's thumbnail: the picture fitted in a 4:3 box at most
 /// [`FIGURE_MAX_WIDTH`] wide (a finished step's column fills with them),
 /// "Loading…" until read, or its name when it can't be shown. A press
-/// opens it.
-pub fn thumbnail(wb: &Workbench, id: GuidedStepId, file: &str, title: &str) -> View {
+/// opens it. With `paper` (a figure R saved, on white), a picture shown
+/// sits on [`look::figure_paper`] with [`look::figure_edge`], so it never
+/// has grey or black bands beside it (Juanjose, 2026-12-14, Q1335).
+pub fn thumbnail(wb: &Workbench, id: GuidedStepId, file: &str, title: &str, paper: bool) -> View {
     let p = palette();
     let shown = wb.guide.figures.get(id, file);
     let open_wb = wb.clone();
     let open_file = file.to_string();
-    let frame = frame()
+    let on_paper = paper && matches!(shown, Some(Thumbnail::Ready(..)));
+    let frame = if on_paper { paper_frame() } else { frame() };
+    let frame = frame
         .tooltip(look::tip(title))
         .test_id(&format!("guide-figure-{file}"))
         .on_press(move || open_wb.open_guide_figure(id, &open_file));
@@ -366,6 +370,14 @@ pub fn frame() -> View {
         .overflow_hidden()
         .items_center()
         .justify_center()
+}
+
+/// [`frame`] for a figure saved on white: the white behind it in both
+/// themes, a hairline only in Light.
+pub fn paper_frame() -> View {
+    frame()
+        .border_color(look::figure_edge())
+        .bg(look::figure_paper())
 }
 
 #[cfg(test)]

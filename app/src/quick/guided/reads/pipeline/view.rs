@@ -1349,6 +1349,10 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
             ));
         }
     }
+    // The study's own steps as a small table of their own under the
+    // samples' (Juanjose, 2026-12-14, Q1335; a second header inside it
+    // until then).
+    let mut study = None;
     if !state.study.is_empty() {
         let label = |step: PipelineStudyStep| {
             if cut {
@@ -1383,7 +1387,7 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
         let study_header = table_row(true, false)
             .child(cell(study_w).child(bold_cell("The study")))
             .child(cell(study_state_w).child(bold_cell("State")));
-        table = table.child(if is_atac {
+        let mut study_table = table_box().test_id("pipeline-study").child(if is_atac {
             study_header
         } else {
             study_header.child(cell(reads_w)).child(cell(aligned_w))
@@ -1405,20 +1409,29 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
                 .test_id(&format!("pipeline-study-{ix}"))
                 .child(cell(study_w).child(cell_text(label(r.step))))
                 .child(cell(study_state_w).child(state_cell));
-            table = table.child(if is_atac {
+            study_table = study_table.child(if is_atac {
                 row
             } else {
                 row.child(cell(reads_w)).child(cell(aligned_w))
             });
         }
+        study = Some(study_table);
     }
-    if is_atac {
-        scrolling_table(
-            table,
-            name_w + group_w + control_w + state_w + widths.iter().sum::<f32>(),
-        )
-    } else {
-        table
+    let columns = name_w + group_w + control_w + state_w + widths.iter().sum::<f32>();
+    let fit = |table: View| {
+        if is_atac {
+            scrolling_table(table, columns)
+        } else {
+            table
+        }
+    };
+    match study {
+        Some(study) => view()
+            .gap(px(look::GAP_12))
+            .min_w(px(0.0))
+            .child(fit(table))
+            .child(fit(study)),
+        None => fit(table),
     }
 }
 

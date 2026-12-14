@@ -1292,7 +1292,10 @@ pub fn footer_running(state: &PipelineRunState) -> String {
         PipelineStage::HandingOver => "Full pipeline: handing the counts over".into(),
         _ => match study_running(state) {
             Some(step) => format!("Full pipeline: {}", study_word(step)),
-            None => format!("Full pipeline: {}", done_of(state)),
+            // The samples done are said over the page's bar and in the
+            // step list; the footer says what runs and for how long
+            // (Juanjose, 2026-12-14, Q1335).
+            None => format!("Full pipeline running · {}", so_far(state)),
         },
     }
 }

@@ -452,17 +452,27 @@ pub fn sample_checks(
         }
     }
     if !checks.iter().any(|c| c.outcome != GuidedOutcome::Pass) {
-        let listed: Vec<String> = sizes
+        // The groups in one line, the reference named in it (Juanjose,
+        // 2026-12-14, Q1335); how to change it is said under it
+        // (`REFERENCE_HINT`).
+        let said: Vec<String> = sizes
             .iter()
-            .map(|(level, n)| format!("{level} ({n})"))
+            .enumerate()
+            .map(|(at, (level, n))| {
+                if at == 0 {
+                    format!("{level} {n} (the reference)")
+                } else {
+                    format!("{level} {n}")
+                }
+            })
             .collect();
+        let total: usize = sizes.iter().map(|(_, n)| n).sum();
         checks.push(check(
             GuidedOutcome::Pass,
             format!(
-                "{} groups: {}. {} is the reference, the group the others are compared with; move another group to the top to change it.",
+                "{total} samples in {} groups: {}.",
                 sizes.len(),
-                listed.join(", "),
-                groups.levels[0]
+                listed(&said),
             ),
         ));
     }
@@ -803,6 +813,12 @@ pub fn left_out(quick: &Quick) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Said under the groups' line in Your samples, in the muted colour: how to
+/// compare against another group (Juanjose, 2026-12-14, Q1335).
+pub fn reference_hint(factor: &str) -> String {
+    format!("To compare against another group, open Levels… in {factor}’s menu and move it to the top.")
+}
+
 /// The guided sample checks, as the card has them now.
 pub fn quick_sample_checks(quick: &Quick) -> Vec<GuidedCheck> {
     let mut checks = sample_checks(
@@ -846,10 +862,10 @@ pub(crate) fn slides_report(analysis: &sandhill_proto::GuidedAnalysis) -> bool {
 mod tests {
     use super::super::{Quick, differential::DeForm};
     use super::{
-        changed_request, comparisons_text, counts_requests, cutoffs_text, groups_text,
+        changed_request, check, comparisons_text, counts_requests, cutoffs_text, groups_text,
         left_out_after_quality, load_geo_counts_request, open_step, outdate_after, put_plots,
-        quality_requests, reads_input, recut, sample_checks, set_samples_kept, step, step_mut,
-        step_summary,
+        quality_requests, reads_input, recut, reference_hint, sample_checks, set_samples_kept,
+        step, step_mut, step_summary,
     };
     use sandhill_proto::{
         GEO_SYMBOL_COLUMN, GeneIds, GuidedAnalysis, GuidedAuthorCounts, GuidedCheck,
@@ -963,13 +979,74 @@ mod tests {
         checks.iter().map(|c| c.outcome).collect()
     }
 
+    /// Juanjose, 2026-12-14, Q1335: the groups in one line with the
+    /// reference named in it ("8 samples · 2 conditions (…)" and "2
+    /// groups: … is the reference, …" said it twice).
+    #[test]
+    fn three_groups_are_said_in_one_line_with_the_reference() {
+        let three = factor(
+            "condition",
+            &[
+                ("c1", "control"),
+                ("c2", "control"),
+                ("t1", "treated"),
+                ("t2", "treated"),
+                ("c3", "high"),
+                ("t3", "high"),
+            ],
+        );
+        let checks = sample_checks(Some(&counts(QuickValues::Counts)), &[three], &[]);
+        let groups = checks.last().expect("the groups' line");
+        assert_eq!(groups.outcome, GuidedOutcome::Pass, "{checks:?}");
+        assert_eq!(
+            groups.text,
+            "6 samples in 3 groups: control 2 (the reference), treated 2 and high 2."
+        );
+        assert_eq!(
+            reference_hint("condition"),
+            "To compare against another group, open Levels… in condition’s menu and move it to the top."
+        );
+    }
+
+    /// A step with warnings says them in its footer, counting warnings
+    /// only, in the right number (Q1335; its tile read "1 Warnings").
+    #[test]
+    fn a_step_with_warnings_says_so_in_its_footer() {
+        use super::view::warnings_footer;
+        let mut step = GuidedStep::new(GuidedStepId::Quality);
+        step.status = GuidedStatus::Warning;
+        step.checks = vec![
+            check(GuidedOutcome::Pass, "Library sizes are similar."),
+            check(GuidedOutcome::Warning, "GSM1275863 sits apart."),
+        ];
+        assert_eq!(
+            warnings_footer(&step).as_deref(),
+            Some("1 warning · you can still continue")
+        );
+        step.checks.push(check(GuidedOutcome::Warning, "Another."));
+        step.checks.push(check(
+            GuidedOutcome::Fail,
+            "A failed check keeps its own way.",
+        ));
+        assert_eq!(
+            warnings_footer(&step).as_deref(),
+            Some("2 warnings · you can still continue")
+        );
+        step.checks.retain(|c| c.outcome == GuidedOutcome::Pass);
+        assert_eq!(warnings_footer(&step), None);
+        step.status = GuidedStatus::NotRun;
+        step.checks
+            .push(check(GuidedOutcome::Warning, "Before it ran."));
+        assert_eq!(warnings_footer(&step), None, "only a finished step");
+    }
+
     #[test]
     fn two_groups_of_three_raw_counts_pass() {
         let checks = sample_checks(Some(&counts(QuickValues::Counts)), &[groups()], &[]);
         assert_eq!(outcomes(&checks), [GuidedOutcome::Pass]);
         assert_eq!(
             checks[0].text,
-            "2 groups: control (3), treated (3). control is the reference, the group the others are compared with; move another group to the top to change it."
+            "6 samples in 2 groups: control 3 (the reference) and treated 3."
         );
     }
 
@@ -1076,7 +1153,7 @@ mod tests {
         assert!(
             checks[0]
                 .text
-                .starts_with("2 groups: control (2), treated (2).")
+                .starts_with("4 samples in 2 groups: control 2 (the reference) and treated 2.")
         );
         assert_eq!(
             groups_text(&[groups()], &left_out),

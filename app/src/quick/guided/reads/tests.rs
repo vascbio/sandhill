@@ -793,7 +793,7 @@ fn counting_shows_words_and_a_row_per_sample() {
             "running",
             "Human reference GENCODE 50: ready, built today (full index).",
         ),
-        ("running", "Counting the reads: sample 5 of 12"),
+        ("running", "Counting the reads · 1h 12m so far"),
         ("running", "Read pairs"),
         ("running", "31.2 M"),
         ("running", "93%"),

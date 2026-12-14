@@ -349,7 +349,7 @@ fn a_python_analysis_shows_its_later_steps_and_writes_its_report() {
         "Marker genes",
         "Marker detection fractions and adjusted p-values were checked against all 13,714 kept genes.",
         "What to look at",
-        "larger dots mean more cells express the gene; warmer colours show higher average expression, scaled for each gene.",
+        "Larger dots mean more cells express the gene; warmer colours show higher average expression, scaled for each gene.",
     ] {
         assert!(app.screen().shows(words), "{words}\n{}", texts(&app));
     }
@@ -473,7 +473,7 @@ fn a_python_analysis_shows_its_later_steps_and_writes_its_report() {
         "Reference cell type",
         "No credible change",
         "Could not compare pDC. Only 1 stimulated sample has 10 or more of them.",
-        "compare genes higher and lower in each cell type. The test is PyDESeq2's; R's DESeq2 on the same counts gives close but not identical numbers.",
+        "Compare genes higher and lower in each cell type. The test is PyDESeq2's; R's DESeq2 on the same counts gives close but not identical numbers.",
     ] {
         assert!(app.screen().shows(words), "{words}\n{}", texts(&app));
     }

@@ -325,9 +325,11 @@ like PR and CI.
   make it look busy, each with its place in the code, and two options
   (A: each fact said once, fewer boxes, the explanation and passed checks
   folded; B: also a figure's buttons only under the pointer), with room
-  for the AI entries of `docs/design/ai-guide-plan.md` (built); design only,
-  written on 2026-12-14, waiting for his answers (Q1335–Q1340), not built.
-  Drawings and the page in `docs/design/ui/guide-calm/`.
+  for the AI entries of `docs/design/ai-guide-plan.md` (built); written on
+  2026-12-14, answered the same day (Q1335–Q1340, all A: option A, in
+  every Guide that uses the shared step page) and built the same day.
+  Drawings, the questions' page and the proof page in
+  `docs/design/ui/guide-calm/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
