@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>运行标记静止以后：实测花费和帧率</title>
+<style>
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta code, li code, td code { overflow-wrap: anywhere; }
+  .pics figure { margin: 0; min-width: 0; }
+  .pics img { max-width: 100%; height: auto; box-sizing: border-box; border-radius: 6px; }
+  .pics figcaption { font-size: 13px; }
+  .tbl { overflow-x: auto; }
+  .tbl table { width: 100%; }
+  .tbl td.n, .tbl th.n { text-align: right; white-space: nowrap; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">静止的运行图标 · 实测结果</span>
+    <h1>运行标记静止以后：实测花费和帧率</h1>
+    <p class="gx-lede">12-13 晚上 19:01 到 19:35，屏幕解锁，U28H75x 空着。先用同一个脚本把修改前和修改后的两个版本各测一遍（Q1296），紧接着在新版本上测了 Signal 标签页的拖动和细胞图的缩放（Q1265）。屏幕一直没锁（每 2 秒查一次），所以所有读数都有效。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">屏幕全程没锁</span>
+      <span class="gx-chip"><b>3</b> 个页面 × 2 个版本</span>
+      <span class="gx-chip">每个状态读 <b>40</b> 秒</span>
+      <span class="gx-chip">Signal 拖动 <b>59.4–59.8</b> 帧/秒</span>
+      <span class="gx-chip">细胞图缩放 <b>58.7–59.4</b> 帧/秒</span>
+    </div>
+  </header>
+
+  <div class="gx-callout">结论：转圈和小点不动以后，在引导、运行页和 Pipeline map 标签页上，Sandhill 自己从一个核心的 7.2–9.9% 降到 1.2–1.4%，和什么都不动时一样；窗口每秒画的帧从 58–60 降到 0；窗口服务器比它自己的基线多用的部分，从 17–21% 降到 3% 以下。</div>
+
+  <div class="gx-stats">
+    <div class="gx-stat"><small>Sandhill，运行页</small><b>9.87% → 1.19%</b></div>
+    <div class="gx-stat"><small>窗口服务器比基线多，引导</small><b>+21.1% → +2.9%</b></div>
+    <div class="gx-stat"><small>每秒画的帧，三页</small><b>58–60 → 0</b></div>
+  </div>
+
+  <h2>1. Sandhill 自己用的 CPU</h2>
+  <p>一个核心的百分比。运行页和标签页各读两次取平均（每次 40 秒），“什么都不动”在开头和结尾各读一次，其它读一次。“修前：静止”是修前那个版本打开“减少动态”，转圈停住，就是静止标记会有的样子。</p>
+  <div class="tbl">
+  <table>
+    <thead><tr><th>页面</th><th class="n">修前：在动</th><th class="n">修前：静止</th><th class="n">修后</th></tr></thead>
+    <tbody>
+      <tr><td>引导（“Find changed genes” 正在跑）</td><td class="n">7.40%</td><td class="n">2.45%</td><td class="n">1.38%</td></tr>
+      <tr><td>运行页（完整流程和地铁图）</td><td class="n">9.87%</td><td class="n">1.50%</td><td class="n">1.19%</td></tr>
+      <tr><td>Pipeline map 标签页</td><td class="n">7.22%</td><td class="n">1.38%</td><td class="n">1.18%</td></tr>
+      <tr><td>什么都不动（流程停了的运行页）</td><td class="n">1.66%</td><td class="n">—</td><td class="n">1.21%</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>修后每一页都和“什么都不动”一样，相差不到 0.2%。什么都不动时 Sandhill 也用 1.2–1.7%，多半是检查工具每秒读四次它的命令文件。</p>
+
+  <h2>2. 窗口每秒画几帧</h2>
+  <p>nsh 自己的计数，第二遍里每个状态 6 秒。</p>
+  <div class="tbl">
+  <table>
+    <thead><tr><th>页面</th><th class="n">修前</th><th class="n">修后</th></tr></thead>
+    <tbody>
+      <tr><td>引导</td><td class="n">59.0</td><td class="n">0</td></tr>
+      <tr><td>运行页</td><td class="n">58.3、59.0</td><td class="n">0、0</td></tr>
+      <tr><td>Pipeline map 标签页</td><td class="n">60.0、59.5</td><td class="n">0、0</td></tr>
+      <tr><td>什么都不动</td><td class="n">0、0</td><td class="n">0、0</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>修后三页都不再要帧。引导页上的时间每秒换一次字，nsh 记为每秒一次更新，修前修后一样；运行页和标签页上的时间按分钟显示（“1h 12m so far”），所以连每秒一次的更新也没有。</p>
+
+  <h2>3. 窗口服务器（WindowServer）</h2>
+  <p>窗口服务器替所有程序的窗口画画，所以它的数字也跟着别的程序变。第二遍时，另一台显示器上 Safari 的网页一直在画（WebKit 的图形进程约占一个核心的 10–12%，声音进程也在忙），窗口服务器的基线从 27% 升到 38%。所以两个版本各自和自己的基线比，不直接比原始数字。</p>
+  <div class="tbl">
+  <table>
+    <thead><tr><th>页面</th><th class="n">修前：比基线多</th><th class="n">修后：比基线多</th></tr></thead>
+    <tbody>
+      <tr><td>引导</td><td class="n">+21.1%</td><td class="n">+2.9%</td></tr>
+      <tr><td>运行页</td><td class="n">+17.3%</td><td class="n">+0.8%</td></tr>
+      <tr><td>Pipeline map 标签页</td><td class="n">+17.6%</td><td class="n">+0.6%</td></tr>
+      <tr><td>基线（什么都不动）</td><td class="n">27.4%</td><td class="n">37.6%</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>修后的引导页读了两次（开和关“减少动态”，修后两者画的一样）：+2.9% 和 +2.6%。那几分钟别的程序也在忙（通知中心一度占一个核心的 29%）；修前打开“减少动态”时引导页同样每秒换一次字，却是基线的 −0.4%。所以每秒一次的更新花的在噪声以内，按 12-09 的数字估计不到 1%。运行页和标签页修后都在 1% 以下；修前打开“减少动态”时三页都在基线的 ±1.2% 以内。</p>
+  <p>12-09 测的时候 Mac 很安静（窗口服务器静止时只用 2.8%），一个转圈让它多用 40%；今天别的程序让它一直在 27–38%，转圈让它多用 17–21%。不管哪种情况，静止的标记都把这一块几乎全省掉了。</p>
+
+  <h2>4. 只去掉小点（在修前的版本里）</h2>
+  <p>修前，运行页和标签页上小点和行里的转圈一起在动。只去掉小点：Sandhill 在运行页少用 1.5%，在标签页少用 0.5%；但因为转圈还在转，窗口每秒仍然画 58–59 帧，窗口服务器的差别（运行页 +6.2%，标签页 −3.0%）在噪声以内。和计划里推的一样：只去掉小点省得不多，转圈也停下来才省得多。修后没有小点了，有没有“正在做的站”读出来完全一样。</p>
+
+  <h2>5. 地铁图的每秒 30 帧</h2>
+  <p>新版本的地铁图上没有往站里跑的小点了（Q1295），所以没有“每秒 30 帧”可以查：运行页和 Pipeline map 标签页每秒画 0 帧（上面第 2 节）。</p>
+
+  <h2>测的时候窗口里是什么</h2>
+  <p>两次测运行页时用自己的窗口编号截的图（屏幕解锁，所以是真的屏幕画面）。</p>
+  <gx-wide>
+  <div class="gx-grid pics" style="--gx-grid-min:440px">
+    <div class="gx-card"><figure class="gx-figure"><img src="measured/page-before.png" alt="修前：运行页，行里和步骤列表的转圈在转，地铁图上的小点在跑。" width="1320" height="769"><figcaption>修前：转圈在转，地铁图上的小点在往站里跑（每秒 58–59 帧）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="measured/page-after.png" alt="修后：运行页，半满的圆不动，正在做的站外面一圈静止的光环。" width="1320" height="769"><figcaption>修后：半满的圆不动，正在做的站一圈静止的光环（每秒 0 帧）。</figcaption></figure></div>
+  </div>
+  </gx-wide>
+
+  <h2>6. 帧率检查（Q1265）：Signal 标签页和细胞图</h2>
+  <p>紧接着上面两遍，在新版本上测：同样的窗口和深色，新的临时 HOME 和测试后台。</p>
+  <h3>Signal 标签页：拖动</h3>
+  <p>一个假的 Bulk ATAC-seq 分析记录，8 个样本轨道，每个都是测试用的 ENCODE K562 ATAC-seq 那一段（人的 chrX 48–50 Mb）的副本，按 Every sample 显示在 GATA1（chrX:48,762,001–48,806,000，44 kb），一共 9 行（8 个样本加平均）。每种拖法 5 秒，各 3 次。</p>
+  <div class="tbl">
+  <table>
+    <thead><tr><th>怎么拖</th><th class="n">每秒帧数</th><th class="n">每行每秒画几次</th><th class="n">帧间隔：中位、95%、最长</th></tr></thead>
+    <tbody>
+      <tr><td>视图每帧移一次</td><td class="n">59.8、59.6、59.8</td><td class="n">59.8、59.6、59.8</td><td class="n">16.7、16.7、30–40 ms</td></tr>
+      <tr><td>按住鼠标拖，系统每帧发一次移动</td><td class="n">59.4、59.4、59.4</td><td class="n">59.2、59.2、59.2</td><td class="n">16.7、16.8、36–47 ms</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p><b>达到 60。</b>每一帧都把 9 行全部重画（12-08 在调试版上测的是 59.9–60.0）。</p>
+  <h3>细胞图：200 万个细胞缩放</h3>
+  <p>200 万个假的人血细胞（像 PBMC；画出 1,996,000 个，4,000 个没有坐标），像双指捏合那样在中间放大缩小。</p>
+  <div class="tbl">
+  <table>
+    <thead><tr><th>每次</th><th class="n">每秒帧数</th><th class="n">帧间隔：中位、95%、最长</th><th class="n">超过 25 ms 的间隔</th></tr></thead>
+    <tbody>
+      <tr><td>5 秒，3 次</td><td class="n">58.8、59.2、59.4</td><td class="n">16.6–16.7、19.1–19.7、33–50 ms</td><td class="n">5、4、3</td></tr>
+      <tr><td>6 秒，2 次</td><td class="n">58.7、59.2</td><td class="n">16.7、18.5–19.0、33–66 ms</td><td class="n">5、5</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p><b>接近 60，但不是每一帧都赶上：</b>每 300 帧里大约有 3–5 帧晚了一拍。12-04 的试验（四个缓冲区，Mac 上没在编译）缩放是 60.0（自己转的两次是 59.5 和 60.0），几乎每个间隔都是 16.7 ms。今天测的时候 Safari 的网页也在用显卡（WebKit 的图形进程约 12%），可能是它占掉了偶尔的一拍；没有在安静的 Mac 上再测，所以不能确定。</p>
+  <gx-wide>
+  <div class="gx-grid pics" style="--gx-grid-min:440px">
+    <div class="gx-card"><figure class="gx-figure"><img src="measured/signal.png" alt="Signal 标签页：GATA1 附近 44 kb，K562 的平均和 8 个副本，每行一样的峰。" width="1320" height="769"><figcaption>Signal：GATA1 附近 44 kb，K562 的平均加 8 个副本（数据一样，所以每行一样）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="measured/cellmap.png" alt="细胞图：200 万个假的人血细胞，按细胞类型上色。" width="1320" height="769"><figcaption>细胞图：200 万个假的人血细胞，按细胞类型上色。</figcaption></figure></div>
+  </div>
+  </gx-wide>
+
+  <h2>怎么测的</h2>
+  <ul>
+    <li>同一个脚本 <code>tools/perf/running_marks.sh</code> 连着跑两遍，中间没有停：一遍是修改前的程序（main 在 52da1c84 时编的 release 版，转圈和小点会动），一遍是修改后的程序（现在 main 上 a0f55bfb 的代码，release 版）。后台都用同一个测试 <code>sandhilld</code>。</li>
+    <li>每遍都用新的临时 HOME 和它自己的测试后台。引导和地铁图的页面是检查工具做的假数据：人的 bulk RNA-seq（肺成纤维细胞，对照和 TGF-β），什么都没真的跑，没有 R 或 Python。没碰 <code>~/.sandhill</code>、装好的 Sandhill 和它的 sandhilld。</li>
+    <li>窗口 1650 × 962 点，在主显示器 U28H75x（60 Hz）的最前面，深色，关掉 Glass，右栏收起（不然运行页太窄，地铁图会收成一行字）。</li>
+    <li>每个状态画好后等 6 秒，再读 40 秒：Sandhill 进程和窗口服务器进程用了多少 CPU 时间（<code>ps</code>），换算成一个核心的百分比。有小点和没小点交替各读两次。第二遍换一个新 HOME，用 nsh 自己的计数读每秒画了几帧。</li>
+    <li>帧率检查用检查工具的 <code>signal drag</code>、<code>signal hand-drag</code> 和 <code>cellmap sweep</code>，和 12-08、12-04 那两次一样的做法；Signal 的轨道和基因文件只在临时 HOME 里。</li>
+  </ul>
+
+  <h2>注意</h2>
+  <ul>
+    <li>两个版本的代码不只差静止的标记：修后的版本还多了 AI 对话的通知，这几页上不画它，不影响这些数字。</li>
+    <li>窗口服务器的数字有噪声（第 3 节）；Sandhill 自己的数字和每秒帧数不受别的程序影响。</li>
+    <li>细胞图差一点到 60（第 6 节），想确定的话可以在别的程序都不画东西的时候再测一次，大约 1 分钟。</li>
+  </ul>
+
+  <h2>收尾</h2>
+  <ul>
+    <li>两份计划都记下了这些数字：<code>docs/design/static-running-mark-plan.md</code> 和 <code>docs/design/performance-plan.md</code>。</li>
+    <li>修前的程序 <code>app/target/release/sandhill-before-still-marks</code> 已经按路径删掉；构建文件夹仍然只有一个，没有 Mac app 包。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

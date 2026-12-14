@@ -2,8 +2,10 @@
 
 A plan, with drawings, for showing that something is running without
 anything moving. Drawn on 2026-12-13, **approved by Juanjose the same
-day (every recommendation, Q1292–Q1296) and built the same day**; only
-the measurement waits (Q1296: at a time he names). See "Juanjose's
+day (every recommendation, Q1292–Q1296) and built the same day**, then
+measured that evening with the screen unlocked at the time he named
+(Q1296): section 2, "Measured on 2026-12-13 in the evening", and the page
+`docs/design/ui/static-running-mark/measured.html`. See "Juanjose's
 answers" and "Built" below. Its questions are Q1292–Q1296 on the Live page
 `docs/design/ui/static-running-mark/static-running-mark-page.html`, in
 Chinese, light and dark. The drawings are in the same folder, each as
@@ -30,8 +32,8 @@ Every recommendation, which approves the plan for building:
   on one shared clock (A).
 - **Q1295:** no dot on the metro map, and a still ring around each
   working station (A).
-- **Q1296:** the 15-minute measurement runs at a time he names (A); not
-  run yet.
+- **Q1296:** the 15-minute measurement runs at a time he names (A); run
+  on the evening of 2026-12-13 (section 2).
 
 ## Built (2026-12-13)
 
@@ -97,13 +99,14 @@ its test id `spinner` and draws the mark.
 - **Full test runs** (once at the end, the test daemon in place and the
   tests' Python): the workspace 1,540 passed, 0 failed, 14 ignored (no
   `crates/` change since); the app 1,290 passed, 0 failed, 1 ignored.
-- **The measurement** (Q1296) waits for Juanjose's time. On the new
-  build `running_marks.sh`'s "as today" and "still" states draw the same,
-  so it has to compare the build before this change with the one after:
-  the program from before is kept as
-  `app/target/release/sandhill-before-still-marks` (built from main at
-  52da1c84), the one after is `app/target/release/sandhill`; the script
-  takes either as `APP_BIN`.
+- **The measurement** (Q1296) ran on the evening of 2026-12-13 at
+  Juanjose's time, the screen unlocked. On the new build
+  `running_marks.sh`'s "as today" and "still" states draw the same, so
+  it compared the build before this change (built from main at
+  52da1c84, kept as `app/target/release/sandhill-before-still-marks`)
+  with the one after, through the script's `APP_BIN`: section 2,
+  "Measured on 2026-12-13 in the evening". The program from before was
+  deleted afterwards.
 
 ## What Juanjose asked (2026-12-13)
 
@@ -136,8 +139,9 @@ Q1295 asks him to confirm it.
   the window draws 60 frames a second with or without them. Removing
   only the dots saves about 0.4% of one core in Sandhill (measured in
   the map's phase 1) and, by phase 0's numbers, little in the window
-  server (inferred, still to be measured). The saving comes when the
-  spinners stand still too.
+  server (inferred then; measured on 2026-12-13 in the evening, the dots
+  alone cost Sandhill 0.5 to 1.5% and the window server nothing beyond
+  its noise). The saving comes when the spinners stand still too.
 - **Recommended:** one still mark for "running" in every place the
   spinner turns today: a circle half filled in the busy colour (Q1292);
   the other states keep their shapes and colours (Q1293); the running
@@ -146,13 +150,15 @@ Q1295 asks him to confirm it.
   map without its travelling dot, a working station ringed in the busy
   colour as a failed one is ringed in red (Q1295). The notebook's
   "Opening…" bar stands still too, so nothing in Sandhill loops.
-- **Measured today:** nothing that counts. The Mac's screen was locked
-  all along, and a locked Mac shows the window no frames, so neither
-  Sandhill's share nor the window server's means anything. The numbers
-  below are the ones measured unlocked on 2026-12-09, and estimates for
-  the still marks. A script that measures every case in about 15
-  minutes is ready (`tools/perf/running_marks.sh`); it needs the screen
-  unlocked (Q1296).
+- **Measured after building** (2026-12-13 in the evening, the screen
+  unlocked, Q1296): with every mark still, the Guide, the run page and
+  the Pipeline map tab cost Sandhill 1.2–1.4% of one core where the
+  moving marks cost 7.2–9.9%; the window draws no frames where it drew
+  58–60 a second; and the window server stays within 3% of its rest
+  where the moving marks added 17–21% (section 2, "Measured on
+  2026-12-13 in the evening"). During the day the screen was locked, so
+  nothing measured then counted; section 2 also keeps the numbers
+  measured unlocked on 2026-12-09 and the estimates made from them.
 
 ## 1. Where Sandhill shows "working now" today
 
@@ -227,8 +233,10 @@ with its spinners and no map, 3.93% and 4.02% of one core; with the map
 and its six dots, 4.38%: **the dots add about 0.4%** where spinners
 already turn. The window server wasn't read then; by phase 0's finding
 that its cost follows the frames drawn, and the page draws 60 a second
-either way, removing the dots there would save it little. That is
-reasoning from the numbers, still to be measured (below).
+either way, removing the dots there would save it little. That was
+reasoning from the numbers; measured on 2026-12-13 in the evening
+(below), the dots alone made no difference to the window server beyond
+its noise.
 
 ### What phase 0's numbers say
 
@@ -239,11 +247,13 @@ reasoning from the numbers, still to be measured (below).
 - **So a still mark with a time that ticks once a second** should cost
   the window server about one frame a second, roughly +0.6% of a core,
   and Sandhill well under 0.1% (the spinner's 3.61% over 59 frames is
-  0.06% a frame). These are **estimates**, to be measured (Q1296).
+  0.06% a frame). These were **estimates**; measured that evening
+  (below), Sandhill came within 0.2% of rest and the window server
+  within 3%, in its noise.
 - **Stopping only the dots** on a page where a spinner turns saves
   Sandhill about 0.4% and the window server almost nothing.
 
-### Measured today, 2026-12-13: nothing that counts
+### Measured during the day, 2026-12-13: nothing that counts (locked)
 
 The screen was locked from the start to the end of this work
 (`IOConsoleLocked` was Yes). A locked Mac shows the window no frames, so
@@ -269,9 +279,10 @@ the script was only tried, in its `locked` mode with 15-second readings
   lines, so the script waits on a marker of its own instead of counting
   lines.
 
-So nothing was measured today; the cost check needs the screen unlocked.
+So nothing was measured then; the cost check needed the screen unlocked
+(run in the evening, below).
 
-### The check, ready to run unlocked
+### The check
 
 `tools/perf/running_marks.sh FOLDER` (with `tools/perf/running_marks_no_dots.json`):
 the release app and its own test daemon, the window 1650 × 962 in front
@@ -309,6 +320,79 @@ section 1. And the made-up run page's times don't tick (its "1h 12m so
 far" is the made-up state's), so its still state should draw nothing at
 all; a real run's page draws again whenever a new state comes, every few
 seconds.
+
+### Measured on 2026-12-13 in the evening, the screen unlocked (Q1296)
+
+At the time Juanjose named, the screen unlocked and the U28H75x free,
+`running_marks.sh` ran twice with no gap between: the program from
+before this change (main at 52da1c84, its spinners turning and its dots
+travelling, through `APP_BIN`) from 19:01 to 19:17, then today's (main
+at a0f55bfb, `app/target/release/sandhill`) from 19:17 to 19:33. The
+same test daemon, a new throwaway home for each run, the made-up human
+pages, 40 seconds a reading. The screen's lock was read every 2 seconds
+and stayed unlocked from the first reading to the last, so every
+reading counts. Besides the still marks, the second build differs from
+the first only by the AI pane's notifications, which these pages don't
+draw.
+
+**Sandhill, as a share of one core** (pairs averaged; `base` read first
+and last):
+
+| State | Before, moving | Before, still (Reduce Motion) | After |
+| --- | ---: | ---: | ---: |
+| The Guide, Find changed genes running | 7.40% | 2.45% | 1.38% |
+| The run page with its map | 9.87% | 1.50% | 1.19% |
+| The Pipeline map tab | 7.22% | 1.38% | 1.18% |
+| Nothing moving (`base`) | 1.66% | | 1.21% |
+
+**Frames shown a second** (nsh's monitor, 6 seconds a state): before,
+59.0 on the Guide, 58.3 and 59.0 on the run page, 60.0 and 59.5 in the
+tab, and 0 in every still state; after, 0 in every state. The Guide's
+time still changes once a second: nsh counts one commit a second there
+in both builds (the note above expected two in the build from before,
+one for each of its two timers; nsh counted one). The made-up run
+page's and tab's times are in minutes, so nothing there changes each
+second.
+
+**The window server, above its own run's `base`:**
+
+| State | Before, moving | After |
+| --- | ---: | ---: |
+| The Guide | +21.1% | +2.9% |
+| The run page | +17.3% | +0.8% |
+| The Pipeline map tab | +17.6% | +0.6% |
+| `base` itself | 27.4% | 37.6% |
+
+- Its rest rose from 27.4% to 37.6% between the runs: during the second,
+  Safari's web content was drawing on the other display (WebKit's GPU
+  process at 10–12% of a core, the audio process busy). So the two
+  runs' raw numbers aren't compared, only each run against its own
+  `base`.
+- The new Guide's +2.9% (and +2.6% for the same still page read again)
+  came while Notification Center was busy too (29% of a core at one
+  point). The old build's Guide under Reduce Motion also changed its time
+  each second and read −0.4%, so the change once a second costs less than
+  the noise (phase 0's numbers make it about 0.6%). Every still state of
+  the old build was within ±1.2% of its `base`.
+- On 2026-12-09, on a quiet Mac (2.8% at rest), a spinner added +40.4%;
+  today, with the server at 27–38% from other programs, +17 to +21%.
+  Either way the still marks remove nearly all of it.
+
+**The dots alone** (the old build): +1.51% for Sandhill on the run page
+and +0.52% in the tab; without them the window still drew 58–59 frames a
+second, since the spinners turned, and the window server's difference
+(+6.2% on the page, −3.0% in the tab) was within its noise. As this
+section reasoned, the dots alone save little; the saving comes with the
+spinners. In the new build the states with and without a working
+station read the same.
+
+**So:** with every mark still, the Guide, the run page and the Pipeline
+map tab cost Sandhill what the window costs with nothing on it (within
+0.2% of `base`), the window draws no frames, and the window server stays
+within 3% of its own rest. The numbers, with the window as it was
+measured, are on the page
+`docs/design/ui/static-running-mark/measured.html`, in Chinese. The
+program from before was deleted afterwards.
 
 ## 3. The still mark (Q1292)
 
@@ -534,6 +618,9 @@ If Juanjose picks the recommendations:
   that no view in the made-up running pages plays a looping motion.
 - **Measured again after building**, unlocked, with the same script: the
   Guide, the run page and the tab should then draw about once a second.
+  Done on 2026-12-13 in the evening (section 2): none of them draws a
+  frame; the Guide's time changes once a second, and the made-up run
+  page's and tab's times, in minutes, not at all.
 
 ## 11. Questions for Juanjose
 

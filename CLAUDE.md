@@ -266,9 +266,11 @@ like PR and CI.
   and turned down by Juanjose on 2026-12-13: the kernel started as its
   notebook opens (Q1282: it stays as it is, started by the first Run)
   and each figure drawn once (Q1283: the saved figures would change);
-  so phases 0 to 4 are built, and only the frame-rate check on an
-  unlocked screen is left, waiting for the time he names (Q1265). The
-  timing scripts are
+  so phases 0 to 4 are built, and the frame-rate check on an unlocked
+  screen was done on the evening of 2026-12-13 at the time he named
+  (Q1265): the Signal tab drags eight tracks at 59.4 to 59.8 frames a
+  second, the cell map zooms 2 million cells at 58.7 to 59.4, and the
+  metro map no longer moves. The timing scripts are
   in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
 - `docs/design/agent-notifications-plan.md`: a macOS notification when an
   agent waits for you or a turn of a minute or more ends, only while you
@@ -285,9 +287,11 @@ like PR and CI.
   running time from 1 second on one clock that ticks once a second, a
   still ring around a working station, nothing looping; approved by
   Juanjose on 2026-12-13 (Q1292–Q1296, every recommendation) and built
-  the same day; the measured cost check waits for an unlocked screen at
-  the time he names (Q1296). Drawings in
-  `docs/design/ui/static-running-mark/`.
+  the same day; measured that evening, unlocked, at the time he named
+  (Q1296): on the Guide, the run page and the Pipeline map tab Sandhill
+  went from 7.2–9.9% of one core to 1.2–1.4%, as with nothing on screen,
+  and the window from 58–60 frames a second to none. Drawings and the
+  measured page in `docs/design/ui/static-running-mark/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

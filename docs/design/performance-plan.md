@@ -11,9 +11,12 @@ at 36 GB). Phases 3 and 4 were both chosen (Q1281) and built on
 2026-12-13, but for two things that change what Juanjose sees, which
 were asked and turned down the same day (Q1282: the kernel stays as it
 is, started by the first Run; Q1283: each figure is still drawn for the
-Console and again for its file). All that is left of the plan is the
-frame-rate check on an unlocked screen, which waits for the time
-Juanjose names (Q1265).
+Console and again for its file). The last of the plan, the frame-rate
+check on an unlocked screen, was done on the evening of 2026-12-13 at
+the time Juanjose named (Q1265): the Signal tab drags eight tracks at
+59.4 to 59.8 frames a second and the cell map zooms 2 million cells at
+58.7 to 59.4, and the metro map's moving dots are gone (Q1295). See
+"Measured: the frame rates on an unlocked screen" below.
 
 The same plan as a page for Juanjose, in Chinese, with the chart of the
 measurements and the questions:
@@ -66,7 +69,8 @@ wait in the order Juanjose feels it, with a measured gate for each.
 - The Mac's screen was locked during the session. macOS then draws
   windows about 17 times a second whatever the program does, so frame
   rates could not be measured again; the plans' own measurements stand
-  in, and Q1265 asks for a time to repeat them.
+  in, and Q1265 asks for a time to repeat them (repeated on 2026-12-13,
+  "Measured: the frame rates on an unlocked screen").
 
 One mistake to own: my first timing script read sandhilld's answers one
 byte at a time and made 100,000 printed lines look 4.5 s slow. A profile
@@ -284,7 +288,9 @@ tracks in 0.0015 s and drags at 60 frames a second; the cell map zooms
 2 million cells at 60.0; the metro map's dots run at 30 by decision
 (Q1154) and cost 1.6% of one processor. Tonight the cell map's sweep
 gave 16.7 frames a second three times with every gap exactly 60 ms,
-which is the locked screen's pace, not Sandhill's.
+which is the locked screen's pace, not Sandhill's. (Measured again
+unlocked on 2026-12-13: "Measured: the frame rates on an unlocked
+screen" below.)
 
 ### Things read in the code but not yet measured
 
@@ -372,7 +378,9 @@ Risk: more work at once needs more memory (two alignments took up to
    first run answers within 0.3 s of pressing Run (today 1.7 s).
 3. Whatever phase 0 found in the Guide page and the cells' clocks.
 4. The frame rates checked on an unlocked screen: 60 for the Signal tab
-   and the cell map, 30 for the metro map.
+   and the cell map, 30 for the metro map. (Done on 2026-12-13: the
+   Signal tab 59.4 to 59.8, the cell map 58.7 to 59.4; the metro map no
+   longer moves, Q1295.)
 
 Risk: item 1 changes how every output is drawn (selection, search and
 copy across a long output must still work); it needs its screen tests.
@@ -459,7 +467,8 @@ Not built, and why:
   "The single-cell report, timed" below.
 - **Still not measured**: Clusters' profile, the quick count's adding up
   (its tools are not in a throwaway home), the Guide page's rebuilds,
-  and the frame rates (waiting for the time Juanjose names, Q1265).
+  and the frame rates (measured on 2026-12-13 at the time Juanjose
+  named, Q1265: "Measured: the frame rates on an unlocked screen").
 
 The before-and-after page for Juanjose, in Chinese, with the two
 questions this leaves (Q1269: the Quality check's missed time gate;
@@ -1181,8 +1190,8 @@ settled decision (`docs/decisions/editor-and-kernels.md`):
 - **Not looked at in the window by a person.** The pictures and the
   selection checks were taken by the check aid from a test app with its
   own home, on the main display.
-- **The frame rates on an unlocked screen** (phase 3, item 4) wait for
-  the time Juanjose names (Q1265).
+- **The frame rates on an unlocked screen** (phase 3, item 4) waited
+  for the time Juanjose named (Q1265); measured on 2026-12-13, below.
 - **One slip to own:** to compare the old build's selection I sent it
   the check aid's `copy`, which puts the selection on the Mac's own
   clipboard: 81 characters of the airway table replaced whatever was on
@@ -1197,6 +1206,58 @@ The page for Juanjose, in Chinese, with the numbers and two questions
 (Q1282, the kernel as its notebook opens; Q1283, each figure drawn
 once; both answered no on 2026-12-13):
 `docs/design/ui/performance/phase-3-4-page.html`.
+
+## Measured: the frame rates on an unlocked screen (2026-12-13, Q1265)
+
+Juanjose named the time on the evening of 2026-12-13: the screen
+unlocked and the U28H75x free. Right after the still marks' cost check
+(`docs/design/static-running-mark-plan.md`, Q1296), in the same unlocked
+time (19:33 to 19:35), on the release build of main at a0f55bfb (the
+still marks in): a new throwaway home and its own test daemon, the
+window 1,650 × 962 points in front on the U28H75x (60 Hz), Dark, Glass
+off, the right column hidden. The screen's lock was read every 2
+seconds and stayed unlocked throughout.
+
+**The Signal tab, dragging eight tracks: 60.** A made-up Bulk ATAC-seq
+analysis on record (laid out as `crates/daemon/tests/signal.rs` lays one
+out) with eight sample tracks, each a copy of the daemon tests' piece of
+ENCODE's K562 ATAC-seq (human, chrX 48–50 Mb), shown as Every sample at
+GATA1 (chrX:48,762,001–48,806,000, 44 kb): nine rows with the group's
+mean. The check aid's `signal drag 5` and `signal hand-drag 5 900 400`,
+three times each, as the genome browser plan measured them on a debug
+build (59.9 to 60.0, `docs/design/done/genome-browser-plan.md`).
+
+| Drag, 5 s, three times | Frames a second | Each row drawn a second | Gaps: median, 95%, longest |
+|---|---:|---:|---|
+| The view moved once a display frame | 59.8, 59.6, 59.8 | 59.8, 59.6, 59.8 | 16.7 ms, 16.7 ms, 30 to 40 ms |
+| The mouse held on the tracks, moved once a display frame as the system posts it | 59.4 each time | 59.2 each time (296 moves followed) | 16.7 ms, 16.8 ms, 36 to 47 ms |
+
+**The cell map, zooming 2 million cells: just under 60.** The check
+aid's `cellmap made-up 2000000` (two million made-up human blood cells,
+1,996,000 with a position and drawn, read through the same code as a
+session's), then `cellmap sweep`: zooming in and out over the middle as
+a pinch does, counting the frames the graphics card drew.
+
+| Sweep | Frames a second | Gaps: median, 95th, longest | Gaps over 25 ms |
+|---|---:|---|---:|
+| 5 s, three times | 58.8, 59.2, 59.4 | 16.6 to 16.7 ms, 19.1 to 19.7 ms, 33 to 50 ms | 5, 4, 3 |
+| 6 s, twice | 58.7, 59.2 | 16.7 ms, 18.5 to 19.0 ms, 33 to 66 ms | 5, 5 |
+
+About 3 to 5 frames in 300 came a refresh late. The cell map plan's
+trial with four buffers (2026-12-04, nothing compiling, load about 2)
+zoomed at 60.0 (and turned by itself at 59.5 and 60.0), every gap
+16.7 ms but two as the first turn started. This time Safari's web content was drawing on the other
+display (WebKit's GPU process at about 12% of a core), and it shares the
+graphics card; that may be what took the odd refresh, but the map wasn't
+measured again on a quiet Mac, so it isn't known.
+
+**The metro map: nothing to check.** Its travelling dots are gone
+(Q1295), so there is no 30 a second left: in the still marks' check
+just before, the run page and the Pipeline map tab drew 0 frames a
+second.
+
+The page for Juanjose, in Chinese, with these numbers and the still
+marks': `docs/design/ui/static-running-mark/measured.html`.
 
 ## Questions for Juanjose
 
@@ -1236,7 +1297,8 @@ once; both answered no on 2026-12-13):
   for about ten minutes while a test window draws on the main display.
   May phase 0 do that, at a time Juanjose names? Recommended: yes.
   **Answer (Juanjose, 2026-12-12):** yes, at a time he names; not
-  before he has named it.
+  before he has named it. **Done** on the evening of 2026-12-13, at the
+  time he named: "Measured: the frame rates on an unlocked screen".
 - **Q1269. The Quality check's time.** It runs 3.4 to 3.6 times faster
   with every cell's result the same, but short of the plan's 15 s and
   75 s, and what is left is the doublet finder's own work. Accept
