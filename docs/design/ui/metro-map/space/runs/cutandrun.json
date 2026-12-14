@@ -1,0 +1,169 @@
+{
+ "pipeline": "nf-core/cutandrun",
+ "release": "3.3.0dev",
+ "line": "samples",
+ "more_lines": [
+  "controls"
+ ],
+ "stations": [
+  {
+   "done": 1,
+   "id": "fastq_in",
+   "route": "stop",
+   "state": "done",
+   "total": 1
+  },
+  {
+   "done": 0,
+   "id": "cat_fastq",
+   "route": "pass",
+   "state": "not_in_run",
+   "total": 0
+  },
+  {
+   "done": 0,
+   "id": "fastqc",
+   "route": "pass",
+   "state": "not_in_run",
+   "total": 4
+  },
+  {
+   "done": 4,
+   "id": "trimgalore",
+   "route": "stop",
+   "state": "done",
+   "total": 4
+  },
+  {
+   "done": 4,
+   "id": "bowtie2",
+   "route": "stop",
+   "state": "done",
+   "total": 4
+  },
+  {
+   "done": 4,
+   "id": "spikein",
+   "route": "stop",
+   "state": "done",
+   "total": 4
+  },
+  {
+   "done": 4,
+   "id": "filtering",
+   "route": "stop",
+   "state": "done",
+   "total": 4
+  },
+  {
+   "done": 3,
+   "failed": [
+    "K562_K27me3_rep2"
+   ],
+   "id": "preseq",
+   "route": "stop",
+   "state": "failed",
+   "total": 4
+  },
+  {
+   "done": 0,
+   "id": "picard",
+   "route": "stop",
+   "running": 2,
+   "state": "running",
+   "total": 4
+  },
+  {
+   "done": 0,
+   "id": "dedup",
+   "route": "stop",
+   "state": "waiting",
+   "total": 2
+  },
+  {
+   "done": 0,
+   "id": "bigwig",
+   "route": "stop",
+   "state": "waiting",
+   "total": 4
+  },
+  {
+   "done": 0,
+   "id": "deeptools",
+   "route": "stop",
+   "state": "waiting",
+   "total": 4
+  },
+  {
+   "done": 0,
+   "id": "correlation",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  },
+  {
+   "done": 0,
+   "id": "seacr",
+   "route": "stop",
+   "state": "waiting",
+   "total": 2
+  },
+  {
+   "done": 0,
+   "id": "macs2",
+   "route": "pass",
+   "state": "not_in_run",
+   "total": 0
+  },
+  {
+   "done": 0,
+   "id": "peak_checks",
+   "route": "stop",
+   "state": "waiting",
+   "total": 2
+  },
+  {
+   "done": 0,
+   "id": "fraglen",
+   "route": "stop",
+   "state": "waiting",
+   "total": 2
+  },
+  {
+   "done": 0,
+   "id": "consensus",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  },
+  {
+   "done": 0,
+   "id": "heatmaps",
+   "route": "pass",
+   "state": "not_in_run",
+   "total": 4
+  },
+  {
+   "done": 0,
+   "id": "igv",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  },
+  {
+   "done": 0,
+   "id": "multiqc",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  },
+  {
+   "done": 0,
+   "id": "report_final",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  }
+ ],
+ "method": "cut-tag"
+}

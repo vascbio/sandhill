@@ -1,0 +1,164 @@
+{
+ "pipeline": "nf-core/atacseq",
+ "release": "2.2.0dev",
+ "line": "samples",
+ "more_lines": [
+  "groups"
+ ],
+ "stations": [
+  {
+   "done": 1,
+   "id": "fastq_in",
+   "reused": 1,
+   "route": "stop",
+   "state": "reused",
+   "total": 1
+  },
+  {
+   "done": 4,
+   "id": "fastqc",
+   "reused": 4,
+   "route": "stop",
+   "state": "reused",
+   "total": 4
+  },
+  {
+   "done": 4,
+   "id": "trimgalore",
+   "reused": 4,
+   "route": "stop",
+   "state": "reused",
+   "total": 4
+  },
+  {
+   "done": 4,
+   "id": "bwa",
+   "reused": 4,
+   "route": "stop",
+   "state": "reused",
+   "total": 4
+  },
+  {
+   "done": 4,
+   "id": "picard",
+   "reused": 4,
+   "route": "stop",
+   "state": "reused",
+   "total": 4
+  },
+  {
+   "done": 4,
+   "id": "filtering",
+   "reused": 4,
+   "route": "stop",
+   "state": "reused",
+   "total": 4
+  },
+  {
+   "done": 2,
+   "id": "merge_groups",
+   "reused": 2,
+   "route": "stop",
+   "state": "reused",
+   "total": 2
+  },
+  {
+   "done": 4,
+   "id": "picard_metrics",
+   "reused": 4,
+   "route": "stop",
+   "state": "reused",
+   "total": 4
+  },
+  {
+   "done": 0,
+   "id": "preseq",
+   "route": "pass",
+   "state": "not_in_run",
+   "total": 4
+  },
+  {
+   "done": 6,
+   "id": "bigwig",
+   "reused": 4,
+   "route": "stop",
+   "state": "done",
+   "total": 6
+  },
+  {
+   "done": 0,
+   "id": "deeptools",
+   "route": "stop",
+   "state": "waiting",
+   "total": 4
+  },
+  {
+   "done": 6,
+   "id": "macs3",
+   "reused": 3,
+   "route": "stop",
+   "state": "done",
+   "total": 6
+  },
+  {
+   "done": 5,
+   "id": "homer",
+   "reused": 2,
+   "route": "stop",
+   "running": 1,
+   "state": "running",
+   "total": 6
+  },
+  {
+   "done": 4,
+   "id": "ataqv",
+   "reused": 3,
+   "route": "stop",
+   "state": "done",
+   "total": 4
+  },
+  {
+   "done": 1,
+   "id": "consensus",
+   "route": "stop",
+   "running": 1,
+   "state": "running",
+   "total": 2
+  },
+  {
+   "done": 2,
+   "id": "featurecounts",
+   "route": "stop",
+   "state": "done",
+   "total": 2
+  },
+  {
+   "done": 0,
+   "id": "deseq2",
+   "route": "stop",
+   "state": "waiting",
+   "total": 2
+  },
+  {
+   "done": 1,
+   "id": "igv",
+   "route": "stop",
+   "state": "done",
+   "total": 1
+  },
+  {
+   "done": 0,
+   "id": "multiqc",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  },
+  {
+   "done": 0,
+   "id": "report_final",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  }
+ ]
+}

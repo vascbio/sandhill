@@ -78,6 +78,32 @@ covered on the failed and stopped pages. nf-metro-layout-light.png is
 nf-metro 2.1.0's own drawing of Sandhill's map source
 (tools/metro-map/nf-core-chipseq/metro_map.mmd), with nf-metro's styles.
 
+phase-5/ (2026-12-11) holds pictures of the CUT&RUN and CUT&Tag run pages
+and tab, drawn from crates/daemon/assets/quick/metro/nf-core-cutandrun.json,
+Sandhill's own map of nf-core/cutandrun 3.3.0dev (MIT; that folder's NOTICE
+says how it was made): the states and the popups' rows are the ones a real
+run of two human samples and two IgG controls sent (the CUT&Tag tutorial's
+K562 H3K27me3), the finished page cut to its top so the work folder's path
+on the server is not shown. nf-metro-layout-light.png is nf-metro 2.1.0's
+own drawing of Sandhill's map source
+(tools/metro-map/nf-core-cutandrun/metro_map.mmd), with nf-metro's styles.
+
+space/ (2026-12-13) holds the drawings of the maps' empty space, made by its
+build.py from crates/daemon/assets/quick/metro/*.json (the Bulk RNA-seq map
+made from the release above; the others Sandhill's own, whose NOTICE says
+how) and from its maps/ folder:
+- maps/nf-core-rnaseq-tight.json and .svg: nf-core/rnaseq's
+  assets/metro_map.mmd at the commit above (its logo line left out), laid
+  out again by nf-metro 2.1.0 with gaps of 16 and converted by
+  tools/metro-map/convert.py; its stations, lines and names are
+  nf-core's (the licence below).
+- maps/nf-core-{atacseq,chipseq,cutandrun}-three.* and
+  nf-core-cutandrun-tight.*: Sandhill's own map sources with three boxes in
+  each row (or its gaps of 16), laid out by nf-metro 2.1.0.
+- runs/: the states the real runs of phases 3 to 5 sent; the Bulk RNA-seq
+  run and the quick count's are made up. The "packed" maps are made in
+  build.py from nf-metro's layouts.
+
 ----------------------------------------------------------------------
 
 MIT License

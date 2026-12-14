@@ -1,0 +1,144 @@
+{
+ "pipeline": "nf-core/chipseq",
+ "release": "2.2.0dev",
+ "line": "samples",
+ "more_lines": [
+  "controls"
+ ],
+ "stations": [
+  {
+   "done": 1,
+   "id": "fastq_in",
+   "route": "stop",
+   "state": "done",
+   "total": 1
+  },
+  {
+   "done": 6,
+   "id": "fastqc",
+   "route": "stop",
+   "state": "done",
+   "total": 6
+  },
+  {
+   "done": 6,
+   "id": "trimgalore",
+   "route": "stop",
+   "state": "done",
+   "total": 6
+  },
+  {
+   "done": 3,
+   "id": "bwa",
+   "route": "stop",
+   "running": 2,
+   "state": "running",
+   "total": 6
+  },
+  {
+   "done": 0,
+   "id": "picard",
+   "route": "stop",
+   "state": "waiting",
+   "total": 6
+  },
+  {
+   "done": 0,
+   "id": "filtering",
+   "route": "stop",
+   "state": "waiting",
+   "total": 6
+  },
+  {
+   "done": 0,
+   "id": "picard_metrics",
+   "route": "stop",
+   "state": "waiting",
+   "total": 6
+  },
+  {
+   "done": 0,
+   "id": "preseq",
+   "route": "pass",
+   "state": "not_in_run",
+   "total": 6
+  },
+  {
+   "done": 0,
+   "id": "bigwig",
+   "route": "stop",
+   "state": "waiting",
+   "total": 6
+  },
+  {
+   "done": 0,
+   "id": "deeptools",
+   "route": "stop",
+   "state": "waiting",
+   "total": 4
+  },
+  {
+   "done": 0,
+   "id": "crosscorrelation",
+   "route": "stop",
+   "state": "waiting",
+   "total": 6
+  },
+  {
+   "done": 0,
+   "id": "macs3",
+   "route": "stop",
+   "state": "waiting",
+   "total": 4
+  },
+  {
+   "done": 0,
+   "id": "homer",
+   "route": "stop",
+   "state": "waiting",
+   "total": 4
+  },
+  {
+   "done": 0,
+   "id": "consensus",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  },
+  {
+   "done": 0,
+   "id": "featurecounts",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  },
+  {
+   "done": 0,
+   "id": "deseq2",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  },
+  {
+   "done": 0,
+   "id": "igv",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  },
+  {
+   "done": 0,
+   "id": "multiqc",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  },
+  {
+   "done": 0,
+   "id": "report_final",
+   "route": "stop",
+   "state": "waiting",
+   "total": 1
+  }
+ ]
+}

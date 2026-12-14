@@ -215,7 +215,10 @@ like PR and CI.
   human run on the lab server; phase 5, the CUT&RUN and CUT&Tag map (one
   map for both methods, its legend naming which; SEACR or MACS2 by the
   controls), built on 2026-12-11 (Q1243) and checked on a real human run
-  on the lab server. Drawings in `docs/design/ui/metro-map/`.
+  on the lab server; the maps' empty space measured, drawn and asked on
+  2026-12-13 (Q1308–Q1312: boxes packed round their stations, three in a
+  row, the map filling the page's column and the tab's width), not built.
+  Drawings in `docs/design/ui/metro-map/`.
 - `docs/design/performance-plan.md`: where Sandhill's time goes,
   measured on a release build with human data, and what to make faster:
   100 times overall is not reachable, so each measured wait is removed

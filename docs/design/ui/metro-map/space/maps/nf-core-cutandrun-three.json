@@ -1,0 +1,880 @@
+{
+  "format": 1,
+  "pipeline": "nf-core/cutandrun",
+  "release": "3.3.0dev",
+  "commit": "4dbdddb27145752199a0932b6b17d8bb9daeef28",
+  "sources": [
+    {
+      "path": "nf-core-cutandrun-three.svg",
+      "sha256": "984e3ae4c15171e640073a53eb030ea9f44b318975968fb097c0dfc9b052909d"
+    },
+    {
+      "path": "nf-core-cutandrun-three.mmd",
+      "sha256": "ec9021f0e6dadc78a29a14acf55f50c2a83312abb05c48f48db7232957487560"
+    }
+  ],
+  "laid_out_by": "nf-metro 2.1.0",
+  "converted_by": "tools/metro-map/convert.py",
+  "size": [
+    1079,
+    478
+  ],
+  "scope": "NFCORE_CUTANDRUN:CUTANDRUN",
+  "rule": "A step belongs to a station when its full name ends with \":\" and one of the station's steps, and the scope followed by \":\" stands at its start or after a colon before that; letters' case doesn't count.",
+  "lines": [
+    {
+      "id": "samples",
+      "label": "Each sample, aligned with Bowtie2",
+      "colour": "#2db572"
+    },
+    {
+      "id": "controls",
+      "label": "Each control (IgG or input DNA)",
+      "colour": "#0570b0"
+    }
+  ],
+  "sections": [
+    {
+      "id": "preprocessing",
+      "label": "Pre-processing",
+      "x": 22.0,
+      "y": 70.0,
+      "w": 296.0,
+      "h": 100.0,
+      "name": {
+        "x": 49.0,
+        "y": 55.0,
+        "size": 17.0,
+        "text": "Pre-processing"
+      },
+      "number": {
+        "x": 33.0,
+        "y": 55.0,
+        "n": 1
+      }
+    },
+    {
+      "id": "alignment",
+      "label": "Alignment and filtering",
+      "x": 494.0,
+      "y": 70.0,
+      "w": 220.0,
+      "h": 100.0,
+      "name": {
+        "x": 521.0,
+        "y": 55.0,
+        "size": 17.0,
+        "text": "Alignment and filtering"
+      },
+      "number": {
+        "x": 505.0,
+        "y": 55.0,
+        "n": 2
+      }
+    },
+    {
+      "id": "duplicates",
+      "label": "Duplicates",
+      "x": 769.0,
+      "y": 70.0,
+      "w": 250.5,
+      "h": 100.0,
+      "name": {
+        "x": 796.0,
+        "y": 55.0,
+        "size": 17.0,
+        "text": "Duplicates"
+      },
+      "number": {
+        "x": 780.0,
+        "y": 55.0,
+        "n": 3
+      }
+    },
+    {
+      "id": "tracks",
+      "label": "Tracks",
+      "x": 757.5,
+      "y": 252.0,
+      "w": 262.0,
+      "h": 100.0,
+      "name": {
+        "x": 784.5,
+        "y": 237.0,
+        "size": 17.0,
+        "text": "Tracks"
+      },
+      "number": {
+        "x": 768.5,
+        "y": 237.0,
+        "n": 4
+      }
+    },
+    {
+      "id": "peaks",
+      "label": "Peaks and merged peaks",
+      "x": 366.0,
+      "y": 252.0,
+      "w": 348.0,
+      "h": 100.0,
+      "name": {
+        "x": 393.0,
+        "y": 237.0,
+        "size": 17.0,
+        "text": "Peaks and merged peaks"
+      },
+      "number": {
+        "x": 377.0,
+        "y": 237.0,
+        "n": 5
+      }
+    },
+    {
+      "id": "report",
+      "label": "Report",
+      "x": 30.0,
+      "y": 252.0,
+      "w": 288.0,
+      "h": 100.0,
+      "name": {
+        "x": 57.0,
+        "y": 237.0,
+        "size": 17.0,
+        "text": "Report"
+      },
+      "number": {
+        "x": 41.0,
+        "y": 237.0,
+        "n": 6
+      }
+    }
+  ],
+  "stations": [
+    {
+      "id": "fastq_in",
+      "label": "fastq_in",
+      "x": 80.0,
+      "y": 122.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "preprocessing",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "file": "FASTQ"
+    },
+    {
+      "id": "cat_fastq",
+      "label": "cat FASTQ",
+      "x": 140.0,
+      "y": 122.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "preprocessing",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "CAT_FASTQ"
+      ],
+      "name": {
+        "x": 140.0,
+        "y": 106.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "cat FASTQ"
+      }
+    },
+    {
+      "id": "fastqc",
+      "label": "FastQC",
+      "x": 200.0,
+      "y": 122.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "preprocessing",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "FASTQC_TRIMGALORE:FASTQC"
+      ],
+      "name": {
+        "x": 200.0,
+        "y": 135.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "FastQC"
+      }
+    },
+    {
+      "id": "trimgalore",
+      "label": "Trim Galore!",
+      "x": 260.0,
+      "y": 122.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "preprocessing",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "FASTQC_TRIMGALORE:TRIMGALORE"
+      ],
+      "name": {
+        "x": 260.0,
+        "y": 106.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "Trim Galore!"
+      }
+    },
+    {
+      "id": "bowtie2",
+      "label": "Bowtie2",
+      "x": 544.0,
+      "y": 122.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "alignment",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "ALIGN_BOWTIE2:BOWTIE2_TARGET_ALIGN"
+      ],
+      "name": {
+        "x": 544.0,
+        "y": 135.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "Bowtie2"
+      }
+    },
+    {
+      "id": "spikein",
+      "label": "Spike-in",
+      "x": 604.0,
+      "y": 122.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "alignment",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "ALIGN_BOWTIE2:BOWTIE2_SPIKEIN_ALIGN"
+      ],
+      "name": {
+        "x": 604.0,
+        "y": 106.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "Spike-in"
+      }
+    },
+    {
+      "id": "filtering",
+      "label": "Filtering",
+      "x": 664.0,
+      "y": 122.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "alignment",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "FILTER_READS:SAMTOOLS_VIEW"
+      ],
+      "name": {
+        "x": 664.0,
+        "y": 135.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "Filtering"
+      }
+    },
+    {
+      "id": "preseq",
+      "label": "Preseq",
+      "x": 819.0,
+      "y": 122.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "duplicates",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "PRESEQ_LCEXTRAP"
+      ],
+      "name": {
+        "x": 819.0,
+        "y": 106.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "Preseq"
+      }
+    },
+    {
+      "id": "picard",
+      "label": "Picard",
+      "x": 879.0,
+      "y": 122.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "duplicates",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "MARK_DUPLICATES_PICARD:PICARD_MARKDUPLICATES"
+      ],
+      "name": {
+        "x": 879.0,
+        "y": 135.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "Picard"
+      }
+    },
+    {
+      "id": "dedup",
+      "label": "Remove duplicates",
+      "x": 939.0,
+      "y": 122.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "duplicates",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "DEDUPLICATE_LINEAR:FIND_UNIQUE_READS",
+        "DEDUPLICATE_PICARD:PICARD_MARKDUPLICATES"
+      ],
+      "name": {
+        "x": 939.0,
+        "y": 106.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "Remove duplicates"
+      }
+    },
+    {
+      "id": "bigwig",
+      "label": "bigWig tracks",
+      "x": 931.0,
+      "y": 304.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "tracks",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "PREPARE_PEAKCALLING:BEDTOOLS_GENOMECOV",
+        "PREPARE_PEAKCALLING:DEEPTOOLS_BAMCOVERAGE",
+        "PREPARE_PEAKCALLING:UCSC_BEDGRAPHTOBIGWIG"
+      ],
+      "name": {
+        "x": 931.0,
+        "y": 317.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "bigWig tracks"
+      }
+    },
+    {
+      "id": "deeptools",
+      "label": "deepTools",
+      "x": 871.0,
+      "y": 304.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "tracks",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "DEEPTOOLS_QC:DEEPTOOLS_PLOTFINGERPRINT"
+      ],
+      "name": {
+        "x": 871.0,
+        "y": 288.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "deepTools"
+      }
+    },
+    {
+      "id": "correlation",
+      "label": "Correlation",
+      "x": 811.0,
+      "y": 304.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "tracks",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "DEEPTOOLS_QC:DEEPTOOLS_MULTIBAMSUMMARY",
+        "DEEPTOOLS_QC:DEEPTOOLS_PLOTCORRELATION",
+        "DEEPTOOLS_QC:DEEPTOOLS_PLOTPCA"
+      ],
+      "name": {
+        "x": 811.0,
+        "y": 317.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "Correlation"
+      }
+    },
+    {
+      "id": "seacr",
+      "label": "SEACR",
+      "x": 664.0,
+      "y": 304.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "peaks",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "SEACR_CALLPEAK_IGG",
+        "SEACR_CALLPEAK_NOIGG"
+      ],
+      "name": {
+        "x": 664.0,
+        "y": 317.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "SEACR"
+      }
+    },
+    {
+      "id": "macs2",
+      "label": "MACS2",
+      "x": 604.0,
+      "y": 304.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "peaks",
+      "lines": [
+        "controls",
+        "samples"
+      ],
+      "steps": [
+        "MACS2_CALLPEAK_IGG",
+        "MACS2_CALLPEAK_NOIGG"
+      ],
+      "name": {
+        "x": 604.0,
+        "y": 288.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "MACS2"
+      }
+    },
+    {
+      "id": "peak_checks",
+      "label": "Peak checks",
+      "x": 544.0,
+      "y": 306.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "peaks",
+      "lines": [
+        "samples"
+      ],
+      "steps": [
+        "PEAK_QC:CALCULATE_PEAK_REPROD",
+        "PEAK_QC:PEAK_FRIP",
+        "PEAK_QC:PRIMARY_PEAK_COUNTS"
+      ],
+      "name": {
+        "x": 544.0,
+        "y": 317.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "Peak checks"
+      }
+    },
+    {
+      "id": "fraglen",
+      "label": "Fragment lengths",
+      "x": 484.0,
+      "y": 306.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "peaks",
+      "lines": [
+        "samples"
+      ],
+      "steps": [
+        "SAMTOOLS_CUSTOMVIEW"
+      ],
+      "name": {
+        "x": 484.0,
+        "y": 292.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "Fragment lengths"
+      }
+    },
+    {
+      "id": "consensus",
+      "label": "Merged peaks",
+      "x": 424.0,
+      "y": 306.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "peaks",
+      "lines": [
+        "samples"
+      ],
+      "steps": [
+        "CONSENSUS_PEAKS:BEDTOOLS_MERGE",
+        "CONSENSUS_PEAKS_ALL:BEDTOOLS_MERGE"
+      ],
+      "name": {
+        "x": 424.0,
+        "y": 317.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "Merged peaks"
+      }
+    },
+    {
+      "id": "heatmaps",
+      "label": "Heat maps",
+      "x": 268.0,
+      "y": 306.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "report",
+      "lines": [
+        "samples"
+      ],
+      "steps": [
+        "DEEPTOOLS_COMPUTEMATRIX_GENE",
+        "DEEPTOOLS_COMPUTEMATRIX_PEAKS",
+        "DEEPTOOLS_PLOTHEATMAP_GENE",
+        "DEEPTOOLS_PLOTHEATMAP_PEAKS"
+      ],
+      "name": {
+        "x": 268.0,
+        "y": 317.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "Heat maps"
+      }
+    },
+    {
+      "id": "igv",
+      "label": "IGV session",
+      "x": 208.0,
+      "y": 306.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "report",
+      "lines": [
+        "samples"
+      ],
+      "steps": [
+        "IGV_SESSION"
+      ],
+      "name": {
+        "x": 208.0,
+        "y": 292.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "IGV session"
+      }
+    },
+    {
+      "id": "multiqc",
+      "label": "MultiQC",
+      "x": 148.0,
+      "y": 306.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "report",
+      "lines": [
+        "samples"
+      ],
+      "steps": [
+        "MULTIQC"
+      ],
+      "name": {
+        "x": 148.0,
+        "y": 317.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "MultiQC"
+      }
+    },
+    {
+      "id": "report_final",
+      "label": "report_final",
+      "x": 88.0,
+      "y": 306.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "report",
+      "lines": [
+        "samples"
+      ],
+      "file": "HTML"
+    }
+  ],
+  "stretches": [
+    {
+      "line": "controls",
+      "start": "fastq_in",
+      "end": "cat_fastq",
+      "d": "M80.0,124.0 L140.0,124.0"
+    },
+    {
+      "line": "controls",
+      "start": "cat_fastq",
+      "end": "fastqc",
+      "d": "M140.0,124.0 L200.0,124.0"
+    },
+    {
+      "line": "controls",
+      "start": "fastqc",
+      "end": "trimgalore",
+      "d": "M200.0,124.0 L260.0,124.0"
+    },
+    {
+      "line": "controls",
+      "start": "trimgalore",
+      "end": "bowtie2",
+      "d": "M260.0,124.0 L318.0,124.0 M318.0,124.0 L494.0,124.0 M494.0,124.0 L544.0,124.0"
+    },
+    {
+      "line": "controls",
+      "start": "bowtie2",
+      "end": "spikein",
+      "d": "M544.0,124.0 L604.0,124.0"
+    },
+    {
+      "line": "controls",
+      "start": "spikein",
+      "end": "filtering",
+      "d": "M604.0,124.0 L664.0,124.0"
+    },
+    {
+      "line": "controls",
+      "start": "filtering",
+      "end": "preseq",
+      "d": "M664.0,124.0 L714.0,124.0 M714.0,124.0 L769.0,124.0 M769.0,124.0 L819.0,124.0"
+    },
+    {
+      "line": "controls",
+      "start": "preseq",
+      "end": "picard",
+      "d": "M819.0,124.0 L879.0,124.0"
+    },
+    {
+      "line": "controls",
+      "start": "picard",
+      "end": "dedup",
+      "d": "M879.0,124.0 L939.0,124.0"
+    },
+    {
+      "line": "controls",
+      "start": "dedup",
+      "end": "bigwig",
+      "d": "M939.0,124.0 L951.0,124.0 Q961.0,124.0,961.0,134.0 L961.0,170.0 M961.0,170.0 L961.0,200.0 L961.0,200.0 L961.0,252.0 M961.0,252.0 L961.0,292.0 Q961.0,302.0,951.0,302.0 L931.0,302.0"
+    },
+    {
+      "line": "controls",
+      "start": "bigwig",
+      "end": "deeptools",
+      "d": "M931.0,302.0 L871.0,302.0"
+    },
+    {
+      "line": "controls",
+      "start": "deeptools",
+      "end": "correlation",
+      "d": "M871.0,302.0 L811.0,302.0"
+    },
+    {
+      "line": "controls",
+      "start": "correlation",
+      "end": "seacr",
+      "d": "M811.0,302.0 L757.5,302.0 M757.5,302.0 L714.0,302.0 M714.0,302.0 L664.0,302.0"
+    },
+    {
+      "line": "controls",
+      "start": "seacr",
+      "end": "macs2",
+      "d": "M664.0,302.0 L604.0,302.0"
+    },
+    {
+      "line": "samples",
+      "start": "fastq_in",
+      "end": "cat_fastq",
+      "d": "M80.0,120.0 L140.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "cat_fastq",
+      "end": "fastqc",
+      "d": "M140.0,120.0 L200.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "fastqc",
+      "end": "trimgalore",
+      "d": "M200.0,120.0 L260.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "trimgalore",
+      "end": "bowtie2",
+      "d": "M260.0,120.0 L318.0,120.0 M318.0,120.0 L494.0,120.0 M494.0,120.0 L544.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "bowtie2",
+      "end": "spikein",
+      "d": "M544.0,120.0 L604.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "spikein",
+      "end": "filtering",
+      "d": "M604.0,120.0 L664.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "filtering",
+      "end": "preseq",
+      "d": "M664.0,120.0 L714.0,120.0 M714.0,120.0 L769.0,120.0 M769.0,120.0 L819.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "preseq",
+      "end": "picard",
+      "d": "M819.0,120.0 L879.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "picard",
+      "end": "dedup",
+      "d": "M879.0,120.0 L939.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "dedup",
+      "end": "bigwig",
+      "d": "M939.0,120.0 L951.0,120.0 Q965.0,120.0,965.0,134.0 L965.0,170.0 M965.0,170.0 L965.0,196.0 L965.0,196.0 L965.0,252.0 M965.0,252.0 L965.0,292.0 Q965.0,306.0,951.0,306.0 L931.0,306.0"
+    },
+    {
+      "line": "samples",
+      "start": "bigwig",
+      "end": "deeptools",
+      "d": "M931.0,306.0 L871.0,306.0"
+    },
+    {
+      "line": "samples",
+      "start": "deeptools",
+      "end": "correlation",
+      "d": "M871.0,306.0 L811.0,306.0"
+    },
+    {
+      "line": "samples",
+      "start": "correlation",
+      "end": "seacr",
+      "d": "M811.0,306.0 L757.5,306.0 M757.5,306.0 L714.0,306.0 M714.0,306.0 L664.0,306.0"
+    },
+    {
+      "line": "samples",
+      "start": "seacr",
+      "end": "macs2",
+      "d": "M664.0,306.0 L604.0,306.0"
+    },
+    {
+      "line": "samples",
+      "start": "macs2",
+      "end": "peak_checks",
+      "d": "M604.0,306.0 L544.0,306.0"
+    },
+    {
+      "line": "samples",
+      "start": "peak_checks",
+      "end": "fraglen",
+      "d": "M544.0,306.0 L484.0,306.0"
+    },
+    {
+      "line": "samples",
+      "start": "fraglen",
+      "end": "consensus",
+      "d": "M484.0,306.0 L424.0,306.0"
+    },
+    {
+      "line": "samples",
+      "start": "consensus",
+      "end": "heatmaps",
+      "d": "M424.0,306.0 L366.0,306.0 M366.0,306.0 L318.0,306.0 M318.0,306.0 L268.0,306.0"
+    },
+    {
+      "line": "samples",
+      "start": "heatmaps",
+      "end": "igv",
+      "d": "M268.0,306.0 L208.0,306.0"
+    },
+    {
+      "line": "samples",
+      "start": "igv",
+      "end": "multiqc",
+      "d": "M208.0,306.0 L148.0,306.0"
+    },
+    {
+      "line": "samples",
+      "start": "multiqc",
+      "end": "report_final",
+      "d": "M148.0,306.0 L88.0,306.0"
+    }
+  ]
+}

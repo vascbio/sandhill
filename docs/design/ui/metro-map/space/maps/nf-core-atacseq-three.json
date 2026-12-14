@@ -1,0 +1,939 @@
+{
+  "format": 1,
+  "pipeline": "nf-core/atacseq",
+  "release": "2.2.0dev",
+  "commit": "73155d2b59d37f521e3f00228d559031d2e7847f",
+  "sources": [
+    {
+      "path": "nf-core-atacseq-three.svg",
+      "sha256": "c25fd541b817b438f03b62677114ec12980b1444bfa435e441a6c0c6bffd7f2e"
+    },
+    {
+      "path": "nf-core-atacseq-three.mmd",
+      "sha256": "ee8dbe6ba97b523bd32c4a2d96f173f89a90aa92d5bf6175d92f44320c60be58"
+    }
+  ],
+  "laid_out_by": "nf-metro 2.1.0",
+  "converted_by": "tools/metro-map/convert.py",
+  "size": [
+    1116,
+    711
+  ],
+  "scope": "NFCORE_ATACSEQ:ATACSEQ",
+  "rule": "A step belongs to a station when its full name ends with \":\" and one of the station's steps, and the scope followed by \":\" stands at its start or after a colon before that; letters' case doesn't count.",
+  "lines": [
+    {
+      "id": "samples",
+      "label": "Each sample, aligned with BWA (default)",
+      "colour": "#2db572"
+    },
+    {
+      "id": "groups",
+      "label": "Each group, its replicates merged",
+      "colour": "#0570b0"
+    },
+    {
+      "id": "alt_bowtie2",
+      "label": "Aligner: Bowtie2",
+      "colour": "#ff8c00"
+    },
+    {
+      "id": "alt_chromap",
+      "label": "Aligner: Chromap",
+      "colour": "#f5c542"
+    },
+    {
+      "id": "alt_star",
+      "label": "Aligner: STAR",
+      "colour": "#e63946"
+    }
+  ],
+  "sections": [
+    {
+      "id": "preprocessing",
+      "label": "Pre-processing",
+      "x": 22.0,
+      "y": 70.0,
+      "w": 236.0,
+      "h": 100.0,
+      "name": {
+        "x": 49.0,
+        "y": 55.0,
+        "size": 17.0,
+        "text": "Pre-processing"
+      },
+      "number": {
+        "x": 33.0,
+        "y": 55.0,
+        "n": 1
+      }
+    },
+    {
+      "id": "alignment",
+      "label": "Alignment and filtering",
+      "x": 314.0,
+      "y": 70.0,
+      "w": 438.0,
+      "h": 241.0,
+      "name": {
+        "x": 341.0,
+        "y": 55.0,
+        "size": 17.0,
+        "text": "Alignment and filtering"
+      },
+      "number": {
+        "x": 325.0,
+        "y": 55.0,
+        "n": 2
+      }
+    },
+    {
+      "id": "alignment_qc",
+      "label": "Alignment quality",
+      "x": 804.0,
+      "y": 70.0,
+      "w": 232.0,
+      "h": 147.0,
+      "name": {
+        "x": 831.0,
+        "y": 55.0,
+        "size": 17.0,
+        "text": "Alignment quality"
+      },
+      "number": {
+        "x": 815.0,
+        "y": 55.0,
+        "n": 3
+      }
+    },
+    {
+      "id": "tracks",
+      "label": "Tracks",
+      "x": 863.5,
+      "y": 413.0,
+      "w": 172.5,
+      "h": 100.0,
+      "name": {
+        "x": 890.5,
+        "y": 398.0,
+        "size": 17.0,
+        "text": "Tracks"
+      },
+      "number": {
+        "x": 874.5,
+        "y": 398.0,
+        "n": 4
+      }
+    },
+    {
+      "id": "peaks",
+      "label": "Peaks, shared regions and counts",
+      "x": 352.0,
+      "y": 393.0,
+      "w": 400.0,
+      "h": 120.0,
+      "name": {
+        "x": 379.0,
+        "y": 378.0,
+        "size": 17.0,
+        "text": "Peaks, shared regions and counts"
+      },
+      "number": {
+        "x": 363.0,
+        "y": 378.0,
+        "n": 5
+      }
+    },
+    {
+      "id": "report",
+      "label": "Report",
+      "x": 26.5,
+      "y": 413.0,
+      "w": 231.5,
+      "h": 100.0,
+      "name": {
+        "x": 53.5,
+        "y": 398.0,
+        "size": 17.0,
+        "text": "Report"
+      },
+      "number": {
+        "x": 37.5,
+        "y": 398.0,
+        "n": 6
+      }
+    }
+  ],
+  "stations": [
+    {
+      "id": "fastq_in",
+      "label": "fastq_in",
+      "x": 80.0,
+      "y": 126.0,
+      "w": 12.0,
+      "h": 24.0,
+      "section": "preprocessing",
+      "lines": [
+        "alt_bowtie2",
+        "alt_chromap",
+        "alt_star",
+        "samples"
+      ],
+      "file": "FASTQ"
+    },
+    {
+      "id": "fastqc",
+      "label": "FastQC",
+      "x": 140.0,
+      "y": 126.0,
+      "w": 12.0,
+      "h": 24.0,
+      "section": "preprocessing",
+      "lines": [
+        "alt_bowtie2",
+        "alt_chromap",
+        "alt_star",
+        "samples"
+      ],
+      "steps": [
+        "FASTQ_FASTQC_UMITOOLS_TRIMGALORE:FASTQC"
+      ],
+      "name": {
+        "x": 140.0,
+        "y": 106.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "FastQC"
+      }
+    },
+    {
+      "id": "trimgalore",
+      "label": "Trim Galore!",
+      "x": 200.0,
+      "y": 126.0,
+      "w": 12.0,
+      "h": 24.0,
+      "section": "preprocessing",
+      "lines": [
+        "alt_bowtie2",
+        "alt_chromap",
+        "alt_star",
+        "samples"
+      ],
+      "steps": [
+        "FASTQ_FASTQC_UMITOOLS_TRIMGALORE:TRIMGALORE"
+      ],
+      "name": {
+        "x": 200.0,
+        "y": 143.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "Trim Galore!"
+      }
+    },
+    {
+      "id": "bwa",
+      "label": "BWA",
+      "x": 399.0,
+      "y": 120.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "alignment",
+      "lines": [
+        "samples"
+      ],
+      "steps": [
+        "FASTQ_ALIGN_BWA:BWA_MEM"
+      ],
+      "name": {
+        "x": 399.0,
+        "y": 106.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "BWA"
+      }
+    },
+    {
+      "id": "bowtie2",
+      "label": "Bowtie2",
+      "x": 399.0,
+      "y": 175.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "alignment",
+      "lines": [
+        "alt_bowtie2"
+      ],
+      "steps": [
+        "FASTQ_ALIGN_BOWTIE2:BOWTIE2_ALIGN"
+      ],
+      "name": {
+        "x": 399.0,
+        "y": 161.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "Bowtie2"
+      }
+    },
+    {
+      "id": "chromap",
+      "label": "Chromap",
+      "x": 399.0,
+      "y": 226.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "alignment",
+      "lines": [
+        "alt_chromap"
+      ],
+      "steps": [
+        "FASTQ_ALIGN_CHROMAP:CHROMAP_CHROMAP"
+      ],
+      "name": {
+        "x": 399.0,
+        "y": 212.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "Chromap"
+      }
+    },
+    {
+      "id": "star",
+      "label": "STAR",
+      "x": 399.0,
+      "y": 277.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "alignment",
+      "lines": [
+        "alt_star"
+      ],
+      "steps": [
+        "ALIGN_STAR:STAR_ALIGN"
+      ],
+      "name": {
+        "x": 399.0,
+        "y": 288.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "STAR"
+      }
+    },
+    {
+      "id": "picard",
+      "label": "Picard",
+      "x": 496.0,
+      "y": 196.5,
+      "w": 12.0,
+      "h": 24.0,
+      "section": "alignment",
+      "lines": [
+        "alt_bowtie2",
+        "alt_chromap",
+        "alt_star",
+        "samples"
+      ],
+      "steps": [
+        "MERGED_LIBRARY_MARKDUPLICATES_PICARD:PICARD_MARKDUPLICATES",
+        "PICARD_MERGESAMFILES_LIBRARY"
+      ],
+      "name": {
+        "x": 496.0,
+        "y": 213.5,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "Picard"
+      }
+    },
+    {
+      "id": "filtering",
+      "label": "Filtering",
+      "x": 556.0,
+      "y": 169.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "alignment",
+      "lines": [
+        "groups",
+        "samples"
+      ],
+      "steps": [
+        "MERGED_LIBRARY_FILTER_BAM:BAMTOOLS_FILTER",
+        "MERGED_LIBRARY_FILTER_BAM:BAM_REMOVE_ORPHANS"
+      ],
+      "name": {
+        "x": 556.0,
+        "y": 153.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "Filtering"
+      }
+    },
+    {
+      "id": "merge_groups",
+      "label": "Merge replicates",
+      "x": 676.0,
+      "y": 171.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "alignment",
+      "lines": [
+        "groups"
+      ],
+      "steps": [
+        "MERGED_REPLICATE_MARKDUPLICATES_PICARD:PICARD_MARKDUPLICATES",
+        "PICARD_MERGESAMFILES_REPLICATE"
+      ],
+      "name": {
+        "x": 676.0,
+        "y": 182.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "Merge replicates"
+      }
+    },
+    {
+      "id": "picard_metrics",
+      "label": "Picard metrics",
+      "x": 890.0,
+      "y": 120.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "alignment_qc",
+      "lines": [
+        "samples"
+      ],
+      "steps": [
+        "MERGED_LIBRARY_PICARD_COLLECTMULTIPLEMETRICS"
+      ],
+      "name": {
+        "x": 890.0,
+        "y": 131.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "Picard metrics"
+      }
+    },
+    {
+      "id": "preseq",
+      "label": "Preseq",
+      "x": 950.0,
+      "y": 120.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "alignment_qc",
+      "lines": [
+        "samples"
+      ],
+      "steps": [
+        "MERGED_LIBRARY_PRESEQ_LCEXTRAP"
+      ],
+      "name": {
+        "x": 950.0,
+        "y": 106.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "Preseq"
+      }
+    },
+    {
+      "id": "bigwig",
+      "label": "bigWig tracks",
+      "x": 973.5,
+      "y": 465.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "tracks",
+      "lines": [
+        "groups",
+        "samples"
+      ],
+      "steps": [
+        "MERGED_LIBRARY_BAM_TO_BIGWIG:UCSC_BEDGRAPHTOBIGWIG",
+        "MERGED_REPLICATE_BAM_TO_BIGWIG:UCSC_BEDGRAPHTOBIGWIG"
+      ],
+      "name": {
+        "x": 973.5,
+        "y": 478.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "bigWig tracks"
+      }
+    },
+    {
+      "id": "deeptools",
+      "label": "deepTools",
+      "x": 913.5,
+      "y": 465.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "tracks",
+      "lines": [
+        "groups",
+        "samples"
+      ],
+      "steps": [
+        "MERGED_LIBRARY_BIGWIG_PLOT_DEEPTOOLS:DEEPTOOLS_PLOTHEATMAP",
+        "MERGED_LIBRARY_BIGWIG_PLOT_DEEPTOOLS:DEEPTOOLS_PLOTPROFILE",
+        "MERGED_LIBRARY_DEEPTOOLS_PLOTFINGERPRINT"
+      ],
+      "name": {
+        "x": 913.5,
+        "y": 449.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "deepTools"
+      }
+    },
+    {
+      "id": "macs3",
+      "label": "MACS3",
+      "x": 702.0,
+      "y": 463.0,
+      "w": 12.0,
+      "h": 20.0,
+      "section": "peaks",
+      "lines": [
+        "groups",
+        "samples"
+      ],
+      "steps": [
+        "MERGED_LIBRARY_CALL_ANNOTATE_PEAKS:MACS3_CALLPEAK",
+        "MERGED_REPLICATE_CALL_ANNOTATE_PEAKS:MACS3_CALLPEAK"
+      ],
+      "name": {
+        "x": 702.0,
+        "y": 445.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "MACS3"
+      }
+    },
+    {
+      "id": "homer",
+      "label": "HOMER",
+      "x": 642.0,
+      "y": 463.0,
+      "w": 12.0,
+      "h": 20.0,
+      "section": "peaks",
+      "lines": [
+        "groups",
+        "samples"
+      ],
+      "steps": [
+        "MERGED_LIBRARY_CALL_ANNOTATE_PEAKS:HOMER_ANNOTATEPEAKS",
+        "MERGED_REPLICATE_CALL_ANNOTATE_PEAKS:HOMER_ANNOTATEPEAKS"
+      ],
+      "name": {
+        "x": 642.0,
+        "y": 478.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "HOMER"
+      }
+    },
+    {
+      "id": "ataqv",
+      "label": "ataqv",
+      "x": 582.0,
+      "y": 443.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "peaks",
+      "lines": [
+        "samples"
+      ],
+      "steps": [
+        "MERGED_LIBRARY_ATAQV_ATAQV"
+      ],
+      "name": {
+        "x": 582.0,
+        "y": 429.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "ataqv"
+      }
+    },
+    {
+      "id": "consensus",
+      "label": "Shared regions",
+      "x": 522.0,
+      "y": 461.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "peaks",
+      "lines": [
+        "groups",
+        "samples"
+      ],
+      "steps": [
+        "MERGED_LIBRARY_CONSENSUS_PEAKS:MACS3_CONSENSUS",
+        "MERGED_REPLICATE_CONSENSUS_PEAKS:MACS3_CONSENSUS"
+      ],
+      "name": {
+        "x": 522.0,
+        "y": 474.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "Shared regions"
+      }
+    },
+    {
+      "id": "featurecounts",
+      "label": "featureCounts",
+      "x": 462.0,
+      "y": 461.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "peaks",
+      "lines": [
+        "groups",
+        "samples"
+      ],
+      "steps": [
+        "MERGED_LIBRARY_CONSENSUS_PEAKS:SUBREAD_FEATURECOUNTS",
+        "MERGED_REPLICATE_CONSENSUS_PEAKS:SUBREAD_FEATURECOUNTS"
+      ],
+      "name": {
+        "x": 462.0,
+        "y": 445.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "featureCounts"
+      }
+    },
+    {
+      "id": "deseq2",
+      "label": "DESeq2",
+      "x": 402.0,
+      "y": 461.0,
+      "w": 12.0,
+      "h": 16.0,
+      "section": "peaks",
+      "lines": [
+        "groups",
+        "samples"
+      ],
+      "steps": [
+        "MERGED_LIBRARY_CONSENSUS_PEAKS:DESEQ2_QC",
+        "MERGED_REPLICATE_CONSENSUS_PEAKS:DESEQ2_QC"
+      ],
+      "name": {
+        "x": 402.0,
+        "y": 474.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "DESeq2"
+      }
+    },
+    {
+      "id": "igv",
+      "label": "IGV session",
+      "x": 204.5,
+      "y": 463.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "report",
+      "lines": [
+        "samples"
+      ],
+      "steps": [
+        "IGV"
+      ],
+      "name": {
+        "x": 204.5,
+        "y": 474.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "hanging",
+        "text": "IGV session"
+      }
+    },
+    {
+      "id": "multiqc",
+      "label": "MultiQC",
+      "x": 144.5,
+      "y": 463.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "report",
+      "lines": [
+        "samples"
+      ],
+      "steps": [
+        "MULTIQC"
+      ],
+      "name": {
+        "x": 144.5,
+        "y": 449.0,
+        "size": 14.0,
+        "anchor": "middle",
+        "baseline": "auto",
+        "text": "MultiQC"
+      }
+    },
+    {
+      "id": "report_final",
+      "label": "report_final",
+      "x": 84.5,
+      "y": 463.0,
+      "w": 12.0,
+      "h": 12.0,
+      "section": "report",
+      "lines": [
+        "samples"
+      ],
+      "file": "HTML"
+    }
+  ],
+  "stretches": [
+    {
+      "line": "alt_bowtie2",
+      "start": "fastq_in",
+      "end": "fastqc",
+      "d": "M80.0,124.0 L140.0,124.0"
+    },
+    {
+      "line": "alt_bowtie2",
+      "start": "fastqc",
+      "end": "trimgalore",
+      "d": "M140.0,124.0 L200.0,124.0"
+    },
+    {
+      "line": "alt_bowtie2",
+      "start": "trimgalore",
+      "end": "bowtie2",
+      "d": "M200.0,124.0 L258.0,124.0 M258.0,124.0 L314.0,124.0 M314.0,124.0 L321.1922048883236,124.0 Q331.1922048883236,124.0,336.26240615395756,132.61934215157768 L356.12200362268965,166.38065784842232 Q361.1922048883236,175.0,371.1922048883236,175.0 L399.0,175.0"
+    },
+    {
+      "line": "alt_bowtie2",
+      "start": "bowtie2",
+      "end": "picard",
+      "d": "M399.0,175.0 L427.6775161210005,175.0 Q437.6775161210005,175.0,446.0619522840069,180.44988350595415 L459.2930799579941,189.05011649404585 Q467.6775161210005,194.5,477.6775161210005,194.5 L496.0,194.5"
+    },
+    {
+      "line": "alt_chromap",
+      "start": "fastq_in",
+      "end": "fastqc",
+      "d": "M80.0,128.0 L140.0,128.0"
+    },
+    {
+      "line": "alt_chromap",
+      "start": "fastqc",
+      "end": "trimgalore",
+      "d": "M140.0,128.0 L200.0,128.0"
+    },
+    {
+      "line": "alt_chromap",
+      "start": "trimgalore",
+      "end": "chromap",
+      "d": "M200.0,128.0 L258.0,128.0 M258.0,128.0 L314.0,128.0 M314.0,128.0 L319.0,128.0 Q329.0,128.0,331.9271427209411,137.56199955507432 L356.0728572790589,216.43800044492568 Q359.0,226.0,369.0,226.0 L399.0,226.0"
+    },
+    {
+      "line": "alt_chromap",
+      "start": "chromap",
+      "end": "picard",
+      "d": "M399.0,226.0 L428.30992357237596,226.0 Q438.30992357237596,226.0,445.6814649743834,219.24275371482653 L460.9383821703685,205.25724628517347 Q468.30992357237596,198.5,478.30992357237596,198.5 L496.0,198.5"
+    },
+    {
+      "line": "alt_star",
+      "start": "fastq_in",
+      "end": "fastqc",
+      "d": "M80.0,132.0 L140.0,132.0"
+    },
+    {
+      "line": "alt_star",
+      "start": "fastqc",
+      "end": "trimgalore",
+      "d": "M140.0,132.0 L200.0,132.0"
+    },
+    {
+      "line": "alt_star",
+      "start": "trimgalore",
+      "end": "star",
+      "d": "M200.0,132.0 L258.0,132.0 M258.0,132.0 L314.0,132.0 M314.0,132.0 L316.8077951116764,132.0 Q326.8077951116764,132.0,328.83385115203595,141.79260419507102 L354.78173907131685,267.207395804929 Q356.8077951116764,277.0,366.8077951116764,277.0 L399.0,277.0"
+    },
+    {
+      "line": "alt_star",
+      "start": "star",
+      "end": "picard",
+      "d": "M399.0,277.0 L429.69007642762404,277.0 Q439.69007642762404,277.0,443.42544087572975,267.7238449538708 L465.9547119795183,211.7761550461292 Q469.69007642762404,202.5,479.69007642762404,202.5 L496.0,202.5"
+    },
+    {
+      "line": "groups",
+      "start": "filtering",
+      "end": "merge_groups",
+      "d": "M556.0,171.0 L676.0,171.0"
+    },
+    {
+      "line": "groups",
+      "start": "merge_groups",
+      "end": "bigwig",
+      "d": "M676.0,171.0 L697.0,171.0 Q707.0,171.0,712.3803545292186,162.57077790422412 L731.6196454707814,132.42922209577588 Q737.0,124.0,747.0,124.0 L752.0,124.0 M752.0,124.0 L804.0,124.0 M804.0,124.0 L809.0,124.0 Q819.0,124.0,824.3803545292186,132.42922209577588 L843.6196454707814,162.57077790422412 Q849.0,171.0,859.0,171.0 L890.0,171.0 M890.0,171.0 L950.0,171.0 M950.0,171.0 L981.0,171.0 Q991.0,171.0,998.8722805352899,164.83338024735625 L1013.1277194647101,153.66661975264375 Q1021.0,147.5,1031.0,147.5 L1036.0,147.5 M1036.0,147.5 L1042.0,147.5 Q1052.0,147.5,1052.0,157.5 L1052.0,453.0 Q1052.0,463.0,1042.0,463.0 L1036.0,463.0 M1036.0,463.0 L973.5,463.0"
+    },
+    {
+      "line": "groups",
+      "start": "bigwig",
+      "end": "deeptools",
+      "d": "M973.5,463.0 L913.5,463.0"
+    },
+    {
+      "line": "groups",
+      "start": "deeptools",
+      "end": "macs3",
+      "d": "M913.5,463.0 L863.5,463.0 M863.5,463.0 L856.3284271247462,463.0 Q853.5,463.0,851.5,461.0 L851.5,461.0 Q849.5,459.0,846.6715728752538,459.0 L752.0,459.0 M752.0,459.0 L702.0,459.0"
+    },
+    {
+      "line": "groups",
+      "start": "macs3",
+      "end": "homer",
+      "d": "M702.0,459.0 L642.0,459.0"
+    },
+    {
+      "line": "groups",
+      "start": "homer",
+      "end": "consensus",
+      "d": "M642.0,459.0 L522.0,459.0"
+    },
+    {
+      "line": "groups",
+      "start": "consensus",
+      "end": "featurecounts",
+      "d": "M522.0,459.0 L462.0,459.0"
+    },
+    {
+      "line": "groups",
+      "start": "featurecounts",
+      "end": "deseq2",
+      "d": "M462.0,459.0 L402.0,459.0"
+    },
+    {
+      "line": "samples",
+      "start": "fastq_in",
+      "end": "fastqc",
+      "d": "M80.0,120.0 L140.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "fastqc",
+      "end": "trimgalore",
+      "d": "M140.0,120.0 L200.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "trimgalore",
+      "end": "bwa",
+      "d": "M200.0,120.0 L258.0,120.0 M258.0,120.0 L314.0,120.0 M314.0,120.0 L399.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "bwa",
+      "end": "picard",
+      "d": "M399.0,120.0 L430.3224838789995,120.0 Q440.3224838789995,120.0,444.2380355199722,129.20154635628577 L466.4069322380268,181.29845364371423 Q470.3224838789995,190.5,480.3224838789995,190.5 L496.0,190.5"
+    },
+    {
+      "line": "samples",
+      "start": "picard",
+      "end": "filtering",
+      "d": "M496.0,190.5 L501.0,190.5 Q511.0,190.5,518.8722805352899,184.33338024735625 L533.1277194647101,173.16661975264375 Q541.0,167.0,551.0,167.0 L556.0,167.0"
+    },
+    {
+      "line": "samples",
+      "start": "filtering",
+      "end": "picard_metrics",
+      "d": "M556.0,167.0 L616.0,167.0 Q626.0,167.0,631.3803545292186,158.57077790422412 L650.6196454707814,128.42922209577588 Q656.0,120.0,666.0,120.0 L704.0,120.0 M704.0,120.0 L752.0,120.0 M752.0,120.0 L804.0,120.0 M804.0,120.0 L890.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "picard_metrics",
+      "end": "preseq",
+      "d": "M890.0,120.0 L950.0,120.0"
+    },
+    {
+      "line": "samples",
+      "start": "preseq",
+      "end": "bigwig",
+      "d": "M950.0,120.0 L981.0,120.0 Q991.0,120.0,998.8722805352899,126.16661975264374 L1013.1277194647101,137.33338024735625 Q1021.0,143.5,1031.0,143.5 L1036.0,143.5 M1036.0,143.5 L1042.0,143.5 Q1056.0,143.5,1056.0,157.5 L1056.0,453.0 Q1056.0,467.0,1042.0,467.0 L1036.0,467.0 M1036.0,467.0 L973.5,467.0"
+    },
+    {
+      "line": "samples",
+      "start": "bigwig",
+      "end": "deeptools",
+      "d": "M973.5,467.0 L913.5,467.0"
+    },
+    {
+      "line": "samples",
+      "start": "deeptools",
+      "end": "macs3",
+      "d": "M913.5,467.0 L863.5,467.0 M863.5,467.0 L752.0,467.0 M752.0,467.0 L702.0,467.0"
+    },
+    {
+      "line": "samples",
+      "start": "macs3",
+      "end": "homer",
+      "d": "M702.0,467.0 L642.0,467.0"
+    },
+    {
+      "line": "samples",
+      "start": "homer",
+      "end": "ataqv",
+      "d": "M642.0,467.0 L642.0,467.0 Q632.0,467.0,624.1913119055697,460.7530495244558 L609.8086880944303,449.2469504755442 Q602.0,443.0,592.0,443.0 L582.0,443.0"
+    },
+    {
+      "line": "samples",
+      "start": "ataqv",
+      "end": "consensus",
+      "d": "M582.0,443.0 L572.0,443.0 Q562.0,443.0,553.6794970566216,448.5470019622523 L540.3205029433784,457.4529980377477 Q532.0,463.0,522.0,463.0 L522.0,463.0"
+    },
+    {
+      "line": "samples",
+      "start": "consensus",
+      "end": "featurecounts",
+      "d": "M522.0,463.0 L462.0,463.0"
+    },
+    {
+      "line": "samples",
+      "start": "featurecounts",
+      "end": "deseq2",
+      "d": "M462.0,463.0 L402.0,463.0"
+    },
+    {
+      "line": "samples",
+      "start": "deseq2",
+      "end": "igv",
+      "d": "M402.0,463.0 L352.0,463.0 M352.0,463.0 L258.0,463.0 M258.0,463.0 L204.5,463.0"
+    },
+    {
+      "line": "samples",
+      "start": "igv",
+      "end": "multiqc",
+      "d": "M204.5,463.0 L144.5,463.0"
+    },
+    {
+      "line": "samples",
+      "start": "multiqc",
+      "end": "report_final",
+      "d": "M144.5,463.0 L84.5,463.0"
+    }
+  ]
+}

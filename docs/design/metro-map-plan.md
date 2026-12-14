@@ -2325,3 +2325,165 @@ fragments deeper sequencing would find. It can fail on a small library;
 nf-core carries on without it.", with the failed sample's row and its Log
 below. Nothing else changed. The other choice, a mark of its own for the
 failures nf-core ignores, was not taken.
+
+## The empty space, 2026-12-13 (drawn and asked, not built)
+
+Juanjose, on the CUT&Tag tab's picture from phase 5: "地铁图有大量空白，能否优化"
+(the metro map has a lot of empty space; can it be improved?). This step
+measures where the space comes from on every map, in the run page and in
+the Pipeline map tab at 1,512 and 2,560 points, and draws four ways of
+giving it back. Nothing is built until he answers Q1308–Q1312.
+
+### How it was measured
+
+Today's app (local main of 2026-12-13, with the still ring of
+`static-running-mark-plan.md`) was pictured on a temporary home at both
+widths, Files shown and the right column shut, with each map's run: the
+check aid's made-up Bulk RNA-seq run, its quick count, and the saved states
+of the real ATAC-seq, ChIP-seq and CUT&Tag runs of phases 3 to 5. The
+rooms were read off those pictures: the page's column is 954 points wide at
+1,512 and 1,792 at 2,560; the tab's map area is 1,210 points wide at 1,512
+and 2,048 at 2,560, 460 to 526 and 840 to 921 points tall (the rows under it
+take the rest). The rest is worked out from the map files and the app's own
+rules (`metro.rs` `fit` and `crop`, `pipeline_map.rs` `frame_in`), drawn by
+`docs/design/ui/metro-map/space/build.py`, whose drawing of today's tab
+matches the app's picture. One measure for every map and option: the share
+of the room that stations and names cover, and the gaps in points.
+
+### Today
+
+| | Page 1,512 | Page 2,560 | Tab 1,512 | Tab 2,560 |
+|---|---|---|---|---|
+| Bulk RNA-seq | 954 wide, 0.48 pt per unit | 1,100 wide, 692 empty to its right | 0.61, 62 free down | 1.04, 163 free down |
+| Bulk ATAC-seq | 954, 0.74 | 1,100, 692 empty | 0.94, 71 down | 1.60, 147 down |
+| ChIP-seq | 954, 0.87 | 1,090, 702 empty | 1.00, 140 free across | 1.86, 51 across |
+| CUT&RUN, CUT&Tag | 954, 0.76 | 1,100, 692 empty | 0.97, 188 down | 1.64, 365 down |
+| The quick count | 640, 314 empty | 640, 1,152 empty | (no tab) | (no tab) |
+
+Stations and names cover 5 to 10% of the map's box on the page, and 2 to 6%
+of the tab's area (1.7% for CUT&Tag at 2,560). Inside the maps, the section
+boxes cover 40 to 49% of the drawn part and the stations and names 42 to
+57% of the boxes.
+
+### Where the space comes from
+
+- **nf-metro's boxes.** Each box is its stations and names plus 50 units
+  of padding on every side (`SECTION_X_PADDING`, `SECTION_Y_PADDING`, fixed
+  in nf-metro 2.1.0, not settings): margins of 10 to 75 units round the
+  names, 205 in CUT&Tag's peaks box where its line turns down.
+- **nf-metro's gaps.** 50 units between boxes, 82 between rows; 110 in
+  CUT&Tag, where a column is as wide as its widest box (Report, under
+  Alignment); 158 and 176 under ChIP-seq's and ATAC-seq's Alignment quality,
+  as the row is as tall as its tallest box (Alignment, with its four
+  aligners).
+- **Sandhill's grids.** The three maps of Sandhill's own put four boxes in
+  the first row and two in the second, under the right two (nf-core's
+  pictures' order), so the second row's left half is empty.
+- **Sandhill's fit.** The page draws a map at most 1,100 points wide and one
+  point per unit, so at 2,560 points 39% of the column is empty (64% for the
+  quick count, always 640 points). The crop keeps 32 units above the boxes
+  for a 12-point title (19 to 40 points).
+- **The tab's layout.** The map is fitted whole and set in the middle of its
+  area; a wide map (CUT&Tag is 3.84 times as wide as tall) leaves the rest
+  above and below it, 217 and 196 points at 2,560. The legend sits in the
+  area's bottom-left corner, under that space.
+
+### What was tried
+
+nf-metro 2.1.0 was run from its container in a fresh folder on the lab
+server (deleted afterwards, 981 MB), on copies of the four sources;
+today's layout comes out the same, point for point. Sizes are in the map's
+units, against today's:
+- **A. nf-metro's gaps set to 16** (`--section-x-gap 16 --section-y-gap 16`):
+  nf-metro widens them again to 44–60 across and 82 between rows to fit its
+  lines' curves. CUT&Tag 97% of today's area, ATAC-seq 99%, ChIP-seq 100%;
+  Bulk RNA-seq 90% (654 to 586 units tall). Not worth it.
+- **B. Three boxes in each row**, laid out by nf-metro (the third box turns
+  down, Tracks heads the second row right to left, then the peaks and the
+  report): CUT&Tag 82%, ChIP-seq 94%, ATAC-seq 81%. The second row's empty
+  half goes. ATAC-seq's first try broke nf-metro's routing; entering Tracks
+  from the right works. The route keeps nf-core's order.
+- **C. Packed by Sandhill**: each box drawn round its stations, names and
+  bends with 14 units of margin, boxes 24 units apart and rows 30, the lines
+  between boxes drawn again with rounded corners, made from nf-metro's
+  layout the way the converter would: CUT&Tag 53%, ChIP-seq 63%, ATAC-seq
+  69%; with B, 45%, 57% and 59%. Every name still fits at 1,512 points.
+- **D. Fit and layout**: on the page, the map fills the column, at most 2
+  points per unit and 560 points tall, its names and titles growing from 12
+  to 16 points with it, 22 points above the boxes for the titles; the quick
+  count's line across the column; in the tab, the map across the top at
+  most 2 points per unit, its legend's line under it and the rows under
+  that. With B and C, at 2,560 points the page's empty right goes from 692
+  points to 0 for CUT&Tag, 350 for ATAC-seq, 358 for ChIP-seq and 96 for
+  Bulk RNA-seq (the 560-point height stops them); in the tab the blank above
+  the map goes from 217 points to 12, and what is left (about 437 points for
+  CUT&Tag) is at the bottom, under the rows. A tab with the rows beside the
+  map was drawn too: it leaves 634 to 886 points blank under both.
+
+### What each costs
+
+- **B**: three grid changes in Sandhill's `.mmd` files, nf-metro on the
+  server once, the converter, the pictures. A few hours.
+- **C**: a packing step after the converter (about 250 lines of Python, run
+  by the developer when a pin moves, never by Sandhill), with checks that
+  every line still starts and ends at its stations and that no box covers
+  another; the three map files again; the app's tests that name places on
+  the map (the tab's fit, the lift, the stations' hit areas). Half a day.
+  The daemon's tables don't change: they name stations, not places.
+- **D**: the app only. `metro.rs`: the page's fit, the names' size with the
+  scale, the margins in points, the quick count's line from the column's
+  width. `pipeline_map.rs`: the map at the top fitted to the width, its
+  legend line with each state's meaning on hover, the rows under it; the
+  lift is no longer needed. Tests at both widths and the pictures. A day.
+- **Bulk RNA-seq laid out again** (Q1309 B): nf-core's own source through
+  nf-metro with gaps of 16, 10% smaller. Small, but the map is then no
+  longer nf-core's own drawing (Q1091), and its NOTICE says so.
+
+### Recommendation
+
+B and C for the three maps of Sandhill's own, D everywhere, and Bulk
+RNA-seq kept as nf-core drew it (only D's fit and margins). The map
+shrinks to about half its area, every name stays, the page's column and the
+tab's width are used, and the blank that is left is at the end, under the
+rows. About a day and a half.
+
+### Questions for Juanjose
+
+- **Q1308. Sandhill's three maps (ATAC-seq, ChIP-seq, CUT&RUN).** A: packed
+  by Sandhill with three boxes in each row (recommended). B: packed, four
+  and two as now. C: three in each row by nf-metro only. D: as they are.
+- **Q1309. Bulk RNA-seq's map.** A: as nf-core drew it; only the fit and
+  margins change (recommended). B: laid out again by nf-metro with gaps of
+  16 (10% smaller, no longer nf-core's own drawing). C: packed by Sandhill
+  too (not drawn: its lines between boxes pass round other boxes, so the
+  packing step would need to route them; about half a day more).
+- **Q1310. The Pipeline map tab.** A: the map across the top, its names 12
+  to 16 points, its legend's line under it (each state's meaning on hover),
+  the rows under that (recommended). B: the map at the top, the legend and
+  the rows beside it at wide windows. C: as now.
+- **Q1311. The run page at a wide window.** A: the map fills the column, at
+  most 2 points per unit and 560 points tall, its names growing to 16
+  points (recommended). B: at most 1,100 points wide, as now (only the
+  margins change).
+- **Q1312. The quick count's small map.** A: its line across the column, at
+  most 1,100 points (recommended). B: 640 points, as now.
+
+### Also seen, not changed
+
+- **The tab's bar runs past the window at 1,512 points** with CUT&Tag's
+  long line: "+" is cut and Fit is off the edge.
+- On the page at 1,512 points Bulk RNA-seq's map is drawn at 0.48 points per
+  unit, and names that would cover others are left out (tximport, Qualimap
+  and DESeq2 PCA in the check aid's run); none of the options changes that
+  map's layout.
+
+### Drawings
+
+In [`ui/metro-map/space/`](ui/metro-map/space/), light and dark, at their
+real size, made by its `build.py` (with `--measure`, the numbers above):
+`today-tab-2560` and `today-tab-1512` (today, drawn), `a-gaps`, `b-three`,
+`c-packed`, `d-page-2560`, `d-quick`, `d-tab-2560`, `d-tab-2560-side`,
+`d-tab-2560-alone` (D with today's map), `d-tab-1512`, `rna-page` and
+`all-1512` (every map with the recommendation). `maps/` holds nf-metro's
+layouts (three in each row, and its tighter gaps) with their sources;
+`runs/` the runs' states.
