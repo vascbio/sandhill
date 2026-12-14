@@ -330,6 +330,16 @@ like PR and CI.
   every Guide that uses the shared step page) and built the same day.
   Drawings, the questions' page and the proof page in
   `docs/design/ui/guide-calm/`.
+- `docs/design/terminal-redesign-plan.md`: the Terminal's bars and tabs,
+  after Juanjose's "第一行上面有大量空白区域，另外需不需要多标签？"
+  (2026-12-14): the room above the first line measured in a test app
+  (the Terminal's own tab row 28 points, padding 6, leftover height put
+  above the first line 0 to 19.5, and 20 for a prompt's own blank line,
+  which Sandhill never changes), three layouts (A: one bar, a tab only
+  from two terminals on; B: one terminal and no tabs; C: two slimmer
+  rows) and the rules each changes; written on 2026-12-14, its questions
+  Q1354–Q1358 not answered yet, nothing built. Drawings, the measured
+  pictures and the page in `docs/design/ui/terminal-redesign/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

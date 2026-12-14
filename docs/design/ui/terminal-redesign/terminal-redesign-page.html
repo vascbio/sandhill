@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Terminal 重新设计计划</title>
+<style>
+  .lt { display: none; }
+  [data-gx-theme=light] .lt { display: block; }
+  [data-gx-theme=light] .dk { display: none; }
+  .gx-frame img { border-radius: 6px; max-width: 100%; height: auto; }
+  .how { margin: 4px 0 8px; }
+  .src { font-size: 13px; color: var(--gx-muted); overflow-wrap: anywhere; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">Terminal · 重新设计</span>
+    <h1>Terminal 重新设计计划</h1>
+    <p class="gx-lede">你说 Terminal 第一行上面空白很多，还问需不需要多标签。我在测试 app 里量了：空白有四个来源，三个是 Sandhill 的，一个是你的提示符自己打的空行。下面是量出来的数、三个方案真实大小的图，和 5 个问题（每个都有推荐，已经替你选好，可以改）。这一步只有计划和图，代码没动。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>63</b> 点：你截图里的空白</span>
+      <span class="gx-chip">方案 A 省 <b>28–47.5</b> 点</span>
+      <span class="gx-chip"><b>5</b> 个问题</span>
+      <span class="gx-chip">只设计，没改代码</span>
+    </div>
+  </header>
+
+  <h2>空白从哪里来</h2>
+  <p>测法：一个测试 app，用它自己的临时主目录和后台程序；界面字号 14，代码字号 14。终端里跑的是不读任何启动文件的 zsh（<code>zsh -f</code>），所以 shell 自己什么都不加。我没有读、也没有改你的 shell 设置文件。下图是测试 app 自己画的窗口，左边的色条是量出来的每一段，单位是点。</p>
+  <gx-wide>
+    <figure class="gx-figure">
+      <div class="gx-frame"><img class="dk" src="measured-zh-dark.png" alt="量出来的每一段（深色）" width="1022"><img class="lt" src="measured-zh-light.png" alt="量出来的每一段（浅色）" width="1022"></div>
+      <figcaption>这个终端的提示符会先打一行空行，和 starship 这类提示符默认的做法一样。面板高度不同，蓝色那段会在 0 到 19.5 点之间变。</figcaption>
+    </figure>
+  </gx-wide>
+  <table>
+    <thead><tr><th>哪一段</th><th class="n">点</th><th>是谁的</th></tr></thead>
+    <tbody>
+      <tr><td>Console | Terminal | Jobs 这一栏</td><td class="n">30</td><td>Sandhill。留着。</td></tr>
+      <tr><td>Terminal 自己的标签行</td><td class="n">28</td><td>Sandhill。只有一个终端时，它在 “Terminal” 正下方又写了一遍 “Terminal”，外加一个 × 和一个 “+”。</td></tr>
+      <tr><td>内边距</td><td class="n">6</td><td>Sandhill。</td></tr>
+      <tr><td>凑不满一行的余高</td><td class="n">0–19.5</td><td>Sandhill。终端只显示整行，每行 20 点；不够一行的那点高度，现在全放在第一行上面。所以拖一下面板，这块空白就变：面板高 7 点时它是 19.5，再高 1 点多出一行，它变成 0.5。</td></tr>
+      <tr><td>提示符先打的空行</td><td class="n">20</td><td>你的提示符，不是 Sandhill。</td></tr>
+    </tbody>
+  </table>
+  <p>你的截图里是：28（标签行）+ 6（内边距）+ 9（余高）+ 20（提示符的空行）= <b>63 点</b>，都在那一栏和你的第一行字之间。</p>
+  <div class="gx-callout">
+    <p><b>关于那一行空行。</b>你的截图看起来是 starship 一类的提示符。starship 的文档说它的 <code>add_newline</code> 默认是开的，作用是 “Inserts blank line between shell prompts”（在每个提示符前加一行空行）。这是提示符自己的设置，在任何终端软件里都一样。<b>Sandhill 不会去改它，也永远不改你的 shell 设置。</b>如果你想去掉，同一页文档给的写法是在 <code>~/.config/starship.toml</code> 里加一行 <code>add_newline = false</code>。我没有读你的设置文件，所以只能说“看起来是”。</p>
+    <p class="src">https://starship.rs/config/</p>
+  </div>
+
+  <h2>需不需要多标签？</h2>
+  <div class="gx-callout" data-tone="good"><p><b>建议：多个终端留着，但只有一个终端时不显示标签。</b>也就是下面的方案 A。</p></div>
+  <ul>
+    <li><b>什么时候真的会用到几个：</b>一个登录着实验室服务器，一个在本机；一边看着 <code>htop</code>、<code>nvidia-smi</code> 或 <code>tail -f</code> 一个日志，一边在另一个里打命令；一个被全屏的程序占着，临时要在另一个里打一条命令。</li>
+    <li><b>Jobs 已经管了什么：</b>只需要“跑完”的命令（<code>snakemake -j 8</code>、<code>bash align.sh</code>、一个脚本）应该放 Jobs：关掉 Sandhill 它还在跑，日志留着，跑完会告诉你结果，能看 CPU 和内存，Mac 不会睡。所以不必为了“让它挂着跑”再开一个终端。但 Jobs 不能往里打字：登录服务器、<code>htop</code>、会提问的程序，还是要终端。</li>
+    <li><b>别的软件怎么做（都来自它们自己的文档，今天读的）：</b>
+      <ul>
+        <li>VS Code：可以开多个；只有一个时不显示列表，有两个以上才在右边出现列表；“+” 在面板右上角。</li>
+        <li>RStudio：可以开多个；从不用一排标签，而是一个下拉按钮，上面写着当前终端的名字。它的 Background Jobs 是另一个标签页，和 Sandhill 的 Jobs 一样。</li>
+        <li>Positron：没有专门讲终端的文档页。它说自己建在 VS Code 的开源核心上，Terminal 是从那里来的；它的终端标签怎么表现，它的网站没写，应该和 VS Code 一样。</li>
+      </ul>
+    </li>
+    <li><b>所以：</b>三个软件都保留多个终端；写明了做法的两个，都不为单独一个终端占一整行。方案 A 在一个终端时像 VS Code（只有一个 “+”），在窄面板里像 RStudio（一个下拉）。</li>
+    <li><b>留着的代价：</b>不用再做，已经有了。要知道的一点：Sandhill 的后台程序会让每个 shell 在关窗口后继续跑（本来就这样设计的），所以忘了关的终端会一直在。方案 A 里，第二个终端一出现就有标签，不会看不见。</li>
+  </ul>
+  <p class="src">https://code.visualstudio.com/docs/terminal/appearance · https://code.visualstudio.com/docs/terminal/basics · https://docs.posit.co/ide/user/ide/guide/tools/terminal.html · https://docs.posit.co/ide/user/ide/guide/tools/jobs.html · https://positron.posit.co/migrate-vscode.html · https://positron.posit.co/layout.html</p>
+
+  <h2>三个方案</h2>
+  <p>每个方案画了三种情况：一个终端；三个终端（第二个登录了服务器，名字都是编的）；窄面板（360 点，中间一栏最窄的宽度）。图都是真实大小，浅色、深色跟着这页的主题换。所有方案里，余高都放到最后一行下面（问题 Q1357）。提示符的那行空行是你的提示符打的，所以每张图里都还在；卡片上“第一行上面”的点数没算它，算上要再加 20 点。</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:430px">
+    <section data-question="Q1354" data-choice="A：一条栏"><span class="gx-ribbon">推荐</span><h3>A. 一条栏</h3><p class="how">去掉 Terminal 自己那一行。“+” 放进 Console | Terminal | Jobs 这一栏的右边。只有一个终端时不显示标签；有两个以上时，标签才出现。</p><div class="gx-stats"><div class="gx-stat"><small>第一行上面</small><b>36 点</b></div><div class="gx-stat"><small>多个终端</small><b>保留</b></div><div class="gx-stat"><small>改已定的规则</small><b>3 条</b></div></div><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="a-one-dark.png" alt="A. 一条栏，一个终端（深色）"><img class="lt" src="a-one-light.png" alt="A. 一条栏，一个终端（浅色）"></div><figcaption>一个终端：没有标签，没有第二行。</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="a-three-dark.png" alt="A. 一条栏，三个终端（深色）"><img class="lt" src="a-three-light.png" alt="A. 一条栏，三个终端（浅色）"></div><figcaption>三个终端（第二个登录了服务器）：标签在同一条栏里。</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="a-narrow-dark.png" alt="A. 一条栏，窄面板（深色）" width="392"><img class="lt" src="a-narrow-light.png" alt="A. 一条栏，窄面板（浅色）" width="392"></div><figcaption>窄面板（360 点）：标签收成一个小胶囊，按一下列出全部。</figcaption></figure></section><section data-question="Q1354" data-choice="B：只有一个终端，没有标签"><h3>B. 只有一个终端，没有标签</h3><p class="how">那一行和 “+” 都去掉。每个项目只有一个终端。</p><div class="gx-stats"><div class="gx-stat"><small>第一行上面</small><b>36 点</b></div><div class="gx-stat"><small>多个终端</small><b>没有</b></div><div class="gx-stat"><small>改已定的规则</small><b>1 条</b></div></div><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="b-one-dark.png" alt="B. 只有一个终端，没有标签，一个终端（深色）"><img class="lt" src="b-one-light.png" alt="B. 只有一个终端，没有标签，一个终端（浅色）"></div><figcaption>一个终端。</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="b-three-dark.png" alt="B. 只有一个终端，没有标签，三个终端（深色）"><img class="lt" src="b-three-light.png" alt="B. 只有一个终端，没有标签，三个终端（浅色）"></div><figcaption>没有第二个终端：要上服务器，就在这一个里打 ssh。</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="b-narrow-dark.png" alt="B. 只有一个终端，没有标签，窄面板（深色）" width="392"><img class="lt" src="b-narrow-light.png" alt="B. 只有一个终端，没有标签，窄面板（浅色）" width="392"></div><figcaption>窄面板（360 点）。</figcaption></figure></section><section data-question="Q1354" data-choice="C：还是两行，变矮一点"><h3>C. 还是两行，变矮一点</h3><p class="how">两行都留着。Terminal 自己那一行从 28 点变成 24 点。</p><div class="gx-stats"><div class="gx-stat"><small>第一行上面</small><b>60 点</b></div><div class="gx-stat"><small>多个终端</small><b>保留</b></div><div class="gx-stat"><small>改已定的规则</small><b>1 条</b></div></div><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="c-one-dark.png" alt="C. 还是两行，变矮一点，一个终端（深色）"><img class="lt" src="c-one-light.png" alt="C. 还是两行，变矮一点，一个终端（浅色）"></div><figcaption>一个终端：“Terminal” 还是写两遍。</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="c-three-dark.png" alt="C. 还是两行，变矮一点，三个终端（深色）"><img class="lt" src="c-three-light.png" alt="C. 还是两行，变矮一点，三个终端（浅色）"></div><figcaption>三个终端。</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="c-narrow-dark.png" alt="C. 还是两行，变矮一点，窄面板（深色）" width="392"><img class="lt" src="c-narrow-light.png" alt="C. 还是两行，变矮一点，窄面板（浅色）" width="392"></div><figcaption>窄面板（360 点）：标签左右滚动，和现在一样。</figcaption></figure></section><section data-question="Q1354" data-choice="保持现在的样子"><h3>现在</h3><p class="how">什么都不改（图里按你截图的余高 9 点画的）。</p><div class="gx-stats"><div class="gx-stat"><small>第一行上面</small><b>64–83.5 点</b></div><div class="gx-stat"><small>多个终端</small><b>保留</b></div><div class="gx-stat"><small>改已定的规则</small><b>0 条</b></div></div><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="now-one-dark.png" alt="现在，一个终端（深色）"><img class="lt" src="now-one-light.png" alt="现在，一个终端（浅色）"></div><figcaption>一个终端。</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="now-three-dark.png" alt="现在，三个终端（深色）"><img class="lt" src="now-three-light.png" alt="现在，三个终端（浅色）"></div><figcaption>三个终端。</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="now-narrow-dark.png" alt="现在，窄面板（深色）" width="392"><img class="lt" src="now-narrow-light.png" alt="现在，窄面板（浅色）" width="392"></div><figcaption>窄面板（360 点）：标签左右滚动。</figcaption></figure></section>
+  </div></gx-wide>
+  <gx-question tag="Q1354" title="Terminal 用哪个布局？">
+    <p>A 最省地方，而且多个终端还在；B 最简单，但没法一边看日志一边打命令；C 只省 4 点。</p>
+    <gx-choice value="A：一条栏" recommended>A：一条栏<small>省 28 到 47.5 点；一个终端时没有标签，两个以上才出现。</small></gx-choice>
+    <gx-choice value="B：只有一个终端，没有标签">B：只有一个终端，没有标签<small>最简单；去掉一个已经做好、能用的功能。</small></gx-choice>
+    <gx-choice value="C：还是两行，变矮一点">C：还是两行，变矮一点<small>只省 4 点，“Terminal” 还是写两遍。</small></gx-choice>
+    <gx-choice value="保持现在的样子">保持现在的样子</gx-choice>
+  </gx-question>
+
+  <h2>两个以上终端时，标签放哪里</h2>
+  <p>只在选了 A 时有用。</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:430px">
+    <section data-question="Q1355" data-choice="放在同一条栏里"><span class="gx-ribbon">推荐</span><h3>放在同一条栏里</h3><p class="how">永远只有一条栏。标签在 Console | Terminal | Jobs 后面，中间隔一条细线。</p><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="a-three-dark.png" alt="标签在同一条栏里（深色）"><img class="lt" src="a-three-light.png" alt="标签在同一条栏里（浅色）"></div><figcaption>三个终端，第一行还是在 36 点。</figcaption></figure></section>
+    <section data-question="Q1355" data-choice="多出第二行"><h3>多出第二行</h3><p class="how">一个终端时只有一条栏；有两个以上时，才多出一行 24 点的标签。</p><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="a2-three-dark.png" alt="多出第二行（深色）"><img class="lt" src="a2-three-light.png" alt="多出第二行（浅色）"></div><figcaption>三个终端，第一行在 60 点，少显示一行字。</figcaption></figure></section>
+  </div></gx-wide>
+  <gx-question tag="Q1355" title="有两个以上终端时，它们的标签放哪里？">
+    <gx-choice value="放在同一条栏里" recommended>放在同一条栏里<small>不管几个终端，上面的高度都不变。</small></gx-choice>
+    <gx-choice value="多出第二行">多出第二行<small>栏更清爽，但开第二个终端时，字会往下跳 24 点。</small></gx-choice>
+  </gx-question>
+
+  <h2>窄面板里标签放不下时</h2>
+  <gx-wide><div class="gx-options" style="--gx-option-min:430px">
+    <section data-question="Q1356" data-choice="收成一个胶囊，按一下列出全部"><span class="gx-ribbon">推荐</span><h3>收成一个胶囊</h3><p class="how">写着当前终端的名字和一个小箭头，样子和 Console 选内核的那个一样。按一下列出全部终端，每个后面有 ×，最下面是 New Terminal。</p><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="a-narrow-dark.png" alt="收成一个胶囊（深色）" width="392"><img class="lt" src="a-narrow-light.png" alt="收成一个胶囊（浅色）" width="392"></div><figcaption>收起时。</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="a-narrow-open-dark.png" alt="胶囊按开（深色）" width="392"><img class="lt" src="a-narrow-open-light.png" alt="胶囊按开（浅色）" width="392"></div><figcaption>按开时。</figcaption></figure></section>
+    <section data-question="Q1356" data-choice="标签左右滚动"><h3>标签左右滚动</h3><p class="how">和现在一样：放不下的标签被切掉，要左右滚才看得到。</p><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="a-narrow-scroll-dark.png" alt="标签左右滚动（深色）" width="392"><img class="lt" src="a-narrow-scroll-light.png" alt="标签左右滚动（浅色）" width="392"></div><figcaption>第二个标签只露出一点，第三个看不到。</figcaption></figure></section>
+  </div></gx-wide>
+  <gx-question tag="Q1356" title="窄面板里，终端的标签放不下时怎么办？">
+    <gx-choice value="收成一个胶囊，按一下列出全部" recommended>收成一个胶囊，按一下列出全部<small>每个终端的全名都看得到；RStudio 也是这样。</small></gx-choice>
+    <gx-choice value="标签左右滚动">标签左右滚动，和现在一样</gx-choice>
+  </gx-question>
+
+  <h2>凑不满一行的余高放哪里</h2>
+  <p>这两张图用的是不打空行的提示符，只看余高这一项。Jobs 的日志和 AI 代理的终端是同一个部件，会跟着一起变。</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:430px">
+    <section data-question="Q1357" data-choice="放到最后一行下面"><span class="gx-ribbon">推荐</span><h3>放到最后一行下面</h3><p class="how">第一行永远从同一个地方开始，面板怎么拖都不变。</p><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="left-bottom-dark.png" alt="余高在下面（深色）" width="452"><img class="lt" src="left-bottom-light.png" alt="余高在下面（浅色）" width="452"></div><figcaption>余高 19 点，在最后一行下面，看不出来。</figcaption></figure></section>
+    <section data-question="Q1357" data-choice="留在第一行上面"><h3>留在第一行上面（现在）</h3><p class="how">拖面板时，第一行上面的空白在 0 到 19.5 点之间变。</p><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="left-top-dark.png" alt="余高在上面（深色）" width="452"><img class="lt" src="left-top-light.png" alt="余高在上面（浅色）" width="452"></div><figcaption>同样的 19 点，在第一行上面。</figcaption></figure></section>
+  </div></gx-wide>
+  <gx-question tag="Q1357" title="凑不满一行的那点高度，放在哪里？">
+    <gx-choice value="放到最后一行下面" recommended>放到最后一行下面<small>最多再省 19.5 点，而且第一行不再跟着面板高度跳。</small></gx-choice>
+    <gx-choice value="留在第一行上面">留在第一行上面，和现在一样</gx-choice>
+  </gx-question>
+
+  <h2>唯一的终端结束之后</h2>
+  <p>选 A 或 B 时，只有一个终端就没有标签，也就没有 × 可以关。打了 <code>exit</code> 之后会这样：</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:430px">
+    <section data-question="Q1358" data-choice="屏幕留着，下面有 New Terminal 按钮"><span class="gx-ribbon">推荐</span><h3>屏幕留着，给一个按钮</h3><p class="how">它打出来的东西还能看、能复制。下面一行写 “Shell exited (0)”，旁边是 New Terminal。</p><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="ended-keep-dark.png" alt="屏幕留着（深色）" width="452"><img class="lt" src="ended-keep-light.png" alt="屏幕留着（浅色）" width="452"></div><figcaption>exit 之后。</figcaption></figure></section>
+    <section data-question="Q1358" data-choice="马上开一个新的"><h3>马上开一个新的</h3><p class="how">旧的屏幕消失，直接是一个新的提示符。</p><figure class="gx-figure"><div class="gx-frame"><img class="dk" src="ended-fresh-dark.png" alt="马上开一个新的（深色）" width="452"><img class="lt" src="ended-fresh-light.png" alt="马上开一个新的（浅色）" width="452"></div><figcaption>exit 之后。</figcaption></figure></section>
+  </div></gx-wide>
+  <gx-question tag="Q1358" title="唯一的终端结束后（比如打了 exit），怎么办？">
+    <gx-choice value="屏幕留着，下面有 New Terminal 按钮" recommended>屏幕留着，下面有 New Terminal 按钮<small>出错退出时，最后的报错还看得到。</small></gx-choice>
+    <gx-choice value="马上开一个新的">马上开一个新的<small>少按一下，但旧屏幕上的字没了。</small></gx-choice>
+  </gx-question>
+
+  <h2>会改到哪些已经定下的规则</h2>
+  <p>Terminal 自己那一行标签和 “+”，以前没有专门定过规则，是直接做出来的。和它有关的已定规则是下面这几条；选了哪个方案，就等于同意改它那一列。</p>
+  <ul>
+    <li><b>那一栏里放什么</b>（Console、Terminal、Jobs 三个标签，Console 的内核选择和按钮，折叠按钮；问题 323）。A 要改：Terminal 在前面时，栏里多了 “+”，两个以上终端时还有它们的标签。B、C 不改。</li>
+    <li><b>标签的样子</b>（标签放在一条浅色的槽里，只有选中的那个浮起来；2026-11-14）。A 要改：终端的标签在栏里、槽外面，前面隔一条细线，一条栏里可能有两个浮起来的标签。B、C 不改。</li>
+    <li><b>统一的关闭按钮</b>（规则里点名了 Terminal 的标签）。B 要改：Terminal 没有标签了，这句要删。A、C 不改。</li>
+    <li><b>栏太挤时谁先让</b>（现在是 Console 的内核名字先缩短，然后三个标签滚动）。A 要改：终端的标签先让，名字缩短，再收成一个胶囊。B、C 不改。</li>
+    <li><b>高度都用 look.rs 里有名字的值</b>。C 要改：要加一个 24 点的新高度。A、B 不加新的。</li>
+  </ul>
+  <p>不会变的：折叠后只剩那一栏和 Console 的一行输入；双击那一栏让面板占满窗口。</p>
+
+  <h2>这次不做的</h2>
+  <ul>
+    <li>终端左右并排、手动给终端改名、给正在跑程序的终端加记号。</li>
+    <li>关掉还在跑程序的终端之前先问一句（现在按 × 就直接关）。</li>
+    <li>New Terminal 的快捷键。</li>
+  </ul>
+  <p>你回答之后才开始做。会分三小步：余高放到下面；一条栏；窄面板的胶囊。每一步都在浅色、深色和三种宽度下在屏幕上检查。</p>
+</gx-questions>
+</body>
+</html>
