@@ -2577,8 +2577,15 @@ Checks:
   spread at full size at 360, 732, 954 and 1,792 points; the tab's map at the
   top with its legend and the rows under it at both widths; long rows
   keeping their room with the map fitted to what is left; − + and Fit
-  inside the bar at 1,512, 900 and 700 points; zoom about a point. The
-  tab's old tests changed where they named the corner legend or the lift.
+  inside the bar at 1,512, 900 and 700 points; zoom about a point; the
+  legend's meanings on hover. The tab's old tests changed where they named
+  the corner legend or the lift.
+- The full runs: the workspace 1,540 passed, 14 ignored, format and lint
+  clean; the app (with the test daemon) 1,292 passed, 1 ignored and 3
+  failed, none the map's: two Console and editor kernel-menu tests need a
+  test Python this Mac doesn't have (they fail the same on the code before
+  this change), and the linked data file's save timed out under the full
+  run's load (it passes alone, before and after this change).
 - `pack.py` checks itself on every map it writes; the three maps pass.
 - Bulk RNA-seq's map, as nf-core drew it (Q1309), still leaves out the names
   that would cover others on the page at 1,512 points and in the tab at

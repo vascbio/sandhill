@@ -417,6 +417,7 @@ impl MapData {
     /// The page's map for `room` points across (Q1311): as wide as the
     /// room, at most `max_scale` points per unit and `TALLEST` points tall.
     /// The scale, the map's width and height.
+    #[cfg(test)]
     pub(crate) fn fit(&self, room: f64) -> (f64, f64, f64) {
         let (frame, w, h) = self.page_frame(room);
         (frame.s, w, h)

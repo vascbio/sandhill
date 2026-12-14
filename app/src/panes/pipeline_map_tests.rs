@@ -530,3 +530,30 @@ fn the_bar_keeps_its_buttons_in_view_at_a_narrow_width() {
         assert!(has(&app, "id:pipeline-map-top-line"));
     }
 }
+
+/// The tab's legend line says what each state means on hover (the corner
+/// list said it in words before; Q1310).
+#[test]
+fn the_tabs_legend_says_what_a_state_means_on_hover() {
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<CutTab>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1512.0), px(860.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for_within("id:metro-legend-Running", LIMIT)
+        .unwrap();
+    for (state, means) in [
+        (
+            "Running",
+            "the fill is the share of samples done; a ring around it",
+        ),
+        ("Waiting", "not started yet"),
+        (
+            "Not in this run",
+            "other routes and steps these settings skip",
+        ),
+    ] {
+        app.hover(&format!("id:metro-legend-{state}")).unwrap();
+        app.wait_for_within(&format!("text:{means}"), LIMIT)
+            .unwrap_or_else(|e| panic!("{state}: {e}"));
+    }
+}
