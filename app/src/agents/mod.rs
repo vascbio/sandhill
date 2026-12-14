@@ -125,6 +125,24 @@ fn default_kind() -> String {
 struct Draft {
     text: String,
     refs: Vec<Value>,
+    /// The Guide chip of a guided analysis's message.
+    guide: GuideChip,
+}
+
+/// The Guide chip in a guided analysis's message box
+/// (`docs/design/ai-guide-plan.md`, Juanjose, 2026-12-13, Q1318): it says
+/// which step the message is about, in one line the agent receives, and
+/// is the one thing in the box the user didn't add by hand. It is shown,
+/// and its × takes it off this message.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) enum GuideChip {
+    /// The step open in the Guide when the message is sent.
+    #[default]
+    Follow,
+    /// Taken off this message with its ×.
+    Off,
+    /// What Ask AI was pressed on: a step, one of its figures or checks.
+    About(Value),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -723,6 +741,39 @@ impl Agents {
         self.drafts.update(|all| change(all.entry(id).or_default()));
     }
 
+    /// The Guide chip `draft` would send: what Ask AI named, else the
+    /// step open in the Guide, and none once taken off or outside a
+    /// guided analysis with an agent ready. Tracked.
+    fn guide_chip_of(&self, wb: &Workbench, draft: &Draft) -> Option<Value> {
+        match &draft.guide {
+            GuideChip::Off => None,
+            GuideChip::About(chip) => wb.guide_chip().map(|_| chip.clone()),
+            GuideChip::Follow => wb.guide_chip(),
+        }
+    }
+
+    /// The message box's Guide chip, as shown. Tracked.
+    pub(crate) fn guide_chip_shown(&self, wb: &Workbench) -> Option<Value> {
+        self.guide_chip_of(wb, &self.draft())
+    }
+
+    /// The Guide chip's ×: this message goes without it.
+    pub(crate) fn guide_chip_off(&self) {
+        self.update_draft(|draft| draft.guide = GuideChip::Off);
+    }
+
+    /// The Guide's Ask AI: the chip says what was pressed, and `question`
+    /// waits in the box, selected, so typing replaces it. Nothing is sent
+    /// (Juanjose, 2026-12-13, Q1320).
+    pub(crate) fn ask_guide(&self, chip: Value, question: &str) {
+        self.problem.set(None);
+        self.update_draft(|draft| {
+            draft.guide = GuideChip::About(chip);
+            draft.text = question.to_owned();
+        });
+        view::select_box_text(self, question);
+    }
+
     fn options(&self, convo: Option<&Conversation>) -> AgentOptions {
         match convo {
             Some(c) => self
@@ -1060,6 +1111,10 @@ impl Agents {
         }
         if prompt.is_empty() && refs.is_empty() {
             return;
+        }
+        // The Guide chip goes with the box's message, never by itself.
+        if from_box && let Some(chip) = self.guide_chip_of(wb, &draft) {
+            refs.push(chip);
         }
 
         self.pending.set(true);

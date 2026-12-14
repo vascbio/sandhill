@@ -872,13 +872,22 @@ fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
         _ => return None,
     };
     let layout = wb.layout;
+    // A guided analysis's agent reads its steps too (Juanjose, 2026-12-13,
+    // Q1319): its choices and results, with the samples' and groups'
+    // names in them, the tables it reads and the figures it opens.
+    let guided = wb.with_quick_untracked(|q| q.analysis.is_some()) == Some(true);
+    let notice = if guided {
+        format!(
+            "Your messages, and what the AI reads of this analysis (its choices, results, tables and figures), are sent to {provider}. Sample and group names are part of it."
+        )
+    } else {
+        format!("Your messages, and any part of your tables the AI reads, are sent to {provider}.")
+    };
     Some(
         view()
             .gap(px(look::GAP_4))
             .items_start()
-            .child(small(format!(
-                "Your messages, and any part of your tables the AI reads, are sent to {provider}."
-            )))
+            .child(small(notice).test_id("agent-provider-notice"))
             .child(
                 widgets::button("Continue Without AI", None, Kind::Plain, Size::Row)
                     .test_id("explore-without-ai")
@@ -1513,6 +1522,26 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
         );
     if let Some(counts) = change_counts(wb, &changes, look::GAP_4, false) {
         words_row = words_row.child(counts);
+    }
+    // A change suggested to a step waits as a card in the Guide: Show in
+    // Guide opens that step (`docs/design/ai-guide-plan.md`).
+    if mark == Mark::Done
+        && let Some(step) = steps
+            .first()
+            .filter(|s| s.tool.ends_with("guide_suggest"))
+            .and_then(|s| {
+                serde_json::from_value::<sandhill_proto::GuidedStepId>(s.input["step"].clone()).ok()
+            })
+    {
+        let guide = wb.clone();
+        words_row = words_row.child(
+            widgets::button("Show in Guide", None, Kind::Plain, Size::Row)
+                .test_id("agent-show-in-guide")
+                .on_press(move || {
+                    guide.select_guide();
+                    guide.guided_open(step);
+                }),
+        );
     }
     // A running step's time goes on with the clock.
     let running_since = (mark == Mark::Running)
@@ -2164,6 +2193,13 @@ fn composer_box(wb: &Workbench) -> View {
     let actions_wb = wb.clone();
     let menu_wb = wb.clone();
     let chips = a.clone();
+    // The Guide chip alone, so the Guide's progress doesn't draw the
+    // chips again.
+    let guide_chip = {
+        let a = a.clone();
+        let wb = wb.clone();
+        computed(move || a.guide_chip_shown(&wb))
+    };
     let sync = a.clone();
     effect(move || {
         let text = sync.draft().text;
@@ -2246,10 +2282,36 @@ fn composer_box(wb: &Workbench) -> View {
         .child(grip)
         .child(dynamic(move || {
             let refs = chips.draft().refs;
-            if refs.is_empty() {
+            let guide = guide_chip.get();
+            if refs.is_empty() && guide.is_none() {
                 return None;
             }
             let mut refs_row = row().flex_wrap().p(px(look::GAP_6));
+            // The Guide chip first: which step the message is about. It
+            // is the one chip the user didn't add, so it is always shown
+            // (`docs/design/ai-guide-plan.md`, Q1318).
+            if let Some(guide) = guide {
+                let a = chips.clone();
+                let mark = if guide["check"].is_string() {
+                    "warning"
+                } else {
+                    "skill"
+                };
+                refs_row = refs_row.child(
+                    look::capsule(look::tab_track())
+                        .px(px(look::GAP_6))
+                        .gap(px(look::GAP_4))
+                        .test_id("agent-guide-chip")
+                        .child(icon(mark, look::icon_small, palette().muted))
+                        .child(small(composer::ref_name(&guide)))
+                        .child(icon_button(
+                            "close",
+                            "Send without the Guide’s step",
+                            "agent-guide-chip-off",
+                            move || a.guide_chip_off(),
+                        )),
+                );
+            }
             for (index, reference) in refs.into_iter().enumerate() {
                 let a = chips.clone();
                 refs_row = refs_row.child(chip(composer::ref_name(&reference)).child(icon_button(
@@ -2389,6 +2451,17 @@ fn caret(doc: &Value, head: u32) -> usize {
         pos += units + 2;
     }
     bytes.saturating_sub(1)
+}
+
+/// Puts `value` in the box with all of it selected and the caret there:
+/// typing replaces it, Return sends it (the Guide's Ask AI).
+pub(super) fn select_box_text(a: &Agents, value: &str) {
+    if let Some(api) = a.composer.api::<RichEditorApi>()
+        && api.set_doc_json(document(value)).is_ok()
+    {
+        api.set_selection(1, editor_position(value));
+        api.focus();
+    }
 }
 
 fn replace_text(api: &RichEditorApi, value: &str) {

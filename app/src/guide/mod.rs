@@ -78,6 +78,9 @@ pub struct Guide {
     pub design_antibody: Signal<String>,
     /// The open step's page, scrolled by the check aid's `guide scroll Y`.
     pub page: ElementRef,
+    /// The changes agents suggested to the analysis's steps, as the daemon
+    /// keeps them, newest first (`crate::quick::guided::ai`).
+    pub suggestions: Signal<Vec<sandhill_proto::GuideSuggestion>>,
 }
 
 impl Default for Guide {
@@ -114,6 +117,7 @@ impl Guide {
             design_references: signal(String::new()),
             design_antibody: signal(String::new()),
             page: element_ref(),
+            suggestions: signal(Vec::new()),
         }
     }
 }

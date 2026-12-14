@@ -86,6 +86,13 @@ pub fn finished_notice(step: &str, took_ms: i64) -> String {
     format!("{step} finished in {}", crate::units::duration(took_ms))
 }
 
+/// A Bulk step whose choices changed after it ran, and the steps after
+/// it: out of date until they run again (a suggestion's Apply,
+/// `super::ai`).
+pub(super) fn outdate_from(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
+    incomplete_bulk_step(analysis, id);
+}
+
 fn incomplete_bulk_step(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
     if !matches!(
         analysis.kind,

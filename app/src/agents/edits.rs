@@ -18,12 +18,38 @@ use crate::{
 
 pub fn watch_focus(wb: &Workbench) {
     let wb = wb.clone();
+    // `Some` in a project with a Guide; inside it, the step its Guide
+    // shows in a guided analysis. On its own, so the Guide's progress
+    // doesn't report the place again.
+    let guide = {
+        let wb = wb.clone();
+        computed(move || {
+            wb.quick.with(|quick| {
+                quick.as_ref().map(|q| {
+                    q.analysis
+                        .as_ref()
+                        .and_then(|analysis| crate::quick::guided::open_step(analysis, q.step_open))
+                })
+            })
+        })
+    };
     effect(move || {
         let project = wb.project.get();
         let rel = wb.open_file.get();
         let cell = wb.focused_cell.get();
+        // The window says that it holds the project's Explore or guided
+        // session, and which step its Guide shows: the daemon passes the
+        // agent's Explore tools only to such a window (it said neither
+        // from the move to nsh on 2026-11-26 until 2026-12-13, so those
+        // tools never arrived: Q1330), and `guide_state` gives the open
+        // step (`docs/design/ai-guide-plan.md`).
+        let guide = guide.get();
         if let Some(project) = project.filter(|p| p.trusted) {
-            let focus = focus_now(&wb, rel, cell);
+            let mut focus = focus_now(&wb, rel, cell);
+            if let Some(step) = guide {
+                focus.explore = true;
+                focus.guide_step = step;
+            }
             if wb.agents.focus_report.get_untracked().as_ref() != Some(&focus) {
                 wb.agents.focus_report.set(Some(focus.clone()));
                 if let Some(daemon) = wb.daemon() {
@@ -67,6 +93,14 @@ fn focus_now(wb: &Workbench, rel: Option<String>, cell: Option<String>) -> Focus
 }
 
 pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
+    // The daemon kept or decided a suggestion to a step: the Guide reads
+    // them again (`docs/design/ai-guide-plan.md`).
+    if request.method == sandhill_proto::GUIDE_SUGGESTED {
+        if wb.project_path().as_deref() == Some(&request.project) {
+            wb.guide_suggestions_load();
+        }
+        return;
+    }
     if wb.project_path().as_deref() == Some(&request.project)
         && let Some(tool) = sandhill_proto::QuickAgentTool::from_method(&request.method)
     {

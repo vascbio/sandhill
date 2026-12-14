@@ -76,6 +76,19 @@ impl BatchChoice {
         }
     }
 
+    /// The choice a recorded or suggested Batch handling shows as.
+    pub const fn of(batch: &QuickDeBatch) -> Self {
+        match batch {
+            QuickDeBatch::None => Self::None,
+            QuickDeBatch::Model { .. } => Self::Model,
+            QuickDeBatch::Pairs { .. } => Self::Pairs,
+            QuickDeBatch::Sva => Self::Sva,
+            QuickDeBatch::Ruv => Self::Ruv,
+            QuickDeBatch::CombatSeq { .. } => Self::CombatSeq,
+            QuickDeBatch::CombatRef { .. } => Self::CombatRef,
+        }
+    }
+
     pub const fn named(self) -> bool {
         matches!(
             self,

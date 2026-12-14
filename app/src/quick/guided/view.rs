@@ -387,7 +387,7 @@ pub fn sample_checks(checks: &[GuidedCheck]) -> View {
     list
 }
 
-fn guide_checks(step: &GuidedStep, show_passes: bool) -> Option<View> {
+fn guide_checks(step: &GuidedStep, show_passes: bool, ask: Option<&Workbench>) -> Option<View> {
     let p = gp();
     let warnings: Vec<&GuidedCheck> = step
         .checks
@@ -404,7 +404,7 @@ fn guide_checks(step: &GuidedStep, show_passes: bool) -> Option<View> {
             "{n} {}",
             if n == 1 { "warning" } else { "warnings" }
         )));
-        for check in warnings {
+        for (at, check) in warnings.into_iter().enumerate() {
             let (mark, color) = check_mark(check.outcome, &p);
             list = list.child(
                 view()
@@ -420,7 +420,19 @@ fn guide_checks(step: &GuidedStep, show_passes: bool) -> Option<View> {
                             .text_overflow(nsh_core::EllipsizeMode::Tail)
                             .flex_1()
                             .min_w(px(0.0)),
-                    ),
+                    )
+                    // Ask AI about this warning, at the end of its line.
+                    .children(ask.map(|wb| {
+                        super::ai::ask_icon(
+                            wb,
+                            step.id,
+                            super::ai::About::Check {
+                                text: check.text.clone(),
+                                outcome: check.outcome,
+                            },
+                            &format!("guide-ask-check-{at}"),
+                        )
+                    })),
             );
         }
     }
@@ -566,6 +578,18 @@ pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> V
         .number_of_lines(1)
         .text_overflow(nsh_core::EllipsizeMode::Tail);
     let mut cell = figure_cell().child(figures::thumbnail(wb, step, &figure.file, &figure.label));
+    // Ask AI about this figure, beside its name (`ai`).
+    let ask = wb.guide_ai_shown().then(|| {
+        super::ai::ask_icon(
+            wb,
+            step,
+            super::ai::About::Figure {
+                file: figure.file.clone(),
+                label: figure.label.clone(),
+            },
+            &format!("guide-ask-figure-{}", figure.file),
+        )
+    });
     match options {
         Some(own) => {
             let open = wb.clone();
@@ -583,7 +607,8 @@ pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> V
                             open.figure_options_open(step, &file)
                         })
                         .test_id(&format!("figure-options-open-{}", figure.file)),
-                    ),
+                    )
+                    .children(ask),
             );
             if own {
                 cell = cell.child(
@@ -593,7 +618,19 @@ pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> V
                 );
             }
         }
-        None => cell = cell.child(name.text_center()),
+        None => {
+            cell = cell.child(match ask {
+                Some(ask) => view()
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(look::GAP_6))
+                    .min_w(px(0.0))
+                    .child(name.min_w(px(0.0)))
+                    .child(ask),
+                None => view().child(name.text_center()),
+            })
+        }
     }
     cell
 }
@@ -1447,6 +1484,12 @@ fn step_row(
                     .text_overflow(nsh_core::EllipsizeMode::Tail),
             ),
         });
+        // A change an agent suggested waits on this step.
+        let waiting =
+            s.wb.guide
+                .suggestions
+                .with(|list| super::ai::waiting(list, id).len());
+        text_col = text_col.children(super::ai::rail_line(waiting));
     }
     let mut r = view()
         .flex_row()
@@ -1642,12 +1685,25 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     }
     let id = step.id;
     let atac = super::atac_steps::is_atac(&s.analysis);
-    let mut body = column().child(
-        text(id.label_in(s.analysis.kind))
-            .text_size(move || px(look::title()))
-            .line_height(look::title_line())
-            .font_weight(FontWeight::SEMIBOLD),
-    );
+    let title = text(id.label_in(s.analysis.kind))
+        .text_size(move || px(look::title()))
+        .line_height(look::title_line())
+        .font_weight(FontWeight::SEMIBOLD);
+    // Ask AI at the end of the title line, while an agent is signed in
+    // and the right column shows (`ai`, Q1320, Q1321).
+    let ask_ai = s.wb.guide_ai_shown();
+    let mut body = column().child(if ask_ai {
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(title.flex_1().min_w(px(0.0)))
+            .child(super::ai::ask_button(&s.wb, id))
+    } else {
+        view().child(title)
+    });
+    // A change an agent suggested to this step, as a card at its top.
+    body = body.children(super::ai::cards(s, step));
     if !ran
         || !matches!(
             id,
@@ -1700,7 +1756,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         .then(|| std::mem::replace(&mut body, view().gap(px(look::GAP_8)).min_w(px(0.0))));
     if !ran && id != GuidedStepId::Samples {
         if step.status != GuidedStatus::OutOfDate {
-            body = body.children(guide_checks(step, false));
+            body = body.children(guide_checks(step, false, None));
         }
         body = body.child(preview(s, id));
     }
@@ -1780,7 +1836,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             let notes_col = view()
                 .min_w(px(0.0))
                 .gap(px(look::GAP_8))
-                .children(guide_checks(step, true))
+                .children(guide_checks(step, true, ask_ai.then_some(&s.wb)))
                 .children(notes.map(look_at_note));
             beside_notes(s.notes_beside(), header, body, notes_col)
         } else {

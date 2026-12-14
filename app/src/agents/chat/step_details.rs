@@ -104,6 +104,44 @@ pub fn step_view(
                 view.desc = "List the running sessions".into();
                 view.output = Some(text.clone());
             }
+            // The Guide's tools (`docs/design/ai-guide-plan.md`): which
+            // step was read, by the name the Guide shows.
+            "guide_state" => {
+                let named =
+                    serde_json::from_value::<sandhill_proto::GuidedStepId>(input["step"].clone())
+                        .ok()
+                        .map(|id| id.label().to_string())
+                        .or_else(|| {
+                            serde_json::from_str::<Value>(&text).ok()?["step"]["name"]
+                                .as_str()
+                                .map(str::to_string)
+                        });
+                view.desc = match named {
+                    Some(step) => format!("Read the Guide: {step}"),
+                    None => "Read the Guide".into(),
+                };
+                view.output = Some(text.clone());
+            }
+            "guide_suggest" => {
+                let step =
+                    serde_json::from_value::<sandhill_proto::GuidedStepId>(input["step"].clone())
+                        .map_or("a step", |id| id.label());
+                view.desc = format!("Suggest a change to {step}");
+                view.detail = input["title"].as_str().map(str::to_string);
+                view.output = Some(text.clone());
+            }
+            "quick_state" => {
+                view.desc = "Read the What we know card".into();
+                view.output = Some(text.clone());
+            }
+            "quick_suggest" => {
+                view.desc = "Suggest facts for the What we know card".into();
+                view.output = Some(text.clone());
+            }
+            "quick_make" => {
+                view.desc = "Make a plot from Sandhill's template".into();
+                view.output = Some(text.clone());
+            }
             "get_focus" => {
                 view.desc = "See where you are".into();
                 view.output = Some(text.clone());

@@ -12,6 +12,15 @@ THREAD = "019546a0-0000-7000-8000-000000000001"
 PIXEL = ("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAFUlEQVR4nGP8z8DAwMDAxMDAwMAAAB8AAQX0"
          "M7cAAAAASUVORK5CYII=")
 MODEL = "test-model"
+# What the Guide's Ask AI writes in the message box (app/src/quick/guided/ai.rs).
+GUIDE_QUESTIONS = (
+    "Is this a problem for my analysis, and what can I do about it?",
+    "Explain this step's result in plain words.",
+    "What does this step do, and are its choices right for my samples?",
+    "What does this figure show for my samples?",
+    "What does this check tell me about my samples?",
+    "Why did this stop, and how do I fix it?",
+)
 
 
 SENDING = threading.Lock()
@@ -259,6 +268,54 @@ elif "app-server" in sys.argv:
                 item["result"] = reply
                 send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
                 answer = "Tidied the first cell." if item["status"] == "completed" else f"Notebook problem: {reply}"
+            elif text in GUIDE_QUESTIONS or text.startswith("Guide:"):
+                # The Guide's tools (docs/design/ai-guide-plan.md): the
+                # step the message's chip names is read with guide_state,
+                # and the answer is made from what it returned. A warning
+                # also gets a suggestion, and "Guide: suggest code" one
+                # the step can't take.
+                import re
+                said = " ".join(part.get("text", "") for part in params["input"][1:])
+                named = re.search(r'guide_state with step "([a-z-]+)"', said)
+                arguments = {"step": named.group(1)} if named else {}
+
+                def call(name, arguments, key):
+                    item = {"type": "mcpToolCall", "id": key, "server": "sandhill",
+                            "tool": name, "arguments": arguments}
+                    send({"method": "item/started", "params": {"turnId": turn["id"], "item": item}})
+                    reply = tool(name, arguments)
+                    item["status"] = "failed" if not reply or reply["isError"] else "completed"
+                    item["result"] = reply
+                    send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+                    return reply
+
+                reply = call("guide_state", arguments, f"guide-state-{number}")
+                if not reply or reply["isError"]:
+                    answer = f"Guide problem: {reply}"
+                else:
+                    state = json.loads(reply["content"][0]["text"])
+                    step = state["step"]
+                    warnings = [c["text"] for c in step["checks"] if c["outcome"] != "pass"]
+                    answer = f"{step['name']} is {step['status']}. {step['result'] or ''}".strip()
+                    if warnings:
+                        answer += " Its warning: " + warnings[0]
+                    change = None
+                    if text == GUIDE_QUESTIONS[0]:
+                        change = {"batch": {"mode": "model", "factor": "day"}}
+                    elif text == "Guide: suggest code":
+                        change = {"code": "dds <- DESeq(dds)"}
+                    elif text == "Guide: suggest edgeR":
+                        change = {"method": "edger"}
+                    if change is not None:
+                        kept = call("guide_suggest", {
+                            "step": "changed", "title": "Compare R1881 with Vehicle within each day",
+                            "reason": "The two day-2 samples sit apart from days 1 and 3, and each day has one sample of each group.",
+                            "changes": change}, f"guide-suggest-{number}")
+                        if kept and not kept["isError"]:
+                            answer += (" I put a suggestion in the Guide; nothing changes until you press Apply there."
+                                       "\n<!-- next: What would leaving R1881_2 out cost? | Explain PC2 -->")
+                        else:
+                            answer += " The Guide refused that: " + (kept["content"][0]["text"] if kept else "no answer")
             elif text.startswith("Show me `mean(x)`"):
                 steps = [
                     {"type": "commandExecution", "id": "sample-command",

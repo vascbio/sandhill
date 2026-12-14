@@ -362,6 +362,7 @@ const VERBS: &[(&str, &str, &str)] = &[
     ("Show", "Showed", "Showing"),
     ("Start", "Started", "Starting"),
     ("Stop", "Stopped", "Stopping"),
+    ("Suggest", "Suggested", "Suggesting"),
     ("Summarise", "Summarised", "Summarising"),
     ("Summarize", "Summarized", "Summarizing"),
     ("Test", "Tested", "Testing"),

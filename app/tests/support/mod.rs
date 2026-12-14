@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod data_grid;
+pub mod guide_world;
 pub mod menu_bar;
 pub mod recovery;
 

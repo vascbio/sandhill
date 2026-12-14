@@ -56,8 +56,15 @@ impl Workbench {
                 let reads = crate::quick::guided::reads::is_reads(&analysis);
                 self.update_quick(|q| {
                     q.de.each_by_default = true;
+                    // Find changed genes' form shows what it last ran
+                    // with, so a suggestion's card says the change from
+                    // there (`guided::ai`).
+                    if let Some(ran) = crate::quick::guided::ai::ran_with(&analysis) {
+                        crate::quick::guided::ai::restore(&mut q.de, ran);
+                    }
                     q.analysis = Some(analysis);
                 });
+                self.guide_suggestions_load();
                 if reads {
                     self.reads_open();
                 }

@@ -6,6 +6,7 @@
 //! the user does in the Console never changes what a step works on. The
 //! Guide draws it (`view`). Ported from `app/src/quick/guided.rs`.
 
+pub mod ai;
 pub mod atac_steps;
 pub mod blots;
 pub mod design;

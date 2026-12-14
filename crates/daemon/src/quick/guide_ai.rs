@@ -64,7 +64,7 @@ fn status_words(status: GuidedStatus) -> &'static str {
         GuidedStatus::NotRun => "not run",
         GuidedStatus::Done => "done",
         GuidedStatus::Warning => "done, with a warning",
-        GuidedStatus::OutOfDate => "out of date: a step before it changed since it ran",
+        GuidedStatus::OutOfDate => "out of date: it needs to run again",
     }
 }
 
