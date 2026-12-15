@@ -33,7 +33,7 @@
     <li><b>从哪来：</b>设备上的后台程序读 <code>/etc/os-release</code>：先用 <code>PRETTY_NAME</code>，没有就用 <code>NAME</code> 加 <code>VERSION_ID</code>，跟它本来就报告的系统种类（<code>linux</code>）一起发给 app。</li>
     <li><b>没有这个文件：</b>什么都不多写，只有企鹅和名字（以前后台程序这时会报 “Linux”，现在报空的）。</li>
     <li><b>Mac 不变：</b>只有 Linux 设备才显示。</li>
-    <li><b>地方不够时：</b>版本先缩短（“Ubuntu 24…”），名字最后才缩短。有版本的时候，设备按钮最宽可以到 280 点（原来 180 点），但仍不会超过左栏上方的空间。</li>
+    <li><b>地方不够时：</b>版本先缩短（“Ubuntu 24…”），名字最后才缩短。有版本的时候，设备按钮最宽可以到 280 点（原来 180 点），但仍不会超过左栏上方的空间。☰ 菜单里版本最宽 110 点，长名字（比如 “Rocky Linux 9.4 (Blue Onyx)”）会缩短，设备名保持完整。</li>
     <li><b>真实的 Ubuntu：</b>Ubuntu 24.04 的 <code>PRETTY_NAME</code> 实际是 “Ubuntu 24.04.1 LTS”，所以真机上会显示这几个字。</li>
     <li>规则写进了 <code>docs/decisions/look.md</code>，在 Device logos 后面，日期 2026-12-15。</li>
   </ul>
@@ -41,9 +41,9 @@
   <h2>怎么拍的</h2>
   <ul>
     <li>测试用的 Sandhill，有自己的临时 HOME 和后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录，没连实验室服务器，没装任何东西。</li>
-    <li><b>这不是一台真的 Linux：</b>是这台 Mac 上的测试后台程序。它读一个编出来的 os-release 文件（<code>PRETTY_NAME="Ubuntu 24.04"</code>），所以报告自己是 Linux。这个开关（<code>SANDHILL_TEST_OS_RELEASE</code>）只在调试版里有效，正式版不认它。</li>
+    <li><b>这不是一台真的 Linux：</b>是这台 Mac 上的测试后台程序。它读一个编出来的 os-release 文件（<code>PRETTY_NAME="Ubuntu 24.04"</code>），所以报告自己是 Linux。这个开关（<code>SANDHILL_TEST_OS_RELEASE</code>）是后台程序内部的测试开关，和别的 <code>SANDHILL_TEST_</code> 开关一样在正式版里也认，因为 GitHub 上的检查是用正式版后台程序跑界面测试的。</li>
     <li><b>名字 “test-server”：</b>是用 Sandhill 本来就有的“给设备改名”把这台 Mac 改的名，免得图上写着 “This Mac” 又配着企鹅。</li>
-    <li>窗口用检查工具摆好、开关菜单，宽 2560 点和 1512 点各拍一次。</li>
+    <li>窗口用检查工具摆好、开关菜单，宽 2560 点和 1512 点各拍一次。第 5 部分换成了 Rocky Linux 9.4 的真实 <code>PRETTY_NAME</code>，看长名字放不放得下。</li>
   </ul>
 
   <section class="p">
@@ -75,6 +75,17 @@
     <div class="gx-grid wide">
       <div class="gx-card"><figure class="gx-figure"><img src="built/main-menu-light.jpg" alt="☰ 菜单 浅色"><figcaption>浅色：版本在右边，和 Appearance 的 “System” 一样摆法</figcaption></figure></div>
       <div class="gx-card"><figure class="gx-figure"><img src="built/main-menu-dark.jpg" alt="☰ 菜单 深色"><figcaption>深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>5. 长名字：Rocky Linux 9.4 (Blue Onyx)（窗口宽 1512 点）</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/long-main-menu-light.jpg" alt="长名字 ☰ 菜单 浅色"><figcaption>浅色 · ☰ 菜单：设备名完整，版本缩短成 “Rocky Linux 9.4 (…”（改之前设备名被挤成 “tes…”）</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/long-main-menu-dark.jpg" alt="长名字 ☰ 菜单 深色"><figcaption>深色 · ☰ 菜单</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/long-switch-light.jpg" alt="长名字 设备按钮 浅色"><figcaption>浅色 · 设备按钮：名字完整，版本缩短</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/long-switch-dark.jpg" alt="长名字 设备按钮 深色"><figcaption>深色 · 设备按钮</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/long-device-row-light.jpg" alt="长名字 设备列表 浅色"><figcaption>浅色 · 设备菜单的列表：地方够，整个名字都放得下</figcaption></figure></div>
     </div>
   </section>
 

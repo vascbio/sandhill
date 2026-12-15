@@ -945,8 +945,9 @@ fn device_rows(shell: &Shell, wb: &Workbench) -> AnyElement {
                         .number_of_lines(1),
                 )
                 .child(version.map(|version| {
+                    // It gives way first, the name only once it is gone.
                     text(version)
-                        .flex_shrink(2.0)
+                        .flex_shrink(100.0)
                         .min_w(px(0.0))
                         .number_of_lines(1)
                         .text_overflow(nsh_core::EllipsizeMode::Tail)

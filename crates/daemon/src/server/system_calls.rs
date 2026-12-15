@@ -30,13 +30,12 @@ static SYSTEM: std::sync::LazyLock<(String, String)> = std::sync::LazyLock::new(
     (std::env::consts::OS.into(), name)
 });
 
-/// A made-up `/etc/os-release` for a test daemon, in debug builds only:
-/// the daemon then reports Linux with that file's name, so a Linux
-/// device's label can be checked from a Mac.
+/// Internal test override: a made-up `/etc/os-release` for a test daemon,
+/// which then reports Linux with that file's name, so a Linux device's
+/// label can be checked from a Mac. Read in every build, as the other
+/// `SANDHILL_TEST_` overrides are: the app's screen tests run against a
+/// release daemon in CI.
 fn test_os_release() -> Option<std::path::PathBuf> {
-    if !cfg!(debug_assertions) {
-        return None;
-    }
     std::env::var_os("SANDHILL_TEST_OS_RELEASE").map(Into::into)
 }
 

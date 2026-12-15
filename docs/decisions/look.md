@@ -357,9 +357,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   nothing more shows. Tux stays as it is, and no distribution's logo or
   trademark is drawn beyond its plain name. The device menu's header
   already names it first in its grey line, so it isn't shown twice there.
-  In the device switch, short of room, the version is cut short before
-  the name; while it shows, the switch may be up to 280 points wide
-  rather than 180, still within the room over the left column.
+  Short of room the version is cut short before the name: in the device
+  switch, which may then be up to 280 points wide rather than 180 (still
+  within the room over the left column), and in the ☰ menu's row, where
+  it is at most 110 points wide.
   How a control icon is painted (Juanjose, 2026-11-26;
   `docs/design/look-refresh-plan.md`, step 23): `registry.json` says it
   for each, `stroke` (one line width, set once on the icon's group) or

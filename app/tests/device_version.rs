@@ -1,6 +1,6 @@
 //! A Linux device's version beside its name (Juanjose, 2026-12-15), on
 //! nsh's headless driver against a test-owned sandhilld that reads a
-//! made-up os-release (`SANDHILL_TEST_OS_RELEASE`, debug builds only) and
+//! made-up os-release (`SANDHILL_TEST_OS_RELEASE`) and
 //! so reports Linux: "Ubuntu 24.04" in muted small text beside the name in
 //! the title bar's device switch, the device menu's list of devices and
 //! the ☰ menu's device row; the header's grey line already starts with it.

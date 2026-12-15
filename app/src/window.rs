@@ -1049,6 +1049,11 @@ pub(crate) fn main_menu(wb: &Workbench) -> AnyElement {
     .into_element()
 }
 
+/// The widest a Linux device's version is in the ☰ menu's device row
+/// ("Rocky Linux 9.4 (Blue Onyx)" is cut short), so the device's name keeps
+/// its room in the menu's width.
+const DEVICE_VERSION_WIDEST: f32 = 110.0;
+
 /// The ☰ menu's device row: the device's name and logo, as its capsule
 /// shows them, opening the same device menu under the ☰ button (Juanjose,
 /// 2026-11-29: another way into it, shown always, the capsule being hidden
@@ -1058,14 +1063,17 @@ fn device_row(wb: &Workbench, menu: Signal<bool>) -> AnyElement {
     let (host, system, wb) = (wb.host.clone(), wb.system, wb.clone());
     dynamic(move || {
         let mark = crate::shell::device_mark(&host, &system.get());
-        // A Linux device's version beside its name (Juanjose, 2026-12-15).
+        // A Linux device's version beside its name (Juanjose, 2026-12-15),
+        // cut short before the name: the label takes what the row leaves.
         let version = crate::device_menu::device_version(&wb);
         look::menu_row(Some(mark), &crate::welcome::host_label(&host), None, false)
             .test_id("mm-device")
             .child(version.map(|version| {
                 text(version)
-                    .flex_none()
+                    .max_w(px(DEVICE_VERSION_WIDEST))
+                    .min_w(px(0.0))
                     .number_of_lines(1)
+                    .text_overflow(nsh_core::EllipsizeMode::Tail)
                     .text_size(move || px(look::small()))
                     .text_color(p.muted)
                     .test_id("mm-device-version")
