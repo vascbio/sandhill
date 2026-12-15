@@ -1694,9 +1694,17 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
                 "",
             ));
         }
-        if *option == FigureOption::Colours && !settings.heatmap_annotations.is_empty() {
-            // Each bar uses the same palette as its single-factor plot.
-            // Only project overrides are shared across bars, by level.
+        if *option == FigureOption::Colours && !colours.factor_palettes.is_empty() {
+            out.push((
+                "factor_palettes".into(),
+                r_value(&serde_json::json!(colours.factor_palettes)),
+                "",
+            ));
+        }
+        if *option == FigureOption::Colours
+            && (!settings.heatmap_annotations.is_empty() || !colours.factor_palettes.is_empty())
+        {
+            // Keep the project defaults for any factor without its own palette.
             out.push((
                 "colour_scheme".into(),
                 r_value(&serde_json::json!(colours.scheme)),
@@ -3262,6 +3270,11 @@ cat("SAME\n")
                 "control", "treated", "control", "treated", "control", "treated",
             ],
         );
+        let mut colours = sandhill_proto::QuickColours::colour_blind();
+        colours.factor_palettes.extend([
+            ("cell".into(), sandhill_proto::QuickFactorPalette::Set2),
+            ("dex".into(), sandhill_proto::QuickFactorPalette::Dark2),
+        ]);
         let settings = QuickSettings {
             gene: Some("gene".into()),
             samples: samples.clone(),
@@ -3270,7 +3283,7 @@ cat("SAME\n")
             group_levels: dex.levels.clone(),
             group_name: Some("dex".into()),
             heatmap_annotations: vec![cell, dex],
-            colours: Some(sandhill_proto::QuickColours::colour_blind()),
+            colours: Some(colours),
             figure: Some(QuickFigure {
                 heatmap_factors: vec!["cell".into(), "dex".into()],
                 ..Default::default()
@@ -3308,6 +3321,7 @@ cat("SAME\n")
         assert!(script.contains("heatmap_factors = c(\"cell\", \"dex\")"));
         assert!(script.contains("colour_scheme = \"colour_blind\""));
         assert!(script.contains("heatmap_annotations = list("));
+        assert!(script.contains("factor_palettes = list(cell = \"set2\", dex = \"dark2\")"));
         let dir = tempfile::tempdir().unwrap();
         let at = dir.path();
         for folder in ["scripts", ".sandhill"] {
@@ -3322,7 +3336,7 @@ cat("SAME\n")
         )
         .unwrap();
         let test = r##"
-needed <- c("jsonlite", "pheatmap", "ggsci", "ggplot2")
+needed <- c("jsonlite", "pheatmap", "ggsci", "ggplot2", "ggrepel", "viridisLite")
 if (!all(vapply(needed, requireNamespace, logical(1), quietly = TRUE))) {
   cat("MISSING\n"); quit(status = 0)
 }
@@ -3342,7 +3356,8 @@ stopifnot(identical(seen$labels, c("cell", "dex")),
           identical(seen$rows, order), identical(seen$row_labels, order), identical(seen$columns, order),
           identical(seen$gaps_col, c(2L, 4L)), identical(seen$gaps_row, seen$gaps_col),
           identical(seen$cluster_cols, FALSE), identical(seen$cluster_rows, FALSE),
-          identical(unname(seen$colours$dex), c("#0072B2", "#D55E00")))
+          identical(unname(seen$colours$cell), c("#66C2A5", "#FC8D62", "#8DA0CB")),
+          identical(unname(seen$colours$dex), c("#1B9E77", "#D95F02")))
 request <- jsonlite::fromJSON(readLines("request.json", warn = FALSE), simplifyVector = FALSE)
 scripted <- seen
 request$table <- sandhill_table("counts.csv")
@@ -3358,9 +3373,32 @@ stopifnot(identical(seen, scripted))
 
 stopifnot(identical(unname(tools::md5sum("results/redrawn/01-correlation.png")),
                     unname(tools::md5sum("guide/kept-correlation.png"))))
+env <- environment(sandhill_quick)
+s <- request$settings
+palette_from_heatmap <- seen$colours$dex
+pca <- NULL
+env$expression_plots("pca", counts, s, function(p, ...) pca <<- p)
+scale <- ggplot2::ggplot_build(pca)$plot$scales$get_scales("colour")
+stopifnot(identical(unname(scale$map(names(palette_from_heatmap))), unname(palette_from_heatmap)))
+
+# A subset keeps its place in the full factor, and a missing value is grey.
+s$colours$factor_palettes$dex <- "viridis"
+s$group_levels <- letters[1:5]
+full <- env$figure_group_colours(s, letters[1:5])
+stopifnot(length(unique(full)) == 5L,
+          identical(env$figure_group_colours(s, c("b", "e", "No group")), c(full[c(2L, 5L)], "grey60")))
+s$colours$factor_palettes$dex <- "okabe_ito"
+s$group_levels <- letters[1:10]
+stopifnot(identical(env$figure_group_colours(s, c("a", "i")), rep("#0072B2", 2L)))
+s$colours$factor_palettes$dex <- "npg"
+s$group_levels <- letters[1:11]
+stopifnot(identical(env$figure_group_colours(s, c("a", "k")), rep("#E64B35", 2L)))
+
 request$settings$heatmap_annotations <- NULL
+request$settings$colours$factor_palettes <- NULL
 sandhill_run(request, "guide/default.png")
-stopifnot(identical(seen$labels, "dex"), seen$cluster_rows, seen$cluster_cols)
+stopifnot(identical(seen$labels, "dex"), seen$cluster_rows, seen$cluster_cols,
+          identical(unname(seen$colours$dex), c("#0072B2", "#D55E00")))
 cat("PASSED\n")
 "##;
         std::fs::write(at.join("test.R"), test).unwrap();

@@ -870,3 +870,95 @@ fn a_saved_correlation_colour_choice_becomes_one_heatmap_factor() {
     assert_eq!(drawn.heatmap_annotations[0].name, "batch");
     assert_eq!(drawn.figure.as_ref().unwrap().heatmap_factors, ["batch"]);
 }
+
+#[test]
+fn heatmap_factor_palettes_belong_to_the_project_and_redraw_a_pca() {
+    use sandhill_proto::QuickFactorPalette::{Dark2, Set2};
+    let mut analysis = analysis();
+    let mut quality = GuidedStep::new(GuidedStepId::Quality);
+    quality.status = GuidedStatus::Done;
+    quality.requests.push(pca_request(Some(QuickFigure {
+        colour_by: Some("batch".into()),
+        ..Default::default()
+    })));
+
+    let mut previous_heatmap = pca_request(Some(QuickFigure {
+        heatmap_factors: vec!["batch".into()],
+        ..Default::default()
+    }));
+    if let QuickRequest::Plot { plot, settings, .. } = &mut previous_heatmap {
+        *plot = QuickPlot::VariableHeatmap;
+        settings.samples = ["S1", "S3", "S5"].map(String::from).to_vec();
+        settings.heatmap_annotations = vec![QuickFactor::from_pairs(
+            "batch".into(),
+            settings
+                .samples
+                .iter()
+                .map(|name| (name.clone(), "day 1".into()))
+                .collect(),
+        )];
+    }
+    quality.requests.push(previous_heatmap);
+    quality.set_figures(vec![
+        GuidedFigure {
+            file: "results/figures/quality-check-pca.png".into(),
+            label: "PCA".into(),
+            plot: Some(QuickPlot::Pca),
+            table: Some("counts".into()),
+        },
+        GuidedFigure {
+            file: "results/figures/quality-check-variable-heatmap.png".into(),
+            label: "Heatmap of variable features".into(),
+            plot: Some(QuickPlot::VariableHeatmap),
+            table: Some("counts".into()),
+        },
+    ]);
+    analysis.steps.insert(0, quality);
+    let mut p = panel(&analysis, QuickPlot::ResultsHeatmap, "t_r1881");
+    p.settings.samples = ["S1", "S2", "S3", "S4", "S5", "S6"]
+        .map(String::from)
+        .to_vec();
+    p.factors = quality_factors();
+    p.toggle_heatmap_factor("batch");
+    p.toggle_heatmap_factor("treatment");
+    p.set_factor_palette("batch", Some(Set2));
+    p.set_factor_palette("treatment", Some(Dark2));
+    assert!(p.group_swatches().is_empty());
+    assert!(analysis.figure_colours.is_none());
+
+    p.colours.set_scheme(QuickColourScheme::ColourBlind);
+    assert_eq!(p.colours.factor_palettes.get("batch"), Some(&Set2));
+    assert_eq!(p.colours.factor_palettes.get("treatment"), Some(&Dark2));
+    let preview = p.request();
+    assert_eq!(settings_of(&preview).colours.as_ref(), Some(&p.colours));
+    apply_keep(&mut analysis, &p, "results/figures/kept-heatmap.png");
+    assert_eq!(analysis.figure_colours.as_ref(), Some(&p.colours));
+    let redraw = redraws(&analysis, &p);
+    let (_, pca) = redraw
+        .iter()
+        .find(|(id, _)| *id == GuidedStepId::Quality)
+        .unwrap();
+    assert_eq!(settings_of(pca).group_name.as_deref(), Some("batch"));
+    assert_eq!(settings_of(pca).colours.as_ref(), Some(&p.colours));
+    let (_, heatmap) = redraw
+        .iter()
+        .find(|(_, r)| {
+            matches!(
+                r,
+                QuickRequest::Plot {
+                    plot: QuickPlot::VariableHeatmap,
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        settings_of(heatmap).heatmap_annotations[0].levels,
+        ["day 1", "day 2"]
+    );
+
+    p.set_factor_palette("batch", None);
+    assert!(!p.group_swatches().is_empty());
+    assert!(!p.colours.factor_palettes.contains_key("batch"));
+    assert_eq!(p.colours.factor_palettes.get("treatment"), Some(&Dark2));
+}

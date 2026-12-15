@@ -9,8 +9,8 @@ use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
 use sandhill_proto::{
     FigureOption, LABELLED_CHOICES, NAMED_COLOURS, QuickColourScheme, QuickColours, QuickDots,
-    QuickPlot, QuickRequest, TEXT_SIZES, colour_name, dots_choices, has_average, look_alike,
-    parse_colour, shows_groups,
+    QuickFactorPalette, QuickPlot, QuickRequest, TEXT_SIZES, colour_name, dots_choices,
+    has_average, look_alike, parse_colour, shows_groups,
 };
 
 use super::super::view::{Shown, bold, row, t, thumbnail_box};
@@ -596,15 +596,12 @@ fn colours(s: &Shown, panel: &Panel) -> View {
         Some((
             choice.label().to_string(),
             choice == scheme,
-            act(wb, move |panel| match choice {
-                QuickColourScheme::Own => panel.colours.scheme = QuickColourScheme::Own,
-                _ => panel.colours = QuickColours::of(choice),
-            }),
+            act(wb, move |panel| panel.colours.set_scheme(choice)),
         ))
     })
     .collect();
     let mut g = group("Colours")
-        .child(line("For every figure in this project", p.muted))
+        .child(line("Project defaults", p.muted))
         .child(dropdown(
             scheme.label(),
             None,
@@ -612,6 +609,28 @@ fn colours(s: &Shown, panel: &Panel) -> View {
             "figure-options-scheme",
             schemes,
         ));
+    if shows_groups(panel.plot) {
+        let factors = panel.palette_factors();
+        if panel.has(FigureOption::HeatmapFactors) && !factors.is_empty() {
+            let mut palettes = group("Factor palettes").child(line(
+                "Used wherever this project colours by the factor.",
+                p.muted,
+            ));
+            for (at, name) in factors.into_iter().enumerate() {
+                palettes = palettes.child(factor_palette_row(wb, panel, name, at));
+            }
+            g = g.child(palettes);
+        } else {
+            for name in factors {
+                if let Some(palette) = panel.colours.factor_palettes.get(&name) {
+                    g = g.child(line(
+                        format!("{name} · {} palette", palette.label()),
+                        p.muted,
+                    ));
+                }
+            }
+        }
+    }
     let mut swatches: Vec<(Swatch, String, String, String)> = Vec::new();
     if uses_change_colours(panel.plot) {
         let names = change_names(panel);
@@ -637,11 +656,15 @@ fn colours(s: &Shown, panel: &Panel) -> View {
             g = g.child(other_colour(wb, swatch));
         }
     }
-    if let Some(warning) = panel
-        .colour_groups()
-        .iter()
-        .find_map(|groups| look_alike_line(panel.plot, &panel.colours, groups))
-    {
+    let fallback_groups = panel.colour_groups();
+    let warning = if fallback_groups.is_empty() {
+        look_alike_line(panel.plot, &panel.colours, &[])
+    } else {
+        fallback_groups
+            .iter()
+            .find_map(|groups| look_alike_line(panel.plot, &panel.colours, groups))
+    };
+    if let Some(warning) = warning {
         let mut warn = view()
             .gap(px(look::GAP_4))
             .test_id("figure-options-colour-warning")
@@ -652,7 +675,9 @@ fn colours(s: &Shown, panel: &Panel) -> View {
                 Kind::Plain,
                 true,
                 {
-                    let act = act(wb, |panel| panel.colours = QuickColours::colour_blind());
+                    let act = act(wb, |panel| {
+                        panel.colours.set_scheme(QuickColourScheme::ColourBlind)
+                    });
                     move || act()
                 },
             )));
@@ -660,6 +685,33 @@ fn colours(s: &Shown, panel: &Panel) -> View {
         g = g.child(warn);
     }
     g
+}
+
+fn factor_palette_row(wb: &Workbench, panel: &Panel, name: String, at: usize) -> View {
+    let selected = panel.colours.factor_palettes.get(&name).copied();
+    let choice = |palette: Option<QuickFactorPalette>| {
+        let factor = name.clone();
+        Some((
+            palette
+                .map_or("Project palette", QuickFactorPalette::label)
+                .to_string(),
+            palette == selected,
+            act(wb, move |p| p.set_factor_palette(&factor, palette)),
+        ))
+    };
+    let items = std::iter::once(choice(None))
+        .chain(QuickFactorPalette::ALL.into_iter().map(|p| choice(Some(p))))
+        .collect();
+    option_row(
+        &name,
+        dropdown(
+            selected.map_or("Project palette", QuickFactorPalette::label),
+            None,
+            CONTROL,
+            &format!("figure-options-factor-palette-{at}"),
+            items,
+        ),
+    )
 }
 
 /// A colour's swatch and name; its menu holds the named colours and

@@ -676,17 +676,29 @@ impl Workbench {
 
     /// Replays one quality plot without changing the recorded result.
     pub fn guided_draw_quality_plot(&self, plot: QuickPlot) {
-        let Some(request) =
-            self.guided_analysis()
-                .and_then(|a| step(&a, GuidedStepId::Quality).cloned())
-                .and_then(|quality| {
-                    quality.requests.into_iter().find(
-                        |r| matches!(r, QuickRequest::Plot { plot: kind, .. } if *kind == plot),
-                    )
-                })
-        else {
+        let Some(analysis) = self.guided_analysis() else {
             return;
         };
+        let Some(mut request) = step(&analysis, GuidedStepId::Quality).and_then(|quality| {
+            quality
+                .requests
+                .iter()
+                .find(|r| matches!(r, QuickRequest::Plot { plot: kind, .. } if *kind == plot))
+                .cloned()
+        }) else {
+            return;
+        };
+        if let QuickRequest::Plot { settings, .. } = &mut request
+            && let Some(colours) = analysis.figure_colours
+        {
+            settings.colours = Some(colours);
+        }
+        self.with_quick_untracked(|q| {
+            super::figure_options::apply_factors_all(
+                std::slice::from_mut(&mut request),
+                factors(&q.card),
+            );
+        });
         let Some((mut requests, _)) = self.guided_load_counts() else {
             return self.quick_fail("The count table hasn't loaded yet.");
         };

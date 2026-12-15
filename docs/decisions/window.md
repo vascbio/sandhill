@@ -463,6 +463,20 @@ differs, this wins.
   heatmaps in Quality check and the heatmaps in Find changed genes or
   regions, including the Guides that share those plots. Heatmaps whose
   columns are clusters or motif bins have no sample bars.
+  The Colours section in a sample heatmap can choose a palette for
+  each of its factors (Juanjose, 2026-12-15, Q1370). Keep saves the
+  choice for the whole project and redraws its saved figures. Every
+  plot coloured by that factor uses its palette, and the report, slides
+  and figure scripts use the same colours. Project palette restores the
+  project defaults for that factor. A factor palette takes precedence
+  over the project's default scheme and individual group swatches.
+  Changing the default scheme keeps the factor palettes. Factors
+  without a choice use the project defaults. NPG, Okabe–Ito, Set2 and
+  Dark2 repeat in the factor's level order after their last colour.
+  Viridis spans the full level order evenly. A figure showing only
+  some levels keeps their colours from the full factor; a sample without
+  a level uses grey. The heatmap's value scale stays with the project's
+  change colours.
   The AI in the Guide (Juanjose, 2026-12-13, Q1320–Q1322;
   `docs/design/ai-guide-plan.md`; its rules in `agents.md`): while an
   agent is signed in and the right column shows, the open step has Ask AI

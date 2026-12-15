@@ -1419,6 +1419,10 @@ impl Workbench {
             bail!("{} needs {}.", plot_label(plot), needs.join(", "));
         }
         let mut settings = settings(&quick.card, table, show_gene);
+        settings.colours = quick
+            .analysis
+            .as_ref()
+            .and_then(|a| a.figure_colours.clone());
         if let Some(chosen) = &quick.colour_by {
             apply_colour(
                 &mut settings,

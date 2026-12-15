@@ -16,8 +16,8 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, FigureOption, GuidedAnalysis, GuidedFigure, GuidedStatus, GuidedStepId, QuickColours,
-    QuickCutoffs, QuickFactor, QuickFigure, QuickPlot, QuickRequest, QuickResult, QuickSettings,
-    figure_options, parse_names,
+    QuickCutoffs, QuickFactor, QuickFactorPalette, QuickFigure, QuickPlot, QuickRequest,
+    QuickResult, QuickSettings, figure_options, parse_names,
 };
 
 use super::{comparison_label, finished, step, step_mut};
@@ -166,16 +166,60 @@ impl Panel {
         }
     }
 
-    /// Each bar's levels use the same palette order as a single-factor plot.
-    pub fn colour_groups(&self) -> Vec<Vec<String>> {
+    /// Factors coloured in this figure, in the order of the heatmap bars.
+    pub fn palette_factors(&self) -> Vec<String> {
         let settings = self.drawn_settings();
         if settings.heatmap_annotations.is_empty() {
-            vec![sandhill_proto::group_names(&settings)]
+            settings
+                .group_name
+                .filter(|name| self.available_factors().any(|f| f.name == *name))
+                .into_iter()
+                .collect()
         } else {
             settings
                 .heatmap_annotations
                 .into_iter()
-                .map(|f| f.levels)
+                .map(|f| f.name)
+                .collect()
+        }
+    }
+
+    pub fn set_factor_palette(&mut self, factor: &str, palette: Option<QuickFactorPalette>) {
+        if let Some(palette) = palette {
+            self.colours
+                .factor_palettes
+                .insert(factor.to_owned(), palette);
+        } else {
+            self.colours.factor_palettes.remove(factor);
+        }
+        self.other_colour = None;
+    }
+
+    /// Swatches for levels that take the project defaults. A factor using
+    /// its own palette takes all its colours from that palette.
+    pub fn colour_groups(&self) -> Vec<Vec<String>> {
+        let settings = self.drawn_settings();
+        if settings.heatmap_annotations.is_empty() {
+            if settings
+                .group_name
+                .as_ref()
+                .is_some_and(|name| self.colours.factor_palettes.contains_key(name))
+            {
+                Vec::new()
+            } else {
+                vec![sandhill_proto::group_names(&settings)]
+            }
+        } else {
+            settings
+                .heatmap_annotations
+                .into_iter()
+                .filter(|f| !self.colours.factor_palettes.contains_key(&f.name))
+                .map(|f| {
+                    f.levels
+                        .into_iter()
+                        .filter(|level| f.assignments.iter().any(|(_, value)| value == level))
+                        .collect()
+                })
                 .collect()
         }
     }
@@ -327,8 +371,7 @@ fn apply_plot_factors(plot: QuickPlot, settings: &mut QuickSettings, factors: &[
                     .find(|f| f.name == *name && has_samples(settings, f))
             })
             .map(|f| {
-                let (assignments, mut levels, name) = levels_of(settings, f);
-                levels.retain(|level| assignments.iter().any(|(_, value)| value == level));
+                let (assignments, levels, name) = levels_of(settings, f);
                 QuickFactor {
                     name,
                     levels,
@@ -506,6 +549,7 @@ fn report_out_of_date(analysis: &mut GuidedAnalysis) {
 /// each keeping its own group names. Each comes with its step.
 pub fn redraws(analysis: &GuidedAnalysis, panel: &Panel) -> Vec<(GuidedStepId, QuickRequest)> {
     let recolour = panel.colours != panel.kept_colours;
+    let new_palettes = panel.colours.factor_palettes != panel.kept_colours.factor_palettes;
     let mut out = Vec::new();
     for step in &analysis.steps {
         if !finished(step.status) && step.id != panel.step {
@@ -546,6 +590,11 @@ pub fn redraws(analysis: &GuidedAnalysis, panel: &Panel) -> Vec<(GuidedStepId, Q
             }
             if recolour {
                 settings.colours = Some(panel.colours.clone());
+                if new_palettes {
+                    // Older heatmaps saved only the levels visible in that
+                    // comparison. Named palettes use the project's full order.
+                    apply_plot_factors(*plot, &mut settings, &panel.factors);
+                }
                 changed = true;
             }
             if changed {
@@ -997,10 +1046,7 @@ impl Workbench {
                     "own" => sandhill_proto::QuickColourScheme::Own,
                     _ => return Err(format!("no scheme {value:?}")),
                 };
-                self.figure_options_change(move |p| match scheme {
-                    sandhill_proto::QuickColourScheme::Own => p.colours.scheme = scheme,
-                    _ => p.colours = QuickColours::of(scheme),
-                });
+                self.figure_options_change(move |p| p.colours.set_scheme(scheme));
             }
             "colour" => {
                 let (which, code) = value.split_once(' ').ok_or("colour WHICH CODE")?;
@@ -1071,6 +1117,23 @@ impl Workbench {
             }
             // Colour by… a factor, or `grouping`; Shape by… a factor, or
             // `none` (Q1363).
+            "factor-palette" => {
+                let (name, palette) = value
+                    .rsplit_once(' ')
+                    .ok_or("factor-palette FACTOR PALETTE")?;
+                let palette = if palette == "project" {
+                    None
+                } else {
+                    Some(
+                        serde_json::from_value::<QuickFactorPalette>(serde_json::Value::String(
+                            palette.to_owned(),
+                        ))
+                        .map_err(|_| format!("no factor palette {palette:?}"))?,
+                    )
+                };
+                let name = name.to_string();
+                self.figure_options_change(move |p| p.set_factor_palette(&name, palette));
+            }
             "heatmap-factor" => {
                 let name = value.to_owned();
                 self.figure_options_change(move |p| p.toggle_heatmap_factor(&name));

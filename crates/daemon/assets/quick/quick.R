@@ -1034,12 +1034,40 @@ sandhill_quick <- local({
 
   okabe_ito <- c("#0072B2", "#D55E00", "#009E73", "#E69F00", "#CC79A7", "#56B4E9", "#F0E442", "#000000")
 
+  # A named factor palette is indexed by the full level order, including
+  # levels absent from this comparison or left out of this figure.
+  factor_palette <- function(palette, levels, labels) {
+    if (identical(palette, "viridis")) {
+      need_packages("viridisLite")
+      colours <- substr(viridisLite::viridis(length(levels)), 1L, 7L)
+    } else {
+      choices <- switch(palette,
+        npg = substr(default_group_colours(10L), 1L, 7L),
+        okabe_ito = okabe_ito,
+        set2 = c("#66C2A5", "#FC8D62", "#8DA0CB", "#E78AC3", "#A6D854", "#FFD92F", "#E5C494", "#B3B3B3"),
+        dark2 = c("#1B9E77", "#D95F02", "#7570B3", "#E7298A", "#66A61E", "#E6AB02", "#A6761D", "#666666"))
+      if (is.null(choices)) return(NULL)
+      colours <- rep_len(choices, length(levels))
+    }
+    out <- colours[match(labels, levels)]
+    out[is.na(out)] <- "grey60"
+    out
+  }
+
   # The groups' colours a figure was asked to use, for `labels` in order:
-  # each group's own (pairs from a request, or a script's named colours),
-  # else the scheme's colour for its place; NULL: Sandhill's.
-  figure_group_colours <- function(s, labels) {
+  # the named factor's palette, the project's own swatches, then the
+  # project's scheme. NULL lets the ordinary group scale choose defaults.
+  figure_group_colours <- function(s, labels, factor_name = s[["group_name"]],
+                                   factor_levels = strings(s[["group_levels"]])) {
     colours <- s$colours
     if (is.null(colours) || !length(labels)) return(NULL)
+    palette <- if (length(factor_name) == 1L) colours$factor_palettes[[factor_name]]
+    if (!is.null(palette)) {
+      complete <- unique(factor_levels)
+      if (!length(complete)) complete <- labels
+      chosen <- factor_palette(palette, complete, labels)
+      if (!is.null(chosen)) return(chosen)
+    }
     scheme <- as.character(unlist(colours$scheme))
     out <- if (identical(scheme, "colour_blind")) okabe_ito[(seq_along(labels) - 1L) %% 8L + 1L]
     own <- colours$groups
@@ -1068,8 +1096,10 @@ sandhill_quick <- local({
   plot_scale <- function(aesthetic, groups = NULL, ..., s = NULL) {
     own <- if (is.null(groups)) {
       figure_change_colours(s)
-    } else if (!is.null(figure_group_colours(s, levels(groups)))) {
-      group_palette(groups, s)
+    } else {
+      labels <- levels(groups)
+      selected <- figure_group_colours(s, labels)
+      if (!is.null(selected)) stats::setNames(selected, labels)
     }
     if (!is.null(own)) {
       scale <- switch(aesthetic, fill = ggplot2::scale_fill_manual, colour = ggplot2::scale_colour_manual)
@@ -1595,9 +1625,10 @@ sandhill_quick <- local({
   }
 
   # Each group's colour; a Guide figure's `s` can bring the project's.
-  group_palette <- function(groups, s = NULL) {
+  group_palette <- function(groups, s = NULL, factor_name = s[["group_name"]],
+                            factor_levels = strings(s[["group_levels"]])) {
     labels <- levels(groups)
-    colours <- figure_group_colours(s, labels)
+    colours <- figure_group_colours(s, labels, factor_name, factor_levels)
     if (is.null(colours)) colours <- default_group_colours(length(labels))
     stats::setNames(colours, labels)
   }
@@ -1777,11 +1808,11 @@ sandhill_quick <- local({
     # The figure's text size, from pheatmap's 10 points at Sandhill's 13.
     scale <- if (is.null(figure_number(s, "text_size"))) 1 else figure_number(s, "text_size") / 13
     need_packages("pheatmap")
-    factors <- s[["heatmap_annotations"]]
+    factors <- as.list(s[["heatmap_annotations"]])
     groups <- lapply(factors, function(f) {
       sample_groups(colnames(x), list(groups = f$assignments, group_levels = f$levels))
     })
-    names(groups) <- vapply(factors, function(f) f$name, character(1))
+    names(factors) <- names(groups) <- vapply(factors, function(f) f$name, character(1))
     groups <- Filter(Negate(is.null), groups)
     chosen <- length(groups) > 0L
     if (!chosen && !is.null(group)) groups <- setNames(list(group), plot_group_name(group_name))
@@ -1806,7 +1837,12 @@ sandhill_quick <- local({
     # grouping at the top so the bars read in the chosen order.
     bars <- rev(groups)
     annotation <- if (length(bars)) data.frame(bars, check.names = FALSE, row.names = colnames(x))
-    bands <- if (length(bars)) lapply(bars, group_palette, s = s)
+    bands <- if (chosen) {
+      Map(function(group, name) group_palette(group, s, name, strings(factors[[name]]$levels)),
+          bars, names(bars))
+    } else if (length(bars)) {
+      setNames(list(group_palette(bars[[1L]], s, group_name)), names(bars))
+    }
     stops <- if (!is.null(colours)) {
       unname(c(colours[["down"]], colours[["down_low"]], "white", colours[["up_low"]], colours[["up"]]))
     } else if (pubomixr_style_loaded()) PubOmixR::pubomixr_palette("continuous") else
@@ -1911,7 +1947,7 @@ sandhill_quick <- local({
         ggplot2::scale_y_continuous(labels = decimal_labels) +
         ggplot2::geom_col(data = means, ggplot2::aes(y = mean, fill = group), width = 0.65, alpha = 0.55) +
         ggplot2::geom_point(position = ggplot2::position_jitter(width = 0.12, height = 0, seed = 42L), size = 2) +
-        plot_scale("fill", groups = group, guide = "none") +
+        plot_scale("fill", groups = group, guide = "none", s = s) +
         ggplot2::labs(x = label, y = axis_label, title = labels[row])
       facts <- list(gene = labels[row], means = lapply(seq_len(nrow(means)), function(i) {
         list(group = as.character(means$group[i]), mean = means$mean[i], n = means$n[i])

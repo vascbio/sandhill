@@ -47,6 +47,10 @@ sandhill_settings <- function(args) {
     args$colours$scheme <- args$colour_scheme
     args$colour_scheme <- NULL
   }
+  if (!is.null(args$factor_palettes)) {
+    args$colours$factor_palettes <- args$factor_palettes
+    args$factor_palettes <- NULL
+  }
   if (!is.null(args$group_colours)) {
     args$colours$groups <- as.list(args$group_colours)
     args$group_colours <- NULL

@@ -3,6 +3,8 @@
 //! RNA-seq and ATAC-seq Guides looks, never what it shows. A request with
 //! no options draws with Sandhill's choices, as before them.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{GuidedFigure, QuickPlot, QuickRequest, QuickSettings};
@@ -467,6 +469,37 @@ impl QuickColourScheme {
     }
 }
 
+/// A project's palette for one sample factor (Q1370).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuickFactorPalette {
+    Npg,
+    OkabeIto,
+    Set2,
+    Dark2,
+    Viridis,
+}
+
+impl QuickFactorPalette {
+    pub const ALL: [Self; 5] = [
+        Self::Npg,
+        Self::OkabeIto,
+        Self::Set2,
+        Self::Dark2,
+        Self::Viridis,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Npg => "NPG",
+            Self::OkabeIto => "Okabe–Ito",
+            Self::Set2 => "Set2",
+            Self::Dark2 => "Dark2",
+            Self::Viridis => "Viridis",
+        }
+    }
+}
+
 /// The colours a figure is drawn with: the project's (`figure_colours`)
 /// and each request's (`QuickSettings.colours`), as R colours (`#RRGGBB`
 /// or R's grey names).
@@ -483,6 +516,10 @@ pub struct QuickColours {
     /// takes the scheme's colour for its place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<(String, String)>,
+    /// A factor name's palette overrides the project defaults for that
+    /// factor. The factor's full level order determines its colours.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub factor_palettes: BTreeMap<String, QuickFactorPalette>,
 }
 
 impl Default for QuickColours {
@@ -518,6 +555,7 @@ impl QuickColours {
             lower_light: "#A6CEE3".into(),
             unchanged: "grey70".into(),
             groups: Vec::new(),
+            factor_palettes: BTreeMap::new(),
         }
     }
 
@@ -531,6 +569,7 @@ impl QuickColours {
             lower_light: "#73B1D5".into(),
             unchanged: "grey70".into(),
             groups: Vec::new(),
+            factor_palettes: BTreeMap::new(),
         }
     }
 
@@ -538,6 +577,18 @@ impl QuickColours {
         match scheme {
             QuickColourScheme::ColourBlind => Self::colour_blind(),
             _ => Self::sandhill(),
+        }
+    }
+
+    /// Change the project's defaults, keeping its named factor palettes.
+    pub fn set_scheme(&mut self, scheme: QuickColourScheme) {
+        if scheme == QuickColourScheme::Own {
+            self.scheme = scheme;
+        } else {
+            *self = Self {
+                factor_palettes: std::mem::take(&mut self.factor_palettes),
+                ..Self::of(scheme)
+            };
         }
     }
 
