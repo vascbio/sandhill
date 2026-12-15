@@ -227,6 +227,14 @@ fn Page() -> impl IntoElement {
         });
     }
     let mut bar = view().flex_row().flex_none().h(px(24.0));
+    let quality = wb.clone();
+    bar = bar.child(
+        view()
+            .w(px(40.0))
+            .h_full()
+            .test_id("open-quality")
+            .on_press(move || quality.guided_open(GuidedStepId::Quality)),
+    );
     let levels = wb.clone();
     bar = bar.child(
         view()
@@ -743,11 +751,12 @@ fn a_factor_column_dragged_shows_where_it_lands() {
             .is_some()
     };
     assert!(!lit(&app, "quick-factor-landing-0-left"));
-    let (from, _, _) = place(&app, "id:quick-factor-column-3");
+    // Held by its name, as the page says.
+    let (from, _, _) = place(&app, "id:quick-factor-menu-batch");
     let (to, _, _) = place(&app, "id:quick-factor-column-1");
     app.drag_and_hold(
-        "id:quick-factor-column-3",
-        point(px(to - from - 20.0), px(0.0)),
+        "id:quick-factor-menu-batch",
+        point(px(to - from + 10.0), px(0.0)),
         Default::default(),
     )
     .unwrap();
@@ -757,8 +766,36 @@ fn a_factor_column_dragged_shows_where_it_lands() {
     );
     assert!(!lit(&app, "quick-factor-landing-0-left"));
     app.drop_held().unwrap();
+    assert!(app.menu().is_none(), "letting go opened batch's menu");
     assert!(!lit(&app, "quick-factor-landing-1-left"));
     assert!(column_x(&app, "group") < column_x(&app, "batch"));
     assert!(column_x(&app, "batch") < column_x(&app, "treatment"));
     assert!(held_steps().iter().all(|(_, s)| *s == GuidedStatus::Done));
+}
+
+/// The page's scroll view stays from one drawing to the next, so another
+/// step opened starts at its top.
+#[test]
+fn another_step_opens_at_its_top() {
+    // A short window, so Quality check scrolls too and an offset kept
+    // from Your samples would show.
+    let (mut app, _turn) = draw((1400.0, 240.0), session, false);
+    app.scroll("id:guide-page", px(400.0)).unwrap();
+    assert!(page_offset(&app) > 100.0, "the page didn't scroll");
+    app.press("id:open-quality").unwrap();
+    app.wait_for_gone("id:your-samples", LIMIT).ok();
+    let nodes = app.screen().layout_nodes();
+    let page = nodes
+        .iter()
+        .find(|n| n.test_id.as_deref() == Some("guide-page"))
+        .expect("the page");
+    let content = nodes
+        .iter()
+        .find(|n| n.parent == page.id)
+        .expect("its content");
+    assert!(
+        (page.bounds.origin.y.0 - content.bounds.origin.y.0).abs() < 0.5,
+        "Quality check opened {} points down",
+        page.bounds.origin.y.0 - content.bounds.origin.y.0
+    );
 }

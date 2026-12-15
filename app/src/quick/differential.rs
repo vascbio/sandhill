@@ -142,6 +142,10 @@ pub struct DeForm {
     /// `None` until chosen: the analysis's own default
     /// (`atac_steps::normalise`).
     pub normalise: Option<sandhill_proto::QuickNormalise>,
+    /// A guided analysis compares its first factor unless one is chosen
+    /// here (Juanjose, 2026-12-14, Q1362: the first factor groups the
+    /// samples); Explore a Table guesses one by its name.
+    pub by_order: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -260,6 +264,48 @@ pub fn r_term(name: &str) -> String {
         name.into()
     } else {
         format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
+    }
+}
+
+/// A level of `factor` renamed from `old` to `new` in `contrast`. A
+/// coefficient is R's own name and is left as it is.
+pub fn rename_level(contrast: &mut QuickDeContrast, factor: &str, old: &str, new: &str) {
+    let swap = |level: &mut String| {
+        if level == old {
+            *level = new.to_string();
+        }
+    };
+    match contrast {
+        QuickDeContrast::Levels {
+            factor: of,
+            higher,
+            lower,
+            at,
+        } => {
+            if of == factor {
+                swap(higher);
+                swap(lower);
+            }
+            for (of, level) in at {
+                if of == factor {
+                    swap(level);
+                }
+            }
+        }
+        QuickDeContrast::Interaction {
+            first,
+            second,
+            first_higher,
+            second_higher,
+        } => {
+            if first == factor {
+                swap(first_higher);
+            }
+            if second == factor {
+                swap(second_higher);
+            }
+        }
+        QuickDeContrast::Coefficient { .. } => {}
     }
 }
 
@@ -532,6 +578,7 @@ impl DeForm {
             .iter()
             .copied()
             .find(|f| Some(&f.name) == self.first.as_ref())
+            .or_else(|| self.by_order.then(|| choices.first().copied()).flatten())
             .or_else(|| {
                 choices.iter().copied().find(|f| {
                     ["condition", "genotype", "treatment", "group"]
@@ -545,6 +592,30 @@ impl DeForm {
                 && Some(f.name.as_str()) != first.map(|f| f.name.as_str())
         });
         (first, second)
+    }
+
+    /// A level of `factor` renamed from `old` to `new` (Q1361): the
+    /// comparisons chosen for the next run follow it.
+    pub fn rename_level(&mut self, factor: &str, old: &str, new: &str) {
+        for contrast in self
+            .effect
+            .iter_mut()
+            .chain(self.pairs.iter_mut().flatten())
+        {
+            rename_level(contrast, factor, old, new);
+        }
+    }
+
+    /// Another factor groups the samples (Q1362): the comparisons chosen
+    /// for the old grouping go, so the next run compares the new first
+    /// factor as it would by default. A formula of one's own stays.
+    pub fn regrouped(&mut self) {
+        self.first = None;
+        self.second = None;
+        self.question = None;
+        self.effect = None;
+        self.pairs = None;
+        self.batch_factor = None;
     }
 
     /// The ready-made design picked, else the first; see `each_by_default`.

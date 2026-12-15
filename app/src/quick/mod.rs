@@ -850,18 +850,33 @@ pub fn apply(card: &mut QuickCard, table: Option<&str>, edit: Edit) {
                 known.from = QuickFrom::Told;
             }
         }
-        Edit::RenameLevel(name, index, new) => change_factor(card, &name, |factor| {
-            if let samples::LevelName::New(new) = samples::level_name(factor, index, &new)
-                && let Some(old) = factor.levels.get(index).cloned()
+        Edit::RenameLevel(name, index, new) => {
+            let mut renamed = None;
+            change_factor(card, &name, |factor| {
+                if let samples::LevelName::New(new) = samples::level_name(factor, index, &new)
+                    && let Some(old) = factor.levels.get(index).cloned()
+                {
+                    factor.levels[index] = new.clone();
+                    for (_, level) in &mut factor.assignments {
+                        if *level == old {
+                            *level = new.clone();
+                        }
+                    }
+                    renamed = Some((old, new));
+                }
+            });
+            // The comparison the card records follows the grouping's level.
+            let grouping = factors(card).first().is_some_and(|f| f.name == name);
+            if let Some((old, new)) = renamed.filter(|_| grouping)
+                && let Some(known) = card.comparison.as_mut()
             {
-                factor.levels[index] = new.clone();
-                for (_, level) in &mut factor.assignments {
+                for level in [&mut known.value.higher, &mut known.value.lower] {
                     if *level == old {
                         *level = new.clone();
                     }
                 }
             }
-        }),
+        }
         Edit::AddLevel(name, level) => change_factor(card, &name, |factor| {
             if !factor.levels.contains(&level) {
                 factor.levels.push(level);
@@ -1683,6 +1698,89 @@ mod tests {
         form.set_pair(&card, &pairs[1].contrast, false);
         form.set_pair(&card, &other.contrast, false);
         assert!(form.request(&card, table, "", "", &mut taken).is_none());
+    }
+
+    /// Q1361: a level renamed after its pair was chosen: the next run
+    /// compares the new name, and the card's comparison follows it.
+    #[test]
+    fn a_renamed_level_is_what_the_next_run_compares() {
+        use super::differential::{DeForm, Question, all_pairs};
+
+        let mut card = pair_card(&["control", "GBM", "drug"]);
+        card.comparison = Some(Known::told(QuickComparison {
+            higher: "drug".into(),
+            lower: "control".into(),
+        }));
+        let pairs = all_pairs(&factors(&card)[0]);
+        let chosen = pairs
+            .iter()
+            .find(|p| p.label() == "drug vs control")
+            .unwrap();
+        let mut form = DeForm {
+            question: Some(Question::ChosenPairs),
+            each_by_default: true,
+            ..DeForm::default()
+        };
+        form.set_pair(&card, &pairs[0].contrast, false);
+        form.set_pair(&card, &chosen.contrast, true);
+        apply(
+            &mut card,
+            None,
+            Edit::RenameLevel("condition".into(), 2, "temozolomide".into()),
+        );
+        form.rename_level("condition", "drug", "temozolomide");
+        assert_eq!(
+            card.comparison
+                .as_ref()
+                .map(|c| (c.value.higher.as_str(), c.value.lower.as_str())),
+            Some(("temozolomide", "control"))
+        );
+        let QuickRequest::Differential { settings, .. } = form
+            .request(&card, &card.tables[0], "", "", &mut Vec::new())
+            .expect("the renamed pair is ready to run")
+        else {
+            panic!("expected a differential request");
+        };
+        assert_eq!(settings.outputs.len(), 1);
+        assert_eq!(settings.outputs[0].comparison.higher, "temozolomide");
+        assert_eq!(settings.outputs[0].comparison.lower, "control");
+    }
+
+    /// Q1362: a guided analysis compares its first factor, not one guessed
+    /// by its name; Explore a Table keeps the guess; a choice made stays,
+    /// until the grouping changes.
+    #[test]
+    fn a_guided_analysis_compares_its_first_factor() {
+        use super::differential::DeForm;
+
+        let mut card = pair_card(&["a", "b"]);
+        apply(
+            &mut card,
+            None,
+            Edit::AddFactor(QuickFactor::from_pairs(
+                "treatment".into(),
+                vec![("S0_1".into(), "x".into()), ("S1_1".into(), "y".into())],
+            )),
+        );
+        apply(
+            &mut card,
+            None,
+            Edit::RenameFactor("condition".into(), "cell_line".into()),
+        );
+        let choices: Vec<&QuickFactor> = factors(&card).iter().collect();
+        let first = |form: &DeForm| form.chosen(&choices).0.map(|f| f.name.clone());
+        let mut form = DeForm::default();
+        assert_eq!(
+            first(&form).as_deref(),
+            Some("treatment"),
+            "Explore guesses by name"
+        );
+        form.by_order = true;
+        assert_eq!(first(&form).as_deref(), Some("cell_line"));
+        form.first = Some("treatment".into());
+        assert_eq!(first(&form).as_deref(), Some("treatment"));
+        form.regrouped();
+        assert_eq!(first(&form).as_deref(), Some("cell_line"));
     }
 
     #[test]

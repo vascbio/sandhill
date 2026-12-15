@@ -134,8 +134,19 @@ impl Workbench {
     /// A level of Your samples renamed (Juanjose, 2026-12-14, Q1361): the
     /// steps that ran with the old name are marked to run again, as
     /// changed groups mark them; their results keep the old name.
-    pub fn guided_level_renamed(&self) {
-        self.guided_update(|analysis| outdate_after(analysis, GuidedStepId::Samples));
+    /// The project's colour for the grouping's level follows its new name
+    /// (`grouping`: the level is the grouping factor's).
+    pub fn guided_level_renamed(&self, grouping: bool, old: &str, new: &str) {
+        self.guided_update(|analysis| {
+            outdate_after(analysis, GuidedStepId::Samples);
+            if grouping && let Some(colours) = analysis.figure_colours.as_mut() {
+                for (group, _) in &mut colours.groups {
+                    if group == old {
+                        *group = new.to_string();
+                    }
+                }
+            }
+        });
     }
 
     /// Another factor moved into first place, so the samples are grouped

@@ -567,7 +567,11 @@ differs, this wins.
   factor is refused, the row's one line saying why. The steps that
   already ran with the old name (Quality check, Find changed genes,
   Pathways, the Report) are marked to run again, as changed groups mark
-  them; their results are never renamed. The factor columns can be
+  them; their results are never renamed, while what the next run uses
+  follows the new name (the comparisons chosen in Find changed genes,
+  the comparison the card records, the project's colour for the group).
+  ATAC-seq's and ChIP-seq's groups, named in Your reads where nf-core
+  used them, keep their levels' names. The factor columns can be
   reordered (Juanjose, 2026-12-14, Q1362, A): a factor's column is
   dragged by its name, a line in the accent showing where it will land,
   and its menu has Move Left and Move Right. The first factor is the
@@ -576,8 +580,10 @@ differs, this wins.
   it, and the page says which ("Grouped by treatment, the first
   column"); moving another factor first makes it the grouping and marks
   the steps that already ran with the old one to run again, as a changed
-  choice does, while reordering only the others changes no result and
-  marks nothing. A single-cell analysis keeps comparing its factor named
+  choice does, and Find changed genes' comparisons chosen for the old
+  grouping give way to the new first factor's (a guided analysis compares
+  its first factor, no longer one guessed by its name), while reordering
+  only the others changes no result and marks nothing. A single-cell analysis keeps comparing its factor named
   condition wherever it stands. No factor moves past ATAC-seq's groups,
   set in Your reads. Quality check also shows
   each sample's count distribution; the sample correlation heatmap uses

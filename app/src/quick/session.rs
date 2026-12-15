@@ -42,6 +42,8 @@ impl Workbench {
             self.quick.update(|q| {
                 if let Some(q) = q {
                     f(q);
+                    // A guided analysis compares its first factor (Q1362).
+                    q.de.by_order = q.analysis.is_some();
                     crate::quick::guided::running::follow_busy(q, crate::workbench::now_ms());
                 }
             });

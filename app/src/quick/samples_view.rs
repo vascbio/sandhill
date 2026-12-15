@@ -811,6 +811,7 @@ fn move_factor(wb: &Workbench, from: usize, to: usize) {
     batch(|| {
         wb.quick_edit(Edit::MoveFactor(from, to));
         if grouping(wb) != before {
+            wb.update_quick(|q| q.de.regrouped());
             wb.guided_grouping_changed();
         }
     });
@@ -1237,9 +1238,12 @@ fn edit_panel(wb: &Workbench, q: &Quick, kept: &[&str], busy: bool) -> Option<Vi
                     panel = panel.child(rename_level_row(wb, q, factor, index, reference, busy)?);
                     continue;
                 }
+                // ATAC-seq's and ChIP-seq's groups were named in Your reads,
+                // where nf-core used them: their levels keep those names.
                 let rename = {
                     let (wb, name, level) = (wb.clone(), name.clone(), level.clone());
-                    small_button("Rename…", Kind::Plain, !busy, move || {
+                    let fixed = fixed_factor(q, factor);
+                    small_button("Rename…", Kind::Plain, !busy && !fixed, move || {
                         show_edit(
                             &wb,
                             SampleEdit::RenameLevel(name.clone(), index, level.clone()),
@@ -1351,10 +1355,14 @@ fn rename_level_row(
     let save = {
         let (wb, factor, back) = (wb.clone(), factor.clone(), back.clone());
         move || {
-            if let LevelName::New(new) = level_name(&factor, index, &input.get_untracked()) {
+            if let LevelName::New(new) = level_name(&factor, index, &input.get_untracked())
+                && let Some(old) = factor.levels.get(index).cloned()
+            {
+                let grouping = grouping(&wb).as_deref() == Some(factor.name.as_str());
                 batch(|| {
-                    wb.quick_edit(Edit::RenameLevel(factor.name.clone(), index, new));
-                    wb.guided_level_renamed();
+                    wb.quick_edit(Edit::RenameLevel(factor.name.clone(), index, new.clone()));
+                    wb.update_quick(|q| q.de.rename_level(&factor.name, &old, &new));
+                    wb.guided_level_renamed(grouping, &old, &new);
                     back();
                 });
             }

@@ -1083,6 +1083,20 @@ pub fn guided(wb: &Workbench) -> AnyElement {
         move || wb.layout.widths(wb.layout.window.get().0).1 < GUIDE_FOLD
     };
     let (rail, page_of, footer_of) = (wb.clone(), wb.clone(), wb.clone());
+    // Another step opened starts at its top: the page's scroll view stays
+    // from one drawing to the next.
+    {
+        let (wb, page) = (wb.clone(), wb.guide.page);
+        let shown_step = std::cell::Cell::new(None);
+        effect(move || {
+            let open = wb
+                .with_quick(|q| q.analysis.as_ref().and_then(|a| open_step(a, q.step_open)))
+                .flatten();
+            if shown_step.replace(open) != open {
+                page.scroll_to(point(px(0.0), px(0.0)), false);
+            }
+        });
+    }
     view()
         .flex_1()
         .min_h(px(0.0))
