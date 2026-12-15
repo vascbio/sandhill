@@ -104,6 +104,9 @@ fn options(s: &Shown, panel: &Panel) -> View {
         .flex_none()
         .gap(px(look::GAP_8))
         .test_id("figure-options-column");
+    if panel.has(FigureOption::ColourBy) || panel.has(FigureOption::ShapeBy) {
+        col = col.child(by_factor(s, panel));
+    }
     if panel.has(FigureOption::Colours) {
         col = col.child(colours(s, panel));
     }
@@ -140,6 +143,99 @@ fn options(s: &Shown, panel: &Panel) -> View {
         col = col.child(titles(s, panel));
     }
     col
+}
+
+/// Quality check's figures: Colour by… any factor, the grouping first
+/// and by default, and the PCA's Shape by… none or a factor (Juanjose,
+/// 2026-12-14, Q1363). They only draw the figure again. A factor chosen
+/// that the analysis no longer has falls back, and the panel says so.
+fn by_factor(s: &Shown, panel: &Panel) -> View {
+    let wb = &s.wb;
+    let p = gp();
+    let samples = &panel.settings.samples;
+    let grouping = panel
+        .factors
+        .iter()
+        .find(|f| {
+            f.assignments
+                .iter()
+                .any(|(sample, _)| samples.contains(sample))
+        })
+        .map(|f| f.name.clone());
+    let present = |name: &Option<String>| {
+        name.clone()
+            .filter(|n| panel.factors.iter().any(|f| &f.name == n))
+    };
+    let mut g = group("Samples");
+    if panel.has(FigureOption::ColourBy) {
+        let shown = present(&panel.figure.colour_by)
+            .or_else(|| grouping.clone())
+            .unwrap_or_default();
+        let items = panel
+            .factors
+            .iter()
+            .map(|f| {
+                let is_grouping = Some(&f.name) == grouping.as_ref();
+                let name = f.name.clone();
+                Some((
+                    if is_grouping {
+                        format!("{} (the grouping)", f.name)
+                    } else {
+                        f.name.clone()
+                    },
+                    f.name == shown,
+                    act(wb, move |panel| {
+                        panel.figure.colour_by = (!is_grouping).then(|| name.clone())
+                    }),
+                ))
+            })
+            .collect();
+        g = g.child(option_row(
+            "Colour by",
+            dropdown(&shown, None, CONTROL, "figure-options-colour-by", items),
+        ));
+    }
+    if panel.has(FigureOption::ShapeBy) {
+        let shown = present(&panel.figure.shape_by);
+        let mut items = vec![
+            Some((
+                "None".to_string(),
+                shown.is_none(),
+                act(wb, |panel| panel.figure.shape_by = None),
+            )),
+            None,
+        ];
+        items.extend(panel.factors.iter().map(|f| {
+            let name = f.name.clone();
+            Some((
+                f.name.clone(),
+                Some(&f.name) == shown.as_ref(),
+                act(wb, move |panel| panel.figure.shape_by = Some(name.clone())),
+            ))
+        }));
+        g = g.child(option_row(
+            "Shape by",
+            dropdown(
+                shown.as_deref().unwrap_or("None"),
+                None,
+                CONTROL,
+                "figure-options-shape-by",
+                items,
+            ),
+        ));
+    }
+    for gone in panel.gone() {
+        let said = if panel.figure.colour_by.as_ref() == Some(&gone) {
+            format!(
+                "{gone} is no longer a factor, so the samples are coloured by {}, the grouping.",
+                grouping.clone().unwrap_or_default()
+            )
+        } else {
+            format!("{gone} is no longer a factor, so the dots have one shape.")
+        };
+        g = g.child(line(said, p.warn).test_id("figure-options-factor-gone"));
+    }
+    g
 }
 
 /// A Signal figure's tracks: Groups or Every sample, and its scale,
@@ -448,7 +544,7 @@ fn colours(s: &Shown, panel: &Panel) -> View {
             swatches.push((swatch, colour.clone(), id.to_string(), name));
         }
     }
-    let groups = group_names(&panel.settings);
+    let groups = group_names(&panel.drawn_settings());
     if shows_groups(panel.plot) {
         for (at, group) in groups.iter().enumerate() {
             swatches.push((
@@ -491,12 +587,8 @@ fn colours(s: &Shown, panel: &Panel) -> View {
 fn swatch_menu(wb: &Workbench, swatch: Swatch, colour: &str, id: &str) -> View {
     let set = |code: &'static str| {
         act(wb, move |panel| {
-            set_colour(
-                &mut panel.colours,
-                swatch,
-                code,
-                &group_names(&panel.settings),
-            );
+            let names = group_names(&panel.drawn_settings());
+            set_colour(&mut panel.colours, swatch, code, &names);
             panel.other_colour = None;
         })
     };
@@ -604,12 +696,8 @@ fn other_colour(wb: &Workbench, swatch: Swatch) -> View {
                     if let Some(colour) = read {
                         let code = colour.hex();
                         use_wb.figure_options_change(move |panel| {
-                            set_colour(
-                                &mut panel.colours,
-                                swatch,
-                                &code,
-                                &group_names(&panel.settings),
-                            );
+                            let names = group_names(&panel.drawn_settings());
+                            set_colour(&mut panel.colours, swatch, &code, &names);
                             panel.other_colour = None;
                         });
                     }

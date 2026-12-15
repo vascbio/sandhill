@@ -701,6 +701,11 @@ impl Workbench {
         // Its figures keep their options and the project's colours.
         let (earlier, colours) = self.guided_figure_options_before(GuidedStepId::Quality);
         super::figure_options::carry_options(&earlier, &mut requests, colours.as_ref());
+        // And the factors their options colour and shape by (Q1363).
+        let factors = self
+            .with_quick_untracked(|q| crate::quick::factors(&q.card).to_vec())
+            .unwrap_or_default();
+        super::figure_options::apply_factors_all(&mut requests, &factors);
         self.guided_run(
             Some(GuidedStepId::Quality),
             "Checking the samples…",

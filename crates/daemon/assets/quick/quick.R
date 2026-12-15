@@ -1551,6 +1551,29 @@ sandhill_quick <- local({
     factor(assigned, levels = intersect(unique(c(strings(s$group_levels), assigned)), assigned))
   }
 
+  # The PCA's shapes (Q1363): each sample's level of the factor Shape by…
+  # chose, in its levels' order; NULL: one shape. A sample without one is
+  # "No level".
+  sample_shapes <- function(samples, s) {
+    if (!length(s$shapes)) return(NULL)
+    level <- pair_side(s$shapes, 2L)
+    index <- match(samples, pair_side(s$shapes, 1L))
+    if (all(is.na(index))) return(NULL)
+    unassigned <- "No level"
+    while (unassigned %in% level) unassigned <- paste0(unassigned, " (unassigned)")
+    assigned <- level[index]
+    assigned[is.na(index)] <- unassigned
+    factor(assigned, levels = intersect(unique(c(strings(s$shape_levels), assigned)), assigned))
+  }
+
+  # Filled and outlined shapes that stay apart in grey and for colour-blind
+  # readers; more levels than shapes take them again.
+  shape_scale <- function(shapes, s) {
+    values <- rep_len(c(16, 17, 15, 18, 3, 4, 8, 1, 2, 0, 5, 6), nlevels(shapes))
+    ggplot2::scale_shape_manual(values = stats::setNames(values, levels(shapes)),
+                                name = plot_group_name(s$shape_name))
+  }
+
   sample_values <- function(tab, s, raw_plot = NULL) {
     samples <- vapply(s$samples, identity, character(1))
     if (length(unique(samples)) < 2L) fail("Choose at least two samples.")
@@ -1839,11 +1862,20 @@ sandhill_quick <- local({
     # The figure's options: dots, sample names, a title, the text size.
     dots <- figure_text(s, "dots")
     dot_size <- if (length(dots) && dots[1L] == "large") 4 else 2.6
-    if (is.null(group)) p <- p + ggplot2::geom_point(colour = change_palette(s)[["down"]], size = dot_size) else {
+    # Coloured by one factor, its dots shaped by another when Shape by…
+    # chose one (Q1363).
+    shape <- sample_shapes(d$sample, s)
+    if (!is.null(shape)) d$shape <- shape
+    if (is.null(group)) {
+      p <- p + if (is.null(shape)) ggplot2::geom_point(colour = change_palette(s)[["down"]], size = dot_size) else
+        ggplot2::geom_point(data = d, ggplot2::aes(shape = shape), colour = change_palette(s)[["down"]], size = dot_size)
+    } else {
       d$group <- group
-      p <- p + ggplot2::geom_point(data = d, ggplot2::aes(colour = group), size = dot_size) +
+      p <- p + ggplot2::geom_point(data = d, if (is.null(shape)) ggplot2::aes(colour = group) else
+        ggplot2::aes(colour = group, shape = shape), size = dot_size) +
         plot_scale("colour", groups = group, name = plot_group_name(s$group_name), s = s)
     }
+    if (!is.null(shape)) p <- p + shape_scale(shape, s)
     if (!isFALSE(as.logical(unlist(figure_value(s, "sample_names")))[1L])) {
       text_size <- figure_number(s, "text_size")
       p <- p + ggrepel::geom_text_repel(ggplot2::aes(label = sample), max.overlaps = Inf, seed = 42L,

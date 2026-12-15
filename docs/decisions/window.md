@@ -436,6 +436,19 @@ differs, this wins.
   Reset to Sandhill's brings back Sandhill's. They are kept with the
   project, also when the step runs again (Juanjose, 2026-12-07, question
   864, with question 831; `docs/design/figure-options-plan.md`).
+  Quality check's figures that show the samples by group (the PCA,
+  library sizes, count distribution and sample correlation, in the Bulk
+  RNA-seq, ATAC-seq and ChIP-seq / CUT&RUN / CUT&Tag Guides) have
+  "Colour by…" in Options…: any factor of the analysis, the grouping (the
+  first factor) by default; the PCA also has "Shape by…": none, or any
+  factor, so one plot can show treatment in colour and batch in shape
+  (Juanjose, 2026-12-14, Q1363, A+B). They only draw the figure again:
+  the grouping stays and no step runs. They are kept with the figure as
+  its other options are, into the report, the slides and its script.
+  The colours are the project's group colours for that factor's levels,
+  the colour-blind choice included, and each shape is told apart in its
+  own legend. A factor chosen that is removed or renamed falls back to
+  the grouping (and to one shape), and the panel says so.
   The AI in the Guide (Juanjose, 2026-12-13, Q1320–Q1322;
   `docs/design/ai-guide-plan.md`; its rules in `agents.md`): while an
   agent is signed in and the right column shows, the open step has Ask AI

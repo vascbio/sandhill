@@ -1045,6 +1045,14 @@ pub struct QuickSettings {
     pub group_levels: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_name: Option<String>,
+    /// `(sample, level)` of the factor the PCA's dots' shapes tell apart,
+    /// its levels in order and its name (Q1363); empty: one shape.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shapes: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shape_levels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape_name: Option<String>,
     /// The expression table and its optional correction for heatmaps/PCA.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expression_table: Option<String>,

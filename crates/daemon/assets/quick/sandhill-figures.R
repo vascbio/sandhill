@@ -13,7 +13,8 @@ source(".sandhill/quick.R")
 
 # The settings' names as the scripts write them, and as Sandhill records them.
 sandhill_names <- c(ids = "gene", fold_change = "fc", adjusted_p = "padj", average = "mean",
-                    average_is_log = "mean_log", group_order = "group_levels", labels = "label",
+                    average_is_log = "mean_log", group_order = "group_levels",
+                    shape_order = "shape_levels", labels = "label",
                     batch = "plot_batch", expression = "expression_table")
 
 # Reads a saved table into the session under the name its file gives it,
@@ -29,7 +30,7 @@ sandhill_table <- function(file) {
 sandhill_looks <- c("labelled", "label_genes", "text_size", "dots", "fold_change_limit",
                     "significance_limit", "group_titles", "title", "genes_shown", "gene_names",
                     "sample_names", "terms", "wrap", "panel_titles", "every_sample", "scale_limit",
-                    "bars")
+                    "bars", "colour_by", "shape_by")
 
 # The figure's settings from the named arguments: names as Sandhill records
 # them, the groups as sample and group pairs, the expression table read in,
@@ -46,9 +47,12 @@ sandhill_settings <- function(args) {
     args$colours$groups <- as.list(args$group_colours)
     args$group_colours <- NULL
   }
-  if (!is.null(args$groups)) {
-    args$groups <- unname(Map(function(sample, group) list(sample, group),
-                              names(args$groups), unname(args$groups)))
+  # The samples' levels of the colour factor, and of the shape factor.
+  for (pairs in c("groups", "shapes")) {
+    if (!is.null(args[[pairs]])) {
+      args[[pairs]] <- unname(Map(function(sample, level) list(sample, level),
+                                  names(args[[pairs]]), unname(args[[pairs]])))
+    }
   }
   if (!is.null(args$expression)) args$expression <- sandhill_table(args$expression)
   hit <- names(args) %in% names(sandhill_names)

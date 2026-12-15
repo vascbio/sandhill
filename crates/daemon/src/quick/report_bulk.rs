@@ -1275,6 +1275,7 @@ fn script_name(key: &str) -> &str {
         "mean" => "average",
         "mean_log" => "average_is_log",
         "group_levels" => "group_order",
+        "shape_levels" => "shape_order",
         "label" => "labels",
         "plot_batch" => "batch",
         "expression_table" => "expression",
@@ -1298,6 +1299,9 @@ const ARGUMENT_ORDER: &[&str] = &[
     "groups",
     "group_levels",
     "group_name",
+    "shapes",
+    "shape_levels",
+    "shape_name",
     "values",
 ];
 
@@ -1404,7 +1408,7 @@ fn figure_script(
                     continue;
                 }
                 let text = match key.as_str() {
-                    "groups" => groups(value)?,
+                    "groups" | "shapes" => groups(value)?,
                     "expression_table" => r_string(files.get(value.as_str()?)?),
                     _ => r_value(value),
                 };
@@ -1629,6 +1633,24 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
                 "scale_limit",
                 r_number(drawn.scale_limit),
                 "NULL: fitted to the highest point shown",
+            ),
+            // Which factor coloured and shaped the samples (Q1363): its
+            // samples' levels are the `groups` and `shapes` above.
+            FigureOption::ColourBy => (
+                "colour_by",
+                drawn
+                    .colour_by
+                    .as_deref()
+                    .map_or_else(|| "NULL".into(), r_string),
+                "NULL: the grouping, the first factor",
+            ),
+            FigureOption::ShapeBy => (
+                "shape_by",
+                drawn
+                    .shape_by
+                    .as_deref()
+                    .map_or_else(|| "NULL".into(), r_string),
+                "NULL: one shape",
             ),
         };
         out.push((name.to_string(), value, note));
@@ -2680,6 +2702,77 @@ mod tests {
         );
         assert!(files["scripts/README.txt"].contains("05-volcano-r1881-vs-vehicle.R  slide 5"));
         assert!(files.contains_key("scripts/sandhill-figures.R"));
+    }
+
+    /// Q1363: a Quality check PCA kept coloured by one factor and shaped
+    /// by another: its script names both, and the samples' levels of each
+    /// as `groups` and `shapes`.
+    #[test]
+    fn a_pcas_colour_and_shape_by_are_written_in_its_script() {
+        let settings = QuickSettings {
+            samples: vec!["S1".into(), "S2".into()],
+            values: Some(sandhill_proto::QuickValues::Counts),
+            groups: vec![("S1".into(), "day 1".into()), ("S2".into(), "day 2".into())],
+            group_levels: vec!["day 1".into(), "day 2".into()],
+            group_name: Some("batch".into()),
+            shapes: vec![
+                ("S1".into(), "untreated".into()),
+                ("S2".into(), "dex".into()),
+            ],
+            shape_levels: vec!["untreated".into(), "dex".into()],
+            shape_name: Some("treatment".into()),
+            figure: Some(QuickFigure {
+                colour_by: Some("batch".into()),
+                shape_by: Some("treatment".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let request = QuickRequest::Plot {
+            plot: QuickPlot::Pca,
+            table: "counts".into(),
+            settings: Box::new(settings),
+            output: None,
+        };
+        let figure = DeckFigure {
+            number: 3,
+            step: GuidedStepId::Quality,
+            file: "results/figures/quality-check-pca.png".into(),
+            label: "PCA".into(),
+            comparison: None,
+            title: "PCA".into(),
+            caption: String::new(),
+            script: Some("scripts/03-pca.R".into()),
+            notes: "",
+            quality: true,
+        };
+        let step = GuidedStep::new(GuidedStepId::Quality);
+        let files = HashMap::from([("counts".to_string(), "data/counts.tsv".to_string())]);
+        let script = figure_script(
+            GuidedKind::BulkRnaseq,
+            &figure,
+            &step,
+            &request,
+            &files,
+            &HashSet::new(),
+        )
+        .expect("a PCA script");
+        assert!(script.contains("pca_plot("), "{script}");
+        assert!(
+            script.contains("groups = c(\"S1\" = \"day 1\", \"S2\" = \"day 2\")"),
+            "{script}"
+        );
+        assert!(
+            script.contains("shapes = c(\"S1\" = \"untreated\", \"S2\" = \"dex\")"),
+            "{script}"
+        );
+        assert!(
+            script.contains("shape_order = list(\"untreated\", \"dex\")"),
+            "{script}"
+        );
+        assert!(script.contains("shape_name = \"treatment\""), "{script}");
+        assert!(script.contains("colour_by = \"batch\","), "{script}");
+        assert!(script.contains("shape_by = \"treatment\","), "{script}");
     }
 
     #[test]

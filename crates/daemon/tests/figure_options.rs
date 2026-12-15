@@ -370,6 +370,57 @@ stopifnot(identical(themed$theme$axis.text$size, 16))
     );
 }
 
+/// Q1363: the PCA coloured by one factor and its dots shaped by another,
+/// each told apart in its own legend, the colour-blind colours kept; no
+/// shapes: one shape, as before.
+#[test]
+fn the_pca_is_coloured_by_one_factor_and_shaped_by_another() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{COUNTS}{}",
+        r##"
+s <- quality
+s$shapes <- lapply(seq_along(samples), function(i) list(samples[i], if (i %% 2L) "day 1" else "day 2"))
+s$shape_levels <- list("day 1", "day 2")
+s$shape_name <- "batch"
+s$figure <- list(colour_by = "Group", shape_by = "batch")
+s$colours <- list(scheme = "colour_blind", higher = "#D55E00", higher_light = "#E8A673",
+                  lower = "#0072B2", lower_light = "#73B1D5", unchanged = "grey70")
+tab <- get("counts", envir = globalenv())
+pca <- capture(function(render) q$expression_plots("pca", tab, s, render))
+built <- ggplot2::ggplot_build(pca)
+points <- Filter(function(d) "shape" %in% names(d) && "colour" %in% names(d), built$data)[[1L]]
+# Two shapes, by batch: samples 1, 3 and 5 one, 2, 4 and 6 the other.
+stopifnot(identical(length(unique(points$shape)), 2L))
+stopifnot(identical(points$shape[c(1L, 3L, 5L)], rep(points$shape[1L], 3L)))
+stopifnot(!identical(points$shape[1L], points$shape[2L]))
+# The colours still the groups', Okabe and Ito's.
+stopifnot(identical(sort(unique(toupper(substr(points$colour, 1L, 7L)))), sort(c("#0072B2", "#D55E00"))))
+# Each in its own legend, named for its factor.
+scales <- vapply(built$plot$scales$scales, function(sc) sc$aesthetics[1L], character(1))
+stopifnot(all(c("colour", "shape") %in% scales))
+shape_scale <- built$plot$scales$get_scales("shape")
+stopifnot(identical(shape_scale$name, "batch"))
+# A shape factor more than the shapes' twelve takes them again.
+many <- s
+many$shapes <- lapply(seq_along(samples), function(i) list(samples[i], sprintf("L%02d", i)))
+many$shape_levels <- lapply(sprintf("L%02d", seq_along(samples)), identity)
+stopifnot(!is.null(capture(function(render) q$expression_plots("pca", tab, many, render))))
+# No shapes: one shape, no shape legend.
+plain <- capture(function(render) q$expression_plots("pca", tab, quality, render))
+stopifnot(is.null(ggplot2::ggplot_build(plain)$plot$scales$get_scales("shape")))
+"##
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &[
+            "jsonlite", "ggplot2", "ggrepel", "ggsci", "pheatmap", "PubOmixR",
+        ],
+        "the PCA's colour and shape",
+    );
+}
+
 #[test]
 fn the_ma_plot_and_the_heatmap_take_their_own_options() {
     let dir = common::tempdir().unwrap();

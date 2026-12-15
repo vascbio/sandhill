@@ -16,7 +16,8 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, FigureOption, GuidedAnalysis, GuidedFigure, GuidedStatus, GuidedStepId, QuickColours,
-    QuickFigure, QuickPlot, QuickRequest, QuickResult, QuickSettings, figure_options, parse_names,
+    QuickFactor, QuickFigure, QuickPlot, QuickRequest, QuickResult, QuickSettings, figure_options,
+    parse_names,
 };
 
 use super::{comparison_label, finished, step, step_mut};
@@ -84,6 +85,8 @@ pub struct Panel {
     pub keeping: bool,
     /// The swatch whose Other Colour… field is open.
     pub other_colour: Option<Swatch>,
+    /// The analysis's factors, for Colour by… and Shape by… (Q1363).
+    pub factors: Vec<QuickFactor>,
 }
 
 impl Panel {
@@ -99,10 +102,29 @@ impl Panel {
         figure_options(self.plot).is_some_and(|options| options.contains(&option))
     }
 
-    /// The request drawn with the options and colours as chosen.
-    pub fn request(&self) -> QuickRequest {
+    /// The settings drawn: the samples coloured, and shaped, by the
+    /// factors chosen (Q1363).
+    pub fn drawn_settings(&self) -> QuickSettings {
         let mut settings = self.settings.clone();
         settings.figure = Some(self.figure.clone());
+        apply_factors(&mut settings, &self.factors);
+        settings
+    }
+
+    /// The chosen factors the analysis no longer has: the figure falls
+    /// back to the grouping, and to one shape (Q1363).
+    pub fn gone(&self) -> Vec<String> {
+        [&self.figure.colour_by, &self.figure.shape_by]
+            .into_iter()
+            .flatten()
+            .filter(|name| !self.factors.iter().any(|f| &f.name == *name))
+            .cloned()
+            .collect()
+    }
+
+    /// The request drawn with the options and colours as chosen.
+    pub fn request(&self) -> QuickRequest {
+        let mut settings = self.drawn_settings();
         settings.colours = Some(self.colours.clone());
         QuickRequest::Plot {
             plot: self.plot,
@@ -120,6 +142,86 @@ impl Panel {
     /// one drawn before a change that failed.
     pub fn can_keep(&self) -> bool {
         !self.keeping && self.preview.is_some() && self.note.is_none()
+    }
+}
+
+/// Quality check's figures (Q1363): the samples coloured by the factor
+/// Colour by… chose, the grouping when it chose none or the analysis no
+/// longer has it, and the PCA's dots shaped by the factor Shape by… chose,
+/// one shape when none or gone. Only a figure that offers them changes;
+/// with no factors at all the settings stay as they were made.
+pub fn apply_factors(settings: &mut QuickSettings, factors: &[QuickFactor]) {
+    if factors.is_empty() {
+        return;
+    }
+    let figure = settings.figure.clone().unwrap_or_default();
+    let has = |s: &QuickSettings, name: &str| {
+        factors.iter().find(|f| f.name == name).filter(|f| {
+            f.assignments
+                .iter()
+                .any(|(sample, _)| s.samples.contains(sample))
+        })
+    };
+    // The grouping: the first factor some of these samples are in, as the
+    // step made it (`colour_factor`).
+    let grouping = factors.iter().find(|f| {
+        f.assignments
+            .iter()
+            .any(|(sample, _)| settings.samples.contains(sample))
+    });
+    let colour = figure
+        .colour_by
+        .as_deref()
+        .and_then(|name| has(settings, name))
+        .or(grouping);
+    if let Some(factor) = colour {
+        let (pairs, levels, name) = levels_of(settings, factor);
+        settings.groups = pairs;
+        settings.group_levels = levels;
+        settings.group_name = Some(name);
+    }
+    match figure
+        .shape_by
+        .as_deref()
+        .and_then(|name| has(settings, name))
+    {
+        Some(factor) => {
+            let (pairs, levels, name) = levels_of(settings, factor);
+            settings.shapes = pairs;
+            settings.shape_levels = levels;
+            settings.shape_name = Some(name);
+        }
+        None => {
+            settings.shapes.clear();
+            settings.shape_levels.clear();
+            settings.shape_name = None;
+        }
+    }
+}
+
+/// The samples' levels of `factor`, its levels and its name.
+fn levels_of(
+    settings: &QuickSettings,
+    factor: &QuickFactor,
+) -> (Vec<(String, String)>, Vec<String>, String) {
+    let pairs = factor
+        .assignments
+        .iter()
+        .filter(|(sample, _)| settings.samples.contains(sample))
+        .cloned()
+        .collect();
+    (pairs, factor.levels.clone(), factor.name.clone())
+}
+
+/// After a step's plot requests are made fresh, or kept: each figure that
+/// offers Colour by… takes the factors its options chose.
+pub fn apply_factors_all(requests: &mut [QuickRequest], factors: &[QuickFactor]) {
+    for request in requests {
+        if let QuickRequest::Plot { plot, settings, .. } = request
+            && figure_options(*plot).is_some_and(|o| o.contains(&FigureOption::ColourBy))
+        {
+            apply_factors(settings, factors);
+        }
     }
 }
 
@@ -208,6 +310,9 @@ pub fn apply_keep(analysis: &mut GuidedAnalysis, panel: &Panel, kept: &str) {
             {
                 settings.figure = Some(panel.figure.clone());
                 settings.colours = Some(panel.colours.clone());
+                if panel.has(FigureOption::ColourBy) {
+                    apply_factors(settings, &panel.factors);
+                }
             }
         }
         if !step.figures.iter().any(|f| f.file == kept) {
@@ -402,6 +507,9 @@ impl Workbench {
             keep_asked: false,
             keeping: false,
             other_colour: None,
+            factors: self
+                .with_quick_untracked(|q| crate::quick::factors(&q.card).to_vec())
+                .unwrap_or_default(),
         };
         self.figure_inputs_from(&drawn);
         self.update_quick(|q| q.figure_options = Some(panel));
@@ -712,7 +820,7 @@ impl Workbench {
                     })
                     .ok_or(format!("no colour {code:?}"))?;
                 self.figure_options_change(move |p| {
-                    let groups = sandhill_proto::group_names(&p.settings);
+                    let groups = sandhill_proto::group_names(&p.drawn_settings());
                     view::set_colour(&mut p.colours, swatch, &code, &groups);
                 });
             }

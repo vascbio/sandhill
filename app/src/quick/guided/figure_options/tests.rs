@@ -120,6 +120,7 @@ fn panel(analysis: &GuidedAnalysis, plot: QuickPlot, table: &str) -> Panel {
         keep_asked: false,
         keeping: false,
         other_colour: None,
+        factors: Vec::new(),
     }
 }
 
@@ -459,4 +460,192 @@ fn keep_refuses_once_the_figure_was_made_anew() {
     let changed = step_mut(&mut rerun, GuidedStepId::Changed).unwrap();
     changed.requests.clear();
     assert!(!still_current(&rerun, &p));
+}
+
+/// Quality check's PCA over six samples: treatment (the grouping, first)
+/// and a made-up batch.
+fn quality_factors() -> Vec<sandhill_proto::QuickFactor> {
+    let samples = ["S1", "S2", "S3", "S4", "S5", "S6"];
+    let factor = |name: &str, level: &dyn Fn(usize) -> &'static str| {
+        sandhill_proto::QuickFactor::from_pairs(
+            name.into(),
+            samples
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (s.to_string(), level(i).to_string()))
+                .collect(),
+        )
+    };
+    vec![
+        factor("treatment", &|i| {
+            if i < 3 { "untreated" } else { "dexamethasone" }
+        }),
+        factor("batch", &|i| if i % 2 == 0 { "day 1" } else { "day 2" }),
+    ]
+}
+
+fn pca_request(figure: Option<QuickFigure>) -> QuickRequest {
+    let mut settings = QuickSettings {
+        samples: ["S1", "S2", "S3", "S4", "S5", "S6"]
+            .map(String::from)
+            .to_vec(),
+        figure,
+        ..Default::default()
+    };
+    // As the step makes it: coloured by the grouping.
+    apply_factors(&mut settings, &quality_factors());
+    QuickRequest::Plot {
+        plot: QuickPlot::Pca,
+        table: "counts".into(),
+        settings: Box::new(settings),
+        output: None,
+    }
+}
+
+fn settings_of(request: &QuickRequest) -> &QuickSettings {
+    let QuickRequest::Plot { settings, .. } = request else {
+        unreachable!()
+    };
+    settings
+}
+
+fn levels(pairs: &[(String, String)]) -> Vec<&str> {
+    pairs.iter().map(|(_, level)| level.as_str()).collect()
+}
+
+/// Q1363: the PCA is coloured by the grouping unless Colour by… chose a
+/// factor; Shape by… adds a second factor's shapes, none by default.
+#[test]
+fn quality_figures_are_coloured_by_the_grouping_or_the_factor_chosen() {
+    let grouping = pca_request(None);
+    let s = settings_of(&grouping);
+    assert_eq!(s.group_name.as_deref(), Some("treatment"));
+    assert_eq!(levels(&s.groups)[..2], ["untreated", "untreated"]);
+    assert!(s.shapes.is_empty() && s.shape_name.is_none());
+
+    let by_batch = pca_request(Some(QuickFigure {
+        colour_by: Some("batch".into()),
+        ..Default::default()
+    }));
+    let s = settings_of(&by_batch);
+    assert_eq!(s.group_name.as_deref(), Some("batch"));
+    assert_eq!(s.group_levels, ["day 1", "day 2"]);
+    assert_eq!(levels(&s.groups)[..2], ["day 1", "day 2"]);
+
+    let shaped = pca_request(Some(QuickFigure {
+        shape_by: Some("batch".into()),
+        ..Default::default()
+    }));
+    let s = settings_of(&shaped);
+    assert_eq!(
+        s.group_name.as_deref(),
+        Some("treatment"),
+        "the colour stays the grouping"
+    );
+    assert_eq!(s.shape_name.as_deref(), Some("batch"));
+    assert_eq!(
+        levels(&s.shapes),
+        ["day 1", "day 2", "day 1", "day 2", "day 1", "day 2"]
+    );
+}
+
+/// A factor chosen that the analysis no longer has (removed, or renamed):
+/// the grouping's colours and one shape, and the panel names it.
+#[test]
+fn a_factor_gone_falls_back_to_the_grouping() {
+    let gone = pca_request(Some(QuickFigure {
+        colour_by: Some("donor".into()),
+        shape_by: Some("lane".into()),
+        ..Default::default()
+    }));
+    let s = settings_of(&gone);
+    assert_eq!(s.group_name.as_deref(), Some("treatment"));
+    assert!(s.shapes.is_empty());
+    let analysis = analysis();
+    let mut panel = panel(&analysis, QuickPlot::Volcano, "t_r1881");
+    panel.plot = QuickPlot::Pca;
+    panel.settings = s.clone();
+    panel.figure = s.figure.clone().unwrap();
+    panel.factors = quality_factors();
+    assert_eq!(panel.gone(), ["donor", "lane"]);
+    assert_eq!(
+        settings_of(&panel.request()).group_name.as_deref(),
+        Some("treatment")
+    );
+    panel.figure.colour_by = Some("batch".into());
+    panel.figure.shape_by = None;
+    assert!(panel.gone().is_empty());
+    assert_eq!(
+        settings_of(&panel.request()).group_name.as_deref(),
+        Some("batch")
+    );
+}
+
+/// The choices are kept with the figure: Quality check run again makes
+/// its requests fresh, coloured by the grouping, and they take the earlier
+/// figure's choices and the factors' levels; the report's script reads
+/// them from the recorded request.
+#[test]
+fn colour_and_shape_by_survive_a_run_again() {
+    let earlier = vec![pca_request(Some(QuickFigure {
+        colour_by: Some("batch".into()),
+        shape_by: Some("treatment".into()),
+        ..Default::default()
+    }))];
+    let mut fresh = vec![pca_request(None)];
+    assert_eq!(
+        settings_of(&fresh[0]).group_name.as_deref(),
+        Some("treatment")
+    );
+    carry_options(&earlier, &mut fresh, None);
+    apply_factors_all(&mut fresh, &quality_factors());
+    let s = settings_of(&fresh[0]);
+    assert_eq!(
+        s.figure.as_ref().and_then(|f| f.colour_by.as_deref()),
+        Some("batch")
+    );
+    assert_eq!(s.group_name.as_deref(), Some("batch"));
+    assert_eq!(s.shape_name.as_deref(), Some("treatment"));
+    assert_eq!(s, settings_of(&earlier[0]));
+}
+
+/// Keep records the choices with the figure, and the levels it was drawn
+/// with, on the step's request: what the report's script writes.
+#[test]
+fn keep_records_colour_and_shape_by_with_the_figure() {
+    let mut quality = GuidedStep::new(GuidedStepId::Quality);
+    quality.status = GuidedStatus::Done;
+    quality.requests.push(pca_request(None));
+    quality.set_figures(vec![GuidedFigure {
+        file: "results/figures/quality-check-pca.png".into(),
+        label: "PCA".into(),
+        plot: Some(QuickPlot::Pca),
+        table: Some("counts".into()),
+    }]);
+    let mut analysis = analysis();
+    analysis.steps.insert(0, quality);
+    let request = pca_request(None);
+    let mut panel = panel(&analysis, QuickPlot::Volcano, "t_r1881");
+    panel.step = GuidedStepId::Quality;
+    panel.plot = QuickPlot::Pca;
+    panel.table = "counts".into();
+    panel.label = "PCA".into();
+    panel.comparison = None;
+    panel.settings = settings_of(&request).clone();
+    panel.factors = quality_factors();
+    panel.figure.colour_by = Some("batch".into());
+    panel.figure.shape_by = Some("treatment".into());
+    apply_keep(
+        &mut analysis,
+        &panel,
+        "results/figures/quality-check-pca.png",
+    );
+    let kept = step(&analysis, GuidedStepId::Quality).unwrap().requests[0].clone();
+    let s = settings_of(&kept);
+    assert_eq!(
+        s.figure.as_ref().and_then(|f| f.shape_by.as_deref()),
+        Some("treatment")
+    );
+    assert_eq!(s.group_name.as_deref(), Some("batch"));
+    assert_eq!(s.shape_name.as_deref(), Some("treatment"));
 }

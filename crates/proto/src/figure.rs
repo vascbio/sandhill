@@ -86,6 +86,14 @@ pub struct QuickFigure {
     /// (Q1031); every sample stays a dot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bars: Option<bool>,
+    /// Quality check's figures: the factor the samples are coloured by;
+    /// `None` is the grouping, the first factor (Juanjose, 2026-12-14,
+    /// Q1363). It only draws the figure again: the grouping stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour_by: Option<String>,
+    /// The PCA: the factor its dots' shapes tell apart; `None`, one shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape_by: Option<String>,
 }
 
 /// One option of a figure, in the order the panel and the script give
@@ -113,6 +121,10 @@ pub enum FigureOption {
     ScaleLimit,
     /// RT-qPCR's targets by group: Dots and mean | Bars (Q1031).
     Bars,
+    /// Quality check's figures: Colour by… a factor (Q1363).
+    ColourBy,
+    /// The PCA: Shape by… none or a factor (Q1363).
+    ShapeBy,
 }
 
 /// The choices of the volcano's Genes labelled, on each side.
@@ -152,9 +164,19 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
             O::TextSize,
             O::Title,
         ],
-        QuickPlot::Pca => &[O::Colours, O::SampleNames, O::Dots, O::TextSize, O::Title],
+        // Quality check's figures colour the samples by a factor, the PCA's
+        // dots also shaped by one (Q1363).
+        QuickPlot::Pca => &[
+            O::Colours,
+            O::ColourBy,
+            O::ShapeBy,
+            O::SampleNames,
+            O::Dots,
+            O::TextSize,
+            O::Title,
+        ],
         QuickPlot::LibrarySizes | QuickPlot::CountDistribution | QuickPlot::Correlation => {
-            &[O::Colours, O::TextSize]
+            &[O::Colours, O::ColourBy, O::TextSize]
         }
         QuickPlot::EnrichmentDot => &[O::Colours, O::Terms, O::Wrap, O::PanelTitles, O::TextSize],
         QuickPlot::EnrichmentBar | QuickPlot::GseaRidge | QuickPlot::GseaBar => {
@@ -281,6 +303,11 @@ impl QuickFigure {
             every_sample: self.every_sample.or(sandhill.every_sample),
             scale_limit: self.scale_limit.or(sandhill.scale_limit),
             bars: self.bars.or(sandhill.bars),
+            colour_by: self
+                .colour_by
+                .clone()
+                .or_else(|| sandhill.colour_by.clone()),
+            shape_by: self.shape_by.clone().or_else(|| sandhill.shape_by.clone()),
         }
     }
 
