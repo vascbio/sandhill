@@ -34,7 +34,7 @@
 //!   (never posted while the check aid drives the app);
 //!   `press-notice N`: a click on recorded notification N (from 1);
 //! - `scroll-to Y`: the open conversation scrolled to Y points from its
-//!   top, as the reader's wheel would put it; `scroll-state`: where it is,
+//!   top, as the reader's own scrolling would put it; `scroll-state`: where it is,
 //!   of how far it goes, and whether it follows its end; `latest`: a click
 //!   on Latest;
 //! - `status`: the conversation, and whether it is busy;
@@ -346,17 +346,10 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
         }
         "scroll-to" => {
             let y: f32 = value.parse().map_err(|_| "scroll-to Y")?;
-            // As the reader's wheel turned toward the top tells it first;
-            // Y at the end follows again once its offset is reported.
-            a.wheeled(&nsh_core::WheelEvent::new(
-                Default::default(),
-                Default::default(),
-                nsh_core::WheelDelta::Points(nsh_core::geometry::point(
-                    nsh_core::geometry::px(0.0),
-                    nsh_core::geometry::px(-1.0),
-                )),
-                Default::default(),
-            ));
+            // The reader's own scrolling: no longer following (a locked
+            // screen's window may not have reported where it is); Y at the
+            // end follows again once its offset is reported.
+            a.following.set(false);
             a.scroll.scroll_to(
                 nsh_core::geometry::point(nsh_core::geometry::px(0.0), nsh_core::geometry::px(y)),
                 false,

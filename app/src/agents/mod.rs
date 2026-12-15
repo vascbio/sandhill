@@ -685,13 +685,17 @@ impl Agents {
     }
 
     /// A wheel or touchpad turned over the open conversation: toward its
-    /// top (mostly up, not a sideways swipe over a wide code block), the
-    /// reader reads back and it stops following at once, whether or not
-    /// its offset was reported yet (reports can lag a conversation's first
-    /// seconds).
+    /// top (mostly up, not a sideways swipe over a wide code block), with
+    /// room to scroll, the reader reads back and it stops following at
+    /// once, before the platform reports the new offset. A conversation
+    /// that still fits the view goes on following.
     pub(crate) fn wheeled(&self, e: &WheelEvent) {
         let d = e.delta.points(px(1.0));
-        if d.y.0 < 0.0 && d.y.0.abs() >= d.x.0.abs() {
+        let room = self
+            .scrolled_to
+            .get_untracked()
+            .is_some_and(|(_, end)| end > AT_END);
+        if room && d.y.0 < 0.0 && d.y.0.abs() >= d.x.0.abs() {
             self.following.set(false);
         }
     }

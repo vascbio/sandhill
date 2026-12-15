@@ -20,7 +20,7 @@
 
 use std::{process::Stdio, time::Duration};
 
-use nsh_core::geometry::{Bounds, Points, px};
+use nsh_core::geometry::{Bounds, Points, point, px};
 use nsh_testing::Headless;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -159,10 +159,22 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
     );
     assert_eq!(right(pane) - right(message_box), 20.0, "{message_box:?}");
 
+    // A wheel turned up while the reply still fits moves nothing: the
+    // conversation still follows its end once the reply outgrows it.
+    let height = bounds(&app, VIEW).size.height.0;
+    assert!(
+        items_height(app.screen()) < height,
+        "the reply outgrew the view before the wheel"
+    );
+    app.wheel(VIEW, point(px(0.0), px(-40.0))).unwrap();
+    assert!(
+        !app.screen().matches(LATEST).unwrap(),
+        "Latest over a conversation that fits"
+    );
+
     // At the end, the end stays in view while the reply grows past the
     // view's height.
     let view = app.screen().id(VIEW).unwrap();
-    let height = bounds(&app, VIEW).size.height.0;
     app.wait_until("the reply to outgrow the view", wait, |s| {
         items_height(s) > height + 600.0
     })
@@ -212,6 +224,25 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
         .unwrap_or_else(|err| panic!("{err}; {} below the end", below_end(&app)));
     }
 
+    // The wheel turned up (a touchpad or a mouse): the same, the place
+    // kept and Latest shown.
+    app.wheel(VIEW, point(px(0.0), px(-200.0))).unwrap();
+    app.wait_for_within(LATEST, wait).unwrap();
+    let top = bounds(&app, ITEMS).origin.y.0;
+    for round in 0..2 {
+        grows(&mut app, 90.0, wait);
+        app.wait(Duration::from_millis(300)).unwrap();
+        let now = bounds(&app, ITEMS).origin.y.0;
+        assert!(
+            (now - top).abs() < 0.5,
+            "wheel, round {round}: the conversation moved from {top} to {now}"
+        );
+    }
+    app.press(LATEST).unwrap();
+    app.wait_until("Latest after the wheel: the end", wait, at_end)
+        .unwrap_or_else(|err| panic!("{err}; {} below the end", below_end(&app)));
+    app.wait_for_gone(LATEST, wait).unwrap();
+
     // Scrolled up a little, then back to the end by hand: following again.
     app.scroll(VIEW, px(-120.0)).unwrap();
     app.wait_for_within(LATEST, wait).unwrap();
@@ -237,12 +268,26 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
     app.wait_until("scrolled back down: the end", wait, at_end)
         .unwrap_or_else(|err| panic!("{err}; {} below the end", below_end(&app)));
 
-    // The reply ends. Scrolled up, the reader's own message goes back to
-    // the end and follows it.
-    app.wait_for_within("label:Send", Duration::from_secs(90))
-        .unwrap();
+    // Scrolled up while the turn ends (its working row goes, the reply's
+    // pieces become its whole text): what the reader looks at stays.
     app.scroll(VIEW, px(-400.0)).unwrap();
     app.wait_for_within(LATEST, wait).unwrap();
+    let top = bounds(&app, ITEMS).origin.y.0;
+    app.wait_for_within("label:Send", Duration::from_secs(90))
+        .unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    let now = bounds(&app, ITEMS).origin.y.0;
+    assert!(
+        (now - top).abs() < 0.5,
+        "the turn's end moved the conversation from {top} to {now}"
+    );
+
+    // Scrolled up, the reader's own message goes back to the end and
+    // follows it.
+    assert!(
+        app.screen().matches(LATEST).unwrap(),
+        "no Latest after the turn"
+    );
     app.type_text("id:agent-composer", "Say hello").unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_within("text:Local agent reply.", wait)
