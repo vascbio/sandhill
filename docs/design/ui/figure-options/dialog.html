@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>图的 Options… 改成对话框：改好以后的样子</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 420px; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  li code, td code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">向导里图的 Options… · 2026-12-15</span>
+    <h1>图的 Options… 改成对话框：改好以后的样子</h1>
+    <p class="gx-lede">按你说的两件事改好了。第一，在 Options 里改参数不会一改就重画，打字时不会丢掉输入焦点。第二，Options… 是一个盖在窗口上的对话框，不再是把步骤里的图换掉的新页面；按 Keep 或 Cancel 以后，页面停在原来的位置，不跳回顶部。下面每一对图左边是改之前，右边是改之后。浅色、深色随右上角的开关切换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">对话框</span>
+      <span class="gx-chip">人的数据（GSE52778）</span>
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>改了什么</h2>
+  <ul>
+    <li><b>对话框</b>：Options… 打开一张卡片，盖在整个窗口上，后面的窗口稍微变暗。左边是图，右边是选项，按 Esc 就是 Cancel。步骤页面在后面不动，还停在你滚到的地方。</li>
+    <li><b>改参数不重画</b>：打字、换颜色、勾选框都不会重画图，右上角只写一句 “Changed: Preview draws it, Keep saves it.”。<b>Preview</b>（新按钮）按现在的参数画一次；<b>Keep</b> 如果还没预览，会先画再保存；<b>Cancel</b> 什么都不留；<b>Reset to Sandhill's</b> 把选项恢复成 Sandhill 的，也要按 Preview 或 Keep 才画。</li>
+    <li><b>页面不再跳回顶部</b>：真正的原因找到了。向导页面外面还有一层，向导的状态只要有一点变化（比如 Keep 把选项存进记录），它就把整页重做一遍。页面里“换了步骤就回到顶部”的那段代码也跟着重做，它不记得刚才是哪一步，以为换了步骤，就把页面滚回顶部。现在外面那一层只在三种情况之间切换时才重做：显示分析、正在读取分析、Explore 的表。所以这个毛病不只出现在 Options 里：以前向导的状态每变一次，页面都会被拉回顶部，现在只有真的换了步骤才回顶部。</li>
+    <li><b>和 nsh #6188 的关系</b>：这次的跳动是 Sandhill 自己的原因（上一条），不是 #6188，所以不用等 nsh 发新版。为了不碰上 #6188（一个区域在一轮里跑两次），打开对话框和 Keep 时的几处写入也都放进了同一个 batch。</li>
+    <li><b>Keep 以后</b>：保存的图重新读一遍，新图到之前先显示旧图，不会出现一块 “Loading”。</li>
+    <li><b>改到哪些地方</b>：凡是用这个 Options… 的向导和图都改了，也就是 Bulk RNA-seq、Bulk ATAC-seq 和 ChIP-seq / CUT&amp;RUN / CUT&amp;Tag 向导里，Sandhill 用保存的表画的那些图（火山图、MA 图、热图、Quality check 的 PCA 等）。Western blot 的 blot 图、图像向导的 Compare groups、Explore 里测量的图，各有自己的 Options… 面板，是另外的代码，这次没动。</li>
+    <li><b>规则</b>：<code>docs/decisions/window.md</code> 里写了 12 月 15 日的新规则和你的原话，换掉了原来“改了立即重画、面板换掉步骤的图”那句。<code>figure-options-plan.md</code> 开头加了一行，说明这一处已经改了。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>用的是测试用的 Sandhill，有自己的临时 HOME 和后台程序，R 4.6.2 用那个临时 R 库（只读，没往里装东西）。没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录。屏幕锁着，图是 app 自己画出来的窗口。</li>
+    <li>数据是人的：GEO 的 GSE52778，8 个样本（地塞米松和未处理），先跑完 Find changed genes。窗口 1,512 × 945，下面的 Console 区拉高（前面放 Jobs），这样页面要往下滚才看得到图，和你说的情况一样。</li>
+    <li>“改之前”是 main 的 dda01a65，“改之后”是这个分支。每一组都重新开 app、重新拷一份项目，浅色和深色各拍一遍。</li>
+    <li>这里的热图是空的（“No genes with names are available for this heatmap.”），因为这份计数表只有 Ensembl 编号、没有基因名，和这次改动无关。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 往下滚到图</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="dialog/before-1-scrolled-dark.jpg" alt="改之前：往下滚到图"><img class="lt" src="dialog/before-1-scrolled-light.jpg" alt="改之前：往下滚到图"><figcaption>改之前：页面往下滚，火山图在上面一半。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="dialog/after-1-scrolled-dark.jpg" alt="改之后：往下滚到图"><img class="lt" src="dialog/after-1-scrolled-light.jpg" alt="改之后：往下滚到图"><figcaption>改之后：一样。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. 点火山图的 Options…</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="dialog/before-2-open-dark.jpg" alt="改之前：Options 面板"><img class="lt" src="dialog/before-2-open-light.jpg" alt="改之前：Options 面板"><figcaption>改之前：面板换掉了步骤里的结果和图，页面回到顶部，刚才滚到的地方没了。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="dialog/after-2-open-dark.jpg" alt="改之后：Options 对话框"><img class="lt" src="dialog/after-2-open-light.jpg" alt="改之后：Options 对话框"><figcaption>改之后：对话框盖在窗口上，后面的页面还停在原处，只是变暗。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. 在 Title 里打 “Dexamethasone vs untreated”</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="dialog/before-3-typed-dark.jpg" alt="改之前：打字后马上重画"><img class="lt" src="dialog/before-3-typed-light.jpg" alt="改之前：打字后马上重画"><figcaption>改之前：停半秒就重画，图上已经有了新标题。重画时选项会重建，打字打到一半就丢了焦点。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="dialog/after-3-typed-dark.jpg" alt="改之后：打字不重画"><img class="lt" src="dialog/after-3-typed-light.jpg" alt="改之后：打字不重画"><figcaption>改之后：图不动，右上角写 “Changed: Preview draws it, Keep saves it.”，输入框一直保持焦点。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>4. 按 Preview（改之后才有）</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="dialog/after-4-preview-dark.jpg" alt="改之后：Preview 画出新标题"><img class="lt" src="dialog/after-4-preview-light.jpg" alt="改之后：Preview 画出新标题"><figcaption>Preview 用现在的参数画一次，新标题出现在图上；这时还没保存。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>5. 按 Keep 以后</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="dialog/before-5-kept-dark.jpg" alt="改之前：Keep 以后回到顶部"><img class="lt" src="dialog/before-5-kept-light.jpg" alt="改之前：Keep 以后回到顶部"><figcaption>改之前：页面跳回顶部，要再往下滚才找得到刚才的图。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="dialog/after-5-kept-dark.jpg" alt="改之后：Keep 以后停在原处"><img class="lt" src="dialog/after-5-kept-light.jpg" alt="改之后：Keep 以后停在原处"><figcaption>改之后：页面停在原处（和第 1 组一样），火山图换成带标题的新图，下面多一行 “Your options”。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>测试</h2>
+  <ul>
+    <li><b>新的界面测试</b> <code>figure_options_dialog.rs</code>（12 个样本，样本名用 GSE52778 的，计数是编的）：把窗口调矮，页面往下滚，打开热图的 Options…，Cancel 后热图的位置不变。再打开，打 “Dexameth”，停 1.2 秒（以前停半秒就重画），再敲 “asone”，再停 1.2 秒：输入框里是 “Dexamethasone”，还是原来那个输入框（没被重建），也没有出现 “Drawing…”。最后 Preview、Keep：对话框关了，位置不变，记录里存了这个标题。</li>
+    <li><b>原来的</b> <code>figure_options.rs</code> 改成了对话框的样子（加了 Preview），也过了。</li>
+    <li><b>其他界面测试</b>：Find changed genes 的两个、guide_calm、guided、AI 向导的四个、Explore 的 capsule、notebook、Start Again、图像和 FASTQ 的开始页，一共 13 个，都过了，用的是那个临时 R 库和用 dda01a65 新建的后台程序。</li>
+    <li><b>单元测试</b>：<code>app/</code> 的 1,307 个全过。fmt、clippy（-D warnings）在根目录和 <code>app/</code> 都干净。没有跑全部测试。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
