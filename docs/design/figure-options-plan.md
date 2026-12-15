@@ -10,6 +10,14 @@ recommended choice (below), and approved the plan the same day (question
 build was shown, Juanjose answered Q873–Q877, Q879, Q886 and Q887 the
 same day (below).
 
+Changed on 2026-12-15 after Juanjose's words (typing lost the keyboard,
+and Keep brought the page to its top): Options… is a dialog over the
+window, a change draws nothing until Preview or Keep, and the page stays
+where it was scrolled; the rule is in `docs/decisions/window.md`, the
+pictures in `ui/figure-options/dialog.html`. Where this plan says "a panel
+that takes the place of the step's figures" or "drawn again as they
+change", that is history.
+
 Drawings, light and dark:
 [`ui/figure-options/figure-options-page.html`](ui/figure-options/figure-options-page.html).
 Their figures are drawn in R from made-up human data: today's pictures by

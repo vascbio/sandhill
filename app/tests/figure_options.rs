@@ -260,13 +260,16 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
         "Sandhill's options aren't the user's own"
     );
 
-    // Options… opens the panel in the step, drawn in R.
+    // Options… opens its dialog over the page, drawn in R (Juanjose,
+    // 2026-12-15: a dialog, not the step's page).
     app.press(&open).unwrap();
-    app.wait_for_within("id:figure-options", wait).unwrap();
+    app.wait_for_within("id:figure-options-dialog", wait)
+        .unwrap();
     app.wait_for_within("text:Volcano options", wait).unwrap();
     app.wait_for_gone("id:figure-options-picture >> text:Drawing…", wait)
         .unwrap();
-    app.wait_for_gone("text:Redrawing…", wait).unwrap();
+    app.wait_for_gone("id:figure-options-status >> text:Drawing…", wait)
+        .unwrap();
     assert!(
         folder
             .join(".sandhill/figure-preview/find-changed-genes-volcano-trt-vs-ctrl.png")
@@ -332,9 +335,12 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
     app.choose_menu_item("5 on each side").unwrap();
     app.type_text("id:figure-options-genes", "TMPRSS2, KLK33")
         .unwrap();
+    // Typing draws nothing; Preview does.
+    app.press("id:figure-options-preview").unwrap();
     app.wait_for_within("text:Not in this table: KLK33", wait)
         .unwrap();
-    app.wait_for_gone("text:Redrawing…", wait).unwrap();
+    app.wait_for_gone("id:figure-options-status >> text:Drawing…", wait)
+        .unwrap();
     app.press("id:figure-options-keep").unwrap();
     app.wait_for_gone("id:figure-options", wait).unwrap();
     app.wait_for_within(&format!("id:figure-own-options-{FIGURE}"), wait)

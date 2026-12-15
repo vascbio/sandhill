@@ -473,12 +473,14 @@ impl Workbench {
             q.busy = Some(busy);
             q.running = Some((session.clone(), step_id.or(q.step_open)));
             // A step that runs again makes its figures anew: its figure's
-            // options panel closes rather than keep a preview of the old.
-            if q.figure_options
-                .as_ref()
-                .is_some_and(|p| Some(p.step) == step_id.or(q.step_open))
+            // options dialog closes rather than keep a preview of the old.
+            let running = step_id.or(q.step_open);
+            if self
+                .guide
+                .options
+                .with_untracked(|o| o.as_ref().is_some_and(|p| Some(p.step) == running))
             {
-                q.figure_options = None;
+                self.guide.options.set(None);
             }
             q.stopped = None;
             q.progress = None;

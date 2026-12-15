@@ -40,6 +40,8 @@ pub fn project_view(wb: &Workbench) -> View {
         .child(crate::quick::view::cards(wb))
         .child(trust_card(wb))
         .child(crate::guide::start_again::card(wb))
+        // A Guide figure's Options… (Juanjose, 2026-12-15).
+        .child(crate::quick::guided::figure_options::view::dialog(wb))
         .child(save_card(wb))
         .child(crate::linked_save::card(wb))
         .child(crate::welcome::project_settings::card(wb))

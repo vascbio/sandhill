@@ -152,6 +152,24 @@ async fn read_file(
 }
 
 /// A PNG's width and height from its header, when it is a PNG.
+/// A figure's picture as a thumbnail, or why it can't be one.
+async fn thumbnail_of(daemon: &crate::daemon::Daemon, path: String) -> Thumbnail {
+    match read_file(daemon, path).await {
+        Ok((mtime, bytes))
+            if png_size(&bytes).is_some_and(|(w, h)| u64::from(w) * u64::from(h) <= MAX_PIXELS) =>
+        {
+            Thumbnail::Ready(
+                format!(
+                    "data:image/png;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(bytes)
+                ),
+                mtime,
+            )
+        }
+        _ => Thumbnail::Unavailable,
+    }
+}
+
 fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
         return None;
@@ -197,21 +215,7 @@ impl Workbench {
         });
         self.task(async move {
             for (file, path) in requests {
-                let picture = match read_file(&daemon, path).await {
-                    Ok((mtime, bytes))
-                        if png_size(&bytes)
-                            .is_some_and(|(w, h)| u64::from(w) * u64::from(h) <= MAX_PIXELS) =>
-                    {
-                        Thumbnail::Ready(
-                            format!(
-                                "data:image/png;base64,{}",
-                                base64::engine::general_purpose::STANDARD.encode(bytes)
-                            ),
-                            mtime,
-                        )
-                    }
-                    _ => Thumbnail::Unavailable,
-                };
+                let picture = thumbnail_of(&daemon, path).await;
                 // A step rerun since the read began starts again.
                 if !figures.steps.with_untracked(|s| {
                     s.get(&id)
@@ -219,6 +223,43 @@ impl Workbench {
                 }) {
                     continue;
                 }
+                figures.steps.update(|s| {
+                    if let Some(files) = s.get_mut(&id) {
+                        files.insert(file, picture);
+                    }
+                });
+            }
+        });
+    }
+
+    /// Reads a step's figures again, each picture shown until its new one
+    /// has come: after Options…' Keep the figure is drawn anew under the
+    /// same name. Emptying the step's pictures instead made the page draw
+    /// twice in one turn and jump to its top (Juanjose, 2026-12-15: "滚动到
+    /// 下面的图设置完参数确认后会自动跳到页面最上面").
+    pub fn refresh_guide_figures(&self, id: GuidedStepId) {
+        let (Some(project), Some(daemon)) = (self.project_path(), self.daemon()) else {
+            return;
+        };
+        let figures = self.guide.figures;
+        let files: Vec<(String, String)> = figures.steps.with_untracked(|s| {
+            s.get(&id)
+                .map(|files| {
+                    files
+                        .keys()
+                        .filter_map(|file| {
+                            figure_path(&project, file).map(|path| (file.clone(), path))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
+        if files.is_empty() {
+            return;
+        }
+        self.task(async move {
+            for (file, path) in files {
+                let picture = thumbnail_of(&daemon, path).await;
                 figures.steps.update(|s| {
                     if let Some(files) = s.get_mut(&id) {
                         files.insert(file, picture);

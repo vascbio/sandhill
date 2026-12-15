@@ -153,9 +153,9 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
         "options-cancel" => wb.figure_options_cancel(),
         "options-reset" => wb.figure_options_reset(),
         "options-state" => {
-            let state = wb
-                .with_quick_untracked(|q| {
-                    q.figure_options.as_ref().map(|p| {
+            let state = Some(wb.guide.options.get_untracked())
+                .map(|open| {
+                    open.as_ref().map(|p| {
                         format!(
                             "options: {} drawn {:?} of {} note {:?} not found {:?} busy {}",
                             p.title(),

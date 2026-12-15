@@ -120,6 +120,7 @@ fn panel(analysis: &GuidedAnalysis, plot: QuickPlot, table: &str) -> Panel {
         no_changed: Vec::new(),
         same_for_all: false,
         keep_asked: false,
+        preview_asked: false,
         keeping: false,
         other_colour: None,
         factors: Vec::new(),

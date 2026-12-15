@@ -348,8 +348,6 @@ pub struct Quick {
     pub enriched: Vec<QuickRequest>,
     /// The panel open below Your samples' table (`samples`).
     pub sample_edit: Option<samples::SampleEdit>,
-    /// A Guide figure's options, open in its step (`guided::figure_options`).
-    pub figure_options: Option<guided::figure_options::Panel>,
     /// A figure saved from the Signal whose Remove is being asked in its
     /// row (`guided::signal_figures`).
     pub removing_figure: Option<String>,

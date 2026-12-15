@@ -1,7 +1,10 @@
-//! The options panel (drawn as `fo` in `docs/design/ui/figure-options/`):
+//! The options dialog (drawn as `fo` in `docs/design/ui/figure-options/`):
 //! the figure as large as fits on the left, a 280-point column of options
-//! in groups on the right, Reset to Sandhill's, Cancel and Keep under them.
-//! It takes the place of the step's figures and its notes.
+//! in groups on the right, Reset to Sandhill's, Preview, Cancel and Keep
+//! under them. A card on the floating surface over the window, the page
+//! under it left as it was and where it was scrolled to; changes draw
+//! nothing until Preview or Keep (Juanjose, 2026-12-15: "最好用新对话窗口来
+//! 设置参数，而不是新的页面").
 
 use std::rc::Rc;
 
@@ -16,7 +19,8 @@ use sandhill_proto::{
 use super::super::view::{Shown, bold, row, t, thumbnail_box};
 use super::{Panel, Swatch, redraws};
 use crate::icons::icon;
-use crate::look;
+use crate::look::motion::Moves as _;
+use crate::look::{self, Floats as _};
 use crate::quick::view::{field, gp, line, small_button};
 use crate::welcome::widgets::{Kind, checkbox, wrapping_checkbox};
 use crate::workbench::Workbench;
@@ -31,18 +35,43 @@ const CONTROL: f32 = COLUMN - LABEL - look::GAP_6;
 
 type Act = Rc<dyn Fn()>;
 
-/// The panel, in place of the step's figures and notes.
+/// The dialog over the window while a figure's Options… is open, in every
+/// Guide whose figures have it. Mounted once, beside the window's other
+/// cards; Escape is Cancel.
+pub fn dialog(wb: &Workbench) -> AnyElement {
+    let wb = wb.clone();
+    dynamic(move || {
+        let open = wb.guide.options.get()?;
+        let s = super::super::view::shown(&wb)?;
+        let scrim = look::palette().scrim;
+        Some(
+            view()
+                .absolute()
+                .inset_0()
+                .items_center()
+                .justify_center()
+                .bg(scrim)
+                .test_id("figure-options-dialog")
+                .child(panel(&s, &open)),
+        )
+    })
+    .into_element()
+}
+
+/// The dialog's card.
 pub fn panel(s: &Shown, panel: &Panel) -> View {
     let p = gp();
     let wb = s.wb.clone();
     let escape = wb.clone();
-    on_key("escape", move |_| escape.figure_options_cancel());
+    look::on_escape(move || escape.figure_options_cancel());
     let status = if panel.keeping {
         "Keeping…"
     } else if panel.waiting {
         "Waiting for R…"
-    } else if panel.drawing.is_some() || panel.drawn != Some(panel.generation) {
-        "Redrawing…"
+    } else if panel.drawing.is_some() {
+        "Drawing…"
+    } else if panel.drawn.is_some() && panel.drawn != Some(panel.generation) {
+        "Changed: Preview draws it, Keep saves it."
     } else {
         ""
     };
@@ -80,17 +109,21 @@ pub fn panel(s: &Shown, panel: &Panel) -> View {
         .gap(px(look::GAP_12))
         .child(figure)
         .child(options(s, panel));
+    // Taller than the window, the options scroll inside the card; its head
+    // and buttons stay in view.
     let mut card = view()
-        .w_full()
-        .max_w(px(FIGURE + look::GAP_12 + COLUMN + 2.0 * look::GAP_8 + 2.0))
+        .w(px(FIGURE + look::GAP_12 + COLUMN + 2.0 * look::CARD_PAD))
+        .max_w(relative(0.95))
+        .max_h(relative(0.92))
         .gap(px(look::GAP_8))
-        .p(px(look::GAP_8))
-        .border(px(look::HAIRLINE))
-        .border_color(p.line)
-        .rounded(px(look::RADIUS))
+        .p(px(look::CARD_PAD))
+        .on_float()
+        .rises_in()
         .test_id("figure-options")
+        // A click on the card is not outside it.
+        .on_press(|| {})
         .child(head)
-        .child(body);
+        .child(scroll().flex_shrink(1.0).min_h(px(0.0)).child(body));
     if let Some(tick) = same_for_all(s, panel) {
         card = card.child(tick);
     }
@@ -750,8 +783,8 @@ fn swatch_menu(wb: &Workbench, swatch: Swatch, colour: &str, id: &str) -> View {
         let wb = wb.clone();
         Rc::new(move || {
             let wb2 = wb.clone();
-            wb.update_quick(|q| {
-                if let Some(panel) = q.figure_options.as_mut() {
+            wb.guide.options.update(|o| {
+                if let Some(panel) = o.as_mut() {
                     panel.other_colour = Some(swatch);
                 }
             });
@@ -1049,7 +1082,6 @@ fn labels(s: &Shown, panel: &Panel) -> View {
     if panel.has(FigureOption::LabelGenes)
         && let Some(inputs) = wb.with_quick_untracked(|q| q.inputs).flatten()
     {
-        let typed = wb.clone();
         g = g.child(option_row(
             "Also label",
             view().w(px(CONTROL)).flex_none().child(
@@ -1063,10 +1095,10 @@ fn labels(s: &Shown, panel: &Panel) -> View {
                 )
                 .w_full()
                 .test_id("figure-options-genes")
-                .on_change(move |text: &str| {
-                    inputs.figure_genes.set(text.to_string());
-                    typed.figure_options_typed();
-                }),
+                .key("figure-options-genes")
+                // Typing stores the text and draws nothing, so the field
+                // keeps the keyboard (Juanjose, 2026-12-15).
+                .on_change(move |text: &str| inputs.figure_genes.set(text.to_string())),
             ),
         ));
         if !panel.not_found.is_empty() {
@@ -1177,16 +1209,15 @@ fn text_and_dots(s: &Shown, panel: &Panel) -> View {
 }
 
 /// A typed field of the panel: drawn again after a pause in typing.
-fn typed_field(wb: &Workbench, value: Signal<String>, placeholder: &str, id: &str) -> View {
-    let wb = wb.clone();
-    view().w(px(CONTROL)).flex_none().child(
+/// A typed option: typing stores the text and draws nothing (Juanjose,
+/// 2026-12-15), so the field keeps the keyboard; Preview and Keep read it.
+fn typed_field(_wb: &Workbench, value: Signal<String>, placeholder: &str, id: &str) -> View {
+    view().w(px(CONTROL)).flex_none().key(id.to_string()).child(
         field(value, placeholder)
             .w_full()
             .test_id(id)
-            .on_change(move |text: &str| {
-                value.set(text.to_string());
-                wb.figure_options_typed();
-            }),
+            .key(id.to_string())
+            .on_change(move |text: &str| value.set(text.to_string())),
     )
 }
 
@@ -1296,8 +1327,8 @@ fn same_for_all(s: &Shown, panel: &Panel) -> Option<View> {
         let wb = s.wb.clone();
         let on = panel.same_for_all;
         checkbox(on, "The same for every comparison's volcano", move |on| {
-            wb.update_quick(|q| {
-                if let Some(panel) = q.figure_options.as_mut() {
+            wb.guide.options.update(|o| {
+                if let Some(panel) = o.as_mut() {
                     panel.same_for_all = on;
                 }
             });
@@ -1362,6 +1393,7 @@ fn foot(s: &Shown, panel: &Panel) -> View {
     let p = gp();
     let wb = s.wb.clone();
     let reset = wb.clone();
+    let preview = wb.clone();
     let cancel = wb.clone();
     let keep = wb.clone();
     view()
@@ -1391,6 +1423,13 @@ fn foot(s: &Shown, panel: &Panel) -> View {
             ),
             None => view().flex_1(),
         })
+        .child(
+            small_button("Preview", Kind::Plain, !panel.keeping, move || {
+                preview.figure_options_preview()
+            })
+            .flex_none()
+            .test_id("figure-options-preview"),
+        )
         .child(
             small_button("Cancel", Kind::Plain, !panel.keeping, move || {
                 cancel.figure_options_cancel()

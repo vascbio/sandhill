@@ -24,8 +24,6 @@ use super::{comparison_label, finished, step, step_mut};
 use crate::guide::figures;
 use crate::workbench::Workbench;
 
-/// A change waits this long for the next before the figure is drawn.
-const PAUSE: Duration = Duration::from_millis(500);
 /// How often a waiting preview looks whether R is free.
 const WAIT: Duration = Duration::from_millis(400);
 /// Figures drawn again after Options…, counted by those drawn (Q927).
@@ -90,6 +88,9 @@ pub struct Panel {
     pub same_for_all: bool,
     /// Keep was pressed while the newest options were still drawing.
     pub keep_asked: bool,
+    /// Preview was pressed while an earlier drawing was in flight: the
+    /// newest options are drawn when it ends (nothing else draws them).
+    pub preview_asked: bool,
     pub keeping: bool,
     /// The swatch whose Other Colour… field is open.
     pub other_colour: Option<Swatch>,
@@ -675,8 +676,6 @@ fn typed(text: &str) -> Option<String> {
 }
 
 static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-/// Bumped by each keystroke in the panel's fields.
-static TYPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 impl Workbench {
     /// Options… under a figure: its options in its step, drawn at once
@@ -731,22 +730,27 @@ impl Workbench {
             no_changed: Vec::new(),
             same_for_all: false,
             keep_asked: false,
+            preview_asked: false,
             keeping: false,
             other_colour: None,
             factors: self
                 .with_quick_untracked(|q| crate::quick::factors(&q.card).to_vec())
                 .unwrap_or_default(),
         };
-        self.figure_inputs_from(&drawn);
-        if panel.edits_cutoffs() {
-            self.with_quick_untracked(|q| {
-                if let Some(i) = q.inputs {
-                    i.figure_padj_cutoff.set(panel.cutoffs.padj.to_string());
-                    i.figure_lfc_cutoff.set(panel.cutoffs.lfc.to_string());
-                }
-            });
-        }
-        self.update_quick(|q| q.figure_options = Some(panel));
+        // The fields and the panel in one turn, so the dialog is drawn
+        // once (a region drawn twice in a turn is made anew: nsh #6188).
+        batch(|| {
+            self.figure_inputs_from(&drawn);
+            if panel.edits_cutoffs() {
+                self.with_quick_untracked(|q| {
+                    if let Some(i) = q.inputs {
+                        i.figure_padj_cutoff.set(panel.cutoffs.padj.to_string());
+                        i.figure_lfc_cutoff.set(panel.cutoffs.lfc.to_string());
+                    }
+                });
+            }
+            self.guide.options.set(Some(panel));
+        });
         self.figure_options_draw_when_free(1);
     }
 
@@ -788,38 +792,43 @@ impl Workbench {
         });
     }
 
-    /// Changes the panel's options or colours, then draws them half a
-    /// second after the last change.
+    /// Changes the panel's options or colours. Nothing is drawn: Preview
+    /// draws them, Keep draws them and saves them (Juanjose, 2026-12-15:
+    /// "在option里修改火山图或者其他图的参数会立即应用").
     pub fn figure_options_change(&self, change: impl FnOnce(&mut Panel)) {
-        let mut generation = None;
-        self.update_quick(|q| {
-            if let Some(panel) = q.figure_options.as_mut() {
+        self.guide.options.update(|o| {
+            if let Some(panel) = o.as_mut() {
                 change(panel);
                 panel.generation += 1;
-                generation = Some(panel.generation);
             }
         });
-        if let Some(generation) = generation {
-            self.figure_options_redraw_later(generation);
+    }
+
+    /// Preview: the typed fields read, and the options drawn in the dialog
+    /// when they changed since the picture it shows.
+    pub fn figure_options_preview(&self) {
+        self.figure_options_read_typed();
+        let Some(panel) = self.guide.options.get_untracked() else {
+            return;
+        };
+        if panel.keeping || panel.drawn == Some(panel.generation) {
+            return;
         }
+        if panel.drawing.is_some() {
+            // Drawn when the drawing in flight ends.
+            self.guide.options.update(|o| {
+                if let Some(p) = o.as_mut() {
+                    p.preview_asked = true;
+                }
+            });
+            return;
+        }
+        self.figure_options_draw_when_free(panel.generation);
     }
 
-    /// A typed field changed: read once typing pauses, so the panel isn't
-    /// drawn again under the keyboard.
-    pub fn figure_options_typed(&self) {
-        let typing = TYPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        let wb = self.clone();
-        self.task(async move {
-            timer(PAUSE).await;
-            if TYPED.load(std::sync::atomic::Ordering::Relaxed) == typing {
-                wb.figure_options_read_typed(true);
-            }
-        });
-    }
-
-    /// The typed fields into the panel's options, drawn at once when they
-    /// changed; whether they did.
-    fn figure_options_read_typed(&self, draw_now: bool) -> bool {
+    /// The typed fields into the panel's options (read only by Preview,
+    /// Keep and the check aid: typing draws nothing); whether they changed.
+    fn figure_options_read_typed(&self) -> bool {
         let read = |pick: fn(&crate::quick::Inputs) -> Signal<String>| self.quick_input(pick);
         let genes = parse_names(&read(|i| i.figure_genes));
         let fold = limit(&read(|i| i.figure_fold));
@@ -831,8 +840,8 @@ impl Workbench {
         let padj_cutoff = read(|i| i.figure_padj_cutoff);
         let lfc_cutoff = read(|i| i.figure_lfc_cutoff);
         let mut generation = None;
-        self.update_quick(|q| {
-            let Some(panel) = q.figure_options.as_mut() else {
+        self.guide.options.update(|o| {
+            let Some(panel) = o.as_mut() else {
                 return;
             };
             let mut figure = panel.figure.clone();
@@ -868,20 +877,7 @@ impl Workbench {
                 generation = Some(panel.generation);
             }
         });
-        if let Some(generation) = generation
-            && draw_now
-        {
-            self.figure_options_draw_when_free(generation);
-        }
         generation.is_some()
-    }
-
-    fn figure_options_redraw_later(&self, generation: u64) {
-        let wb = self.clone();
-        self.task(async move {
-            timer(PAUSE).await;
-            wb.figure_options_draw_when_free(generation);
-        });
     }
 
     /// Draws `generation` once R is free, unless a newer change came.
@@ -889,9 +885,10 @@ impl Workbench {
         let wb = self.clone();
         self.task(async move {
             loop {
+                let open = wb.guide.options.get_untracked();
                 let state = wb
                     .with_quick_untracked(|q| {
-                        let panel = q.figure_options.as_ref()?;
+                        let panel = open.as_ref()?;
                         Some((
                             panel.generation,
                             panel.drawing,
@@ -910,8 +907,8 @@ impl Workbench {
                 if !busy {
                     break;
                 }
-                wb.update_quick(|q| {
-                    if let Some(panel) = q.figure_options.as_mut() {
+                wb.guide.options.update(|o| {
+                    if let Some(panel) = o.as_mut() {
                         panel.waiting = true;
                     }
                 });
@@ -927,14 +924,16 @@ impl Workbench {
             return;
         };
         let Some((session, panel)) = self
-            .with_quick_untracked(|q| Some((q.loaded_in.clone()?, q.figure_options.clone()?)))
+            .with_quick_untracked(|q| {
+                Some((q.loaded_in.clone()?, self.guide.options.get_untracked()?))
+            })
             .flatten()
         else {
             return;
         };
         let generation = panel.generation;
-        self.update_quick(|q| {
-            if let Some(p) = q.figure_options.as_mut() {
+        self.guide.options.update(|o| {
+            if let Some(p) = o.as_mut() {
                 p.drawing = Some(generation);
                 p.waiting = false;
             }
@@ -965,12 +964,8 @@ impl Workbench {
             };
             let mut again = None;
             let mut keep = false;
-            wb.update_quick(|q| {
-                let Some(p) = q
-                    .figure_options
-                    .as_mut()
-                    .filter(|p| p.opened == panel.opened)
-                else {
+            wb.guide.options.update(|o| {
+                let Some(p) = o.as_mut().filter(|p| p.opened == panel.opened) else {
                     return;
                 };
                 p.drawing = None;
@@ -1000,7 +995,10 @@ impl Workbench {
                         p.note = Some(why);
                     }
                 }
-                if p.generation != generation {
+                // Only Preview or Keep draws the newest options (Juanjose,
+                // 2026-12-15): a change made during a drawing waits.
+                if p.generation != generation && (p.preview_asked || p.keep_asked) {
+                    p.preview_asked = false;
                     again = Some(p.generation);
                 } else if p.keep_asked {
                     p.keep_asked = false;
@@ -1040,7 +1038,7 @@ impl Workbench {
         };
         let typed = |pick: fn(&crate::quick::Inputs) -> Signal<String>| {
             self.with_quick_untracked(|q| q.inputs.map(|i| pick(&i).set(value.to_string())));
-            self.figure_options_read_typed(true);
+            self.figure_options_read_typed();
         };
         match key {
             "padj-cutoff" => typed(|i| i.figure_padj_cutoff),
@@ -1077,8 +1075,8 @@ impl Workbench {
             }
             "other" => {
                 let swatch = swatch(value)?;
-                self.update_quick(|q| {
-                    if let Some(p) = q.figure_options.as_mut() {
+                self.guide.options.update(|o| {
+                    if let Some(p) = o.as_mut() {
                         p.other_colour = Some(swatch);
                     }
                 });
@@ -1167,8 +1165,8 @@ impl Workbench {
             }
             "same" => {
                 let on = value == "on";
-                self.update_quick(|q| {
-                    if let Some(p) = q.figure_options.as_mut() {
+                self.guide.options.update(|o| {
+                    if let Some(p) = o.as_mut() {
                         p.same_for_all = on;
                     }
                 });
@@ -1189,11 +1187,10 @@ impl Workbench {
     /// it; the project's colours stay (they have their own reset).
     pub fn figure_options_reset(&self) {
         let Some(sandhill) = self
-            .with_quick_untracked(|q| {
-                let p = q.figure_options.as_ref()?;
-                Some(QuickFigure::sandhill(p.plot, &p.settings))
-            })
-            .flatten()
+            .guide
+            .options
+            .get_untracked()
+            .map(|p| QuickFigure::sandhill(p.plot, &p.settings))
         else {
             return;
         };
@@ -1206,7 +1203,8 @@ impl Workbench {
 
     /// Cancel (or Escape): the panel closes and nothing changes.
     pub fn figure_options_cancel(&self) {
-        self.update_quick(|q| q.figure_options = None);
+        // Nothing drawn for it is kept; the page under it stays as it was.
+        self.guide.options.set(None);
     }
 
     /// Keep: the preview becomes the figure's picture and its options are
@@ -1215,13 +1213,9 @@ impl Workbench {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
-        // Typing not read yet is drawn first, then kept.
-        TYPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.figure_options_read_typed(false);
-        let Some(panel) = self
-            .with_quick_untracked(|q| q.figure_options.clone())
-            .flatten()
-        else {
+        // What was typed is drawn first, then kept.
+        self.figure_options_read_typed();
+        let Some(panel) = self.guide.options.get_untracked() else {
             return;
         };
         if panel.keeping {
@@ -1229,8 +1223,8 @@ impl Workbench {
         }
         if panel.busy() {
             // Kept once the newest options are drawn.
-            self.update_quick(|q| {
-                if let Some(p) = q.figure_options.as_mut() {
+            self.guide.options.update(|o| {
+                if let Some(p) = o.as_mut() {
                     p.keep_asked = true;
                 }
             });
@@ -1250,8 +1244,8 @@ impl Workbench {
             })
             .unwrap_or(false);
         if !current {
-            self.update_quick(|q| {
-                if let Some(p) = q.figure_options.as_mut() {
+            self.guide.options.update(|o| {
+                if let Some(p) = o.as_mut() {
                     p.note = Some(
                         "The step ran again since these options opened. Cancel, then open Options… again."
                             .into(),
@@ -1264,8 +1258,8 @@ impl Workbench {
             self.guided_recut(panel.cutoffs, Some(panel));
             return;
         }
-        self.update_quick(|q| {
-            if let Some(p) = q.figure_options.as_mut() {
+        self.guide.options.update(|o| {
+            if let Some(p) = o.as_mut() {
                 p.keeping = true;
                 p.keep_asked = false;
             }
@@ -1280,16 +1274,22 @@ impl Workbench {
             match call.await {
                 Ok(kept) => {
                     let mut again = Vec::new();
-                    wb.guided_update(|analysis| {
-                        apply_keep(analysis, &panel, &kept);
-                        again = redraws(analysis, &panel);
+                    // One turn: the page under the dialog is drawn once,
+                    // where it was scrolled to (nsh #6188).
+                    batch(|| {
+                        wb.guided_update(|analysis| {
+                            apply_keep(analysis, &panel, &kept);
+                            again = redraws(analysis, &panel);
+                        });
+                        wb.guide.options.set(None);
                     });
-                    wb.update_quick(|q| q.figure_options = None);
-                    wb.guide.figures.invalidate(panel.step);
+                    // The kept picture read again, the old one shown
+                    // until it comes: the page stays where it was.
+                    wb.refresh_guide_figures(panel.step);
                     wb.guided_redraw_figures(again);
                 }
-                Err(err) => wb.update_quick(|q| {
-                    if let Some(p) = q.figure_options.as_mut() {
+                Err(err) => wb.guide.options.update(|o| {
+                    if let Some(p) = o.as_mut() {
                         p.keeping = false;
                         p.note = Some(format!("Could not keep the figure: {err:#}"));
                     }

@@ -430,12 +430,24 @@ differs, this wins.
   in `results/figures/` (a click opens the plot's zoom window, Juanjose,
   2026-11-23), and its tables. In the Bulk RNA-seq and ATAC-seq Guides,
   each figure Sandhill draws from a saved table has Options… under its
-  thumbnail: its colours, labels, text size, axes and titles, in a panel
-  that takes the place of the step's figures, the figure drawn again as
-  they change; Keep saves them with the figure, Cancel forgets them, and
-  Reset to Sandhill's brings back Sandhill's. They are kept with the
-  project, also when the step runs again (Juanjose, 2026-12-07, question
-  864, with question 831; `docs/design/figure-options-plan.md`).
+  thumbnail: its colours, labels, text size, axes and titles, in a dialog
+  over the window (a card on the floating surface that dims what is
+  behind it a little, the figure at its left and the options at its
+  right; Escape is Cancel), the step left as it was under it. A change
+  draws nothing while it is made, so typing keeps the keyboard: Preview
+  draws the figure with the options as they are, Keep draws it when it
+  wasn't previewed and saves them with the figure, Cancel forgets them,
+  and Reset to Sandhill's brings back Sandhill's (drawn by Preview or
+  Keep). After Keep or Cancel the page is where it was scrolled. They are
+  kept with the project, also when the step runs again (Juanjose,
+  2026-12-07, question 864, with question 831;
+  `docs/design/figure-options-plan.md`; the dialog, Preview and the page
+  kept where it was: Juanjose, 2026-12-15, "向导里，在option里修改火山图
+  或者其他图的参数会立即应用，有时候还没有输完就失去输入焦点了" and
+  "向导里，滚动到下面的图设置完参数确认后会自动跳到页面最上面，而不是当前
+  打开设置的位置。最好用新对话窗口来设置参数，而不是新的页面。"; until
+  then a panel in the place of the step's figures, the figure drawn again
+  half a second after each change).
   Quality check's figures that show the samples by group (the PCA,
   library sizes and count distribution, in the Bulk
   RNA-seq, ATAC-seq and ChIP-seq / CUT&RUN / CUT&Tag Guides) have
@@ -516,7 +528,7 @@ differs, this wins.
   cells, Positive cells, Positive areas and Compare groups (2026-12-07,
   as part of that rule). A step's figures sit two to a row, each as
   wide as the middle column allows, up to 560 points, the size the
-  Options… panel draws them (Juanjose, 2026-12-07, Q920, replacing at
+  Options… dialog draws them (Juanjose, 2026-12-07, Q920, replacing at
   most 280 points in a row of at most 566): 261 points on a 1512-point
   window with the AI shown, 417 with it hidden, and 513 on a
   2560-point window with the AI shown.
@@ -1602,7 +1614,7 @@ differs, this wins.
   or MA plot, PCA, correlation or pathway plot), the step keeps its result
   and says in one line which figure was skipped and why, never an error
   (Juanjose, 2026-11-27, approving the wording). Options that leave
-  nothing to draw do the same in the options panel, and the figure keeps
+  nothing to draw do the same in the Options… dialog, and the figure keeps
   its picture (Juanjose, 2026-12-07, question 864).
   Enrichment tables from other programs keep Sandhill's copy of
   the look. A gene counts as changed when its adjusted p is below the

@@ -48,6 +48,10 @@ pub struct Guide {
     pub sc: Signal<crate::quick::single_cell::ScGuide>,
     /// Start Again's card, while it asks.
     pub start_again: Signal<Option<start_again::Asking>>,
+    /// A figure's Options… dialog, while it is open: a signal of its own,
+    /// apart from the Guide's session, so nothing in the dialog draws the
+    /// page under it again (Juanjose, 2026-12-15).
+    pub options: Signal<Option<crate::quick::guided::figure_options::Panel>>,
     /// The FASTQ steps: where the count is, the review, Your reads.
     pub reads: Signal<crate::quick::guided::reads::ReadsGuide>,
     /// The name typed for a sample in Your reads.
@@ -117,6 +121,7 @@ impl Guide {
             chooser: signal(None),
             sc: signal(Default::default()),
             start_again: signal(None),
+            options: signal(None),
             reads: signal(Default::default()),
             reads_text: signal(String::new()),
             reads_reference_name: signal(String::new()),
@@ -363,6 +368,15 @@ pub fn view_in_editor(wb: &Workbench) -> View {
     let l = wb.layout;
     let header_wb = wb.clone();
     let body_wb = wb.clone();
+    // Only which of the three the Guide shows draws its body again: the
+    // analysis's page is made once, its scroll view and the effect that
+    // brings another step to its top with it. Read in full, every change
+    // to the session made them again, and the new effect took the open
+    // step for another and brought the page to its top, as after a
+    // figure's Options… (Juanjose, 2026-12-15: "滚动到下面的图设置完参数
+    // 确认后会自动跳到页面最上面").
+    let shows_wb = wb.clone();
+    let shows = computed(move || shows(&shows_wb));
     look::pane()
         .flex_1()
         .min_h(move || px(look::strip()))
@@ -372,30 +386,33 @@ pub fn view_in_editor(wb: &Workbench) -> View {
             |s| s.hidden(),
         )
         .child(dynamic(move || active.get().then(|| header(&header_wb))))
-        .child(
-            view()
-                .flex_1()
-                .min_h(px(0.0))
-                .child(dynamic(move || active.get().then(|| body(&body_wb)))),
-        )
+        .child(view().flex_1().min_h(px(0.0)).child(dynamic(move || {
+            active.get().then(|| body(&body_wb, shows.get()))
+        })))
 }
 
-/// What the Guide says: a guided analysis's steps, "Reading the
-/// analysis…" until its record is read, or the explored table's card.
-fn body(wb: &Workbench) -> AnyElement {
-    let p = palette();
-    enum Shows {
-        Analysis,
-        Reading(Option<String>),
-        Explored,
-    }
-    let shows = wb.with_quick(|q| match (&q.analysis, q.record) {
+/// Which the Guide shows.
+#[derive(Clone, Debug, PartialEq)]
+enum Shows {
+    Analysis,
+    Reading(Option<String>),
+    Explored,
+}
+
+fn shows(wb: &Workbench) -> Option<Shows> {
+    wb.with_quick(|q| match (&q.analysis, q.record) {
         (Some(_), _) => Shows::Analysis,
         (None, GuideRecord::Analysis) => {
             Shows::Reading(q.card_read.then(|| q.error.clone()).flatten())
         }
         (None, GuideRecord::Table) => Shows::Explored,
-    });
+    })
+}
+
+/// What the Guide says: a guided analysis's steps, "Reading the
+/// analysis…" until its record is read, or the explored table's card.
+fn body(wb: &Workbench, shows: Option<Shows>) -> AnyElement {
+    let p = palette();
     match shows {
         Some(Shows::Analysis) => crate::quick::guided::view::guided(wb),
         Some(Shows::Reading(error)) => {

@@ -697,20 +697,19 @@ pub(crate) fn look_at_note(text: impl Into<String>) -> View {
 /// options has Options… beside its name, and "Your options" under it when
 /// they are the user's own (`docs/design/figure-options-plan.md`).
 pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> View {
-    let (options, panel_open, calm) = wb
+    let (options, calm) = wb
         .with_quick_untracked(|q| {
             let analysis = q.analysis.as_ref();
             (
                 analysis
                     .and_then(|a| super::figure_options::figure_has_options(a, step, &figure.file)),
-                q.figure_options.is_some(),
                 // Figures R saved, on white: the Guides of the shared step
                 // page (Q1340). Western blot's and immunofluorescence's
                 // pictures keep their own look.
                 !analysis.is_some_and(|a| images::is_images(a) || super::blots::is_blots(a)),
             )
         })
-        .unwrap_or((None, false, true));
+        .unwrap_or((None, true));
     let name = t(figure.label.clone())
         .number_of_lines(1)
         .text_overflow(nsh_core::EllipsizeMode::Tail);
@@ -754,7 +753,8 @@ pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> V
             cell = cell.child(
                 caption(name)
                     .child(
-                        small_button("Options…", Kind::Plain, !panel_open, move || {
+                        // Always pressable: an open dialog's scrim covers the page.
+                        small_button("Options…", Kind::Plain, true, move || {
                             open.figure_options_open(step, &file)
                         })
                         .test_id(&format!("figure-options-open-{}", figure.file)),
@@ -1051,7 +1051,7 @@ fn samples_summary(q: &Quick, names: &[String]) -> String {
 
 /// What one drawing of the Guide reads (tracked), when the project has a
 /// guided analysis.
-fn shown(wb: &Workbench) -> Option<Shown> {
+pub(crate) fn shown(wb: &Workbench) -> Option<Shown> {
     let width = wb.layout.window.get().0;
     let editor = wb.layout.widths(width).1;
     let q = wb.with_quick(Quick::clone)?;
@@ -2045,15 +2045,8 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             ),
         _ => body,
     };
-    // A figure's options take the place of the step's figures and notes.
-    let options = q.figure_options.as_ref().filter(|p| p.step == id);
-    let header = match (header, options) {
-        (Some(header), Some(panel)) => {
-            body = header.child(super::figure_options::view::panel(s, panel));
-            None
-        }
-        (header, _) => header,
-    };
+    // A figure's Options… is a dialog over the window (Juanjose,
+    // 2026-12-15): the step stays as it is under it, where it was scrolled.
     if let Some(header) = header {
         let notes = atac
             .then(|| {
@@ -2085,9 +2078,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         } else {
             header.child(body)
         };
-    } else if options.is_none()
-        && let Some(help) = changed_help.take()
-    {
+    } else if let Some(help) = changed_help.take() {
         // Before a run Find changed genes' choices have their help in the
         // right column too (Juanjose, 2026-12-15, F1).
         body = beside_notes(s.notes_beside(), body, view(), help);
@@ -2491,9 +2482,10 @@ fn expression_filter_summary(facts: &serde_json::Value) -> Option<String> {
 }
 
 /// Whether a step's error came from R (the daemon passes R's errors on as
-/// "daemon error: Error in …"), not from the Guide's own words.
+/// "daemon error: Error in …"), not from the Guide's or the daemon's own
+/// words ("daemon error: the session is busy running code…").
 fn from_r(error: &str) -> bool {
-    error.starts_with("daemon error:") || error.contains("Error in ") || error.starts_with("Error")
+    error.contains("Error in ") || error.contains("Error:") || error.starts_with("Error")
 }
 
 /// Find changed genes' error from R in plain words (part 3, said once):
