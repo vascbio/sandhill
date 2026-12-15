@@ -1264,8 +1264,8 @@ sandhill_quick <- local({
   counted_as_changed <- function(s) {
     cut <- s$cutoffs
     if (is.null(cut$padj)) return(NULL)
-    things <- if (!is.null(s$library_sizes) || identical(s$normalise, "regions")) region_words(s$chip)$Regions else "Genes"
-    fold <- if (!is.null(cut$lfc) && is.finite(cut$lfc) && cut$lfc > 0) {
+    things <- if (isTRUE(s$regions) || !is.null(s$library_sizes) || identical(s$normalise, "regions")) region_words(s$chip)$Regions else "Genes"
+    fold <- if (!isTRUE(s$omnibus) && is.null(s$reduced) && !is.null(cut$lfc) && is.finite(cut$lfc) && cut$lfc > 0) {
       paste0(" and |log2 fold change| above ", format(cut$lfc))
     } else ""
     paste0(things, " with an adjusted p below ", format(cut$padj), fold, " were counted as changed.")
@@ -1306,6 +1306,8 @@ sandhill_quick <- local({
     }
   }
 
+  decimal_labels <- function(x) format(x, trim = TRUE, scientific = FALSE, drop0trailing = TRUE)
+
   finish_plot <- function(plot, facts, render, angled_x = FALSE, legend = "bottom", s = NULL) {
     render(plot + plot_theme(angled_x, legend, s))
     list(facts = facts)
@@ -1317,7 +1319,7 @@ sandhill_quick <- local({
     omnibus <- isTRUE(s$omnibus)
     lfc <- if (omnibus) 0 else if (is.null(s$cutoffs$lfc)) 1 else s$cutoffs$lfc
     p_cutoff <- if (is.null(s$cutoffs$padj)) 0.05 else s$cutoffs$padj
-    if (lfc < 0 || p_cutoff < 0 || p_cutoff > 1) fail("Choose a nonnegative fold change and an adjusted p-value between 0 and 1.")
+    if (lfc < 0 || p_cutoff <= 0 || p_cutoff > 1) fail("Choose a nonnegative fold change and an adjusted p-value above 0 and at most 1.")
     significant <- tested & padj < p_cutoff
     # Changed: |log2 fold change| greater than the threshold (Juanjose,
     # 2026-11-21), as PubOmixR counts them; with no threshold, any change.
@@ -1342,13 +1344,12 @@ sandhill_quick <- local({
     if (plot == "top_genes") {
       hits <- if (omnibus) which(is.finite(padj) & padj < p_cutoff) else c(up, down)
       changed <- best(hits, length(hits))
-      if (!length(changed)) fail("No genes pass the cutoffs.")
       if (is.null(output)) fail("Choose a name for the top genes table.")
       column(tab, s$gene, "gene names", optional = TRUE)
-      column(tab, s$label, "gene symbols", optional = TRUE)
+      column(tab, s[["label"]], "gene symbols", optional = TRUE)
       average <- s[["mean"]]
       column(tab, average, "average expression", optional = TRUE)
-      assign(output, tab[changed, unique(c(s$gene, s$label, s$fc, s$padj, average, names(tab))), drop = FALSE], envir = .GlobalEnv)
+      assign(output, tab[changed, unique(c(s$gene, s[["label"]], s$fc, s$padj, average, names(tab))), drop = FALSE], envir = .GlobalEnv)
       return(list(facts = list(rows = length(changed)), output = output))
     }
     if (plot == "results_heatmap") {
@@ -1401,11 +1402,9 @@ sandhill_quick <- local({
     comparison <- s$comparison
     regions <- isTRUE(s$regions)
     if (is.null(comparison)) {
-      fc_label <- "log2 fold change"
       change_labels <- if (regions) c(region_words(s$chip)$Up, region_words(s$chip)$Down, "Not changed") else
         c("Positive fold change", "Negative fold change", "Not changed")
     } else {
-      fc_label <- paste0("log2 fold change (", comparison$higher, " vs ", comparison$lower, ")")
       more <- if (regions) region_words(s$chip)$more else "Higher in"
       change_labels <- c(paste(more, comparison$higher), paste(more, comparison$lower), "Not changed")
     }
@@ -1419,6 +1418,7 @@ sandhill_quick <- local({
     if (plot == "up_down") {
       d <- data.frame(change = factor(keys[1:2], levels = rev(keys[1:2])), n = c(length(up), length(down)))
       p <- ggplot2::ggplot(d, ggplot2::aes(x = n, y = change, fill = change)) + ggplot2::geom_col(width = 0.65) +
+        ggplot2::scale_x_continuous(labels = decimal_labels) +
         ggplot2::scale_y_discrete(labels = stats::setNames(change_labels, keys)) +
         plot_scale("fill", guide = "none", s = s) + ggplot2::labs(x = "Genes", y = NULL)
       return(finish_plot(p, facts, render))
@@ -1492,7 +1492,7 @@ sandhill_quick <- local({
       args <- list(
         v, lfc_threshold = lfc, padj_cutoff = p_cutoff,
         top_n_labels = top, label_genes = label_genes,
-        xlab = "log2 fold change", title = if (length(title)) blank(title[1L]),
+        xlab = expression(log[2] ~ "fold change"), title = if (length(title)) blank(title[1L]),
         title_up = blank(title_up), title_down = blank(title_down)
       )
       volcano_args <- names(formals(PubOmixR::vizVolcano))
@@ -1535,28 +1535,18 @@ sandhill_quick <- local({
       p <- tryCatch(suppressMessages(do.call(PubOmixR::vizVolcano, args)),
                     finally = grDevices::dev.off())
       p <- volcano_title_colours(p, change_palette(s))
+      facts$cutoff_method <- counted_as_changed(s)
       render(p)
       return(list(facts = facts))
     }
-    status <- rep("unchanged", length(fc))
-    status[up] <- "up"
-    status[down] <- "down"
+    if (!pubomixr_style_loaded() || !"vizMA" %in% getNamespaceExports("PubOmixR")) {
+      skip_figure("Update PubOmixR to 0.3.7 or later in Getting Ready, then restart R to draw the MA plot.")
+    }
     average <- column(tab, s[["mean"]], "average expression", numeric = TRUE)
     rows <- rows[is.finite(average[rows]) & (isTRUE(s$mean_log) | average[rows] > 0)]
     if (!length(rows)) skip_figure("MA plot skipped because no tested genes have usable average expression values.")
-    d <- data.frame(average = average[rows], fc = fc[rows], change = factor(status[rows], keys))
-    # The figure's options: dots, and the fold change axis (dots beyond it
-    # drawn at its edge, as the volcano's are).
-    dots <- figure_text(s, "dots")
-    dot_size <- if (!length(dots)) 1.2 else switch(dots[1L], small = 0.8, large = 2, 1.2)
-    limit <- figure_number(s, "fold_change_limit")
-    if (!is.null(limit) && limit > 0) d$fc <- pmax(pmin(d$fc, limit), -limit)
-    p <- ggplot2::ggplot(d, ggplot2::aes(x = average, y = fc, colour = change)) +
-      ggplot2::geom_hline(yintercept = c(-lfc, lfc), linetype = "dashed", colour = "grey40", linewidth = 0.5) +
-      ggplot2::geom_point(size = dot_size, alpha = 0.7) +
-      ggplot2::labs(x = if (regions) "Average normalised count" else "Average expression", y = fc_label)
-    if (!isTRUE(s$mean_log)) p <- p + ggplot2::scale_x_log10()
-    if (!is.null(limit) && limit > 0) p <- p + ggplot2::coord_cartesian(ylim = c(-limit, limit))
+    d <- data.frame(average = average[rows], lfc = fc[rows], padj = padj[rows])
+    labels <- integer()
     if (!regions && !is.null(s$gene) && !is.null(s$label_beyond_threshold)) {
       symbols <- gene_labels(tab, s, rows)
       ids <- as.character(column(tab, s$gene, "gene names"))[rows]
@@ -1575,29 +1565,23 @@ sandhill_quick <- local({
       named <- vapply(typed, find_gene, integer(1), labels = symbols, genes = ids)
       labels <- unique(c(labels_on_side(1), labels_on_side(-1), named[!is.na(named)]))
       if (anyNA(named)) facts$not_found <- I(typed[is.na(named)])
-      if (length(labels)) {
-        need_packages("ggrepel")
-        label_data <- d[labels, ]
-        label_data$gene <- symbols[labels]
-        effect <- fc[rows[labels]]
-        category <- ifelse(effect > lfc, "up", ifelse(effect < -lfc, "down",
-                          ifelse(effect >= 0, "up_low", "down_low")))
-        # Keep the volcano's label colours, darkened to 70% for text.
-        rgb <- grDevices::col2rgb(change_palette(s)[category]) * 0.7
-        colour <- grDevices::rgb(rgb[1L, ], rgb[2L, ], rgb[3L, ], maxColorValue = 255)
-        colour[padj[rows[labels]] >= p_cutoff] <- "grey10"
-        text_size <- figure_number(s, "text_size")
-        if (is.null(text_size)) text_size <- 13
-        p <- p + ggrepel::geom_text_repel(
-          data = label_data, ggplot2::aes(label = gene),
-          colour = colour, size = 4 * text_size / 13,
-          max.overlaps = Inf, box.padding = 0.5, point.padding = 0.3, show.legend = FALSE
-        )
-        facts$labels <- I(label_data$gene)
-      }
+      d$gene <- symbols
+      if (length(labels)) facts$labels <- I(symbols[sort(labels)])
     }
-    finish_plot(p + plot_scale("colour", name = NULL, limits = keys, labels = change_labels, s = s), facts, render,
-                s = s)
+    dots <- figure_text(s, "dots")
+    dot_size <- if (!length(dots)) 1.2 else switch(dots[1L], small = 0.8, large = 2, 1.2)
+    text_size <- figure_number(s, "text_size")
+    limit <- figure_number(s, "fold_change_limit")
+    p <- PubOmixR::vizMA(
+      d, lfc_threshold = lfc, padj_cutoff = p_cutoff,
+      group_up = comparison$higher, group_down = comparison$lower,
+      mean_log = isTRUE(s$mean_log), label_rows = labels,
+      colours = change_palette(s), base_size = if (is.null(text_size)) 13 else text_size,
+      point_size = dot_size, y_limit = if (!is.null(limit) && limit > 0) limit,
+      xlab = if (regions) "Average normalised count" else "Average expression"
+    )
+    render(p)
+    list(facts = facts)
   }
 
   default_group_colours <- function(n) {
@@ -1832,6 +1816,7 @@ sandhill_quick <- local({
                       counted = unname(counted[names(full)]))
       if (is.null(group)) d$group <- "all" else d$group <- group
       p <- ggplot2::ggplot(d, ggplot2::aes(x = sample)) +
+        ggplot2::scale_y_continuous(labels = decimal_labels) +
         ggplot2::geom_col(ggplot2::aes(y = millions, fill = group), alpha = 0.35) +
         ggplot2::geom_col(ggplot2::aes(y = counted, fill = group)) +
         ggplot2::labs(x = NULL, y = paste0(region_words(s$chip, s$fragments)$Unit, " (millions)"),
@@ -1847,7 +1832,8 @@ sandhill_quick <- local({
     if (plot == "library_sizes") {
       millions <- colSums(expr$x) / 1e6
       d <- data.frame(sample = factor(names(millions), levels = names(millions)), millions = unname(millions))
-      p <- ggplot2::ggplot(d, ggplot2::aes(x = sample, y = millions)) + ggplot2::labs(x = NULL, y = "Total counts (millions)")
+      p <- ggplot2::ggplot(d, ggplot2::aes(x = sample, y = millions)) +
+        ggplot2::scale_y_continuous(labels = decimal_labels) + ggplot2::labs(x = NULL, y = "Total counts (millions)")
       if (is.null(group)) p <- p + ggplot2::geom_col(fill = change_palette(s)[["down"]]) else {
         d$group <- group
         p <- p + ggplot2::geom_col(data = d, ggplot2::aes(fill = group)) +
@@ -1864,7 +1850,8 @@ sandhill_quick <- local({
       d <- data.frame(sample = factor(rep(samples, each = nrow(x)), levels = samples),
                       count = as.vector(log2(x + 1)))
       p <- ggplot2::ggplot(d, ggplot2::aes(x = sample, y = count)) +
-        ggplot2::labs(title = "Count distribution", x = NULL, y = "log2(raw count + 1)")
+        ggplot2::scale_y_continuous(labels = decimal_labels) +
+        ggplot2::labs(title = "Count distribution", x = NULL, y = expression(log[2] * "(raw count + 1)"))
       if (is.null(group)) {
         p <- p + ggplot2::geom_boxplot(fill = change_palette(s)[["down"]], outlier.size = 0.5)
       } else {
@@ -1886,9 +1873,11 @@ sandhill_quick <- local({
       by_group <- split(d$value, d$group)
       means <- data.frame(group = factor(names(by_group), levels(group)), mean = vapply(by_group, mean, numeric(1)),
                           n = lengths(by_group))
-      axis_label <- switch(s$values, counts = "log2(counts per million + 1)", normalized = "log2(expression + 1)",
+      axis_label <- switch(s$values, counts = expression(log[2] * "(counts per million + 1)"),
+                           normalized = expression(log[2] * "(expression + 1)"),
                            logged = "Logged expression")
       p <- ggplot2::ggplot(d, ggplot2::aes(x = group, y = value)) +
+        ggplot2::scale_y_continuous(labels = decimal_labels) +
         ggplot2::geom_col(data = means, ggplot2::aes(y = mean, fill = group), width = 0.65, alpha = 0.55) +
         ggplot2::geom_point(position = ggplot2::position_jitter(width = 0.12, height = 0, seed = 42L), size = 2) +
         plot_scale("fill", groups = group, guide = "none") +
@@ -1936,6 +1925,7 @@ sandhill_quick <- local({
     d <- data.frame(sample = colnames(x), pc1 = pc$x[, 1L], pc2 = pc$x[, 2L])
     limits <- range(c(d$pc1, d$pc2))
     p <- ggplot2::ggplot(d, ggplot2::aes(x = pc1, y = pc2)) +
+      ggplot2::scale_x_continuous(labels = decimal_labels) + ggplot2::scale_y_continuous(labels = decimal_labels) +
       ggplot2::coord_fixed(xlim = limits, ylim = limits) +
       ggplot2::labs(x = sprintf("PC1 (%.1f%%)", percent[1L]), y = sprintf("PC2 (%.1f%%)", percent[2L]), subtitle = corrected$note)
     # The figure's options: dots, sample names, a title, the text size.
@@ -1986,7 +1976,8 @@ sandhill_quick <- local({
     if (plot == "enrich_bar") {
       d$significance <- -log10(pmax(d$padj, 1e-300))
       p <- p + ggplot2::geom_col(data = d, ggplot2::aes(x = significance), fill = change_palette()[["up"]], width = 0.7, orientation = "y") +
-        ggplot2::labs(x = "-log10 adjusted p-value")
+        ggplot2::scale_x_continuous(labels = decimal_labels) +
+        ggplot2::labs(x = expression(-log[10] ~ "adjusted p-value"))
     } else {
       count <- column(tab, s$count, "gene counts", optional = TRUE, numeric = TRUE)[rows]
       ratio <- column(tab, s$ratio, "gene ratios", optional = TRUE)[rows]
@@ -2017,7 +2008,7 @@ sandhill_quick <- local({
       p <- p + ggplot2::scale_fill_gradientn(name = "Adjusted p-value", colours = c(change_palette()[["up"]], "#FFFFFF"),
                                              trans = "log10", guide = ggplot2::guide_colourbar(reverse = TRUE),
                                              breaks = bar_breaks(), labels = p_value_labels) +
-        ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0.12, 0.15))) +
+        ggplot2::scale_x_continuous(labels = decimal_labels, expand = ggplot2::expansion(mult = c(0.12, 0.15))) +
         ggplot2::labs(x = axis_label)
     }
     finish_plot(p, list(terms = length(terms), shown = shown, top = I(utils::head(terms[rows], 3L))),
@@ -3000,6 +2991,9 @@ sandhill_quick <- local({
     x_scale <- p$scales$get_scales("x")
     if (is.null(x_scale)) p <- p + ggplot2::scale_x_discrete(limits = levels(sample))
     else x_scale$limits <- levels(sample)
+    y_scale <- p$scales$get_scales("y")
+    if (is.null(y_scale)) p <- p + ggplot2::scale_y_continuous(labels = decimal_labels)
+    else if (inherits(y_scale$labels, "waiver")) y_scale$labels <- decimal_labels
     p
   }
 
@@ -3481,6 +3475,7 @@ sandhill_quick <- local({
       list(cluster = id, cells = total, samples = as.list(stats::setNames(sizes, colnames(by_sample))))
     })
     elbow <- Seurat::ElbowPlot(sc, ndims = ncol(pca)) +
+      ggplot2::scale_x_continuous(labels = decimal_labels) + ggplot2::scale_y_continuous(labels = decimal_labels) +
       ggplot2::geom_vline(xintercept = dims, linetype = "dashed", colour = change_palette()[["down"]]) +
       ggplot2::labs(title = paste0("PCA elbow plot: ", dims, " dimensions used"), x = "Principal component")
     render(elbow + plot_theme(), "pca-elbow", "PCA elbow plot")
@@ -3809,7 +3804,7 @@ sandhill_quick <- local({
     native <- sc@tools[["ProportionTest"]][["results"]]
     keys <- vapply(pairs, paste, character(1), collapse = "_vs_")
     figures <- scop::ProportionTestPlot(sc, comparison = keys, proportion_method = "propeller",
-                                      ylab = "Log2 ratio of mean sample shares", cols.increase = colours[2L],
+                                      cols.increase = colours[2L],
                                       cols.decrease = colours[1L], log2FD_threshold = 0, combine = FALSE,
                                       seed = 42L, verbose = FALSE)
     tables <- lapply(seq_along(keys), function(j) {
@@ -3819,7 +3814,8 @@ sandhill_quick <- local({
                  log2_ratio_low = result$boot_CI_2.5, log2_ratio_high = result$boot_CI_97.5)
     })
     for (j in seq_along(keys)) {
-      figures[[keys[j]]] <- figures[[keys[j]]] + ggplot2::labs(title = paste(higher[j], "vs", lower))
+      figures[[keys[j]]] <- figures[[keys[j]]] +
+        ggplot2::labs(title = paste(higher[j], "vs", lower), y = expression(log[2] ~ "ratio of mean sample shares"))
     }
     list(table = do.call(rbind, tables), plots = figures)
   }
@@ -4072,9 +4068,10 @@ sandhill_quick <- local({
                               p_val = tab$pvalue[tested], p_val_adj = tab$padj[tested])
               figure <- scop::VolcanoPlot(res = r, DE_threshold = threshold,
                                           x_metric = "avg_log2FC", y_metric = "p_val_adj",
-                                          xlab = paste0("Log2 fold change (", comparison_labels[j], ")"),
-                                          ylab = "-log10 adjusted p-value", palcolor = c(colours[1L], "grey90", colours[2L]),
-                                          verbose = FALSE) + ggplot2::labs(title = title)
+                                          palcolor = c(colours[1L], "grey90", colours[2L]), verbose = FALSE) +
+                ggplot2::labs(title = title, x = bquote(log[2] ~ "fold change" ~ .(paste0("(", comparison_labels[j], ")"))),
+                              y = expression(-log[10] ~ "adjusted p-value")) +
+                ggplot2::scale_x_continuous(labels = decimal_labels) + ggplot2::scale_y_continuous(labels = decimal_labels)
               figure <- sc_volcano_names(figure, lower, higher[j], colours[1:2])
             } else {
               figure <- sc_no_results_plot("No genes had a fold change and an adjusted p-value.", title)
@@ -4118,6 +4115,7 @@ sandhill_quick <- local({
         bars <- rbind(transform(bars, change = "up", genes = higher), transform(bars, change = "down", genes = lower))
         bars$change <- factor(bars$change, levels = c("up", "down"))
         p <- ggplot2::ggplot(bars, ggplot2::aes(folder, genes, fill = change)) +
+          ggplot2::scale_y_continuous(labels = decimal_labels) +
           ggplot2::geom_col(position = "dodge") + ggplot2::scale_x_discrete(labels = type_labels) +
           plot_scale("fill", limits = c("up", "down"), labels = c("Higher", "Lower")) +
           ggplot2::labs(title = "Genes higher and lower by cell type", subtitle = if (length(higher) == 1L) comparison_labels,
@@ -4135,6 +4133,7 @@ sandhill_quick <- local({
                                 text = rep("Not enough variation for PCA", length(missing_pca)))
       limits <- range(c(0, coordinates$pc1, coordinates$pc2))
       p <- ggplot2::ggplot(coordinates, ggplot2::aes(pc1, pc2)) +
+        ggplot2::scale_x_continuous(labels = decimal_labels) + ggplot2::scale_y_continuous(labels = decimal_labels) +
         ggplot2::geom_point(ggplot2::aes(colour = condition), size = 2.6) +
         ggrepel::geom_text_repel(ggplot2::aes(label = sample), max.overlaps = Inf, seed = 42L, size = 3) +
         ggplot2::geom_text(data = unavailable, ggplot2::aes(label = text)) +
@@ -4661,6 +4660,7 @@ sandhill_quick <- local({
                          share = stat$Frequency, stringsAsFactors = FALSE)
     places$place <- factor(places$place, levels = rev(unique(c(unname(atac_places), places$place))))
     p <- ggplot2::ggplot(places, ggplot2::aes(x = share, y = place)) +
+      ggplot2::scale_x_continuous(labels = decimal_labels) +
       ggplot2::geom_col(fill = change_palette()[["down"]], width = 0.7) +
       ggplot2::labs(x = paste0("Share of ", w$regions, " (%)"), y = NULL, title = paste("Where the", w$regions, "fall"))
     render(p + plot_theme(), stem = "places", label = paste("Where the", w$regions, "fall"))
@@ -4675,7 +4675,7 @@ sandhill_quick <- local({
     d$band <- factor(d$band, levels = rev(labels))
     q <- ggplot2::ggplot(d, ggplot2::aes(x = share, y = band, fill = side)) + ggplot2::geom_col(width = 0.7) +
       ggplot2::geom_vline(xintercept = 0) +
-      ggplot2::scale_x_continuous(labels = function(v) abs(v)) +
+      ggplot2::scale_x_continuous(labels = function(v) decimal_labels(abs(v))) +
       ggplot2::scale_fill_manual(values = c(upstream = "grey40", downstream = "grey70"), name = NULL) +
       ggplot2::labs(x = paste0("Share of ", w$regions, " (%), by distance from the gene start"), y = NULL,
                     title = "Distance to the nearest gene start")
@@ -4794,8 +4794,6 @@ sandhill_quick <- local({
     list(height = height, text = size, rows = as.integer(rows))
   }
 
-  # A colour bar's numbers from 0 to `top`, as drawn.
-  bar_labels <- function(x) format(x, trim = TRUE, scientific = FALSE, drop0trailing = TRUE)
 
   # Ticks for a colour bar from 0 to `top`, `length` points long, whose
   # numbers (`text` points, a digit taken as 0.6 of that wide) keep at
@@ -4806,7 +4804,7 @@ sandhill_quick <- local({
       b <- pretty(c(0, top), n = n)
       b <- b[b >= 0 & b <= top * (1 + 1e-9)]
       if (length(b) < 2L) next
-      widest <- 0.6 * text * max(nchar(bar_labels(b)))
+      widest <- 0.6 * text * max(nchar(decimal_labels(b)))
       if (length * (b[2L] - b[1L]) / top >= widest + 0.6 * text) return(b)
     }
     # 0 and the leading digit of `top` (at least half of it): far apart.
@@ -4834,13 +4832,13 @@ sandhill_quick <- local({
         ggplot2::scale_x_discrete(expand = ggplot2::expansion(add = 0.5)) +
         ggplot2::scale_y_discrete(expand = ggplot2::expansion(add = 0.5)) +
         ggplot2::scale_fill_gradient(
-          low = "#f7f7f7", high = "#2166ac", name = "−log10 adj. p", limits = c(0, top),
-          breaks = colour_bar_breaks(top, bar, legend_text), labels = bar_labels,
+          low = "#f7f7f7", high = "#2166ac", name = expression(-log[10] ~ "adj. p"), limits = c(0, top),
+          breaks = colour_bar_breaks(top, bar, legend_text), labels = decimal_labels,
           guide = if (utils::packageVersion("ggplot2") >= "3.5.0") {
             ggplot2::guide_colourbar(theme = ggplot2::theme(legend.key.width = grid::unit(bar, "pt")))
           } else ggplot2::guide_colourbar(barwidth = grid::unit(bar, "pt"))
         ) +
-        ggplot2::labs(x = "Bins by log2 fold change", y = NULL, title = "Motifs by bin",
+        ggplot2::labs(x = expression("Bins by" ~ log[2] ~ "fold change"), y = NULL, title = "Motifs by bin",
                       subtitle = "Each bin against the other bins", caption = note) +
         theme + ggplot2::theme(axis.text.y = ggplot2::element_text(size = size))
     }
@@ -5062,7 +5060,7 @@ sandhill_quick <- local({
       ggplot2::scale_colour_manual(values = stats::setNames(c("grey65", "grey10"), c("Random genome, same GC", w$Open)),
                                    name = NULL) +
       ggplot2::scale_x_continuous(limits = c(0, NA), expand = ggplot2::expansion(mult = c(0, 0.12)),
-                                  labels = function(v) paste0(v, "%")) +
+                                  labels = function(v) paste0(decimal_labels(v), "%")) +
       ggplot2::labs(x = paste(w$Regions, "with the motif"), y = NULL,
                     title = paste0("Motifs in all ", w$open, ", against the genome"),
                     subtitle = paste0(atac_number(regions), " of ", atac_number(total), " ", w$open,
@@ -5258,7 +5256,8 @@ sandhill_quick <- local({
     bp_plot <- ggplot2::ggplot(d, ggplot2::aes(x = fc, fill = bin)) + ggplot2::geom_histogram(bins = 60L) +
       ggplot2::scale_fill_manual(values = grDevices::colorRampPalette(c("#2166ac", "#92c5de", "#f4a582", "#b2182b"))(length(binned$labels)),
                                  name = "Bin") +
-      ggplot2::labs(x = "log2 fold change", y = paste("Changed", w$regions), title = "The bins")
+      ggplot2::scale_x_continuous(labels = decimal_labels) + ggplot2::scale_y_continuous(labels = decimal_labels) +
+      ggplot2::labs(x = expression(log[2] ~ "fold change"), y = paste("Changed", w$regions), title = "The bins")
     render(bp_plot + plot_theme(), stem = paste0("bins-", s$output), label = "The bins")
 
     # Each consensus region's group, then the motifs against the genome.

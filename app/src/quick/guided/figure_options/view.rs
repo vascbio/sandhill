@@ -104,6 +104,36 @@ fn options(s: &Shown, panel: &Panel) -> View {
         .flex_none()
         .gap(px(look::GAP_8))
         .test_id("figure-options-column");
+    if panel.edits_cutoffs()
+        && let Some(inputs) = s.q.inputs
+    {
+        let cutoff_field = |label, input, id| option_row(label, typed_field(&s.wb, input, "", id));
+        let title = if panel.settings.regions {
+            "Changed regions cutoffs"
+        } else {
+            "Changed genes cutoffs"
+        };
+        let mut cutoffs = view()
+            .gap(px(look::GAP_4))
+            .child(bold(title))
+            .child(cutoff_field(
+                "Adjusted p below",
+                inputs.figure_padj_cutoff,
+                "figure-padj-cutoff",
+            ));
+        if !panel.settings.omnibus {
+            cutoffs = cutoffs.child(cutoff_field(
+                "|log₂ FC| above",
+                inputs.figure_lfc_cutoff,
+                "figure-lfc-cutoff",
+            ));
+        }
+        cutoffs = cutoffs.child(line(
+            "Keep applies these cutoffs to the whole step.",
+            gp().muted,
+        ));
+        col = col.child(cutoffs);
+    }
     if panel.has(FigureOption::ColourBy) || panel.has(FigureOption::ShapeBy) {
         col = col.child(by_factor(s, panel));
     }

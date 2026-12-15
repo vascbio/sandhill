@@ -747,7 +747,12 @@ pub fn cutoffs_editor(
 /// change of 0 or more (none for an omnibus test), each a real number:
 /// JSON writes infinity and NaN as null, which the daemon can't read.
 /// Anything else keeps the cutoff as it was.
-fn typed_cutoffs(padj: &str, lfc: &str, now: QuickCutoffs, omnibus: bool) -> QuickCutoffs {
+pub(in crate::quick) fn typed_cutoffs(
+    padj: &str,
+    lfc: &str,
+    now: QuickCutoffs,
+    omnibus: bool,
+) -> QuickCutoffs {
     let number = |text: &str| text.trim().parse::<f64>().ok().filter(|v| v.is_finite());
     QuickCutoffs {
         padj: number(padj)

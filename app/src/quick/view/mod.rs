@@ -20,6 +20,7 @@ use crate::look::{self, Floats as _, Palette};
 use crate::welcome::widgets::{self, Kind, Size, Tip as _};
 use crate::workbench::Workbench;
 
+pub(in crate::quick) use card::typed_cutoffs;
 pub use card::{cutoffs_editor, symbols_line};
 
 /// The width of a fact's name on the card.

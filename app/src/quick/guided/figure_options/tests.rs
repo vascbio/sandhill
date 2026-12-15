@@ -105,6 +105,7 @@ fn panel(analysis: &GuidedAnalysis, plot: QuickPlot, table: &str) -> Panel {
         label: "Volcano".into(),
         comparison: Some("R1881 vs Vehicle".into()),
         settings: (**settings).clone(),
+        cutoffs: settings.cutoffs,
         figure: QuickFigure::drawn(plot, settings),
         colours: QuickColours::sandhill(),
         kept_colours: QuickColours::sandhill(),
@@ -749,4 +750,38 @@ fn a_figure_without_colour_by_keeps_its_groups() {
     let drawn = panel.request();
     assert_eq!(settings_of(&drawn).group_name.as_deref(), Some("batch"));
     assert_eq!(settings_of(&drawn).groups, panel.settings.groups);
+}
+
+#[test]
+fn a_cutoff_draft_previews_locally_and_keeps_the_whole_steps_cutoffs_together() {
+    for plot in [QuickPlot::Volcano, QuickPlot::Ma] {
+        let original = analysis();
+        let mut draft = original.clone();
+        let mut p = panel(&original, plot, "t_r1881");
+        let old = p.settings.cutoffs;
+        p.cutoffs = sandhill_proto::QuickCutoffs {
+            padj: 0.01,
+            lfc: 1.5,
+        };
+        p.figure.labelled = Some(15);
+        assert!(p.edits_cutoffs());
+        assert!(still_current(&original, &p));
+        assert_eq!(p.drawn_settings().cutoffs, p.cutoffs);
+        assert_eq!(p.settings.cutoffs, old);
+
+        super::prepare_cutoff_options(&mut draft, &p);
+        let plots = super::super::recut(&mut draft, p.cutoffs);
+        assert!(plots.len() > 1);
+        assert!(plots.iter().any(|r| super::same_request(r, &p.request())));
+        for request in &plots {
+            let QuickRequest::Plot { settings, .. } = request else {
+                panic!("A cutoff edit should only run plot requests");
+            };
+            assert_eq!(settings.cutoffs, p.cutoffs);
+            if super::same_request(request, &p.request()) {
+                assert_eq!(settings.figure.as_ref().unwrap().labelled, Some(15));
+            }
+        }
+        assert!(!still_current(&draft, &p));
+    }
 }

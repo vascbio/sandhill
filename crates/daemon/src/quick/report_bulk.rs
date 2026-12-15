@@ -2981,7 +2981,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("quick.R"), super::super::run::SCRIPT).unwrap();
         let test = r#"
-if (!all(vapply(c("ggplot2", "ggrepel"), requireNamespace, logical(1), quietly = TRUE))) {
+if (!all(vapply(c("ggplot2", "ggrepel", "PubOmixR"), requireNamespace, logical(1), quietly = TRUE))) {
+  cat("MISSING\n")
+  quit(status = 0)
+}
+if (utils::packageVersion("PubOmixR") < "0.3.7") {
   cat("MISSING\n")
   quit(status = 0)
 }
@@ -2991,19 +2995,31 @@ tab <- data.frame(symbol = c("LRRC8A", "COL1A1", "EDGE", "DUSP1", "KLF15",
                   fc = c(.5, -.5, 1, 3, 2, 4, -3, -2, 2.5, -.2),
                   padj = c(.0001, .0002, .0003, .01, .001, .02, .005, .03, .05, .2),
                   average = seq(100, 1000, by = 100))
-draw <- function(options, beyond = TRUE) {
+draw <- function(options, beyond = TRUE, cutoffs = list(padj = .05, lfc = 1)) {
   request <- list(gene = "symbol", fc = "fc", padj = "padj", mean = "average",
-                  label_beyond_threshold = beyond, figure = options)
+                  label_beyond_threshold = beyond, figure = options, cutoffs = cutoffs)
   p <- NULL
   outcome <- environment(sandhill_quick)$de_plots("ma", tab, request, NULL, function(plot) p <<- plot)
   layers <- Filter(function(layer) inherits(layer$geom, "GeomTextRepel"), p$layers)
   stopifnot(length(layers) == 1L, identical(outcome$facts$labels, I(layers[[1L]]$data$gene)))
+  built <- ggplot2::ggplot_build(p)
+  stopifnot(identical(built$data[[2L]]$yintercept, unique(c(-cutoffs$lfc, 0, cutoffs$lfc))))
+  env <- environment(sandhill_quick)
+  env$de_plots("top_genes", tab, request, "cutoff_test_genes", function(...) stop("unexpected draw"))
+  stopifnot(outcome$facts$up + outcome$facts$down == nrow(cutoff_test_genes))
+  stopifnot(setequal(p$data$gene[p$data$change %in% c("up", "down")], cutoff_test_genes$symbol))
   layers[[1L]]$data$gene
 }
 stopifnot(setequal(draw(NULL), c("DUSP1", "KLF15", "CRISPLD2", "FKBP5", "ZBTB16")))
 stopifnot(setequal(draw(list(labelled = 1L, label_genes = c("col1a1", "GADD45B"))),
                    c("KLF15", "FKBP5", "COL1A1", "GADD45B")))
 stopifnot(setequal(draw(list(labelled = 1L), FALSE), c("LRRC8A", "COL1A1")))
+stopifnot(setequal(draw(NULL, cutoffs = list(padj = .009, lfc = 1.5)), c("KLF15", "FKBP5")))
+environment(sandhill_quick)$de_plots(
+  "top_genes", tab, list(gene = "symbol", fc = "fc", padj = "padj",
+                        cutoffs = list(padj = .00001, lfc = 5)),
+  "cutoff_test_genes", function(...) stop("unexpected draw"))
+stopifnot(nrow(cutoff_test_genes) == 0L)
 cat("LABELS PASSED\n")
 "#;
         std::fs::write(dir.path().join("test.R"), test).unwrap();
@@ -3019,7 +3035,7 @@ cat("LABELS PASSED\n")
             String::from_utf8_lossy(&out.stderr)
         );
         if stdout.contains("MISSING") {
-            eprintln!("skipping MA labels: ggplot2 and ggrepel are needed");
+            eprintln!("skipping MA labels: ggplot2, ggrepel and PubOmixR 0.3.7 are needed");
             return;
         }
         assert!(stdout.contains("LABELS PASSED"), "{stdout}");

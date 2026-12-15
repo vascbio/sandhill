@@ -1532,7 +1532,7 @@ differs, this wins.
   without it") draws the volcano plot (`vizVolcano()`) and the plots of
   Find Enriched Pathways (`vizEnrichment()`), and runs the enrichment
   (`runEnrichment()`); Getting Ready installs it from GitHub, pinned to one
-  commit: 0.3.6's since 2026-12-15. Volcano plots automatically label
+  commit: 0.3.7's since 2026-12-15. Volcano plots automatically label
   the most significant genes on each side that pass the adjusted p-value
   cutoff and are beyond the fold-change cutoff. In a gene volcano's
   Options…, Also label can still name a gene anywhere on the figure.
@@ -1544,6 +1544,13 @@ differs, this wins.
   (Juanjose, 2026-12-15). Turning it off lets significant genes inside
   the fold-change cutoff be selected too. Keep saves the switch with
   the figure and its setting goes into the report, slides and scripts.
+  From 2026-12-15 the MA plot uses the volcano's four fold-change
+  bands and colours, with the numerator in the upper right and the
+  reference group in the lower right. The fold-change axis carries no
+  comparison name. Dot size shows −log₁₀ FDR, with a size key and no
+  colour key. Figure axes use subscripted log bases and a real minus
+  sign. Log-scaled ticks use powers of ten, and linear ticks use full
+  decimals.
   Version 0.3.4 keeps a colour bar's tick
   labels from touching and colours GSEA bars and ridges by direction
   (question 930), after 0.3.3's, which writes no text of any
@@ -1596,7 +1603,13 @@ differs, this wins.
   every gene tested. Downloaded gene sets are saved in the project as GMT
   files and used from there, so results repeat offline. A guided analysis
   shows and edits the changed-genes cutoffs in its Find changed genes
-  step.
+  step. Volcano and MA Options… edit those same adjusted p-value and
+  absolute log₂ fold-change cutoffs (Juanjose, 2026-12-15, Q1368).
+  Keep applies them to every comparison in the step. The dashed lines,
+  colours, automatic labels and Changed genes table follow the saved
+  cutoffs. Sandhill selects the genes again from the saved test results,
+  updates the open Changed genes tables and redraws the figures without
+  fitting the model again.
   Gene symbols (Juanjose, 2026-11-19; `docs/design/gene-symbols-plan.md`):
   for a gene column of Ensembl or Entrez IDs in a human or mouse table,
   the card offers Add Gene Symbols. It adds a symbol column as the first

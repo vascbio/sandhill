@@ -22,6 +22,54 @@ use crate::quick::pathways::{
 use crate::quick::{add_differential_table, factors};
 use crate::workbench::Workbench;
 
+struct Recut {
+    cutoffs: QuickCutoffs,
+    panel: Option<figure_options::Panel>,
+    elsewhere: Vec<(GuidedStepId, QuickRequest)>,
+}
+
+fn update_cutoff_method(methods: &mut Option<String>, cutoff: &str) {
+    let text = methods.get_or_insert_with(String::new);
+    let start = ["Genes", "Regions", "Peaks"]
+        .iter()
+        .find_map(|kind| text.rfind(&format!("{kind} with an adjusted p below ")));
+    let suffix = " were counted as changed.";
+    if let Some(start) = start
+        && let Some(end) = text[start..].find(suffix)
+    {
+        text.replace_range(start..start + end + suffix.len(), cutoff);
+    } else {
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(cutoff);
+    }
+}
+
+/// Refresh Changed genes tables that are already open or were made in
+/// this session. Their R variable names stay the same for Data Explorer.
+fn cutoff_tables(plots: &[QuickRequest], outputs: &[(String, String)]) -> Vec<QuickRequest> {
+    outputs
+        .iter()
+        .filter_map(|(output, source)| {
+            plots.iter().find_map(|request| match request {
+                QuickRequest::Plot {
+                    plot: QuickPlot::Volcano,
+                    table,
+                    settings,
+                    ..
+                } if table == source => Some(QuickRequest::Plot {
+                    plot: QuickPlot::TopGenes,
+                    table: table.clone(),
+                    settings: settings.clone(),
+                    output: Some(output.clone()),
+                }),
+                _ => None,
+            })
+        })
+        .collect()
+}
+
 fn save_request(project: &str, analysis: GuidedAnalysis) -> Call {
     Call::GuidedSave {
         project: project.to_owned(),
@@ -979,6 +1027,17 @@ impl Workbench {
         step_sentence: bool,
         finish_step: bool,
     ) {
+        self.guided_plots_into_run(id, plots, step_sentence, finish_step, None);
+    }
+
+    fn guided_plots_into_run(
+        &self,
+        id: GuidedStepId,
+        plots: Vec<(QuickRequest, String)>,
+        step_sentence: bool,
+        finish_step: bool,
+        cutoff_edit: Option<Recut>,
+    ) {
         let (mut requests, labels): (Vec<QuickRequest>, Vec<String>) = plots.into_iter().unzip();
         if requests.is_empty() {
             return;
@@ -996,9 +1055,13 @@ impl Workbench {
                 .unwrap_or(false);
         self.guided_run(
             Some(id),
-            "Drawing the plots…",
+            if cutoff_edit.is_some() {
+                "Updating changed genes and figures…"
+            } else {
+                "Drawing the plots…"
+            },
             requests,
-            async move |wb, requests, results| {
+            async move |wb, mut requests, results| {
                 let mut said = Vec::new();
                 let mut facts = Vec::new();
                 let mut figures = Vec::new();
@@ -1018,8 +1081,25 @@ impl Workbench {
                 }
                 let said = (!said.is_empty()).then(|| said.join(" "));
                 let shown = said.clone();
+                if cutoff_edit.is_some() {
+                    requests.retain(|r| {
+                        !matches!(
+                            r,
+                            QuickRequest::Plot {
+                                plot: QuickPlot::TopGenes,
+                                ..
+                            }
+                        )
+                    });
+                }
                 if wb
                     .guided_commit(|analysis| {
+                        if let Some(edit) = &cutoff_edit {
+                            if let Some(panel) = &edit.panel {
+                                figure_options::prepare_cutoff_options(analysis, panel);
+                            }
+                            recut(analysis, edit.cutoffs);
+                        }
                         if let Some(step) = step_mut(analysis, id) {
                             if finish_step {
                                 step.status = GuidedStatus::Done;
@@ -1027,6 +1107,13 @@ impl Workbench {
                             put_plots(step, requests);
                             step.set_figures(figures);
                             if id == GuidedStepId::Changed {
+                                if cutoff_edit.is_some()
+                                    && let Some(method) = facts
+                                        .first()
+                                        .and_then(|f| f["counts"]["cutoff_method"].as_str())
+                                {
+                                    update_cutoff_method(&mut step.methods, method);
+                                }
                                 step.facts["comparisons"] = serde_json::Value::Array(facts);
                             }
                             if step_sentence && said.is_some() {
@@ -1036,7 +1123,30 @@ impl Workbench {
                     })
                     .await
                 {
-                    wb.update_quick(|q| q.sentence = shown);
+                    wb.update_quick(|q| {
+                        q.sentence = shown;
+                        if let Some(edit) = &cutoff_edit {
+                            q.card.cutoffs = edit.cutoffs;
+                        }
+                    });
+                    if let Some(edit) = cutoff_edit {
+                        wb.quick_save_card();
+                        if let Some(session) =
+                            wb.with_quick_untracked(|q| q.loaded_in.clone()).flatten()
+                        {
+                            wb.side.data.finished(wb, &session);
+                        }
+                        if !edit.elsewhere.is_empty() {
+                            let later = wb.clone();
+                            let project = wb.project_path();
+                            wb.task(async move {
+                                nsh_core::prelude::timer(std::time::Duration::ZERO).await;
+                                if later.project_path() == project {
+                                    later.guided_redraw_figures(edit.elsewhere);
+                                }
+                            });
+                        }
+                    }
                 }
             },
         );
@@ -1054,17 +1164,40 @@ impl Workbench {
     /// requests take the cutoffs, the plots are drawn again and say the
     /// step's sentence, and the steps that used them are out of date.
     pub fn guided_change_cutoffs(&self, cutoffs: QuickCutoffs) {
-        let Some(same) = self.with_quick_untracked(|q| q.card.cutoffs == cutoffs) else {
+        self.guided_recut(cutoffs, None);
+    }
+
+    pub(super) fn guided_recut(&self, cutoffs: QuickCutoffs, panel: Option<figure_options::Panel>) {
+        let Some((same, busy)) = self.with_quick_untracked(|q| {
+            (
+                q.card.cutoffs == cutoffs,
+                q.busy.is_some() || q.guide_draft.is_some(),
+            )
+        }) else {
             return;
         };
-        self.update_quick(|q| q.open = None);
-        if same {
+        if busy {
             return;
         }
-        let mut requests = Vec::new();
-        self.update_quick(|q| q.card.cutoffs = cutoffs);
-        self.quick_save_card();
-        self.guided_update(|analysis| requests = recut(analysis, cutoffs));
+        self.update_quick(|q| q.open = None);
+        if same && panel.is_none() {
+            return;
+        }
+        let mut elsewhere = Vec::new();
+        let mut requests = self.guided_analysis().map_or_else(Vec::new, |mut draft| {
+            if let Some(panel) = &panel {
+                elsewhere = figure_options::prepare_cutoff_options(&mut draft, panel);
+            }
+            recut(&mut draft, cutoffs)
+        });
+        if requests.is_empty() {
+            self.update_quick(|q| q.card.cutoffs = cutoffs);
+            self.quick_save_card();
+            return;
+        }
+        if let Some(tables) = self.with_quick_untracked(|q| cutoff_tables(&requests, &q.outputs)) {
+            requests.extend(tables);
+        }
         let plots = requests
             .into_iter()
             .map(|request| {
@@ -1080,7 +1213,17 @@ impl Workbench {
                 (request, label)
             })
             .collect();
-        self.guided_plots_into(GuidedStepId::Changed, plots, true, false);
+        self.guided_plots_into_run(
+            GuidedStepId::Changed,
+            plots,
+            true,
+            false,
+            Some(Recut {
+                cutoffs,
+                panel,
+                elsewhere,
+            }),
+        );
     }
 
     /// The results tables step 3 wrote, one per comparison in its order, as
@@ -1520,6 +1663,41 @@ mod tests {
         assert_eq!(
             visible.steps[0].sentence.as_deref(),
             Some("Checked GAPDH samples.")
+        );
+    }
+}
+
+#[cfg(test)]
+mod cutoff_tests {
+    use super::*;
+
+    #[test]
+    fn new_cutoffs_refresh_existing_changed_tables_in_place() {
+        let settings = sandhill_proto::QuickSettings {
+            cutoffs: QuickCutoffs {
+                padj: 0.01,
+                lfc: 1.5,
+            },
+            ..Default::default()
+        };
+        let plots = vec![QuickRequest::Plot {
+            plot: QuickPlot::Volcano,
+            table: "airway".into(),
+            settings: Box::new(settings.clone()),
+            output: None,
+        }];
+        let outputs = vec![
+            ("airway_top_genes".into(), "airway".into()),
+            ("unrelated_top_genes".into(), "another_table".into()),
+        ];
+        assert_eq!(
+            cutoff_tables(&plots, &outputs),
+            vec![QuickRequest::Plot {
+                plot: QuickPlot::TopGenes,
+                table: "airway".into(),
+                settings: Box::new(settings),
+                output: Some("airway_top_genes".into()),
+            }]
         );
     }
 }

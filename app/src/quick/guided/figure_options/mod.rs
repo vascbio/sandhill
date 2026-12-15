@@ -16,8 +16,8 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, FigureOption, GuidedAnalysis, GuidedFigure, GuidedStatus, GuidedStepId, QuickColours,
-    QuickFactor, QuickFigure, QuickPlot, QuickRequest, QuickResult, QuickSettings, figure_options,
-    parse_names,
+    QuickCutoffs, QuickFactor, QuickFigure, QuickPlot, QuickRequest, QuickResult, QuickSettings,
+    figure_options, parse_names,
 };
 
 use super::{comparison_label, finished, step, step_mut};
@@ -63,6 +63,7 @@ pub struct Panel {
     pub comparison: Option<String>,
     /// The request's settings, without options.
     pub settings: QuickSettings,
+    pub cutoffs: QuickCutoffs,
     /// The options as chosen so far (the typed ones are read from the
     /// window's inputs before each drawing).
     pub figure: QuickFigure,
@@ -114,6 +115,11 @@ impl Panel {
         figure_options(self.plot).is_some_and(|options| options.contains(&option))
     }
 
+    pub fn edits_cutoffs(&self) -> bool {
+        self.step == GuidedStepId::Changed
+            && matches!(self.plot, QuickPlot::Volcano | QuickPlot::Ma)
+    }
+
     pub fn only_beyond_cutoff(&self) -> bool {
         self.settings.label_beyond_threshold != Some(false)
     }
@@ -128,6 +134,7 @@ impl Panel {
     pub fn drawn_settings(&self) -> QuickSettings {
         let mut settings = self.settings.clone();
         settings.figure = Some(self.figure.clone());
+        settings.cutoffs = self.cutoffs;
         use_current_label_rule(self.plot, &mut settings);
         // Only Quality check's figures: the others' groups stay theirs.
         if self.has(FigureOption::ColourBy) {
@@ -298,6 +305,7 @@ pub fn still_current(analysis: &GuidedAnalysis, panel: &Panel) -> bool {
         let mut plain = (**settings).clone();
         plain.figure = None;
         plain.colours = None;
+        plain.label_beyond_threshold = panel.settings.label_beyond_threshold;
         *plot == panel.plot && *table == panel.table && plain == panel.settings
     })
 }
@@ -325,6 +333,23 @@ pub fn project_colours(analysis: &GuidedAnalysis) -> QuickColours {
 /// colours, and the Report is out of date. Nothing else changes: not the
 /// step's other figures, its counts or its sentence.
 pub fn apply_keep(analysis: &mut GuidedAnalysis, panel: &Panel, kept: &str) {
+    apply_settings(analysis, panel);
+    if let Some(step) = step_mut(analysis, panel.step)
+        && !step.figures.iter().any(|f| f.file == kept)
+    {
+        let mut figures = step.figures.clone();
+        figures.push(GuidedFigure {
+            file: kept.to_string(),
+            label: panel.label.clone(),
+            plot: Some(panel.plot),
+            table: Some(panel.table.clone()),
+        });
+        step.set_figures(figures);
+    }
+    report_out_of_date(analysis);
+}
+
+fn apply_settings(analysis: &mut GuidedAnalysis, panel: &Panel) {
     if panel.colours != QuickColours::sandhill() || analysis.figure_colours.is_some() {
         analysis.figure_colours = Some(panel.colours.clone());
     }
@@ -341,18 +366,41 @@ pub fn apply_keep(analysis: &mut GuidedAnalysis, panel: &Panel, kept: &str) {
                 }
             }
         }
-        if !step.figures.iter().any(|f| f.file == kept) {
-            let mut figures = step.figures.clone();
-            figures.push(GuidedFigure {
-                file: kept.to_string(),
-                label: panel.label.clone(),
-                plot: Some(panel.plot),
-                table: Some(panel.table.clone()),
-            });
-            step.set_figures(figures);
+    }
+}
+
+/// Stage the kept options on a copy. Every plot of Changed then gets the
+/// same cutoffs in recut, including comparisons other than the open one.
+pub(super) fn prepare_cutoff_options(
+    analysis: &mut GuidedAnalysis,
+    panel: &Panel,
+) -> Vec<(GuidedStepId, QuickRequest)> {
+    let mut elsewhere = Vec::new();
+    for (id, request) in redraws(analysis, panel) {
+        if id == panel.step {
+            if let Some(step) = step_mut(analysis, id)
+                && let QuickRequest::Plot {
+                    plot,
+                    table,
+                    settings,
+                    ..
+                } = &request
+            {
+                let label = sandhill_proto::figure_label(*plot, settings).unwrap_or_default();
+                if let Some(previous) = step
+                    .requests
+                    .iter_mut()
+                    .find(|r| sandhill_proto::draws(r, *plot, table, &label))
+                {
+                    *previous = request;
+                }
+            }
+        } else {
+            elsewhere.push((id, request));
         }
     }
-    report_out_of_date(analysis);
+    apply_settings(analysis, panel);
+    elsewhere
 }
 
 fn report_out_of_date(analysis: &mut GuidedAnalysis) {
@@ -521,6 +569,7 @@ impl Workbench {
             label: figure.label.clone(),
             comparison: settings.comparison.as_ref().map(comparison_label),
             settings: plain,
+            cutoffs: settings.cutoffs,
             figure: drawn.clone(),
             colours: colours.clone(),
             kept_colours: colours,
@@ -541,6 +590,14 @@ impl Workbench {
                 .unwrap_or_default(),
         };
         self.figure_inputs_from(&drawn);
+        if panel.edits_cutoffs() {
+            self.with_quick_untracked(|q| {
+                if let Some(i) = q.inputs {
+                    i.figure_padj_cutoff.set(panel.cutoffs.padj.to_string());
+                    i.figure_lfc_cutoff.set(panel.cutoffs.lfc.to_string());
+                }
+            });
+        }
         self.update_quick(|q| q.figure_options = Some(panel));
         self.figure_options_draw_when_free(1);
     }
@@ -623,6 +680,8 @@ impl Workbench {
         let down = read(|i| i.figure_down).trim().to_string();
         let title = typed(&read(|i| i.figure_title));
         let scale = limit(&read(|i| i.figure_scale));
+        let padj_cutoff = read(|i| i.figure_padj_cutoff);
+        let lfc_cutoff = read(|i| i.figure_lfc_cutoff);
         let mut generation = None;
         self.update_quick(|q| {
             let Some(panel) = q.figure_options.as_mut() else {
@@ -644,8 +703,19 @@ impl Workbench {
             if panel.has(FigureOption::ScaleLimit) {
                 figure.scale_limit = scale;
             }
-            if figure != panel.figure {
+            let cutoffs = if panel.edits_cutoffs() {
+                crate::quick::view::typed_cutoffs(
+                    &padj_cutoff,
+                    &lfc_cutoff,
+                    panel.settings.cutoffs,
+                    panel.settings.omnibus,
+                )
+            } else {
+                panel.cutoffs
+            };
+            if figure != panel.figure || cutoffs != panel.cutoffs {
                 panel.figure = figure;
+                panel.cutoffs = cutoffs;
                 panel.generation += 1;
                 generation = Some(panel.generation);
             }
@@ -824,6 +894,8 @@ impl Workbench {
             self.figure_options_read_typed(true);
         };
         match key {
+            "padj-cutoff" => typed(|i| i.figure_padj_cutoff),
+            "fold-change-cutoff" => typed(|i| i.figure_lfc_cutoff),
             "scheme" => {
                 let scheme = match value {
                     "sandhill" => sandhill_proto::QuickColourScheme::Sandhill,
@@ -1011,6 +1083,10 @@ impl Workbench {
                     );
                 }
             });
+            return;
+        }
+        if panel.edits_cutoffs() && panel.cutoffs != panel.settings.cutoffs {
+            self.guided_recut(panel.cutoffs, Some(panel));
             return;
         }
         self.update_quick(|q| {
