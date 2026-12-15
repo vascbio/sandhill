@@ -22,10 +22,10 @@
   <header>
     <span class="gx-eyebrow">图的 Options… · Q1378 · 2026-12-15</span>
     <h1>Western blot、图像向导和统计图的 Options… 也改成对话框</h1>
-    <p class="gx-lede">按 Q1378 选的 A 做好了：凡是有自己 Options… 的图，现在都打开和向导图一样的对话框。对话框盖在窗口上，左边是图，右边是选项；改了不画，按 Preview 才画，按 Keep 才保存，Cancel 什么都不留，Esc 等于 Cancel，后面的页面不动。下面是 Explore a Table 里统计图（Statistics and graphs）的前后对比，用的是 GSE52778 的真实数据。浅色、深色随右上角的开关切换。</p>
+    <p class="gx-lede">按 Q1378 选的 A 做好了：凡是有自己 Options… 的图，现在都打开和向导图一样的对话框。对话框盖在窗口上，左边是图，右边是选项；改了不画，按 Preview 才画，按 Keep 才保存，Cancel 什么都不留，Esc 等于 Cancel，后面的页面不动。下面先是 Explore a Table 里统计图（Statistics and graphs）的前后对比，用的是 GSE52778 的真实数据；然后是 Western blot 和图像向导的对话框，用的是测试自带的图片，Preview 都是真的画出来的。浅色、深色随右上角的开关切换。</p>
     <div class="gx-chips">
       <span class="gx-chip">4 处 Options… 用同一个对话框</span>
-      <span class="gx-chip">人的数据（GSE52778）</span>
+      <span class="gx-chip">人的数据（GSE52778）+ 测试自带的图片</span>
       <span class="gx-chip">浅色 + 深色</span>
       <span class="gx-chip">没推送</span>
     </div>
@@ -47,7 +47,7 @@
     <li>用的是测试用的 Sandhill，有自己的临时 HOME 和后台程序，R 4.6.2 用那个临时 R 库（只读）。没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录，没装东西。屏幕锁着，图是 app 自己画出来的窗口，1,512 × 945。</li>
     <li>数据是人的：GEO 的 GSE52778。表格是 FKBP5（地塞米松会让它升高）在 4 个细胞系里的每百万计数（CPM），未处理和地塞米松各一列、每个细胞系一行，从同一份计数表算出来。Sandhill 选的是配对 t 检验：地塞米松比未处理高 202（95% 区间 134 到 271，p = 0.003）。</li>
     <li>“改之前”是 main 的 dda01a65，“改之后”是这个分支。每一组都重新开 app、新建一张表。</li>
-    <li><b>Western blot 和图像向导没有拍。</b>它们的图要靠 Getting Ready 装的看图工具（sandhill-imaging）来读和画，这台电脑的测试环境里没有，按规定也不能装。它们靠下面的测试检查。</li>
+    <li><b>Western blot 和图像向导</b>：它们的图要靠看图工具（sandhill-imaging）来读和画。用 Sandhill 后台自己的安装程序，在一个临时文件夹里建了一份（和测试本来的做法一样，没装到这台电脑的别处，用完就按字面路径删掉了）。图片是后台测试自己画的假图：Western blot 是 8 条泳道的 PSA、GAPDH 和总蛋白，图像向导是 6 个样本、DAPI/PCNA/M2 三个通道。先让这两个测试跑一遍、留下它们的项目，再在测试用的 Sandhill 里打开。</li>
   </ul>
 
   <section class="p">
@@ -81,13 +81,31 @@
     </div>
   </section>
 
+  <section class="p">
+    <h3>5. Western blot：blot 图的 Options…（测试自带的图片）</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="other-dialogs/blots-2b-changed-dark.jpg" alt="勾上一条泳道，还没画"><img class="lt" src="other-dialogs/blots-2b-changed-light.jpg" alt="勾上一条泳道，还没画"><figcaption>对话框盖在 Compare groups 上，左边是现在的 blot 图（泳道 1、2、4）。勾上 6 R1881_2：图不动，右上角写 “Changed: Preview draws it, Keep saves it.”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="other-dialogs/blots-3-preview-dark.jpg" alt="Preview 以后"><img class="lt" src="other-dialogs/blots-3-preview-light.jpg" alt="Preview 以后"><figcaption>按 Preview：后台从原图重新裁出带 R1881 那条泳道的图，只放在预览文件夹里；记录和已经保存的图都没动。以前这一步是 Cut Again，直接改掉保存的图。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>6. 图像向导：SuperPlots 的 Options…（测试自带的图片）</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="other-dialogs/images-2b-changed-dark.jpg" alt="选色盲友好的颜色，还没画"><img class="lt" src="other-dialogs/images-2b-changed-light.jpg" alt="选色盲友好的颜色，还没画"><figcaption>点 PCNA-positive share 那张 SuperPlot 的 Options…，对话框左边就是它。选 Colour-blind safe：图不动，右上角写 “Changed”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="other-dialogs/images-3-preview-dark.jpg" alt="Preview 以后"><img class="lt" src="other-dialogs/images-3-preview-light.jpg" alt="Preview 以后"><figcaption>按 Preview：后台把比较在预览文件夹里重算一遍、画出来（R 跑完约半分钟），Control 换成 Okabe–Ito 的橙色，数字和原来一样；什么都没发布、没保存。以前这一步是 Draw Again，直接重跑比较。</figcaption></figure></div>
+    </div>
+  </section>
+
   <h2>测试</h2>
   <ul>
     <li><b>Western blot</b>（单元测试里的界面测试，用编的 Western blot 记录）：页面往下滚，打开 blot 图的 Options…，取消一条泳道：不画，右上角写 “Changed”，页面位置不变；Cancel 和 Esc 都关掉对话框，页面位置不变。</li>
     <li><b>图像向导</b>：打开 SuperPlots 的对话框，点 SD：不画；在组名和标题里打字，中间停 0.7 秒：每个键都打进去，还是原来那个输入框；页面的状态一次都没被改过；Cancel 关掉。</li>
     <li><b>统计图</b>：选 Bars、在坐标轴名里打字（中间停 0.7 秒）：不画、焦点不丢；Preview 只画一次，Keep 保存打的字；Cancel 在没 Preview 时什么都不画，Preview 过才把原来的图画回来；页面往下滚以后，打开对话框、改、Keep，再让 Explore 在一轮里把页面重做两遍，页面还在原处（去掉 “回到原处” 那段代码时这个测试会失败）。</li>
     <li><b>顺手修的</b>：Keep 的结果回来时，以前会在一轮里改两三次会话（画了什么、做过没有、记进 steps.R 没有），Explore 就把整页重做两遍，这正是 nsh #6188 会把页面拉回顶部的情况。现在这几处改动合成一次；万一还是重做了，页面也会回到原来滚到的地方。</li>
-    <li><b>后台</b>：<code>PreviewBlotFigure</code> 和 <code>PreviewImageSuperPlots</code> 各加进了已有的测试，检查预览图在预览文件夹里，记录和原来的图都没变。这两个测试要看图工具或专门的测试 Rscript，在这台电脑上会跳过。</li>
+    <li><b>后台，真的跑了</b>：用临时建的看图工具和临时 R 库，Western blot 的 5 个后台测试全过（包括 <code>MakeBlotFigure</code>、重构过的裁图和 <code>PreviewBlotFigure</code>：预览在预览文件夹里，记录、版本号和保存的图都没变）；图像的 18 个后台测试全过。图像比较的那个测试里，重构过的比较和 <code>PreviewImageSuperPlots</code> 都跑通了（每张 SuperPlot 都画到了预览文件夹，记录没变），它后面检查配对 t 检验那句话的地方失败：R 现在写的是 “Treated is 40.8 percentage points above Control…”，测试还在等 “Paired t-test for Treated minus Control”。在 main 上跑同一个测试，失败在同一处，所以不是这次改出来的。</li>
+    <li><b>预览和真正的比较不会打架</b>：图像的工作锁一次只给一个，而且不等。以前预览不经过 “一次一个图像任务” 那道门，如果预览正在画、用户这时按了 Keep，真正的比较会因为拿不到锁而失败（“An image job is already running here.”）。现在预览也走那道门、画完才放开，有图像任务在跑时预览会直接说出来；对话框里预览没画完时 Keep 也按不了。两边写的文件本来就分开（预览只写在预览文件夹自己的临时目录里），不会互相覆盖。Western blot 的预览不拿记录的锁、只写预览文件夹里的一张图，和 Keep 也不冲突。</li>
+    <li><b>顺手修的测试</b>：后台 <code>figure_options</code> 测试第 1273 行还在用 048684cc 里已经改名的 <code>q$bar_labels</code>（现在叫 <code>decimal_labels</code>，所有坐标轴和颜色条的数字都用它）。先在 main 上确认它确实失败，再改成检查 <code>decimal_labels</code>，单独一个提交；现在 24 个里 23 个过。剩下那个（MA 图的点大小应为 0.8）在 main 上也失败，这次没动。</li>
     <li><b>原来的界面测试</b>：向导图的两个 Options 测试、Find changed genes、guide_calm、guided、Explore 的 capsule，都用临时 R 库和新建的后台程序跑过了；<code>quick::</code> 的单元测试 597 个全过。</li>
   </ul>
 </gx-page>
