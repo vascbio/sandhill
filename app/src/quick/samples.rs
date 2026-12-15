@@ -141,6 +141,30 @@ impl SampleSelection {
     }
 }
 
+/// A factor's column dragged in the header (Q1362): from column `from`,
+/// landing at `to`, the pointer having started at `start` (page x).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColumnDrag {
+    pub from: usize,
+    pub to: usize,
+    pub start: f32,
+}
+
+/// Where a column dragged from `from` by `dx` lands, given each factor
+/// column's `(x, width)` in the header: the column under its middle, no
+/// further left than `first` (a column the first can't leave holds it).
+pub fn landing(cells: &[(f32, f32)], from: usize, dx: f32, first: usize) -> usize {
+    let Some(&(x, w)) = cells.get(from) else {
+        return from;
+    };
+    let middle = x + w / 2.0 + dx;
+    let at = cells
+        .iter()
+        .position(|&(x, w)| middle < x + w)
+        .unwrap_or(cells.len().saturating_sub(1));
+    at.max(first)
+}
+
 /// Fill from Names…' rows as edited (Q1360 B): nothing changes the card
 /// until Apply.
 #[derive(Clone, PartialEq)]
@@ -692,8 +716,8 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::{
-        FactorChoice, FactorPart, SampleSelection, SheetColumn, combined_factor, level_counts,
-        sheet_factor_columns, summary_text, table_code,
+        FactorChoice, FactorPart, SampleSelection, SheetColumn, combined_factor, landing,
+        level_counts, sheet_factor_columns, summary_text, table_code,
     };
     use sandhill_proto::{Known, QuickCard, QuickColumn, QuickColumnKind, QuickFactor};
 
@@ -729,6 +753,20 @@ mod tests {
         assert_eq!(more.click(&order, "S2", false, false).samples, ["S2"]);
         // A name not in the table changes nothing.
         assert_eq!(more.click(&order, "S9", false, false), more);
+    }
+
+    /// Q1362: a dragged column lands at the column under its middle,
+    /// never left of a first factor that can't move.
+    #[test]
+    fn a_dragged_column_lands_under_its_middle() {
+        let cells = [(0.0, 100.0), (100.0, 100.0), (200.0, 100.0), (300.0, 100.0)];
+        assert_eq!(landing(&cells, 1, 0.0, 0), 1);
+        assert_eq!(landing(&cells, 1, -60.0, 0), 0);
+        assert_eq!(landing(&cells, 1, -40.0, 0), 1);
+        assert_eq!(landing(&cells, 1, 160.0, 0), 3);
+        assert_eq!(landing(&cells, 1, 900.0, 0), 3);
+        assert_eq!(landing(&cells, 2, -250.0, 1), 1, "the first can't be left");
+        assert_eq!(landing(&cells, 7, 10.0, 0), 7);
     }
 
     /// A level chosen on a picked row sets every picked row; on any other

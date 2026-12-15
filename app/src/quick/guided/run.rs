@@ -138,6 +138,14 @@ impl Workbench {
         self.guided_update(|analysis| outdate_after(analysis, GuidedStepId::Samples));
     }
 
+    /// Another factor moved into first place, so the samples are grouped
+    /// by it (Juanjose, 2026-12-14, Q1362): the steps that ran with the
+    /// old grouping are marked to run again, as a changed choice marks
+    /// them.
+    pub fn guided_grouping_changed(&self) {
+        self.guided_update(|analysis| outdate_after(analysis, GuidedStepId::Samples));
+    }
+
     /// The reason typed for samples left out at the first step.
     pub fn guided_set_reason(&self, samples: &[String], reason: &str) {
         let reason = reason.trim().to_string();

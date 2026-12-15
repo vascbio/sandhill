@@ -233,6 +233,7 @@ impl Workbench {
                 | Edit::CombineFactors(_)
                 | Edit::RenameFactor(..)
                 | Edit::RemoveFactor(_)
+                | Edit::MoveFactor(..)
                 | Edit::ReferenceLevel(..)
                 | Edit::MoveLevel(..)
                 | Edit::RemoveLevel(..)

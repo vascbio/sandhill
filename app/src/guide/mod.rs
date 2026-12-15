@@ -93,6 +93,10 @@ pub struct Guide {
     pub sample_selection: Signal<crate::quick::samples::SampleSelection>,
     /// Fill from Names…' rows, while its panel is open (Q1360 B).
     pub fill: Signal<Option<crate::quick::samples::FillNames>>,
+    /// A factor's column being dragged (Q1362), and where Your samples'
+    /// factor columns are in the table's header (read untracked).
+    pub factor_drag: Signal<Option<crate::quick::samples::ColumnDrag>>,
+    pub factor_cells: Signal<Vec<(f32, f32)>>,
 }
 
 impl Default for Guide {
@@ -134,6 +138,8 @@ impl Guide {
             samples_x: signal(0.0),
             sample_selection: signal(Default::default()),
             fill: signal(None),
+            factor_drag: signal(None),
+            factor_cells: signal(Vec::new()),
         }
     }
 }

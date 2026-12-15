@@ -141,7 +141,9 @@
 //!   FACTOR` (Fill from Names…), `samples fill-part N`, `samples
 //!   fill-text N TEXT`, `samples fill-level N TEXT`, `samples fill-drop
 //!   N`, `samples fill-apply`, `samples rename-level FACTOR N [TEXT]`
-//!   (Rename… on a level in Levels…, TEXT typed): Your samples' menus and panels
+//!   (Rename… on a level in Levels…, TEXT typed), `samples drag FROM TO`
+//!   (a factor's column held mid-drag over column TO) and `samples drop`
+//!   (let go): Your samples' menus and panels
 //!   (`quick::samples::view::check`);
 //! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
 //!   `close-window`: the main window's red button (its projects close

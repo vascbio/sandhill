@@ -8,6 +8,7 @@
 
 use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
+use nsh_core::{TouchEvent, TouchPhase};
 use sandhill_proto::{QuickCardTable, QuickFactor, QuickFrom};
 
 use super::{
@@ -356,6 +357,21 @@ pub fn your_samples_with(
                 .test_id("your-samples-summary")
         }),
     );
+    // Which factor groups the samples, said plainly once there are two
+    // (Juanjose, 2026-12-14, Q1362).
+    let all = factors(&q.card);
+    let head = head.children((all.len() > 1).then(|| condition(q)).flatten().map(|by| {
+        let first = all.first().is_some_and(|f| f.name == by.name);
+        note(if first {
+            format!(
+                "Grouped by {}, the first column: move another factor first to group by it.",
+                by.name
+            )
+        } else {
+            format!("Grouped by {}.", by.name)
+        })
+        .test_id("your-samples-grouping")
+    }));
     let table = view()
         .w_full()
         .min_w(px(0.0))
@@ -542,15 +558,86 @@ fn sample_table(
         );
     }
     header = header.child(cell(sample_w).child(bold("Sample")));
-    for (factor, &w) in factor_list.iter().zip(&columns) {
-        header = header.child(factor_cell(w, guided).child(factor_menu(
-            wb,
-            factor,
-            w,
-            busy,
-            fixed_factor(q, factor),
-            (guided, editable.clone()),
-        )));
+    // The factors' order (Q1362): the first is the grouping; a column
+    // dragged by its name, or Move Left and Move Right, moves it. None
+    // moves past a first factor that can't move (ATAC-seq's groups).
+    let factor_count = factor_list.len();
+    let first = usize::from(factor_list.first().is_some_and(|f| fixed_factor(q, f)));
+    let drag = wb.guide.factor_drag;
+    for (index, (factor, &w)) in factor_list.iter().zip(&columns).enumerate() {
+        let fixed = fixed_factor(q, factor);
+        let movable = guided && !busy && index >= first && !fixed && factor_count > 1;
+        let mut cell = factor_cell(w, guided)
+            .children(
+                guided
+                    .then(|| landing_bars(drag, index, true))
+                    .into_iter()
+                    .flatten(),
+            )
+            .child(factor_menu(
+                wb,
+                factor,
+                w,
+                busy,
+                fixed,
+                (guided, editable.clone()),
+                (index, factor_count, first),
+            ));
+        if guided {
+            let cells = wb.guide.factor_cells;
+            cell = cell
+                .test_id(&format!("quick-factor-column-{index}"))
+                .on_layout(move |b: &Bounds<Points>| {
+                    cells.update(|all| {
+                        if all.len() != factor_count {
+                            all.resize(factor_count, (0.0, 0.0));
+                        }
+                        all[index] = (b.origin.x.0, b.size.width.0);
+                    })
+                })
+                .style_when(
+                    move || {
+                        drag.get()
+                            .is_some_and(|d| d.from == index && d.to != d.from)
+                    },
+                    move |st| st.bg(p.ink(look::ROW_HOVER)),
+                );
+        }
+        if movable {
+            let (wb, cells) = (wb.clone(), wb.guide.factor_cells);
+            cell = cell.on_touch(move |e: &TouchEvent| {
+                let Some(point) = e.points.iter().find(|p| p.changed).or(e.points.first()) else {
+                    return;
+                };
+                match e.phase {
+                    TouchPhase::Start => drag.set(Some(super::ColumnDrag {
+                        from: index,
+                        to: index,
+                        start: point.page.x.0,
+                    })),
+                    TouchPhase::Move => {
+                        if let Some(d) = drag.get_untracked() {
+                            let to = cells.with_untracked(|c| {
+                                super::landing(c, d.from, point.page.x.0 - d.start, first)
+                            });
+                            if to != d.to {
+                                drag.set(Some(super::ColumnDrag { to, ..d }));
+                            }
+                        }
+                    }
+                    TouchPhase::End => {
+                        if let Some(d) = drag.get_untracked() {
+                            drag.set(None);
+                            if d.to != d.from {
+                                move_factor(&wb, d.from, d.to);
+                            }
+                        }
+                    }
+                    _ => drag.set(None),
+                }
+            });
+        }
+        header = header.child(cell);
     }
     if single_cell {
         header = header
@@ -608,33 +695,44 @@ fn sample_table(
                 factor.levels.clone(),
                 editable.clone(),
             );
-            r = r.child(factor_cell(w, guided).child(caret_button(
-                current.as_deref().unwrap_or("Unassigned"),
-                !busy && is_kept && !fixed_factor(q, factor),
-                w - look::GAP_6,
-                &format!("quick-factor-{column}-{sample}"),
-                move || {
-                    // This row, or every picked row when it is one of them.
-                    let targets: Vec<String> = picking
-                        .map(|p| p.with_untracked(|s| s.targets(&key)))
-                        .unwrap_or_else(|| vec![key.clone()])
-                        .into_iter()
-                        .filter(|s| *s == key || editable.contains(s))
-                        .collect();
-                    let choices = levels
-                        .iter()
-                        .map(|level| (level.clone(), Some(level.clone())))
-                        .chain(std::iter::once(("Unassigned".to_string(), None)));
-                    let items: Vec<MenuItem> = choices
-                        .map(|(label, level)| {
-                            let (wb, name, targets) = (wb2.clone(), name.clone(), targets.clone());
-                            MenuItem::new(label)
-                                .on_select(move || set_level(&wb, &name, &targets, level.clone()))
-                        })
-                        .collect();
-                    drop(popup_menu(items));
-                },
-            )));
+            r = r.child(
+                factor_cell(w, guided)
+                    .children(
+                        guided
+                            .then(|| landing_bars(drag, column, false))
+                            .into_iter()
+                            .flatten(),
+                    )
+                    .child(caret_button(
+                        current.as_deref().unwrap_or("Unassigned"),
+                        !busy && is_kept && !fixed_factor(q, factor),
+                        w - look::GAP_6,
+                        &format!("quick-factor-{column}-{sample}"),
+                        move || {
+                            // This row, or every picked row when it is one of them.
+                            let targets: Vec<String> = picking
+                                .map(|p| p.with_untracked(|s| s.targets(&key)))
+                                .unwrap_or_else(|| vec![key.clone()])
+                                .into_iter()
+                                .filter(|s| *s == key || editable.contains(s))
+                                .collect();
+                            let choices = levels
+                                .iter()
+                                .map(|level| (level.clone(), Some(level.clone())))
+                                .chain(std::iter::once(("Unassigned".to_string(), None)));
+                            let items: Vec<MenuItem> = choices
+                                .map(|(label, level)| {
+                                    let (wb, name, targets) =
+                                        (wb2.clone(), name.clone(), targets.clone());
+                                    MenuItem::new(label).on_select(move || {
+                                        set_level(&wb, &name, &targets, level.clone())
+                                    })
+                                })
+                                .collect();
+                            drop(popup_menu(items));
+                        },
+                    )),
+            );
         }
         if let Some((cells, genes)) = metrics {
             for n in [cells, genes] {
@@ -696,6 +794,62 @@ fn sample_table(
             .flex_1()
             .min_w(px(width.min(look::row() * 11.0)))
     }
+}
+
+/// The factor that groups the samples: single-cell's condition, else the
+/// first (Q1362).
+fn grouping(wb: &Workbench) -> Option<String> {
+    wb.with_quick_untracked(|q| condition(q).map(|f| f.name.clone()))
+        .flatten()
+}
+
+/// Factor column `from` moved to `to` (Q1362). Another factor in first
+/// place groups the samples by it: the steps that ran with the old
+/// grouping are marked to run again. Moving the others marks nothing.
+fn move_factor(wb: &Workbench, from: usize, to: usize) {
+    let before = grouping(wb);
+    batch(|| {
+        wb.quick_edit(Edit::MoveFactor(from, to));
+        if grouping(wb) != before {
+            wb.guided_grouping_changed();
+        }
+    });
+}
+
+/// Where a dragged factor column lands: a line in the accent at the
+/// column's left edge (moving left) or right edge (moving right), drawn by
+/// bindings so a drag doesn't draw the page again.
+fn landing_bars(drag: Signal<Option<super::ColumnDrag>>, index: usize, header: bool) -> [View; 2] {
+    let accent = gp().accent;
+    let bar = |left: bool| {
+        let edge = view()
+            .absolute()
+            .top(px(0.0))
+            .bottom(px(0.0))
+            .w(px(2.0))
+            .style_when(
+                move || {
+                    drag.get().is_some_and(|d| {
+                        d.to == index && if left { d.to < d.from } else { d.to > d.from }
+                    })
+                },
+                move |st| st.bg(accent),
+            );
+        let edge = if header {
+            edge.test_id(&format!(
+                "quick-factor-landing-{index}-{}",
+                if left { "left" } else { "right" }
+            ))
+        } else {
+            edge
+        };
+        if left {
+            edge.left(px(0.0))
+        } else {
+            edge.right(px(0.0))
+        }
+    };
+    [bar(true), bar(false)]
 }
 
 /// `level` for `targets`: one sample as its own menu sets it, several at
@@ -778,9 +932,12 @@ fn factor_menu(
     busy: bool,
     fixed: bool,
     (guided, names): (bool, std::rc::Rc<Vec<String>>),
+    (index, count, first): (usize, usize, usize),
 ) -> View {
     let name = factor.name.clone();
     let wb = wb.clone();
+    let left = guided && !fixed && index > first;
+    let right = guided && !fixed && index >= first && index + 1 < count;
     caret_button(
         &factor.name,
         !busy,
@@ -809,6 +966,20 @@ fn factor_menu(
                     MenuItem::new("Clear Selection")
                         .disabled(none)
                         .on_select(move || clear.set(SampleSelection::default())),
+                );
+            }
+            if guided {
+                let (l, r) = (wb.clone(), wb.clone());
+                items.push(MenuItem::separator());
+                items.push(
+                    MenuItem::new("Move Left")
+                        .disabled(!left)
+                        .on_select(move || move_factor(&l, index, index - 1)),
+                );
+                items.push(
+                    MenuItem::new("Move Right")
+                        .disabled(!right)
+                        .on_select(move || move_factor(&r, index, index + 1)),
                 );
             }
             items.push(MenuItem::separator());
@@ -1524,6 +1695,28 @@ pub fn check(wb: &Workbench, arg: &str) -> Result<String, String> {
             show_edit(wb, SampleEdit::RenameLevel(factor.to_string(), at, level));
             if let Some(text) = parts.get(2) {
                 wb.with_quick_untracked(|q| q.inputs.map(|i| i.factor.set(text.to_string())));
+            }
+        }
+        // A factor's column held mid-drag from FROM over TO (the landing
+        // line shows), as a pointer holding it; `drop` lets go there.
+        "drag" => {
+            let (from, to) = rest.split_once(' ').ok_or("expected FROM TO")?;
+            let parse = |n: &str| n.parse::<usize>().map_err(|e| format!("{n:?}: {e}"));
+            wb.guide.factor_drag.set(Some(super::ColumnDrag {
+                from: parse(from)?,
+                to: parse(to)?,
+                start: 0.0,
+            }));
+        }
+        "drop" => {
+            let drag = wb
+                .guide
+                .factor_drag
+                .get_untracked()
+                .ok_or("no column held")?;
+            wb.guide.factor_drag.set(None);
+            if drag.to != drag.from {
+                move_factor(wb, drag.from, drag.to);
             }
         }
         // A click on a row, as the row's press.

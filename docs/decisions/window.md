@@ -567,7 +567,19 @@ differs, this wins.
   factor is refused, the row's one line saying why. The steps that
   already ran with the old name (Quality check, Find changed genes,
   Pathways, the Report) are marked to run again, as changed groups mark
-  them; their results are never renamed. Quality check also shows
+  them; their results are never renamed. The factor columns can be
+  reordered (Juanjose, 2026-12-14, Q1362, A): a factor's column is
+  dragged by its name, a line in the accent showing where it will land,
+  and its menu has Move Left and Move Right. The first factor is the
+  grouping: it drives the groups' line, Quality check's groups and Find
+  changed genes' first comparison, the others going into the model with
+  it, and the page says which ("Grouped by treatment, the first
+  column"); moving another factor first makes it the grouping and marks
+  the steps that already ran with the old one to run again, as a changed
+  choice does, while reordering only the others changes no result and
+  marks nothing. A single-cell analysis keeps comparing its factor named
+  condition wherever it stands. No factor moves past ATAC-seq's groups,
+  set in Your reads. Quality check also shows
   each sample's count distribution; the sample correlation heatmap uses
   the project's colours, PubOmixR's blue-to-red map unless the project
   chose others (Juanjose, 2026-12-07, question 864); Add Gene Symbols puts

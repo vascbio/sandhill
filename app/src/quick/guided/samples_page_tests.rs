@@ -657,3 +657,108 @@ fn a_level_renamed_in_its_row_takes_its_samples_with_it() {
         assert_eq!(status, expected, "{id:?}");
     }
 }
+
+/// Four factors, with the steps after Your samples run.
+fn wide_ran() -> Quick {
+    let mut q = wide();
+    if let Some(analysis) = q.analysis.as_mut() {
+        for step in &mut analysis.steps {
+            step.status = GuidedStatus::Done;
+        }
+    }
+    q
+}
+
+fn held_steps() -> Vec<(GuidedStepId, GuidedStatus)> {
+    HELD.lock().unwrap().clone().expect("the session").1
+}
+
+fn column_x(app: &Headless, factor: &str) -> f32 {
+    place(app, &format!("id:quick-factor-menu-{factor}")).0
+}
+
+/// Q1362: Move Left puts treatment first: it groups the samples, the
+/// page says so, and the steps that ran are marked to run again.
+#[test]
+fn a_factor_moved_first_groups_the_samples() {
+    let (mut app, _turn) = draw((1800.0, 1300.0), ran, false);
+    assert!(
+        app.screen()
+            .shows("Grouped by group, the first column: move another factor first to group by it.")
+    );
+    app.press("id:quick-factor-menu-group").unwrap();
+    assert_eq!(
+        app.menu()
+            .unwrap()
+            .iter()
+            .find(|e| e.label == "Move Left")
+            .map(|e| e.disabled),
+        Some(true)
+    );
+    app.close_menu().unwrap();
+    app.press("id:quick-factor-menu-treatment").unwrap();
+    app.choose_menu_item("Move Left").unwrap();
+    assert!(column_x(&app, "treatment") < column_x(&app, "group"));
+    assert!(app.screen().shows(
+        "Grouped by treatment, the first column: move another factor first to group by it."
+    ));
+    for (id, status) in held_steps() {
+        let expected = match id {
+            GuidedStepId::Design | GuidedStepId::Samples => GuidedStatus::Done,
+            _ => GuidedStatus::OutOfDate,
+        };
+        assert_eq!(status, expected, "{id:?}");
+    }
+    // Move Right puts it back.
+    app.press("id:quick-factor-menu-treatment").unwrap();
+    app.choose_menu_item("Move Right").unwrap();
+    assert!(column_x(&app, "group") < column_x(&app, "treatment"));
+}
+
+/// Moving the factors after the first changes no grouping and marks
+/// nothing.
+#[test]
+fn moving_the_other_factors_marks_nothing() {
+    let (mut app, _turn) = draw((2400.0, 1300.0), wide_ran, false);
+    app.press("id:quick-factor-menu-batch").unwrap();
+    app.choose_menu_item("Move Left").unwrap();
+    assert!(column_x(&app, "batch") < column_x(&app, "donor"));
+    app.press("id:quick-factor-menu-batch").unwrap();
+    app.choose_menu_item("Move Left").unwrap();
+    assert!(column_x(&app, "batch") < column_x(&app, "treatment"));
+    assert!(column_x(&app, "group") < column_x(&app, "batch"));
+    assert!(held_steps().iter().all(|(_, s)| *s == GuidedStatus::Done));
+}
+
+/// A factor's column dragged by its name: while it is held a line shows
+/// where it lands; let go, it moves there.
+#[test]
+fn a_factor_column_dragged_shows_where_it_lands() {
+    let (mut app, _turn) = draw((2400.0, 1300.0), wide_ran, false);
+    let lit = |app: &Headless, id: &str| {
+        app.screen()
+            .view_style(&format!("id:{id}"))
+            .unwrap()
+            .and_then(|s| s.background_color)
+            .is_some()
+    };
+    assert!(!lit(&app, "quick-factor-landing-0-left"));
+    let (from, _, _) = place(&app, "id:quick-factor-column-3");
+    let (to, _, _) = place(&app, "id:quick-factor-column-1");
+    app.drag_and_hold(
+        "id:quick-factor-column-3",
+        point(px(to - from - 20.0), px(0.0)),
+        Default::default(),
+    )
+    .unwrap();
+    assert!(
+        lit(&app, "quick-factor-landing-1-left"),
+        "no line where batch lands"
+    );
+    assert!(!lit(&app, "quick-factor-landing-0-left"));
+    app.drop_held().unwrap();
+    assert!(!lit(&app, "quick-factor-landing-1-left"));
+    assert!(column_x(&app, "group") < column_x(&app, "batch"));
+    assert!(column_x(&app, "batch") < column_x(&app, "treatment"));
+    assert!(held_steps().iter().all(|(_, s)| *s == GuidedStatus::Done));
+}

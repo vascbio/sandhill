@@ -117,6 +117,9 @@ pub enum Edit {
     CombineFactors(Vec<samples::FactorChoice>),
     RenameFactor(String, String),
     RemoveFactor(String),
+    /// `(from, to)`: a factor's column moved; the first is the grouping
+    /// (Q1362).
+    MoveFactor(usize, usize),
     ReferenceLevel(String, usize),
     MoveLevel(String, usize, usize),
     RemoveLevel(String, usize),
@@ -828,6 +831,17 @@ pub fn apply(card: &mut QuickCard, table: Option<&str>, edit: Edit) {
                 known.from = QuickFrom::Told;
             }
         }
+        Edit::MoveFactor(from, to) => {
+            if let Some(known) = card.factors.as_mut().filter(|k| k.usable().is_some())
+                && from < known.value.len()
+                && to < known.value.len()
+                && from != to
+            {
+                let factor = known.value.remove(from);
+                known.value.insert(to, factor);
+                known.from = QuickFrom::Told;
+            }
+        }
         Edit::RemoveFactor(name) => {
             if let Some(known) = card.factors.as_mut().filter(|k| k.usable().is_some())
                 && let Some(ix) = known.value.iter().position(|f| f.name == name)
@@ -1363,6 +1377,34 @@ mod tests {
                 ("S2".into(), "treated".into())
             ]
         );
+    }
+
+    /// Q1362: a factor's column moved, the others in their order; the
+    /// order is the card's, kept as it is saved and read again.
+    #[test]
+    fn a_moved_factor_keeps_the_others_order() {
+        let mut card = QuickCard::default();
+        for name in ["group", "treatment", "batch"] {
+            apply(
+                &mut card,
+                None,
+                Edit::Group(name.into(), "S1".into(), Some("a".into())),
+            );
+        }
+        let names = |card: &QuickCard| -> Vec<String> {
+            factors(card).iter().map(|f| f.name.clone()).collect()
+        };
+        apply(&mut card, None, Edit::MoveFactor(1, 0));
+        assert_eq!(names(&card), ["treatment", "group", "batch"]);
+        apply(&mut card, None, Edit::MoveFactor(0, 2));
+        assert_eq!(names(&card), ["group", "batch", "treatment"]);
+        // Out of range, or nowhere: nothing moves.
+        apply(&mut card, None, Edit::MoveFactor(0, 3));
+        apply(&mut card, None, Edit::MoveFactor(1, 1));
+        assert_eq!(names(&card), ["group", "batch", "treatment"]);
+        let saved = serde_json::to_string(&card).unwrap();
+        let read: QuickCard = serde_json::from_str(&saved).unwrap();
+        assert_eq!(names(&read), ["group", "batch", "treatment"]);
     }
 
     /// Q1361: a level renamed takes its samples with it; the reference,
