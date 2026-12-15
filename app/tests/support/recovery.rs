@@ -62,6 +62,13 @@ pub fn serve(exe: &Path, home: &Path, state: &Path, python: Option<&Path>) -> Ch
         .env("MPLCONFIGDIR", home.join("matplotlib"))
         .env("NUMBA_CACHE_DIR", home.join("numba"))
         .envs(crate::common::daemon_env(home.parent().unwrap(), false));
+    // The R library the test run names (one made for the tests, read
+    // only), so the kernels see what the probes saw; none, R's own.
+    for key in ["R_LIBS_USER", "R_LIBS_SITE"] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
     if let Some(python) = python {
         command.envs([crate::common::pin_env(python)]);
     }

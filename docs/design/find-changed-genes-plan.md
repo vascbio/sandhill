@@ -543,8 +543,12 @@ checked in the test app instead; there, with that R, the page says
 after the tables "Volcano was not drawn. Update PubOmixR to 0.3.6 or later
 in Getting Ready… MA plot was not drawn. Update PubOmixR to 0.3.7…", and
 the test stops on that line (`guide-error`) rather than wait out its time.
-`app/tests/figure_options.rs` fails at its Options… preview on b843ea62
-and on f16b4db1 alike, likely the same old PubOmixR (not proven).
+`app/tests/figure_options.rs` failed at its Options… preview on b843ea62
+and f16b4db1 alike for the same reason: with a library made for the tests
+(PubOmixR 0.3.7, DESeq2, IRkernel; `R_LIBS_USER` and `R_LIBS_SITE` point
+at it, read only, and `tests/support/recovery.rs` passes them on to the
+test daemon) it passes, and so does the finished part of
+`find_changed_genes.rs`.
 Pictures before and after, light and
 dark, on GSE52778: `docs/design/ui/find-changed-genes/built.html`.
 

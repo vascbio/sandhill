@@ -107,8 +107,7 @@
   <ul>
     <li><b>单元测试</b>：设计的名字和顺序（三个水平的因子、单因子、剂量趋势也有）、比较和阈值那两行、底栏在 R 报错和向导自己的提示时各说什么。<code>app/</code> 的 <code>quick::</code> 一共 593 个，全过。</li>
     <li><b>新的两个界面测试</b>（编造的计数，样本名用 GSE52778 的）：<code>find_changed_genes.rs</code> 查跑之前的选项和右栏、那句话、阈值的 Change…、一个勾加 Swap、cell_line 时的设计名、批次菜单、自己写公式、正在跑那一行；<code>find_changed_genes_reasons.rs</code> 查原因只说一遍、底栏、选能用的那个设计。都过了。</li>
-    <li><b>没测到的</b>：界面测试里“跑完后”的部分跳过了，因为这台电脑的 R 里 PubOmixR 是 0.3.5，而现在固定的是 0.3.7，画火山图和 MA 图要它（测试不能装东西）。跑完后的样子上面第 5 对图是真的 app 拍的。</li>
-    <li>Guide-calm 和 AI 向导的界面测试也都过了。<code>figure_options.rs</code> 那个界面测试没过：在改之前的 main（b843ea62）和 f16b4db1 上都一样，卡在同一行，Options… 的预览一直在 “Drawing…”。很可能也是 PubOmixR 太旧，但没有证实。</li><li><b>你的电脑上</b>：测试 app 用的就是你 Homebrew 的 R 库，里面 PubOmixR 是 0.3.5。现在 Find changed genes 跑完表以后会说 “Volcano was not drawn. Update PubOmixR to 0.3.6 or later in Getting Ready… MA plot was not drawn. Update PubOmixR to 0.3.7…”，要在 Getting Ready 里更新 PubOmixR 才画得出火山图和 MA 图。这和这次改动无关（是 main 把固定版本升到 0.3.7 引起的）。</li>
+    <li><b>跑完后那一段</b>：这台电脑的 R 里 PubOmixR 是 0.3.5，画火山图和 MA 图要 0.3.7。用一个专门给测试建的临时 R 库（里面有 PubOmixR 0.3.7、DESeq2、IRkernel 等，只读用，不往里装东西）重跑以后，跑完后那一段也过了。</li><li><code>figure_options.rs</code>：原来卡在 Options… 的预览 “Drawing…”，用同一个临时库就过了（8 秒），所以原因就是 PubOmixR 太旧。Guide-calm 和 AI 向导的界面测试也都过了。</li><li><b>你的电脑上</b>：测试 app 用的就是你 Homebrew 的 R 库，里面 PubOmixR 是 0.3.5。现在 Find changed genes 跑完表以后会说 “Volcano was not drawn. Update PubOmixR to 0.3.6 or later in Getting Ready… MA plot was not drawn. Update PubOmixR to 0.3.7…”，要在 Getting Ready 里更新 PubOmixR 才画得出火山图和 MA 图。这和这次改动无关（是 main 把固定版本升到 0.3.7 引起的）。</li>
     <li>fmt、clippy（-D warnings）在根目录和 <code>app/</code> 都干净。没有跑全部测试。</li>
   </ul>
 </gx-page>
