@@ -352,7 +352,7 @@ pub struct FigureWords {
 impl FigureWords {
     /// `options` with the words typed: a name left empty keeps the
     /// group's own.
-    pub fn into_options(
+    pub fn with_words(
         &self,
         mut options: sandhill_proto::GroupFigureOptions,
     ) -> sandhill_proto::GroupFigureOptions {
@@ -397,7 +397,7 @@ impl ImageOptions {
     pub fn status(&self) -> &'static str {
         if self.drawing {
             "Drawing…"
-        } else if self.words.into_options(self.draft.clone()) != self.drawn {
+        } else if self.words.with_words(self.draft.clone()) != self.drawn {
             crate::quick::view::options_dialog::CHANGED
         } else {
             ""

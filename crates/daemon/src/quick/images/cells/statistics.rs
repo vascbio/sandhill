@@ -553,7 +553,7 @@ fn request(
 ) -> Result<Request> {
     let has_cells = ready(analysis, POSITIVE);
     let positive = &analysis.steps[POSITIVE];
-    let area = areas::ready(&analysis).then_some(&analysis.steps[areas::STEP].facts);
+    let area = areas::ready(analysis).then_some(&analysis.steps[areas::STEP].facts);
     let area_path = |key: &str| {
         area.and_then(|row| row[key].as_str())
             .map(|path| checked_path(project, path))

@@ -1026,7 +1026,7 @@ impl Workbench {
             .image_options
             .set(Some(super::cells::ImageOptions {
                 opened,
-                drawn: untracked(|| words.into_options(now.clone())),
+                drawn: untracked(|| words.with_words(now.clone())),
                 draft: now,
                 words,
                 label,
@@ -1053,12 +1053,8 @@ impl Workbench {
     /// The options chosen, the words typed in.
     fn images_figure_chosen(&self) -> Option<(sandhill_proto::GroupFigureOptions, u64)> {
         self.guide.image_options.with_untracked(|o| {
-            o.as_ref().map(|o| {
-                (
-                    untracked(|| o.words.into_options(o.draft.clone())),
-                    o.opened,
-                )
-            })
+            o.as_ref()
+                .map(|o| (untracked(|| o.words.with_words(o.draft.clone())), o.opened))
         })
     }
 

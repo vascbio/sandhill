@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Western blot、图像向导和统计图的 Options… 也改成对话框</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 420px; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  li code, td code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">图的 Options… · Q1378 · 2026-12-15</span>
+    <h1>Western blot、图像向导和统计图的 Options… 也改成对话框</h1>
+    <p class="gx-lede">按 Q1378 选的 A 做好了：凡是有自己 Options… 的图，现在都打开和向导图一样的对话框。对话框盖在窗口上，左边是图，右边是选项；改了不画，按 Preview 才画，按 Keep 才保存，Cancel 什么都不留，Esc 等于 Cancel，后面的页面不动。下面是 Explore a Table 里统计图（Statistics and graphs）的前后对比，用的是 GSE52778 的真实数据。浅色、深色随右上角的开关切换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">4 处 Options… 用同一个对话框</span>
+      <span class="gx-chip">人的数据（GSE52778）</span>
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>改了哪些，没改哪些</h2>
+  <ul>
+    <li><b>Western blot 的 blot 图</b>（Compare groups 里 “The blot for a figure” 的 Options…）：改了。以前是插在步骤里、图上面的一张卡片，按 Cut Again 才重新裁图。现在是对话框，左边是图，右边是膜、条带、泳道和加高的裁剪。Preview 用新的后台调用 <code>PreviewBlotFigure</code> 只把图画到预览文件夹，记录、版本号、图和未裁剪的原图都不动；Keep 就是原来的 Cut Again。</li>
+    <li><b>图像向导 Compare groups 的 SuperPlots</b>：改了。以前也是插在步骤里的一张卡片，按 Draw Again 才画。现在点哪张 SuperPlot 的 Options…，对话框左边就是那一张，右边的选项对每张 SuperPlot 都有效；组名（只有一张时还有标题和坐标轴名）就在对话框里打。Preview 用新的后台调用 <code>PreviewImageSuperPlots</code>，在预览文件夹里把比较重新算一遍、画出来，不发布、不改记录（数字和原来一样）；Keep 就是原来的 Draw Again。</li>
+    <li><b>Explore a Table 的统计图</b>（Statistics and graphs 的 Graph options）：改了。以前和向导图原来一样：选项占掉结果的位置，每改一下停半秒就重画。现在是对话框，改了不画；Preview 安静地重画一次；Keep 保存并重新算；Cancel 只有在 Preview 过以后才把图按原来的样子再画一遍。表格本身“改了数字半秒后自动重算”（Q1071）没有动。</li>
+    <li><b>RT-qPCR</b>：没改，因为它的图没有自己的 Options…（只有选参照基因等的 Change…）。11 月定的 “bars as an option in Options…（Q1031）” 一直没有做出来；RT-qPCR 和 Western blot 的 Compare groups 的数字可以用 Explore This Table 带到 Explore a Table，在那里用上面的对话框。</li>
+    <li><b>向导图</b>（火山图等，上一次做的）：对话框换成了这四处共用的同一个框架。另外修了一个隐患：以前 Preview 画完回来时，整个对话框会重建一次，如果这时正在别的输入框里打字，焦点会丢。现在状态、图、选项、按钮各自更新，画完回来不会重建输入框。</li>
+    <li><b>页面不跳</b>：三处对话框的内容都放在自己的状态里，不在页面的状态里，所以在对话框里改东西不会让后面的页面重画。</li>
+    <li><b>规则</b>：<code>docs/decisions/window.md</code> 里接在向导图那条后面，写了 12 月 15 日、Q1378 和 “A 也改成对话框”。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>用的是测试用的 Sandhill，有自己的临时 HOME 和后台程序，R 4.6.2 用那个临时 R 库（只读）。没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录，没装东西。屏幕锁着，图是 app 自己画出来的窗口，1,512 × 945。</li>
+    <li>数据是人的：GEO 的 GSE52778。表格是 FKBP5（地塞米松会让它升高）在 4 个细胞系里的每百万计数（CPM），未处理和地塞米松各一列、每个细胞系一行，从同一份计数表算出来。Sandhill 选的是配对 t 检验：地塞米松比未处理高 202（95% 区间 134 到 271，p = 0.003）。</li>
+    <li>“改之前”是 main 的 dda01a65，“改之后”是这个分支。每一组都重新开 app、新建一张表。</li>
+    <li><b>Western blot 和图像向导没有拍。</b>它们的图要靠 Getting Ready 装的看图工具（sandhill-imaging）来读和画，这台电脑的测试环境里没有，按规定也不能装。它们靠下面的测试检查。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 统计图的结果</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="other-dialogs/before-1-result-dark.jpg" alt="改之前：结果"><img class="lt" src="other-dialogs/before-1-result-light.jpg" alt="改之前：结果"><figcaption>改之前：表、图、比较的结果，图下面有 Options…。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="other-dialogs/after-1-result-dark.jpg" alt="改之后：结果"><img class="lt" src="other-dialogs/after-1-result-light.jpg" alt="改之后：结果"><figcaption>改之后：一样。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. 点 Options…</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="other-dialogs/before-2-open-dark.jpg" alt="改之前：选项占掉结果"><img class="lt" src="other-dialogs/before-2-open-light.jpg" alt="改之前：选项占掉结果"><figcaption>改之前：选项占掉了结果的位置，底栏写着 “Drawn again as you change an option”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="other-dialogs/after-2-open-dark.jpg" alt="改之后：对话框"><img class="lt" src="other-dialogs/after-2-open-light.jpg" alt="改之后：对话框"><figcaption>改之后：对话框盖在窗口上，结果和表还在后面原处。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. 改之后：选 Bars，坐标轴名打 “FKBP5 (counts per million)”</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="other-dialogs/after-3-typed-dark.jpg" alt="改了还没画"><img class="lt" src="other-dialogs/after-3-typed-light.jpg" alt="改了还没画"><figcaption>图不动，右上角写 “Changed: Preview draws it, Keep saves it.”。以前这时已经开始重画了。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="other-dialogs/after-4-preview-dark.jpg" alt="Preview 以后"><img class="lt" src="other-dialogs/after-4-preview-light.jpg" alt="Preview 以后"><figcaption>按 Preview：画出条形图和新的坐标轴名，还没保存。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>4. 改之后：按 Keep</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="other-dialogs/after-5-kept-dark.jpg" alt="Keep 以后"><img class="lt" src="other-dialogs/after-5-kept-light.jpg" alt="Keep 以后"><figcaption>对话框关掉，结果里的图换成新的，页面在原处。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>测试</h2>
+  <ul>
+    <li><b>Western blot</b>（单元测试里的界面测试，用编的 Western blot 记录）：页面往下滚，打开 blot 图的 Options…，取消一条泳道：不画，右上角写 “Changed”，页面位置不变；Cancel 和 Esc 都关掉对话框，页面位置不变。</li>
+    <li><b>图像向导</b>：打开 SuperPlots 的对话框，点 SD：不画；在组名和标题里打字，中间停 0.7 秒：每个键都打进去，还是原来那个输入框；页面的状态一次都没被改过；Cancel 关掉。</li>
+    <li><b>统计图</b>：选 Bars、在坐标轴名里打字（中间停 0.7 秒）：不画、焦点不丢；Preview 只画一次，Keep 保存打的字；Cancel 在没 Preview 时什么都不画，Preview 过才把原来的图画回来；页面往下滚以后，打开对话框、改、Keep、再让 Explore 把页面重做一遍，页面还在原处。</li>
+    <li><b>后台</b>：<code>PreviewBlotFigure</code> 和 <code>PreviewImageSuperPlots</code> 各加进了已有的测试，检查预览图在预览文件夹里，记录和原来的图都没变。这两个测试要看图工具或专门的测试 Rscript，在这台电脑上会跳过。</li>
+    <li><b>原来的界面测试</b>：向导图的两个 Options 测试、Find changed genes、guide_calm、guided、Explore 的 capsule，都用临时 R 库和新建的后台程序跑过了；<code>quick::</code> 的单元测试 597 个全过。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

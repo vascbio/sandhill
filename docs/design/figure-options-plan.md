@@ -14,7 +14,10 @@ Changed on 2026-12-15 after Juanjose's words (typing lost the keyboard,
 and Keep brought the page to its top): Options… is a dialog over the
 window, a change draws nothing until Preview or Keep, and the page stays
 where it was scrolled; the rule is in `docs/decisions/window.md`, the
-pictures in `ui/figure-options/dialog.html`. Where this plan says "a panel
+pictures in `ui/figure-options/dialog.html`. The same day (Q1378) the
+other figures with Options… of their own (Western blot's blot for a
+figure, the image Guide's SuperPlots, Statistics and graphs) opened the
+same dialog: `ui/figure-options/other-dialogs.html`. Where this plan says "a panel
 that takes the place of the step's figures" or "drawn again as they
 change", that is history.
 
