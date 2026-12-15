@@ -256,6 +256,7 @@ fn settings(reduced: Option<&str>) -> QuickDeSettings {
         batch: QuickDeBatch::None,
         shrink: false,
         quality_weights: false,
+        low_expression: None,
         gene: "gene_id".into(),
         label: Some("gene_name".into()),
         samples,

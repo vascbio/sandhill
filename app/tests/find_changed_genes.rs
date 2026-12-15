@@ -18,13 +18,15 @@
 
 #![cfg(target_os = "macos")]
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
+
+use sandhill_proto::{GuidedStepId, QuickLowExpression, QuickRequest};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
 
-use support::airway::{Airway, airway, changed_rail, r_has_deseq2, r_has_pinned_pubomixr};
+use support::airway::{Airway, airway, changed_rail, r_has_deseq2, r_has_pinned_pubomixr, record};
 use support::recovery;
 
 #[test]
@@ -157,6 +159,13 @@ fn the_choices_show_before_a_run_and_wait_while_it_runs() {
     app.press("text:Ready-made design").unwrap();
     app.wait_for_within("id:de-designs", wait).unwrap();
 
+    assert!(!shows(&app, "id:de-filter-count"));
+    app.press("id:de-low-expression").unwrap();
+    app.wait_for_within("id:de-filter-count", wait).unwrap();
+    app.wait_for_within("id:de-filter-samples", wait).unwrap();
+    app.wait_for_within("id:guide-step-notes >> text:Which genes are tested?", wait)
+        .unwrap();
+
     if !r_has_deseq2(&home) {
         eprintln!("skipping the run: R has no DESeq2 or apeglm");
         drop(app);
@@ -204,12 +213,43 @@ fn the_choices_show_before_a_run_and_wait_while_it_runs() {
         app.screen().texts()
     );
     assert!(!shows(&app, "id:de-designs"));
+    app.wait_for_within("id:guide-step-notes >> id:de-filter-summary", wait)
+        .unwrap();
+    let saved = record(Path::new(&project));
+    let changed = saved
+        .steps
+        .iter()
+        .find(|s| s.id == GuidedStepId::Changed)
+        .unwrap();
+    let filter = changed.requests.iter().find_map(|request| match request {
+        QuickRequest::Differential { settings, .. } => settings.low_expression,
+        _ => None,
+    });
+    assert_eq!(
+        filter,
+        Some(QuickLowExpression {
+            min_count: 10,
+            min_samples: 4
+        })
+    );
+    let facts = &changed.facts["expression_filter"];
+    let kept = facts["kept"].as_u64().unwrap();
+    assert!(kept < 300);
+    assert_eq!(facts["removed"], 300 - kept);
+    assert!(
+        changed
+            .methods
+            .as_deref()
+            .unwrap()
+            .contains("at least 10 in at least 4 included samples")
+    );
     app.press("id:guided-change").unwrap();
     app.wait_for_within("id:de-designs", wait).unwrap();
     app.wait_for_within("id:guide-step-notes >> text:The design", wait)
         .unwrap();
     app.wait_for_within("id:guided-change >> text:Hide Choices", wait)
         .unwrap();
+    app.wait_for_within("id:de-filter-count", wait).unwrap();
     // After a run the comparisons are said on the result's line only.
     assert!(!shows(&app, "id:de-comparisons"));
     app.press("id:guided-change").unwrap();

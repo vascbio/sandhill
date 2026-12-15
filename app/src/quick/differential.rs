@@ -134,6 +134,7 @@ pub struct DeForm {
     pub batch_factor: Option<String>,
     pub shrink: bool,
     pub quality_weights: bool,
+    pub custom_low_expression: bool,
     /// A guided analysis with three or more groups starts with each group
     /// against the reference, so no group is left out (Juanjose, 2026-11-21).
     pub each_by_default: bool,
@@ -165,6 +166,7 @@ impl Default for DeForm {
             batch_factor: None,
             shrink: true,
             quality_weights: false,
+            custom_low_expression: false,
             each_by_default: false,
             normalise: None,
             by_order: false,
@@ -1030,6 +1032,7 @@ impl DeForm {
                 batch,
                 shrink: self.shrink && self.method == QuickDeMethod::Deseq2,
                 quality_weights: self.quality_weights && self.method == QuickDeMethod::Limma,
+                low_expression: None,
                 gene,
                 label: usable(&table.labels),
                 samples,

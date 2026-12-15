@@ -529,6 +529,7 @@ mod tests {
             batch,
             shrink: false,
             quality_weights: false,
+            low_expression: None,
             gene: "gene".into(),
             label: None,
             samples: Vec::new(),

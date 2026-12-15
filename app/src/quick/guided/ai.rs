@@ -152,6 +152,7 @@ pub fn restore(form: &mut DeForm, ran: &QuickDeSettings) {
     }
     form.batch = BatchChoice::of(&ran.batch);
     form.batch_factor = ran.batch.factor().map(str::to_string);
+    form.custom_low_expression = ran.low_expression.is_some();
 }
 
 /// The settings Find changed genes last ran with.

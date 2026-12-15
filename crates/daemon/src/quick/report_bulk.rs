@@ -3575,6 +3575,50 @@ cat("PASSED\n")
     }
 
     #[test]
+    fn the_saved_low_expression_filter_reaches_the_report_slides_and_script() {
+        let mut analysis = rna_with_read_quality();
+        let changed = analysis
+            .steps
+            .iter_mut()
+            .find(|s| s.id == GuidedStepId::Changed)
+            .unwrap();
+        let settings = changed
+            .requests
+            .iter_mut()
+            .find_map(|request| match request {
+                QuickRequest::Differential { settings, .. } => Some(settings),
+                _ => None,
+            })
+            .unwrap();
+        assert!(
+            settings.low_expression.is_none(),
+            "older runs keep their defaults"
+        );
+        settings.low_expression = Some(sandhill_proto::QuickLowExpression {
+            min_count: 10,
+            min_samples: 4,
+        });
+        let filter = "Before fitting, genes were kept if their raw count was at least 10 in at least 4 included samples.";
+        changed.methods = Some(filter.into());
+        let deck = deck(
+            &analysis,
+            &Extras {
+                compared: None,
+                compared_figure: None,
+                exists: &|_| true,
+            },
+        );
+        let report = guided::report_text_in(&analysis, "2026-12-15", None, None, &|_| true);
+        assert!(report.contains(filter));
+        let files: HashMap<String, String> = scripts(&analysis, &deck).into_iter().collect();
+        assert!(
+            files["scripts/00-whole-analysis.R"]
+                .contains("\"low_expression\":{\"min_count\":10,\"min_samples\":4}")
+        );
+        assert!(methods_text(&deck).contains(filter));
+    }
+
+    #[test]
     fn every_read_quality_figure_and_the_countings_have_a_script() {
         let analysis = rna_with_read_quality();
         let compared = GuidedFigure {

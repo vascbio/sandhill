@@ -70,6 +70,7 @@ fn ran_with() -> QuickDeSettings {
         batch: QuickDeBatch::None,
         shrink: false,
         quality_weights: false,
+        low_expression: None,
         gene: "gene".into(),
         label: None,
         samples: SAMPLES.iter().map(|s| (*s).to_string()).collect(),

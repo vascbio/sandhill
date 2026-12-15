@@ -753,22 +753,32 @@ sandhill_quick <- local({
     both[, sort(q$pivot[seq_len(q$rank)]), drop = FALSE]
   }
 
-  de_dge <- function(x, m, libraries = NULL) {
-    if (!is.null(libraries)) {
-      # The whole libraries, not the counts in the table (ATAC-seq's usable
-      # fragments, DiffBind's DBA_NORM_LIB with DBA_LIBSIZE_FULL).
-      y <- edgeR::DGEList(x, lib.size = unname(libraries))
-      keep <- edgeR::filterByExpr(y, design = m)
-      if (!any(keep)) fail("No regions have enough counts to test.")
-      return(y[keep, , keep.lib.sizes = TRUE])
+  de_low_expression <- function(x, rule) {
+    whole <- function(n) is.numeric(n) && length(n) == 1L && is.finite(n) && n > 0 && n == trunc(n)
+    if (!whole(rule$min_samples) || rule$min_samples > ncol(x) || !whole(rule$min_count)) {
+      fail("Enter a positive whole count and a number of samples between 1 and the number included.")
     }
-    y <- edgeR::DGEList(x)
-    keep <- edgeR::filterByExpr(y, design = m)
-    if (!any(keep)) fail("No genes have enough counts to test.")
-    edgeR::normLibSizes(y[keep, , keep.lib.sizes = FALSE])
+    keep <- rowSums(x >= rule$min_count) >= rule$min_samples
+    if (!any(keep)) fail("No genes pass the low-expression filter. Lower the count or sample threshold.")
+    if (any(colSums(x[keep, , drop = FALSE]) == 0)) {
+      fail("The low-expression filter leaves a sample with zero counts. Lower the count or sample threshold.")
+    }
+    keep
   }
 
-  de_latent <- function(x, m, mode) {
+  de_dge <- function(x, m, libraries = NULL, prefiltered = FALSE) {
+    # Given library sizes are the whole libraries, as for DiffBind.
+    y <- edgeR::DGEList(x, lib.size = if (is.null(libraries)) NULL else unname(libraries))
+    if (!prefiltered) {
+      keep <- edgeR::filterByExpr(y, design = m)
+      if (!any(keep)) fail(if (is.null(libraries)) "No genes have enough counts to test." else
+                           "No regions have enough counts to test.")
+      y <- y[keep, , keep.lib.sizes = !is.null(libraries)]
+    }
+    if (is.null(libraries)) edgeR::normLibSizes(y) else y
+  }
+
+  de_latent <- function(x, m, mode, prefiltered = FALSE) {
     mod <- de_with_intercept(m)
     if (nrow(mod) - ncol(mod) < 2L) fail("There are not enough samples to estimate hidden batch factors.")
     positive <- rowSums(x) > 0
@@ -779,7 +789,7 @@ sandhill_quick <- local({
       w <- sva::svaseq(x[positive, , drop = FALSE], mod, mod0 = matrix(1, nrow(mod), 1L), n.sv = n)$sv
     } else {
       if (ncol(mod) <= 1L) fail("RUVg needs a biological term to find empirical control genes.")
-      y <- de_dge(x, mod)
+      y <- de_dge(x, mod, prefiltered = prefiltered)
       v <- limma::voom(y, mod, plot = FALSE)
       fit <- limma::eBayes(limma::lmFit(v, mod))
       first <- limma::topTable(fit, coef = seq.int(2L, ncol(mod)), number = Inf, sort.by = "none")
@@ -855,10 +865,10 @@ sandhill_quick <- local({
       }
       vst <- DESeq2::varianceStabilizingTransformation(fit, blind = FALSE)
       return(list(results = results, norm = SummarizedExperiment::assay(vst), size_factors = sf,
-                  libraries = !is.null(libraries), shrunk = shrunk))
+                  libraries = !is.null(libraries), shrunk = shrunk, genes_kept = nrow(x)))
     }
 
-    y <- de_dge(x, m, libraries)
+    y <- de_dge(x, m, libraries, prefiltered = !is.null(s[["low_expression"]]))
     if (omnibus) {
       # Same full model in a basis whose last terms are the part absent from
       # the reduced model. Transform the displayed contrast to that basis.
@@ -903,7 +913,7 @@ sandhill_quick <- local({
       })
       norm <- log2(sweep(x + 0.5, 2L, effective + 1, "/") * 1e6)
     }
-    list(results = results, norm = norm, libraries = !is.null(libraries))
+    list(results = results, norm = norm, libraries = !is.null(libraries), genes_kept = nrow(y))
   }
 
   de_packages <- function(s) {
@@ -938,6 +948,14 @@ sandhill_quick <- local({
     if (any(gene_cols %in% samples)) fail("The gene columns cannot be sample columns.")
     for (name in gene_cols) column(tab, name, "gene identifiers")
     x <- de_counts(tab, samples)
+    genes_input <- nrow(x)
+    low_expression <- s[["low_expression"]]
+    if (!is.null(low_expression)) {
+      # Decide which genes to keep from the included samples' raw counts.
+      keep <- de_low_expression(x, low_expression)
+      x <- x[keep, , drop = FALSE]
+      tab <- tab[keep, , drop = FALSE]
+    }
     model <- de_model(samples, s$design, s$batch, s$reduced)
     mode <- s$batch$mode
     omnibus <- !is.null(model$r)
@@ -950,7 +968,7 @@ sandhill_quick <- local({
     hidden <- ""
     reference <- ""
     if (mode %in% c("sva", "ruv")) {
-      w <- de_latent(x, model$m, mode)
+      w <- de_latent(x, model$m, mode, prefiltered = !is.null(low_expression))
       model$m <- cbind(model$m, w)
       if (de_rank(model$m) != ncol(model$m)) fail("The estimated hidden factors cannot be told apart from the design.")
       if (omnibus) model$r <- cbind(model$r, w)
@@ -996,9 +1014,24 @@ sandhill_quick <- local({
     formula <- paste0(de_formula_text(model$full), hidden)
     reduced <- if (omnibus) paste0(" against ", de_formula_text(model$reduced), hidden) else ""
     method <- switch(s$method, deseq2 = "DESeq2", edger = "edgeR", limma = "limma-voom")
+    filter_method <- if (!is.null(low_expression)) {
+      paste0("Before fitting, genes were kept if their raw count was at least ",
+             low_expression$min_count, " in at least ", low_expression$min_samples, " included samples.")
+    } else if (s$method == "deseq2") {
+      "DESeq2 used no low-expression filter before fitting."
+    } else {
+      "Low-expression features were filtered before fitting with edgeR’s filterByExpr using the design."
+    }
+    genes_removed <- genes_input - fitted$genes_kept
+    features <- if (!is.null(s$library_sizes) || identical(s$normalise, "regions")) region_words(s$chip)$regions else "genes"
+    filter_counts <- paste0("The fit included ", fitted$genes_kept, " ", features,
+                            " after removing ", genes_removed, " before fitting.")
+    filter_independent <- if (s$method == "deseq2") {
+      "DESeq2 used its default independent filtering on mean normalized counts when adjusting p-values."
+    }
     details <- c(if (!is.null(s$design$numeric)) paste(s$design$numeric, "was treated as a number."),
                  if (!is.null(model$combined)) paste0(model$combined$name, " combined ", model$combined$first, " and ", model$combined$second, "."),
-                 shrink_method, shrink_note,
+                 filter_method, filter_counts, filter_independent, shrink_method, shrink_note,
                  if (identical(fitted$size_factors, "poscounts")) "DESeq2 estimated size factors from positive counts.",
                  if (isTRUE(fitted$libraries) && identical(s$normalise, "spike"))
                    "Counts were normalised by each sample's E. coli spike-in read pairs, as DiffBind does with a spike-in.",
@@ -1034,8 +1067,11 @@ sandhill_quick <- local({
       save(out$name, stats, sum(changed, na.rm = TRUE))
     }, s$outputs, fitted$results)
     results <- c(results, list(save(s$normalized, fitted$norm)))
+    tested <- vapply(fitted$results, function(result) sum(is.finite(result$pvalue)), integer(1))
     list(tables = I(results), facts = list(formula = paste0(formula, reduced), test = test,
-                                         methods = methods, shrink_note = shrink_note))
+                                         methods = methods, shrink_note = shrink_note,
+                                         expression_filter = list(kept = fitted$genes_kept, removed = genes_removed,
+                                                                  tested = I(tested))))
   }
 
 

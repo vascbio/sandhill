@@ -1221,6 +1221,14 @@ pub struct QuickDeOutput {
     pub contrast: QuickDeContrast,
 }
 
+/// Before the model is fitted, keep genes at or above this raw count in
+/// at least this many included samples.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuickLowExpression {
+    pub min_count: u32,
+    pub min_samples: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QuickDeSettings {
     pub method: QuickDeMethod,
@@ -1242,6 +1250,8 @@ pub struct QuickDeSettings {
     pub shrink: bool,
     #[serde(default)]
     pub quality_weights: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub low_expression: Option<QuickLowExpression>,
     pub gene: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,

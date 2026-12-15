@@ -2451,8 +2451,43 @@ fn changed_body(s: &Shown, step: &GuidedStep, mut body: View, busy: bool) -> (Vi
     }
     if ran {
         body = body.child(changed_results(s, step, busy));
+        if s.analysis.kind == sandhill_proto::GuidedKind::BulkRnaseq
+            && let Some(summary) = expression_filter_summary(&step.facts["expression_filter"])
+        {
+            let last_filter = super::ai::ran_with(&s.analysis).and_then(|ran| ran.low_expression);
+            let changed = open
+                && matches!(&request,
+                    Some(QuickRequest::Differential { settings, .. }) if settings.low_expression != last_filter
+                );
+            help = Some(
+                view()
+                    .gap(px(look::GAP_8))
+                    .children(help)
+                    .child(prose(summary).test_id("de-filter-summary"))
+                    .children(changed.then(|| prose("Run again to apply the new filter. The results shown are from the last run."))),
+            );
+        }
     }
     (body, help)
+}
+
+fn expression_filter_summary(facts: &serde_json::Value) -> Option<String> {
+    let kept = facts["kept"].as_u64()?;
+    let removed = facts["removed"].as_u64()?;
+    let mut tested = facts["tested"]
+        .as_array()?
+        .iter()
+        .filter_map(|n| n.as_u64());
+    let first = tested.next()?;
+    let (fewest, most) = tested.fold((first, first), |(lo, hi), n| (lo.min(n), hi.max(n)));
+    let tested = if fewest == most {
+        fewest.to_string()
+    } else {
+        format!("{fewest} to {most}")
+    };
+    Some(format!(
+        "Last run: {kept} genes went into the fit and {removed} were removed before fitting. {tested} genes had a p-value per comparison."
+    ))
 }
 
 /// Whether a step's error came from R (the daemon passes R's errors on as
@@ -2465,7 +2500,12 @@ fn from_r(error: &str) -> bool {
 /// R's own message is under a fold, and the footer says only that it
 /// stopped.
 fn changed_stopped(error: &str) -> String {
-    if error.contains("dispersion estimates are within 2 orders of magnitude") {
+    if error.contains("No genes pass the low-expression filter") {
+        "No genes pass the low-expression filter. Lower the minimum count or number of samples."
+            .into()
+    } else if error.contains("The low-expression filter leaves a sample with zero counts") {
+        "One or more samples have no reads left after filtering. Lower the minimum count or number of samples.".into()
+    } else if error.contains("dispersion estimates are within 2 orders of magnitude") {
         "Find changed genes stopped: DESeq2 could not fit the counts. The samples in each group may be too alike, such as the same counts twice.".into()
     } else {
         "Find changed genes stopped: R reported an error.".into()
@@ -3565,6 +3605,9 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     let design_problem = (!single_cell && id == GuidedStepId::Changed)
         .then(|| counts_table(q).and_then(|table| s.wb.guided_design_problem(table)))
         .flatten();
+    let filter_problem = (!single_cell && id == GuidedStepId::Changed)
+        .then(|| counts_table(q).and_then(|table| s.wb.guided_filter_problem(table)))
+        .flatten();
     let bulk_problem = if single_cell {
         None
     } else {
@@ -3578,6 +3621,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             } else {
                 "The chosen design can’t run with these samples: choose one that can."
             }),
+            GuidedStepId::Changed if filter_problem.is_some() => filter_problem,
             GuidedStepId::Changed
                 if counts_table(q).is_some_and(|table| {
                     s.wb.guided_changed_request(table, &mut Vec::new())

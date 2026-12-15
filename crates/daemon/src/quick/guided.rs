@@ -4209,6 +4209,7 @@ mod tests {
                 batch: QuickDeBatch::default(),
                 shrink: false,
                 quality_weights: false,
+                low_expression: None,
                 gene: "gene".into(),
                 label: None,
                 samples: vec![],

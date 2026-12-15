@@ -7,9 +7,9 @@
 //! Guide puts in its right column and Explore a Table under the choices.
 
 use nsh_core::prelude::*;
-use sandhill_proto::{Known, QuickCardTable, QuickDeMethod, QuickFactor};
+use sandhill_proto::{GuidedKind, Known, QuickCardTable, QuickDeMethod, QuickFactor};
 
-use super::{GUIDE_FORM_FIELD, field, gp, heading, line, small_button};
+use super::{GUIDE_FORM_FIELD, GUIDE_NUMBER_FIELD, field, gp, heading, line, small_button};
 use crate::icons::icon;
 use crate::look;
 use crate::quick::differential::{self as de, DeForm};
@@ -262,6 +262,59 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
         QuickDeMethod::Edger => {}
     }
     body = body.child(heading("Method")).child(method);
+    if q.analysis
+        .as_ref()
+        .is_some_and(|a| a.kind == GuidedKind::BulkRnaseq)
+        && let Some(inputs) = q.inputs
+    {
+        let change = wb.clone();
+        let custom = form.custom_low_expression;
+        body = body.child(heading("Low-expression filter")).child(
+            widgets::checkbox(custom, "Use a minimum read count", move |yes| {
+                change.update_quick(|q| q.de.custom_low_expression = yes);
+            })
+            .test_id("de-low-expression"),
+        );
+        if custom {
+            let number = |value: Signal<String>, placeholder: &str, id: &str| {
+                let wb = wb.clone();
+                field(value, placeholder)
+                    .w(px(GUIDE_NUMBER_FIELD))
+                    .on_change(move |text: &str| {
+                        value.set(text.to_string());
+                        wb.update_quick(|_| {});
+                    })
+                    .test_id(id)
+            };
+            body = body.child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(look::GAP_4))
+                    .child(line("Keep genes with at least", gp().text))
+                    .child(number(inputs.filter_min_count, "Count", "de-filter-count"))
+                    .child(line("reads in at least", gp().text))
+                    .child(number(
+                        inputs.filter_min_samples,
+                        "Samples",
+                        "de-filter-samples",
+                    ))
+                    .child(line("samples", gp().text)),
+            );
+        }
+        let reason = if custom {
+            "Only genes that meet the count in enough included samples go into the test. Run again after changing either number to fit the model with those genes."
+        } else if form.method == QuickDeMethod::Deseq2 {
+            "DESeq2 keeps all genes before fitting. It uses its usual filter on average expression when adjusting p-values."
+        } else {
+            "The method drops genes with too few reads for this design before fitting."
+        };
+        help = help.child(help_part(
+            "Which genes are tested?",
+            vec![help_line(reason)],
+        ));
+    }
     if q.analysis
         .as_ref()
         .is_some_and(crate::quick::guided::atac_steps::is_atac)

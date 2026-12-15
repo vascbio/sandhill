@@ -186,6 +186,7 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
         annotation_file: None,
         shrink: false,
         quality_weights: false,
+        low_expression: None,
     };
     let analyze = |settings| {
         run(QuickRequest::Differential {

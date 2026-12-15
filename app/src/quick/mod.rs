@@ -141,6 +141,8 @@ pub struct Inputs {
     pub gene: Signal<String>,
     pub padj: Signal<String>,
     pub lfc: Signal<String>,
+    pub filter_min_count: Signal<String>,
+    pub filter_min_samples: Signal<String>,
     /// Find Enriched Pathways' numbers: terms' adjusted p, gene set sizes.
     pub term_padj: Signal<String>,
     pub min_size: Signal<String>,
@@ -180,6 +182,8 @@ impl Inputs {
             gene: field(),
             padj: field(),
             lfc: field(),
+            filter_min_count: signal("10".into()),
+            filter_min_samples: signal("4".into()),
             term_padj: field(),
             min_size: field(),
             max_size: field(),

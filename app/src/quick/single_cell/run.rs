@@ -61,6 +61,12 @@ impl Workbench {
                     // there (`guided::ai`).
                     if let Some(ran) = crate::quick::guided::ai::ran_with(&analysis) {
                         crate::quick::guided::ai::restore(&mut q.de, ran);
+                        if let (Some(inputs), Some(filter)) = (q.inputs, ran.low_expression) {
+                            inputs.filter_min_count.set(filter.min_count.to_string());
+                            inputs
+                                .filter_min_samples
+                                .set(filter.min_samples.to_string());
+                        }
                     }
                     q.analysis = Some(analysis);
                 });

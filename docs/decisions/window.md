@@ -1709,6 +1709,26 @@ differs, this wins.
   for, where it listed every output with a line each.
   The methods are DESeq2, edgeR and limma-voom. Batch handling can use
   fixed terms for batches or donors, SVA, RUVg, ComBat-seq or ComBat-ref.
+  Bulk RNA-seq's Find changed genes offers an optional low-expression
+  filter before fitting (Juanjose, 2026-12-15, Q1377). All three methods
+  keep a gene if its original count is at least X in at least N included
+  samples, before any batch correction. N and X are positive whole
+  numbers and N cannot exceed the number of included samples. When
+  enabled, this takes the place of edgeR's and limma-voom's
+  `filterByExpr`. With the option off, those two methods keep using
+  `filterByExpr` and DESeq2 keeps fitting without a pre-filter. DESeq2
+  keeps its independent filtering with either choice. The
+  [DESeq2 authors' guide](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html#pre-filtering)
+  uses an optional raw-count filter before fitting and
+  [independent filtering](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html#independent-filtering-of-results)
+  on average normalized counts when adjusting p-values to improve power.
+  The right column explains the chosen filter and shows how many genes
+  entered the last fit, how many were removed and how many got a p-value
+  for each comparison. Applying a different filter requires Run Again.
+  The run's tables, volcano, MA and heatmap use the retained genes.
+  Methods, reports, slides and scripts use the recorded run's settings
+  and results. Changes to the adjusted p-value and fold-change cutoffs
+  still reuse the fitted results.
   `removeBatchEffect()` is for PCA and heatmap values only. Each comparison
   adds a results table with its direction and gene symbols carried over.
   Omnibus tests report a fold change for a separately chosen comparison.

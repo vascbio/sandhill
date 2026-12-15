@@ -660,6 +660,7 @@ pub(super) fn check_guide(project: &Path) {
                     batch: QuickDeBatch::None,
                     shrink: false,
                     quality_weights: false,
+                    low_expression: None,
                     gene: "gene_id".into(),
                     label: Some("gene_name".into()),
                     samples,

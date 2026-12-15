@@ -31,9 +31,10 @@ mod samples_page_tests;
 mod state_tests;
 
 use sandhill_proto::{
-    GEO_SYMBOL_COLUMN, GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedLeftOut, GuidedOutcome,
-    GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCardTable, QuickComparison, QuickCutoffs,
-    QuickFactor, QuickPlot, QuickRequest, QuickTableKind, QuickValues,
+    GEO_SYMBOL_COLUMN, GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedKind, GuidedLeftOut,
+    GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCardTable, QuickComparison,
+    QuickCutoffs, QuickFactor, QuickLowExpression, QuickPlot, QuickRequest, QuickTableKind,
+    QuickValues,
 };
 
 use super::pathways::enrich_runs;
@@ -816,6 +817,7 @@ fn changed_request(
         .request(&quick.card, table, formula, reduced, taken)?;
     if let QuickRequest::Differential { settings, .. } = &mut request {
         settings.samples.retain(|sample| !left_out.contains(sample));
+        settings.low_expression = low_expression_filter(quick, settings.samples.len()).ok()?;
         if let Some(analysis) = quick.analysis.as_ref().filter(|a| atac_steps::is_atac(a)) {
             atac_steps::changed_settings(
                 settings,
@@ -826,6 +828,34 @@ fn changed_request(
         }
     }
     Some(request)
+}
+
+/// Validate against the samples in the fit, after the Guide's exclusions.
+fn low_expression_filter(
+    quick: &Quick,
+    included: usize,
+) -> Result<Option<QuickLowExpression>, &'static str> {
+    if !quick.de.custom_low_expression
+        || !quick
+            .analysis
+            .as_ref()
+            .is_some_and(|a| a.kind == GuidedKind::BulkRnaseq)
+    {
+        return Ok(None);
+    }
+    let inputs = quick
+        .inputs
+        .ok_or("Enter a count and a number of samples.")?;
+    let positive = |value: String| value.trim().parse::<u32>().ok().filter(|n| *n > 0);
+    let min_count = positive(inputs.filter_min_count.get_untracked())
+        .ok_or("Enter a minimum count of 1 or more.")?;
+    let min_samples = positive(inputs.filter_min_samples.get_untracked())
+        .filter(|n| *n as usize <= included)
+        .ok_or("Enter at least 1 sample and no more than the number included.")?;
+    Ok(Some(QuickLowExpression {
+        min_count,
+        min_samples,
+    }))
 }
 
 /// What the card says, when the user or Sandhill settled it.
