@@ -38,7 +38,7 @@
     <li><b>页面不再跳回顶部</b>：真正的原因找到了。向导页面外面还有一层，向导的状态只要有一点变化（比如 Keep 把选项存进记录），它就把整页重做一遍。页面里“换了步骤就回到顶部”的那段代码也跟着重做，它不记得刚才是哪一步，以为换了步骤，就把页面滚回顶部。现在外面那一层只在三种情况之间切换时才重做：显示分析、正在读取分析、Explore 的表。所以这个毛病不只出现在 Options 里：以前向导的状态每变一次，页面都会被拉回顶部，现在只有真的换了步骤才回顶部。</li>
     <li><b>和 nsh #6188 的关系</b>：这次的跳动是 Sandhill 自己的原因（上一条），不是 #6188，所以不用等 nsh 发新版。为了不碰上 #6188（一个区域在一轮里跑两次），打开对话框和 Keep 时的几处写入也都放进了同一个 batch。</li>
     <li><b>Keep 以后</b>：保存的图重新读一遍，新图到之前先显示旧图，不会出现一块 “Loading”。</li>
-    <li><b>改到哪些地方</b>：凡是用这个 Options… 的向导和图都改了，也就是 Bulk RNA-seq、Bulk ATAC-seq 和 ChIP-seq / CUT&amp;RUN / CUT&amp;Tag 向导里，Sandhill 用保存的表画的那些图（火山图、MA 图、热图、Quality check 的 PCA 等）。Western blot 的 blot 图、图像向导的 Compare groups、Explore 里测量的图，各有自己的 Options… 面板，是另外的代码，这次没动。</li>
+    <li><b>改到哪些地方</b>：凡是用这个 Options… 的向导和图都改成了对话框，也就是 Bulk RNA-seq、Bulk ATAC-seq 和 ChIP-seq / CUT&amp;RUN / CUT&amp;Tag 向导里，Sandhill 用保存的表画的那些图（火山图、MA 图、热图、Quality check 的 PCA 等）。页面不再跳回顶部这一条，所有向导都有。Western blot 的 blot 图和图像向导的 Compare groups 有自己的 Options…，是另外的代码，面板这次没动：它们本来就不是一改就画，要按自己的 Redraw 或 Draw 才画，不过仍然是插在步骤里、图上面的一张卡片，不是对话框。</li>
     <li><b>规则</b>：<code>docs/decisions/window.md</code> 里写了 12 月 15 日的新规则和你的原话，换掉了原来“改了立即重画、面板换掉步骤的图”那句。<code>figure-options-plan.md</code> 开头加了一行，说明这一处已经改了。</li>
   </ul>
 
@@ -93,7 +93,7 @@
   <ul>
     <li><b>新的界面测试</b> <code>figure_options_dialog.rs</code>（12 个样本，样本名用 GSE52778 的，计数是编的）：把窗口调矮，页面往下滚，打开热图的 Options…，Cancel 后热图的位置不变。再打开，打 “Dexameth”，停 1.2 秒（以前停半秒就重画），再敲 “asone”，再停 1.2 秒：输入框里是 “Dexamethasone”，还是原来那个输入框（没被重建），也没有出现 “Drawing…”。最后 Preview、Keep：对话框关了，位置不变，记录里存了这个标题。</li>
     <li><b>原来的</b> <code>figure_options.rs</code> 改成了对话框的样子（加了 Preview），也过了。</li>
-    <li><b>其他界面测试</b>：Find changed genes 的两个、guide_calm、guided、AI 向导的四个、Explore 的 capsule、notebook、Start Again、图像和 FASTQ 的开始页，一共 13 个，都过了，用的是那个临时 R 库和用 dda01a65 新建的后台程序。</li>
+    <li><b>其他界面测试</b>：Find changed genes 的两个、guide_calm、guided、AI 向导的四个、Explore 的 capsule、notebook、Start Again、图像和 FASTQ 的开始页、单细胞 Python 向导的两个，一共 15 个，都过了，用的是那个临时 R 库和用 dda01a65 新建的后台程序。Python 向导的恢复测试要专门的 omicverse 测试环境，跳过了。</li>
     <li><b>单元测试</b>：<code>app/</code> 的 1,307 个全过。fmt、clippy（-D warnings）在根目录和 <code>app/</code> 都干净。没有跑全部测试。</li>
   </ul>
 </gx-page>
