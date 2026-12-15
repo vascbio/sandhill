@@ -22,11 +22,8 @@ use crate::quick::{Edit, Quick, factors, sheet_columns};
 use crate::welcome::widgets::{self, Kind, Tip as _};
 use crate::workbench::Workbench;
 
-/// The rows the table shows at least, in a short window.
-/// Your samples' rows shown before they scroll (window.md: about 8).
-const GUIDED_SAMPLE_ROWS: usize = 8;
-const MIN_GUIDED_SAMPLE_ROWS: usize = 3;
-/// An explored table's sample list scrolls after this many.
+/// An explored table's sample list scrolls after this many (Your samples'
+/// rows grow with the Guide's page: Juanjose, 2026-12-14).
 const VISIBLE_EXPLORED_SAMPLE_ROWS: usize = 12;
 
 /// A sample, and for single-cell its cells and genes.
@@ -108,6 +105,17 @@ fn cell(width: f32) -> View {
         .pr(px(look::GAP_6))
         .justify_center()
         .overflow_hidden()
+}
+
+/// A factor's cell: `width` at least, and in the Guide an equal share of
+/// the room the table has past its columns, so the table fills its
+/// column and long levels show whole (Juanjose, 2026-12-14).
+fn factor_cell(width: f32, grows: bool) -> View {
+    if grows {
+        cell(width).flex_grow(1.0).flex_shrink(0.0)
+    } else {
+        cell(width)
+    }
 }
 
 fn cell_text(s: impl Into<String>) -> Text {
@@ -218,47 +226,73 @@ fn finish_reason(wb: &Workbench) {
     wb.quick_finish_sample_reason(move |samples, reason| save.guided_set_reason(&samples, &reason));
 }
 
-/// Opens a panel below the table.
+/// Opens a panel below the table. Its changes notify once (`batch`): the
+/// Guide drawn twice in a turn was drawn anew, at the page's top.
 pub fn show_edit(wb: &Workbench, edit: SampleEdit) {
     let save = wb.clone();
-    wb.show_sample_edit(edit, move |samples, reason| {
-        save.guided_set_reason(&samples, &reason)
+    batch(|| {
+        wb.show_sample_edit(edit, move |samples, reason| {
+            save.guided_set_reason(&samples, &reason)
+        })
     });
 }
 
 /// Keep's ticks: unticked samples leave every step from the Quality check
-/// on; the panel then asks why, which can be left empty.
+/// on; the panel then asks why, which can be left empty. One change to
+/// the Guide (`batch`), as [`show_edit`].
 fn keep_samples(wb: &Workbench, samples: Vec<String>, keep: bool) {
-    finish_reason(wb);
-    let excluded = wb.guided_set_samples_kept(samples, keep);
-    if !excluded.is_empty() {
-        show_edit(wb, SampleEdit::Reason(excluded));
-    }
+    batch(|| {
+        finish_reason(wb);
+        let excluded = wb.guided_set_samples_kept(samples, keep);
+        if !excluded.is_empty() {
+            show_edit(wb, SampleEdit::Reason(excluded));
+        }
+    });
 }
 
 // ---- Your samples ----------------------------------------------------------
 
 /// A guided analysis's Your samples: its summary, the table, and the cards
-/// (`render_guided_samples`). `counts` is a bulk analysis's count table
+/// (`render_guided_samples`). `head` is what the step says above the
+/// table (its title and lines); `counts` is a bulk analysis's count table
 /// (Keep shows for bulk only); `step_width` is the width the step has.
+#[allow(clippy::too_many_arguments)]
 pub fn your_samples(
     wb: &Workbench,
     q: &Quick,
+    head: View,
     rows: &[SampleRow],
     counts: Option<&QuickCardTable>,
     single_cell: bool,
     busy: bool,
     step_width: f32,
 ) -> View {
-    your_samples_with(wb, q, rows, counts, None, single_cell, busy, step_width)
+    your_samples_with(
+        wb,
+        q,
+        head,
+        rows,
+        counts,
+        None,
+        single_cell,
+        busy,
+        step_width,
+    )
 }
 
 /// [`your_samples`], with the Gene symbols card's line before there is a
 /// count table: a FASTQ analysis's symbols come with its counts.
+///
+/// The table fills the step's middle column and grows with its samples,
+/// the page scrolling past it (Juanjose, 2026-12-14: "页面没有充分利用，
+/// 当样品很多时还要滚动"; its rows scrolled in a box of about 8 before).
+/// The cards are side material: the right column of 30% from the title
+/// down, under the table in a step narrower than 760 points (Q919).
 #[allow(clippy::too_many_arguments)]
 pub fn your_samples_with(
     wb: &Workbench,
     q: &Quick,
+    head: View,
     rows: &[SampleRow],
     counts: Option<&QuickCardTable>,
     symbols: Option<String>,
@@ -287,8 +321,7 @@ pub fn your_samples_with(
         move || open.guided_sync_samples(true),
     )
     .test_id("guided-open-samples-table");
-    let card_width = look::row() * 7.0;
-    let stacked = step_width < look::row() * 11.0 + card_width + look::GAP_8;
+    let beside = crate::quick::guided::view::notes_beside(step_width);
     let middle = regions_card(q).or_else(|| {
         counts
             .map(|table| {
@@ -297,8 +330,8 @@ pub fn your_samples_with(
             })
             .or_else(|| symbols.map(|s| sample_card("Gene symbols").child(note(s))))
     });
-    let cards = card_group(
-        card_width,
+    let mut cards = card_group(
+        look::row() * 7.0,
         std::iter::once(sample_sheet_card(wb, q, busy))
             .chain(middle)
             .chain(std::iter::once(
@@ -308,37 +341,36 @@ pub fn your_samples_with(
             ))
             .collect(),
     );
-    let table = sample_table(wb, q, rows, single_cell, busy, true);
-    let layout = if stacked {
-        view().gap(px(look::GAP_8))
-    } else {
-        view().flex_row().items_stretch().gap(px(look::GAP_8))
-    };
+    if beside {
+        cards = cards.w_full();
+    }
+    // A bulk analysis's groups are said once, by the line above the
+    // table (Juanjose, 2026-12-14, Q1335); the summary stays when
+    // samples are left out, which nothing else says, and when a
+    // warning takes that line's place.
+    let head = head.children(
+        (single_cell || q.analysis.is_none() || !left.is_empty() || !groups_said(q)).then(|| {
+            text(summary)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .test_id("your-samples-summary")
+        }),
+    );
+    let table = view()
+        .w_full()
+        .min_w(px(0.0))
+        .test_id("your-samples")
+        .child(sample_table(wb, q, rows, single_cell, busy, true));
     // The cards read sheets and make the table in R: a Python analysis
     // has the table alone (as drawn).
     let python = q
         .analysis
         .as_ref()
         .is_some_and(crate::quick::single_cell::python::is_python);
-    view()
-        .w_full()
-        .gap(px(look::GAP_6))
-        .test_id("your-samples")
-        // A bulk analysis's groups are said once, by the line above the
-        // table (Juanjose, 2026-12-14, Q1335); the summary stays when
-        // samples are left out, which nothing else says, and when a
-        // warning takes that line's place.
-        .children(
-            (single_cell || q.analysis.is_none() || !left.is_empty() || !groups_said(q)).then(
-                || {
-                    text(summary)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text)
-                        .test_id("your-samples-summary")
-                },
-            ),
-        )
-        .child(layout.child(table).children((!python).then_some(cards)))
+    if python {
+        return head.child(table);
+    }
+    crate::quick::guided::view::beside_notes(beside, head, table, cards)
 }
 
 /// An explored table's sample factors: the table without Keep, beside the
@@ -386,8 +418,9 @@ fn condition(q: &Quick) -> Option<&QuickFactor> {
     }
 }
 
-/// The samples and their factors. `guided` shows Keep (bulk) and fills the
-/// step's height; an explored table's list scrolls after twelve rows.
+/// The samples and their factors. `guided` shows Keep (bulk), fills the
+/// step's middle column and grows with its rows, the page scrolling past
+/// it; an explored table's list scrolls after twelve rows.
 /// ATAC-seq's groups were set in Your reads, where nf-core used them for
 /// one track per group: Your samples keeps them, and only Levels… is left
 /// (Juanjose, 2026-12-06, question 792).
@@ -488,8 +521,13 @@ fn sample_table(
     }
     header = header.child(cell(sample_w).child(bold("Sample")));
     for (factor, &w) in factor_list.iter().zip(&columns) {
-        header =
-            header.child(cell(w).child(factor_menu(wb, factor, w, busy, fixed_factor(q, factor))));
+        header = header.child(factor_cell(w, guided).child(factor_menu(
+            wb,
+            factor,
+            w,
+            busy,
+            fixed_factor(q, factor),
+        )));
     }
     if single_cell {
         header = header
@@ -531,7 +569,7 @@ fn sample_table(
                 sample.clone(),
                 factor.levels.clone(),
             );
-            r = r.child(cell(w).child(caret_button(
+            r = r.child(factor_cell(w, guided).child(caret_button(
                 current.as_deref().unwrap_or("Unassigned"),
                 !busy && is_kept && !fixed_factor(q, factor),
                 w - look::GAP_6,
@@ -564,21 +602,20 @@ fn sample_table(
                 r = r.child(cell(metric_w).child(cell_text(count(*n)).text_color(colour)));
             }
         }
-        list = list.child(r);
+        // + Factor's place, so each row shares out the same room as the
+        // header and the levels stay under their factor.
+        list = list.child(r.child(cell(add_w)));
     }
-    let table_height = |rows: usize| look::row() * (1 + rows) as f32 + 2.0;
     let body = if guided {
-        // The sample rows scroll on their own after about 8 (window.md,
-        // Juanjose, 2026-11-23), at least 3 rows tall; the box was always
-        // taller than its rows, so they never scrolled.
-        let shown = row_count.clamp(MIN_GUIDED_SAMPLE_ROWS, GUIDED_SAMPLE_ROWS);
-        scroll()
-            .max_h(move || px(table_height(shown) - look::row()))
-            .child(list)
+        // The rows grow with the page (Juanjose, 2026-12-14), as the
+        // Guide's other tables do; they scrolled in a box of about 8 rows
+        // (window.md, 2026-11-23) while the page under it stayed empty.
+        list.into_element()
     } else {
         scroll()
             .max_h(px(look::row() * VISIBLE_EXPLORED_SAMPLE_ROWS as f32))
             .child(list)
+            .into_element()
     };
     let viewport = view()
         .w_full()
@@ -588,27 +625,42 @@ fn sample_table(
         .border_color(p.line)
         .overflow_hidden()
         .test_id("guide-samples-table")
-        .child(
-            scroll()
-                .horizontal()
-                .child(view().w(px(width)).child(header).child(body)),
-        );
+        .child(sideways(wb, guided).child(if guided {
+            // As wide as the column, or its columns' width and scrolling
+            // sideways in a narrower one.
+            view().w_full().min_w(px(width)).child(header).child(body)
+        } else {
+            view().w(px(width)).child(header).child(body)
+        }));
     let kept_names: Vec<&str> = rows
         .iter()
         .filter(|(s, _)| kept(s))
         .map(|(s, _)| s.as_str())
         .collect();
-    let mut table = view()
-        .max_w(px(width + 2.0))
+    let table = view()
         .gap(px(look::GAP_6))
         .child(viewport)
         .child(edit_panel(wb, q, &kept_names, busy));
-    table = if guided {
-        table.flex_auto().min_w(px(0.0))
+    if guided {
+        table.w_full().min_w(px(0.0))
     } else {
-        table.flex_1().min_w(px(width.min(look::row() * 11.0)))
-    };
-    table
+        table
+            .max_w(px(width + 2.0))
+            .flex_1()
+            .min_w(px(width.min(look::row() * 11.0)))
+    }
+}
+
+/// The table's sideways scroll view. In the Guide it starts where it was
+/// scrolled: the page's content drawn anew made it start at its left.
+fn sideways(wb: &Workbench, guided: bool) -> Scroll {
+    let view = scroll().horizontal().w_full();
+    if !guided {
+        return view;
+    }
+    let at = wb.guide.samples_x;
+    view.content_offset(point(px(at.get_untracked()), px(0.0)))
+        .on_scroll(move |e: &ScrollEvent| at.set(e.offset.x.0))
 }
 
 /// + Factor: the sample sheet's columns, Combine Factors…, New Factor….

@@ -300,6 +300,7 @@ fn samples(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     body.child(crate::quick::samples::view::your_samples(
         &s.wb,
         &s.q,
+        column(),
         &rows,
         None,
         true,

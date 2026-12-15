@@ -26,6 +26,8 @@ mod notes_column_tests;
 #[cfg(test)]
 mod running_tests;
 #[cfg(test)]
+mod samples_page_tests;
+#[cfg(test)]
 mod state_tests;
 
 use sandhill_proto::{

@@ -194,12 +194,12 @@ pub fn table_button(wb: &Workbench, label: &str, table: String, file: String, bu
     })
 }
 
-/// Your samples of a single-cell analysis: Read Samples, then the checks,
-/// each sample's cells and genes, and the organism the gene names show.
-pub fn samples(s: &Shown, step: &GuidedStep, busy: bool) -> View {
+/// Your samples of a single-cell analysis under `body`, the step's title
+/// and lines: Read Samples, then the checks, each sample's cells and
+/// genes, and the organism the gene names show.
+pub fn samples(s: &Shown, step: &GuidedStep, busy: bool, mut body: View) -> View {
     let p = gp();
     let read = read_samples(step);
-    let mut body = column();
     if let Some(problem) = &s.sc.sheet_error {
         body = body.child(line(problem.clone(), p.warn));
     }
@@ -228,17 +228,17 @@ pub fn samples(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         .iter()
         .map(|r| (r.sample.clone(), Some((r.cells, r.genes))))
         .collect();
-    let list = crate::quick::samples::view::your_samples(
+    crate::quick::samples::view::your_samples(
         &s.wb,
         &s.q,
+        body,
         &rows,
         None,
         true,
         busy,
         s.step_width(),
-    );
-    body.child(list)
-        .child(line(organism(step, &read, &s.q.card), p.muted))
+    )
+    .child(line(organism(step, &read, &s.q.card), p.muted))
 }
 
 /// Why Pathways can't run yet, if it can't.

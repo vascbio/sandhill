@@ -235,17 +235,22 @@ impl Workbench {
                 | Edit::MoveLevel(..)
                 | Edit::RemoveLevel(..)
         );
-        self.update_quick(|quick| {
-            let shown = quick.shown.clone();
-            apply(&mut quick.card, shown.as_deref(), edit);
-            if !stays {
-                quick.open = None;
-            }
+        // One change to the Guide for the card and the steps it outdates
+        // (`batch`): drawn twice in a turn, the Guide was drawn anew, its
+        // page back at the top (Juanjose, 2026-12-14).
+        nsh_core::prelude::batch(|| {
+            self.update_quick(|quick| {
+                let shown = quick.shown.clone();
+                apply(&mut quick.card, shown.as_deref(), edit);
+                if !stays {
+                    quick.open = None;
+                }
+            });
+            self.quick_save_card();
+            // A factor changed: the sample table in R follows.
+            self.sc_conditions_changed();
+            self.guided_sync_samples(false);
         });
-        self.quick_save_card();
-        // A factor changed: the sample table in R follows.
-        self.sc_conditions_changed();
-        self.guided_sync_samples(false);
     }
 
     /// Opens or closes a fact on the card.

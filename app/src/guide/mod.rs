@@ -86,6 +86,9 @@ pub struct Guide {
     /// (`passes:<step>`), closed until pressed (Juanjose, 2026-12-14,
     /// Q1336, Q1337).
     pub opened: Signal<std::collections::HashSet<String>>,
+    /// How far Your samples' table is scrolled sideways, so a table drawn
+    /// again starts where it was (read untracked: scrolling draws nothing).
+    pub samples_x: Signal<f32>,
 }
 
 impl Default for Guide {
@@ -124,6 +127,7 @@ impl Guide {
             page: element_ref(),
             suggestions: signal(Vec::new()),
             opened: signal(Default::default()),
+            samples_x: signal(0.0),
         }
     }
 }

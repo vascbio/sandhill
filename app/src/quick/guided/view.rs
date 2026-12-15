@@ -1049,29 +1049,69 @@ fn samples_summary(q: &Quick, names: &[String]) -> String {
     summary
 }
 
+/// What one drawing of the Guide reads (tracked), when the project has a
+/// guided analysis.
+fn shown(wb: &Workbench) -> Option<Shown> {
+    let width = wb.layout.window.get().0;
+    let editor = wb.layout.widths(width).1;
+    let q = wb.with_quick(Quick::clone)?;
+    let analysis = q.analysis.clone()?;
+    Some(Shown {
+        wb: wb.clone(),
+        q,
+        analysis,
+        links: wb.guide.links.get(),
+        sc: wb.guide.sc.get(),
+        editor,
+    })
+}
+
 /// The guided analysis's Guide: the steps' rail (chips when the editor is
 /// narrow), and the open step with its footer.
+///
+/// The open step's scroll view is made once, here, and only what is in
+/// it is drawn again: a drawing made again in full brought the page back
+/// to its top, as when a level was picked on a lower row of Your samples
+/// (Juanjose, 2026-12-14). nsh applies a drawing that a second one
+/// replaced in the same turn as an empty one, so everything in it was
+/// made new, its scroll views at their start.
 pub fn guided(wb: &Workbench) -> AnyElement {
     let wb = wb.clone();
     let chooser = wb.guide.chooser;
+    let narrow = {
+        let wb = wb.clone();
+        move || wb.layout.widths(wb.layout.window.get().0).1 < GUIDE_FOLD
+    };
+    let (rail, page_of, footer_of) = (wb.clone(), wb.clone(), wb.clone());
     view()
         .flex_1()
         .min_h(px(0.0))
-        .child(dynamic(move || {
-            let width = wb.layout.window.get().0;
-            let editor = wb.layout.widths(width).1;
-            let q = wb.with_quick(Quick::clone)?;
-            let analysis = q.analysis.clone()?;
-            let shown = Shown {
-                wb: wb.clone(),
-                q,
-                analysis,
-                links: wb.guide.links.get(),
-                sc: wb.guide.sc.get(),
-                editor,
-            };
-            Some(frame(&shown))
-        }))
+        .child(
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .min_w(px(0.0))
+                .text_size(move || px(look::small()))
+                .style_when(move || !narrow(), |s| s.flex_row().items_stretch())
+                .child(dynamic(move || shown(&rail).map(|s| frame(&s))))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .min_h(px(0.0))
+                        .child(
+                            scroll()
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .element_ref(&wb.guide.page)
+                                .test_id("guide-page")
+                                .child(dynamic(move || shown(&page_of).map(|s| page(&s)))),
+                        )
+                        .child(dynamic(move || {
+                            shown(&footer_of).and_then(|s| page_footer(&s))
+                        })),
+                ),
+        )
         .child(dynamic(move || {
             chooser
                 .get()
@@ -1080,11 +1120,40 @@ pub fn guided(wb: &Workbench) -> AnyElement {
         .into_element()
 }
 
-fn frame(s: &Shown) -> View {
+/// The step open, if any.
+fn open_of(s: &Shown) -> Option<GuidedStep> {
+    open_step(&s.analysis, s.q.step_open)
+        .and_then(|id| step(&s.analysis, id))
+        .cloned()
+}
+
+/// What the page's scroll view holds: the open step, or what keeps the
+/// analysis from starting.
+fn page(s: &Shown) -> View {
+    match open_of(s) {
+        Some(step) => if sc::python::is_python(&s.analysis) {
+            sc::python::view::step_body(s, &step)
+        } else {
+            step_body(s, &step)
+        }
+        .px(px(look::PANE_PAD_X))
+        .py(px(look::PANE_PAD_Y)),
+        None => input_problems(s)
+            .map(|v| v.px(px(look::PANE_PAD_X)).py(px(look::PANE_PAD_Y)))
+            .unwrap_or_else(view),
+    }
+}
+
+/// The open step's footer.
+fn page_footer(s: &Shown) -> Option<View> {
+    open_of(s).map(|step| footer(s, &step))
+}
+
+/// The steps' rail, or a row of chips in a narrow editor.
+fn frame(s: &Shown) -> AnyElement {
     let p = gp();
     let narrow = s.narrow();
     let open = open_step(&s.analysis, s.q.step_open);
-    let selected = open.and_then(|id| step(&s.analysis, id)).cloned();
     let single_cell = s.single_cell();
     let python = sc::python::is_python(&s.analysis);
     let mut rows = Vec::new();
@@ -1437,43 +1506,7 @@ fn frame(s: &Shown) -> View {
             .test_id("guide-step-rail")
             .child(list)
     };
-    let body = match selected {
-        Some(step) => view()
-            .flex_1()
-            .min_w(px(0.0))
-            .min_h(px(0.0))
-            .child(
-                scroll()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .element_ref(&s.wb.guide.page)
-                    .child(
-                        if python {
-                            sc::python::view::step_body(s, &step)
-                        } else {
-                            step_body(s, &step)
-                        }
-                        .px(px(look::PANE_PAD_X))
-                        .py(px(look::PANE_PAD_Y)),
-                    ),
-            )
-            .child(footer(s, &step)),
-        None => view().flex_1().children(
-            input_problems(s).map(|v| v.px(px(look::PANE_PAD_X)).py(px(look::PANE_PAD_Y))),
-        ),
-    };
-    let frame = if narrow {
-        view()
-    } else {
-        view().flex_row().items_stretch()
-    };
-    frame
-        .flex_1()
-        .min_h(px(0.0))
-        .min_w(px(0.0))
-        .text_size(move || px(look::small()))
-        .child(nav)
-        .child(body)
+    nav.into_element()
 }
 
 /// ATAC-seq's later steps as faint names, numbered from `first`.
@@ -1781,18 +1814,18 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                         .collect()
                 });
             let rows: Vec<_> = names.into_iter().map(|name| (name, None)).collect();
-            return column()
-                .child(reads::view::title("Your samples"))
-                .child(prose(reads::cells::SAMPLE_WAIT))
-                .child(crate::quick::samples::view::your_samples(
-                    &s.wb,
-                    &s.q,
-                    &rows,
-                    None,
-                    true,
-                    q.busy.is_some() || s.sc.sheet_loading || s.links.locating.is_some(),
-                    s.step_width(),
-                ));
+            return crate::quick::samples::view::your_samples(
+                &s.wb,
+                &s.q,
+                column()
+                    .child(reads::view::title("Your samples"))
+                    .child(prose(reads::cells::SAMPLE_WAIT)),
+                &rows,
+                None,
+                true,
+                q.busy.is_some() || s.sc.sheet_loading || s.links.locating.is_some(),
+                s.step_width(),
+            );
         }
         GuidedStepId::Samples if reads::is_reads(&s.analysis) && !reads::counted(&s.analysis) => {
             return bulk_samples_while_counting(s);
@@ -1909,11 +1942,11 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         body = body.child(preview(s, id));
     }
     body = match id {
-        GuidedStepId::Samples if single_cell => body.child(sc::view::samples(s, step, busy)),
+        GuidedStepId::Samples if single_cell => sc::view::samples(s, step, busy, body),
         id if single_cell && id != GuidedStepId::Report => {
             body.child(sc::view::step(s, step, busy))
         }
-        GuidedStepId::Samples => body.child(bulk_samples(s)),
+        GuidedStepId::Samples => bulk_samples(s, body),
         GuidedStepId::Quality => quality_body(s, step, body, busy),
         GuidedStepId::Changed => changed_body(s, step, body, busy),
         GuidedStepId::NearbyGenes | GuidedStepId::Motifs if atac => {
@@ -2070,31 +2103,31 @@ fn bulk_samples_while_counting(s: &Shown) -> View {
         .map(|name| (name, None))
         .collect();
     let busy = s.q.busy.is_some() || s.sc.sheet_loading || s.links.locating.is_some();
-    column()
-        .child(reads::view::title("Your samples"))
-        .child(prose(explanation(GuidedStepId::Samples, false)))
-        .child(
-            line(reads::words::samples_wait(state.as_ref()), p.muted)
-                .max_w(|| px(look::reading_measure()))
-                .test_id("samples-wait-for-counts"),
-        )
-        .child(crate::quick::samples::view::your_samples_with(
-            &s.wb,
-            &s.q,
-            &rows,
-            None,
-            Some(reads::words::symbols_wait(selection)),
-            false,
-            busy,
-            s.step_width(),
-        ))
+    crate::quick::samples::view::your_samples_with(
+        &s.wb,
+        &s.q,
+        column()
+            .child(reads::view::title("Your samples"))
+            .child(prose(explanation(GuidedStepId::Samples, false)))
+            .child(
+                line(reads::words::samples_wait(state.as_ref()), p.muted)
+                    .max_w(|| px(look::reading_measure()))
+                    .test_id("samples-wait-for-counts"),
+            ),
+        &rows,
+        None,
+        Some(reads::words::symbols_wait(selection)),
+        false,
+        busy,
+        s.step_width(),
+    )
 }
 
-fn bulk_samples(s: &Shown) -> View {
+/// Bulk Your samples under `body`, the step's title and lines.
+fn bulk_samples(s: &Shown, mut body: View) -> View {
     let checks =
         s.wb.with_quick_untracked(super::quick_sample_checks)
             .unwrap_or_default();
-    let mut body = column();
     if !checks.is_empty() {
         body = body.child(sample_checks(&checks));
     }
@@ -2107,7 +2140,7 @@ fn bulk_samples(s: &Shown) -> View {
                 .test_id("samples-reference-hint"),
         );
     }
-    body.child(samples_table(s))
+    samples_table(s, body)
 }
 
 fn quality_body(s: &Shown, step: &GuidedStep, mut body: View, busy: bool) -> View {
@@ -3813,9 +3846,10 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     bar
 }
 
-/// The samples and their groups: Your samples' table, with its menus,
-/// Levels…, Keep and the cards beside it (`quick::samples::view`).
-pub fn samples_table(s: &Shown) -> View {
+/// The samples and their groups under `head`: Your samples' table, with
+/// its menus, Levels…, Keep and the cards beside it
+/// (`quick::samples::view`).
+pub fn samples_table(s: &Shown, head: View) -> View {
     let rows: Vec<_> = sample_names(&s.q)
         .unwrap_or_default()
         .into_iter()
@@ -3823,11 +3857,12 @@ pub fn samples_table(s: &Shown) -> View {
         .collect();
     // The count table is read first ("Reading the count table.").
     let Some(counts) = super::counts_table(&s.q) else {
-        return view();
+        return head;
     };
     crate::quick::samples::view::your_samples(
         &s.wb,
         &s.q,
+        head,
         &rows,
         Some(counts),
         false,

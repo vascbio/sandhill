@@ -401,7 +401,16 @@ differs, this wins.
   2026-11-28). The Guide's tab leads the project's file tabs in the title
   bar, and its header row takes the editor bar's place. Explored tables' Guide (What
   we know) is a tab there too. "Your samples" starts with a summary line,
-  its sample rows scroll on their own after about 8, and Open as Table
+  its table grows with its samples and the page scrolls past it, as the
+  Guide's other tables do (Juanjose, 2026-12-14, "页面没有充分利用，当样品
+  很多时还要滚动", replacing rows that scrolled on their own after about 8,
+  2026-11-22); the table fills the step's middle column, its factor
+  columns sharing the room past their widths so long levels show whole,
+  and the cards beside it (the sample sheet, gene symbols, the sample
+  table) are the right column of 30% from the title down, under the table
+  in a step narrower than 760 points, as a finished step's notes
+  (Juanjose, 2026-12-14, "宽度是否也会充分利用"); changing the samples
+  keeps the page and the table where they were scrolled, and Open as Table
   shows the sample sheet in the Data Explorer, also in Variables as
   `samples`. The Guide uses the editor's width (Juanjose, 2026-11-22,
   `docs/design/guide-editor-plan.md`, mockup `docs/design/ui/guide-editor.html`):
