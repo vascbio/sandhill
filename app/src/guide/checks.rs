@@ -101,7 +101,8 @@
 //!   `dots by_average|small|medium|large`, `genes TEXT`, `fold N`,
 //!   `significance N`, `up TEXT`, `down TEXT`, `title TEXT`, `terms N`,
 //!   `wrap N`, `genes-shown N`, `gene-names shown|hidden`, `sample-names
-//!   shown|hidden`, `same on|off`, `other higher|lower|unchanged|group-N`);
+//!   shown|hidden`, `colour-by FACTOR|grouping`, `shape-by FACTOR|none`,
+//!   `same on|off`, `other higher|lower|unchanged|group-N`);
 //!   `options-keep`, `options-cancel`, `options-reset`; `options-state`
 //!   logs the panel;
 //! - the AI and the Guide (`quick::guided::ai`): `ask step`, `ask figure N`

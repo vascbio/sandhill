@@ -870,6 +870,16 @@ impl Workbench {
                 let on = shown()?;
                 self.figure_options_change(move |p| p.figure.sample_names = Some(on));
             }
+            // Colour by… a factor, or `grouping`; Shape by… a factor, or
+            // `none` (Q1363).
+            "colour-by" => {
+                let name = (value != "grouping").then(|| value.to_string());
+                self.figure_options_change(move |p| p.figure.colour_by = name.clone());
+            }
+            "shape-by" => {
+                let name = (value != "none").then(|| value.to_string());
+                self.figure_options_change(move |p| p.figure.shape_by = name.clone());
+            }
             // A Signal figure's Groups | Every sample.
             "tracks" => {
                 let every = match value {
