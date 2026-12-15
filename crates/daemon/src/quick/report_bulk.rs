@@ -1642,7 +1642,7 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
                     .colour_by
                     .as_deref()
                     .map_or_else(|| "NULL".into(), r_string),
-                "NULL: the grouping, the first factor",
+                "the factor of the groups above; NULL: the grouping",
             ),
             FigureOption::ShapeBy => (
                 "shape_by",
@@ -1650,7 +1650,7 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
                     .shape_by
                     .as_deref()
                     .map_or_else(|| "NULL".into(), r_string),
-                "NULL: one shape",
+                "the factor of the shapes above; NULL: one shape",
             ),
         };
         out.push((name.to_string(), value, note));

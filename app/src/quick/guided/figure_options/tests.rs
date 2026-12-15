@@ -649,3 +649,65 @@ fn keep_records_colour_and_shape_by_with_the_figure() {
     assert_eq!(s.group_name.as_deref(), Some("batch"));
     assert_eq!(s.shape_name.as_deref(), Some("treatment"));
 }
+
+/// A count table of the six samples, as Quality check reads it.
+fn quality_card() -> sandhill_proto::QuickCard {
+    use sandhill_proto::{Known, QuickCardTable, QuickTableKind, QuickValues};
+    sandhill_proto::QuickCard {
+        tables: vec![QuickCardTable {
+            name: "counts".into(),
+            file: "data/counts.tsv".into(),
+            sheet: None,
+            kind: Known::found(QuickTableKind::Counts),
+            measure: None,
+            gene: None,
+            gene_ids: None,
+            fc: None,
+            padj: None,
+            mean: None,
+            mean_log: false,
+            samples: Some(Known::found(
+                ["S1", "S2", "S3", "S4", "S5", "S6"]
+                    .map(String::from)
+                    .to_vec(),
+            )),
+            values: Some(Known::found(QuickValues::Counts)),
+            term: None,
+            count: None,
+            ratio: None,
+            labels: None,
+            differential: None,
+            dates: 0,
+            question: None,
+        }],
+        factors: Some(Known::told(quality_factors())),
+        ..Default::default()
+    }
+}
+
+/// With nothing chosen, the figure is the step's own: the settings
+/// Quality check makes (`settings`, the step's grouping) come out the same.
+#[test]
+fn nothing_chosen_draws_the_steps_own_grouping() {
+    let card = quality_card();
+    let made = crate::quick::settings(&card, &card.tables[0], "");
+    assert_eq!(made.group_name.as_deref(), Some("treatment"));
+    let mut drawn = made.clone();
+    apply_factors(&mut drawn, &quality_factors());
+    assert_eq!(drawn, made);
+}
+
+/// The heatmap of changed genes has no Colour by…: its panel keeps the
+/// groups its step gave it, whatever the factors.
+#[test]
+fn a_figure_without_colour_by_keeps_its_groups() {
+    let analysis = analysis();
+    let mut panel = panel(&analysis, QuickPlot::ResultsHeatmap, "t_r1881");
+    panel.settings.groups = vec![("S1".into(), "day 1".into()), ("S2".into(), "day 2".into())];
+    panel.settings.group_name = Some("batch".into());
+    panel.settings.samples = vec!["S1".into(), "S2".into()];
+    panel.factors = quality_factors();
+    let drawn = panel.request();
+    assert_eq!(settings_of(&drawn).group_name.as_deref(), Some("batch"));
+    assert_eq!(settings_of(&drawn).groups, panel.settings.groups);
+}

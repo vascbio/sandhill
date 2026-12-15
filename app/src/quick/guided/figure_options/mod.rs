@@ -107,7 +107,10 @@ impl Panel {
     pub fn drawn_settings(&self) -> QuickSettings {
         let mut settings = self.settings.clone();
         settings.figure = Some(self.figure.clone());
-        apply_factors(&mut settings, &self.factors);
+        // Only Quality check's figures: the others' groups stay theirs.
+        if self.has(FigureOption::ColourBy) {
+            apply_factors(&mut settings, &self.factors);
+        }
         settings
     }
 

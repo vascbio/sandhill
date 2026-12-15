@@ -401,11 +401,10 @@ scales <- vapply(built$plot$scales$scales, function(sc) sc$aesthetics[1L], chara
 stopifnot(all(c("colour", "shape") %in% scales))
 shape_scale <- built$plot$scales$get_scales("shape")
 stopifnot(identical(shape_scale$name, "batch"))
-# A shape factor more than the shapes' twelve takes them again.
-many <- s
-many$shapes <- lapply(seq_along(samples), function(i) list(samples[i], sprintf("L%02d", i)))
-many$shape_levels <- lapply(sprintf("L%02d", seq_along(samples)), identity)
-stopifnot(!is.null(capture(function(render) q$expression_plots("pca", tab, many, render))))
+# A factor of more levels than the twelve shapes takes them again.
+many <- factor(sprintf("L%02d", 1:14))
+scale <- q$shape_scale(many, list(shape_name = "lane"))
+stopifnot(identical(length(scale$palette(14L)), 14L), identical(unname(scale$palette(14L)[13L]), 16))
 # No shapes: one shape, no shape legend.
 plain <- capture(function(render) q$expression_plots("pca", tab, quality, render))
 stopifnot(is.null(ggplot2::ggplot_build(plain)$plot$scales$get_scales("shape")))

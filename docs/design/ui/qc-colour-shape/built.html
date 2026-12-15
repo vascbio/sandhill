@@ -85,8 +85,8 @@
   <h2>测试</h2>
   <ul id="tests">
     <li><b>检查：</b>仓库根目录和 <code>app/</code> 的 <code>cargo fmt --check</code>、<code>cargo clippy --all-targets -D warnings</code> 都干净（<code>env -u DOCS_RS</code>）。没跑全套测试，按要求只跑了动到的部分。</li>
-    <li><b>app/：</b><code>quick::</code> 578 个通过，0 个失败。新加的：默认按分组上色；选一个因子就按它上色；按第二个因子分形状，颜色还是分组；选的因子没了就退回分组、退回一种形状，面板列出没了的因子；Quality check 重跑时保留选择和水平；Keep 把选择和水平记在这张图的记录里。</li>
-    <li><b>后台程序：</b>脚本测试通过：PCA 的脚本写出 <code>colour_by = "batch"</code>、<code>shape_by = "treatment"</code>、<code>groups</code>、<code>shapes</code>、<code>shape_order</code>、<code>shape_name</code>。真的用 R 画的测试（24 个）通过，新加的一个：PCA 按一个因子上色、按另一个分形状，两个图例各有名字，色盲配色不变，超过 12 个形状时循环使用，不选形状时只有一种形状。<code>sandhill-proto</code> 62 个通过。</li>
+    <li><b>app/：</b><code>quick::</code> 580 个通过，0 个失败。新加的：什么都不选时，画出来的和 Quality check 自己（<code>settings</code>）做的一模一样，按分组上色；选一个因子就按它上色；按第二个因子分形状，颜色还是分组；选的因子没了就退回分组、退回一种形状，面板列出没了的因子；Quality check 重跑时保留选择和水平；Keep 把选择和水平记在这张图的记录里；没有 Colour by 的图（比如差异基因的热图）在面板里保持它自己的分组。</li>
+    <li><b>后台程序：</b>脚本测试通过：PCA 的脚本写出 <code>colour_by = "batch"</code>、<code>shape_by = "treatment"</code>、<code>groups</code>、<code>shapes</code>、<code>shape_order</code>、<code>shape_name</code>。真的用 R 画的测试（24 个）通过，新加的一个：PCA 按一个因子上色、按另一个分形状，两个图例各有名字，色盲配色不变，因子的水平比 12 种形状多时从头再用（直接测了 14 个水平），不选形状时只有一种形状。脚本里 <code>colour_by</code>、<code>shape_by</code> 两行的说明写明它们就是上面 <code>groups</code>、<code>shapes</code> 那两个因子。<code>sandhill-proto</code> 62 个通过。</li>
   </ul>
 </gx-page>
 </body>
