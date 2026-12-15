@@ -83,6 +83,7 @@ again when the copy is made from a newer release.
   stationary trigger as its tooltip appears. AppKit sends an exit to the
   trigger's window, the tooltip closes, and the mouse enters again. The
   plot window's Copy plot made this visible (2026-12-15).
+  See the [unposted upstream issue draft](../../../docs/design/nsh-issue-tooltip-pointer.md).
 
 nsh 0.8.1 has none of these (checked 2026-12-04): a scroll view at its
 edge still keeps the rest of a scroll, web views still take every scroll
