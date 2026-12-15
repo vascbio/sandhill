@@ -454,10 +454,14 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                     choose(sandhill_proto::CompareWith::Pairs, vec![pair])
                 }
                 (_, "choose") => choose(spec.compare, spec.pairs.clone()),
-                (_, "options") => Panel::Options(Box::new(OptionsDraft {
-                    options: spec.options.clone(),
-                    before: spec.options.clone(),
-                })),
+                (_, "options") => {
+                    // A dialog over the window (Q1378), as Options… opens it.
+                    ui.names_made.update(|n| *n += 1);
+                    ui.options.set(Some(OptionsDraft::new(spec.options.clone())));
+                    let shown = wb.measure_ui().map(|(name, _)| name);
+                    wb.guide.measure_options.set(shown);
+                    return Ok(String::new());
+                }
                 (_, "methods") => Panel::Methods,
                 _ => return Err("measure-panel choose|options|methods".into()),
             };

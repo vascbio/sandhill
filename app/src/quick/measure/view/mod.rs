@@ -17,7 +17,7 @@ mod methods;
 pub use methods::{script, script_file};
 mod counts;
 mod new_table;
-mod options;
+pub(crate) mod options;
 pub mod page;
 mod several;
 mod survival;
@@ -86,7 +86,9 @@ pub struct Actions {
     pub use_test: Rc<dyn Fn(ChooseDraft)>,
     /// The spread warning's Compare Ratios.
     pub compare_ratios: Act,
-    /// Options… changed: the figure drawn again with these.
+    /// Options…'s dialog shown (true) or closed, over the window.
+    pub show_options: Rc<dyn Fn(bool)>,
+    /// Options…'s Preview: the figure drawn again with these.
     pub redraw: Rc<dyn Fn(GroupFigureOptions)>,
     /// Options…'s Keep.
     pub keep_options: Rc<dyn Fn(GroupFigureOptions)>,
@@ -133,6 +135,7 @@ impl Actions {
             put_back: Rc::new(|_, _, _| {}),
             use_test: Rc::new(|_| {}),
             compare_ratios: nothing.clone(),
+            show_options: Rc::new(|_| {}),
             redraw: Rc::new(|_| {}),
             keep_options: Rc::new(|_| {}),
             cancel_options: Rc::new(|_| {}),
@@ -184,7 +187,6 @@ pub fn layout(d: &PageData, ui: MeasureUi) -> Layout {
     let shown = ui.outcome.with(Option::is_some);
     match ui.panel.with(|p| match p {
         Panel::Choose(_) => Some(Layout::Choose),
-        Panel::Options(_) => Some(Layout::Options),
         Panel::Methods => Some(Layout::Methods),
         Panel::None => None,
     }) {
@@ -611,6 +613,12 @@ fn stop(heading: String, body: String) -> View {
         .child(line(body, p.muted))
 }
 
+thread_local! {
+    /// Where each table's page was scrolled to, by its file.
+    static SCROLLED: std::cell::RefCell<std::collections::HashMap<String, f32>> =
+        Default::default();
+}
+
 /// The page: its body (made again only when the page changes), then the
 /// footer.
 pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
@@ -618,21 +626,44 @@ pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
     let ld = d.clone();
     let now = computed(move || layout(&ld, ui));
     let (bd, ba) = (d.clone(), a.clone());
+    // Explore makes the page again whenever the session changes, as after
+    // Options…' Keep runs the table again: it comes back where it was
+    // scrolled to (Q1378), as the blot picture does across a lane.
+    let key = d.file.clone();
+    let to = SCROLLED.with(|s| s.borrow().get(&key).copied());
+    let scroller = element_ref();
+    let placed = std::cell::Cell::new(false);
     let (fd, fa) = (d, a);
     view()
         .flex_1()
         .min_h(px(0.0))
         .min_w(px(0.0))
         .child(
-            scroll().flex_1().min_h(px(0.0)).child(
-                view()
-                    .px(px(look::PANE_PAD_X))
-                    .py(px(look::PANE_PAD_Y))
-                    .child(dynamic(move || {
-                        let l = now.get();
-                        untracked(|| body(l, &bd, &ba, ui))
-                    })),
-            ),
+            scroll()
+                .flex_1()
+                .min_h(px(0.0))
+                .element_ref(&scroller)
+                .on_scroll(move |e: &ScrollEvent| {
+                    SCROLLED.with(|s| s.borrow_mut().insert(key.clone(), e.offset.y.0));
+                })
+                .on_layout(move |_: &Bounds<Points>| {
+                    if let Some(y) = to.filter(|&y| y > 0.0)
+                        && !placed.replace(true)
+                    {
+                        request_animation_frame(move |_| {
+                            scroller.scroll_to(point(px(0.0), px(y)), false);
+                        });
+                    }
+                })
+                .child(
+                    view()
+                        .px(px(look::PANE_PAD_X))
+                        .py(px(look::PANE_PAD_Y))
+                        .child(dynamic(move || {
+                            let l = now.get();
+                            untracked(|| body(l, &bd, &ba, ui))
+                        })),
+                ),
         )
         .child(dynamic(move || {
             let l = now.get();
@@ -664,7 +695,6 @@ fn body(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         Layout::Numbers => numbers_body(d, a, ui),
         Layout::Result => result_body(d, a, ui),
         Layout::Choose => choose::body(d, a, ui),
-        Layout::Options => options::body(d, a, ui),
         Layout::Methods => methods::body(d, a, ui),
     }
 }
@@ -1095,6 +1125,7 @@ fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) ->
         _ => spec::figure_name(&d.file, &d.facts),
     };
     let options = ui;
+    let show = a.show_options.clone();
     view()
         .gap(px(look::GAP_4))
         .items_center()
@@ -1173,10 +1204,10 @@ fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) ->
                             .axis_to
                             .set(current.axis_to.map(number_text).unwrap_or_default());
                         options.names_made.update(|n| *n += 1);
-                        options.panel.set(Panel::Options(Box::new(OptionsDraft {
-                            options: current.clone(),
-                            before: current,
-                        })));
+                        // A dialog over the window (Q1378): the page under
+                        // it stays as it is, where it was scrolled.
+                        options.options.set(Some(OptionsDraft::new(current)));
+                        show(true);
                     })
                     .test_id("measure-options"),
                 ),
@@ -1544,7 +1575,6 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     };
     match l {
         Layout::Choose => return choose::footer(a, ui),
-        Layout::Options => return options::footer(a, ui),
         Layout::Methods => return methods::footer(ui),
         Layout::New => {
             return footer_bar(

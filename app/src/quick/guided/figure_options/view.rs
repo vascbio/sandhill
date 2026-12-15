@@ -19,9 +19,8 @@ use sandhill_proto::{
 use super::super::view::{Shown, bold, row, t, thumbnail_box};
 use super::{Panel, Swatch, redraws};
 use crate::icons::icon;
-use crate::look::motion::Moves as _;
-use crate::look::{self, Floats as _};
-use crate::quick::view::{field, gp, line, small_button};
+use crate::look;
+use crate::quick::view::{field, gp, line, options_dialog, small_button};
 use crate::welcome::widgets::{Kind, checkbox, wrapping_checkbox};
 use crate::workbench::Workbench;
 
@@ -37,57 +36,74 @@ type Act = Rc<dyn Fn()>;
 
 /// The dialog over the window while a figure's Options… is open, in every
 /// Guide whose figures have it. Mounted once, beside the window's other
-/// cards; Escape is Cancel.
+/// cards; Escape is Cancel. Only another opening makes the card again: its
+/// status, picture, options and buttons each follow what they show, so a
+/// drawing that comes back never makes the fields again under the keyboard.
 pub fn dialog(wb: &Workbench) -> AnyElement {
     let wb = wb.clone();
+    let options = wb.guide.options;
+    let open = computed(move || options.with(|o| o.as_ref().map(|p| p.opened)));
     dynamic(move || {
-        let open = wb.guide.options.get()?;
-        let s = super::super::view::shown(&wb)?;
-        let scrim = look::palette().scrim;
-        Some(
-            view()
-                .absolute()
-                .inset_0()
-                .items_center()
-                .justify_center()
-                .bg(scrim)
-                .test_id("figure-options-dialog")
-                .child(panel(&s, &open)),
-        )
+        open.get()?;
+        untracked(|| {
+            let s = super::super::view::shown(&wb)?;
+            let panel = options.get()?;
+            Some(card(&s, &panel))
+        })
     })
     .into_element()
 }
 
-/// The dialog's card.
-pub fn panel(s: &Shown, panel: &Panel) -> View {
-    let p = gp();
-    let wb = s.wb.clone();
-    let escape = wb.clone();
-    look::on_escape(move || escape.figure_options_cancel());
-    let status = if panel.keeping {
+/// What the head says of the drawing.
+fn status(panel: &Panel) -> &'static str {
+    if panel.keeping {
         "Keeping…"
     } else if panel.waiting {
         "Waiting for R…"
     } else if panel.drawing.is_some() {
         "Drawing…"
     } else if panel.drawn.is_some() && panel.drawn != Some(panel.generation) {
-        "Changed: Preview draws it, Keep saves it."
+        options_dialog::CHANGED
     } else {
         ""
-    };
-    let head = view()
-        .flex_row()
-        .items_center()
-        .gap(px(look::GAP_6))
-        .child(bold(format!("{} options", panel.label)))
-        .children(
-            panel
-                .comparison
-                .as_ref()
-                .map(|c| line(format!("· {c}"), p.muted)),
+    }
+}
+
+/// The dialog's card.
+fn card(s: &Shown, panel: &Panel) -> View {
+    let options = s.wb.guide.options;
+    let status = dynamic(move || {
+        let words = options.with(|o| o.as_ref().map(status))?;
+        Some(options_dialog::status(words, "figure-options-status"))
+    });
+    let figure = dynamic(move || options.with(|o| o.as_ref().map(picture)));
+    // The options follow the choices, not the drawing.
+    let choices = computed(move || options.with(|o| o.as_ref().map(Panel::choices)));
+    let (cs, bs, fs) = (s.clone(), s.clone(), s.clone());
+    let column = dynamic(move || choices.get().map(|panel| self::options(&cs, &panel)));
+    let below = dynamic(move || choices.get().and_then(|panel| same_for_all(&bs, &panel)));
+    let buttons = dynamic(move || options.get().map(|panel| foot(&fs, &panel)));
+    let cancel = s.wb.clone();
+    options_dialog::dialog(options_dialog::Frame {
+        id: "figure-options".into(),
+        head: options_dialog::head(
+            format!("{} options", panel.label),
+            panel.comparison.clone(),
+            status,
         )
-        .child(view().flex_1())
-        .child(line(status, p.muted).test_id("figure-options-status"));
+        .into_element(),
+        figure,
+        column,
+        width: FIGURE + look::GAP_12 + COLUMN,
+        below: Some(below),
+        foot: buttons,
+        cancel: Rc::new(move || cancel.figure_options_cancel()),
+    })
+}
+
+/// The picture as last drawn, with what the drawing said.
+fn picture(panel: &Panel) -> View {
+    let p = gp();
     let mut figure = view()
         .flex_1()
         .min_w(px(0.0))
@@ -103,31 +119,7 @@ pub fn panel(s: &Shown, panel: &Panel) -> View {
             p.muted,
         ));
     }
-    let body = view()
-        .flex_row()
-        .items_start()
-        .gap(px(look::GAP_12))
-        .child(figure)
-        .child(options(s, panel));
-    // Taller than the window, the options scroll inside the card; its head
-    // and buttons stay in view.
-    let mut card = view()
-        .w(px(FIGURE + look::GAP_12 + COLUMN + 2.0 * look::CARD_PAD))
-        .max_w(relative(0.95))
-        .max_h(relative(0.92))
-        .gap(px(look::GAP_8))
-        .p(px(look::CARD_PAD))
-        .on_float()
-        .rises_in()
-        .test_id("figure-options")
-        // A click on the card is not outside it.
-        .on_press(|| {})
-        .child(head)
-        .child(scroll().flex_shrink(1.0).min_h(px(0.0)).child(body));
-    if let Some(tick) = same_for_all(s, panel) {
-        card = card.child(tick);
-    }
-    card.child(foot(s, panel))
+    figure
 }
 
 /// The options in groups, each only where the figure has them.
@@ -1392,59 +1384,42 @@ pub fn redraw_note(s: &Shown, panel: &Panel) -> Option<String> {
 fn foot(s: &Shown, panel: &Panel) -> View {
     let p = gp();
     let wb = s.wb.clone();
-    let reset = wb.clone();
-    let preview = wb.clone();
-    let cancel = wb.clone();
-    let keep = wb.clone();
-    view()
-        .flex_row()
-        .items_center()
-        .gap(px(look::GAP_8))
-        .child(
-            small_button(
-                "Reset to Sandhill's",
-                Kind::Plain,
-                !panel.keeping,
-                move || reset.figure_options_reset(),
-            )
-            .test_id("figure-options-reset"),
-        )
-        // The note takes the room between, shortened before it can push
-        // Cancel and Keep out of the card.
-        .child(match redraw_note(s, panel) {
-            Some(note) => view().flex_1().min_w(px(0.0)).items_end().child(
-                line(note, p.muted)
-                    .number_of_lines(1)
-                    .text_overflow(nsh_core::EllipsizeMode::Tail)
-                    .min_w(px(0.0))
-                    .w_full()
-                    .text_right()
-                    .test_id("figure-options-redraw-note"),
-            ),
-            None => view().flex_1(),
-        })
-        .child(
-            small_button("Preview", Kind::Plain, !panel.keeping, move || {
-                preview.figure_options_preview()
-            })
-            .flex_none()
-            .test_id("figure-options-preview"),
-        )
-        .child(
-            small_button("Cancel", Kind::Plain, !panel.keeping, move || {
-                cancel.figure_options_cancel()
-            })
-            .flex_none()
-            .test_id("figure-options-cancel"),
-        )
-        .child(
-            small_button(
-                "Keep",
-                Kind::Primary,
-                panel.can_keep() || panel.busy() && !panel.keeping,
-                move || keep.figure_options_keep(),
-            )
-            .flex_none()
-            .test_id("figure-options-keep"),
-        )
+    let (reset, preview, cancel, keep) = (wb.clone(), wb.clone(), wb.clone(), wb);
+    let note = redraw_note(s, panel).map(|note| {
+        line(note, p.muted)
+            .number_of_lines(1)
+            .text_overflow(nsh_core::EllipsizeMode::Tail)
+            .min_w(px(0.0))
+            .w_full()
+            .text_right()
+            .test_id("figure-options-redraw-note")
+            .into_element()
+    });
+    options_dialog::foot(
+        Some(options_dialog::Button::new(
+            "Reset to Sandhill's",
+            !panel.keeping,
+            "figure-options-reset",
+            move || reset.figure_options_reset(),
+        )),
+        note,
+        options_dialog::Button::new(
+            "Preview",
+            !panel.keeping,
+            "figure-options-preview",
+            move || preview.figure_options_preview(),
+        ),
+        options_dialog::Button::new(
+            "Cancel",
+            !panel.keeping,
+            "figure-options-cancel",
+            move || cancel.figure_options_cancel(),
+        ),
+        options_dialog::Button::new(
+            "Keep",
+            panel.can_keep() || panel.busy() && !panel.keeping,
+            "figure-options-keep",
+            move || keep.figure_options_keep(),
+        ),
+    )
 }

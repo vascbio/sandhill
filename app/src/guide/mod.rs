@@ -52,6 +52,10 @@ pub struct Guide {
     /// apart from the Guide's session, so nothing in the dialog draws the
     /// page under it again (Juanjose, 2026-12-15).
     pub options: Signal<Option<crate::quick::guided::figure_options::Panel>>,
+    /// Statistics and graphs' Options… dialog, while it is open: the typed
+    /// table's name (Q1378). Its draft is the table's own
+    /// (`MeasureUi::options`).
+    pub measure_options: Signal<Option<String>>,
     /// The FASTQ steps: where the count is, the review, Your reads.
     pub reads: Signal<crate::quick::guided::reads::ReadsGuide>,
     /// The name typed for a sample in Your reads.
@@ -122,6 +126,7 @@ impl Guide {
             sc: signal(Default::default()),
             start_again: signal(None),
             options: signal(None),
+            measure_options: signal(None),
             reads: signal(Default::default()),
             reads_text: signal(String::new()),
             reads_reference_name: signal(String::new()),

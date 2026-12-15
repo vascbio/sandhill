@@ -1,9 +1,14 @@
-//! Options… (`graph-options`), in the result's place as the Guides open
-//! it (Q831): the figure, drawn again half a second after each change,
-//! and its options (colours for every figure of the session, the kind and
-//! the dots' size, the line and the bar, the marks, the axis and its
-//! ends, the groups' order and names, the text). Keep, Cancel and Reset
-//! to Sandhill's. The table and the test are not touched.
+//! Options… (`graph-options`): a dialog over the window, as a Guide
+//! figure's (Q1378): the figure on the left, its options on the right
+//! (colours for every figure of the session, the kind and the dots' size,
+//! the line and the bar, the marks, the axis and its ends, the groups'
+//! order and names, the text), Reset to Sandhill's, Preview, Cancel and
+//! Keep under them. A change draws nothing: Preview draws the figure with
+//! the options as they are, quietly, and Keep keeps them and runs the
+//! table again. The table and the test are not touched, and the page under
+//! the dialog stays where it was scrolled (until Q1378, the options took
+//! the result's place and drew again half a second after each change,
+//! Q831).
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -12,16 +17,16 @@ use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
 use sandhill_proto::{GroupFigureOptions, Known, NPG_GROUPS, OKABE_ITO_GROUPS, OneRowIs};
 
-use super::{Actions, PageData, title, track};
+use super::{Actions, PageData, track};
 use crate::guide::figures;
 use crate::icons::icon;
 use crate::look;
-use crate::quick::guided::reads::view::footer_bar;
 use crate::quick::guided::view::{bold, column, t};
 use crate::quick::measure::spec;
-use crate::quick::measure::{MeasureUi, OptionsDraft, Panel, words};
-use crate::quick::view::{field, gp, line, pill, small_button};
-use crate::welcome::widgets::{Kind, checkbox};
+use crate::quick::measure::{MeasureUi, OptionsDraft, words};
+use crate::quick::view::{field, gp, line, options_dialog, pill};
+use crate::welcome::widgets::checkbox;
+use crate::workbench::Workbench;
 
 /// A choice: its words, whether it is picked, what it does.
 type Choice = (String, bool, Rc<dyn Fn()>);
@@ -44,24 +49,34 @@ fn ranks(test: Option<sandhill_proto::GroupTest>) -> bool {
 }
 
 fn draft(ui: MeasureUi) -> Option<OptionsDraft> {
-    ui.panel.with(|p| match p {
-        Panel::Options(d) => Some((**d).clone()),
-        _ => None,
-    })
+    ui.options.get()
 }
 
-/// Changes the options and draws the figure again.
-fn change(ui: MeasureUi, a: &Actions, f: impl Fn(&mut GroupFigureOptions)) {
-    let mut now = None;
-    ui.panel.update(|p| {
-        if let Panel::Options(d) = p {
+/// Changes the options; nothing draws until Preview or Keep (Q1378).
+fn change(ui: MeasureUi, _: &Actions, f: impl Fn(&mut GroupFigureOptions)) {
+    ui.options.update(|o| {
+        if let Some(d) = o.as_mut() {
             f(&mut d.options);
-            now = Some(d.options.clone());
         }
     });
-    if let Some(options) = now {
-        (a.redraw)(options);
-    }
+}
+
+/// The dialog over the window while a typed table's Options… is open.
+/// Mounted once, beside the window's other cards; only another opening
+/// makes it again.
+pub fn dialog(wb: &Workbench) -> AnyElement {
+    let wb = wb.clone();
+    let open = wb.guide.measure_options;
+    dynamic(move || {
+        let name = open.get()?;
+        untracked(|| {
+            let (d, a, ui) = wb.measure_options_parts(&name)?;
+            ui.options
+                .with(Option::is_some)
+                .then(|| card(&Rc::new(d), &a, ui))
+        })
+    })
+    .into_element()
 }
 
 /// The groups' colours from a palette, by their order.
@@ -139,7 +154,8 @@ fn group(name: &str) -> View {
     view().pt(px(look::GAP_6)).child(bold(name.to_string()))
 }
 
-pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+/// The dialog: the figure, the options and the buttons.
+pub(crate) fn card(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let p = gp();
     // The typed fields follow into the options as they change.
     let fa = a.clone();
@@ -240,20 +256,47 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 p.muted,
             )
         }));
-    let (od, oa) = (d.clone(), a.clone());
-    let controls = controls(&od, &oa, ui);
-    column()
-        .gap(px(look::GAP_8))
-        .child(title(&format!("Graph options · {label}")))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_start()
-                .gap(px(look::GAP_12))
-                .child(figure)
-                .child(controls),
-        )
+    let controls = controls(d, a, ui).flex_1().min_w(px(COLUMN));
+    let status = dynamic(move || {
+        let draft = draft(ui)?;
+        let words = if ui.live.with(|l| l.out) {
+            "Drawing…"
+        } else if draft.options != draft.drawn {
+            options_dialog::CHANGED
+        } else {
+            ""
+        };
+        Some(options_dialog::status(words, "measure-options-status"))
+    });
+    let cancel = a.clone();
+    options_dialog::dialog(options_dialog::Frame {
+        id: "measure-options".into(),
+        head: options_dialog::head("Graph options".into(), Some(label), status).into_element(),
+        figure: figure.into_element(),
+        column: controls.into_element(),
+        width: width + look::GAP_12 + 2.0 * COLUMN + look::GAP_12,
+        below: None,
+        foot: foot(a, ui).into_element(),
+        cancel: Rc::new(move || close(&cancel, ui, false)),
+    })
+}
+
+/// One of the options' two columns.
+const COLUMN: f32 = 330.0;
+
+/// Keep, Cancel or Escape: the dialog closes, and the options kept or the
+/// figure drawn again as it was when Preview drew it otherwise.
+fn close(a: &Actions, ui: MeasureUi, keep: bool) {
+    let Some(d) = ui.options.get_untracked() else {
+        return;
+    };
+    ui.options.set(None);
+    (a.show_options)(false);
+    if keep {
+        (a.keep_options)(d.options);
+    } else if d.drawn != d.before {
+        (a.cancel_options)(d.before);
+    }
 }
 
 /// The options' left column, drawn again as the options change.
@@ -641,21 +684,16 @@ impl PageData {
     }
 }
 
-pub(super) fn footer(a: &Actions, ui: MeasureUi) -> View {
+/// The buttons: Reset to Sandhill's, the note, Preview, Cancel and Keep.
+fn foot(a: &Actions, ui: MeasureUi) -> View {
     let p = gp();
-    let (reset, cancel, keep) = (a.clone(), a.cancel_options.clone(), a.keep_options.clone());
-    let escape = cancel.clone();
-    on_key("escape", move |_| {
-        if let Some(d) = draft(ui) {
-            ui.panel.set(Panel::None);
-            escape(d.before);
-        }
-    });
-    footer_bar(
-        Some(("step.done", p.ok)),
-        "Drawn again as you change an option. The table and the test are not touched.".into(),
-        vec![
-            small_button("Reset to Sandhill’s", Kind::Plain, true, move || {
+    let (reset, preview, cancel, keep) = (a.clone(), a.clone(), a.clone(), a.clone());
+    options_dialog::foot(
+        Some(options_dialog::Button::new(
+            "Reset to Sandhill’s",
+            true,
+            "measure-options-reset",
+            move || {
                 ui.axis_name.set(String::new());
                 ui.title.set(String::new());
                 ui.text_size.set("13".into());
@@ -663,22 +701,29 @@ pub(super) fn footer(a: &Actions, ui: MeasureUi) -> View {
                 ui.axis_to.set(String::new());
                 change(ui, &reset, |o| *o = GroupFigureOptions::default());
                 ui.names_made.update(|n| *n += 1);
-            })
-            .test_id("measure-options-reset"),
-            small_button("Cancel", Kind::Plain, true, move || {
-                if let Some(d) = draft(ui) {
-                    ui.panel.set(Panel::None);
-                    cancel(d.before);
+            },
+        )),
+        Some(
+            line("The table and the test are not touched.", p.muted)
+                .number_of_lines(1)
+                .into_element(),
+        ),
+        options_dialog::Button::new("Preview", true, "measure-options-preview", move || {
+            let Some(d) = ui.options.get_untracked() else {
+                return;
+            };
+            ui.options.update(|o| {
+                if let Some(o) = o.as_mut() {
+                    o.drawn = o.options.clone();
                 }
-            })
-            .test_id("measure-options-cancel"),
-            small_button("Keep", Kind::Primary, true, move || {
-                if let Some(d) = draft(ui) {
-                    ui.panel.set(Panel::None);
-                    keep(d.options);
-                }
-            })
-            .test_id("measure-options-keep"),
-        ],
+            });
+            (preview.redraw)(d.options);
+        }),
+        options_dialog::Button::new("Cancel", true, "measure-options-cancel", move || {
+            close(&cancel, ui, false)
+        }),
+        options_dialog::Button::new("Keep", true, "measure-options-keep", move || {
+            close(&keep, ui, true)
+        }),
     )
 }

@@ -9,6 +9,7 @@ mod card;
 pub mod differential;
 mod make;
 mod one_file;
+pub mod options_dialog;
 pub mod pathways;
 
 use nsh_core::prelude::*;

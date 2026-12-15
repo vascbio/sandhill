@@ -170,15 +170,30 @@ pub struct XyDraft {
     pub dilution: String,
 }
 
-/// Options… as changed so far, and the options before (Cancel).
+/// Options… as changed so far, the options before (Cancel), and the
+/// options the figure shown was drawn with (Preview's).
 #[derive(Debug, Clone, PartialEq)]
 pub struct OptionsDraft {
     pub options: GroupFigureOptions,
     pub before: GroupFigureOptions,
+    pub drawn: GroupFigureOptions,
 }
 
-/// What takes the result's place: Change…, Options… or Script and
-/// Methods…, each in the step's place as the Guides open them.
+impl OptionsDraft {
+    /// Opened on the options the figure has now.
+    pub fn new(now: GroupFigureOptions) -> Self {
+        OptionsDraft {
+            options: now.clone(),
+            before: now.clone(),
+            drawn: now,
+        }
+    }
+}
+
+/// What takes the result's place: Change… or Script and Methods…, each
+/// in the step's place as the Guides open them. Options… is a dialog over
+/// the window (`view::options`, Q1378), its draft in
+/// [`MeasureUi::options`].
 // One draft for each table shown: Change…'s (X and Y's choices are typed
 // text) may be larger than the others without cost.
 #[allow(clippy::large_enum_variant)]
@@ -187,7 +202,6 @@ pub enum Panel {
     #[default]
     None,
     Choose(ChooseDraft),
-    Options(Box<OptionsDraft>),
     Methods,
 }
 
@@ -202,7 +216,6 @@ pub enum Layout {
     /// Compare groups: the result beside the table.
     Result,
     Choose,
-    Options,
     Methods,
 }
 
@@ -260,8 +273,9 @@ pub struct MeasureUi {
     pub composing: Signal<bool>,
     /// The grid as What we know last followed it.
     pub synced: Signal<Grid>,
-    /// Options… changed: only the last change draws again.
-    pub redraws: Signal<u64>,
+    /// Options…'s draft while its dialog is open: apart from `panel`, so a
+    /// change made in it never draws the page again (Q1378).
+    pub options: Signal<Option<OptionsDraft>>,
     /// X and Y's Change…: the value an end is fixed at, and a standard
     /// curve's dilution, as typed.
     pub fix_value: Signal<String>,
@@ -304,7 +318,7 @@ impl MeasureUi {
             settle: signal(0),
             composing: signal(false),
             synced: signal(grid_copy),
-            redraws: signal(0),
+            options: signal(None),
         }
     }
 

@@ -100,6 +100,22 @@ pub struct Panel {
 
 impl Panel {
     /// "Volcano options · R1881 vs Vehicle".
+    /// The panel without what a drawing changes: what the options column
+    /// is made from, so a drawing that comes back doesn't make it again.
+    pub fn choices(&self) -> Panel {
+        Panel {
+            preview: None,
+            drawn: None,
+            drawing: None,
+            waiting: false,
+            note: None,
+            keep_asked: false,
+            preview_asked: false,
+            keeping: false,
+            ..self.clone()
+        }
+    }
+
     pub fn title(&self) -> String {
         match &self.comparison {
             Some(c) => format!("{} options · {c}", self.label),

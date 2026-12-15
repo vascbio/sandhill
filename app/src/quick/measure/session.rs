@@ -240,6 +240,45 @@ impl Workbench {
         });
     }
 
+    /// What Options…' dialog is made from for the typed table `name`: its
+    /// page's data, the buttons' actions and its screen state.
+    pub(crate) fn measure_options_parts(
+        &self,
+        name: &str,
+    ) -> Option<(PageData, Actions, MeasureUi)> {
+        self.with_quick_untracked(|q| {
+            let table = q.card.tables.iter().find(|t| t.name == name)?;
+            let facts = table.measure.clone()?;
+            let ui = ui_of(q, name)?;
+            Some((self.page_data(q, table, facts, false, 0.0), ui))
+        })
+        .flatten()
+        .map(|(d, ui)| (d, self.measure_actions(), ui))
+    }
+
+    fn page_data(
+        &self,
+        q: &Quick,
+        table: &QuickCardTable,
+        facts: MeasureFacts,
+        beside: bool,
+        middle: f32,
+    ) -> PageData {
+        PageData {
+            name: crate::panes::files::names::base_name(&table.file)
+                .trim_end_matches(".tsv")
+                .to_string(),
+            file: table.file.clone(),
+            editable: facts.typed,
+            facts,
+            r_ready: q.loaded_in.is_some(),
+            asking: q.open == Some(crate::quick::Item::OneRow),
+            beside,
+            middle,
+            on_page: self.page_of_table(&table.name),
+        }
+    }
+
     /// The page of the shown typed table, or None when it is not one.
     pub fn measure_page(&self, q: &Quick, beside: bool, middle: f32) -> Option<View> {
         let table = crate::quick::view::shown_table(q)?;
@@ -258,19 +297,7 @@ impl Workbench {
                     )),
             );
         };
-        let d = PageData {
-            name: crate::panes::files::names::base_name(&table.file)
-                .trim_end_matches(".tsv")
-                .to_string(),
-            file: table.file.clone(),
-            editable: facts.typed,
-            facts,
-            r_ready: q.loaded_in.is_some(),
-            asking: q.open == Some(crate::quick::Item::OneRow),
-            beside,
-            middle,
-            on_page: self.page_of_table(&table.name),
-        };
+        let d = self.page_data(q, &table, facts, beside, middle);
         Some(view::page(d, self.measure_actions(), ui))
     }
 
@@ -346,15 +373,22 @@ impl Workbench {
                 wb.measure_edit(|m| m.compare_as = CompareAs::Ratios);
                 wb.measure_run(false, None);
             }),
+            show_options: {
+                let wb = self.clone();
+                Rc::new(move |open| {
+                    let name = open
+                        .then(|| wb.measure_ui().map(|(name, _)| name))
+                        .flatten();
+                    wb.guide.measure_options.set(name);
+                })
+            },
             redraw: Rc::new(move |options| redraw.measure_redraw(options)),
             keep_options: Rc::new(move |options| {
-                keep.measure_drop_redraws();
                 keep.measure_edit(|m| m.options = options.clone());
                 keep.measure_run(false, None);
             }),
             // The figure as it was, drawn again.
             cancel_options: Rc::new(move |before| {
-                cancel.measure_drop_redraws();
                 if let Some((_, ui)) = cancel.measure_ui() {
                     ui.live.update(|l| {
                         l.change();
@@ -1074,6 +1108,9 @@ impl Workbench {
         let Some(mut facts) = table.measure.clone() else {
             return;
         };
+        // Options…' Preview, or its Cancel drawing the figure as it was:
+        // only the picture changes, never what the card says was drawn.
+        let preview = options.is_some();
         if let Some(options) = options {
             facts.options = options;
         }
@@ -1150,20 +1187,32 @@ impl Workbench {
                             // A figure page draws this request again (phase 5).
                             let drawn = outcome.spec.clone();
                             let table = table.name.clone();
-                            let mut changed = false;
-                            wb.update_quick(|q| {
-                                if let Some(m) = q
-                                    .card
-                                    .tables
-                                    .iter_mut()
-                                    .find(|t| t.name == table)
-                                    .and_then(|t| t.measure.as_mut())
-                                    && m.drawn.as_deref() != Some(&drawn)
-                                {
-                                    m.drawn = Some(Box::new(drawn));
-                                    changed = true;
-                                }
-                            });
+                            // Read first: a session left as it was draws
+                            // nothing again (the page keeps its place).
+                            let changed = !preview
+                                && wb
+                                    .with_quick_untracked(|q| {
+                                        q.card
+                                            .tables
+                                            .iter()
+                                            .find(|t| t.name == table)
+                                            .and_then(|t| t.measure.as_ref())
+                                            .is_some_and(|m| m.drawn.as_deref() != Some(&drawn))
+                                    })
+                                    .unwrap_or(false);
+                            if changed {
+                                wb.update_quick(|q| {
+                                    if let Some(m) = q
+                                        .card
+                                        .tables
+                                        .iter_mut()
+                                        .find(|t| t.name == table)
+                                        .and_then(|t| t.measure.as_mut())
+                                    {
+                                        m.drawn = Some(Box::new(drawn));
+                                    }
+                                });
+                            }
                             if changed {
                                 wb.quick_save_card();
                             }
@@ -1181,7 +1230,7 @@ impl Workbench {
                     ui.error.set(Some(format!("{err:#}")));
                 }
             }
-            if !live {
+            if !live && wb.with_quick_untracked(|q| !q.made).unwrap_or(false) {
                 wb.update_quick(|q| q.made = true);
             }
             // The run went to steps.R: later live ones need not (Q1125).
@@ -1298,34 +1347,18 @@ impl Workbench {
         });
     }
 
-    /// Options… changed: the figure is drawn again quietly half a second
-    /// after the last change.
+    /// Options…'s Preview: the figure drawn again quietly with these
+    /// options, the table, the test and the card left as they are. Nothing
+    /// in the dialog draws before it (Q1378), so the keyboard stays where
+    /// it is typing.
     pub fn measure_redraw(&self, options: GroupFigureOptions) {
         let Some((name, ui)) = self.measure_ui() else {
             return;
         };
-        let mut n = 0;
-        ui.redraws.update(|r| {
-            *r += 1;
-            n = *r;
-        });
         ui.live.update(|l| {
             l.change();
         });
-        let wb = self.clone();
-        self.task(async move {
-            timer(Duration::from_millis(LIVE_DELAY_MS)).await;
-            if ui.redraws.get_untracked() == n {
-                wb.measure_run_on(&name, ui, true, Some(options));
-            }
-        });
-    }
-
-    /// A redraw Options… still waits to send is dropped (Keep or Cancel).
-    fn measure_drop_redraws(&self) {
-        if let Some((_, ui)) = self.measure_ui() {
-            ui.redraws.update(|r| *r += 1);
-        }
+        self.measure_run_on(&name, ui, true, Some(options));
     }
 
     /// Use This Test: Change…'s choices kept, and run.

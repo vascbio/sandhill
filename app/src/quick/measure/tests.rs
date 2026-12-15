@@ -77,6 +77,8 @@ struct Drawn {
     grid: Grid,
     outcome: Option<Outcome>,
     panel: Panel,
+    /// Options…' draft: its dialog over the page.
+    options: Option<OptionsDraft>,
     keyboard: bool,
     /// Typed in the picked cell, not kept yet.
     typed: String,
@@ -93,6 +95,7 @@ impl Drawn {
             grid,
             outcome: None,
             panel: Panel::None,
+            options: None,
             keyboard: false,
             typed: String::new(),
             focus: false,
@@ -130,6 +133,7 @@ fn Shown() -> impl IntoElement {
         });
     }
     ui.panel.set(s.panel.clone());
+    ui.options.set(s.options.clone());
     ui.keyboard.set(s.keyboard);
     ui.wants_focus.set(s.focus);
     if !s.typed.is_empty() {
@@ -164,12 +168,25 @@ fn Shown() -> impl IntoElement {
     a.redraw = std::rc::Rc::new(move |o: sandhill_proto::GroupFigureOptions| {
         call(format!("redraw {} {:?}", o.kind, o.axis_name))
     });
+    a.cancel_options = std::rc::Rc::new(move |o: sandhill_proto::GroupFigureOptions| {
+        call(format!("cancel {}", o.kind))
+    });
     a.rename = std::rc::Rc::new(move |name: String| call(format!("rename {name}")));
     a.keep_options = std::rc::Rc::new(move |o: sandhill_proto::GroupFigureOptions| {
         call(format!("keep {} {:?}", o.kind, o.axis_name));
         *KEPT.lock().unwrap() = Some(o);
     });
-    view().size_full().child(page(s.d.clone(), a, ui))
+    // Options…' dialog over the page, made again only as it opens, as the
+    // window mounts it.
+    let (od, oa) = (std::rc::Rc::new(s.d.clone()), a.clone());
+    let open = computed(move || ui.options.with(Option::is_some));
+    view()
+        .size_full()
+        .child(page(s.d.clone(), a, ui))
+        .child(dynamic(move || {
+            open.get()
+                .then(|| untracked(|| super::view::options::card(&od, &oa, ui)))
+        }))
 }
 
 /// The draft Use This Test used last.
@@ -701,14 +718,12 @@ fn options_offer_the_figures_choices() {
     let (grid, f, outcome) = answered();
     let mut s = Drawn::new(data(f), grid);
     let options = outcome.spec.options.clone();
-    s.panel = Panel::Options(Box::new(OptionsDraft {
-        options: options.clone(),
-        before: options,
-    }));
+    s.options = Some(OptionsDraft::new(options));
     s.outcome = Some(outcome);
     let texts = texts(s);
     for want in [
-        "Graph options · PSA in the medium by group",
+        "Graph options",
+        "· PSA in the medium by group",
         "Colours",
         "For every figure in this project",
         "Sandhill’s",
@@ -745,8 +760,10 @@ fn options_offer_the_figures_choices() {
         "points",
         "Caption",
         "What the dots, line and bar are",
-        "Drawn again as you change an option. The table and the test are not touched.",
+        "The table and the test are not touched.",
         "Reset to Sandhill’s",
+        "Preview",
+        "Cancel",
         "Keep",
     ] {
         has(&texts, want);
@@ -926,31 +943,74 @@ fn the_answers_and_compare_groups_reach_the_session() {
 }
 
 #[test]
-fn options_draw_again_as_they_change_and_keep_what_was_typed() {
+fn options_draw_only_on_preview_and_keep_what_was_typed() {
     let (grid, f, outcome) = answered();
     let mut s = Drawn::new(data(f), grid);
     s.outcome = Some(outcome);
     look_at(s, |app| {
         app.press("id:measure-options").unwrap();
+        app.wait_for_within("id:measure-options-dialog", Duration::from_secs(5))
+            .unwrap();
+        app.wait_for_within("text:· PSA in the medium by group", Duration::from_secs(5))
+            .unwrap();
+        // A choice and typing draw nothing (Q1378): the field keeps the
+        // keyboard, every key reaching it.
+        app.press("text:Bars").unwrap();
+        let field = "id:measure-axis-name";
+        let node = app.screen().id(field).unwrap();
+        app.type_text(field, "PSA (ng").unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+        app.press_keys(&["/", "m", "shift+l", "shift+0"]).unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+        assert_eq!(app.screen().input_text(field).unwrap(), Some("PSA (ng/mL)"));
+        assert_eq!(app.screen().id(field).unwrap(), node, "the field was kept");
+        assert!(
+            !calls().iter().any(|c| c.starts_with("redraw")),
+            "{:?}",
+            calls()
+        );
         app.wait_for_within(
-            "text:Graph options · PSA in the medium by group",
+            &format!("text:{}", crate::quick::view::options_dialog::CHANGED),
             Duration::from_secs(5),
         )
         .unwrap();
-        app.press("text:Bars").unwrap();
-        // The field keeps the keyboard while its text changes the options.
-        app.type_text("id:measure-axis-name", "PSA (ng/mL)")
-            .unwrap();
+        // Preview draws once, with both; Keep keeps them.
+        app.press("id:measure-options-preview").unwrap();
         app.press("id:measure-options-keep").unwrap();
-        let calls = calls();
-        assert_eq!(calls.first().map(String::as_str), Some("redraw bars None"));
-        assert!(
-            calls.contains(&"redraw bars Some(\"PSA (ng/mL)\")".to_string()),
-            "{calls:?}"
-        );
         assert_eq!(
-            calls.last().map(String::as_str),
-            Some("keep bars Some(\"PSA (ng/mL)\")")
+            calls(),
+            [
+                "redraw bars Some(\"PSA (ng/mL)\")",
+                "keep bars Some(\"PSA (ng/mL)\")"
+            ]
+        );
+        app.wait_for_gone("id:measure-options-dialog", Duration::from_secs(5))
+            .unwrap();
+    });
+}
+
+#[test]
+fn options_cancel_draws_the_figure_as_it_was_only_after_a_preview() {
+    let (grid, f, outcome) = answered();
+    let before = outcome.spec.options.kind.clone();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    look_at(s, |app| {
+        // Nothing drawn: Cancel closes, and nothing is drawn again.
+        app.press("id:measure-options").unwrap();
+        app.press("text:Bars").unwrap();
+        app.press("id:measure-options-cancel").unwrap();
+        app.wait_for_gone("id:measure-options-dialog", Duration::from_secs(5))
+            .unwrap();
+        assert!(calls().is_empty(), "{:?}", calls());
+        // Previewed: Cancel draws the figure again as it was.
+        app.press("id:measure-options").unwrap();
+        app.press("text:Bars").unwrap();
+        app.press("id:measure-options-preview").unwrap();
+        app.press("id:measure-options-cancel").unwrap();
+        assert_eq!(
+            calls(),
+            ["redraw bars None".to_string(), format!("cancel {before}")]
         );
     });
 }
@@ -961,10 +1021,7 @@ fn a_rank_tests_figure_shows_the_median_and_the_quartiles() {
     outcome.spec.test = Some(sandhill_proto::GroupTest::Friedman);
     let mut s = Drawn::new(data(f), grid);
     let options = outcome.spec.options.clone();
-    s.panel = Panel::Options(Box::new(OptionsDraft {
-        options: options.clone(),
-        before: options,
-    }));
+    s.options = Some(OptionsDraft::new(options));
     s.outcome = Some(outcome);
     let texts = texts(s);
     has(&texts, "The median");
@@ -1225,10 +1282,7 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
     // Options…: each panel keeps its own axis, so no ends to type.
     let mut s = Drawn::new(read_in(f.clone()), grid.clone());
     let options = outcome.spec.options.clone();
-    s.panel = Panel::Options(Box::new(OptionsDraft {
-        options: options.clone(),
-        before: options,
-    }));
+    s.options = Some(OptionsDraft::new(options));
     s.outcome = Some(outcome.clone());
     let shown = super::tests::texts(s);
     assert!(!shown.iter().any(|t| t == "From, to"), "{shown:?}");
@@ -1583,10 +1637,7 @@ fn options_on_a_curve_offer_only_what_its_figure_takes() {
         ("Viability", "% of untreated"),
     );
     let options = s.outcome.as_ref().unwrap().spec.options.clone();
-    s.panel = Panel::Options(Box::new(OptionsDraft {
-        options: options.clone(),
-        before: options,
-    }));
+    s.options = Some(OptionsDraft::new(options));
     let texts = texts(s);
     for want in [
         "Colours", "Dot size", "Axis", "Name", "Text", "Title", "Caption",
