@@ -1578,6 +1578,9 @@ mod tests {
         let condition = f("condition", &["control", "GBM", "metastasis"]);
         let one = ready_designs(&condition, None, &empty);
         assert_eq!(one.len(), 3);
+        assert_eq!(one[0].title, "Compare chosen pairs");
+        assert_eq!(one[1].title, "Each condition against control");
+        assert_eq!(one[2].title, "Any difference among the condition levels");
         assert_eq!(one[0].effect_choice, EffectChoice::Pairs);
         assert_eq!(one[0].effects[0].label(), "GBM vs control");
         assert_eq!(one[1].effects.len(), 2);
@@ -1588,9 +1591,22 @@ mod tests {
         let dose = f("dose", &["0", "1", "10"]);
         let two = ready_designs(&genotype, Some(&dose), &empty);
         assert_eq!(two.len(), 6);
+        // First and chosen by default: what "Compare genotype within each
+        // dose" says (Juanjose, 2026-12-15, part 3).
         assert_eq!(two[0].formula, "~ group");
-        assert_eq!(two[0].effects[2].label(), "KO_1 vs KO_0");
-        assert_eq!(two[1].effects[2].label(), "KO_10 vs WT_10");
+        assert!(two[0].question == Question::GenotypePerDose);
+        assert_eq!(two[0].title, "KO vs WT within each dose");
+        assert!(two[0].note.starts_with("Recommended start"));
+        assert_eq!(two[0].effects[2].label(), "KO_10 vs WT_10");
+        assert_eq!(two[1].title, "each dose against 0 within each genotype");
+        assert_eq!(two[1].effects[2].label(), "KO_1 vs KO_0");
+        assert_eq!(two[2].title, "KO vs WT, the same in every dose");
+        assert_eq!(two[3].title, "Does KO act differently by dose?");
+        assert_eq!(
+            two[4].title,
+            "Genes that differ by dose, in either genotype group"
+        );
+        assert_eq!(two[5].title, "Genes that rise or fall with dose");
         assert_eq!(two[2].formula, "~ dose + genotype");
         assert_eq!(two[3].formula, "~ genotype + dose + genotype:dose");
         assert_eq!(two[3].reduced.as_deref(), Some("~ genotype + dose"));

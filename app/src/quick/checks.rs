@@ -80,7 +80,9 @@
 //! group FACTOR SAMPLE LEVEL|-`, `quick comparison HIGHER LOWER`, `quick
 //! reference FACTOR LEVEL` (Levels…' reference), `quick
 //! organism human|mouse`, `quick de-method deseq2|edger|limma`, `quick
-//! de-first FACTOR`, `quick analyze` (Find Changed Genes), `quick
+//! de-first FACTOR`, `quick de-second FACTOR|none` (Within each), `quick
+//! de-design N` (the Nth ready-made design, from 1), `quick analyze` (Find
+//! Changed Genes), `quick
 //! enrich-method M`, `quick enrich-sets S`, `quick enrich` (Find Enriched
 //! Pathways), `quick symbols TABLE` (Add Gene Symbols) and `quick keep-now` (the Keep card's Keep).
 
@@ -972,6 +974,39 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             wb.update_quick(|q| {
                 q.de.first = Some(name);
                 q.de.reset_pairs();
+                q.de.effect = None;
+            });
+            Ok(String::new())
+        }
+        // The factor under Within each ("none" for None), and a ready-made
+        // design by its place in the list (from 1), as their presses do.
+        "de-second" => {
+            let name = (rest != "none" && !rest.is_empty()).then(|| rest.to_string());
+            wb.update_quick(|q| {
+                q.de.second = name;
+                q.de.question = None;
+                q.de.effect = None;
+            });
+            Ok(String::new())
+        }
+        "de-design" => {
+            let n: usize = rest
+                .parse()
+                .map_err(|_| format!("de-design {rest:?}: give its place, from 1"))?;
+            let question = wb
+                .with_quick_untracked(|q| {
+                    let table = crate::quick::guided::counts_table(q)?.clone();
+                    let choices = q.de.choices(&q.card, &table);
+                    let (first, second) = q.de.chosen(&choices);
+                    let designs =
+                        crate::quick::differential::ready_designs(first?, second, &q.card);
+                    designs.get(n.checked_sub(1)?).map(|d| d.question)
+                })
+                .flatten()
+                .ok_or(format!("no design {n}"))?;
+            wb.update_quick(|q| {
+                q.de.own = false;
+                q.de.question = Some(question);
                 q.de.effect = None;
             });
             Ok(String::new())

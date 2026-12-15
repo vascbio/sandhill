@@ -527,6 +527,27 @@ pub fn cutoffs_text(cutoffs: QuickCutoffs, omnibus: bool) -> String {
     )
 }
 
+/// The Bulk Guides' cutoffs line, the fold change said once (Juanjose,
+/// 2026-12-15, part 3 of `docs/design/find-changed-genes-plan.md`):
+/// "Changed: adjusted p below 0.05 and more than 2-fold."
+pub fn cutoffs_line(cutoffs: QuickCutoffs, omnibus: bool) -> String {
+    if omnibus {
+        return format!("Changed: adjusted p below {}.", cutoffs.padj);
+    }
+    if cutoffs.lfc <= 0. {
+        return format!(
+            "Changed: adjusted p below {}, whatever the fold change.",
+            cutoffs.padj
+        );
+    }
+    let fold = format!("{:.2}", 2f64.powf(cutoffs.lfc));
+    let fold = fold.trim_end_matches('0').trim_end_matches('.');
+    format!(
+        "Changed: adjusted p below {} and more than {fold}-fold.",
+        cutoffs.padj
+    )
+}
+
 /// Find changed with nothing past its cutoffs (Juanjose, 2026-12-10,
 /// Q1228, Q1231): the grey line in place of the heat map and, for regions,
 /// the changed regions' signal.
@@ -667,6 +688,27 @@ pub fn comparisons_text(request: &QuickRequest) -> Option<String> {
     } else {
         format!("Compares {}.", listed(&pairs))
     })
+}
+
+/// The comparisons line of the Bulk Guides (part 3, said once): as
+/// [`comparisons_text`] for one or two, and past two the count and the
+/// design's name ("4 comparisons: dexamethasone vs untreated within each
+/// cell_line."), with the whole list to show on request.
+pub fn comparisons_line(
+    request: &QuickRequest,
+    design: Option<&str>,
+) -> Option<(String, Option<String>)> {
+    let all = comparisons_text(request)?;
+    let QuickRequest::Differential { settings, .. } = request else {
+        return None;
+    };
+    let n = settings.outputs.len();
+    match design {
+        Some(design) if n > 2 && settings.reduced.is_none() => {
+            Some((format!("{n} comparisons: {design}."), Some(all)))
+        }
+        _ => Some((all, None)),
+    }
 }
 
 /// What a pathway step runs for: "For metastasis vs control and GBM vs
@@ -867,10 +909,10 @@ pub(crate) fn slides_report(analysis: &sandhill_proto::GuidedAnalysis) -> bool {
 mod tests {
     use super::super::{Quick, differential::DeForm};
     use super::{
-        changed_request, check, comparisons_text, counts_requests, cutoffs_text, groups_text,
-        left_out_after_quality, load_geo_counts_request, open_step, outdate_after, put_plots,
-        quality_requests, reads_input, recut, reference_hint, sample_checks, set_samples_kept,
-        step, step_mut, step_summary,
+        changed_request, check, comparisons_line, comparisons_text, counts_requests, cutoffs_line,
+        cutoffs_text, groups_text, left_out_after_quality, load_geo_counts_request, open_step,
+        outdate_after, put_plots, quality_requests, reads_input, recut, reference_hint,
+        sample_checks, set_samples_kept, step, step_mut, step_summary,
     };
     use sandhill_proto::{
         GEO_SYMBOL_COLUMN, GeneIds, GuidedAnalysis, GuidedAuthorCounts, GuidedCheck,
@@ -1593,6 +1635,89 @@ mod tests {
                 false
             ),
             "Changed: adjusted p below 0.1 and more than 1.5-fold (|log2 fold change| above 0.585)."
+        );
+    }
+
+    /// The Bulk Guides' lines say each thing once (Juanjose, 2026-12-15,
+    /// part 3 of `docs/design/find-changed-genes-plan.md`): the fold change
+    /// once, and past two comparisons their count and the design's name,
+    /// the whole list kept for Show all.
+    #[test]
+    fn the_bulk_lines_say_the_comparisons_and_cutoffs_once() {
+        use crate::quick::differential::summary_title;
+        assert_eq!(
+            cutoffs_line(QuickCutoffs::default(), false),
+            "Changed: adjusted p below 0.05 and more than 2-fold."
+        );
+        assert_eq!(
+            cutoffs_line(
+                QuickCutoffs {
+                    padj: 0.1,
+                    lfc: 0.585
+                },
+                false
+            ),
+            "Changed: adjusted p below 0.1 and more than 1.5-fold."
+        );
+        assert_eq!(
+            cutoffs_line(QuickCutoffs::default(), true),
+            "Changed: adjusted p below 0.05."
+        );
+
+        let mut table = counts(QuickValues::Counts);
+        table.gene = Some(Known::found("gene".to_string()));
+        let lines = ["A", "B", "C"];
+        let mut treatment = Vec::new();
+        let mut cell_line = Vec::new();
+        let mut samples = Vec::new();
+        for (group, prefix) in [("untreated", "u"), ("dexamethasone", "d")] {
+            for line in lines {
+                for rep in 1..=2 {
+                    let sample = format!("{prefix}{line}{rep}");
+                    samples.push(sample.clone());
+                    treatment.push((sample.clone(), group.to_string()));
+                    cell_line.push((sample, line.to_string()));
+                }
+            }
+        }
+        table.samples = Some(Known::found(samples));
+        let card = QuickCard {
+            factors: Some(Known::told(vec![
+                QuickFactor::from_pairs("treatment".into(), treatment),
+                QuickFactor::from_pairs("cell_line".into(), cell_line),
+            ])),
+            ..QuickCard::default()
+        };
+        let form = DeForm {
+            second: Some("cell_line".into()),
+            ..DeForm::default()
+        };
+        let request = form
+            .request(&card, &table, "", "", &mut Vec::new())
+            .expect("the first design runs");
+        let title = summary_title(&form, &card, &table);
+        assert_eq!(
+            title.as_deref(),
+            Some("dexamethasone vs untreated within each cell_line")
+        );
+        let (said, all) = comparisons_line(&request, title.as_deref()).unwrap();
+        assert_eq!(
+            said,
+            "3 comparisons: dexamethasone vs untreated within each cell_line."
+        );
+        assert_eq!(
+            all.as_deref(),
+            Some(
+                "Compares dexamethasone_A vs untreated_A, dexamethasone_B vs untreated_B and dexamethasone_C vs untreated_C."
+            )
+        );
+        // One comparison: the list is the line.
+        let one = DeForm::default()
+            .request(&card, &table, "", "", &mut Vec::new())
+            .unwrap();
+        assert_eq!(
+            comparisons_line(&one, None),
+            Some(("Compares dexamethasone vs untreated.".to_string(), None))
         );
     }
 

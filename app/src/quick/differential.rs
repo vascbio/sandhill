@@ -218,8 +218,11 @@ pub enum EffectChoice {
 
 pub struct ReadyDesign {
     pub question: Question,
-    pub title: &'static str,
-    pub note: &'static str,
+    /// Its name, made from the factors and their levels (Juanjose,
+    /// 2026-12-15, F4): "dexamethasone vs untreated within each cell_line".
+    pub title: String,
+    /// When to use it, in the same words.
+    pub note: String,
     pub formula: String,
     pub reduced: Option<String>,
     pub combined: Option<QuickDeCombined>,
@@ -231,15 +234,15 @@ pub struct ReadyDesign {
 impl ReadyDesign {
     fn new(
         question: Question,
-        title: &'static str,
-        note: &'static str,
+        title: impl Into<String>,
+        note: impl Into<String>,
         formula: String,
         effects: Vec<Effect>,
     ) -> Self {
         Self {
             question,
-            title,
-            note,
+            title: title.into(),
+            note: note.into(),
             formula,
             reduced: None,
             combined: None,
@@ -396,28 +399,42 @@ pub fn ready_designs(
                 })
             })
             .collect();
-        let mut within_design = ReadyDesign::new(
-            Question::WithinGenotype,
-            "Effect of treatment within each genotype",
-            "Recommended start: compare each dose with its reference separately in each genotype.",
-            form(&group),
-            within,
-        );
-        within_design.combined = Some(combined.clone());
-        designs.push(within_design);
+        // "Compare treatment within each cell_line": the first factor's
+        // levels compared in each level of the second, first and chosen
+        // unless another is (Juanjose, 2026-12-15: the recommended start of
+        // 2026-11-19, the drug within each genotype, with the drug under
+        // Compare).
         let mut across_design = ReadyDesign::new(
             Question::GenotypePerDose,
-            "Effect of genotype at each dose",
-            "Use when each dose may show a different genotype effect.",
+            format!("{} within each {}", versus(first), second.name),
+            format!(
+                "Recommended start: {} compared separately in each {}, so each can respond differently.",
+                first.name, second.name
+            ),
             form(&group),
             across,
         );
-        across_design.combined = Some(combined);
+        across_design.combined = Some(combined.clone());
         designs.push(across_design);
+        let mut within_design = ReadyDesign::new(
+            Question::WithinGenotype,
+            format!("{} within each {}", versus(second), first.name),
+            format!(
+                "The other way round: {} compared separately in each {}.",
+                second.name, first.name
+            ),
+            form(&group),
+            within,
+        );
+        within_design.combined = Some(combined);
+        designs.push(within_design);
         let mut additive = ReadyDesign::new(
             Question::SameAtEveryDose,
-            "Genotype effect, the same at every dose",
-            "Use when the genotype is expected to change genes the same way at every dose.",
+            format!("{}, the same in every {}", versus(first), second.name),
+            format!(
+                "Use when {} is expected to change genes the same way in every {}; {} is accounted for.",
+                first.name, second.name, second.name
+            ),
             form(&format!("{b} + {a}")),
             all_pairs(first),
         );
@@ -445,8 +462,14 @@ pub fn ready_designs(
             .collect();
         let mut interact = ReadyDesign::new(
             Question::Interaction,
-            "Does treatment act differently by genotype?",
-            "Use to test whether the dose response differs by genotype.",
+            match first.levels.as_slice() {
+                [_, higher] => format!("Does {higher} act differently by {}?", second.name),
+                _ => format!("Does the {} effect differ by {}?", first.name, second.name),
+            },
+            format!(
+                "Tests whether the response to {} differs between {} levels.",
+                first.name, second.name
+            ),
             full.clone(),
             interaction,
         );
@@ -474,8 +497,20 @@ pub fn ready_designs(
             .collect();
         let mut response = ReadyDesign::new(
             Question::RespondAtAll,
-            "Genes that respond to treatment in either genotype",
-            "Use to find a response at any dose, whether or not genotypes respond differently.",
+            format!(
+                "Genes that differ by {}, in {} {} group",
+                second.name,
+                if first.levels.len() == 2 {
+                    "either"
+                } else {
+                    "any"
+                },
+                first.name
+            ),
+            format!(
+                "Finds a difference between {} levels whether or not {} changes it.",
+                second.name, first.name
+            ),
             full,
             respond,
         );
@@ -504,16 +539,23 @@ pub fn ready_designs(
         designs.push(pairs);
         designs.push(ReadyDesign::new(
             Question::EachReference,
-            "Each group against the reference",
-            "Use for one table per group compared with the first level.",
+            format!("Each {} against {}", first.name, first.levels[0]),
+            format!(
+                "One table for each {} compared with {}, the first level.",
+                first.name, first.levels[0]
+            ),
             form(&a),
             reference(first),
         ));
         if first.levels.len() >= 3 {
             let mut any = ReadyDesign::new(
                 Question::AnyGroup,
-                "Any difference among the groups",
-                "Use to find whether any of three or more groups differ.",
+                format!("Any difference among the {} levels", first.name),
+                format!(
+                    "Use to find whether any of the {} {} levels differ.",
+                    first.levels.len(),
+                    first.name
+                ),
                 form(&a),
                 all_pairs(first),
             );
@@ -526,6 +568,32 @@ pub fn ready_designs(
         }
     }
     designs
+}
+
+/// The chosen ready-made design's name when it makes one table per
+/// comparison, for the Guide's comparisons line past two and the line of
+/// what runs (Juanjose, 2026-12-15, part 3): "dexamethasone vs untreated
+/// within each cell_line".
+pub fn summary_title(form: &DeForm, card: &QuickCard, table: &QuickCardTable) -> Option<String> {
+    if form.own {
+        return None;
+    }
+    let choices = form.choices(card, table);
+    let (first, second) = form.chosen(&choices);
+    let designs = ready_designs(first?, second, card);
+    form.ready(&designs)
+        .filter(|design| design.effect_choice == EffectChoice::All)
+        .map(|design| design.title.clone())
+}
+
+/// A factor's levels against its first, as a design's name says them:
+/// "dexamethasone vs untreated" for two, "each dose against 0" for more.
+fn versus(factor: &QuickFactor) -> String {
+    match factor.levels.as_slice() {
+        [lower, higher] => format!("{higher} vs {lower}"),
+        [lower, ..] => format!("each {} against {lower}", factor.name),
+        [] => factor.name.clone(),
+    }
 }
 
 fn is_numeric(factor: &QuickFactor) -> bool {
@@ -552,8 +620,11 @@ fn trend(dose: &QuickFactor, covariate: Option<&str>) -> ReadyDesign {
     effect.comparison.lower = "the starting dose".into();
     let mut design = ReadyDesign::new(
         Question::Trend,
-        "Genes that rise or fall with dose",
-        "Use when a steady increase or decrease per unit of dose is plausible.",
+        format!("Genes that rise or fall with {}", dose.name),
+        format!(
+            "Use when a steady increase or decrease per unit of {} is plausible.",
+            dose.name
+        ),
         formula,
         vec![effect],
     );

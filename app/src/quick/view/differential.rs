@@ -1,12 +1,16 @@
-//! Find Changed Genes' form (`render_find_changed_genes` and its `de_*`
-//! parts in `app/src/view/quick/differential.rs`): the method, the
-//! question (a ready-made design, chosen pairs, or one's own formula),
-//! batch handling, and Run (`docs/design/find-changed-genes-plan.md`).
+//! Find Changed Genes' form (`docs/design/find-changed-genes-plan.md`):
+//! the method, the question (a ready-made design, chosen pairs, or one's
+//! own formula), batch handling, and Run. As the Guide shows it since
+//! 2026-12-15 (part 3, option C, F1–F7): the choices short, the designs as
+//! one list of names made from the factors, Batch handling a menu, and
+//! what the chosen ones mean apart from them (`DeForm::help`), which the
+//! Guide puts in its right column and Explore a Table under the choices.
 
 use nsh_core::prelude::*;
 use sandhill_proto::{Known, QuickCardTable, QuickDeMethod, QuickFactor};
 
 use super::{GUIDE_FORM_FIELD, field, gp, heading, line, small_button};
+use crate::icons::icon;
 use crate::look;
 use crate::quick::differential::{self as de, DeForm};
 use crate::quick::{Item, Quick, factors, placeholder};
@@ -17,14 +21,23 @@ thread_local! {
     /// Where the open comparison menu is, while one is open.
     static EFFECT_MENU: Signal<Option<Point<Points>>> =
         nsh_core::element::create_root(|| signal(None)).1;
+    /// Where the open Batch handling menu is, while it is open.
+    static BATCH_MENU: Signal<Option<Point<Points>>> =
+        nsh_core::element::create_root(|| signal(None)).1;
 }
 
 fn effect_menu() -> Signal<Option<Point<Points>>> {
     EFFECT_MENU.with(|m| *m)
 }
 
+fn batch_menu() -> Signal<Option<Point<Points>>> {
+    BATCH_MENU.with(|m| *m)
+}
+
+/// A muted line, within the reading width (Q1335: no line runs across
+/// the whole step).
 fn note(s: impl Into<String>) -> Text {
-    line(s, gp().muted)
+    line(s, gp().muted).max_w(|| px(look::reading_measure()))
 }
 
 /// One choice among several as buttons, the chosen one primary
@@ -50,17 +63,128 @@ fn update<T: Clone + 'static>(
     row
 }
 
-pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
+/// A row of the form: its muted label, then what is chosen there.
+fn labelled(label: &str, choice: View) -> View {
+    let p = gp();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .child(
+            text(label.to_string())
+                .w(px(FORM_LABEL))
+                .flex_none()
+                .text_size(move || px(look::small()))
+                .text_color(p.muted),
+        )
+        .child(view().flex_1().min_w(px(0.0)).child(choice))
+}
+
+/// The width of a row's label ("Compare", "Within each").
+const FORM_LABEL: f32 = 76.0;
+
+/// One part of the help: a bold name and its lines.
+fn help_part(title: impl Into<String>, lines: Vec<Text>) -> View {
+    view()
+        .gap(px(look::GAP_2))
+        .min_w(px(0.0))
+        .child(
+            text(title.into())
+                .text_size(move || px(look::small()))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .children(lines)
+}
+
+/// A line of the help, wrapping in its column.
+fn help_line(s: impl Into<String>) -> Text {
+    line(s, gp().muted)
+}
+
+/// A ready-made design in the list: a round mark and its name, greyed and
+/// inert when it can't run with these samples (e19253c5's check).
+fn design_row(label: &str, on: bool, usable: bool, pick: impl Fn() + 'static) -> View {
+    let p = gp();
+    let mark = view()
+        .size(move || px(look::icon()))
+        .flex_shrink_0()
+        .rounded_full()
+        .border_1()
+        .border_color(if on { p.accent } else { p.ink(40.0) })
+        .items_center()
+        .justify_center()
+        .child(on.then(|| view().size(px(6.0)).rounded_full().bg(p.accent)));
+    let row = view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .px(px(look::GAP_4))
+        .min_h(move || px(look::control_row()))
+        .rounded(px(look::CONTROL_RADIUS))
+        .role(AccessibilityRole::Radio)
+        .label(label.to_string())
+        .accessibility_state(AccessibilityState {
+            checked: Some(if on {
+                nsh_core::Checked::True
+            } else {
+                nsh_core::Checked::False
+            }),
+            disabled: !usable,
+            ..Default::default()
+        })
+        .test_id("de-design")
+        .child(mark)
+        .child(
+            text(label.to_string())
+                .text_size(move || px(look::small()))
+                .text_color(if usable { p.text } else { p.faint })
+                .min_w(px(0.0)),
+        );
+    if usable {
+        row.hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+            .on_press(pick)
+    } else {
+        row.opacity(0.6)
+    }
+}
+
+/// The form's two parts: its choices, and what the chosen ones mean.
+pub struct DeView {
+    pub choices: View,
+    pub help: Option<View>,
+}
+
+impl DeView {
+    fn only(choices: View) -> Self {
+        Self {
+            choices,
+            help: None,
+        }
+    }
+}
+
+/// Explore a Table's form: the help under the choices (no right column
+/// there).
+pub fn find_changed_genes_below(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
+    let form = find_changed_genes(wb, q, table);
+    form.choices
+        .children(form.help.map(|help| help.pt(px(look::GAP_8))))
+}
+
+pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> DeView {
     let form = &q.de;
     let mut body = view().items_start().gap(px(look::GAP_6));
-    if !q.show_differential {
+    let mut help = view().gap(px(look::GAP_12)).min_w(px(0.0));
+    // Explore a Table opens the form with Set Up a Comparison…; a Guide
+    // shows it before a run and after Change… (Juanjose, 2026-12-15, F1).
+    if q.analysis.is_none() && !q.show_differential {
         let open = wb.clone();
-        return body.child(small_button(
+        return DeView::only(body.child(small_button(
             "Set Up a Comparison…",
             Kind::Plain,
             true,
             move || open.update_quick(|q| q.show_differential = true),
-        ));
+        )));
     }
     if q.analysis.is_none() {
         let hide = wb.clone();
@@ -77,8 +201,8 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
             "What we know"
         };
         let edit = wb.clone();
-        return body
-            .child(note(format!(
+        return DeView::only(
+            body.child(note(format!(
                 "Add a sample factor with at least two levels in {where_to}. You can type levels or import a sample sheet."
             )))
             .child(small_button("Edit Sample Factors", Kind::Plain, true, move || {
@@ -88,7 +212,8 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
                 } else {
                     edit.update_quick(|q| q.open = Some(Item::Groups))
                 }
-            }));
+            })),
+        );
     };
     let busy = q.busy.is_some() || q.loaded_in.is_none();
     let batch_factor = form.batch_factor(&choices, Some(first), second);
@@ -99,21 +224,27 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
         .filter(|sample| !left_out.contains(sample))
         .collect::<Vec<_>>();
     let batch = form.batch.request(batch_factor).unwrap_or_default();
-    body = body.child(heading("Method")).child(update(
-        wb,
-        [
-            QuickDeMethod::Deseq2,
-            QuickDeMethod::Edger,
-            QuickDeMethod::Limma,
-        ]
-        .into_iter()
-        .map(|m| (m.label().into(), form.method == m, m)),
-        |q, m| q.de.method = m,
-    ));
+    // The method and its one tick on one row.
+    let mut method = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .child(update(
+            wb,
+            [
+                QuickDeMethod::Deseq2,
+                QuickDeMethod::Edger,
+                QuickDeMethod::Limma,
+            ]
+            .into_iter()
+            .map(|m| (m.label().into(), form.method == m, m)),
+            |q, m| q.de.method = m,
+        ));
     match form.method {
         QuickDeMethod::Deseq2 => {
             let wb = wb.clone();
-            body = body.child(widgets::checkbox(
+            method = method.child(widgets::checkbox(
                 form.shrink,
                 "Shrink fold changes with apeglm",
                 move |yes| wb.update_quick(|q| q.de.shrink = yes),
@@ -121,7 +252,7 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
         }
         QuickDeMethod::Limma => {
             let wb = wb.clone();
-            body = body.child(widgets::checkbox(
+            method = method.child(widgets::checkbox(
                 form.quality_weights,
                 "Estimate sample quality weights",
                 move |yes| wb.update_quick(|q| q.de.quality_weights = yes),
@@ -129,6 +260,7 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
         }
         QuickDeMethod::Edger => {}
     }
+    body = body.child(heading("Method")).child(method);
     if q.analysis
         .as_ref()
         .is_some_and(crate::quick::guided::atac_steps::is_atac)
@@ -180,12 +312,14 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
         };
         body = body
             .child(heading("Normalise by"))
-            .child(update(wb, pills, |q, normalise| q.de.normalise = normalise))
-            .children(lines.into_iter().map(|said| {
-                line(said, gp().muted)
-                    .max_w(|| px(look::reading_measure()))
-                    .test_id("de-normalise-line")
-            }));
+            .child(update(wb, pills, |q, normalise| q.de.normalise = normalise));
+        help = help.child(help_part(
+            "Normalise by",
+            lines
+                .into_iter()
+                .map(|said| help_line(said).test_id("de-normalise-line"))
+                .collect(),
+        ));
     }
     body = body
         .child(heading("What do you want to find?"))
@@ -199,49 +333,64 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
                 q.de.own = own;
                 q.de.effect = None;
             },
-        ))
-        .child(note(
-            "A Wald test compares two things and gives their fold change. An LRT asks if several terms matter together. Its p-value answers that wider question; you pick the comparison for the fold change. edgeR and limma use F-tests for the wider question.",
         ));
+    let wald = help_part(
+        "Wald or LRT?",
+        vec![help_line(
+            "A Wald test compares two things and gives their fold change. An LRT asks if several terms matter together. Its p-value answers that wider question; you pick the comparison for the fold change. edgeR and limma use F-tests for the wider question.",
+        )],
+    );
 
     let can_run;
     if form.own {
         let formula = wb.quick_input(|i| i.formula);
         let reduced = wb.quick_input(|i| i.reduced);
         let problem = form.selected_problem(&q.card, table, &formula, &reduced, &samples);
-        body = body.child(note(format!(
-            "Use the sample factors: {}.",
-            factors(&q.card)
-                .iter()
-                .map(|f| de::r_term(&f.name))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )));
+        help = help.child(help_part(
+            "Your formula",
+            vec![help_line(format!(
+                "Use the sample factors: {}. Sandhill checks it before it runs and says what is wrong in plain words.",
+                factors(&q.card)
+                    .iter()
+                    .map(|f| de::r_term(&f.name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))],
+        ));
         if let Some(inputs) = q.inputs {
-            body = body.child(formula_field(wb, inputs.formula, placeholder::FORMULA));
+            body = body.child(labelled(
+                "Formula",
+                formula_field(wb, inputs.formula, placeholder::FORMULA),
+            ));
         }
-        body = body.child(update(
-            wb,
-            [
-                (
-                    de::test_label(form.method, false).into(),
-                    !form.own_lrt,
-                    false,
-                ),
-                (
-                    de::test_label(form.method, true).to_string() + " (full vs reduced)",
-                    form.own_lrt,
-                    true,
-                ),
-            ],
-            |q, yes| q.de.own_lrt = yes,
+        body = body.child(labelled(
+            "Test",
+            update(
+                wb,
+                [
+                    (
+                        de::test_label(form.method, false).into(),
+                        !form.own_lrt,
+                        false,
+                    ),
+                    (
+                        de::test_label(form.method, true).to_string() + " (full vs reduced)",
+                        form.own_lrt,
+                        true,
+                    ),
+                ],
+                |q, yes| q.de.own_lrt = yes,
+            ),
         ));
         if form.own_lrt {
             body = body.child(note(
                 "Reduced formula: leave out the terms you want to test.",
             ));
             if let Some(inputs) = q.inputs {
-                body = body.child(formula_field(wb, inputs.reduced, placeholder::REDUCED));
+                body = body.child(labelled(
+                    "Reduced",
+                    formula_field(wb, inputs.reduced, placeholder::REDUCED),
+                ));
             }
         }
         if form.batch.named()
@@ -304,13 +453,13 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
             body = body.child(design_note(problem));
         }
     } else {
-        body = body
-            .child(note("First factor (genotype for two factors)"))
-            .child(factor_choice(wb, &choices, first));
+        // "Compare" and "Within each": what the designs are named from
+        // (F4), whatever the factors are called.
+        body = body.child(labelled("Compare", factor_choice(wb, &choices, first)));
         if choices.len() > 1 {
-            body = body
-                .child(note("Second factor, if needed (dose or treatment)"))
-                .child(update(
+            body = body.child(labelled(
+                "Within each",
+                update(
                     wb,
                     std::iter::once(("None".into(), second.is_none(), None)).chain(
                         choices.iter().filter(|f| f.name != first.name).map(|f| {
@@ -326,55 +475,100 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
                         q.de.question = None;
                         q.de.effect = None;
                     },
-                ));
+                ),
+            ));
         }
         let designs = de::ready_designs(first, second, &q.card);
         let chosen = form.ready(&designs);
+        let problems: Vec<_> = designs
+            .iter()
+            .map(|design| form.ready_problem(design, &q.card, table, &samples, &batch))
+            .collect();
+        // Each different reason once, above the designs it greys (F6).
+        let mut reasons: Vec<&String> = Vec::new();
+        for problem in problems.iter().flatten() {
+            if !reasons.contains(&problem) {
+                reasons.push(problem);
+            }
+        }
+        for reason in reasons {
+            body = body.child(
+                view()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(look::GAP_6))
+                    .max_w(|| px(look::reading_measure()))
+                    .test_id("de-design-reason")
+                    .child(icon("warning", look::icon_small, gp().warn))
+                    .child(note(reason.clone()).flex_1().min_w(px(0.0))),
+            );
+        }
+        let mut list = view().gap(px(look::GAP_2)).test_id("de-designs");
         let mut chosen_available = false;
-        for design in &designs {
+        for (design, problem) in designs.iter().zip(&problems) {
             let selected = chosen.is_some_and(|d| d.question == design.question);
-            let problem = form.ready_problem(design, &q.card, table, &samples, &batch);
             if selected {
                 chosen_available = problem.is_none();
             }
             let question = design.question;
-            let formula = de::batch_formula(&design.formula, form.batch, batch_factor);
-            let reduced = design.reduced.as_ref().map_or_else(String::new, |r| {
-                format!(
-                    " against {}",
-                    de::batch_formula(r, form.batch, batch_factor)
-                )
-            });
-            let combined = design.combined.as_ref().map_or_else(String::new, |g| {
-                format!(" ({} joins {} and {})", g.name, g.first, g.second)
-            });
             let wb = wb.clone();
-            body = body.child(
-                view()
-                    .items_start()
-                    .gap(px(look::GAP_2))
-                    .child(small_button(
-                        design.title,
-                        if selected && problem.is_none() {
-                            Kind::Primary
-                        } else {
-                            Kind::Plain
-                        },
-                        problem.is_none(),
-                        move || {
-                            wb.update_quick(|q| {
-                                q.de.question = Some(question);
-                                q.de.effect = None;
-                            })
-                        },
-                    ))
-                    .child(note(format!(
-                        "{formula}{reduced}{combined}; {}",
-                        de::test_label(form.method, design.reduced.is_some())
-                    )))
-                    .child(design_note(
-                        problem.unwrap_or_else(|| design.note.to_string()),
-                    )),
+            list = list.child(design_row(
+                &design.title,
+                selected && problem.is_none(),
+                problem.is_none(),
+                move || {
+                    wb.update_quick(|q| {
+                        q.de.question = Some(question);
+                        q.de.effect = None;
+                    })
+                },
+            ));
+        }
+        body = body.child(list);
+        if let Some(design) = chosen.filter(|_| chosen_available) {
+            // F3: the chosen design's formula, test and when to use it,
+            // apart from the list.
+            let formula = de::batch_formula(&design.formula, form.batch, batch_factor);
+            let reduced = design
+                .reduced
+                .as_ref()
+                .map(|r| format!("against {}", de::batch_formula(r, form.batch, batch_factor)));
+            let combined = design
+                .combined
+                .as_ref()
+                .map(|g| format!("{} joins {} and {}", g.name, g.first, g.second));
+            let tables = match design.effect_choice {
+                de::EffectChoice::All => Some(format!(
+                    "{} results {}, one per comparison.",
+                    design.effects.len(),
+                    if design.effects.len() == 1 {
+                        "table"
+                    } else {
+                        "tables"
+                    }
+                )),
+                _ => None,
+            };
+            help = help.child(
+                help_part(
+                    "The design",
+                    [
+                        Some(help_line(design.title.clone()).text_color(gp().text)),
+                        Some(help_line(formula)),
+                        reduced.map(help_line),
+                        combined.map(help_line),
+                        Some(help_line(de::test_label(
+                            form.method,
+                            design.reduced.is_some(),
+                        ))),
+                        Some(help_line(design.note.clone())),
+                        tables.map(help_line),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+                )
+                .test_id("de-design-help"),
             );
         }
         can_run = chosen_available
@@ -407,34 +601,21 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
                         }))
                         .child(effects_menu(wb, form, chosen.effects.clone()));
                 }
-                de::EffectChoice::All => {
-                    body = body.child(note(format!(
-                        "{} results {}.",
-                        chosen.effects.len(),
-                        if chosen.effects.len() == 1 {
-                            "table"
-                        } else {
-                            "tables"
-                        }
-                    )));
-                }
+                de::EffectChoice::All => {}
             }
         }
     }
+    help = help.child(wald);
 
+    // Batch handling as a menu (F5): the chosen one, its line in the help.
+    let (chosen_batch, batch_line) = form.batch.labels();
     body = body
         .child(heading("Batch handling"))
-        .child(update(
-            wb,
-            de::BatchChoice::ALL
-                .into_iter()
-                .map(|batch| (batch.labels().0.into(), form.batch == batch, batch)),
-            |q, batch| {
-                q.de.batch = batch;
-                q.de.effect = None;
-            },
-        ))
-        .child(note(form.batch.labels().1));
+        .child(batch_choice(wb, form.batch));
+    help = help.child(help_part(
+        format!("Batch handling: {chosen_batch}"),
+        vec![help_line(batch_line)],
+    ));
     if form.batch.named() {
         body = body.child(note(if form.batch == de::BatchChoice::Pairs {
             "Which factor identifies pairs or donors?"
@@ -477,7 +658,41 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
             move || run.quick_analyze(),
         ));
     }
-    body
+    DeView {
+        choices: body,
+        help: Some(help),
+    }
+}
+
+/// Batch handling's menu button: the chosen choice, the seven in its menu.
+fn batch_choice(wb: &Workbench, chosen: de::BatchChoice) -> View {
+    let menu = batch_menu();
+    let button = widgets::button(
+        chosen.labels().0,
+        Some("chevron.down"),
+        Kind::Plain,
+        widgets::Size::Row,
+    )
+    .test_id("de-batch")
+    .on_press(move |ev: &PressEvent| menu.set(Some(ev.page_position)));
+    let wb = wb.clone();
+    view().child(button).child(dynamic(move || {
+        let at = menu.get()?;
+        let items = de::BatchChoice::ALL
+            .into_iter()
+            .map(|batch| {
+                let wb = wb.clone();
+                menu_row(batch.labels().0, move || {
+                    wb.update_quick(|q| {
+                        q.de.batch = batch;
+                        q.de.effect = None;
+                    });
+                    menu.set(None);
+                })
+            })
+            .collect();
+        Some(widgets::popup_menu(at, items, move || menu.set(None)))
+    }))
 }
 
 fn design_note(text: String) -> View {
@@ -514,20 +729,67 @@ fn factor_choice(wb: &Workbench, choices: &[&QuickFactor], first: &QuickFactor) 
     )
 }
 
+/// Chosen pairs, one tick each (Juanjose, 2026-12-15, part 3): the pair
+/// as its direction reads ("treated vs control"), Swap turning it round.
+/// A pair ticked both ways says so and keeps both until it is unticked.
 fn pairs(wb: &Workbench, form: &DeForm, effects: &[de::Effect]) -> View {
-    let mut list = view().gap(px(look::GAP_2));
+    let mut list = view().gap(px(look::GAP_2)).test_id("de-pairs");
+    let mut done: Vec<usize> = Vec::new();
     for (index, effect) in effects.iter().enumerate() {
-        let (wb, contrast) = (wb.clone(), effect.contrast.clone());
-        list = list.child(widgets::checkbox(
-            form.pair_checked(effect, index),
-            &effect.label(),
-            move |checked| {
-                wb.update_quick(|q| {
-                    let card = q.card.clone();
-                    q.de.set_pair(&card, &contrast, checked)
+        if done.contains(&index) {
+            continue;
+        }
+        // The same two levels the other way round.
+        let back = effects.iter().position(|e| {
+            e.comparison.higher == effect.comparison.lower
+                && e.comparison.lower == effect.comparison.higher
+        });
+        done.extend(back);
+        let forward_on = form.pair_checked(effect, index);
+        let back_on = back.is_some_and(|b| form.pair_checked(&effects[b], b));
+        let (shown, other) = match back {
+            Some(b) if back_on && !forward_on => (b, Some(index)),
+            _ => (index, back),
+        };
+        let label = match back {
+            Some(b) if forward_on && back_on => {
+                format!("{} and {}", effect.label(), effects[b].label())
+            }
+            _ => effects[shown].label(),
+        };
+        let shown_contrast = effects[shown].contrast.clone();
+        let other_contrast = other.map(|o| effects[o].contrast.clone());
+        let (tick_wb, tick_shown, tick_other) =
+            (wb.clone(), shown_contrast.clone(), other_contrast.clone());
+        let tick = widgets::checkbox(forward_on || back_on, &label, move |checked| {
+            tick_wb.update_quick(|q| {
+                let card = q.card.clone();
+                q.de.set_pair(&card, &tick_shown, checked);
+                if !checked && let Some(other) = &tick_other {
+                    q.de.set_pair(&card, other, false);
+                }
+            })
+        });
+        let mut row = view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(tick);
+        if let Some(other) = other_contrast.filter(|_| forward_on != back_on) {
+            let wb = wb.clone();
+            row = row.child(
+                small_button("Swap", Kind::Plain, true, move || {
+                    let (shown, other) = (shown_contrast.clone(), other.clone());
+                    wb.update_quick(|q| {
+                        let card = q.card.clone();
+                        q.de.set_pair(&card, &shown, false);
+                        q.de.set_pair(&card, &other, true);
+                    })
                 })
-            },
-        ));
+                .test_id("de-pair-swap"),
+            );
+        }
+        list = list.child(row);
     }
     list
 }

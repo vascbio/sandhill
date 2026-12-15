@@ -281,7 +281,9 @@ fn a_failed_run_stops_the_spinner() {
         ..changed_running(0)
     });
     let all = texts(&app);
-    assert!(all.contains("DESeq2 couldn't fit the model."), "{all}");
+    // The footer says only that it stopped; why is on the page, once, with
+    // R's message under a fold (Juanjose, 2026-12-15, part 3).
+    assert!(all.contains("Find changed genes stopped."), "{all}");
     assert!(!has_id(&app, "spinner"), "{all}");
     assert!(all.contains("rail No"), "{all}");
 }

@@ -881,9 +881,18 @@ impl Workbench {
             })
             .unwrap_or_default();
         let Some(request) = self.guided_changed_request(&table, &mut taken) else {
-            return self.quick_fail("Choose which groups to compare under Change… first.");
+            return self.quick_fail("Choose at least one comparison first.");
         };
         requests.push(request);
+        // Run closes the choices and the cutoffs (Juanjose, 2026-12-15, F2):
+        // while it runs the page says in one line what runs. One update, so
+        // the step is drawn once.
+        self.update_quick(|q| {
+            q.show_differential = false;
+            if q.open == Some(crate::quick::Item::Cutoffs) {
+                q.open = None;
+            }
+        });
         let gene_ids = usable(&table.gene_ids);
         // The figures' options, before the run replaces the requests
         // (`figure_options::carry_options`).

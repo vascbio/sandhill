@@ -385,7 +385,7 @@ fn make_column(wb: &Workbench, q: &Quick) -> View {
         Some(QuickTableKind::Counts) => {
             make = make
                 .child(heading("Find Changed Genes"))
-                .child(differential::find_changed_genes(wb, q, &table));
+                .child(differential::find_changed_genes_below(wb, q, &table));
         }
         Some(QuickTableKind::Results) => {
             make = make

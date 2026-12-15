@@ -16,8 +16,8 @@ use super::links::Links;
 use super::reads::{self, atac};
 use super::run::results_of;
 use super::{
-    DirectionalCounts, bulk_counts, comparison_label, comparisons_text, count, counts_table,
-    cutoffs_text, finished, listed, open_step, pathways_text, samples_left_out, step, step_summary,
+    DirectionalCounts, bulk_counts, comparison_label, count, counts_table, finished, listed,
+    open_step, pathways_text, samples_left_out, step, step_summary,
 };
 use crate::guide::figures;
 use crate::icons::icon;
@@ -1905,6 +1905,10 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         // Nothing to say, nothing to fold.
     } else if !ran || id == GuidedStepId::Samples {
         body = body.child(prose(explained));
+        if id != GuidedStepId::Samples {
+            // What it makes, as a sentence after what it is for (Q1340).
+            body = body.children(preview(s, id));
+        }
     } else {
         // Once the step has run, what it is for folds under About this
         // step (Juanjose, 2026-12-14, Q1336).
@@ -1945,7 +1949,30 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         // Stopped with Stop: no error, but its files may be half new.
         body = body.child(line(halted.page(), p.muted).max_w(|| px(look::reading_measure())));
     } else if let Some(error) = &q.error {
-        body = body.child(line(error.clone(), p.err).max_w(|| px(look::reading_measure())));
+        if id == GuidedStepId::Changed && !single_cell {
+            // Said once, in plain words, R's own message under a fold
+            // (Juanjose, 2026-12-15, part 3).
+            body = body.child(
+                line(changed_stopped(error), p.err)
+                    .max_w(|| px(look::reading_measure()))
+                    .test_id("de-error"),
+            );
+            let key = "r-message:Changed".to_string();
+            let shown = s.wb.guide.opened.with(|o| o.contains(&key));
+            body = body.child(
+                fold_line(&s.wb, key, shown, "R’s message".into(), None)
+                    .test_id("de-error-message"),
+            );
+            if shown {
+                body = body.child(
+                    line(error.clone(), p.muted)
+                        .max_w(|| px(look::reading_measure()))
+                        .selectable(true),
+                );
+            }
+        } else {
+            body = body.child(line(error.clone(), p.err).max_w(|| px(look::reading_measure())));
+        }
     }
     let header = (ran && id != GuidedStepId::Samples)
         .then(|| std::mem::replace(&mut body, view().gap(px(look::GAP_12)).min_w(px(0.0))));
@@ -1953,8 +1980,12 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         if step.status != GuidedStatus::OutOfDate {
             body = body.children(guide_checks(&s.wb, step, false, false, &[]));
         }
-        body = body.child(preview(s, id));
+        if explained.is_empty() {
+            body = body.children(preview(s, id));
+        }
     }
+    // Find changed genes' help on its choices, for the right column.
+    let mut changed_help: Option<View> = None;
     body = match id {
         GuidedStepId::Samples if single_cell => sc::view::samples(s, step, busy, body),
         id if single_cell && id != GuidedStepId::Report => {
@@ -1962,7 +1993,11 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         }
         GuidedStepId::Samples => bulk_samples(s, body),
         GuidedStepId::Quality => quality_body(s, step, body, busy),
-        GuidedStepId::Changed => changed_body(s, step, body, busy),
+        GuidedStepId::Changed => {
+            let (shown, help) = changed_body(s, step, body, busy);
+            changed_help = help;
+            shown
+        }
         GuidedStepId::NearbyGenes | GuidedStepId::Motifs if atac => {
             if ran {
                 body.child(if id == GuidedStepId::NearbyGenes {
@@ -2027,10 +2062,13 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             })
             .flatten()
             .or_else(|| look_at(step, single_cell));
-        body = if notes.is_some() || !step.checks.is_empty() {
+        body = if notes.is_some() || !step.checks.is_empty() || changed_help.is_some() {
             let notes_col = view()
                 .min_w(px(0.0))
                 .gap(px(look::GAP_8))
+                // Find changed genes' help on its choices, while Change…
+                // shows them, above the checks (F1).
+                .children(changed_help.take().map(|help| help.pb(px(look::GAP_8))))
                 .children(guide_checks(
                     &s.wb,
                     step,
@@ -2043,6 +2081,12 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         } else {
             header.child(body)
         };
+    } else if options.is_none()
+        && let Some(help) = changed_help.take()
+    {
+        // Before a run Find changed genes' choices have their help in the
+        // right column too (Juanjose, 2026-12-15, F1).
+        body = beside_notes(s.notes_beside(), body, view(), help);
     }
     if (q.not_ready && single_cell) || (q.error.is_some() && !q.missing_packages.is_empty()) {
         // The project's device's R and Python.
@@ -2304,13 +2348,30 @@ fn leave_out_row(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     list
 }
 
-fn changed_body(s: &Shown, step: &GuidedStep, mut body: View, busy: bool) -> View {
+/// Find changed genes (Juanjose, 2026-12-15, part 3 of
+/// `docs/design/find-changed-genes-plan.md`, option C): before a run its
+/// choices show, their help in the right column (the second value); while
+/// it runs, one line of what runs (F2); after a run, Change… shows the
+/// choices above the results. A failed run shows them again.
+fn changed_body(s: &Shown, step: &GuidedStep, mut body: View, busy: bool) -> (View, Option<View>) {
     let q = &s.q;
     let ran = finished(step.status);
     let counts = counts_table(q).cloned();
     let request = counts
         .as_ref()
         .and_then(|table| s.wb.guided_changed_request(table, &mut Vec::new()));
+    let design = counts
+        .as_ref()
+        .and_then(|table| crate::quick::differential::summary_title(&q.de, &q.card, table));
+    if super::running::running_step(q).is_some_and(|(id, _)| id == GuidedStepId::Changed) {
+        let said = request
+            .as_ref()
+            .and_then(|request| running_line(request, design.as_deref()));
+        return (
+            body.children(said.map(|said| t(said).test_id("de-running"))),
+            None,
+        );
+    }
     // The cutoffs of the run recorded, else of the next one.
     let differential = if ran {
         step.requests
@@ -2324,10 +2385,46 @@ fn changed_body(s: &Shown, step: &GuidedStep, mut body: View, busy: bool) -> Vie
         Some(QuickRequest::Differential { settings, .. }) if settings.reduced.is_some()
     );
     let editing = q.open == Some(Item::Cutoffs);
-    if !ran || editing || q.show_differential {
-        body = body
-            .children(request.as_ref().and_then(comparisons_text).map(t))
-            .child(t(cutoffs_text(q.card.cutoffs, omnibus)));
+    let open = !ran || q.show_differential || q.error.is_some();
+    if open || editing {
+        // The comparisons once: after a run the result's line says them.
+        if !ran
+            && let Some((said, all)) = request
+                .as_ref()
+                .and_then(|request| super::comparisons_line(request, design.as_deref()))
+        {
+            body = body.child(t(said).test_id("de-comparisons"));
+            if let Some(all) = all {
+                let key = "compare-all".to_string();
+                let shown = s.wb.guide.opened.with(|o| o.contains(&key));
+                body = body.child(
+                    fold_line(&s.wb, key, shown, "Show all".into(), None)
+                        .test_id("de-comparisons-all"),
+                );
+                if shown {
+                    body = body.child(prose(all));
+                }
+            }
+        }
+        // The cutoffs, and the only way to them before a run.
+        let toggle = s.wb.clone();
+        body = body.child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .child(t(super::cutoffs_line(q.card.cutoffs, omnibus)).test_id("de-cutoffs"))
+                .child(
+                    small_button(
+                        if editing { "Hide Cutoffs" } else { "Change…" },
+                        Kind::Plain,
+                        true,
+                        move || toggle.quick_toggle(Item::Cutoffs),
+                    )
+                    .test_id("de-cutoffs-change"),
+                ),
+        );
         if super::atac_steps::is_atac(&s.analysis) {
             body = body.children(super::atac_steps::lines(s, GuidedStepId::Changed));
         }
@@ -2342,15 +2439,56 @@ fn changed_body(s: &Shown, step: &GuidedStep, mut body: View, busy: bool) -> Vie
             move |cutoffs| wb.guided_change_cutoffs(cutoffs),
         ));
     }
-    if let Some(table) = counts.filter(|_| q.show_differential) {
-        body = body.child(crate::quick::view::differential::find_changed_genes(
-            &s.wb, q, &table,
-        ));
+    let mut help = None;
+    if let Some(table) = counts.filter(|_| open) {
+        let form = crate::quick::view::differential::find_changed_genes(&s.wb, q, &table);
+        body = body.child(form.choices);
+        help = form.help;
     }
     if ran {
         body = body.child(changed_results(s, step, busy));
     }
-    body
+    (body, help)
+}
+
+/// Find changed genes' error in plain words (part 3, said once): R's own
+/// message is under a fold, and the footer says only that it stopped.
+fn changed_stopped(error: &str) -> String {
+    if error.contains("dispersion estimates are within 2 orders of magnitude") {
+        "Find changed genes stopped: DESeq2 could not fit the counts. The samples in each group may be too alike, such as the same counts twice.".into()
+    } else {
+        "Find changed genes stopped: R reported an error.".into()
+    }
+}
+
+/// What runs, in one line, while Find changed genes runs (F2): "DESeq2 ·
+/// dexamethasone vs untreated within each cell_line · 4 results tables ·
+/// no batch correction · changed: adjusted p below 0.05 and more than
+/// 2-fold".
+fn running_line(request: &QuickRequest, design: Option<&str>) -> Option<String> {
+    let QuickRequest::Differential { settings, .. } = request else {
+        return None;
+    };
+    let n = settings.outputs.len();
+    let what = match design {
+        Some(design) if n > 2 => design.to_string(),
+        _ => super::comparisons_text(request)?
+            .trim_start_matches("Compares ")
+            .trim_end_matches('.')
+            .to_string(),
+    };
+    let tables = format!("{n} results {}", if n == 1 { "table" } else { "tables" });
+    let batch = match &settings.batch {
+        sandhill_proto::QuickDeBatch::None => "no batch correction".to_string(),
+        batch => batch.label().to_string(),
+    };
+    let changed = super::cutoffs_line(settings.cutoffs, settings.reduced.is_some());
+    let changed = changed.trim_end_matches('.');
+    let changed = changed.replacen("Changed", "changed", 1);
+    Some(format!(
+        "{} · {what} · {tables} · {batch} · {changed}",
+        settings.method.label()
+    ))
 }
 
 fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
@@ -3279,44 +3417,58 @@ fn planned_footer(id: GuidedStepId) -> &'static str {
     }
 }
 
-pub(crate) fn preview(s: &Shown, id: GuidedStepId) -> View {
+/// What a step makes, as one sentence after what it is for (Juanjose,
+/// 2026-12-15, part 3 of `docs/design/find-changed-genes-plan.md`, in
+/// every Guide that uses the step page, Q1340): "It makes three figures
+/// (Volcano, MA plot and Heatmap) and two tables (All results and Changed
+/// genes)." It was a list of every output with a line each.
+pub(crate) fn preview(s: &Shown, id: GuidedStepId) -> Option<Text> {
     let (plots, tables) = if super::atac_steps::is_atac(&s.analysis) {
         super::atac_steps::outputs(s.analysis.kind, id).unwrap_or_else(|| outputs(s, id))
     } else {
         outputs(s, id)
     };
-    if plots.is_empty() && tables.is_empty() {
-        return view();
-    }
-    // Today's app names icons (file.image, file.quarto) its registry
-    // doesn't have, so each row leads with an empty icon's room.
-    let group = |title: &str, rows: Outputs| {
-        let mut g = view().gap(px(look::GAP_4)).child(bold(title));
-        for &(name, detail) in rows {
-            g = g.child(
-                view()
-                    .flex_row()
-                    .items_start()
-                    .gap(px(look::GAP_6))
-                    .child(view().size(move || px(look::icon_small())).flex_none())
-                    .child(view().min_w(px(0.0)).child(bold(name)).child(prose(detail))),
-            );
+    makes_sentence(plots, tables, id == GuidedStepId::Report)
+        .map(|said| prose(said).test_id("guide-makes"))
+}
+
+/// [`preview`]'s sentence from the outputs' names.
+pub(crate) fn makes_sentence(plots: Outputs, tables: Outputs, files: bool) -> Option<String> {
+    fn count(n: usize, one: &str, many: &str) -> String {
+        let number = match n {
+            1 => "one",
+            2 => "two",
+            3 => "three",
+            4 => "four",
+            5 => "five",
+            6 => "six",
+            _ => "",
+        };
+        let word = if n == 1 { one } else { many };
+        if number.is_empty() {
+            format!("{n} {word}")
+        } else {
+            format!("{number} {word}")
         }
-        g
+    }
+    let part = |rows: Outputs, one: &str, many: &str| {
+        (!rows.is_empty()).then(|| {
+            let names: Vec<String> = rows.iter().map(|(name, _)| (*name).to_string()).collect();
+            format!("{} ({})", count(rows.len(), one, many), listed(&names))
+        })
     };
-    let report = id == GuidedStepId::Report;
-    let mut v = view().gap(px(look::GAP_8)).pt(px(look::GAP_6)).child(
-        text("What this step makes")
-            .text_size(move || px(look::label()))
-            .font_weight(FontWeight::SEMIBOLD),
-    );
-    if !plots.is_empty() {
-        v = v.child(group("Plots", plots));
-    }
-    if !tables.is_empty() {
-        v = v.child(group(if report { "Files" } else { "Tables" }, tables));
-    }
-    v
+    let parts: Vec<String> = [
+        part(plots, "figure", "figures"),
+        if files {
+            part(tables, "file", "files")
+        } else {
+            part(tables, "table", "tables")
+        },
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| format!("It makes {}.", parts.join(" and ")))
 }
 
 // ---- The footer --------------------------------------------------------------
@@ -3409,14 +3561,19 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             GuidedStepId::Changed | GuidedStepId::Quality if counts_table(q).is_none() => {
                 Some("Reading the count table.")
             }
-            GuidedStepId::Changed if design_problem.is_some() => design_problem.as_deref(),
+            // The reason is on the page, above the designs (F6): once.
+            GuidedStepId::Changed if design_problem.is_some() => Some(if q.de.own {
+                "Your formula can’t run with these samples: see why above."
+            } else {
+                "The chosen design can’t run with these samples: choose one that can."
+            }),
             GuidedStepId::Changed
                 if counts_table(q).is_some_and(|table| {
                     s.wb.guided_changed_request(table, &mut Vec::new())
                         .is_none()
                 }) =>
             {
-                Some("Choose at least one comparison and a method under Change...")
+                Some("Choose at least one comparison.")
             }
             id if super::atac_steps::is_atac(analysis)
                 && super::atac_steps::problem(analysis, id).is_some() =>
@@ -3440,6 +3597,10 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             !problem.missing_packages.is_empty() || problem.python_compatibility.is_some()
         });
     let error = q.error.clone().map(|error| {
+        // Find changed genes says why on the page, once (part 3).
+        if id == GuidedStepId::Changed && !single_cell {
+            return "Find changed genes stopped.".to_string();
+        }
         let fallback = python
             && q.problem
                 .as_ref()
@@ -4226,30 +4387,14 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
             if toggled { "Hide Choices" } else { "Change..." },
             Box::new(move || wb.guided_toggle_choices(id)),
         ),
-        GuidedStepId::Changed if counts_table(q).is_some() => {
-            let show_comparison = !q.show_differential;
-            let show_cutoffs = q.open != Some(Item::Cutoffs);
+        // Before a run its choices show and the cutoffs have their own
+        // Change… (part 3, F1); after it, Change… shows the choices above
+        // the results and Hide Choices closes them.
+        GuidedStepId::Changed if counts_table(q).is_some() && finished(step.status) => {
+            let open = q.show_differential;
             b(
-                "Change...",
-                Box::new(move || {
-                    let (comparison, cutoffs) = (wb.clone(), wb.clone());
-                    drop(popup_menu(vec![
-                        MenuItem::new(if show_comparison {
-                            "Comparison and Method"
-                        } else {
-                            "Hide Comparison Choices"
-                        })
-                        .on_select(move || {
-                            comparison.update_quick(|q| q.show_differential = show_comparison)
-                        }),
-                        MenuItem::new(if show_cutoffs {
-                            "Cutoffs"
-                        } else {
-                            "Hide Cutoffs"
-                        })
-                        .on_select(move || cutoffs.quick_toggle(Item::Cutoffs)),
-                    ]));
-                }),
+                if open { "Hide Choices" } else { "Change..." },
+                Box::new(move || wb.update_quick(|q| q.show_differential = !open)),
             )
         }
         GuidedStepId::Compare
