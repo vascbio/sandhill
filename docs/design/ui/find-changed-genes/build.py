@@ -188,10 +188,13 @@ def title(name='Find changed genes'):
     return f'<div class="gtrow"><span class="gtitle">{name}</span></div>'
 
 
-def top(compares=True):
+CUT = ' <span class="link">Change…</span>'
+
+
+def top(compares=True, cut=False):
     out = f'{title()}<div class="res read">{EXPLAIN}</div>'
     if compares:
-        out += f'<div class="line read">{COMPARES} <span class="link">Show all 4</span></div><div class="line read">{CHANGED}</div>'
+        out += f'<div class="line read">{COMPARES} <span class="link">Show all 4</span></div><div class="line read">{CHANGED}{CUT if cut else ""}</div>'
     return out
 
 
@@ -295,19 +298,19 @@ def c_choices(grey=False, factors=FACTORS):
 
 
 def c_ready():
-    main = f'<div class="fc">{top()}{c_choices()}</div>'
+    main = f'<div class="fc">{top(cut=True)}{c_choices()}</div>'
     return main, c_help(), foot_ready(extra=())
 
 
 def c_grey():
     main = f'''<div class="fc">{title()}<div class="about">{ic("chevron.right")}About this step</div>
-      <div class="line read">1 comparison: dexamethasone vs untreated, cell_line accounted for.</div><div class="line read">{CHANGED}</div>
+      <div class="line read">1 comparison: dexamethasone vs untreated, cell_line accounted for.</div><div class="line read">{CHANGED}{CUT}</div>
       {c_choices(grey=True, factors=["treatment", "cell_line"])}</div>'''
     return main, c_help(2, grey=True), foot_ready('Ready to run again.', 'Run Again', ('Hide Choices',))
 
 
 def c_own():
-    main = f'''<div class="fc">{top(compares=False)}<div class="line read">1 comparison: dexamethasone vs untreated.</div><div class="line read">{CHANGED}</div>
+    main = f'''<div class="fc">{top(compares=False)}<div class="line read">1 comparison: dexamethasone vs untreated.</div><div class="line read">{CHANGED}{CUT}</div>
       <div class="sec first">Method</div><div class="row">{pills(["DESeq2", "edgeR", "limma-voom"], "DESeq2")}{checkbox("Shrink fold changes with apeglm")}</div>
       <div class="sec">What do you want to find?</div>
       <div class="row">{pills(["Ready-made design", "Write my own formula"], "Write my own formula")}</div>
@@ -329,7 +332,7 @@ def c_done_change():
     pairs = f'''<div class="sec">Comparisons to test</div>
       <div class="row">{checkbox("dexamethasone vs untreated")}<span class="link">Swap</span></div>'''
     main = f'''<div class="fc">{title()}<div class="about">{ic("chevron.right")}About this step</div>
-      <div class="res">DESeq2 · dexamethasone compared with untreated</div>
+      <div class="res">DESeq2 · dexamethasone compared with untreated</div><div class="line read">{CHANGED}{CUT}</div>
       <div class="sec first">Method</div><div class="row">{pills(["DESeq2", "edgeR", "limma-voom"], "DESeq2")}{checkbox("Shrink fold changes with apeglm")}</div>
       <div class="sec">What do you want to find?</div>
       <div class="row">{pills(["Ready-made design", "Write my own formula"], "Ready-made design")}</div>

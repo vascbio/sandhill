@@ -285,20 +285,23 @@ three options share them:
   "For each comparison it makes a volcano plot, an MA plot and a heatmap,
   and two tables: all results and the changed genes." (1). It folds with
   the explanation under About this step once the step has run (Q1336).
+  `preview()` draws What this step makes for every step; following Q1340,
+  every step's list would become its sentence, not this step's alone.
 - **The comparisons in one line**: "4 comparisons: dexamethasone vs
   untreated within each cell_line." with Show all 4 for the list (2); the
   cutoffs as "Changed: adjusted p below 0.05 and more than 2-fold." (3).
 - **After a run, the comparison said once**, on the result's line (4).
-- **A greyed design's reason once**, above the greyed designs, with the
-  design that can run (e19253c5's rule: they stay visible and greyed, with
-  the reason and what would work) (5); the footer says "Choose a design
-  that can run".
+- **A greyed design's reason once**: each different reason once, above
+  the designs it greys, with the design that can run (e19253c5's rule:
+  they stay visible and greyed, with the reason and what would work) (5);
+  the footer says "Choose a design that can run".
 - **One tick per pair, with Swap** for its direction (6); the count of
   results tables joins the comparisons line (7).
 - **Every line within the reading width** (11).
 - **An R error in one plain line**, "Find changed genes stopped: DESeq2
   could not fit the counts.", with R's own message folded under it, said
-  once on the page; the footer says only that it stopped (15).
+  once on the page; the footer says only that it stopped (15). A failed
+  run opens the choices again, under that line, so they can be changed.
 - **The labels "Compare" and "Within each"** for the two factor rows (8),
   and the designs named from the factors (9), if F4 is answered A:
   "dexamethasone vs untreated within each cell_line" for "Effect of
@@ -321,6 +324,11 @@ Drawings `a-ready`, `a-grey`, `all-running`.
 - **Kept as settled:** every design keeps its formula, test and line on
   when to use it (2026-11-19); the seven batch buttons.
 - **Against the rules:** none.
+- **After a run**, Change… shows the same choices above the results.
+- **With F3 and F5:** answered A, the formula and its line show under the
+  chosen design only, and Batch handling becomes a menu in the same place.
+  Option A has no conflict with the settled rules only if F3 and F5 are
+  answered B.
 - **What it leaves:** with two factors the page is still about 30 lines of
   choices in one column, and the right side stays empty (his "right side
   blank").
@@ -337,7 +345,10 @@ Drawings `b-ready`, `b-menu`, `all-running`.
   designs with their formulas, greyed designs with their reason once, and
   Write My Own Formula…, which opens the formula's rows in place.
 - **Removed:** the comparison choices and the cutoffs as two separate
-  panels behind Change… (they are the same four rows).
+  panels behind Change… (they are the same four rows). After a run, Change…
+  shows the same four rows above the results.
+- **With F3 and F5:** its rows are menus whatever F5's answer; F3 answered
+  B adds each design's line on when to use it to its menu item.
 - **Folded:** everything but the chosen values, into the menus.
 - **Against the rules:**
   - 2026-11-19, "each showing the formula and test it runs and one line on
@@ -361,9 +372,14 @@ Drawings `c-ready`, `c-grey`, `c-own`, `c-done-change`, `all-running`.
   chosen design (its name, formula, test and when to use it), Wald or LRT,
   and the chosen batch handling's line. Write my own formula puts the
   formula, its test and the contrast at the left, and what the formula may
-  use at the right. After a run, Change… shows the same choices above the
-  results, and the right column has the design's help above the passed
-  checks and What to look at.
+  use at the right. The cutoffs line ends with a Change… link that opens
+  the cutoffs editor in place, so the cutoffs can be changed before a run
+  too. After a run, Change… shows the same choices above the results, and
+  the right column has the design's help above the passed checks and What
+  to look at.
+- **With F3 and F5:** F3 answered B puts each design's formula under its
+  name in the list as well; F5 answered B puts the seven batch buttons back
+  in place of the menu.
 - **Removed:** the five formulas under the designs (one, the chosen
   design's, at the right); the batch buttons' row.
 - **Folded:** nothing; the other designs' formulas show at the right when
@@ -403,7 +419,7 @@ each with its tests.
 | What this step makes in one sentence | `view.rs` `preview`, `explanation` | small | `reads/tests.rs:543`, `reads/quality/tests.rs`, `reads/pipeline/tests.rs` only if the reads pages follow (they say it too) |
 | One comparisons line, Show all | `guided.rs:650` | small | `guided.rs` unit tests at :1283 |
 | The cutoffs line | `guided.rs:512` | small | `guided.rs` tests at :1584; `app/tests/guided_python_steps.rs:501` and `single_cell/python/compare/tests.rs:49` if single-cell's line follows |
-| A greyed reason once | `form.rs:333–384` | small | `crates/daemon/tests/guided.rs` (the reasons' words stay) |
+| Each greyed reason once, above the designs it greys | `form.rs:333–384` | small | `crates/daemon/tests/guided.rs` (the reasons' words stay) |
 | One tick per pair with Swap | `form.rs:393`, `de.rs` pairs | medium | the pairs' unit tests in `quick/mod.rs` |
 | Plain R error, R's message folded | `view.rs:1928–1936`, the footer | small | none found by words |
 | Reading width on the form's lines | `form.rs` `note()` | small | none |
@@ -429,15 +445,17 @@ recorded.
   running (**recommended**). B. The choices stay open, as today.
 - **F3. The designs' formulas?** A. Only the chosen design's, with its
   line on when to use it (**recommended**; option C puts them at the
-  right, B in the menu). B. Under every design, as settled on 2026-11-19.
+  right, B under its row, A under the chosen design). B. Under every
+  design, as settled on 2026-11-19.
 - **F4. The designs' names?** A. Made from your factors ("dexamethasone vs
   untreated within each cell_line") (**recommended**). B. The fixed words,
   as today ("Effect of genotype at each dose").
 - **F5. Batch handling?** A. A menu showing the chosen one and its line
-  (**recommended**). B. Seven buttons, as today.
-- **F6. A design that can't run?** A. Its reason once, above the greyed
-  designs, with the design that can run (**recommended**). B. Under each
-  greyed design, as today.
+  (**recommended**; it applies to options A and C, B's rows are menus
+  anyway). B. Seven buttons, as today.
+- **F6. A design that can't run?** A. Each different reason once, above
+  the designs it greys, with the design that can run (**recommended**).
+  B. Under each greyed design, as today.
 - **F7. Which pages change?** A. The Guides that use this step (Bulk
   RNA-seq, ATAC-seq, ChIP-seq / CUT&RUN / CUT&Tag) and Explore a Table,
   which shares the form (**recommended**). B. The Guides only.
