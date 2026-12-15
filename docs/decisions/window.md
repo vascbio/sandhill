@@ -448,6 +448,25 @@ differs, this wins.
   打开设置的位置。最好用新对话窗口来设置参数，而不是新的页面。"; until
   then a panel in the place of the step's figures, the figure drawn again
   half a second after each change).
+  Every other figure with Options… of its own opens the same dialog:
+  Western blot's blot for a figure (its membrane, strips, lanes and the
+  taller cut), the image Guide's SuperPlots (for every SuperPlot, opened
+  on the one pressed; the groups' names, and with one SuperPlot its title
+  and axis, typed in the dialog) and Statistics and graphs' figures in
+  Explore a Table (its graph options). A change draws nothing; Preview
+  draws the figure into the project's previews and keeps nothing (the
+  blot's and the SuperPlots' numbers the same); Keep cuts the blot again,
+  compares the image groups again or runs the table again with the
+  options, as Cut Again, Draw Again and Keep did, which Preview and Keep
+  replace; Cancel and Escape leave everything as it was (Statistics and
+  graphs draws its figure again as it was only after a Preview); the page
+  under the dialog stays where it was scrolled (Juanjose, 2026-12-15,
+  Q1378: "A 也改成对话框"; until then a card in the step above the
+  blot's or the SuperPlots' figures, and Statistics and graphs' options
+  in the result's place, drawn again half a second after each change).
+  RT-qPCR's figures and the Western blot's Compare groups figures have
+  no Options… of their own: their numbers reach it through Explore This
+  Table.
   Quality check's figures that show the samples by group (the PCA,
   library sizes and count distribution, in the Bulk
   RNA-seq, ATAC-seq and ChIP-seq / CUT&RUN / CUT&Tag Guides) have
