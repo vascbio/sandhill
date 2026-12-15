@@ -33,6 +33,10 @@
 //! - `notices`: what the notifications would have shown and taken off
 //!   (never posted while the check aid drives the app);
 //!   `press-notice N`: a click on recorded notification N (from 1);
+//! - `scroll-to Y`: the open conversation scrolled to Y points from its
+//!   top, as the reader's wheel would put it; `scroll-state`: where it is,
+//!   of how far it goes, and whether it follows its end; `latest`: a click
+//!   on Latest;
 //! - `status`: the conversation, and whether it is busy;
 //! - `state`: the box (text and chips), the open popup, the problem shown,
 //!   the agent's status line and the latest reply's suggestions.
@@ -339,6 +343,38 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
             if !super::notify::pressed(&id) && !super::notify::open_from(wb, &id) {
                 return Err(format!("{id} opens nothing"));
             }
+        }
+        "scroll-to" => {
+            let y: f32 = value.parse().map_err(|_| "scroll-to Y")?;
+            // As the reader's wheel turned toward the top tells it first;
+            // Y at the end follows again once its offset is reported.
+            a.wheeled(&nsh_core::WheelEvent::new(
+                Default::default(),
+                Default::default(),
+                nsh_core::WheelDelta::Points(nsh_core::geometry::point(
+                    nsh_core::geometry::px(0.0),
+                    nsh_core::geometry::px(-1.0),
+                )),
+                Default::default(),
+            ));
+            a.scroll.scroll_to(
+                nsh_core::geometry::point(nsh_core::geometry::px(0.0), nsh_core::geometry::px(y)),
+                false,
+            );
+        }
+        "scroll-state" => {
+            let (y, end) = a.scrolled_to.get_untracked().ok_or("not scrolled yet")?;
+            let following = a.following.get_untracked();
+            return Ok(Some(format!(
+                "agent scroll: at {y:.0} of {end:.0}, following {following}, Latest {}",
+                !following
+            )));
+        }
+        "latest" => {
+            if a.following.get_untracked() {
+                return Err("Latest isn't shown".into());
+            }
+            a.follow_end();
         }
         "status" => {
             let current = a.current();

@@ -164,6 +164,24 @@ elif "app-server" in sys.argv:
                 stop_stream.set()
                 finish(turn, "Quiet now.")
                 continue
+            if text == "List human marker genes slowly":
+                # A long reply written piece by piece, as Codex streams one:
+                # a line every FAKE_CODEX_PIECE_SECONDS, FAKE_CODEX_PIECES
+                # lines (the AI pane's scroll test).
+                markers = ("CD3E marks T cells", "MS4A1 marks B cells",
+                           "CD14 marks classical monocytes", "FCGR3A marks non-classical monocytes",
+                           "NKG7 marks NK cells", "PPBP marks platelets",
+                           "FCER1A marks dendritic cells", "CD8A marks cytotoxic T cells")
+                pause = float(os.environ.get("FAKE_CODEX_PIECE_SECONDS", "0.1"))
+                written = ""
+                for n in range(int(os.environ.get("FAKE_CODEX_PIECES", "120"))):
+                    piece = f"Line {n + 1}: {markers[n % len(markers)]} in human blood.\n\n"
+                    written += piece
+                    send({"method": "item/agentMessage/delta", "params": {
+                        "turnId": turn["id"], "itemId": "reply-" + turn["id"], "delta": piece}})
+                    time.sleep(pause)
+                finish(turn, written + "End of the list.")
+                continue
             if text == "Ask me a question":
                 waiting = turn
                 send({"id": "test-question", "method": "item/tool/requestUserInput", "params": {

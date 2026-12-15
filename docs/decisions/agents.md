@@ -176,6 +176,18 @@ differs, this wins.
   same grey).
 - New conversation has no separate agent buttons. Agent/model selection stays
   in the composer picker.
+- Following the newest output (Juanjose, 2026-12-15: "AI面板输出时会一直跳到
+  最下面，滚动到上面的内容时，自动跳到最底部，没有办法一边看输出，一边让ai工作"):
+  the open conversation follows what the agent writes only while it is
+  shown at its end (or scrolled down to within a few points of it).
+  Scrolled up, it stays where the reader put it while the agent goes on,
+  and what is read doesn't move as the reply grows below it; Latest (a
+  labelled button with a down arrow, centred over the conversation's
+  bottom edge) shows. Latest, or scrolling back down to the end, follows
+  again, and so does the user's own next message (the message box, Fix
+  and Explain, Ask AI about this notebook). Opening a conversation, from
+  History or a new one, shows its end, as before. Before, every piece of
+  a reply took the conversation back to its end.
 
 ## Model and effort pickers
 - The model and effort popup (Juanjose, 2026-11-27: built as drawn on

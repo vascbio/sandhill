@@ -444,6 +444,41 @@ fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> 
         )
 }
 
+/// Latest, centred over the conversation's bottom edge while the reader
+/// has scrolled up from its end: back to the end, following it again
+/// (Juanjose, 2026-12-15). A labelled button on the floating surface, so
+/// it stands out from the text it lies over in Light and Dark.
+fn latest(state: &Agents) -> AnyElement {
+    let (shown, press) = (state.clone(), state.clone());
+    when(
+        move || !shown.following.get(),
+        move || {
+            let press = press.clone();
+            view()
+                .absolute()
+                .left(px(0.0))
+                .right(px(0.0))
+                .bottom(px(look::GAP_12))
+                .items_center()
+                .z_index(2)
+                .pointer_events(nsh_core::PointerEvents::BoxNone)
+                .child(
+                    look::float_on(
+                        crate::window::button_with(
+                            Some(icon("arrow.down", look::icon, palette().text).into_element()),
+                            "Latest",
+                            false,
+                        ),
+                        look::CONTROL_RADIUS,
+                    )
+                    .test_id("agent-latest")
+                    .on_press(move || press.follow_end()),
+                )
+        },
+    )
+    .into_element()
+}
+
 fn transcript(wb: &Workbench) -> AnyElement {
     let state = wb.agents.clone();
     if state.menu.get() == Some(Menu::History) {
@@ -468,15 +503,26 @@ fn transcript(wb: &Workbench) -> AnyElement {
         let read_only = state.current_read_only();
         let data = state.clone();
         let row_wb = wb.clone();
-        scroll()
+        state.scroll_view_made();
+        let (moved, wheeled) = (state.clone(), state.clone());
+        let (drag_start, drag_end) = (state.clone(), state.clone());
+        let conversation = scroll()
             .flex_1()
             .min_h(px(0.0))
             .element_ref(&state.scroll)
             .test_id("agent-transcript")
+            // What the agent writes is followed only at the end; the
+            // reader's own scrolling up keeps its place (Juanjose,
+            // 2026-12-15).
+            .on_scroll(move |e: &ScrollEvent| moved.scrolled(e))
+            .on_wheel(move |e: &WheelEvent| wheeled.wheeled(e))
+            .on_scroll_drag_start(move |_: &Point<Points>| drag_start.dragged(true))
+            .on_scroll_drag_end(move |_: &Point<Points>| drag_end.dragged(false))
             .child(
                 view()
                     .gap(px(look::GAP_8))
                     .p(px(look::PANE_PAD_X))
+                    .test_id("agent-transcript-items")
                     .child(each(
                         move || {
                             data.conversations.with(|all| {
@@ -514,7 +560,13 @@ fn transcript(wb: &Workbench) -> AnyElement {
                             dynamic(move || message(&wb, item.get())).into_element()
                         },
                     )),
-            )
+            );
+        view()
+            .flex_1()
+            .min_h(px(0.0))
+            .relative()
+            .child(conversation)
+            .child(latest(&state))
             .into_element()
     } else {
         start(wb)

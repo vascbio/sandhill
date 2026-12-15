@@ -1,0 +1,240 @@
+//! The AI pane follows a conversation's newest output only while the
+//! reader is at its end (Juanjose, 2026-12-15: "AI面板输出时会一直跳到最下面，
+//! 滚动到上面的内容时，自动跳到最底部，没有办法一边看输出，一边让ai工作").
+//!
+//! At the end, the reply streaming in keeps the end in view. Scrolled up,
+//! what the reader looks at stays where it is while the reply grows, and
+//! Latest shows under it; Latest, or scrolling back to the end, follows
+//! again, and so does the reader's own next message. (Opening a
+//! conversation from History shows its end, as before: checked in the
+//! window itself, as the headless screen scrolls a view made again
+//! before laying it out.)
+//!
+//! Before, every piece of the reply took the conversation back to its end.
+//!
+//! Against a fresh home, an isolated daemon and a Codex stand-in that
+//! writes a long reply piece by piece; it never contacts a provider. The
+//! reply is about human marker genes.
+
+#![cfg(target_os = "macos")]
+
+use std::{process::Stdio, time::Duration};
+
+use nsh_core::geometry::{Bounds, Points, px};
+use nsh_testing::Headless;
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+/// The conversation's scroll view and the column it scrolls.
+const VIEW: &str = "id:agent-transcript";
+const ITEMS: &str = "id:agent-transcript-items";
+const LATEST: &str = "id:agent-latest";
+
+fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
+    app.screen()
+        .layout(selector)
+        .unwrap()
+        .unwrap_or_else(|| panic!("no {selector}"))
+        .bounds
+}
+
+/// How far the column's end is below the view's: 0 at the end.
+fn below_end(app: &Headless) -> f32 {
+    let (view, items) = (bounds(app, VIEW), bounds(app, ITEMS));
+    (items.origin.y.0 + items.size.height.0) - (view.origin.y.0 + view.size.height.0)
+}
+
+fn at_end(s: &nsh_testing::Screen) -> bool {
+    let (Ok(Some(view)), Ok(Some(items))) = (s.layout(VIEW), s.layout(ITEMS)) else {
+        return false;
+    };
+    let gap = (items.bounds.origin.y.0 + items.bounds.size.height.0)
+        - (view.bounds.origin.y.0 + view.bounds.size.height.0);
+    gap.abs() < 1.0
+}
+
+fn items_height(s: &nsh_testing::Screen) -> f32 {
+    s.layout(ITEMS)
+        .ok()
+        .flatten()
+        .map_or(0.0, |l| l.bounds.size.height.0)
+}
+
+/// Waits until the reply grew by `more` points.
+fn grows(app: &mut Headless, more: f32, wait: Duration) {
+    let from = items_height(app.screen());
+    app.wait_until(&format!("the reply to grow by {more}"), wait, |s| {
+        items_height(s) > from + more
+    })
+    .unwrap_or_else(|err| panic!("{err}"));
+}
+
+#[test]
+fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
+    let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
+        eprintln!("skipping: build sandhilld and install Python first");
+        return;
+    };
+    let temp = common::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let project = root.join("project");
+    let state = root.join("state");
+    let socket = state.join("sandhilld.sock");
+    let bin = root.join("bin");
+    for folder in [&home, &project, &bin, &project.join(".sandhill")] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    support::fake_codex(&bin.join("codex"), &python);
+    let search = std::env::join_paths([bin.clone()].into_iter().chain(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    )))
+    .unwrap();
+    std::fs::write(
+        project.join(".sandhill/project.toml"),
+        "[kernels]\npython = \"python3\"\n",
+    )
+    .unwrap();
+    let log = std::fs::File::create(root.join("daemon.log")).unwrap();
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .env("PATH", search)
+            .env("CODEX_HOME", home.join("codex"))
+            .env("CLAUDE_CONFIG_DIR", home.join("claude"))
+            .env_remove("OPENAI_API_KEY")
+            .env_remove("ANTHROPIC_API_KEY")
+            // A line every 0.15 s for about 30 s: long enough to scroll
+            // around in while it streams.
+            .env("FAKE_CODEX_PIECES", "200")
+            .env("FAKE_CODEX_PIECE_SECONDS", "0.15")
+            .envs(common::daemon_env(temp.path(), false))
+            .stdin(Stdio::null())
+            .stderr(log),
+        &socket,
+    );
+    // This is the only test in its process.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        support::set_daemon(&temp, &exe, &state, false);
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "light");
+    }
+    support::settings_already_asked(&home, &project);
+    sandhill::init().unwrap();
+
+    let mut app = Headless::start(support::app_config(1650.0, 962.0)).unwrap();
+    let wait = Duration::from_secs(45);
+    app.wait_for_within("id:welcome-sidebar", wait).unwrap();
+    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app.wait_for_within("id:trust-folder", wait).unwrap();
+    app.press("id:trust-folder").unwrap();
+    app.wait_for_within("id:agent-composer", wait).unwrap();
+
+    app.type_text("id:agent-composer", "List human marker genes slowly")
+        .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:agent-reply", wait).unwrap();
+
+    // At the end, the end stays in view while the reply grows past the
+    // view's height.
+    let view = app.screen().id(VIEW).unwrap();
+    let height = bounds(&app, VIEW).size.height.0;
+    app.wait_until("the reply to outgrow the view", wait, |s| {
+        items_height(s) > height + 600.0
+    })
+    .unwrap();
+    for round in 0..3 {
+        grows(&mut app, 60.0, wait);
+        app.wait_until(&format!("round {round}: the end in view"), wait, at_end)
+            .unwrap_or_else(|err| panic!("{err}; {} below the end", below_end(&app)));
+    }
+    assert!(!app.screen().matches(LATEST).unwrap(), "Latest at the end");
+
+    // Scrolled up, the conversation stays where the reader put it while
+    // the reply grows, and Latest shows.
+    app.scroll(VIEW, px(-300.0)).unwrap();
+    let top = bounds(&app, ITEMS).origin.y.0;
+    for round in 0..3 {
+        grows(&mut app, 90.0, wait);
+        app.wait(Duration::from_millis(300)).unwrap();
+        let now = bounds(&app, ITEMS).origin.y.0;
+        assert!(
+            (now - top).abs() < 0.5,
+            "round {round}: the conversation moved from {top} to {now} while scrolled up"
+        );
+    }
+    assert!(
+        app.screen().matches(LATEST).unwrap(),
+        "no Latest scrolled up"
+    );
+    assert_eq!(
+        app.screen().id(VIEW).unwrap(),
+        view,
+        "the conversation's scroll view was made again"
+    );
+
+    // Latest goes to the end and follows it again.
+    app.press(LATEST).unwrap();
+    app.wait_until("Latest to reach the end", wait, at_end)
+        .unwrap_or_else(|err| panic!("{err}; {} below the end", below_end(&app)));
+    app.wait_for_gone(LATEST, wait).unwrap();
+    for round in 0..2 {
+        grows(&mut app, 60.0, wait);
+        app.wait_until(
+            &format!("after Latest, round {round}: the end"),
+            wait,
+            at_end,
+        )
+        .unwrap_or_else(|err| panic!("{err}; {} below the end", below_end(&app)));
+    }
+
+    // Scrolled up a little, then back to the end by hand: following again.
+    app.scroll(VIEW, px(-120.0)).unwrap();
+    app.wait_for_within(LATEST, wait).unwrap();
+    let top = bounds(&app, ITEMS).origin.y.0;
+    grows(&mut app, 60.0, wait);
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert!(
+        (bounds(&app, ITEMS).origin.y.0 - top).abs() < 0.5,
+        "a little scroll up was undone"
+    );
+    // The reply grows while the reader scrolls down: down again until the
+    // end, as a reader keeps scrolling.
+    for _ in 0..20 {
+        let left = below_end(&app);
+        if left < 0.5 && !app.screen().matches(LATEST).unwrap() {
+            break;
+        }
+        // At the end already: the view can't move, which is fine.
+        let _ = app.scroll(VIEW, px(left.max(1.0)));
+    }
+    app.wait_for_gone(LATEST, wait).unwrap();
+    grows(&mut app, 60.0, wait);
+    app.wait_until("scrolled back down: the end", wait, at_end)
+        .unwrap_or_else(|err| panic!("{err}; {} below the end", below_end(&app)));
+
+    // The reply ends. Scrolled up, the reader's own message goes back to
+    // the end and follows it.
+    app.wait_for_within("label:Send", Duration::from_secs(90))
+        .unwrap();
+    app.scroll(VIEW, px(-400.0)).unwrap();
+    app.wait_for_within(LATEST, wait).unwrap();
+    app.type_text("id:agent-composer", "Say hello").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:Local agent reply.", wait)
+        .unwrap();
+    app.wait_until("the reader's message: the end", wait, at_end)
+        .unwrap_or_else(|err| panic!("{err}; {} below the end", below_end(&app)));
+    assert!(
+        !app.screen().matches(LATEST).unwrap(),
+        "Latest after sending"
+    );
+
+    drop(app);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}
