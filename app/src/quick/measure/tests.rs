@@ -181,7 +181,8 @@ fn Shown() -> impl IntoElement {
     let (od, oa) = (std::rc::Rc::new(s.d.clone()), a.clone());
     let open = computed(move || ui.options.with(Option::is_some));
     // Explore makes the page again whenever the session changes: a press
-    // here does the same.
+    // here does the same, twice in one turn, as Keep's answer changes the
+    // session more than once (nsh #6188's case).
     let remake = signal(0u32);
     let (pd, pa) = (s.d.clone(), a);
     view()
@@ -191,7 +192,10 @@ fn Shown() -> impl IntoElement {
                 .w(px(40.0))
                 .h(px(4.0))
                 .test_id("remake-page")
-                .on_press(move || remake.update(|n| *n += 1)),
+                .on_press(move || {
+                    remake.update(|n| *n += 1);
+                    remake.update(|n| *n += 1);
+                }),
         )
         .child(dynamic(move || {
             remake.get();

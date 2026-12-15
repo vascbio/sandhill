@@ -669,6 +669,19 @@ impl Workbench {
 
     /// Notes in table `name`'s facts that a result of it is in `steps.R`.
     fn measure_mark_recorded(&self, name: &str) {
+        let recorded = self
+            .with_quick_untracked(|q| {
+                q.card
+                    .tables
+                    .iter()
+                    .find(|t| t.name == name)
+                    .and_then(|t| t.measure.as_ref())
+                    .is_none_or(|m| m.recorded)
+            })
+            .unwrap_or(true);
+        if recorded {
+            return;
+        }
         let mut changed = false;
         self.update_quick(|q| {
             if let Some(m) = q
@@ -1176,67 +1189,71 @@ impl Workbench {
             if !live {
                 ui.running.set(false);
             }
-            let answered = reply.is_ok();
-            match reply.and_then(|r| Outcome::from_reply(spec, revision, &r)) {
-                Ok(outcome) => {
-                    let mut shown = false;
-                    ui.live.update(|l| shown = l.back(revision));
-                    if shown {
-                        if outcome.result.can_test {
-                            ui.error.set(None);
-                            // A figure page draws this request again (phase 5).
-                            let drawn = outcome.spec.clone();
-                            let table = table.name.clone();
-                            // Read first: a session left as it was draws
-                            // nothing again (the page keeps its place).
-                            let changed = !preview
-                                && wb
-                                    .with_quick_untracked(|q| {
-                                        q.card
+            // One change of the session for the whole answer: Explore makes
+            // the page again once, where it was scrolled (Q1378).
+            batch(|| {
+                let answered = reply.is_ok();
+                match reply.and_then(|r| Outcome::from_reply(spec, revision, &r)) {
+                    Ok(outcome) => {
+                        let mut shown = false;
+                        ui.live.update(|l| shown = l.back(revision));
+                        if shown {
+                            if outcome.result.can_test {
+                                ui.error.set(None);
+                                // A figure page draws this request again (phase 5).
+                                let drawn = outcome.spec.clone();
+                                let table = table.name.clone();
+                                // Read first: a session left as it was draws
+                                // nothing again (the page keeps its place).
+                                let changed = !preview
+                                    && wb
+                                        .with_quick_untracked(|q| {
+                                            q.card
+                                                .tables
+                                                .iter()
+                                                .find(|t| t.name == table)
+                                                .and_then(|t| t.measure.as_ref())
+                                                .is_some_and(|m| m.drawn.as_deref() != Some(&drawn))
+                                        })
+                                        .unwrap_or(false);
+                                if changed {
+                                    wb.update_quick(|q| {
+                                        if let Some(m) = q
+                                            .card
                                             .tables
-                                            .iter()
+                                            .iter_mut()
                                             .find(|t| t.name == table)
-                                            .and_then(|t| t.measure.as_ref())
-                                            .is_some_and(|m| m.drawn.as_deref() != Some(&drawn))
-                                    })
-                                    .unwrap_or(false);
-                            if changed {
-                                wb.update_quick(|q| {
-                                    if let Some(m) = q
-                                        .card
-                                        .tables
-                                        .iter_mut()
-                                        .find(|t| t.name == table)
-                                        .and_then(|t| t.measure.as_mut())
-                                    {
-                                        m.drawn = Some(Box::new(drawn));
-                                    }
-                                });
+                                            .and_then(|t| t.measure.as_mut())
+                                        {
+                                            m.drawn = Some(Box::new(drawn));
+                                        }
+                                    });
+                                }
+                                if changed {
+                                    wb.quick_save_card();
+                                }
+                                let figure = outcome.figure.clone();
+                                ui.outcome.set(Some(outcome));
+                                wb.measure_figure(ui, figure);
+                            } else {
+                                ui.error
+                                    .set(Some(super::words::typographic(&outcome.result.why)));
                             }
-                            if changed {
-                                wb.quick_save_card();
-                            }
-                            let figure = outcome.figure.clone();
-                            ui.outcome.set(Some(outcome));
-                            wb.measure_figure(ui, figure);
-                        } else {
-                            ui.error
-                                .set(Some(super::words::typographic(&outcome.result.why)));
                         }
                     }
+                    Err(err) => {
+                        ui.live.update(|l| l.failed());
+                        ui.error.set(Some(format!("{err:#}")));
+                    }
                 }
-                Err(err) => {
-                    ui.live.update(|l| l.failed());
-                    ui.error.set(Some(format!("{err:#}")));
+                if !live && wb.with_quick_untracked(|q| !q.made).unwrap_or(false) {
+                    wb.update_quick(|q| q.made = true);
                 }
-            }
-            if !live && wb.with_quick_untracked(|q| !q.made).unwrap_or(false) {
-                wb.update_quick(|q| q.made = true);
-            }
-            // The run went to steps.R: later live ones need not (Q1125).
-            if (record || !live) && answered {
-                wb.measure_mark_recorded(&table.name);
-            }
+                // The run went to steps.R: later live ones need not (Q1125).
+                if (record || !live) && answered {
+                    wb.measure_mark_recorded(&table.name);
+                }
+            });
             // A change while the run was out is sent now.
             if ui.live.with_untracked(|l| l.revision > l.sent) {
                 wb.measure_run_on(&table.name, ui, true, None);

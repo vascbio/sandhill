@@ -464,9 +464,10 @@ differs, this wins.
   Q1378: "A 也改成对话框"; until then a card in the step above the
   blot's or the SuperPlots' figures, and Statistics and graphs' options
   in the result's place, drawn again half a second after each change).
-  RT-qPCR's figures and the Western blot's Compare groups figures have
-  no Options… of their own: their numbers reach it through Explore This
-  Table.
+  RT-qPCR's figures (the Cq and fold changes by group, the reference
+  genes' Cq and stability) and Western blot's Normalise figures take the
+  Guides' own Options… under their thumbnails, so they open the Guide
+  figures' dialog above.
   Quality check's figures that show the samples by group (the PCA,
   library sizes and count distribution, in the Bulk
   RNA-seq, ATAC-seq and ChIP-seq / CUT&RUN / CUT&Tag Guides) have

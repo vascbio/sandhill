@@ -36,7 +36,7 @@
     <li><b>Western blot 的 blot 图</b>（Compare groups 里 “The blot for a figure” 的 Options…）：改了。以前是插在步骤里、图上面的一张卡片，按 Cut Again 才重新裁图。现在是对话框，左边是图，右边是膜、条带、泳道和加高的裁剪。Preview 用新的后台调用 <code>PreviewBlotFigure</code> 只把图画到预览文件夹，记录、版本号、图和未裁剪的原图都不动；Keep 就是原来的 Cut Again。</li>
     <li><b>图像向导 Compare groups 的 SuperPlots</b>：改了。以前也是插在步骤里的一张卡片，按 Draw Again 才画。现在点哪张 SuperPlot 的 Options…，对话框左边就是那一张，右边的选项对每张 SuperPlot 都有效；组名（只有一张时还有标题和坐标轴名）就在对话框里打。Preview 用新的后台调用 <code>PreviewImageSuperPlots</code>，在预览文件夹里把比较重新算一遍、画出来，不发布、不改记录（数字和原来一样）；Keep 就是原来的 Draw Again。</li>
     <li><b>Explore a Table 的统计图</b>（Statistics and graphs 的 Graph options）：改了。以前和向导图原来一样：选项占掉结果的位置，每改一下停半秒就重画。现在是对话框，改了不画；Preview 安静地重画一次；Keep 保存并重新算；Cancel 只有在 Preview 过以后才把图按原来的样子再画一遍。表格本身“改了数字半秒后自动重算”（Q1071）没有动。</li>
-    <li><b>RT-qPCR</b>：没改，因为它的图没有自己的 Options…（只有选参照基因等的 Change…）。11 月定的 “bars as an option in Options…（Q1031）” 一直没有做出来；RT-qPCR 和 Western blot 的 Compare groups 的数字可以用 Explore This Table 带到 Explore a Table，在那里用上面的对话框。</li>
+    <li><b>RT-qPCR，和 Western blot 的 Normalise 图</b>：不用另改。它们的图（RT-qPCR 按组的 Cq 和倍数变化、参照基因的 Cq 和稳定性；Western blot 的上样对照和线性范围）走的是向导图自己的 Options…，上一次已经是对话框了。RT-qPCR 的 “条形图” 选项（Q1031）就在那里。</li>
     <li><b>向导图</b>（火山图等，上一次做的）：对话框换成了这四处共用的同一个框架。另外修了一个隐患：以前 Preview 画完回来时，整个对话框会重建一次，如果这时正在别的输入框里打字，焦点会丢。现在状态、图、选项、按钮各自更新，画完回来不会重建输入框。</li>
     <li><b>页面不跳</b>：三处对话框的内容都放在自己的状态里，不在页面的状态里，所以在对话框里改东西不会让后面的页面重画。</li>
     <li><b>规则</b>：<code>docs/decisions/window.md</code> 里接在向导图那条后面，写了 12 月 15 日、Q1378 和 “A 也改成对话框”。</li>
