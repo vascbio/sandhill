@@ -106,11 +106,21 @@ pub struct TableFilter {
     /// The column's position, from 0.
     pub column: u32,
     /// `<`, `<=`, `>`, `>=`, `=` and `!=` (with one value), `between` (two),
+    /// `not between` (two) and `abs >` (one) for number columns only,
     /// `in` and `not in` (any number), `contains` (text, ignoring case),
     /// `missing` and `present` (none).
     pub op: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<String>,
+}
+
+impl TableFilter {
+    pub const NOT_BETWEEN: &str = "not between";
+    pub const ABS_GREATER: &str = "abs >";
+
+    pub fn requires_number(op: &str) -> bool {
+        matches!(op, Self::NOT_BETWEEN | Self::ABS_GREATER)
+    }
 }
 
 /// A table's column.

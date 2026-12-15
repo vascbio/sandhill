@@ -20,7 +20,7 @@
 use std::{
     process::Stdio,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use nsh_core::{
@@ -162,6 +162,68 @@ fn choose_edit_item(app: &mut Headless, bar: &MenuBar, label: &str) {
     );
 }
 
+fn check_numeric_filters(app: &mut Headless, wait: Duration) {
+    let wait_menu = |app: &mut Headless| {
+        let deadline = Instant::now() + wait;
+        while app.menu().is_none() {
+            assert!(Instant::now() < deadline, "the menu did not open");
+            app.next_change(Duration::from_millis(20)).unwrap();
+        }
+    };
+    let open = |app: &mut Headless, column: &str| {
+        app.press("id:data-filter").unwrap();
+        wait_menu(app);
+        app.choose_menu_item(column).unwrap();
+        app.press("id:data-filter-operator").unwrap();
+        wait_menu(app);
+    };
+    open(app, "note");
+    assert!(app.menu().unwrap().iter().all(|item| !matches!(
+        item.label.as_str(),
+        "Not between" | "Absolute value greater than"
+    )));
+    app.close_menu().unwrap();
+    app.press("text:Cancel").unwrap();
+
+    for (operator, input, chip, rows) in [
+        (
+            "Not between",
+            "−0.5, 1",
+            "log2FoldChange not between -0.5 and 1",
+            43,
+        ),
+        (
+            "Absolute value greater than",
+            "1",
+            "|log2FoldChange| > 1",
+            34,
+        ),
+    ] {
+        open(app, "log2FoldChange");
+        app.choose_menu_item(operator).unwrap();
+        app.paste("id:data-filter-value", &nsh_core::PasteEvent::new(input))
+            .unwrap();
+        app.press("id:data-apply-filter").unwrap();
+        app.wait_for_within(&format!("text:{chip}"), wait).unwrap();
+        app.wait_for_within(&format!("text:{rows} of 61 rows · 4 columns"), wait)
+            .unwrap();
+
+        // nsh's headless clipboard lives inside this test process.
+        app.set_clipboard(None);
+        app.press("id:data-export").unwrap();
+        wait_menu(app);
+        app.choose_menu_item("Copy Filters as Code").unwrap();
+        app.wait_until("copied code", wait, |s| {
+            s.clipboard()
+                .is_some_and(|code| code.contains("res.loc[") && code.contains(" | "))
+        })
+        .unwrap();
+        app.press("text:Clear all").unwrap();
+        app.wait_for_within("text:61 of 61 rows · 4 columns", wait)
+            .unwrap();
+    }
+}
+
 #[test]
 fn select_and_copy_a_block_of_cells() {
     let Some(exe) = support::sandhilld() else {
@@ -266,6 +328,7 @@ fn select_and_copy_a_block_of_cells() {
         edit_item(&bar, "Select All").role,
         Some(MenuRole::SelectAll)
     );
+    check_numeric_filters(&mut app, wait);
 
     // A press, then a Shift-press: a block, the row names in it.
     click_cell(&mut app, "CD3E");

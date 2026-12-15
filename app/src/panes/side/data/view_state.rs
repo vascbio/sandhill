@@ -124,8 +124,14 @@ impl Saved {
                 .filters
                 .iter()
                 .filter_map(|n| {
+                    let column = at(&n.name, n.key.column)?;
+                    if TableFilter::requires_number(&n.key.op)
+                        && columns[column as usize].kind != "number"
+                    {
+                        return None;
+                    }
                     Some(TableFilter {
-                        column: at(&n.name, n.key.column)?,
+                        column,
                         ..n.key.clone()
                     })
                 })

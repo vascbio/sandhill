@@ -12,8 +12,10 @@ use serde_json::Value;
 use crate::variables::{PYTHON_WALK, R_WALK};
 
 mod copy;
+mod filter_code;
 pub(crate) use copy::read_copy;
 pub use copy::{MAX_COPY_CELLS, copy_cell_text, copy_text};
+pub use filter_code::filters_as_code;
 
 /// Rows a page has unless asked otherwise, and at most.
 pub const ROWS: u32 = 200;
@@ -142,12 +144,20 @@ __WALK__
     .a <- .f$values
     .num <- is.numeric(.v) && !is.factor(.v)
     .val <- function(i) if (.num) as.numeric(.a[[i]]) else .a[[i]]
+    if (.f$op %in% c("not between", "abs >")) {
+      if (.kind(.v) != "number") stop(.f$op, " needs a number column")
+      .limits <- suppressWarnings(as.numeric(.a))
+      if (length(.limits) != (if (.f$op == "not between") 2L else 1L) ||
+          any(!is.finite(.limits))) stop("invalid limits for ", .f$op)
+    }
     .s <- as.character(.v)
     .m <- switch(.f$op,
       "<" = .v < .val(1), "<=" = .v <= .val(1), ">" = .v > .val(1), ">=" = .v >= .val(1),
       "=" = if (.num) .v == .val(1) else .s == .a[[1]],
       "!=" = if (.num) .v != .val(1) else .s != .a[[1]],
       "between" = .v >= .val(1) & .v <= .val(2),
+      "not between" = .v < .limits[[1]] | .v > .limits[[2]],
+      "abs >" = abs(.v) > .limits[[1]],
       "in" = .s %in% .a,
       "not in" = !(.s %in% .a) & !is.na(.v),
       "contains" = grepl(tolower(.a[[1]]), tolower(.s), fixed = TRUE),
@@ -350,6 +360,12 @@ __WALK__
                 return float(values[i])
             return pd.Timestamp(values[i]) if k == "date" else values[i]
 
+        if op in ("not between", "abs >"):
+            if k != "number":
+                raise ValueError(f"{op} needs a number column")
+            if len(values) != (2 if op == "not between" else 1) or not all(np.isfinite(float(v)) for v in values):
+                raise ValueError(f"invalid limits for {op}")
+
         text = s.astype(str)
         present = s.notna()
         if op == "<":
@@ -366,6 +382,12 @@ __WALK__
             m = ((s != val(0)) if k == "number" else (text != values[0])) & present
         elif op == "between":
             m = (s >= val(0)) & (s <= val(1))
+        elif op == "not between":
+            m = (s < val(0)) | (s > val(1))
+        elif op == "abs >":
+            # Comparing both tails also handles the smallest signed integer.
+            threshold = val(0)
+            m = (s < -threshold) | (s > threshold)
         elif op == "in":
             m = text.isin(values) & present
         elif op == "not in":

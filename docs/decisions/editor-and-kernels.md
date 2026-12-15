@@ -641,6 +641,13 @@ by sentence); where an older plan differs, this wins.
   Clicking a column scrolls the table to it. Columns start as wide as their
   first rows' measured values (at most 320px); a whole-column selection
   uses the lighter tint.
+- Number columns offer **Not between** and **Absolute value greater than**
+  (Juanjose, 2026-12-15, Q1379). Not between keeps values below the first
+  limit or above the second, with neither endpoint included. Absolute
+  value greater than keeps values whose magnitude exceeds the limit.
+  Both skip missing values. Each condition still has to pass alongside
+  the other filters. **Copy Filters as Code** gives the same conditions
+  in R or pandas.
 - Copying a block of cells (Juanjose, 2026-12-04;
   `docs/design/explorer-copy-plan.md`, approved; it brings
   back the GPUI app's *Read-only table selection* of 2026-11-11, lost in

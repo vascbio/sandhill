@@ -108,6 +108,7 @@ struct State {
     columns: Signal<Vec<TableColumn>>,
     shape: Signal<(u64, u64)>,
     code: Signal<String>,
+    matrix: Signal<bool>,
     page: Signal<Option<Buffered>>,
     named_rows: Signal<bool>,
     view: Signal<ViewState>,
@@ -207,6 +208,7 @@ impl Explorer {
                 code: signal(String::new()),
                 page: signal(None),
                 named_rows: signal(false),
+                matrix: signal(false),
                 view: signal(ViewState::default()),
                 search: signal(String::new()),
                 failure: signal(None),
@@ -765,6 +767,7 @@ impl Table {
             batch(|| {
                 s.shape.set((row_count, total));
                 s.code.set(page.code);
+                s.matrix.set(page.matrix);
                 s.named_rows.set(page.named_rows);
                 s.page
                     .set(Some(buffered(offset, cols, page.labels, page.values)));

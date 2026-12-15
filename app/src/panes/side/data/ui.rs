@@ -675,6 +675,7 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
         }))
         .child(
             action("Export")
+                .test_id("data-export")
                 .element_ref(&export_ref)
                 .on_press(move || export_menu(&export.0, &export.1, export_ref)),
         )
@@ -826,10 +827,18 @@ fn column_menu(wb: &Workbench, table: &Table, col: u32, at: Option<Point<Points>
 }
 
 fn column_name(table: &Table, col: u32) -> String {
-    table.0.columns.with_untracked(|all| {
+    table.0.columns.with(|all| {
         all.get(col as usize)
             .map(|spec| spec.name.clone())
             .unwrap_or_default()
+    })
+}
+
+fn number_column(table: &Table, col: u32) -> bool {
+    table.0.columns.with_untracked(|columns| {
+        columns
+            .get(col as usize)
+            .is_some_and(|c| c.kind == "number")
     })
 }
 
@@ -865,13 +874,8 @@ fn chips(wb: &Workbench, table: &Table) -> impl IntoElement {
             row = row.child(
                 look::capsule(look::tab_h())
                     .child(
-                        action(format!(
-                            "{} {} {}",
-                            column_name(&table, col),
-                            filter.op,
-                            filter.values.join(", ")
-                        ))
-                        .on_press(move || edit_filter(&open, col, Some(i))),
+                        action(filter_caption(&column_name(&table, col), filter))
+                            .on_press(move || edit_filter(&open, col, Some(i))),
                     )
                     .child(
                         look::close_button()
@@ -930,12 +934,24 @@ const OPERATORS: &[(&str, &str)] = &[
     (">", "Greater than"),
     (">=", "At least"),
     ("between", "Between"),
+    (TableFilter::NOT_BETWEEN, "Not between"),
+    (TableFilter::ABS_GREATER, "Absolute value greater than"),
     ("in", "In"),
     ("not in", "Not in"),
     ("contains", "Contains"),
     ("missing", "Is missing"),
     ("present", "Is present"),
 ];
+
+fn filter_caption(column: &str, filter: &TableFilter) -> String {
+    match (filter.op.as_str(), filter.values.as_slice()) {
+        (TableFilter::NOT_BETWEEN, [lower, upper]) => {
+            format!("{column} not between {lower} and {upper}")
+        }
+        (TableFilter::ABS_GREATER, [limit]) => format!("|{column}| > {limit}"),
+        (op, values) => format!("{column} {op} {}", values.join(", ")),
+    }
+}
 
 fn filter_editor(wb: &Workbench, table: &Table) -> impl IntoElement {
     let editing = table.0.editing;
@@ -957,39 +973,54 @@ fn filter_editor(wb: &Workbench, table: &Table) -> impl IntoElement {
                         })
                     }
                 }))
-                .child(dynamic(move || {
-                    let operator = editing.with(|e| e.as_ref().map(|e| e.op.clone()))?;
-                    let label = OPERATORS
-                        .iter()
-                        .find(|(op, _)| *op == operator)
-                        .map_or("Equals", |(_, label)| label);
-                    Some(
-                        action(label)
-                            .test_id("data-filter-operator")
-                            .on_press(move || {
-                                drop(popup_menu(
-                                    OPERATORS
-                                        .iter()
-                                        .map(|(op, label)| {
-                                            MenuItem::new(*label).on_select(move || {
-                                                editing.update(|e| {
-                                                    if let Some(e) = e {
-                                                        e.op = (*op).to_string();
-                                                    }
+                .child(dynamic({
+                    let table = table.clone();
+                    move || {
+                        let edit = editing.get()?;
+                        let label = OPERATORS
+                            .iter()
+                            .find(|(op, _)| *op == edit.op)
+                            .map_or("Equals", |(_, label)| label);
+                        let numeric = number_column(&table, edit.column);
+                        Some(
+                            action(label)
+                                .test_id("data-filter-operator")
+                                .on_press(move || {
+                                    drop(popup_menu(
+                                        OPERATORS
+                                            .iter()
+                                            .filter(|(op, _)| {
+                                                numeric || !TableFilter::requires_number(op)
+                                            })
+                                            .map(|(op, label)| {
+                                                MenuItem::new(*label).on_select(move || {
+                                                    editing.update(|e| {
+                                                        if let Some(e) = e {
+                                                            e.op = (*op).to_string();
+                                                        }
+                                                    })
                                                 })
                                             })
-                                        })
-                                        .collect(),
-                                ));
-                            }),
-                    )
+                                            .collect(),
+                                    ));
+                                }),
+                        )
+                    }
                 }))
                 .child(
                     field()
                         .flex_1()
                         .min_w(px(0.0))
                         .test_id("data-filter-value")
-                        .placeholder("Value")
+                        .placeholder(move || {
+                            editing
+                                .with(|edit| match edit.as_ref().map(|e| e.op.as_str()) {
+                                    Some("between" | TableFilter::NOT_BETWEEN) => "Lower, upper",
+                                    Some(TableFilter::ABS_GREATER) => "Threshold",
+                                    _ => "Value",
+                                })
+                                .to_string()
+                        })
                         .value(move || {
                             editing
                                 .with(|e| e.as_ref().map(|e| e.value.clone()).unwrap_or_default())
@@ -1013,23 +1044,43 @@ fn filter_editor(wb: &Workbench, table: &Table) -> impl IntoElement {
     )
 }
 
+fn filter_values(op: &str, input: &str) -> Result<Vec<String>, &'static str> {
+    let mut values = match op {
+        "missing" | "present" => vec![],
+        "between" | TableFilter::NOT_BETWEEN | "in" | "not in" => {
+            input.split(',').map(|s| s.trim().to_string()).collect()
+        }
+        _ => vec![input.into()],
+    };
+    if matches!(op, "between" | TableFilter::NOT_BETWEEN) && values.len() != 2 {
+        return Err("Enter two limits separated by a comma.");
+    }
+    if TableFilter::requires_number(op) {
+        for value in &mut values {
+            *value = value.trim().replace('−', "-");
+            if !value.parse::<f64>().is_ok_and(f64::is_finite) {
+                return Err("Enter a finite number for each limit.");
+            }
+        }
+    }
+    Ok(values)
+}
+
 fn apply_filter(wb: &Workbench, table: &Table) {
     let Some(edit) = table.0.editing.get_untracked() else {
         return;
     };
-    let values = match edit.op.as_str() {
-        "missing" | "present" => vec![],
-        "between" | "in" | "not in" => edit
-            .value
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .collect(),
-        _ => vec![edit.value],
-    };
-    if edit.op == "between" && values.len() != 2 {
-        wb.notice.problem("Enter two limits separated by a comma.");
+    if TableFilter::requires_number(&edit.op) && !number_column(table, edit.column) {
+        wb.notice.problem("Choose a number column for this filter.");
         return;
     }
+    let values = match filter_values(&edit.op, &edit.value) {
+        Ok(values) => values,
+        Err(error) => {
+            wb.notice.problem(error);
+            return;
+        }
+    };
     table.0.editing.set(None);
     table.change(wb, true, |v| {
         let filter = TableFilter {
@@ -1519,94 +1570,14 @@ fn export_menu(wb: &Workbench, table: &Table, anchor: ElementRef) {
 }
 
 fn filter_code(table: &Table) -> Option<String> {
-    let s = &table.0;
-    let code = s.code.get_untracked();
-    let settings = s.view.get_untracked();
-    let quote = |s: &str| serde_json::to_string(s).unwrap_or_default();
-    let column = |i| column_name(table, i);
-    let r = s.key.starts_with("r:");
-    let mut clauses = Vec::new();
-    for f in &settings.filters {
-        let name = quote(&column(f.column));
-        let field = if r {
-            format!("{code}[[{name}]]")
-        } else {
-            format!("{code}[{name}]")
-        };
-        let str_arg = |i| f.values.get(i).map(String::as_str).unwrap_or_default();
-        let numeric = s.columns.with_untracked(|cols| {
-            cols.get(f.column as usize)
-                .is_some_and(|c| c.kind == "number")
-        });
-        let arg = |i| {
-            let v = str_arg(i);
-            if numeric && v.parse::<f64>().is_ok_and(f64::is_finite) {
-                v.to_string()
-            } else {
-                quote(v)
-            }
-        };
-        let clause = match f.op.as_str() {
-            "missing" => {
-                if r {
-                    format!("is.na({field})")
-                } else {
-                    format!("{field}.isna()")
-                }
-            }
-            "present" => {
-                if r {
-                    format!("!is.na({field})")
-                } else {
-                    format!("{field}.notna()")
-                }
-            }
-            "contains" => {
-                if r {
-                    format!(
-                        "grepl({}, {field}, fixed = TRUE, ignore.case = TRUE)",
-                        arg(0)
-                    )
-                } else {
-                    format!(
-                        "{field}.astype('string').str.contains({}, case=False, regex=False, na=False)",
-                        arg(0)
-                    )
-                }
-            }
-            "between" => format!("({field} >= {}) & ({field} <= {})", arg(0), arg(1)),
-            "in" | "not in" => {
-                let parts = (0..f.values.len()).map(arg).collect::<Vec<_>>().join(", ");
-                if r {
-                    let pred = format!("{field} %in% c({parts})");
-                    if f.op == "in" {
-                        pred
-                    } else {
-                        format!("!({pred})")
-                    }
-                } else {
-                    let negate = if f.op == "in" { "" } else { "~" };
-                    format!("{negate}{field}.isin([{parts}])")
-                }
-            }
-            "=" | "!=" | "<" | "<=" | ">" | ">=" => format!(
-                "{field} {} {}",
-                if f.op == "=" { "==" } else { &f.op },
-                arg(0)
-            ),
-            _ => continue,
-        };
-        clauses.push(format!("({clause})"));
-    }
-    if clauses.is_empty() {
-        return None;
-    }
-    let mask = clauses.join(" & ");
-    Some(if r {
-        format!("{code}[which({mask}), , drop = FALSE]")
-    } else {
-        format!("{code}.loc[{mask}]")
-    })
+    let state = &table.0;
+    sandhill_daemon::tables::filters_as_code(
+        state.key.starts_with("r:"),
+        &state.code.get_untracked(),
+        state.matrix.get_untracked(),
+        &state.columns.get_untracked(),
+        &state.view.get_untracked().filters,
+    )
 }
 
 fn export_csv(wb: &Workbench, table: &Table) {
@@ -1644,6 +1615,40 @@ fn export_csv(wb: &Workbench, table: &Table) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn numeric_filters_keep_each_finite_limit_and_its_order(
+            lower in any::<f64>().prop_filter("finite", |v| v.is_finite()),
+            upper in any::<f64>().prop_filter("finite", |v| v.is_finite()),
+        ) {
+            let typed = |v: f64| format!("{v:?}").replace('-', "−");
+            let interval = format!(" {} , {} ", typed(lower), typed(upper));
+            let bounds = filter_values(TableFilter::NOT_BETWEEN, &interval).unwrap();
+            prop_assert_eq!(bounds.len(), 2);
+            prop_assert_eq!(bounds[0].parse::<f64>().unwrap().to_bits(), lower.to_bits());
+            prop_assert_eq!(bounds[1].parse::<f64>().unwrap().to_bits(), upper.to_bits());
+
+            let magnitude = filter_values(TableFilter::ABS_GREATER, &typed(upper)).unwrap();
+            prop_assert_eq!(magnitude.len(), 1);
+            prop_assert_eq!(magnitude[0].parse::<f64>().unwrap().to_bits(), upper.to_bits());
+        }
+
+        #[test]
+        fn outside_range_needs_exactly_two_limits(count in 0usize..8) {
+            let input = vec!["1.5"; count].join(", ");
+            prop_assert_eq!(filter_values(TableFilter::NOT_BETWEEN, &input).is_ok(), count == 2);
+        }
+    }
+
+    #[test]
+    fn numeric_filters_reject_missing_and_nonfinite_limits() {
+        for value in ["", "NA", "NaN", "Inf", "1e999", "1,2"] {
+            assert!(filter_values(TableFilter::ABS_GREATER, value).is_err());
+            assert!(filter_values(TableFilter::NOT_BETWEEN, &format!("0, {value}")).is_err());
+        }
+    }
 
     /// Int64 and uint8 columns are badged int, as R's integer and pandas's
     /// int64 are (d8938084); decimals are numbers.

@@ -48,6 +48,113 @@ fn column(rows: &TableRows, i: usize) -> Vec<Value> {
     rows.values.iter().map(|r| r[i].clone()).collect()
 }
 
+/// A small human differential-expression table. Run the exact expression
+/// the app copies, and compare its rows with the kernel's filter result.
+async fn check_numeric_tails(client: &mut Client, session: &str, r: bool) {
+    let source = if r {
+        "genes <- c('CRISPLD2', 'FKBP5', 'CXCL8', 'IL6', 'HPRT1', 'TSC22D3', 'ZBTB16', 'DUSP1')
+res <- data.frame(gene = genes, log2FoldChange = c(-2, -1, -0.75, -0.5, 0, 1, 1.4, NA), row.names = genes)
+res_matrix <- as.matrix(res['log2FoldChange'])"
+    } else {
+        "genes = ['CRISPLD2', 'FKBP5', 'CXCL8', 'IL6', 'HPRT1', 'TSC22D3', 'ZBTB16', 'DUSP1']
+res = pd.DataFrame({'gene': genes, 'log2FoldChange': pd.array([-2, -1, -0.75, -0.5, 0, 1, 1.4, None], dtype='Float64')}, index=genes)
+res_matrix = res[['log2FoldChange']].to_numpy(dtype='float64', na_value=np.nan)"
+    };
+    run(client, session, source, None, None).await;
+    let whole = rows(client, session, &["res"], 0, &[], &[]).await;
+    let cases = [
+        (
+            vec![filter(1, TableFilter::NOT_BETWEEN, &["-0.5", "1"])],
+            vec!["CRISPLD2", "FKBP5", "CXCL8", "ZBTB16"],
+        ),
+        (
+            vec![filter(1, TableFilter::ABS_GREATER, &["1"])],
+            vec!["CRISPLD2", "ZBTB16"],
+        ),
+        (
+            vec![
+                filter(1, TableFilter::ABS_GREATER, &["1"]),
+                filter(0, "!=", &["CRISPLD2"]),
+            ],
+            vec!["ZBTB16"],
+        ),
+    ];
+    for (i, (filters, labels)) in cases.into_iter().enumerate() {
+        let kept = rows(client, session, &["res"], 0, &[], &filters).await;
+        assert_eq!(kept.labels, labels);
+        let code = sandhill_daemon::tables::filters_as_code(
+            r,
+            &whole.code,
+            whole.matrix,
+            &whole.columns,
+            &filters,
+        )
+        .unwrap();
+        let name = format!("copied_{i}");
+        run(client, session, &format!("{name} = {code}"), None, None).await;
+        let copied = rows(client, session, &[&name], 0, &[], &[]).await;
+        assert_eq!(copied.labels, kept.labels);
+        assert_eq!(copied.values, kept.values);
+    }
+
+    let limits = [filter(0, TableFilter::NOT_BETWEEN, &["-0.5", "1"])];
+    let matrix = rows(client, session, &["res_matrix"], 0, &[], &[]).await;
+    assert!(matrix.matrix);
+    let kept = rows(client, session, &["res_matrix"], 0, &[], &limits).await;
+    let code = sandhill_daemon::tables::filters_as_code(
+        r,
+        &matrix.code,
+        matrix.matrix,
+        &matrix.columns,
+        &limits,
+    )
+    .unwrap();
+    run(
+        client,
+        session,
+        &format!("copied_matrix = {code}"),
+        None,
+        None,
+    )
+    .await;
+    let copied = rows(client, session, &["copied_matrix"], 0, &[], &[]).await;
+    assert_eq!(copied.labels, kept.labels);
+    assert_eq!(copied.values, kept.values);
+
+    for op in [TableFilter::NOT_BETWEEN, TableFilter::ABS_GREATER] {
+        let error = client
+            .table_rows(
+                session,
+                &["res".into()],
+                0,
+                None,
+                &[],
+                &[filter(0, op, &["1"])],
+                "",
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("needs a number column"),
+            "{error}"
+        );
+    }
+
+    if !r {
+        run(
+            client,
+            session,
+            "integer_scores = pd.DataFrame({'score': pd.array([-(2**63), -1, None], dtype='Int64')})",
+            None,
+            None,
+        )
+        .await;
+        let filters = [filter(0, TableFilter::ABS_GREATER, &["1"])];
+        let kept = rows(client, session, &["integer_scores"], 0, &[], &filters).await;
+        assert_eq!(kept.values, [[json!(i64::MIN)]]);
+    }
+}
+
 /// The same table in either language, and what both must show of it:
 /// `text` is what the text column's type may be called, `types` the rest.
 async fn check_meta(client: &Client, session: &str, code: &str, text: &[&str], types: [&str; 3]) {
@@ -563,6 +670,7 @@ async fn r_tables_are_read_filtered_sorted_and_exported() {
     );
     check_wide(&client, &session, "V1200").await;
     check_search(&mut client, &session, "r").await;
+    check_numeric_tails(&mut client, &session, true).await;
     client.shutdown(&session).await.unwrap();
 }
 
@@ -693,6 +801,7 @@ async fn python_tables_are_read_filtered_sorted_and_exported() {
     );
     check_wide(&client, &session, "1199").await;
     check_search(&mut client, &session, "python").await;
+    check_numeric_tails(&mut client, &session, false).await;
     client.shutdown(&session).await.unwrap();
 }
 
