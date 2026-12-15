@@ -538,7 +538,14 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 wb.sc_open_compare_choices();
             }
         }
-        "change" => wb.guided_toggle_choices(open()?),
+        // As the footer's Change… does: Find changed genes shows or hides
+        // its comparison choices (part 3 of the plan).
+        "change" => match open()? {
+            sandhill_proto::GuidedStepId::Changed => {
+                wb.update_quick(|q| q.show_differential = !q.show_differential)
+            }
+            id => wb.guided_toggle_choices(id),
+        },
         "compare-padj" | "compare-lfc" | "compare-min-cells" => {
             let editor = wb
                 .guide

@@ -507,10 +507,15 @@ they are beside the step's own cutoffs line).
   see why above."), "Choose at least one comparison." when nothing is
   ticked, and "Find changed genes stopped." after an error; before a run
   it has no Change…, after it Change… and Hide Choices.
-- **A failed run:** the page says "Find changed genes stopped: R reported
+- **A failed run:** an error from R (the daemon passes it on as "daemon
+  error: Error in …") is said as "Find changed genes stopped: R reported
   an error." (for DESeq2's dispersion error: "…DESeq2 could not fit the
   counts. The samples in each group may be too alike, such as the same
-  counts twice."), R's message under "R’s message".
+  counts twice."), R's message under "R’s message", and the footer says
+  "Find changed genes stopped."; the Guide's own reasons ("Choose at least
+  one comparison first.") are said as they are. With Write my own formula
+  and no formula yet the footer says "Write a formula and choose what to
+  compare.".
 - **What a step makes:** the shared `preview()` is one sentence ("It makes
   three figures (Volcano, MA plot and Heatmap) and two tables (All results
   and Changed genes).") in every step that uses the shared step page,
@@ -518,7 +523,9 @@ they are beside the step's own cutoffs line).
   this step makes" and keep it.
 - **Single-cell** keeps its own cutoffs line (`cutoffs_text`) and its
   own Compare conditions page.
-- **Check aid:** `quick de-second FACTOR|none` and `quick de-design N`.
+- **Check aid:** `quick de-second FACTOR|none` and `quick de-design N`;
+  `guide change` on Find changed genes does what the footer's Change…
+  does (it toggled the other steps' choices).
 
 Checks: unit tests (the names and order of the designs, the comparisons
 and cutoffs lines, the footer's line after an error) and two screen tests
@@ -529,7 +536,11 @@ names with cell_line, the batch menu, Write my own formula, then a real
 DESeq2 run: the line of what runs, the finished page and Change… / Hide
 Choices) and `app/tests/find_changed_genes_reasons.rs` (one sample per
 treatment and cell line: the reason once, the footer, the design that can
-run).
+run). The finished part of the first is skipped, saying so, when R's
+PubOmixR is older than the pinned 0.3.7 (it draws the volcano and MA
+plots; a test installs nothing): this Mac's R has 0.3.5, so it was
+checked in the test app instead. Pictures before and after, light and
+dark, on GSE52778: `docs/design/ui/find-changed-genes/built.html`.
 
 ### 3.12 Decisions this added
 

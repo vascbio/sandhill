@@ -270,6 +270,25 @@ fn a_counted_phase_has_a_thin_bar() {
     assert!(has_id(&app, "progress-bar"), "{all}");
 }
 
+/// The Guide's own reason a run couldn't start is said as it is, not as
+/// an error from R.
+#[test]
+fn the_guides_own_reason_is_said_as_it_is() {
+    let (app, _turn) = draw(|| Quick {
+        busy: None,
+        running: None,
+        work: None,
+        error: Some("Choose at least one comparison first.".into()),
+        ..changed_running(0)
+    });
+    let all = texts(&app);
+    assert!(
+        all.contains("Choose at least one comparison first."),
+        "{all}"
+    );
+    assert!(!all.contains("Find changed genes stopped."), "{all}");
+}
+
 /// A run that failed: the problem keeps its triangle, nothing turns.
 #[test]
 fn a_failed_run_stops_the_spinner() {
@@ -277,13 +296,17 @@ fn a_failed_run_stops_the_spinner() {
         busy: None,
         running: None,
         work: None,
-        error: Some("DESeq2 couldn't fit the model.".into()),
+        error: Some(
+            "daemon error: Error in fitNbinomGLMs(object): DESeq2 couldn't fit the model.".into(),
+        ),
         ..changed_running(0)
     });
     let all = texts(&app);
-    // The footer says only that it stopped; why is on the page, once, with
-    // R's message under a fold (Juanjose, 2026-12-15, part 3).
+    // An error from R: the footer says only that it stopped; why is on the
+    // page, once, with R's message under a fold (Juanjose, 2026-12-15,
+    // part 3).
     assert!(all.contains("Find changed genes stopped."), "{all}");
+    assert!(!all.contains("fitNbinomGLMs"), "{all}");
     assert!(!has_id(&app, "spinner"), "{all}");
     assert!(all.contains("rail No"), "{all}");
 }

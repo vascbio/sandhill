@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Find changed genes 页面：改好以后的样子</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 420px; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  li code, td code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Bulk RNA-seq 向导 · Find changed genes · 2026-12-15</span>
+    <h1>Find changed genes 页面：改好以后的样子</h1>
+    <p class="gx-lede">按你选的改法 C 和 F2–F7 都选 A 做好了：左边选，右边 30% 那一栏说明当前选的；一点 Run 选项就收起来，只留一行说正在跑什么；设计的名字用你的因子拼出来；批次是一个菜单；不能用的设计，每种原因只说一遍。下面每一对图左边是改之前，右边是改之后。浅色、深色随右上角的开关切换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">改法 C</span>
+      <span class="gx-chip">人的数据（GSE52778）</span>
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>改了什么</h2>
+  <ul>
+    <li><b>没跑之前选项直接显示</b>（和别的步骤一样，不用再点 Change… ▸ Comparison and Method）。右边 30% 那一栏写当前选的：设计的名字、公式、检验、什么时候用；Wald 还是 LRT；批次那一句；ATAC/ChIP 的 Normalise by 那几句也在这里。窗口太窄时说明放在选项下面。</li>
+    <li><b>Compare / Within each</b> 代替 “First factor (genotype…)” 和 “Second factor (dose or treatment)”。设计用你的因子和水平命名，例如 “dexamethasone vs untreated within each cell_line”。和这两行字对得上的那个设计排第一，也是默认和推荐的起点（就是 11 月 19 日定的“药在每个基因型里的作用”，只要把药放在 Compare 里）。</li>
+    <li><b>只显示选中设计的公式</b>，在右栏；列表里只有名字。</li>
+    <li><b>不能用的设计</b>：每种原因只说一遍，放在列表上面，带一个黄色提示；设计照样显示、变灰（12 月 15 日那条）。底栏只说 “The chosen design can’t run with these samples: choose one that can.”。</li>
+    <li><b>Batch handling 是一个菜单</b>，名字不变（AI 的建议卡片用这个名字）。选了要因子的那几种，下面照旧问 “Which factor identifies the batches?”。</li>
+    <li><b>每对比较一个勾</b>，旁边一个 Swap 换方向。</li>
+    <li><b>一点 Run</b>，选项和阈值都收起来，只留一行：“DESeq2 · dexamethasone vs untreated within each cell_line · 4 results tables · no batch correction · changed: …”。</li>
+    <li><b>跑完后</b>：底栏 Change… 把选项放在结果上面，再点 Hide Choices 收起；右栏的说明在检查和 What to look at 上面。</li>
+    <li><b>跑失败（R 报错）</b>：页面上一句白话，R 的原话收在 “R’s message” 下面，选项重新打开；底栏只说 “Find changed genes stopped.”。向导自己的提示（比如“先选一个比较”）照原话显示，不当成 R 的错误。</li>
+    <li><b>比较那一行</b>：两个以上时写个数和设计名（“4 comparisons: …”），完整列表在 Show all 里；<b>阈值那一行</b>：倍数只说一遍，后面有自己的 Change…（跑之前改阈值就靠它）。</li>
+    <li><b>What this step makes</b> 变成说明后面的一句话（“It makes three figures (Volcano, MA plot and Heatmap) and two tables (…)”），所有用这个步骤页的向导都一样。读数和图像那几页有自己的列表，没动。</li>
+    <li><b>哪里用</b>：Bulk RNA-seq、ATAC-seq、ChIP-seq / CUT&amp;RUN / CUT&amp;Tag 向导，还有 Explore a Table（它没有右栏，说明放在选项下面）。单细胞的 Compare conditions 是另一页，没动。</li>
+    <li>规则写进了 <code>docs/decisions/window.md</code>（12 月 15 日，替换 11 月 19 日“每个设计都写公式和说明”那句，并写明右栏也放选项的说明）。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和后台程序，R 4.6.2；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录，没装东西。屏幕锁着，图是 app 自己画的窗口，1,700 × 1,400，右栏和 Console 收起。</li>
+    <li>数据是人的：GEO 的 GSE52778。两个因子的选项和“正在跑”“跑失败”用 18 个样本的测试表（8 个样本重复、名字是编的，第 2、3 份计数一样，所以 DESeq2 跑不下去，正好拍到失败的样子）；跑完的页面和不能用的设计用原来的 8 个样本。</li>
+    <li>“改之前”的图是这次改动之前拍的（同一个测试 app，main 的 b843ea62）。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 选项（两个因子，18 个样本）</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-form-dark.jpg" alt="改之前"><img class="lt" src="web/now-form-light.jpg" alt="改之前"><figcaption>改之前：一栏，五个设计各带公式，固定的 genotype/dose 字样，七个批次按钮，右边空着。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="built/form-dark.jpg" alt="改之后"><img class="lt" src="built/form-light.jpg" alt="改之后"><figcaption>改之后：左边短，设计只列名字；右栏是选中设计的公式和说明。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. 正在跑</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-running-dark.jpg" alt="改之前"><img class="lt" src="web/now-running-light.jpg" alt="改之前"><figcaption>改之前：所有选项开着、还能点（和你的截图一样）。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="built/running-dark.jpg" alt="改之后"><img class="lt" src="built/running-light.jpg" alt="改之后"><figcaption>改之后：只留一行说正在跑什么。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. 跑失败（R 报错）</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-error-light.jpg" alt="改之前"><img class="lt" src="web/now-error-light.jpg" alt="改之前"><figcaption>改之前：R 的原话带 R 代码，红字，页面和底栏各一遍（只有浅色）。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="built/error-dark.jpg" alt="改之后"><img class="lt" src="built/error-light.jpg" alt="改之后"><figcaption>改之后：一句白话，R 的原话收在 R’s message 下面，选项重新打开，底栏只说停了。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>4. 不能用的设计（8 个样本，第二个因子 cell_line）</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-grey-dark.jpg" alt="改之前"><img class="lt" src="web/now-grey-light.jpg" alt="改之前"><figcaption>改之前：同一句原因四遍，底栏第五遍。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="built/grey-dark.jpg" alt="改之后"><img class="lt" src="built/grey-light.jpg" alt="改之后"><figcaption>改之后：原因一遍，在列表上面；底栏只说换一个能用的。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>5. 跑完后点 Change…（8 个样本）</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-donechange-dark.jpg" alt="改之前"><img class="lt" src="web/now-donechange-light.jpg" alt="改之前"><figcaption>改之前：比较说两遍，正反各一个勾。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="built/donechange-dark.jpg" alt="改之后"><img class="lt" src="built/donechange-light.jpg" alt="改之后"><figcaption>改之后：比较只在结果那行说；一个勾加 Swap；右栏说明在 What to look at 上面；底栏 Hide Choices。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>6. 自己写公式、换成 limma-voom（改之后）</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="built/own-dark.jpg" alt="自己写公式"><img class="lt" src="built/own-light.jpg" alt="自己写公式"><figcaption>Write my own formula：左边公式、检验、比较；右栏写能用的因子和 Wald/LRT。公式空着时底栏说 “Write a formula and choose what to compare.”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img class="dk" src="built/limma-dark.jpg" alt="limma-voom"><img class="lt" src="built/limma-light.jpg" alt="limma-voom"><figcaption>limma-voom：它自己的勾 “Estimate sample quality weights” 和方法在同一行；右栏的检验变成 Moderated t-test。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>测试</h2>
+  <ul>
+    <li><b>单元测试</b>：设计的名字和顺序（三个水平的因子、单因子、剂量趋势也有）、比较和阈值那两行、底栏在 R 报错和向导自己的提示时各说什么。<code>app/</code> 的 <code>quick::</code> 一共 590 个，全过。</li>
+    <li><b>新的两个界面测试</b>（编造的计数，样本名用 GSE52778 的）：<code>find_changed_genes.rs</code> 查跑之前的选项和右栏、那句话、阈值的 Change…、一个勾加 Swap、cell_line 时的设计名、批次菜单、自己写公式、正在跑那一行；<code>find_changed_genes_reasons.rs</code> 查原因只说一遍、底栏、选能用的那个设计。都过了。</li>
+    <li><b>没测到的</b>：界面测试里“跑完后”的部分跳过了，因为这台电脑的 R 里 PubOmixR 是 0.3.5，而现在固定的是 0.3.7，画火山图和 MA 图要它（测试不能装东西）。跑完后的样子上面第 5 对图是真的 app 拍的。</li>
+    <li>Guide-calm 和 AI 向导的界面测试也都过了。<code>figure_options.rs</code> 那个界面测试没过，但改之前在 main 上也一样不过，卡在 Options… 的预览图，应该也是 PubOmixR 版本旧。</li>
+    <li>fmt、clippy（-D warnings）在根目录和 <code>app/</code> 都干净。没有跑全部测试。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

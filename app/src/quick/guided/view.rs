@@ -1949,7 +1949,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         // Stopped with Stop: no error, but its files may be half new.
         body = body.child(line(halted.page(), p.muted).max_w(|| px(look::reading_measure())));
     } else if let Some(error) = &q.error {
-        if id == GuidedStepId::Changed && !single_cell {
+        if id == GuidedStepId::Changed && !single_cell && from_r(error) {
             // Said once, in plain words, R's own message under a fold
             // (Juanjose, 2026-12-15, part 3).
             body = body.child(
@@ -2451,8 +2451,15 @@ fn changed_body(s: &Shown, step: &GuidedStep, mut body: View, busy: bool) -> (Vi
     (body, help)
 }
 
-/// Find changed genes' error in plain words (part 3, said once): R's own
-/// message is under a fold, and the footer says only that it stopped.
+/// Whether a step's error came from R (the daemon passes R's errors on as
+/// "daemon error: Error in …"), not from the Guide's own words.
+fn from_r(error: &str) -> bool {
+    error.starts_with("daemon error:") || error.contains("Error in ") || error.starts_with("Error")
+}
+
+/// Find changed genes' error from R in plain words (part 3, said once):
+/// R's own message is under a fold, and the footer says only that it
+/// stopped.
 fn changed_stopped(error: &str) -> String {
     if error.contains("dispersion estimates are within 2 orders of magnitude") {
         "Find changed genes stopped: DESeq2 could not fit the counts. The samples in each group may be too alike, such as the same counts twice.".into()
@@ -3573,7 +3580,11 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
                         .is_none()
                 }) =>
             {
-                Some("Choose at least one comparison.")
+                Some(if q.de.own {
+                    "Write a formula and choose what to compare."
+                } else {
+                    "Choose at least one comparison."
+                })
             }
             id if super::atac_steps::is_atac(analysis)
                 && super::atac_steps::problem(analysis, id).is_some() =>
@@ -3598,7 +3609,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         });
     let error = q.error.clone().map(|error| {
         // Find changed genes says why on the page, once (part 3).
-        if id == GuidedStepId::Changed && !single_cell {
+        if id == GuidedStepId::Changed && !single_cell && from_r(&error) {
             return "Find changed genes stopped.".to_string();
         }
         let fallback = python
