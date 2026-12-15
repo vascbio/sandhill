@@ -1264,13 +1264,15 @@ for (i in seq_len(4000L)) {
     stopifnot(fit$height >= 6, fit$height <= max(8, 8 * text / 13) + 1e-9)
 }
 # The colour bar's numbers: inside the bar, never the same, and their
-# gaps wider than the widest number (a digit 0.6 of the text wide).
+# gaps wider than the widest number (a digit 0.6 of the text wide). They
+# are written as every axis's are (decimal_labels, bar_labels until the
+# axes were unified).
 for (i in seq_len(4000L)) {
   top <- 10^stats::runif(1L, -1, 6)
   text <- stats::runif(1L, 6, 30)
   length <- text * stats::runif(1L, 6, 14)
   b <- q$colour_bar_breaks(top, length, text)
-  labels <- q$bar_labels(b)
+  labels <- q$decimal_labels(b)
   stopifnot(length(b) >= 2L, all(b >= 0), all(b <= top * (1 + 1e-9)), !anyDuplicated(labels))
   stopifnot(min(diff(b)) * length / top >= 0.6 * text * max(nchar(labels)))
 }
