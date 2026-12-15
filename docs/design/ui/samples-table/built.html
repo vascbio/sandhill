@@ -25,7 +25,7 @@
     <div class="gx-chips">
       <span class="gx-chip">浅色 + 深色</span>
       <span class="gx-chip">人的数据（GSE52778）</span>
-      <span class="gx-chip">四个提交，没推送</span>
+      <span class="gx-chip">没推送</span>
     </div>
   </header>
 
@@ -41,7 +41,7 @@
     <li><b>高度：</b>原来表格的行放在大约 8 行高的框里自己滚动（window.md 2026-11-22 的规则），框下面的页面空着。现在每个样本一行，表格随页面变长，超出时滚动的是页面本身，没有框套框。向导里别的长表（比如 Your reads 的样本表）也是这样，都不固定表头，所以这里也不固定。window.md 里 “about 8” 那句按你今天的话改掉了。</li>
     <li><b>宽度：</b>表格占满步骤的中间栏，几个因子列平分多出来的宽度，长的水平名字能完整显示；每个水平的小按钮还是按文字宽度（“Controls keep their natural width”）。Sample sheet / Gene symbols / View assignments 这组卡片放在右边 30% 的栏里，从标题往下，和做完的步骤的注释栏一样（Q919）；步骤宽度不到 760 点时卡片放到表格下面，窄窗口照样能看，表格放不下时左右滚动。没有哪条定下来的规则挡着：Q1039 的阅读宽度只管说明文字，不管表格。</li>
     <li><b>跳回第一行的原因：</b>向导每有一点改动就把整页重画一遍。nsh 在同一轮里重画两次的时候，会把被第二次替换掉的第一次当成“空的”来应用，于是整个向导被扔掉重做，所有滚动框都回到开头。旧版里选一个水平就会这样：我在测试 app 里用旧版把页面往下滚，再选一个水平，页面跳回了顶部；取消勾选 Keep 也一样。</li>
-    <li><b>改法：</b>页面的滚动框只做一次，以后只重画里面的内容，所以重画再多次页面也不动；改样本的几个动作（选水平、加因子、加水平、改名、Keep、打开面板）改成只通知一次；表格左右滚动的位置也记下来，重画后从原处开始。根子在 nsh（被替换的那次被当成空的），值得报给 nsh。</li>
+    <li><b>改法：</b>页面的滚动框只做一次，以后只重画里面的内容，所以重画再多次页面也不动（打开另一步时页面回到顶上）；改样本的几个动作（选水平、加因子、加水平、改名、Keep、打开面板）改成只通知一次；表格左右滚动的位置也记下来，重画后从原处开始。根子在 nsh（被替换的那次被当成空的），值得报给 nsh。</li>
     <li>所有用这张表的向导都一样：Bulk RNA-seq、ATAC-seq、ChIP-seq / CUT&amp;RUN / CUT&amp;Tag、单细胞（R 和 Python；Python 没有那组卡片，表格占满整步）。</li>
   </ul>
 
@@ -95,7 +95,8 @@
   <ul>
     <li>Levels… 里每个水平有 “Rename…”，就在那一行里改，和改因子名一样；Esc 取消，回车或 Rename 确定。</li>
     <li>这个水平里的样本都跟着改名，参照水平和顺序不变。名字不能空，也不能和这个因子里别的水平重名，那一行会说为什么。</li>
-    <li>已经跑过的后面几步（Quality check、Find changed genes、Pathways、Report）标成需要重跑，和改了分组时一样；旧结果里的名字不会被偷偷改掉。</li>
+    <li>已经跑过的后面几步（Quality check、Find changed genes、Pathways、Report）标成需要重跑，和改了分组时一样；旧结果里的名字不会被偷偷改掉。下一次运行要用的东西跟着新名字走：Find changed genes 里选好的比较、卡片记下的比较、项目里这一组的颜色，所以重跑比较的就是页面上的名字。</li>
+    <li>ATAC-seq 和 ChIP-seq 的分组是在 Your reads 里起的名字，nf-core 已经用它们做了每组的轨迹，所以这两种分析里分组的水平不能改名（Rename… 是灰的）。</li>
   </ul>
   <section class="p">
     <h3>把 untreated 改成 vehicle control</h3>
@@ -110,7 +111,8 @@
   <h2>4. 调整因子列的顺序（Q1362，A）</h2>
   <ul>
     <li>按住因子的名字左右拖，拖的时候整列有一条强调色的线，标出会落在哪里；列菜单里也有 “Move Left” 和 “Move Right”。</li>
-    <li>第一列就是分组：分组那一行字、Quality check 的分组、Find changed genes 默认的比较都用它，其他因子和它一起进模型。页面上写明 “Grouped by treatment, the first column…”。把别的因子挪到第一列，它就成了分组，已经跑过的步骤标成需要重跑；只调换后面几列，什么结果都不变，什么也不标。</li>
+    <li>第一列就是分组：分组那一行字、Quality check 的分组、Find changed genes 默认的比较都用它，其他因子和它一起进模型。页面上写明 “Grouped by treatment, the first column…”。把别的因子挪到第一列，它就成了分组，已经跑过的步骤标成需要重跑，Find changed genes 里为旧分组选好的比较也让位给新的第一列（自己写的公式保留）；只调换后面几列，什么结果都不变，什么也不标。</li>
+    <li>以前向导里 Find changed genes 默认比较的因子是按名字猜的（先找叫 condition、genotype、treatment、group 的），不一定是第一列；现在向导里一律比较第一列，Explore a Table 还是按名字猜。</li>
     <li>查了所有读第一个因子的地方（<code>guided/view.rs</code>、<code>guided/mod.rs</code>、<code>samples_view.rs</code>、后台程序的 <code>guide_ai.rs</code>）：它们都按卡片里的顺序读，后台程序也没有自己的顺序（存卡片时原样保存，报告读的是上次运行记下的设计），所以挪动后都跟着新顺序。单细胞向导原来的规则不变：有叫 condition 的因子时比较的是它，不管它在第几列。ATAC-seq 的分组是在 Your reads 里定的，别的因子不能挪到它前面。</li>
   </ul>
   <section class="p">
@@ -126,8 +128,8 @@
   <h2>测试</h2>
   <ul id="tests">
     <li><b>每一项都跑了：</b><code>app/</code> 里 <code>cargo fmt --check</code>、<code>cargo clippy --all-targets -D warnings</code> 干净。</li>
-    <li><b>全部测试（最后一次，四件事都在）：</b><code>app/</code> 1,349 个通过，0 个失败，1 个跳过。仓库根目录 1,556 个通过，1 个失败，14 个跳过。那 1 个失败在后台程序的 <code>quick::reads::reference::transfer</code> 测试里（“lock acquisition failed because the operation would block”），这次的改动一行都没碰后台程序；单独再跑这组测试 3 次都通过，是整套一起并行跑时两个测试抢同一个文件锁。</li>
-    <li><b>新加的测试：</b>页面上 14 个（不开窗口，画整个向导）：选水平、加水平、加因子、改名、取消 Keep 时页面和那一行不动；向导同一轮里再变一次时页面不动；左右滚过的表格选水平后不动；表格占满中间栏、卡片在右栏或下面；水平对齐因子；点选、Shift、⌘、一起设水平、Esc、Clear Selection；按名字填的提议、改、删、Apply 和没匹配上的不变；找不到分法时直说；改水平名字（Esc、空名字、重名、样本跟着改、后面几步标成重跑）；Move Left / Move Right、挪到第一列改分组并标重跑、挪后面几列什么也不标、拖动时的落点线。另有单元测试：选行的规则、按名字分组的规则（包括 S01…S18 不算分组）、一次设几个样本、改名保留参照和顺序、挪动后顺序保存下来、拖到哪一列。</li>
+    <li><b>全部测试（最后的代码）：</b><code>app/</code> 1,351 个通过，1 个失败，1 个跳过。那 1 个是 <code>linked_quit</code>（退出时问每个链接的数据文件），它在整套一起跑、机器很忙时等一个对话框关掉等了 60 秒超时；单独再跑一次 14 秒通过，上一轮整套也通过，和样本表无关。仓库根目录 1,556 个通过，1 个失败，14 个跳过：那 1 个在后台程序的 <code>quick::reads::reference::transfer</code> 测试里（“lock acquisition failed because the operation would block”），这次的改动一行都没碰后台程序；单独再跑这组测试 3 次都通过，是整套一起并行跑时两个测试抢同一个文件锁。</li>
+    <li><b>新加的测试：</b>页面上 13 个（不开窗口，画整个向导）：选水平、加水平、加因子、改名、取消 Keep 时页面和那一行不动；向导同一轮里再变一次时页面不动；左右滚过的表格选水平后不动；表格占满中间栏、卡片在右栏或下面；水平对齐因子；点选、Shift、⌘、一起设水平、Esc、Clear Selection；按名字填的提议、改、删、Apply 和没匹配上的不变；找不到分法时直说；改水平名字（Esc、空名字、重名、样本跟着改、后面几步标成重跑）；Move Left / Move Right、挪到第一列改分组并标重跑、挪后面几列什么也不标、按住因子名拖动时的落点线（松手不会打开菜单）、打开另一步时回到顶上。另有单元测试：选行的规则、按名字分组的规则（包括 S01…S18 不算分组）、一次设几个样本、改名保留参照和顺序、改名后下一次运行比较的是新名字、向导比较第一列而 Explore 按名字猜、挪动后顺序保存下来、拖到哪一列。</li>
     <li><b>改之前会失败：</b>把旧代码放回去跑，页面上前三个测试都失败（“picking M0: S16's row is cut”、取消 Keep 时那一行被切掉、左右滚动回到最左），表头对齐那个也失败。</li>
   </ul>
 </gx-page>
