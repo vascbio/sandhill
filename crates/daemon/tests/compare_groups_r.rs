@@ -90,8 +90,21 @@ fn run(rscript: &Path, folder: &Path, requests: &[QuickRequest]) -> Vec<Value> {
     std::fs::write(
         folder.join("test.R"),
         r#"source("quick.R")
+options(warnPartialMatchDollar = TRUE)
 requests <- jsonlite::fromJSON("requests.json", simplifyVector = FALSE)
-out <- lapply(requests, function(r) tryCatch(sandhill_quick(r), error = function(e) list(error = conditionMessage(e))))
+out <- lapply(requests, function(r) withCallingHandlers(tryCatch({
+  result <- sandhill_quick(r)
+  if (identical(r$spec$figure$format, "object") && isTRUE(result$facts$can_test)) {
+    built <- ggplot2::ggplot_build(sandhill_compare$kept$plot)
+    axis <- built$layout$panel_params[[1L]]$y
+    transform <- axis$scale$get_transformation()
+    breaks <- axis$get_breaks()
+    result$axis <- list(transform = transform$name, ticks = I(transform$inverse(breaks[is.finite(breaks)])))
+  }
+  result
+}, error = function(e) list(error = conditionMessage(e))), warning = function(w) {
+  if (startsWith(conditionMessage(w), "partial match of ")) stop(w)
+}))
 writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", na = "null", digits = NA)), "replies.json")
 "#,
     )
@@ -127,6 +140,84 @@ fn has(rscript: &Path, packages: &[&str]) -> bool {
 
 fn near(got: f64, want: f64, tolerance: f64) -> bool {
     (got - want).abs() <= tolerance
+}
+
+#[test]
+fn bars_draw_the_selected_scale_even_with_an_axis_name() {
+    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
+        eprintln!(
+            "skipping Bars scales: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
+        );
+        return;
+    };
+    let rscript = Path::new(&rscript);
+    if !has(rscript, &["jsonlite", "ggplot2"]) {
+        eprintln!("skipping Bars scales: the test R lacks jsonlite or ggplot2");
+        return;
+    }
+    // GSE52778 airway, FKBP5 raw counts per million, rounded to 3 decimals.
+    let dir = common::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("fkbp5.tsv"),
+        "\tN052611\tN061011\tN080611\tN61311\ntrt\t255.549\t194.574\t178.239\t247.322\nuntrt\t15.030\t8.052\t24.582\t12.598\n",
+    )
+    .unwrap();
+    let mut bars = spec("fkbp5.tsv");
+    bars.groups = ["N052611", "N061011", "N080611", "N61311"]
+        .map(String::from)
+        .to_vec();
+    bars.control = Some(bars.groups[0].clone());
+    bars.one_row_is = OneRowIs::Sample;
+    bars.options.kind = "bars".into();
+    bars.options.marks = "none".into();
+    bars.options.bar = "sd".into();
+    bars.options.axis_name = Some("FKBP5 (CPM)".into());
+    bars.figure.as_mut().unwrap().format = "object".into();
+    let cases = [
+        (None, CompareAs::Differences, "identity"),
+        (Some("even"), CompareAs::Differences, "identity"),
+        (Some("doubling"), CompareAs::Differences, "log-2"),
+        (Some("tenfold"), CompareAs::Differences, "log-10"),
+        (None, CompareAs::Ratios, "log-2"),
+        (Some("even"), CompareAs::Ratios, "identity"),
+    ];
+    let requests = cases.map(|(axis, compare_as, _)| {
+        let mut spec = bars.clone();
+        spec.options.axis = axis.map(String::from);
+        spec.compare_as = compare_as;
+        QuickRequest::CompareGroups {
+            spec: Box::new(spec),
+            live: true,
+            record: false,
+        }
+    });
+    let replies = run(rscript, dir.path(), &requests);
+    assert_eq!(replies.len(), cases.len());
+    for ((choice, comparison, expected), reply) in cases.into_iter().zip(replies) {
+        let axis = &reply["axis"];
+        assert_eq!(
+            axis["transform"], expected,
+            "{choice:?}, {comparison:?}: {reply}"
+        );
+        let ticks = axis["ticks"].as_array().unwrap();
+        assert!(ticks.len() >= 3, "{axis}");
+        let positions: Vec<_> = ticks
+            .iter()
+            .map(|tick| {
+                let value = tick.as_f64().unwrap();
+                match expected {
+                    "log-2" => value.log2(),
+                    "log-10" => value.log10(),
+                    _ => value,
+                }
+            })
+            .collect();
+        let step = positions[1] - positions[0];
+        assert!(
+            step > 0.0 && positions.windows(2).all(|v| near(v[1] - v[0], step, 1e-9)),
+            "{axis}"
+        );
+    }
 }
 
 #[test]

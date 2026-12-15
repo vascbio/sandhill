@@ -252,16 +252,25 @@ fn two_things_varied_runs_as_a_request_and_as_its_script() {
     let resolved =
         serde_json::to_value(sandhill_daemon::quick::run::resolve(folder, &request).unwrap())
             .unwrap();
+    let mut no_row_name = resolved.clone();
+    let settings = no_row_name["spec"].as_object_mut().unwrap();
+    settings.remove("row_name");
+    settings.remove("output");
+    settings["options"]["axis_name"] = serde_json::json!("Viable cells");
+    settings["figure"]["format"] = serde_json::json!("object");
     std::fs::write(
         folder.join("requests.json"),
-        serde_json::to_string(&vec![resolved]).unwrap(),
+        serde_json::to_string(&[resolved, no_row_name]).unwrap(),
     )
     .unwrap();
     std::fs::write(
         folder.join("test.R"),
         r#"source("quick.R")
+options(warnPartialMatchDollar = TRUE, warn = 2L)
 requests <- jsonlite::fromJSON("requests.json", simplifyVector = FALSE)
 out <- lapply(requests, function(r) tryCatch(sandhill_quick(r), error = function(e) list(error = conditionMessage(e))))
+axis <- ggplot2::ggplot_build(sandhill_compare$kept$plot)$layout$panel_params[[1L]]$y
+stopifnot(identical(axis$scale$get_transformation()$name, "log-2"))
 writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", na = "null", digits = NA)), "replies.json")
 "#,
     )
@@ -280,6 +289,13 @@ writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", 
         serde_json::from_slice(&std::fs::read(folder.join("replies.json")).unwrap()).unwrap();
     let r: GroupResult = serde_json::from_value(replies[0]["facts"].clone())
         .unwrap_or_else(|e| panic!("{e}: {:?}", replies[0]));
+    let unnamed: GroupResult = serde_json::from_value(replies[1]["facts"].clone())
+        .unwrap_or_else(|e| panic!("{e}: {:?}", replies[1]));
+    assert!(
+        unnamed.methods.contains("Holm's across the rows"),
+        "{}",
+        unnamed.methods
+    );
     assert!(
         r.test
             .starts_with("Two-way ANOVA with the experiment as a block"),

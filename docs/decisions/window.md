@@ -1976,6 +1976,10 @@ test chosen from the design, a figure with its marks).
 - The bar, when nothing is chosen, is the mean's 95% confidence
   interval; the SD and the SEM are one click away, and the line under
   the figure says which it is (Q1070).
+- Scale in group plots follows the selection for Bars as for Dots
+  (Juanjose, 2026-12-15). Even is linear, Doubling uses log₂, and
+  Tenfold uses log₁₀. The default is Even for differences and Doubling
+  for ratios. The axis name and ends are independent settings.
 - A changed number is worked out again by itself, half a second after
   the last change, while the session's R runs; otherwise the result
   says "Out of date: run it again" (Q1071).

@@ -162,11 +162,13 @@ sandhill_quick <- local({
     names <- sample_names(files)
     counts <- lapply(samples, function(s) s$counts[match(genes, s$genes)])
     tab <- as.data.frame(c(list(gene = genes), setNames(counts, names)), check.names = FALSE)
-    output <- tempfile(tmpdir = dirname(request$file))
+    file <- request[["file"]]
+    if (is.null(file)) fail("Choose where to save the combined counts table.")
+    output <- tempfile(tmpdir = dirname(file))
     on.exit(unlink(output))
     tryCatch({
       utils::write.csv(tab, output, row.names = FALSE)
-      if (!file.rename(output, request$file)) stop("rename failed")
+      if (!file.rename(output, file)) stop("rename failed")
     }, error = function(e) fail("Could not save the combined counts table."))
     inputs <- Map(function(name, sample) list(sample = name, genes = length(sample$genes)),
                   names, samples, USE.NAMES = FALSE)
@@ -1107,7 +1109,7 @@ sandhill_quick <- local({
   # A Guide figure's options and colours (docs/design/figure-options-plan.md),
   # read from a request's lists or a script's vectors; none: Sandhill's.
   figure_value <- function(s, name) {
-    value <- s$figure[[name]]
+    value <- s[["figure"]][[name]]
     if (is.null(value) || !length(value)) NULL else value
   }
   figure_number <- function(s, name) {
@@ -4963,15 +4965,17 @@ sandhill_quick <- local({
       })
       return(do.call(TFBSTools::PFMatrixList, pfms))
     }
-    if (!file.exists(s$jaspar)) atac_download_jaspar(s)
+    jaspar <- s[["jaspar"]]
+    if (is.null(jaspar)) fail("The JASPAR motifs file was not specified. Run Motifs again.")
+    if (!file.exists(jaspar)) atac_download_jaspar(s, jaspar)
     opts <- list(collection = "CORE", tax_group = "vertebrates", matrixtype = "PFM", all_versions = FALSE)
-    pfms <- TFBSTools::getMatrixSet(s$jaspar, opts)
+    pfms <- TFBSTools::getMatrixSet(jaspar, opts)
     if (isTRUE(s$human)) {
       # The newest vertebrate model for a factor can come from another
       # species even when JASPAR has an older human model for that factor.
       opts$species <- 9606
       opts$all_versions <- TRUE
-      human <- as.list(TFBSTools::getMatrixSet(s$jaspar, opts))
+      human <- as.list(TFBSTools::getMatrixSet(jaspar, opts))
       versions <- as.integer(sub(".*\\.", "", vapply(human, TFBSTools::ID, character(1))))
       chosen <- c(human[order(versions, decreasing = TRUE)], as.list(pfms))
       factors <- vapply(chosen, function(pfm) toupper(trimws(TFBSTools::name(pfm))), character(1))
@@ -5318,9 +5322,9 @@ sandhill_quick <- local({
 
   # JASPAR 2024's database, downloaded once into the analysis after the step's
   # line and its Download button, then used offline; its size and MD5 are pinned.
-  atac_download_jaspar <- function(s) {
-    dir.create(dirname(s$jaspar), recursive = TRUE, showWarnings = FALSE)
-    partial <- paste0(s$jaspar, ".part")
+  atac_download_jaspar <- function(s, jaspar) {
+    dir.create(dirname(jaspar), recursive = TRUE, showWarnings = FALSE)
+    partial <- paste0(jaspar, ".part")
     got <- tryCatch(utils::download.file(s$jaspar_url, partial, mode = "wb", quiet = TRUE),
                     error = function(e) 1L, warning = function(w) 1L)
     if (!identical(as.integer(got), 0L) || !file.exists(partial)) {
@@ -5331,7 +5335,7 @@ sandhill_quick <- local({
       unlink(partial)
       fail("JASPAR 2024's download doesn't match the file Sandhill expects. Run Motifs again later.")
     }
-    if (!file.rename(partial, s$jaspar)) fail("Could not keep JASPAR 2024's motifs in the analysis.")
+    if (!file.rename(partial, jaspar)) fail("Could not keep JASPAR 2024's motifs in the analysis.")
   }
 
   # Fewer than 10 changed (Juanjose, 2026-12-10, Q1232): the changed
@@ -5340,9 +5344,10 @@ sandhill_quick <- local({
   atac_motifs_genome_only <- function(s, ids, fc, padj, changed, render) {
     w <- region_words(s$chip)
     bed <- atac_regions(s$regions)
-    if (!file.exists(s$genome)) fail("nf-core's copy of the genome is missing. Find the peaks again to make it.")
-    if (!file.exists(paste0(s$genome, ".fai"))) Rsamtools::indexFa(s$genome)
-    fasta <- Rsamtools::FaFile(s$genome)
+    genome <- s[["genome"]]
+    if (is.null(genome) || !file.exists(genome)) fail("nf-core's copy of the genome is missing. Find the peaks again to make it.")
+    if (!file.exists(paste0(genome, ".fai"))) Rsamtools::indexFa(genome)
+    fasta <- Rsamtools::FaFile(genome)
     lengths <- tryCatch(GenomeInfoDb::seqlengths(Rsamtools::seqinfo(fasta)),
                         error = function(e) fail("The genome copy can't be read. Find the peaks again, or check results/pipeline/genome."))
     half <- if (is.null(s$width)) 100L else as.integer(s$width) %/% 2L
@@ -5413,9 +5418,10 @@ sandhill_quick <- local({
       if (length(rows) > per_bin) sort(sample(rows, per_bin)) else rows
     }), use.names = FALSE)
     picked <- every[sort(kept), , drop = FALSE]
-    if (!file.exists(s$genome)) fail("nf-core's copy of the genome is missing. Find the peaks again to make it.")
-    if (!file.exists(paste0(s$genome, ".fai"))) Rsamtools::indexFa(s$genome)
-    fasta <- Rsamtools::FaFile(s$genome)
+    genome <- s[["genome"]]
+    if (is.null(genome) || !file.exists(genome)) fail("nf-core's copy of the genome is missing. Find the peaks again to make it.")
+    if (!file.exists(paste0(genome, ".fai"))) Rsamtools::indexFa(genome)
+    fasta <- Rsamtools::FaFile(genome)
     lengths <- tryCatch(GenomeInfoDb::seqlengths(Rsamtools::seqinfo(fasta)),
                         error = function(e) fail("The genome copy can't be read. Find the peaks again, or check results/pipeline/genome."))
     half <- if (is.null(s$width)) 100L else as.integer(s$width) %/% 2L

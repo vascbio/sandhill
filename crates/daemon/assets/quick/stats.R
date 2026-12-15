@@ -1006,7 +1006,8 @@ sandhill_compare <- local({
     measures <- if (!is.null(used$measure)) unique(long$measure) else NA_character_
     several <- !anyNA(measures)
     ratios <- isTRUE(res$ratios)
-    scale <- o$axis %||% (if (ratios) "doubling" else "even")
+    # An unset axis must not partially match axis_name, axis_from or axis_to.
+    scale <- o[["axis"]] %||% (if (ratios) "doubling" else "even")
     tr <- switch(scale, doubling = log2, tenfold = log10, identity)
     back <- switch(scale, doubling = function(x) 2^x, tenfold = function(x) 10^x, identity)
     # Each group keeps its colour whatever the order.
@@ -1093,9 +1094,10 @@ sandhill_compare <- local({
     p <- ggplot2::ggplot()
     if ((s$one_row_is %||% "sample") %in% c("experiment", "well") && !isFALSE(o$join))
       p <- p + ggplot2::geom_line(data = used, ggplot2::aes(x = x, y = value, group = row), colour = "grey62", linewidth = 0.3)
-    if (!wells && !is.null(s$faint) && nrow(s$faint)) {
+    fields <- s[["faint"]]
+    if (!wells && !is.null(fields) && nrow(fields)) {
       # The image Guide's fields, each faint at its sample's place.
-      faint <- s$faint
+      faint <- fields
       key <- paste(used$row, used$group, sep = "\r")
       faint$x <- used$x[match(paste(faint$row, faint$group, sep = "\r"), key)] +
         stats::ave(seq_along(faint$value), faint$row, faint$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.006)
@@ -1316,7 +1318,7 @@ sandhill_compare <- local({
   }
 
   two_way_words <- function(s) {
-    row_thing <- tolower(s$row_name %||% "row")
+    row_thing <- tolower(s[["row_name"]] %||% "row")
     plural <- function(w) if (grepl("s$", w)) w else paste0(w, "s")
     list(row = row_thing, rows = plural(row_thing), column = tolower(s$column_name %||% "column"))
   }
@@ -1341,7 +1343,7 @@ sandhill_compare <- local({
     groups <- unlist(s$groups) %||% unique(long$group)
     used <- long[long$used, , drop = FALSE]
     ratios <- isTRUE(res$ratios)
-    scale <- o$axis %||% (if (ratios) "doubling" else "even")
+    scale <- o[["axis"]] %||% (if (ratios) "doubling" else "even")
     tr <- switch(scale, doubling = log2, tenfold = log10, identity)
     back <- switch(scale, doubling = function(x) 2^x, tenfold = function(x) 10^x, identity)
     colours <- unlist(o$colours) %||% stats::setNames(NPG[(seq_along(groups) - 1L) %% length(NPG) + 1L], groups)
@@ -1468,7 +1470,7 @@ sandhill_compare <- local({
     }, "")), collapse = " ") else paste(c(interplay, cmp$sentence), collapse = " ")
     sentence <- trimws(sentence)
     overall <- if (nrow(ov)) paste(vapply(seq_len(nrow(ov)), function(i) sprintf("%s %s", switch(ov$term[i],
-      interplay = "Interplay", columns = s$column_name %||% "Columns", rows = s$row_name %||% "Rows", block = "Experiment"), f_words(i)), ""),
+      interplay = "Interplay", columns = s$column_name %||% "Columns", rows = s[["row_name"]] %||% "Rows", block = "Experiment"), f_words(i)), ""),
       collapse = "; ") else ""
     reps <- length(unique(used$rep))
     methods_text <- paste0(if (is.null(s$values_name)) "The values were" else paste(s$values_name, "was"), " measured in ",
