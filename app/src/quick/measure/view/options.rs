@@ -270,7 +270,7 @@ pub(crate) fn card(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     });
     let cancel = a.clone();
     options_dialog::dialog(options_dialog::Frame {
-        id: "measure-options".into(),
+        id: "measure-graph-options".into(),
         head: options_dialog::head("Graph options".into(), Some(label), status).into_element(),
         figure: figure.into_element(),
         column: controls.into_element(),

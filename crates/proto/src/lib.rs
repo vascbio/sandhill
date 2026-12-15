@@ -2395,6 +2395,16 @@ pub enum Call {
         #[serde(default)]
         options: BlotFigureOptions,
     },
+    /// The blot for a figure with these choices, drawn into
+    /// `.sandhill/figure-preview/` only (Options…' Preview, Q1378): the
+    /// analysis is left as it is. Returns the picture's path, relative to
+    /// the project.
+    PreviewBlotFigure {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        options: BlotFigureOptions,
+    },
     FindImages {
         folder: String,
     },

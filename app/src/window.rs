@@ -44,6 +44,8 @@ pub fn project_view(wb: &Workbench) -> View {
         .child(crate::quick::guided::figure_options::view::dialog(wb))
         // Statistics and graphs' Options… (Q1378).
         .child(crate::quick::measure::view::options::dialog(wb))
+        // Western blot's blot for a figure (Q1378).
+        .child(crate::quick::guided::blots::answer_pages::dialog(wb))
         .child(save_card(wb))
         .child(crate::linked_save::card(wb))
         .child(crate::welcome::project_settings::card(wb))

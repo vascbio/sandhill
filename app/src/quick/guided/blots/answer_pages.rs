@@ -20,7 +20,9 @@ use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, t
 use crate::quick::guided::view::{
     bold, column, look_at_note, plot_grid, prose, row, t, thumbnail_box,
 };
-use crate::quick::view::{gp, line, pill};
+use std::rc::Rc;
+
+use crate::quick::view::{gp, line, options_dialog, pill};
 use crate::welcome::widgets::Kind;
 
 pub const NORMALISE_EXPLAINED: &str = "No two lanes hold exactly the same amount of protein. Each band is divided by its own lane’s loading control, so that what is left is the protein and not the loading.";
@@ -442,25 +444,120 @@ fn blot_figure(page: &Page, d: &Do) -> View {
                 .child(button(
                     "Options…",
                     Kind::Plain,
-                    page.blots.figure.is_some()
-                        && page.g.figure_options.is_none()
-                        && !page.g.sending,
+                    page.blots.figure.is_some() && !page.g.sending,
                     "blots-figure-options",
                     d.act(|wb| wb.blots_figure_options(true)),
                 )),
         )
 }
 
-/// The blot figure's Options…: the membrane, the proteins' strips, the
+/// The blot figure's Options… dialog over the window (Q1378): the figure
+/// on the left, the membrane, the proteins' strips, the lanes shown and
+/// the taller cut on the right. A choice draws nothing: Preview draws the
+/// figure into the previews' folder, Keep cuts it again (until Q1378 a
+/// card in the step, cut again by Cut Again). Mounted once beside the
+/// window's other cards; only another opening makes it again.
+pub fn dialog(wb: &crate::workbench::Workbench) -> AnyElement {
+    let wb = wb.clone();
+    let options = wb.guide.blot_options;
+    let open = computed(move || options.with(|o| o.as_ref().map(|o| o.opened)));
+    dynamic(move || {
+        open.get()?;
+        untracked(|| {
+            let s = crate::quick::guided::view::shown(&wb)?;
+            s.analysis.blots.as_ref()?.figure.as_ref()?;
+            Some(dialog_card(&s))
+        })
+    })
+    .into_element()
+}
+
+/// The figure's widest and the choices' column.
+const FIGURE: f32 = 520.0;
+const COLUMN: f32 = 420.0;
+
+fn dialog_card(s: &crate::quick::guided::view::Shown) -> View {
+    let options = s.wb.guide.blot_options;
+    let status = dynamic(move || {
+        let words = options.with(|o| o.as_ref().map(super::BlotOptions::status))?;
+        Some(options_dialog::status(words, "blots-figure-status"))
+    });
+    // The picture: Preview's, else the figure as kept.
+    let ps = s.clone();
+    let figure = dynamic(move || {
+        let open = options.get()?;
+        let kept = super::guide::with_page(&ps, |page| {
+            page.blots
+                .figure
+                .as_ref()
+                .and_then(|f| page.g.shown.get(&super::figure_key(f)).cloned().flatten())
+        })
+        .flatten();
+        let mut col = view().w(px(FIGURE)).flex_none().gap(px(look::GAP_4)).child(
+            thumbnail_box(open.preview.or(kept), "Drawing…").test_id("blots-figure-picture"),
+        );
+        if let Some(note) = open.note {
+            col = col.child(line(note, gp().err).test_id("blots-figure-note"));
+        }
+        Some(col)
+    });
+    // The choices, made again as they change (pills and ticks only).
+    let cs = s.clone();
+    let chosen = computed(move || options.with(|o| o.as_ref().map(|o| o.chosen.clone())));
+    let column = dynamic(move || {
+        let chosen = chosen.get()?;
+        let d = Do(Some(cs.wb.clone()));
+        super::guide::with_page(&cs, |page| choices(page, &d, &chosen))
+    });
+    let fs = s.wb.clone();
+    let buttons = dynamic(move || {
+        let open = options.get()?;
+        let busy = open.drawing || open.keeping;
+        let (preview, cancel, keep) = (fs.clone(), fs.clone(), fs.clone());
+        Some(options_dialog::foot(
+            None,
+            None,
+            options_dialog::Button::new("Preview", !busy, "blots-figure-preview", move || {
+                preview.blots_figure_preview()
+            }),
+            options_dialog::Button::new(
+                "Cancel",
+                !open.keeping,
+                "blots-figure-cancel",
+                move || cancel.blots_figure_options(false),
+            ),
+            options_dialog::Button::new("Keep", !busy, "blots-figure-keep", move || {
+                keep.blots_figure_keep()
+            }),
+        ))
+    });
+    let cancel = s.wb.clone();
+    options_dialog::dialog(options_dialog::Frame {
+        id: "blots-options".into(),
+        head: options_dialog::head("The blot for a figure".into(), None, status).into_element(),
+        figure,
+        column,
+        width: FIGURE + look::GAP_12 + COLUMN,
+        below: None,
+        foot: buttons,
+        cancel: Rc::new(move || cancel.blots_figure_options(false)),
+    })
+}
+
+/// The blot figure's choices: the membrane, the proteins' strips, the
 /// lanes shown, the taller cut.
-fn figure_options(page: &Page, d: &Do, chosen: &BlotFigureOptions) -> View {
+fn choices(page: &Page, d: &Do, chosen: &BlotFigureOptions) -> View {
     let b = page.blots;
     let figure = b.figure.as_ref();
     let membrane = chosen
         .membrane
         .or_else(|| figure.map(|f| f.membrane))
         .unwrap_or(1);
-    let mut body = card("The blot for a figure", 640.0).test_id("blots-figure-card");
+    let mut body = column()
+        .w(px(COLUMN))
+        .flex_none()
+        .gap(px(look::GAP_8))
+        .test_id("blots-figure-choices");
     if b.membranes.len() > 1 {
         let mut pills = row()
             .gap(px(look::GAP_6))
@@ -586,30 +683,7 @@ fn figure_options(page: &Page, d: &Do, chosen: &BlotFigureOptions) -> View {
             ));
         }
     }
-    let cancel = d.act(|wb| wb.blots_figure_options(false));
-    look::on_escape({
-        let cancel = cancel.clone();
-        move || cancel()
-    });
-    body.child(
-        row()
-            .gap(px(look::GAP_6))
-            .child(view().flex_1())
-            .child(button(
-                "Cancel",
-                Kind::Plain,
-                true,
-                "blots-figure-cancel",
-                cancel,
-            ))
-            .child(button(
-                "Cut Again",
-                Kind::Primary,
-                !page.g.sending,
-                "blots-figure-again",
-                d.act(|wb| wb.blots_redraw_figure()),
-            )),
-    )
+    body
 }
 
 /// Compare groups' Change…: the reference group, the tests, and the fixed
@@ -746,9 +820,6 @@ pub fn compare_body(page: &Page, d: &Do, step: &GuidedStep, figures: Vec<View>) 
     }
     if let Some(chosen) = page.g.changing.as_ref() {
         results = results.child(change_panel(page, d, chosen));
-    }
-    if let Some(chosen) = page.g.figure_options.as_ref() {
-        results = results.child(figure_options(page, d, chosen));
     }
     let mut cells = vec![blot_figure(page, d)];
     cells.extend(figures);

@@ -463,7 +463,7 @@ impl Workbench {
     }
 
     /// The blot for a figure and the uncropped blots made again on the
-    /// device with these choices (none: as they were).
+    /// device as they were.
     pub fn blots_make_figure(&self, options: Option<BlotFigureOptions>) {
         let options = options.unwrap_or_else(|| {
             self.guide.blots.with_untracked(|g| {
@@ -474,7 +474,6 @@ impl Workbench {
                     .unwrap_or_default()
             })
         });
-        self.blots_update(|g| g.figure_options = None);
         self.blots_send(
             move |project, revision| Call::MakeBlotFigure {
                 project,
@@ -485,37 +484,143 @@ impl Workbench {
         );
     }
 
-    /// The blot figure's Options…: opened with its choices as they are.
+    /// The blot figure's Options…: a dialog over the window (Q1378),
+    /// opened with its choices as they are.
     pub fn blots_figure_options(&self, open: bool) {
-        self.blots_update(|g| {
-            g.figure_options = open.then(|| {
-                g.blots
-                    .as_ref()
-                    .and_then(|b| b.figure.as_ref())
-                    .map(|f| f.options.clone())
-                    .unwrap_or_default()
-            });
+        let now = self.guide.blots.with_untracked(|g| {
+            g.blots
+                .as_ref()
+                .and_then(|b| b.figure.as_ref())
+                .map(|f| f.options.clone())
+                .unwrap_or_default()
         });
+        let opened = self
+            .guide
+            .blot_options
+            .with_untracked(|o| o.as_ref().map_or(0, |o| o.opened))
+            + 1;
+        self.guide
+            .blot_options
+            .set(open.then(|| super::BlotOptions {
+                opened,
+                chosen: now.clone(),
+                drawn: now,
+                ..super::BlotOptions::default()
+            }));
     }
 
-    /// A choice in the blot figure's Options…, kept until Redraw.
+    /// A choice in the blot figure's Options…: nothing draws until Preview
+    /// or Keep.
     pub fn blots_figure_option(&self, edit: impl FnOnce(&mut BlotFigureOptions, &BlotsGuide)) {
-        self.blots_update(|g| {
-            let snapshot = g.clone();
-            if let Some(o) = g.figure_options.as_mut() {
-                edit(o, &snapshot);
+        let g = self.guide.blots.get_untracked();
+        self.guide.blot_options.update(|o| {
+            if let Some(o) = o.as_mut() {
+                edit(&mut o.chosen, &g);
             }
         });
     }
 
-    pub fn blots_redraw_figure(&self) {
-        let options = self
-            .guide
-            .blots
-            .with_untracked(|g| g.figure_options.clone());
-        if options.is_some() {
-            self.blots_make_figure(options);
+    /// Preview: the figure with the choices as they are, drawn into the
+    /// previews' folder; the analysis is left as it is.
+    pub fn blots_figure_preview(&self) {
+        let (Some(daemon), Some(project), Some(revision)) = (
+            self.daemon(),
+            self.project_path(),
+            self.guide.blots.with_untracked(BlotsGuide::revision),
+        ) else {
+            return;
+        };
+        let Some(open) = self.guide.blot_options.get_untracked() else {
+            return;
+        };
+        if open.drawing || open.keeping {
+            return;
         }
+        self.guide.blot_options.update(|o| {
+            if let Some(o) = o.as_mut() {
+                o.drawing = true;
+                o.note = None;
+            }
+        });
+        let chosen = open.chosen.clone();
+        let call = daemon.call::<String>(Call::PreviewBlotFigure {
+            project: project.clone(),
+            revision,
+            options: chosen.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let drawn = match call.await {
+                Ok(file) => crate::guide::figures::read_picture(
+                    &daemon,
+                    format!("{}/{file}", project.trim_end_matches('/')),
+                )
+                .await
+                .map_err(|e| e.to_string()),
+                Err(err) => Err(format!("{err:#}")),
+            };
+            wb.guide.blot_options.update(|o| {
+                let Some(o) = o.as_mut().filter(|o| o.opened == open.opened) else {
+                    return;
+                };
+                o.drawing = false;
+                match drawn {
+                    Ok(url) => {
+                        o.preview = Some(url);
+                        o.drawn = chosen;
+                    }
+                    Err(err) => o.note = Some(err),
+                }
+            });
+        });
+    }
+
+    /// Keep: the blot for a figure and the uncropped blots cut again with
+    /// the choices; the dialog closes once they are.
+    pub fn blots_figure_keep(&self) {
+        let (Some(daemon), Some(project), Some(revision)) = (
+            self.daemon(),
+            self.project_path(),
+            self.guide.blots.with_untracked(BlotsGuide::revision),
+        ) else {
+            return;
+        };
+        let Some(open) = self.guide.blot_options.get_untracked() else {
+            return;
+        };
+        if open.keeping {
+            return;
+        }
+        self.guide.blot_options.update(|o| {
+            if let Some(o) = o.as_mut() {
+                o.keeping = true;
+                o.note = None;
+            }
+        });
+        let call = daemon.call::<sandhill_proto::GuidedBlots>(Call::MakeBlotFigure {
+            project: project.clone(),
+            revision,
+            options: open.chosen.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let kept = call.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            match kept {
+                Ok(_) => {
+                    wb.guide.blot_options.set(None);
+                    wb.blots_reload_after(None, None::<fn(&Workbench)>);
+                }
+                Err(err) => wb.guide.blot_options.update(|o| {
+                    if let Some(o) = o.as_mut().filter(|o| o.opened == open.opened) {
+                        o.keeping = false;
+                        o.note = Some(format!("{err:#}"));
+                    }
+                }),
+            }
+        });
     }
 
     /// Save the Blot Figure…: a copy where the person chooses, as TIFF,

@@ -19,6 +19,12 @@ pub const PREVIEW: &str = ".sandhill/figure-preview";
 const EXPORT: &str = ".sandhill/figure-preview/export";
 const FIGURES: &str = "results/figures";
 
+/// The previews' folder of the project (made when missing): where the
+/// Guides' figures and the bench Guides' Options… draw their previews.
+pub(crate) fn preview_folder(root: &Path) -> Result<PathBuf> {
+    folder_in(root, PREVIEW)
+}
+
 /// A folder of the project that is a folder (made when missing), never a
 /// link out of it.
 fn folder_in(root: &Path, relative: &str) -> Result<PathBuf> {

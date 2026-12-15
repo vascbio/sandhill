@@ -753,7 +753,8 @@ impl Daemon {
             | Call::MeasureBlotBands { .. }
             | Call::ReadBlotProfile { .. }
             | Call::SaveBlotNormalise { .. }
-            | Call::MakeBlotFigure { .. }) => self.blot_call(call).await?,
+            | Call::MakeBlotFigure { .. }
+            | Call::PreviewBlotFigure { .. }) => self.blot_call(call).await?,
             Call::PlanPipelineTools => self.plan_pipeline_tools().await?,
             Call::RunPipelineTools { review } => self.run_pipeline_tools(review).await?,
             Call::PipelineStorage => self.pipeline_storage().await?,

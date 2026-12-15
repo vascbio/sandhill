@@ -1065,3 +1065,141 @@ fn a_holds_menu_shows_its_word_under_a_narrow_lane() {
     assert_eq!(word(BlotLaneHolds::Empty, 44.0), ("Empty", true));
     assert_eq!(word(BlotLaneHolds::Marker, 46.0), ("Marker", true));
 }
+
+// ---- The blot figure's Options… dialog (Q1378) ------------------------------
+
+static DIALOG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A tiny picture for the blot for a figure.
+const PICTURE: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+/// A Western blot analysis open at Compare groups, its blot for a figure
+/// cut, in a window short enough that the page scrolls.
+#[component]
+fn AtCompareGroups() -> impl IntoElement {
+    use crate::quick::guided::view::guided;
+    let mut blots = normalised();
+    blots.figure = Some(BlotFigure {
+        options: BlotFigureOptions::default(),
+        membrane: 1,
+        png: "results/figures/blot/blot-figure.png".into(),
+        pdf: "results/figures/blot/blot-figure.pdf".into(),
+        tiff: "results/figures/blot/blot-figure.tif".into(),
+        strips: vec![BlotStrip {
+            protein: "PSA".into(),
+            picture: "data/blot1_PSA.tif".into(),
+            top: 100.0,
+            bottom: 140.0,
+            low: 0.0,
+            high: 1.0,
+        }],
+        splits: Vec::new(),
+        uncropped: "results/figures/blot/uncropped-blots.pdf".into(),
+        originals: "results/figures/blot/originals.txt".into(),
+    });
+    let kind = GuidedKind::WesternBlot;
+    let steps = kind
+        .steps_in(GuidedLanguage::R)
+        .iter()
+        .map(|id| match id {
+            GuidedStepId::CompareGroups => compared_step(),
+            GuidedStepId::Report => GuidedStep::new(*id),
+            _ => GuidedStep {
+                status: GuidedStatus::Done,
+                ..GuidedStep::new(*id)
+            },
+        })
+        .collect();
+    let analysis = GuidedAnalysis {
+        figure_colours: None,
+        reads: None,
+        language: GuidedLanguage::R,
+        version: 1,
+        kind,
+        name: "LNCaP, R1881 and enzalutamide".into(),
+        inputs: Vec::new(),
+        imaging: None,
+        qpcr: None,
+        blots: Some(Box::new(blots.clone())),
+        geo_symbol_package: None,
+        steps,
+        report_file: None,
+        report_sha256: None,
+        design: None,
+    };
+    let wb = crate::workbench::Workbench::new("local".into());
+    wb.layout.window.set((1400.0, 600.0));
+    wb.layout.filled.set(Some(crate::layout::Panel::Editor));
+    let key = super::figure_key(blots.figure.as_ref().unwrap());
+    wb.guide.blots.set(BlotsGuide {
+        blots: Some(blots),
+        width: 1040.0,
+        shown: [(key, Some(PICTURE.to_string()))].into(),
+        ..BlotsGuide::default()
+    });
+    wb.quick.set(Some(crate::quick::Quick {
+        analysis: Some(analysis),
+        step_open: Some(GuidedStepId::CompareGroups),
+        inputs: Some(crate::quick::Inputs::new()),
+        ..crate::quick::Quick::default()
+    }));
+    view()
+        .size_full()
+        .child(guided(&wb))
+        .child(answer_pages::dialog(&wb))
+}
+
+fn top(app: &nsh_testing::Headless, selector: &str) -> f32 {
+    app.screen()
+        .layout(selector)
+        .unwrap()
+        .unwrap_or_else(|| panic!("{selector} is laid out"))
+        .bounds
+        .origin
+        .y
+        .0
+}
+
+#[test]
+fn the_blot_figures_options_is_a_dialog_that_draws_nothing_until_preview() {
+    let _turn = DIALOG.lock().unwrap_or_else(|e| e.into_inner());
+    let wait = std::time::Duration::from_secs(5);
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtCompareGroups>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1400.), px(600.));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    let open = "id:blots-figure-options";
+    app.wait_for_within(open, wait).unwrap();
+    app.scroll("id:guide-page", px(260.0))
+        .unwrap_or_else(|e| panic!("the page scrolls: {e}"));
+    let before = top(&app, open);
+
+    // The dialog over the page, the figure as kept on its left.
+    app.press(open).unwrap();
+    app.wait_for_within("id:blots-options-dialog", wait)
+        .unwrap();
+    assert!(app.screen().shows("The blot for a figure"));
+    assert!(app.screen().matches("id:blots-figure-picture").unwrap());
+    // A lane left out draws nothing: the head says what Preview does.
+    app.press("label:3 R1881_1").unwrap();
+    app.wait_for_within(
+        &format!("text:{}", crate::quick::view::options_dialog::CHANGED),
+        wait,
+    )
+    .unwrap();
+    assert!(!app.screen().shows("Drawing…"));
+    assert!((top(&app, open) - before).abs() < 1.0, "the page stays");
+    // Cancel: nothing kept, the page where it was.
+    app.press("id:blots-figure-cancel").unwrap();
+    app.wait_for_gone("id:blots-options-dialog", wait).unwrap();
+    assert!(
+        (top(&app, open) - before).abs() < 1.0,
+        "Cancel keeps the page"
+    );
+    // Escape is Cancel too.
+    app.press(open).unwrap();
+    app.wait_for_within("id:blots-options-dialog", wait)
+        .unwrap();
+    app.press_keys(&["escape"]).unwrap();
+    app.wait_for_gone("id:blots-options-dialog", wait).unwrap();
+}

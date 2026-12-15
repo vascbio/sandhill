@@ -55,6 +55,39 @@ pub fn is_blots(analysis: &GuidedAnalysis) -> bool {
     analysis.kind == GuidedKind::WesternBlot
 }
 
+/// The blot figure's Options… while its dialog is open (Q1378): kept
+/// apart from the Guide's state, so a choice made in it never draws the
+/// page again.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct BlotOptions {
+    /// Which opening this is: a picture for an earlier one is dropped.
+    pub opened: u64,
+    pub chosen: BlotFigureOptions,
+    /// The choices the picture shown has: the kept figure's until Preview.
+    pub drawn: BlotFigureOptions,
+    /// Preview's picture, read.
+    pub preview: Option<String>,
+    pub drawing: bool,
+    pub keeping: bool,
+    /// What went wrong, said in the dialog.
+    pub note: Option<String>,
+}
+
+impl BlotOptions {
+    /// What the head says of the drawing.
+    pub fn status(&self) -> &'static str {
+        if self.keeping {
+            "Keeping…"
+        } else if self.drawing {
+            "Drawing…"
+        } else if self.chosen != self.drawn {
+            crate::quick::view::options_dialog::CHANGED
+        } else {
+            ""
+        }
+    }
+}
+
 /// The blot figure as the pictures shown keep it: its file, with what it
 /// shows, so a figure cut again is read again.
 pub fn figure_key(f: &BlotFigure) -> String {
@@ -223,8 +256,6 @@ pub struct BlotsGuide {
     pub normalise_change: bool,
     /// Compare groups' Change…, as being chosen.
     pub changing: Option<ImageComparison>,
-    /// The blot figure's Options…, as being chosen.
-    pub figure_options: Option<BlotFigureOptions>,
     /// sandhill-imaging isn't on the device: its review is offered.
     pub needs_tools: bool,
     /// The pictures are being read.

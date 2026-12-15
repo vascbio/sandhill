@@ -173,6 +173,21 @@ impl Daemon {
                 })
                 .await
             }
+            Call::PreviewBlotFigure {
+                project,
+                revision,
+                options,
+            } => {
+                let project = self
+                    .reads_project(&project, "preview the blot figure")
+                    .await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(blots::preview_figure(
+                        &project, revision, options,
+                    )?)?)
+                })
+                .await
+            }
             _ => unreachable!("not a Western blot call"),
         }
     }

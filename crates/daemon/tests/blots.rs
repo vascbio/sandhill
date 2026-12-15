@@ -660,6 +660,31 @@ async fn pictures_lanes_samples_and_bands_from_made_up_blots() {
         )
         .unwrap();
     }
+    // Options…' Preview (Q1378): the picture alone, in the previews'
+    // folder; the record, its revision and the figure kept as they were.
+    let figure_bytes = fs::read(Path::new(&project).join(&figure.png)).unwrap();
+    let preview: String = client
+        .call(Call::PreviewBlotFigure {
+            project: project.clone(),
+            revision: blots.revision,
+            options: BlotFigureOptions {
+                lanes: vec![0, 1, 3],
+                ..BlotFigureOptions::default()
+            },
+        })
+        .await
+        .unwrap();
+    assert_eq!(preview, ".sandhill/figure-preview/blot-figure.png");
+    let drawn = fs::read(Path::new(&project).join(&preview)).unwrap();
+    assert!(drawn.starts_with(b"\x89PNG") && drawn != figure_bytes);
+    let unchanged = read(&client, &project).await;
+    let still = unchanged.blots.as_ref().unwrap();
+    assert_eq!(still.revision, blots.revision);
+    assert_eq!(still.figure, blots.figure);
+    assert_eq!(
+        fs::read(Path::new(&project).join(&figure.png)).unwrap(),
+        figure_bytes
+    );
     // Lanes 1, 2 and 4: lane 3 left out, so a dividing line stands
     // before the third lane shown.
     let blots: GuidedBlots = client

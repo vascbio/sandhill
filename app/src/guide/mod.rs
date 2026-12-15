@@ -56,6 +56,9 @@ pub struct Guide {
     /// table's name (Q1378). Its draft is the table's own
     /// (`MeasureUi::options`).
     pub measure_options: Signal<Option<String>>,
+    /// Western blot's blot figure Options… dialog, while it is open
+    /// (Q1378).
+    pub blot_options: Signal<Option<crate::quick::guided::blots::BlotOptions>>,
     /// The FASTQ steps: where the count is, the review, Your reads.
     pub reads: Signal<crate::quick::guided::reads::ReadsGuide>,
     /// The name typed for a sample in Your reads.
@@ -127,6 +130,7 @@ impl Guide {
             start_again: signal(None),
             options: signal(None),
             measure_options: signal(None),
+            blot_options: signal(None),
             reads: signal(Default::default()),
             reads_text: signal(String::new()),
             reads_reference_name: signal(String::new()),

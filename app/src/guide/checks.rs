@@ -31,7 +31,8 @@
 //!   `blots-lane N` (a lane's column, its profile shown); `blots-divide
 //!   total|nothing|NAME` and `blots-show fold|measured` (Normalise's
 //!   pills), `blots-change` and `blots-figure-options` (Compare groups'
-//!   Change… and the blot figure's Options…);
+//!   Change… and the blot figure's Options… dialog), with its
+//!   `blots-figure-preview`, `blots-figure-keep` and `blots-figure-cancel`;
 //! - ATAC-seq Pathways' Change…: `atac-regions every|promoters` (its
 //!   Regions pills);
 //! - Compare conditions' Change… (`change` opens and closes it), its
@@ -494,6 +495,9 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
         }
         "blots-change" => wb.blots_change_open(true),
         "blots-figure-options" => wb.blots_figure_options(true),
+        "blots-figure-preview" => wb.blots_figure_preview(),
+        "blots-figure-keep" => wb.blots_figure_keep(),
+        "blots-figure-cancel" => wb.blots_figure_options(false),
         "continue" => {
             let id = open()?;
             let single_cell = wb

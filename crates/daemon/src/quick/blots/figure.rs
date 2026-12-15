@@ -292,21 +292,23 @@ fn header(blots: &GuidedBlots, m: &BlotMembrane, lanes: &[u32]) -> Vec<Value> {
     out
 }
 
-/// The blot for a figure and the uncropped blots, made again with these
-/// choices.
-pub(crate) fn make_figure(
+/// What the figure is cut from with these choices: the membrane, its
+/// lanes shown, the dividing lines, the strips' cuts, and the reader's
+/// request without where it writes.
+struct FigurePlan {
+    membrane: u32,
+    m: BlotMembrane,
+    lanes: Vec<u32>,
+    splits: Vec<u32>,
+    cut: Vec<Cut>,
+    request: Value,
+}
+
+fn figure_plan(
     project: &Path,
-    expected: u64,
-    options: BlotFigureOptions,
-) -> Result<GuidedBlots> {
-    let _guard = guided::record_lock(project)?;
-    let mut analysis = read_analysis(project)?;
-    revision(&analysis, expected)?;
-    ensure!(
-        done(&analysis, GuidedStepId::Bands),
-        "Continue Bands first."
-    );
-    let blots = blots_mut(&mut analysis);
+    blots: &GuidedBlots,
+    options: &BlotFigureOptions,
+) -> Result<FigurePlan> {
     let membranes: BTreeSet<u32> = blots
         .bands
         .iter()
@@ -347,7 +349,7 @@ pub(crate) fn make_figure(
         .filter(|&i| lanes[i] != lanes[i - 1] + 1)
         .map(|i| i as u32)
         .collect();
-    let proteins = strip_order(blots, membrane, &options);
+    let proteins = strip_order(blots, membrane, options);
     ensure!(!proteins.is_empty(), "No protein on this membrane to show.");
     let cut = cuts(blots, &m, &proteins, &lanes, options.markers)?;
     let picture_item = |id: &str| -> Value {
@@ -399,11 +401,76 @@ pub(crate) fn make_figure(
                    "bottom": c.bottom, "slant": m.slant, "marks": marks(c)})
         })
         .collect();
-    let out_dir = project.join(BLOTS_FIGURE_DIR);
-    let reply: FigureReply = super::run(&json!({
-        "action": "figure", "out": out_dir, "strips": strips, "lanes": edges,
+    let request = json!({
+        "action": "figure", "strips": strips, "lanes": edges,
         "splits": splits, "header": header(blots, &m, &lanes),
-    }))?;
+    });
+    Ok(FigurePlan {
+        membrane,
+        m,
+        lanes,
+        splits,
+        cut,
+        request,
+    })
+}
+
+/// The blot for a figure with these choices, drawn into
+/// `.sandhill/figure-preview/` only: Options…' Preview (Q1378). The
+/// analysis, its revision, its figure and the uncropped blots are left as
+/// they are. Returns the picture, relative to the project.
+pub(crate) fn preview_figure(
+    project: &Path,
+    expected: u64,
+    options: BlotFigureOptions,
+) -> Result<String> {
+    let analysis = read_analysis(project)?;
+    revision(&analysis, expected)?;
+    ensure!(
+        done(&analysis, GuidedStepId::Bands),
+        "Continue Bands first."
+    );
+    let blots = analysis
+        .blots
+        .as_deref()
+        .expect("read Western blot analysis");
+    let mut plan = figure_plan(project, blots, &options)?;
+    let folder = crate::quick::figure_options::preview_folder(project)?;
+    let scratch = tempfile::Builder::new()
+        .prefix(".blot-figure-")
+        .tempdir_in(&folder)?;
+    plan.request["out"] = json!(scratch.path());
+    let reply: FigureReply = super::run(&plan.request)?;
+    let name = "blot-figure.png";
+    std::fs::copy(&reply.files.png, folder.join(name)).context("The preview couldn't be kept.")?;
+    Ok(format!("{}/{name}", crate::quick::figure_options::PREVIEW))
+}
+
+/// The blot for a figure and the uncropped blots, made again with these
+/// choices.
+pub(crate) fn make_figure(
+    project: &Path,
+    expected: u64,
+    options: BlotFigureOptions,
+) -> Result<GuidedBlots> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read_analysis(project)?;
+    revision(&analysis, expected)?;
+    ensure!(
+        done(&analysis, GuidedStepId::Bands),
+        "Continue Bands first."
+    );
+    let blots = blots_mut(&mut analysis);
+    let FigurePlan {
+        membrane,
+        m,
+        lanes,
+        splits,
+        cut,
+        mut request,
+    } = figure_plan(project, blots, &options)?;
+    request["out"] = json!(project.join(BLOTS_FIGURE_DIR));
+    let reply: FigureReply = super::run(&request)?;
     // Every whole picture measured, the cuts boxed across the lanes shown.
     let cut_left = lanes
         .iter()

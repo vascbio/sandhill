@@ -949,7 +949,7 @@ fn options_draw_only_on_preview_and_keep_what_was_typed() {
     s.outcome = Some(outcome);
     look_at(s, |app| {
         app.press("id:measure-options").unwrap();
-        app.wait_for_within("id:measure-options-dialog", Duration::from_secs(5))
+        app.wait_for_within("id:measure-graph-options-dialog", Duration::from_secs(5))
             .unwrap();
         app.wait_for_within("text:· PSA in the medium by group", Duration::from_secs(5))
             .unwrap();
@@ -984,7 +984,7 @@ fn options_draw_only_on_preview_and_keep_what_was_typed() {
                 "keep bars Some(\"PSA (ng/mL)\")"
             ]
         );
-        app.wait_for_gone("id:measure-options-dialog", Duration::from_secs(5))
+        app.wait_for_gone("id:measure-graph-options-dialog", Duration::from_secs(5))
             .unwrap();
     });
 }
@@ -1000,7 +1000,7 @@ fn options_cancel_draws_the_figure_as_it_was_only_after_a_preview() {
         app.press("id:measure-options").unwrap();
         app.press("text:Bars").unwrap();
         app.press("id:measure-options-cancel").unwrap();
-        app.wait_for_gone("id:measure-options-dialog", Duration::from_secs(5))
+        app.wait_for_gone("id:measure-graph-options-dialog", Duration::from_secs(5))
             .unwrap();
         assert!(calls().is_empty(), "{:?}", calls());
         // Previewed: Cancel draws the figure again as it was.
