@@ -477,7 +477,7 @@ recorded.
 ### 3.11 As built (2026-12-15)
 
 Option C with F2–F7 A, in the Bulk RNA-seq, ATAC-seq and ChIP-seq /
-CUT&RUN / CUT&Tag Guides and Explore a Table (F7), on main f16b4db1
+CUT&RUN / CUT&Tag Guides and Explore a Table (F7), on main 73a596f9
 (with Q1368's cutoffs in the Volcano and MA Options…, which stay as they
 are beside the step's own cutoffs line).
 
