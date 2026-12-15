@@ -352,9 +352,10 @@ like PR and CI.
   (2026-12-15): what makes it busy, pictured in a test app on GSE52778
   (the choices stay open while the step runs), and three options (A: the
   same page, each thing said once; B: four rows with menus; C: the choices
-  at the left and their help at the right), asked the same day (F1–F7) and
-  waiting for his answers. Drawings, today's pictures and the questions
-  page in `docs/design/ui/find-changed-genes/`.
+  at the left and their help at the right), answered the same day (F1–F7,
+  every recommendation: option C) and built the same day in the Bulk
+  Guides and Explore a Table. Drawings, the pictures before, the questions
+  page and the proof page in `docs/design/ui/find-changed-genes/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

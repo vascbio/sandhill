@@ -67,6 +67,7 @@ fn update<T: Clone + 'static>(
 fn labelled(label: &str, choice: View) -> View {
     let p = gp();
     view()
+        .test_id(&format!("de-{}", label.to_lowercase().replace(' ', "-")))
         .flex_row()
         .items_center()
         .gap(px(look::GAP_6))
@@ -680,7 +681,8 @@ fn batch_choice(wb: &Workbench, chosen: de::BatchChoice) -> View {
         let at = menu.get()?;
         let items = de::BatchChoice::ALL
             .into_iter()
-            .map(|batch| {
+            .enumerate()
+            .map(|(index, batch)| {
                 let wb = wb.clone();
                 menu_row(batch.labels().0, move || {
                     wb.update_quick(|q| {
@@ -689,6 +691,7 @@ fn batch_choice(wb: &Workbench, chosen: de::BatchChoice) -> View {
                     });
                     menu.set(None);
                 })
+                .test_id(&format!("de-batch-choice-{index}"))
             })
             .collect();
         Some(widgets::popup_menu(at, items, move || menu.set(None)))

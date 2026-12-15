@@ -162,8 +162,8 @@ finding changed genes", asking which R library).
 
 ## 3. The Guide's Find changed genes page, redesigned (2026-12-15)
 
-Status: **answered** on 2026-12-15 (F1–F7, every recommendation: option
-C; "Answers" below), to be built. Written on
+Status: **answered and built** on 2026-12-15 (F1–F7, every
+recommendation: option C; "Answers" and "As built" below). Written on
 2026-12-15 after his "这个find changed genes页面有点乱，能否重新设计一下"
 (this Find changed genes page is a bit messy; can it be redesigned?), with a
 picture of step 7 of a Bulk RNA-seq Guide while it ran. Design only: no
@@ -474,7 +474,64 @@ recorded.
 - **F7:** A. The Guides that use this step (Bulk RNA-seq, ATAC-seq,
   ChIP-seq / CUT&RUN / CUT&Tag) and Explore a Table.
 
-### 3.11 Decisions this would add
+### 3.11 As built (2026-12-15)
+
+Option C with F2–F7 A, in the Bulk RNA-seq, ATAC-seq and ChIP-seq /
+CUT&RUN / CUT&Tag Guides and Explore a Table (F7), on main after
+048684cc (Q1368's cutoffs in the Volcano and MA Options…, which stay as
+they are beside the step's own cutoffs line).
+
+- **The form** (`app/src/quick/view/differential.rs`) gives its choices
+  and their help apart (`DeView`). The Guide puts the help in the 30%
+  column before a run (its own split: a step that hasn't run has no
+  notes column) and, after a run with Change… open, above the checks;
+  narrower than the notes' split, under the choices. Explore a Table puts
+  it under the choices (`find_changed_genes_below`).
+- **The default design with two factors** is the one the words "Compare
+  X, Within each Y" describe (X's levels in each Y), now first and the
+  recommended start. The design isn't saved with an analysis (only the
+  method, shrinking and the batch handling come back with it), so only
+  which design is picked first after choosing a second factor changes.
+- **Names** from the factors and levels, including a first factor of
+  three or more levels ("each dose against 0 within each genotype"),
+  one factor ("Each treatment against untreated", "Any difference among
+  the treatment levels") and the dose trend ("Genes that rise or fall
+  with dose"). Only this form shows them; designs are still told apart
+  by their question, never by name.
+- **Greyed designs:** each different reason once, with a warning mark,
+  above the list; the designs that can run are the ones not greyed (no
+  separate line naming them). e19253c5's second factor that would work
+  stays in the reason's own words.
+- **The footer** says "The chosen design can’t run with these samples:
+  choose one that can." (or "Your formula can’t run with these samples:
+  see why above."), "Choose at least one comparison." when nothing is
+  ticked, and "Find changed genes stopped." after an error; before a run
+  it has no Change…, after it Change… and Hide Choices.
+- **A failed run:** the page says "Find changed genes stopped: R reported
+  an error." (for DESeq2's dispersion error: "…DESeq2 could not fit the
+  counts. The samples in each group may be too alike, such as the same
+  counts twice."), R's message under "R’s message".
+- **What a step makes:** the shared `preview()` is one sentence ("It makes
+  three figures (Volcano, MA plot and Heatmap) and two tables (All results
+  and Changed genes).") in every step that uses the shared step page,
+  after the explanation. The reads and images pages draw their own "What
+  this step makes" and keep it.
+- **Single-cell** keeps its own cutoffs line (`cutoffs_text`) and its
+  own Compare conditions page.
+- **Check aid:** `quick de-second FACTOR|none` and `quick de-design N`.
+
+Checks: unit tests (the names and order of the designs, the comparisons
+and cutoffs lines, the footer's line after an error) and two screen tests
+on made-up counts named for GSE52778's airway samples:
+`app/tests/find_changed_genes.rs` (the choices and their help before a
+run, the sentence, the cutoffs' Change…, one tick with Swap, the designs'
+names with cell_line, the batch menu, Write my own formula, then a real
+DESeq2 run: the line of what runs, the finished page and Change… / Hide
+Choices) and `app/tests/find_changed_genes_reasons.rs` (one sample per
+treatment and cell line: the reason once, the footer, the design that can
+run).
+
+### 3.12 Decisions this added
 
 A bullet in `docs/decisions/window.md`, beside Find Changed Genes: the
 choices before a run, closed to one line while it runs; each thing said

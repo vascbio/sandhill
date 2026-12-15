@@ -2,6 +2,7 @@
 //! test uses what it needs.
 #![allow(dead_code)]
 
+pub mod airway;
 pub mod data_grid;
 pub mod guide_world;
 pub mod menu_bar;

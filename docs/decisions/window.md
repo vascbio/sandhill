@@ -496,7 +496,9 @@ differs, this wins.
   (Juanjose, 2026-12-07, Q919, `docs/design/done/guide-side-columns-plan.md`,
   replacing a notes column of 40% of the step; the same day he turned
   down the plan's first four layouts, among them the steps and notes in
-  the window's side columns).
+  the window's side columns). The same column holds what a step's
+  choices mean while they show: Find changed genes' before a run and
+  after Change…, above its checks (Juanjose, 2026-12-15, F1).
   The right column starts at the step's title: the title, the
   explanation and the step's one-line messages wrap in the middle
   column, so no text runs into the right column, and its checks,
@@ -1674,6 +1676,37 @@ differs, this wins.
   that would work when one exists. The same checks cover straightforward
   written formulas. R checks the remaining formula terms and any further
   design errors are explained in plain language.
+  The Guide's Find changed genes page (Juanjose, 2026-12-15, "这个find
+  changed genes页面有点乱，能否重新设计一下"; part 3 of the plan, F1–F7, all
+  as recommended): before a run its choices show at once, short, at the
+  left, and what the chosen ones mean takes the step's right 30% column
+  (the chosen design's name, formula, test and when to use it; Wald or
+  LRT; the chosen batch handling's line; Normalise by's lines); Explore
+  a Table, which shares the form, puts that help under the choices. The
+  two factor rows are "Compare" and "Within each", and the ready-made
+  designs are one list named from the factors and their levels
+  ("dexamethasone vs untreated within each cell_line"), not fixed words;
+  the design those words describe comes first and is chosen until
+  another is, the recommended start of 2026-11-19 (the drug within each
+  genotype, with the drug under Compare). Only the chosen design's
+  formula, test and when-to-use line show, replacing "each showing the
+  formula and test it runs and one line on when to use it" of
+  2026-11-19. Each different reason a design can't run is said once,
+  above the designs it greys; the footer only asks for a design that
+  can run. Batch handling is a menu. Chosen pairs have one tick each,
+  with Swap for the direction. Run closes the choices and the cutoffs,
+  and while the step runs one line says what runs ("DESeq2 ·
+  dexamethasone vs untreated within each cell_line · 4 results tables ·
+  no batch correction · changed: adjusted p below 0.05 and more than
+  2-fold"); after a run Change… shows the choices above the results and
+  Hide Choices closes them, and a failed run shows them again under one
+  plain line, R's own message folded under it, the footer saying only
+  that it stopped. Past two comparisons the page gives their count and
+  the design's name, the whole list under Show all; the cutoffs line
+  says the fold change once ("Changed: adjusted p below 0.05 and more
+  than 2-fold.") and has its own Change…. Every step that uses the
+  shared step page says what it makes in one sentence after what it is
+  for, where it listed every output with a line each.
   The methods are DESeq2, edgeR and limma-voom. Batch handling can use
   fixed terms for batches or donors, SVA, RUVg, ComBat-seq or ComBat-ref.
   `removeBatchEffect()` is for PCA and heatmap values only. Each comparison
