@@ -85,7 +85,8 @@
   <ul>
     <li><b>Western blot</b>（单元测试里的界面测试，用编的 Western blot 记录）：页面往下滚，打开 blot 图的 Options…，取消一条泳道：不画，右上角写 “Changed”，页面位置不变；Cancel 和 Esc 都关掉对话框，页面位置不变。</li>
     <li><b>图像向导</b>：打开 SuperPlots 的对话框，点 SD：不画；在组名和标题里打字，中间停 0.7 秒：每个键都打进去，还是原来那个输入框；页面的状态一次都没被改过；Cancel 关掉。</li>
-    <li><b>统计图</b>：选 Bars、在坐标轴名里打字（中间停 0.7 秒）：不画、焦点不丢；Preview 只画一次，Keep 保存打的字；Cancel 在没 Preview 时什么都不画，Preview 过才把原来的图画回来；页面往下滚以后，打开对话框、改、Keep、再让 Explore 把页面重做一遍，页面还在原处。</li>
+    <li><b>统计图</b>：选 Bars、在坐标轴名里打字（中间停 0.7 秒）：不画、焦点不丢；Preview 只画一次，Keep 保存打的字；Cancel 在没 Preview 时什么都不画，Preview 过才把原来的图画回来；页面往下滚以后，打开对话框、改、Keep，再让 Explore 在一轮里把页面重做两遍，页面还在原处（去掉 “回到原处” 那段代码时这个测试会失败）。</li>
+    <li><b>顺手修的</b>：Keep 的结果回来时，以前会在一轮里改两三次会话（画了什么、做过没有、记进 steps.R 没有），Explore 就把整页重做两遍，这正是 nsh #6188 会把页面拉回顶部的情况。现在这几处改动合成一次；万一还是重做了，页面也会回到原来滚到的地方。</li>
     <li><b>后台</b>：<code>PreviewBlotFigure</code> 和 <code>PreviewImageSuperPlots</code> 各加进了已有的测试，检查预览图在预览文件夹里，记录和原来的图都没变。这两个测试要看图工具或专门的测试 Rscript，在这台电脑上会跳过。</li>
     <li><b>原来的界面测试</b>：向导图的两个 Options 测试、Find changed genes、guide_calm、guided、Explore 的 capsule，都用临时 R 库和新建的后台程序跑过了；<code>quick::</code> 的单元测试 597 个全过。</li>
   </ul>
