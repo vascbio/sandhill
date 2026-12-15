@@ -32,7 +32,8 @@
 //!   total|nothing|NAME` and `blots-show fold|measured` (Normalise's
 //!   pills), `blots-change` and `blots-figure-options` (Compare groups'
 //!   Change… and the blot figure's Options… dialog), with its
-//!   `blots-figure-preview`, `blots-figure-keep` and `blots-figure-cancel`;
+//!   `blots-figure-preview`, `blots-figure-keep`, `blots-figure-cancel` and
+//!   `blots-figure-lane N` (a lane's tick, from 1);
 //! - ATAC-seq Pathways' Change…: `atac-regions every|promoters` (its
 //!   Regions pills);
 //! - Compare conditions' Change… (`change` opens and closes it), its
@@ -496,6 +497,44 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
         "blots-change" => wb.blots_change_open(true),
         "blots-figure-options" => wb.blots_figure_options(true),
         "blots-figure-preview" => wb.blots_figure_preview(),
+        // A lane's tick in the dialog, by its number from 1 (the marker's
+        // lane counted).
+        "blots-figure-lane" => {
+            let lane = arg
+                .parse::<u32>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .ok_or(format!("no lane {arg:?}"))?;
+            wb.blots_figure_option(move |o, g| {
+                let Some(b) = g.blots.as_ref() else {
+                    return;
+                };
+                let membrane = o
+                    .membrane
+                    .or_else(|| b.figure.as_ref().map(|f| f.membrane))
+                    .unwrap_or(1);
+                let Some(m) = b.membranes.iter().find(|m| m.membrane == membrane) else {
+                    return;
+                };
+                let mut lanes: Vec<u32> = if o.lanes.is_empty() {
+                    m.lanes
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, l)| l.holds == sandhill_proto::BlotLaneHolds::Sample)
+                        .map(|(i, _)| i as u32)
+                        .collect()
+                } else {
+                    o.lanes.clone()
+                };
+                if lanes.contains(&lane) {
+                    lanes.retain(|x| *x != lane);
+                } else {
+                    lanes.push(lane);
+                    lanes.sort_unstable();
+                }
+                o.lanes = lanes;
+            });
+        }
         "blots-figure-keep" => wb.blots_figure_keep(),
         "blots-figure-cancel" => wb.blots_figure_options(false),
         "continue" => {
