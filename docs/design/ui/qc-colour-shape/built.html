@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Quality check：按因子着色、按因子分形状</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code, li code { overflow-wrap: anywhere; }
+  .wide { --gx-grid-min: 640px; }
+  .wide figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Bulk RNA-seq 向导 · Quality check · Q1363（A+B）</span>
+    <h1>按因子着色、按因子分形状</h1>
+    <p class="gx-lede">Quality check 的图以前总是按第一个因子上色。现在图的 Options… 里多了两项：“Colour by…” 可以选任何一个因子（默认是分组，也就是第一个因子）；PCA 还有 “Shape by…”，可以不选，也可以选一个因子。比如颜色按处理、形状按批次，一张图就能看出有没有批次效应。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">人的数据（GSE52778）</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>规则</h2>
+  <ul>
+    <li><b>哪些图：</b>Colour by… 在 PCA、Library sizes、Count distribution、Sample correlation 上都有；Shape by… 只在 PCA 上，因为只有 PCA 把样本画成点。</li>
+    <li><b>只重画这张图：</b>分组不变，哪一步都不重跑。</li>
+    <li><b>跟图一起保存：</b>和别的选项一样，点 Keep 后存在这张图的记录里；Quality check 重跑时保留；报告和幻灯片放的是保存的图；这张图的脚本里写着 <code>colour_by</code>、<code>shape_by</code>，以及每个样本在这两个因子里的水平（<code>groups</code>、<code>shapes</code>），照着脚本能画出同一张图。</li>
+    <li><b>颜色：</b>用项目里这个因子各水平的颜色，色盲友好的配色照样有效。形状用实心和空心几种，在灰度和色盲下也分得开，图例里各有一栏，写着因子的名字。</li>
+    <li><b>选的因子没了：</b>被删掉或改了名，就退回到分组（形状退回到一种），面板上直接说明，比如 “batch is no longer a factor, so the dots have one shape.”</li>
+    <li><b>哪些向导：</b>Bulk RNA-seq、ATAC-seq、ChIP-seq / CUT&amp;RUN / CUT&amp;Tag，它们用的是同一个 Quality check。单细胞（R 和 Python）的 Quality check 看的是细胞，没有按组画样本的 PCA，所以没有这两项。</li>
+    <li>规则写进了 <code>docs/decisions/window.md</code> 里图选项那一段，日期 2026-12-14，Q1363。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录，没连实验室服务器，没装任何东西。屏幕锁着，图是 app 自己画的窗口。</li>
+    <li><b>数据：</b>还是上次那张表：GEO GSE52778（airway，人的气道平滑肌细胞）的 8 个样本重复成 18 个，名字是编的。第 2、3 份是同样的计数，所以 PCA 上它们和第 1 份重叠在一起。</li>
+    <li><b>批次是编的：</b>新加了一个因子 batch，细胞系 N61311 和 N052611 算 “run 1”，N080611 和 N061011 算 “run 2”。这不是真实的批次，只是为了让形状在图上看得见。</li>
+    <li>“修改前” 用的是这次改动之前的版本（main）。选项是用检查工具的 <code>guide option colour-by …</code> / <code>shape-by …</code> 设的，和在下拉菜单里选一样。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. PCA 的 Options…：修改前</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/pca-before-light.jpg" alt="修改前 浅色"><figcaption>修改前 · 浅色：只按 treatment 上色，没有 Colour by / Shape by</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/pca-before-dark.jpg" alt="修改前 深色"><figcaption>修改前 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. 修改后：颜色按 treatment（分组），形状按 batch</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/pca-after-light.jpg" alt="修改后 浅色"><figcaption>浅色：面板最上面多了 “Samples”：Colour by、Shape by；run 1 是圆点，run 2 是三角，两个图例</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/pca-after-dark.jpg" alt="修改后 深色"><figcaption>深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. 反过来：颜色按 batch，形状按 treatment</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/swap-light.jpg" alt="颜色按批次 浅色"><figcaption>浅色：颜色那一栏变成 run 1、run 2，用的是项目的颜色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/swap-dark.jpg" alt="颜色按批次 深色"><figcaption>深色（这一组没点 Keep，取消了）</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>4. 点 Keep 之后，Quality check 那一页</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/page-before-light.jpg" alt="页面修改前 浅色"><figcaption>修改前 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/page-after-light.jpg" alt="页面修改后 浅色"><figcaption>修改后 · 浅色：PCA 的缩略图带着形状（三角是 run 2）；其他三张图不变</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/page-before-dark.jpg" alt="页面修改前 深色"><figcaption>修改前 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/page-after-dark.jpg" alt="页面修改后 深色"><figcaption>修改后 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>测试</h2>
+  <ul id="tests">
+    <li><b>检查：</b>仓库根目录和 <code>app/</code> 的 <code>cargo fmt --check</code>、<code>cargo clippy --all-targets -D warnings</code> 都干净（<code>env -u DOCS_RS</code>）。没跑全套测试，按要求只跑了动到的部分。</li>
+    <li><b>app/：</b><code>quick::</code> 578 个通过，0 个失败。新加的：默认按分组上色；选一个因子就按它上色；按第二个因子分形状，颜色还是分组；选的因子没了就退回分组、退回一种形状，面板列出没了的因子；Quality check 重跑时保留选择和水平；Keep 把选择和水平记在这张图的记录里。</li>
+    <li><b>后台程序：</b>脚本测试通过：PCA 的脚本写出 <code>colour_by = "batch"</code>、<code>shape_by = "treatment"</code>、<code>groups</code>、<code>shapes</code>、<code>shape_order</code>、<code>shape_name</code>。真的用 R 画的测试（24 个）通过，新加的一个：PCA 按一个因子上色、按另一个分形状，两个图例各有名字，色盲配色不变，超过 12 个形状时循环使用，不选形状时只有一种形状。<code>sandhill-proto</code> 62 个通过。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
