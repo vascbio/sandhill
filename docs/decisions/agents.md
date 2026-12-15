@@ -188,6 +188,16 @@ differs, this wins.
   and Explain, Ask AI about this notebook). Opening a conversation, from
   History or a new one, shows its end, as before. Before, every piece of
   a reply took the conversation back to its end.
+- The conversation (and a new conversation's page) and its message box
+  sit 20 points from the AI pane's sides (`look::AI_PAD_X`; Juanjose,
+  2026-12-15, Q1382 "A 20 点": long answers ran almost to the pane's
+  edges at 12); the box's edges line up with the conversation's text,
+  and so do the folder-trust card over it and the plan-limits line under
+  it. History and every other pane keep 12 (`look::PANE_PAD_X`). The
+  model pill changes to its short form at the same widths of the pane as
+  before. A finished step keeps its faint grey tick (Q1383 "A 保持淡灰",
+  the same day): a turn often has a dozen steps, and a failed one's red
+  should stand out among them.
 
 ## Model and effort pickers
 - The model and effort popup (Juanjose, 2026-11-27: built as drawn on

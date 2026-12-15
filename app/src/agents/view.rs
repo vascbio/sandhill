@@ -69,7 +69,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                             return None;
                         }
                         trust_card(&trust_wb)
-                            .map(|card| card.mx(px(look::GAP_6)).mb(px(look::GAP_4)))
+                            .map(|card| card.mx(px(look::AI_PAD_X)).mb(px(look::GAP_4)))
                     }))
                     .child(when(move || composer.project.with(Option::is_some), {
                         let wb = box_wb.clone();
@@ -90,7 +90,8 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                     .child(dynamic(move || {
                         agents.problem.get().map(|problem| {
                             view()
-                                .p(px(look::GAP_8))
+                                .px(px(look::AI_PAD_X))
+                                .py(px(look::GAP_8))
                                 .child(widgets::small(problem, palette().err))
                         })
                     }))
@@ -521,7 +522,8 @@ fn transcript(wb: &Workbench) -> AnyElement {
             .child(
                 view()
                     .gap(px(look::GAP_8))
-                    .p(px(look::PANE_PAD_X))
+                    .px(px(look::AI_PAD_X))
+                    .py(px(look::PANE_PAD_X))
                     .test_id("agent-transcript-items")
                     .child(each(
                         move || {
@@ -916,7 +918,8 @@ fn start(wb: &Workbench) -> AnyElement {
             view()
                 .flex_1()
                 .gap(px(look::GAP_8))
-                .p(px(look::PANE_PAD_X))
+                .px(px(look::AI_PAD_X))
+                .py(px(look::PANE_PAD_X))
                 .child(center)
                 .child(has_rows.then_some(rows))
                 .child(explore_notice(&wb, &kind))
@@ -2245,7 +2248,7 @@ fn allowance_line(wb: &Workbench) -> Option<View> {
             .flex_row()
             .items_center()
             .gap(px(look::GAP_8))
-            .px(px(look::GAP_12))
+            .px(px(look::AI_PAD_X))
             .pb(px(look::GAP_8))
             .test_id("agent-allowance")
             .role(AccessibilityRole::Button)
@@ -2375,7 +2378,8 @@ fn composer_box(wb: &Workbench) -> View {
         .on_layout(move |frame: &Bounds<Points>| box_frame.set(*frame))
         .relative()
         .flex_none()
-        .mx(px(look::GAP_6))
+        .test_id("agent-box")
+        .mx(px(look::AI_PAD_X))
         .mb(px(look::GAP_6))
         .border_1()
         // A slightly stronger neutral edge, the accent while typing in it
@@ -3096,8 +3100,10 @@ const PILLS_GAP: f32 = 3.0;
 /// The row of pills is narrow below this: the AI tab of a right column at
 /// a laptop's opening sizes (294 to 346 points, Juanjose's design for the
 /// window, 2026-11-28), where the full model pill would push Send out of
-/// the row.
-const NARROW_ROW: f32 = 400.0;
+/// the row. It was 400 with the box 6 points from the pane's sides; the
+/// box's wider margins (Q1382) come off it, so the pill changes at the
+/// same widths of the pane as before.
+const NARROW_ROW: f32 = 400.0 - 2.0 * (look::AI_PAD_X - look::GAP_6);
 
 /// The round send button (Juanjose, 2026-11-26; idea B): filled with the
 /// accent once there is something to send, faint while the box is empty,

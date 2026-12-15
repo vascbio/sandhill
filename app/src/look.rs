@@ -492,6 +492,10 @@ pub const GAP_16: f32 = 16.0;
 pub const INPUT_PAD_Y: f32 = 7.0;
 pub const PANE_PAD_X: f32 = 12.0;
 pub const PANE_PAD_Y: f32 = 8.0;
+/// The AI pane's conversation and its message box sit this far from the
+/// pane's sides, so long answers have room to breathe (Juanjose,
+/// 2026-12-15, Q1382: "A 20 点"); every other pane keeps [`PANE_PAD_X`].
+pub const AI_PAD_X: f32 = 20.0;
 /// The width of a card that asks a question and stops the window (closing
 /// a file, trusting a folder, quitting, saving a linked file, starting an
 /// analysis again). Forms and the folder chooser are wider

@@ -139,6 +139,26 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
     app.press_key("enter").unwrap();
     app.wait_for_within("id:agent-reply", wait).unwrap();
 
+    // The conversation and the message box keep 20 points from the pane's
+    // sides (Juanjose, 2026-12-15, Q1382; other panes keep 12).
+    let (pane, reply, message_box) = (
+        bounds(&app, VIEW),
+        bounds(&app, "id:agent-reply"),
+        bounds(&app, "id:agent-box"),
+    );
+    let right = |b: Bounds<Points>| b.origin.x.0 + b.size.width.0;
+    assert_eq!(
+        reply.origin.x.0 - pane.origin.x.0,
+        20.0,
+        "{reply:?} in {pane:?}"
+    );
+    assert_eq!(
+        message_box.origin.x.0 - pane.origin.x.0,
+        20.0,
+        "{message_box:?}"
+    );
+    assert_eq!(right(pane) - right(message_box), 20.0, "{message_box:?}");
+
     // At the end, the end stays in view while the reply grows past the
     // view's height.
     let view = app.screen().id(VIEW).unwrap();
