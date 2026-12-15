@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Find changed genes 页面：哪里乱，怎么重新设计</title>
+<style>
+  .pics { --gx-grid-min: 300px; }
+  .pics figure, .gx-options figure { margin: 0; min-width: 0; }
+  figure.gx-figure img, .gx-frame img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .opt ul { margin: 6px 0 0; padding-left: 18px; }
+  .opt li { margin-bottom: 3px; }
+  .opt .more { --gx-grid-min: 200px; margin-top: 8px; }
+  .opt .more figcaption { font-size: 12px; }
+  ol.issues > li { margin-bottom: 6px; }
+  td code, li code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">Bulk RNA-seq 向导 · Find changed genes</span>
+    <h1>Find changed genes 页面：哪里乱，怎么重新设计</h1>
+    <p class="gx-lede">回答你的“这个 find changed genes 页面有点乱，能否重新设计一下”。我在测试 app 里用人的数据把这一步的几种状态都拍了下来：还没跑、选项打开、正在跑、跑完、跑完后再打开选项、有设计不能用。最主要的发现：没跑之前页面其实很短，乱的是“比较和方法”的选项，它们一旦打开就一直开着，正在跑的时候也开着，还能点。下面是三个改法的图（真实大小，浅色和深色随右上角的开关切换），后面 7 个问题请你选。这一步只设计，代码一行没改。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>17</b> 处让页面显乱</span>
+      <span class="gx-chip"><b>3</b> 个改法</span>
+      <span class="gx-chip"><b>7</b> 个问题</span>
+      <span class="gx-chip">只设计，没改代码</span>
+    </div>
+  </header>
+
+  <h2>怎么看的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和自己的后台程序，在这台 Mac 上，R 4.6.2，用的是最新的 main（包括昨天加的“运行前检查设计”）。没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录，没装东西。</li>
+    <li>数据都是人的：GEO 的 GSE52778（气道平滑肌细胞，未处理和地塞米松，4 个细胞系）。两个因子的选项用 18 个样本的测试表（8 个样本重复、名字是编的）；跑完的样子和“不能用的设计”用原来的 8 个样本。</li>
+    <li>窗口 1,700 × 1,400，右栏和 Console 收起来，和你的截图一样。屏幕锁着，图是 app 自己画的窗口。</li>
+    <li>有一张图是跑失败的：那是因为测试表里重复的样本计数完全一样，DESeq2 算不出离散度。你的数据不会这样；这张图要看的是错误是怎么显示的（第 15 条）。</li>
+  </ul>
+
+  <h2>现在的样子</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-norun-dark.jpg" alt="现在：还没跑"><img class="lt" src="web/now-norun-light.jpg" alt="现在：还没跑"><figcaption>还没跑，选项关着：What this step makes 占十行（1）；比较那一行列出所有组名（2）；右边空着。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-form-dark.jpg" alt="现在：选项打开"><img class="lt" src="web/now-form-light.jpg" alt="现在：选项打开"><figcaption>Change… ▸ Comparison and Method 打开，两个因子：“genotype / dose” 这些固定的词（8、9），五个设计各带一个公式（10），一段很长的 Wald/LRT 说明一直到右边（11），七个批次按钮（12）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-running-dark.jpg" alt="现在：正在跑"><img class="lt" src="web/now-running-light.jpg" alt="现在：正在跑"><figcaption>正在跑：和你截图一样，所有选项还开着，还能点（14）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="lt" src="web/now-error-light.jpg" alt="现在：跑失败"><img class="dk" src="web/now-error-light.jpg" alt="现在：跑失败"><figcaption>跑失败（测试表的问题，见上）：R 的原话带着 R 代码，红字，页面上一遍、底栏又一遍（15）。只有浅色。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-donechange-dark.jpg" alt="现在：跑完后打开选项"><img class="lt" src="web/now-donechange-light.jpg" alt="现在：跑完后打开选项"><figcaption>跑完后再点 Change…：比较说了两遍（4）；每一对比较正反各一个勾（6）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-grey-dark.jpg" alt="现在：设计不能用"><img class="lt" src="web/now-grey-light.jpg" alt="现在：设计不能用"><figcaption>8 个样本，第二个因子选 cell_line：四个设计变灰，同一句原因说了四遍，底栏第五遍（5）；上面的比较行列出的却是不能用的那个设计的比较。</figcaption></figure></div>
+  </div>
+
+  <h2>让它乱的 17 处</h2>
+  <ol class="issues">
+    <li><b>What this step makes</b> 一个标题、两个小标题、五对“名字 + 一行说明”，共十行。</li>
+    <li><b>比较那一行</b>把每个比较的组名全部列出来（“dexamethasone_N61311 vs untreated_N61311, …”），两个因子时有两行长。</li>
+    <li><b>阈值那一行</b>倍数说了两遍：“more than 2-fold (|log2 fold change| above 1)”。</li>
+    <li><b>跑完后打开选项</b>，比较在选项上面说一遍、在结果上面又说一遍。</li>
+    <li><b>不能用的设计</b>每个下面都是同一句原因（四遍），底栏第五遍。</li>
+    <li><b>Comparisons to test</b> 每一对比较正反各一个勾。</li>
+    <li><b>“4 results tables.”</b> 单独一行，和比较那一行说的是同一件事。</li>
+    <li><b>“First factor (genotype for two factors)”“Second factor (dose or treatment)”</b>：不管你的因子叫什么都这么写。</li>
+    <li><b>设计的名字是固定的词</b>：第一个因子是 treatment、第二个是 cell_line 时，它写 “Effect of genotype at each dose”。这些名字只在这个表单里用，报告、方法和 <code>steps.R</code> 用的是公式。</li>
+    <li><b>五个设计各带公式和检验</b>，一次五个公式。</li>
+    <li><b>一栏，满宽</b>：说明没有阅读宽度，Wald/LRT 那段一行一千多点宽；右边 30% 那一栏只有跑完才出现，之前空着。</li>
+    <li><b>批次七个按钮</b>一排，下面一行说明；选“Batch in the model”还会再多一排因子。</li>
+    <li><b>间距全是 6 点</b>，“Method”“Batch handling” 这些标题和说明一样是灰的，看不出分组。</li>
+    <li><b>正在跑时选项还能点</b>：点了改的是下一次，看不出来。</li>
+    <li><b>R 的错误原样显示两遍</b>，带 R 代码。</li>
+    <li><b>Explore a Table 用的是同一个表单</b>。</li>
+    <li><b>ATAC-seq 和 ChIP-seq / CUT&amp;RUN / CUT&amp;Tag</b> 还多一个 “Normalise by” 和一两行长说明。</li>
+  </ol>
+
+  <h2>三个改法都做的</h2>
+  <ul>
+    <li><b>一点 Run，选项就收起来</b>，只留一行说正在跑什么：“DESeq2 · dexamethasone vs untreated within each cell_line · 4 results tables · no batch correction · …”。</li>
+    <li><b>What this step makes 变成说明里的一句话</b>；跑完后和说明一起收进 About this step（按 Q1336）。</li>
+    <li><b>比较一行</b>：“4 comparisons: dexamethasone vs untreated within each cell_line.”，后面 “Show all 4”；<b>阈值一行</b>：“Changed: adjusted p below 0.05 and more than 2-fold.”。</li>
+    <li><b>跑完后比较只说一遍</b>；<b>不能用的设计原因只说一遍</b>，放在它们上面，并写出能用的那个设计（守住昨天那条：不能用的设计照样显示、变灰、写原因和能用的办法）。</li>
+    <li><b>每对比较一个勾</b>，加一个 Swap 换方向；结果表的个数并进比较那一行。</li>
+    <li><b>所有说明都有阅读宽度</b>；<b>R 出错时先一句白话</b>（“Find changed genes stopped: DESeq2 could not fit the counts.”），R 的原话收起来，只说一遍。</li>
+    <li><b>“Batch handling” 这个名字不改</b>：AI 的建议卡片用这个名字指它。</li>
+  </ul>
+
+  <h2>选哪个改法</h2>
+  <p>下面每个改法第一张图是“还没跑、选项显示”，下面小图是它的其他状态。三个改法“正在跑”的样子都一样（问题 2 的图）。</p>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="F1" data-choice="A">
+      <h3>A. 原样，只是每件事说一遍</h3>
+      <div class="gx-frame"><img class="dk" src="web/a-ready-dark.jpg" alt="改法 A：还没跑"><img class="lt" src="web/a-ready-light.jpg" alt="改法 A：还没跑"></div>
+      <ul>
+        <li><b>改了</b>：上面“都做的”那些，别的照旧，还是一栏。</li>
+        <li><b>拿掉</b>：重复的话（1–7）。</li>
+        <li><b>收起</b>：Wald/LRT 那段，放到 “Wald or LRT?” 链接后面。</li>
+        <li><b>冲突</b>：没有。每个设计照旧带公式和说明（11 月 19 日定的），七个批次按钮照旧。</li>
+        <li><b>剩下的</b>：两个因子时还是一栏三十来行，右边还是空的。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="web/a-grey-dark.jpg" alt="A：设计不能用"><img class="lt" src="web/a-grey-light.jpg" alt="A：设计不能用"><figcaption>不能用的设计：原因只说一遍。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="F1" data-choice="B">
+      <h3>B. 四行，每行一个菜单</h3>
+      <div class="gx-frame"><img class="dk" src="web/b-ready-dark.jpg" alt="改法 B：还没跑"><img class="lt" src="web/b-ready-light.jpg" alt="改法 B：还没跑"></div>
+      <ul>
+        <li><b>改了</b>：选项变成一组四行：Method、What to find、Batch handling、Changed when，每行写当前的选择，右边一个菜单。</li>
+        <li><b>拿掉</b>：Change… 里分开的“比较和方法”“阈值”两块。</li>
+        <li><b>收起</b>：除了当前选择，全在菜单里。</li>
+        <li><b>冲突</b>：别的设计的公式只在菜单里看得到（11 月 19 日定的是都显示）；变灰的设计只在菜单打开时看得到（昨天那条）；比 Q1335 的“都显示”多点一下。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="web/b-menu-dark.jpg" alt="B：菜单打开"><img class="lt" src="web/b-menu-light.jpg" alt="B：菜单打开"><figcaption>What to find 的菜单：上面两个因子，下面设计和公式，最后 Write My Own Formula…。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="F1" data-choice="C">
+      <span class="gx-ribbon">推荐</span>
+      <h3>C. 左边选，右边说明</h3>
+      <div class="gx-frame"><img class="dk" src="web/c-ready-dark.jpg" alt="改法 C：还没跑"><img class="lt" src="web/c-ready-light.jpg" alt="改法 C：还没跑"></div>
+      <ul>
+        <li><b>改了</b>：没跑之前选项直接显示（和别的步骤一样）。左边短：方法按钮、Ready-made / Write my own formula、Compare 和 Within each、设计只列名字（一个圆点选一个）、Batch handling 是一个菜单。右边 30% 那一栏说明当前选的：设计的名字、公式、检验、什么时候用，Wald 还是 LRT，批次那一句。</li>
+        <li><b>拿掉</b>：设计下面的五个公式（只在右边显示选中那个的），批次那一排按钮。</li>
+        <li><b>收起</b>：没有。</li>
+        <li><b>冲突</b>：Q919 和 Q1336 定的是右栏放跑完后的检查和 What to look at、说明留在中间；这里右栏在跑之前也放选项的说明（步骤的说明还在中间）。公式只显示选中的（11 月 19 日定的是都显示，问题 3）。</li>
+        <li><b>为什么推荐</b>：你截图里的三件事（一栏太长、同样的术语五遍、右边空着）都解决了，每个选项还是点一下就到，和 Q1335 选 A 时“都显示”的想法一样。</li>
+      </ul>
+      <div class="gx-grid more">
+        <figure class="gx-figure"><img class="dk" src="web/c-grey-dark.jpg" alt="C：设计不能用"><img class="lt" src="web/c-grey-light.jpg" alt="C：设计不能用"><figcaption>不能用的设计：留在列表里变灰，原因说一遍，写出能用的那个。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk" src="web/c-own-dark.jpg" alt="C：自己写公式"><img class="lt" src="web/c-own-light.jpg" alt="C：自己写公式"><figcaption>Write my own formula：左边公式、检验、比较；右边能用的因子和 Wald/LRT。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk" src="web/c-done-change-dark.jpg" alt="C：跑完后打开选项"><img class="lt" src="web/c-done-change-light.jpg" alt="C：跑完后打开选项"><figcaption>跑完后点 Change…：选项在结果上面，比较只说一遍，一对比较一个勾加 Swap。</figcaption></figure>
+      </div>
+    </section>
+    <section class="opt" data-question="F1" data-choice="D">
+      <h3>D. 保持现在的页面</h3>
+      <div class="gx-frame"><img class="dk" src="web/now-form-dark.jpg" alt="现在的页面"><img class="lt" src="web/now-form-light.jpg" alt="现在的页面"></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="F1" title="Find changed genes 页面选哪个改法？">
+    <p>A 改动最小、不碰旧规则；B 最短，但选项都进了菜单；C 用上右边的空白，选项一眼看得到（推荐）。</p>
+    <gx-choice value="A">A. 原样，只是每件事说一遍<small>改动最小，没有规则冲突；还是一栏。</small></gx-choice>
+    <gx-choice value="B">B. 四行，每行一个菜单<small>最短；别的设计和公式要打开菜单才看到。</small></gx-choice>
+    <gx-choice value="C" recommended>C. 左边选，右边说明<small>右栏放选中设计的公式和说明；改 Q919 右栏的用法。</small></gx-choice>
+    <gx-choice value="D">D. 保持现在的页面</gx-choice>
+  </gx-question>
+
+  <h2>正在跑的时候</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="F2" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 一点 Run 就收起来，只留一行</h3>
+      <div class="gx-frame"><img class="dk" src="web/all-running-dark.jpg" alt="正在跑：一行"><img class="lt" src="web/all-running-light.jpg" alt="正在跑：一行"></div>
+    </section>
+    <section data-question="F2" data-choice="B">
+      <h3>B. 照旧开着</h3>
+      <div class="gx-frame"><img class="dk" src="web/now-running-dark.jpg" alt="正在跑：现在"><img class="lt" src="web/now-running-light.jpg" alt="正在跑：现在"></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="F2" title="Find changed genes 正在跑时，选项收起来吗？">
+    <p>现在跑的时候选项一直开着、还能点，点了改的是下一次。收起来后只留一行说正在跑什么，跑完显示结果。</p>
+    <gx-choice value="A" recommended>A. 一点 Run 就收起来，只留一行</gx-choice>
+    <gx-choice value="B">B. 照旧开着</gx-choice>
+  </gx-question>
+
+  <h2>设计的公式</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="F3" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 只显示选中那个的</h3>
+      <div class="gx-frame"><img class="dk" src="web/c-ready-dark.jpg" alt="只显示选中的公式"><img class="lt" src="web/c-ready-light.jpg" alt="只显示选中的公式"></div>
+    </section>
+    <section data-question="F3" data-choice="B">
+      <h3>B. 每个设计下面都显示</h3>
+      <div class="gx-frame"><img class="dk" src="web/a-ready-dark.jpg" alt="每个设计都显示公式"><img class="lt" src="web/a-ready-light.jpg" alt="每个设计都显示公式"></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="F3" title="Find changed genes 的设计：公式和说明显示几个？">
+    <p>11 月 19 日定的是每个设计都写公式、检验和一句什么时候用。选 A 就改这一条：只写选中的（C 放在右栏，B 放在菜单里）。</p>
+    <gx-choice value="A" recommended>A. 只显示选中那个的</gx-choice>
+    <gx-choice value="B">B. 每个设计下面都显示（11 月 19 日定的）</gx-choice>
+  </gx-question>
+
+  <h2>设计的名字</h2>
+  <table>
+    <thead><tr><th>现在（固定的词）</th><th>用你的因子（treatment 和 cell_line）</th></tr></thead>
+    <tbody>
+      <tr><td>Effect of treatment within each genotype</td><td>cell_line within each treatment group</td></tr>
+      <tr><td>Effect of genotype at each dose</td><td>dexamethasone vs untreated within each cell_line</td></tr>
+      <tr><td>Genotype effect, the same at every dose</td><td>dexamethasone vs untreated, the same in every cell_line</td></tr>
+      <tr><td>Does treatment act differently by genotype?</td><td>Does dexamethasone act differently by cell_line?</td></tr>
+      <tr><td>Genes that respond to treatment in either genotype</td><td>Genes that differ by cell_line, in either treatment group</td></tr>
+      <tr><td>First factor (genotype for two factors) / Second factor, if needed (dose or treatment)</td><td>Compare / Within each</td></tr>
+    </tbody>
+  </table>
+  <gx-question tag="F4" title="Find changed genes 的设计名字：用固定的词还是你的因子？">
+    <p>名字只在这个表单里用；报告、方法和 <code>steps.R</code> 写的是公式，不受影响。</p>
+    <gx-choice value="A" recommended>A. 用你的因子和水平拼出来<small>例如 “dexamethasone vs untreated within each cell_line”。</small></gx-choice>
+    <gx-choice value="B">B. 固定的词，照旧<small>例如 “Effect of genotype at each dose”。</small></gx-choice>
+  </gx-question>
+
+  <h2>批次</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="F5" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 一个菜单</h3>
+      <div class="gx-frame"><img class="dk" src="web/b-ready-dark.jpg" alt="批次：菜单"><img class="lt" src="web/b-ready-light.jpg" alt="批次：菜单"></div>
+    </section>
+    <section data-question="F5" data-choice="B">
+      <h3>B. 七个按钮</h3>
+      <div class="gx-frame"><img class="dk" src="web/now-form-dark.jpg" alt="批次：七个按钮"><img class="lt" src="web/now-form-light.jpg" alt="批次：七个按钮"></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="F5" title="Find changed genes 的 Batch handling：菜单还是七个按钮？">
+    <p>菜单只显示选中的那个和它的一句说明；七个选项都还在菜单里。名字 “Batch handling” 不变。</p>
+    <gx-choice value="A" recommended>A. 一个菜单</gx-choice>
+    <gx-choice value="B">B. 七个按钮，照旧</gx-choice>
+  </gx-question>
+
+  <h2>不能用的设计</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="F6" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 原因说一遍</h3>
+      <div class="gx-frame"><img class="dk" src="web/c-grey-dark.jpg" alt="原因说一遍"><img class="lt" src="web/c-grey-light.jpg" alt="原因说一遍"></div>
+    </section>
+    <section data-question="F6" data-choice="B">
+      <h3>B. 每个下面都说</h3>
+      <div class="gx-frame"><img class="dk" src="web/now-grey-dark.jpg" alt="每个下面都说"><img class="lt" src="web/now-grey-light.jpg" alt="每个下面都说"></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="F6" title="Find changed genes 不能用的设计：原因写几遍？">
+    <p>昨天定的：不能用的设计照样显示、变灰，写原因和能用的办法。两种都守这条；A 是同一个原因只写一遍，放在它们上面。</p>
+    <gx-choice value="A" recommended>A. 原因说一遍，写出能用的那个设计</gx-choice>
+    <gx-choice value="B">B. 每个变灰的设计下面都说，照旧</gx-choice>
+  </gx-question>
+
+  <h2>哪些页面一起改</h2>
+  <gx-question tag="F7" title="Find changed genes 的新页面用在哪些地方？">
+    <p>这一步在 Bulk RNA-seq、ATAC-seq、ChIP-seq / CUT&amp;RUN / CUT&amp;Tag 向导里是同一个页面（按 Q1340 一起改）。Explore a Table 的 Find Changed Genes 用的是同一个表单；它没有右栏，改法 C 的说明在那里放在选项下面。单细胞的 Compare conditions 是另一个页面，不动。</p>
+    <gx-choice value="A" recommended>A. 向导和 Explore a Table 一起改</gx-choice>
+    <gx-choice value="B">B. 只改向导</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

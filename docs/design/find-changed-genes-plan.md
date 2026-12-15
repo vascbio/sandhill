@@ -1,5 +1,9 @@
 # Explore a Table: Find Changed Genes, designs, batch effects, compressed files
 
+Part 3, added on 2026-12-15, is the Guide's Find changed genes page
+redesigned after Juanjose's "这个find changed genes页面有点乱"; it waits for
+his answers. Parts 1 and 2 are the approved plan of 2026-11-19, unchanged.
+
 Juanjose, 2026-11-19. Status: approved by Juanjose (2026-11-19) with these
 choices: batch in the model, SVA, RUVSeq, ComBat-seq and ComBat-ref (not
 random effects); archives as well as gzipped tables; and, his addition,
@@ -154,3 +158,297 @@ finding changed genes", asking which R library).
 - A gzipped GEO table loads and is recognised the same as unzipped.
 - App tests: the method and batch choices reach the request; the new
   results table appears on the card with its comparison.
+
+## 3. The Guide's Find changed genes page, redesigned (2026-12-15)
+
+Status: **asked, waiting for Juanjose's answers** (F1–F7 below). Written on
+2026-12-15 after his "这个find changed genes页面有点乱，能否重新设计一下"
+(this Find changed genes page is a bit messy; can it be redesigned?), with a
+picture of step 7 of a Bulk RNA-seq Guide while it ran. Design only: no
+code has changed. Drawings, light and dark, at real size:
+`docs/design/ui/find-changed-genes/` (`build.py` makes them; `now/` holds
+the pictures of today's page). The page with the drawings and the
+questions, in Chinese: `docs/design/ui/find-changed-genes/questions.html`.
+
+### 3.1 How the page was looked at
+
+- A test app with its own temporary home and its own background program,
+  on This Mac, R 4.6.2, built from main (b843ea62, after e19253c5's design
+  check).
+- Human data only, GEO's GSE52778 (airway smooth muscle cells):
+  - the 18-sample test table (the 8 samples repeated under made-up names;
+    the second and third copies have the same counts) with the factors
+    treatment, cell_line, GEO sample, group and a made-up batch, for the
+    two-factor choices in Juanjose's picture;
+  - the 8 samples themselves, already run, for the finished step and for
+    designs that can't run (each treatment and cell_line pair has one
+    sample).
+- Seven states pictured, light and dark, in a 1,700 × 1,400-point window
+  with the right column and the Console hidden, as in his picture (the
+  screen was locked, so the app drew its own windows): not run with the
+  choices closed; the choices open with two factors; running; a failed
+  run; finished; finished with Change… open; designs greyed by the design
+  check.
+- The failed run came from the made-up copies (identical counts leave
+  DESeq2 no spread to fit: "all gene-wise dispersion estimates are within 2
+  orders of magnitude"). His data would not fail that way; what the picture
+  shows is how an error is said (item 15).
+
+### 3.2 What makes it look busy
+
+The page is short before a run: the explanation, What this step makes, the
+comparisons and the cutoffs. The sprawl is the comparison choices, which
+open from Change… ▸ Comparison and Method (or an agent's suggestion's
+Apply, `app/src/quick/guided/ai.rs:298`) and then **stay open and pressable
+while the step runs and after it** (`q.show_differential` is never cleared).
+His picture is exactly that: the step running, every choice still on the
+page. `form.rs` below is `app/src/quick/view/differential.rs`, `view.rs`
+`app/src/quick/guided/view.rs`, `de.rs` `app/src/quick/differential.rs`,
+`guided.rs` `app/src/quick/guided/mod.rs`.
+
+Said more than once, or longer than it needs:
+
+1. **What this step makes** lists five outputs as a heading, two
+   subheadings and five name-and-line pairs, ten lines in all (`view.rs`
+   `preview`, line 3282).
+2. **The comparisons line** lists every comparison with its joined group
+   names: "Compares dexamethasone_N61311 vs untreated_N61311,
+   dexamethasone_N052611 vs untreated_N052611, …" (`guided.rs:650`
+   `comparisons_text`); with 18 samples and two factors it is two lines of
+   names nobody reads.
+3. **The cutoffs line** says the fold change twice: "more than 2-fold
+   (|log2 fold change| above 1)" (`guided.rs:512` `cutoffs_text`).
+4. **After a run, Change… shows the comparison twice**: "Compares
+   dexamethasone vs untreated." above the choices and "DESeq2 ·
+   dexamethasone compared with untreated" over the results.
+5. **A design that can't run says why under every greyed design**: with
+   two factors and one sample per pair, the same sentence four times, and a
+   fifth time in the footer (`form.rs:333–384`, the reasons from
+   `crates/daemon/src/quick/differential_design.rs`).
+6. **"Comparisons to test" offers each pair both ways** (dexamethasone vs
+   untreated, untreated vs dexamethasone) as two ticks (`form.rs:393`).
+7. **"4 results tables."** stands on its own line under the designs, apart
+   from the comparisons line that says the same (`form.rs:405`).
+
+Words a biologist has to translate:
+
+8. **"First factor (genotype for two factors)" and "Second factor, if
+   needed (dose or treatment)"** label the factor rows whatever the factors
+   are called (`form.rs:308, 312`).
+9. **The designs' names are fixed words**: "Effect of genotype at each
+   dose" when the first factor is treatment and the second cell_line
+   (`de.rs:401–507`). The names appear only on this form; the report,
+   methods and `steps.R` use the formula.
+10. **Every design shows its formula and its test** ("~ group_2 (group_2
+    joins treatment and cell_line); Wald test"), five formulas at once.
+
+Layout:
+
+11. **One column, the whole width.** The form's notes (`form.rs` `note()`)
+    have no reading width: the Wald and LRT paragraph runs as one line of
+    about 1,150 points, and the right side of the step stays empty (the
+    30% notes column only shows once the step has run).
+12. **Seven batch buttons in a row** and their line under them
+    (`form.rs:420–465`); Batch in the model adds a row of factors.
+13. **Every heading, note and button is 6 points from the next**
+    (`look::GAP_6`); headings ("Method", "Batch handling") are muted, like
+    the notes, so nothing groups.
+14. **The choices stay pressable while it runs**: what a press then
+    changes is unclear (it applies to the next run).
+
+When something goes wrong:
+
+15. **R's error is shown raw, twice**: in red on the page, with R code
+    ("dds <- estimateDispersionsGeneEst(dds)"), and again in the footer
+    (`view.rs:1928–1936` and the footer's line).
+
+Shared by more than this page:
+
+16. **The form is Explore a Table's too** (`form.rs`
+    `find_changed_genes`, with "Set Up a Comparison…" and Hide Setup when
+    there is no Guide).
+17. **ATAC-seq and ChIP-seq / CUT&RUN / CUT&Tag add "Normalise by"** with
+    one to two long lines (`form.rs:138–190`).
+
+### 3.3 What every option does
+
+These follow the rules already answered (Q1335–Q1340: each thing said
+once, a finished step's explanation folded under About this step), so all
+three options share them:
+
+- **Run closes the choices.** While the step runs the page shows its title,
+  its explanation and one line of what is running: "DESeq2 · dexamethasone
+  vs untreated within each cell_line · 4 results tables · no batch
+  correction · changed: adjusted p below 0.05 and more than 2-fold" (14).
+  Drawing `all-running`.
+- **What this step makes in one sentence** at the end of the explanation:
+  "For each comparison it makes a volcano plot, an MA plot and a heatmap,
+  and two tables: all results and the changed genes." (1). It folds with
+  the explanation under About this step once the step has run (Q1336).
+- **The comparisons in one line**: "4 comparisons: dexamethasone vs
+  untreated within each cell_line." with Show all 4 for the list (2); the
+  cutoffs as "Changed: adjusted p below 0.05 and more than 2-fold." (3).
+- **After a run, the comparison said once**, on the result's line (4).
+- **A greyed design's reason once**, above the greyed designs, with the
+  design that can run (e19253c5's rule: they stay visible and greyed, with
+  the reason and what would work) (5); the footer says "Choose a design
+  that can run".
+- **One tick per pair, with Swap** for its direction (6); the count of
+  results tables joins the comparisons line (7).
+- **Every line within the reading width** (11).
+- **An R error in one plain line**, "Find changed genes stopped: DESeq2
+  could not fit the counts.", with R's own message folded under it, said
+  once on the page; the footer says only that it stopped (15).
+- **The labels "Compare" and "Within each"** for the two factor rows (8),
+  and the designs named from the factors (9), if F4 is answered A:
+  "dexamethasone vs untreated within each cell_line" for "Effect of
+  genotype at each dose", "dexamethasone vs untreated, the same in every
+  cell_line" for "Genotype effect, the same at every dose", "Does
+  dexamethasone act differently by cell_line?", and so on.
+- **"Batch handling" keeps its name**: an agent's suggestion names the
+  choice by it (`crates/proto/src/guide_ai.rs`, `BATCH`).
+
+### 3.4 Option A: the same page, each thing said once
+
+Drawings `a-ready`, `a-grey`, `all-running`.
+
+- **Changes:** the common changes above, nothing else. The choices stay in
+  one column, in today's order: Method, What do you want to find?, the two
+  factor rows, the designs, Batch handling.
+- **Removed:** the repeats (1–7).
+- **Folded:** the Wald and LRT paragraph, behind a "Wald or LRT?" link
+  beside Ready-made design / Write my own formula.
+- **Kept as settled:** every design keeps its formula, test and line on
+  when to use it (2026-11-19); the seven batch buttons.
+- **Against the rules:** none.
+- **What it leaves:** with two factors the page is still about 30 lines of
+  choices in one column, and the right side stays empty (his "right side
+  blank").
+
+### 3.5 Option B: four rows, each with its menu
+
+Drawings `b-ready`, `b-menu`, `all-running`.
+
+- **Changes:** the choices become one group of four rows (`look::group()`):
+  Method (DESeq2, fold changes shrunk with apeglm), What to find (the
+  chosen design, its formula and how many results tables), Batch handling
+  (None, its line), Changed when (the cutoffs). Each row's menu holds that
+  row's choices: What to find's menu has the two factors at its top, the
+  designs with their formulas, greyed designs with their reason once, and
+  Write My Own Formula…, which opens the formula's rows in place.
+- **Removed:** the comparison choices and the cutoffs as two separate
+  panels behind Change… (they are the same four rows).
+- **Folded:** everything but the chosen values, into the menus.
+- **Against the rules:**
+  - 2026-11-19, "each showing the formula and test it runs and one line on
+    when to use it", with the Wald and LRT help "beside the choices": the
+    other designs' formulas show only in the menu, their lines on when to
+    use them nowhere until chosen.
+  - e19253c5: greyed designs stay visible only while the menu is open.
+  - Q1335 A (everything shown): the choices are one click further away.
+
+### 3.6 Option C: the choices at the left, their help at the right (recommended)
+
+Drawings `c-ready`, `c-grey`, `c-own`, `c-done-change`, `all-running`.
+
+- **Changes:** before a run the choices show at once, as the other steps'
+  choices do (`view.rs:4160`); Change… ▸ Comparison and Method is not
+  needed before a run. In the middle column, short: Method's buttons with
+  Shrink fold changes beside them; Ready-made design / Write my own
+  formula; Compare and Within each; the designs as one list of names (a
+  round mark each, the chosen one tinted); Batch handling as a menu. In the
+  30% column at the right, from the title down, what the choice means: the
+  chosen design (its name, formula, test and when to use it), Wald or LRT,
+  and the chosen batch handling's line. Write my own formula puts the
+  formula, its test and the contrast at the left, and what the formula may
+  use at the right. After a run, Change… shows the same choices above the
+  results, and the right column has the design's help above the passed
+  checks and What to look at.
+- **Removed:** the five formulas under the designs (one, the chosen
+  design's, at the right); the batch buttons' row.
+- **Folded:** nothing; the other designs' formulas show at the right when
+  chosen.
+- **Against the rules:**
+  - Q919 and Q1336: the 30% column holds a finished step's checks and What
+    to look at, and the explanation stays in the middle column. Here it
+    also holds the help on the choices, before a run and while Change… is
+    open (the explanation stays in the middle).
+  - 2026-11-19: the formula and when-to-use line only for the chosen
+    design, at the right (asked, F3).
+- **Why it is recommended:** it answers all three things in his picture
+  (the long single column, the same jargon five times, the empty right
+  side) and keeps every choice one click away, as option A of Q1335 did for
+  the results.
+
+### 3.7 What else uses this page
+
+- **Explore a Table** shares the form (16): asked (F7). If it changes too,
+  it gets the option's middle column; it has no notes column, so option C's
+  help sits under the choices there.
+- **Bulk ATAC-seq and ChIP-seq / CUT&RUN / CUT&Tag** (17): "Normalise by"
+  joins Method as a row of buttons; its lines go to the right column in
+  option C and under its row in A and B. Q1340 (every Guide that uses the
+  shared step page) applies.
+- **Single-cell's Compare conditions** has its own page
+  (`app/src/quick/single_cell/compare.rs`) and is not touched.
+
+### 3.8 What each part costs
+
+"Small" is under an hour, "medium" about half a day, "larger" about a day,
+each with its tests.
+
+| Change | Where | Size | Tests whose words or parts change |
+|---|---|---|---|
+| Run closes the choices; the running line | `view.rs` `changed_body`, the run's start | small | a new screen test; `app/tests/guide_ai.rs` (Apply opens the choices) |
+| What this step makes in one sentence | `view.rs` `preview`, `explanation` | small | `reads/tests.rs:543`, `reads/quality/tests.rs`, `reads/pipeline/tests.rs` only if the reads pages follow (they say it too) |
+| One comparisons line, Show all | `guided.rs:650` | small | `guided.rs` unit tests at :1283 |
+| The cutoffs line | `guided.rs:512` | small | `guided.rs` tests at :1584; `app/tests/guided_python_steps.rs:501` and `single_cell/python/compare/tests.rs:49` if single-cell's line follows |
+| A greyed reason once | `form.rs:333–384` | small | `crates/daemon/tests/guided.rs` (the reasons' words stay) |
+| One tick per pair with Swap | `form.rs:393`, `de.rs` pairs | medium | the pairs' unit tests in `quick/mod.rs` |
+| Plain R error, R's message folded | `view.rs:1928–1936`, the footer | small | none found by words |
+| Reading width on the form's lines | `form.rs` `note()` | small | none |
+| "Compare", "Within each" and designs named from the factors (F4) | `form.rs:308–312`, `de.rs:401–507` (titles become words built from the factors) | medium | `quick/mod.rs:1564–1650` (`ready_designs`) |
+| Batch handling as a menu (F5) | `form.rs:420–465` | small | `app/tests/guide_ai.rs:296` keeps "Batch handling" |
+| Option B's four rows and menus | `form.rs` (new rows), `view.rs` footer's Change… | larger | the form's screen tests, `guide_ai.rs` |
+| Option C's two columns | `form.rs` split into choices and help, `view.rs` step body (the notes column before a run) | larger | `notes_column_tests.rs`, `guide_calm.rs`, a new screen test |
+
+Option A is about a day with its tests; B and C about two days each.
+The check aid's `quick de on|off`, `de-method` and `de-first` keep
+working; a `de-second` and `de-design` would let the screen tests and
+pictures pick the rest without a click.
+
+### 3.9 Questions for Juanjose
+
+Tagged F1–F7 on the page; their Q numbers are given when the answers are
+recorded.
+
+- **F1. Which page?** A. Option A, the same page said once. B. Option B,
+  four rows with menus. C. Option C, the choices at the left and their help
+  at the right (**recommended**). D. Keep today's page.
+- **F2. While it runs?** A. Run closes the choices to one line of what is
+  running (**recommended**). B. The choices stay open, as today.
+- **F3. The designs' formulas?** A. Only the chosen design's, with its
+  line on when to use it (**recommended**; option C puts them at the
+  right, B in the menu). B. Under every design, as settled on 2026-11-19.
+- **F4. The designs' names?** A. Made from your factors ("dexamethasone vs
+  untreated within each cell_line") (**recommended**). B. The fixed words,
+  as today ("Effect of genotype at each dose").
+- **F5. Batch handling?** A. A menu showing the chosen one and its line
+  (**recommended**). B. Seven buttons, as today.
+- **F6. A design that can't run?** A. Its reason once, above the greyed
+  designs, with the design that can run (**recommended**). B. Under each
+  greyed design, as today.
+- **F7. Which pages change?** A. The Guides that use this step (Bulk
+  RNA-seq, ATAC-seq, ChIP-seq / CUT&RUN / CUT&Tag) and Explore a Table,
+  which shares the form (**recommended**). B. The Guides only.
+
+### 3.10 Decisions this would add
+
+A bullet in `docs/decisions/window.md`, beside Find Changed Genes: the
+choices before a run, closed to one line while it runs; each thing said
+once (the comparisons, the cutoffs, a greyed design's reason, an error);
+the option chosen and its layout; the designs' names and formulas as
+answered (F3, F4); Batch handling as answered (F5). If F3 is answered A,
+it replaces the 2026-11-19 words "each showing the formula and test it runs
+and one line on when to use it"; if F1 is C, it widens Q919's notes column
+to the help on a step's choices.

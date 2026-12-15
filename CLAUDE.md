@@ -345,6 +345,16 @@ like PR and CI.
   the leftover is under the last, and an ended shell's screen kept with
   New Terminal. Drawings, the measured pictures, the page and the
   before and after page in `docs/design/ui/terminal-redesign/`.
+- `docs/design/find-changed-genes-plan.md`: Find Changed Genes' designs,
+  batch handling and compressed files in Explore a Table (parts 1 and 2,
+  approved by Juanjose on 2026-11-19), and part 3, the Guide's Find
+  changed genes page redesigned after his "这个find changed genes页面有点乱"
+  (2026-12-15): what makes it busy, pictured in a test app on GSE52778
+  (the choices stay open while the step runs), and three options (A: the
+  same page, each thing said once; B: four rows with menus; C: the choices
+  at the left and their help at the right), asked the same day (F1–F7) and
+  waiting for his answers. Drawings, today's pictures and the questions
+  page in `docs/design/ui/find-changed-genes/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
