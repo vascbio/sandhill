@@ -2,27 +2,66 @@
 
 use super::*;
 
-static SYSTEM_NAME: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| match std::env::consts::OS {
-        "linux" => std::fs::read_to_string("/etc/os-release")
-            .ok()
-            .as_deref()
-            .and_then(linux_pretty_name)
-            .unwrap_or_else(|| "Linux".into()),
+/// The system's kind (Rust's, `linux` or `macos`) and its readable name,
+/// as the ping reports them. A Linux device's name is its distribution and
+/// version from `/etc/os-release` ("Ubuntu 24.04.1 LTS"), empty when the
+/// file has none: the app then shows nothing beside the device's name
+/// (Juanjose, 2026-12-15).
+static SYSTEM: std::sync::LazyLock<(String, String)> = std::sync::LazyLock::new(|| {
+    if let Some(file) = test_os_release() {
+        let release = std::fs::read_to_string(file).ok();
+        return (
+            "linux".into(),
+            linux_release_name(release.as_deref()).unwrap_or_default(),
+        );
+    }
+    let name = match std::env::consts::OS {
+        "linux" => {
+            let release = std::fs::read_to_string("/etc/os-release").ok();
+            linux_release_name(release.as_deref()).unwrap_or_default()
+        }
         "macos" => std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist")
             .ok()
             .as_deref()
             .and_then(macos_product_version)
             .map_or_else(|| "macOS".into(), |version| format!("macOS {version}")),
         other => other.into(),
-    });
+    };
+    (std::env::consts::OS.into(), name)
+});
 
-fn linux_pretty_name(release: &str) -> Option<String> {
+/// A made-up `/etc/os-release` for a test daemon, in debug builds only:
+/// the daemon then reports Linux with that file's name, so a Linux
+/// device's label can be checked from a Mac.
+fn test_os_release() -> Option<std::path::PathBuf> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var_os("SANDHILL_TEST_OS_RELEASE").map(Into::into)
+}
+
+/// A Linux system's readable name from its os-release `release`:
+/// `PRETTY_NAME`, else `NAME` and `VERSION_ID`; none without the file or
+/// either.
+fn linux_release_name(release: Option<&str>) -> Option<String> {
+    let release = release?;
+    if let Some(pretty) = os_release_value(release, "PRETTY_NAME") {
+        return Some(pretty);
+    }
+    let name = os_release_value(release, "NAME")?;
+    let version = os_release_value(release, "VERSION_ID")?;
+    Some(format!("{name} {version}"))
+}
+
+/// The value of `key` in an os-release file, unquoted; none when it is
+/// missing or empty.
+fn os_release_value(release: &str, key: &str) -> Option<String> {
     // Later assignments win, as when reading the file in a shell.
-    let value = release
-        .lines()
-        .rev()
-        .find_map(|line| line.trim().strip_prefix("PRETTY_NAME="))?;
+    let value = release.lines().rev().find_map(|line| {
+        line.trim()
+            .strip_prefix(key)
+            .and_then(|rest| rest.strip_prefix('='))
+    })?;
     let (value, escaped) = if let Some(value) = value.strip_prefix('"') {
         (value.strip_suffix('"')?, true)
     } else if let Some(value) = value.strip_prefix('\'') {
@@ -30,6 +69,7 @@ fn linux_pretty_name(release: &str) -> Option<String> {
     } else {
         (value, true)
     };
+    let value = value.trim();
     if value.is_empty() {
         return None;
     }
@@ -78,8 +118,8 @@ impl Daemon {
             daemon_version: env!("CARGO_PKG_VERSION").to_string(),
             home: std::env::var("HOME").unwrap_or_default(),
             hostname: hostname(),
-            os: std::env::consts::OS.into(),
-            os_name: SYSTEM_NAME.as_str().into(),
+            os: SYSTEM.0.clone(),
+            os_name: SYSTEM.1.clone(),
             build: crate::build_id().to_string(),
             user: self.user.clone(),
             started_ms: self.started_ms,
@@ -181,24 +221,73 @@ impl Daemon {
 
 #[cfg(test)]
 mod tests {
-    use super::{linux_pretty_name, macos_product_version};
+    use super::{linux_release_name, macos_product_version};
+
+    fn name(release: &str) -> Option<String> {
+        linux_release_name(Some(release))
+    }
 
     #[test]
     fn linux_uses_the_pretty_name() {
         assert_eq!(
-            linux_pretty_name("NAME=Ubuntu\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nID=ubuntu\n")
-                .as_deref(),
+            name("NAME=Ubuntu\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nID=ubuntu\n").as_deref(),
             Some("Ubuntu 24.04.1 LTS")
         );
         assert_eq!(
-            linux_pretty_name(r#"PRETTY_NAME="Linux \"Example\"""#).as_deref(),
+            name(r#"PRETTY_NAME="Linux \"Example\"""#).as_deref(),
             Some("Linux \"Example\"")
         );
+        assert_eq!(name("PRETTY_NAME=Alpine").as_deref(), Some("Alpine"));
+        assert_eq!(name("PRETTY_NAME=''\nNAME=Linux"), None);
+    }
+
+    /// The files of Ubuntu 24.04, Debian 12 and Rocky Linux 9 as they
+    /// ship, a file with only `NAME` and `VERSION_ID`, and none: nothing
+    /// is shown beside the device's name then (Juanjose, 2026-12-15).
+    #[test]
+    fn linux_names_ubuntu_debian_and_rocky_and_nothing_without_the_file() {
+        let ubuntu = r#"PRETTY_NAME="Ubuntu 24.04.1 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+VERSION="24.04.1 LTS (Noble Numbat)"
+VERSION_CODENAME=noble
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+UBUNTU_CODENAME=noble
+"#;
+        assert_eq!(name(ubuntu).as_deref(), Some("Ubuntu 24.04.1 LTS"));
+        let debian = r#"PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+NAME="Debian GNU/Linux"
+VERSION_ID="12"
+VERSION="12 (bookworm)"
+VERSION_CODENAME=bookworm
+ID=debian
+"#;
         assert_eq!(
-            linux_pretty_name("PRETTY_NAME=Alpine").as_deref(),
-            Some("Alpine")
+            name(debian).as_deref(),
+            Some("Debian GNU/Linux 12 (bookworm)")
         );
-        assert_eq!(linux_pretty_name("PRETTY_NAME=''\nNAME=Linux"), None);
+        let rocky = r#"NAME="Rocky Linux"
+VERSION="9.4 (Blue Onyx)"
+ID="rocky"
+ID_LIKE="rhel centos fedora"
+VERSION_ID="9.4"
+PLATFORM_ID="platform:el9"
+PRETTY_NAME="Rocky Linux 9.4 (Blue Onyx)"
+ANSI_COLOR="0;32"
+"#;
+        assert_eq!(name(rocky).as_deref(), Some("Rocky Linux 9.4 (Blue Onyx)"));
+        // Without PRETTY_NAME: NAME and VERSION_ID; NAME alone isn't
+        // enough, nor a key that only starts the same.
+        assert_eq!(
+            name("NAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\n").as_deref(),
+            Some("Ubuntu 24.04")
+        );
+        assert_eq!(name("NAME=\"Ubuntu\"\n"), None);
+        assert_eq!(name("PRETTY_NAME_EXTRA=x\nNAMES=y\n"), None);
+        assert_eq!(linux_release_name(None), None);
+        assert_eq!(name(""), None);
     }
 
     #[test]

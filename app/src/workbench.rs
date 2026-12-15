@@ -750,8 +750,12 @@ impl Workbench {
             if let Ok(about) = ping.await
                 && current(&wb)
             {
-                wb.system.set(about.os.clone());
-                wb.device.about.set(Some(about));
+                // Together: the device's logo and its Linux version read
+                // both, and a region run twice in one turn is made anew.
+                batch(|| {
+                    wb.system.set(about.os.clone());
+                    wb.device.about.set(Some(about));
+                });
             }
             if let Ok(k) = kernels.await
                 && current(&wb)

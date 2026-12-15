@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Linux 设备名旁边的系统版本</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .p code, li code { overflow-wrap: anywhere; }
+  .wide { --gx-grid-min: 520px; }
+  .wide figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">设备 · 2026-12-15</span>
+    <h1>Linux 设备名旁边的系统版本</h1>
+    <p class="gx-lede">Linux 设备的名字旁边，现在用灰色小字写着它的系统和版本，比如 “Ubuntu 24.04”。企鹅图标不变，不画任何发行版的标志。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">测试用的后台程序</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>规则</h2>
+  <ul>
+    <li><b>哪里显示：</b>设备菜单里的设备列表、标题栏的设备切换按钮、☰ 菜单里的设备那一行。设备菜单的标题那一块，灰色那行本来就以系统名开头，所以不再重复写。</li>
+    <li><b>从哪来：</b>设备上的后台程序读 <code>/etc/os-release</code>：先用 <code>PRETTY_NAME</code>，没有就用 <code>NAME</code> 加 <code>VERSION_ID</code>，跟它本来就报告的系统种类（<code>linux</code>）一起发给 app。</li>
+    <li><b>没有这个文件：</b>什么都不多写，只有企鹅和名字（以前后台程序这时会报 “Linux”，现在报空的）。</li>
+    <li><b>Mac 不变：</b>只有 Linux 设备才显示。</li>
+    <li><b>地方不够时：</b>版本先缩短（“Ubuntu 24…”），名字最后才缩短。有版本的时候，设备按钮最宽可以到 280 点（原来 180 点），但仍不会超过左栏上方的空间。</li>
+    <li><b>真实的 Ubuntu：</b>Ubuntu 24.04 的 <code>PRETTY_NAME</code> 实际是 “Ubuntu 24.04.1 LTS”，所以真机上会显示这几个字。</li>
+    <li>规则写进了 <code>docs/decisions/look.md</code>，在 Device logos 后面，日期 2026-12-15。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录，没连实验室服务器，没装任何东西。</li>
+    <li><b>这不是一台真的 Linux：</b>是这台 Mac 上的测试后台程序。它读一个编出来的 os-release 文件（<code>PRETTY_NAME="Ubuntu 24.04"</code>），所以报告自己是 Linux。这个开关（<code>SANDHILL_TEST_OS_RELEASE</code>）只在调试版里有效，正式版不认它。</li>
+    <li><b>名字 “test-server”：</b>是用 Sandhill 本来就有的“给设备改名”把这台 Mac 改的名，免得图上写着 “This Mac” 又配着企鹅。</li>
+    <li>窗口用检查工具摆好、开关菜单，宽 2560 点和 1512 点各拍一次。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 标题栏的设备切换按钮（窗口宽 2560 点）</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/switch-wide-light.jpg" alt="设备按钮 浅色"><figcaption>浅色：企鹅、test-server，后面灰色小字 Ubuntu 24.04</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/switch-wide-dark.jpg" alt="设备按钮 深色"><figcaption>深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. 地方不够时（窗口宽 1512 点）</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/switch-narrow-light.jpg" alt="窄窗口 浅色"><figcaption>浅色：名字完整，版本先缩短成 “Ubuntu 24…”</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/switch-narrow-dark.jpg" alt="窄窗口 深色"><figcaption>深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. 设备菜单</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/device-menu-light.jpg" alt="设备菜单 浅色"><figcaption>浅色：设备列表那一行 “test-server · 1 project” 后面是 Ubuntu 24.04；下面标题的灰色行本来就以它开头</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/device-menu-dark.jpg" alt="设备菜单 深色"><figcaption>深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>4. ☰ 菜单里的设备那一行</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/main-menu-light.jpg" alt="☰ 菜单 浅色"><figcaption>浅色：版本在右边，和 Appearance 的 “System” 一样摆法</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/main-menu-dark.jpg" alt="☰ 菜单 深色"><figcaption>深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>测试</h2>
+  <ul>
+    <li><b>读 os-release：</b>Ubuntu 24.04、Debian 12、Rocky Linux 9 的原样文件，只有 <code>NAME</code> 和 <code>VERSION_ID</code> 的文件，没有文件。后台程序的这组测试 3 个全过。</li>
+    <li><b>显示的字：</b>Linux 有名字就显示，空的、没有、Mac 都不显示；设备菜单的单元测试 10 个全过。</li>
+    <li><b>整个窗口：</b>新的无窗口测试，用读编造 os-release 的测试后台程序，查设备按钮、设备列表、☰ 菜单都有 “Ubuntu 24.04”，字和名字一样小、颜色更淡，标题那块不重复。通过。原来设备菜单和窗口框架的两个无窗口测试也都通过。</li>
+    <li>fmt、clippy（-D warnings）在根目录和 <code>app/</code> 都干净。没有跑全部测试。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

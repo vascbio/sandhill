@@ -348,6 +348,18 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Tux for Linux, credited to Larry Ewing and The GIMP in the notices, and a
   drawn Mac for macOS; never Apple's logo, which Apple's trademark rules
   keep out of other companies' apps.
+  A Linux device's version (Juanjose, 2026-12-15): plain text beside the
+  device's name, muted and small ("Ubuntu 24.04.1 LTS"), in the device
+  menu's list of devices, the title bar's device switch and the ☰ menu's
+  device row. It is what the device's daemon reads from its
+  `/etc/os-release` (`PRETTY_NAME`, else `NAME` and `VERSION_ID`), reported
+  with the system kind it already reports (`linux`); with no such file
+  nothing more shows. Tux stays as it is, and no distribution's logo or
+  trademark is drawn beyond its plain name. The device menu's header
+  already names it first in its grey line, so it isn't shown twice there.
+  In the device switch, short of room, the version is cut short before
+  the name; while it shows, the switch may be up to 280 points wide
+  rather than 180, still within the room over the left column.
   How a control icon is painted (Juanjose, 2026-11-26;
   `docs/design/look-refresh-plan.md`, step 23): `registry.json` says it
   for each, `stroke` (one line width, set once on the icon's group) or

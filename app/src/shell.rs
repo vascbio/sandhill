@@ -752,6 +752,12 @@ fn device_capsule_parts() -> f32 {
 /// The connection dot's size.
 const DEVICE_DOT: f32 = 7.0;
 
+/// The device capsule's widest; with a Linux device's version beside the
+/// name, wider (Juanjose, 2026-12-15). The room over the left column
+/// narrows it further.
+const DEVICE_WIDEST: f32 = 180.0;
+const DEVICE_WIDEST_WITH_VERSION: f32 = 280.0;
+
 /// The room the device capsule has in the title bar's part over a left
 /// column `over_left` wide: what its window buttons, the sidebar button,
 /// the gap after it and the room before the column's edge leave
@@ -823,6 +829,19 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
     let system = wb.system;
     let mark_host = host.clone();
     let mark = move || device_mark(&mark_host, &system.get());
+    // A Linux device's version beside its name, muted and small, hidden
+    // with the name and giving way before it (Juanjose, 2026-12-15); the
+    // capsule may then be wider, as the room over the left column allows.
+    let (version_wb, shown_wb, wide_wb) = (wb.clone(), wb.clone(), wb.clone());
+    let version = move || crate::device_menu::device_version(&version_wb).unwrap_or_default();
+    let no_version = move || crate::device_menu::device_version(&shown_wb).is_none();
+    let widest = move || {
+        if crate::device_menu::device_version(&wide_wb).is_some() {
+            DEVICE_WIDEST_WITH_VERSION
+        } else {
+            DEVICE_WIDEST
+        }
+    };
     let toggle = shell.clone();
     let menu_shell = shell.clone();
     let menu_wb = wb.clone();
@@ -837,7 +856,7 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
         .child(
             look::capsule(look::title_capsule())
                 .element_ref(&anchor)
-                .max_w(px(180.0))
+                .max_w(move || px(widest()))
                 .min_w(px(0.0))
                 .flex_shrink(1.0)
                 .overflow_hidden()
@@ -865,6 +884,18 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
                         .text_overflow(nsh_core::EllipsizeMode::Tail)
                         .test_id("device-name")
                         .style_when(move || !name_shown(), |s| s.hidden()),
+                )
+                .child(
+                    text(version)
+                        .text_size(move || px(look::small()))
+                        .text_color(p.muted)
+                        .number_of_lines(1)
+                        // It gives way first, the name only once it is gone.
+                        .flex_shrink(100.0)
+                        .min_w(px(0.0))
+                        .text_overflow(nsh_core::EllipsizeMode::Tail)
+                        .test_id("device-version")
+                        .style_when(move || !name_shown() || no_version(), |s| s.hidden()),
                 )
                 .child(
                     view()

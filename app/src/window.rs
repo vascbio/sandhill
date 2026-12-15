@@ -1055,11 +1055,21 @@ pub(crate) fn main_menu(wb: &Workbench) -> AnyElement {
 /// with the left column).
 fn device_row(wb: &Workbench, menu: Signal<bool>) -> AnyElement {
     let p = palette();
-    let (host, system) = (wb.host.clone(), wb.system);
+    let (host, system, wb) = (wb.host.clone(), wb.system, wb.clone());
     dynamic(move || {
         let mark = crate::shell::device_mark(&host, &system.get());
+        // A Linux device's version beside its name (Juanjose, 2026-12-15).
+        let version = crate::device_menu::device_version(&wb);
         look::menu_row(Some(mark), &crate::welcome::host_label(&host), None, false)
             .test_id("mm-device")
+            .child(version.map(|version| {
+                text(version)
+                    .flex_none()
+                    .number_of_lines(1)
+                    .text_size(move || px(look::small()))
+                    .text_color(p.muted)
+                    .test_id("mm-device-version")
+            }))
             .child(icon("chevron.right", look::icon_small, p.muted))
             .on_press(move || {
                 menu.set(false);

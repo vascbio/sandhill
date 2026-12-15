@@ -126,6 +126,26 @@ pub fn system_name(host: &str, kind: &str, os_name: Option<&str>) -> String {
     }
 }
 
+/// The Linux version shown beside a Linux device's name, in muted small
+/// text ("Ubuntu 24.04"): the name its daemon read from the device's
+/// `/etc/os-release`. Nothing for another system, nor when the device has
+/// no such file; the penguin stays as it is (Juanjose, 2026-12-15).
+pub fn linux_version(kind: &str, os_name: Option<&str>) -> Option<String> {
+    if kind != "linux" {
+        return None;
+    }
+    let name = os_name?.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// [`linux_version`] of `wb`'s device, as its daemon last reported it.
+pub fn device_version(wb: &Workbench) -> Option<String> {
+    let kind = wb.system.get();
+    wb.device
+        .about
+        .with(|about| linux_version(&kind, about.as_ref().map(|a| a.os_name.as_str())))
+}
+
 /// The header's grey line: the system, `user@address over ssh` for a
 /// server, the daemon's version, and how long it has been up (this Mac's
 /// daemon since it started; a server's connection since it was made).
@@ -893,15 +913,19 @@ fn device_rows(shell: &Shell, wb: &Workbench) -> AnyElement {
                 host_label(&device.host),
                 if count == 1 { "project" } else { "projects" },
             );
-            // The device's logo, from the system its daemon reports.
-            let kind = shell
+            // The device's logo, from the system its daemon reports, and a
+            // Linux device's version beside its name.
+            let device_wb = shell
                 .entries
                 .get_untracked()
                 .iter()
                 .find(|e| e.host == device.host)
-                .and_then(|e| shell.workbench(e.id))
+                .and_then(|e| shell.workbench(e.id));
+            let kind = device_wb
+                .as_ref()
                 .map(|wb| wb.system.get())
                 .unwrap_or_default();
+            let version = device_wb.as_ref().and_then(device_version);
             let mark = crate::shell::device_mark(&device.host, &kind);
             let (s, host) = (shell.clone(), device.host.clone());
             let mut row = view()
@@ -914,7 +938,23 @@ fn device_rows(shell: &Shell, wb: &Workbench) -> AnyElement {
                 .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                 .test_id(&format!("device-{}", device.host))
                 .child(icon(mark, look::icon, p.muted))
-                .child(text(label).flex_1().number_of_lines(1));
+                .child(
+                    text(label)
+                        .flex_shrink(1.0)
+                        .min_w(px(0.0))
+                        .number_of_lines(1),
+                )
+                .child(version.map(|version| {
+                    text(version)
+                        .flex_shrink(2.0)
+                        .min_w(px(0.0))
+                        .number_of_lines(1)
+                        .text_overflow(nsh_core::EllipsizeMode::Tail)
+                        .text_size(move || px(look::small()))
+                        .text_color(p.muted)
+                        .test_id(&format!("device-version-{}", device.host))
+                }))
+                .child(view().flex_1());
             if current {
                 row = row.bg(p.ink(look::ROW_HOVER));
             }
@@ -1479,6 +1519,28 @@ mod tests {
             actions(false, &Link::Failed("x".into())),
             vec![Action::Connect]
         );
+    }
+
+    /// A Linux device's version beside its name: the name its daemon read
+    /// from `/etc/os-release`, and nothing without one or on another
+    /// system (Juanjose, 2026-12-15).
+    #[test]
+    fn a_linux_device_shows_its_version_and_others_nothing() {
+        assert_eq!(
+            linux_version("linux", Some("Ubuntu 24.04")).as_deref(),
+            Some("Ubuntu 24.04")
+        );
+        assert_eq!(
+            linux_version("linux", Some("Rocky Linux 9.4 (Blue Onyx)")).as_deref(),
+            Some("Rocky Linux 9.4 (Blue Onyx)")
+        );
+        // No os-release on the device: the daemon reports no name.
+        assert_eq!(linux_version("linux", Some("")), None);
+        assert_eq!(linux_version("linux", Some("  ")), None);
+        // An older daemon, or none yet.
+        assert_eq!(linux_version("linux", None), None);
+        assert_eq!(linux_version("macos", Some("macOS 26.1")), None);
+        assert_eq!(linux_version("", Some("Ubuntu 24.04")), None);
     }
 
     #[test]
