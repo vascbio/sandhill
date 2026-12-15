@@ -158,6 +158,12 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
         "{message_box:?}"
     );
     assert_eq!(right(pane) - right(message_box), 20.0, "{message_box:?}");
+    // The title row's name lines up with the conversation's text (Q1385).
+    let title = bounds(&app, "id:agent-title");
+    assert_eq!(
+        title.origin.x.0, reply.origin.x.0,
+        "{title:?} over {reply:?}"
+    );
 
     // A wheel turned up while the reply still fits moves nothing: the
     // conversation still follows its end once the reply outgrows it.

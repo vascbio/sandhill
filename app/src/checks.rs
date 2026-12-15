@@ -82,7 +82,8 @@
 //!   putting it on the clipboard, which is the user's;
 //! - `press KEYS`: a key pressed in the project window (`mod+z`: a letter,
 //!   a digit, `space`, `tab`, `enter`, `escape`, `up`, `down`, `left`, `right`,
-//!   `plus` or `minus`, alone or with `mod`, `shift`,
+//!   `pageup`, `pagedown`, `home`, `end`, `plus` or `minus`, alone or with
+//!   `mod`, `shift`,
 //!   `alt` or `ctrl`), posted as the system posts
 //!   one, so the keymap and the menus see it (the keyboard stays with the
 //!   app that has it); `press-view KEYS`: the same keys given straight to
@@ -1105,13 +1106,17 @@ fn press(keys: &str, direct: bool) -> Result<(), String> {
         b"down" => (125, "\u{f701}"),
         b"left" => (123, "\u{f702}"),
         b"right" => (124, "\u{f703}"),
+        b"pageup" => (116, "\u{f72c}"),
+        b"pagedown" => (121, "\u{f72d}"),
+        b"home" => (115, "\u{f729}"),
+        b"end" => (119, "\u{f72b}"),
         // As nsh names them: the = key, and the - key.
         b"plus" => (24, "="),
         b"minus" => (27, "-"),
         _ => {
             return Err(format!(
                 "press: {letter} is not a letter from a to z, a digit, space, tab, enter, \
-                 escape, an arrow, plus or minus"
+                 escape, an arrow, page up or down, home, end, plus or minus"
             ));
         }
     };

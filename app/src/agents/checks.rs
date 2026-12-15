@@ -36,7 +36,8 @@
 //! - `scroll-to Y`: the open conversation scrolled to Y points from its
 //!   top, as the reader's own scrolling would put it; `scroll-state`: where it is,
 //!   of how far it goes, and whether it follows its end; `latest`: a click
-//!   on Latest;
+//!   on Latest; `focus`: the keyboard to the conversation, as a click in
+//!   it gives it;
 //! - `status`: the conversation, and whether it is busy;
 //! - `state`: the box (text and chips), the open popup, the problem shown,
 //!   the agent's status line and the latest reply's suggestions.
@@ -349,25 +350,30 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
             // The reader's own scrolling: no longer following (a locked
             // screen's window may not have reported where it is); Y at the
             // end follows again once its offset is reported.
-            a.following.set(false);
-            a.scroll.scroll_to(
+            a.follow.following.set(false);
+            a.follow.scroll.scroll_to(
                 nsh_core::geometry::point(nsh_core::geometry::px(0.0), nsh_core::geometry::px(y)),
                 false,
             );
         }
         "scroll-state" => {
-            let (y, end) = a.scrolled_to.get_untracked().ok_or("not scrolled yet")?;
-            let following = a.following.get_untracked();
+            let (y, end) = a
+                .follow
+                .scrolled_to
+                .get_untracked()
+                .ok_or("not scrolled yet")?;
+            let following = a.follow.following.get_untracked();
             return Ok(Some(format!(
                 "agent scroll: at {y:.0} of {end:.0}, following {following}, Latest {}",
                 !following
             )));
         }
+        "focus" => a.follow.scroll.focus(),
         "latest" => {
-            if a.following.get_untracked() {
+            if a.follow.following.get_untracked() {
                 return Err("Latest isn't shown".into());
             }
-            a.follow_end();
+            a.follow.follow_end();
         }
         "status" => {
             let current = a.current();

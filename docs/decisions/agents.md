@@ -179,13 +179,16 @@ differs, this wins.
 - Following the newest output (Juanjose, 2026-12-15: "AI面板输出时会一直跳到
   最下面，滚动到上面的内容时，自动跳到最底部，没有办法一边看输出，一边让ai工作"):
   the open conversation follows what the agent writes only while it is
-  shown at its end (or scrolled down to within a few points of it).
-  Scrolled up, it stays where the reader put it while the agent goes on,
-  and what is read doesn't move as the reply grows below it; Latest (a
-  labelled button with a down arrow, centred over the conversation's
-  bottom edge) shows. Latest, or scrolling back down to the end, follows
-  again, and so does the user's own next message (the message box, Fix
-  and Explain, Ask AI about this notebook). Opening a conversation, from
+  shown at its end. Scrolled up by the reader (the wheel or touchpad, the
+  scroll bar dragged, or Page Up, Up, Home, Option+Up, Command+Up or
+  Shift+Space with the keyboard in the conversation; a click in it gives
+  it the keyboard), it stays where the reader put it while the agent goes
+  on, and what is read doesn't move as the reply grows below it; Latest
+  (a labelled button with a down arrow, centred over the conversation's
+  bottom edge) shows. Latest, End or Command+Down, or scrolling back down
+  to within about three lines of the end, follows again, and so does the
+  user's own next message (the message box, Fix and Explain, Ask AI
+  about this notebook). Opening a conversation, from
   History or a new one, shows its end, as before. Before, every piece of
   a reply took the conversation back to its end.
 - The conversation (and a new conversation's page) and its message box
@@ -193,7 +196,10 @@ differs, this wins.
   2026-12-15, Q1382 "A 20 点": long answers ran almost to the pane's
   edges at 12); the box's edges line up with the conversation's text,
   and so do the folder-trust card over it and the plan-limits line under
-  it. History and every other pane keep 12 (`look::PANE_PAD_X`). The
+  it, and the title row over the conversation: its name, and its last
+  button's icon on the right (Q1385 "A 也改成 20 点", the same day; the
+  row says History over History too). History's list and every other
+  pane, their title rows included, keep 12 (`look::PANE_PAD_X`). The
   model pill changes to its short form at the same widths of the pane as
   before. A finished step keeps its faint grey tick (Q1383 "A 保持淡灰",
   the same day): a turn often has a dozen steps, and a failed one's red

@@ -9,6 +9,7 @@ pub mod composer;
 mod context_panel;
 mod earlier;
 mod edits;
+mod follow;
 pub mod history;
 mod mentions;
 pub mod notify;
@@ -110,28 +111,6 @@ pub(super) fn fresh_options() -> AgentOptions {
     AgentOptions {
         code: Some("console".into()),
         ..Default::default()
-    }
-}
-
-/// Within this many points of its end, the open conversation is at its
-/// end: what the agent writes next keeps it there.
-const AT_END: f32 = 2.0;
-
-/// Whether the open conversation follows its end after it moved to `y` of
-/// `end` (points from its top; `last` where it was; `dragged` while the
-/// reader drags it): at its end it does, dragged back toward its top it
-/// stops, and anything else leaves `was` (Juanjose, 2026-12-15:
-/// "滚动到上面的内容时，自动跳到最底部"). The reply growing under a reader
-/// who stays put changes nothing, and neither does the view going up as
-/// what was under the reader's place goes (a turn's working row when it
-/// ends): only the reader's own scrolling reads back.
-fn follows(was: bool, last: Option<f32>, y: f32, end: f32, dragged: bool) -> bool {
-    if end - y <= AT_END {
-        true
-    } else if dragged && last.is_some_and(|last| y < last - 0.5) {
-        false
-    } else {
-        was
     }
 }
 
@@ -305,17 +284,9 @@ pub struct Agents {
     preferences: Signal<u64>,
     confirm_remove: Signal<bool>,
     rename: Signal<Option<String>>,
-    scroll: ElementRef,
-    /// Where the open conversation was last scrolled to and how far it
-    /// can go (its `on_scroll`), in points from its top; none for a view
-    /// just made.
-    scrolled_to: Signal<Option<(f32, f32)>>,
-    /// The reader drags the open conversation (its scroll bar).
-    dragging: Signal<bool>,
-    /// The open conversation follows what the agent writes: on at its end,
-    /// off once the reader scrolls back toward its top (Juanjose,
-    /// 2026-12-15); Latest shows while it is off.
-    pub(crate) following: Signal<bool>,
+    /// The open conversation's scroll view, following what the agent
+    /// writes only at its end (`follow`).
+    pub(crate) follow: follow::Follow,
     #[allow(clippy::type_complexity)]
     recall: Signal<Option<(usize, String)>>,
     pub(crate) editor_changes: Signal<u64>,
@@ -370,10 +341,7 @@ impl Default for Agents {
             preferences: signal(0),
             confirm_remove: signal(false),
             rename: signal(None),
-            scroll: element_ref(),
-            scrolled_to: signal(None),
-            dragging: signal(false),
-            following: signal(true),
+            follow: follow::Follow::default(),
             recall: signal(None),
             focus_report: signal(None),
             open_turns: signal(Default::default()),
@@ -643,7 +611,7 @@ impl Agents {
         });
         if event.chat.is_some() && self.selected.get_untracked().as_deref() == Some(&event.terminal)
         {
-            self.scroll_to_end();
+            self.follow.scroll_to_end();
         }
         if !read_only && self.selected.get_untracked().as_deref() == Some(&event.terminal) {
             if let Some(report) = &event.agent {
@@ -665,70 +633,6 @@ impl Agents {
         }
     }
 
-    /// Scrolls the open conversation to its end once laid out, while it
-    /// follows its end. Before, every piece of a reply did, and a reader
-    /// who had scrolled up was taken back down (Juanjose, 2026-12-15).
-    fn scroll_to_end(&self) {
-        let (scroll, following) = (self.scroll, self.following);
-        request_animation_frame(move |_| {
-            if following.get_untracked() {
-                scroll.scroll_to_end(false);
-            }
-        });
-    }
-
-    /// The open conversation goes to its end and follows it again: Latest,
-    /// the user's own message, opening a conversation.
-    pub(crate) fn follow_end(&self) {
-        self.following.set(true);
-        self.scroll_to_end();
-    }
-
-    /// A wheel or touchpad turned over the open conversation: toward its
-    /// top (mostly up, not a sideways swipe over a wide code block), with
-    /// room to scroll, the reader reads back and it stops following at
-    /// once, before the platform reports the new offset. A conversation
-    /// that still fits the view goes on following.
-    pub(crate) fn wheeled(&self, e: &WheelEvent) {
-        let d = e.delta.points(px(1.0));
-        let room = self
-            .scrolled_to
-            .get_untracked()
-            .is_some_and(|(_, end)| end > AT_END);
-        if room && d.y.0 < 0.0 && d.y.0.abs() >= d.x.0.abs() {
-            self.following.set(false);
-        }
-    }
-
-    /// The open conversation moved (its `on_scroll`).
-    pub(crate) fn scrolled(&self, e: &ScrollEvent) {
-        let (y, end) = (
-            e.offset.y.0,
-            (e.content_size.height.0 - e.size.height.0).max(0.0),
-        );
-        let last = self.scrolled_to.get_untracked().map(|(y, _)| y);
-        self.scrolled_to.set(Some((y, end)));
-        let dragged = self.dragging.get_untracked();
-        let follow = follows(self.following.get_untracked(), last, y, end, dragged);
-        self.following.set(follow);
-        // Taken up by what went from under it, while following: back to
-        // the end.
-        if follow && end - y > AT_END && last.is_some_and(|last| y < last - 0.5) {
-            self.scroll_to_end();
-        }
-    }
-
-    /// The reader started or stopped dragging the open conversation.
-    pub(crate) fn dragged(&self, dragging: bool) {
-        self.dragging.set(dragging);
-    }
-
-    /// The open conversation's scroll view was made again (at its top).
-    pub(crate) fn scroll_view_made(&self) {
-        self.scrolled_to.set(None);
-        self.dragging.set(false);
-    }
-
     fn select(&self, id: Option<String>) {
         batch(|| {
             self.selected.set(id);
@@ -746,9 +650,9 @@ impl Agents {
             self.command_line.set(show_terminal);
             self.switching_view.set(false);
             self.recall.set(None);
-            self.following.set(true);
+            self.follow.following.set(true);
         });
-        self.scroll_to_end();
+        self.follow.scroll_to_end();
     }
 
     /// The conversations `ids`, as the notifications read them.
@@ -1187,7 +1091,7 @@ impl Agents {
             return;
         };
         // The user's own message: back to the end, following it.
-        self.follow_end();
+        self.follow.follow_end();
         let from_box = message.is_none();
         let (options, kind) = match start {
             Some((kind, options)) => (options, kind),
@@ -1284,7 +1188,7 @@ impl Agents {
                             this.select(Some(id));
                         }
                     }
-                    this.scroll_to_end();
+                    this.follow.scroll_to_end();
                 }
                 Err(err) => this
                     .problem
@@ -1613,44 +1517,4 @@ async fn send_existing(
             .await?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod follow_tests {
-    use super::follows;
-
-    #[test]
-    fn the_end_follows_and_dragging_back_stops() {
-        // At the end, or within two points of it, however it got there.
-        assert!(follows(false, Some(100.0), 900.0, 900.0, true));
-        assert!(follows(false, Some(100.0), 898.5, 900.0, false));
-        // Shorter than the view: nothing to scroll, always at the end.
-        assert!(follows(false, None, 0.0, 0.0, false));
-        // Dragged back toward the top.
-        assert!(!follows(true, Some(900.0), 880.0, 900.0, true));
-        assert!(!follows(true, Some(900.0), 0.0, 900.0, true));
-    }
-
-    #[test]
-    fn the_reply_growing_changes_nothing() {
-        // The reply grew by 300 under a reader at 900: still following
-        // until the scroll to the end, or still reading back.
-        assert!(follows(true, Some(900.0), 900.0, 1200.0, false));
-        assert!(!follows(false, Some(400.0), 400.0, 1200.0, false));
-        // A view just made, at its top: as it was.
-        assert!(follows(true, None, 0.0, 1200.0, false));
-        assert!(!follows(false, None, 0.0, 1200.0, false));
-    }
-
-    #[test]
-    fn the_view_going_up_on_its_own_keeps_following() {
-        // A turn's working row went from under the end (40 points), and
-        // a row of its buttons came: the view went up by itself.
-        assert!(follows(true, Some(13302.0), 13262.0, 13302.0, false));
-    }
-
-    #[test]
-    fn scrolling_down_short_of_the_end_still_reads_back() {
-        assert!(!follows(false, Some(400.0), 700.0, 1200.0, true));
-    }
 }

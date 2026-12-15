@@ -121,12 +121,18 @@ fn header(wb: &Workbench) -> AnyElement {
         let busy = this.switching_view.get();
         // The conversation's row under the AI tab, as drawn: its name, then
         // its buttons (Juanjose's design for the window, 2026-11-28).
+        // 20 points in from the pane's sides, as the conversation under it
+        // (Juanjose, 2026-12-15, Q1385): the name's left edge, and the last
+        // button's icon (its button is wider than the icon) on the right.
         let mut strip = crate::window::pane_head_row()
+            .pl(px(look::AI_PAD_X))
+            .pr(move || px(look::AI_PAD_X - (look::tab_track() - look::icon()) / 2.0))
             .bg(look::bar_bg(false))
             .child(
                 widgets::line(title)
                     .text_size(move || px(look::label()))
                     .text_color(palette().text)
+                    .test_id("agent-title")
                     .flex_1(),
             )
             .child(
@@ -452,7 +458,7 @@ fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> 
 fn latest(state: &Agents) -> AnyElement {
     let (shown, press) = (state.clone(), state.clone());
     when(
-        move || !shown.following.get(),
+        move || !shown.follow.following.get(),
         move || {
             let press = press.clone();
             view()
@@ -473,7 +479,7 @@ fn latest(state: &Agents) -> AnyElement {
                         look::CONTROL_RADIUS,
                     )
                     .test_id("agent-latest")
-                    .on_press(move || press.follow_end()),
+                    .on_press(move || press.follow.follow_end()),
                 )
         },
     )
@@ -504,21 +510,14 @@ fn transcript(wb: &Workbench) -> AnyElement {
         let read_only = state.current_read_only();
         let data = state.clone();
         let row_wb = wb.clone();
-        state.scroll_view_made();
-        let (moved, wheeled) = (state.clone(), state.clone());
-        let (drag_start, drag_end) = (state.clone(), state.clone());
-        let conversation = scroll()
+        // What the agent writes is followed only at the end; the reader's
+        // own scrolling up keeps its place (Juanjose, 2026-12-15; `follow`).
+        let conversation = state
+            .follow
+            .attach(scroll())
             .flex_1()
             .min_h(px(0.0))
-            .element_ref(&state.scroll)
             .test_id("agent-transcript")
-            // What the agent writes is followed only at the end; the
-            // reader's own scrolling up keeps its place (Juanjose,
-            // 2026-12-15).
-            .on_scroll(move |e: &ScrollEvent| moved.scrolled(e))
-            .on_wheel(move |e: &WheelEvent| wheeled.wheeled(e))
-            .on_scroll_drag_start(move |_: &Point<Points>| drag_start.dragged(true))
-            .on_scroll_drag_end(move |_: &Point<Points>| drag_end.dragged(false))
             .child(
                 view()
                     .gap(px(look::GAP_8))
@@ -2970,7 +2969,11 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
         .role(AccessibilityRole::Button)
         .label("Model and effort")
         .test_id("agent-model")
+        // It gives way, its name shortening ("Codex Max Pre…"), so Send
+        // stays in the box with a long name at Extra high: nothing shrank
+        // before, and such a pill pushed Send past the box's edge.
         .min_w(px(0.0))
+        .flex_shrink(1.0)
         .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
         .child(each(
             move || vec![shown.with(|s| s.kind.clone())],
@@ -3000,6 +3003,7 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
                     .items_center()
                     .gap(px(look::GAP_4))
                     .min_w(px(0.0))
+                    .flex_shrink(1.0)
                     .fades_across()
                     .child(
                         text(name)
@@ -3008,7 +3012,8 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
                             .text_color(p.text)
                             .number_of_lines(1)
                             .text_overflow(nsh_core::EllipsizeMode::Tail)
-                            .min_w(px(0.0)),
+                            .min_w(px(0.0))
+                            .flex_shrink(1.0),
                     )
                     .child(level.map(|level| {
                         text(level)

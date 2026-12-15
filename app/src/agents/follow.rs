@@ -1,0 +1,392 @@
+//! The open conversation follows what the agent writes only while it is
+//! at its end (Juanjose, 2026-12-15: "AI面板输出时会一直跳到最下面，滚动到上面的
+//! 内容时，自动跳到最底部，没有办法一边看输出，一边让ai工作"). The reader's own
+//! scrolling toward its top (the wheel or touchpad, the scroll bar
+//! dragged, Page Up, Up or Home with the keyboard in it) keeps the place
+//! read while the reply grows and shows Latest; Latest, End, scrolling
+//! back down to the end, the user's own message and opening a
+//! conversation follow the end again.
+
+use nsh_core::prelude::*;
+
+/// The open conversation's scroll view and whether it follows its end.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Follow {
+    /// The scroll view (`attach`).
+    pub(crate) scroll: ElementRef,
+    /// It follows what the agent writes: on at its end, off once the
+    /// reader scrolls back toward its top; Latest shows while it is off.
+    pub(crate) following: Signal<bool>,
+    /// Where it was last scrolled to and how far it can go (its
+    /// `on_scroll`), in points from its top; none for a view just made.
+    pub(crate) scrolled_to: Signal<Option<(f32, f32)>>,
+    /// The reader drags it (its scroll bar).
+    dragging: Signal<bool>,
+}
+
+impl Default for Follow {
+    fn default() -> Self {
+        Self {
+            scroll: element_ref(),
+            following: signal(true),
+            scrolled_to: signal(None),
+            dragging: signal(false),
+        }
+    }
+}
+
+impl Follow {
+    /// `s`, the open conversation's scroll view, made again: what moves
+    /// it is heard here. A click in it gives it the keyboard (as the
+    /// Console's output takes it), so its scrolling keys reach it.
+    pub(crate) fn attach(&self, s: Scroll) -> Scroll {
+        self.scroll_view_made();
+        let f = *self;
+        s.element_ref(&self.scroll)
+            .on_scroll(move |e: &ScrollEvent| f.scrolled(e))
+            .on_wheel(move |e: &WheelEvent| f.wheeled(e))
+            .on_scroll_drag_start(move |_: &Point<Points>| f.dragged(true))
+            .on_scroll_drag_end(move |_: &Point<Points>| f.dragged(false))
+            .focusable(true)
+            .on_key_down(move |e: &KeyEvent| f.key_pressed(e))
+    }
+
+    /// Scrolls the open conversation to its end once laid out, while it
+    /// follows its end. Before, every piece of a reply did, and a reader
+    /// who had scrolled up was taken back down (Juanjose, 2026-12-15).
+    pub(crate) fn scroll_to_end(&self) {
+        let (scroll, following) = (self.scroll, self.following);
+        request_animation_frame(move |_| {
+            if following.get_untracked() {
+                scroll.scroll_to_end(false);
+            }
+        });
+    }
+
+    /// The open conversation goes to its end and follows it again: Latest,
+    /// the user's own message, opening a conversation.
+    pub(crate) fn follow_end(&self) {
+        self.following.set(true);
+        self.scroll_to_end();
+    }
+
+    /// A wheel or touchpad turned over the open conversation: toward its
+    /// top (mostly up, not a sideways swipe over a wide code block), with
+    /// room to scroll, the reader reads back and it stops following at
+    /// once, before the platform reports the new offset. A conversation
+    /// that still fits the view goes on following.
+    fn wheeled(&self, e: &WheelEvent) {
+        let d = e.delta.points(px(1.0));
+        if d.y.0 < 0.0 && d.y.0.abs() >= d.x.0.abs() {
+            self.read_back();
+        }
+    }
+
+    /// A key went down in the open conversation (the focus in it): one
+    /// that scrolls toward its top reads back, as the wheel does; End and
+    /// Command+Down go to the end and follow it again. Page Down or Down to
+    /// the end follow again once the end is reported (Juanjose,
+    /// 2026-12-15).
+    fn key_pressed(&self, e: &KeyEvent) {
+        if e.default_prevented {
+            return;
+        }
+        match scroll_key(&e.key, e.modifiers) {
+            Some(KeyScroll::Back) => self.read_back(),
+            Some(KeyScroll::End) => self.follow_end(),
+            None => {}
+        }
+    }
+
+    /// The reader scrolls toward the top: with room to scroll, it stops
+    /// following at once, before the platform reports the new offset. A
+    /// conversation that still fits the view goes on following.
+    fn read_back(&self) {
+        let room = self
+            .scrolled_to
+            .get_untracked()
+            .is_some_and(|(_, end)| end > AT_END);
+        if room {
+            self.following.set(false);
+        }
+    }
+
+    /// The open conversation moved (its `on_scroll`).
+    fn scrolled(&self, e: &ScrollEvent) {
+        let (y, end) = (
+            e.offset.y.0,
+            (e.content_size.height.0 - e.size.height.0).max(0.0),
+        );
+        let last = self.scrolled_to.get_untracked().map(|(y, _)| y);
+        self.scrolled_to.set(Some((y, end)));
+        let dragged = self.dragging.get_untracked();
+        let follow = follows(self.following.get_untracked(), last, y, end, dragged);
+        self.following.set(follow);
+        // Taken up by what went from under it, while following: back to
+        // the end.
+        if follow && end - y > AT_END && last.is_some_and(|last| y < last - 0.5) {
+            self.scroll_to_end();
+        }
+    }
+
+    /// The reader started or stopped dragging the open conversation.
+    fn dragged(&self, dragging: bool) {
+        self.dragging.set(dragging);
+    }
+
+    /// The open conversation's scroll view was made again (at its top).
+    fn scroll_view_made(&self) {
+        self.scrolled_to.set(None);
+        self.dragging.set(false);
+    }
+}
+
+/// Within this many points of its end, the open conversation is at its
+/// end: what the agent writes next keeps it there.
+const AT_END: f32 = 2.0;
+
+/// Scrolled down to within this many points of its end (about three
+/// lines), the reader is back at the end: while the agent writes, the end
+/// moves on as a key's page or a wheel's glide gets there (64 points
+/// behind, measured).
+const NEAR_END: f32 = 96.0;
+
+/// What a key does to the open conversation's following.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyScroll {
+    /// It scrolls toward the top: reading back.
+    Back,
+    /// It goes to the end: following again.
+    End,
+}
+
+/// The keys macOS scrolls a scroll view by (`nsh-platform-macos`'s
+/// `input::key`): Page Up, Home, Up (Option+Up a page, Command+Up the
+/// top) and Shift+Space toward the top; End and Command+Down to the end.
+/// `key` is the DOM's name. Down, Page Down and Space move toward the end
+/// without reaching it: nothing changes until the end is reported.
+fn scroll_key(key: &str, m: nsh_core::keymap::Modifiers) -> Option<KeyScroll> {
+    let plain = !m.ctrl && !m.alt && !m.cmd;
+    match key {
+        "PageUp" | "Home" if plain => Some(KeyScroll::Back),
+        "ArrowUp" if !m.ctrl && !(m.alt && m.cmd) => Some(KeyScroll::Back),
+        " " if plain && m.shift => Some(KeyScroll::Back),
+        "End" if plain => Some(KeyScroll::End),
+        "ArrowDown" if m.cmd && !m.ctrl && !m.alt => Some(KeyScroll::End),
+        _ => None,
+    }
+}
+
+/// Whether the open conversation follows its end after it moved to `y` of
+/// `end` (points from its top; `last` where it was; `dragged` while the
+/// reader drags it): at its end it does, dragged back toward its top it
+/// stops, and anything else leaves `was` (Juanjose, 2026-12-15:
+/// "滚动到上面的内容时，自动跳到最底部"). The reply growing under a reader
+/// who stays put changes nothing, and neither does the view going up as
+/// what was under the reader's place goes (a turn's working row when it
+/// ends): only the reader's own scrolling reads back.
+fn follows(was: bool, last: Option<f32>, y: f32, end: f32, dragged: bool) -> bool {
+    if end - y <= AT_END {
+        true
+    } else if dragged && last.is_some_and(|last| y < last - 0.5) {
+        false
+    } else if last.is_some_and(|last| y > last + 0.5) && end - y <= NEAR_END {
+        // Scrolled down near the end the reply keeps moving on.
+        true
+    } else {
+        was
+    }
+}
+
+#[cfg(test)]
+mod follow_tests {
+    use super::{KeyScroll, follows, scroll_key};
+    use nsh_core::keymap::Modifiers;
+
+    #[test]
+    fn keys_toward_the_top_read_back_and_end_follows() {
+        let plain = Modifiers::default();
+        let with = |f: fn(&mut Modifiers)| {
+            let mut m = Modifiers::default();
+            f(&mut m);
+            m
+        };
+        for key in ["PageUp", "Home", "ArrowUp"] {
+            assert_eq!(scroll_key(key, plain), Some(KeyScroll::Back), "{key}");
+        }
+        assert_eq!(
+            scroll_key("ArrowUp", with(|m| m.alt = true)),
+            Some(KeyScroll::Back)
+        );
+        assert_eq!(
+            scroll_key("ArrowUp", with(|m| m.cmd = true)),
+            Some(KeyScroll::Back)
+        );
+        assert_eq!(
+            scroll_key(" ", with(|m| m.shift = true)),
+            Some(KeyScroll::Back)
+        );
+        assert_eq!(scroll_key("End", plain), Some(KeyScroll::End));
+        assert_eq!(
+            scroll_key("ArrowDown", with(|m| m.cmd = true)),
+            Some(KeyScroll::End)
+        );
+        // Toward the end short of it, a shortcut, or typing: nothing.
+        for key in ["PageDown", "ArrowDown", " ", "a", "Enter"] {
+            assert_eq!(scroll_key(key, plain), None, "{key}");
+        }
+        assert_eq!(scroll_key("PageUp", with(|m| m.cmd = true)), None);
+        assert_eq!(scroll_key("ArrowUp", with(|m| m.ctrl = true)), None);
+    }
+
+    #[test]
+    fn the_end_follows_and_dragging_back_stops() {
+        // At the end, or within two points of it, however it got there.
+        assert!(follows(false, Some(100.0), 900.0, 900.0, true));
+        assert!(follows(false, Some(100.0), 898.5, 900.0, false));
+        // Shorter than the view: nothing to scroll, always at the end.
+        assert!(follows(false, None, 0.0, 0.0, false));
+        // Dragged back toward the top.
+        assert!(!follows(true, Some(900.0), 880.0, 900.0, true));
+        assert!(!follows(true, Some(900.0), 0.0, 900.0, true));
+    }
+
+    #[test]
+    fn the_reply_growing_changes_nothing() {
+        // The reply grew by 300 under a reader at 900: still following
+        // until the scroll to the end, or still reading back.
+        assert!(follows(true, Some(900.0), 900.0, 1200.0, false));
+        assert!(!follows(false, Some(400.0), 400.0, 1200.0, false));
+        // A view just made, at its top: as it was.
+        assert!(follows(true, None, 0.0, 1200.0, false));
+        assert!(!follows(false, None, 0.0, 1200.0, false));
+    }
+
+    #[test]
+    fn the_view_going_up_on_its_own_keeps_following() {
+        // A turn's working row went from under the end (40 points), and
+        // a row of its buttons came: the view went up by itself.
+        assert!(follows(true, Some(13302.0), 13262.0, 13302.0, false));
+    }
+
+    #[test]
+    fn scrolling_down_short_of_the_end_still_reads_back() {
+        assert!(!follows(false, Some(400.0), 700.0, 1200.0, true));
+        assert!(!follows(false, Some(400.0), 1100.0, 1200.0, false));
+    }
+
+    #[test]
+    fn scrolling_down_near_the_end_follows_again() {
+        // Page Down got to where the end was; the reply had grown two
+        // lines meanwhile (measured: 6506 of 6570).
+        assert!(follows(false, Some(5800.0), 6506.0, 6570.0, false));
+        // Near the end without moving down (the reply grew under a reader
+        // there), or moving up: as it was.
+        assert!(!follows(false, Some(6506.0), 6506.0, 6570.0, false));
+        assert!(!follows(true, Some(6540.0), 6506.0, 6570.0, true));
+    }
+}
+
+/// The keys in a conversation stand-in, a scroll view wired as the AI
+/// pane's, with a line arriving every 250 ms as a reply's pieces do (more
+/// often, the driver's steps never see the window quiet).
+#[cfg(test)]
+mod screen_tests {
+    use std::time::Duration;
+
+    use nsh_core::geometry::size;
+    use nsh_core::prelude::*;
+    use nsh_engine::EngineConfig;
+    use nsh_testing::{Headless, Screen};
+
+    use super::Follow;
+
+    #[component]
+    fn Lines() -> impl IntoElement {
+        let follow = Follow::default();
+        let count = signal(40usize);
+        let _arriving = set_interval(Duration::from_millis(250), move || {
+            count.update(|n| *n += 1);
+            follow.scroll_to_end();
+        });
+        view()
+            .size_full()
+            .child(dynamic(move || {
+                text(if follow.following.get() {
+                    "following"
+                } else {
+                    "reading back"
+                })
+            }))
+            .child(follow.attach(scroll()).h(px(300.0)).test_id("lines").child(
+                view().test_id("items").child(each(
+                    move || (0..count.get()).collect::<Vec<_>>(),
+                    |n: &usize| *n,
+                    |n, _| {
+                        text(format!("Line {}", n.get_untracked()))
+                            .h(px(20.0))
+                            .into_element()
+                    },
+                )),
+            ))
+    }
+
+    fn bottom(s: &Screen, id: &str) -> f32 {
+        let b = s.layout(id).unwrap().unwrap().bounds;
+        b.origin.y.0 + b.size.height.0
+    }
+
+    fn at_end(s: &Screen) -> bool {
+        (bottom(s, "id:items") - bottom(s, "id:lines")).abs() < 1.0
+    }
+
+    fn top(app: &Headless) -> f32 {
+        app.screen()
+            .layout("id:items")
+            .unwrap()
+            .unwrap()
+            .bounds
+            .origin
+            .y
+            .0
+    }
+
+    #[test]
+    fn keys_toward_the_top_read_back_and_end_follows_again() {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<Lines>());
+        // The headless screen hands a focused view its own key downs only
+        // as Linux's does; the Mac's do it too (its `KeyDown`).
+        config.environment.os = nsh_core::platform::Os::Linux;
+        config.viewport = size(px(400.0), px(500.0));
+        let mut app = Headless::start(config).unwrap();
+        let wait = Duration::from_secs(10);
+        app.wait_for_within("text:following", wait).unwrap();
+        app.wait_until("the end", wait, at_end).unwrap();
+        // Tab gives the conversation the keyboard: it is a stop.
+        app.press_key("tab").unwrap();
+        // Each key's own rule is `scroll_key`'s test; here, that the keys
+        // reach the conversation and what it does with them.
+        for (key, back) in [("pageup", "end"), ("cmd+up", "cmd+down")] {
+            app.press_key(key).unwrap();
+            app.wait_for_within("text:reading back", wait)
+                .unwrap_or_else(|err| panic!("{key}: {err}"));
+            // Lines go on arriving: what is read stays.
+            let (at, lines) = (top(&app), bottom(app.screen(), "id:items"));
+            app.wait_until(&format!("{key}: a line more"), wait, |s| {
+                bottom(s, "id:items") > lines
+            })
+            .unwrap();
+            assert_eq!(top(&app), at, "{key}: the lines moved");
+            app.press_key(back).unwrap();
+            app.wait_for_within("text:following", wait)
+                .unwrap_or_else(|err| panic!("{back} after {key}: {err}"));
+            app.wait_until(&format!("{back} after {key}: the end"), wait, at_end)
+                .unwrap();
+        }
+        // Toward the end short of it, or typing: following as it was.
+        for key in ["pagedown", "a"] {
+            app.press_key(key).unwrap();
+            assert!(app.screen().shows("following"), "{key}");
+        }
+    }
+}
