@@ -11,8 +11,8 @@ use nsh_core::prelude::*;
 use sandhill_proto::{QuickCardTable, QuickFactor, QuickFrom};
 
 use super::{
-    FactorChoice, SampleEdit, assignments, combined_factor, factor_choices, left_out, level_counts,
-    sheet_factor_columns, summary_text,
+    FactorChoice, FillNames, SampleEdit, SampleSelection, assignments, combined_factor,
+    factor_choices, left_out, level_counts, sheet_factor_columns, summary_text,
 };
 use crate::icons::icon;
 use crate::look;
@@ -488,6 +488,28 @@ fn sample_table(
             .border_b(px(look::HAIRLINE))
             .border_b_color(p.line)
     };
+    // The rows picked (Q1360 A): a click picks a row, Shift the rows
+    // from the last one clicked, ⌘ adds or takes out one; Escape and
+    // Clear Selection let them go.
+    let picking = guided.then_some(wb.guide.sample_selection);
+    let picked = picking.map(|p| p.get()).unwrap_or_default();
+    let order: std::rc::Rc<Vec<String>> =
+        std::rc::Rc::new(rows.iter().map(|(s, _)| s.clone()).collect());
+    // A level chosen for the picked rows sets the samples a row's own
+    // menu could: kept ones.
+    let editable: std::rc::Rc<Vec<String>> = std::rc::Rc::new(
+        rows.iter()
+            .map(|(s, _)| s.clone())
+            .filter(|s| kept(s))
+            .collect(),
+    );
+    if let Some(selection) = picking.filter(|_| !picked.samples.is_empty()) {
+        on_key("escape", move |_| selection.set(SampleSelection::default()));
+    }
+    let picked_tint = AdaptiveColor::new(
+        look::hex(look::ACCENT.0).alpha(look::data::ROW_SELECTED.0),
+        look::hex(look::ACCENT.1).alpha(look::data::ROW_SELECTED.1),
+    );
     let bold = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
     let mut header = line_row().bg(p.ink(look::ROW_HOVER));
     if show_keep {
@@ -527,6 +549,7 @@ fn sample_table(
             w,
             busy,
             fixed_factor(q, factor),
+            (guided, editable.clone()),
         )));
     }
     if single_cell {
@@ -539,8 +562,23 @@ fn sample_table(
     for (ix, (sample, metrics)) in rows.iter().enumerate() {
         let is_kept = kept(sample);
         let mut r = line_row();
-        if ix % 2 == 1 {
+        if picked.has(sample) {
+            // The table's selection, as the Data Explorer's rows.
+            r = r.bg(picked_tint).accessibility_state(AccessibilityState {
+                selected: true,
+                ..Default::default()
+            });
+        } else if ix % 2 == 1 {
             r = r.bg(p.ink(look::ROW_HOVER / 2.0));
+        }
+        if let Some(selection) = picking {
+            let (order, key) = (order.clone(), sample.clone());
+            r = r
+                .test_id(&format!("quick-sample-row-{sample}"))
+                .on_press(move |e: &PressEvent| {
+                    selection
+                        .update(|s| *s = s.click(&order, &key, e.modifiers.shift, e.modifiers.cmd))
+                });
         }
         let colour = if is_kept { p.text } else { p.muted };
         if show_keep {
@@ -563,11 +601,12 @@ fn sample_table(
             let current = assignments(factor)
                 .get(sample.as_str())
                 .map(|s| s.to_string());
-            let (wb2, name, key, levels) = (
+            let (wb2, name, key, levels, editable) = (
                 wb.clone(),
                 factor.name.clone(),
                 sample.clone(),
                 factor.levels.clone(),
+                editable.clone(),
             );
             r = r.child(factor_cell(w, guided).child(caret_button(
                 current.as_deref().unwrap_or("Unassigned"),
@@ -575,24 +614,24 @@ fn sample_table(
                 w - look::GAP_6,
                 &format!("quick-factor-{column}-{sample}"),
                 move || {
-                    let mut items: Vec<MenuItem> = levels
+                    // This row, or every picked row when it is one of them.
+                    let targets: Vec<String> = picking
+                        .map(|p| p.with_untracked(|s| s.targets(&key)))
+                        .unwrap_or_else(|| vec![key.clone()])
+                        .into_iter()
+                        .filter(|s| *s == key || editable.contains(s))
+                        .collect();
+                    let choices = levels
                         .iter()
-                        .map(|level| {
-                            let (wb, name, key, level) =
-                                (wb2.clone(), name.clone(), key.clone(), level.clone());
-                            MenuItem::new(level.clone()).on_select(move || {
-                                wb.quick_edit(Edit::Group(
-                                    name.clone(),
-                                    key.clone(),
-                                    Some(level.clone()),
-                                ))
-                            })
+                        .map(|level| (level.clone(), Some(level.clone())))
+                        .chain(std::iter::once(("Unassigned".to_string(), None)));
+                    let items: Vec<MenuItem> = choices
+                        .map(|(label, level)| {
+                            let (wb, name, targets) = (wb2.clone(), name.clone(), targets.clone());
+                            MenuItem::new(label)
+                                .on_select(move || set_level(&wb, &name, &targets, level.clone()))
                         })
                         .collect();
-                    let (wb, name, key) = (wb2.clone(), name.clone(), key.clone());
-                    items.push(MenuItem::new("Unassigned").on_select(move || {
-                        wb.quick_edit(Edit::Group(name.clone(), key.clone(), None))
-                    }));
                     drop(popup_menu(items));
                 },
             )));
@@ -637,9 +676,17 @@ fn sample_table(
         .filter(|(s, _)| kept(s))
         .map(|(s, _)| s.as_str())
         .collect();
+    let several = (picked.samples.len() > 1).then(|| {
+        let n = picked.samples.len();
+        note(format!(
+            "{n} samples selected: a level chosen on one of them sets all {n}. Escape clears the selection."
+        ))
+        .test_id("quick-samples-selected")
+    });
     let table = view()
         .gap(px(look::GAP_6))
         .child(viewport)
+        .children(several)
         .child(edit_panel(wb, q, &kept_names, busy));
     if guided {
         table.w_full().min_w(px(0.0))
@@ -648,6 +695,18 @@ fn sample_table(
             .max_w(px(width + 2.0))
             .flex_1()
             .min_w(px(width.min(look::row() * 11.0)))
+    }
+}
+
+/// `level` for `targets`: one sample as its own menu sets it, several at
+/// once (Q1360 A).
+fn set_level(wb: &Workbench, factor: &str, targets: &[String], level: Option<String>) {
+    match targets {
+        [one] => wb.quick_edit(Edit::Group(factor.to_string(), one.clone(), level)),
+        many => wb.quick_edit(Edit::SetLevels(
+            factor.to_string(),
+            many.iter().map(|s| (s.clone(), level.clone())).collect(),
+        )),
     }
 }
 
@@ -709,8 +768,17 @@ fn add_factor_menu(wb: &Workbench, q: &Quick, disabled: bool) -> View {
     )
 }
 
-/// A factor's column header: Rename…, Levels…, Remove Factor.
-fn factor_menu(wb: &Workbench, factor: &QuickFactor, width: f32, busy: bool, fixed: bool) -> View {
+/// A factor's column header: Rename…, Levels…, Fill from Names…, Clear
+/// Selection, Remove Factor. `(guided, names)`: in the Guide, the samples
+/// Fill from Names… may fill (the kept ones).
+fn factor_menu(
+    wb: &Workbench,
+    factor: &QuickFactor,
+    width: f32,
+    busy: bool,
+    fixed: bool,
+    (guided, names): (bool, std::rc::Rc<Vec<String>>),
+) -> View {
     let name = factor.name.clone();
     let wb = wb.clone();
     caret_button(
@@ -721,20 +789,213 @@ fn factor_menu(wb: &Workbench, factor: &QuickFactor, width: f32, busy: bool, fix
         move || {
             let (rename, levels, remove) = (wb.clone(), wb.clone(), wb.clone());
             let (n1, n2, n3) = (name.clone(), name.clone(), name.clone());
-            drop(popup_menu(vec![
+            let mut items = vec![
                 MenuItem::new("Rename…")
                     .disabled(fixed)
                     .on_select(move || show_edit(&rename, SampleEdit::RenameFactor(n1.clone()))),
                 MenuItem::new("Levels…")
                     .on_select(move || show_edit(&levels, SampleEdit::Levels(n2.clone()))),
-                MenuItem::separator(),
+            ];
+            if guided {
+                let (fill, clear) = (wb.clone(), wb.guide.sample_selection);
+                let (n4, names) = (name.clone(), names.clone());
+                let none = clear.with_untracked(|s| s.samples.is_empty());
+                items.push(
+                    MenuItem::new("Fill from Names…")
+                        .disabled(fixed)
+                        .on_select(move || open_fill(&fill, &n4, &names)),
+                );
+                items.push(
+                    MenuItem::new("Clear Selection")
+                        .disabled(none)
+                        .on_select(move || clear.set(SampleSelection::default())),
+                );
+            }
+            items.push(MenuItem::separator());
+            items.push(
                 MenuItem::new("Remove Factor")
                     .disabled(fixed)
                     .on_select(move || remove.quick_edit(Edit::RemoveFactor(n3.clone()))),
-            ]));
+            );
+            drop(popup_menu(items));
         },
     )
     .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// Fill from Names… for `factor` over `names`: its panel below the table,
+/// proposing from the names (Q1360 B).
+fn open_fill(wb: &Workbench, factor: &str, names: &[String]) {
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let fill =
+        wb.in_window(|| FillNames::new(factor.to_string(), &refs, |t| signal(t.to_string())));
+    batch(|| {
+        wb.guide.fill.set(Some(fill));
+        show_edit(wb, SampleEdit::FillNames(factor.to_string()));
+    });
+}
+
+/// Closes Fill from Names…' panel.
+fn close_fill(wb: &Workbench) {
+    batch(|| {
+        wb.update_quick(|q| q.sample_edit = None);
+        wb.guide.fill.set(None);
+    });
+}
+
+/// Fill from Names…: the part of the names that differs, as rows of
+/// "names containing TEXT → level LEVEL" with their counts, each row's
+/// text and level editable and the row droppable; Apply fills the factor,
+/// and nothing changes before it. Samples no row matches, or two rows
+/// match, stay as they were and are counted (Juanjose, 2026-12-14, Q1360).
+fn fill_panel(wb: &Workbench, factor: &str, kept: &[&str], busy: bool) -> Option<View> {
+    let fill = wb.guide.fill.get().filter(|f| f.factor == factor)?;
+    let names: std::rc::Rc<Vec<String>> =
+        std::rc::Rc::new(kept.iter().map(|s| s.to_string()).collect());
+    let cancel = {
+        let wb = wb.clone();
+        small_button("Cancel", Kind::Plain, true, move || close_fill(&wb))
+            .test_id("quick-fill-cancel")
+    };
+    let panel = panel_card(&format!("Fill {factor} from names"), view())
+        .w_full()
+        .test_id("quick-fill");
+    if fill.parts.is_empty() {
+        return Some(
+            panel
+                .child(
+                    note("No part of the sample names splits them into groups, so there is nothing to fill from.")
+                        .test_id("quick-fill-nothing"),
+                )
+                .child(cancel),
+        );
+    }
+    let mut panel = panel.child(note(
+        "Names containing a row's text get its level. Rename a level, change the text matched or drop a row; nothing changes before Apply.",
+    ));
+    if fill.parts.len() > 1 {
+        let mut parts = row_of().child(note("From the part of the names:"));
+        for (at, part) in fill.parts.iter().enumerate() {
+            let wb = wb.clone();
+            parts = parts.child(
+                crate::quick::view::pill(&part.label(), at == fill.part, move || {
+                    let shown = wb.guide.fill.get_untracked().map(|mut f| {
+                        wb.in_window(|| f.show(at, |t| signal(t.to_string())));
+                        f
+                    });
+                    wb.guide.fill.set(shown);
+                })
+                .test_id(&format!("quick-fill-part-{at}")),
+            );
+        }
+        panel = panel.child(parts);
+    }
+    let all = {
+        let fill = fill.clone();
+        move || fill.rows_all()
+    };
+    for (at, row) in fill.rows.iter().copied().enumerate() {
+        let (names, all) = (names.clone(), all.clone());
+        let count = dynamic(move || {
+            let out = crate::quick::name_fill::outcome(
+                &names.iter().map(String::as_str).collect::<Vec<_>>(),
+                &all(),
+            );
+            note(sample_count(out.counts[at])).test_id(&format!("quick-fill-count-{at}"))
+        });
+        let dropped = row.dropped;
+        let toggle = dynamic(move || {
+            let gone = dropped.get();
+            small_button(
+                if gone { "Put Back" } else { "Drop" },
+                Kind::Plain,
+                !busy,
+                move || dropped.set(!gone),
+            )
+            .test_id(&format!("quick-fill-drop-{at}"))
+        });
+        panel = panel.child(
+            row_of()
+                .child(note("Names containing"))
+                .child(
+                    crate::quick::view::field(row.text, "")
+                        .w(px(look::row() * 4.0))
+                        .readonly(busy)
+                        .test_id(&format!("quick-fill-text-{at}")),
+                )
+                .child(note("→ level"))
+                .child(
+                    crate::quick::view::field(row.level, "")
+                        .w(px(look::row() * 4.0))
+                        .readonly(busy)
+                        .test_id(&format!("quick-fill-level-{at}")),
+                )
+                .child(count)
+                .child(toggle),
+        );
+    }
+    let left_out = kept.len()
+        < wb.with_quick_untracked(|q| {
+            crate::quick::guided::counts_table(q)
+                .and_then(|t| t.samples.as_ref())
+                .and_then(sandhill_proto::Known::usable)
+                .map_or(0, Vec::len)
+        })
+        .unwrap_or(0);
+    let outcome = move || {
+        crate::quick::name_fill::outcome(
+            &names.iter().map(String::as_str).collect::<Vec<_>>(),
+            &all(),
+        )
+    };
+    let counted = outcome.clone();
+    let summary = dynamic(move || {
+        let out = counted();
+        let stays = |n: usize, what: &str| {
+            (n > 0).then(|| {
+                if n == 1 {
+                    note(format!("1 sample {what} and stays as it is."))
+                } else {
+                    note(format!("{n} samples {what} and stay as they are."))
+                }
+            })
+        };
+        view()
+            .items_start()
+            .gap(px(look::GAP_4))
+            .children(
+                stays(out.unmatched.len(), "matched nothing")
+                    .map(|v| v.test_id("quick-fill-unmatched")),
+            )
+            .children(stays(out.ambiguous.len(), "matched more than one row"))
+            .children(left_out.then(|| note("Samples left out aren't changed.")))
+    });
+    let (wb, factor) = (wb.clone(), factor.to_string());
+    let apply = dynamic(move || {
+        let levels: Vec<(String, Option<String>)> = outcome()
+            .levels
+            .into_iter()
+            .map(|(s, l)| (s, Some(l)))
+            .collect();
+        let (wb, factor) = (wb.clone(), factor.clone());
+        small_button(
+            "Apply",
+            Kind::Primary,
+            !busy && !levels.is_empty(),
+            move || {
+                batch(|| {
+                    wb.quick_edit(Edit::SetLevels(factor.clone(), levels.clone()));
+                    close_fill(&wb);
+                })
+            },
+        )
+        .test_id("quick-fill-apply")
+    });
+    Some(
+        panel
+            .child(summary)
+            .child(row_of().child(apply).child(cancel)),
+    )
 }
 
 // ---- The panel below the table ----------------------------------------------
@@ -839,6 +1100,7 @@ fn edit_panel(wb: &Workbench, q: &Quick, kept: &[&str], busy: bool) -> Option<Vi
             }
         }
         SampleEdit::Combine(choices) => combine_panel(wb, q, choices, kept, busy),
+        SampleEdit::FillNames(factor) => fill_panel(wb, factor, kept, busy)?,
         SampleEdit::Reason(samples) => {
             let input = q.inputs.as_ref()?.reason;
             let title = if let [sample] = samples.as_slice() {
@@ -1137,6 +1399,105 @@ pub fn check(wb: &Workbench, arg: &str) -> Result<String, String> {
         "keep" => {
             let (sample, on) = rest.rsplit_once(' ').ok_or("expected SAMPLE on|off")?;
             keep_samples(wb, vec![sample.to_string()], on == "on");
+        }
+        // A click on a row, as the row's press.
+        "select" => {
+            let (sample, keys) = rest.split_once(' ').unwrap_or((rest, ""));
+            let order: Vec<String> = wb
+                .with_quick_untracked(|q| {
+                    crate::quick::guided::counts_table(q)
+                        .and_then(|t| t.samples.as_ref())
+                        .and_then(sandhill_proto::Known::usable)
+                        .cloned()
+                })
+                .flatten()
+                .ok_or("no count table")?;
+            let (shift, cmd) = (keys.contains("shift"), keys.contains("cmd"));
+            wb.guide
+                .sample_selection
+                .update(|s| *s = s.click(&order, sample, shift, cmd));
+        }
+        // A level from a row's arrow, as its menu item.
+        "level" => {
+            let parts: Vec<&str> = rest.split_whitespace().collect();
+            let [factor, sample, level] = parts[..] else {
+                return Err("expected FACTOR SAMPLE LEVEL|-".into());
+            };
+            let targets = wb
+                .guide
+                .sample_selection
+                .with_untracked(|s| s.targets(sample));
+            set_level(
+                wb,
+                factor,
+                &targets,
+                (level != "-").then(|| level.to_string()),
+            );
+        }
+        "fill" => {
+            let names: Vec<String> = wb
+                .with_quick_untracked(|q| {
+                    let left = left_out(q);
+                    crate::quick::guided::counts_table(q)
+                        .and_then(|t| t.samples.as_ref())
+                        .and_then(sandhill_proto::Known::usable)
+                        .map(|all| {
+                            all.iter()
+                                .filter(|s| !left.iter().any(|l| l.sample == **s))
+                                .cloned()
+                                .collect()
+                        })
+                })
+                .flatten()
+                .ok_or("no count table")?;
+            open_fill(wb, rest, &names);
+        }
+        "fill-part" => {
+            let at: usize = rest.parse().map_err(|e| format!("{rest:?}: {e}"))?;
+            let shown = wb.guide.fill.get_untracked().map(|mut f| {
+                wb.in_window(|| f.show(at, |t| signal(t.to_string())));
+                f
+            });
+            wb.guide.fill.set(shown);
+        }
+        "fill-text" | "fill-level" | "fill-drop" => {
+            let (at, text) = rest.split_once(' ').unwrap_or((rest, ""));
+            let at: usize = at.parse().map_err(|e| format!("{at:?}: {e}"))?;
+            let row = wb
+                .guide
+                .fill
+                .with_untracked(|f| f.as_ref().and_then(|f| f.rows.get(at).copied()))
+                .ok_or("no such row")?;
+            match cmd {
+                "fill-text" => row.text.set(text.to_string()),
+                "fill-level" => row.level.set(text.to_string()),
+                _ => row.dropped.update(|d| *d = !*d),
+            }
+        }
+        "fill-apply" => {
+            let fill = wb.guide.fill.get_untracked().ok_or("no Fill from Names…")?;
+            let names: Vec<String> = wb
+                .with_quick_untracked(|q| {
+                    let left = left_out(q);
+                    crate::quick::guided::counts_table(q)
+                        .and_then(|t| t.samples.as_ref())
+                        .and_then(sandhill_proto::Known::usable)
+                        .map(|all| {
+                            all.iter()
+                                .filter(|s| !left.iter().any(|l| l.sample == **s))
+                                .cloned()
+                                .collect::<Vec<_>>()
+                        })
+                })
+                .flatten()
+                .unwrap_or_default();
+            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+            let out = crate::quick::name_fill::outcome(&refs, &fill.rows_all());
+            let levels = out.levels.into_iter().map(|(s, l)| (s, Some(l))).collect();
+            batch(|| {
+                wb.quick_edit(Edit::SetLevels(fill.factor.clone(), levels));
+                close_fill(wb);
+            });
         }
         "done" => {
             finish_reason(wb);

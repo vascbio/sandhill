@@ -542,7 +542,24 @@ differs, this wins.
   out of every step from the Quality check on, with an optional reason the
   report gives; Combine Factors… joins two or more factors or sheet columns
   into one ("genotype / treatment", groups "Wildtype / No treatment"...,
-  the parts' references first), keeping the originals. Quality check also shows
+  the parts' references first), keeping the originals. Several samples
+  at once (Juanjose, 2026-12-14, Q1360, A+B): a click on a row of the
+  table selects it, Shift-click the rows from the last one clicked, and
+  ⌘-click adds or takes out a row, in the Data Explorer's selection
+  colour; a level chosen from the small arrow on any selected row sets
+  it for every selected sample (on a row not selected, that row alone,
+  as before), and Escape or Clear Selection in a factor's menu lets the
+  selection go; Keep's tick and each row's own menu work as before.
+  Fill from Names… in a factor's menu finds the part of the sample names
+  that differs between them (between _ - . or spaces, else the first
+  character that differs; a number that ends every name counts the
+  samples and makes no groups) and proposes rows of "names containing
+  TEXT → level LEVEL" with how many samples each gets, another part of
+  the names one press away; a level can be renamed, a row dropped or
+  its text changed, and nothing changes before Apply; samples nothing
+  matched, or more than one row matched, stay as they were and are
+  counted ("3 samples matched nothing"); with no useful part it says so
+  and offers nothing. Quality check also shows
   each sample's count distribution; the sample correlation heatmap uses
   the project's colours, PubOmixR's blue-to-red map unless the project
   chose others (Juanjose, 2026-12-07, question 864); Add Gene Symbols puts

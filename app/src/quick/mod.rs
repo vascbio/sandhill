@@ -23,6 +23,7 @@ pub mod checks;
 pub mod differential;
 pub mod guided;
 pub mod measure;
+pub mod name_fill;
 pub mod one_file;
 pub mod pathways;
 pub mod samples;
@@ -105,6 +106,9 @@ pub enum Edit {
     Organism(Option<String>),
     /// `(factor, sample, level)`; no level takes the sample out.
     Group(String, String, Option<String>),
+    /// Several samples' levels at once, in order: the rows picked
+    /// (Q1360 A) or Fill from Names… (Q1360 B).
+    SetLevels(String, Vec<(String, Option<String>)>),
     AddLevel(String, String),
     AddFactor(QuickFactor),
     CombineFactors(Vec<samples::FactorChoice>),
@@ -793,6 +797,17 @@ pub fn apply(card: &mut QuickCard, table: Option<&str>, edit: Edit) {
                     factor.levels.push(group.clone());
                 }
                 factor.assignments.push((sample, group));
+            }
+        }),
+        Edit::SetLevels(name, levels) => change_factor(card, &name, |factor| {
+            for (sample, level) in levels {
+                factor.assignments.retain(|(s, _)| *s != sample);
+                if let Some(level) = level {
+                    if !factor.levels.contains(&level) {
+                        factor.levels.push(level.clone());
+                    }
+                    factor.assignments.push((sample, level));
+                }
             }
         }),
         Edit::AddFactor(factor) => add_factor(card, factor),

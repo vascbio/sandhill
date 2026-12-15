@@ -134,8 +134,14 @@
 //! - `samples factor NAME SAMPLE=LEVEL,…` (a factor with each sample's
 //!   level, the first level the reference),
 //!   `samples levels|rename FACTOR`, `samples keep SAMPLE on|off`,
-//!   `samples combine`, `samples new`, `samples done`, `samples state`:
-//!   Your samples' menus and panels (`quick::samples::view::check`);
+//!   `samples combine`, `samples new`, `samples done`, `samples state`,
+//!   `samples select SAMPLE [shift|cmd|shift+cmd]` (a click on its row),
+//!   `samples level FACTOR SAMPLE LEVEL|-` (a level from its row's
+//!   arrow: every picked row when it is one of them), `samples fill
+//!   FACTOR` (Fill from Names…), `samples fill-part N`, `samples
+//!   fill-text N TEXT`, `samples fill-level N TEXT`, `samples fill-drop
+//!   N`, `samples fill-apply`: Your samples' menus and panels
+//!   (`quick::samples::view::check`);
 //! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
 //!   `close-window`: the main window's red button (its projects close
 //!   one by one, then Welcome comes back);

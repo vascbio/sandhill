@@ -24,9 +24,24 @@ use crate::workbench::Workbench;
 const LIMIT: Duration = Duration::from_secs(10);
 const COUNTS: &str = "data/counts.tsv";
 
-/// The samples, in the count table's order.
+/// Names that follow a pattern (made up), for Fill from Names….
+static PATTERNED: Mutex<bool> = Mutex::new(false);
+
+/// The samples, in the count table's order: S01 … S18, or for Fill from
+/// Names… ctrl_A_1, dex_A_1, ctrl_B_1 … (two treatments, three donors,
+/// three copies).
 fn samples() -> Vec<String> {
-    (1..=18).map(|n| format!("S{n:02}")).collect()
+    if *PATTERNED.lock().unwrap() {
+        (1..=3)
+            .flat_map(|copy| {
+                ["A", "B", "C"]
+                    .into_iter()
+                    .flat_map(move |donor| ["ctrl", "dex"].map(|t| format!("{t}_{donor}_{copy}")))
+            })
+            .collect()
+    } else {
+        (1..=18).map(|n| format!("S{n:02}")).collect()
+    }
 }
 
 fn factor(name: &str, levels: &[&str], level_of: impl Fn(usize) -> Option<usize>) -> QuickFactor {
@@ -225,10 +240,21 @@ fn draw(
     case: fn() -> Quick,
     echo: bool,
 ) -> (Headless, MutexGuard<'static, ()>) {
+    draw_named(window, case, echo, false)
+}
+
+/// [`draw`], the samples named by a pattern when `patterned`.
+fn draw_named(
+    window: (f32, f32),
+    case: fn() -> Quick,
+    echo: bool,
+    patterned: bool,
+) -> (Headless, MutexGuard<'static, ()>) {
     let turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     *WINDOW.lock().unwrap() = window;
     *CASE.lock().unwrap() = case;
     *ECHO.lock().unwrap() = echo;
+    *PATTERNED.lock().unwrap() = patterned;
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<Page>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(window.0), px(window.1 + 24.0));
@@ -417,7 +443,133 @@ fn the_levels_stay_under_their_factor() {
         let (hx, _, _, _) = bounds(&app, &format!("id:quick-factor-menu-{factor}"));
         for sample in ["S01", "S18"] {
             let (x, _, _, _) = bounds(&app, &format!("id:quick-factor-{column}-{sample}"));
-            assert!((x - hx).abs() < 0.5, "{factor}: {sample}'s level at {x}, its name at {hx}");
+            assert!(
+                (x - hx).abs() < 0.5,
+                "{factor}: {sample}'s level at {x}, its name at {hx}"
+            );
         }
     }
+}
+
+/// The level shown on `sample`'s row for factor `column`.
+fn level_of(app: &Headless, column: usize, sample: &str) -> String {
+    app.screen()
+        .accessibility(Some(&format!("id:quick-factor-{column}-{sample}")))
+        .ok()
+        .flatten()
+        .map(|n| n.name.clone())
+        .unwrap_or_default()
+}
+
+fn picked(app: &Headless, samples: &[&str]) -> Vec<String> {
+    samples
+        .iter()
+        .filter(|s| {
+            app.screen()
+                .selected(&format!("id:quick-sample-row-{s}"))
+                .unwrap_or(false)
+        })
+        .map(|s| s.to_string())
+        .collect()
+}
+
+/// Q1360 A: a click picks a row, Shift-click the rows between, ⌘-click
+/// takes one out; a level chosen on a picked row sets them all, not the
+/// others; Escape lets them go, and Clear Selection in a factor's menu.
+#[test]
+fn picked_rows_take_a_level_together() {
+    let (mut app, _turn) = draw((1800.0, 1300.0), fresh, false);
+    let all = ["S02", "S03", "S04", "S05", "S06", "S07"];
+    app.press("id:quick-sample-row-S03").unwrap();
+    app.hold_keys("shift", true).unwrap();
+    app.press("id:quick-sample-row-S06").unwrap();
+    app.hold_keys("shift", false).unwrap();
+    assert_eq!(picked(&app, &all), ["S03", "S04", "S05", "S06"]);
+    app.hold_keys("meta", true).unwrap();
+    app.press("id:quick-sample-row-S05").unwrap();
+    app.hold_keys("meta", false).unwrap();
+    assert_eq!(picked(&app, &all), ["S03", "S04", "S06"]);
+    assert!(app.screen().shows(
+        "3 samples selected: a level chosen on one of them sets all 3. Escape clears the selection."
+    ));
+    pick(&mut app, "S04", "M2");
+    for (sample, level) in [
+        ("S02", "Unassigned"),
+        ("S03", "M2"),
+        ("S04", "M2"),
+        ("S05", "Unassigned"),
+        ("S06", "M2"),
+        ("S07", "Unassigned"),
+    ] {
+        assert_eq!(level_of(&app, 1, sample), level, "{sample}");
+    }
+    // A row that isn't picked: that row alone, the picked ones kept.
+    pick(&mut app, "S07", "M1");
+    assert_eq!(level_of(&app, 1, "S07"), "M1");
+    assert_eq!(level_of(&app, 1, "S03"), "M2");
+    app.press_key("escape").unwrap();
+    assert!(picked(&app, &all).is_empty());
+    app.press("id:quick-sample-row-S02").unwrap();
+    app.press("id:quick-factor-menu-treatment").unwrap();
+    app.choose_menu_item("Clear Selection").unwrap();
+    assert!(picked(&app, &all).is_empty());
+}
+
+/// Q1360 B: Fill from Names… proposes the part of the names that differs,
+/// with each row's count; a renamed level, a dropped row and an edited
+/// text change nothing before Apply; Apply fills what the rows match and
+/// the samples nothing matched stay as they were.
+#[test]
+fn fill_from_names_proposes_and_fills_on_apply() {
+    let (mut app, _turn) = draw_named((1800.0, 1300.0), fresh, false, true);
+    app.press("id:quick-factor-1-dex_C_3").unwrap();
+    app.choose_menu_item("M0").unwrap();
+    app.press("id:quick-factor-menu-treatment").unwrap();
+    app.choose_menu_item("Fill from Names…").unwrap();
+    let field = |app: &Headless, id: &str| {
+        app.screen()
+            .input_text(&format!("id:{id}"))
+            .unwrap()
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert_eq!(field(&app, "quick-fill-text-0"), "ctrl");
+    assert_eq!(field(&app, "quick-fill-level-1"), "dex");
+    assert!(app.screen().shows("9 samples"));
+    // The donors' part, then back to the treatments'.
+    app.press("id:quick-fill-part-1").unwrap();
+    assert_eq!(field(&app, "quick-fill-level-2"), "C");
+    app.press("id:quick-fill-part-0").unwrap();
+    app.clear("id:quick-fill-level-0").unwrap();
+    app.type_text("id:quick-fill-level-0", "control").unwrap();
+    app.clear("id:quick-fill-text-1").unwrap();
+    app.type_text("id:quick-fill-text-1", "dex_A").unwrap();
+    assert!(app.screen().shows("3 samples"));
+    assert!(
+        app.screen()
+            .shows("6 samples matched nothing and stay as they are.")
+    );
+    // Nothing changed yet.
+    assert_eq!(level_of(&app, 1, "ctrl_A_1"), "Unassigned");
+    app.press("id:quick-fill-drop-1").unwrap();
+    assert!(
+        app.screen()
+            .shows("9 samples matched nothing and stay as they are.")
+    );
+    app.press("id:quick-fill-apply").unwrap();
+    assert!(!app.screen().matches("id:quick-fill").unwrap());
+    assert_eq!(level_of(&app, 1, "ctrl_B_2"), "control");
+    // The dex samples matched nothing: as they were.
+    assert_eq!(level_of(&app, 1, "dex_A_1"), "Unassigned");
+    assert_eq!(level_of(&app, 1, "dex_C_3"), "M0");
+}
+
+/// Names with no part that makes groups: said plainly, nothing offered.
+#[test]
+fn fill_from_names_says_when_it_finds_nothing() {
+    let (mut app, _turn) = draw((1800.0, 1300.0), fresh, false);
+    app.press("id:quick-factor-menu-treatment").unwrap();
+    app.choose_menu_item("Fill from Names…").unwrap();
+    assert!(app.screen().matches("id:quick-fill-nothing").unwrap());
+    assert!(!app.screen().matches("id:quick-fill-apply").unwrap());
 }

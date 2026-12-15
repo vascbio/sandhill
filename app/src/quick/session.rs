@@ -226,6 +226,7 @@ impl Workbench {
         let stays = matches!(
             edit,
             Edit::Group(..)
+                | Edit::SetLevels(..)
                 | Edit::AddLevel(..)
                 | Edit::AddFactor(_)
                 | Edit::CombineFactors(_)

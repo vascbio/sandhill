@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 
+use nsh_core::prelude::{Signal, signal};
 use sandhill_proto::{
     GuidedLeftOut, GuidedStepId, QuickCard, QuickColumn, QuickFactor, QuickRequest,
 };
@@ -32,6 +33,152 @@ pub enum SampleEdit {
     Combine(Vec<FactorChoice>),
     /// Samples just left out, waiting for an optional reason.
     Reason(Vec<String>),
+    /// Fill from Names… for this factor (`Guide::fill` holds its rows).
+    FillNames(String),
+}
+
+/// The rows picked in Your samples' table (Juanjose, 2026-12-14, Q1360
+/// A): a level chosen on one of several picked rows sets them all.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SampleSelection {
+    /// In the table's order.
+    pub samples: Vec<String>,
+    /// The row a Shift-click extends from: the last one clicked.
+    pub anchor: Option<String>,
+}
+
+impl SampleSelection {
+    pub fn has(&self, sample: &str) -> bool {
+        self.samples.iter().any(|s| s == sample)
+    }
+
+    /// A click on `sample`'s row in a table of `order`: that row alone;
+    /// with Shift the rows from the last one clicked to it; with ⌘ the
+    /// row added or taken out (Shift and ⌘: the rows added).
+    pub fn click(&self, order: &[String], sample: &str, shift: bool, cmd: bool) -> Self {
+        let at = |name: &str| order.iter().position(|s| s == name);
+        let Some(here) = at(sample) else {
+            return self.clone();
+        };
+        let mut picked: Vec<String> = if shift {
+            let from = self.anchor.as_deref().and_then(at).unwrap_or(here);
+            let range = &order[from.min(here)..=from.max(here)];
+            let mut picked = if cmd {
+                self.samples.clone()
+            } else {
+                Vec::new()
+            };
+            picked.extend(range.iter().cloned());
+            picked
+        } else if cmd {
+            let mut picked = self.samples.clone();
+            if self.has(sample) {
+                picked.retain(|s| s != sample);
+            } else {
+                picked.push(sample.to_string());
+            }
+            picked
+        } else {
+            vec![sample.to_string()]
+        };
+        picked.sort_by_key(|s| at(s));
+        picked.dedup();
+        let anchor = if shift {
+            self.anchor.clone().filter(|a| at(a).is_some())
+        } else {
+            None
+        }
+        .or_else(|| Some(sample.to_string()));
+        Self {
+            samples: picked,
+            anchor,
+        }
+    }
+
+    /// The samples a level chosen on `sample`'s row sets: every picked
+    /// one when it is one of several, else it alone.
+    pub fn targets(&self, sample: &str) -> Vec<String> {
+        if self.samples.len() > 1 && self.has(sample) {
+            self.samples.clone()
+        } else {
+            vec![sample.to_string()]
+        }
+    }
+}
+
+/// Fill from Names…' rows as edited (Q1360 B): nothing changes the card
+/// until Apply.
+#[derive(Clone, PartialEq)]
+pub struct FillNames {
+    pub factor: String,
+    /// The parts of the names that make groups, and the one shown.
+    pub parts: Vec<super::name_fill::Part>,
+    pub part: usize,
+    pub rows: Vec<FillRow>,
+}
+
+/// A row: names containing `text` get `level`, unless it is dropped.
+#[derive(Clone, Copy, PartialEq)]
+pub struct FillRow {
+    pub text: Signal<String>,
+    pub level: Signal<String>,
+    pub dropped: Signal<bool>,
+}
+
+impl FillNames {
+    /// The panel for `factor` over `names`, the first part shown; its
+    /// fields' signals made with `make` (under the window's owner).
+    pub fn new(factor: String, names: &[&str], make: impl Fn(&str) -> Signal<String>) -> Self {
+        let parts = super::name_fill::propose(names);
+        let mut fill = FillNames {
+            factor,
+            parts,
+            part: 0,
+            rows: Vec::new(),
+        };
+        fill.show(0, make);
+        fill
+    }
+
+    /// Shows part `part`'s rows.
+    pub fn show(&mut self, part: usize, make: impl Fn(&str) -> Signal<String>) {
+        self.part = part;
+        self.rows = self
+            .parts
+            .get(part)
+            .map(|p| {
+                p.rows
+                    .iter()
+                    .map(|row| FillRow {
+                        text: make(&row.text),
+                        level: make(&row.level),
+                        dropped: signal(false),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+
+    /// The rows as edited, one for each (tracked): a dropped row matches
+    /// nothing.
+    pub fn rows_all(&self) -> Vec<super::name_fill::Row> {
+        self.rows
+            .iter()
+            .map(|row| {
+                if row.dropped.get() {
+                    super::name_fill::Row {
+                        text: String::new(),
+                        level: String::new(),
+                    }
+                } else {
+                    super::name_fill::Row {
+                        text: row.text.get(),
+                        level: row.level.get(),
+                    }
+                }
+            })
+            .collect()
+    }
 }
 
 pub fn available_factor_name(card: &QuickCard, name: &str) -> bool {
@@ -509,12 +656,58 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::{
-        FactorChoice, FactorPart, SheetColumn, combined_factor, level_counts, sheet_factor_columns,
-        summary_text, table_code,
+        FactorChoice, FactorPart, SampleSelection, SheetColumn, combined_factor, level_counts,
+        sheet_factor_columns, summary_text, table_code,
     };
     use sandhill_proto::{Known, QuickCard, QuickColumn, QuickColumnKind, QuickFactor};
 
     use crate::quick::{Edit, apply, factors};
+
+    fn names(n: usize) -> Vec<String> {
+        (1..=n).map(|i| format!("S{i}")).collect()
+    }
+
+    /// Q1360 A: a click picks a row alone, Shift the rows from the last one
+    /// clicked, ⌘ adds or takes out one, Shift and ⌘ add the rows.
+    #[test]
+    fn clicks_pick_a_row_a_range_or_one_more() {
+        let order = names(8);
+        let one = SampleSelection::default().click(&order, "S3", false, false);
+        assert_eq!(one.samples, ["S3"]);
+        let range = one.click(&order, "S6", true, false);
+        assert_eq!(range.samples, ["S3", "S4", "S5", "S6"]);
+        // Upwards from the same row, the range replaces the last one.
+        assert_eq!(
+            range.click(&order, "S1", true, false).samples,
+            ["S1", "S2", "S3"]
+        );
+        let less = range.click(&order, "S5", false, true);
+        assert_eq!(less.samples, ["S3", "S4", "S6"]);
+        let more = less.click(&order, "S8", false, true);
+        assert_eq!(more.samples, ["S3", "S4", "S6", "S8"]);
+        // ⌘ and Shift: from S8, the rows to S7 added.
+        assert_eq!(
+            more.click(&order, "S7", true, true).samples,
+            ["S3", "S4", "S6", "S7", "S8"]
+        );
+        assert_eq!(more.click(&order, "S2", false, false).samples, ["S2"]);
+        // A name not in the table changes nothing.
+        assert_eq!(more.click(&order, "S9", false, false), more);
+    }
+
+    /// A level chosen on a picked row sets every picked row; on any other
+    /// row, that row alone.
+    #[test]
+    fn a_level_sets_the_picked_rows_or_the_row_alone() {
+        let order = names(5);
+        let picked = SampleSelection::default()
+            .click(&order, "S2", false, false)
+            .click(&order, "S4", true, false);
+        assert_eq!(picked.targets("S3"), ["S2", "S3", "S4"]);
+        assert_eq!(picked.targets("S5"), ["S5"]);
+        let alone = SampleSelection::default().click(&order, "S2", false, false);
+        assert_eq!(alone.targets("S2"), ["S2"]);
+    }
 
     #[test]
     fn offers_varying_sheet_columns_that_are_not_ids_or_existing_factors() {

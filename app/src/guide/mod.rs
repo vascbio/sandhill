@@ -89,6 +89,10 @@ pub struct Guide {
     /// How far Your samples' table is scrolled sideways, so a table drawn
     /// again starts where it was (read untracked: scrolling draws nothing).
     pub samples_x: Signal<f32>,
+    /// The rows picked in Your samples' table (Q1360 A).
+    pub sample_selection: Signal<crate::quick::samples::SampleSelection>,
+    /// Fill from Names…' rows, while its panel is open (Q1360 B).
+    pub fill: Signal<Option<crate::quick::samples::FillNames>>,
 }
 
 impl Default for Guide {
@@ -128,6 +132,8 @@ impl Guide {
             suggestions: signal(Vec::new()),
             opened: signal(Default::default()),
             samples_x: signal(0.0),
+            sample_selection: signal(Default::default()),
+            fill: signal(None),
         }
     }
 }
