@@ -1045,6 +1045,10 @@ pub struct QuickSettings {
     pub group_levels: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_name: Option<String>,
+    /// The selected heatmap factors with their levels and sample assignments,
+    /// saved with the request so scripts can draw it without the Guide.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heatmap_annotations: Vec<QuickFactor>,
     /// `(sample, level)` of the factor the PCA's dots' shapes tell apart,
     /// its levels in order and its name (Q1363); empty: one shape.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

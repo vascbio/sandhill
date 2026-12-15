@@ -437,7 +437,7 @@ differs, this wins.
   project, also when the step runs again (Juanjose, 2026-12-07, question
   864, with question 831; `docs/design/figure-options-plan.md`).
   Quality check's figures that show the samples by group (the PCA,
-  library sizes, count distribution and sample correlation, in the Bulk
+  library sizes and count distribution, in the Bulk
   RNA-seq, ATAC-seq and ChIP-seq / CUT&RUN / CUT&Tag Guides) have
   "Colour by…" in Options…: any factor of the analysis, the grouping (the
   first factor) by default; the PCA also has "Shape by…": none, or any
@@ -449,6 +449,20 @@ differs, this wins.
   the colour-blind choice included, and each shape is told apart in its
   own legend. A factor chosen that is removed or renamed falls back to
   the grouping (and to one shape), and the panel says so.
+  In Options… for a sample heatmap, Colour by… can choose several
+  factors (Juanjose, 2026-12-15, Q1369). Each chosen factor gets its
+  own bar and the same level colours as its other plots. Samples are
+  sorted by the chosen factors in order, with gaps between levels of
+  the first factor. Correlation heatmaps use that order on both axes.
+  On expression heatmaps only the sample order changes; the gene or
+  region rows keep their existing order or clustering. The default
+  keeps one grouping bar and the previous ordering. A missing factor
+  is skipped and the panel says so. Chosen factors and their sample
+  assignments are saved with the figure for the report, slides and
+  scripts. This applies to the correlation and most-variable-feature
+  heatmaps in Quality check and the heatmaps in Find changed genes or
+  regions, including the Guides that share those plots. Heatmaps whose
+  columns are clusters or motif bins have no sample bars.
   The AI in the Guide (Juanjose, 2026-12-13, Q1320–Q1322;
   `docs/design/ai-guide-plan.md`; its rules in `agents.md`): while an
   agent is signed in and the right column shows, the open step has Ask AI

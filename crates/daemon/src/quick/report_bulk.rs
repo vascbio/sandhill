@@ -1309,6 +1309,7 @@ const ARGUMENT_ORDER: &[&str] = &[
     "groups",
     "group_levels",
     "group_name",
+    "heatmap_annotations",
     "shapes",
     "shape_levels",
     "shape_name",
@@ -1667,6 +1668,11 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
                     .map_or_else(|| "NULL".into(), r_string),
                 "the factor of the groups above; NULL: the grouping",
             ),
+            FigureOption::HeatmapFactors => (
+                "heatmap_factors",
+                r_strings(&drawn.heatmap_factors),
+                "sample colour bars, in order; NULL: the grouping",
+            ),
             FigureOption::ShapeBy => (
                 "shape_by",
                 drawn
@@ -1688,7 +1694,27 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
                 "",
             ));
         }
-        if *option == FigureOption::Colours && sandhill_proto::shows_groups(plot) {
+        if *option == FigureOption::Colours && !settings.heatmap_annotations.is_empty() {
+            // Each bar uses the same palette as its single-factor plot.
+            // Only project overrides are shared across bars, by level.
+            out.push((
+                "colour_scheme".into(),
+                r_value(&serde_json::json!(colours.scheme)),
+                "",
+            ));
+            let groups: Vec<_> = colours
+                .groups
+                .iter()
+                .map(|(name, colour)| format!("{} = {}", r_name(name), r_string(colour)))
+                .collect();
+            if !groups.is_empty() {
+                out.push((
+                    "group_colours".into(),
+                    format!("c({})", groups.join(", ")),
+                    "",
+                ));
+            }
+        } else if *option == FigureOption::Colours && sandhill_proto::shows_groups(plot) {
             // Each group's colour as drawn, by its name.
             let names = sandhill_proto::group_names(settings);
             let groups: Vec<String> = names
@@ -3205,6 +3231,154 @@ cat("SAME\n")
         assert!(
             out.status.success() && stdout.contains("SAME"),
             "{stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn heatmap_factor_bars_sort_both_axes_and_replay_in_the_saved_script() {
+        let Some(rscript) = test_rscript() else {
+            eprintln!("skipping heatmap factor bars: R is needed");
+            return;
+        };
+        let samples: Vec<_> = ["S4", "S1", "S6", "S2", "S3", "S5"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let factor =
+            |name: &str, levels: &[&str], assigned: [&str; 6]| sandhill_proto::QuickFactor {
+                name: name.into(),
+                levels: levels.iter().map(|x| (*x).into()).collect(),
+                assignments: (1..=6)
+                    .zip(assigned)
+                    .map(|(i, level)| (format!("S{i}"), level.into()))
+                    .collect(),
+            };
+        let cell = factor("cell", &["A", "B", "C"], ["A", "A", "B", "B", "C", "C"]);
+        let dex = factor(
+            "dex",
+            &["control", "treated"],
+            [
+                "control", "treated", "control", "treated", "control", "treated",
+            ],
+        );
+        let settings = QuickSettings {
+            gene: Some("gene".into()),
+            samples: samples.clone(),
+            values: Some(sandhill_proto::QuickValues::Counts),
+            groups: dex.assignments.clone(),
+            group_levels: dex.levels.clone(),
+            group_name: Some("dex".into()),
+            heatmap_annotations: vec![cell, dex],
+            colours: Some(sandhill_proto::QuickColours::colour_blind()),
+            figure: Some(QuickFigure {
+                heatmap_factors: vec!["cell".into(), "dex".into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let request = QuickRequest::Plot {
+            plot: QuickPlot::Correlation,
+            table: "counts".into(),
+            settings: Box::new(settings),
+            output: None,
+        };
+        let figure = DeckFigure {
+            number: 1,
+            step: GuidedStepId::Quality,
+            file: "results/figures/quality-check-sample-correlation.png".into(),
+            label: "Sample correlation".into(),
+            comparison: None,
+            title: "Sample correlation".into(),
+            caption: String::new(),
+            script: Some("scripts/01-correlation.R".into()),
+            notes: "",
+            quality: true,
+        };
+        let step = GuidedStep::new(GuidedStepId::Quality);
+        let script = figure_script(
+            GuidedKind::BulkRnaseq,
+            &figure,
+            &step,
+            &request,
+            &HashMap::from([("counts".into(), "counts.csv".into())]),
+            &HashSet::new(),
+        )
+        .unwrap();
+        assert!(script.contains("heatmap_factors = c(\"cell\", \"dex\")"));
+        assert!(script.contains("colour_scheme = \"colour_blind\""));
+        assert!(script.contains("heatmap_annotations = list("));
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path();
+        for folder in ["scripts", ".sandhill"] {
+            std::fs::create_dir_all(at.join(folder)).unwrap();
+        }
+        std::fs::write(at.join(".sandhill/quick.R"), super::super::run::SCRIPT).unwrap();
+        std::fs::write(at.join("scripts/sandhill-figures.R"), FIGURES_R).unwrap();
+        std::fs::write(at.join("scripts/01-correlation.R"), &script).unwrap();
+        std::fs::write(
+            at.join("request.json"),
+            serde_json::to_string(&request).unwrap(),
+        )
+        .unwrap();
+        let test = r##"
+needed <- c("jsonlite", "pheatmap", "ggsci", "ggplot2")
+if (!all(vapply(needed, requireNamespace, logical(1), quietly = TRUE))) {
+  cat("MISSING\n"); quit(status = 0)
+}
+set.seed(1369)
+m <- matrix(sample(1:1000, 60), 10L, dimnames = list(NULL, paste0("S", 1:6)))
+utils::write.csv(data.frame(gene = sprintf("ENSG0000000%04d", 1:10), m), "counts.csv", row.names = FALSE)
+source("scripts/sandhill-figures.R")
+trace(pheatmap::pheatmap, tracer = quote({
+  seen <<- list(rows = rownames(mat), columns = colnames(mat), row_labels = labels_row,
+                labels = rev(names(annotation_col)),
+                gaps_col = gaps_col, gaps_row = gaps_row, colours = annotation_colors,
+                cluster_rows = cluster_rows, cluster_cols = cluster_cols)
+}), print = FALSE)
+source("scripts/01-correlation.R")
+order <- paste0("S", seq_len(6L))
+stopifnot(identical(seen$labels, c("cell", "dex")),
+          identical(seen$rows, order), identical(seen$row_labels, order), identical(seen$columns, order),
+          identical(seen$gaps_col, c(2L, 4L)), identical(seen$gaps_row, seen$gaps_col),
+          identical(seen$cluster_cols, FALSE), identical(seen$cluster_rows, FALSE),
+          identical(unname(seen$colours$dex), c("#0072B2", "#D55E00")))
+request <- jsonlite::fromJSON(readLines("request.json", warn = FALSE), simplifyVector = FALSE)
+scripted <- seen
+request$table <- sandhill_table("counts.csv")
+dir.create("guide")
+request$figure_directory <- file.path(getwd(), "guide")
+request$figure_prefix <- "kept"
+request$figure_name <- "correlation"
+request$figure_label <- "Sample correlation"
+request$figure_quiet <- TRUE
+result <- sandhill_quick(request)
+if (is.null(result$figures)) stop("Recorded request produced no figure: ", jsonlite::toJSON(result, auto_unbox = TRUE))
+stopifnot(identical(seen, scripted))
+
+stopifnot(identical(unname(tools::md5sum("results/redrawn/01-correlation.png")),
+                    unname(tools::md5sum("guide/kept-correlation.png"))))
+request$settings$heatmap_annotations <- NULL
+sandhill_run(request, "guide/default.png")
+stopifnot(identical(seen$labels, "dex"), seen$cluster_rows, seen$cluster_cols)
+cat("PASSED\n")
+"##;
+        std::fs::write(at.join("test.R"), test).unwrap();
+        let out = std::process::Command::new(rscript)
+            .args(["--vanilla", "test.R"])
+            .current_dir(at)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        if stdout.contains("MISSING") {
+            eprintln!(
+                "skipping heatmap factor bars: pheatmap and its drawing dependencies are needed"
+            );
+            return;
+        }
+        assert!(
+            out.status.success() && stdout.contains("PASSED"),
+            "{stdout}\n{}\n{script}",
             String::from_utf8_lossy(&out.stderr)
         );
     }

@@ -736,7 +736,7 @@ impl Workbench {
         });
     }
 
-    /// Step 2: library sizes, count distribution, PCA, sample correlation,
+    /// Step 2: library sizes, count distribution, PCA, the heatmaps,
     /// and their checks.
     pub fn guided_run_quality(&self) {
         let Some((mut requests, table)) = self.guided_load_counts() else {
@@ -1041,6 +1041,11 @@ impl Workbench {
         let (mut requests, labels): (Vec<QuickRequest>, Vec<String>) = plots.into_iter().unzip();
         if requests.is_empty() {
             return;
+        }
+        if id == GuidedStepId::Changed {
+            self.with_quick_untracked(|q| {
+                super::figure_options::apply_factors_all(&mut requests, factors(&q.card));
+            });
         }
         for request in &mut requests {
             if let QuickRequest::Plot { plot, settings, .. } = request {

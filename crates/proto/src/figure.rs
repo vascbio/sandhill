@@ -91,6 +91,10 @@ pub struct QuickFigure {
     /// Q1363). It only draws the figure again: the grouping stays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour_by: Option<String>,
+    /// A sample heatmap's colour bars, in the order used to sort samples.
+    /// Empty keeps the original grouping and order (Q1369).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heatmap_factors: Vec<String>,
     /// The PCA: the factor its dots' shapes tell apart; `None`, one shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape_by: Option<String>,
@@ -123,6 +127,8 @@ pub enum FigureOption {
     Bars,
     /// Quality check's figures: Colour by… a factor (Q1363).
     ColourBy,
+    /// Sample heatmaps: an ordered list of factors under Colour by… (Q1369).
+    HeatmapFactors,
     /// The PCA: Shape by… none or a factor (Q1363).
     ShapeBy,
 }
@@ -166,6 +172,7 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
         ],
         QuickPlot::ResultsHeatmap => &[
             O::Colours,
+            O::HeatmapFactors,
             O::GenesShown,
             O::GeneNames,
             O::TextSize,
@@ -182,8 +189,11 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
             O::TextSize,
             O::Title,
         ],
-        QuickPlot::LibrarySizes | QuickPlot::CountDistribution | QuickPlot::Correlation => {
+        QuickPlot::LibrarySizes | QuickPlot::CountDistribution => {
             &[O::Colours, O::ColourBy, O::TextSize]
+        }
+        QuickPlot::Correlation | QuickPlot::VariableHeatmap => {
+            &[O::Colours, O::HeatmapFactors, O::TextSize]
         }
         QuickPlot::EnrichmentDot => &[O::Colours, O::Terms, O::Wrap, O::PanelTitles, O::TextSize],
         QuickPlot::EnrichmentBar | QuickPlot::GseaRidge | QuickPlot::GseaBar => {
@@ -319,6 +329,7 @@ impl QuickFigure {
                 .colour_by
                 .clone()
                 .or_else(|| sandhill.colour_by.clone()),
+            heatmap_factors: self.heatmap_factors.clone(),
             shape_by: self.shape_by.clone().or_else(|| sandhill.shape_by.clone()),
         }
     }
@@ -359,6 +370,7 @@ pub fn shows_groups(plot: QuickPlot) -> bool {
             | QuickPlot::LibrarySizes
             | QuickPlot::CountDistribution
             | QuickPlot::Correlation
+            | QuickPlot::VariableHeatmap
             | QuickPlot::ResultsHeatmap
             | QuickPlot::SignalView
             | QuickPlot::SignalTop

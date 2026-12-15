@@ -1772,20 +1772,41 @@ sandhill_quick <- local({
   draw_heatmap <- function(x, group, render, labels_row = rownames(x), title, bound = max(1, abs(x)),
                            group_name = NULL, range = NULL, cluster_rows = nrow(x) > 1L,
                            grouped_cols = FALSE, gaps_row = NULL, height = 1200L, s = NULL,
-                           show_rownames = TRUE) {
+                           show_rownames = TRUE, square_samples = FALSE) {
     colours <- figure_change_colours(s)
     # The figure's text size, from pheatmap's 10 points at Sandhill's 13.
     scale <- if (is.null(figure_number(s, "text_size"))) 1 else figure_number(s, "text_size") / 13
-    need_packages(c("pheatmap", if (!is.null(group)) "ggsci"))
+    need_packages("pheatmap")
+    factors <- s[["heatmap_annotations"]]
+    groups <- lapply(factors, function(f) {
+      sample_groups(colnames(x), list(groups = f$assignments, group_levels = f$levels))
+    })
+    names(groups) <- vapply(factors, function(f) f$name, character(1))
+    groups <- Filter(Negate(is.null), groups)
+    chosen <- length(groups) > 0L
+    if (!chosen && !is.null(group)) groups <- setNames(list(group), plot_group_name(group_name))
+    if (length(groups)) need_packages("ggsci")
+    if (chosen) grouped_cols <- TRUE
+
     gaps_col <- NULL
-    if (grouped_cols && !is.null(group)) {
-      columns <- order(group)
-      x <- x[, columns, drop = FALSE]
-      group <- group[columns]
-      gaps_col <- utils::head(cumsum(rle(as.integer(group))$lengths), -1L)
+    if (grouped_cols && length(groups)) {
+      columns <- do.call(base::order, c(unname(groups), list(method = "radix")))
+      if (square_samples && chosen) {
+        x <- x[columns, columns, drop = FALSE]
+        labels_row <- rownames(x)
+        cluster_rows <- FALSE
+      } else {
+        x <- x[, columns, drop = FALSE]
+      }
+      groups <- lapply(groups, function(group) group[columns])
+      gaps_col <- utils::head(cumsum(rle(as.integer(groups[[1L]]))$lengths), -1L)
+      if (square_samples && chosen) gaps_row <- gaps_col
     }
-    annotation <- if (!is.null(group)) setNames(data.frame(group, row.names = colnames(x)), plot_group_name(group_name))
-    bands <- if (!is.null(group)) setNames(list(group_palette(group, s)), plot_group_name(group_name))
+    # pheatmap draws annotation columns bottom to top. Put the primary
+    # grouping at the top so the bars read in the chosen order.
+    bars <- rev(groups)
+    annotation <- if (length(bars)) data.frame(bars, check.names = FALSE, row.names = colnames(x))
+    bands <- if (length(bars)) lapply(bars, group_palette, s = s)
     stops <- if (!is.null(colours)) {
       unname(c(colours[["down"]], colours[["down_low"]], "white", colours[["up_low"]], colours[["up"]]))
     } else if (pubomixr_style_loaded()) PubOmixR::pubomixr_palette("continuous") else
@@ -1800,8 +1821,18 @@ sandhill_quick <- local({
                             border_color = NA, angle_col = 45, fontsize = 10 * scale,
                             fontsize_row = (if (nrow(x) > 30L) 6 else 9) * scale,
                             show_rownames = show_rownames, silent = TRUE)
+    # Without a row tree, the first angled sample label can extend left
+    # of the drawing. Give it room when the columns have been reordered.
+    figure <- p$gtable
+    if (chosen && !cluster_rows) {
+      first_label <- grid::textGrob(colnames(x)[1L], rot = 45, gp = grid::gpar(fontsize = 10 * scale))
+      matrix_col <- figure$layout$l[match("matrix", figure$layout$name)]
+      padding <- grid::unit.pmin(grid::grobWidth(first_label), figure$widths[matrix_col] / 4)
+      figure$widths[matrix_col] <- figure$widths[matrix_col] - padding
+      figure <- gtable::gtable_add_cols(figure, padding, pos = 0)
+    }
     # pheatmap's title is bold; plain_draw, render's, makes it plain.
-    render(p$gtable, height = height)
+    render(figure, height = height)
   }
 
   expression_plots <- function(plot, tab, s, render) {
@@ -1904,7 +1935,7 @@ sandhill_quick <- local({
       # runs from the lowest correlation (down to the next 0.05) to 1.
       low <- floor(min(r) * 20) / 20
       draw_heatmap(r, group, render, title = plot_title("Sample correlation", corrected$note), group_name = s$group_name,
-                   bound = 1, range = if (low >= 0 && low < 1) c(low, 1), s = s)
+                   bound = 1, range = if (low >= 0 && low < 1) c(low, 1), s = s, square_samples = TRUE)
       return(list(facts = list(lowest = list(a = colnames(r)[pairs[i, 2L]], b = colnames(r)[pairs[i, 1L]],
                                              r = round(r[pairs[i, , drop = FALSE]], 3L)), batch = corrected$note)))
     }
@@ -1912,8 +1943,10 @@ sandhill_quick <- local({
     selected <- utils::head(order(variance, decreasing = TRUE), if (plot == "pca") 500L else 50L)
     if (plot == "variable_heatmap") {
       draw_heatmap(z_scores(x[selected, , drop = FALSE]), group, render,
-                   labels_row = gene_labels(tab, s, selected), title = plot_title("Most variable genes", corrected$note),
-                   group_name = s$group_name)
+                   labels_row = gene_labels(tab, s, selected),
+                   title = plot_title(if (isTRUE(s$regions)) paste("Most variable", region_words(s$chip)$regions)
+                                      else "Most variable genes", corrected$note),
+                   group_name = s$group_name, s = s)
       return(list(facts = list(genes = length(selected), samples = ncol(x), batch = corrected$note)))
     }
 

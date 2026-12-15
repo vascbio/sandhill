@@ -136,22 +136,60 @@ impl Panel {
         settings.figure = Some(self.figure.clone());
         settings.cutoffs = self.cutoffs;
         use_current_label_rule(self.plot, &mut settings);
-        // Only Quality check's figures: the others' groups stay theirs.
-        if self.has(FigureOption::ColourBy) {
-            apply_factors(&mut settings, &self.factors);
-        }
+        apply_plot_factors(self.plot, &mut settings, &self.factors);
         settings
     }
 
-    /// The chosen factors the analysis no longer has: the figure falls
-    /// back to the grouping, and to one shape (Q1363).
+    /// The factors with at least one sample in the figure.
+    pub fn available_factors(&self) -> impl Iterator<Item = &QuickFactor> {
+        self.factors
+            .iter()
+            .filter(|f| has_samples(&self.settings, f))
+    }
+
     pub fn gone(&self) -> Vec<String> {
-        [&self.figure.colour_by, &self.figure.shape_by]
-            .into_iter()
-            .flatten()
-            .filter(|name| !self.factors.iter().any(|f| &f.name == *name))
+        self.figure
+            .colour_by
+            .iter()
+            .chain(&self.figure.shape_by)
+            .chain(&self.figure.heatmap_factors)
+            .filter(|name| !self.available_factors().any(|f| &f.name == *name))
             .cloned()
             .collect()
+    }
+
+    pub fn toggle_heatmap_factor(&mut self, name: &str) {
+        if let Some(index) = self.figure.heatmap_factors.iter().position(|f| f == name) {
+            self.figure.heatmap_factors.remove(index);
+        } else if self.available_factors().any(|f| f.name == name) {
+            self.figure.heatmap_factors.push(name.to_owned());
+        }
+    }
+
+    /// Each bar's levels use the same palette order as a single-factor plot.
+    pub fn colour_groups(&self) -> Vec<Vec<String>> {
+        let settings = self.drawn_settings();
+        if settings.heatmap_annotations.is_empty() {
+            vec![sandhill_proto::group_names(&settings)]
+        } else {
+            settings
+                .heatmap_annotations
+                .into_iter()
+                .map(|f| f.levels)
+                .collect()
+        }
+    }
+
+    pub fn group_swatches(&self) -> Vec<(String, String)> {
+        let mut swatches = Vec::new();
+        for groups in self.colour_groups() {
+            for (at, name) in groups.iter().enumerate() {
+                if !swatches.iter().any(|(shown, _)| shown == name) {
+                    swatches.push((name.clone(), self.colours.group(name, at, groups.len())));
+                }
+            }
+        }
+        swatches
     }
 
     /// The request drawn with the options and colours as chosen.
@@ -245,14 +283,67 @@ fn levels_of(
     (pairs, factor.levels.clone(), factor.name.clone())
 }
 
-/// After a step's plot requests are made fresh, or kept: each figure that
-/// offers Colour by… takes the factors its options chose.
+fn has_samples(settings: &QuickSettings, factor: &QuickFactor) -> bool {
+    factor
+        .assignments
+        .iter()
+        .any(|(sample, _)| settings.samples.contains(sample))
+}
+
+fn use_heatmap_options(figure: &mut QuickFigure) {
+    // A previously saved correlation plot had a single Colour by choice.
+    if let Some(name) = figure.colour_by.take()
+        && figure.heatmap_factors.is_empty()
+    {
+        figure.heatmap_factors.push(name);
+    }
+}
+
+fn apply_plot_factors(plot: QuickPlot, settings: &mut QuickSettings, factors: &[QuickFactor]) {
+    let Some(options) = figure_options(plot) else {
+        return;
+    };
+    if options.contains(&FigureOption::ColourBy) {
+        apply_factors(settings, factors);
+    } else if options.contains(&FigureOption::HeatmapFactors) {
+        if let Some(figure) = settings.figure.as_mut() {
+            use_heatmap_options(figure);
+        }
+        if matches!(plot, QuickPlot::Correlation | QuickPlot::VariableHeatmap) {
+            // Restore Quality check's default grouping, even for a saved
+            // correlation whose old Colour by choice replaced it.
+            let grouping = factors.iter().find(|f| has_samples(settings, f));
+            crate::quick::apply_colour(settings, grouping);
+        }
+        let names = settings
+            .figure
+            .as_ref()
+            .into_iter()
+            .flat_map(|f| &f.heatmap_factors);
+        settings.heatmap_annotations = names
+            .filter_map(|name| {
+                factors
+                    .iter()
+                    .find(|f| f.name == *name && has_samples(settings, f))
+            })
+            .map(|f| {
+                let (assignments, mut levels, name) = levels_of(settings, f);
+                levels.retain(|level| assignments.iter().any(|(_, value)| value == level));
+                QuickFactor {
+                    name,
+                    levels,
+                    assignments,
+                }
+            })
+            .collect();
+    }
+}
+
+/// Resolve the options against the samples of a newly made plot request.
 pub fn apply_factors_all(requests: &mut [QuickRequest], factors: &[QuickFactor]) {
     for request in requests {
-        if let QuickRequest::Plot { plot, settings, .. } = request
-            && figure_options(*plot).is_some_and(|o| o.contains(&FigureOption::ColourBy))
-        {
-            apply_factors(settings, factors);
+        if let QuickRequest::Plot { plot, settings, .. } = request {
+            apply_plot_factors(*plot, settings, factors);
         }
     }
 }
@@ -361,9 +452,7 @@ fn apply_settings(analysis: &mut GuidedAnalysis, panel: &Panel) {
                 settings.figure = Some(panel.figure.clone());
                 settings.colours = Some(panel.colours.clone());
                 settings.label_beyond_threshold = panel.label_rule();
-                if panel.has(FigureOption::ColourBy) {
-                    apply_factors(settings, &panel.factors);
-                }
+                apply_plot_factors(panel.plot, settings, &panel.factors);
             }
         }
     }
@@ -555,7 +644,12 @@ impl Workbench {
         else {
             return;
         };
-        let drawn = QuickFigure::drawn(*plot, settings);
+        let mut drawn = QuickFigure::drawn(*plot, settings);
+        if figure_options(*plot)
+            .is_some_and(|options| options.contains(&FigureOption::HeatmapFactors))
+        {
+            use_heatmap_options(&mut drawn);
+        }
         let mut plain = (**settings).clone();
         plain.figure = None;
         plain.colours = None;
@@ -921,7 +1015,11 @@ impl Workbench {
                     })
                     .ok_or(format!("no colour {code:?}"))?;
                 self.figure_options_change(move |p| {
-                    let groups = sandhill_proto::group_names(&p.drawn_settings());
+                    let groups: Vec<_> = p
+                        .group_swatches()
+                        .into_iter()
+                        .map(|(name, _)| name)
+                        .collect();
                     view::set_colour(&mut p.colours, swatch, &code, &groups);
                 });
             }
@@ -973,6 +1071,10 @@ impl Workbench {
             }
             // Colour by… a factor, or `grouping`; Shape by… a factor, or
             // `none` (Q1363).
+            "heatmap-factor" => {
+                let name = value.to_owned();
+                self.figure_options_change(move |p| p.toggle_heatmap_factor(&name));
+            }
             "colour-by" => {
                 let name = (value != "grouping").then(|| value.to_string());
                 self.figure_options_change(move |p| p.figure.colour_by = name.clone());

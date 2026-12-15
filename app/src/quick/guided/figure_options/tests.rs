@@ -737,8 +737,8 @@ fn nothing_chosen_draws_the_steps_own_grouping() {
     assert_eq!(drawn, made);
 }
 
-/// The heatmap of changed genes has no Colour by…: its panel keeps the
-/// groups its step gave it, whatever the factors.
+/// The heatmap of changed genes keeps the step's grouping as its default,
+/// even when the first factor of the analysis is different.
 #[test]
 fn a_figure_without_colour_by_keeps_its_groups() {
     let analysis = analysis();
@@ -784,4 +784,89 @@ fn a_cutoff_draft_previews_locally_and_keeps_the_whole_steps_cutoffs_together() 
         }
         assert!(!still_current(&draft, &p));
     }
+}
+
+#[test]
+fn heatmap_factors_keep_selection_order_and_leave_the_comparison_groups_intact() {
+    let mut original = analysis();
+    let mut p = panel(&original, QuickPlot::ResultsHeatmap, "t_r1881");
+    p.label = "Heatmap".into();
+    p.settings = settings_of(&p.request()).clone();
+    p.settings.samples = ["S4", "S2", "S3", "S1"].map(String::from).to_vec();
+    p.settings.group_name = Some("comparison".into());
+    p.settings.groups = vec![("S1".into(), "low".into()), ("S4".into(), "high".into())];
+    p.factors = quality_factors();
+    assert!(p.has(FigureOption::HeatmapFactors));
+    p.toggle_heatmap_factor("batch");
+    p.toggle_heatmap_factor("treatment");
+    let drawn = p.drawn_settings();
+    assert_eq!(drawn.group_name.as_deref(), Some("comparison"));
+    assert_eq!(drawn.groups, p.settings.groups);
+    let annotations = &drawn.heatmap_annotations;
+    assert_eq!(
+        annotations
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect::<Vec<_>>(),
+        ["batch", "treatment"]
+    );
+    assert!(annotations.iter().all(|f| f.assignments.len() == 4));
+
+    let changed = step_mut(&mut original, p.step).unwrap();
+    let req = changed
+        .requests
+        .iter_mut()
+        .find(|r| same_request(r, &p.request()))
+        .unwrap();
+    if let QuickRequest::Plot { settings, .. } = req {
+        **settings = p.settings.clone();
+    }
+    apply_keep(&mut original, &p, &p.file.clone());
+    let old = &step(&original, p.step).unwrap().requests;
+    let kept = old.iter().find(|r| same_request(r, &p.request())).unwrap();
+    assert_eq!(
+        settings_of(kept).heatmap_annotations,
+        drawn.heatmap_annotations
+    );
+
+    let mut rerun = vec![QuickRequest::Plot {
+        plot: p.plot,
+        table: p.table.clone(),
+        settings: Box::new(p.settings.clone()),
+        output: None,
+    }];
+    carry_options(old, &mut rerun, None);
+    let factors = [p.factors[0].clone()];
+    apply_factors_all(&mut rerun, &factors);
+    assert_eq!(
+        settings_of(&rerun[0])
+            .heatmap_annotations
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect::<Vec<_>>(),
+        ["treatment"]
+    );
+    assert_eq!(
+        settings_of(&rerun[0]).group_name.as_deref(),
+        Some("comparison")
+    );
+    p.toggle_heatmap_factor("batch");
+    p.toggle_heatmap_factor("treatment");
+    assert!(p.drawn_settings().heatmap_annotations.is_empty());
+}
+
+#[test]
+fn a_saved_correlation_colour_choice_becomes_one_heatmap_factor() {
+    let mut request = pca_request(Some(QuickFigure {
+        colour_by: Some("batch".into()),
+        ..Default::default()
+    }));
+    if let QuickRequest::Plot { plot, .. } = &mut request {
+        *plot = QuickPlot::Correlation;
+    }
+    apply_factors_all(std::slice::from_mut(&mut request), &quality_factors());
+    let drawn = settings_of(&request);
+    assert_eq!(drawn.group_name.as_deref(), Some("treatment"));
+    assert_eq!(drawn.heatmap_annotations[0].name, "batch");
+    assert_eq!(drawn.figure.as_ref().unwrap().heatmap_factors, ["batch"]);
 }

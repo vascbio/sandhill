@@ -1328,6 +1328,7 @@ pub(crate) fn figure_target(
                 Plot::CountDistribution => ("count-distribution", "Count distribution"),
                 Plot::Pca => ("pca", "PCA"),
                 Plot::Correlation => ("sample-correlation", "Sample correlation"),
+                Plot::VariableHeatmap => ("variable-heatmap", "Heatmap of variable features"),
                 _ => return Ok(None),
             };
             ("quality-check", Some(info))

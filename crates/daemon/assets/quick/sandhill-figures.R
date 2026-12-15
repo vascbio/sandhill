@@ -30,7 +30,7 @@ sandhill_table <- function(file) {
 sandhill_looks <- c("labelled", "label_genes", "text_size", "dots", "fold_change_limit",
                     "significance_limit", "group_titles", "title", "genes_shown", "gene_names",
                     "sample_names", "terms", "wrap", "panel_titles", "every_sample", "scale_limit",
-                    "bars", "colour_by", "shape_by")
+                    "bars", "colour_by", "shape_by", "heatmap_factors")
 
 # The figure's settings from the named arguments: names as Sandhill records
 # them, the groups as sample and group pairs, the expression table read in,
@@ -43,6 +43,10 @@ sandhill_settings <- function(args) {
     args$figure <- lapply(figure, function(value) if (length(value) > 1L) as.list(value) else value)
   }
   if (!is.null(args$colours)) args$colours <- as.list(args$colours)
+  if (!is.null(args$colour_scheme)) {
+    args$colours$scheme <- args$colour_scheme
+    args$colour_scheme <- NULL
+  }
   if (!is.null(args$group_colours)) {
     args$colours$groups <- as.list(args$group_colours)
     args$group_colours <- NULL

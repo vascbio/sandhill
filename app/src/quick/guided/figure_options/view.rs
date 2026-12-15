@@ -9,8 +9,8 @@ use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
 use sandhill_proto::{
     FigureOption, LABELLED_CHOICES, NAMED_COLOURS, QuickColourScheme, QuickColours, QuickDots,
-    QuickPlot, QuickRequest, TEXT_SIZES, colour_name, dots_choices, group_names, has_average,
-    look_alike, parse_colour, shows_groups,
+    QuickPlot, QuickRequest, TEXT_SIZES, colour_name, dots_choices, has_average, look_alike,
+    parse_colour, shows_groups,
 };
 
 use super::super::view::{Shown, bold, row, t, thumbnail_box};
@@ -134,7 +134,10 @@ fn options(s: &Shown, panel: &Panel) -> View {
         ));
         col = col.child(cutoffs);
     }
-    if panel.has(FigureOption::ColourBy) || panel.has(FigureOption::ShapeBy) {
+    if panel.has(FigureOption::ColourBy)
+        || panel.has(FigureOption::HeatmapFactors)
+        || panel.has(FigureOption::ShapeBy)
+    {
         col = col.child(by_factor(s, panel));
     }
     if panel.has(FigureOption::Colours) {
@@ -225,6 +228,52 @@ fn by_factor(s: &Shown, panel: &Panel) -> View {
             dropdown(&shown, None, CONTROL, "figure-options-colour-by", items),
         ));
     }
+    if panel.has(FigureOption::HeatmapFactors) {
+        let selected = &panel.figure.heatmap_factors;
+        let shown: Vec<_> = selected
+            .iter()
+            .filter(|name| panel.available_factors().any(|f| f.name == **name))
+            .map(String::as_str)
+            .collect();
+        let mut items = vec![
+            Some((
+                "The grouping".to_owned(),
+                selected.is_empty(),
+                act(wb, |panel| panel.figure.heatmap_factors.clear()),
+            )),
+            None,
+        ];
+        items.extend(panel.available_factors().map(|f| {
+            let name = f.name.clone();
+            let position = shown.iter().position(|n| *n == name);
+            Some((
+                position.map_or_else(|| name.clone(), |at| format!("{}. {name}", at + 1)),
+                position.is_some(),
+                act(wb, move |p| p.toggle_heatmap_factor(&name)),
+            ))
+        }));
+        let label = match shown.as_slice() {
+            [] => "The grouping".to_owned(),
+            [name] => (*name).to_owned(),
+            _ => format!("{} factors", shown.len()),
+        };
+        g = g.child(option_row(
+            "Colour by",
+            dropdown(
+                &label,
+                None,
+                CONTROL,
+                "figure-options-heatmap-factors",
+                items,
+            ),
+        ));
+        if shown.len() > 1 {
+            g = g.child(
+                line(format!("Sample order: {}", shown.join(" → ")), p.muted)
+                    .test_id("figure-options-heatmap-order"),
+            );
+        }
+    }
     if panel.has(FigureOption::ShapeBy) {
         let shown = present(&panel.figure.shape_by);
         let mut items = vec![
@@ -255,7 +304,9 @@ fn by_factor(s: &Shown, panel: &Panel) -> View {
         ));
     }
     for gone in panel.gone() {
-        let said = if panel.figure.colour_by.as_ref() == Some(&gone) {
+        let said = if panel.figure.heatmap_factors.contains(&gone) {
+            format!("{gone} has no samples in this heatmap.")
+        } else if panel.figure.colour_by.as_ref() == Some(&gone) {
             format!(
                 "{gone} is no longer a factor, so the samples are coloured by {}, the grouping.",
                 grouping.clone().unwrap_or_default()
@@ -415,6 +466,7 @@ pub fn uses_change_colours(plot: QuickPlot) -> bool {
             | QuickPlot::Ma
             | QuickPlot::ResultsHeatmap
             | QuickPlot::Correlation
+            | QuickPlot::VariableHeatmap
             | QuickPlot::SignalView
             | QuickPlot::SignalTop
     ) || !shows_groups(plot)
@@ -574,15 +626,9 @@ fn colours(s: &Shown, panel: &Panel) -> View {
             swatches.push((swatch, colour.clone(), id.to_string(), name));
         }
     }
-    let groups = group_names(&panel.drawn_settings());
     if shows_groups(panel.plot) {
-        for (at, group) in groups.iter().enumerate() {
-            swatches.push((
-                Swatch::Group(at),
-                panel.colours.group(group, at, groups.len()),
-                format!("group-{at}"),
-                group.clone(),
-            ));
+        for (at, (name, colour)) in panel.group_swatches().into_iter().enumerate() {
+            swatches.push((Swatch::Group(at), colour, format!("group-{at}"), name));
         }
     }
     for (swatch, colour, id, name) in swatches {
@@ -591,7 +637,11 @@ fn colours(s: &Shown, panel: &Panel) -> View {
             g = g.child(other_colour(wb, swatch));
         }
     }
-    if let Some(warning) = look_alike_line(panel.plot, &panel.colours, &groups) {
+    if let Some(warning) = panel
+        .colour_groups()
+        .iter()
+        .find_map(|groups| look_alike_line(panel.plot, &panel.colours, groups))
+    {
         let mut warn = view()
             .gap(px(look::GAP_4))
             .test_id("figure-options-colour-warning")
@@ -617,7 +667,11 @@ fn colours(s: &Shown, panel: &Panel) -> View {
 fn swatch_menu(wb: &Workbench, swatch: Swatch, colour: &str, id: &str) -> View {
     let set = |code: &'static str| {
         act(wb, move |panel| {
-            let names = group_names(&panel.drawn_settings());
+            let names: Vec<_> = panel
+                .group_swatches()
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect();
             set_colour(&mut panel.colours, swatch, code, &names);
             panel.other_colour = None;
         })
@@ -726,7 +780,11 @@ fn other_colour(wb: &Workbench, swatch: Swatch) -> View {
                     if let Some(colour) = read {
                         let code = colour.hex();
                         use_wb.figure_options_change(move |panel| {
-                            let names = group_names(&panel.drawn_settings());
+                            let names: Vec<_> = panel
+                                .group_swatches()
+                                .into_iter()
+                                .map(|(name, _)| name)
+                                .collect();
                             set_colour(&mut panel.colours, swatch, &code, &names);
                             panel.other_colour = None;
                         });

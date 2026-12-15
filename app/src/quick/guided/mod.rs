@@ -733,7 +733,7 @@ fn set_samples_kept(
     excluded
 }
 
-fn quality_requests(quick: &Quick, table: &QuickCardTable) -> [QuickRequest; 5] {
+fn quality_requests(quick: &Quick, table: &QuickCardTable) -> [QuickRequest; 6] {
     let mut settings = settings(&quick.card, table, "");
     if let Some(analysis) = quick.analysis.as_ref().filter(|a| atac_steps::is_atac(a)) {
         atac_steps::quality_settings(&mut settings, analysis);
@@ -753,6 +753,7 @@ fn quality_requests(quick: &Quick, table: &QuickCardTable) -> [QuickRequest; 5] 
         plot(QuickPlot::CountDistribution),
         plot(QuickPlot::Pca),
         plot(QuickPlot::Correlation),
+        plot(QuickPlot::VariableHeatmap),
         QuickRequest::Quality {
             table: table.name.clone(),
             settings: Box::new(settings),
