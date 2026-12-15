@@ -46,11 +46,29 @@ nsh-platform-macos = { version = "=0.9.0", default-features = false }
 `src/main.rs`
 
 ```rust
-use nsh_core::{element::Root, prelude::*};
+use nsh_core::{
+    element::{Root, desktop},
+    prelude::*,
+};
 use nsh_platform_macos::{AppOptions, AppSource, run_app};
 
 #[component]
 fn App() -> impl IntoElement {
+    let window = desktop::window()
+        .id("tooltip-pointer")
+        .title("Tooltip pointer reproduction")
+        .default_size(size(px(360.0), px(240.0)))
+        .content(example);
+    match desktop::displays()
+        .into_iter()
+        .find(|display| display.primary)
+    {
+        Some(primary) => window.display(primary.id),
+        None => window,
+    }
+}
+
+fn example() -> impl IntoElement {
     let tip = view()
         .bg(white())
         .rounded(px(6.0))
@@ -86,12 +104,30 @@ fn main() -> std::process::ExitCode {
         AppSource::Rust(Root::of::<App>()),
         AppOptions {
             title: "Tooltip pointer reproduction".into(),
-            size: (360, 240),
             ..Default::default()
         },
     )
 }
 ```
+
+## Observed
+
+I ran the standalone example above with `cargo run --offline`. Both
+runs used local nsh 0.9.0 sources. The first used the original macOS
+popup code, and the second used the pointer handling change below.
+
+On a locked macOS session, I sent events only to the example process.
+The probe held the same point 1.5 points inside the top edge of the
+button for five seconds in each run. It replayed a mouse exit only
+when a mouse-enabled child panel covered that point, then replayed
+entry at the same coordinates when the panel closed.
+
+| macOS popup code | Mouse enters | Mouse leaves | Tooltip appearances | Tooltip dismissals |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 18 | 18 | 18 | 18 |
+| Patched | 1 | 0 | 1 | 0 |
+
+The patched tooltip was still visible at the end of the hold.
 
 ## Where it comes from
 
