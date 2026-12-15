@@ -52,6 +52,7 @@
 //!   Server card);
 //! - `leave SAMPLE REASON`: Leave Out a Sample… with its reason typed;
 //! - `figure N`: the open step's figure thumbnail N (from 1), pressed;
+//! - `scroll Y`: the open step's page scrolled to Y points from its top;
 //! - the FASTQ steps (`quick::guided::reads`): `reads-organism
 //!   human|mouse`, `reads-tick N on|off` (from 1; `all` for the header's),
 //!   `reads-rename N NAME`, `reads-confirm` (every guess), Count the
@@ -95,16 +96,17 @@
 //!   `pipeline-state` (the run's stage, samples done, the work folder and the
 //!   alignments);
 //! - figure options (`quick::guided::figure_options`): `options N`, the
-//!   open step's figure N's Options…; `option KEY VALUE`, one option
-//!   changed as its control does (`scheme sandhill|colour-blind|own`,
+//!   open step's figure N's Options… dialog; `option KEY VALUE`, one option
+//!   changed as its control does, drawn by nothing until Preview or Keep
+//!   (`scheme sandhill|colour-blind|own`,
 //!   `colour higher|lower|unchanged|group-N CODE`, `labelled N`, `text N`,
 //!   `dots by_average|small|medium|large`, `genes TEXT`, `fold N`,
 //!   `significance N`, `up TEXT`, `down TEXT`, `title TEXT`, `terms N`,
 //!   `wrap N`, `genes-shown N`, `gene-names shown|hidden`, `sample-names
 //!   shown|hidden`, `colour-by FACTOR|grouping`, `shape-by FACTOR|none`,
 //!   `same on|off`, `other higher|lower|unchanged|group-N`);
-//!   `options-keep`, `options-cancel`, `options-reset`; `options-state`
-//!   logs the panel;
+//!   `options-preview`, `options-keep`, `options-cancel`, `options-reset`
+//!   (the dialog's buttons); `options-state` logs the dialog;
 //! - the AI and the Guide (`quick::guided::ai`): `ask step`, `ask figure N`
 //!   and `ask check N` (from 1, the open step's warnings): Ask AI on the
 //!   step's title line, under a figure or at the end of a warning;
@@ -149,12 +151,15 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             let (key, value) = arg.split_once(' ').unwrap_or((arg, ""));
             wb.figure_options_check(key, value.trim())?;
         }
+        "options-preview" => wb.figure_options_preview(),
         "options-keep" => wb.figure_options_keep(),
         "options-cancel" => wb.figure_options_cancel(),
         "options-reset" => wb.figure_options_reset(),
         "options-state" => {
-            let state = Some(wb.guide.options.get_untracked())
-                .map(|open| {
+            let state = wb
+                .guide
+                .options
+                .with_untracked(|open| {
                     open.as_ref().map(|p| {
                         format!(
                             "options: {} drawn {:?} of {} note {:?} not found {:?} busy {}",
@@ -167,7 +172,6 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                         )
                     })
                 })
-                .flatten()
                 .unwrap_or_else(|| "options: closed".into());
             return Ok(Some(state));
         }
