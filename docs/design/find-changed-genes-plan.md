@@ -1,8 +1,9 @@
 # Explore a Table: Find Changed Genes, designs, batch effects, compressed files
 
 Part 3, added on 2026-12-15, is the Guide's Find changed genes page
-redesigned after Juanjose's "这个find changed genes页面有点乱"; it waits for
-his answers. Parts 1 and 2 are the approved plan of 2026-11-19, unchanged.
+redesigned after Juanjose's "这个find changed genes页面有点乱", answered the
+same day (option C, every recommendation). Parts 1 and 2 are the approved
+plan of 2026-11-19, unchanged.
 
 Juanjose, 2026-11-19. Status: approved by Juanjose (2026-11-19) with these
 choices: batch in the model, SVA, RUVSeq, ComBat-seq and ComBat-ref (not
@@ -161,7 +162,8 @@ finding changed genes", asking which R library).
 
 ## 3. The Guide's Find changed genes page, redesigned (2026-12-15)
 
-Status: **asked, waiting for Juanjose's answers** (F1–F7 below). Written on
+Status: **answered** on 2026-12-15 (F1–F7, every recommendation: option
+C; "Answers" below), to be built. Written on
 2026-12-15 after his "这个find changed genes页面有点乱，能否重新设计一下"
 (this Find changed genes page is a bit messy; can it be redesigned?), with a
 picture of step 7 of a Bulk RNA-seq Guide while it ran. Design only: no
@@ -460,7 +462,19 @@ recorded.
   RNA-seq, ATAC-seq, ChIP-seq / CUT&RUN / CUT&Tag) and Explore a Table,
   which shares the form (**recommended**). B. The Guides only.
 
-### 3.10 Decisions this would add
+### 3.10 Answers (Juanjose, 2026-12-15)
+
+- **F1:** C. The choices at the left, their help in the 30% column at the
+  right.
+- **F2:** A. Run closes the choices to one line of what is running.
+- **F3:** A. Only the chosen design's formula and when-to-use line.
+- **F4:** A. The designs named from his factors and their levels.
+- **F5:** A. Batch handling as a menu.
+- **F6:** A. Each different reason once, above the designs it greys.
+- **F7:** A. The Guides that use this step (Bulk RNA-seq, ATAC-seq,
+  ChIP-seq / CUT&RUN / CUT&Tag) and Explore a Table.
+
+### 3.11 Decisions this would add
 
 A bullet in `docs/decisions/window.md`, beside Find Changed Genes: the
 choices before a run, closed to one line while it runs; each thing said
