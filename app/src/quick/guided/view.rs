@@ -2378,6 +2378,8 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         && let Some(text) = &step.sentence
     {
         body = body.child(prose(text.clone()));
+    } else if let Some(note) = step.facts["shrink_note"].as_str() {
+        body = body.child(prose(note.to_owned()));
     }
     for (table, comparison) in results {
         let table_name = table.name.clone();

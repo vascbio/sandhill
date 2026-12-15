@@ -964,9 +964,14 @@ impl Workbench {
         step_sentence: bool,
         finish_step: bool,
     ) {
-        let (requests, labels): (Vec<QuickRequest>, Vec<String>) = plots.into_iter().unzip();
+        let (mut requests, labels): (Vec<QuickRequest>, Vec<String>) = plots.into_iter().unzip();
         if requests.is_empty() {
             return;
+        }
+        for request in &mut requests {
+            if let QuickRequest::Plot { plot, settings, .. } = request {
+                super::figure_options::use_current_label_rule(*plot, settings);
+            }
         }
         // Figures drawn again after Change… (`finish_step` off) start no
         // step run of their own: the step's "last time" stays its Run's.

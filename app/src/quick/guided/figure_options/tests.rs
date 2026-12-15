@@ -142,6 +142,20 @@ fn recorded(analysis: &GuidedAnalysis, plot: QuickPlot, table: &str) -> QuickSet
 }
 
 #[test]
+fn ma_gene_labels_start_at_ten_and_keep_the_names() {
+    let mut analysis = analysis();
+    let mut p = panel(&analysis, QuickPlot::Ma, "t_r1881");
+    assert!(p.has(FigureOption::Labelled) && p.has(FigureOption::LabelGenes));
+    assert_eq!(p.figure.labelled, Some(10));
+    p.figure.labelled = Some(5);
+    p.figure.label_genes = vec!["COL1A1".into()];
+    apply_keep(&mut analysis, &p, &p.file);
+    let kept = recorded(&analysis, QuickPlot::Ma, "t_r1881");
+    assert_eq!(kept.label_beyond_threshold, Some(true));
+    assert_eq!(kept.figure.unwrap(), p.figure);
+}
+
+#[test]
 fn keep_replaces_one_figure_and_leaves_the_rest() {
     let mut analysis = analysis();
     let before = analysis.clone();
@@ -163,6 +177,7 @@ fn keep_replaces_one_figure_and_leaves_the_rest() {
     // The one request records its options and colours…
     let kept = recorded(&analysis, QuickPlot::Volcano, "t_r1881");
     assert_eq!(kept.figure.as_ref().unwrap().labelled, Some(5));
+    assert_eq!(kept.label_beyond_threshold, Some(true));
     assert_eq!(kept.colours, Some(QuickColours::sandhill()));
     assert_eq!(
         figure_has_options(&analysis, GuidedStepId::Changed, &file),

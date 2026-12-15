@@ -31,6 +31,12 @@ const WAIT: Duration = Duration::from_millis(400);
 /// Figures drawn again after Options…, counted by those drawn (Q927).
 pub const REDRAW_PHASE: &str = "Drawing the figures again";
 
+pub(super) fn use_current_label_rule(plot: QuickPlot, settings: &mut QuickSettings) {
+    if matches!(plot, QuickPlot::Volcano | QuickPlot::Ma) && !settings.regions {
+        settings.label_beyond_threshold = Some(true);
+    }
+}
+
 /// Which colour a swatch sets: a change colour, or the `n`-th group's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Swatch {
@@ -99,6 +105,12 @@ impl Panel {
     }
 
     pub fn has(&self, option: FigureOption) -> bool {
+        if self.plot == QuickPlot::Ma
+            && self.settings.regions
+            && matches!(option, FigureOption::Labelled | FigureOption::LabelGenes)
+        {
+            return false;
+        }
         figure_options(self.plot).is_some_and(|options| options.contains(&option))
     }
 
@@ -107,6 +119,7 @@ impl Panel {
     pub fn drawn_settings(&self) -> QuickSettings {
         let mut settings = self.settings.clone();
         settings.figure = Some(self.figure.clone());
+        use_current_label_rule(self.plot, &mut settings);
         // Only Quality check's figures: the others' groups stay theirs.
         if self.has(FigureOption::ColourBy) {
             apply_factors(&mut settings, &self.factors);
@@ -313,6 +326,7 @@ pub fn apply_keep(analysis: &mut GuidedAnalysis, panel: &Panel, kept: &str) {
             {
                 settings.figure = Some(panel.figure.clone());
                 settings.colours = Some(panel.colours.clone());
+                use_current_label_rule(panel.plot, settings);
                 if panel.has(FigureOption::ColourBy) {
                     apply_factors(settings, &panel.factors);
                 }
@@ -388,6 +402,7 @@ pub fn redraws(analysis: &GuidedAnalysis, panel: &Panel) -> Vec<(GuidedStepId, Q
                 changed = true;
             }
             if changed {
+                use_current_label_rule(*plot, &mut settings);
                 out.push((
                     step.id,
                     QuickRequest::Plot {

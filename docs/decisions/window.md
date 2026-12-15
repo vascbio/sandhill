@@ -1532,7 +1532,15 @@ differs, this wins.
   without it") draws the volcano plot (`vizVolcano()`) and the plots of
   Find Enriched Pathways (`vizEnrichment()`), and runs the enrichment
   (`runEnrichment()`); Getting Ready installs it from GitHub, pinned to one
-  commit: 0.3.4's since 2026-12-07, which keeps a colour bar's tick
+  commit: 0.3.6's since 2026-12-15. Volcano plots automatically label
+  the most significant genes on each side that pass the adjusted p-value
+  cutoff and are beyond the fold-change cutoff. In a gene volcano's
+  Options…, Also label can still name a gene anywhere on the figure.
+  The Bulk RNA-seq Guide's MA plot labels genes by the same rule
+  (Juanjose, 2026-12-15). Options… starts at 10 per side and Also label
+  can add genes by name. Both the volcano and MA scripts record the
+  options used to draw the saved figures.
+  Version 0.3.4 keeps a colour bar's tick
   labels from touching and colours GSEA bars and ridges by direction
   (question 930), after 0.3.3's, which writes no text of any
   figure in bold, 0.3.2's, which wrote the volcanoes' up and down counts
@@ -1608,6 +1616,11 @@ differs, this wins.
   `removeBatchEffect()` is for PCA and heatmap values only. Each comparison
   adds a results table with its direction and gene symbols carried over.
   Omnibus tests report a fold change for a separately chosen comparison.
+  New comparisons in the Guides and Explore a Table have Shrink fold
+  changes with apeglm ticked for DESeq2 (Juanjose, 2026-12-15). Reopening
+  a Guide keeps the setting and results of its last run. If apeglm cannot
+  shrink a displayed comparison, the step keeps the unshrunk fold changes
+  and says so. The test's p-values are retained, including for LRT.
   The exact run is in `steps.R`; methods include the design, test, batch
   handling and package versions. The packages install on demand from
   Getting Ready into the library the user picks.

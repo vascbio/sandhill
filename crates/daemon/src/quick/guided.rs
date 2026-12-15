@@ -17,7 +17,8 @@ use sandhill_proto::{
     DesignStart, GUIDED_RECORD, GeneIds, GeoMatchMethod, GuidedAnalysis, GuidedAuthorCounts,
     GuidedDesign, GuidedDownload, GuidedFigure, GuidedInput, GuidedInputRole, GuidedInputsStatus,
     GuidedKind, GuidedLanguage, GuidedMissingInput, GuidedOutcome, GuidedReads,
-    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, QuickCard, QuickRequest, hex,
+    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, QuickCard, QuickPlot,
+    QuickRequest, hex,
 };
 use sha2::{Digest, Sha256};
 
@@ -2160,8 +2161,60 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
                 })
                 .filter_map(|step| step_method(analysis.kind, step)),
         );
+        if let Some(labels) = gene_label_methods(done) {
+            methods.push(labels);
+        }
     }
     methods
+}
+
+fn gene_label_methods(done: &[&GuidedStep]) -> Option<String> {
+    let mut earlier = false;
+    let mut volcano = false;
+    let mut ma = false;
+    for step in done {
+        for figure in &step.figures {
+            let Some(plot @ (QuickPlot::Volcano | QuickPlot::Ma)) = figure.plot else {
+                continue;
+            };
+            let Some(QuickRequest::Plot { settings, .. }) = step
+                .requests
+                .iter()
+                .find(|request| sandhill_proto::draws_figure(request, figure))
+            else {
+                continue;
+            };
+            if settings.regions
+                || sandhill_proto::QuickFigure::drawn(plot, settings).labelled == Some(0)
+            {
+                continue;
+            }
+            match (plot, settings.label_beyond_threshold == Some(true)) {
+                (QuickPlot::Volcano, true) => volcano = true,
+                (QuickPlot::Ma, true) => ma = true,
+                (QuickPlot::Volcano, false) => earlier = true,
+                _ => {}
+            }
+        }
+    }
+    let mut text = Vec::new();
+    let figures = match (volcano, ma) {
+        (true, true) => Some("the volcano and MA plots"),
+        (true, false) => Some("the volcano plots"),
+        (false, true) => Some("the MA plots"),
+        (false, false) => None,
+    };
+    if let Some(figures) = figures {
+        text.push(format!("Automatic labels in {figures} were chosen by adjusted p-value, separately for higher and lower expression, among genes beyond the fold-change cutoff that passed the adjusted p-value cutoff."));
+    }
+    if earlier {
+        text.push("Earlier volcano plots used the adjusted p-value cutoff alone to choose automatic labels, separately for higher and lower expression.".into());
+    }
+    if text.is_empty() {
+        return None;
+    }
+    text.push("Genes chosen by name could be labelled anywhere on the plot.".into());
+    Some(text.join(" "))
 }
 
 fn step_method(kind: GuidedKind, step: &GuidedStep) -> Option<String> {

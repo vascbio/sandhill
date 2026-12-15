@@ -1837,11 +1837,16 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
                     info,
                 });
             }
-            result.sentence = Some(format!(
+            let mut sentence = format!(
                 "{} used {formula} with {test}. {}.",
                 settings.method.label(),
                 comparisons.join("; ")
-            ));
+            );
+            if let Some(note) = result.facts["shrink_note"].as_str() {
+                sentence.push(' ');
+                sentence.push_str(note);
+            }
+            result.sentence = Some(sentence);
         }
         QuickRequest::Workbook { .. } => {}
         QuickRequest::Symbols { ids, .. } => {

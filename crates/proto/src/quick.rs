@@ -1066,6 +1066,10 @@ pub struct QuickSettings {
     pub comparison: Option<QuickComparison>,
     #[serde(default)]
     pub cutoffs: QuickCutoffs,
+    /// The automatic gene labels also passed the fold-change cutoff.
+    /// Absent from requests saved with the earlier volcano or unlabelled MA plot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_beyond_threshold: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub term: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

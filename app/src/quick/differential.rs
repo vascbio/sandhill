@@ -117,7 +117,7 @@ impl BatchChoice {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct DeForm {
     pub method: QuickDeMethod,
     pub first: Option<String>,
@@ -146,6 +146,30 @@ pub struct DeForm {
     /// here (Juanjose, 2026-12-14, Q1362: the first factor groups the
     /// samples); Explore a Table guesses one by its name.
     pub by_order: bool,
+}
+
+impl Default for DeForm {
+    fn default() -> Self {
+        Self {
+            method: QuickDeMethod::Deseq2,
+            first: None,
+            second: None,
+            question: None,
+            effect: None,
+            pairs: None,
+            own: false,
+            own_lrt: false,
+            by_coefficient: false,
+            coefficients: None,
+            batch: BatchChoice::default(),
+            batch_factor: None,
+            shrink: true,
+            quality_weights: false,
+            each_by_default: false,
+            normalise: None,
+            by_order: false,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]

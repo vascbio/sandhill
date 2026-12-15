@@ -395,7 +395,7 @@ sandhill_quick <- local({
   gene_labels <- function(tab, s, rows) {
     ids <- column(tab, s$gene, "gene names", optional = TRUE)
     labels <- if (is.null(ids)) as.character(rows) else as.character(ids[rows])
-    symbols <- column(tab, s$label, "gene symbols", optional = TRUE)
+    symbols <- column(tab, s[["label"]], "gene symbols", optional = TRUE)
     if (!is.null(symbols)) {
       named <- as.character(symbols[rows])
       use <- !is.na(named) & nzchar(named)
@@ -771,18 +771,29 @@ sandhill_quick <- local({
         DESeq2::DESeq(dds, test = "Wald", sfType = sf, quiet = TRUE)
       if (!is.null(libraries)) sf <- "library"
 
-      results <- lapply(contrasts, function(contrast) {
+      shrunk <- rep(FALSE, length(contrasts))
+      results <- vector("list", length(contrasts))
+      for (i in seq_along(contrasts)) {
+        contrast <- contrasts[[i]]
         res <- as.data.frame(DESeq2::results(fit, contrast = contrast, alpha = s$cutoffs$padj))
         if (isTRUE(s$shrink)) {
-          lead <- de_shrink(fit, m, contrast, omnibus)
-          res$log2FoldChange <- lead$log2FoldChange
-          res$lfcSE <- lead$lfcSE
+          lead <- tryCatch(de_shrink(fit, m, contrast, omnibus), error = function(e) {
+            message("apeglm: ", conditionMessage(e))
+            NULL
+          })
+          tested <- is.finite(res$padj) & is.finite(res$log2FoldChange)
+          if (!is.null(lead) && identical(rownames(res), rownames(lead)) &&
+              all(is.finite(lead$log2FoldChange[tested]) & is.finite(lead$lfcSE[tested]))) {
+            res$log2FoldChange <- lead$log2FoldChange
+            res$lfcSE <- lead$lfcSE
+            shrunk[i] <- TRUE
+          }
         }
-        res
-      })
+        results[[i]] <- res
+      }
       vst <- DESeq2::varianceStabilizingTransformation(fit, blind = FALSE)
       return(list(results = results, norm = SummarizedExperiment::assay(vst), size_factors = sf,
-                  libraries = !is.null(libraries)))
+                  libraries = !is.null(libraries), shrunk = shrunk))
     }
 
     y <- de_dge(x, m, libraries)
@@ -890,6 +901,21 @@ sandhill_quick <- local({
     }
 
     fitted <- de_fit(x, model, contrasts, s)
+    shrink_note <- NULL
+    shrink_method <- NULL
+    if (s$method == "deseq2" && isTRUE(s$shrink)) {
+      if (any(fitted$shrunk)) {
+        shrink_method <- if (all(fitted$shrunk)) "Displayed log2 fold changes were shrunk with apeglm." else
+          "Displayed log2 fold changes were shrunk with apeglm where it could fit the comparison."
+      }
+      if (any(!fitted$shrunk)) {
+        failed <- vapply(s$outputs[!fitted$shrunk], function(out) {
+          paste(out$comparison$higher, "vs", out$comparison$lower)
+        }, character(1))
+        shrink_note <- paste0("apeglm could not shrink fold changes for ", paste(failed, collapse = ", "),
+                              ". They are shown unshrunk.")
+      }
+    }
     batch_text <- switch(mode, none = "none", model = paste("in the model:", s$batch$factor),
                          pairs = paste("pairs or donors in the model:", s$batch$factor),
                          sva = "SVA (svaseq)", ruv = "RUVSeq (RUVg with empirical control genes)",
@@ -903,7 +929,7 @@ sandhill_quick <- local({
     method <- switch(s$method, deseq2 = "DESeq2", edger = "edgeR", limma = "limma-voom")
     details <- c(if (!is.null(s$design$numeric)) paste(s$design$numeric, "was treated as a number."),
                  if (!is.null(model$combined)) paste0(model$combined$name, " combined ", model$combined$first, " and ", model$combined$second, "."),
-                 if (isTRUE(s$shrink) && s$method == "deseq2") "Displayed log2 fold changes were shrunk with apeglm.",
+                 shrink_method, shrink_note,
                  if (identical(fitted$size_factors, "poscounts")) "DESeq2 estimated size factors from positive counts.",
                  if (isTRUE(fitted$libraries) && identical(s$normalise, "spike"))
                    "Counts were normalised by each sample's E. coli spike-in read pairs, as DiffBind does with a spike-in.",
@@ -939,7 +965,8 @@ sandhill_quick <- local({
       save(out$name, stats, sum(changed, na.rm = TRUE))
     }, s$outputs, fitted$results)
     results <- c(results, list(save(s$normalized, fitted$norm)))
-    list(tables = I(results), facts = list(formula = paste0(formula, reduced), test = test, methods = methods))
+    list(tables = I(results), facts = list(formula = paste0(formula, reduced), test = test,
+                                         methods = methods, shrink_note = shrink_note))
   }
 
 
@@ -1029,7 +1056,8 @@ sandhill_quick <- local({
     own <- figure_change_colours(s)
     if (!is.null(own)) return(own)
     if (pubomixr_style_loaded()) return(PubOmixR::pubomixr_palette("change"))
-    c(up = "#E41A1C", down = "#1F78B4", unchanged = "grey70")
+    c(up = "#E41A1C", down = "#1F78B4", unchanged = "grey70",
+      up_low = "#FB9A99", down_low = "#A6CEE3")
   }
 
   plot_scale <- function(aesthetic, groups = NULL, ..., s = NULL) {
@@ -1462,6 +1490,13 @@ sandhill_quick <- local({
         xlab = "log2 fold change", title = if (length(title)) blank(title[1L]),
         title_up = blank(title_up), title_down = blank(title_down)
       )
+      volcano_args <- names(formals(PubOmixR::vizVolcano))
+      beyond <- !identical(s$label_beyond_threshold, FALSE)
+      if ("label_beyond_threshold" %in% volcano_args) {
+        args$label_beyond_threshold <- beyond
+      } else if (top > 0L && beyond) {
+        skip_figure("Update PubOmixR to 0.3.6 or later in Getting Ready, then restart R to draw automatic volcano labels.")
+      }
       if (dots != "by_average") args$point_size <- switch(dots, small = 0.8, large = 2, 1.2)
       colours <- figure_change_colours(s)
       if (!is.null(colours)) {
@@ -1473,7 +1508,7 @@ sandhill_quick <- local({
       if (!is.null(text_size)) {
         args$label_size <- 4 * text_size / 13
         # PubOmixR 0.3.0 sizes every text of the figure together.
-        if ("base_size" %in% names(formals(PubOmixR::vizVolcano))) args$base_size <- text_size
+        if ("base_size" %in% volcano_args) args$base_size <- text_size
       }
       x_limit <- figure_number(s, "fold_change_limit")
       if (!is.null(x_limit) && x_limit > 0) args$xlim <- c(-x_limit, x_limit)
@@ -1484,7 +1519,7 @@ sandhill_quick <- local({
       # normalized counts for genes, and PubOmixR's "Mean expression" for
       # another mean (Explore's column named mean). PubOmixR 0.3.1 takes
       # the title and keys the legend in counts.
-      if ("size_title" %in% names(formals(PubOmixR::vizVolcano))) {
+      if ("size_title" %in% volcano_args) {
         deseq2 <- identical(tolower(gsub("[^A-Za-z0-9]", "", as.character(s[["mean"]]))), "basemean")
         args$size_title <- if (regions) "Mean normalized reads" else if (deseq2) "Mean normalized count" else
           "Mean expression"
@@ -1517,6 +1552,43 @@ sandhill_quick <- local({
       ggplot2::labs(x = if (regions) "Average normalised count" else "Average expression", y = fc_label)
     if (!isTRUE(s$mean_log)) p <- p + ggplot2::scale_x_log10()
     if (!is.null(limit) && limit > 0) p <- p + ggplot2::coord_cartesian(ylim = c(-limit, limit))
+    if (!regions && !is.null(s$gene) && isTRUE(s$label_beyond_threshold)) {
+      symbols <- gene_labels(tab, s, rows)
+      ids <- as.character(column(tab, s$gene, "gene names"))[rows]
+      n <- figure_number(s, "labelled")
+      n <- if (is.null(n)) 10L else max(0L, as.integer(n))
+      ranked <- order(padj[rows])
+      ranked <- ranked[!is.na(symbols[ranked]) & nzchar(symbols[ranked])]
+      labels_on_side <- function(side) {
+        hits <- ranked[d$change[ranked] == side]
+        utils::head(hits[!duplicated(symbols[hits])], n)
+      }
+      typed <- trimws(figure_text(s, "label_genes"))
+      typed <- unique(typed[nzchar(typed)])
+      named <- vapply(typed, find_gene, integer(1), labels = symbols, genes = ids)
+      labels <- unique(c(labels_on_side("up"), labels_on_side("down"), named[!is.na(named)]))
+      if (anyNA(named)) facts$not_found <- I(typed[is.na(named)])
+      if (length(labels)) {
+        need_packages("ggrepel")
+        label_data <- d[labels, ]
+        label_data$gene <- symbols[labels]
+        effect <- fc[rows[labels]]
+        category <- ifelse(effect > lfc, "up", ifelse(effect < -lfc, "down",
+                          ifelse(effect >= 0, "up_low", "down_low")))
+        # Keep the volcano's label colours, darkened to 70% for text.
+        rgb <- grDevices::col2rgb(change_palette(s)[category]) * 0.7
+        colour <- grDevices::rgb(rgb[1L, ], rgb[2L, ], rgb[3L, ], maxColorValue = 255)
+        colour[padj[rows[labels]] >= p_cutoff] <- "grey10"
+        text_size <- figure_number(s, "text_size")
+        if (is.null(text_size)) text_size <- 13
+        p <- p + ggrepel::geom_text_repel(
+          data = label_data, ggplot2::aes(label = gene),
+          colour = colour, size = 4 * text_size / 13,
+          max.overlaps = Inf, box.padding = 0.5, point.padding = 0.3, show.legend = FALSE
+        )
+        facts$labels <- I(label_data$gene)
+      }
+    }
     finish_plot(p + plot_scale("colour", name = NULL, limits = keys, labels = change_labels, s = s), facts, render,
                 s = s)
   }

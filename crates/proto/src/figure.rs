@@ -156,7 +156,14 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
             O::GroupTitles,
             O::Title,
         ],
-        QuickPlot::Ma => &[O::Colours, O::TextSize, O::Dots, O::FoldChangeLimit],
+        QuickPlot::Ma => &[
+            O::Colours,
+            O::Labelled,
+            O::LabelGenes,
+            O::TextSize,
+            O::Dots,
+            O::FoldChangeLimit,
+        ],
         QuickPlot::ResultsHeatmap => &[
             O::Colours,
             O::GenesShown,
@@ -248,7 +255,12 @@ impl QuickFigure {
                 });
                 figure.group_titles = comparison;
             }
-            QuickPlot::Ma => figure.dots = Some(QuickDots::Medium),
+            QuickPlot::Ma => {
+                figure.dots = Some(QuickDots::Medium);
+                if !settings.regions {
+                    figure.labelled = Some(if settings.gene.is_some() { 10 } else { 0 });
+                }
+            }
             QuickPlot::ResultsHeatmap => {
                 figure.genes_shown = Some(50);
                 figure.gene_names = Some(true);

@@ -1193,6 +1193,16 @@ fn whole_analysis(analysis: &GuidedAnalysis, outputs: &HashSet<String>) -> Strin
             let Ok(mut value) = serde_json::to_value(request) else {
                 continue;
             };
+            if let QuickRequest::Plot {
+                plot: QuickPlot::Volcano,
+                settings,
+                ..
+            } = request
+                && !settings.regions
+                && settings.label_beyond_threshold.is_none()
+            {
+                value["settings"]["label_beyond_threshold"] = Value::Bool(false);
+            }
             moved_value(&mut value, outputs, AGAIN);
             let Ok(json) = serde_json::to_string(&value) else {
                 continue;
@@ -1380,7 +1390,10 @@ fn figure_script(
             };
             keys.sort_by_key(|(key, _)| rank(key));
             for (key, value) in keys {
-                if matches!(key.as_str(), "figure" | "colours") {
+                if matches!(
+                    key.as_str(),
+                    "figure" | "colours" | "label_beyond_threshold"
+                ) {
                     continue;
                 }
                 let skip = value.is_null()
@@ -1528,6 +1541,12 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
     };
     let mut out = Vec::new();
     for option in options {
+        if plot == QuickPlot::Ma
+            && (settings.regions || settings.label_beyond_threshold != Some(true))
+            && matches!(option, FigureOption::Labelled | FigureOption::LabelGenes)
+        {
+            continue;
+        }
         let (name, value, note) = match option {
             FigureOption::Colours => (
                 "colours",
@@ -1546,6 +1565,10 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
                 r_number(drawn.labelled.map(f64::from)),
                 if settings.regions {
                     "regions labelled on each side"
+                } else if plot == QuickPlot::GseaVolcano {
+                    "gene sets labelled on each side"
+                } else if settings.label_beyond_threshold == Some(true) {
+                    "genes beyond the fold-change cutoff on each side"
                 } else {
                     "genes labelled on each side"
                 },
@@ -1654,6 +1677,17 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
             ),
         };
         out.push((name.to_string(), value, note));
+        if *option == FigureOption::Labelled
+            && matches!(plot, QuickPlot::Volcano | QuickPlot::Ma)
+            && !settings.regions
+        {
+            // An older saved volcano can still be redrawn with its original rule.
+            out.push((
+                "label_beyond_threshold".into(),
+                r_bool(settings.label_beyond_threshold == Some(true)),
+                "",
+            ));
+        }
         if *option == FigureOption::Colours && sandhill_proto::shows_groups(plot) {
             // Each group's colour as drawn, by its name.
             let names = sandhill_proto::group_names(settings);
@@ -2863,6 +2897,174 @@ mod tests {
             .canonicalize()
             .ok()
             .filter(|path| path.is_file())
+    }
+
+    #[test]
+    fn ma_label_options_reach_the_script_and_methods() {
+        let mut analysis = atac();
+        let changed = analysis
+            .steps
+            .iter_mut()
+            .find(|step| step.id == GuidedStepId::Changed)
+            .unwrap();
+        let request = changed
+            .requests
+            .iter_mut()
+            .find(|request| {
+                matches!(
+                    request,
+                    QuickRequest::Plot {
+                        plot: QuickPlot::Ma,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        let QuickRequest::Plot { settings, .. } = request else {
+            unreachable!()
+        };
+        settings.regions = false;
+        settings.label_beyond_threshold = Some(true);
+        settings.figure = Some(sandhill_proto::QuickFigure {
+            labelled: Some(15),
+            label_genes: vec!["COL1A1".into()],
+            ..Default::default()
+        });
+        let deck = deck(
+            &analysis,
+            &Extras {
+                compared: None,
+                compared_figure: None,
+                exists: &|_| true,
+            },
+        );
+        let script = scripts(&analysis, &deck)
+            .into_iter()
+            .find(|(_, text)| text.contains("\nma_plot("))
+            .unwrap()
+            .1;
+        for part in [
+            "labelled = 15,",
+            "label_beyond_threshold = TRUE,",
+            "label_genes = c(\"COL1A1\"),",
+        ] {
+            assert!(script.contains(part), "{script}");
+        }
+        assert!(methods_text(&deck).contains("Automatic labels in the MA plots"));
+    }
+
+    #[test]
+    fn ma_labels_rank_both_sides_and_keep_named_genes() {
+        let Some(rscript) = test_rscript() else {
+            eprintln!("skipping MA labels: R is needed");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("quick.R"), super::super::run::SCRIPT).unwrap();
+        let test = r#"
+if (!all(vapply(c("ggplot2", "ggrepel"), requireNamespace, logical(1), quietly = TRUE))) {
+  cat("MISSING\n")
+  quit(status = 0)
+}
+source("quick.R")
+tab <- data.frame(symbol = c("LRRC8A", "COL1A1", "EDGE", "DUSP1", "KLF15",
+                             "CRISPLD2", "FKBP5", "ZBTB16", "CITED2", "GADD45B"),
+                  fc = c(.5, -.5, 1, 3, 2, 4, -3, -2, 2.5, -.2),
+                  padj = c(.0001, .0002, .0003, .01, .001, .02, .005, .03, .05, .2),
+                  average = seq(100, 1000, by = 100))
+draw <- function(options) {
+  request <- list(gene = "symbol", fc = "fc", padj = "padj", mean = "average",
+                  label_beyond_threshold = TRUE, figure = options)
+  p <- NULL
+  outcome <- environment(sandhill_quick)$de_plots("ma", tab, request, NULL, function(plot) p <<- plot)
+  layers <- Filter(function(layer) inherits(layer$geom, "GeomTextRepel"), p$layers)
+  stopifnot(length(layers) == 1L, identical(outcome$facts$labels, I(layers[[1L]]$data$gene)))
+  layers[[1L]]$data$gene
+}
+stopifnot(setequal(draw(NULL), c("DUSP1", "KLF15", "CRISPLD2", "FKBP5", "ZBTB16")))
+stopifnot(setequal(draw(list(labelled = 1L, label_genes = c("col1a1", "GADD45B"))),
+                   c("KLF15", "FKBP5", "COL1A1", "GADD45B")))
+cat("LABELS PASSED\n")
+"#;
+        std::fs::write(dir.path().join("test.R"), test).unwrap();
+        let out = std::process::Command::new(rscript)
+            .args(["--vanilla", "test.R"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if stdout.contains("MISSING") {
+            eprintln!("skipping MA labels: ggplot2 and ggrepel are needed");
+            return;
+        }
+        assert!(stdout.contains("LABELS PASSED"), "{stdout}");
+    }
+
+    #[test]
+    fn apeglm_fallback_keeps_deseq2_results_and_explains_the_comparison() {
+        let Some(rscript) = test_rscript() else {
+            eprintln!("skipping apeglm fallback: R is needed");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("quick.R"), super::super::run::SCRIPT).unwrap();
+        let test = r#"
+if (!all(vapply(c("DESeq2", "apeglm"), requireNamespace, logical(1), quietly = TRUE))) {
+  cat("MISSING\n")
+  quit(status = 0)
+}
+source("quick.R")
+set.seed(26)
+samples <- paste0("sample", 1:8)
+groups <- rep(c("control", "dex"), each = 4L)
+genes <- paste0("ENSG", sprintf("%011d", 1:300))
+mu <- rep(seq(30, 500, length.out = length(genes)), each = 8L)
+counts <- matrix(rnbinom(length(mu), mu = mu, size = 4), ncol = 8L, byrow = TRUE,
+                 dimnames = list(NULL, samples))
+tab <- data.frame(gene = genes, counts)
+request <- list(action = "differential", table = "tab",
+  settings = list(method = "deseq2", gene = "gene", samples = samples,
+    design = list(formula = "~ condition", factors = list(list(
+      name = "condition", levels = c("control", "dex"),
+      assignments = unname(Map(c, samples, groups))
+    ))), batch = list(mode = "none"), cutoffs = list(padj = .05, lfc = 1),
+    outputs = list(list(name = "compared", comparison = list(higher = "dex", lower = "control"),
+      contrast = list(kind = "levels", factor = "condition", higher = "dex", lower = "control"))),
+    normalized = "norm", directory = "results", shrink = FALSE))
+plain <- sandhill_quick(request)
+unshrunk <- compared
+stopifnot(is.null(plain$facts$shrink_note))
+request$settings$shrink <- TRUE
+assign("de_shrink", function(...) stop("test fit failure"), envir = environment(sandhill_quick))
+fallback <- sandhill_quick(request)
+stopifnot(identical(compared, unshrunk),
+          grepl("apeglm could not shrink fold changes for dex vs control", fallback$facts$shrink_note, fixed = TRUE),
+          grepl("shown unshrunk", fallback$facts$methods, fixed = TRUE),
+          !grepl("were shrunk with apeglm", fallback$facts$methods, fixed = TRUE))
+cat("FALLBACK PASSED\n")
+"#;
+        std::fs::write(dir.path().join("test.R"), test).unwrap();
+        let out = std::process::Command::new(rscript)
+            .args(["--vanilla", "test.R"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if stdout.contains("MISSING") {
+            eprintln!("skipping apeglm fallback: DESeq2 and apeglm are needed");
+            return;
+        }
+        assert!(stdout.contains("FALLBACK PASSED"), "{stdout}");
     }
 
     #[test]

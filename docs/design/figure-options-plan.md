@@ -157,7 +157,7 @@ own plot code (the figures recorded with a `plot`).
 | Option | Choices | Sandhill's | Handed to R as |
 |---|---|---|---|
 | Colours | the project's (section 5) | red and blue | `col_up_high` … `col_ns` |
-| Genes labelled | None, 5, 10, 15, 20 or 30 on each side | 10 | `top_n_labels` |
+| Genes beyond the fold-change cutoff | None, 5, 10, 15, 20 or 30 on each side, ranked by adjusted p-value among genes passing both cutoffs (2026-12-15) | 10 | `top_n_labels`, `label_beyond_threshold = TRUE` |
 | Also label | gene names typed, commas between | none | `label_genes` |
 | Text size | 10 to 24 points | 13 | `base_size` (PubOmixR 0.3.0, Q834) and `label_size` = 4 × size ÷ 13 |
 | Dots | By average expression; Small, Medium or Large | by average expression when the table has one, else Medium | the average left in or out; `point_size` 0.8, 1.2 or 2 |

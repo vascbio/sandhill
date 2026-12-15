@@ -147,6 +147,9 @@ pub fn apply(form: &mut DeForm, changes: &GuideChanges) {
 /// started on Sandhill's own choices, whatever the step had run with.
 pub fn restore(form: &mut DeForm, ran: &QuickDeSettings) {
     form.method = ran.method;
+    if ran.method == sandhill_proto::QuickDeMethod::Deseq2 {
+        form.shrink = ran.shrink;
+    }
     form.batch = BatchChoice::of(&ran.batch);
     form.batch_factor = ran.batch.factor().map(str::to_string);
 }
@@ -641,6 +644,27 @@ mod tests {
         assert!(!stale(&form, &edger));
         form.method = QuickDeMethod::Limma;
         assert!(stale(&form, &edger));
+    }
+
+    #[test]
+    fn shrink_is_on_for_new_deseq2_forms_and_keeps_the_recorded_choice() {
+        let old: QuickDeSettings = serde_json::from_value(serde_json::json!({
+            "method": "deseq2", "design": { "formula": "~ group", "factors": [] },
+            "gene": "gene", "samples": [], "outputs": [],
+            "normalized": "norm", "directory": "results"
+        }))
+        .unwrap();
+        assert!(!old.shrink);
+        let mut form = DeForm::default();
+        assert_eq!(form.method, QuickDeMethod::Deseq2);
+        assert!(form.shrink);
+        restore(&mut form, &old);
+        assert!(!form.shrink);
+        let mut newer = old.clone();
+        newer.shrink = true;
+        restore(&mut form, &newer);
+        assert!(form.shrink);
+        assert!(!old.shrink);
     }
 
     fn any_batch() -> impl Strategy<Value = QuickDeBatch> {

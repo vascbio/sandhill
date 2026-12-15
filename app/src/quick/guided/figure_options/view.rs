@@ -854,16 +854,22 @@ fn labels(s: &Shown, panel: &Panel) -> View {
                 ))
             })
             .collect();
-        g = g.child(option_row(
-            if gsea {
-                "Sets labelled"
-            } else if regions {
-                "Regions labelled"
-            } else {
-                "Genes labelled"
-            },
-            dropdown(&label(now), None, CONTROL, "figure-options-labelled", items),
-        ));
+        let control = dropdown(&label(now), None, CONTROL, "figure-options-labelled", items);
+        g = g.child(if gsea || regions {
+            option_row(
+                if gsea {
+                    "Sets labelled"
+                } else {
+                    "Regions labelled"
+                },
+                control,
+            )
+        } else {
+            view()
+                .gap(px(look::GAP_4))
+                .child(line("Genes beyond the fold-change cutoff", gp().muted))
+                .child(control)
+        });
     }
     if panel.has(FigureOption::LabelGenes)
         && let Some(inputs) = wb.with_quick_untracked(|q| q.inputs).flatten()
