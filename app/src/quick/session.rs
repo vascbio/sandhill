@@ -228,6 +228,7 @@ impl Workbench {
             Edit::Group(..)
                 | Edit::SetLevels(..)
                 | Edit::AddLevel(..)
+                | Edit::RenameLevel(..)
                 | Edit::AddFactor(_)
                 | Edit::CombineFactors(_)
                 | Edit::RenameFactor(..)

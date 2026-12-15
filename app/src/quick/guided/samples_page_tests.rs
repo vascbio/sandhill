@@ -197,6 +197,27 @@ fn Page() -> impl IntoElement {
     wb.layout.window.set(window);
     wb.layout.filled.set(Some(Panel::Editor));
     wb.quick.set(Some((*CASE.lock().unwrap())()));
+    let held = wb.clone();
+    effect(move || {
+        let now = held.with_quick(|q| {
+            let levels = crate::quick::factors(&q.card)
+                .get(1)
+                .map(|f| f.levels.clone())
+                .unwrap_or_default();
+            let steps = q
+                .analysis
+                .as_ref()
+                .map(|a| a.steps.iter().map(|s| (s.id, s.status)).collect())
+                .unwrap_or_default();
+            (levels, steps)
+        });
+        *HELD.lock().unwrap() = now;
+    });
+    wb.quick.update(|q| {
+        if let Some(q) = q {
+            q.inputs = Some(crate::quick::Inputs::new());
+        }
+    });
     if *ECHO.lock().unwrap() {
         let echo = wb.clone();
         effect(move || {
@@ -572,4 +593,67 @@ fn fill_from_names_says_when_it_finds_nothing() {
     app.choose_menu_item("Fill from Names…").unwrap();
     assert!(app.screen().matches("id:quick-fill-nothing").unwrap());
     assert!(!app.screen().matches("id:quick-fill-apply").unwrap());
+}
+
+/// The treatment's levels with some steps run after Your samples.
+fn ran() -> Quick {
+    let mut q = session();
+    if let Some(analysis) = q.analysis.as_mut() {
+        for step in &mut analysis.steps {
+            if step.id != GuidedStepId::Design {
+                step.status = GuidedStatus::Done;
+            }
+        }
+    }
+    q
+}
+
+/// The treatment's levels and each step's state, as the test app last
+/// held them.
+type Held = (Vec<String>, Vec<(GuidedStepId, GuidedStatus)>);
+static HELD: Mutex<Option<Held>> = Mutex::new(None);
+
+/// Q1361: Rename… on a level edits it in its row: an empty name or
+/// another level's is refused with the reason in the row; Escape cancels;
+/// a new name takes its samples with it, the reference and the order
+/// stay, and the steps that ran are marked to run again.
+#[test]
+fn a_level_renamed_in_its_row_takes_its_samples_with_it() {
+    let (mut app, _turn) = draw((1800.0, 1300.0), ran, false);
+    app.press("id:edit-levels").unwrap();
+    app.press("id:quick-rename-level-1").unwrap();
+    assert!(app.screen().matches("id:quick-level-renaming").unwrap());
+    app.press_key("escape").unwrap();
+    assert!(!app.screen().matches("id:quick-level-renaming").unwrap());
+    app.press("id:quick-rename-level-1").unwrap();
+    app.clear("id:quick-level-name-field").unwrap();
+    assert!(app.screen().shows("A level needs a name."));
+    assert!(!app.screen().enabled("id:quick-save-level-name").unwrap());
+    app.type_text("id:quick-level-name-field", "M2").unwrap();
+    assert!(
+        app.screen()
+            .shows("treatment already has a level called M2.")
+    );
+    app.clear("id:quick-level-name-field").unwrap();
+    app.type_text("id:quick-level-name-field", "dose 1")
+        .unwrap();
+    app.press("id:quick-save-level-name").unwrap();
+    assert!(!app.screen().matches("id:quick-level-renaming").unwrap());
+    // S07 … S12 had M1; the others keep theirs.
+    assert_eq!(level_of(&app, 1, "S07"), "dose 1");
+    assert_eq!(level_of(&app, 1, "S12"), "dose 1");
+    assert_eq!(level_of(&app, 1, "S01"), "M0");
+    let (levels, statuses) = HELD.lock().unwrap().clone().expect("the session");
+    assert_eq!(
+        levels,
+        ["M0", "dose 1", "M2"],
+        "the reference and the order stay"
+    );
+    for (id, status) in statuses {
+        let expected = match id {
+            GuidedStepId::Design | GuidedStepId::Samples => GuidedStatus::Done,
+            _ => GuidedStatus::OutOfDate,
+        };
+        assert_eq!(status, expected, "{id:?}");
+    }
 }

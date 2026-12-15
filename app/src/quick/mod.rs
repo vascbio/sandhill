@@ -110,6 +110,9 @@ pub enum Edit {
     /// (Q1360 A) or Fill from Names… (Q1360 B).
     SetLevels(String, Vec<(String, Option<String>)>),
     AddLevel(String, String),
+    /// `(factor, index, name)`: a level renamed, its samples with it, the
+    /// reference and the order kept (Q1361).
+    RenameLevel(String, usize, String),
     AddFactor(QuickFactor),
     CombineFactors(Vec<samples::FactorChoice>),
     RenameFactor(String, String),
@@ -833,6 +836,18 @@ pub fn apply(card: &mut QuickCard, table: Option<&str>, edit: Edit) {
                 known.from = QuickFrom::Told;
             }
         }
+        Edit::RenameLevel(name, index, new) => change_factor(card, &name, |factor| {
+            if let samples::LevelName::New(new) = samples::level_name(factor, index, &new)
+                && let Some(old) = factor.levels.get(index).cloned()
+            {
+                factor.levels[index] = new.clone();
+                for (_, level) in &mut factor.assignments {
+                    if *level == old {
+                        *level = new.clone();
+                    }
+                }
+            }
+        }),
         Edit::AddLevel(name, level) => change_factor(card, &name, |factor| {
             if !factor.levels.contains(&level) {
                 factor.levels.push(level);
@@ -1168,7 +1183,7 @@ pub fn from_label(from: QuickFrom) -> &'static str {
 mod tests {
     use super::{
         Edit, GeneIds, Item, Known, QuickCard, QuickComparison, QuickFrom, QuickPlot, QuickTable,
-        QuickTableKind, apply, factors, is_archive, is_excel, is_table, merge, missing,
+        QuickTableKind, apply, factors, is_archive, is_excel, is_table, merge, missing, samples,
         session_name, settings, symbols_request, variable_name,
     };
     use sandhill_proto::{
@@ -1316,6 +1331,98 @@ mod tests {
         assert_eq!(card.tables.len(), 1);
         assert_eq!(card.tables[0].fc, Some(Known::told("lfc".to_string())));
         assert_eq!(card.organism, Some(Known::found("human".to_string())));
+    }
+
+    /// Q1360 A: several samples' levels at once, the new level added.
+    #[test]
+    fn several_samples_take_a_level_at_once() {
+        let mut card = QuickCard::default();
+        apply(
+            &mut card,
+            None,
+            Edit::Group("condition".into(), "S1".into(), Some("control".into())),
+        );
+        apply(
+            &mut card,
+            None,
+            Edit::SetLevels(
+                "condition".into(),
+                vec![
+                    ("S1".into(), Some("treated".into())),
+                    ("S2".into(), Some("treated".into())),
+                    ("S3".into(), None),
+                ],
+            ),
+        );
+        let condition = &factors(&card)[0];
+        assert_eq!(condition.levels, ["control", "treated"]);
+        assert_eq!(
+            condition.assignments,
+            [
+                ("S1".to_string(), "treated".to_string()),
+                ("S2".into(), "treated".into())
+            ]
+        );
+    }
+
+    /// Q1361: a level renamed takes its samples with it; the reference,
+    /// the order and the other levels' samples stay; an empty name, or
+    /// another level's, changes nothing.
+    #[test]
+    fn a_renamed_level_keeps_its_samples_the_reference_and_the_order() {
+        let mut card = QuickCard::default();
+        for (sample, level) in [("S1", "ctrl"), ("S2", "dex"), ("S3", "dex"), ("S4", "high")] {
+            apply(
+                &mut card,
+                None,
+                Edit::Group("condition".into(), sample.into(), Some(level.into())),
+            );
+        }
+        apply(
+            &mut card,
+            None,
+            Edit::RenameLevel("condition".into(), 1, " dexamethasone ".into()),
+        );
+        let condition = &factors(&card)[0];
+        assert_eq!(condition.levels, ["ctrl", "dexamethasone", "high"]);
+        assert_eq!(
+            condition.assignments,
+            [
+                ("S1".to_string(), "ctrl".to_string()),
+                ("S2".into(), "dexamethasone".into()),
+                ("S3".into(), "dexamethasone".into()),
+                ("S4".into(), "high".into()),
+            ]
+        );
+        let before = card.clone();
+        apply(
+            &mut card,
+            None,
+            Edit::RenameLevel("condition".into(), 0, "high".into()),
+        );
+        apply(
+            &mut card,
+            None,
+            Edit::RenameLevel("condition".into(), 0, "  ".into()),
+        );
+        assert_eq!(card, before);
+        let factor = &factors(&card)[0];
+        assert_eq!(
+            samples::level_name(factor, 0, ""),
+            samples::LevelName::Refused("A level needs a name.".into())
+        );
+        assert_eq!(
+            samples::level_name(factor, 0, "high"),
+            samples::LevelName::Refused("condition already has a level called high.".into())
+        );
+        assert_eq!(
+            samples::level_name(factor, 0, "ctrl"),
+            samples::LevelName::Same
+        );
+        assert_eq!(
+            samples::level_name(factor, 0, "control"),
+            samples::LevelName::New("control".into())
+        );
     }
 
     #[test]

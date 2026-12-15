@@ -11,8 +11,8 @@ use nsh_core::prelude::*;
 use sandhill_proto::{QuickCardTable, QuickFactor, QuickFrom};
 
 use super::{
-    FactorChoice, FillNames, SampleEdit, SampleSelection, assignments, combined_factor,
-    factor_choices, left_out, level_counts, sheet_factor_columns, summary_text,
+    FactorChoice, FillNames, LevelName, SampleEdit, SampleSelection, assignments, combined_factor,
+    factor_choices, left_out, level_counts, level_name, sheet_factor_columns, summary_text,
 };
 use crate::icons::icon;
 use crate::look;
@@ -1015,8 +1015,14 @@ fn edit_panel(wb: &Workbench, q: &Quick, kept: &[&str], busy: bool) -> Option<Vi
     let edit = q.sample_edit.as_ref()?;
     let p = gp();
     Some(match edit {
-        SampleEdit::Levels(name) | SampleEdit::AddLevel(name) => {
+        SampleEdit::Levels(name)
+        | SampleEdit::AddLevel(name)
+        | SampleEdit::RenameLevel(name, _, _) => {
             let factor = factors(&q.card).iter().find(|f| f.name == *name)?;
+            let renaming = match edit {
+                SampleEdit::RenameLevel(_, at, _) => Some(*at),
+                _ => None,
+            };
             let counts = level_counts(factor, kept.iter().copied());
             let len = factor.levels.len();
             let mut panel = panel_card(&format!("Levels of {name}"), done_button(wb, busy))
@@ -1056,6 +1062,20 @@ fn edit_panel(wb: &Workbench, q: &Quick, kept: &[&str], busy: bool) -> Option<Vi
                     })
                     .test_id(&format!("quick-remove-level-{index}"))
                 });
+                if renaming == Some(index) {
+                    panel = panel.child(rename_level_row(wb, q, factor, index, reference, busy)?);
+                    continue;
+                }
+                let rename = {
+                    let (wb, name, level) = (wb.clone(), name.clone(), level.clone());
+                    small_button("Rename…", Kind::Plain, !busy, move || {
+                        show_edit(
+                            &wb,
+                            SampleEdit::RenameLevel(name.clone(), index, level.clone()),
+                        )
+                    })
+                    .test_id(&format!("quick-rename-level-{index}"))
+                };
                 panel = panel.child(
                     view()
                         .flex_row()
@@ -1081,6 +1101,7 @@ fn edit_panel(wb: &Workbench, q: &Quick, kept: &[&str], busy: bool) -> Option<Vi
                         .child(note(sample_count(count)))
                         .child(arrow("↑", "Move up", index.saturating_sub(1), index == 0))
                         .child(arrow("↓", "Move down", index + 1, index + 1 == len))
+                        .child(rename)
                         .child(remove),
                 );
             }
@@ -1130,6 +1151,89 @@ fn edit_panel(wb: &Workbench, q: &Quick, kept: &[&str], busy: bool) -> Option<Vi
         }
         _ => name_field(wb, q, edit, busy)?,
     })
+}
+
+/// Level `index` of `factor` renamed in its row (Juanjose, 2026-12-14,
+/// Q1361), as Rename… renames a factor: its name in a field, Rename and
+/// Cancel, and the row's one line saying why a name can't be used (empty,
+/// or another level's). Escape is Cancel. Its samples follow; the
+/// reference and the order stay, and the steps that ran with the old name
+/// are marked to run again.
+fn rename_level_row(
+    wb: &Workbench,
+    q: &Quick,
+    factor: &QuickFactor,
+    index: usize,
+    reference: View,
+    busy: bool,
+) -> Option<View> {
+    let p = gp();
+    let input = q.inputs.as_ref()?.factor;
+    let name = factor.name.clone();
+    let back = {
+        let (wb, name) = (wb.clone(), name.clone());
+        move || {
+            let name = name.clone();
+            wb.update_quick(|q| q.sample_edit = Some(SampleEdit::Levels(name)))
+        }
+    };
+    let save = {
+        let (wb, factor, back) = (wb.clone(), factor.clone(), back.clone());
+        move || {
+            if let LevelName::New(new) = level_name(&factor, index, &input.get_untracked()) {
+                batch(|| {
+                    wb.quick_edit(Edit::RenameLevel(factor.name.clone(), index, new));
+                    wb.guided_level_renamed();
+                    back();
+                });
+            }
+        }
+    };
+    let escape = back.clone();
+    on_key("escape", move |_| escape());
+    let checked = factor.clone();
+    let check = move || level_name(&checked, index, &input.get());
+    let button = {
+        let (check, save) = (check.clone(), save.clone());
+        dynamic(move || {
+            let save = save.clone();
+            small_button(
+                "Rename",
+                Kind::Plain,
+                !busy && matches!(check(), LevelName::New(_)),
+                save,
+            )
+            .test_id("quick-save-level-name")
+        })
+    };
+    let why = dynamic(move || match check() {
+        LevelName::Refused(reason) => {
+            Some(line(reason, p.warn).test_id("quick-level-name-problem"))
+        }
+        _ => None,
+    });
+    let submit = save.clone();
+    Some(
+        view()
+            .flex_row()
+            .items_center()
+            .w_full()
+            .gap(px(look::GAP_6))
+            .test_id("quick-level-renaming")
+            .child(reference)
+            .child(
+                crate::quick::view::field(input, "")
+                    .w(px(look::row() * 5.0))
+                    .readonly(busy)
+                    .test_id("quick-level-name-field")
+                    .on_submit(move |_: &str| submit()),
+            )
+            .child(button)
+            .child(
+                small_button("Cancel", Kind::Plain, true, back).test_id("quick-cancel-level-name"),
+            )
+            .child(why),
+    )
 }
 
 fn row_of() -> View {
@@ -1399,6 +1503,28 @@ pub fn check(wb: &Workbench, arg: &str) -> Result<String, String> {
         "keep" => {
             let (sample, on) = rest.rsplit_once(' ').ok_or("expected SAMPLE on|off")?;
             keep_samples(wb, vec![sample.to_string()], on == "on");
+        }
+        // Rename… on level N of FACTOR in Levels…, TEXT typed in its field.
+        "rename-level" => {
+            let parts: Vec<&str> = rest.splitn(3, ' ').collect();
+            let (factor, at) = match parts[..] {
+                [factor, at, ..] => (factor, at),
+                _ => return Err("expected FACTOR N [TEXT]".into()),
+            };
+            let at: usize = at.parse().map_err(|e| format!("{at:?}: {e}"))?;
+            let level = wb
+                .with_quick_untracked(|q| {
+                    factors(&q.card)
+                        .iter()
+                        .find(|f| f.name == factor)
+                        .and_then(|f| f.levels.get(at).cloned())
+                })
+                .flatten()
+                .ok_or("no such level")?;
+            show_edit(wb, SampleEdit::RenameLevel(factor.to_string(), at, level));
+            if let Some(text) = parts.get(2) {
+                wb.with_quick_untracked(|q| q.inputs.map(|i| i.factor.set(text.to_string())));
+            }
         }
         // A click on a row, as the row's press.
         "select" => {

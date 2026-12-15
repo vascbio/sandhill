@@ -559,7 +559,15 @@ differs, this wins.
   its text changed, and nothing changes before Apply; samples nothing
   matched, or more than one row matched, stay as they were and are
   counted ("3 samples matched nothing"); with no useful part it says so
-  and offers nothing. Quality check also shows
+  and offers nothing. A level can be renamed, the default group factor's
+  too (Juanjose, 2026-12-14, Q1361, A): each level in Levels… has
+  Rename…, edited in place in its row as Rename… edits a factor, Escape
+  cancelling; every sample in it follows the new name, the reference and
+  the order stay, and a name that is empty or another level's of that
+  factor is refused, the row's one line saying why. The steps that
+  already ran with the old name (Quality check, Find changed genes,
+  Pathways, the Report) are marked to run again, as changed groups mark
+  them; their results are never renamed. Quality check also shows
   each sample's count distribution; the sample correlation heatmap uses
   the project's colours, PubOmixR's blue-to-red map unless the project
   chose others (Juanjose, 2026-12-07, question 864); Add Gene Symbols puts

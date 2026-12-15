@@ -35,6 +35,41 @@ pub enum SampleEdit {
     Reason(Vec<String>),
     /// Fill from Names… for this factor (`Guide::fill` holds its rows).
     FillNames(String),
+    /// Levels… with level `.1` of factor `.0` (named `.2`) renamed in its
+    /// row (Q1361).
+    RenameLevel(String, usize, String),
+}
+
+/// Why `name` can't be level `index` of `factor` (Juanjose, 2026-12-14,
+/// Q1361): `Some(reason)`; `None` when it can. The level's own name is no
+/// change and offers nothing (`LevelName::Same`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LevelName {
+    New(String),
+    Same,
+    Refused(String),
+}
+
+pub fn level_name(factor: &QuickFactor, index: usize, name: &str) -> LevelName {
+    let name = name.trim();
+    if name.is_empty() {
+        return LevelName::Refused("A level needs a name.".into());
+    }
+    if factor.levels.get(index).is_some_and(|l| l == name) {
+        return LevelName::Same;
+    }
+    if factor
+        .levels
+        .iter()
+        .enumerate()
+        .any(|(at, level)| at != index && level == name)
+    {
+        return LevelName::Refused(format!(
+            "{} already has a level called {name}.",
+            factor.name
+        ));
+    }
+    LevelName::New(name.to_string())
 }
 
 /// The rows picked in Your samples' table (Juanjose, 2026-12-14, Q1360
@@ -292,6 +327,7 @@ impl SampleEdit {
             Self::AddFactor => "Add Factor",
             Self::RenameFactor(_) => "Rename Factor",
             Self::AddLevel(_) => "Add Level",
+            Self::RenameLevel(..) => "Rename",
             _ => return None,
         })
     }
@@ -472,7 +508,7 @@ impl Workbench {
     ) {
         self.quick_finish_sample_reason(finish_reason);
         let start = match &edit {
-            SampleEdit::RenameFactor(name) => name.clone(),
+            SampleEdit::RenameFactor(name) | SampleEdit::RenameLevel(_, _, name) => name.clone(),
             _ => String::new(),
         };
         self.update_quick(|q| {

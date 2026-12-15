@@ -131,6 +131,13 @@ impl Workbench {
         excluded
     }
 
+    /// A level of Your samples renamed (Juanjose, 2026-12-14, Q1361): the
+    /// steps that ran with the old name are marked to run again, as
+    /// changed groups mark them; their results keep the old name.
+    pub fn guided_level_renamed(&self) {
+        self.guided_update(|analysis| outdate_after(analysis, GuidedStepId::Samples));
+    }
+
     /// The reason typed for samples left out at the first step.
     pub fn guided_set_reason(&self, samples: &[String], reason: &str) {
         let reason = reason.trim().to_string();
