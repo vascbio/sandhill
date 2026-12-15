@@ -2198,6 +2198,19 @@ pub enum Call {
         #[serde(default)]
         allow_scheduler_node: bool,
     },
+    /// The SuperPlots with `comparison`'s figure options, drawn into
+    /// `.sandhill/figure-preview/` only (Options…' Preview, Q1378): the
+    /// comparison worked out again there, nothing published and the
+    /// analysis left as it is. Returns a `GuidedFigure` for each, its file
+    /// relative to the project.
+    PreviewImageSuperPlots {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        comparison: ImageComparison,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
     PlanImageComparison {
         project: String,
         revision: u64,

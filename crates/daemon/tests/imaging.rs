@@ -2344,6 +2344,36 @@ for sample in range(7):
                 .iter()
                 .all(|file| !file.contains("-threshold-") && !file.contains("-quadrants."))
         );
+        // Options…' Preview (Q1378): each SuperPlot drawn into the
+        // previews' folder, the record and its figures left as they were.
+        let previewed: Vec<sandhill_proto::GuidedFigure> = client
+            .call(Call::PreviewImageSuperPlots {
+                project: project.clone(),
+                revision: call(&compared),
+                comparison: ImageComparison {
+                    figure: Some(sandhill_proto::GroupFigureOptions {
+                        text_size: 15.0,
+                        ..Default::default()
+                    }),
+                    ..ImageComparison::default()
+                },
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!(previewed.len(), comparison_step.figures.len());
+        for figure in &previewed {
+            assert!(
+                figure
+                    .file
+                    .starts_with(".sandhill/figure-preview/superplot-")
+                    && alias.join(&figure.file).is_file(),
+                "{figure:?}"
+            );
+        }
+        let unchanged = read(&client, &project).await;
+        assert_eq!(unchanged.steps[8], compared.steps[8]);
+        assert_eq!(call(&unchanged), call(&compared));
         let paired = ImageComparison {
             test: ImageGroupTest::Paired,
             pair_factor: Some("Pair".into()),

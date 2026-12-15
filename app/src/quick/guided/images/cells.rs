@@ -168,12 +168,9 @@ pub struct CellsGuide {
     /// Change…'s draft while it is open: nothing changes until Use This
     /// Test.
     pub draft: Option<ImageDraft>,
-    /// Options… for every SuperPlot, and its draft while it is open.
+    /// Options… for every SuperPlot; its draft is the dialog's own
+    /// (`ImageOptions`, Q1378).
     pub figure: Option<sandhill_proto::GroupFigureOptions>,
-    pub figure_draft: Option<sandhill_proto::GroupFigureOptions>,
-    /// Options…'s typed words while it is open (phase 5): each group's
-    /// name, and with one SuperPlot its title and axis.
-    pub figure_words: Option<FigureWords>,
     pub compare_change: bool,
     /// Holm's adjustment across the measures, or none.
     pub adjustment: ImageMeasureAdjustment,
@@ -254,8 +251,6 @@ impl Default for CellsGuide {
             engine: EngineChoice::default(),
             draft: None,
             figure: None,
-            figure_draft: None,
-            figure_words: None,
             compare_change: false,
             adjustment: ImageMeasureAdjustment::Holm,
             min_fields: 2,
@@ -352,4 +347,60 @@ pub struct FigureWords {
     pub axis: Signal<String>,
     /// Each group and the name typed for it.
     pub names: Vec<(String, Signal<String>)>,
+}
+
+impl FigureWords {
+    /// `options` with the words typed: a name left empty keeps the
+    /// group's own.
+    pub fn into_options(
+        &self,
+        mut options: sandhill_proto::GroupFigureOptions,
+    ) -> sandhill_proto::GroupFigureOptions {
+        let typed = |s: &Signal<String>| Some(s.get().trim().to_string()).filter(|t| !t.is_empty());
+        options.title = typed(&self.title);
+        options.axis_name = typed(&self.axis);
+        options.names = self
+            .names
+            .iter()
+            .filter_map(|(g, s)| typed(s).filter(|t| t != g).map(|t| (g.clone(), t)))
+            .collect();
+        options
+    }
+}
+
+/// The SuperPlots' Options… while its dialog is open (Q1378): apart from
+/// the Guide's state, so a change made in it never draws the page again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImageOptions {
+    /// Which opening this is: a picture for an earlier one is dropped.
+    pub opened: u64,
+    /// The choices, for every SuperPlot.
+    pub draft: sandhill_proto::GroupFigureOptions,
+    /// The choices the picture shown has, the words typed in: the kept
+    /// ones until Preview.
+    pub drawn: sandhill_proto::GroupFigureOptions,
+    pub words: FigureWords,
+    /// The SuperPlot whose Options… was pressed: its name and picture.
+    pub label: String,
+    pub file: String,
+    /// The step's SuperPlots: with one, its title and axis are typed here.
+    pub superplots: usize,
+    /// Preview's picture of that SuperPlot, read.
+    pub preview: Option<String>,
+    pub drawing: bool,
+    pub note: Option<String>,
+}
+
+impl ImageOptions {
+    /// What the head says of the drawing (the words read, so it follows
+    /// the typing).
+    pub fn status(&self) -> &'static str {
+        if self.drawing {
+            "Drawing…"
+        } else if self.words.into_options(self.draft.clone()) != self.drawn {
+            crate::quick::view::options_dialog::CHANGED
+        } else {
+            ""
+        }
+    }
 }

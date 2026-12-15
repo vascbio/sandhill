@@ -472,6 +472,16 @@ pub fn dialog(wb: &crate::workbench::Workbench) -> AnyElement {
     .into_element()
 }
 
+/// What the picture box says until there is a picture: a Preview drawing,
+/// or the figure as kept being read.
+fn waiting_for(drawing: bool) -> &'static str {
+    if drawing {
+        "Drawing…"
+    } else {
+        "Reading the figure…"
+    }
+}
+
 /// The figure's widest and the choices' column.
 const FIGURE: f32 = 520.0;
 const COLUMN: f32 = 420.0;
@@ -494,7 +504,8 @@ fn dialog_card(s: &crate::quick::guided::view::Shown) -> View {
         })
         .flatten();
         let mut col = view().w(px(FIGURE)).flex_none().gap(px(look::GAP_4)).child(
-            thumbnail_box(open.preview.or(kept), "Drawing…").test_id("blots-figure-picture"),
+            thumbnail_box(open.preview.or(kept), waiting_for(open.drawing))
+                .test_id("blots-figure-picture"),
         );
         if let Some(note) = open.note {
             col = col.child(line(note, gp().err).test_id("blots-figure-note"));

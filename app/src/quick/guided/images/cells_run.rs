@@ -991,66 +991,159 @@ impl Workbench {
         }
     }
 
-    /// The SuperPlots' Options… opened (with their options now) or closed.
-    pub fn images_figure_options(&self, open: bool, groups: Vec<String>) {
+    /// The SuperPlots' Options…: a dialog over the window (Q1378), opened
+    /// on the SuperPlot `figure` (its name and picture), with every
+    /// SuperPlot's options as they are; or closed.
+    pub fn images_figure_options(
+        &self,
+        figure: Option<(String, String, usize)>,
+        groups: Vec<String>,
+    ) {
+        let Some((label, file, superplots)) = figure else {
+            self.guide.image_options.set(None);
+            return;
+        };
         let now = self.cells_with(|c| c.figure.clone().unwrap_or_default());
-        let words = open.then(|| {
-            self.in_window(|| super::cells::FigureWords {
-                title: signal(now.title.clone().unwrap_or_default()),
-                axis: signal(now.axis_name.clone().unwrap_or_default()),
-                names: groups
-                    .iter()
-                    .map(|g| {
-                        (
-                            g.clone(),
-                            signal(now.names.get(g).cloned().unwrap_or_default()),
-                        )
-                    })
-                    .collect(),
-            })
+        let words = self.in_window(|| super::cells::FigureWords {
+            title: signal(now.title.clone().unwrap_or_default()),
+            axis: signal(now.axis_name.clone().unwrap_or_default()),
+            names: groups
+                .iter()
+                .map(|g| {
+                    (
+                        g.clone(),
+                        signal(now.names.get(g).cloned().unwrap_or_default()),
+                    )
+                })
+                .collect(),
         });
-        self.cells_update(|c| {
-            c.figure_draft = open.then(|| c.figure.clone().unwrap_or_default());
-            c.figure_words = words;
-        });
+        let opened = self
+            .guide
+            .image_options
+            .with_untracked(|o| o.as_ref().map_or(0, |o| o.opened))
+            + 1;
+        self.guide
+            .image_options
+            .set(Some(super::cells::ImageOptions {
+                opened,
+                drawn: untracked(|| words.into_options(now.clone())),
+                draft: now,
+                words,
+                label,
+                file,
+                superplots,
+                preview: None,
+                drawing: false,
+                note: None,
+            }));
     }
 
-    /// A choice in Options…, kept until Draw Again.
+    /// A choice in Options…: nothing draws until Preview or Keep.
     pub fn images_figure_draft(
         &self,
         change: impl FnOnce(&mut sandhill_proto::GroupFigureOptions),
     ) {
-        self.cells_update(|c| {
-            if let Some(f) = &mut c.figure_draft {
-                change(f);
+        self.guide.image_options.update(|o| {
+            if let Some(o) = o.as_mut() {
+                change(&mut o.draft);
             }
         });
     }
 
-    /// Draw Again: the options become the SuperPlots', drawn again with the
-    /// groups compared again (the same numbers).
-    pub fn images_figure_use(&self) {
-        let Some(mut chosen) = self.cells_with(|c| c.figure_draft.clone()) else {
+    /// The options chosen, the words typed in.
+    fn images_figure_chosen(&self) -> Option<(sandhill_proto::GroupFigureOptions, u64)> {
+        self.guide.image_options.with_untracked(|o| {
+            o.as_ref().map(|o| {
+                (
+                    untracked(|| o.words.into_options(o.draft.clone())),
+                    o.opened,
+                )
+            })
+        })
+    }
+
+    /// Preview: every SuperPlot drawn again with the options chosen into
+    /// the previews' folder (the numbers the same), the one pressed shown;
+    /// nothing is kept.
+    pub fn images_figure_preview(&self) {
+        let Some(daemon) = self.daemon() else {
             return;
         };
-        // The typed words (phase 5): a name left empty keeps the group's own.
-        if let Some(w) = self.cells_with(|c| c.figure_words.clone()) {
-            let typed = |s: &Signal<String>| {
-                Some(s.get_untracked().trim().to_string()).filter(|t| !t.is_empty())
-            };
-            chosen.title = typed(&w.title);
-            chosen.axis_name = typed(&w.axis);
-            chosen.names = w
-                .names
-                .iter()
-                .filter_map(|(g, s)| typed(s).filter(|t| t != g).map(|t| (g.clone(), t)))
-                .collect();
+        let Some((chosen, opened)) = self.images_figure_chosen() else {
+            return;
+        };
+        if self
+            .guide
+            .image_options
+            .with_untracked(|o| o.as_ref().is_some_and(|o| o.drawing))
+        {
+            return;
         }
-        self.cells_update(|c| {
-            c.figure = Some(chosen.clone());
-            c.figure_draft = None;
-            c.figure_words = None;
+        let Some((project, revision, mut comparison, allow)) = self.images_comparison() else {
+            return;
+        };
+        comparison.figure = Some(chosen.clone());
+        self.guide.image_options.update(|o| {
+            if let Some(o) = o.as_mut() {
+                o.drawing = true;
+                o.note = None;
+            }
         });
+        let call = daemon.call::<Vec<sandhill_proto::GuidedFigure>>(Call::PreviewImageSuperPlots {
+            project: project.clone(),
+            revision,
+            comparison,
+            allow_scheduler_node: allow,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let drawn = match call.await {
+                Ok(figures) => {
+                    let label = wb
+                        .guide
+                        .image_options
+                        .with_untracked(|o| o.as_ref().map(|o| o.label.clone()))
+                        .unwrap_or_default();
+                    match figures
+                        .iter()
+                        .find(|f| f.label == label)
+                        .or(figures.first())
+                    {
+                        Some(f) => crate::guide::figures::read_picture(
+                            &daemon,
+                            format!("{}/{}", project.trim_end_matches('/'), f.file),
+                        )
+                        .await
+                        .map_err(|e| e.to_string()),
+                        None => Err("R drew no SuperPlot.".to_string()),
+                    }
+                }
+                Err(err) => Err(format!("{err:#}")),
+            };
+            wb.guide.image_options.update(|o| {
+                let Some(o) = o.as_mut().filter(|o| o.opened == opened) else {
+                    return;
+                };
+                o.drawing = false;
+                match drawn {
+                    Ok(url) => {
+                        o.preview = Some(url);
+                        o.drawn = chosen;
+                    }
+                    Err(err) => o.note = Some(err),
+                }
+            });
+        });
+    }
+
+    /// Keep (Draw Again until Q1378): the options become the SuperPlots',
+    /// drawn again with the groups compared again (the same numbers).
+    pub fn images_figure_use(&self) {
+        let Some((chosen, _)) = self.images_figure_chosen() else {
+            return;
+        };
+        self.guide.image_options.set(None);
+        self.cells_update(|c| c.figure = Some(chosen.clone()));
         self.images_compare();
     }
 
@@ -1112,9 +1205,26 @@ impl Workbench {
     /// Compare the Groups: the R job, with the matched-experiments column
     /// (question 515: blocked ANOVA then Dunnett's for three or more).
     pub fn images_compare(&self) {
+        let Some((project, revision, comparison, allow)) = self.images_comparison() else {
+            return;
+        };
+        self.images_start(
+            Work::Compare,
+            Call::CompareImageGroups {
+                project,
+                revision,
+                comparison,
+                allow_scheduler_node: allow,
+            },
+        );
+    }
+
+    /// What Compare groups runs with now: the project, the revision, the
+    /// comparison and whether the node allows image work.
+    fn images_comparison(&self) -> Option<(String, u64, ImageComparison, bool)> {
         let (Some(project), Some(revision)) = (self.project_path(), self.images_send_revision())
         else {
-            return;
+            return None;
         };
         self.images_compare_floors();
         let options = self.images_region_options();
@@ -1154,15 +1264,7 @@ impl Workbench {
                 g.allow_node,
             )
         });
-        self.images_start(
-            Work::Compare,
-            Call::CompareImageGroups {
-                project,
-                revision,
-                comparison,
-                allow_scheduler_node: allow,
-            },
-        );
+        Some((project, revision, comparison, allow))
     }
 
     /// Write the Report, with the fields chosen by eye if any (question

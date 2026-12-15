@@ -368,7 +368,7 @@ type Drawn = (
 static STATE: std::sync::Mutex<Option<Drawn>> = std::sync::Mutex::new(None);
 /// The analysis is on a server ("lab-server") rather than This Mac.
 static ON_SERVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(super) static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[component]
 fn Shown() -> impl IntoElement {

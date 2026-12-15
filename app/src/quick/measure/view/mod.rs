@@ -613,12 +613,6 @@ fn stop(heading: String, body: String) -> View {
         .child(line(body, p.muted))
 }
 
-thread_local! {
-    /// Where each table's page was scrolled to, by its file.
-    static SCROLLED: std::cell::RefCell<std::collections::HashMap<String, f32>> =
-        Default::default();
-}
-
 /// The page: its body (made again only when the page changes), then the
 /// footer.
 pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
@@ -626,13 +620,6 @@ pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
     let ld = d.clone();
     let now = computed(move || layout(&ld, ui));
     let (bd, ba) = (d.clone(), a.clone());
-    // Explore makes the page again whenever the session changes, as after
-    // Options…' Keep runs the table again: it comes back where it was
-    // scrolled to (Q1378), as the blot picture does across a lane.
-    let key = d.file.clone();
-    let to = SCROLLED.with(|s| s.borrow().get(&key).copied());
-    let scroller = element_ref();
-    let placed = std::cell::Cell::new(false);
     let (fd, fa) = (d, a);
     view()
         .flex_1()
@@ -642,19 +629,7 @@ pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
             scroll()
                 .flex_1()
                 .min_h(px(0.0))
-                .element_ref(&scroller)
-                .on_scroll(move |e: &ScrollEvent| {
-                    SCROLLED.with(|s| s.borrow_mut().insert(key.clone(), e.offset.y.0));
-                })
-                .on_layout(move |_: &Bounds<Points>| {
-                    if let Some(y) = to.filter(|&y| y > 0.0)
-                        && !placed.replace(true)
-                    {
-                        request_animation_frame(move |_| {
-                            scroller.scroll_to(point(px(0.0), px(y)), false);
-                        });
-                    }
-                })
+                .test_id("measure-page")
                 .child(
                     view()
                         .px(px(look::PANE_PAD_X))

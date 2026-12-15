@@ -11,6 +11,8 @@
 //! followed the groups are unticked, with Test Anyway… asked in their row.
 //! Every result carries its bleed-through warning (question 510).
 
+use std::rc::Rc;
+
 use nsh_core::prelude::*;
 use sandhill_proto::{
     GuidedCheck, GuidedOutcome, GuidedStepId, ImageGroupTest, ImageMeasureAdjustment,
@@ -1129,14 +1131,11 @@ fn results(
     );
     if let Some(step) = step {
         a.cells.sync_figures(step);
-        if let Some(chosen) = &page.g.cells.figure_draft {
-            let superplots = step
-                .figures
-                .iter()
-                .filter(|f| is_superplot(done, &f.file))
-                .count();
-            res = res.child(figure_options(page, a, chosen, superplots));
-        }
+        let superplots = step
+            .figures
+            .iter()
+            .filter(|f| is_superplot(done, &f.file))
+            .count();
         let busy = page.sending() || page.g.running.is_some();
         let plots: Vec<_> = step
             .figures
@@ -1145,9 +1144,10 @@ fn results(
             .map(|f| {
                 // Each figure's name with Options… under it, as drawn.
                 let groups = facts::group_names(page.imaging);
+                let pressed = (f.label.clone(), f.file.clone(), superplots);
                 let open = a
                     .cells
-                    .act(move |wb| wb.images_figure_options(true, groups.clone()));
+                    .act(move |wb| wb.images_figure_options(Some(pressed.clone()), groups.clone()));
                 column()
                     .gap(px(look::GAP_4))
                     .child(a.cells.figure(GuidedStepId::CompareGroups, f))
@@ -1370,18 +1370,179 @@ fn test_words(page: &Page, done: &CompareFacts) -> String {
     format!("For each measure, {what}{across}")
 }
 
-/// Options… for the SuperPlots (phase 2): what the engine's figure can
-/// change, kept until Draw Again; the numbers stay the same.
-fn figure_options(
-    page: &Page,
-    a: &Actions,
-    o: &sandhill_proto::GroupFigureOptions,
-    superplots: usize,
-) -> View {
+/// The SuperPlots' Options… dialog over the window (Q1378): the
+/// SuperPlot pressed on the left, what the engine's figure can change on
+/// the right, for every SuperPlot. A choice draws nothing: Preview draws
+/// them into the previews' folder, Keep compares the groups again with
+/// them (the same numbers; Draw Again until Q1378, in a panel in the
+/// step). Mounted once beside the window's other cards; only another
+/// opening makes it again.
+pub fn dialog(wb: &crate::workbench::Workbench) -> AnyElement {
+    let wb = wb.clone();
+    let options = wb.guide.image_options;
+    let open = computed(move || options.with(|o| o.as_ref().map(|o| o.opened)));
+    dynamic(move || {
+        open.get()?;
+        untracked(|| options.get().map(|o| dialog_card(&wb, &o)))
+    })
+    .into_element()
+}
+
+/// What the picture box says until there is a picture: a Preview drawing,
+/// or the figure as kept being read.
+fn waiting_for(drawing: bool) -> &'static str {
+    if drawing {
+        "Drawing…"
+    } else {
+        "Reading the figure…"
+    }
+}
+
+/// The SuperPlot's widest and the choices' column.
+const FIGURE: f32 = 520.0;
+const COLUMN: f32 = 440.0;
+
+fn dialog_card(wb: &crate::workbench::Workbench, open: &super::super::cells::ImageOptions) -> View {
+    use crate::quick::view::options_dialog;
+    let options = wb.guide.image_options;
+    let status = dynamic(move || {
+        let words = options.with(|o| o.as_ref().map(super::super::cells::ImageOptions::status))?;
+        Some(options_dialog::status(words, "compare-figure-status"))
+    });
+    // The picture: Preview's, else the SuperPlot as kept.
+    let fw = wb.clone();
+    let step = GuidedStepId::CompareGroups;
+    let figure = dynamic(move || {
+        let open = options.get()?;
+        let kept = fw
+            .guide
+            .figures
+            .get(step, &open.file)
+            .and_then(|t| match t {
+                crate::guide::figures::Thumbnail::Ready(url, _) => Some(url),
+                _ => None,
+            });
+        let mut col = view().w(px(FIGURE)).flex_none().gap(px(look::GAP_4)).child(
+            crate::quick::guided::view::thumbnail_box(
+                open.preview.or(kept),
+                waiting_for(open.drawing),
+            )
+            .test_id("compare-figure-picture"),
+        );
+        if let Some(note) = open.note {
+            col = col.child(line(note, gp().err).test_id("compare-figure-note"));
+        }
+        Some(col)
+    });
+    // The choices, made again as they change; the typed words keep their
+    // boxes (they are the dialog's own signals).
+    let draft = computed(move || options.with(|o| o.as_ref().map(|o| o.draft.clone())));
+    let cw = wb.clone();
+    let words = open.words.clone();
+    let superplots = open.superplots;
+    let column = dynamic(move || draft.get().map(|o| choices(&cw, &o)));
+    let names = words_column(&words, superplots);
+    let fs = wb.clone();
+    let buttons = dynamic(move || {
+        let open = options.get()?;
+        let (preview, cancel, keep) = (fs.clone(), fs.clone(), fs.clone());
+        Some(options_dialog::foot(
+            None,
+            Some(
+                line(
+                    "The numbers stay the same: Keep compares the groups again and draws every SuperPlot this way.",
+                    gp().muted,
+                )
+                .number_of_lines(2)
+                .into_element(),
+            ),
+            options_dialog::Button::new("Preview", !open.drawing, "compare-figure-preview", move || {
+                preview.images_figure_preview()
+            }),
+            options_dialog::Button::new("Cancel", true, "compare-figure-cancel", move || {
+                cancel.images_figure_options(None, Vec::new())
+            }),
+            options_dialog::Button::new("Keep", true, "compare-figure-keep", move || {
+                keep.images_figure_use()
+            }),
+        ))
+    });
+    let cancel = wb.clone();
+    options_dialog::dialog(options_dialog::Frame {
+        id: "compare-figure".into(),
+        head: options_dialog::head(
+            "SuperPlot options".into(),
+            Some(format!("{} by group", open.label)),
+            status,
+        )
+        .into_element(),
+        figure,
+        column: column_of(column, names).into_element(),
+        width: FIGURE + look::GAP_12 + COLUMN,
+        below: None,
+        foot: buttons,
+        cancel: Rc::new(move || cancel.images_figure_options(None, Vec::new())),
+    })
+}
+
+/// The choices above, the typed words under them.
+fn column_of(choices: AnyElement, words: View) -> View {
+    column()
+        .w(px(COLUMN))
+        .flex_none()
+        .gap(px(look::GAP_8))
+        .test_id("compare-figure-panel")
+        .child(choices)
+        .child(words)
+}
+
+/// The words typed (phase 5): the groups' names on every SuperPlot; with
+/// one SuperPlot, its title and axis too. Made once, so the boxes keep the
+/// keyboard.
+fn words_column(w: &super::super::cells::FigureWords, superplots: usize) -> View {
+    let p = gp();
+    let label = |s: &str| line(s.to_string(), p.muted).w(px(110.0)).flex_none();
+    let mut words = column().gap(px(look::GAP_6));
+    let mut names = row().flex_wrap().child(label("Groups"));
+    for (i, (g, s)) in w.names.iter().enumerate() {
+        names = names.child(
+            field(*s, g)
+                .w(px(140.0))
+                .test_id(&format!("compare-figure-name-{i}")),
+        );
+    }
+    words = words.child(names);
+    if superplots == 1 {
+        words
+            .child(
+                row().child(label("Title")).child(
+                    field(w.title, "")
+                        .w(px(260.0))
+                        .test_id("compare-figure-title"),
+                ),
+            )
+            .child(
+                row().child(label("Axis")).child(
+                    field(w.axis, "")
+                        .w(px(260.0))
+                        .test_id("compare-figure-axis"),
+                ),
+            )
+    } else {
+        words.child(row().child(view().w(px(110.0)).flex_none()).child(line(
+            "A title and an axis name each SuperPlot keeps its own: compare one measure to set them.",
+            p.muted,
+        )))
+    }
+}
+
+/// What the engine's figure can change, for every SuperPlot.
+fn choices(wb: &crate::workbench::Workbench, o: &sandhill_proto::GroupFigureOptions) -> View {
     use crate::quick::measure::view::track;
     let p = gp();
-    let set = |change: fn(&mut sandhill_proto::GroupFigureOptions)| {
-        a.cells.act(move |wb| wb.images_figure_draft(change))
+    let set = |change: fn(&mut sandhill_proto::GroupFigureOptions)| -> Act {
+        let wb = wb.clone();
+        Rc::new(move || wb.images_figure_draft(change))
     };
     let label = |s: &str| line(s.to_string(), p.muted).w(px(110.0)).flex_none();
     let choices = |name: &str, items: Vec<(&str, bool, Act)>| {
@@ -1391,16 +1552,22 @@ fn figure_options(
         }
         row().child(label(name)).child(tr)
     };
-    let (by_group, _) = design(page);
-    let names: Vec<String> = by_group.iter().map(|(n, _, _)| n.clone()).collect();
+    let names: Vec<String> = wb
+        .guide
+        .image_options
+        .with_untracked(|o| {
+            o.as_ref()
+                .map(|o| o.words.names.iter().map(|(g, _)| g.clone()).collect())
+        })
+        .unwrap_or_default();
     // Okabe and Ito's colours: told apart by every kind of colour vision.
     const SAFE: [&str; 8] = [
         "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#000000",
     ];
     let safe_on = !o.colours.is_empty();
-    let to_safe = {
-        let names = names.clone();
-        a.cells.act(move |wb| {
+    let to_safe: Act = {
+        let wb = wb.clone();
+        Rc::new(move || {
             let names = names.clone();
             wb.images_figure_draft(move |f| {
                 f.colours = names
@@ -1411,21 +1578,12 @@ fn figure_options(
             })
         })
     };
-    let only = a
-        .cells
-        .act(|wb| wb.images_figure_draft(|f| f.significant_only = !f.significant_only));
-    let cancel = a
-        .cells
-        .act(|wb| wb.images_figure_options(false, Vec::new()));
-    let draw = a.cells.act(|wb| wb.images_figure_use());
+    let only: Act = {
+        let wb = wb.clone();
+        Rc::new(move || wb.images_figure_draft(|f| f.significant_only = !f.significant_only))
+    };
     column()
         .gap(px(look::GAP_6))
-        .p(px(look::GAP_8))
-        .rounded(px(look::RADIUS))
-        .border(px(look::HAIRLINE))
-        .border_color(p.line)
-        .max_w(px(WIDE))
-        .test_id("compare-figure-panel")
         .child(bold("Every SuperPlot".to_string()))
         .child(choices(
             "Bar",
@@ -1440,7 +1598,11 @@ fn figure_options(
                 "Marks",
                 vec![
                     ("p", o.marks == "p", set(|f| f.marks = "p".into())),
-                    ("Stars", o.marks == "stars", set(|f| f.marks = "stars".into())),
+                    (
+                        "Stars",
+                        o.marks == "stars",
+                        set(|f| f.marks = "stars".into()),
+                    ),
                     ("None", o.marks == "none", set(|f| f.marks = "none".into())),
                 ],
             )
@@ -1453,9 +1615,21 @@ fn figure_options(
         .child(choices(
             "Dots",
             vec![
-                ("Small", o.dot_size == "small", set(|f| f.dot_size = "small".into())),
-                ("Medium", o.dot_size == "medium", set(|f| f.dot_size = "medium".into())),
-                ("Large", o.dot_size == "large", set(|f| f.dot_size = "large".into())),
+                (
+                    "Small",
+                    o.dot_size == "small",
+                    set(|f| f.dot_size = "small".into()),
+                ),
+                (
+                    "Medium",
+                    o.dot_size == "medium",
+                    set(|f| f.dot_size = "medium".into()),
+                ),
+                (
+                    "Large",
+                    o.dot_size == "large",
+                    set(|f| f.dot_size = "large".into()),
+                ),
             ],
         ))
         .child(choices(
@@ -1473,41 +1647,6 @@ fn figure_options(
                 ("Colour-blind safe", safe_on, to_safe),
             ],
         ))
-        .children(page.g.cells.figure_words.as_ref().map(|w| {
-            // Phase 5: the groups' names on every SuperPlot; with one
-            // SuperPlot, its title and axis too.
-            let mut words = column().gap(px(look::GAP_6));
-            let mut names = row().child(label("Groups"));
-            for (g, s) in &w.names {
-                names = names.child(crate::quick::view::field(*s, g).w(px(140.0)));
-            }
-            words = words.child(names);
-            if superplots == 1 {
-                words = words
-                    .child(row().child(label("Title")).child(crate::quick::view::field(w.title, "").w(px(260.0))))
-                    .child(row().child(label("Axis")).child(crate::quick::view::field(w.axis, "").w(px(260.0))));
-            } else {
-                words = words.child(row().child(view().w(px(110.0)).flex_none()).child(line(
-                    "A title and an axis name each SuperPlot keeps its own: compare one measure to set them.",
-                    p.muted,
-                )));
-            }
-            words
-        }))
-        .child(
-            row()
-                .child(view().w(px(110.0)).flex_none())
-                .child(line(
-                    "The numbers stay the same: Draw Again compares the groups again and draws every SuperPlot this way.",
-                    p.muted,
-                )),
-        )
-        .child(
-            row()
-                .child(view().w(px(110.0)).flex_none())
-                .child(small_button("Cancel", Kind::Plain, true, move || cancel()).test_id("compare-figure-cancel"))
-                .child(small_button("Draw Again", Kind::Primary, true, move || draw()).test_id("compare-figure-draw")),
-        )
 }
 
 /// Whether a measure is a share of cells or of an area, shown in points.

@@ -709,6 +709,7 @@ impl Daemon {
             | Call::PlanImageQuPathExport { .. }
             | Call::ExportImageQuPathInto { .. }
             | Call::CompareImageGroups { .. }
+            | Call::PreviewImageSuperPlots { .. }
             | Call::ReportImageCells { .. }
             | Call::ReportImagePaper { .. }
             | Call::RunImagingTools { .. }

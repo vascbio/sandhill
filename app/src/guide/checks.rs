@@ -1485,7 +1485,19 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
                         .map(crate::quick::guided::images::facts::group_names)
                 })
                 .unwrap_or_default();
-            wb.images_figure_options(on(arg)?, groups)
+            // The first SuperPlot's Options… (Q1378: a dialog).
+            let pressed = on(arg)?
+                .then(|| {
+                    let analysis = wb.guided_analysis()?;
+                    let step = analysis
+                        .steps
+                        .iter()
+                        .find(|s| s.id == GuidedStepId::CompareGroups)?;
+                    let f = step.figures.first()?;
+                    Some((f.label.clone(), f.file.clone(), step.figures.len()))
+                })
+                .flatten();
+            wb.images_figure_options(pressed, groups)
         }
         "images-figure-safe" => {
             let names: Vec<String> = arg.split(',').map(str::to_string).collect();
@@ -1501,7 +1513,8 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
                     .collect();
             })
         }
-        "images-figure-use" => wb.images_figure_use(),
+        "images-figure-use" | "images-figure-keep" => wb.images_figure_use(),
+        "images-figure-preview" => wb.images_figure_preview(),
         "images-draft-compare" => wb.images_draft(|d| {
             d.engine.compare = match arg {
                 "every-pair" => sandhill_proto::CompareWith::EveryPair,

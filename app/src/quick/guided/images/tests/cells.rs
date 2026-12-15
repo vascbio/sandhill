@@ -1560,28 +1560,118 @@ fn the_superplots_options_open_under_each_figure() {
     for want in ["CD31+ cells by group", "Options…"] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
-    let texts = draw_with(i, a, GuidedStepId::CompareGroups, |g: &mut ImagesGuide| {
-        g.cells.figure_draft = Some(sandhill_proto::GroupFigureOptions {
-            bar: "sd".into(),
-            ..Default::default()
-        });
+}
+
+// ---- The SuperPlots' Options… dialog (Q1378) --------------------------------
+
+static WRITES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The dialog as Options… under the CD31+ cells SuperPlot opens it, with
+/// a count of the changes the image Guide's page state sees.
+#[nsh_core::prelude::component]
+fn SuperPlotDialog() -> impl nsh_core::prelude::IntoElement {
+    use super::super::cells::{FigureWords, ImageOptions};
+    use nsh_core::prelude::*;
+    let wb = crate::workbench::Workbench::new("local".into());
+    let words = FigureWords {
+        title: signal(String::new()),
+        axis: signal(String::new()),
+        names: vec![
+            ("N".to_string(), signal(String::new())),
+            ("T".to_string(), signal(String::new())),
+        ],
+    };
+    wb.guide.image_options.set(Some(ImageOptions {
+        opened: 1,
+        draft: Default::default(),
+        drawn: Default::default(),
+        words,
+        label: "CD31+ cells".into(),
+        file: "results/figures/image-1-positive_1.png".into(),
+        superplots: 1,
+        preview: None,
+        drawing: false,
+        note: None,
+    }));
+    WRITES.store(0, std::sync::atomic::Ordering::SeqCst);
+    let page = wb.guide.images;
+    effect(move || {
+        page.with(|_| ());
+        WRITES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     });
+    view()
+        .size_full()
+        .child(super::super::view::compare::dialog(&wb))
+}
+
+#[test]
+fn the_superplots_options_is_a_dialog_that_draws_nothing_until_preview() {
+    use nsh_core::prelude::px;
+    let _turn = super::TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let wait = std::time::Duration::from_secs(5);
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<SuperPlotDialog>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1200.), px(800.));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.wait_for_within("id:compare-figure-dialog", wait)
+        .unwrap();
+    let texts: Vec<String> = app
+        .screen()
+        .texts()
+        .into_iter()
+        .map(str::to_string)
+        .collect();
     for want in [
+        "SuperPlot options",
+        "· CD31+ cells by group",
         "Every SuperPlot",
         "Bar",
         "95% interval",
         "SD",
-        "SEM",
         "Marks",
         "Only below 0.05",
-        "Dots",
-        "Text",
-        "Colours",
         "Colour-blind safe",
-        "Draw Again",
+        "Groups",
+        "Title",
+        "Axis",
+        "Preview",
+        "Cancel",
+        "Keep",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+    // A choice draws nothing: the head says what Preview does.
+    app.press("text:SD").unwrap();
+    app.wait_for_within(
+        &format!("text:{}", crate::quick::view::options_dialog::CHANGED),
+        wait,
+    )
+    .unwrap();
+    // A group's name and the title, typed with pauses: every key reaches
+    // its box, which keeps the keyboard.
+    for (field, first, rest, whole) in [
+        ("id:compare-figure-name-1", "Tum", ["o", "u", "r"], "Tumour"),
+        (
+            "id:compare-figure-title",
+            "CD31",
+            ["shift+0", "-", "-"],
+            "CD31)--",
+        ),
+    ] {
+        let node = app.screen().id(field).unwrap();
+        app.type_text(field, first).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        app.press_keys(&rest).unwrap();
+        assert_eq!(app.screen().input_text(field).unwrap(), Some(whole));
+        assert_eq!(app.screen().id(field).unwrap(), node, "{field} was kept");
+    }
+    assert!(!app.screen().shows("Drawing…"));
+    // The page under the dialog was never told of any of it.
+    assert_eq!(WRITES.load(std::sync::atomic::Ordering::SeqCst), 1);
+    app.press("id:compare-figure-cancel").unwrap();
+    app.wait_for_gone("id:compare-figure-dialog", wait).unwrap();
 }
 
 #[test]

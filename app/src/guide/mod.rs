@@ -59,6 +59,9 @@ pub struct Guide {
     /// Western blot's blot figure Options… dialog, while it is open
     /// (Q1378).
     pub blot_options: Signal<Option<crate::quick::guided::blots::BlotOptions>>,
+    /// The image Guide's SuperPlots Options… dialog, while it is open
+    /// (Q1378).
+    pub image_options: Signal<Option<crate::quick::guided::images::cells::ImageOptions>>,
     /// The FASTQ steps: where the count is, the review, Your reads.
     pub reads: Signal<crate::quick::guided::reads::ReadsGuide>,
     /// The name typed for a sample in Your reads.
@@ -131,6 +134,7 @@ impl Guide {
             options: signal(None),
             measure_options: signal(None),
             blot_options: signal(None),
+            image_options: signal(None),
             reads: signal(Default::default()),
             reads_text: signal(String::new()),
             reads_reference_name: signal(String::new()),

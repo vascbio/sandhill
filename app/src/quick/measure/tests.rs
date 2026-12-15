@@ -180,9 +180,23 @@ fn Shown() -> impl IntoElement {
     // window mounts it.
     let (od, oa) = (std::rc::Rc::new(s.d.clone()), a.clone());
     let open = computed(move || ui.options.with(Option::is_some));
+    // Explore makes the page again whenever the session changes: a press
+    // here does the same.
+    let remake = signal(0u32);
+    let (pd, pa) = (s.d.clone(), a);
     view()
         .size_full()
-        .child(page(s.d.clone(), a, ui))
+        .child(
+            view()
+                .w(px(40.0))
+                .h(px(4.0))
+                .test_id("remake-page")
+                .on_press(move || remake.update(|n| *n += 1)),
+        )
+        .child(dynamic(move || {
+            remake.get();
+            untracked(|| page(pd.clone(), pa.clone(), ui))
+        }))
         .child(dynamic(move || {
             open.get()
                 .then(|| untracked(|| super::view::options::card(&od, &oa, ui)))
@@ -986,6 +1000,56 @@ fn options_draw_only_on_preview_and_keep_what_was_typed() {
         );
         app.wait_for_gone("id:measure-graph-options-dialog", Duration::from_secs(5))
             .unwrap();
+    });
+}
+
+#[test]
+fn the_page_stays_where_it_was_through_options_and_explore_making_it_again() {
+    let (grid, f, outcome) = answered();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    let mut d = s.d.clone();
+    d.file = "tables/psa-scrolled.tsv".into();
+    s.d = d;
+    look_at(s, |app| {
+        let wait = Duration::from_secs(5);
+        // A laptop's window: the page taller than it.
+        app.set_viewport(nsh_core::geometry::size(px(1500.), px(520.)))
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        app.scroll("id:measure-page", px(120.0))
+            .unwrap_or_else(|e| panic!("the page scrolls: {e}"));
+        std::thread::sleep(Duration::from_millis(200));
+        let top = |app: &nsh_testing::Headless| {
+            app.screen()
+                .layout("id:measure-options")
+                .unwrap()
+                .unwrap()
+                .bounds
+                .origin
+                .y
+                .0
+        };
+        let before = top(app);
+        // Options…, a choice, Keep: the dialog closes over the page as it
+        // was; then the page made again, as after the run Keep starts.
+        app.press("id:measure-options").unwrap();
+        app.wait_for_within("id:measure-graph-options-dialog", wait)
+            .unwrap();
+        app.press("text:Bars").unwrap();
+        assert!((top(app) - before).abs() < 1.0, "the page stays under it");
+        app.press("id:measure-options-keep").unwrap();
+        app.wait_for_gone("id:measure-graph-options-dialog", wait)
+            .unwrap();
+        app.press("id:remake-page").unwrap();
+        app.wait_until("the page back where it was", wait, |screen| {
+            screen
+                .layout("id:measure-options")
+                .ok()
+                .flatten()
+                .is_some_and(|l| (l.bounds.origin.y.0 - before).abs() < 1.0)
+        })
+        .unwrap_or_else(|e| panic!("{e}: {} for {before}", top(app)));
     });
 }
 

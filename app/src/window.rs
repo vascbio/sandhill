@@ -46,6 +46,8 @@ pub fn project_view(wb: &Workbench) -> View {
         .child(crate::quick::measure::view::options::dialog(wb))
         // Western blot's blot for a figure (Q1378).
         .child(crate::quick::guided::blots::answer_pages::dialog(wb))
+        // The image Guide's SuperPlots (Q1378).
+        .child(crate::quick::guided::images::view::compare::dialog(wb))
         .child(save_card(wb))
         .child(crate::linked_save::card(wb))
         .child(crate::welcome::project_settings::card(wb))

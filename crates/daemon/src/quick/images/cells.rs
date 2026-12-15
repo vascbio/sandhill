@@ -22,8 +22,8 @@ use super::{Tools, Work, interpreter, run, temp_files};
 use crate::quick::guided::record_lock;
 
 pub(crate) use corrections::{apply_qupath, edit, undo};
-pub(crate) use statistics::comparison_plan;
 pub(super) use statistics::{compare, report};
+pub(crate) use statistics::{comparison_plan, preview_superplots};
 
 const CHANNELS: usize = 1;
 const QUALITY: usize = 3;

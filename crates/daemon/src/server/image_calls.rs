@@ -982,6 +982,30 @@ impl Daemon {
                 )
                 .await
             }
+            Call::PreviewImageSuperPlots {
+                project,
+                revision,
+                comparison,
+                allow_scheduler_node,
+            } => {
+                ensure!(
+                    allow_scheduler_node || images::scheduler().is_none(),
+                    "Confirm that this node allows image processing before starting."
+                );
+                let project = self
+                    .reads_project(&project, "preview the SuperPlots")
+                    .await?;
+                let record = self.install_record();
+                blocking(move || {
+                    Ok(serde_json::to_value(images::preview_superplots(
+                        &record,
+                        &project,
+                        revision,
+                        &comparison,
+                    )?)?)
+                })
+                .await
+            }
             Call::ReportImageCells {
                 project,
                 revision,

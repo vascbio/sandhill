@@ -33,8 +33,8 @@ pub(crate) use analysis::{
 };
 pub(crate) use cells::{
     OutlineRequest, apply_qupath, cell_details, comparison_plan, confirm, edit, found_cells,
-    outlines, progress, read_sample_shares, refresh_patches, save_thresholds, set_markers,
-    thresholds, undo,
+    outlines, preview_superplots, progress, read_sample_shares, refresh_patches, save_thresholds,
+    set_markers, thresholds, undo,
 };
 pub(crate) use environment::Tools;
 pub(crate) use files::{find, sample_sheet};

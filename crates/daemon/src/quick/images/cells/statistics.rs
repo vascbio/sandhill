@@ -533,19 +533,25 @@ fn run_r(record: &Path, project: &Path, request: &Value) -> Result<Value> {
     Ok(serde_json::from_slice(&fs::read(output)?)?)
 }
 
-pub(in super::super) fn compare(
+/// R's request for a comparison, without where it writes (`plots`,
+/// `positive_plots`, `area_plots`, `output`, `prefix`), and what it was
+/// made from that the record keeps beside R's answer.
+struct Request {
+    body: Value,
+    comparison: ImageComparison,
+    rows: Vec<Value>,
+    options: Vec<Value>,
+    measures: Vec<String>,
+    has_cells: bool,
+}
+
+fn request(
     record: &Path,
     project: &Path,
-    expected: u64,
+    analysis: &GuidedAnalysis,
     comparison: &ImageComparison,
-) -> Result<()> {
-    let _worker = worker_lock(project)?;
-    let mut analysis = read(project)?;
-    can_run(
-        &analysis,
-        &Work::Compare(expected, Box::new(comparison.clone())),
-    )?;
-    let has_cells = ready(&analysis, POSITIVE);
+) -> Result<Request> {
+    let has_cells = ready(analysis, POSITIVE);
     let positive = &analysis.steps[POSITIVE];
     let area = areas::ready(&analysis).then_some(&analysis.steps[areas::STEP].facts);
     let area_path = |key: &str| {
@@ -553,21 +559,10 @@ pub(in super::super) fn compare(
             .map(|path| checked_path(project, path))
             .transpose()
     };
-    let state = imaging(&analysis);
-    let options = comparison_options(&analysis)?;
+    let state = imaging(analysis);
+    let options = comparison_options(analysis)?;
     let mut comparison = comparison.clone();
     let rows = design(state, &mut comparison)?;
-    // Dunnett's compares each group with this one: the reference, or
-    // `compare.R`'s first group in the samples' order.
-    let control = comparison
-        .reference
-        .clone()
-        .or_else(|| {
-            rows.first()
-                .and_then(|r| r["group"].as_str())
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "the first group".into());
     let no_fields: Vec<_> = state
         .samples
         .rows
@@ -587,31 +582,126 @@ pub(in super::super) fn compare(
     let (lines, histograms, marker_labels) = if has_cells {
         let lines =
             serde_json::from_value::<Vec<CellThreshold>>(positive.facts["thresholds"].clone())?;
-        let histograms = super::suggestions(record, project, &analysis, true, &lines)?;
-        (lines, histograms, marker_rows(&analysis)?)
+        let histograms = super::suggestions(record, project, analysis, true, &lines)?;
+        (lines, histograms, marker_rows(analysis)?)
     } else {
         (Vec::new(), Vec::new(), Vec::new())
     };
+    let body = json!({"action":"compare_image_groups", "samples":rows, "no_fields":no_fields,
+    "comparison":comparison,"measures":measures,"acquisition":acquisition,
+    "cells":has_cells.then(|| table_path(project, positive, "cells_table")).transpose()?,
+    "fields":has_cells.then(|| table_path(project, positive, "fields_table")).transpose()?,
+    "area_fields":area_path("comparison_fields_table")?, "vessels":area_path("vessels_table")?,
+    "area_measures":area.map(|a| &a["measures"]), "area_histograms":area.map(|a| &a["histograms"]),
+    "area_thresholds":area.map(|a| &a["thresholds"]),
+    "histograms":histograms, "thresholds":lines, "double_positive":positive.facts["double_positive"],
+    "scatter":has_cells.then(|| &positive.facts["scatter"]), "marker_labels":marker_labels,
+    "labels":labels});
+    Ok(Request {
+        body,
+        comparison,
+        rows,
+        options,
+        measures,
+        has_cells,
+    })
+}
+
+/// The SuperPlots with `comparison`'s figure options, drawn into
+/// `.sandhill/figure-preview/` only: Options…' Preview (Q1378). R works
+/// the comparison out again into a folder of its own there; nothing is
+/// published, and the analysis is left as it is. Returns each SuperPlot
+/// with its name, its picture relative to the project.
+pub(crate) fn preview_superplots(
+    record: &Path,
+    project: &Path,
+    expected: u64,
+    comparison: &ImageComparison,
+) -> Result<Vec<GuidedFigure>> {
+    let _worker = worker_lock(project)?;
+    let analysis = read(project)?;
+    can_run(
+        &analysis,
+        &Work::Compare(expected, Box::new(comparison.clone())),
+    )?;
+    let Request { mut body, .. } = request(record, project, &analysis, comparison)?;
+    let folder = crate::quick::figure_options::preview_folder(project)?;
+    let scratch = tempfile::Builder::new()
+        .prefix(".image-preview-")
+        .tempdir_in(&folder)?;
+    for key in ["plots", "positive_plots", "area_plots", "output"] {
+        let at = scratch.path().join(key);
+        fs::create_dir(&at)?;
+        body[key] = json!(at);
+    }
+    body["prefix"] = json!("superplot-preview");
+    let result = run_r(record, project, &body)?;
+    let mut drawn = Vec::new();
+    for entry in result["figures"].as_array().into_iter().flatten() {
+        let (Some(file), Some(label)) = (entry["file"].as_str(), entry["label"].as_str()) else {
+            continue;
+        };
+        let from = scratch.path().join("plots").join(file);
+        if !file.ends_with(".png") || !from.is_file() {
+            continue;
+        }
+        let name = format!("superplot-{}.png", drawn.len() + 1);
+        fs::copy(&from, folder.join(&name))?;
+        drawn.push(as_figure(
+            format!("{}/{name}", crate::quick::figure_options::PREVIEW),
+            label.to_string(),
+        ));
+    }
+    ensure!(!drawn.is_empty(), "R drew no SuperPlot.");
+    Ok(drawn)
+}
+
+pub(in super::super) fn compare(
+    record: &Path,
+    project: &Path,
+    expected: u64,
+    comparison: &ImageComparison,
+) -> Result<()> {
+    let _worker = worker_lock(project)?;
+    let mut analysis = read(project)?;
+    can_run(
+        &analysis,
+        &Work::Compare(expected, Box::new(comparison.clone())),
+    )?;
+    let Request {
+        mut body,
+        comparison,
+        rows,
+        options,
+        measures,
+        has_cells,
+    } = request(record, project, &analysis, comparison)?;
+    let state = imaging(&analysis);
+    // Dunnett's compares each group with this one: the reference, or
+    // `compare.R`'s first group in the samples' order.
+    let control = comparison
+        .reference
+        .clone()
+        .or_else(|| {
+            rows.first()
+                .and_then(|r| r["group"].as_str())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "the first group".into());
+    let acquisition: BTreeMap<_, _> = options
+        .iter()
+        .filter_map(|row| Some((row["id"].as_str()?, row["acquisition_warning"].as_str()?)))
+        .collect();
     let output = bundle(project, "tables", "image-groups-")?;
     let plots = bundle(project, "figures", ".image-plots-")?;
     let positive_plots = bundle(project, "figures", ".image-positive-plots-")?;
     let area_plots = bundle(project, "figures", ".image-area-plots-")?;
-    let prefix = format!("image-{}", uuid::Uuid::new_v4().simple());
-    let mut result = run_r(
-        record,
-        project,
-        &json!({"action":"compare_image_groups", "samples":rows, "no_fields":no_fields,
-        "comparison":comparison,"measures":measures,"acquisition":acquisition,
-        "cells":has_cells.then(|| table_path(project, positive, "cells_table")).transpose()?,
-        "fields":has_cells.then(|| table_path(project, positive, "fields_table")).transpose()?,
-        "area_fields":area_path("comparison_fields_table")?, "vessels":area_path("vessels_table")?,
-        "area_measures":area.map(|a| &a["measures"]), "area_histograms":area.map(|a| &a["histograms"]),
-        "area_thresholds":area.map(|a| &a["thresholds"]), "area_plots":area_plots.path(),
-        "histograms":histograms, "thresholds":lines, "double_positive":positive.facts["double_positive"],
-        "scatter":has_cells.then(|| &positive.facts["scatter"]), "marker_labels":marker_labels,
-        "plots":plots.path(),"positive_plots":positive_plots.path(),
-        "output":output.path(),"prefix":prefix,"labels":labels}),
-    )?;
+    body["plots"] = json!(plots.path());
+    body["positive_plots"] = json!(positive_plots.path());
+    body["area_plots"] = json!(area_plots.path());
+    body["output"] = json!(output.path());
+    body["prefix"] = json!(format!("image-{}", uuid::Uuid::new_v4().simple()));
+    let mut result = run_r(record, project, &body)?;
     let _guard = record_lock(project)?;
     revision(&read(project)?, expected)?;
     let folder = figures_folder(project)?;
