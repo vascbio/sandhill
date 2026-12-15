@@ -284,9 +284,22 @@ pub(crate) fn card(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
 /// One of the options' two columns.
 const COLUMN: f32 = 330.0;
 
+/// Preview: the figure drawn quietly with the options as they are.
+pub(crate) fn preview(a: &Actions, ui: MeasureUi) {
+    let Some(d) = ui.options.get_untracked() else {
+        return;
+    };
+    ui.options.update(|o| {
+        if let Some(o) = o.as_mut() {
+            o.drawn = o.options.clone();
+        }
+    });
+    (a.redraw)(d.options);
+}
+
 /// Keep, Cancel or Escape: the dialog closes, and the options kept or the
 /// figure drawn again as it was when Preview drew it otherwise.
-fn close(a: &Actions, ui: MeasureUi, keep: bool) {
+pub(crate) fn close(a: &Actions, ui: MeasureUi, keep: bool) {
     let Some(d) = ui.options.get_untracked() else {
         return;
     };
@@ -709,15 +722,7 @@ fn foot(a: &Actions, ui: MeasureUi) -> View {
                 .into_element(),
         ),
         options_dialog::Button::new("Preview", true, "measure-options-preview", move || {
-            let Some(d) = ui.options.get_untracked() else {
-                return;
-            };
-            ui.options.update(|o| {
-                if let Some(o) = o.as_mut() {
-                    o.drawn = o.options.clone();
-                }
-            });
-            (preview.redraw)(d.options);
+            self::preview(&preview, ui)
         }),
         options_dialog::Button::new("Cancel", true, "measure-options-cancel", move || {
             close(&cancel, ui, false)

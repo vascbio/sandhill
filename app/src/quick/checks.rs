@@ -47,7 +47,9 @@
 //!   `quick measure-one-row sample|experiment|repeat`: what one row is,
 //!   answered. `quick measure-state`: the picked cell, whether the
 //!   grid has the keyboard, and what its text box holds. `quick
-//!   measure-panel choose|options|methods`, `quick measure-pairs` (Change…
+//!   measure-panel choose|options|methods` (Options… is a dialog, Q1378,
+//!   with `quick measure-option title|axis|kind VALUE` and `quick
+//!   measure-options-preview|keep|cancel`), `quick measure-pairs` (Change…
 //!   on chosen pairs, one ticked), `quick measure-rename NAME` and `quick
 //!   measure-import PATH`: the rest of phase 1's screens. `quick
 //!   measure-result-several`: the drawing's three cytokines and their result. `quick measure-result`:
@@ -762,6 +764,36 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                 _ => return Err("measure-one-row sample|experiment|repeat".into()),
             };
             wb.measure_one_row(answer);
+            Ok(String::new())
+        }
+        // Options…' dialog (Q1378): a box typed or a kind picked, as its
+        // controls do, and its buttons.
+        "measure-option" => {
+            let (name, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            let (key, value) = rest.split_once(' ').unwrap_or((rest, ""));
+            match key {
+                "title" => ui.title.set(value.to_string()),
+                "axis" => ui.axis_name.set(value.to_string()),
+                "kind" => ui.options.update(|o| {
+                    if let Some(o) = o.as_mut() {
+                        o.options.kind = value.to_string();
+                    }
+                }),
+                _ => return Err(format!("measure-option title|axis|kind VALUE, for {name}")),
+            }
+            Ok(String::new())
+        }
+        "measure-options-preview" | "measure-options-keep" | "measure-options-cancel" => {
+            let (name, _) = wb.measure_ui().ok_or("no typed table is shown")?;
+            let (_, a, ui) = wb
+                .measure_options_parts(&name)
+                .ok_or("the table's Options… isn't open")?;
+            use crate::quick::measure::view::options;
+            match cmd {
+                "measure-options-preview" => options::preview(&a, ui),
+                "measure-options-keep" => options::close(&a, ui, true),
+                _ => options::close(&a, ui, false),
+            }
             Ok(String::new())
         }
         "measure-paste" => {
