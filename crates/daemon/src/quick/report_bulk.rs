@@ -1544,7 +1544,10 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
     for option in options {
         if plot == QuickPlot::Ma
             && (settings.regions || settings.label_beyond_threshold.is_none())
-            && matches!(option, FigureOption::Labelled | FigureOption::LabelGenes)
+            && matches!(
+                option,
+                FigureOption::Labelled | FigureOption::LabelGenes | FigureOption::OnlyNamedGenes
+            )
         {
             continue;
         }
@@ -1621,6 +1624,11 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
                 "genes_shown",
                 r_number(drawn.genes_shown.map(f64::from)),
                 "on each side",
+            ),
+            FigureOption::OnlyNamedGenes => (
+                "only_named_genes",
+                r_bool(drawn.only_named_genes.unwrap_or(true)),
+                "FALSE: show an ID when there is no gene name",
             ),
             FigureOption::GeneNames => ("gene_names", r_bool(drawn.gene_names.unwrap_or(true)), ""),
             FigureOption::SampleNames => (
@@ -3135,6 +3143,112 @@ cat("FALLBACK PASSED\n")
             return;
         }
         assert!(stdout.contains("FALLBACK PASSED"), "{stdout}");
+    }
+
+    #[test]
+    fn only_named_genes_changes_plots_and_replays_without_filtering_the_table() {
+        let Some(rscript) = test_rscript() else {
+            eprintln!("skipping named genes: R is needed");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".sandhill")).unwrap();
+        std::fs::create_dir(dir.path().join("scripts")).unwrap();
+        std::fs::write(
+            dir.path().join(".sandhill/quick.R"),
+            super::super::run::SCRIPT,
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("scripts/sandhill-figures.R"), FIGURES_R).unwrap();
+        let test = r#"
+needed <- c("ggplot2", "ggrepel", "pheatmap", "PubOmixR")
+if (!all(vapply(needed, requireNamespace, logical(1), quietly = TRUE)) ||
+    utils::packageVersion("PubOmixR") < "0.3.7") {
+  cat("MISSING\n")
+  quit(status = 0)
+}
+source(".sandhill/quick.R")
+env <- environment(sandhill_quick)
+ids <- c(paste0("ENSG00000000", 101:110, ".2"))
+symbols <- c("", NA_character_, ids[3], env$gene_id_without_version(ids[4]), "DUSP1", "FKBP5",
+             "KLF15", "VCAM1", "MAOA", "SOX4")
+tab <- data.frame(gene_id = ids, gene_name = symbols,
+                  fc = rep(c(2.5, -2.5), each = 1, length.out = 10),
+                  padj = seq_len(10) / 1000, average = seq_len(10) * 100,
+                  S1 = 30:39, S2 = 65:74, S3 = 5:14, S4 = 94:85)
+utils::write.csv(tab, "human.csv", row.names = FALSE)
+loaded <- env$load_table(list(file = "human.csv", name = "human"))
+stopifnot(identical(human$gene_id, ids), identical(human$gene_name[1:4], env$gene_id_without_version(ids[1:4])))
+without_names <- env$normalise_gene_names(tab[setdiff(names(tab), "gene_name")])
+stopifnot(identical(without_names$gene_id, ids), identical(without_names$gene_name, env$gene_id_without_version(ids)))
+info <- env$gene_label_info(tab, list(gene = "gene_id", label = "gene_name"), seq_len(nrow(tab)))
+stopifnot(identical(which(info$named), 5:10))
+
+settings <- list(gene = "gene_id", label = "gene_name", fc = "fc", padj = "padj", mean = "average",
+                 label_beyond_threshold = TRUE, samples = paste0("S", 1:4), values = "logged",
+                 cutoffs = list(padj = .05, lfc = 1),
+                 figure = list(labelled = 2, genes_shown = 2))
+stopifnot(env$only_named_genes(settings))
+grDevices::pdf(NULL)
+draw <- function(plot, opts = settings) {
+  picture <- NULL
+  outcome <- env$de_plots(plot, tab, opts, NULL, function(p, ...) picture <<- p)
+  if (plot == "results_heatmap") {
+    row_labels <- picture$grobs[[which(picture$layout$name == "row_names")]]$label
+    return(list(labels = row_labels, facts = outcome$facts))
+  }
+  built <- ggplot2::ggplot_build(picture)
+  labels <- unlist(lapply(seq_along(picture$layers), function(i) {
+    if (inherits(picture$layers[[i]]$geom, "GeomTextRepel")) built$data[[i]]$label
+  }))
+  list(labels = labels, facts = outcome$facts, n = nrow(picture$data))
+}
+off <- settings
+off$figure$only_named_genes <- FALSE
+on_names <- symbols[c(5, 7, 6, 8)]
+off_names <- env$gene_id_without_version(ids[c(1, 3, 2, 4)])
+for (plot in c("results_heatmap", "volcano", "ma")) {
+  on <- draw(plot)
+  old <- draw(plot, off)
+  stopifnot(setequal(on$labels, on_names), setequal(old$labels, off_names))
+  if (plot != "results_heatmap") {
+    stopifnot(on$n == 10, old$n == 10, on$facts$up + on$facts$down == 10)
+    named_id <- settings
+    named_id$figure$label_genes <- ids[1]
+    stopifnot(identical(as.character(draw(plot, named_id)$facts$unnamed), ids[1]))
+  }
+}
+env$de_plots("top_genes", tab, settings, "passed", function(...) stop("unexpected figure"))
+stopifnot(nrow(passed) == nrow(tab), identical(passed$gene_id, ids),
+          identical(passed$gene_name[1:4], env$gene_id_without_version(ids[1:4])))
+
+source("scripts/sandhill-figures.R")
+# Replaying the named settings uses the saved switch, including FALSE.
+file <- do.call(changed_heatmap, list(table = "human.csv", ids = "gene_id", labels = "gene_name",
+                                     fold_change = "fc", adjusted_p = "padj", samples = settings$samples,
+                                     values = "logged", genes_shown = 2, only_named_genes = FALSE,
+                                     file = "heatmap.png"))
+stopifnot(file.exists(file), identical(sandhill_settings(list(only_named_genes = FALSE))$figure$only_named_genes, FALSE))
+cat("PASSED\n")
+"#;
+        std::fs::write(dir.path().join("test.R"), test).unwrap();
+        let out = std::process::Command::new(rscript)
+            .args(["--vanilla", "test.R"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        if stdout.contains("MISSING") {
+            eprintln!(
+                "skipping named genes: pheatmap, ggplot2, ggrepel and PubOmixR 0.3.7 are needed"
+            );
+            return;
+        }
+        assert!(
+            out.status.success() && stdout.contains("PASSED"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     #[test]

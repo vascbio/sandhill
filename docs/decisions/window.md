@@ -1638,6 +1638,17 @@ differs, this wins.
   cutoffs. Sandhill selects the genes again from the saved test results,
   updates the open Changed genes tables and redraws the figures without
   fitting the model again.
+  Only genes with names starts on in the gene-label options
+  (Juanjose, 2026-12-15, Q1371). The changed-gene heatmap fills each
+  side from the most significant named genes, and the variable-gene
+  heatmap takes the most variable named genes. Volcano and MA plots
+  keep all points and count the same changes. An absent, empty or NA
+  name, or one matching the gene's ID with or without its version,
+  does not label a gene. Turning the switch off lets those genes use
+  their versionless IDs. Reports, slides and scripts use the figure's
+  recorded choice. Tables keep every row and the original gene ID for
+  lookup, with the versionless ID in the name column when there is
+  no name.
   Gene symbols (Juanjose, 2026-11-19; `docs/design/gene-symbols-plan.md`):
   for a gene column of Ensembl or Entrez IDs in a human or mouse table,
   the card offers Add Gene Symbols. It adds a symbol column as the first

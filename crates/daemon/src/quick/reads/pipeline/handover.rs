@@ -51,10 +51,7 @@ pub(crate) fn round_counts(source: &Path, target: &Path) -> Result<Vec<String>> 
             header.len()
         );
         let id = fields[0];
-        let symbol = match fields[1] {
-            "" | "NA" => id,
-            name => name,
-        };
+        let symbol = super::super::display_gene_name(id, fields[1]);
         let _ = write!(out, "{id}\t{symbol}");
         for value in &fields[2..] {
             let n: f64 = value
@@ -204,7 +201,7 @@ mod tests {
         let source = dir.path().join("in.tsv");
         fs::write(
             &source,
-            "gene_id\tgene_name\tWT_1\tKO_1\nENSG1.1\tTP53\t10.5\t11.5\nENSG2.3\tNA\t0.49999\t2.5000001\nENSG3.1\t\t1e3\t0\n",
+            "gene_id\tgene_name\tWT_1\tKO_1\nENSG1.1\tTP53\t10.5\t11.5\nENSG2.3\tNA\t0.49999\t2.5000001\nENSG3.1\t\t1e3\t0\nENSG4.2\tENSG4\t1\t2\nENSG5.7\tENSG5.7\t3\t4\n",
         )
         .unwrap();
         let target = dir.path().join("out.tsv");
@@ -212,7 +209,7 @@ mod tests {
         assert_eq!(samples, ["WT_1", "KO_1"]);
         assert_eq!(
             fs::read_to_string(&target).unwrap(),
-            "gene_id\tgene_name\tWT_1\tKO_1\nENSG1.1\tTP53\t10\t12\nENSG2.3\tENSG2.3\t0\t3\nENSG3.1\tENSG3.1\t1000\t0\n"
+            "gene_id\tgene_name\tWT_1\tKO_1\nENSG1.1\tTP53\t10\t12\nENSG2.3\tENSG2\t0\t3\nENSG3.1\tENSG3\t1000\t0\nENSG4.2\tENSG4\t1\t2\nENSG5.7\tENSG5\t3\t4\n"
         );
         fs::write(&source, "gene_id\tgene_name\tWT_1\nENSG1\tA\t-1\n").unwrap();
         assert!(round_counts(&source, &target).is_err());

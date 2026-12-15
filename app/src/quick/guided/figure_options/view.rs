@@ -151,6 +151,7 @@ fn options(s: &Shown, panel: &Panel) -> View {
         FigureOption::LabelGenes,
         FigureOption::GenesShown,
         FigureOption::GeneNames,
+        FigureOption::OnlyNamedGenes,
         FigureOption::SampleNames,
         FigureOption::Terms,
         FigureOption::Wrap,
@@ -911,6 +912,19 @@ fn labels(s: &Shown, panel: &Panel) -> View {
         "Labels"
     });
     let regions = panel.settings.regions;
+    if panel.has(FigureOption::OnlyNamedGenes) {
+        let update = wb.clone();
+        g = g.child(
+            wrapping_checkbox(
+                panel.figure.only_named_genes.unwrap_or(true),
+                "Only genes with names",
+                move |on| {
+                    update.figure_options_change(move |p| p.figure.only_named_genes = Some(on))
+                },
+            )
+            .test_id("figure-options-only-named-genes"),
+        );
+    }
     if panel.has(FigureOption::GenesShown) {
         g = g.child(number_row(
             wb,
@@ -1062,6 +1076,15 @@ fn labels(s: &Shown, panel: &Panel) -> View {
                     p.warn,
                 )
                 .test_id("figure-options-not-found"),
+            );
+        }
+        if !panel.unnamed.is_empty() {
+            g = g.child(
+                line(
+                    format!("No gene name: {}", panel.unnamed.join(", ")),
+                    p.warn,
+                )
+                .test_id("figure-options-unnamed-genes"),
             );
         }
         if !panel.no_changed.is_empty() {

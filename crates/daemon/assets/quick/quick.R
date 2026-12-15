@@ -269,8 +269,7 @@ sandhill_quick <- local({
       tx2gene = tx2gene,
       countsFromAbundance = "lengthScaledTPM", ignoreAfterBar = TRUE, dropInfReps = TRUE)
     ids <- rownames(imported$counts)
-    symbols <- annotation$gene_name[match(ids, annotation$gene_id)]
-    symbols[is.na(symbols) | !nzchar(symbols)] <- ids[is.na(symbols) | !nzchar(symbols)]
+    symbols <- gene_display(ids, annotation$gene_name[match(ids, annotation$gene_id)])$labels
     output <- function(values, name) {
       tab <- data.frame(gene_id = ids, gene_name = symbols, values, check.names = FALSE)
       file <- file.path(request$directory, name)
@@ -315,7 +314,7 @@ sandhill_quick <- local({
       }, error = function(e) fail("Could not read the table. Check that the file has a header and one value per column."))
     }
     names(tab) <- fix_names(names(tab))
-    list(table = describe_table(request$name, tab))
+    list(table = describe_table(request$name, normalise_gene_names(tab)))
   }
 
   load_geo_counts <- function(request) {
@@ -362,6 +361,7 @@ sandhill_quick <- local({
         tab <- get_table(request$name)
       }
     }
+    if (symbol %in% names(tab) && ids != "symbol") tab[[symbol]] <- gene_display(tab[[gene]], tab[[symbol]])$labels
     list(table = describe_table(request$name, tab), facts = facts)
   }
 
@@ -380,30 +380,88 @@ sandhill_quick <- local({
     x
   }
 
-  # A gene's label: its symbol when the card has a label column
-  # (s$label) and the gene has one, else its ID, else its row number.
-  # A gene's row, found by its symbol or its ID, as written, then ignoring
-  # case; NA when it isn't there.
+  gene_id_without_version <- function(id) {
+    sub("\\.[0-9]+(?=(_PAR_Y)?$)", "", id, perl = TRUE)
+  }
+
+  ensembl_gene_id <- function(id) grepl("^ENS[A-Z]*G[0-9]+(_PAR_Y)?$", gene_id_without_version(id))
+
+  named_gene <- function(ids, names) {
+    !is.na(names) & nzchar(names) & names != "NA" &
+      (is.na(ids) | gene_id_without_version(names) != gene_id_without_version(ids))
+  }
+
+  gene_display <- function(ids, names) {
+    ids <- trimws(as.character(ids))
+    names <- trimws(as.character(names))
+    use <- named_gene(ids, names)
+    list(named = use, labels = ifelse(use, names, gene_id_without_version(ids)))
+  }
+
+  # Read old result files with the same names as newly written tables.
+  # Leave the versioned ID intact for joins, export and lookup by ID.
+  normalise_gene_names <- function(tab) {
+    for (pair in list(c("gene_id", "gene_name"), c("nearest_gene_id", "nearest_gene"))) {
+      if (!pair[1L] %in% names(tab)) next
+      ids <- tab[[pair[1L]]]
+      if (!pair[2L] %in% names(tab) &&
+          (!identical(pair[1L], "gene_id") || !any(ensembl_gene_id(ids)) || "gene_symbol" %in% names(tab))) next
+      names <- if (pair[2L] %in% names(tab)) tab[[pair[2L]]] else rep(NA_character_, nrow(tab))
+      tab[[pair[2L]]] <- gene_display(ids, names)$labels
+    }
+    tab
+  }
+
+  # Find a symbol or an ID, including a versionless Ensembl ID.
   find_gene <- function(name, labels, genes) {
     row <- match(name, labels)
     if (is.na(row)) row <- match(name, genes)
     if (is.na(row)) row <- match(tolower(name), tolower(labels))
     if (is.na(row)) row <- match(tolower(name), tolower(genes))
+    if (is.na(row) && ensembl_gene_id(name))
+      row <- match(tolower(gene_id_without_version(name)), tolower(gene_id_without_version(genes)))
     row
   }
 
-  gene_labels <- function(tab, s, rows) {
-    ids <- column(tab, s$gene, "gene names", optional = TRUE)
-    labels <- if (is.null(ids)) as.character(rows) else as.character(ids[rows])
-    symbols <- column(tab, s[["label"]], "gene symbols", optional = TRUE)
-    if (!is.null(symbols)) {
-      named <- as.character(symbols[rows])
-      use <- !is.na(named) & nzchar(named)
-      labels[use] <- named[use]
+  gene_label_info <- function(tab, s, rows) {
+    id_col <- s[["gene"]]
+    ids <- column(tab, id_col, "gene names", optional = TRUE)
+    ids <- if (is.null(ids)) rep(NA_character_, length(rows)) else trimws(as.character(ids[rows]))
+    symbol_col <- s[["label"]]
+    if (isTRUE(s$regions)) {
+      if ("nearest_gene_id" %in% names(tab)) ids <- as.character(tab$nearest_gene_id[rows])
+      if (is.null(symbol_col) && "nearest_gene" %in% names(tab)) symbol_col <- "nearest_gene"
+    } else if (is.null(symbol_col) && identical(id_col, "gene_id") && "gene_name" %in% names(tab)) {
+      symbol_col <- "gene_name"
     }
-    absent <- is.na(labels) | !nzchar(labels)
-    labels[absent] <- as.character(rows[absent])
-    labels
+    symbols <- column(tab, symbol_col, "gene symbols", optional = TRUE)
+    if (is.null(symbols)) {
+      # Some input tables have only a symbol column, with no separate ID.
+      id_only <- isTRUE(s$regions) | ensembl_gene_id(ids) | grepl("^[0-9]+$", ids) |
+        tolower(if (is.null(id_col)) "" else id_col) %in% c("gene_id", "geneid", "ensembl", "entrez", "entrezid")
+      out <- gene_display(ids, ifelse(id_only, NA_character_, ids))
+      out$named <- !id_only & !is.na(ids) & nzchar(ids) & ids != "NA"
+    } else {
+      out <- gene_display(ids, symbols[rows])
+      # A region may have a nearest-gene name but no nearest-gene ID.
+      out$named <- out$named & !ensembl_gene_id(out$labels)
+    }
+    absent <- is.na(out$labels) | !nzchar(out$labels)
+    out$labels[absent] <- as.character(rows[absent])
+    out
+  }
+
+  gene_labels <- function(tab, s, rows) gene_label_info(tab, s, rows)$labels
+
+  only_named_genes <- function(s) {
+    !identical(as.logical(unlist(figure_value(s, "only_named_genes")))[1L], FALSE)
+  }
+
+  # A region heatmap with no gene annotation can still label regions by ID.
+  named_heatmap_rows <- function(tab, s, rows) {
+    if (!only_named_genes(s) ||
+        (isTRUE(s$regions) && is.null(s[["label"]]) && !"nearest_gene" %in% names(tab))) return(rows)
+    rows[gene_label_info(tab, s, rows)$named]
   }
 
   # Each ID's gene symbols from the organism's Bioconductor package, IDs
@@ -450,9 +508,8 @@ sandhill_quick <- local({
     found <- id_symbols(org, keytype, ids)
     symbol <- first_symbols(found, ids)
     mapped <- sum(!is.na(symbol))
-    # A gene with no symbol keeps its ID, as the table writes it, rather
-    # than NA (Juanjose, 2026-11-19).
-    symbol[is.na(symbol)] <- written[is.na(symbol)]
+    # Keep the original ID column. The displayed fallback loses its version.
+    symbol <- gene_display(written, symbol)$labels
     out <- request$output
     if (is.null(out)) {
       out <- "gene_symbol"
@@ -870,7 +927,14 @@ sandhill_quick <- local({
       at <- match(ids, as.character(near[[1L]]))
       for (col in annotation) tab[[col]] <- near[[col]][at]
     }
-    gene_cols <- unique(c(s$gene, s$label, annotation))
+    tab <- normalise_gene_names(tab)
+    label <- s[["label"]]
+    if (is.null(label) && identical(s$gene, "gene_id") && "gene_name" %in% names(tab)) label <- "gene_name"
+    if (!is.null(label) && !identical(label, s$gene) && is.null(s$annotation_file)) {
+      tab[[label]] <- gene_display(column(tab, s$gene, "gene identifiers"),
+                                   column(tab, label, "gene names"))$labels
+    }
+    gene_cols <- unique(c(s$gene, label, annotation))
     if (any(gene_cols %in% samples)) fail("The gene columns cannot be sample columns.")
     for (name in gene_cols) column(tab, name, "gene identifiers")
     x <- de_counts(tab, samples)
@@ -1358,6 +1422,23 @@ sandhill_quick <- local({
     list(tested = tested, up = up, down = down, lfc = lfc, p_cutoff = p_cutoff, omnibus = omnibus)
   }
 
+  auto_gene_rows <- function(symbols, fc, padj, usable, cutoff, minimum, n) {
+    ranked <- which(usable & padj < cutoff)
+    ranked <- ranked[order(padj[ranked])]
+    side <- function(direction) {
+      hits <- ranked[direction * fc[ranked] > minimum]
+      utils::head(hits[!duplicated(symbols[hits])], n)
+    }
+    c(side(1), side(-1))
+  }
+
+  typed_gene_rows <- function(typed, info, ids, only_named) {
+    rows <- vapply(typed, find_gene, integer(1), labels = info$labels, genes = ids)
+    found <- !is.na(rows)
+    hidden <- found & only_named & !info$named[rows]
+    list(rows = rows[found & !hidden], not_found = typed[!found], unnamed = typed[hidden])
+  }
+
   de_plots <- function(plot, tab, s, output, render) {
     fc <- column(tab, s$fc, "fold change", numeric = TRUE)
     padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
@@ -1379,15 +1460,19 @@ sandhill_quick <- local({
       column(tab, s[["label"]], "gene symbols", optional = TRUE)
       average <- s[["mean"]]
       column(tab, average, "average expression", optional = TRUE)
-      assign(output, tab[changed, unique(c(s$gene, s[["label"]], s$fc, s$padj, average, names(tab))), drop = FALSE], envir = .GlobalEnv)
+      tab <- normalise_gene_names(tab)
+      label <- s[["label"]]
+      if (!isTRUE(s$regions) && !is.null(label) && !identical(label, s$gene))
+        tab[[label]] <- gene_display(tab[[s$gene]], tab[[label]])$labels
+      assign(output, tab[changed, unique(c(s$gene, label, s$fc, s$padj, average, names(tab))), drop = FALSE], envir = .GlobalEnv)
       return(list(facts = list(rows = length(changed)), output = output))
     }
     if (plot == "results_heatmap") {
       # The figure's options: genes on each side, their names, a title.
       shown <- figure_number(s, "genes_shown")
       shown <- if (is.null(shown)) 50L else max(1L, as.integer(shown))
-      top_up <- best(up, shown)
-      top_down <- best(down, shown)
+      top_up <- best(named_heatmap_rows(tab, s, up), shown)
+      top_down <- best(named_heatmap_rows(tab, s, down), shown)
       changed <- c(top_up, top_down)
       title <- if (isTRUE(s$regions)) paste("Most significant changed", region_words(s$chip)$regions) else
         "Most significant changed genes"
@@ -1399,6 +1484,7 @@ sandhill_quick <- local({
       facts <- list(genes = length(changed), up = length(top_up), down = length(top_down),
                     samples = length(s$samples))
       if (!length(changed)) {
+        if (length(up) + length(down)) return(unnamed_heatmap(title, facts, render, s))
         nothing_changed("Heatmap skipped because no genes pass the cutoffs with a direction.")
       }
       expression <- if (!is.null(s$expression_table)) get_table(s$expression_table) else tab
@@ -1461,7 +1547,11 @@ sandhill_quick <- local({
       # high-change shaded region with the name of the group higher there,
       # wrapped when it is long.
       v <- data.frame(log2FoldChange = fc[rows], padj = padj[rows])
-      if (!is.null(s$gene)) v$symbol <- gene_labels(tab, s, rows)
+      only_named <- only_named_genes(s)
+      if (!is.null(s$gene)) {
+        info <- gene_label_info(tab, s, rows)
+        v$symbol <- info$labels
+      }
       if (!is.null(s[["mean"]]) && !isTRUE(s$mean_log)) {
         v$baseMean <- column(tab, s[["mean"]], "average expression", numeric = TRUE)[rows]
       }
@@ -1473,12 +1563,14 @@ sandhill_quick <- local({
       ids <- if (!is.null(s$gene)) as.character(column(tab, s$gene, "gene names"))[rows]
       not_found <- character()
       no_changed <- character()
+      unnamed <- character()
       label_genes <- NULL
       if (isTRUE(s$regions) && !is.null(v$symbol)) {
         # Many regions share a nearest gene, and vizVolcano labels every
         # row named like its top genes: Sandhill picks the rows itself.
         nearest <- v$symbol
-        v$symbol <- volcano_region_labels(nearest, v$log2FoldChange, v$padj, p_cutoff, lfc, top)
+        candidates <- if (only_named) ifelse(info$named, nearest, "") else nearest
+        v$symbol <- volcano_region_labels(candidates, v$log2FoldChange, v$padj, p_cutoff, lfc, top)
         # A typed gene labels its most significant changed region; one
         # with none is said, never labelled at an unchanged region.
         changed_region <- is.finite(v$padj) & v$padj < p_cutoff & abs(v$log2FoldChange) > lfc
@@ -1489,7 +1581,11 @@ sandhill_quick <- local({
             not_found <- c(not_found, name)
             next
           }
-          hits <- hits[changed_region[hits]]
+          if (only_named && !any(info$named[hits])) {
+            unnamed <- c(unnamed, name)
+            next
+          }
+          hits <- hits[changed_region[hits] & (!only_named | info$named[hits])]
           if (!length(hits)) {
             no_changed <- c(no_changed, name)
             next
@@ -1501,15 +1597,28 @@ sandhill_quick <- local({
         if (!length(label_genes)) label_genes <- NULL
         facts$labels <- I(as.character(label_genes))
         top <- 0L
-      } else if (length(typed)) {
-        found <- character()
-        for (name in typed) {
-          row <- if (is.null(v$symbol)) NA_integer_ else find_gene(name, v$symbol, ids)
-          if (is.na(row)) not_found <- c(not_found, name) else found <- c(found, v$symbol[row])
+      } else if (!is.null(v$symbol)) {
+        picked <- typed_gene_rows(typed, info, ids, only_named)
+        not_found <- picked$not_found
+        unnamed <- picked$unnamed
+        if (only_named) {
+          minimum <- if (identical(s$label_beyond_threshold, FALSE)) 0 else lfc
+          automatic <- auto_gene_rows(v$symbol, fc[rows], padj[rows], info$named, p_cutoff, minimum, top)
+          chosen <- unique(c(automatic, picked$rows))
+          label_genes <- unique(v$symbol[chosen])
+          # Give PubOmixR only the selected rows' names; duplicate symbols on
+          # unselected rows must not be drawn as extra labels.
+          v$symbol[!seq_along(rows) %in% chosen] <- ""
+          facts$labels <- I(label_genes)
+          top <- 0L
+        } else if (length(picked$rows)) {
+          label_genes <- unique(v$symbol[picked$rows])
         }
-        if (length(found)) label_genes <- unique(found)
+      } else {
+        not_found <- typed
       }
       if (length(not_found)) facts$not_found <- I(not_found)
+      if (length(unnamed)) facts$unnamed <- I(unnamed)
       if (length(no_changed)) facts$no_changed_region <- I(no_changed)
       dots <- figure_text(s, "dots")
       dots <- if (length(dots)) gsub(" ", "_", tolower(dots[1L]), fixed = TRUE) else "by_average"
@@ -1578,25 +1687,22 @@ sandhill_quick <- local({
     d <- data.frame(average = average[rows], lfc = fc[rows], padj = padj[rows])
     labels <- integer()
     if (!regions && !is.null(s$gene) && !is.null(s$label_beyond_threshold)) {
-      symbols <- gene_labels(tab, s, rows)
+      only_named <- only_named_genes(s)
+      info <- gene_label_info(tab, s, rows)
       ids <- as.character(column(tab, s$gene, "gene names"))[rows]
       n <- figure_number(s, "labelled")
       n <- if (is.null(n)) 10L else max(0L, as.integer(n))
-      ranked <- order(padj[rows])
       minimum <- if (isTRUE(s$label_beyond_threshold)) lfc else 0
-      ranked <- ranked[!is.na(symbols[ranked]) & nzchar(symbols[ranked]) &
-                         padj[rows[ranked]] < p_cutoff]
-      labels_on_side <- function(direction) {
-        hits <- ranked[direction * fc[rows[ranked]] > minimum]
-        utils::head(hits[!duplicated(symbols[hits])], n)
-      }
+      usable <- if (only_named) info$named else rep(TRUE, length(rows))
+      automatic <- auto_gene_rows(info$labels, fc[rows], padj[rows], usable, p_cutoff, minimum, n)
       typed <- trimws(figure_text(s, "label_genes"))
       typed <- unique(typed[nzchar(typed)])
-      named <- vapply(typed, find_gene, integer(1), labels = symbols, genes = ids)
-      labels <- unique(c(labels_on_side(1), labels_on_side(-1), named[!is.na(named)]))
-      if (anyNA(named)) facts$not_found <- I(typed[is.na(named)])
-      d$gene <- symbols
-      if (length(labels)) facts$labels <- I(symbols[sort(labels)])
+      picked <- typed_gene_rows(typed, info, ids, only_named)
+      labels <- unique(c(automatic, picked$rows))
+      if (length(picked$not_found)) facts$not_found <- I(picked$not_found)
+      if (length(picked$unnamed)) facts$unnamed <- I(picked$unnamed)
+      d$gene <- info$labels
+      if (length(labels)) facts$labels <- I(info$labels[sort(labels)])
     }
     dots <- figure_text(s, "dots")
     dot_size <- if (!length(dots)) 1.2 else switch(dots[1L], small = 0.8, large = 2, 1.2)
@@ -1800,6 +1906,16 @@ sandhill_quick <- local({
   }
 
   # Z-scores are centred at zero; positive correlations can use their own span.
+  unnamed_heatmap <- function(title, facts, render, s) {
+    p <- ggplot2::ggplot() +
+      ggplot2::annotate("text", x = 0, y = 0, label = "No genes with names are available for this heatmap.") +
+      ggplot2::labs(title = title) + ggplot2::theme_void()
+    size <- figure_number(s, "text_size")
+    if (!is.null(size)) p <- p + ggplot2::theme(plot.title = ggplot2::element_text(size = size))
+    render(p)
+    list(facts = facts)
+  }
+
   draw_heatmap <- function(x, group, render, labels_row = rownames(x), title, bound = max(1, abs(x)),
                            group_name = NULL, range = NULL, cluster_rows = nrow(x) > 1L,
                            grouped_cols = FALSE, gaps_row = NULL, height = 1200L, s = NULL,
@@ -1976,16 +2092,19 @@ sandhill_quick <- local({
                                              r = round(r[pairs[i, , drop = FALSE]], 3L)), batch = corrected$note)))
     }
 
-    selected <- utils::head(order(variance, decreasing = TRUE), if (plot == "pca") 500L else 50L)
+    ranked <- order(variance, decreasing = TRUE)
     if (plot == "variable_heatmap") {
+      selected <- utils::head(named_heatmap_rows(tab, s, ranked), 50L)
+      title <- plot_title(if (isTRUE(s$regions)) paste("Most variable", region_words(s$chip)$regions)
+                          else "Most variable genes", corrected$note)
+      if (!length(selected)) return(unnamed_heatmap(title, list(genes = 0L, samples = ncol(x)), render, s))
       draw_heatmap(z_scores(x[selected, , drop = FALSE]), group, render,
-                   labels_row = gene_labels(tab, s, selected),
-                   title = plot_title(if (isTRUE(s$regions)) paste("Most variable", region_words(s$chip)$regions)
-                                      else "Most variable genes", corrected$note),
+                   labels_row = gene_labels(tab, s, selected), title = title,
                    group_name = s$group_name, s = s)
       return(list(facts = list(genes = length(selected), samples = ncol(x), batch = corrected$note)))
     }
 
+    selected <- utils::head(ranked, 500L)
     if (length(selected) < 2L || !any(variance > 0)) {
       skip_figure("PCA skipped because it needs at least two genes and some variation across samples.")
     }
@@ -4696,7 +4815,7 @@ sandhill_quick <- local({
     names_tab <- utils::read.table(gene_table$names, sep = "\t", header = TRUE, quote = "", comment.char = "",
                                    stringsAsFactors = FALSE)
     symbol <- names_tab$gene_name[match(df$geneId, names_tab$gene_id)]
-    symbol[is.na(symbol) | !nzchar(symbol)] <- df$geneId[is.na(symbol) | !nzchar(symbol)]
+    symbol <- gene_display(df$geneId, symbol)$labels
     found <- data.frame(region_id = df$name, nearest_gene = symbol, nearest_gene_id = df$geneId,
                         distance_to_start = as.integer(df$distanceToTSS), place = atac_place(df$annotation),
                         stringsAsFactors = FALSE)
@@ -4710,7 +4829,7 @@ sandhill_quick <- local({
       hits <- GenomicRanges::findOverlaps(gr, body, ignore.strand = TRUE)
       ids <- names(body)[S4Vectors::subjectHits(hits)]
       names_of <- names_tab$gene_name[match(ids, names_tab$gene_id)]
-      names_of[is.na(names_of) | !nzchar(names_of)] <- ids[is.na(names_of) | !nzchar(names_of)]
+      names_of <- gene_display(ids, names_of)$labels
       covered <- tapply(names_of, S4Vectors::queryHits(hits), function(x) paste(unique(x), collapse = ";"))
       genes_covered <- rep("", length(gr))
       genes_covered[as.integer(names(covered))] <- unname(covered)
@@ -5523,7 +5642,11 @@ sandhill_quick <- local({
     padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
     changes <- de_changes(fc, padj, s)
     rows <- sort(c(changes$up, changes$down))
-    genes <- if (!is.null(s$label) && s$label %in% names(tab)) as.character(tab[[s$label]]) else rep("", nrow(tab))
+    genes <- character(nrow(tab))
+    if ((!is.null(s[["label"]]) && s[["label"]] %in% names(tab)) || "nearest_gene" %in% names(tab)) {
+      info <- gene_label_info(tab, s, seq_len(nrow(tab)))
+      genes <- if (only_named_genes(s)) ifelse(info$named, info$labels, "") else info$labels
+    }
     found <- regmatches(ids[rows], regexec("^(.+):([0-9,]+)-([0-9,]+)$", trimws(ids[rows])))
     place <- lengths(found) == 4L
     rows <- rows[place]
@@ -5584,7 +5707,7 @@ sandhill_quick <- local({
 
   # The genes the tab drew, read from the request: each with its drawn
   # span (its transcript's first to last exon) and the part that codes.
-  signal_genes <- function(sig, far) {
+  signal_genes <- function(sig, far, only_named = FALSE) {
     genes <- lapply(sig$genes, function(g) {
       exons <- lapply(g$exons, function(e) as.numeric(unlist(e)))
       exons <- exons[lengths(exons) == 2L]
@@ -5592,7 +5715,13 @@ sandhill_quick <- local({
       end <- as.numeric(signal_value(g$end))
       span <- if (length(exons)) c(exons[[1L]][1L], exons[[length(exons)]][2L]) else c(start, end)
       coding <- as.numeric(unlist(g$coding))
-      list(name = as.character(signal_value(g$name)), kind = as.character(signal_value(g$kind)),
+      name <- as.character(signal_value(g$name))
+      id <- as.character(signal_value(g$id))
+      if (!length(id)) id <- NA_character_
+      if (!length(name)) name <- NA_character_
+      display <- gene_display(id, name)
+      name <- if (is.na(display$labels) || (only_named && (!display$named || ensembl_gene_id(display$labels)))) "" else display$labels
+      list(name = name, kind = as.character(signal_value(g$kind)),
            strand = as.character(signal_value(g$strand)), start = start, end = end, span = span,
            exons = exons, coding = if (length(coding) == 2L) coding)
     })
@@ -5744,7 +5873,7 @@ sandhill_quick <- local({
     # exons (taller where it codes), arrowheads the way it reads, its name
     # under where its line comes into view.
     far <- width > 2e6
-    genes <- signal_genes(sig, far)
+    genes <- signal_genes(sig, far, only_named_genes(s))
     inches <- attr(render, "inches")
     panel_inches <- max(2, (if (length(inches) == 2L) inches[1L] else 9) - 1.6)
     name_bases <- width / panel_inches * (size * 0.85 * 0.55 / 72)
@@ -5780,7 +5909,7 @@ sandhill_quick <- local({
           heads[[length(heads) + 1L]] <- data.frame(x = at - way * width * 1e-4, xend = at, y = y)
         }
       }
-      if (names_on && lanes$named[i]) {
+      if (names_on && lanes$named[i] && nzchar(g$name)) {
         labels[[length(labels) + 1L]] <- data.frame(x = from, y = y - 0.3, label = g$name)
       }
     }

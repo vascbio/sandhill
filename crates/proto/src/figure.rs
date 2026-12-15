@@ -64,6 +64,9 @@ pub struct QuickFigure {
     /// The heatmap's gene names, shown or hidden.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gene_names: Option<bool>,
+    /// Only genes with a name get an automatic label or a heatmap row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_named_genes: Option<bool>,
     /// The PCA's sample names, shown or hidden.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_names: Option<bool>,
@@ -117,6 +120,7 @@ pub enum FigureOption {
     Title,
     GenesShown,
     GeneNames,
+    OnlyNamedGenes,
     SampleNames,
     Terms,
     Wrap,
@@ -157,6 +161,7 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
             O::Colours,
             O::Labelled,
             O::LabelGenes,
+            O::OnlyNamedGenes,
             O::TextSize,
             O::Dots,
             O::FoldChangeLimit,
@@ -168,6 +173,7 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
             O::Colours,
             O::Labelled,
             O::LabelGenes,
+            O::OnlyNamedGenes,
             O::TextSize,
             O::Dots,
             O::FoldChangeLimit,
@@ -177,6 +183,7 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
             O::HeatmapFactors,
             O::GenesShown,
             O::GeneNames,
+            O::OnlyNamedGenes,
             O::TextSize,
             O::Title,
         ],
@@ -194,9 +201,13 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
         QuickPlot::LibrarySizes | QuickPlot::CountDistribution => {
             &[O::Colours, O::ColourBy, O::TextSize]
         }
-        QuickPlot::Correlation | QuickPlot::VariableHeatmap => {
-            &[O::Colours, O::HeatmapFactors, O::TextSize]
-        }
+        QuickPlot::Correlation => &[O::Colours, O::HeatmapFactors, O::TextSize],
+        QuickPlot::VariableHeatmap => &[
+            O::Colours,
+            O::HeatmapFactors,
+            O::OnlyNamedGenes,
+            O::TextSize,
+        ],
         QuickPlot::EnrichmentDot => &[O::Colours, O::Terms, O::Wrap, O::PanelTitles, O::TextSize],
         QuickPlot::EnrichmentBar | QuickPlot::GseaRidge | QuickPlot::GseaBar => {
             &[O::Colours, O::Terms, O::TextSize]
@@ -209,10 +220,17 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
             O::Tracks,
             O::ScaleLimit,
             O::GeneNames,
+            O::OnlyNamedGenes,
             O::TextSize,
             O::Title,
         ],
-        QuickPlot::SignalTop => &[O::Colours, O::ScaleLimit, O::TextSize, O::Title],
+        QuickPlot::SignalTop => &[
+            O::Colours,
+            O::OnlyNamedGenes,
+            O::ScaleLimit,
+            O::TextSize,
+            O::Title,
+        ],
         // RT-qPCR (western-qpcr-plan, section 15; Q1031).
         QuickPlot::QpcrByGroup => &[O::Colours, O::Bars, O::TextSize, O::Title],
         QuickPlot::QpcrFoldChanges => &[O::Colours, O::TextSize, O::Title],
@@ -251,6 +269,9 @@ impl QuickFigure {
     pub fn sandhill(plot: QuickPlot, settings: &QuickSettings) -> Self {
         let mut figure = QuickFigure {
             text_size: Some(TEXT_SIZE),
+            only_named_genes: figure_options(plot)
+                .is_some_and(|options| options.contains(&FigureOption::OnlyNamedGenes))
+                .then_some(true),
             ..Default::default()
         };
         let comparison = settings
@@ -317,6 +338,7 @@ impl QuickFigure {
             title: self.title.clone().or_else(|| sandhill.title.clone()),
             genes_shown: self.genes_shown.or(sandhill.genes_shown),
             gene_names: self.gene_names.or(sandhill.gene_names),
+            only_named_genes: self.only_named_genes.or(sandhill.only_named_genes),
             sample_names: self.sample_names.or(sandhill.sample_names),
             terms: self.terms.or(sandhill.terms),
             wrap: self.wrap.or(sandhill.wrap),

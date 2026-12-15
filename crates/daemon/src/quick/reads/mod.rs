@@ -30,6 +30,33 @@ use sandhill_proto::{
 
 use super::{folder, guided};
 
+/// The name shown beside a gene ID in GENCODE tables (Q1371).
+fn display_gene_name(id: &str, name: &str) -> String {
+    fn without_version(id: &str) -> std::borrow::Cow<'_, str> {
+        let suffix = "_PAR_Y";
+        let stem = id.strip_suffix(suffix).unwrap_or(id);
+        match stem.rsplit_once('.') {
+            Some((base, version))
+                if !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                if stem.len() == id.len() {
+                    base.into()
+                } else {
+                    format!("{base}{suffix}").into()
+                }
+            }
+            _ => id.into(),
+        }
+    }
+    let name = name.trim();
+    let bare = without_version(id);
+    if name.is_empty() || name == "NA" || without_version(name) == bare {
+        bare.into_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
 /// The first read's length in a FASTQ file, for Experiment design.
 pub(crate) fn first_read_length(path: &Path) -> Option<u32> {
     check::first_read_length(path)

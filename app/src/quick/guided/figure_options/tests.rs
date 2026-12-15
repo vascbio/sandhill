@@ -116,6 +116,7 @@ fn panel(analysis: &GuidedAnalysis, plot: QuickPlot, table: &str) -> Panel {
         waiting: false,
         note: None,
         not_found: Vec::new(),
+        unnamed: Vec::new(),
         no_changed: Vec::new(),
         same_for_all: false,
         keep_asked: false,
@@ -961,4 +962,36 @@ fn heatmap_factor_palettes_belong_to_the_project_and_redraw_a_pca() {
     assert!(!p.group_swatches().is_empty());
     assert!(!p.colours.factor_palettes.contains_key("batch"));
     assert_eq!(p.colours.factor_palettes.get("treatment"), Some(&Dark2));
+}
+
+#[test]
+fn named_gene_switch_defaults_on_and_carries_the_kept_off_state() {
+    for plot in [QuickPlot::Volcano, QuickPlot::Ma, QuickPlot::ResultsHeatmap] {
+        let mut study = analysis();
+        let mut p = panel(&study, plot, "t_r1881");
+        assert!(p.has(FigureOption::OnlyNamedGenes));
+        assert_eq!(p.figure.only_named_genes, Some(true));
+        p.figure.only_named_genes = Some(false);
+        apply_keep(&mut study, &p, &p.file.clone());
+        let (_, kept) = figure_request(&study, p.step, &p.file).unwrap();
+        assert_eq!(
+            settings_of(kept).figure.as_ref().unwrap().only_named_genes,
+            Some(false)
+        );
+        let mut fresh = vec![QuickRequest::Plot {
+            plot,
+            table: p.table,
+            settings: Box::new(p.settings),
+            output: None,
+        }];
+        carry_options(std::slice::from_ref(kept), &mut fresh, None);
+        assert_eq!(
+            settings_of(&fresh[0])
+                .figure
+                .as_ref()
+                .unwrap()
+                .only_named_genes,
+            Some(false)
+        );
+    }
 }

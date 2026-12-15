@@ -84,6 +84,7 @@ pub struct Panel {
     /// Names typed that the table lacks, and on ATAC-seq names with no
     /// changed region.
     pub not_found: Vec<String>,
+    pub unnamed: Vec<String>,
     pub no_changed: Vec<String>,
     /// Other comparisons' volcanoes take the same options on Keep.
     pub same_for_all: bool,
@@ -108,7 +109,10 @@ impl Panel {
     pub fn has(&self, option: FigureOption) -> bool {
         if self.plot == QuickPlot::Ma
             && self.settings.regions
-            && matches!(option, FigureOption::Labelled | FigureOption::LabelGenes)
+            && matches!(
+                option,
+                FigureOption::Labelled | FigureOption::LabelGenes | FigureOption::OnlyNamedGenes
+            )
         {
             return false;
         }
@@ -723,6 +727,7 @@ impl Workbench {
             waiting: false,
             note: None,
             not_found: Vec::new(),
+            unnamed: Vec::new(),
             no_changed: Vec::new(),
             same_for_all: false,
             keep_asked: false,
@@ -986,6 +991,7 @@ impl Workbench {
                                 .unwrap_or_default()
                         };
                         p.not_found = names("not_found");
+                        p.unnamed = names("unnamed");
                         p.no_changed = names("no_changed_region");
                     }
                     Err(why) => {
@@ -1106,6 +1112,10 @@ impl Workbench {
             "genes-shown" => {
                 let n = number()?;
                 self.figure_options_change(move |p| p.figure.genes_shown = Some(n));
+            }
+            "only-named-genes" => {
+                let on = shown()?;
+                self.figure_options_change(move |p| p.figure.only_named_genes = Some(on));
             }
             "gene-names" => {
                 let on = shown()?;

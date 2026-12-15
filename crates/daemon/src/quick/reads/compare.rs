@@ -41,7 +41,7 @@ const FLOOR: f64 = 100.;
 /// How many genes that differ most are kept; the page shows the first.
 const DIFFER: usize = 20;
 /// Bumped when the numbers are worked out differently, so old caches go.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 const GENES: &str = "results/compare/genes.tsv";
 const SAMPLES: &str = "results/compare/samples.tsv";
@@ -81,7 +81,12 @@ pub(crate) fn read_table(path: &Path) -> Result<Table> {
             .iter()
             .map(|value| value.parse::<f64>().unwrap_or(0.))
             .collect();
-        genes.push((fields[0].to_owned(), fields[1].to_owned(), values));
+        let id = fields[0];
+        genes.push((
+            id.to_owned(),
+            super::display_gene_name(id, fields[1]),
+            values,
+        ));
     }
     Ok(Table { samples, genes })
 }
@@ -133,7 +138,8 @@ fn places(annotation: &Path) -> Result<HashMap<String, (String, String)>> {
             && let Some(id) = attr(attributes, "gene_id")
             && !places.contains_key(&id)
         {
-            let name = attr(attributes, "gene_name").unwrap_or_else(|| id.clone());
+            let name = attr(attributes, "gene_name").unwrap_or_default();
+            let name = super::display_gene_name(&id, &name);
             places.insert(id, (sequence.to_owned(), name));
         }
         line.clear();

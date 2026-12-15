@@ -28,7 +28,7 @@ sandhill_table <- function(file) {
 # How a figure looks (Options… in the Guide): each option a named argument,
 # gathered back into the figure's options; `colours` stays as it is.
 sandhill_looks <- c("labelled", "label_genes", "text_size", "dots", "fold_change_limit",
-                    "significance_limit", "group_titles", "title", "genes_shown", "gene_names",
+                    "significance_limit", "group_titles", "title", "genes_shown", "gene_names", "only_named_genes",
                     "sample_names", "terms", "wrap", "panel_titles", "every_sample", "scale_limit",
                     "bars", "colour_by", "shape_by", "heatmap_factors")
 
