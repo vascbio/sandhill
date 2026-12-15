@@ -210,6 +210,14 @@ pub fn slider(
 
 /// Kit's checkbox with its label after it.
 pub fn checkbox(on: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
+    checkbox_row(on, label, change, false)
+}
+
+pub fn wrapping_checkbox(on: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
+    checkbox_row(on, label, change, true).w_full()
+}
+
+fn checkbox_row(on: bool, label: &str, change: impl Fn(bool) + 'static, wrap: bool) -> View {
     let p = wp();
     let bx = view()
         .size(move || px(look::icon()))
@@ -247,7 +255,11 @@ pub fn checkbox(on: bool, label: &str, change: impl Fn(bool) + 'static) -> View 
         })
         .on_press(move || change(!on))
         .child(bx)
-        .child(text(label.to_string()).number_of_lines(1))
+        .child(if wrap {
+            text(label.to_string()).flex_1().min_w(px(0.0))
+        } else {
+            text(label.to_string()).number_of_lines(1)
+        })
 }
 
 /// A tab track of choices (`look::tab_capsule`), the picked one raised.

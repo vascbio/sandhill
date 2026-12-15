@@ -18,7 +18,7 @@ use super::{Panel, Swatch, redraws};
 use crate::icons::icon;
 use crate::look;
 use crate::quick::view::{field, gp, line, small_button};
-use crate::welcome::widgets::{Kind, checkbox};
+use crate::welcome::widgets::{Kind, checkbox, wrapping_checkbox};
 use crate::workbench::Workbench;
 
 /// The options' column, and the width of a label in it.
@@ -865,9 +865,30 @@ fn labels(s: &Shown, panel: &Panel) -> View {
                 control,
             )
         } else {
+            let beyond = panel.only_beyond_cutoff();
+            let update = wb.clone();
             view()
                 .gap(px(look::GAP_4))
-                .child(line("Genes beyond the fold-change cutoff", gp().muted))
+                .child(
+                    wrapping_checkbox(
+                        beyond,
+                        "Only genes beyond the fold-change cutoff",
+                        move |on| {
+                            update.figure_options_change(move |panel| {
+                                panel.settings.label_beyond_threshold = Some(on);
+                            });
+                        },
+                    )
+                    .test_id("figure-options-label-cutoff"),
+                )
+                .child(line(
+                    if beyond {
+                        "Genes labelled beyond the cutoff"
+                    } else {
+                        "Significant genes labelled"
+                    },
+                    gp().muted,
+                ))
                 .child(control)
         });
     }

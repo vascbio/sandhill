@@ -1542,7 +1542,7 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
     let mut out = Vec::new();
     for option in options {
         if plot == QuickPlot::Ma
-            && (settings.regions || settings.label_beyond_threshold != Some(true))
+            && (settings.regions || settings.label_beyond_threshold.is_none())
             && matches!(option, FigureOption::Labelled | FigureOption::LabelGenes)
         {
             continue;
@@ -1570,7 +1570,7 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
                 } else if settings.label_beyond_threshold == Some(true) {
                     "genes beyond the fold-change cutoff on each side"
                 } else {
-                    "genes labelled on each side"
+                    "significant genes labelled on each side"
                 },
             ),
             FigureOption::LabelGenes => (
@@ -2954,6 +2954,25 @@ mod tests {
     }
 
     #[test]
+    fn scripts_keep_the_off_state_for_both_gene_plots() {
+        for plot in [QuickPlot::Volcano, QuickPlot::Ma] {
+            let settings = QuickSettings {
+                gene: Some("gene".into()),
+                label_beyond_threshold: Some(false),
+                ..Default::default()
+            };
+            let args = look_args(plot, &settings);
+            assert!(
+                args.iter()
+                    .any(|(name, value, _)| name == "label_beyond_threshold" && value == "FALSE")
+            );
+            assert!(args.iter().any(|(name, value, note)| name == "labelled"
+                && value == "10"
+                && note.starts_with("significant genes")));
+        }
+    }
+
+    #[test]
     fn ma_labels_rank_both_sides_and_keep_named_genes() {
         let Some(rscript) = test_rscript() else {
             eprintln!("skipping MA labels: R is needed");
@@ -2972,9 +2991,9 @@ tab <- data.frame(symbol = c("LRRC8A", "COL1A1", "EDGE", "DUSP1", "KLF15",
                   fc = c(.5, -.5, 1, 3, 2, 4, -3, -2, 2.5, -.2),
                   padj = c(.0001, .0002, .0003, .01, .001, .02, .005, .03, .05, .2),
                   average = seq(100, 1000, by = 100))
-draw <- function(options) {
+draw <- function(options, beyond = TRUE) {
   request <- list(gene = "symbol", fc = "fc", padj = "padj", mean = "average",
-                  label_beyond_threshold = TRUE, figure = options)
+                  label_beyond_threshold = beyond, figure = options)
   p <- NULL
   outcome <- environment(sandhill_quick)$de_plots("ma", tab, request, NULL, function(plot) p <<- plot)
   layers <- Filter(function(layer) inherits(layer$geom, "GeomTextRepel"), p$layers)
@@ -2984,6 +3003,7 @@ draw <- function(options) {
 stopifnot(setequal(draw(NULL), c("DUSP1", "KLF15", "CRISPLD2", "FKBP5", "ZBTB16")))
 stopifnot(setequal(draw(list(labelled = 1L, label_genes = c("col1a1", "GADD45B"))),
                    c("KLF15", "FKBP5", "COL1A1", "GADD45B")))
+stopifnot(setequal(draw(list(labelled = 1L), FALSE), c("LRRC8A", "COL1A1")))
 cat("LABELS PASSED\n")
 "#;
         std::fs::write(dir.path().join("test.R"), test).unwrap();

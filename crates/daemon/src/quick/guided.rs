@@ -2169,7 +2169,7 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
 }
 
 fn gene_label_methods(done: &[&GuidedStep]) -> Option<String> {
-    let mut earlier = false;
+    let mut significance_only = false;
     let mut volcano = false;
     let mut ma = false;
     for step in done {
@@ -2192,7 +2192,10 @@ fn gene_label_methods(done: &[&GuidedStep]) -> Option<String> {
             match (plot, settings.label_beyond_threshold == Some(true)) {
                 (QuickPlot::Volcano, true) => volcano = true,
                 (QuickPlot::Ma, true) => ma = true,
-                (QuickPlot::Volcano, false) => earlier = true,
+                (QuickPlot::Volcano, false) => significance_only = true,
+                (QuickPlot::Ma, false) if settings.label_beyond_threshold.is_some() => {
+                    significance_only = true;
+                }
                 _ => {}
             }
         }
@@ -2207,8 +2210,8 @@ fn gene_label_methods(done: &[&GuidedStep]) -> Option<String> {
     if let Some(figures) = figures {
         text.push(format!("Automatic labels in {figures} were chosen by adjusted p-value, separately for higher and lower expression, among genes beyond the fold-change cutoff that passed the adjusted p-value cutoff."));
     }
-    if earlier {
-        text.push("Earlier volcano plots used the adjusted p-value cutoff alone to choose automatic labels, separately for higher and lower expression.".into());
+    if significance_only {
+        text.push("For plots drawn without the fold-change label filter, automatic labels were chosen by adjusted p-value, separately for higher and lower expression, including genes passing the adjusted p-value cutoff within the fold-change cutoff.".into());
     }
     if text.is_empty() {
         return None;

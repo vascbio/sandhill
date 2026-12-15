@@ -5486,3 +5486,94 @@ async fn a_western_blot_normalises_and_compares_in_a_real_r_session() {
     client.shutdown(&session).await.unwrap();
     daemon.kill().await.unwrap();
 }
+
+#[tokio::test]
+async fn differential_design_checks_stop_before_r_and_valid_designs_reach_it() {
+    let dir = common::tempdir().unwrap();
+    let Some(r) = TestR::find(dir.path(), "differential design checks").await else {
+        return;
+    };
+    if !r.missing(&["IRkernel", "jsonlite"]).await.is_empty() {
+        eprintln!("skipping design checks: IRkernel and jsonlite are needed");
+        return;
+    }
+    let project = dir.path().join("project");
+    fs::create_dir(&project).unwrap();
+    let (_daemon, client) = r.start(dir.path()).await;
+    client
+        .trust_folder(project.to_str().unwrap())
+        .await
+        .unwrap();
+    let session = client
+        .start_session("ir", project.to_str())
+        .await
+        .unwrap()
+        .id;
+    let samples: Vec<_> = (1..=8).map(|i| format!("Human_{i:02}")).collect();
+    let factor = |name: &str, levels: [&str; 8]| {
+        QuickFactor::from_pairs(
+            name.into(),
+            samples
+                .iter()
+                .cloned()
+                .zip(levels.map(str::to_owned))
+                .collect(),
+        )
+    };
+    let design = QuickDeDesign {
+        formula: "~ condition + treatment".into(),
+        factors: vec![
+            factor(
+                "condition",
+                [
+                    "Control", "Control", "Control", "Control", "siZeb2os", "siZeb2os", "siZeb2os",
+                    "siZeb2os",
+                ],
+            ),
+            factor(
+                "treatment",
+                [
+                    "dex", "dex", "vehicle", "vehicle", "dex", "dex", "vehicle", "vehicle",
+                ],
+            ),
+            factor("clone", ["a", "a", "a", "a", "b", "b", "b", "b"]),
+        ],
+        numeric: None,
+        combined: None,
+    };
+    let request = |design| Call::QuickRun {
+        session: session.clone(),
+        project: project.to_string_lossy().into_owned(),
+        guided_step: None,
+        request: QuickRequest::DeCoefficients {
+            samples: samples.clone(),
+            design: Box::new(design),
+            batch: QuickDeBatch::None,
+        },
+    };
+    let mut blocked = design.clone();
+    blocked.formula = "~ condition + clone".into();
+    let result: QuickResult = client.call(request(blocked.clone())).await.unwrap();
+    assert!(
+        result
+            .problem
+            .unwrap()
+            .message
+            .contains("split the samples into the same groups")
+    );
+    assert!(!project.join("steps.R").exists());
+    let result: QuickResult = client.call(request(design)).await.unwrap();
+    assert!(result.problem.is_none(), "{result:?}");
+    assert_eq!(result.coefficients.len(), 2);
+
+    // The app leaves parenthesized terms to R. Its own error stays plain.
+    blocked.formula = "~ (condition + clone)".into();
+    let failure = client
+        .call::<QuickResult>(request(blocked))
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{failure:#}").contains("some sample factors always go together"),
+        "{failure:#}"
+    );
+}

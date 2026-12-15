@@ -1540,6 +1540,10 @@ differs, this wins.
   (Juanjose, 2026-12-15). Options… starts at 10 per side and Also label
   can add genes by name. Both the volcano and MA scripts record the
   options used to draw the saved figures.
+  Only genes beyond the fold-change cutoff is on by default
+  (Juanjose, 2026-12-15). Turning it off lets significant genes inside
+  the fold-change cutoff be selected too. Keep saves the switch with
+  the figure and its setting goes into the report, slides and scripts.
   Version 0.3.4 keeps a colour bar's tick
   labels from touching and colours GSEA bars and ridges by direction
   (question 930), after 0.3.3's, which writes no text of any
@@ -1610,7 +1614,14 @@ differs, this wins.
   and can be moved. Ready-made designs cover one or two factors, their
   interaction and numeric dose trends; Compare chosen pairs ticks one or
   more pairs of groups, each its own results table (Juanjose, 2026-11-23,
-  replacing Compare two groups). A custom formula is checked in R.
+  replacing Compare two groups). Before Find Changed Genes runs,
+  Sandhill checks the included samples for empty combinations the
+  design needs, overlapping factors that cannot be separated, and
+  groups with fewer than two samples (Juanjose, 2026-12-15). Designs
+  that cannot run are greyed out, with the reason and a second factor
+  that would work when one exists. The same checks cover straightforward
+  written formulas. R checks the remaining formula terms and any further
+  design errors are explained in plain language.
   The methods are DESeq2, edgeR and limma-voom. Batch handling can use
   fixed terms for batches or donors, SVA, RUVg, ComBat-seq or ComBat-ref.
   `removeBatchEffect()` is for PCA and heatmap values only. Each comparison

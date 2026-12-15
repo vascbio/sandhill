@@ -976,6 +976,9 @@ impl Daemon {
         let mut stages = self.timings.start(run::timing_name(&request));
         let root = PathBuf::from(projects::normalize(&project)?);
         self.trusted(vec![root.clone()], "explore tables").await?;
+        if let Some(problem) = crate::quick::differential_design::request_problem(&request) {
+            return quick_problem(problem);
+        }
         let info = self.session_info(&session)?;
         let session_language = crate::cells::normalize_language(&info.language);
         let sheet_request = matches!(

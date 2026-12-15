@@ -92,6 +92,13 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
     };
     let busy = q.busy.is_some() || q.loaded_in.is_none();
     let batch_factor = form.batch_factor(&choices, Some(first), second);
+    let left_out = crate::quick::guided::left_out(q);
+    let samples = crate::quick::usable(&table.samples)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|sample| !left_out.contains(sample))
+        .collect::<Vec<_>>();
+    let batch = form.batch.request(batch_factor).unwrap_or_default();
     body = body.child(heading("Method")).child(update(
         wb,
         [
@@ -200,6 +207,8 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
     let can_run;
     if form.own {
         let formula = wb.quick_input(|i| i.formula);
+        let reduced = wb.quick_input(|i| i.reduced);
+        let problem = form.selected_problem(&q.card, table, &formula, &reduced, &samples);
         body = body.child(note(format!(
             "Use the sample factors: {}.",
             factors(&q.card)
@@ -268,7 +277,8 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
                 .iter()
                 .map(|name| de::Effect::coefficient(name))
                 .collect();
-            let ready = !busy && !formula.trim().is_empty() && request.is_some();
+            let ready =
+                !busy && !formula.trim().is_empty() && request.is_some() && problem.is_none();
             let wb = wb.clone();
             body = body.child(small_button(
                 "List Coefficients from R",
@@ -287,8 +297,12 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
         };
         can_run = !effects.is_empty()
             && !formula.trim().is_empty()
-            && (!form.own_lrt || !wb.quick_input(|i| i.reduced).trim().is_empty());
+            && (!form.own_lrt || !reduced.trim().is_empty())
+            && problem.is_none();
         body = body.child(effects_menu(wb, form, effects));
+        if let Some(problem) = problem {
+            body = body.child(design_note(problem));
+        }
     } else {
         body = body
             .child(note("First factor (genotype for two factors)"))
@@ -316,8 +330,13 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
         }
         let designs = de::ready_designs(first, second, &q.card);
         let chosen = form.ready(&designs);
+        let mut chosen_available = false;
         for design in &designs {
             let selected = chosen.is_some_and(|d| d.question == design.question);
+            let problem = form.ready_problem(design, &q.card, table, &samples, &batch);
+            if selected {
+                chosen_available = problem.is_none();
+            }
             let question = design.question;
             let formula = de::batch_formula(&design.formula, form.batch, batch_factor);
             let reduced = design.reduced.as_ref().map_or_else(String::new, |r| {
@@ -336,8 +355,12 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
                     .gap(px(look::GAP_2))
                     .child(small_button(
                         design.title,
-                        if selected { Kind::Primary } else { Kind::Plain },
-                        true,
+                        if selected && problem.is_none() {
+                            Kind::Primary
+                        } else {
+                            Kind::Plain
+                        },
+                        problem.is_none(),
                         move || {
                             wb.update_quick(|q| {
                                 q.de.question = Some(question);
@@ -349,18 +372,21 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
                         "{formula}{reduced}{combined}; {}",
                         de::test_label(form.method, design.reduced.is_some())
                     )))
-                    .child(note(design.note)),
+                    .child(design_note(
+                        problem.unwrap_or_else(|| design.note.to_string()),
+                    )),
             );
         }
-        can_run = chosen.is_some_and(|d| match d.effect_choice {
-            de::EffectChoice::Pairs => d
-                .effects
-                .iter()
-                .enumerate()
-                .any(|(index, effect)| form.pair_checked(effect, index)),
-            _ => !d.effects.is_empty(),
-        });
-        if let Some(chosen) = chosen {
+        can_run = chosen_available
+            && chosen.is_some_and(|d| match d.effect_choice {
+                de::EffectChoice::Pairs => d
+                    .effects
+                    .iter()
+                    .enumerate()
+                    .any(|(index, effect)| form.pair_checked(effect, index)),
+                _ => !d.effects.is_empty(),
+            });
+        if let Some(chosen) = chosen.filter(|_| chosen_available) {
             match chosen.effect_choice {
                 de::EffectChoice::Pairs => {
                     body = body.child(heading("Comparisons to test")).child(pairs(
@@ -452,6 +478,10 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
         ));
     }
     body
+}
+
+fn design_note(text: String) -> View {
+    view().child(note(text).max_w(|| px(look::reading_measure())))
 }
 
 /// A formula field; the form redraws as it is typed, so Run wakes.

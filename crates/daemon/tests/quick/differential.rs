@@ -378,10 +378,12 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
         name: "batch".into(),
         ..condition.clone()
     };
-    let err = analyze(confounded).await.unwrap_err();
+    let problem = analyze(confounded).await.unwrap().problem.unwrap();
     assert!(
-        format!("{err:#}").contains("cannot be told apart"),
-        "{err:#}"
+        problem
+            .message
+            .contains("split the samples into the same groups"),
+        "{problem:?}"
     );
 
     let mut singleton = make(QuickDeMethod::Edger, "singleton");
@@ -390,10 +392,12 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
     };
     singleton.design.factors[1].levels.push("alone".into());
     singleton.design.factors[1].assignments[0].1 = "alone".into();
-    let err = analyze(singleton).await.unwrap_err();
+    let problem = analyze(singleton).await.unwrap().problem.unwrap();
     assert!(
-        format!("{err:#}").contains("at least two samples in each batch"),
-        "{err:#}"
+        problem
+            .message
+            .contains("alone (batch) has only one sample"),
+        "{problem:?}"
     );
 
     let mut too_few = make(QuickDeMethod::Limma, "one_sample");
@@ -403,10 +407,12 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
         .filter(|(_, level)| level == "GBM")
         .skip(1)
         .for_each(|(_, level)| *level = "control".into());
-    let err = analyze(too_few).await.unwrap_err();
+    let problem = analyze(too_few).await.unwrap().problem.unwrap();
     assert!(
-        format!("{err:#}").contains("'GBM' needs at least two samples"),
-        "{err:#}"
+        problem
+            .message
+            .contains("GBM (condition) has only one sample"),
+        "{problem:?}"
     );
 
     let mut no_rank = make(QuickDeMethod::Edger, "bad_rank");
@@ -415,8 +421,11 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
         name: "clone".into(),
         ..condition.clone()
     });
-    let err = analyze(no_rank).await.unwrap_err();
-    assert!(format!("{err:#}").contains("not of full rank"), "{err:#}");
+    let problem = analyze(no_rank).await.unwrap().problem.unwrap();
+    assert!(
+        problem.message.contains("can't be used together"),
+        "{problem:?}"
+    );
 
     let mut decimal = make(QuickDeMethod::Edger, "normalized_as_counts");
     decimal.samples = ["A", "B", "C", "D"]
@@ -424,6 +433,15 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
         .map(str::to_string)
         .collect();
     decimal.gene = "gene".into();
+    decimal.design.factors = vec![QuickFactor::from_pairs(
+        "condition".into(),
+        decimal
+            .samples
+            .iter()
+            .enumerate()
+            .map(|(i, sample)| (sample.clone(), if i < 2 { "control" } else { "GBM" }.into()))
+            .collect(),
+    )];
     let err = run(QuickRequest::Differential {
         table: "invalid".into(),
         settings: Box::new(decimal),

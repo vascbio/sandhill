@@ -96,7 +96,7 @@ impl BatchChoice {
         )
     }
 
-    fn request(self, factor: Option<&str>) -> Option<QuickDeBatch> {
+    pub(super) fn request(self, factor: Option<&str>) -> Option<QuickDeBatch> {
         Some(match self {
             Self::None => QuickDeBatch::None,
             Self::Model => QuickDeBatch::Model {
@@ -581,6 +581,77 @@ pub fn test_label(method: QuickDeMethod, lrt: bool) -> &'static str {
 }
 
 impl DeForm {
+    pub fn ready_problem(
+        &self,
+        ready: &ReadyDesign,
+        card: &QuickCard,
+        table: &QuickCardTable,
+        samples: &[String],
+        batch: &QuickDeBatch,
+    ) -> Option<String> {
+        use sandhill_daemon::quick::differential_design::problem;
+        let mut message = problem(
+            samples,
+            &ready.design(card),
+            ready.reduced.as_deref(),
+            batch,
+        )?;
+        let choices = self.choices(card, table);
+        if let (Some(first), Some(second)) = self.chosen(&choices) {
+            let mut alternatives: Vec<_> = choices
+                .into_iter()
+                .filter(|factor| {
+                    factor.name != first.name
+                        && factor.name != second.name
+                        && batch.factor() != Some(factor.name.as_str())
+                })
+                .collect();
+            alternatives.sort_by_key(|factor| !factor.name.eq_ignore_ascii_case("treatment"));
+            if let Some(other) = alternatives.into_iter().find(|other| {
+                ready_designs(first, Some(other), card)
+                    .into_iter()
+                    .find(|option| option.question == ready.question)
+                    .is_some_and(|option| {
+                        problem(
+                            samples,
+                            &option.design(card),
+                            option.reduced.as_deref(),
+                            batch,
+                        )
+                        .is_none()
+                    })
+            }) {
+                message.push_str(&format!(" Pick {} as the second factor.", other.name));
+            }
+        }
+        Some(message)
+    }
+
+    pub fn selected_problem(
+        &self,
+        card: &QuickCard,
+        table: &QuickCardTable,
+        formula: &str,
+        reduced: &str,
+        samples: &[String],
+    ) -> Option<String> {
+        let choices = self.choices(card, table);
+        let (first, second) = self.chosen(&choices);
+        let batch = self
+            .batch
+            .request(self.batch_factor(&choices, first, second))?;
+        if self.own {
+            return sandhill_daemon::quick::differential_design::problem(
+                samples,
+                &self.own_design(card, formula),
+                self.own_lrt.then_some(reduced),
+                &batch,
+            );
+        }
+        let designs = ready_designs(first?, second, card);
+        self.ready_problem(self.ready(&designs)?, card, table, samples, &batch)
+    }
+
     pub fn choices<'a>(&self, card: &'a QuickCard, table: &QuickCardTable) -> Vec<&'a QuickFactor> {
         let samples = table.samples.as_ref().and_then(|k| k.usable());
         factors(card)
@@ -900,5 +971,74 @@ impl DeForm {
                 annotation_file: None,
             }),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sandhill_proto::Known;
+
+    #[test]
+    fn confounded_ready_design_suggests_a_second_factor_that_works() {
+        let samples: Vec<_> = (1..=18).map(|i| format!("Human_{i:02}")).collect();
+        let make = |name: &str, level: &dyn Fn(usize) -> &'static str| {
+            QuickFactor::from_pairs(
+                name.into(),
+                samples
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| (s.clone(), level(i).into()))
+                    .collect(),
+            )
+        };
+        let first = make("siZeb2os", &|i| if i < 6 { "Control" } else { "siZeb2os" });
+        let second = make("group", &|i| match i {
+            0..=5 => "mfM",
+            6..=9 => "mfM0Z",
+            10..=13 => "mfM1Z",
+            _ => "mfM2Z",
+        });
+        let treatment = make("treatment", &|i| {
+            if i % 2 == 0 { "vehicle" } else { "drug" }
+        });
+        let card = QuickCard {
+            factors: Some(Known::told(vec![first.clone(), second.clone(), treatment])),
+            ..Default::default()
+        };
+        let table: QuickCardTable = serde_json::from_value(serde_json::json!({
+            "name": "airway", "file": "airway.csv", "samples": Known::told(samples.clone()),
+            "kind": Known::told(sandhill_proto::QuickTableKind::Counts)
+        }))
+        .unwrap();
+        let form = DeForm {
+            first: Some(first.name.clone()),
+            second: Some(second.name.clone()),
+            ..Default::default()
+        };
+        let designs = ready_designs(&first, Some(&second), &card);
+        assert!(designs.iter().all(|design| {
+            form.ready_problem(design, &card, &table, &samples, &QuickDeBatch::None)
+                .is_some()
+        }));
+        let reason = form
+            .selected_problem(&card, &table, "", "", &samples)
+            .unwrap();
+        assert!(
+            reason.starts_with("Every mfM sample is Control"),
+            "{reason}"
+        );
+        assert!(
+            reason.ends_with("Pick treatment as the second factor."),
+            "{reason}"
+        );
+        let corrected = DeForm {
+            second: Some("treatment".into()),
+            ..form
+        };
+        assert_eq!(
+            corrected.selected_problem(&card, &table, "", "", &samples),
+            None
+        );
     }
 }

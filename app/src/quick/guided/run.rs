@@ -790,11 +790,26 @@ impl Workbench {
         .flatten()
     }
 
+    pub fn guided_design_problem(&self, table: &QuickCardTable) -> Option<String> {
+        let formula = self.quick_input(|i| i.formula);
+        let reduced = self.quick_input(|i| i.reduced);
+        self.with_quick_untracked(|q| {
+            let mut samples = usable(&table.samples)?;
+            let excluded = left_out(q);
+            samples.retain(|sample| !excluded.contains(sample));
+            q.de.selected_problem(&q.card, table, &formula, &reduced, &samples)
+        })
+        .flatten()
+    }
+
     /// Step 3: Find Changed Genes, then draw the plots for each comparison.
     pub fn guided_run_changed(&self) {
         let Some((mut requests, table)) = self.guided_load_counts() else {
             return self.quick_fail("The count table hasn't loaded yet.");
         };
+        if let Some(problem) = self.guided_design_problem(&table) {
+            return self.quick_fail(&problem);
+        }
         let mut taken: Vec<String> = self
             .with_quick_untracked(|q| {
                 q.card

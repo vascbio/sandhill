@@ -142,6 +142,30 @@ fn recorded(analysis: &GuidedAnalysis, plot: QuickPlot, table: &str) -> QuickSet
 }
 
 #[test]
+fn label_cutoff_switch_survives_keep_and_running_again() {
+    for plot in [QuickPlot::Volcano, QuickPlot::Ma] {
+        let mut analysis = analysis();
+        let mut p = panel(&analysis, plot, "t_r1881");
+        assert!(p.only_beyond_cutoff());
+        p.settings.label_beyond_threshold = Some(false);
+        assert!(!p.only_beyond_cutoff());
+        assert_eq!(p.drawn_settings().label_beyond_threshold, Some(false));
+        apply_keep(&mut analysis, &p, &p.file);
+        let kept = recorded(&analysis, plot, "t_r1881");
+        assert_eq!(kept.label_beyond_threshold, Some(false));
+        assert!(!panel(&analysis, plot, "t_r1881").only_beyond_cutoff());
+        let previous = &step(&analysis, GuidedStepId::Changed).unwrap().requests;
+        let mut again = [self::plot(plot, "new_table", "R1881")];
+        carry_options(previous, &mut again, None);
+        let QuickRequest::Plot { settings, .. } = &mut again[0] else {
+            unreachable!()
+        };
+        use_current_label_rule(plot, settings);
+        assert_eq!(settings.label_beyond_threshold, Some(false));
+    }
+}
+
+#[test]
 fn ma_gene_labels_start_at_ten_and_keep_the_names() {
     let mut analysis = analysis();
     let mut p = panel(&analysis, QuickPlot::Ma, "t_r1881");

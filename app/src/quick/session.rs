@@ -1256,6 +1256,11 @@ impl Workbench {
 
     /// Runs Find Changed Genes (or reads a design's coefficients).
     pub fn quick_run_analysis(&self, request: QuickRequest) {
+        if let Some(problem) =
+            sandhill_daemon::quick::differential_design::request_problem(&request)
+        {
+            return self.quick_fail(&problem);
+        }
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };

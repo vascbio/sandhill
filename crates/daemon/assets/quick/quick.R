@@ -576,7 +576,7 @@ sandhill_quick <- local({
     }
     biology <- de_matrix(formula, data)
     if (!ncol(biology) || de_rank(biology) != ncol(biology)) {
-      fail("The design is not of full rank: some terms cannot be told apart. Check for missing groups or factors that always go together.")
+      fail("Some groups are missing or some sample factors always go together. Choose a simpler design or factors whose groups overlap.")
     }
     batch_values <- if (!is.null(batch_name)) data[[batch_name]]
     combat <- batch$mode %in% c("combat_seq", "combat_ref")
@@ -596,7 +596,9 @@ sandhill_quick <- local({
     full <- add(formula)
     null <- add(reduced)
     m <- de_matrix(full, data)
-    if (de_rank(m) < ncol(m)) fail("The design is not of full rank: some terms cannot be told apart.")
+    if (de_rank(m) < ncol(m)) {
+      fail("The batch and sample factors can't be separated in this design. Choose another batch factor or a simpler design.")
+    }
     if (nrow(m) <= ncol(m)) fail("There are not enough samples left to estimate variation between samples.")
     r <- if (!is.null(null)) de_matrix(null, data)
     if (!is.null(r) && (!ncol(r) || de_rank(r) != ncol(r) || ncol(r) >= ncol(m) || de_rank(cbind(m, r)) != ncol(m))) {
@@ -628,7 +630,10 @@ sandhill_quick <- local({
     }
     terms <- de_terms(model$full)
     row_at <- function(row, factor, level) {
-      if (!level %in% levels(data[[factor]])) fail(paste0("There is no level '", level, "' in the factor '", factor, "'."))
+      if (!level %in% levels(data[[factor]])) {
+        fail(paste0("There are no samples in the group '", level,
+                    "' for this comparison. Choose groups with samples or a different design."))
+      }
       references[[factor]][row] <<- level
     }
     check_cells <- function(row, factors) {
@@ -1552,21 +1557,23 @@ sandhill_quick <- local({
       ggplot2::labs(x = if (regions) "Average normalised count" else "Average expression", y = fc_label)
     if (!isTRUE(s$mean_log)) p <- p + ggplot2::scale_x_log10()
     if (!is.null(limit) && limit > 0) p <- p + ggplot2::coord_cartesian(ylim = c(-limit, limit))
-    if (!regions && !is.null(s$gene) && isTRUE(s$label_beyond_threshold)) {
+    if (!regions && !is.null(s$gene) && !is.null(s$label_beyond_threshold)) {
       symbols <- gene_labels(tab, s, rows)
       ids <- as.character(column(tab, s$gene, "gene names"))[rows]
       n <- figure_number(s, "labelled")
       n <- if (is.null(n)) 10L else max(0L, as.integer(n))
       ranked <- order(padj[rows])
-      ranked <- ranked[!is.na(symbols[ranked]) & nzchar(symbols[ranked])]
-      labels_on_side <- function(side) {
-        hits <- ranked[d$change[ranked] == side]
+      minimum <- if (isTRUE(s$label_beyond_threshold)) lfc else 0
+      ranked <- ranked[!is.na(symbols[ranked]) & nzchar(symbols[ranked]) &
+                         padj[rows[ranked]] < p_cutoff]
+      labels_on_side <- function(direction) {
+        hits <- ranked[direction * fc[rows[ranked]] > minimum]
         utils::head(hits[!duplicated(symbols[hits])], n)
       }
       typed <- trimws(figure_text(s, "label_genes"))
       typed <- unique(typed[nzchar(typed)])
       named <- vapply(typed, find_gene, integer(1), labels = symbols, genes = ids)
-      labels <- unique(c(labels_on_side("up"), labels_on_side("down"), named[!is.na(named)]))
+      labels <- unique(c(labels_on_side(1), labels_on_side(-1), named[!is.na(named)]))
       if (anyNA(named)) facts$not_found <- I(typed[is.na(named)])
       if (length(labels)) {
         need_packages("ggrepel")
@@ -6034,7 +6041,21 @@ sandhill_quick <- local({
       return(result)
     }
     template_plot <- identical(request$action, "plot") && !identical(request$plot, "top_genes")
-    if (!template_plot) return(run_request(request, FALSE))
+    if (!template_plot) {
+      if (request$action %in% c("differential", "de_coefficients")) {
+        return(tryCatch(run_request(request, FALSE), error = function(e) {
+          text <- conditionMessage(e)
+          if (grepl("not (of )?full rank|rank.deficient", text, ignore.case = TRUE)) {
+            fail("The design can't separate some groups or factors. Use factors whose groups overlap, or choose a simpler design.")
+          }
+          if (grepl("no (such )?level|levels? .* (not found|does not exist)", text, ignore.case = TRUE)) {
+            fail("A group in this comparison has no samples in the design. Choose groups with samples or a different design.")
+          }
+          stop(e)
+        }))
+      }
+      return(run_request(request, FALSE))
+    }
     tryCatch(run_request(request, TRUE), error = function(e) {
       text <- trimws(gsub("[[:space:]]+", " ", conditionMessage(e)))
       if (inherits(e, "sandhill_nothing_changed") && !isTRUE(request$report)) {

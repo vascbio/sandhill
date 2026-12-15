@@ -7,6 +7,7 @@ pub(crate) mod blots;
 mod cell_ranger;
 pub mod compare_script;
 pub mod design;
+pub mod differential_design;
 mod download;
 pub(crate) mod env_actions;
 mod env_check;

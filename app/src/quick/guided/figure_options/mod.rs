@@ -33,7 +33,7 @@ pub const REDRAW_PHASE: &str = "Drawing the figures again";
 
 pub(super) fn use_current_label_rule(plot: QuickPlot, settings: &mut QuickSettings) {
     if matches!(plot, QuickPlot::Volcano | QuickPlot::Ma) && !settings.regions {
-        settings.label_beyond_threshold = Some(true);
+        settings.label_beyond_threshold.get_or_insert(true);
     }
 }
 
@@ -112,6 +112,15 @@ impl Panel {
             return false;
         }
         figure_options(self.plot).is_some_and(|options| options.contains(&option))
+    }
+
+    pub fn only_beyond_cutoff(&self) -> bool {
+        self.settings.label_beyond_threshold != Some(false)
+    }
+
+    fn label_rule(&self) -> Option<bool> {
+        (matches!(self.plot, QuickPlot::Volcano | QuickPlot::Ma) && !self.settings.regions)
+            .then(|| self.only_beyond_cutoff())
     }
 
     /// The settings drawn: the samples coloured, and shaped, by the
@@ -303,7 +312,7 @@ pub fn figure_has_options(analysis: &GuidedAnalysis, id: GuidedStepId, file: &st
         return None;
     };
     figure_options(*plot)?;
-    Some(QuickFigure::is_own(*plot, settings))
+    Some(QuickFigure::is_own(*plot, settings) || settings.label_beyond_threshold == Some(false))
 }
 
 /// The project's colours: its own, else Sandhill's.
@@ -326,7 +335,7 @@ pub fn apply_keep(analysis: &mut GuidedAnalysis, panel: &Panel, kept: &str) {
             {
                 settings.figure = Some(panel.figure.clone());
                 settings.colours = Some(panel.colours.clone());
-                use_current_label_rule(panel.plot, settings);
+                settings.label_beyond_threshold = panel.label_rule();
                 if panel.has(FigureOption::ColourBy) {
                     apply_factors(settings, &panel.factors);
                 }
@@ -395,6 +404,7 @@ pub fn redraws(analysis: &GuidedAnalysis, panel: &Panel) -> Vec<(GuidedStepId, Q
                     .as_ref()
                     .and_then(|f| f.group_titles.clone());
                 settings.figure = Some(figure);
+                settings.label_beyond_threshold = panel.label_rule();
                 changed = true;
             }
             if recolour {
@@ -451,6 +461,7 @@ pub fn carry_options(
         });
         if let Some(before) = before {
             settings.figure = before.figure.clone();
+            settings.label_beyond_threshold = before.label_beyond_threshold;
         }
         if let Some(colours) = colours {
             settings.colours = Some(colours.clone());
@@ -940,7 +951,10 @@ impl Workbench {
             return;
         };
         self.figure_inputs_from(&sandhill);
-        self.figure_options_change(move |panel| panel.figure = sandhill);
+        self.figure_options_change(move |panel| {
+            panel.figure = sandhill;
+            panel.settings.label_beyond_threshold = None;
+        });
     }
 
     /// Cancel (or Escape): the panel closes and nothing changes.

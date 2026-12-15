@@ -3399,6 +3399,9 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             } else {
                 finished(step.status)
             });
+    let design_problem = (!single_cell && id == GuidedStepId::Changed)
+        .then(|| counts_table(q).and_then(|table| s.wb.guided_design_problem(table)))
+        .flatten();
     let bulk_problem = if single_cell {
         None
     } else {
@@ -3406,6 +3409,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             GuidedStepId::Changed | GuidedStepId::Quality if counts_table(q).is_none() => {
                 Some("Reading the count table.")
             }
+            GuidedStepId::Changed if design_problem.is_some() => design_problem.as_deref(),
             GuidedStepId::Changed
                 if counts_table(q).is_some_and(|table| {
                     s.wb.guided_changed_request(table, &mut Vec::new())
