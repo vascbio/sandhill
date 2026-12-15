@@ -77,6 +77,12 @@ again when the copy is made from a newer release.
   in a selectable view copies as nsh copies it. Checked in the app with
   the check aid's `selected` against the printed file (the plan has the
   numbers).
+- `src/popup.rs`: configure the child panel's mouse handling before it
+  appears, and keep `pointerEvents: none` overlays click-through. In
+  nsh 0.9.0 the panel's transparent shadow can take the mouse from a
+  stationary trigger as its tooltip appears. AppKit sends an exit to the
+  trigger's window, the tooltip closes, and the mouse enters again. The
+  plot window's Copy plot made this visible (2026-12-15).
 
 nsh 0.8.1 has none of these (checked 2026-12-04): a scroll view at its
 edge still keeps the rest of a scroll, web views still take every scroll

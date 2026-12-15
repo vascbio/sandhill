@@ -16,7 +16,7 @@
 #![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedCheck, GuidedFigure, GuidedKind, GuidedLanguage, GuidedOutcome,
@@ -289,6 +289,25 @@ fn a_finished_step_folds_what_can_wait_and_says_each_thing_once() {
 
     // The figure keeps Options… (and its own test id) at its right.
     assert!(shows(&app, &format!("id:figure-options-open-{FIGURE}")));
+
+    app.press(&format!("id:guide-figure-{FIGURE}")).unwrap();
+    app.wait_for_within("id:plot-zoom-card >> id:plot", wait)
+        .unwrap();
+    let copy = "id:plot-window-copy";
+    let tip = "text:Copy plot";
+    let button = app.screen().press_target(copy).unwrap().unwrap();
+    assert!(!shows(&app, tip));
+    app.hover(copy).unwrap();
+    app.wait_for_within(tip, Duration::from_secs(3)).unwrap();
+    let settled = Instant::now() + Duration::from_secs(1);
+    while let Some(remaining) = settled.checked_duration_since(Instant::now()) {
+        app.next_change(remaining.min(Duration::from_millis(120)))
+            .unwrap();
+        assert!(shows(&app, tip), "the tip stays while the pointer rests");
+        assert_eq!(app.screen().press_target(copy).unwrap(), Some(button));
+    }
+    app.hover("id:plot-save-status").unwrap();
+    app.wait_for_gone(tip, Duration::from_secs(3)).unwrap();
 
     drop(app);
     let _ = serve.kill();

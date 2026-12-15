@@ -35,7 +35,7 @@ use std::{
 };
 
 use block2::RcBlock;
-use nsh_core::{Bounds, NodeId, Points, geometry::point};
+use nsh_core::{Bounds, NodeId, Point, PointerEvents, Points, geometry::point};
 use objc2::{
     AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class,
     msg_send,
@@ -231,6 +231,10 @@ fn open(surface: &Surface, root: &NshView, owner: &NSWindow, view: &NshView) {
     OPEN.with_borrow_mut(|o| o.push(popup.clone()));
     REFOCUSING.set(focused.is_some());
     place(&popup);
+    // AppKit tracks the whole panel, including its clear shadow margin.
+    // Set click-through before ordering it in front, even when the mouse
+    // has not moved since hovering the trigger of a tooltip.
+    update_pointer(&popup, NSEvent::mouseLocation());
     // A child window stays above its parent and moves with it.
     // SAFETY: both windows are AppKit's, alive while this runs.
     unsafe {
@@ -613,24 +617,54 @@ fn follow() {
     let at = NSEvent::mouseLocation();
     let open: Vec<Rc<Popup>> = OPEN.with_borrow(|o| o.clone());
     for popup in open {
-        let takes = takes_pointer(&popup, at);
-        if popup.panel.ignoresMouseEvents() == takes {
-            popup.panel.setIgnoresMouseEvents(!takes);
-        }
+        update_pointer(&popup, at);
+    }
+}
+
+fn update_pointer(popup: &Popup, at: NSPoint) {
+    let ignores = !takes_pointer(popup, at);
+    if popup.panel.ignoresMouseEvents() != ignores {
+        popup.panel.setIgnoresMouseEvents(ignores);
     }
 }
 
 /// Whether `popup`'s panel takes the pointer at `at` (screen points): over
-/// its overlay's frame, not only its shadow.
+/// the frame of a pointer-enabled overlay.
 fn takes_pointer(popup: &Popup, at: NSPoint) -> bool {
     let p = popup
         .host
         .convertPoint_fromView(popup.panel.convertPointFromScreen(at), None);
-    let frame = popup.view.state().frame;
-    (p.x as f32) >= frame.origin.x.0
-        && (p.y as f32) >= frame.origin.y.0
-        && (p.x as f32) < frame.origin.x.0 + frame.size.width.0
-        && (p.y as f32) < frame.origin.y.0 + frame.size.height.0
+    let state = popup.view.state();
+    panel_takes_pointer(
+        state.props().pointer_events,
+        state.frame,
+        point(Points(p.x as f32), Points(p.y as f32)),
+    )
+}
+
+fn panel_takes_pointer(events: PointerEvents, frame: Bounds<Points>, at: Point<Points>) -> bool {
+    events != PointerEvents::None && frame.contains(&at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::geometry::{px, size};
+
+    #[test]
+    fn a_tooltip_panel_leaves_the_pointer_with_its_trigger() {
+        let tip = Bounds::new(point(px(100.0), px(40.0)), size(px(70.0), px(22.0)));
+        let over_trigger = point(px(125.0), px(69.0));
+        let over_tip = point(px(125.0), px(52.0));
+
+        // A stationary pointer can be in the panel's shadow, or in the
+        // tooltip itself after a placement adjustment near a screen edge.
+        for at in [over_trigger, over_tip] {
+            assert!(!panel_takes_pointer(PointerEvents::None, tip, at));
+        }
+        assert!(!panel_takes_pointer(PointerEvents::Auto, tip, over_trigger));
+        assert!(panel_takes_pointer(PointerEvents::Auto, tip, over_tip));
+    }
 }
 
 /// The window a pointer at `at` (a point of `window`'s, from the bottom
