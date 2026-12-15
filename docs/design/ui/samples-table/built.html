@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Your samples：样本表用满页面，另加三项</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code, li code { overflow-wrap: anywhere; }
+  .wide { --gx-grid-min: 640px; }
+  .wide figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Bulk RNA-seq 向导 · Your samples · 四件事</span>
+    <h1>样本表用满页面，另加三项</h1>
+    <p class="gx-lede">按你 12-14 的截图和三个回答（Q1360、Q1361、Q1362）做好了四件事：样本表随页面变长、占满中间栏，选一个水平不再跳回第一行；可以一次选几行一起设水平，也可以按样本名字填水平；可以改水平的名字；可以拖动因子列调整顺序，第一列就是分组。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">人的数据（GSE52778）</span>
+      <span class="gx-chip">四个提交，没推送</span>
+    </div>
+  </header>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录，没连实验室服务器，没装任何东西。屏幕锁着，图是 app 自己画的窗口。</li>
+    <li><b>数据：</b>GEO GSE52778（airway，人的气道平滑肌细胞）的计数表只有 8 个样本，我把这 8 列重复成 18 列，起了编出来的名字 <code>处理_细胞系_第几份</code>（比如 <code>untrt_N61311_1</code>、<code>dex_N052611_2</code>）。第 2、3 份是同样的计数又放了一次，只用来看表格，不能当真的重复。样本表里有 treatment 和 GEO 编号。</li>
+    <li>按住 Shift / ⌘ 点行、拖到一半停住，这两样检查工具做不到，所以给检查工具加了几个命令（<code>samples select</code>、<code>samples level</code>、<code>samples fill…</code>、<code>samples rename-level</code>、<code>samples drag</code> / <code>drop</code>），做的事和点按钮一样。真正的点击和拖动由下面的测试来测。</li>
+  </ul>
+
+  <h2>1. 样本表用满页面，选水平不再跳回第一行</h2>
+  <ul>
+    <li><b>高度：</b>原来表格的行放在大约 8 行高的框里自己滚动（window.md 2026-11-22 的规则），框下面的页面空着。现在每个样本一行，表格随页面变长，超出时滚动的是页面本身，没有框套框。向导里别的长表（比如 Your reads 的样本表）也是这样，都不固定表头，所以这里也不固定。window.md 里 “about 8” 那句按你今天的话改掉了。</li>
+    <li><b>宽度：</b>表格占满步骤的中间栏，几个因子列平分多出来的宽度，长的水平名字能完整显示；每个水平的小按钮还是按文字宽度（“Controls keep their natural width”）。Sample sheet / Gene symbols / View assignments 这组卡片放在右边 30% 的栏里，从标题往下，和做完的步骤的注释栏一样（Q919）；步骤宽度不到 760 点时卡片放到表格下面，窄窗口照样能看，表格放不下时左右滚动。没有哪条定下来的规则挡着：Q1039 的阅读宽度只管说明文字，不管表格。</li>
+    <li><b>跳回第一行的原因：</b>向导每有一点改动就把整页重画一遍。nsh 在同一轮里重画两次的时候，会把被第二次替换掉的第一次当成“空的”来应用，于是整个向导被扔掉重做，所有滚动框都回到开头。旧版里选一个水平就会这样：我在测试 app 里用旧版把页面往下滚，再选一个水平，页面跳回了顶部；取消勾选 Keep 也一样。</li>
+    <li><b>改法：</b>页面的滚动框只做一次，以后只重画里面的内容，所以重画再多次页面也不动；改样本的几个动作（选水平、加因子、加水平、改名、Keep、打开面板）改成只通知一次；表格左右滚动的位置也记下来，重画后从原处开始。根子在 nsh（被替换的那次被当成空的），值得报给 nsh。</li>
+    <li>所有用这张表的向导都一样：Bulk RNA-seq、ATAC-seq、ChIP-seq / CUT&amp;RUN / CUT&amp;Tag、单细胞（R 和 Python；Python 没有那组卡片，表格占满整步）。</li>
+  </ul>
+
+  <section class="p">
+    <h3>约 2,560 点宽（你的窗口大小）</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/before-2560-light.jpg" alt="修改前 2560 浅色"><figcaption>修改前 · 浅色：8 行一个框，下面空着</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/after-2560-light.jpg" alt="修改后 2560 浅色"><figcaption>修改后 · 浅色：18 行都在，表格占满中间栏，卡片在右栏</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/before-2560-dark.jpg" alt="修改前 2560 深色"><figcaption>修改前 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/after-2560-dark.jpg" alt="修改后 2560 深色"><figcaption>修改后 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>约 1,400 点宽（右边开着 AI 栏，步骤不到 760 点）</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/before-1400-light.jpg" alt="修改前 1400 浅色"><figcaption>修改前 · 浅色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/after-1400-light.jpg" alt="修改后 1400 浅色"><figcaption>修改后 · 浅色：表格占满整步，页面往下滚</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/before-1400-dark.jpg" alt="修改前 1400 深色"><figcaption>修改前 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/after-1400-dark.jpg" alt="修改后 1400 深色"><figcaption>修改后 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/after-1400-light-end.jpg" alt="修改后 1400 页面底部 浅色"><figcaption>修改后，滚到页面底部 · 浅色：卡片在表格下面</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/after-1400-dark-end.jpg" alt="修改后 1400 页面底部 深色"><figcaption>修改后，滚到页面底部 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <p class="meta"><b>在下面的行上选水平，那一行还在视野里：</b>新测试 <code>a_level_picked_as_the_guide_changes_again_keeps_the_page</code> 把页面滚到第 16 个样本，在它那一行选一个水平，同时让向导在同一轮里再变一次（app 里把样本表送进 R 会这样，测试里没有 R，就由测试来变）。旧代码失败：“picking M0: S16's row is cut”，表格回到了前几行；现在页面不动，那一行完整地留在原处。另外几个测试：Levels… 开着、刚加的因子、加水平、加因子、改名、取消 Keep，页面都不动（旧代码在取消 Keep 时失败）；窄窗口里表格左右滚过之后选水平，还停在原处（旧代码失败）；表格占满中间栏、卡片在 30% 右栏、窄步骤里卡片在下面；每个水平都对齐在自己的因子下面。</p>
+
+  <h2>2. 一次选几行，按名字填水平（Q1360，A+B）</h2>
+  <ul>
+    <li><b>选行：</b>点一行选中它；Shift 点选上次点的那行到这一行之间；⌘ 点加上或去掉一行。选中的颜色和 Data Explorer 里选中的行一样。在任何一个选中行的小箭头上选一个水平，所有选中的样本都设成这个水平；在没选中的行上选，还是只改那一行。表格下面有一行字说选了几个。Esc 或因子列菜单里的 “Clear Selection” 取消选择。Keep 的勾和每行自己的菜单照旧。</li>
+    <li><b>Fill from Names…：</b>在因子列的菜单里。Sandhill 找出样本名字里各不相同的那一段（先按 <code>_ - .</code> 和空格分段，没有分隔符时找第一个不同的字符），提出一行行 “名字里有 N61311 → 水平 N61311”，每行写着会有几个样本。名字有几段能分组时，可以点另一段。水平可以改名、行可以删掉（Drop）、要匹配的文字可以改，点 Apply 才改，之前什么都不变。什么都没匹配上的样本（或匹配了不止一行的）保持原样，并写出有几个（“3 samples matched nothing…”）。找不到有用的分法时就直说，什么也不提（像 S01…S18 这种只是编号的，不当成分组）。</li>
+  </ul>
+  <section class="p">
+    <h3>选了 5 行，一次设成 N61311</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/selected-light.jpg" alt="多选 浅色"><figcaption>浅色：⌘ 点了 5 行（N61311 那几行），在其中一行的箭头上选了 N61311，5 行都变了</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/selected-dark.jpg" alt="多选 深色"><figcaption>深色</figcaption></figure></div>
+    </div>
+  </section>
+  <section class="p">
+    <h3>Fill from Names…（新因子 cell_line）</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/fill-light.jpg" alt="按名字填 浅色"><figcaption>浅色：名字有三段能分组（untrt/dex、细胞系、第几份），点了细胞系那段：6 + 4 + 4 + 4</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/fill-dark.jpg" alt="按名字填 深色"><figcaption>深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/filled-light.jpg" alt="填好后 浅色"><figcaption>点 Apply 之后 · 浅色：每个样本都有了细胞系</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/filled-dark.jpg" alt="填好后 深色"><figcaption>点 Apply 之后 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>3. 改水平的名字（Q1361，A）</h2>
+  <ul>
+    <li>Levels… 里每个水平有 “Rename…”，就在那一行里改，和改因子名一样；Esc 取消，回车或 Rename 确定。</li>
+    <li>这个水平里的样本都跟着改名，参照水平和顺序不变。名字不能空，也不能和这个因子里别的水平重名，那一行会说为什么。</li>
+    <li>已经跑过的后面几步（Quality check、Find changed genes、Pathways、Report）标成需要重跑，和改了分组时一样；旧结果里的名字不会被偷偷改掉。</li>
+  </ul>
+  <section class="p">
+    <h3>把 untreated 改成 vehicle control</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/rename-light.jpg" alt="改名 浅色"><figcaption>浅色：就在那一行里改</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/rename-dark.jpg" alt="改名 深色"><figcaption>深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/refused-light.jpg" alt="重名 浅色"><figcaption>重名 · 浅色：Rename 灰掉，那一行说 treatment 已经有 dexamethasone</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/refused-dark.jpg" alt="重名 深色"><figcaption>重名 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>4. 调整因子列的顺序（Q1362，A）</h2>
+  <ul>
+    <li>按住因子的名字左右拖，拖的时候整列有一条强调色的线，标出会落在哪里；列菜单里也有 “Move Left” 和 “Move Right”。</li>
+    <li>第一列就是分组：分组那一行字、Quality check 的分组、Find changed genes 默认的比较都用它，其他因子和它一起进模型。页面上写明 “Grouped by treatment, the first column…”。把别的因子挪到第一列，它就成了分组，已经跑过的步骤标成需要重跑；只调换后面几列，什么结果都不变，什么也不标。</li>
+    <li>查了所有读第一个因子的地方（<code>guided/view.rs</code>、<code>guided/mod.rs</code>、<code>samples_view.rs</code>、后台程序的 <code>guide_ai.rs</code>）：它们都按卡片里的顺序读，后台程序也没有自己的顺序（存卡片时原样保存，报告读的是上次运行记下的设计），所以挪动后都跟着新顺序。单细胞向导原来的规则不变：有叫 condition 的因子时比较的是它，不管它在第几列。ATAC-seq 的分组是在 Your reads 里定的，别的因子不能挪到它前面。</li>
+  </ul>
+  <section class="p">
+    <h3>把 cell_line 拖到第一列</h3>
+    <div class="gx-grid wide">
+      <div class="gx-card"><figure class="gx-figure"><img src="built/drag-light.jpg" alt="拖动中 浅色"><figcaption>拖动中 · 浅色：第一列左边那条线就是落点，被拖的列头变灰</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/drag-dark.jpg" alt="拖动中 深色"><figcaption>拖动中 · 深色</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/regrouped-light.jpg" alt="新分组 浅色"><figcaption>放下之后 · 浅色：“Grouped by cell_line”，分组那一行变成 4 组</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="built/regrouped-dark.jpg" alt="新分组 深色"><figcaption>放下之后 · 深色</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>测试</h2>
+  <ul id="tests">
+    <li><b>每一项都跑了：</b><code>app/</code> 里 <code>cargo fmt --check</code>、<code>cargo clippy --all-targets -D warnings</code> 干净。</li>
+    <li><b>全部测试（最后一次，四件事都在）：</b><code>app/</code> 1,349 个通过，0 个失败，1 个跳过。仓库根目录 1,556 个通过，1 个失败，14 个跳过。那 1 个失败在后台程序的 <code>quick::reads::reference::transfer</code> 测试里（“lock acquisition failed because the operation would block”），这次的改动一行都没碰后台程序；单独再跑这组测试 3 次都通过，是整套一起并行跑时两个测试抢同一个文件锁。</li>
+    <li><b>新加的测试：</b>页面上 14 个（不开窗口，画整个向导）：选水平、加水平、加因子、改名、取消 Keep 时页面和那一行不动；向导同一轮里再变一次时页面不动；左右滚过的表格选水平后不动；表格占满中间栏、卡片在右栏或下面；水平对齐因子；点选、Shift、⌘、一起设水平、Esc、Clear Selection；按名字填的提议、改、删、Apply 和没匹配上的不变；找不到分法时直说；改水平名字（Esc、空名字、重名、样本跟着改、后面几步标成重跑）；Move Left / Move Right、挪到第一列改分组并标重跑、挪后面几列什么也不标、拖动时的落点线。另有单元测试：选行的规则、按名字分组的规则（包括 S01…S18 不算分组）、一次设几个样本、改名保留参照和顺序、挪动后顺序保存下来、拖到哪一列。</li>
+    <li><b>改之前会失败：</b>把旧代码放回去跑，页面上前三个测试都失败（“picking M0: S16's row is cut”、取消 Keep 时那一行被切掉、左右滚动回到最左），表头对齐那个也失败。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
