@@ -1971,7 +1971,11 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 );
             }
         } else {
-            body = body.child(line(error.clone(), p.err).max_w(|| px(look::reading_measure())));
+            body = body.child(
+                line(error.clone(), p.err)
+                    .max_w(|| px(look::reading_measure()))
+                    .test_id("guide-error"),
+            );
         }
     }
     let header = (ran && id != GuidedStepId::Samples)

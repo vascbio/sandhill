@@ -189,12 +189,13 @@ fn the_choices_show_before_a_run_and_wait_while_it_runs() {
         return;
     }
     // Finished, or stopped: never wait out the whole time on a page that
-    // can no longer get there.
+    // can no longer get there (an error from R, or the Guide's own line,
+    // such as a figure not drawn for want of PubOmixR).
     let long = Duration::from_secs(600);
     app.wait_until("the step to finish or stop", long, |screen| {
         screen.matches("id:guided-change").unwrap()
             || screen.matches("id:de-error").unwrap()
-            || screen.shows("Open R and Python")
+            || screen.matches("id:guide-error").unwrap()
     })
     .unwrap();
     assert!(

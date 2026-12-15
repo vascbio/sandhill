@@ -477,9 +477,9 @@ recorded.
 ### 3.11 As built (2026-12-15)
 
 Option C with F2–F7 A, in the Bulk RNA-seq, ATAC-seq and ChIP-seq /
-CUT&RUN / CUT&Tag Guides and Explore a Table (F7), on main after
-048684cc (Q1368's cutoffs in the Volcano and MA Options…, which stay as
-they are beside the step's own cutoffs line).
+CUT&RUN / CUT&Tag Guides and Explore a Table (F7), on main f16b4db1
+(with Q1368's cutoffs in the Volcano and MA Options…, which stay as they
+are beside the step's own cutoffs line).
 
 - **The form** (`app/src/quick/view/differential.rs`) gives its choices
   and their help apart (`DeView`). The Guide puts the help in the 30%
@@ -539,7 +539,13 @@ treatment and cell line: the reason once, the footer, the design that can
 run). The finished part of the first is skipped, saying so, when R's
 PubOmixR is older than the pinned 0.3.7 (it draws the volcano and MA
 plots; a test installs nothing): this Mac's R has 0.3.5, so it was
-checked in the test app instead. Pictures before and after, light and
+checked in the test app instead; there, with that R, the page says
+after the tables "Volcano was not drawn. Update PubOmixR to 0.3.6 or later
+in Getting Ready… MA plot was not drawn. Update PubOmixR to 0.3.7…", and
+the test stops on that line (`guide-error`) rather than wait out its time.
+`app/tests/figure_options.rs` fails at its Options… preview on b843ea62
+and on f16b4db1 alike, likely the same old PubOmixR (not proven).
+Pictures before and after, light and
 dark, on GSE52778: `docs/design/ui/find-changed-genes/built.html`.
 
 ### 3.12 Decisions this added
