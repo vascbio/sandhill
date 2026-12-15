@@ -1462,7 +1462,9 @@ fn dialog_card(wb: &crate::workbench::Workbench, open: &super::super::cells::Ima
             options_dialog::Button::new("Cancel", true, "compare-figure-cancel", move || {
                 cancel.images_figure_options(None, Vec::new())
             }),
-            options_dialog::Button::new("Keep", true, "compare-figure-keep", move || {
+            // Keep waits while Preview draws: the device runs one image
+            // job at a time.
+            options_dialog::Button::new("Keep", !open.drawing, "compare-figure-keep", move || {
                 keep.images_figure_use()
             }),
         ))

@@ -995,6 +995,17 @@ impl Daemon {
                 let project = self
                     .reads_project(&project, "preview the SuperPlots")
                     .await?;
+                // One image job at a time, as `image_work` keeps it: the
+                // preview waits at the same gate and holds it while R draws,
+                // so a comparison asked for meanwhile starts once the
+                // preview has let go of the work lock, never against it;
+                // and a preview while a job runs is refused as that job's
+                // own start would be.
+                let _gate = self.imaging_tools_gate.lock().await;
+                ensure!(
+                    self.running_image_jobs(&project)?.is_empty(),
+                    "An image job is already running here."
+                );
                 let record = self.install_record();
                 blocking(move || {
                     Ok(serde_json::to_value(images::preview_superplots(
@@ -1256,6 +1267,22 @@ impl Daemon {
         }
     }
 
+    /// The image jobs running in `project`.
+    fn running_image_jobs(&self, project: &Path) -> Result<Vec<String>> {
+        let resolved = project.canonicalize()?;
+        Ok(self
+            .terminals
+            .list()
+            .into_iter()
+            .filter(|job| {
+                job.running
+                    && Work::is_title(&job.title)
+                    && same_image_project(job, project, &resolved)
+            })
+            .map(|job| job.id)
+            .collect())
+    }
+
     async fn image_work(
         &self,
         path: &str,
@@ -1270,18 +1297,7 @@ impl Daemon {
             .reads_project(path, "process images in this project")
             .await?;
         let _gate = self.imaging_tools_gate.lock().await;
-        let resolved = project.canonicalize()?;
-        let running: Vec<_> = self
-            .terminals
-            .list()
-            .into_iter()
-            .filter(|job| {
-                job.running
-                    && Work::is_title(&job.title)
-                    && same_image_project(job, &project, &resolved)
-            })
-            .map(|job| job.id)
-            .collect();
+        let running = self.running_image_jobs(&project)?;
         if !running.is_empty() {
             let ended = matches!(task, Work::Areas(..) | Work::Tissue(..))
                 && tokio::time::timeout(images::AREA_HANDOFF, async {
