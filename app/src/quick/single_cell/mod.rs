@@ -494,12 +494,13 @@ impl NameField {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cluster, CutoffValues, ReadSample, change_cutoffs, names_request, sample_checks, samples,
-        validate_suggestion,
+        Cluster, CutoffValues, ReadSample, change_cutoffs, names_request, sample_checks,
+        sample_condition_factor, samples, validate_suggestion,
     };
     use sandhill_proto::{
-        GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedKind, GuidedOutcome, GuidedStatus,
-        GuidedStep, GuidedStepId, QuickFactor, QuickRequest, ScClusterName, ScCutoffs, ScSample,
+        GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedKind, GuidedLanguage, GuidedOutcome,
+        GuidedStatus, GuidedStep, GuidedStepId, QuickFactor, QuickRequest, ScClusterName,
+        ScCutoffs, ScSample,
     };
 
     fn analysis() -> GuidedAnalysis {
@@ -555,7 +556,6 @@ mod tests {
     fn samples_use_analysis_paths_and_join_conditions_by_sample_name() {
         let a = analysis();
         let factors = [
-            QuickFactor::from_pairs("batch".into(), vec![("pbmc".into(), "1".into())]),
             QuickFactor::from_pairs(
                 "Condition".into(),
                 vec![
@@ -563,6 +563,7 @@ mod tests {
                     ("elsewhere".into(), "control".into()),
                 ],
             ),
+            QuickFactor::from_pairs("batch".into(), vec![("pbmc".into(), "1".into())]),
         ];
         assert_eq!(
             samples(&a, &factors),
@@ -579,6 +580,56 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// Q1364: the factor in Your samples' first column is the condition
+    /// compared, in R and in Python alike (their samples are read the same
+    /// way), not a factor named condition further along; moving another
+    /// factor first changes it.
+    #[test]
+    fn the_first_column_is_the_condition_in_r_and_in_python() {
+        let factors = |first_donor: bool| {
+            let donor = QuickFactor::from_pairs(
+                "donor".into(),
+                vec![("pbmc".into(), "A".into()), ("pbmc2".into(), "B".into())],
+            );
+            let condition = QuickFactor::from_pairs(
+                "condition".into(),
+                vec![
+                    ("pbmc".into(), "control".into()),
+                    ("pbmc2".into(), "treated".into()),
+                ],
+            );
+            if first_donor {
+                vec![donor, condition]
+            } else {
+                vec![condition, donor]
+            }
+        };
+        for language in [GuidedLanguage::R, GuidedLanguage::Python] {
+            let mut a = analysis();
+            a.language = language;
+            let by = |first_donor: bool| -> Vec<Option<String>> {
+                samples(&a, &factors(first_donor))
+                    .into_iter()
+                    .map(|s| s.condition)
+                    .collect()
+            };
+            assert_eq!(
+                by(true),
+                [Some("A".into()), Some("B".into())],
+                "{language:?}"
+            );
+            assert_eq!(
+                by(false),
+                [Some("control".into()), Some("treated".into())],
+                "{language:?}"
+            );
+            assert_eq!(
+                sample_condition_factor(&factors(true)).map(|f| f.name.as_str()),
+                Some("donor")
+            );
+        }
     }
 
     #[test]

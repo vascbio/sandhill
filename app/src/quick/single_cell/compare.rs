@@ -71,11 +71,11 @@ pub fn compare_settings(analysis: &GuidedAnalysis) -> Option<ScCompareSettings> 
     }
 }
 
+/// The factor compared: the first, Your samples' first column, as in a
+/// Bulk analysis (Juanjose, 2026-12-14, Q1364; a factor named condition
+/// went first until then, wherever its column was).
 pub fn condition_factor(factors: &[QuickFactor]) -> Option<&QuickFactor> {
-    factors
-        .iter()
-        .find(|f| f.name.eq_ignore_ascii_case("condition"))
-        .or_else(|| factors.first())
+    factors.first()
 }
 
 pub fn condition_levels(samples: &[ScSample], factor: Option<&QuickFactor>) -> Vec<String> {

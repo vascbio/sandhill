@@ -596,8 +596,13 @@ differs, this wins.
   choice does, and Find changed genes' comparisons chosen for the old
   grouping give way to the new first factor's (a guided analysis compares
   its first factor, no longer one guessed by its name), while reordering
-  only the others changes no result and marks nothing. A single-cell analysis keeps comparing its factor named
-  condition wherever it stands. No factor moves past ATAC-seq's groups,
+  only the others changes no result and marks nothing. A single-cell
+  analysis, in R and in Python, follows the same rule: the factor in the
+  first column is the condition its Compare conditions compares, said
+  "Grouped by …" on the page, and moving another factor first marks the
+  finished steps that used the old one to run again (Juanjose,
+  2026-12-14, Q1364, replacing a factor named condition going first
+  wherever its column stood). No factor moves past ATAC-seq's groups,
   set in Your reads. Quality check also shows
   each sample's count distribution; the sample correlation heatmap uses
   the project's colours, PubOmixR's blue-to-red map unless the project
@@ -1178,8 +1183,10 @@ differs, this wins.
   condition keeps 2 samples; then scop's `RunDEtest` runs with DESeq2
   (or edgeR, limma), `~ condition`. With one sample in a condition, the
   step says why it can't test and shows only each sample's share of each
-  cell type; with one condition, it is skipped. When every condition has
-  2 samples, propeller tests whether each cell type's share changed (this
+  cell type; with one condition, it is skipped. The condition is the
+  factor in Your samples' first column (Juanjose, 2026-12-14, Q1364).
+  When every condition has 2 samples, propeller tests whether each cell
+  type's share changed (this
   replaces "shown, never tested" of earlier the same day). Pathways runs
   for every compared cell type with changed genes, with scop's
   enrichment; bulk keeps PubOmixR.
