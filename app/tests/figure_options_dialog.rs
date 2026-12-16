@@ -19,7 +19,7 @@
 use std::time::Duration;
 
 use nsh_core::geometry::px;
-use sandhill_proto::GuidedStepId;
+use sandhill_proto::{GuidedStepId, QuickPlot, QuickRequest};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
@@ -185,15 +185,22 @@ fn options_is_a_dialog_that_keeps_the_keyboard_and_the_page() {
         "Keep keeps the page: {before} then {}",
         top(&app, &open)
     );
-    // The title was kept with the figure.
-    let kept = record(std::path::Path::new(&project));
-    let titled = kept
-        .steps
-        .iter()
-        .find(|s| s.id == GuidedStepId::Changed)
-        .map(|s| format!("{:?}", s.requests))
-        .unwrap_or_default();
-    assert!(titled.contains("Dexamethasone"), "{titled}");
+    // Closing the dialog updates the page before the ordered save has finished.
+    app.wait_until("the heatmap title saved in the analysis record", wait, |_| {
+        record(std::path::Path::new(&project))
+            .steps
+            .iter()
+            .find(|s| s.id == GuidedStepId::Changed)
+            .is_some_and(|s| {
+                s.requests.iter().any(|request| {
+                    matches!(request,
+                        QuickRequest::Plot { plot: QuickPlot::ResultsHeatmap, settings, .. }
+                            if settings.figure.as_ref().and_then(|f| f.title.as_deref()) == Some("Dexamethasone")
+                    )
+                })
+            })
+    })
+    .unwrap();
 
     drop(app);
     let _ = serve.kill();
