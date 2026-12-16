@@ -1216,6 +1216,14 @@ impl Workbench {
         );
     }
 
+    /// The R packages Compare groups last stopped for, from its log.
+    pub fn images_compare_missing(&self) -> Vec<String> {
+        self.guide.images.with_untracked(|g| match &g.failed {
+            Some((Work::Compare, log)) => crate::missing_packages::named_missing(log),
+            _ => Vec::new(),
+        })
+    }
+
     /// Compare groups stopped for R packages that are installed now
     /// (`missing_packages`): its stop goes, so Compare Groups can run.
     pub fn images_compare_packages_there(&self, installed: &[String]) {

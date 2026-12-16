@@ -684,7 +684,7 @@ pub fn guide_button(
         let (w, label, session, packages) =
             (w.clone(), label.clone(), session.clone(), packages.clone());
         Some(
-            widgets::button("Install", None, Kind::Primary, Size::Row)
+            widgets::button("Install", None, Kind::Plain, Size::Row)
                 .test_id("guide-install-packages")
                 .flex_shrink_0()
                 .on_press(move || {
@@ -693,6 +693,85 @@ pub fn guide_button(
         )
     })
     .into_element()
+}
+
+/// The check aid's `guide install-…` commands (`guide::checks`), each doing
+/// what its click does in the open step `step`: `install-packages` (Install
+/// beside the line, with the names and session the page gives it),
+/// `install-review` (the review's Install), `install-done` (Done) and
+/// `install-state` (logs where the attempt is: at the review, the folder
+/// and each package's source).
+pub fn guide_check(wb: &Workbench, step: GuidedStepId, cmd: &str) -> Result<String, String> {
+    let project = wb.project_path().ok_or("no project is open")?;
+    let place = Place::Guide(project, step);
+    let now = attempt_at(wb, &place);
+    match cmd {
+        "install-packages" => {
+            let (label, session, mut packages) = wb
+                .with_quick_untracked(|q| {
+                    let kind = q.analysis.as_ref().map(|a| a.kind).unwrap_or_default();
+                    (
+                        step.label_in(kind).to_string(),
+                        q.loaded_in.clone(),
+                        q.missing_packages.clone(),
+                    )
+                })
+                .ok_or("no guided analysis is open")?;
+            let mut session = session;
+            if packages.is_empty() && step == GuidedStepId::CompareGroups {
+                // The image Guide's stop, read from its log; no session.
+                packages = wb.images_compare_missing();
+                session = None;
+            }
+            if packages.is_empty() {
+                return Err("the open step names no missing R packages".into());
+            }
+            ask_guide_install(wb, step, label, session, packages);
+        }
+        "install-review" => match now.map(|a| a.stage) {
+            Some(Stage::Review(Review::Ready(plan))) if review::runnable(&plan) => {
+                let id = attempt_at(wb, &place).map(|a| a.id).unwrap_or_default();
+                run_install(wb, place, id, plan, false);
+            }
+            other => return Err(format!("no review ready to run: {other:?}")),
+        },
+        "install-done" => {
+            let id = now.map(|a| a.id).ok_or("no install was asked for here")?;
+            drop_attempt(wb, &place, id);
+        }
+        "install-state" => {
+            return Ok(match now.map(|a| a.stage) {
+                None => "none".into(),
+                Some(Stage::Checking) => "checking".into(),
+                Some(Stage::Starting) => "starting".into(),
+                Some(Stage::Review(Review::Planning)) => "planning".into(),
+                Some(Stage::Review(Review::Error(error))) => format!("review error: {error}"),
+                Some(Stage::Review(Review::Ready(plan))) => format!(
+                    "review: into {} with {:?}: {}{}",
+                    plan.folder,
+                    plan.change.tool,
+                    plan.packages
+                        .iter()
+                        .map(|p| format!("{} from {}", p.name, p.source))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    plan.refused
+                        .map(|why| format!(" (refused: {why})"))
+                        .unwrap_or_default(),
+                ),
+                Some(Stage::Job(job, _)) => format!("job: finished {:?}", job.finished),
+                Some(Stage::Installed) => "installed".into(),
+                Some(Stage::Present) => "present".into(),
+                Some(Stage::Message(message)) => format!("message: {message}"),
+            });
+        }
+        other => return Err(format!("no guide command {other}")),
+    }
+    Ok(String::new())
+}
+
+fn attempt_at(wb: &Workbench, place: &Place) -> Option<Attempt> {
+    wb.missing.errors.with_untracked(|e| e.get(place).cloned())
 }
 
 /// Under a Guide step's "Missing R packages" line: the install asked for

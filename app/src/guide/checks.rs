@@ -118,7 +118,11 @@
 //! - `state`: logs the Guide's state: shown or not, the layout, the steps
 //!   and their status, the open step and the footer's problem; in a Python
 //!   analysis also the Python it uses (kernel, OmicVerse's version and
-//!   compatibility) and the footer's line.
+//!   compatibility) and the footer's line;
+//! - a step stopped on "Missing R packages" (`missing_packages`):
+//!   `install-packages` (Install beside the line), `install-review` (the
+//!   review's Install), `install-done` (Done) and `install-state` (logs
+//!   where the install is; at the review, its folder and sources).
 
 use sandhill_proto::{GuidedStepId, ScPythonQualityMode};
 
@@ -138,6 +142,10 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
         return crate::quick::guided::design::check(wb, cmd, arg);
     }
     match cmd {
+        "install-packages" | "install-review" | "install-done" | "install-state" => {
+            let said = crate::missing_packages::guide_check(wb, open()?, cmd)?;
+            return Ok((!said.is_empty()).then_some(said));
+        }
         "options" => {
             let n: usize = arg.parse().map_err(|_| format!("no figure {arg:?}"))?;
             let id = open()?;
