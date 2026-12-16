@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stop, then edit and send again: drawings</title>
+<style>
+  /* ---- The page around the drawings (not part of any mockup) ---- */
+  body { margin: 0; padding: 24px; background: #262626; color: #e5e5e5; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
+  [data-gx-theme=light] body { background: #ececec; color: #262626; }
+  figure.drawing { margin: 0 0 40px; }
+  figure.drawing > h2 { font-size: 16px; margin: 0 0 10px; }
+  figure.drawing > figcaption { max-width: 900px; margin-top: 10px; font-size: 13px; opacity: .8; }
+  body.solo { padding: 0; background: transparent; }
+  body.solo figure.drawing { margin: 0; }
+  body.solo figure.drawing > h2, body.solo figure.drawing > figcaption { display: none; }
+
+  /* ---- Sandhill (app/src/look.rs at Interface size 14, Glass off) ----
+     Palette::new and wp(): side = sidebar, mid = content, chrome = the rail
+     and footer, gedge = glass_edge, mu = muted, gmu = the Guide's muted. */
+  .sh { --side: #383838; --mid: #1E1E1E; --chrome: #171717; --line: #262626; --gedge: rgba(38,38,38,.55);
+    --text: #FAFAFA; --mu: #A3A3A3; --gmu: rgba(250,250,250,.85); --fa: rgba(82,82,82,.9);
+    --acc: #8DACD5; --onacc: #142844; --acc16: rgba(141,172,213,.16); --ok: #4ADE80; --warn: #FACC15; --prompt: #4ADE80;
+    --cap: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20); --raised: rgba(250,250,250,.12);
+    --btn: #262626; --panel: #0A0A0A; --ink6: rgba(250,250,250,.06); --ink8: rgba(250,250,250,.08); --bub: rgba(250,250,250,.08);
+    --wedge: rgba(255,255,255,.16); --raise-sh: 0 1px 2px rgba(0,0,0,.25);
+    color: var(--text); font: 14px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; }
+  [data-gx-theme=light] .sh { --side: #F6F6F6; --mid: #FFFFFF; --chrome: #F8F8F8; --line: #E5E5E5; --gedge: rgba(229,229,229,.10);
+    --text: #0A0A0A; --mu: #737373; --gmu: #737373; --fa: rgba(163,163,163,.9);
+    --acc: #142844; --onacc: #FFFFFF; --acc16: rgba(20,40,68,.16); --ok: #22C55E; --warn: #EAB308; --prompt: #15803D;
+    --cap: rgba(10,10,10,.055); --capon: #FFFFFF; --raised: #FFFFFF;
+    --btn: #F5F5F5; --panel: #FAFAFA; --ink6: rgba(10,10,10,.06); --ink8: rgba(10,10,10,.08); --bub: rgba(10,10,10,.06);
+    --wedge: rgba(0,0,0,.20); --raise-sh: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.10); }
+  .sh *, .sh *::before, .sh *::after { box-sizing: border-box; }
+  .sh p { margin: 0; }
+  .sh b { font-weight: 600; }
+  .sh .grow { flex: 1 1 auto; min-width: 0; }
+  .sh .ok { color: var(--ok); display: inline-flex; } .sh .warn { color: var(--warn); } span.warn { display: inline-flex; }
+  .sh .mu { color: var(--mu); }
+  .sh svg.ic { width: 14px; height: 14px; flex: none; display: block; }
+  .sh svg.ic.l16 { width: 16px; height: 16px; }
+  .sh svg.ic.l12, .sh svg.ic.s12 { width: 12px; height: 12px; }
+
+  /* The window */
+  .win { position: relative; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; background: var(--mid);
+    box-shadow: 0 0 0 .5px rgba(0,0,0,.5), 0 18px 50px rgba(0,0,0,.35); }
+  .win::after { content: ''; position: absolute; inset: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--wedge); pointer-events: none; z-index: 5; }
+  body.solo .win { box-shadow: none; }
+  .win.pane { border-radius: 12px; }
+
+  /* Title bar: 38 points (5 + the 28-point capsules + 5), its colour the
+     columns' below it, a line under it */
+  .tb { height: 38px; flex: none; position: relative; }
+  .tbbg { position: absolute; inset: 0; display: flex; }
+  .tbbg i { display: block; height: 100%; flex: none; }
+  .tbbg i.sd { background: var(--side); } .tbbg i.md { background: var(--mid); }
+  .tbline { height: 1px; flex: none; background: var(--line); }
+  .lights { position: absolute; left: 20px; top: 13px; display: flex; gap: 8px; z-index: 2; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; display: block; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.2); }
+  .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  .tbtn, .tbtn2 { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .tbtn { position: absolute; top: 5px; z-index: 2; }
+  .cap { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 10px; border-radius: 14px; background: var(--cap); font-size: 13px; white-space: nowrap; flex: none; }
+  .cap.dev { position: absolute; top: 5px; z-index: 2; color: var(--text); }
+  .cdot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  .cap.proj b { font-weight: 600; }
+  .cap.proj svg { color: var(--mu); }
+  .tbrow { position: absolute; top: 5px; display: flex; align-items: center; gap: 6px; z-index: 2; }
+  .ttab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 10px; border-radius: 14px; font-size: 13px; white-space: nowrap; }
+  .ttab.on { background: var(--capon); box-shadow: var(--raise-sh); }
+  .tplus { width: 28px; height: 28px; border-radius: 50%; background: var(--cap); color: var(--mu); display: inline-flex; align-items: center; justify-content: center; }
+  .tbright { position: absolute; right: 8px; top: 5px; display: flex; align-items: center; gap: 2px; z-index: 2; }
+  .tgap { width: 8px; }
+
+  .cols { display: flex; }
+
+  /* Side columns (Finder's sidebar): Xcode's icon tabs, 34 high, a
+     26-point track inside 6-point margins */
+  .side { background: var(--side); display: flex; flex-direction: column; flex: none; min-height: 0; }
+  .itabs { height: 34px; flex: none; padding: 0 6px; display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+  .trk { flex: 1; height: 26px; border-radius: 13px; background: var(--cap); display: flex; padding: 2px; }
+  .trk span { flex: 1 1 0; display: flex; align-items: center; justify-content: center; border-radius: 11px; color: var(--mu); }
+  .trk span.on { background: var(--capon); color: var(--text); box-shadow: var(--raise-sh); }
+  .slist { padding: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 16px; }
+
+  /* The step rows (step_row): the rail's, the Steps tab's */
+  .srow { display: flex; align-items: flex-start; gap: 8px; padding: 6px; min-height: 27px; border-radius: 6px; }
+  .srow.on { background: var(--raised); box-shadow: var(--raise-sh); }
+  .srow .mk { width: 14px; height: 16px; flex: none; display: flex; align-items: center; justify-content: center; }
+  .srow .tx { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .srow .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .srow .su { color: var(--gmu); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .srow.skip .nm, .srow.skip .su { color: var(--gmu); }
+  .ring { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--fa); display: flex; align-items: center; justify-content: center; }
+  .ring.on { border-color: var(--acc); }
+  .ring.on::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--acc); }
+  .srow.fold { align-items: center; gap: 8px; }
+  .srow.fold .nm { font-weight: 600; }
+
+  /* The middle: the Guide over the folded Console */
+  .mid { background: var(--mid); display: flex; flex-direction: column; flex: none; min-height: 0; }
+  .guide { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 12px; line-height: 16px; }
+  .ghead { height: 34px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .gchip { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 6px; border-radius: 6px; background: var(--ink6); flex: none; }
+  .gchip svg { color: var(--mu); }
+  .gbody { flex: 1; min-height: 0; display: flex; }
+  .rail { flex: none; background: var(--chrome); border-right: 1px solid var(--gedge); padding: 8px; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+  .rail .ib.unfold { margin: 0 0 0 4px; }
+  .gmain { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .gscroll { flex: 1; min-height: 0; overflow: hidden; }
+  .gscroll.end { display: flex; flex-direction: column; justify-content: flex-end; }
+  .gin { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .gtitle { font-size: 17px; line-height: 22px; font-weight: 600; }
+  .prose { color: var(--gmu); max-width: 480px; }
+  .tiles { display: flex; gap: 6px; }
+  .tile { min-width: 88px; padding: 4px 8px; border: 1px solid var(--gedge); border-radius: 12px; background: var(--chrome); display: flex; flex-direction: column; }
+  .tile b { font-size: 17px; line-height: 22px; font-weight: 600; }
+  .tile b.warn { color: var(--warn); }
+  .grid { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+  .cell { min-width: 0; padding: 4px; display: flex; flex-direction: column; gap: 4px; flex: none; }
+  .fr { width: 100%; aspect-ratio: 4 / 3; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow: hidden; display: flex; }
+  .fr svg.fig { width: 100%; height: 100%; display: block; }
+  .cname { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; white-space: nowrap; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; height: 19px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--btn); color: var(--text); font-size: 13px; white-space: nowrap; flex: none; }
+  .btn.pri { background: var(--acc); border-color: var(--acc); color: var(--onacc); }
+  .split { display: flex; gap: 12px; align-items: flex-start; }
+  .res { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .notes { flex: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .checks { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .ck { display: flex; gap: 4px; align-items: flex-start; min-width: 0; max-width: 560px; }
+  .ck > span:first-child { margin-top: 2px; flex: none; }
+  .ck.one > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .look { display: flex; flex-direction: column; gap: 2px; max-width: 480px; }
+  .look span { color: var(--gmu); }
+  .gfoot { height: 37px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--chrome); border-top: 1px solid var(--gedge); }
+  .gfoot .msg { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+  /* The folded Console: its line, its 30-point tab bar, one input line (65) */
+  .con { height: 65px; flex: none; border-top: 1px solid var(--line); display: flex; flex-direction: column; background: var(--mid); }
+  .chead { height: 30px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); }
+  .ctrk { display: inline-flex; height: 23px; padding: 2px; border-radius: 12px; background: var(--cap); }
+  .ctrk span { height: 19px; padding: 0 8px; border-radius: 10px; font-size: 13px; display: inline-flex; align-items: center; color: var(--mu); }
+  .ctrk span.on { background: var(--capon); color: var(--text); box-shadow: var(--raise-sh); }
+  .kp { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 99px; background: var(--cap); font-size: 12px; }
+  .rdot { width: 6px; height: 6px; border-radius: 50%; background: var(--fa); }
+  .cin { flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 12px; font: 14px/20px "SF Mono", ui-monospace, Menlo, monospace; }
+  .cin .pr { color: var(--prompt); font-weight: 700; }
+  .caret { width: 1.5px; height: 17px; background: var(--text); }
+
+  /* The AI */
+  .ib { width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .ph { height: 30px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); }
+  .ph .pn { flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .convo { flex: 1; min-height: 0; overflow: hidden; padding: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 20px; }
+  .me { align-self: flex-end; max-width: 88%; padding: 8px; border-radius: 12px; background: var(--bub); }
+  .wk { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--mu); }
+  .cbox { flex: none; margin: 0 8px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--mid); }
+  .ct { min-height: 40px; padding: 9px 10px 0; color: var(--mu); font-size: 14px; }
+  .ca { display: flex; align-items: center; gap: 4px; padding: 4px; }
+  .pl { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 99px; background: var(--cap); font-size: 12px; color: var(--mu); white-space: nowrap; flex: none; }
+  .pl.model { color: var(--text); gap: 5px; }
+  .mdot { width: 8px; height: 8px; border-radius: 50%; background: #D97757; display: inline-block; }
+  .cring { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: conic-gradient(var(--mu) 0 12%, var(--ink8) 12% 100%); -webkit-mask: radial-gradient(circle, transparent 3px, #000 3.2px); mask: radial-gradient(circle, transparent 3px, #000 3.2px); }
+  .send { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--cap); color: var(--fa); flex: none; }
+
+  
+  /* ---- The look changes of 2026-12-08 (look.rs: LINE_A, HAIRLINE, PLAIN_FILL, float) ---- */
+  .sh { --hair: rgba(84,84,84,.6); --btn: #3A3A3A; --float: #2C2C2C; --ink3: rgba(250,250,250,.03); --tint: rgba(141,172,213,.20);
+    --sel: rgba(141,172,213,.38); --chunk: #262626; --add: #4ADE80; --del: #F87171; --waitc: #F59E0B;
+    --k: #fc5fa3; --st: #fc6a5d; --nu: #d0bf69; --cm: #6c7986; --fn: #67b7a4; --op: #dddddf; --hd: #ffffff; --mkc: #92a1b1; --ar: #41a1c0; }
+  [data-gx-theme=light] .sh { --hair: rgba(60,60,60,.29); --btn: #F5F5F5; --float: #FFFFFF; --ink3: rgba(10,10,10,.03); --tint: rgba(20,40,68,.10);
+    --sel: rgba(20,40,68,.20); --chunk: #F5F5F5; --add: #16A34A; --del: #DC2626; --waitc: #F59E0B;
+    --k: #9b2393; --st: #c41a16; --nu: #1c00cf; --cm: #5d6c79; --fn: #326d74; --op: #262626; --hd: #000000; --mkc: #4a5560; --ar: #0f68a0; }
+  .btn { border: .5px solid var(--hair); gap: 4px; }
+  .btn.pri { border-color: var(--acc); }
+  .btn.c25 { height: 25px; padding: 0 12px; }
+  .btn svg.ic { width: 12px; height: 12px; color: var(--mu); }
+  .ttab .x { color: var(--mu); margin-left: 2px; }
+  .ring.faint { opacity: .5; }
+  .twin { display: inline-flex; } .twin .lt { display: none !important; }
+  [data-gx-theme=light] .twin .dk { display: none !important; } [data-gx-theme=light] .twin .lt { display: block !important; }
+  .cbox { border: .5px solid var(--hair); }
+  .tile { border: .5px solid var(--hair); }
+  .fr { border: .5px solid var(--hair); background: #fff; }
+
+  /* ---- The Guide's step with its 30% notes column (guide-side-columns, as built) ---- */
+  .step { display: flex; gap: 12px; align-items: flex-start; }
+  .step > .main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .step > .notes { flex: none; width: 241px; padding-top: 2px; }
+  .gtrow { display: flex; align-items: center; gap: 8px; }
+  .ck.one { align-items: center; }
+  .ck.one > span.t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
+  .ck.one > span:first-child { margin-top: 0; }
+  .mini { border: .5px solid var(--hair); border-radius: 6px; overflow: hidden; font-variant-numeric: tabular-nums; }
+  .mini .tr { height: 22px; display: flex; align-items: center; padding: 0 8px; white-space: nowrap; }
+  .mini .tr.h { color: var(--mu); background: var(--ink6); }
+  .mini .tr + .tr { border-top: 1px solid var(--line); }
+  .mini .tr > span { flex: none; overflow: hidden; text-overflow: ellipsis; }
+  .mini .tr > span.r { text-align: right; }
+  .mini i.g { font-style: italic; }
+  .tri { display: inline-block; width: 0; height: 0; border-left: 4.5px solid transparent; border-right: 4.5px solid transparent; vertical-align: 1px; margin-right: 6px; }
+  .tri.up { border-bottom: 7px solid #E41A1C; } .tri.down { border-top: 7px solid #1F78B4; }
+  .sigrow { display: flex; align-items: center; gap: 8px; }
+
+  /* ---- New: Ask AI (the sparkle.ai icon, as on a notebook cell's toolbar) ---- */
+  .aib { width: 19px; height: 19px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .aib svg.ic { width: 12px; height: 12px; }
+  .aib.hov { background: var(--ink8); color: var(--text); }
+  .cname { position: relative; }
+  .tip { position: absolute; z-index: 4; top: 23px; left: 50%; margin-left: 8px; height: 22px; padding: 0 8px; display: flex; align-items: center; border-radius: 6px; white-space: nowrap;
+    background: var(--float); border: .5px solid var(--hair); box-shadow: 0 4px 14px rgba(0,0,0,.18); font-size: 12px; color: var(--text); }
+  .srow .sg { display: flex; align-items: center; gap: 4px; color: var(--text); }
+  .srow .sg svg.ic { width: 12px; height: 12px; color: var(--mu); }
+
+  /* ---- New: the card at the top of a step, and the same card in the conversation.
+     The floating surface: white or #2C2C2C, a hairline edge, 12 corners, one soft shadow. ---- */
+  .gcard { background: var(--float); border: .5px solid var(--hair); border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.13), 0 1px 3px rgba(0,0,0,.10);
+    padding: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 18px; color: var(--text); }
+  .gcard .hd { display: flex; align-items: center; gap: 6px; }
+  .gcard .hd .when { color: var(--mu); font-size: 12px; }
+  .gcard .ttl { font-weight: 600; }
+  .gcard .why { color: var(--gmu); font-size: 12px; line-height: 16px; }
+  .chg { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; padding: 7px 10px; border-radius: 6px; background: var(--ink6); font-size: 12px; line-height: 16px; }
+  .chg .l { color: var(--gmu); }
+  .chg .old { color: var(--mu); } .chg .arr { color: var(--mu); padding: 0 4px; }
+  .gcard .cost { color: var(--gmu); font-size: 12px; line-height: 16px; }
+  .gcard .acts { display: flex; gap: 8px; align-items: center; margin-top: 2px; }
+  .gcard .lnk { color: var(--acc); font-size: 13px; }
+  .hist { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+  .hist .hl { color: var(--gmu); }
+  .hist .hl b { color: var(--text); font-weight: 400; }
+  .hist .lnk { color: var(--acc); }
+
+  /* ---- The conversation, as built (app/src/agents/view.rs) ---- */
+  .convo { gap: 10px; }
+  .convo p { line-height: 20px; }
+  .convo p i { font-style: italic; }
+  .me { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+  .wk { gap: 4px; font-size: 13px; }
+  .stp { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; padding-left: 2px; }
+  .stp svg.ic { color: var(--mu); }
+  .stp .d { color: var(--mu); }
+  .waitl { display: flex; align-items: center; gap: 8px; font-size: 13px; padding-left: 4px; }
+  .waitl i { width: 7px; height: 7px; border-radius: 50%; background: var(--waitc); display: block; }
+  .note { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 12px; background: var(--float); border: .5px solid var(--hair); font-size: 13px; }
+  .note svg.ic { color: var(--mu); }
+  .tfoot { display: flex; align-items: center; gap: 8px; color: var(--mu); font-size: 12px; }
+  .nxs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .nx { height: 22px; padding: 0 9px; border-radius: 6px; background: var(--cap); color: var(--gmu); font-size: 13px; display: inline-flex; align-items: center; white-space: nowrap; }
+  .newc { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 0 28px; }
+  .newc svg.big { width: 28px; height: 28px; }
+  .newc .nm { font-size: 17px; font-weight: 600; line-height: 22px; }
+  .newc .sub { font-size: 12px; color: var(--mu); }
+  .newc .notice { font-size: 12px; line-height: 16px; color: var(--mu); margin-top: 14px; max-width: 340px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 8px 0; }
+  .chip { height: 20px; padding: 0 4px 0 6px; border-radius: 6px; background: var(--cap); display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
+  .chip svg.ic { width: 12px; height: 12px; color: var(--mu); }
+  .chip .x svg.ic { width: 10px; height: 10px; }
+  .me .chip { background: var(--ink8); padding-right: 6px; }
+  .ct { min-height: 0; padding: 8px 10px 0; }
+  .ct.typed { color: var(--text); line-height: 20px; }
+  .ct .selx { background: var(--sel); box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: 1px 0; }
+  .hint { padding: 2px 10px 0; font-size: 12px; color: var(--fa); }
+  .ca { padding: 6px 4px 4px; }
+  .pl.model { background: none; padding: 0 4px; font-size: 13px; }
+  .pl.model b { font-weight: 600; }
+  .pl.model .lv { color: var(--mu); }
+  .pl.model svg.ic { width: 14px; height: 14px; color: var(--text); }
+  .pl.model svg.ic.s12 { width: 12px; height: 12px; color: var(--mu); }
+  .send.on { background: var(--acc); color: var(--onacc); }
+  .use { display: flex; align-items: center; gap: 8px; padding: 0 16px 8px; font-size: 12px; color: var(--mu); white-space: nowrap; }
+  .use .ub { width: 36px; height: 4px; border-radius: 2px; background: var(--ink8); display: block; overflow: hidden; }
+  .use .ub i { display: block; height: 100%; width: 69%; background: var(--mu); border-radius: 2px; }
+
+  /* ---- The Quarto page (docs/design/ui/quarto-page): the editor's bar, the text, a chunk, its output box ---- */
+  .qp { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .qbar { height: 34px; flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .qbar .crumb { margin-right: auto; padding-left: 4px; font-size: 12px; color: var(--mu); display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .qbar .crumb b { color: var(--text); font-weight: 400; }
+  .bb { display: inline-flex; align-items: center; gap: 4px; height: 23px; padding: 0 8px; border-radius: 6px; font-size: 13px; white-space: nowrap; flex: none; }
+  .bb.off { color: var(--mu); }
+  .kcap { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 8px 0 6px; border-radius: 999px; background: var(--cap); font-size: 13px; white-space: nowrap; flex: none; }
+  .kcap .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  .len { font-size: 12px; color: var(--mu); padding: 0 4px; white-space: nowrap; }
+  .vd { width: 1px; height: 16px; background: var(--line); margin: 0 3px; }
+  .ib.s23 { width: 23px; height: 23px; }
+  .ib.on { background: var(--ink8); color: var(--text); }
+  .stale { height: 28px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); font-size: 12px; white-space: nowrap; }
+  .ed { padding: 6px 0 12px; font: 14px/20px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
+  .ed .r { display: flex; min-height: 20px; }
+  .ed .ln { flex: none; width: 52px; padding-right: 12px; text-align: right; color: var(--mu); opacity: .75; }
+  .ed .t { flex: 1; min-width: 0; padding-left: 6px; white-space: pre; overflow: hidden; }
+  .ed .r.c .t { background: var(--chunk); }
+  .ed .k { color: var(--k); } .ed .st { color: var(--st); } .ed .nu { color: var(--nu); } .ed .cm { color: var(--cm); }
+  .ed .fn { color: var(--fn); } .ed .op { color: var(--op); } .ed .hd { color: var(--hd); font-weight: 700; } .ed .mk { color: var(--mkc); } .ed .ar { color: var(--ar); }
+  .ob { margin: 0 8px 2px 60px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px;
+    font: 14px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  .rl { display: flex; align-items: center; gap: 4px 10px; min-height: 26px; padding: 4px 6px 2px 8px; color: var(--fa);
+    font: 12px/1 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+  .rl .from { font: 12px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; color: var(--mu); margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .oc { padding: 2px 12px 8px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+  .oc .plot { border-radius: 4px; overflow: hidden; display: block; background: #fff; }
+  .oc .under { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--mu); }
+  .abox { margin: 2px 8px 0 60px; border: .5px solid var(--hair); border-radius: 6px; overflow: hidden;
+    font: 13px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
+  .abox .ah { display: flex; align-items: center; gap: 8px; height: 27px; padding: 0 6px 0 8px; background: var(--chunk); }
+  .abox .ah svg.ic { color: var(--mu); width: 12px; height: 12px; }
+  .abox .plus { color: var(--add); } .abox .minus { color: var(--del); }
+
+  /* A piece of the window alone (the close-ups) */
+  .piece { border-radius: 12px; overflow: hidden; position: relative; display: flex; flex-direction: column; background: var(--mid); }
+  .piece::after { content: ''; position: absolute; inset: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--wedge); pointer-events: none; z-index: 5; }
+  .piece.sidebg { background: var(--side); }
+
+  /* ---- The AI pane, as now/ pictures it ---- */
+  .pane { width: 450px; display: flex; flex-direction: column; background: #242424; color: var(--text); font-size: 14px; line-height: 20px; overflow: hidden; border-radius: 10px; }
+  [data-gx-theme=light] .pane { background: #EEEEEE; }
+  .pane .ttl { display: flex; align-items: center; gap: 14px; padding: 10px 20px 10px 20px; border-bottom: 1px solid var(--line); }
+  .pane .ttl .nm { flex: 1; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pane .ttl svg.ic { width: 15px; height: 15px; color: var(--mu); }
+  .pane .cv { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 14px 20px; overflow: hidden; }
+  .pane .pm { align-self: flex-end; max-width: 86%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; position: relative; }
+  .pane .pm .pb { background: #333333; border-radius: 12px; padding: 8px 12px; white-space: normal; }
+  [data-gx-theme=light] .pane .pm .pb { background: #DCDCDC; }
+  .pane .pm.gone .pb { opacity: .45; }
+  .pane .pm .pe { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 7px;
+    background: var(--btn); border: .5px solid var(--hair); white-space: nowrap; font-size: 13px; }
+  .pane .pm .pe svg.ic { width: 12px; height: 12px; }
+  .pane .wk { color: var(--mu); display: flex; align-items: center; gap: 4px; font-size: 13px; }
+  .pane .wk svg.ic { width: 11px; height: 11px; }
+  .pane .rp { line-height: 21px; }
+  .pane .rp.cut::after { content: '…'; color: var(--mu); }
+  .pane .fc { border: .5px solid var(--hair); border-radius: 12px; }
+  .pane .fc .h { display: flex; align-items: center; padding: 6px 8px 6px 12px; color: var(--mu); border-bottom: .5px solid var(--hair); font-size: 13px; }
+  .pane .fc .h .grow { flex: 1; }
+  .pane .fc .r { display: flex; align-items: center; gap: 8px; padding: 7px 12px; font-size: 13px; }
+  .pane .fc .r .grow { flex: 1; }
+  .pane .fc .r .a { color: var(--add); } .pane .fc .r .d { color: var(--del); }
+  .pane .ft { display: flex; align-items: center; gap: 12px; color: var(--mu); font-size: 13px; }
+  .pane .ft svg.ic { width: 14px; height: 14px; }
+  .pane .btn { height: 24px; font-size: 13px; }
+  .pane .btn.red { background: #DC2626; color: #FFFFFF; border-color: #DC2626; }
+  .sh .pane .btn.red { background: #EF4444; border-color: #EF4444; }
+  [data-gx-theme=light] .sh .pane .btn.red { background: #DC2626; border-color: #DC2626; }
+  .pane .act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pane .act .w { color: var(--mu); font-size: 13px; margin-right: 2px; }
+  .pane .ask { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--ink6); }
+  .pane .ask .q { font-weight: 600; }
+  .pane .ask .l { color: var(--mu); font-size: 13px; line-height: 18px; }
+  .pane .ask .tk { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 18px; }
+  .pane .ask .tk i { width: 14px; height: 14px; border-radius: 4px; flex: none; margin-top: 2px; background: var(--acc); color: var(--onacc); display: inline-flex; align-items: center; justify-content: center; }
+  .pane .ask .tk i svg.ic { width: 10px; height: 10px; }
+  .pane .ask .tk i.off { background: none; border: 1px solid var(--hair); }
+  .pane .ask .bs { display: flex; gap: 8px; justify-content: flex-end; }
+  .pane .gone-line { display: flex; align-items: center; gap: 8px; color: var(--mu); font-size: 13px; line-height: 18px; }
+  .pane .gone-line svg.ic { width: 13px; height: 13px; flex: none; }
+  .pane .gone-line .lnk { color: var(--acc); white-space: nowrap; }
+  .pane .pmenu { position: absolute; z-index: 5; right: 0; top: calc(100% + 4px); width: 290px; background: var(--float); border: .5px solid var(--hair); border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.22), 0 1px 3px rgba(0,0,0,.12); padding: 5px; display: flex; flex-direction: column; font-size: 13px; line-height: 18px; }
+  .pane .pmenu .mi { display: flex; gap: 8px; padding: 5px 8px; border-radius: 6px; align-items: flex-start; }
+  .pane .pmenu .mi svg.ic { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--mu); }
+  .pane .pmenu .mi .t { display: flex; flex-direction: column; }
+  .pane .pmenu .mi .t .f { color: var(--mu); font-size: 12px; line-height: 16px; }
+  .pane .pmenu .mi.on { background: var(--tint); }
+  .pane .pmenu .mi.off { color: var(--fa); }
+  .pane .pbox { margin: 0 20px 16px; border: 1px solid var(--hair); border-radius: 14px; padding: 9px 10px 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .pane .pbox .tx { font-size: 15px; line-height: 21px; }
+  .pane .pbox .tx.ph { color: var(--mu); }
+  .pane .pbox .tx .caret { display: inline-block; width: 1.5px; height: 17px; background: var(--acc); vertical-align: -3px; margin-left: 1px; }
+  .pane .pbox .hint { color: var(--fa); font-size: 13px; border: 0; padding: 0; margin: 0; }
+  .pane .pbox .tx { border: 0; padding: 0; margin: 0; }
+  .pane .pbox .row { display: flex; align-items: center; gap: 6px; }
+  .pane .pbox .row .grow { flex: 1; }
+  .pane .pbox .pl { height: 22px; padding: 0 8px; border-radius: 7px; background: var(--ink8); display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--mu); }
+  .pane .pbox .pl b { color: var(--text); font-weight: 600; }
+  .pane .pbox .pl svg.ic { width: 13px; height: 13px; color: var(--text); }
+  .pane .pbox .sd { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--ink8); color: var(--mu); }
+  .pane .pbox .sd.on { background: var(--acc); color: var(--onacc); }
+  .pane .pbox .sd svg.ic { width: 13px; height: 13px; }
+  .piece.pp { padding: 0; background: none; }
+</style>
+</head>
+<body>
+<!-- Drawings for docs/design/agent-stop-edit-plan.md. Not a Live page. Each
+     mockup is the AI pane at its real size, Interface size 14: dark on .sh,
+     light under [data-gx-theme=light]. Open with #<id>-light or #<id>-dark
+     to see one drawing alone (how the PNGs beside it are made). build.py
+     makes this file. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-layout.left" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect x="2" y="4" width="20" height="16" rx="2" />
+  <path d="M9 4v16M4.75 8h1.5M4.75 11h1.5M4.75 14h1.5" />
+</g></symbol>
+<symbol id="i-layout.right" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect x="2" y="4" width="20" height="16" rx="2" />
+  <path d="M15 4v16M17.75 8h1.5M17.75 11h1.5M17.75 14h1.5" />
+</g></symbol>
+<symbol id="i-layout.bottom" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect x="2" y="4" width="20" height="16" rx="2" />
+  <path d="M2 14h20M4.75 17h3" />
+</g></symbol>
+<symbol id="i-search" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" />
+</g></symbol>
+<symbol id="i-menu" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M4 5h16" />
+  <path d="M4 12h16" />
+  <path d="M4 19h16" />
+</g></symbol>
+<symbol id="i-add" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M5 12h14" />
+  <path d="M12 5v14" />
+</g></symbol>
+<symbol id="i-folder" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+</g></symbol>
+<symbol id="i-outline" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M8 5h13" />
+  <path d="M13 12h8" />
+  <path d="M13 19h8" />
+  <path d="M3 10a2 2 0 0 0 2 2h3" />
+  <path d="M3 5v12a2 2 0 0 0 2 2h3" />
+</g></symbol>
+<symbol id="i-git.branch" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M15 6a9 9 0 0 0-9 9V3" />
+  <circle cx="18" cy="6" r="3" />
+  <circle cx="6" cy="18" r="3" />
+</g></symbol>
+<symbol id="i-package" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" />
+  <path d="M12 22V12" />
+  <polyline points="3.29 7 12 12 20.71 7" />
+  <path d="m7.5 4.27 9 5.15" />
+</g></symbol>
+<symbol id="i-chat" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+  <path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1" />
+</g></symbol>
+<symbol id="i-viewer" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+  <circle cx="12" cy="12" r="3" />
+</g></symbol>
+<symbol id="i-help" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+  <path d="M12 17h.01" />
+</g></symbol>
+<symbol id="i-plan" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M13 5h8" />
+  <path d="M13 12h8" />
+  <path d="M13 19h8" />
+  <path d="m3 17 2 2 4-4" />
+  <path d="m3 7 2 2 4-4" />
+</g></symbol>
+<symbol id="i-step.done" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" />
+</g></symbol>
+<symbol id="i-warning" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+  <path d="M12 9v4" />
+  <path d="M12 17h.01" />
+</g></symbol>
+<symbol id="i-skill" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
+  <path d="m14 7 3 3" />
+  <path d="M5 6v4" />
+  <path d="M19 14v4" />
+  <path d="M10 2v2" />
+  <path d="M7 8H3" />
+  <path d="M21 16h-4" />
+  <path d="M11 3H9" />
+</g></symbol>
+<symbol id="i-device.mac" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect width="20" height="14" x="2" y="3" rx="2" />
+  <line x1="8" x2="16" y1="21" y2="21" />
+  <line x1="12" x2="12" y1="17" y2="21" />
+</g></symbol>
+<symbol id="i-edit.compose" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+  <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
+</g></symbol>
+<symbol id="i-history" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+  <path d="M12 7v5l4 2" />
+</g></symbol>
+<symbol id="i-table" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M3 9h18" />
+  <path d="M9 3v18" />
+  <rect x="3" y="3" width="18" height="18" rx="2" />
+</g></symbol>
+<symbol id="i-chevron.right" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m9 18 6-6-6-6" />
+</g></symbol>
+<symbol id="i-chevron.down" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m6 9 6 6 6-6" />
+</g></symbol>
+<symbol id="i-pane.fold" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M5 3h14" />
+  <path d="m18 13-6-6-6 6" />
+  <path d="M12 7v14" />
+</g></symbol>
+<symbol id="i-send" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" />
+  <path d="m21.854 2.147-10.94 10.939" />
+</g></symbol>
+<symbol id="i-more" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="1" />
+  <circle cx="19" cy="12" r="1" />
+  <circle cx="5" cy="12" r="1" />
+</g></symbol>
+<symbol id="i-notes" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></g></symbol>
+<symbol id="i-close" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" />
+</g></symbol>
+<symbol id="i-check" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M20 6 9 17l-5-5" />
+</g></symbol>
+<symbol id="i-sparkle.ai" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" />
+</g></symbol>
+<symbol id="i-edit.copy" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+</g></symbol>
+<symbol id="i-edit.undo" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M9 14 4 9l5-5" />
+  <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
+</g></symbol>
+<symbol id="i-refresh" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+  <path d="M21 3v5h-5" />
+  <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+  <path d="M8 16H3v5" />
+</g></symbol>
+<symbol id="i-run" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+</g></symbol>
+<symbol id="i-doc.save" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+  <path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" />
+  <path d="M7 3v4a1 1 0 0 0 1 1h7" />
+</g></symbol>
+<symbol id="i-editor.wrap" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m16 16-3 3 3 3" />
+  <path d="M3 12h14.5a1 1 0 0 1 0 7H13" />
+  <path d="M3 19h6" />
+  <path d="M3 5h18" />
+</g></symbol>
+<symbol id="i-codex" viewBox="0 0 16 16"><g fill="none" transform="matrix(0.16 0 0 0.16 0 0)"><path fill="currentColor" d="M93.06 40.937c1.25-3.437 1.563-6.875 1.25-10.312-.312-3.438-1.562-6.875-3.125-10C88.373 15.937 84.31 12.187 79.623 10c-5-2.188-10.313-2.813-15.625-1.563-2.5-2.5-5.313-4.687-8.438-6.25S48.685 0 45.248 0c-5.313 0-10.625 1.562-15 4.687a24.16 24.16 0 0 0-9.063 12.5c-3.75.938-6.875 2.5-10 4.375-2.812 2.188-5 5-6.875 7.813-2.812 4.687-3.75 10-3.125 15.312a27.2 27.2 0 0 0 6.25 14.375c-1.25 3.438-1.562 6.875-1.25 10.313.313 3.437 1.563 6.875 3.125 10 2.813 4.687 6.875 8.437 11.563 10.625 5 2.187 10.312 2.812 15.625 1.562 2.5 2.5 5.312 4.688 8.437 6.25S51.81 100 55.248 100c5.312 0 10.625-1.563 15-4.688s7.5-7.5 9.062-12.5c3.438-.625 6.875-2.187 9.688-4.375 2.812-2.187 5.312-4.687 6.875-7.812 2.812-4.688 3.75-10 3.125-15.313C98.373 50 96.498 45 93.06 40.937m-37.5 52.5c-5 0-8.75-1.562-12.187-4.375 0 0 .312-.312.625-.312l20-11.563c.625-.312.937-.625 1.25-1.25s.312-.937.312-1.562V46.25l8.438 5v23.125c.312 10.937-8.438 19.062-18.438 19.062M15.248 76.25c-2.188-3.75-3.125-8.125-2.188-12.5 0 0 .313.312.625.312l20 11.563c.625.312.938.312 1.563.312s1.25 0 1.562-.312l24.375-14.063v9.688L40.873 83.125c-4.375 2.5-9.375 3.125-14.063 1.875-5-1.25-9.062-4.375-11.562-8.75M9.935 32.812c2.188-3.75 5.625-6.562 9.688-8.125v23.75c0 .625 0 1.25.312 1.563.313.625.625.937 1.25 1.25L45.56 65.312l-8.437 5-20-11.562c-4.375-2.5-7.5-6.563-8.75-11.25s-.938-10.313 1.562-14.688M78.998 48.75 54.623 34.687l8.437-5 20 11.563c3.125 1.875 5.625 4.375 7.188 7.5s2.5 6.562 2.187 10.312c-.312 3.438-1.562 6.875-3.75 9.688-2.187 2.812-5 5-8.437 6.25V51.25c0-.625 0-1.25-.313-1.563 0 0-.312-.625-.937-.937m8.437-12.5s-.312-.313-.625-.313l-20-11.562c-.625-.313-.937-.313-1.562-.313s-1.25 0-1.563.313L39.31 38.437V28.75l20.313-11.875c3.125-1.875 6.562-2.5 10.312-2.5 3.438 0 6.875 1.25 10 3.437 2.813 2.188 5.313 5 6.563 8.125s1.562 6.875.937 10.313m-52.5 17.5-8.437-5V25.312c0-3.437.937-7.187 2.812-10 1.875-3.125 4.688-5.312 7.813-6.875s6.875-2.187 10.312-1.562c3.438.312 6.875 1.875 9.688 4.062 0 0-.313.313-.625.313l-20 11.562c-.625.313-.938.625-1.25 1.25s-.313.938-.313 1.563zm4.375-10 10.938-6.25 10.937 6.25v12.5L50.248 62.5 39.31 56.25z" /></g><title>Codex</title></symbol>
+<symbol id="i-quarto-dark" viewBox="0 0 16 16"><!-- Sandhill: Quarto documents (.qmd): the letter Q, its tail crossing the ring. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26). --><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-quarto-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="15" rx="3.3" ry="3.9" /><path d="M12.6 16.3l3 3.4" /></g>
+</mask>
+<path fill="#aaa0e6" mask="url(#file-quarto-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" />
+</g><title>Quarto document</title></symbol>
+<symbol id="i-quarto-light" viewBox="0 0 16 16"><!-- Sandhill: Quarto documents (.qmd): the letter Q, its tail crossing the ring. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26). --><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-quarto-cut-l" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="15" rx="3.3" ry="3.9" /><path d="M12.6 16.3l3 3.4" /></g>
+</mask>
+<path fill="#746aab" mask="url(#file-quarto-cut-l)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" />
+</g><title>Quarto document</title></symbol>
+<symbol id="i-claude" viewBox="0 0 16 16"><g style="flex:none;line-height:1" transform="matrix(0.666667 0 0 0.666667 0 0)"><path fill="#D97757" d="m4.709 15.955 4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a3 3 0 0 1-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312z" /></g><title>Claude Code</title></symbol>
+<symbol id="i-stop" viewBox="0 0 16 16"><!-- Drawn for Sandhill in Lucide's stroke style (Juanjose, 2026-11-26): stop, a filled square as on any player. --><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+</g></symbol>
+<symbol id="i-arrow.up" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m5 12 7-7 7 7" />
+  <path d="M12 19V5" />
+</g></symbol>
+<symbol id="i-settings" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
+  <circle cx="12" cy="12" r="3" />
+</g></symbol>
+<symbol id="i-terminal" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m7 11 2-2-2-2" />
+  <path d="M11 13h4" />
+  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+</g></symbol>
+<symbol id="i-edit.rename" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M13 21h8" />
+  <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+</g></symbol>
+</svg>
+<figure class="drawing" id="b-stopped"><h2>Option B · after Stop: the stopped turn stays, with Edit and Resend</h2><div class="sh piece pp" style="width:450px;height:980px"><div class="pane" style="height:980px"><div class="ttl"><span class="nm">Find the genes that change between dexamethasone</span><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><svg class="ic " aria-hidden="true"><use href="#i-history"/></svg><svg class="ic " aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></div><div class="cv"><div class="pm"><div class="pb">Find the genes that change between dexamethasone and untreated, with cell_line in the model</div></div><div class="wk">Worked for 41s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">DESeq2 with ~ cell_line + treatment: 988 genes change (adjusted p below 0.05, more than 2-fold), 534 higher and 454 lower with dexamethasone.</div><div class="fc"><div class="h">1 file changed<span class="grow"></span><span class="btn ">Review</span></div><div class="r"><span class="twin"><svg class="ic dk" aria-hidden="true"><use href="#i-quarto-dark"/></svg><svg class="ic lt" aria-hidden="true"><use href="#i-quarto-light"/></svg></span><span>analysis.qmd</span><span class="grow"></span><span class="a">+6</span></div></div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:44</span></div><div class="pm"><div class="pb">Plot the genes that change, with the top 20 labelled</div></div><div class="wk">Stopped after 12s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp cut">I changed analysis.qmd so the results name the comparison, dexamethasone against untreated. Next I will draw the volcano plot with</div><div class="fc"><div class="h">1 file changed<span class="grow"></span><span class="btn ">Review</span></div><div class="r"><span class="twin"><svg class="ic dk" aria-hidden="true"><use href="#i-quarto-dark"/></svg><svg class="ic lt" aria-hidden="true"><use href="#i-quarto-light"/></svg></span><span>analysis.qmd</span><span class="grow"></span><span class="a">+2</span><span class=d>−1</span></div></div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:49</span></div><div class="act"><span class="btn "><svg class="ic " aria-hidden="true"><use href="#i-edit.rename"/></svg>Edit and Resend</span><span class="btn ">Remove</span><span class="w">This turn stays until you choose.</span></div></div><div class="pbox"><div class="tx ph">Ask Codex…</div><div class="hint">@ files and variables · # cells · / commands</div><div class="row"><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><span class="pl">Default</span><span class="pl">Console</span><span class="grow"></span><span class="pl"><svg class="ic " aria-hidden="true"><use href="#i-codex"/></svg><b>Sol 6.2</b>Medium<svg class="ic " aria-hidden="true"><use href="#i-chevron.down"/></svg></span><span class="sd"><svg class="ic " aria-hidden="true"><use href="#i-arrow.up"/></svg></span></div></div></div></div><figcaption>The turn keeps its words and its file card, as today; under it Edit and Resend and Remove. Nothing changes until one is pressed.</figcaption></figure>
+<figure class="drawing" id="b-ask"><h2>Option B · Edit and Resend asks in the row</h2><div class="sh piece pp" style="width:450px;height:980px"><div class="pane" style="height:980px"><div class="ttl"><span class="nm">Find the genes that change between dexamethasone</span><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><svg class="ic " aria-hidden="true"><use href="#i-history"/></svg><svg class="ic " aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></div><div class="cv"><div class="pm"><div class="pb">Find the genes that change between dexamethasone and untreated, with cell_line in the model</div></div><div class="wk">Worked for 41s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">DESeq2 with ~ cell_line + treatment: 988 genes change (adjusted p below 0.05, more than 2-fold), 534 higher and 454 lower with dexamethasone.</div><div class="fc"><div class="h">1 file changed<span class="grow"></span><span class="btn ">Review</span></div><div class="r"><span class="twin"><svg class="ic dk" aria-hidden="true"><use href="#i-quarto-dark"/></svg><svg class="ic lt" aria-hidden="true"><use href="#i-quarto-light"/></svg></span><span>analysis.qmd</span><span class="grow"></span><span class="a">+6</span></div></div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:44</span></div><div class="pm"><div class="pb">Plot the genes that change, with the top 20 labelled</div></div><div class="wk">Stopped after 12s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp cut">I changed analysis.qmd so the results name the comparison, dexamethasone against untreated. Next I will draw the volcano plot with</div><div class="fc"><div class="h">1 file changed<span class="grow"></span><span class="btn ">Review</span></div><div class="r"><span class="twin"><svg class="ic dk" aria-hidden="true"><use href="#i-quarto-dark"/></svg><svg class="ic lt" aria-hidden="true"><use href="#i-quarto-light"/></svg></span><span>analysis.qmd</span><span class="grow"></span><span class="a">+2</span><span class=d>−1</span></div></div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:49</span></div><div class="ask"><span class="q">Take this turn out and put your message back in the box?</span><div class="tk"><i class=""><svg class="ic " aria-hidden="true"><use href="#i-check"/></svg></i><span>Also put back analysis.qmd as it was before (+2 −1)</span></div><span class="l">Code it ran in your R or Python session stays: its variables, plots and the files that code wrote.</span><div class="bs"><span class="btn ">Cancel</span><span class="btn red">Take Out</span></div></div></div><div class="pbox"><div class="tx ph">Ask Codex…</div><div class="hint">@ files and variables · # cells · / commands</div><div class="row"><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><span class="pl">Default</span><span class="pl">Console</span><span class="grow"></span><span class="pl"><svg class="ic " aria-hidden="true"><use href="#i-codex"/></svg><b>Sol 6.2</b>Medium<svg class="ic " aria-hidden="true"><use href="#i-chevron.down"/></svg></span><span class="sd"><svg class="ic " aria-hidden="true"><use href="#i-arrow.up"/></svg></span></div></div></div></div><figcaption>Cancel before the red Take Out (CLAUDE.md’s rule for a destructive action on one item; Escape is Cancel). The tick puts back the file the turn changed; the line says what stays.</figcaption></figure>
+<figure class="drawing" id="all-after"><h2>Options A and B · the turn taken out, the message back in the box</h2><div class="sh piece pp" style="width:450px;height:980px"><div class="pane" style="height:980px"><div class="ttl"><span class="nm">Find the genes that change between dexamethasone</span><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><svg class="ic " aria-hidden="true"><use href="#i-history"/></svg><svg class="ic " aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></div><div class="cv"><div class="pm"><div class="pb">Read the airway counts and samples, and tell me the groups</div></div><div class="wk">Worked for 9s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">8 samples from GSE52778: 4 untreated and 4 with dexamethasone, one of each in every cell line (N61311, N052611, N080611 and N061011).</div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:41</span></div><div class="pm"><div class="pb">Find the genes that change between dexamethasone and untreated, with cell_line in the model</div></div><div class="wk">Worked for 41s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">DESeq2 with ~ cell_line + treatment: 988 genes change (adjusted p below 0.05, more than 2-fold), 534 higher and 454 lower with dexamethasone.</div><div class="fc"><div class="h">1 file changed<span class="grow"></span><span class="btn ">Review</span></div><div class="r"><span class="twin"><svg class="ic dk" aria-hidden="true"><use href="#i-quarto-dark"/></svg><svg class="ic lt" aria-hidden="true"><use href="#i-quarto-light"/></svg></span><span>analysis.qmd</span><span class="grow"></span><span class="a">+6</span></div></div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:44</span></div><div class="gone-line"><svg class="ic " aria-hidden="true"><use href="#i-edit.undo"/></svg><span>Took out the stopped turn and put back analysis.qmd.</span></div></div><div class="pbox"><div class="tx">Plot the genes that change, with the top 20 labelled<span class="caret"></span></div><div class="row"><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><span class="pl">Default</span><span class="pl">Console</span><span class="grow"></span><span class="pl"><svg class="ic " aria-hidden="true"><use href="#i-codex"/></svg><b>Sol 6.2</b>Medium<svg class="ic " aria-hidden="true"><use href="#i-chevron.down"/></svg></span><span class="sd on"><svg class="ic " aria-hidden="true"><use href="#i-arrow.up"/></svg></span></div></div></div></div><figcaption>The stopped turn is gone from the conversation and from the agent’s memory; one line says so where it was. The message is in the box to edit and send again.</figcaption></figure>
+<figure class="drawing" id="a-stopped"><h2>Option A · Stop takes the turn out at once</h2><div class="sh piece pp" style="width:450px;height:980px"><div class="pane" style="height:980px"><div class="ttl"><span class="nm">Find the genes that change between dexamethasone</span><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><svg class="ic " aria-hidden="true"><use href="#i-history"/></svg><svg class="ic " aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></div><div class="cv"><div class="pm"><div class="pb">Read the airway counts and samples, and tell me the groups</div></div><div class="wk">Worked for 9s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">8 samples from GSE52778: 4 untreated and 4 with dexamethasone, one of each in every cell line (N61311, N052611, N080611 and N061011).</div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:41</span></div><div class="pm"><div class="pb">Find the genes that change between dexamethasone and untreated, with cell_line in the model</div></div><div class="wk">Worked for 41s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">DESeq2 with ~ cell_line + treatment: 988 genes change (adjusted p below 0.05, more than 2-fold), 534 higher and 454 lower with dexamethasone.</div><div class="fc"><div class="h">1 file changed<span class="grow"></span><span class="btn ">Review</span></div><div class="r"><span class="twin"><svg class="ic dk" aria-hidden="true"><use href="#i-quarto-dark"/></svg><svg class="ic lt" aria-hidden="true"><use href="#i-quarto-light"/></svg></span><span>analysis.qmd</span><span class="grow"></span><span class="a">+6</span></div></div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:44</span></div><div class="gone-line"><svg class="ic " aria-hidden="true"><use href="#i-stop"/></svg><span>Stopped and taken out: your message is back in the box. analysis.qmd keeps its change (+2 −1).</span><span class="lnk">Put It Back</span></div></div><div class="pbox"><div class="tx">Plot the genes that change, with the top 20 labelled<span class="caret"></span></div><div class="row"><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><span class="pl">Default</span><span class="pl">Console</span><span class="grow"></span><span class="pl"><svg class="ic " aria-hidden="true"><use href="#i-codex"/></svg><b>Sol 6.2</b>Medium<svg class="ic " aria-hidden="true"><use href="#i-chevron.down"/></svg></span><span class="sd on"><svg class="ic " aria-hidden="true"><use href="#i-arrow.up"/></svg></span></div></div></div></div><figcaption>No question: Stop removes the turn and puts the message back. Its file change stays unless Put It Back is pressed.</figcaption></figure>
+<figure class="drawing" id="c-hover"><h2>Edit an earlier message · Edit under the pointer</h2><div class="sh piece pp" style="width:450px;height:980px"><div class="pane" style="height:980px"><div class="ttl"><span class="nm">Find the genes that change between dexamethasone</span><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><svg class="ic " aria-hidden="true"><use href="#i-history"/></svg><svg class="ic " aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></div><div class="cv"><div class="pm"><div class="pb">Read the airway counts and samples, and tell me the groups</div></div><div class="wk">Worked for 9s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">8 samples from GSE52778: 4 untreated and 4 with dexamethasone, one of each in every cell line (N61311, N052611, N080611 and N061011).</div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:41</span></div><div class="pm"><div class="pb">Find the genes that change between dexamethasone and untreated, with cell_line in the model</div><span class="pe"><svg class="ic " aria-hidden="true"><use href="#i-edit.rename"/></svg>Edit</span></div><div class="wk">Worked for 41s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">DESeq2 with ~ cell_line + treatment: 988 genes change (adjusted p below 0.05, more than 2-fold), 534 higher and 454 lower with dexamethasone.</div><div class="fc"><div class="h">1 file changed<span class="grow"></span><span class="btn ">Review</span></div><div class="r"><span class="twin"><svg class="ic dk" aria-hidden="true"><use href="#i-quarto-dark"/></svg><svg class="ic lt" aria-hidden="true"><use href="#i-quarto-light"/></svg></span><span>analysis.qmd</span><span class="grow"></span><span class="a">+6</span></div></div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:44</span></div><div class="pm"><div class="pb">Plot the genes that change, with the top 20 labelled</div></div><div class="wk">Stopped after 12s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp cut">I changed analysis.qmd so the results name the comparison, dexamethasone against untreated. Next I will draw the volcano plot with</div><div class="fc"><div class="h">1 file changed<span class="grow"></span><span class="btn ">Review</span></div><div class="r"><span class="twin"><svg class="ic dk" aria-hidden="true"><use href="#i-quarto-dark"/></svg><svg class="ic lt" aria-hidden="true"><use href="#i-quarto-light"/></svg></span><span>analysis.qmd</span><span class="grow"></span><span class="a">+2</span><span class=d>−1</span></div></div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:49</span></div></div><div class="pbox"><div class="tx ph">Ask Codex…</div><div class="hint">@ files and variables · # cells · / commands</div><div class="row"><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><span class="pl">Default</span><span class="pl">Console</span><span class="grow"></span><span class="pl"><svg class="ic " aria-hidden="true"><use href="#i-codex"/></svg><b>Sol 6.2</b>Medium<svg class="ic " aria-hidden="true"><use href="#i-chevron.down"/></svg></span><span class="sd"><svg class="ic " aria-hidden="true"><use href="#i-arrow.up"/></svg></span></div></div></div></div><figcaption>Your own messages show Edit to their left while the pointer is over them (the reply’s pencil, Send to Message Box, is another thing).</figcaption></figure>
+<figure class="drawing" id="c-ask"><h2>Edit an earlier message · the question in the row</h2><div class="sh piece pp" style="width:450px;height:980px"><div class="pane" style="height:980px"><div class="ttl"><span class="nm">Find the genes that change between dexamethasone</span><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><svg class="ic " aria-hidden="true"><use href="#i-history"/></svg><svg class="ic " aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></div><div class="cv"><div class="pm"><div class="pb">Read the airway counts and samples, and tell me the groups</div></div><div class="wk">Worked for 9s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">8 samples from GSE52778: 4 untreated and 4 with dexamethasone, one of each in every cell line (N61311, N052611, N080611 and N061011).</div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:41</span></div><div class="pm gone"><div class="pb">Find the genes that change between dexamethasone and untreated, with cell_line in the model</div></div><div class="ask"><span class="q">Edit this message? It and the turn after it leave the conversation.</span><div class="tk"><i class=""><svg class="ic " aria-hidden="true"><use href="#i-check"/></svg></i><span>Also put back analysis.qmd as it was before them (2 changes)</span></div><span class="l">Code they ran in your R or Python session stays: its variables, plots and the files that code wrote.</span><div class="bs"><span class="btn ">Cancel</span><span class="btn red">Edit</span></div></div><div class="pm gone"><div class="pb">Plot the genes that change, with the top 20 labelled</div></div></div><div class="pbox"><div class="tx ph">Ask Codex…</div><div class="hint">@ files and variables · # cells · / commands</div><div class="row"><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><span class="pl">Default</span><span class="pl">Console</span><span class="grow"></span><span class="pl"><svg class="ic " aria-hidden="true"><use href="#i-codex"/></svg><b>Sol 6.2</b>Medium<svg class="ic " aria-hidden="true"><use href="#i-chevron.down"/></svg></span><span class="sd"><svg class="ic " aria-hidden="true"><use href="#i-arrow.up"/></svg></span></div></div></div></div><figcaption>The message and the turn after it fade while it asks; Edit takes them out, puts back the files if ticked, and puts the message in the box.</figcaption></figure>
+<figure class="drawing" id="c-copy-codex"><h2>Edit an earlier message · Edit in a Copy (Codex)</h2><div class="sh piece pp" style="width:450px;height:980px"><div class="pane" style="height:980px"><div class="ttl"><span class="nm">Find the genes that change between dexamethasone</span><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><svg class="ic " aria-hidden="true"><use href="#i-history"/></svg><svg class="ic " aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></div><div class="cv"><div class="pm"><div class="pb">Read the airway counts and samples, and tell me the groups</div></div><div class="wk">Worked for 9s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">8 samples from GSE52778: 4 untreated and 4 with dexamethasone, one of each in every cell line (N61311, N052611, N080611 and N061011).</div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:41</span></div><div class="pm"><div class="pb">Find the genes that change between dexamethasone and untreated, with cell_line in the model</div><span class="pe"><svg class="ic " aria-hidden="true"><use href="#i-edit.rename"/></svg>Edit</span><div class="pmenu"><div class="mi on"><svg class="ic " aria-hidden="true"><use href="#i-edit.rename"/></svg><span class="t"><span>Edit Here</span><span class="f">This message and the turns after it leave this conversation.</span></span></div><div class="mi "><svg class="ic " aria-hidden="true"><use href="#i-git.branch"/></svg><span class="t"><span>Edit in a Copy</span><span class="f">Keeps this conversation as it is and starts a new one from before this message.</span></span></div></div></div><div class="wk">Worked for 41s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">DESeq2 with ~ cell_line + treatment: 988 genes change (adjusted p below 0.05, more than 2-fold), 534 higher and 454 lower with dexamethasone.</div><div class="fc"><div class="h">1 file changed<span class="grow"></span><span class="btn ">Review</span></div><div class="r"><span class="twin"><svg class="ic dk" aria-hidden="true"><use href="#i-quarto-dark"/></svg><svg class="ic lt" aria-hidden="true"><use href="#i-quarto-light"/></svg></span><span>analysis.qmd</span><span class="grow"></span><span class="a">+6</span></div></div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:44</span></div><div class="pm"><div class="pb">Plot the genes that change, with the top 20 labelled</div></div><div class="wk">Stopped after 12s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp cut">I changed analysis.qmd so the results name the comparison, dexamethasone against untreated. Next I will draw the volcano plot with</div><div class="fc"><div class="h">1 file changed<span class="grow"></span><span class="btn ">Review</span></div><div class="r"><span class="twin"><svg class="ic dk" aria-hidden="true"><use href="#i-quarto-dark"/></svg><svg class="ic lt" aria-hidden="true"><use href="#i-quarto-light"/></svg></span><span>analysis.qmd</span><span class="grow"></span><span class="a">+2</span><span class=d>−1</span></div></div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:49</span></div></div><div class="pbox"><div class="tx ph">Ask Codex…</div><div class="hint">@ files and variables · # cells · / commands</div><div class="row"><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><span class="pl">Default</span><span class="pl">Console</span><span class="grow"></span><span class="pl"><svg class="ic " aria-hidden="true"><use href="#i-codex"/></svg><b>Sol 6.2</b>Medium<svg class="ic " aria-hidden="true"><use href="#i-chevron.down"/></svg></span><span class="sd"><svg class="ic " aria-hidden="true"><use href="#i-arrow.up"/></svg></span></div></div></div></div><figcaption>With E3 answered B: Edit Here, or Edit in a Copy, which keeps this conversation and starts a new one from before the message (Codex’s thread/fork with beforeTurnId).</figcaption></figure>
+<figure class="drawing" id="c-copy-claude"><h2>Edit an earlier message · Edit in a Copy where the agent can’t (Claude Code)</h2><div class="sh piece pp" style="width:450px;height:980px"><div class="pane" style="height:980px"><div class="ttl"><span class="nm">Find the genes that change between dexamethasone</span><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><svg class="ic " aria-hidden="true"><use href="#i-history"/></svg><svg class="ic " aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></div><div class="cv"><div class="pm"><div class="pb">Read the airway counts and samples, and tell me the groups</div></div><div class="wk">Worked for 9s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">8 samples from GSE52778: 4 untreated and 4 with dexamethasone, one of each in every cell line (N61311, N052611, N080611 and N061011).</div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:41</span></div><div class="pm"><div class="pb">Find the genes that change between dexamethasone and untreated, with cell_line in the model</div><span class="pe"><svg class="ic " aria-hidden="true"><use href="#i-edit.rename"/></svg>Edit</span><div class="pmenu"><div class="mi on"><svg class="ic " aria-hidden="true"><use href="#i-edit.rename"/></svg><span class="t"><span>Edit Here</span><span class="f">This message and the turns after it leave this conversation.</span></span></div><div class="mi off"><svg class="ic " aria-hidden="true"><use href="#i-git.branch"/></svg><span class="t"><span>Edit in a Copy</span><span class="f">Claude Code can’t start a copy from an earlier message. Codex can.</span></span></div></div></div><div class="wk">Worked for 41s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp">DESeq2 with ~ cell_line + treatment: 988 genes change (adjusted p below 0.05, more than 2-fold), 534 higher and 454 lower with dexamethasone.</div><div class="fc"><div class="h">1 file changed<span class="grow"></span><span class="btn ">Review</span></div><div class="r"><span class="twin"><svg class="ic dk" aria-hidden="true"><use href="#i-quarto-dark"/></svg><svg class="ic lt" aria-hidden="true"><use href="#i-quarto-light"/></svg></span><span>analysis.qmd</span><span class="grow"></span><span class="a">+6</span></div></div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:44</span></div><div class="pm"><div class="pb">Plot the genes that change, with the top 20 labelled</div></div><div class="wk">Stopped after 12s<svg class="ic " aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="rp cut">I changed analysis.qmd so the results name the comparison, dexamethasone against untreated. Next I will draw the volcano plot with</div><div class="fc"><div class="h">1 file changed<span class="grow"></span><span class="btn ">Review</span></div><div class="r"><span class="twin"><svg class="ic dk" aria-hidden="true"><use href="#i-quarto-dark"/></svg><svg class="ic lt" aria-hidden="true"><use href="#i-quarto-light"/></svg></span><span>analysis.qmd</span><span class="grow"></span><span class="a">+2</span><span class=d>−1</span></div></div><div class="ft"><svg class="ic " aria-hidden="true"><use href="#i-edit.copy"/></svg><svg class="ic " aria-hidden="true"><use href="#i-edit.compose"/></svg><span>12:49</span></div></div><div class="pbox"><div class="tx ph">Ask Claude…</div><div class="hint">@ files and variables · # cells · / commands</div><div class="row"><svg class="ic " aria-hidden="true"><use href="#i-add"/></svg><span class="pl">Default</span><span class="pl">Console</span><span class="grow"></span><span class="pl"><svg class="ic " aria-hidden="true"><use href="#i-claude"/></svg><b>Opus 5.5</b>High<svg class="ic " aria-hidden="true"><use href="#i-chevron.down"/></svg></span><span class="sd"><svg class="ic " aria-hidden="true"><use href="#i-arrow.up"/></svg></span></div></div></div></div><figcaption>Claude Code in its terminal can’t start a copy from an earlier message, so Edit in a Copy is greyed with the reason; Edit Here still works.</figcaption></figure>
+<script>
+(function () {
+  var m = /^#(.+)-(light|dark)$/.exec(location.hash);
+  var theme = m ? m[2] : (/light/.test(location.hash) ? 'light' : 'dark');
+  if (theme === 'light') document.documentElement.setAttribute('data-gx-theme', 'light');
+  if (m) {
+    document.body.classList.add('solo');
+    document.querySelectorAll('figure.drawing').forEach(function (f) { if (f.id !== m[1]) f.remove(); });
+    var f = document.querySelector('figure.drawing');
+    if (f) {
+      f.style.width = 'max-content';
+      document.body.setAttribute('data-size', Math.ceil(f.getBoundingClientRect().width) + 'x' + Math.ceil(f.getBoundingClientRect().height));
+    }
+  }
+})();
+</script>
+</body>
+</html>

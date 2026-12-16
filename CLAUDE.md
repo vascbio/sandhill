@@ -296,6 +296,15 @@ like PR and CI.
   The AI pane's review, the fixes that followed (Q1298–Q1303) and the
   notifications' proof page (all 2026-12-13) are in
   `docs/design/ui/chat-review/`.
+- `docs/design/agent-stop-edit-plan.md`: after Stop in the AI pane, taking
+  the turn back, editing the message and sending it again, and editing an
+  earlier message, after Juanjose's "已经发出去的信息强制打断后，能否回滚或者修改
+  提示词重新提交" (2026-12-16): what Stop does today for Claude Code and Codex,
+  what each allows at the installed versions (Claude Code's rewind and
+  checkpoints, Codex's `thread/revert` and `thread/fork`), what happens to
+  the files and to the R or Python session, and three behaviours; written on
+  2026-12-16, waiting for his answers (E1–E5). Drawings, today's pictures
+  and the questions page in `docs/design/ui/agent-stop-edit/`.
 - `docs/design/static-running-mark-plan.md`: still marks for "working
   now" in place of the working spinner and the metro map's travelling
   dot, which made the window draw 60 and 30 times a second: the circle

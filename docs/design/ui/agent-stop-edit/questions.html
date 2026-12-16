@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 面板：停止后撤回、改了再发</title>
+<style>
+  .pics { --gx-grid-min: 220px; }
+  .pics figure, .gx-options figure { margin: 0; min-width: 0; }
+  figure.gx-figure img, .gx-frame img { border-radius: 8px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  .gx-options { --gx-option-min: 280px; }
+  .gx-options .gx-frame img { max-width: 360px; margin: 0 auto; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .opt ul { margin: 6px 0 0; padding-left: 18px; }
+  .opt li { margin-bottom: 3px; }
+  .opt .more { --gx-grid-min: 160px; margin-top: 8px; }
+  .opt .more figcaption { font-size: 12px; }
+  td code, li code, p code { overflow-wrap: anywhere; }
+  table { font-size: 13px; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">AI 面板 · Claude Code 和 Codex</span>
+    <h1>AI 面板：停止后撤回、改了再发</h1>
+    <p class="gx-lede">回答你的“已经发出去的信息强制打断后，能否回滚或者修改提示词重新提交”。能：两个 AI 自己都能把对话退回去，Sandhill 现在只是没用上（Codex 有一个藏在上下文面板里的“Undo last exchange”）。下面是现在的样子、两个 AI 各自能做和不能做的，以及三种做法的图（真实大小，浅色和深色随右上角的开关切换），后面 5 个问题请你选。这一步只设计，代码一行没改，也没启动真的 AI。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">Claude Code <b>2.1.349</b></span>
+      <span class="gx-chip">Codex <b>0.178.0</b></span>
+      <span class="gx-chip"><b>3</b> 种做法</span>
+      <span class="gx-chip"><b>5</b> 个问题</span>
+      <span class="gx-chip">只设计，没改代码</span>
+    </div>
+  </header>
+
+  <h2>现在的样子</h2>
+  <p>测试 app，有自己的临时 HOME 和后台程序，用的是测试自带的 Codex 替身（不连 OpenAI）。替身的回复会重复几段话，所以里面有 “adjusted p.I changed” 这样的接缝，那是替身的文字，不是 Sandhill 的毛病。Claude Code 没有替身，它现在的样子是看代码得出的。</p>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-stopped-dark.jpg" alt="现在：停止后"><img class="lt" src="web/now-stopped-light.jpg" alt="现在：停止后"><figcaption>点停止后：这一轮留在对话里，写了一半的回复、改过的文件卡片都在，输入框是空的。AI 也还记得这一轮。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-recall-dark.jpg" alt="现在：按上箭头"><img class="lt" src="web/now-recall-light.jpg" alt="现在：按上箭头"><figcaption>空输入框里按 ↑，刚才那句会回到框里，可以改。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-resent-dark.jpg" alt="现在：再发一次"><img class="lt" src="web/now-resent-light.jpg" alt="现在：再发一次"><figcaption>改了再发：变成新的一轮，接在停掉的那轮后面。停掉的那轮还在，AI 也还记得它。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-context-dark.jpg" alt="现在：上下文面板"><img class="lt" src="web/now-context-light.jpg" alt="现在：上下文面板"><figcaption>只有 Codex 有：点输入框里的圆环，面板里有 “Undo last exchange”，能把最后一问一答从对话和 Codex 的记忆里拿掉，停掉的那轮也行。但它不会把那句话放回输入框，也不会把文件改回去。</figcaption></figure></div>
+  </div>
+
+  <h2>两个 AI 各自能做什么</h2>
+  <table>
+    <thead><tr><th></th><th>Claude Code 2.1.349</th><th>Codex 0.178.0</th></tr></thead>
+    <tbody>
+      <tr><td>停止</td><td>Esc；“做到一半的工作留着”</td><td><code>turn/interrupt</code>；这一轮标成被打断</td></tr>
+      <tr><td>退回最后一轮</td><td>自己的 <code>/rewind</code> 菜单 → Restore conversation；会把原来那句话放回它自己的输入行</td><td><code>thread/revert</code>（旧的 <code>thread/rollback</code> 已经删了）</td></tr>
+      <tr><td>退回更早的某一句</td><td>同一个菜单，选那一句（往上数几句就按几下）</td><td><code>thread/revert</code>，指定那一轮</td></tr>
+      <tr><td>从更早那句另开一份，原对话留着</td><td>在它的终端里做不到（<code>--resume-session-at</code> 只在 print 模式下有用）</td><td><code>thread/fork</code>，可以从某一轮之前开始</td></tr>
+      <tr><td>文件改回去</td><td>菜单里的 Restore code：它自己的编辑工具改的文件；用命令改的、别处改的不算；保留约 30 天</td><td>没有这样的调用，Sandhill 得自己改回去</td></tr>
+      <tr><td>R 或 Python 会话里跑过的代码</td><td>收不回来</td><td>收不回来</td></tr>
+    </tbody>
+  </table>
+  <p>来源：Claude Code 的官方文档（checkpointing、interactive-mode、cli-reference、hooks），Codex rust-v0.178.0 的 app-server README 和协议定义；文档说得不清楚的地方，查了这台 Mac 上装的两个程序里的原文（没有运行它们）。计划里每条都列了出处。</p>
+
+  <h2>三种做法都会做的</h2>
+  <ul>
+    <li><b>这一轮从 AI 的记忆里拿掉，不只是从对话里</b>：Codex 用 <code>thread/revert</code>；Claude Code 由 Sandhill 在它的终端里打 <code>/rewind</code>、按方向键选那句、选 Restore conversation（Sandhill 现在切换模式、模型时已经这样按键），再把 Claude Code 自己输入行里的那句清掉。</li>
+    <li><b>那句话（连同附件标签）回到 Sandhill 的输入框</b>，光标在框里。</li>
+    <li><b>文件</b>：两个 AI 用同一种办法，由 Sandhill 按它记下的这一轮改动把文件改回去（问题 4）；文件后来又被改过的不动，并写出名字。AI 跑命令写的文件不在内。</li>
+    <li><b>原地问</b>：问题、勾选、一行说明什么不会变，然后 Cancel 在红色按钮前面，Esc 等于 Cancel（CLAUDE.md 里删除一项的规矩）。</li>
+    <li><b>每次都说清楚</b>：“它在 R 或 Python 会话里跑过的代码留着：变量、图和那段代码写的文件。”</li>
+    <li>拿掉的一轮回不来（两个 AI 都不能“重做”），原处留一行说拿掉了什么。</li>
+  </ul>
+
+  <h2>停止之后</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="E1" data-choice="A">
+      <h3>A. 一停就撤回</h3>
+      <div class="gx-frame"><img class="dk" src="web/a-stopped-dark.jpg" alt="A：一停就撤回"><img class="lt" src="web/a-stopped-light.jpg" alt="A：一停就撤回"></div>
+      <ul>
+        <li>点停止：这一轮马上从对话和 AI 的记忆里拿掉，那句话回到输入框；文件默认不动，旁边有 Put It Back。</li>
+        <li><b>好</b>：按一下就到，最接近你说的。</li>
+        <li><b>不好</b>：写了一半的回复和步骤立刻没了，找不回来；只是想让它先停一下的时候也会丢。Claude Code 每次停止都要去按它的菜单，这一步最容易随新版本坏。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="E1" data-choice="B">
+      <span class="gx-ribbon">推荐</span>
+      <h3>B. 停掉的一轮留着，下面一个 Edit and Resend</h3>
+      <div class="gx-frame"><img class="dk" src="web/b-stopped-dark.jpg" alt="B：停掉的一轮留着"><img class="lt" src="web/b-stopped-light.jpg" alt="B：停掉的一轮留着"></div>
+      <ul>
+        <li>停止和现在一样，这一轮留着；下面多两个按钮：Edit and Resend（撤回并把那句放回输入框）、Remove（只撤回）。</li>
+        <li><b>好</b>：光点停止什么都不会丢；想撤回时多点一下，两个 AI 一样。Codex 面板里的 Undo last exchange 就是这里的 Remove。</li>
+        <li><b>不好</b>：比 A 多点一下。</li>
+      </ul>
+      <div class="gx-grid more">
+        <figure class="gx-figure"><img class="dk" src="web/b-ask-dark.jpg" alt="B：原地问"><img class="lt" src="web/b-ask-light.jpg" alt="B：原地问"><figcaption>Edit and Resend 原地问，勾上就把 analysis.qmd 改回去。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk" src="web/all-after-dark.jpg" alt="撤回之后"><img class="lt" src="web/all-after-light.jpg" alt="撤回之后"><figcaption>撤回之后（A 和 B 一样）：那一轮没了，原处一行说明，那句话在输入框里。</figcaption></figure>
+      </div>
+    </section>
+    <section class="opt" data-question="E1" data-choice="C">
+      <h3>C. 和现在一样</h3>
+      <div class="gx-frame"><img class="dk" src="web/now-resent-dark.jpg" alt="现在"><img class="lt" src="web/now-resent-light.jpg" alt="现在"></div>
+      <ul>
+        <li>↑ 把那句叫回来改了再发；Codex 的 Undo last exchange 还在圆环的面板里；Claude Code 没有撤回。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="E1" title="AI 面板点停止之后，怎么撤回那一轮？">
+    <p>三种只能选一种：都是“停止”这个按钮之后的行为。</p>
+    <gx-choice value="A">A. 一停就撤回<small>最快；写了一半的东西立刻丢。</small></gx-choice>
+    <gx-choice value="B" recommended>B. 停掉的一轮留着，下面一个 Edit and Resend<small>光停止不丢东西；撤回要多点一下。</small></gx-choice>
+    <gx-choice value="C">C. 和现在一样</gx-choice>
+  </gx-question>
+
+  <h2>改更早的一句</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="E2" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 能：你发的每一句下面都有 Edit</h3>
+      <div class="gx-frame"><img class="dk" src="web/c-hover-dark.jpg" alt="Edit 在你的消息下面"><img class="lt" src="web/c-hover-light.jpg" alt="Edit 在你的消息下面"></div>
+      <ul>
+        <li>鼠标移到你发的某一句上，下面出现 Edit（和回复下面那个“送到输入框”的铅笔不是一个东西）。</li>
+        <li>点了原地问：这一句和它后面的几轮都会拿掉；勾上就把它们改过的文件改回去。确认后那句话回到输入框。</li>
+        <li>Claude Code 退得越早，菜单里要按的次数越多；这一步要先拿真的 Claude Code 试（问题 5）。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="web/c-ask-dark.jpg" alt="改更早的一句：原地问"><img class="lt" src="web/c-ask-light.jpg" alt="改更早的一句：原地问"><figcaption>原地问的时候，这一句和后面那轮变淡。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="E2" data-choice="B">
+      <h3>B. 不要：只撤回停掉的那一轮</h3>
+      <div class="gx-frame"><img class="dk" src="web/b-stopped-dark.jpg" alt="只撤回停掉的一轮"><img class="lt" src="web/b-stopped-light.jpg" alt="只撤回停掉的一轮"></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="E2" title="AI 面板里，能不能改更早发出的那一句再继续？">
+    <p>两个 AI 都能退回到更早的一句。只改最后一句就用问题 1 的做法。</p>
+    <gx-choice value="A" recommended>A. 能：每一句下面都有 Edit</gx-choice>
+    <gx-choice value="B">B. 不要：只撤回停掉的那一轮</gx-choice>
+  </gx-question>
+
+  <h2>改更早的一句时，原来的对话要不要留一份</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="E3" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 不留：后面几轮从这个对话里拿掉</h3>
+      <div class="gx-frame"><img class="dk" src="web/c-ask-dark.jpg" alt="不留副本"><img class="lt" src="web/c-ask-light.jpg" alt="不留副本"></div>
+      <ul><li>两个 AI 都能做，做法一样。</li></ul>
+    </section>
+    <section class="opt" data-question="E3" data-choice="B">
+      <h3>B. 再加一个 Edit in a Copy：原对话留着，另开一份</h3>
+      <div class="gx-frame"><img class="dk" src="web/c-copy-codex-dark.jpg" alt="Codex：Edit in a Copy"><img class="lt" src="web/c-copy-codex-light.jpg" alt="Codex：Edit in a Copy"></div>
+      <ul>
+        <li>Codex 能（从那一轮之前另开一份）。</li>
+        <li>Claude Code 在它的终端里做不到：这一项变灰，写着为什么。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="web/c-copy-claude-dark.jpg" alt="Claude Code：变灰"><img class="lt" src="web/c-copy-claude-light.jpg" alt="Claude Code：变灰"><figcaption>某个 AI 做不到时：Claude Code 的 Edit in a Copy 变灰，写着 “Claude Code can’t start a copy from an earlier message. Codex can.”</figcaption></figure></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="E3" title="AI 面板改更早的一句时，原来的对话要不要留一份？">
+    <p>A 两个 AI 一样；B 多一个选项，只有 Codex 能用，Claude Code 那边变灰。问题 2 选 B 时这一题不用答。</p>
+    <gx-choice value="A" recommended>A. 不留：后面几轮从这个对话里拿掉</gx-choice>
+    <gx-choice value="B">B. 再加一个 Edit in a Copy（只有 Codex）</gx-choice>
+  </gx-question>
+
+  <h2>拿掉的那几轮改过的文件</h2>
+  <p>例子见上面 B 的小图：勾上就把 analysis.qmd 改回到那一轮之前（+2 −1 退掉）。文件后来又被改过的不动，写出名字；AI 跑命令（R、Python、终端）写的文件，和 R 或 Python 会话里的东西，都不会变。</p>
+  <gx-question tag="E4" title="AI 面板撤回一轮时，它改过的文件要不要改回去？">
+    <p>Codex 自己不会改回文件，Claude Code 只管它编辑工具改的；所以两个 AI 都由 Sandhill 按它记下的改动来改回去，做法一样，Notebook 里 AI 改过的格子也包括在内。</p>
+    <gx-choice value="A" recommended>A. 原地问，写出文件名，默认勾上改回去<small>撤回就是回到那一轮之前。</small></gx-choice>
+    <gx-choice value="B">B. 原地问，默认不勾<small>文件留着，想改回去再勾。</small></gx-choice>
+    <gx-choice value="C">C. 不改文件<small>只撤回对话。</small></gx-choice>
+  </gx-question>
+
+  <h2>动手之前</h2>
+  <gx-question tag="E5" title="AI 面板的撤回，做之前要不要先拿真的 Claude Code 和 Codex 试一次？">
+    <p>这次没启动真的 AI。要确认两件事：Sandhill 能不能稳定地按 Claude Code 2.1.x 的 <code>/rewind</code> 菜单（新版本菜单可能变），以及 Codex 的 <code>thread/revert</code> 在真的对话上是否正常（它只接受“分页的”对话，这次只在替身上试过）。试的时候要你登录，跑几轮小问题，不用真实数据。</p>
+    <gx-choice value="A" recommended>A. 先试一次，再做<small>要你登录 Claude Code 和 Codex 各一次。</small></gx-choice>
+    <gx-choice value="B">B. 不试，照文档和替身做</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

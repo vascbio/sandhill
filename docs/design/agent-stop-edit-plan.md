@@ -1,0 +1,265 @@
+# The AI pane: after Stop, take the turn back, edit the message and send it again
+
+Status: **design only, waiting for Juanjose's answers** (E1–E5 below).
+Written on 2026-12-16 after his "ai面板里，已经发出去的信息强制打断后，能否回滚或者
+修改提示词重新提交" (in the AI pane, after a sent message is stopped, can it be
+rolled back, or the prompt edited and sent again?). No code has changed.
+
+Drawings, light and dark, at the AI pane's real size:
+`docs/design/ui/agent-stop-edit/` (`build.py` makes `drawings.html` and the
+PNGs; `now/` holds pictures of today's pane). The page with the drawings and
+the questions, in Chinese: `docs/design/ui/agent-stop-edit/questions.html`.
+
+## 1. How it was looked at
+
+- **The code**: the AI pane in `app/src/agents/` (`mod.rs`, `view.rs`,
+  `chat.rs`, `context_panel.rs`), the daemon's agents in
+  `crates/daemon/src/terminal/` (`chat.rs` for Claude Code's hooks,
+  `codex/` for Codex's app-server), and the rules in
+  `docs/decisions/agents.md` and `docs/design/agents-v2-plan.md`.
+- **The agents' own documents**, at the versions on this Mac (Sandhill sets
+  no lowest version; it uses what is installed): Claude Code 2.1.349 and
+  Codex 0.178.0. Where a document was thin, the installed programs were
+  searched for the words of the feature, without running them. No real
+  agent was started and nothing was signed in to.
+- **A test app** with its own temporary home and background program, and a
+  Codex stand-in: a scratch copy of the tests' `app/tests/fixtures/fake-codex.py`
+  with one more turn that reads two files, edits `analysis.qmd` and answers
+  slowly enough to stop. Stop was pressed through a check-aid command added
+  for the pictures and removed afterwards. Pictures, light and dark, in
+  `now/`: the turn working, stopped, its message called back with ↑, sent
+  again, and Codex's context panel. The stand-in repeats its pieces of text,
+  so its reply reads "…adjusted p.I changed…": that is the stand-in's text,
+  not Sandhill's.
+- **There is no Claude Code stand-in**, so Claude Code's side of today is
+  taken from the code and the rules, not pictured.
+
+## 2. What Sandhill does today
+
+**Claude Code** runs in its own terminal program. Sandhill pastes the message
+and presses Enter (`send_existing`, `app/src/agents/mod.rs:1480`), and its
+hooks tell Sandhill what happens (`crates/daemon/src/terminal/chat.rs`).
+
+- **Stop** sends the Escape key (`stop`, `mod.rs:1200`). Claude Code ends the
+  turn and "keeps the work done so far" (its interactive-mode page): the
+  message and the partial work stay in its conversation, and the files it
+  edited stay edited.
+- The chat says "Stopped after …" once the stopped turn has a step; Claude
+  Code's hooks don't report a stop (`agents.md`, 2026-12-13).
+- Nothing in Sandhill takes a Claude Code turn back. Claude Code's own
+  rewind (below) is never used.
+
+**Codex** runs through its app-server.
+
+- **Stop** sends `turn/interrupt` (`crates/daemon/src/terminal/codex/commands.rs:234`).
+  The turn ends as interrupted and stays in Codex's history; the files it
+  changed stay changed.
+- **Undo last exchange** and **Continue as new**, in the panel the context
+  ring opens (`context_panel.rs:488–527`; `agents.md`, 2026-11-16), already
+  exist. Undo calls `thread/revert` before the last turn
+  (`commands.rs:72–118`) and takes that exchange out of the chat
+  (`chat.rs:217`) and out of Codex's history. It reaches a stopped turn too:
+  every turn that ends is recorded, interrupted ones included
+  (`codex/events.rs:295–303`). It doesn't put the message back in the box
+  and puts no file back. It sits in the ring's panel, where it is easy to
+  miss (`now/context-*`).
+
+**Both**:
+
+- ↑ in an empty box calls back your earlier messages, newest first
+  (`recall`, `app/src/agents/view.rs:2721`; not written in `agents.md`).
+  Sent again, the message starts a new turn after the stopped one, and the
+  agent still has the stopped turn in mind (`now/resent-*`).
+- Code an agent ran in your R or Python session leaves its variables,
+  plots and files there; nothing takes that back.
+
+## 3. What each agent allows, at these versions
+
+| | Claude Code 2.1.349 | Codex 0.178.0 |
+|---|---|---|
+| Stop a turn | Esc; "Claude keeps the work done so far" [1] | `turn/interrupt`; the turn's status becomes interrupted [5] |
+| Take back the last turn | `/rewind` (or Esc twice in an empty input) and "Restore conversation"; "the original prompt from the selected message is restored into the input field" [2] | `thread/revert` with the thread and `beforeTurnId` [5][6]; `thread/rollback` was removed ("Use `thread/revert` for paginated threads instead") [5] |
+| Back to any earlier message | the same menu lists every message: pick one [2] | `thread/revert` with that turn's id [6] |
+| A copy from an earlier message, the original kept | not in its terminal: `--fork-session` copies a whole session [3]; `--resume-session-at <message id>` exists in 2.1.349 but is "Ignored outside print mode" [7] | `thread/fork` with `beforeTurnId` or `lastTurnId` (not both) [5][6] |
+| Put back the files | the menu's "Restore code" (or "code and conversation"): edits made by its own file tools since that message; not Bash, not changes made outside it; kept with the conversation for about 30 days, also after resuming [2]. `--rewind-files <user-message-id>` exists, runs on its own and needs `--resume` [4][7] | nothing in the app-server [5]; `turn/diff/updated` is the turn's diff for showing [5]; the program reads old "ghost snapshot" entries only to skip them as "legacy" [6] |
+| Told when it happened | no hook runs on a rewind [8]; the documents' `Interrupt` hook [8] is not in 2.1.349's program [7] | `thread/reverted` [6] |
+| The R or Python session | not taken back | not taken back |
+
+Sources:
+1. https://code.claude.com/docs/en/interactive-mode
+2. https://code.claude.com/docs/en/checkpointing
+3. https://code.claude.com/docs/en/cli-reference
+4. https://code.claude.com/docs/en/agent-sdk/file-checkpointing
+5. https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server/README.md and
+   `codex-rs/app-server-protocol/src/protocol/v2/{thread,turn}.rs` at the same tag
+6. Codex 0.178.0's program: `ThreadRevertParams` with 2 elements,
+   "thread/revert only supports paginated threads", "ephemeral threads do not
+   support thread/revert", "`beforeTurnId` cannot be combined with
+   `lastTurnId`", `ThreadRevertedNotification`, "skipping legacy
+   ghost_snapshot rollout line"
+7. Claude Code 2.1.349's program: "--resume-session-at <message id>",
+   "Ignored outside print mode, like --resume-session-at", "--rewind-files
+   <user-message-id>", "--rewind-files requires --resume", "--rewind-files is
+   a standalone operation and cannot be used with a prompt"; no `Interrupt`
+   hook found
+8. https://code.claude.com/docs/en/hooks
+
+The documents describe the newest Claude Code, which can be newer than
+2.1.349; the program's own words are what this version does.
+
+## 4. What every behaviour does
+
+- **The turn leaves the agent's memory, not only the chat.**
+  - Codex: `thread/revert` before the turn, as Undo last exchange does now,
+    with any turn's id instead of only the last.
+  - Claude Code: Sandhill types `/rewind` into its terminal, moves to the
+    message with the arrow keys and picks "Restore conversation", reading
+    the screen at each step, as it already does for modes, `/model`,
+    `/effort` and the trust question (`mod.rs:930–990`). Claude Code then
+    puts the old message in its own input line: Sandhill clears that line,
+    since the message goes to Sandhill's box. No hook reports a rewind, so
+    Sandhill writes its own `revert` entry, which the chat already drops
+    (`chat.rs:217`).
+  - Back to the last message is one step up in Claude Code's menu; back to
+    an earlier one is a step for each message between. That is what makes
+    editing an earlier message harder for Claude Code than for Codex.
+- **The message goes back into Sandhill's box**, with its chips, and the box
+  takes the keyboard.
+- **The files** (E4): Sandhill puts back what each removed turn changed, the
+  same way for both agents, from the changes it already records for the
+  turn's file card (Claude Code's hunks, Codex's file changes, its own
+  `edit_cell`), and only where the file is still as the turn left it; a file
+  changed since is left as it is and named. This rather than Claude Code's
+  "Restore code", so both agents behave alike and notebook cells changed
+  through Sandhill come back too. Files written by code the agent ran (R,
+  Python, the shell) are not put back.
+- **Said where the turn was**, in one line: "Took out the stopped turn and
+  put back analysis.qmd." Neither agent can bring a removed turn back.
+- **Asked in the row** (CLAUDE.md's rule for a destructive action on one
+  item): the question, the ticks, one line on what stays, then Cancel before
+  the red verb; Escape is Cancel.
+- **Edit is a word under your message**, with its own icon, apart from the
+  reply's pencil (Send to Message Box).
+- **The R or Python session** is said to stay in every question: "Code it
+  ran in your R or Python session stays: its variables, plots and the files
+  that code wrote."
+- A running turn is stopped first; Edit and Resend shows only on a turn
+  that has ended.
+
+## 5. Behaviour A: Stop gives the message back at once
+
+Drawings `a-stopped`, `all-after`.
+
+- **What happens:** Stop ends the turn, takes it out of the conversation and
+  the agent's memory, and puts the message back in the box, in one press.
+  One line says so, with Put It Back for the files the turn changed (kept
+  unless pressed).
+- **For:** the fewest presses; closest to his words.
+- **Against:** the partial reply and the steps go at once, with no way back:
+  a Stop meant only to pause a long turn loses the work. Every Stop of a
+  Claude Code turn types into its rewind menu, the step most likely to break
+  with a new Claude Code.
+
+## 6. Behaviour B: the stopped turn stays, with Edit and Resend (recommended)
+
+Drawings `b-stopped`, `b-ask`, `all-after`.
+
+- **What happens:** Stop works as today: the turn stays with what it wrote
+  and its file card. Under it, Edit and Resend and Remove. Edit and Resend
+  asks in the row, "Take this turn out and put your message back in the
+  box?", with a tick to put back the files it changed; Take Out does it and
+  puts the message in the box. Remove does the same without filling the
+  box.
+- **For:** nothing is lost by a Stop alone; one deliberate press does what
+  he asked; the same press for both agents. Codex's Undo last exchange
+  becomes this row's Remove (the panel can keep it or drop it).
+- **Against:** one more press than A.
+
+## 7. Behaviour C: edit an earlier message (with A or B)
+
+Drawings `c-hover`, `c-ask`, `c-copy-codex`, `c-copy-claude`.
+
+- **What happens:** under the pointer, each of your messages shows Edit. It
+  asks in the row, "Edit this message? It and the turns after it leave the
+  conversation.", with the files tick; Edit takes them out (Codex:
+  `thread/revert` before that turn; Claude Code: its rewind menu, back to
+  that message) and puts the message in the box.
+- **Edit in a Copy** (E3 B): keeps this conversation as it is and starts a
+  new one from before the message. Codex can (`thread/fork` with
+  `beforeTurnId`). Claude Code in its terminal can't, so the item is greyed
+  with "Claude Code can't start a copy from an earlier message. Codex can."
+  (`c-copy-claude`).
+
+## 8. What none of them can do
+
+- Take back what code did in your R or Python session.
+- Put back files written by code the agent ran (`Rscript`, `python`, a shell
+  command), or files changed again since the turn.
+- Bring back a turn once it is taken out (neither agent can redo).
+- For Claude Code, a copy from an earlier message (above).
+
+## 9. Risks
+
+- **Claude Code's rewind menu by keys.** Its layout can change with a new
+  Claude Code. Sandhill reads the screen at each step and stops with one
+  plain line ("Claude Code's rewind menu wasn't as expected; nothing was
+  taken out.") when it isn't what it expects. This needs a trial with a real
+  Claude Code (E5).
+- **Codex's `thread/revert` on real conversations.** It refuses threads that
+  aren't paginated or are ephemeral (its own words); Sandhill's Undo already
+  relies on it, but only the stand-in was tried here (E5).
+- **The `Interrupt` hook** in Claude Code's documents is not in 2.1.349;
+  nothing here relies on it: Sandhill knows a turn was stopped because it
+  pressed Stop.
+
+## 10. What each part costs
+
+"Small" is under an hour, "medium" about half a day, "larger" about a day,
+each with its tests.
+
+| Change | Where | Size | Tests |
+|---|---|---|---|
+| Codex: revert before any turn, not only the last | `codex/commands.rs` `undo`, `codex/mod.rs` `undo_target` | small | `crates/daemon/tests/codex_native.rs` (its stand-in answers `thread/revert`) |
+| Claude Code: rewind by keys, clear its input line, write the `revert` entry | `app/src/agents/mod.rs` (beside the mode and trust keys), the screen reader | larger | a trial with a real Claude Code (E5); a unit test of the steps on recorded screens |
+| The message back in the box, with its chips | `mod.rs`, `composer.rs` | small | an app test with the Codex stand-in |
+| B: the row under a stopped turn, the question in the row | `app/src/agents/view.rs` (the turn's footer) | medium | an app test (`app/tests/agents.rs` style) |
+| A: Stop takes the turn out | `mod.rs` `stop` | small | as above |
+| C: Edit under your message, the question, Edit in a Copy (Codex) | `view.rs` (the bubble), `thread/fork` with `beforeTurnId` beside Continue as new | medium | an app test; `codex_native.rs` for the fork |
+| Put back the files from the turn's own changes | `app/src/agents/edits.rs` (the hunks it already keeps), the daemon's file writes | medium | unit tests: a file as the turn left it comes back; one changed since is named and kept |
+| The rule in `agents.md` | `docs/decisions/agents.md` | small | |
+
+B with C is about three days with its tests and the Claude Code trial; A
+with C about the same less half a day.
+
+## 11. Questions for Juanjose
+
+Tagged E1–E5 on the page; their Q numbers are given when the answers are
+recorded.
+
+- **E1. After Stop?** A. Stop takes the turn out at once and puts the
+  message back in the box. B. The stopped turn stays, with Edit and Resend
+  and Remove under it (**recommended**). C. As today: ↑ calls the message
+  back, Codex's Undo is in the context ring's panel.
+- **E2. Edit an earlier message?** A. Yes: any of your messages, Edit under
+  the pointer; it and the turns after it leave (**recommended**). B. No:
+  only the stopped turn (E1).
+- **E3. Keep a copy when editing an earlier message?** A. No: the message
+  and the turns after it leave this conversation, for both agents
+  (**recommended**). B. Also Edit in a Copy, which keeps this conversation:
+  Codex only; for Claude Code it shows greyed with why.
+- **E4. The files the removed turns changed?** A. Asked in the row with the
+  files named, ticked to put them back (**recommended**: you are going back
+  to before the turn). B. Asked, not ticked. C. Never: only the
+  conversation goes back.
+- **E5. Before building?** A. A trial with a real Claude Code and Codex,
+  signed in by you, of Claude Code's rewind menu by keys and Codex's revert
+  on a real conversation (**recommended**). B. Build from the documents and
+  the stand-ins.
+
+## 12. Decisions this would add
+
+A bullet in `docs/decisions/agents.md`, beside the agent's work: what Stop
+leaves, how a turn is taken back and its message edited and sent again, for
+which agents, what happens to the files and to the R or Python session, and
+where Undo last exchange goes. The context panel's line (2026-11-16) changes
+if E1 moves Undo last exchange to the stopped turn's row.
