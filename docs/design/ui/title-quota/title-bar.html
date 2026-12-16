@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="ghostex-page" content="v2">
-<title>标题栏：胶囊留在中间栏里，AI 额度放到右栏上面</title>
+<title>标题栏和 AI 面板：胶囊留在中间栏里，额度放到右栏上面，建议可以一起选</title>
 <style>
   .pics { --gx-grid-min: 300px; }
   .pics figure, .gx-options figure { margin: 0; min-width: 0; }
@@ -19,16 +19,18 @@
   .opt .more { --gx-grid-min: 160px; margin-top: 8px; }
   .opt .more figcaption { font-size: 12px; }
   li code, td code { overflow-wrap: anywhere; }
+  .list-pic { max-width: 340px; }
 </style>
 </head>
 <body>
 <gx-questions submit="发给代理">
   <header>
-    <span class="gx-eyebrow">主窗口 · 标题栏</span>
-    <h1>标题栏：胶囊留在中间栏里，AI 额度放到右栏上面</h1>
-    <p class="gx-lede">回答你的“将AI面板里输入框下面的AI使用额度美化之后放到右边栏上面的标题工具栏里。另外中间栏的标题栏如果打开胶囊过多不能超过中间栏和右边栏的分界线，所有胶囊保持在中间栏内”。第二件已经做好（第一部分是前后对比）。第一件先设计：我在测试 app 里画了三种样子，后面 8 个问题（U1–U8）请你选，选完再做；第一部分还有一个问题（B1）。图都是真实大小，浅色和深色跟着右上角的开关换。</p>
+    <span class="gx-eyebrow">主窗口 · 标题栏和 AI 面板</span>
+    <h1>标题栏和 AI 面板：胶囊留在中间栏里，额度放到右栏上面，建议可以一起选</h1>
+    <p class="gx-lede">回答你的“将AI面板里输入框下面的AI使用额度美化之后放到右边栏上面的标题工具栏里。另外中间栏的标题栏如果打开胶囊过多不能超过中间栏和右边栏的分界线，所有胶囊保持在中间栏内”。第二件已经做好（第一部分是前后对比）。还有你说的“ai输入框上面的建议选了一个之后，再选另一个会把前一个覆盖，能否同时两个建议都选”，也做好了（第二部分）。第一件先设计：我在测试 app 里画了三种样子，后面 8 个问题（U1–U8）请你选，选完再做；第一部分还有一个问题（B1）。图都是真实大小，浅色和深色跟着右上角的开关换。</p>
     <div class="gx-chips">
       <span class="gx-chip">胶囊：已做好</span>
+      <span class="gx-chip">建议一起选：已做好</span>
       <span class="gx-chip"><b>3</b> 种额度样子</span>
       <span class="gx-chip"><b>9</b> 个问题</span>
       <span class="gx-chip">额度：只设计，没改代码</span>
@@ -48,15 +50,29 @@
     <figure class="gx-figure"><img class="dk" src="../title-tabs/bar-before-narrow-dark.jpg" alt="原来：窄窗口"><img class="lt" src="../title-tabs/bar-before-narrow-light.jpg" alt="原来：窄窗口"><figcaption>原来，1,100 点宽：名字缩到只剩图标，还是越过分界线。</figcaption></figure>
     <figure class="gx-figure"><img class="dk" src="../title-tabs/bar-after-narrow-dark.jpg" alt="现在：窄窗口"><img class="lt" src="../title-tabs/bar-after-narrow-light.jpg" alt="现在：窄窗口"><figcaption>现在，1,100 点宽：一样收起来，前面那个文件的名字完整。</figcaption></figure>
   </div></gx-wide>
-  <div class="gx-grid pics">
+  <div class="gx-grid pics list-pic">
     <div class="gx-card"><figure class="gx-figure"><img class="dk" src="../title-tabs/after-list-dark.jpg" alt="收起后的列表"><img class="lt" src="../title-tabs/after-list-light.jpg" alt="收起后的列表"><figcaption>点那个标签：所有标签按原来的顺序，前面那个打勾，每个有 ×。点一行就换到它。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="../title-tabs/after-wide-dark.jpg" alt="现在：整个窗口"><img class="lt" src="../title-tabs/after-wide-light.jpg" alt="现在：整个窗口"><figcaption>整个窗口，1,650 点宽。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="../title-tabs/after-three-light.jpg" alt="三个文件：标签回来"><figcaption>关到剩 3 个：放得下，标签又一个个显示。只有浅色。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="../title-tabs/after-narrowest-light.jpg" alt="最窄的窗口"><figcaption>最窄的窗口（720 点）：还在中间栏里。只有浅色。</figcaption></figure></div>
   </div>
+  <gx-wide><div class="bars">
+    <figure class="gx-figure"><img src="../title-tabs/bar-after-three-light.jpg" alt="三个文件：标签回来"><figcaption>关到剩 3 个，1,650 点宽：放得下，标签又一个个显示。只有浅色。</figcaption></figure>
+    <figure class="gx-figure"><img src="../title-tabs/bar-after-narrowest-light.jpg" alt="最窄的窗口"><figcaption>最窄的窗口（720 点）：还在中间栏里。只有浅色。</figcaption></figure>
+  </div></gx-wide>
   <p><b>要注意</b>：中间栏能放标签的地方比看起来小。你常用的 1,470 点宽窗口，右栏开着时，大约 5 个短名字的文件就会收起来（一个测试里，1,470 点宽的窗口，5 个 .qmd 文件要 597 点，只有 595 点）。原来那时它们会挤着缩短名字；现在是一下全收起来。最后有一个问题（B1）问这件事。</p>
 
-  <h2>第二部分：AI 额度放到右栏上面（请选）</h2>
+  <h2>第二部分：AI 面板的建议可以一起选（已做好）</h2>
+  <ul>
+    <li><b>原来</b>：点一个建议，消息框里的字整个换成它；再点另一个，前一个就没了，自己打的字也没了。</li>
+    <li><b>现在</b>：点一个建议，它加在消息框已有内容（包括自己打的字）的后面，单独一行；建议变成“选中”的样子（凸起，前面一个勾）。再点一次选中的建议，如果那一行还在、没改过，就把那一行拿掉，别的不动。改过的那一行不算选中，再点就再加一行。</li>
+    <li>点发送和原来一样，发的是框里的全部内容，发完框空了，建议也就不再选中。键盘把焦点放到建议上按空格或回车，和点一下一样。</li>
+    <li><b>测试</b>：同一个测试 app 和假 Codex（它的回答最后有两个建议），窗口 1,650 × 600，图只截消息那一块。</li>
+  </ul>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="../suggestion-chips/before-dark.jpg" alt="原来：选两个建议"><img class="lt" src="../suggestion-chips/before-light.jpg" alt="原来：选两个建议"><figcaption>原来：先点 “Run pathway enrichment”，再点 “List the top 20 genes”，框里只剩第二个。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="../suggestion-chips/after-dark.jpg" alt="现在：选两个建议"><img class="lt" src="../suggestion-chips/after-light.jpg" alt="现在：选两个建议"><figcaption>现在：两个都在框里，各占一行，两个建议都显示选中。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="../suggestion-chips/after-one-light.jpg" alt="现在：再点第一个"><figcaption>再点第一个：它那一行拿掉了，第二个还在。只有浅色。</figcaption></figure></div>
+  </div>
+
+  <h2>第三部分：AI 额度放到右栏上面（请选）</h2>
   <ul>
     <li><b>怎么画的</b>：同一个测试 app，用测试用的假 Codex，它自己报“5 小时用了 31%、一周用了 12%”（低额度那张改成 82%）。没启动真的 AI，没登录。三种样子都是在 app 里真画出来的，用的是 look.rs 的值。代码没提交，选完再做。</li>
     <li><b>已经定了的</b>：agents.md 写的是“主窗口里额度只在 AI 面板消息框下面显示一行安静的字……点一下打开 Settings → Agents → Usage”。放到标题栏就要改这一条（问题 U4）。window.md 写“右栏上面的按钮不要用胶囊样式”，所以三种都不加胶囊，鼠标放上去只有淡淡的底色。</li>
