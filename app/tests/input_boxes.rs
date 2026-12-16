@@ -217,8 +217,10 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     app.press("id:device-capsule").unwrap();
     app.wait_for_gone("id:device-menu", wait).unwrap();
 
-    // The empty message box as drawn: 8 points of room, the placeholder's
-    // line, the hint 2 points under it, then the row of pills.
+    // Studio choice C: 16-point corners and 12 points above and beside
+    // the text. The hint still sits 2 points below the placeholder.
+    let style = app.screen().view_style("id:agent-box").unwrap().unwrap();
+    assert_eq!(style.corner_radii, [px(16.0); 4]);
     let (text, composer, hint, pills) = (
         bounds(&app, "id:agent-box-text"),
         bounds(&app, "id:agent-composer"),
@@ -226,7 +228,8 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
         bounds(&app, "id:agent-model"),
     );
     assert!(
-        near(composer.origin.y.0, text.origin.y.0 + 8.0),
+        near(composer.origin.y.0, text.origin.y.0 + 12.0)
+            && near(composer.origin.x.0, text.origin.x.0 + 12.0),
         "{composer:?} {text:?}"
     );
     assert!(
@@ -257,7 +260,7 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     app.wait(Duration::from_millis(200)).unwrap();
     let two = bounds(&app, "id:agent-box-text");
     assert!(
-        two.size.height.0 >= 8.0 + 2.0 * composer.size.height.0 - 1.0,
+        two.size.height.0 >= 12.0 + 2.0 * composer.size.height.0 - 1.0,
         "{two:?} {composer:?}"
     );
     app.paste("id:agent-composer", &PasteEvent::new("\nmore".repeat(20)))

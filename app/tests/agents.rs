@@ -342,7 +342,10 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         0
     );
     assert!(!app.screen().matches("text:/^Ran printf/").unwrap());
+    assert!(!app.screen().matches("id:agent-step-rail").unwrap());
     app.press("id:agent-work").unwrap();
+    app.wait_for_within("id:agent-steps >> id:agent-step-rail", wait)
+        .unwrap();
     app.press("text:/^Ran printf/").unwrap();
     app.press("text:Edited analysis.R").unwrap();
     // A real line count: one line changed is +1 −1.

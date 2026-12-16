@@ -320,8 +320,9 @@ differs, this wins.
   a round send button (a round stop while the agent works). The empty box
   says what @, # and / do (Juanjose, 2026-11-26;
   `docs/design/look-refresh-plan.md`), in faint small text directly under
-  the placeholder, inside the box's 8 points of room, so the empty box is
-  as compact as drawn; the box grows with the text up to 196 points and
+  the placeholder. The text has 12 points above and to either side
+  inside the rounded box (Juanjose, 2026-12-16, Studio choice C).
+  The box grows with the text up to 196 points and
   then scrolls, and one dragged taller keeps its height until a double
   click on its top edge (fixed 2026-11-26: the placeholder sat on the
   box's edge with the hint far under it). Modes are each agent's own, in its
@@ -384,7 +385,10 @@ differs, this wins.
   while an agent works, its steps show in plain words, one line each with
   an icon and how long it took, under "Working for …". When the turn ends
   they fold into "Worked for 1m 56s" ("Stopped after …", "Failed after
-  …"), which opens them again. A turn that made plots or changed files
+  …"), which opens them again. A half-point neutral line sits to the
+  left of a turn's open work list when it has two or more tool rows
+  (Juanjose, 2026-12-16, Studio choice C). Finished ticks stay faint
+  grey. A turn that made plots or changed files
   ends with one card: the plots as small pictures, each file with lines
   added and removed, and Review. Under the reply: Copy, Send to Message
   Box and the time, then the next-step chips. Approvals say in a sentence

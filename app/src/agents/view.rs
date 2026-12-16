@@ -1508,12 +1508,29 @@ fn work(
                 // Made once; only the header and a running step's time
                 // follow the clock, so an opened step keeps its selection
                 // and scroll while the agent works.
+                let lines = chat::story::lines(&parts, untracked(|| now.get()));
+                let joined = lines
+                    .iter()
+                    .filter(|line| matches!(line, chat::story::Line::Step { .. }))
+                    .nth(1)
+                    .is_some();
                 let mut list = view()
                     .test_id("agent-steps")
+                    .relative()
                     .gap(px(look::GAP_4 + 1.0))
-                    .pl(px(look::GAP_2))
+                    .pl(px(look::GAP_8))
+                    .child(joined.then(|| {
+                        view()
+                            .test_id("agent-step-rail")
+                            .absolute()
+                            .left(px(look::GAP_2))
+                            .top(px(look::GAP_4))
+                            .bottom(px(look::GAP_4))
+                            .w(px(look::HAIRLINE))
+                            .bg(p.line)
+                    }))
                     .fades_in();
-                for line in chat::story::lines(&parts, untracked(|| now.get())) {
+                for line in lines {
                     list = list.child(story_line(&workbench, line, now));
                 }
                 list
@@ -2307,7 +2324,7 @@ fn composer_box(wb: &Workbench) -> View {
         // (docs/decisions/editor-and-kernels.md, Juanjose, 2026-11-16).
         .border_color(palette().ink(24.0))
         .focus_within(|s| s.border_color(palette().accent_a(0.6)))
-        .rounded(px(look::RADIUS))
+        .rounded(px(look::AI_COMPOSER_RADIUS))
         .child(grip)
         .child(dynamic(move || {
             let refs = chips.draft().refs;
@@ -2315,7 +2332,7 @@ fn composer_box(wb: &Workbench) -> View {
             if refs.is_empty() && guide.is_none() {
                 return None;
             }
-            let mut refs_row = row().flex_wrap().p(px(look::GAP_6));
+            let mut refs_row = row().flex_wrap().px(px(look::GAP_12)).pt(px(look::GAP_8));
             // The Guide chip first: which step the message is about. It
             // is the one chip the user didn't add, so it is always shown
             // (`docs/design/ai-guide-plan.md`, Q1318).
@@ -2359,13 +2376,12 @@ fn composer_box(wb: &Workbench) -> View {
             Some(refs_row.test_id("agent-refs"))
         }))
         .child(
-            // The text with the box's own room above and at its sides, as
-            // drawn (`plan-page.html`'s `.ct`: 8 points, a 44-point least).
+            // Room above the text and at both sides (2026-12-16, Studio C).
             view()
                 .relative()
                 .flex_col()
-                .pt(px(look::GAP_8))
-                .px(px(look::GAP_8))
+                .pt(px(look::GAP_12))
+                .px(px(look::GAP_12))
                 .test_id("agent-box-text")
                 .on_layout(move |frame: &Bounds<Points>| text_frame.set(frame.size.height.0))
                 // A click under the text (the hint, or the room of a box
@@ -2788,16 +2804,22 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
     // Where the row is narrow (the narrowest AI pane), the model pill
     // shows its family and the level as bars (Juanjose, 2026-11-27).
     let narrow = signal(false);
-    let mut actions =
-        row()
-            .gap(px(PILLS_GAP))
-            .p(px(look::GAP_4))
-            .on_layout(move |frame: &Bounds<Points>| {
-                let now = frame.size.width.0 < NARROW_ROW;
-                if narrow.get_untracked() != now {
-                    narrow.set(now);
-                }
-            });
+    let mut actions = row()
+        .gap(px(PILLS_GAP))
+        .px(move || {
+            px(if narrow.get() {
+                look::GAP_4
+            } else {
+                look::GAP_8
+            })
+        })
+        .py(px(look::GAP_6))
+        .on_layout(move |frame: &Bounds<Points>| {
+            let now = frame.size.width.0 < NARROW_ROW;
+            if narrow.get_untracked() != now {
+                narrow.set(now);
+            }
+        });
     let mention_wb = wb.clone();
     let add = icon_button("add", "Add context", "agent-add", move || {
         let a = &mention_wb.agents;
@@ -2807,6 +2829,7 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
             a.mention(&mention_wb, '@', String::new(), false);
         }
     })
+    .rounded_full()
     .disabled(move || !on())
     .style_when(move || !on(), |s| s.opacity(0.5));
     actions = actions.child(add);

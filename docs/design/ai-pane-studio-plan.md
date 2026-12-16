@@ -1,12 +1,13 @@
 # DesignMe Studio and Sandhill's AI pane
 
-2026-12-16 · Proposal for Juanjose's choice. Drawn against local main
+2026-12-16 · Design study. Drawn against local main
 `6f623eba`. Each drawing uses the same made-up conversation about
 checking sample groups. The current pane was captured in an isolated
 Sandhill test window, with glass off and a local Codex stand-in that
 emits messages and tool events. The stand-in reads no data, runs no tools
-and uses no account. All proposals leave account usage to the separate
-title-bar change. The context meter still belongs in the message box when there is a report.
+and uses no account. Account usage now appears in the title bar above
+the AI pane. The context meter still belongs in the message box when
+there is a report.
 
 ## Studio's values
 
@@ -90,6 +91,15 @@ the same place. After Juanjose chooses, check that the box still grows,
 its narrow model label fits, its keyboard ring stays visible and a red
 failure stands out among many finished steps. Check both appearances
 and the existing behaviour of opening a tool step and stopping a turn.
+
+## Juanjose's choice · 2026-12-16
+
+Juanjose picked C. The message box has 16-point rounded corners and a
+little more room around the text and controls. A fine neutral line
+joins the open tool rows within each turn when it has more than one.
+The completed ticks stay faint grey. The conversation continues to use
+Sandhill's typography and colours. See the [composer appearance][look]
+and [tool step][agents] decisions.
 
 ## Licence
 

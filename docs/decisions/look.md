@@ -168,7 +168,12 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   `look::float_surface()`). The AI conversation's cards (an approval, a
   question, a step's details, Claude's folder trust) take it too: they
   drew on the window's darkest colour, a hole in Dark, until 2026-12-13
-  (Juanjose, Q1298). A text field's placeholder is the panes' muted
+  (Juanjose, Q1298). The AI message box has its own 16-point rounded
+  corners (`look::AI_COMPOSER_RADIUS`) and a little more room around its
+  text and pill row (Juanjose, 2026-12-16, choice C in
+  [AI pane Studio](../design/ai-pane-studio-plan.md)). Its neutral edge
+  takes the accent while typing. The add-context button, Send and Stop
+  are circles. A text field's placeholder is the panes' muted
   colour in both appearances (#737373, #A3A3A3), never Welcome's brighter
   muted, which in Dark made it look typed (2026-12-13, Q1298). Menus have
   6 points inside their edge, rows

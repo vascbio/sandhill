@@ -457,6 +457,8 @@ pub fn pane_head() -> f32 {
     sized(31.0)
 }
 pub const RADIUS: f32 = 12.0;
+/// The AI message box's round shell (Juanjose, 2026-12-16, choice C).
+pub const AI_COMPOSER_RADIUS: f32 = 16.0;
 pub const CONTROL_RADIUS: f32 = 6.0;
 /// Small corners inside code and tables.
 pub const CODE_RADIUS: f32 = 4.0;
