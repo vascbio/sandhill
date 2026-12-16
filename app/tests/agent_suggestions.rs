@@ -176,12 +176,35 @@ fn picked_suggestions_add_up_in_the_message_box() {
         std::thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(box_text(&checks, &mut sent), "");
-    // The sent message: the typed line and the picked one, in that order.
+    // The sent message: the typed line and the picked one, in that order,
+    // each on its own line (its line break kept, not flowed into a space).
     app.wait_for_within(
-        "text:/^Use the airway counts\\.\\s+List the top 20 genes$/",
+        "text:/^Use the airway counts\\.\\nList the top 20 genes$/",
         wait,
     )
     .unwrap();
+    let sent = app
+        .screen()
+        .layout("text:/^Use the airway counts/")
+        .unwrap()
+        .unwrap()
+        .bounds
+        .size
+        .height
+        .0;
+    let one = app
+        .screen()
+        .layout("text:Local agent reply.")
+        .unwrap()
+        .unwrap()
+        .bounds
+        .size
+        .height
+        .0;
+    assert!(
+        sent > 1.8 * one,
+        "the sent message is {sent} points high where one line is {one}"
+    );
     app.wait_for_within("text:Local agent reply.", wait)
         .unwrap();
     // The new reply has no suggestions: the old chips are gone.

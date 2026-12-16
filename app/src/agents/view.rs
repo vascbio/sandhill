@@ -1765,6 +1765,10 @@ fn step_detail(wb: &Workbench, step: &chat::Step) -> View {
     detail
 }
 
+/// The user's own message as sent: its Markdown, each line break kept,
+/// so lines typed apart or suggestions picked together show on lines of
+/// their own (Juanjose, 2026-12-16), where Markdown would flow them into
+/// one.
 fn sent_text(wb: &Workbench, body: String) -> AnyElement {
     let markdown = SharedString::from(body.clone());
     selectable_message(wb, move || body.clone())
@@ -1777,6 +1781,7 @@ fn sent_text(wb: &Workbench, body: String) -> AnyElement {
                     images: false,
                     links: false,
                     math: false,
+                    preserve_line_breaks: true,
                     ..Default::default()
                 })
                 .text_color(palette().text),

@@ -373,7 +373,9 @@ differs, this wins.
   box holds, typed text too, and the chip shows as picked (raised, with a
   check) while that line is in the box unchanged; clicked again, that line
   comes back out and the rest stays. Nothing is sent, and sending works as
-  before; before, a pick took the place of the box's text. The cell toolbar's
+  before; before, a pick took the place of the box's text. The user's own
+  sent message keeps its line breaks, so picks show on lines of their own
+  in it (the same day; Markdown flowed them into one line). The cell toolbar's
   Ask AI and the editor's right-click "Ask AI About Selection" put the cell
   (a # chip) or the selected code (a chip named "file:12–18") in the box
   and send nothing.
