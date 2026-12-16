@@ -605,7 +605,7 @@ pub fn find_bar(find: &Find) -> AnyElement {
                 .gap(px(look::GAP_4))
                 .p(px(look::GAP_6))
                 .border_b(px(0.5))
-                .border_b_color(p.glass_edge)
+                .border_b_color(p.line)
                 .child(first)
                 .child(second)
         },

@@ -416,7 +416,7 @@ pub fn history_view(wb: &Workbench) -> AnyElement {
         .px(px(look::PANE_PAD_X))
         .gap(px(look::GAP_8))
         .border_b(px(0.5))
-        .border_b_color(p.glass_edge)
+        .border_b_color(p.line)
         .child(icon("history", look::icon, p.muted))
         .child(
             text(move || {

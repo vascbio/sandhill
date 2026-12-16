@@ -1011,7 +1011,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
         .gap(px(look::GAP_8))
         .px(px(look::PANE_PAD_X))
         .border_b(px(0.5))
-        .border_b_color(p.glass_edge)
+        .border_b_color(p.line)
         .child(
             view()
                 .flex_1()
@@ -1112,7 +1112,7 @@ fn install_box(wb: &Workbench, pk: &Packages) -> View {
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
         .border_b(px(0.5))
-        .border_b_color(p.glass_edge)
+        .border_b_color(p.line)
         .child(
             view()
                 .flex_row()
@@ -1163,7 +1163,7 @@ fn review_card(wb: &Workbench) -> Option<View> {
         review::packages(&shown.plans, &shown.skipped, &shown.libraries, &actions)
             .test_id("packages-review")
             .border_b(px(0.5))
-            .border_b_color(p.glass_edge),
+            .border_b_color(p.line),
     )
 }
 
@@ -1205,7 +1205,7 @@ fn job_line(wb: &Workbench, pk: &Packages) -> Option<View> {
             ),
         );
     }
-    Some(v.border_b(px(0.5)).border_b_color(p.glass_edge))
+    Some(v.border_b(px(0.5)).border_b_color(p.line))
 }
 
 fn updates_bar(wb: &Workbench, pk: &Packages) -> Option<View> {
@@ -1265,7 +1265,7 @@ fn updates_bar(wb: &Workbench, pk: &Packages) -> Option<View> {
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
         .border_b(px(0.5))
-        .border_b_color(p.glass_edge)
+        .border_b_color(p.line)
         .text_size(move || px(look::small()))
         .child(
             text(said)

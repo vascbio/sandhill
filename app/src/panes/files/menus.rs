@@ -82,10 +82,7 @@ fn heading(label: String) -> View {
 }
 
 fn separator() -> View {
-    view()
-        .my(px(look::GAP_4))
-        .h(px(0.5))
-        .bg(palette().glass_edge)
+    view().my(px(look::GAP_4)).h(px(0.5)).bg(palette().line)
 }
 
 /// One item of a pop-up menu: an icon (or the space for one), its label and

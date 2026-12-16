@@ -379,7 +379,7 @@ pub fn package_plan(
         panel = panel
             .pt(px(look::GAP_8))
             .border_t(px(0.5))
-            .border_t_color(p.glass_edge);
+            .border_t_color(p.line);
     }
     panel
 }

@@ -223,8 +223,8 @@ pub fn review_box(
         .gap(px(look::GAP_6))
         .px(px(look::GAP_12))
         .py(px(look::GAP_8))
-        .border_1()
-        .border_color(p.glass_edge)
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
         .rounded(px(look::CONTROL_RADIUS))
         .bg(p.chrome)
         .test_id(id);

@@ -393,7 +393,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
         .flex_row()
         .child(
             view().w(relative(0.4)).min_w(px(180.0)).max_w(px(320.0)).flex_shrink_0()
-                .h_full().border_r(px(0.5)).border_r_color(p.glass_edge)
+                .h_full().border_r(px(0.5)).border_r_color(p.line)
                 .child(view().flex_row().items_center().h(px(look::control_row() + 2.0 * look::GAP_6))
                     .px(px(look::PANE_PAD_X))
                     .child(button("New job", false).test_id("job-new").on_press(move || {
@@ -624,7 +624,7 @@ fn job_log(wb: &Workbench) -> View {
                 .px(px(look::PANE_PAD_X))
                 .gap(px(look::GAP_8))
                 .border_b(px(0.5))
-                .border_b_color(p.glass_edge)
+                .border_b_color(p.line)
                 .child(
                     text(state)
                         .text_size(move || px(look::small()))

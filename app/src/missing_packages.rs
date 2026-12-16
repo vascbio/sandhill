@@ -1202,7 +1202,7 @@ fn bar_view(wb: &Workbench, pane_height: Signal<Points>) -> Option<View> {
         view()
             .test_id("document-missing-packages")
             .border_b(px(0.5))
-            .border_b_color(p.glass_edge)
+            .border_b_color(p.line)
             .child(if let Some(review) = review {
                 // The header sizes to its children. Cap long reviews against
                 // the editor pane's height, not a percentage of the header.

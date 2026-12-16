@@ -156,7 +156,7 @@ fn needs_user(wb: &Workbench) -> AnyElement {
                 .px(px(look::PANE_PAD_X))
                 .py(px(look::PANE_PAD_Y))
                 .border_t(px(0.5))
-                .border_t_color(p.glass_edge)
+                .border_t_color(p.line)
                 .child(
                     text("Commits need your name and email:")
                         .text_size(move || px(look::small()))
@@ -207,7 +207,7 @@ fn commit_box(wb: &Workbench) -> View {
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
         .border_t(px(0.5))
-        .border_t_color(p.glass_edge)
+        .border_t_color(p.line)
         .child(
             view().flex_row().child(
                 field(git.summary, "Summary")

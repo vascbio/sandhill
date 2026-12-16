@@ -271,7 +271,7 @@ pub(super) fn history(wb: &Workbench, notices: View) -> View {
         .flex_none()
         .h(px(HEIGHT + top))
         .border_b(px(0.5))
-        .border_b_color(p.glass_edge)
+        .border_b_color(p.line)
         // The commits start below the strip, the branch row and the column
         // names rather than under them (pane bars are solid; Juanjose after
         // stage 3, question 380).

@@ -70,7 +70,7 @@ fn body(wb: &Workbench, menu: GitMenu) -> View {
         view()
             .my(px(look::GAP_4))
             .h(px(0.5))
-            .bg(p.glass_edge)
+            .bg(p.line)
             .into_element()
     };
     let mut n = 0usize;

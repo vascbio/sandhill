@@ -1871,7 +1871,7 @@ pub fn strip_row() -> View {
         .gap(px(look::GAP_4))
         .overflow_hidden()
         .border_b(px(0.5))
-        .border_b_color(palette().glass_edge)
+        .border_b_color(palette().line)
         .bg(look::clear())
 }
 

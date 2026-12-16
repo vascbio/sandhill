@@ -151,8 +151,8 @@ fn body(wb: &Workbench, q: &Quick, narrow: bool) -> AnyElement {
                     .flex_shrink_0()
                     .w(px(GUIDE_FACTS))
                     .bg(p.chrome)
-                    .border_r(px(1.0))
-                    .border_r_color(p.glass_edge)
+                    .border_r(px(look::HAIRLINE))
+                    .border_r_color(p.line)
                     .child(padded(facts)),
             )
             .child(page)
@@ -176,8 +176,8 @@ fn body(wb: &Workbench, q: &Quick, narrow: bool) -> AnyElement {
                 .flex_shrink_0()
                 .w(px(GUIDE_FACTS))
                 .bg(p.chrome)
-                .border_r(px(1.0))
-                .border_r_color(p.glass_edge)
+                .border_r(px(look::HAIRLINE))
+                .border_r_color(p.line)
                 .child(padded(facts)),
         )
         .child(scroll_column().child(padded(make)))

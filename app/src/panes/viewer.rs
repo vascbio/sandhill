@@ -443,7 +443,7 @@ fn row(wb: &Workbench) -> View {
         .px(px(look::PANE_PAD_X))
         .gap(px(look::GAP_4))
         .border_b(px(0.5))
-        .border_b_color(p.glass_edge)
+        .border_b_color(p.line)
         .child(dynamic(move || {
             let Some((item, ix, count)) = current(&wb) else {
                 return view().flex_1();

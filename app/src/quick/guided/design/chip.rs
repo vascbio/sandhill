@@ -356,15 +356,15 @@ fn compare_section(s: &Shown, d: &DesignGuide, compare: &ChipCompare) -> View {
     let mut table = copies(view())
         .gap(px(0.0))
         .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
-        .border_color(p.glass_edge)
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
         .child(header);
     for compared in &compare.rows {
         let mut r = view()
             .flex_row()
             .items_stretch()
-            .border_t(px(1.0))
-            .border_t_color(p.glass_edge)
+            .border_t(px(look::HAIRLINE))
+            .border_t_color(p.line)
             .child(
                 view()
                     .w(px(FACT_LABEL))
@@ -597,8 +597,8 @@ fn sheet_section(d: &DesignGuide, a: &DesignAnswers) -> View {
     };
     let mut table = copies(view())
         .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
-        .border_color(p.glass_edge)
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
         .max_w(px(780.0))
         .test_id("design-samples-table");
     let mut head = row().min_h(move || px(look::row()));
@@ -617,8 +617,8 @@ fn sheet_section(d: &DesignGuide, a: &DesignAnswers) -> View {
         ];
         let mut r = row()
             .min_h(move || px(look::row()))
-            .border_t(px(1.0))
-            .border_t_color(p.glass_edge);
+            .border_t(px(look::HAIRLINE))
+            .border_t_color(p.line);
         for c in cells {
             r = r.child(cell(c, false));
         }

@@ -1126,7 +1126,6 @@ pub struct Palette {
     pub sidebar_behind: AdaptiveColor,
     /// Welcome's sidebar: a translucent surface over the window's glass.
     pub glass: AdaptiveColor,
-    pub glass_edge: AdaptiveColor,
     pub glass_hi: AdaptiveColor,
     pub cap_bg: AdaptiveColor,
     pub cap_on: AdaptiveColor,
@@ -1242,7 +1241,6 @@ impl Palette {
             sidebar: both(0xF6F6F6, 0x383838),
             sidebar_behind: both(0xECECEC, 0x141414),
             glass: both_a(0xFFFFFF, glass_a, 0x0A0A0A, glass_a),
-            glass_edge: both_a(0xE5E5E5, 26.0 / 255.0, 0x262626, 140.0 / 255.0),
             glass_hi: both_a(0xFFFFFF, 0.749, 0xFAFAFA, 0.078),
             cap_bg: both_a(0x0A0A0A, 0.055, 0xFAFAFA, 0.075),
             cap_on: both_a(0xFFFFFF, 1.0, 0xFAFAFA, 0.20),

@@ -628,8 +628,8 @@ fn methods_box(step: &GuidedStep) -> Option<View> {
         .gap(px(look::GAP_4))
         .px(px(look::GAP_12))
         .py(px(look::GAP_8))
-        .border_1()
-        .border_color(p.glass_edge)
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
         .rounded(px(look::CONTROL_RADIUS))
         .test_id("py-report-methods")
         .child(bold(super::METHODS_TITLE));

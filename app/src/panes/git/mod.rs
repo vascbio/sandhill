@@ -961,7 +961,7 @@ fn repo_body(wb: &Workbench) -> View {
                 .right(px(0.0))
                 .bg(look::bar_bg(false))
                 .border_b(px(0.5))
-                .border_b_color(p.glass_edge),
+                .border_b_color(p.line),
         )
         .child(rewrite::dialog(wb))
 }
@@ -984,7 +984,7 @@ fn notices(wb: &Workbench) -> View {
                     .py(px(look::GAP_4))
                     .gap(px(look::GAP_8))
                     .border_b(px(0.5))
-                    .border_b_color(p.glass_edge)
+                    .border_b_color(p.line)
                     .child(
                         text(said)
                             .flex_1()

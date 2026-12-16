@@ -61,7 +61,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   #E5E5E5 / #262626 before, a groove in Dark; `look::LINE`,
   `look::HAIRLINE`). Fields' and plain buttons' edges keep the line of
   2026-12-08, grey at 29% and 60%, as a colour of their own, so a field
-  still reads as a place to type (`look::CONTROL_EDGE`). Interactive accents use the crane icon's
+  still reads as a place to type (`look::CONTROL_EDGE`). Every edge of a pane,
+  a list's rows, a bar and a box is that line at half a point: the 40
+  drawn in Kit's old `glass_edge` (#E5E5E5 at 10%, #262626 at 55%,
+  unseen in Light and a groove in Dark, 20 of them 1 point wide) took it
+  (Juanjose, 2026-12-16, C). Interactive accents use the crane icon's
   navy `#142844`, with a lighter blue counterpart in dark mode (Juanjose, 2026-11-08).
   Glass can be turned off on Settings → General (Juanjose, 2026-11-16; on by
   default, this Mac's choice): the window is then solid and the

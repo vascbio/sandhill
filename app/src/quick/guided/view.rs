@@ -1593,8 +1593,8 @@ fn frame(s: &Shown) -> AnyElement {
             .horizontal()
             .flex_none()
             .min_w(px(0.0))
-            .border_b(px(1.0))
-            .border_b_color(p.glass_edge)
+            .border_b(px(look::HAIRLINE))
+            .border_b_color(p.line)
             .bg(p.chrome)
             .test_id("guide-step-chips")
             .child(chips)
@@ -1607,8 +1607,8 @@ fn frame(s: &Shown) -> AnyElement {
             .flex_none()
             .w(px(GUIDE_RAIL))
             .h_full()
-            .border_r(px(1.0))
-            .border_r_color(p.glass_edge)
+            .border_r(px(look::HAIRLINE))
+            .border_r_color(p.line)
             .bg(p.chrome)
             .test_id("guide-step-rail")
             .child(list)
@@ -1793,8 +1793,8 @@ fn step_row(
         r = r
             .flex_none()
             .items_center()
-            .border_1()
-            .border_color(p.glass_edge);
+            .border(px(look::HAIRLINE))
+            .border_color(p.line);
     }
     // The step shown is raised and neutral, like the picked tab (Juanjose,
     // 2026-11-26, question 7; it was the accent's soft fill).
@@ -4130,8 +4130,8 @@ fn footer_frame() -> View {
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
         .bg(p.chrome)
-        .border_t(px(1.0))
-        .border_t_color(p.glass_edge)
+        .border_t(px(look::HAIRLINE))
+        .border_t_color(p.line)
         .test_id("guided-footer")
 }
 
