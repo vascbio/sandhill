@@ -303,7 +303,12 @@ like PR and CI.
   what each allows at the installed versions (Claude Code's rewind and
   checkpoints, Codex's `thread/revert` and `thread/fork`), what happens to
   the files and to the R or Python session, and three behaviours; written on
-  2026-12-16, waiting for his answers (E1–E5). Drawings, today's pictures
+  2026-12-16 and answered the same day (E1 B: the stopped turn stays, with
+  Edit and Resend and Remove under it; E2 A: Edit under any of your
+  messages; E3 A: no copy; E4 A: the files asked about, ticked; E5 A: a
+  trial with the real agents first); Codex's trial run and passed the same
+  day, Claude Code's pending (he chose not to sign in again that day).
+  Drawings, today's pictures
   and the questions page in `docs/design/ui/agent-stop-edit/`.
 - `docs/design/static-running-mark-plan.md`: still marks for "working
   now" in place of the working spinner and the metro map's travelling

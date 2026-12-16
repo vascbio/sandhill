@@ -1,9 +1,16 @@
 # The AI pane: after Stop, take the turn back, edit the message and send it again
 
-Status: **design only, waiting for Juanjose's answers** (E1–E5 below).
-Written on 2026-12-16 after his "ai面板里，已经发出去的信息强制打断后，能否回滚或者
-修改提示词重新提交" (in the AI pane, after a sent message is stopped, can it be
-rolled back, or the prompt edited and sent again?). No code has changed.
+Status: **answered by Juanjose on 2026-12-16** (E1 B, E2 A, E3 A, E4 A,
+E5 A; section 11): the stopped turn stays, with Edit and Resend and Remove
+under it; any of your messages can be edited; no copy is kept; the files
+are asked about in the row, ticked; a trial with the real agents comes
+first. **Codex's trial was run the same day and passed; Codex's part is
+built. Claude Code's trial is pending** (section 13): until it is run, a
+Claude Code conversation shows these controls greyed, with "Not available
+for Claude Code yet." Written on 2026-12-16 after his
+"ai面板里，已经发出去的信息强制打断后，能否回滚或者修改提示词重新提交" (in the AI pane,
+after a sent message is stopped, can it be rolled back, or the prompt edited
+and sent again?).
 
 Drawings, light and dark, at the AI pane's real size:
 `docs/design/ui/agent-stop-edit/` (`build.py` makes `drawings.html` and the
@@ -207,7 +214,9 @@ Drawings `c-hover`, `c-ask`, `c-copy-codex`, `c-copy-claude`.
   Claude Code (E5).
 - **Codex's `thread/revert` on real conversations.** It refuses threads that
   aren't paginated or are ephemeral (its own words); Sandhill's Undo already
-  relies on it, but only the stand-in was tried here (E5).
+  relies on it, but only the stand-in was tried here (E5). Tried on a
+  real conversation on 2026-12-16 (section 13): new threads are paginated,
+  and revert works, also after reopening.
 - **The `Interrupt` hook** in Claude Code's documents is not in 2.1.349;
   nothing here relies on it: Sandhill knows a turn was stopped because it
   pressed Stop.
@@ -233,8 +242,21 @@ with C about the same less half a day.
 
 ## 11. Questions for Juanjose
 
-Tagged E1–E5 on the page; their Q numbers are given when the answers are
-recorded.
+Tagged E1–E5 on the page. **Answered by Juanjose on 2026-12-16**, each as
+the questions page defines it:
+
+- **E1: B.** The stopped turn stays, with Edit and Resend and Remove under
+  it, asked once in place before it is taken back.
+- **E2: A.** Any of your messages has Edit under the pointer; it and the
+  turns after it leave.
+- **E3: A.** No copy: the message and the turns after it leave this
+  conversation, for both agents (no Edit in a Copy).
+- **E4: A.** Asked in the row with the files named, ticked to put them
+  back.
+- **E5: A.** A trial with the real Claude Code and Codex first, signed in
+  by him (section 13).
+
+The questions as they were asked:
 
 - **E1. After Stop?** A. Stop takes the turn out at once and puts the
   message back in the box. B. The stopped turn stays, with Edit and Resend
@@ -263,3 +285,66 @@ leaves, how a turn is taken back and its message edited and sent again, for
 which agents, what happens to the files and to the R or Python session, and
 where Undo last exchange goes. The context panel's line (2026-11-16) changes
 if E1 moves Undo last exchange to the stopped turn's row.
+
+## 13. The trial (E5), 2026-12-16
+
+**Codex 0.178.0: run, passed.** Signed in by Juanjose in a temporary home
+of its own (the login a file there, `cli_auth_credentials_store="file"`),
+Codex's own app-server driven by a script (`initialize`, `thread/start`
+with `approvalPolicy: never` and `workspace-write`, `turn/start` at low
+effort), on a throwaway folder holding one small text file, five short
+turns. What Codex did:
+
+- **Stop:** `turn/interrupt` two seconds into a turn; its `turn/completed`
+  said `interrupted`, and `thread/turns/list` kept it, marked
+  `interrupted`.
+- **Take back the stopped turn:** `thread/revert` with `beforeTurnId` of
+  the stopped turn answered at once, sent `thread/reverted {threadId}`,
+  and the turn left `thread/turns/list`. Asked next to list every message
+  it had been sent, word for word, Codex listed only the first message and
+  that question: the stopped turn had left its memory.
+- **Back to an earlier message:** with three turns, `thread/revert` before
+  the second took the second and third out together; asked again, Codex
+  listed only the first message and the new question.
+- **A copy from an earlier message:** `thread/fork` with `beforeTurnId`
+  gave a new thread holding the turns before it (not built: E3 A).
+- **After reopening, as Sandhill does:** a new app-server,
+  `thread/resume` (with `excludeTurns` false and true), then
+  `thread/revert` before the last turn, and later before the first: both
+  worked. The thread's `historyMode` is `paginated`, so "thread/revert
+  only supports paginated threads" doesn't stop Sandhill's conversations.
+- **A turn Codex doesn't know:** `thread/revert` answered the error
+  `turn not found: <id>` (code -32600), shown in the chat as Codex's own
+  words.
+- **The files:** after taking back the turn that added a line to the
+  file, the line stayed: Codex puts no file back, as its documents say.
+  **That turn added the line with a shell command** (`printf '%s\n' '-
+  BRCA1' >> notes.txt`), not with its file tool, so it was a
+  `commandExecution` with no `fileChange`: Sandhill's file card doesn't
+  list such a change, and Sandhill can't put it back. Section 4 already
+  leaves out files written by code the agent ran; the question in the row
+  names only the files Sandhill can put back, and its line on what stays
+  says code it ran stays.
+
+So the Codex part is built as sections 4, 6 and 7 say, with E2 A, E3 A and
+E4 A.
+
+**Claude Code 2.1.350: not run; its trial is pending.** Its sign-in in the
+temporary home failed: Claude Code keeps its login in the Mac's keychain,
+and a temporary home has none, so it said "Couldn't save your login" and
+macOS asked "Keychain Not Found" (answered Cancel; Juanjose's own keychain
+was checked unchanged). A keychain file only inside the temporary home was
+then made and checked (the default there, his own default and keychain
+list unchanged, read with the Mac's dialogs turned off), but Juanjose
+chose on 2026-12-16 not to sign in to Claude Code again that day, as he
+had signed in many times. So Claude Code's rewind menu by keys is not
+built: in a Claude Code conversation, Edit and Resend, Remove and Edit
+show greyed, with "Not available for Claude Code yet." Its trial comes
+when he says, with the same setup (that keychain file inside the
+temporary home, or `claude setup-token`'s token in
+`CLAUDE_CODE_OAUTH_TOKEN`, which keeps no login at all), and then
+Claude Code's part is built as section 4 says.
+
+Everything the trial made was deleted afterwards by its literal paths (the
+temporary home with Codex's login, signed out first, and the keychain
+file), and Juanjose's keychain list and default were checked unchanged.
