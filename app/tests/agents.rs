@@ -260,13 +260,17 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.press_key("enter").unwrap();
     app.wait_for_within("text:Local agent reply.", wait)
         .unwrap();
-    // The limits Codex reported by itself show under the box: what is left
-    // of the one closest to running out, and when it resets.
-    app.wait_for_within(
-        "id:agent-allowance >> text:/^5-hour: 69% left · resets in 2h (39|40)m$/",
-        wait,
-    )
-    .unwrap();
+    // The limits Codex reported by itself show in the title bar over the
+    // right column (Juanjose, 2026-12-16, U1–U8): what is left of the one
+    // closest to running out, and when it resets; no line under the box.
+    app.wait_for_within("id:title-usage >> text:69%", wait)
+        .unwrap();
+    assert!(
+        app.screen()
+            .matches("id:title-usage >> text:/^2h (39|40)m$/")
+            .unwrap()
+    );
+    assert!(!app.screen().matches("id:agent-allowance").unwrap());
 
     // The user's selectable message opens Sandhill's menu. Copy uses the
     // whole message without a selection and only the highlighted text with one.
@@ -319,9 +323,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     // Codex answered who is signed in before this turn began; the limits
     // it reported in the first turn are still shown.
     assert!(
-        app.screen()
-            .matches("id:agent-allowance >> text:/^5-hour: 69% left/")
-            .unwrap(),
+        app.screen().matches("id:title-usage >> text:69%").unwrap(),
         "{:?}",
         app.screen().texts()
     );
@@ -354,6 +356,20 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         .unwrap();
     assert_eq!(app.screen().count("id:agent-reply").unwrap(), 2);
     assert_eq!(app.screen().count("id:agent-made-review").unwrap(), 1);
+    // Review is pressed once it is clear of the box's top edge, which can
+    // be dragged: the headless screen doesn't scroll a conversation to its
+    // end before laying it out, so it is scrolled there here.
+    app.scroll("id:agent-transcript", px(2000.0)).unwrap();
+    app.wait_until("Review is clear of the box", wait, |s| {
+        let (Ok(Some(review)), Ok(Some(edge))) = (
+            s.layout("id:agent-made-review"),
+            s.layout("id:agent-box-grip"),
+        ) else {
+            return false;
+        };
+        review.bounds.origin.y.0 + review.bounds.size.height.0 <= edge.bounds.origin.y.0
+    })
+    .unwrap();
     app.press("id:agent-made-review").unwrap();
     app.wait_for_within("id:diff-body >> text:/new_value <- 2/", wait)
         .unwrap();
@@ -637,9 +653,9 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.wait_for_gone("id:agent-box-hint", wait).unwrap();
     assert_eq!(sent(), before, "Try again sent nothing");
 
-    // The usage line under the message box opens Welcome on Settings →
-    // Agents' Usage tab, for this window's device (Juanjose, 2026-11-27).
-    app.press("id:agent-allowance").unwrap();
+    // The usage in the title bar opens Welcome on Settings → Agents' Usage
+    // tab, for this window's device (Juanjose, 2026-11-27; U6).
+    app.press("id:title-usage").unwrap();
     app.wait_for_within("id:welcome-usage-page", wait).unwrap();
     let picked = |app: &Headless, selector: &str| {
         app.screen().accessibility_state(selector).unwrap().selected

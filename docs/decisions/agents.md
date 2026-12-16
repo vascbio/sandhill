@@ -195,8 +195,9 @@ differs, this wins.
   sit 20 points from the AI pane's sides (`look::AI_PAD_X`; Juanjose,
   2026-12-15, Q1382 "A 20 点": long answers ran almost to the pane's
   edges at 12); the box's edges line up with the conversation's text,
-  and so do the folder-trust card over it and the plan-limits line under
-  it, and the title row over the conversation: its name, and its last
+  and so do the folder-trust card over it, the AI usage in the title bar
+  above (its ring; the plan-limits line under the box until 2026-12-16),
+  and the title row over the conversation: its name, and its last
   button's icon on the right (Q1385 "A 也改成 20 点", the same day; the
   row says History over History too). History's list and every other
   pane, their title rows included, keep 12 (`look::PANE_PAD_X`). The
@@ -293,7 +294,7 @@ differs, this wins.
   (Juanjose, 2026-11-27, `docs/design/ui/welcome-sidebar/sidebar-page.html`:
   Skills, Connectors and Usage were sidebar rows of their own). Its pages
   show the device chosen in Welcome, and a link from a project window or
-  its AI pane (Manage Accounts…, Open Agents, the usage line) brings that
+  its AI pane (Manage Accounts…, Open Agents, the usage in the title bar) brings that
   window's device; Explore a Table's Set Up an AI Helper… brings This Mac.
   Agents are turned on or off on Settings → Agents (Juanjose, 2026-11-15), a
   choice of this Mac for every device: off, an agent is not offered, never
@@ -570,16 +571,27 @@ differs, this wins.
   Settings → Agents → Usage shows the 5h and 7d limits of each signed-in agent in
   capsules, as the share left ("5h 62%  7d 88%", "–" until checked).
   Clicking a capsule opens its quota panel. In the main window, usage
-  shows only as one quiet line under the AI pane's message box: what is
-  left of the conversation's account limit closest to running out and
-  when it resets, from what the agent reported by itself or the last saved
-  check; nothing is asked to fill it. A click opens Settings → Agents →
-  Usage (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`; before,
-  from 2026-11-23, usage wasn't shown in the main window), on the
-  window's device (Juanjose, 2026-11-27; VoiceOver reads "Plan limits on
-  Settings → Agents → Usage"). Amber under 30%
-  left, red under 10%; a saved check says how old it is; the line hides
-  once the window resets or when nothing is known.
+  shows only in the title bar over the right column (Juanjose,
+  2026-12-16: "将AI面板里输入框下面的AI使用额度美化之后放到右边栏上面的标题工具栏里";
+  his answers U1–U8, every first choice, `docs/design/title-bar-usage-plan.md`):
+  at the start of that part, its ring in line with the conversation's
+  text, plain as the buttons beside it (no capsule, a wash under the
+  pointer). It is what is left of the limit closest to running out of
+  the account the project in front's conversation uses (U7), from what
+  the agent reported by itself or the last saved check; nothing is asked
+  to fill it. A ring of what is left, green from 30% left (as Usage's
+  rings, U8), amber under 30%, red under 10%; the share in the text
+  colour (amber or red when low); when it resets, in grey (U1). With
+  little room only the ring and the share show, the reset going to the
+  tooltip (U5), which names every limit with its reset and, for a saved
+  check, how old it is. Nothing shows when nothing is known or its
+  window has reset (U3). It goes with the right column (U2); while that
+  column fills the window it stands just before the bar's buttons. A
+  click opens Settings → Agents → Usage (U6), on the window's device
+  (Juanjose, 2026-11-27; VoiceOver reads "Plan limits on Settings →
+  Agents → Usage"). The line under the AI pane's message box that showed
+  it from 2026-11-26 (`docs/design/look-refresh-plan.md`; before, from
+  2026-11-23, usage wasn't shown in the main window) is gone (U4).
   Sandhill asks for quota or sign-in status after a Refresh click or a
   finished sign-in (Juanjose, 2026-11-14). Otherwise Usage shows what the last check saved on the
   device, until its window resets; the panel says beside each Refresh

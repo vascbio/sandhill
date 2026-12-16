@@ -177,7 +177,11 @@ differs, this wins.
   Short of room even then, the other projects' names give way, then the
   folded tab's and the project's own; the + and Restricted never do.
   Before, the tabs cut their names short and ran on over the right
-  column. The right end has plain
+  column. Juanjose kept this as built (2026-12-16, B1 A on
+  `docs/design/ui/title-quota/title-bar.html`). Over the right column, at
+  the start of its part, the AI usage: a ring, what is left and when it
+  resets (Juanjose, 2026-12-16, U1–U8, `agents.md`'s Accounts and quota),
+  going with the right column. The right end has plain
   icon buttons, no capsule around any: the Console's and the right
   column's, then search and menu, two groups set apart by space (10
   points, 2 between the buttons of a group). This replaces his design

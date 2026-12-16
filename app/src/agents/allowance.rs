@@ -1,7 +1,8 @@
-//! The allowance line under the AI pane's message box (Juanjose, 2026-11-26;
-//! `docs/design/look-refresh-plan.md`, idea B): what is left of the
-//! conversation's account limit closest to running out, and when it
-//! resets, "5-hour: 69% left · resets in 2h 40m". It reads only what is
+//! What is left of the AI conversation's account limits (Juanjose,
+//! 2026-11-26; `docs/design/look-refresh-plan.md`, idea B), shown in the
+//! title bar over the right column since 2026-12-16 (`title_usage`): the
+//! limit closest to running out, and when it resets, "5-hour: 69% left ·
+//! resets in 2h 40m", with every limit in its tooltip. It reads only what is
 //! already known (what the agent reported by itself while it ran, else
 //! the last check saved on the device, with its age) and never asks an
 //! agent anything (agents.md, 2026-11-14).
@@ -70,42 +71,59 @@ impl Allowance {
     }
 }
 
-/// The line for a conversation: from its agent's own report (`status`, the
-/// conversation's `agent.status`), else from the account's saved check
-/// (`saved`, its `usage`). `None` when nothing is known or every known
-/// window has reset since.
+/// The limit closest to running out for a conversation: from its agent's
+/// own report (`status`, the conversation's `agent.status`), else from the
+/// account's saved check (`saved`, its `usage`). `None` when nothing is
+/// known or every known window has reset since.
 pub fn allowance(
     status: Option<&Value>,
     running: bool,
     saved: Option<&Value>,
     now_ms: i64,
 ) -> Option<Allowance> {
-    if let Some(status) = status
-        && let Some(mut live) = closest(
+    windows(status, running, saved, now_ms).into_iter().next()
+}
+
+/// Every limit still current for a conversation, the one closest to
+/// running out first, from the same report as [`allowance`].
+pub fn windows(
+    status: Option<&Value>,
+    running: bool,
+    saved: Option<&Value>,
+    now_ms: i64,
+) -> Vec<Allowance> {
+    if let Some(status) = status {
+        let mut live = current(
             &status["rate_limits"],
             status["quota_observed_at_ms"].as_i64(),
             now_ms,
-        )
-    {
-        // What the agent reports while it runs needs no age; once it has
-        // ended, its last report is a check like any other.
-        if running {
-            live.checked_ms = None;
+        );
+        if !live.is_empty() {
+            // What the agent reports while it runs needs no age; once it
+            // has ended, its last report is a check like any other.
+            if running {
+                for window in &mut live {
+                    window.checked_ms = None;
+                }
+            }
+            return live;
         }
-        return Some(live);
     }
-    let saved = saved?;
-    closest(
-        &saved["rate_limits"],
-        saved["observed_at_ms"].as_i64(),
-        now_ms,
-    )
+    saved.map_or_else(Vec::new, |saved| {
+        current(
+            &saved["rate_limits"],
+            saved["observed_at_ms"].as_i64(),
+            now_ms,
+        )
+    })
 }
 
-/// The window closest to running out among those still current.
-fn closest(limits: &Value, observed: Option<i64>, now_ms: i64) -> Option<Allowance> {
-    let limits = limits.as_object()?;
-    limits
+/// The windows still current, the one closest to running out first.
+fn current(limits: &Value, observed: Option<i64>, now_ms: i64) -> Vec<Allowance> {
+    let Some(limits) = limits.as_object() else {
+        return Vec::new();
+    };
+    let mut all: Vec<Allowance> = limits
         .iter()
         .filter_map(|(key, window)| {
             let used = window["used_percentage"]
@@ -134,7 +152,9 @@ fn closest(limits: &Value, observed: Option<i64>, now_ms: i64) -> Option<Allowan
                 checked_ms: Some(seen),
             })
         })
-        .min_by(|a, b| a.left.total_cmp(&b.left))
+        .collect();
+    all.sort_by(|a, b| a.left.total_cmp(&b.left));
+    all
 }
 
 /// "5-hour", "Weekly", "2-hour", "3-day"; else the window's own name.
@@ -197,6 +217,15 @@ mod tests {
         // What is left, not what was used.
         assert_eq!(line.words(now), "5-hour: 69% left · resets in 2h 40m");
         assert_eq!(line.level(), Level::Quiet);
+        // Every limit for the title bar's tooltip, the closest first.
+        let all = windows(Some(&status), true, None, now);
+        let words: Vec<String> = all.iter().map(|w| w.words(now)).collect();
+        assert_eq!(
+            words,
+            ["5-hour: 69% left · resets in 2h 40m", "Weekly: 88% left"]
+        );
+        assert_eq!(all.first(), Some(&line));
+        assert!(windows(None, false, None, now).is_empty());
     }
 
     #[test]

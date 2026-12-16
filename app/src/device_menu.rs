@@ -786,7 +786,12 @@ pub fn ring_svg(value: Option<f32>, color: Hsla, track: Hsla, size: f32) -> Stri
 }
 
 /// A ring in the current appearance.
-fn ring(value: Option<f32>, color: AdaptiveColor, track: AdaptiveColor, size: f32) -> View {
+pub(crate) fn ring(
+    value: Option<f32>,
+    color: AdaptiveColor,
+    track: AdaptiveColor,
+    size: f32,
+) -> View {
     let markup = move || {
         let dark = nsh_core::element::dark();
         let pick = |c: AdaptiveColor| if dark { c.dark } else { c.light };

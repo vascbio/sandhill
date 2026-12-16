@@ -17,6 +17,7 @@ mod picker;
 pub mod quick;
 mod suggestions;
 mod terminal;
+pub mod title_usage;
 mod view;
 
 use nsh_core::prelude::*;

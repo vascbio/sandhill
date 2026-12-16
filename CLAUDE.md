@@ -368,6 +368,16 @@ like PR and CI.
   menu too, P2–P5 A) and built the same day, with PubOmixR 0.3.9's figures.
   Drawings, the pictures of today's page, the questions page and the proof
   page in `docs/design/ui/pathways/`.
+- `docs/design/title-bar-usage-plan.md`: the title bar after Juanjose's
+  "将AI面板里输入框下面的AI使用额度美化之后放到右边栏上面的标题工具栏里…所有胶囊保持在中间栏内"
+  (2026-12-16): the projects and tabs kept inside the middle column, tabs
+  that don't fit folded into one with a list (the Terminal's rule, kept
+  as built, B1), and the AI usage moved from under the message box into
+  the title bar over the right column, drawn in three looks in a test
+  app, answered the same day (U1–U8, every first choice: A, a ring and
+  the share left) and built the same day. Pictures, the questions page
+  and the proof page in `docs/design/ui/title-tabs/` and
+  `docs/design/ui/title-quota/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

@@ -176,6 +176,14 @@ fn title_bar(wb: &Workbench) -> View {
                     }
                 })
                 .test_id("title-buttons")
+                // The AI usage at the start of the part over the right
+                // column, while that column shows (Juanjose, 2026-12-16,
+                // U1–U8, `agents/title_usage.rs`).
+                .child(crate::agents::title_usage::bar(
+                    wb,
+                    move || l.visible(Panel::Right),
+                    move || l.visible(Panel::Right) && middle_shown(l),
+                ))
                 .child(
                     title_group()
                         .test_id("layout-buttons")

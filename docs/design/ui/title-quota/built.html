@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 额度放到了右栏上面的标题栏里</title>
+<style>
+  .pics { --gx-grid-min: 300px; }
+  .one { --gx-grid-min: 640px; }
+  .pics figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">主窗口 · 标题栏和 AI 面板</span>
+    <h1>AI 额度放到了右栏上面的标题栏里</h1>
+    <p class="gx-lede">按你 12 月 16 日在问题页上的回答（U1–U8 和 B1 都选了第一个）做好了：额度是一个圆环、剩下的百分比和多久后重置，放在右栏上面那一段的开头，圆环和下面对话的字对齐；消息框下面那一行拿掉了。标签放不下时照现在的做法（B1）。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已做好</span>
+      <span class="gx-chip">测试用假 Codex</span>
+      <span class="gx-chip">图只截变了的地方</span>
+    </div>
+  </header>
+
+  <h2>标题栏</h2>
+  <div class="gx-grid pics one">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="built/before-title-dark.jpg" alt="原来：标题栏"><img class="lt" src="built/before-title-light.jpg" alt="原来：标题栏"><figcaption>原来：右栏上面只有按钮。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="built/after-title-dark.jpg" alt="现在：标题栏"><img class="lt" src="built/after-title-light.jpg" alt="现在：标题栏"><figcaption>现在：绿色圆环、“69%”、灰色的 “2h 40m”（多久后重置），圆环和 “Hello” 对齐。鼠标停上去列出 5 小时和一周两个限额，点一下打开 Settings → Agents → Usage。</figcaption></figure></div>
+  </div>
+
+  <h2>消息框</h2>
+  <div class="gx-grid pics one">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="built/before-box-dark.jpg" alt="原来：消息框"><img class="lt" src="built/before-box-light.jpg" alt="原来：消息框"><figcaption>原来：消息框下面一行 “5-hour: 69% left · resets in 2h 40m”。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="built/after-box-dark.jpg" alt="现在：消息框"><img class="lt" src="built/after-box-light.jpg" alt="现在：消息框"><figcaption>现在：那一行没了。消息框离底边的距离和原来没有额度时一样，铁扇公主改 AI 面板样子时可能会调。</figcaption></figure></div>
+  </div>
+
+  <h2>右栏窄的时候和收起来的时候</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img src="built/after-narrow-light.jpg" alt="右栏最窄"><figcaption>右栏最窄（240 点）：默认字号下重置时间还放得下。地方再少时（比如更大的界面字号）只留圆环和百分比，重置时间放进提示（U5）。只有浅色。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="built/after-hidden-light.jpg" alt="右栏收起"><figcaption>右栏收起：额度跟着收起（U2）。AI 面板占满窗口时，额度在按钮前面。只有浅色。</figcaption></figure></div>
+  </div>
+
+  <h2>怎么试的</h2>
+  <ul>
+    <li>测试 app 有自己的临时 HOME 和后台程序，用测试用的假 Codex，它自己报 5 小时用了 31%、一周用了 12%。没启动真的 AI，没登录。屏幕锁着，图是 app 自己画的窗口，1,650 × 700。</li>
+    <li>界面测试 <code>title_usage</code>：代理报额度之前什么都不显示（U3）；报了以后标题栏有 “69%” 和 “2h 40m”，消息框下面没有那一行；圆环离分界线 20 点，和对话标题对齐；右栏收起就没了，打开又回来。<code>agents</code> 测试在 AI 面板占满窗口时点它，打开 Usage。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
