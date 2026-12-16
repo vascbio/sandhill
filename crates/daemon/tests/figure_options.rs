@@ -543,6 +543,36 @@ if (utils::packageVersion("PubOmixR") >= "0.3.4") {
 # None: as before.
 plain <- capture("enrichment_dot", "pw_ora", compared)$plot
 stopifnot(identical(plain[[1L]]$labels$title, "Higher in R1881"))
+# The gene sets in words on the bar plot (Juanjose, 2026-12-16, P4): the
+# name saved with the result, else the source column's code in words; a
+# GMT file's "custom" names nothing.
+named <- ora
+attr(named, "sets_words") <- "GO biological process"
+assign("pw_named", named, envir = globalenv())
+stopifnot(identical(capture("enrichment_bar", "pw_named", compared)$plot$labels$y, "GO biological process"))
+# runEnrichment's sides are tables, or lists holding one as `result`.
+side_df <- function(x, change) if (is.data.frame(x)) change(x) else { x$result <- change(x$result); x }
+coded <- ora
+coded$up <- side_df(coded$up, function(df) { df$source <- "GO:BP"; df })
+stopifnot(identical(q$sets_words_of(coded), "GO biological process"), is.null(q$sets_words_of(ora)))
+# A bar plot is 6 inches tall, taller with more rows and two-line names.
+stopifnot(q$bar_height(capture("enrichment_bar", "pw_ora", compared)$plot) >= 1200L)
+long <- ggplot2::ggplot(data.frame(term_name = c(rep("one line", 20), "two\nlines")))
+stopifnot(q$bar_height(long) == round(200 * (1.5 + 0.3 * 21 + 0.2)))
+# From PubOmixR 0.3.9 (P4): a dot plot with no terms on one side is the
+# other side's panel alone, its title in that side's colour; the bar plot
+# names its sides in a key.
+if (utils::packageVersion("PubOmixR") >= "0.3.9") {
+  one <- ora
+  one$down <- side_df(one$down, function(df) df[0, , drop = FALSE])
+  assign("pw_one", one, envir = globalenv())
+  single <- capture("enrichment_dot", "pw_one", c(compared, list(colours = cb)))$plot
+  stopifnot(!inherits(single, "patchwork"), identical(single$labels$title, "Higher in R1881"),
+            identical(single$theme$plot.title$colour, "#D55E00"))
+  sides <- capture("enrichment_bar", "pw_ora", compared)$plot$scales$get_scales("fill")
+  stopifnot(identical(unname(sides$get_labels(c("Up", "Down"))), c("Higher in R1881", "Higher in Vehicle")))
+  cat("ONE_SIDE_ALONE\n")
+}
 "##
     );
     let Some(out) = run_r(
@@ -568,6 +598,11 @@ stopifnot(identical(plain[[1L]]$labels$title, "Higher in R1881"))
     if !out.contains("DIRECTION_COLOURS") {
         eprintln!(
             "PubOmixR before 0.3.4: the GSEA bars' and ridges' colours by direction wait for it"
+        );
+    }
+    if !out.contains("ONE_SIDE_ALONE") {
+        eprintln!(
+            "PubOmixR before 0.3.9: a one-sided dot plot's single panel and the bar plot's key wait for it"
         );
     }
 }

@@ -1594,8 +1594,10 @@ differs, this wins.
   without it") draws the volcano plot (`vizVolcano()`) and the plots of
   Find Enriched Pathways (`vizEnrichment()`), and runs the enrichment
   (`runEnrichment()`); Getting Ready installs it from GitHub, pinned to one
-  commit: 0.3.8's since 2026-12-16. Volcano plots automatically label
-  the most significant genes on each side that pass the adjusted p-value
+  commit: 0.3.9's since 2026-12-16 (its pathway figures, Juanjose's
+  answer P4 to `docs/design/pathways-plan.md`). Volcano plots
+  automatically label the most significant genes on each side that pass
+  the adjusted p-value
   cutoff and are beyond the fold-change cutoff. In a gene volcano's
   Options…, Also label can still name a gene anywhere on the figure.
   The Bulk RNA-seq Guide's MA plot labels genes by the same rule

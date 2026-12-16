@@ -1,6 +1,7 @@
 # The Guide's Pathways step, redesigned
 
-Status: **design only, waiting for Juanjose's answers** (P1–P5 below).
+Status: **answered and being built** (Juanjose, 2026-12-16: option C with
+Method as a menu too, and P2–P5 A; "Answers" below).
 Written on 2026-12-16 after his "Pathways页面也太乱，按钮太多，需要重新设计"
 (the Pathways page is too busy, too many buttons; it needs a redesign),
 with a picture of step 8 of a Bulk RNA-seq Guide (three comparisons, GSEA and
@@ -325,7 +326,21 @@ recorded.
   Enriched Pathways, which shares the choices (**recommended**). B. The
   Guides only.
 
-## 10. Decisions this would add
+## 10. Answers (Juanjose, 2026-12-16)
+
+- **P1:** C, the choices at the left and their help in the 30% column at
+  the right, with his note "Method也改成下拉列表框的形式" (Method as a menu
+  too): Method and Gene sets are both menus, as Batch handling is on Find
+  changed genes.
+- **P2:** A. Each comparison a row with its numbers, the first open, the
+  others folded, on Pathways and on Find changed genes alike.
+- **P3:** A. The choices a method doesn't take are not shown; its help
+  says what it takes.
+- **P4:** A. The figures fixed in PubOmixR, as 0.3.9, and the pin moved.
+- **P5:** A. The Bulk Guides' Pathways and Explore a Table's Find Enriched
+  Pathways.
+
+## 11. Decisions this would add
 
 A bullet in `docs/decisions/window.md`, beside Find Enriched Pathways'
 choices (2026-11-21, whose list of choices stays as it is): the choices

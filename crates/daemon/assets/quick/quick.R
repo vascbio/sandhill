@@ -2359,24 +2359,26 @@ sandhill_quick <- local({
 
   # The gene sets to test (QuickGeneSets): what PubOmixR calls them, the
   # label of the results' source column, the stem of their saved file, their
-  # name in messages and what the methods call them.
+  # name in messages and what the methods call them. `words` names them as
+  # the Pathways page does, for the figures (Juanjose, 2026-12-16, P4).
   gene_sets <- function(sets) {
     switch(sets,
       go_bp = list(geneset = "GO", sub = "BP", label = "GO:BP", stem = "go-bp", name = "GO biological process",
-                   what = "Gene Ontology biological process terms"),
+                   words = "GO biological process", what = "Gene Ontology biological process terms"),
       go_cc = list(geneset = "GO", sub = "CC", label = "GO:CC", stem = "go-cc", name = "GO cellular component",
-                   what = "Gene Ontology cellular component terms"),
+                   words = "GO cellular component", what = "Gene Ontology cellular component terms"),
       go_mf = list(geneset = "GO", sub = "MF", label = "GO:MF", stem = "go-mf", name = "GO molecular function",
-                   what = "Gene Ontology molecular function terms"),
+                   words = "GO molecular function", what = "Gene Ontology molecular function terms"),
       kegg = list(geneset = "KEGG", sub = "pathway", label = "KEGG", stem = "kegg", name = "KEGG",
-                  what = "KEGG pathways"),
+                  words = "KEGG pathways", what = "KEGG pathways"),
       reactome = list(geneset = "Reactome", label = "Reactome", stem = "reactome", name = "Reactome",
-                      what = "Reactome pathways"),
+                      words = "Reactome", what = "Reactome pathways"),
       wiki_pathways = list(geneset = "WikiPathways", label = "WikiPathways", stem = "wikipathways",
-                           name = "WikiPathways", what = "WikiPathways pathways"),
+                           words = "WikiPathways", name = "WikiPathways", what = "WikiPathways pathways"),
       # PubOmixR's TRANSFAC for clusterProfiler and fgsea: MSigDB's
       # transcription factor targets from GTRD.
       transfac = list(geneset = "TRANSFAC", label = "TRANSFAC", stem = "transfac", name = "TRANSFAC",
+                      words = "Transcription factor targets",
                       what = "transcription factor targets from MSigDB (collection C3, TFT:GTRD)"),
       gmt = list(gmt = TRUE),
       fail("Choose the gene sets to test."))
@@ -2659,7 +2661,9 @@ sandhill_quick <- local({
                error = function(e) fail("Could not write the pathway table to the results folder."))
       describe_table(name, df)
     }
-    # Its plots say “More open in” for an ATAC-seq study's regions.
+    # Its plots say “More open in” for an ATAC-seq study's regions, and
+    # name the gene sets in words.
+    attr(res, "sets_words") <- if (own_gmt) basename(gmt) else info$words
     if (regions) attr(res, "regions") <- TRUE
     if (regions) attr(res, "chip") <- isTRUE(s$regions$chip)
     assign(s$object, res, envir = .GlobalEnv)
@@ -2784,6 +2788,13 @@ sandhill_quick <- local({
     if (!is.null(colours) && "col_up" %in% takes) {
       looks <- c(looks, list(col_up = colours[["up"]], col_down = colours[["down"]], col_ns = colours[["unchanged"]]))
     }
+    # The bar plots name the gene sets as the page does ("GO biological
+    # process", not PubOmixR's "GO:BP"), and keep their names on one line up
+    # to 60 characters (Juanjose, 2026-12-16, P4).
+    words <- attr(res, "sets_words")
+    if (is.null(words)) words <- sets_words_of(res)
+    if (!is.null(words)) looks$geneset_label <- words
+    if (plot %in% c("enrichment_bar", "gsea_bar") && is.null(looks$label_wrap)) looks$label_wrap <- 60L
     if (gsea) {
       result <- res$result
       if (is.null(result) || !nrow(result)) skip_figure("Pathway figure skipped because no gene sets passed the cutoff.")
@@ -2816,20 +2827,32 @@ sandhill_quick <- local({
       }
       facts <- list(up = terms(res$up), down = terms(res$down))
       if (!facts$up && !facts$down) skip_figure("Pathway figure skipped because no terms passed the cutoff.")
+      # Each side's name: the dot plot's panel titles, and the bar plot's key
+      # (PubOmixR 0.3.9).
+      titles <- if (is.null(comparison)) c("Positive fold change", "Negative fold change") else
+        paste(if (isTRUE(attr(res, "regions"))) region_words(attr(res, "chip"))$more else "Higher in",
+              c(comparison$higher, comparison$lower))
       p <- if (plot == "enrichment_dot") {
-        titles <- if (is.null(comparison)) c("Positive fold change", "Negative fold change") else
-          paste(if (isTRUE(attr(res, "regions"))) region_words(attr(res, "chip"))$more else "Higher in",
-                c(comparison$higher, comparison$lower))
         own <- figure_text(s, "panel_titles")
         if (length(own) >= 2L) titles <- own[1:2]
         panels <- do.call(PubOmixR::vizEnrichment,
                           c(list(res, type = "dot", title_up = titles[1L], title_down = titles[2L]), looks))
         colours <- if ("col_up" %in% takes) change_palette(s) else change_palette()
-        panels[[1L]] <- panels[[1L]] + ggplot2::theme(plot.title = ggplot2::element_text(colour = colours[["up"]]))
-        panels[[2L]] <- panels[[2L]] + ggplot2::theme(plot.title = ggplot2::element_text(colour = colours[["down"]]))
-        panels
+        title_in <- function(panel, side) {
+          panel + ggplot2::theme(plot.title = ggplot2::element_text(colour = colours[[side]]))
+        }
+        # A side with no terms: PubOmixR 0.3.9 draws the other side's panel
+        # alone; an older one, both panels.
+        if (inherits(panels, "patchwork")) {
+          panels[[1L]] <- title_in(panels[[1L]], "up")
+          panels[[2L]] <- title_in(panels[[2L]], "down")
+          panels
+        } else {
+          title_in(panels, if (facts$up) "up" else "down")
+        }
       } else {
-        do.call(PubOmixR::vizEnrichment, c(list(res, type = "bar", title = title), looks))
+        do.call(PubOmixR::vizEnrichment,
+                c(list(res, type = "bar", title = title, title_up = titles[1L], title_down = titles[2L]), looks))
       }
     }
     if (plot == "enrichment_dot" && facts$up && facts$down) {
@@ -2837,10 +2860,40 @@ sandhill_quick <- local({
       # 7 inches the dots get no room, so this one is drawn 14 by 7.
       render(p, draw_live = FALSE, width = 2800L, height = 1400L)
       if (!isTRUE(attr(render, "quiet"))) draw_wide(p, 14, 7)
+    } else if (plot %in% c("enrichment_bar", "gsea_bar")) {
+      # Taller with more rows and names on two lines, so no name runs into
+      # the next (P4): 6 inches up to 15 rows of one line each.
+      render(p, height = bar_height(p))
     } else {
       render(p)
     }
     list(facts = facts)
+  }
+
+  # The gene sets of an enrichment result saved before it kept their name in
+  # words: from its source column, which PubOmixR fills with what it was
+  # given ("GO:BP", "KEGG:pathway"); "custom" (a GMT file) names nothing.
+  sets_words_of <- function(res) {
+    pick <- function(x) {
+      df <- if (is.data.frame(x)) x else if (is.list(x)) x$result
+      if (!is.null(df) && nrow(df) && "source" %in% names(df)) as.character(df$source[1L])
+    }
+    code <- pick(res$result)
+    if (is.null(code)) code <- pick(res$up)
+    if (is.null(code)) code <- pick(res$down)
+    known <- c("GO:BP" = "GO biological process", "GO:CC" = "GO cellular component",
+               "GO:MF" = "GO molecular function", "KEGG" = "KEGG pathways", "KEGG:pathway" = "KEGG pathways",
+               "Reactome" = "Reactome", "WikiPathways" = "WikiPathways", "TRANSFAC" = "Transcription factor targets")
+    if (!is.null(code) && code %in% names(known)) unname(known[[code]])
+  }
+
+  # A bar plot's height in pixels at 200 per inch: 6 inches, more when its
+  # rows and their names' extra lines need it (0.3 and 0.2 inches each).
+  bar_height <- function(p) {
+    names <- as.character(p$data$term_name)
+    if (!length(names)) return(1200L)
+    extra <- sum(lengths(regmatches(names, gregexpr("\n", names))))
+    as.integer(round(200 * max(6, 1.5 + 0.3 * length(names) + 0.2 * extra)))
   }
 
   # Shows a plot in the Plots pane at its own size, not the kernel's.
