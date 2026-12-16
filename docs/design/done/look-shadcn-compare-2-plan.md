@@ -355,3 +355,29 @@ the one value changed, photographed in Light and Dark by the check aid's
 and `shot-views` draws the views itself: it draws no shadows, so in
 Light the slider's white knob doesn't show (in the app its shadow raises
 it).
+
+## Built (2026-12-16)
+
+In the approved order, each its own commit, with its `look.md` lines
+rewritten:
+
+1. **A**: `look::LINE` and `LINE_A` are the Mac's `separatorColor`
+   (black at 10%, white at 12%); `look::CONTROL_EDGE` keeps the line of
+   2026-12-08 for fields (`welcome::widgets::field` and the six fields
+   that draw their own edge: find, the outline's filter, the side panes'
+   filter, a job's command, the blot's and the plate's) and plain buttons
+   (`look::button_look`). `lines_show_on_every_surface` holds both.
+2. **B**: `welcome::widgets::slider`'s rail is `ink(BAR_TRACK)`.
+3. **C**: the 40 `glass_edge` edges take `p.line`, the 20 that were 1
+   point (`px(1.0)` or `border_1()`) now half a point, the two menu
+   separators drawn as a thin view included; `glass_edge` left the
+   palette.
+
+`cargo fmt`, `clippy --all-targets -D warnings` and the app's tests
+(1,420 passed, none failed, 1 ignored) pass. The proof page is
+`docs/design/ui/look-shadcn-compare-2/built/proof-page.html`: a debug
+build of Sandhill in a test home, before (the commit before A) and after,
+Light and Dark, cropped to General's groups and slider, the ☰ menu, two
+plain buttons (the same, pixel for pixel), the Guide's step list and
+footer, and Explore's column edge. The screen was locked: the pictures
+were drawn inside the app (`shot-views`), which draws no shadows.

@@ -1060,7 +1060,7 @@ pub fn both_a(light: u32, la: f32, dark: u32, da: f32) -> AdaptiveColor {
 /// in Light and white at 12% in Dark, see-through, so a line shows on
 /// every surface, as faint as Finder's in Light, and is lighter than the
 /// surface in Dark (Juanjose, 2026-12-16, A;
-/// `docs/design/look-shadcn-compare-2-plan.md`). It was grey at 29% and
+/// `docs/design/done/look-shadcn-compare-2-plan.md`). It was grey at 29% and
 /// 60% (UIKit's separator, 2026-12-08, Q964), which fields and plain
 /// buttons keep as their edge ([`CONTROL_EDGE`]); before that Kit's
 /// opaque #E5E5E5 / #262626, a groove in Dark.

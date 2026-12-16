@@ -1,0 +1,66 @@
+{
+  "title": "Built: lines as the Mac draws them, one track, the old edge retired",
+  "area": "Sandhill · Look",
+  "summary": "A, B and C of the second look comparison, built in that order (2026-12-16). Each picture is a debug build of Sandhill in a test home, before above after, cropped to the part that changed, at Interface size 14. Pictures taken inside the app draw no shadows.",
+  "chips": ["A, B, C built", "Light and Dark", "1,420 app tests pass"],
+  "sections": [
+    {
+      "heading": "A. Menus: the Mac's own separator (Light)",
+      "text": "The ☰ menu's separators and edge are the Mac's separator now, black at 10%: lighter, as Finder's. Before above, after below.",
+      "picture": "menu-light.png",
+      "caption": "Light: before (top), after (bottom)."
+    },
+    {
+      "heading": "A. Menus in Dark",
+      "text": "In Dark the line is white at 12%, almost what it was (grey at 60%), still lighter than the menu.",
+      "picture": "menu-dark.png",
+      "caption": "Dark: before (top), after (bottom)."
+    },
+    {
+      "heading": "A and B. General: groups and the slider (Light)",
+      "text": "The groups' lines are lighter. The See-through slider's rail is now the thin bars' track (the text at 12%); in Light it hardly changes.",
+      "picture": "general-light.png",
+      "caption": "Light: before (top), after (bottom)."
+    },
+    {
+      "heading": "A and B. General in Dark",
+      "text": "The groups' lines stay as they were. The slider's rail is the shared track: #333333 where it was #2A2A2A on Welcome's dark page.",
+      "picture": "general-dark.png",
+      "caption": "Dark: before (top), after (bottom)."
+    },
+    {
+      "heading": "A. Plain buttons keep their edge",
+      "text": "Fields' and plain buttons' edges keep the line of 2026-12-08 as a colour of their own, so they still read as controls. These two pictures are the same before and after, pixel for pixel.",
+      "picture": "buttons-light.png",
+      "caption": "Light: before (top), after (bottom), identical."
+    },
+    {
+      "heading": "A. Plain buttons in Dark",
+      "picture": "buttons-dark.png",
+      "caption": "Dark: before (top), after (bottom), identical."
+    },
+    {
+      "heading": "C. The Guide: the step list's edge and the footer's line (Light)",
+      "text": "These edges were Kit's old colour, which didn't show in Light (#F7F7F7 on the step list). They take the line at half a point: the step list's edge is #E4E4E4 now.",
+      "picture": "guide-light.png",
+      "caption": "Light: before (top), after (bottom)."
+    },
+    {
+      "heading": "C. The Guide in Dark",
+      "text": "In Dark the old edge was a groove; the line is lighter than the surface.",
+      "picture": "guide-dark.png",
+      "caption": "Dark: before (top), after (bottom)."
+    },
+    {
+      "heading": "C. Explore a Table: the column's edge (Light)",
+      "text": "Explore's left column's edge was 1 point in Kit's old colour; it is the line at half a point now.",
+      "picture": "explore-light.png",
+      "caption": "Light: before (top), after (bottom)."
+    },
+    {
+      "heading": "C. Explore a Table in Dark",
+      "picture": "explore-dark.png",
+      "caption": "Dark: before (top), after (bottom)."
+    }
+  ]
+}

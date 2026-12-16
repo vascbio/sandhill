@@ -56,7 +56,7 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   macOS 27: black at 10% in Light, white at 12% in Dark), so they show on
   every surface, as faint as Finder's in Light, and are lighter than the
   surface in Dark (Juanjose, 2026-12-16, A;
-  `docs/design/look-shadcn-compare-2-plan.md`; they were grey at 29% and
+  `docs/design/done/look-shadcn-compare-2-plan.md`; they were grey at 29% and
   60%, UIKit's separator, from 2026-12-08, Q964, and Kit's opaque
   #E5E5E5 / #262626 before, a groove in Dark; `look::LINE`,
   `look::HAIRLINE`). Fields' and plain buttons' edges keep the line of
@@ -176,7 +176,7 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   `docs/design/look-refresh-plan.md`, the shared rules; `look::menu()`,
   `look::float_surface()`). It stays solid: the Apple theme's
   glass menus and popovers were turned down (Juanjose, 2026-12-16, D;
-  `docs/design/look-shadcn-compare-2-plan.md`), their muted text failing
+  `docs/design/done/look-shadcn-compare-2-plan.md`), their muted text failing
   4.5:1 over the blur. The AI conversation's cards (an approval, a
   question, a step's details, Claude's folder trust) take it too: they
   drew on the window's darkest colour, a hole in Dark, until 2026-12-13
@@ -305,7 +305,7 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   track was #E5E5E5 / #262626 at 80%, 1.07:1 on the dark page). The
   immunofluorescence Guide's own toggle became this switch. The See-through
   slider's rail is the same track (Juanjose, 2026-12-16, B;
-  `docs/design/look-shadcn-compare-2-plan.md`; it was #E5E5E5 / #262626
+  `docs/design/done/look-shadcn-compare-2-plan.md`; it was #E5E5E5 / #262626
   at 80%), so the slider, the off switch and the thin bars draw one
   track. One icon, one meaning
   (2026-11-26, step 27 of the plan): stop is a filled square; the Data

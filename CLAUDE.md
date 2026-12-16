@@ -118,13 +118,14 @@ like PR and CI.
   an off switch that shows); approved by Juanjose on 2026-12-08
   (Q960–Q966) and built the same day in that order. Drawings in
   `docs/design/ui/look-shadcn-compare/`.
-- `docs/design/look-shadcn-compare-2-plan.md`: Sandhill's look beside
+- `docs/design/done/look-shadcn-compare-2-plan.md`: Sandhill's look beside
   shadcn-nsh's Apple theme again, at v0.20.0 (`ef7fe7f5`): what changed
   since `537c398b`, what nsh 0.10.0 can draw (Mac materials, macOS 26
   glass), and four candidates (A, lines as the Mac's own separator; B,
   one track for the slider; C, the old Kit edge colour retired; D, glass
-  menus, not recommended); written on 2026-12-16, waiting for Juanjose's
-  answers. Pictures and the questions page in
+  menus, not recommended); written on 2026-12-16, answered the same day
+  (A, B and C adopted, D not) and built the same day in that order.
+  Pictures, the questions page and the proof page (`built/`) in
   `docs/design/ui/look-shadcn-compare-2/`.
 - `docs/design/chip-cut-plan.md`: ChIP-seq, CUT&RUN and CUT&Tag as one
   Guide with the method chosen up front, on nf-core/chipseq and
