@@ -2409,7 +2409,10 @@ for sample in range(7):
         assert!(result["p_value"].is_number() && result["p_holm"].is_null());
         let sentence = result["sentence"].as_str().unwrap();
         assert!(
-            sentence.contains("Paired t-test for Treated minus Control"),
+            sentence.contains("Treated is ")
+                && sentence.contains("percentage points above Control")
+                && sentence.contains("95% interval")
+                && sentence.contains("p = "),
             "{sentence}"
         );
     } else {
@@ -2434,10 +2437,7 @@ for sample in range(7):
     assert!(text.contains("PCNA and M2 rose and fell together"));
     assert!(text.contains("removed 1, merged 1, split 1, and drew 1"));
     if rscript.is_some() {
-        assert!(
-            text.contains("Paired t-test for Treated minus Control")
-                && text.contains("percentage points")
-        );
+        assert!(text.contains("percentage points above Control"));
         let positive_plot = after.steps[6]
             .figures
             .iter()
@@ -2447,6 +2447,7 @@ for sample in range(7):
         let methods =
             fs::read_to_string(alias.join(after.steps[9].facts["methods_file"].as_str().unwrap()))
                 .unwrap();
+        assert!(methods.contains("Paired samples were compared with a paired t-test."));
         assert!(methods.contains("P-values were left unadjusted across measures"));
         assert!(methods.contains("below 3 usable fields or 17 cells"));
     }
