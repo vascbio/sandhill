@@ -415,7 +415,7 @@ its date.
   links Ghostty's prebuilt library instead, checked against the fingerprint
   pinned in that crate. Both need access to release.files.ghostty.org. Where that host is blocked, `DOCS_RS=1 cargo
   clippy` still checks the code (it skips the library, so nothing links).
-  Current stack: nsh 0.9.0 (`nsh-core`, `nsh-base`,
+  Current stack: nsh 0.10.0 (`nsh-core`, `nsh-base`,
   `nsh-platform-macos`, `nsh-gpu`, exact versions, no `js`; `shader` is on
   for the cell map: Juanjose, 2026-12-04,
   `docs/design/cell-map-plan.md`);

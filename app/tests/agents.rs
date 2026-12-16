@@ -300,9 +300,13 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
 
     // The sent message, reply, and tool details follow the conversation's
     // text size even when General uses a much larger size for code editors.
-    app.type_text(
+    // Use one paste for the Markdown. Typing a bare newline through the
+    // RichEditor's single-line keyboard sink presses Send.
+    app.paste(
         "id:agent-composer",
-        "Show me `mean(x)` with an example.\n\n```r\nsent_example <- 1\n```",
+        &nsh_core::PasteEvent::new(
+            "Show me `mean(x)` with an example.\n\n```r\nsent_example <- 1\n```",
+        ),
     )
     .unwrap();
     send(&mut app, wait);
@@ -348,6 +352,8 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     // changes in the editor's comparison view.
     app.wait_for_within("id:agent-made >> text:1 file changed", wait)
         .unwrap();
+    assert_eq!(app.screen().count("id:agent-reply").unwrap(), 2);
+    assert_eq!(app.screen().count("id:agent-made-review").unwrap(), 1);
     app.press("id:agent-made-review").unwrap();
     app.wait_for_within("id:diff-body >> text:/new_value <- 2/", wait)
         .unwrap();
