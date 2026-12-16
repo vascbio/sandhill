@@ -2836,7 +2836,8 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         };
         // The numbers, the figures and the tables, 16 points apart (Q1335).
         let mut visuals = view().gap(px(look::GAP_16)).min_w(px(0.0));
-        if let Some(mut counts) = counts {
+        // With several comparisons the numbers are on the row (P2).
+        if let Some(mut counts) = counts.filter(|_| !several) {
             // Nothing changed (Q1231, as drawn): the third card is how many
             // were tested.
             let tested = super::bulk_tested(step, &table_name).filter(|_| none);

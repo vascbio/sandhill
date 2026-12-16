@@ -364,9 +364,10 @@ like PR and CI.
   plot's sides unnamed; the right column was the picture's edge), and three
   options (A: the same page, each thing said once; B: three rows with menus;
   C: the choices at the left and their help at the right, as Find changed
-  genes); written on 2026-12-16, waiting for his answers (P1–P5). Drawings,
-  the pictures of today's page and the questions page in
-  `docs/design/ui/pathways/`.
+  genes); written on 2026-12-16, answered the same day (P1 C with Method a
+  menu too, P2–P5 A) and built the same day, with PubOmixR 0.3.9's figures.
+  Drawings, the pictures of today's page, the questions page and the proof
+  page in `docs/design/ui/pathways/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

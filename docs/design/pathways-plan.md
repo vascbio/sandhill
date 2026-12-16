@@ -1,7 +1,7 @@
 # The Guide's Pathways step, redesigned
 
-Status: **answered and being built** (Juanjose, 2026-12-16: option C with
-Method as a menu too, and P2–P5 A; "Answers" below).
+Status: **answered and built** (Juanjose, 2026-12-16: option C with
+Method as a menu too, and P2–P5 A; "Answers" and "As built" below).
 Written on 2026-12-16 after his "Pathways页面也太乱，按钮太多，需要重新设计"
 (the Pathways page is too busy, too many buttons; it needs a redesign),
 with a picture of step 8 of a Bulk RNA-seq Guide (three comparisons, GSEA and
@@ -340,7 +340,57 @@ recorded.
 - **P5:** A. The Bulk Guides' Pathways and Explore a Table's Find Enriched
   Pathways.
 
-## 11. Decisions this would add
+## 11. As built (2026-12-16)
+
+Option C with Method a menu too, P2–P5 A, in the Bulk RNA-seq, ATAC-seq
+and ChIP-seq / CUT&RUN / CUT&Tag Guides and Explore a Table.
+
+- **The form** (`app/src/quick/view/pathways.rs`) gives its choices and
+  their help apart (`PathwaysView`, as Find changed genes' `DeView`):
+  Method and Gene sets menus (`pathways-method`, `pathways-sets`; ATAC's
+  Regions or Peaks a third), the cutoffs line with its Change… opening the
+  numbers and Merge similar GO terms in place (`Item::PathwayCutoffs`), and
+  the help: the method, the gene sets (KEGG's licence, offline or
+  downloaded once), merging when it applies. The Guide puts the help in
+  the 30% column before a run and above What to look at with Change…;
+  Explore a Table under the choices.
+- **The words** (`app/src/quick/pathways.rs`): `cutoffs_words`,
+  `found_with` and `running_words` say only the cutoffs the method takes;
+  `sets_name` names a GMT file by its file; KEGG's name lost "(free for
+  academic use)", now its note. The comparisons once before a run
+  (`pathways_comparisons`): "For N052611, N080611 and N061011, each
+  against N61311."
+- **The step** (`app/src/quick/guided/view.rs`): the choices before a
+  run, no footer Change… before one; Run closes them (and the cutoffs) to
+  the running line; "Found with …" over the results; several comparisons
+  as rows with their numbers (`comparison_row`, opened or folded in the
+  Guide's `opened` set, the first open), on Find changed genes too, where
+  the method is said once over the rows and the numbers only on the row;
+  "In all" for Term hits; "Your changes apply when it runs again." when a
+  finished step's choices differ from its run's
+  (`choices_changed_since_run`: Pathways' method, sets, file and the
+  cutoffs it takes; Find changed genes' method, design, batch handling,
+  shrinking and comparisons, its cutoffs applying at once, Q1368).
+- **The figures**: PubOmixR 0.3.9 (f62ff2d, local, pinned in
+  `crates/daemon/src/quick/setup.rs`); `quick.R` passes each side's name
+  to the bar plot, saves the gene sets' name in words with the result
+  (`sets_words`, an older result's source code read in words) for its
+  axis, keeps names on one line up to 60 characters and draws the bar
+  plot taller when its rows and two-line names need it (`bar_height`).
+- **Check aid**: `guide comparison N` opens or folds the open step's Nth
+  comparison; `quick open pathway-cutoffs` opens the cutoffs.
+
+Checks: PubOmixR's own tests (15,543, with the one side and the key);
+the daemon's pathway figure test with 0.3.9's checks, the pin's test and
+the guided run to the report; the app's unit tests (the words, the
+comparisons line) and a screen test, `app/tests/pathways_page.rs` (the
+page before a run after a real DESeq2 run: the menus, the help, what the
+method doesn't take, the cutoffs' Change…), with the screen tests the
+change touches. The run itself, the "Found with" line and the folded
+comparisons were checked on GSE52778 in a test app: before and after,
+light and dark, in `docs/design/ui/pathways/built.html`.
+
+## 12. Decisions this would add
 
 A bullet in `docs/decisions/window.md`, beside Find Enriched Pathways'
 choices (2026-11-21, whose list of choices stays as it is): the choices

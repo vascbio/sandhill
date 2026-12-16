@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Pathways 页面：改好以后的样子</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 420px; }
+  .one { --gx-grid-min: 300px; }
+  .pair figure, .one figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  .figs img { background: #fff; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  li code, td code, p code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Bulk RNA-seq 向导 · Pathways · 2026-12-16</span>
+    <h1>Pathways 页面：改好以后的样子</h1>
+    <p class="gx-lede">按你选的改法 C 做好了，Method 也按你说的改成了下拉菜单；P2 到 P5 都按 A。左边选，右边 30% 那一栏说明当前选的；几个比较一行一个，第一个打开；图的毛病在 PubOmixR 0.3.9 里改了。下面每一对图，左边是改之前，右边是改之后；浅色、深色随右上角的开关切换。图只截了变的那一块。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">改法 C + Method 菜单</span>
+      <span class="gx-chip">人的数据（GSE52778）</span>
+      <span class="gx-chip">PubOmixR 0.3.9</span>
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>改了什么</h2>
+  <ul>
+    <li><b>没跑之前选项直接显示</b>：Method 和 Gene sets 各是一个下拉菜单；阈值是一行字，后面一个 Change…，点开在原地改三个数和 Merge similar GO terms。右边 30% 那一栏写当前选的方法、基因集（KEGG 的许可写在这里，不再写在名字里），用得上时写 GO 合并是什么。</li>
+    <li><b>用不上的选项不显示</b>（P3）：g:Profiler 时没有基因集大小，只有 clusterProfiler 配 GO 才有 Merge similar GO terms；右边的说明写清它用哪些。</li>
+    <li><b>一点 Run 选项就收起来</b>，只留一行说正在跑什么。</li>
+    <li><b>跑完后结果上面一行写清是用什么跑的</b>：“Found with Over-representation (clusterProfiler) · GO biological process · terms with …”。跑完再改选项，这一行不变，底栏写 “Your changes apply when it runs again.”；Find changed genes 也一样。</li>
+    <li><b>几个比较一行一个</b>（P2）：每行写名字和高、低、总数，第一个打开，点哪个开哪个；Pathways 和 Find changed genes 都这样。“Term hits” 改叫 “In all”。</li>
+    <li><b>图</b>（P4，PubOmixR 0.3.9）：一边没有通路时点图只画有通路的那边，满宽，数字分开；条形图上面一个图例写出两边是谁，只有一边时没有空的半边；纵轴写 “GO biological process” 这样的全名；名字要两行时图画高一点，不再压在一起。</li>
+    <li><b>哪里用</b>（P5）：Bulk RNA-seq、ATAC-seq、ChIP-seq / CUT&amp;RUN / CUT&amp;Tag 向导，还有 Explore a Table 的 Find Enriched Pathways（它没有右栏，说明放在选项下面）。单细胞的 Pathways 是另外的页面，没动。</li>
+    <li>规则写进了 <code>docs/decisions/window.md</code>；PubOmixR 钉到 0.3.9（本地 f62ff2d，没推到 GitHub）。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和后台程序，R 4.6.2；R 包是给测试做的那个库（只读），前面加了一个临时库，只装了 PubOmixR 0.3.9。没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录。</li>
+    <li>数据是人的：GEO 的 GSE52778，8 个样本；Find changed genes 选“每个 cell_line 和 N61311 比”，三个比较，Pathways 用默认的 clusterProfiler 配 GO 生物过程。“改之前”是同一份数据在改动前拍的。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 还没跑：选项</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/before-choices-dark.jpg" alt="改之前：选项"><img class="lt" src="built/before-choices-light.jpg" alt="改之前：选项"><figcaption>改之前：要点 Change… 才出来；三个方法、八个基因集一排按钮；右边空着。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/after-before-dark.jpg" alt="改之后：选项"><img class="lt" src="built/after-before-light.jpg" alt="改之后：选项"><figcaption>改之后：两个菜单、一行阈值；比较说一遍；右边是说明。</figcaption></figure>
+    </div>
+    <div class="gx-grid one">
+      <figure class="gx-figure"><img class="dk" src="built/after-cutoffs-dark.jpg" alt="阈值打开"><img class="lt" src="built/after-cutoffs-light.jpg" alt="阈值打开"><figcaption>阈值那行的 Change…：在原地打开，再点 Hide Cutoffs 收起。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. 正在跑</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/before-running-dark.jpg" alt="改之前：正在跑"><img class="lt" src="built/before-running-light.jpg" alt="改之前：正在跑"><figcaption>改之前：选项一直开着，还能点。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/after-running-dark.jpg" alt="改之后：正在跑"><img class="lt" src="built/after-running-light.jpg" alt="改之后：正在跑"><figcaption>改之后：选项收起，只留一行说正在跑什么。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. 跑完：三个比较</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/before-done-dark.jpg" alt="改之前：跑完"><img class="lt" src="built/before-done-light.jpg" alt="改之前：跑完"><figcaption>改之前：三个比较全部打开，一个接一个；没说用什么跑的。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/after-done-dark.jpg" alt="改之后：跑完"><img class="lt" src="built/after-done-light.jpg" alt="改之后：跑完"><figcaption>改之后：上面一行 “Found with …”；三行，第一个打开。条形图有图例、写 “GO biological process”，两行的名字不再压在一起。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>4. 只有一边有通路的比较</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/before-third-dark.jpg" alt="改之前：一边的图"><img class="lt" src="built/before-third-light.jpg" alt="改之前：一边的图"><figcaption>改之前：点图的数字挤成一串，左半边空着；条形图 “2 1 0 1 2”，一半是空的。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/after-third-dark.jpg" alt="改之后：一边的图"><img class="lt" src="built/after-third-light.jpg" alt="改之后：一边的图"><figcaption>改之后（点开第三个）：点图只画有通路的那边，数字分开；条形图从 0 开始，名字在左边，图例写 “Higher in N061011”。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>5. 你截图里那种情况：跑完后改了选项</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/before-change-dark.jpg" alt="改之前：改了选项"><img class="lt" src="built/before-change-light.jpg" alt="改之前：改了选项"><figcaption>改之前：选了 GSEA 和 KEGG，下面还是 GO 那次的图，哪里都没说，底栏还是 “Ready to continue”。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/after-change-dark.jpg" alt="改之后：改了选项"><img class="lt" src="built/after-change-light.jpg" alt="改之后：改了选项"><figcaption>改之后：右边是 GSEA 和 KEGG 的说明；结果上面那行还写着是 GO 跑出来的。</figcaption></figure>
+    </div>
+    <div class="gx-grid one">
+      <figure class="gx-figure"><img class="dk" src="built/after-change-foot-dark.jpg" alt="改之后：底栏"><img class="lt" src="built/after-change-foot-light.jpg" alt="改之后：底栏"><figcaption>改之后的底栏：“Your changes apply when it runs again.”</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>6. Find changed genes 也一行一个比较</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/after-fcg-rows-dark.jpg" alt="三行都收起"><img class="lt" src="built/after-fcg-rows-light.jpg" alt="三行都收起"><figcaption>三行都收起时：每行名字和高、低、总数。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/after-fcg-open-dark.jpg" alt="第一个打开"><img class="lt" src="built/after-fcg-open-light.jpg" alt="第一个打开"><figcaption>默认第一个打开：火山图和 MA 图在行下面，数字只写在行上。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>7. 两边都有通路的条形图</h3>
+    <div class="gx-grid pair figs">
+      <figure class="gx-figure"><img src="built/fig-before-bar-two.jpg" alt="改之前：条形图"><figcaption>改之前（PubOmixR 0.3.7）：没说哪边是哪边，“GO:BP”，名字压在一起。</figcaption></figure>
+      <figure class="gx-figure"><img src="built/fig-after-bar-two.jpg" alt="改之后：条形图"><figcaption>改之后（0.3.9）：图例写出两边，“GO biological process”，图画高了一点，名字分开。</figcaption></figure>
+    </div>
+  </section>
+
+  <h2>测过什么</h2>
+  <ul>
+    <li>PubOmixR 自己的测试 15,543 项全过，新加了“一边没有通路”和“条形图图例”的测试。</li>
+    <li>Sandhill 后台：图的选项测试（加了 0.3.9 的检查：一边的点图、条形图图例、基因集全名、图的高度）、钉版本的测试、整个 Bulk RNA-seq 向导跑到报告的测试，都过。</li>
+    <li>App：<code>quick::</code> 602 个单元测试全过（新加了几句话的测试、比较那一行的测试）；新的界面测试 <code>pathways_page.rs</code>（菜单、右栏说明、用不上的选项不显示、阈值的 Change…，前面真的跑一次 DESeq2）和改动碰到的 7 个界面测试都过。fmt 和 clippy（-D warnings）都干净。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
