@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<meta name="generator" content="ghostex visual build">
+<title>Sandhill 的外观，再对照 shadcn-nsh 的 Apple 主题（v0.20.0）</title>
+<style>
+  /* Built by `ghostex visual build`: an option's numbers sit at the bottom of its card. */
+  .gx-options > section { display: flex; flex-direction: column; gap: 10px; }
+  .gx-options > section > .gx-stats { margin-top: auto; }
+  .gx-options > section > ul:not(.gx-pc) { margin: 0; padding-left: 18px; font-size: 13.5px; }
+</style>
+</head>
+<body>
+<gx-questions submit="发送答复">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 外观</span>
+    <h1>Sandhill 的外观，再对照 shadcn-nsh 的 Apple 主题（v0.20.0）</h1>
+    <p class="gx-lede">Apple 主题从 537c398 到 v0.20.0 的变化，大多只是改名；最大的变化是菜单和对话框用玻璃，但用 Sandhill 的颜色达不到主题自己的对比度规则。值得借的是它指出的三处：Sandhill 还在用 Kit 旧颜色、或者没有 Mac 依据的数值。图片都是测试程序里画的 Sandhill 自己的控件，上浅下深，Interface 大小 14。</p>
+    <div class="gx-chips"><span class="gx-chip">推荐 A、B、C</span><span class="gx-chip">D 不推荐</span><span class="gx-chip">只是设计，还没动代码</span></div>
+  </header>
+
+  <h2>A. 线条用 Mac 自己的分隔线颜色</h2>
+  <p>现在所有线条是灰色 29%（浅色）和 60%（深色），取的是 iPhone 的 UIKit 分隔线（Q964）。浅色下白底上是 #C6C6C6，比 Mac 自己的分隔线（Finder 列表、系统设置的分组）深：macOS 27 的 separatorColor 是黑色 10%，白底上 #E6E6E6。主题自己也已经把它调到 20%，但没有给出依据。</p>
+  <p>改成：分隔线、分组的边、浮层的边用 Mac 的 separatorColor，浅色黑 10%、深色白 12%，仍是半点粗。浅色变浅、页面更安静；深色几乎不变（编辑器上 #3E3E3E → #393939），深色里线条仍比底色亮。输入框和普通按钮的边保持现在的颜色，让输入框仍然看得出是可以输入的地方。</p>
+  <p>改动的是 look.md 里线条的数值（Q964），规则不变。</p>
+  <gx-wide><div class="gx-options">
+      <section data-question="lines" data-choice="keep">
+        <h3>A. 保持现在</h3>
+        <p>灰色 29% / 60%，浅色下比 Finder 的线深。</p>
+        <figure class="gx-figure"><img src="lines-before.png" alt="保持现在"></figure>
+      </section>
+      <section data-question="lines" data-choice="adopt">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>B. 采用 Mac 的分隔线</h3>
+        <p>浅色黑 10%、深色白 12%；输入框和按钮的边不变。</p>
+        <figure class="gx-figure"><img src="lines-after.png" alt="采用 Mac 的分隔线"></figure>
+      </section>
+  </div></gx-wide>
+  <gx-question name="lines" title="A：线条改用 Mac 自己的分隔线颜色？" tag="auto">
+    <gx-choice value="keep">A. 保持现在<small>灰色 29% / 60%，浅色下比 Finder 的线深。</small></gx-choice>
+    <gx-choice value="adopt" recommended>B. 采用 Mac 的分隔线<small>浅色黑 10%、深色白 12%；输入框和按钮的边不变。</small></gx-choice>
+  </gx-question>
+
+  <h2>B. 滑块的轨道和进度条、关着的开关用同一种</h2>
+  <p>General 里 See-through 滑块的轨道还是 Kit 的旧颜色（#E5E5E5，深色 #262626 的 80%）。深色下在编辑器上是 #242424，对比 1.07:1，几乎看不见，是 Q965 为关着的开关修过的同一个问题。进度条和关着的开关已经用文字颜色的 12%。</p>
+  <p>改成：滑块的轨道也用文字颜色的 12%。浅色几乎不变；深色下轨道看得见（1.42:1）。这也是主题 v0.20.0 的新规则：滑块和进度条是一根轨。不违反任何已定的决定。</p>
+  <p>注：图片是在程序内部画的，不画阴影，所以浅色下白色的滑块圆钮看不出来；在 App 里它有阴影。</p>
+  <gx-wide><div class="gx-options">
+      <section data-question="track" data-choice="keep">
+        <h3>A. 保持现在</h3>
+        <p>深色下滑块的轨道几乎看不见。</p>
+        <figure class="gx-figure"><img src="track-before.png" alt="保持现在"></figure>
+      </section>
+      <section data-question="track" data-choice="adopt">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>B. 同一种轨道</h3>
+        <p>文字颜色的 12%，和进度条、关着的开关一样。</p>
+        <figure class="gx-figure"><img src="track-after.png" alt="同一种轨道"></figure>
+      </section>
+  </div></gx-wide>
+  <gx-question name="track" title="B：滑块的轨道和进度条用同一种？" tag="auto">
+    <gx-choice value="keep">A. 保持现在<small>深色下滑块的轨道几乎看不见。</small></gx-choice>
+    <gx-choice value="adopt" recommended>B. 同一种轨道<small>文字颜色的 12%，和进度条、关着的开关一样。</small></gx-choice>
+  </gx-question>
+
+  <h2>C. 旧的边线颜色退役</h2>
+  <p>还有 40 条边在用 Kit 的旧颜色 glass_edge（#E5E5E5 的 10%，#262626 的 55%）：Packages 面板、Jobs、Git 和它的菜单里的行和栏，向导的底栏和步骤列表，R and Python 安装确认的底部，文档的缺包提示栏，历史和预览。浅色下在白底上是 #FCFCFC（1.02:1），完全看不见；深色下 #222222，在侧栏上反而比底色暗，像一道凹槽，就是 Q964 修过的问题。</p>
+  <p>改成：它们用线条颜色（采用 A 就是 A 的颜色，图里就是这样画的；不采用 A 就是现在的线条）。glass_edge 去掉。不违反任何已定的决定；原来看不见的边会变得看得见，做的时候每处在浅色和深色下各检查一次。</p>
+  <gx-wide><div class="gx-options">
+      <section data-question="edge" data-choice="keep">
+        <h3>A. 保持现在</h3>
+        <p>浅色下看不见，深色下隐约看得见。</p>
+        <figure class="gx-figure"><img src="edge-before.png" alt="保持现在"></figure>
+      </section>
+      <section data-question="edge" data-choice="adopt">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>B. 用线条颜色</h3>
+        <p>浅色和深色都像 Finder 的分隔线一样淡淡看得见。</p>
+        <figure class="gx-figure"><img src="edge-after.png" alt="用线条颜色"></figure>
+      </section>
+  </div></gx-wide>
+  <gx-question name="edge" title="C：旧的边线颜色退役，这 40 条边用线条颜色？" tag="auto">
+    <gx-choice value="keep">A. 保持现在<small>浅色下看不见，深色下隐约看得见。</small></gx-choice>
+    <gx-choice value="adopt" recommended>B. 用线条颜色<small>浅色和深色都像 Finder 的分隔线一样淡淡看得见。</small></gx-choice>
+  </gx-question>
+
+  <h2>D. 玻璃菜单和弹出框（不推荐）</h2>
+  <p>这是主题这次最大的变化：菜单、弹出框和提示框用毛玻璃，底色 75% 盖在模糊上，对话框 85%。nsh 0.10.0 现在画得出来（macos_backdrop 用 AppKit 自己的菜单材质，在窗口内模糊）。卡片和对话框会保持不透明。</p>
+  <p>不推荐的原因：主题自己的玻璃规则是文字在底色盖在纯黑和纯白上时都要达到 4.5:1，不算模糊的帮助。用 Sandhill 的灰色次要文字算：浅色 2.6:1，深色 2.5:1，look.md 要求 4.5。正文文字能过（10.8:1、5.9:1），快捷键和分组名更淡，更达不到。底色高到能过时，看起来就跟不透明一样。它还会推翻 Juanjose 选定的统一浮层（look refresh 第 8 题、Q960），并在每个菜单、补全列表和提示框下面放一个原生视图，开销要先实测。</p>
+  <p>支持它的理由：macOS 26 以后 Mac 自己的菜单就是玻璃的。</p>
+  <p>没有图片：屏幕锁着，模糊由窗口服务器画，程序内部的截图画不出来；用一块平的颜色冒充玻璃是不公平的图。</p>
+  <gx-question name="glass" title="D：菜单和弹出框改用玻璃？" tag="auto">
+    <gx-choice value="no" recommended>A. 不采用<small>保持统一的不透明浮层。</small></gx-choice>
+    <gx-choice value="trial">B. 先做一个实测试验<small>在没锁屏的 Mac 上试菜单的玻璃，量对比度和开销，再决定。</small></gx-choice>
+  </gx-question>
+
+  <h2>其余没有借鉴的</h2>
+  <ul><li>侧栏改用 macOS 26 的玻璃：不借。See-through 滑块（2026-12-01）是在 AppKit 的侧栏材质上做的，规则是 Finder 的侧栏。</li><li>标签轨道加内阴影：不借。look.md 定的是淡淡的、没有边的底色。</li><li>开着的切换按钮用蓝色：不借。look.md：强调色只给唯一的主按钮、焦点和链接，图标从不用强调色。</li><li>列表选中行用强调色：不借。已定：选中行是凸起的中性色（look refresh 第 7 题）。</li><li>输入框在指针下边变深：不借。AppKit 的输入框不会这样，这是 nsh 网页画廊的做法。</li><li>按下时拉伸、跟着指针移动（Liquid Glass 的果冻效果）：不借。look.md：按下时什么都不缩放；动效小、快、不回弹。</li><li>开关和滑块的胶囊形圆钮：不借，和 2026-12-08 一样（Q965 保留了大小和圆钮）。</li><li>圆角、尺寸、密度、文字、遮罩、动效、颜色、焦点环、指针、按钮：主题没变，2026-12-08 的结论不变。</li></ul>
+
+  <h2>整体</h2>
+  <p>采用的几项按 A、B、C 的顺序做，每项单独一步、单独提交，在浅色和深色下用检查工具拍图核对，并同时改写 look.md 里对应的句子。</p>
+  <gx-question name="set" title="批准按这个顺序做采用的几项？" tag="auto">
+    <gx-choice value="approve" recommended>A. 批准<small>按 A、B、C 的顺序，每项单独一步。</small></gx-choice>
+    <gx-choice value="wait">B. 先等等<small>先不做。</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
