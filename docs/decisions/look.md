@@ -165,7 +165,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   colours: Juanjose, 2026-12-08, Q960), a hairline edge, 12-point
   corners (6 for one-line tooltips) and one soft shadow (Juanjose, 2026-11-26;
   `docs/design/look-refresh-plan.md`, the shared rules; `look::menu()`,
-  `look::float_surface()`). The AI conversation's cards (an approval, a
+  `look::float_surface()`). It stays solid: the Apple theme's
+  glass menus and popovers were turned down (Juanjose, 2026-12-16, D;
+  `docs/design/look-shadcn-compare-2-plan.md`), their muted text failing
+  4.5:1 over the blur. The AI conversation's cards (an approval, a
   question, a step's details, Claude's folder trust) take it too: they
   drew on the window's darkest colour, a hole in Dark, until 2026-12-13
   (Juanjose, Q1298). The AI message box has its own 16-point rounded

@@ -1,9 +1,26 @@
 # Sandhill's look beside shadcn-nsh's Apple theme, again (v0.20.0)
 
-Juanjose, 2026-12-16. Status: **design only, waiting for Juanjose's
-answers.** Nothing is built until he picks. The pictures are in
+Juanjose, 2026-12-16. Status: **answered and approved** (2026-12-16): A, B
+and C adopted, D not; built the same day in the order A, B, C, one commit
+each. The pictures are in
 `docs/design/ui/look-shadcn-compare-2/`; the questions page is
 `docs/design/ui/look-shadcn-compare-2/questions-page.html`.
+
+## Juanjose's answers (2026-12-16)
+
+Every recommended answer, on the questions page:
+- **A: adopt.** Separators, groups' edges and the floating edge take
+  macOS's own `separatorColor`, black at 10% in Light and white at 12% in
+  Dark; fields' and plain buttons' edges keep the line of 2026-12-08 as
+  a control edge of their own.
+- **B: adopt.** The slider's rail is the thin bars' track, the text at
+  12%.
+- **C: adopt.** The 40 edges in Kit's old `glass_edge` take the line, at
+  half a point; `glass_edge` goes.
+- **D: no.** Menus, popovers and tooltips keep the one solid floating
+  surface.
+- **The set: approve.** Built in the order A, B, C, each its own step and
+  commit, with its `look.md` lines rewritten as it is built.
 
 ## What Juanjose asked
 
