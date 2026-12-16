@@ -113,8 +113,11 @@ This decides what Sandhill could take of the theme's glass:
 - `glass_effect(GlassEffect::Regular | Clear)`: macOS 26's
   `NSGlassEffectView`, with `glass_tint_color`. This Mac runs macOS 27.
 
-Sandhill's menus and popups are views in the same window (`overlay()`),
-not panels of their own, so a `Menu` material blending within the window
+Sandhill's menus and popups are views in the same window: nsh shows an
+`overlay()` on top of its window's root view, and puts it in a panel of
+its own only when it asks to reach past the window's edge
+(`beyond_root`, `nsh-platform-macos`, `popup.rs`), which none of
+Sandhill's does. So a `Menu` material blending within the window
 would blur the window's own content under them. The first comparison
 said frosting them "would need a blur inside the window that its menus
 don't have today": nsh 0.10.0 has it now.
@@ -165,8 +168,8 @@ means the first comparison's answer stands and neither side changed.
 
 **Today.** Every line is grey (rgb 60) at 29% in Light and (rgb 84) at
 60% in Dark (Q964, the Apple theme's UIKit separator of 2026-12-08). In
-Light that is #C6C6C6 on white (1.7:1), darker than the Mac's own
-separators (Finder's list, System Settings' groups): #E6E6E6 (1.25:1).
+Light that is #C6C6C6 on white (1.7:1), darker than AppKit's own
+`separatorColor`, black at 10%: #E6E6E6 on white (1.25:1).
 The theme itself has since lowered it to 20%, with no source.
 
 **Change.** Separators, groups' edges and the floating edge take
@@ -187,10 +190,13 @@ Lines stay lighter than the surface in Dark, the rule Q964 was for.
 Light's pages get calmer: Juanjose found the Guide's pages busy
 (2026-12-13, 2026-12-15).
 
-**Goes against.** `look.md`, Glass, colours and tabs: lines are "neutral
+**Goes against.** `look.md`, Glass, colours and tabs: lines ("groups'
+edges, separators, field and button edges, the floating edge") are "neutral
 grey at 29% in Light and 60% in Dark (rgb 60 and 84), the Apple theme's
-separator". The rule stays (half a point, see-through, lighter than the
-surface in Dark); the numbers and their source change.
+separator". Two things change: the numbers and their source, and the one
+colour for all of them, since fields' and plain buttons' edges keep
+today's as a colour of their own. Half a point, see-through and lighter
+than the surface in Dark stay.
 
 **Work.** `look::LINE` and `LINE_A` become the Mac's; a second value,
 `look::CONTROL_EDGE`, keeps today's for fields and plain buttons
@@ -227,15 +233,19 @@ show. In Dark, #222222 on the editor (1.05:1), and darker than the side
 column, a groove: the same faults Q964 fixed for every other line.
 
 **Change.** They take the line, A's colour if A is adopted (#E6E6E6 and
-#393939), today's otherwise. `glass_edge` goes.
+#393939), today's otherwise, and half a point, as every line: 20 of
+the 40 are 1 point today (`border_1()` or `px(1.0)`: the Guide's footer
+and step list, Explore's column edge, the reads' and design pages'
+boxes, the images Guide's). `glass_edge` goes.
 
 **Goes against.** Nothing settled.
 
-**Work.** The 40 places read `p.line`; `glass_edge` leaves the palette.
+**Work.** The 40 places read `p.line` at `look::HAIRLINE`; `glass_edge`
+leaves the palette.
 Each is checked in Light and Dark, since edges that didn't show will.
 
 **Pictures:** `edge-before-*.png`, `edge-after-*.png` (drawn with A's
-colour).
+colour, the footer's edge half a point).
 
 ### D. Glass menus and popovers (not recommended)
 
@@ -267,7 +277,8 @@ surface: white in light, ... `#2C2C2C`".
 
 ## What goes against settled decisions
 
-- **A**: the line's numbers in `look.md` (Q964), not its rule.
+- **A**: the line's numbers in `look.md` (Q964), and its one colour for
+  every line: fields' and plain buttons' edges get their own.
 - **B, C**: nothing.
 - **D** (not recommended): `look.md`'s one floating surface (look
   refresh question 8, Q960).
