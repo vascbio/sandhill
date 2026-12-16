@@ -102,7 +102,7 @@ impl Workbench {
         self.task(async move {
             let saved = saved
                 .await
-                .map_err(|err| format!("The card couldn't be saved: {err:#}"));
+                .map_err(|err| format!("The card couldn't be saved: {}", super::plain_error(&err)));
             if let Some((id, result)) = answer {
                 daemon.fire(Call::Answer {
                     id,
@@ -200,7 +200,7 @@ impl Workbench {
                 match run.await {
                     Ok(result) => results.push(result),
                     Err(err) => {
-                        failed = Some(format!("{err:#}"));
+                        failed = Some(super::plain_error(&err));
                         break;
                     }
                 }
@@ -393,7 +393,12 @@ impl Workbench {
             wb.update_quick(|quick| {
                 match read {
                     Ok(card) => quick.card = card,
-                    Err(err) => quick.error = Some(format!("The card can't be read: {err:#}")),
+                    Err(err) => {
+                        quick.error = Some(format!(
+                            "The card can't be read: {}",
+                            super::plain_error(&err)
+                        ))
+                    }
                 }
                 quick.card_read = true;
             });
@@ -476,7 +481,10 @@ impl Workbench {
                 self.update_quick(|quick| {
                     if quick.busy.as_deref() == Some("Starting R…") {
                         quick.busy = None;
-                        quick.error = Some(format!("R didn't start: {err}"));
+                        quick.error = Some(format!(
+                            "R didn't start: {}",
+                            err.strip_prefix("daemon error: ").unwrap_or(&err)
+                        ));
                         quick.rerun = None;
                     }
                 });
@@ -656,7 +664,10 @@ impl Workbench {
                         .map(|e| e.name)
                         .collect(),
                     Err(err) => {
-                        problems.push(format!("The session folder can't be read: {err:#}"));
+                        problems.push(format!(
+                            "The session folder can't be read: {}",
+                            super::plain_error(&err)
+                        ));
                         Vec::new()
                     }
                 }
@@ -671,7 +682,10 @@ impl Workbench {
                             .filter(|e| e.kind == EntryKind::File && is_table(&e.name))
                             .map(|e| format!("data/{}", e.name)),
                     ),
-                    Err(err) => problems.push(format!("The data folder can't be read: {err:#}")),
+                    Err(err) => problems.push(format!(
+                        "The data folder can't be read: {}",
+                        super::plain_error(&err)
+                    )),
                 }
             }
             if let Some(typed) = typed {
@@ -707,7 +721,10 @@ impl Workbench {
                         .map(|e| format!("results/{}", e.name))
                         .collect(),
                     Err(err) => {
-                        problems.push(format!("The results folder can't be read: {err:#}"));
+                        problems.push(format!(
+                            "The results folder can't be read: {}",
+                            super::plain_error(&err)
+                        ));
                         Vec::new()
                     }
                 }
@@ -827,7 +844,10 @@ impl Workbench {
                         loaded.push((table, None));
                     }
                     Ok(_) => problems.push("The combined counts table didn't come back.".into()),
-                    Err(err) => problems.push(format!("Could not combine the counts: {err:#}")),
+                    Err(err) => problems.push(format!(
+                        "Could not combine the counts: {}",
+                        super::plain_error(&err)
+                    )),
                 }
             }
             if wb.project_path().as_deref() != Some(&project)
@@ -1070,7 +1090,7 @@ impl Workbench {
                 other => {
                     let problem = match other {
                         Ok(_) => "The sample sheet has no sample factors.".into(),
-                        Err(err) => format!("{err:#}"),
+                        Err(err) => super::plain_error(&err),
                     };
                     if single_cell {
                         sheet_error = Some(problem);
@@ -1208,7 +1228,7 @@ impl Workbench {
                         apply(&mut quick.card, Some(&table), Edit::Labels(column));
                         saved = true;
                     }
-                    Err(err) => quick.error = Some(format!("{err:#}")),
+                    Err(err) => quick.error = Some(super::plain_error(&err)),
                 }
             });
             if saved {
@@ -1334,7 +1354,7 @@ impl Workbench {
                             })
                             .collect();
                     }
-                    Err(err) => quick.error = Some(format!("{err:#}")),
+                    Err(err) => quick.error = Some(super::plain_error(&err)),
                 }
             });
             if !made {
@@ -1362,7 +1382,7 @@ impl Workbench {
         let show_gene = self.quick_input(|i| i.gene);
         self.plot_window.after_press(self, || {
             if let Err(err) = self.quick_run_plot(plot, None, &show_gene, None) {
-                self.quick_fail(&format!("{err:#}"));
+                self.quick_fail(&super::plain_error(&err));
             }
         });
     }
@@ -1478,7 +1498,7 @@ impl Workbench {
                         })),
                         None,
                     ),
-                    Err(err) => (None, Some(format!("{err:#}"))),
+                    Err(err) => (None, Some(super::plain_error(err))),
                 };
                 daemon.fire(Call::Answer { id, result, error });
             }
@@ -1498,7 +1518,7 @@ impl Workbench {
                             show = Some(output);
                         }
                     }
-                    Err(err) => quick.error = Some(format!("{err:#}")),
+                    Err(err) => quick.error = Some(super::plain_error(&err)),
                 }
             });
             if let Some(name) = show {
@@ -1583,7 +1603,10 @@ impl Workbench {
                         quick.made = true;
                         quick.exported = Some(format!("{shown_in}/{workbook}"));
                     }
-                    Err(err) => quick.error = Some(format!("Saving didn't work: {err:#}")),
+                    Err(err) => {
+                        quick.error =
+                            Some(format!("Saving didn't work: {}", super::plain_error(&err)))
+                    }
                 }
             });
         });
@@ -1629,7 +1652,12 @@ impl Workbench {
                 quick.busy = None;
                 match picker {
                     Ok(picker) => quick.archive_picker = Some(picker),
-                    Err(err) => quick.error = Some(format!("Could not read the archive: {err:#}")),
+                    Err(err) => {
+                        quick.error = Some(format!(
+                            "Could not read the archive: {}",
+                            super::plain_error(&err)
+                        ))
+                    }
                 }
             });
         });
@@ -1695,7 +1723,12 @@ impl Workbench {
                         }
                         session = quick.loaded_in.clone();
                     }
-                    Err(err) => quick.error = Some(format!("Could not add the tables: {err:#}")),
+                    Err(err) => {
+                        quick.error = Some(format!(
+                            "Could not add the tables: {}",
+                            super::plain_error(&err)
+                        ))
+                    }
                 }
             });
             if let Some(session) = session {
@@ -1927,7 +1960,7 @@ impl Workbench {
                 Err(err) => wb.update_quick(|quick| {
                     if let Some(keeping) = &mut quick.keeping {
                         keeping.busy = false;
-                        keeping.error = Some(format!("{err:#}"));
+                        keeping.error = Some(super::plain_error(&err));
                     }
                 }),
             }

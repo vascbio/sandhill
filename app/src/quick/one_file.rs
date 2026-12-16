@@ -129,7 +129,7 @@ impl Workbench {
                 if let Some(saving) = &mut q.one_file {
                     match size {
                         Ok(size) => saving.size = Some(size),
-                        Err(err) => saving.error = Some(format!("{err:#}")),
+                        Err(err) => saving.error = Some(super::plain_error(&err)),
                     }
                 }
             });
@@ -206,7 +206,7 @@ impl Workbench {
                 Err(err) => {
                     if let Some(saving) = &mut q.one_file {
                         saving.busy = false;
-                        saving.error = Some(format!("{err:#}"));
+                        saving.error = Some(super::plain_error(&err));
                     }
                 }
             });
@@ -291,7 +291,10 @@ pub fn open_file(file: String, fresh: bool) {
             Ok(opened) => show_opened(file, opened),
             Err(err) => {
                 let name = crate::panes::files::names::base_name(&file).to_string();
-                crate::welcome::explore_problem(format!("{name} couldn't be opened: {err:#}"));
+                crate::welcome::explore_problem(format!(
+                    "{name} couldn't be opened: {}",
+                    super::plain_error(&err)
+                ));
             }
         }
     });

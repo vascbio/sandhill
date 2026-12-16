@@ -377,6 +377,22 @@ pub struct GeoSymbols {
     pub package: Option<String>,
 }
 
+/// An error in the words a person reads: what the daemon said, without the
+/// client's "daemon error: " before it, so Explore a Table's stops read as
+/// the Guide's do ("Missing R packages: pheatmap."). Other errors, and the
+/// context added around one, are kept as `{err:#}` gives them.
+pub fn plain_error(err: &anyhow::Error) -> String {
+    err.chain()
+        .map(
+            |cause| match cause.downcast_ref::<sandhill_proto::client::ClientError>() {
+                Some(sandhill_proto::client::ClientError::Remote(message)) => message.clone(),
+                _ => cause.to_string(),
+            },
+        )
+        .collect::<Vec<_>>()
+        .join(": ")
+}
+
 pub fn is_table(name: &str) -> bool {
     quick_table_stem(name).is_some()
 }
@@ -1919,5 +1935,35 @@ mod tests {
         assert!(is_archive("samples.tar.gz"));
         assert!(!is_table("steps.R"));
         assert!(!is_table(".csv"));
+    }
+
+    /// Explore a Table's stop reads as the Guide's: the daemon's own words,
+    /// with no "daemon error: " (Juanjose, 2026-12-16), and what Sandhill
+    /// says around them kept.
+    #[test]
+    fn a_stop_says_what_the_daemon_said_without_its_prefix() {
+        use anyhow::Context as _;
+        use sandhill_proto::client::ClientError;
+        let refused = || -> anyhow::Result<()> {
+            Err(ClientError::Remote("Missing R packages: pheatmap.".into()))?
+        };
+        let err = refused().unwrap_err();
+        assert_eq!(
+            format!("{err:#}"),
+            "daemon error: Missing R packages: pheatmap."
+        );
+        assert_eq!(super::plain_error(&err), "Missing R packages: pheatmap.");
+        assert_eq!(
+            crate::missing_packages::named_missing(&super::plain_error(&err)),
+            ["pheatmap"]
+        );
+        let saving = refused().context("Saving didn't work").unwrap_err();
+        assert_eq!(
+            super::plain_error(&saving),
+            "Saving didn't work: Missing R packages: pheatmap."
+        );
+        // Not the daemon's: as `{err:#}` says it.
+        let closed = anyhow::Error::from(ClientError::Disconnected).context("Saving didn't work");
+        assert_eq!(super::plain_error(&closed), format!("{closed:#}"));
     }
 }
