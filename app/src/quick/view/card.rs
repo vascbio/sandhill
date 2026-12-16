@@ -664,6 +664,9 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 save.quick_edit(Edit::Cutoffs(cutoffs.padj, cutoffs.lfc))
             })
         }
+        // Find Enriched Pathways' cutoffs open in its own form, not on a
+        // table's card.
+        Item::PathwayCutoffs => view(),
     };
     view()
         .pl(px(look::GAP_8))

@@ -17,7 +17,7 @@ use super::reads::{self, atac};
 use super::run::results_of;
 use super::{
     DirectionalCounts, bulk_counts, comparison_label, count, counts_table, finished, listed,
-    open_step, pathways_text, samples_left_out, step, step_summary,
+    open_step, pathways_comparisons, samples_left_out, step, step_summary,
 };
 use crate::guide::figures;
 use crate::icons::icon;
@@ -568,22 +568,115 @@ pub fn result_tiles_in(
     colours: &sandhill_proto::QuickColours,
 ) -> View {
     let p = gp();
-    let hex = |code: &str, fallback: u32| {
-        rgb(sandhill_proto::parse_colour(code).map_or(fallback, |c| c.as_u32())).to_hsla()
-    };
-    let higher = AdaptiveColor::new(
-        hex(&colours.higher, 0xe41a1c),
-        hex(&colours.higher_light, 0xfb9a99),
-    );
-    let lower = AdaptiveColor::new(
-        hex(&colours.lower, 0x1f78b4),
-        hex(&colours.lower_light, 0xa6cee3),
-    );
+    let (higher, lower) = change_colours(colours);
     row()
         .gap(px(look::GAP_6))
         .child(number_tile("Higher", counts.up, higher))
         .child(number_tile("Lower", counts.down, lower))
         .child(number_tile(total, counts.total, p.text))
+}
+
+/// The project's higher and lower colours: each colour on light, its light
+/// shade on dark.
+fn change_colours(colours: &sandhill_proto::QuickColours) -> (AdaptiveColor, AdaptiveColor) {
+    let hex = |code: &str, fallback: u32| {
+        rgb(sandhill_proto::parse_colour(code).map_or(fallback, |c| c.as_u32())).to_hsla()
+    };
+    (
+        AdaptiveColor::new(
+            hex(&colours.higher, 0xe41a1c),
+            hex(&colours.higher_light, 0xfb9a99),
+        ),
+        AdaptiveColor::new(
+            hex(&colours.lower, 0x1f78b4),
+            hex(&colours.lower_light, 0xa6cee3),
+        ),
+    )
+}
+
+/// What opens or folds a step's comparison in [`Workbench::guide`]'s
+/// `opened` (pathways-plan P2): the first is open unless its key is there,
+/// the others folded unless theirs is.
+pub(crate) fn comparison_key(id: GuidedStepId, name: &str) -> String {
+    format!("comparison:{id:?}:{name}")
+}
+
+/// A comparison's row when a step has several (Juanjose, 2026-12-16,
+/// pathways-plan P2, on Pathways and Find changed genes alike): its name
+/// and its numbers, a click opening or folding what it found. Returns the
+/// row and whether it is open.
+#[allow(clippy::too_many_arguments)]
+fn comparison_row(
+    s: &Shown,
+    id: GuidedStepId,
+    name: &str,
+    first: bool,
+    label: String,
+    counts: Option<DirectionalCounts>,
+    words: (&'static str, &'static str),
+    index: usize,
+) -> (View, bool) {
+    let p = gp();
+    let key = comparison_key(id, name);
+    let open = first != s.wb.guide.opened.with(|o| o.contains(&key));
+    let (higher, lower) = change_colours(&super::figure_options::project_colours(&s.analysis));
+    let toggle = s.wb.clone();
+    let number = |value: u64, word: &'static str, colour: AdaptiveColor| {
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_4))
+            .child(
+                t(count(value))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colour),
+            )
+            .child(t(word).text_color(p.muted))
+    };
+    let mut row = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .self_start()
+        .gap(px(look::GAP_8))
+        .py(px(look::GAP_2))
+        .pr(px(look::GAP_6))
+        .rounded(px(look::CONTROL_RADIUS))
+        .hover(move |st| st.bg(p.ink(look::ROW_HOVER)))
+        .role(AccessibilityRole::Button)
+        .label(label.clone())
+        .accessibility_state(AccessibilityState {
+            expanded: Some(open),
+            ..Default::default()
+        })
+        .on_press(move || {
+            toggle.guide.opened.update(|o| {
+                if !o.remove(&key) {
+                    o.insert(key.clone());
+                }
+            })
+        })
+        .child(icon(
+            if open {
+                "chevron.down"
+            } else {
+                "chevron.right"
+            },
+            look::icon_small,
+            p.muted,
+        ))
+        .child(bold(label));
+    if let Some(counts) = counts {
+        row = row
+            .child(number(counts.up, words.0, higher))
+            .child(number(counts.down, words.1, lower))
+            .child(number(counts.total, "in all", p.text));
+    }
+    let tag = match id {
+        GuidedStepId::Pathways => "pathways",
+        _ => "changed",
+    };
+    (row.test_id(&format!("{tag}-comparison-{index}")), open)
 }
 
 pub fn number_tile(label: &'static str, value: u64, color: AdaptiveColor) -> View {
@@ -2039,8 +2132,9 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             body = body.children(preview(s, id));
         }
     }
-    // Find changed genes' help on its choices, for the right column.
-    let mut changed_help: Option<View> = None;
+    // Find changed genes' and Pathways' help on their choices, for the
+    // right column (F1; pathways-plan P1).
+    let mut choices_help: Option<View> = None;
     body = match id {
         GuidedStepId::Samples if single_cell => sc::view::samples(s, step, busy, body),
         id if single_cell && id != GuidedStepId::Report => {
@@ -2050,7 +2144,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         GuidedStepId::Quality => quality_body(s, step, body, busy),
         GuidedStepId::Changed => {
             let (shown, help) = changed_body(s, step, body, busy);
-            changed_help = help;
+            choices_help = help;
             shown
         }
         GuidedStepId::NearbyGenes | GuidedStepId::Motifs if atac => {
@@ -2072,19 +2166,45 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                         .test_id("pathways-skipped"),
                 );
             }
-            if !ran || q.guide_choices == Some(id) {
-                body = body.children(pathways_text(&results_of(q)).map(prose));
-                if atac {
-                    body = body.children(super::atac_steps::lines(s, id));
+            let running = super::running::running_step(q)
+                .is_some_and(|(running, _)| running == GuidedStepId::Pathways);
+            if running {
+                // Run closes the choices: one line says what runs
+                // (pathways-plan, as Find changed genes' F2).
+                let said =
+                    crate::quick::pathways::running_words(&q.card.enrichment, results_of(q).len());
+                body.child(t(said).test_id("pathways-running"))
+            } else {
+                // Before a run the choices show, as on Find changed genes
+                // (P1, option C); after it Change… shows them above the
+                // results. Their help goes to the right column.
+                if !ran {
+                    if let Some((said, all)) = pathways_comparisons(&results_of(q)) {
+                        body = body.child(t(said).test_id("pathways-comparisons"));
+                        if let Some(all) = all {
+                            let key = "pathways-all".to_string();
+                            let shown = s.wb.guide.opened.with(|o| o.contains(&key));
+                            body =
+                                body.child(fold_line(&s.wb, key, shown, "Show all".into(), None));
+                            if shown {
+                                body = body.child(prose(all));
+                            }
+                        }
+                    }
+                    if atac {
+                        body = body.children(super::atac_steps::lines(s, id));
+                    }
                 }
+                if (!ran || q.guide_choices == Some(id)) && !results_of(q).is_empty() {
+                    let form = crate::quick::view::pathways::pathway_form(&s.wb, q);
+                    body = body.child(form.choices);
+                    choices_help = Some(form.help);
+                }
+                if ran {
+                    body = body.child(pathway_results(s, step, busy));
+                }
+                body
             }
-            if q.guide_choices == Some(id) {
-                body = body.child(crate::quick::view::pathways::pathway_choices(&s.wb, q));
-            }
-            if ran {
-                body = body.child(pathway_results(s, step, busy));
-            }
-            body
         }
         GuidedStepId::Report => body
             .children(report_files(s, step))
@@ -2110,13 +2230,13 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             })
             .flatten()
             .or_else(|| look_at(step, single_cell));
-        body = if notes.is_some() || !step.checks.is_empty() || changed_help.is_some() {
+        body = if notes.is_some() || !step.checks.is_empty() || choices_help.is_some() {
             let notes_col = view()
                 .min_w(px(0.0))
                 .gap(px(look::GAP_8))
-                // Find changed genes' help on its choices, while Change…
-                // shows them, above the checks (F1).
-                .children(changed_help.take().map(|help| help.pb(px(look::GAP_8))))
+                // A step's help on its choices, while Change… shows them,
+                // above the checks (F1; pathways-plan P1).
+                .children(choices_help.take().map(|help| help.pb(px(look::GAP_8))))
                 .children(guide_checks(
                     &s.wb,
                     step,
@@ -2129,9 +2249,10 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         } else {
             header.child(body)
         };
-    } else if let Some(help) = changed_help.take() {
-        // Before a run Find changed genes' choices have their help in the
-        // right column too (Juanjose, 2026-12-15, F1).
+    } else if let Some(help) = choices_help.take() {
+        // Before a run Find changed genes' and Pathways' choices have their
+        // help in the right column too (Juanjose, 2026-12-15, F1;
+        // 2026-12-16, pathways-plan P1).
         body = beside_notes(s.notes_beside(), body, view(), help);
     }
     if (q.not_ready && single_cell) || (q.error.is_some() && !q.missing_packages.is_empty()) {
@@ -2614,9 +2735,36 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     } else if let Some(note) = step.facts["shrink_note"].as_str() {
         body = body.child(prose(note.to_owned()));
     }
-    for (table, comparison) in results {
+    // Several comparisons: the method once, then each comparison a row with
+    // its numbers, the first open (Juanjose, 2026-12-16, pathways-plan P2).
+    let several = results.len() > 1;
+    if several && let Some(method) = method {
+        body = body.child(line(
+            format!("{method} · {} comparisons", results.len()),
+            p.muted,
+        ));
+    }
+    let atac_words =
+        super::atac_steps::is_atac(&s.analysis).then(|| s.analysis.kind.region_words());
+    for (index, (table, comparison)) in results.into_iter().enumerate() {
         let table_name = table.name.clone();
         let counts = bulk_counts(step, &table_name);
+        if several {
+            let (row, open) = comparison_row(
+                s,
+                GuidedStepId::Changed,
+                &table_name,
+                index == 0,
+                comparison_label(&comparison),
+                counts,
+                atac_words.map_or(("higher", "lower"), |w| (w.up_title(), w.down_title())),
+                index,
+            );
+            body = body.child(row);
+            if !open {
+                continue;
+            }
+        }
         // Nothing passed the cutoffs (Q1231): no heat map and no changed
         // regions' signal, the line saying why in their place.
         let none = counts.is_some_and(|c| c.total == 0);
@@ -2733,7 +2881,11 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
             )
         };
         visuals = visuals.child(tables_line(vec![open, changed]));
-        body = body.child(line(subtitle, p.muted)).child(visuals);
+        // The comparison's row says it when there are several.
+        if !several {
+            body = body.child(line(subtitle, p.muted));
+        }
+        body = body.child(visuals.pb(px(if several { look::GAP_8 } else { 0.0 })));
     }
     // The way into the Signal, for its first comparison (phase 2 of
     // `docs/design/done/genome-browser-plan.md`).
@@ -2851,35 +3003,64 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     {
         body = body.child(t(text.clone()).max_w(|| px(look::reading_measure())));
     }
-    for (from, settings) in enrich_runs(&step.requests) {
+    let runs: Vec<_> = enrich_runs(&step.requests).collect();
+    // What the results were found with, once over them (pathways-plan,
+    // fault 1: the choices shown could differ from the run's, unsaid).
+    if let Some((_, settings)) = runs.first() {
+        body = body.child(
+            prose(crate::quick::pathways::found_with(settings)).test_id("pathways-found-with"),
+        );
+    }
+    let several = runs.len() > 1;
+    for (index, (from, settings)) in runs.into_iter().enumerate() {
         let label = settings
             .comparison
             .as_ref()
             .map_or_else(|| from.clone(), comparison_label);
         let counts = bulk_counts(step, &settings.object);
         let atac = settings.regions.is_some();
-        let mut group = view()
-            .gap(px(look::GAP_12))
-            .min_w(px(0.0))
-            .items_start()
-            .child(bold(label));
-        let mut tables = Vec::new();
-        if let Some(counts) = counts {
-            group = group.child(if atac {
-                super::atac_steps::region_tiles(
-                    counts,
-                    "Term hits",
-                    &super::figure_options::project_colours(&s.analysis),
-                    s.analysis.kind.region_words(),
-                )
-            } else {
-                result_tiles_in(
-                    counts,
-                    "Term hits",
-                    &super::figure_options::project_colours(&s.analysis),
-                )
-            });
+        let words = s.analysis.kind.region_words();
+        let mut group = view().gap(px(look::GAP_12)).min_w(px(0.0)).items_start();
+        if several {
+            let (row, open) = comparison_row(
+                s,
+                GuidedStepId::Pathways,
+                &settings.object,
+                index == 0,
+                label,
+                counts,
+                if atac {
+                    (words.up_title(), words.down_title())
+                } else {
+                    ("higher", "lower")
+                },
+                index,
+            );
+            body = body.child(row);
+            if !open {
+                continue;
+            }
+        } else {
+            group = group.child(bold(label));
+            if let Some(counts) = counts {
+                // "In all", as Find changed genes says it (it was "Term hits").
+                group = group.child(if atac {
+                    super::atac_steps::region_tiles(
+                        counts,
+                        "In all",
+                        &super::figure_options::project_colours(&s.analysis),
+                        words,
+                    )
+                } else {
+                    result_tiles_in(
+                        counts,
+                        "In all",
+                        &super::figure_options::project_colours(&s.analysis),
+                    )
+                });
+            }
         }
+        let mut tables = Vec::new();
         if counts.is_none_or(|n| n.total > 0) {
             let cells = crate::quick::pathways::result_plots(settings.choices.method)
                 .iter()
@@ -2908,7 +3089,6 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
             else {
                 continue;
             };
-            let words = s.analysis.kind.region_words();
             let label = if settings.choices.method.is_gsea() {
                 "Gene sets".to_owned()
             } else if side == 0 {
@@ -2930,7 +3110,7 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         if !tables.is_empty() {
             group = group.child(tables_line(tables));
         }
-        body = body.child(group);
+        body = body.child(group.pb(px(if several { look::GAP_8 } else { 0.0 })));
     }
     body
 }
@@ -3808,6 +3988,14 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         && let Some(line) = super::nothing_changed_footer(analysis)
     {
         (line.into(), "step.done", p.ok)
+    } else if ready && !single_cell && choices_changed_since_run(s, step) {
+        // Choices changed after the run: the results shown are the last
+        // run's (pathways-plan, fault 1; the same on Find changed genes).
+        (
+            "Your changes apply when it runs again.".into(),
+            "step.done",
+            p.ok,
+        )
     } else if ready && let Some(line) = warnings_footer(step) {
         // The step's warnings, not a green "Ready to continue" under them
         // (Juanjose, 2026-12-14, Q1335).
@@ -3841,6 +4029,75 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             || blocked.is_some()
             || stopped_for_python,
         open_ready: blocked.is_some() || stopped_for_python,
+    }
+}
+
+/// Whether a finished step's choices differ from those its results were
+/// made with (Juanjose, 2026-12-16, pathways-plan): Pathways' method, gene
+/// sets and the cutoffs the method takes; Find changed genes' method,
+/// design, batch handling and comparisons. Its cutoffs apply at once
+/// (Q1368), so they never wait for a run.
+pub(crate) fn choices_changed_since_run(s: &Shown, step: &GuidedStep) -> bool {
+    use crate::quick::pathways::{simplify_applies, sizes_apply};
+    use sandhill_proto::QuickEnrichMethod;
+    match step.id {
+        GuidedStepId::Pathways => {
+            let Some((_, ran)) = enrich_runs(&step.requests).next() else {
+                return false;
+            };
+            let (now, was) = (&s.q.card.enrichment, &ran.choices);
+            let regions = ran.regions.is_some();
+            // ATAC-seq runs clusterProfiler when GSEA is chosen.
+            let method = |c: &sandhill_proto::QuickEnrichChoices| {
+                if regions && c.method.is_gsea() {
+                    QuickEnrichMethod::ClusterProfiler
+                } else {
+                    c.method
+                }
+            };
+            // A GMT file outside the project is recorded by its copy in data/.
+            let file = |c: &sandhill_proto::QuickEnrichChoices| {
+                c.gmt
+                    .as_deref()
+                    .map(crate::panes::files::names::base_name)
+                    .map(str::to_string)
+            };
+            method(now) != method(was)
+                || now.sets != was.sets
+                || file(now) != file(was)
+                || now.term_padj != was.term_padj
+                || (sizes_apply(now)
+                    && (now.min_size, now.max_size) != (was.min_size, was.max_size))
+                || (simplify_applies(now) && now.simplify != was.simplify)
+                || (regions && now.promoters_only != was.promoters_only)
+        }
+        GuidedStepId::Changed => {
+            let ran = step.requests.iter().find_map(|r| match r {
+                QuickRequest::Differential { settings, .. } => Some(settings),
+                _ => None,
+            });
+            let next = counts_table(&s.q)
+                .and_then(|table| s.wb.guided_changed_request(table, &mut Vec::new()));
+            let (Some(ran), Some(QuickRequest::Differential { settings: next, .. })) =
+                (ran, next.as_ref())
+            else {
+                return false;
+            };
+            let pairs = |d: &sandhill_proto::QuickDeSettings| {
+                d.outputs
+                    .iter()
+                    .map(|o| o.comparison.clone())
+                    .collect::<Vec<_>>()
+            };
+            ran.method != next.method
+                || ran.design != next.design
+                || ran.reduced != next.reduced
+                || ran.batch != next.batch
+                || ran.shrink != next.shrink
+                || ran.quality_weights != next.quality_weights
+                || pairs(ran) != pairs(next)
+        }
+        _ => false,
     }
 }
 
@@ -4391,6 +4648,8 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
     let single_cell = s.single_cell();
     let python = sc::python::is_python(&s.analysis);
     if matches!(id, GuidedStepId::Clusters | GuidedStepId::Names) && !finished(step.status)
+        // Pathways' choices show before a run (pathways-plan P1, option C).
+        || id == GuidedStepId::Pathways && !single_cell && !finished(step.status)
         || id == GuidedStepId::Pathways
             && single_cell
             && if python {

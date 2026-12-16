@@ -88,6 +88,9 @@ pub enum Item {
     Groups,
     Comparison,
     Cutoffs,
+    /// Find Enriched Pathways' cutoffs, open from their line's Change…
+    /// (pathways-plan P1, option C).
+    PathwayCutoffs,
     /// A table of measurements: what one row is, the control, what was
     /// measured and its unit, differences or ratios.
     OneRow,

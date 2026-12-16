@@ -1597,9 +1597,9 @@ differs, this wins.
   commit: 0.3.9's since 2026-12-16 (its pathway figures, Juanjose's
   answer P4 to `docs/design/pathways-plan.md`). Volcano plots
   automatically label the most significant genes on each side that pass
-  the adjusted p-value
-  cutoff and are beyond the fold-change cutoff. In a gene volcano's
-  Options…, Also label can still name a gene anywhere on the figure.
+  the adjusted p-value cutoff and are beyond the fold-change cutoff. In a
+  gene volcano's Options…, Also label can still name a gene anywhere on
+  the figure.
   The Bulk RNA-seq Guide's MA plot labels genes by the same rule
   (Juanjose, 2026-12-15). Options… starts at 10 per side and Also label
   can add genes by name. Both the volcano and MA scripts record the
@@ -1744,6 +1744,30 @@ differs, this wins.
   than 2-fold.") and has its own Change…. Every step that uses the
   shared step page says what it makes in one sentence after what it is
   for, where it listed every output with a line each.
+  The Guide's Pathways page (Juanjose, 2026-12-16, "Pathways页面也太乱，
+  按钮太多，需要重新设计"; `docs/design/pathways-plan.md`, P1 C with his
+  note "Method也改成下拉列表框的形式", P2–P5 A) reads like Find changed
+  genes: before a run its choices show at the left, short, Method and
+  Gene sets each a menu (KEGG's licence in its help, not its name), the
+  cutoffs one line ("Terms: adjusted p below 0.05, gene sets of 10 to
+  500 genes, similar GO terms not merged.") with its own Change…, and
+  what the chosen ones mean takes the right 30% column (the method, the
+  gene sets, merging similar GO terms when it applies); Explore a Table's
+  Find Enriched Pathways, which shares the form, puts that help under the
+  choices. A choice the method doesn't take isn't shown (no sizes with
+  g:Profiler; Merge similar GO terms only with clusterProfiler on GO);
+  its help says so. Run closes the choices to one line of what runs; a
+  finished step says once, over its results, what they were found with
+  ("Found with Over-representation (clusterProfiler) · GO biological
+  process · terms with …"), and after other choices the footer says
+  "Your changes apply when it runs again.", on Find changed genes too.
+  With several comparisons each is a row with its numbers ("N080611 vs
+  N61311 · 180 higher · 0 lower · 180 in all"), the first open and the
+  others folded, on Pathways and Find changed genes alike; "Term hits"
+  is "In all". Its figures are PubOmixR 0.3.9's: a dot plot with no terms
+  on one side is the other side's panel alone, and the bar plot names its
+  sides in a key, has no empty half with one side, names the gene sets
+  in words and is drawn taller when its names need two lines.
   The methods are DESeq2, edgeR and limma-voom. Batch handling can use
   fixed terms for batches or donors, SVA, RUVg, ComBat-seq or ComBat-ref.
   Bulk RNA-seq's Find changed genes offers an optional low-expression

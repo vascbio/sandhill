@@ -713,11 +713,29 @@ pub fn comparisons_line(
     }
 }
 
-/// What a pathway step runs for: "For metastasis vs control and GBM vs
-/// control."
-pub fn pathways_text(results: &[(QuickCardTable, QuickComparison)]) -> Option<String> {
+/// What a pathway step runs for, said once before it runs (Juanjose,
+/// 2026-12-16, pathways-plan): "For metastasis vs control and GBM vs
+/// control."; comparisons against one group as "For N052611, N080611 and
+/// N061011, each against N61311."; more than three otherwise as "For 4
+/// comparisons." with the list to show.
+pub fn pathways_comparisons(
+    results: &[(QuickCardTable, QuickComparison)],
+) -> Option<(String, Option<String>)> {
     let pairs: Vec<String> = results.iter().map(|(_, c)| comparison_label(c)).collect();
-    (!pairs.is_empty()).then(|| format!("For {}.", listed(&pairs)))
+    let all = format!("For {}.", listed(&pairs));
+    match results {
+        [] => None,
+        [_] => Some((all, None)),
+        [(_, first), rest @ ..] if rest.iter().all(|(_, c)| c.lower == first.lower) => {
+            let higher: Vec<String> = results.iter().map(|(_, c)| c.higher.clone()).collect();
+            Some((
+                format!("For {}, each against {}.", listed(&higher), first.lower),
+                None,
+            ))
+        }
+        _ if pairs.len() > 3 => Some((format!("For {} comparisons.", pairs.len()), Some(all))),
+        _ => Some((all, None)),
+    }
 }
 
 /// Whether a request reads one of the original inputs, not a saved result.
@@ -942,8 +960,8 @@ mod tests {
     use super::{
         changed_request, check, comparisons_line, comparisons_text, counts_requests, cutoffs_line,
         cutoffs_text, groups_text, left_out_after_quality, load_geo_counts_request, open_step,
-        outdate_after, put_plots, quality_requests, reads_input, recut, reference_hint,
-        sample_checks, set_samples_kept, step, step_mut, step_summary,
+        outdate_after, pathways_comparisons, put_plots, quality_requests, reads_input, recut,
+        reference_hint, sample_checks, set_samples_kept, step, step_mut, step_summary,
     };
     use sandhill_proto::{
         GEO_SYMBOL_COLUMN, GeneIds, GuidedAnalysis, GuidedAuthorCounts, GuidedCheck,
@@ -1666,6 +1684,52 @@ mod tests {
                 false
             ),
             "Changed: adjusted p below 0.1 and more than 1.5-fold (|log2 fold change| above 0.585)."
+        );
+    }
+
+    /// Pathways says its comparisons once, before a run (Juanjose,
+    /// 2026-12-16, pathways-plan): against one group as one line, more
+    /// than three otherwise as a count with the list to show.
+    #[test]
+    fn pathways_say_their_comparisons_once() {
+        use sandhill_proto::QuickComparison;
+        let against = |pairs: &[(&str, &str)]| -> Vec<(QuickCardTable, QuickComparison)> {
+            pairs
+                .iter()
+                .map(|(higher, lower)| {
+                    (
+                        counts(QuickValues::Counts),
+                        QuickComparison {
+                            higher: higher.to_string(),
+                            lower: lower.to_string(),
+                        },
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(pathways_comparisons(&[]), None);
+        assert_eq!(
+            pathways_comparisons(&against(&[("dexamethasone", "untreated")])),
+            Some(("For dexamethasone vs untreated.".into(), None))
+        );
+        assert_eq!(
+            pathways_comparisons(&against(&[
+                ("N052611", "N61311"),
+                ("N080611", "N61311"),
+                ("N061011", "N61311")
+            ])),
+            Some((
+                "For N052611, N080611 and N061011, each against N61311.".into(),
+                None
+            ))
+        );
+        let mixed = against(&[("a", "b"), ("c", "d"), ("e", "f"), ("g", "h")]);
+        assert_eq!(
+            pathways_comparisons(&mixed),
+            Some((
+                "For 4 comparisons.".into(),
+                Some("For a vs b, c vs d, e vs f and g vs h.".into())
+            ))
         );
     }
 

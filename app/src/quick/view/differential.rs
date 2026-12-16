@@ -85,7 +85,7 @@ fn labelled(label: &str, choice: View) -> View {
 const FORM_LABEL: f32 = 76.0;
 
 /// One part of the help: a bold name and its lines.
-fn help_part(title: impl Into<String>, lines: Vec<Text>) -> View {
+pub(super) fn help_part(title: impl Into<String>, lines: Vec<Text>) -> View {
     view()
         .gap(px(look::GAP_2))
         .min_w(px(0.0))
@@ -98,7 +98,7 @@ fn help_part(title: impl Into<String>, lines: Vec<Text>) -> View {
 }
 
 /// A line of the help, wrapping in its column.
-fn help_line(s: impl Into<String>) -> Text {
+pub(super) fn help_line(s: impl Into<String>) -> Text {
     line(s, gp().muted)
 }
 
@@ -882,7 +882,7 @@ fn effects_menu(wb: &Workbench, form: &DeForm, effects: Vec<de::Effect>) -> View
 }
 
 /// A plain row of the comparison menu.
-fn menu_row(label: &str, act: impl Fn() + 'static) -> View {
+pub(super) fn menu_row(label: &str, act: impl Fn() + 'static) -> View {
     let p = gp();
     view()
         .flex_row()

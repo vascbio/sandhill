@@ -1386,6 +1386,17 @@ impl Workbench {
             requests.push(enrich);
         }
         let comparisons: Vec<QuickComparison> = results.into_iter().map(|(_, c)| c).collect();
+        // Run closes the choices and the cutoffs: while it runs the page
+        // says in one line what runs (pathways-plan, as Find changed genes'
+        // F2). One update, so the step is drawn once.
+        self.update_quick(|q| {
+            if q.guide_choices == Some(GuidedStepId::Pathways) {
+                q.guide_choices = None;
+            }
+            if q.open == Some(crate::quick::Item::PathwayCutoffs) {
+                q.open = None;
+            }
+        });
         let (earlier, colours) = self.guided_figure_options_before(GuidedStepId::Pathways);
         self.guided_run(
             Some(GuidedStepId::Pathways),

@@ -55,6 +55,8 @@
 //! - `leave SAMPLE REASON`: Leave Out a Sample… with its reason typed;
 //! - `figure N`: the open step's figure thumbnail N (from 1), pressed;
 //! - `scroll Y`: the open step's page scrolled to Y points from its top;
+//! - `comparison N`: the open step's Nth comparison (from 1) opened or
+//!   folded, as a click on its row (Pathways, Find changed genes);
 //! - the FASTQ steps (`quick::guided::reads`): `reads-organism
 //!   human|mouse`, `reads-tick N on|off` (from 1; `all` for the header's),
 //!   `reads-rename N NAME`, `reads-confirm` (every guess), Count the
@@ -669,6 +671,42 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
         "start-again-confirm" => wb.start_again(),
         "start-an-analysis" => wb.guide_start_an_analysis(),
         "use-server" => wb.reads_use_server(),
+        // Opens or folds the open step's Nth comparison (from 1), as a
+        // click on its row does (pathways-plan P2).
+        "comparison" => {
+            let n: usize = arg
+                .parse()
+                .map_err(|_| format!("comparison {arg:?}: give its place, from 1"))?;
+            let id = open()?;
+            let names: Vec<String> = match id {
+                GuidedStepId::Pathways => wb
+                    .guided_analysis()
+                    .and_then(|a| a.steps.iter().find(|s| s.id == id).cloned())
+                    .map(|step| {
+                        crate::quick::pathways::enrich_runs(&step.requests)
+                            .map(|(_, settings)| settings.object.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                _ => wb
+                    .with_quick_untracked(|q| {
+                        crate::quick::guided::run::results_of(q)
+                            .into_iter()
+                            .map(|(table, _)| table.name)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            };
+            let name = names
+                .get(n.wrapping_sub(1))
+                .ok_or(format!("no comparison {n}"))?;
+            let key = crate::quick::guided::view::comparison_key(id, name);
+            wb.guide.opened.update(|o| {
+                if !o.remove(&key) {
+                    o.insert(key);
+                }
+            });
+        }
         "scroll" => {
             let y: f32 = arg.parse().map_err(|_| format!("no offset {arg:?}"))?;
             wb.guide.page.scroll_to(

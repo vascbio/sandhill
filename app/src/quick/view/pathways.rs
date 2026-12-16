@@ -35,7 +35,8 @@ pub(crate) fn find_pathways(wb: &Workbench, q: &Quick, table: &QuickCardTable) -
     body.child(pathway_plots(wb, q, results))
 }
 
-/// The method, gene sets and cutoffs, kept on the card; what a run still
+/// The method, gene sets and cutoffs, kept on the card, with what they
+/// mean under them (Explore a Table has no right column); what a run still
 /// needs (`blocked`); and the button that runs it. Every choice starts at
 /// its default, so the button works at once.
 pub fn pathways(
@@ -47,7 +48,8 @@ pub fn pathways(
 ) -> View {
     let p = gp();
     let busy = q.busy.is_some() || q.loaded_in.is_none();
-    let mut body = pathway_choices(wb, q);
+    let form = pathway_form(wb, q);
+    let mut body = form.choices.child(form.help.pt(px(look::GAP_8)));
     if let Some(message) = blocked {
         body = body.child(line(message, p.warn));
     }
@@ -60,18 +62,25 @@ pub fn pathways(
     ))
 }
 
-/// A choice among several: the chosen one is the primary button.
-fn choice(label: &str, chosen: bool, act: impl Fn() + 'static) -> View {
-    small_button(
-        label,
-        if chosen { Kind::Primary } else { Kind::Plain },
-        true,
-        act,
-    )
+thread_local! {
+    /// The open Method, Regions or Gene sets menu, and where it is.
+    static MENU: Signal<Option<(Menu, Point<Points>)>> =
+        nsh_core::element::create_root(|| signal(None)).1;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Menu {
+    Method,
+    Regions,
+    Sets,
+}
+
+fn menu() -> Signal<Option<(Menu, Point<Points>)>> {
+    MENU.with(|m| *m)
 }
 
 /// A number field whose value is kept on the card as it is typed.
-fn number(wb: &Workbench, value: Signal<String>, placeholder: &str, on: bool) -> View {
+fn number(wb: &Workbench, value: Signal<String>, placeholder: &str) -> View {
     let wb = wb.clone();
     let field = super::field(value, placeholder)
         .on_change(move |t: &str| {
@@ -79,16 +88,58 @@ fn number(wb: &Workbench, value: Signal<String>, placeholder: &str, on: bool) ->
             wb.quick_keep_typed_enrichment();
         })
         .w(px(GUIDE_NUMBER_FIELD));
-    let holder = view().child(field);
-    if on {
-        holder
-    } else {
-        widgets::enabled(holder, false)
-    }
+    view().child(field)
 }
 
-pub fn pathway_choices(wb: &Workbench, q: &Quick) -> View {
-    let p = gp();
+/// The form's two parts (Juanjose, 2026-12-16, pathways-plan P1, option C,
+/// as Find changed genes' `DeView`): the choices, short, and what the
+/// chosen ones mean, which the Guide puts in its right column and Explore a
+/// Table under the choices.
+pub struct PathwaysView {
+    pub choices: View,
+    pub help: View,
+}
+
+/// A menu's button: the chosen one and a chevron; its rows open under the
+/// press, each `(label, act)`.
+fn choice_menu(
+    which: Menu,
+    chosen: String,
+    id: &'static str,
+    rows: Vec<(String, std::rc::Rc<dyn Fn()>)>,
+) -> View {
+    let open = menu();
+    let button = widgets::button(
+        &chosen,
+        Some("chevron.down"),
+        Kind::Plain,
+        widgets::Size::Row,
+    )
+    .test_id(id)
+    .on_press(move |ev: &PressEvent| open.set(Some((which, ev.page_position))));
+    view().child(button).child(dynamic(move || {
+        let (shown, at) = open.get()?;
+        if shown != which {
+            return None;
+        }
+        let items = rows
+            .iter()
+            .enumerate()
+            .map(|(index, (label, act))| {
+                let act = act.clone();
+                super::differential::menu_row(label, move || {
+                    open.set(None);
+                    act();
+                })
+                .test_id(&format!("{id}-choice-{index}"))
+            })
+            .collect();
+        Some(widgets::popup_menu(at, items, move || open.set(None)))
+    }))
+}
+
+pub fn pathway_form(wb: &Workbench, q: &Quick) -> PathwaysView {
+    use super::differential::{help_line, help_part};
     let chosen = &q.card.enrichment;
     // ATAC-seq: regions give no ranking of genes, so no GSEA; its runs use
     // clusterProfiler when GSEA was chosen elsewhere.
@@ -105,87 +156,104 @@ pub fn pathway_choices(wb: &Workbench, q: &Quick) -> View {
     } else {
         chosen.method
     };
-    let mut methods = view().flex_row().flex_wrap().gap(px(look::GAP_4));
-    for method in METHODS
+    let mut body = view().gap(px(look::GAP_6)).items_start();
+    let mut help = view().gap(px(look::GAP_12)).min_w(px(0.0));
+
+    // Method, a menu (his note on P1: "Method也改成下拉列表框的形式").
+    let methods = METHODS
         .into_iter()
         .filter(|method| !(regions && method.is_gsea()))
-    {
-        let wb = wb.clone();
-        methods = methods.child(choice(
-            choices::method_label(method),
-            shown_method == method,
-            move || wb.quick_set_enrichment(|c| c.method = method),
+        .map(|method| {
+            let wb = wb.clone();
+            let act: std::rc::Rc<dyn Fn()> =
+                std::rc::Rc::new(move || wb.quick_set_enrichment(|c| c.method = method));
+            (choices::method_label(method).to_string(), act)
+        })
+        .collect();
+    body = body.child(heading("Method")).child(choice_menu(
+        Menu::Method,
+        choices::method_label(shown_method).into(),
+        "pathways-method",
+        methods,
+    ));
+    let mut method_help = vec![help_line(if peaks {
+        "Gene sets shared by more of the genes near changed peaks than chance would give, for gained and lost apart, with every gene near a tested peak as the background."
+    } else if regions {
+        "Gene sets shared by more of the genes near changed regions than chance would give, for opened and closed apart, with every gene near a tested region as the background."
+    } else {
+        choices::method_explanation(shown_method)
+    })];
+    method_help.extend(choices::method_note(shown_method).map(help_line));
+    // What the method doesn't take isn't shown (P3): its help says so.
+    if !choices::sizes_apply(chosen) {
+        method_help.push(help_line(
+            "g:Profiler tests gene sets of every size, so it has no sizes to choose.",
         ));
     }
-    let mut sets = view().flex_row().flex_wrap().gap(px(look::GAP_4));
-    for set in QuickGeneSets::ALL {
-        let wb = wb.clone();
-        sets = sets.child(choice(
-            choices::sets_label(set),
-            chosen.sets == set,
-            move || {
+    help = help.child(help_part(
+        format!("The method: {}", choices::method_label(shown_method)),
+        method_help,
+    ));
+
+    if regions {
+        // Question 791: every changed region by default.
+        let (every, promoters) = if peaks {
+            ("Every changed peak", "Only peaks at promoters")
+        } else {
+            ("Every changed region", "Only regions at promoters")
+        };
+        let rows = [(every, false), (promoters, true)]
+            .into_iter()
+            .map(|(label, only)| {
+                let wb = wb.clone();
+                let act: std::rc::Rc<dyn Fn()> =
+                    std::rc::Rc::new(move || wb.quick_set_enrichment(|c| c.promoters_only = only));
+                (label.to_string(), act)
+            })
+            .collect();
+        let shown = if chosen.promoters_only {
+            promoters
+        } else {
+            every
+        };
+        body = body
+            .child(heading(if peaks { "Peaks" } else { "Regions" }))
+            .child(choice_menu(
+                Menu::Regions,
+                shown.into(),
+                "pathways-regions",
+                rows,
+            ));
+        help = help.child(help_part(
+            format!("{}: {shown}", if peaks { "Peaks" } else { "Regions" }),
+            vec![help_line(
+                "Promoters: within 3 kb of a gene start, as Nearby genes found them.",
+            )],
+        ));
+    }
+
+    // Gene sets, a menu (P1, as Batch handling): where they come from and
+    // KEGG's licence are said in the help.
+    let sets = QuickGeneSets::ALL
+        .into_iter()
+        .map(|set| {
+            let wb = wb.clone();
+            let act: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || {
                 if set == QuickGeneSets::Gmt {
                     wb.quick_choose_gmt();
                 } else {
                     wb.quick_set_enrichment(|c| c.sets = set);
                 }
-            },
-        ));
-    }
-    let mut body = view()
-        .gap(px(look::GAP_6))
-        .items_start()
-        .child(line(
-            if peaks {
-                "Gene sets shared by more of the genes near changed peaks than chance would give, for gained and lost apart, with every gene near a tested peak as the background."
-            } else if regions {
-                "Gene sets shared by more of the genes near changed regions than chance would give, for opened and closed apart, with every gene near a tested region as the background."
-            } else {
-                choices::method_explanation(chosen.method)
-            },
-            p.muted,
-        ))
-        .child(heading("Method"))
-        .child(methods)
-        .child(choices::method_note(shown_method).map(|t| line(t, p.muted)));
-    if regions {
-        // Question 791: every changed region by default.
-        let (every, promoters) = (wb.clone(), wb.clone());
-        body = body
-            .child(heading(if peaks { "Peaks" } else { "Regions" }))
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(px(look::GAP_4))
-                    .child(choice(
-                        if peaks {
-                            "Every changed peak"
-                        } else {
-                            "Every changed region"
-                        },
-                        !chosen.promoters_only,
-                        move || every.quick_set_enrichment(|c| c.promoters_only = false),
-                    ))
-                    .child(choice(
-                        if peaks {
-                            "Only peaks at promoters"
-                        } else {
-                            "Only regions at promoters"
-                        },
-                        chosen.promoters_only,
-                        move || promoters.quick_set_enrichment(|c| c.promoters_only = true),
-                    )),
-            )
-            .child(line(
-                "Promoters: within 3 kb of a gene start, as Nearby genes found them.",
-                p.muted,
-            ));
-    }
-    body = body.child(heading("Gene sets")).child(sets);
-    for note in choices::sets_notes(chosen) {
-        body = body.child(line(note, p.muted));
-    }
+            });
+            (choices::sets_label(set).to_string(), act)
+        })
+        .collect();
+    body = body.child(heading("Gene sets")).child(choice_menu(
+        Menu::Sets,
+        choices::sets_name(chosen),
+        "pathways-sets",
+        sets,
+    ));
     if chosen.sets == QuickGeneSets::Gmt {
         let wb = wb.clone();
         body = body.child(small_button(
@@ -199,57 +267,81 @@ pub fn pathway_choices(wb: &Workbench, q: &Quick) -> View {
             move || wb.quick_choose_gmt(),
         ));
     }
-    let sizes = choices::sizes_apply(chosen);
+    help = help.child(help_part(
+        format!("The gene sets: {}", choices::sets_name(chosen)),
+        choices::sets_notes(chosen)
+            .into_iter()
+            .map(help_line)
+            .collect(),
+    ));
+
+    // The cutoffs in one line, Change… opening them in place (as Find
+    // changed genes' cutoffs line).
     let merge = choices::simplify_applies(chosen);
-    body = body.child(heading("Cutoffs"));
-    if let Some(inputs) = q.inputs {
-        let words = |s: &'static str| line(s, if sizes { p.text } else { p.muted });
-        body = body
+    let editing = q.open == Some(crate::quick::Item::PathwayCutoffs);
+    let toggle = wb.clone();
+    body = body.child(heading("Cutoffs")).child(
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(line(choices::cutoffs_words(chosen), gp().text).test_id("pathways-cutoffs"))
             .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(look::GAP_4))
-                    .child(line("Terms with an adjusted p below", p.text))
-                    .child(number(wb, inputs.term_padj, placeholder::TERM_PADJ, true)),
-            )
-            .child(
+                small_button(
+                    if editing { "Hide Cutoffs" } else { "Change…" },
+                    Kind::Plain,
+                    true,
+                    move || toggle.quick_toggle(crate::quick::Item::PathwayCutoffs),
+                )
+                .test_id("pathways-cutoffs-change"),
+            ),
+    );
+    if editing && let Some(inputs) = q.inputs {
+        let p = gp();
+        body = body.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(line("Terms with an adjusted p below", p.text))
+                .child(number(wb, inputs.term_padj, placeholder::TERM_PADJ)),
+        );
+        if choices::sizes_apply(chosen) {
+            body = body.child(
                 view()
                     .flex_row()
                     .flex_wrap()
                     .items_center()
                     .gap(px(look::GAP_4))
-                    .child(words("Gene sets of"))
-                    .child(number(wb, inputs.min_size, placeholder::MIN_SIZE, sizes))
-                    .child(words("to"))
-                    .child(number(wb, inputs.max_size, placeholder::MAX_SIZE, sizes))
-                    .child(words("genes")),
+                    .child(line("Gene sets of", p.text))
+                    .child(number(wb, inputs.min_size, placeholder::MIN_SIZE))
+                    .child(line("to", p.text))
+                    .child(number(wb, inputs.max_size, placeholder::MAX_SIZE))
+                    .child(line("genes", p.text)),
             );
+        }
+        if merge {
+            let simplify = wb.clone();
+            body = body.child(widgets::checkbox(
+                chosen.simplify,
+                "Merge similar GO terms",
+                move |yes| simplify.quick_set_enrichment(|c| c.simplify = yes),
+            ));
+        }
     }
-    if !sizes {
-        body = body.child(line(
-            "g:Profiler doesn't take gene set sizes: it tests gene sets of every size.",
-            p.muted,
+    if merge {
+        help = help.child(help_part(
+            "Merge similar GO terms",
+            vec![help_line(
+                "Of each group of GO terms that share most of their genes, it keeps the most significant (clusterProfiler’s simplify). Only over-representation with clusterProfiler on GO takes it.",
+            )],
         ));
     }
-    let simplify = wb.clone();
-    let tick = widgets::checkbox(
-        chosen.simplify && merge,
-        "Merge similar GO terms",
-        move |yes| simplify.quick_set_enrichment(|c| c.simplify = yes),
-    );
-    body = body.child(if merge {
-        tick
-    } else {
-        widgets::enabled(tick, false)
-    });
-    if !merge {
-        body = body.child(line(
-            "Merging similar terms is for over-representation with clusterProfiler on GO.",
-            p.muted,
-        ));
+    PathwaysView {
+        choices: body,
+        help,
     }
-    body
 }
 
 /// Each result `(what it is, its settings)` with its plots a click away:

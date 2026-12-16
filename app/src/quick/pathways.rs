@@ -53,7 +53,9 @@ pub fn sets_label(sets: QuickGeneSets) -> &'static str {
         QuickGeneSets::GoBp => "GO biological process",
         QuickGeneSets::GoCc => "GO cellular component",
         QuickGeneSets::GoMf => "GO molecular function",
-        QuickGeneSets::Kegg => "KEGG pathways (free for academic use)",
+        // Its licence is said in its note, not its name (Juanjose,
+        // 2026-12-16, pathways-plan P1: a menu, not a row of buttons).
+        QuickGeneSets::Kegg => "KEGG pathways",
         QuickGeneSets::Reactome => "Reactome",
         QuickGeneSets::WikiPathways => "WikiPathways",
         // g:Profiler's are TRANSFAC; PubOmixR's for the others MSigDB's GTRD.
@@ -82,6 +84,7 @@ pub fn sets_notes(choices: &QuickEnrichChoices) -> Vec<String> {
         QuickGeneSets::Transfac => {
             notes.push("TRANSFAC with g:Profiler; GTRD from MSigDB with the others.".into())
         }
+        QuickGeneSets::Kegg => notes.push("Free for academic use.".into()),
         _ => {}
     }
     // With g:Profiler, the method's own line says it needs internet.
@@ -97,6 +100,76 @@ pub fn sets_notes(choices: &QuickEnrichChoices) -> Vec<String> {
         );
     }
     notes
+}
+
+/// The gene sets by name, as the menu and the help say them: the file's
+/// name for one's own GMT file.
+pub fn sets_name(choices: &QuickEnrichChoices) -> String {
+    match (choices.sets, choices.gmt.as_deref()) {
+        (QuickGeneSets::Gmt, Some(gmt)) => crate::panes::files::names::base_name(gmt).to_string(),
+        (QuickGeneSets::Gmt, None) => "My own GMT file".into(),
+        (sets, _) => sets_label(sets).into(),
+    }
+}
+
+/// The cutoffs a run takes, after the term cutoff only what the method
+/// takes (pathways-plan P3): "gene sets of 10 to 500 genes" but with
+/// g:Profiler; whether similar GO terms are merged only for
+/// clusterProfiler on GO.
+fn cutoff_clauses(choices: &QuickEnrichChoices) -> Vec<String> {
+    let mut clauses = vec![format!("adjusted p below {}", choices.term_padj)];
+    if sizes_apply(choices) {
+        clauses.push(format!(
+            "gene sets of {} to {} genes",
+            choices.min_size, choices.max_size
+        ));
+    }
+    if simplify_applies(choices) {
+        clauses.push(
+            if choices.simplify {
+                "similar GO terms merged"
+            } else {
+                "similar GO terms not merged"
+            }
+            .into(),
+        );
+    }
+    clauses
+}
+
+/// The cutoffs' line on the page, before its Change…: "Terms: adjusted p
+/// below 0.05, gene sets of 10 to 500 genes, similar GO terms not merged."
+pub fn cutoffs_words(choices: &QuickEnrichChoices) -> String {
+    format!("Terms: {}.", cutoff_clauses(choices).join(", "))
+}
+
+/// What a result was found with, over the results (pathways-plan, fault 1:
+/// the choices shown could differ from the run's, and nothing said so).
+pub fn found_with(settings: &QuickEnrichSettings) -> String {
+    let choices = &settings.choices;
+    let mut parts = vec![
+        format!("Found with {}", method_label(choices.method)),
+        sets_name(choices),
+    ];
+    if settings.regions.is_some() && choices.promoters_only {
+        parts.push("only regions at promoters".into());
+    }
+    parts.push(format!("terms with {}", cutoff_clauses(choices).join(", ")));
+    parts.join(" · ")
+}
+
+/// The one line while it runs (pathways-plan, as Find changed genes' F2).
+pub fn running_words(choices: &QuickEnrichChoices, comparisons: usize) -> String {
+    let compared = match comparisons {
+        1 => "1 comparison".to_string(),
+        n => format!("{n} comparisons"),
+    };
+    format!(
+        "{} · {} · {compared} · terms with {}",
+        method_label(choices.method),
+        sets_name(choices),
+        cutoff_clauses(choices).join(", ")
+    )
 }
 
 /// Merging similar GO terms is clusterProfiler's, on GO.
@@ -509,11 +582,14 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::{enrich_request, typed_choices};
+    use super::{
+        cutoffs_words, enrich_request, found_with, running_words, sets_name, sets_notes,
+        typed_choices,
+    };
     use sandhill_proto::{
         GeneIds, Known, QuickCard, QuickCardTable, QuickComparison, QuickDifferentialInfo,
-        QuickEnrichChoices, QuickEnrichMethod, QuickGeneSets, QuickRecognition, QuickRequest,
-        QuickTable, QuickTableKind,
+        QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickGeneSets,
+        QuickRecognition, QuickRequest, QuickTable, QuickTableKind,
     };
 
     fn results(name: &str) -> QuickCardTable {
@@ -665,6 +741,56 @@ mod tests {
         let (again, tables) = names(&second);
         assert_eq!(again, "de_go_bp_3");
         assert!(tables.iter().chain([&again]).all(|n| !taken.contains(n)));
+    }
+
+    #[test]
+    fn the_cutoffs_and_the_runs_lines_say_only_what_the_method_takes() {
+        let mut choices = QuickEnrichChoices::default();
+        assert_eq!(
+            cutoffs_words(&choices),
+            "Terms: adjusted p below 0.05, gene sets of 10 to 500 genes, similar GO terms not merged."
+        );
+        assert_eq!(
+            running_words(&choices, 3),
+            "Over-representation (clusterProfiler) · GO biological process · 3 comparisons · terms with adjusted p below 0.05, gene sets of 10 to 500 genes, similar GO terms not merged"
+        );
+        choices.method = QuickEnrichMethod::GProfiler;
+        assert_eq!(cutoffs_words(&choices), "Terms: adjusted p below 0.05.");
+        choices.method = QuickEnrichMethod::Fgsea;
+        choices.sets = QuickGeneSets::Kegg;
+        assert_eq!(
+            cutoffs_words(&choices),
+            "Terms: adjusted p below 0.05, gene sets of 10 to 500 genes."
+        );
+        assert_eq!(sets_name(&choices), "KEGG pathways");
+        assert_eq!(sets_notes(&choices)[0], "Free for academic use.");
+        choices.sets = QuickGeneSets::Gmt;
+        assert_eq!(sets_name(&choices), "My own GMT file");
+        choices.gmt = Some("data/hallmark.gmt".into());
+        assert_eq!(sets_name(&choices), "hallmark.gmt");
+    }
+
+    #[test]
+    fn a_result_says_what_it_was_found_with() {
+        let mut settings: QuickEnrichSettings = serde_json::from_value(serde_json::json!({
+            "gene": "GeneID", "ids": "entrez", "organism": "human", "fc": "log2FoldChange",
+            "padj": "padj", "pvalue": "pvalue", "cutoffs": {"padj": 0.05, "lfc": 1.0},
+            "choices": {"method": "cluster_profiler", "sets": "go_bp", "term_padj": 0.05,
+                        "min_size": 10, "max_size": 500, "simplify": true},
+            "comparison": {"higher": "N052611", "lower": "N61311"},
+            "object": "x_go_bp", "tables": ["x_go_bp_up", "x_go_bp_down"], "directory": "results"
+        }))
+        .unwrap();
+        assert_eq!(
+            found_with(&settings),
+            "Found with Over-representation (clusterProfiler) · GO biological process · terms with adjusted p below 0.05, gene sets of 10 to 500 genes, similar GO terms merged"
+        );
+        settings.choices.method = QuickEnrichMethod::GProfiler;
+        settings.choices.sets = QuickGeneSets::Reactome;
+        assert_eq!(
+            found_with(&settings),
+            "Found with Over-representation (g:Profiler) · Reactome · terms with adjusted p below 0.05"
+        );
     }
 
     #[test]
