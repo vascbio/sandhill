@@ -29,6 +29,7 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use nsh_core::PasteEvent;
+use nsh_core::geometry::{px, size};
 use nsh_testing::Headless;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -315,6 +316,11 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
     app.wait_for_within("id:trust-folder", long).unwrap();
     app.press("id:trust-folder").unwrap();
     app.wait_for_gone("id:trust-folder", long).unwrap();
+    // The window 1650 points wide (it opens at 1470), so its five files'
+    // tabs stay tabs: tabs that don't fit before the line between the
+    // middle and right columns fold into one (`title_tabs`), and the test
+    // closes rerun.qmd by its tab's ×.
+    app.set_viewport(size(px(1650.0), px(962.0))).unwrap();
 
     // One page: the file's text with its line numbers, and the saved
     // result under its chunk, with its run line.

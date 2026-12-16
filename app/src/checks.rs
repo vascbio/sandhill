@@ -11,6 +11,9 @@
 //!   button; `close-current`: File → Close Tab; `close-answer
 //!   save|discard|cancel`: the close card's buttons; `file-tabs`: log the
 //!   tabs (the shown one starred), the question and the kernel;
+//!   `title-tabs`: log whether the title bar's tabs are folded, the points
+//!   they need and their room; `title-tabs-list`: open or close the folded
+//!   tab's list;
 //! - `toggle REL`: open or close a folder of the tree;
 //! - `run N`: run code cell N (from 1), as its Run button does;
 //! - `trust`: answer the trust question with Trust Folder; `restricted`:
@@ -363,6 +366,8 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "close-current"
             | "close-answer"
             | "file-tabs"
+            | "title-tabs"
+            | "title-tabs-list"
             | "toggle"
             | "trust"
             | "restricted"
@@ -473,6 +478,14 @@ async fn run(dir: &std::path::Path, line: &str) {
                 ),
             );
         }
+        // The title bar's tabs: folded or not, what they need and their
+        // room (`title_tabs`); and the folded tab's list, opened or closed.
+        "title-tabs" => {
+            let wb = wb();
+            log(dir, &wb.title_tabs.check(&wb));
+            return;
+        }
+        "title-tabs-list" => wb().title_tabs.list.update(|l| *l = !*l),
         "toggle" => wb().toggle_folder(&arg),
         "trust" => wb().trust(),
         "restricted" => wb().asking_trust.set(false),

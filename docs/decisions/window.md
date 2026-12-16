@@ -162,7 +162,22 @@ differs, this wins.
   filling the window) the device capsule hides too, its menu closing
   unless the ☰ menu opened it, and the projects follow the sidebar
   button. Over the middle and right, after the line: Restricted when
-  shown, the project capsules and their file tabs, and a round +. The right end has plain
+  shown, the project capsules and their file tabs, and a round +. These
+  never go past the line between the middle and right columns (Juanjose,
+  2026-12-16: "中间栏的标题栏如果打开胶囊过多不能超过中间栏和右边栏的分界线，
+  所有胶囊保持在中间栏内"): over the right column the bar holds only its
+  buttons, and the + stops 6 points short of the line, as the projects
+  start 6 after the left one; with the right column hidden the buttons
+  end their room. The project in front's tabs (the Guide, the Signal,
+  the Pipeline map, the files, a Git diff) show at their own width while
+  they all fit, a name at most 240 points; when they don't, they fold
+  into one tab naming the one in front, raised as the picked tab, with a
+  chevron, whose list has every tab with its ×, and come back as soon as
+  they fit: the Terminal's rule (Q1356, `terminal-redesign-plan.md`).
+  Short of room even then, the other projects' names give way, then the
+  folded tab's and the project's own; the + and Restricted never do.
+  Before, the tabs cut their names short and ran on over the right
+  column. The right end has plain
   icon buttons, no capsule around any: the Console's and the right
   column's, then search and menu, two groups set apart by space (10
   points, 2 between the buttons of a group). This replaces his design

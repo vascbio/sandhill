@@ -319,6 +319,8 @@ pub struct Workbench {
     pub layout: crate::layout::Layout,
     /// The title bar's menu is open.
     pub main_menu: Signal<bool>,
+    /// The title bar's tabs of this project: folded or not (`title_tabs`).
+    pub title_tabs: crate::title_tabs::TitleTabs,
     /// Problems, notices and compress or extract progress (`notices.rs`).
     pub notice: crate::notices::Notices,
     /// The cell whose editor last took the keyboard focus.
@@ -490,6 +492,7 @@ impl Workbench {
             trust_error: signal(None),
             layout,
             main_menu: signal(false),
+            title_tabs: crate::title_tabs::TitleTabs::new(),
             notice: crate::notices::Notices::new(),
             focused_cell: signal(None),
             selected_cell: signal(None),

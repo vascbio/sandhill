@@ -104,7 +104,8 @@ fn title_bar(wb: &Workbench) -> View {
     let search = wb.clone();
     let menu = wb.main_menu;
     let menu_anchor = element_ref();
-    let over_left = title_left(l, column_widths(l));
+    let widths = column_widths(l);
+    let over_left = title_left(l, widths);
     view()
         .relative()
         .flex_row()
@@ -124,21 +125,29 @@ fn title_bar(wb: &Workbench) -> View {
         // is next to the splitter instead of the traffic lights. do not show
         // space splitter between this mac and the project capsules").
         .child(title_left_block(wb, over_left))
-        // Over the middle and right: the projects and the open files (and
-        // Restricted, about the project in front), then the buttons.
+        // Over the middle: the projects and the open files (and Restricted,
+        // about the project in front), never past the line between the
+        // middle and right columns (Juanjose, 2026-12-16: "所有胶囊保持在
+        // 中间栏内"); then the buttons. Clipped at that line as a last
+        // resort; the room reaches the bar's top and bottom, so a raised
+        // tab's shadow and a focus ring are never cut.
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .flex_1()
                 .min_w(px(0.0))
-                .h_full()
+                .h(px(look::TITLE_AREA))
+                .overflow_hidden()
                 .pl(px(look::GAP_6))
+                // With the + it is the bar's 6 points short of the line
+                // (`shell::project_capsules`), as the projects start 6
+                // points after the left one.
+                .pr(px(look::GAP_2))
                 .gap(px(look::GAP_6))
                 .test_id("title-projects")
                 .child(restricted_chip(wb))
-                .child(crate::shell::project_capsules(wb))
-                .child(view().flex_1()),
+                .child(crate::shell::project_capsules(wb)),
         )
         // Plain icon buttons, no capsule around any (Juanjose, 2026-11-29:
         // "Do not use the capsule style for the buttons above the right
@@ -153,6 +162,19 @@ fn title_bar(wb: &Workbench) -> View {
                 .gap(px(TITLE_GROUP_GAP))
                 .pl(px(look::GAP_6))
                 .pr(px(look::GAP_2))
+                // Over the right column it is as wide as the column (less
+                // the bar's own 6 points at the window's edge), the
+                // buttons at its end, so the projects' room ends at the
+                // line. Without the right column, or with it in the
+                // middle's place, the buttons take only their own room.
+                .style_with(move |s| {
+                    if l.visible(Panel::Right) && middle_shown(l) {
+                        s.min_w(px((widths.get().2 - look::GAP_6).max(0.0)))
+                            .justify_end()
+                    } else {
+                        s
+                    }
+                })
                 .test_id("title-buttons")
                 .child(
                     title_group()
@@ -403,6 +425,17 @@ fn restricted_chip(wb: &Workbench) -> AnyElement {
 
 /// A project capsule's documents, after a divider (`document_tab`).
 pub fn document_tabs(wb: &Workbench, picked: bool) -> AnyElement {
+    if picked {
+        // At their own width while they fit, else folded into one capsule
+        // (`title_tabs`).
+        return crate::title_tabs::strip(wb);
+    }
+    tabs_row(wb, false).into_element()
+}
+
+/// The project in front's tabs at their own width (`picked`), or another
+/// project's as small icons inside its capsule.
+pub(crate) fn tabs_row(wb: &Workbench, picked: bool) -> View {
     view()
         .flex_row()
         .items_center()
@@ -418,7 +451,25 @@ pub fn document_tabs(wb: &Workbench, picked: bool) -> AnyElement {
         .child(document_tab(wb, picked))
         // A Git diff's tab, after the document's (`panes/git/diff.rs`).
         .child(crate::panes::git::diff::tab(wb, picked))
-        .into_element()
+}
+
+/// A file's tab name: its file name, or its sample's stand-in name while a
+/// positive line is set with the group names hidden (tracked).
+pub(crate) fn file_tab_label(wb: &Workbench, rel: &str) -> String {
+    wb.project_path()
+        .and_then(|p| wb.images_hidden_names(&p))
+        .and_then(|names| wb.images.hidden_tab_name(rel, &names))
+        .unwrap_or_else(|| rel.rsplit('/').next().unwrap_or(rel).to_string())
+}
+
+/// Brings `rel`'s document in front of the Guide, the Signal, the
+/// Pipeline map and a Git diff, as its tab does.
+pub(crate) fn show_file(wb: &Workbench, rel: String) {
+    wb.git.diff_shown.set(false);
+    wb.guide.selected.set(false);
+    wb.signal.inner().shown.set(false);
+    wb.pipeline_map.shown.set(false);
+    wb.open_file(rel);
 }
 
 /// The project's open documents (today's `top_bar.rs`). In the project in
@@ -538,17 +589,13 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                 let mut tab = look::pill_tab_with_icon(&label, front, Some(lead))
                     .h(move || px(look::title_tab_h()))
                     .flex_shrink(1.0)
+                    // A long name is cut short (`title_tabs`).
+                    .max_w(px(look::TITLE_TAB_MAX))
                     .group()
                     .element_ref(&ref_of(&rel))
                     .test_id(&format!("file-tab-{rel}"))
                     .tooltip(look::tip(&rel))
-                    .on_press(move || {
-                        diff_shown.set(false);
-                        guide.selected.set(false);
-                        signal_shown.set(false);
-                        map_shown.set(false);
-                        show.open_file(show_rel.clone());
-                    });
+                    .on_press(move || show_file(&show, show_rel.clone()));
                 if trailing {
                     tab = tab.pr(px(3.0)).child(close_button);
                 }
@@ -619,7 +666,7 @@ const TAB_CLOSE_AREA: f32 = 20.0;
 /// that turns into the cross under the pointer), answering presses in a
 /// 20-point area around it; its margins give the extra room back, so the
 /// tab keeps its width and look.
-fn tab_close(dirty: Signal<bool>) -> View {
+pub(crate) fn tab_close(dirty: Signal<bool>) -> View {
     let p = palette();
     view()
         .group()

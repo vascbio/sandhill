@@ -471,6 +471,15 @@ pub const TERMINAL_TAB_MAX: f32 = 240.0;
 pub const TERMINAL_TABS_SPAN: f32 = 8000.0;
 /// The width of the list under the terminals' folded capsule (Q1356).
 pub const TERMINAL_LIST_WIDTH: f32 = 280.0;
+/// The widest a tab of the project in front is in the title bar, a longer
+/// name cut with an ellipsis, as a terminal's tab (Juanjose, 2026-12-16:
+/// the title bar's tabs follow the Terminal's rule, `title_tabs`).
+pub const TITLE_TAB_MAX: f32 = 240.0;
+/// The width of the list under the title bar's folded tabs, as the
+/// terminals' list.
+pub const TITLE_TABS_LIST_WIDTH: f32 = 280.0;
+/// The tallest that list is: about sixteen rows, scrolled past that.
+pub const TITLE_TABS_LIST_HEIGHT: f32 = 420.0;
 /// A project capsule's room after its close button. (It was the gap
 /// between floating panes, which meet edge to edge since Juanjose's design
 /// for the window, 2026-11-28.)

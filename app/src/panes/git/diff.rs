@@ -787,6 +787,8 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
         let t = if picked {
             look::tab_with_icon(&title, on, Some(lead))
                 .h(move || px(look::title_tab_h()))
+                // A long name is cut short (`title_tabs`).
+                .max_w(px(look::TITLE_TAB_MAX))
                 .pr(px(3.0))
                 .child(
                     view()
@@ -813,10 +815,7 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
                 .child(
                     t.test_id("diff-tab")
                         .tooltip(look::tip("Git diff"))
-                        .on_press(move || {
-                            show.git.diff_shown.set(true);
-                            read(&show);
-                        }),
+                        .on_press(move || self::show(&show)),
                 ),
         )
     })
@@ -825,4 +824,16 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
 
 fn close_from(wb: &Workbench) {
     close(wb);
+}
+
+/// The diff tab's name while a diff is open (tracked), for the title
+/// bar's folded tabs (`title_tabs`).
+pub fn tab_title(wb: &Workbench) -> Option<String> {
+    wb.git.diff.with(|d| d.as_ref().map(DiffTab::title))
+}
+
+/// Brings the diff in front, as its tab does.
+pub fn show(wb: &Workbench) {
+    wb.git.diff_shown.set(true);
+    read(wb);
 }

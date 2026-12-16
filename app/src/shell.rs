@@ -1005,14 +1005,17 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
     let host = wb.host.clone();
     let add_host = wb.host.clone();
     let row_shell = shell.clone();
+    let own = wb.clone();
+    let free = wb.title_tabs.free;
     view()
         .flex_row()
         .items_center()
         .gap(px(look::GAP_4))
         .min_w(px(0.0))
-        // The open files give way first when the title bar is crowded
-        // (`window::document_tabs`); the capsules and + keep their size.
-        .flex_shrink(1.0)
+        // The bar's room up to the line between the middle and right
+        // columns (`window::title_bar`): what is left after the + tells the
+        // tabs whether they fit (`title_tabs`).
+        .flex_1()
         .child(dynamic(move || {
             let _ = row_shell.tick.get();
             let current = row_shell.current.get();
@@ -1022,18 +1025,24 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
                 .into_iter()
                 .filter(|e| e.host == host)
                 .collect();
+            let own_id = row_shell.id_of(&own);
             let mut row = view()
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_4))
-                .flex_shrink(1.0);
+                .flex_shrink(1.0)
+                .min_w(px(0.0));
             for entry in entries {
                 let picked = current == Some(entry.id);
                 row = row.child(project_capsule(&row_shell, &entry, picked));
                 // The project in front's open files are tabs of their own
                 // after its capsule (Juanjose's design for the window,
-                // 2026-11-28; they were inside it).
-                if picked && let Some(wb) = row_shell.workbench(entry.id) {
+                // 2026-11-28; they were inside it), in its own title bar:
+                // the bars of the projects behind it are hidden.
+                if picked
+                    && own_id == Some(entry.id)
+                    && let Some(wb) = row_shell.workbench(entry.id)
+                {
                     row = row.child(crate::window::document_tabs(&wb, true));
                 }
             }
@@ -1048,6 +1057,13 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
                 .tooltip(look::tip("Open a project"))
                 .on_press(move || plus_pressed(&add_host)),
         )
+        .child(view().flex_1().min_w(px(0.0)).on_layout(
+            move |b: &Bounds<nsh_core::geometry::Points>| {
+                if free.get_untracked() != b.size.width.0 {
+                    free.set(b.size.width.0);
+                }
+            },
+        ))
         .into_element()
 }
 
@@ -1104,7 +1120,13 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
     // still shows under the pointer anywhere on the capsule.
     let mut pill = look::capsule(look::title_capsule())
         .group_named("capsule")
-        .flex_none()
+        // Short of room its name gives way after the tabs have folded:
+        // the other projects' first, then this one's (`title_tabs`).
+        .flex_shrink(if picked {
+            1.0
+        } else {
+            crate::title_tabs::OTHERS_GIVE_WAY
+        })
         .gap(px(look::GAP_2))
         .pl(px(look::EDGE))
         .pr(px(look::GAP))
@@ -1144,7 +1166,9 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
         // The icon gap from its picture, with the capsule's own gap.
         .ml(move || px(look::icon_gap() - look::GAP_2))
         .max_w(px(180.0))
-        .number_of_lines(1),
+        .flex_shrink(1.0)
+        .number_of_lines(1)
+        .text_overflow(nsh_core::EllipsizeMode::Tail),
     );
     if picked {
         pill = pill.child(close_button);
