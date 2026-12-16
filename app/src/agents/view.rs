@@ -1076,16 +1076,15 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
             let mut box_ = view()
                 .gap(px(look::GAP_4))
                 .child(actions.child(time.map(|time| small(time).pl(px(look::GAP_4)))));
-            // The latest reply's suggestions, as chips: a click only fills
-            // the box (docs/decisions/agents.md, Juanjose, 2026-11-16).
+            // The latest reply's suggestions, as chips: a click adds its
+            // suggestion to the box and sends nothing; picked, it shows so
+            // (docs/decisions/agents.md, Juanjose, 2026-11-16 and
+            // 2026-12-16, `suggestions`).
             if !next.is_empty() {
                 let mut chips = row().flex_wrap().gap(px(look::GAP_4));
                 for (i, suggestion) in next.into_iter().enumerate() {
-                    let a = a.clone();
-                    let picked = suggestion.clone();
-                    chips = chips.child(pill(&suggestion, &format!("agent-next-{i}"), move || {
-                        pick_next(&a, &picked)
-                    }));
+                    chips =
+                        chips.child(suggestion_chip(&a, &suggestion, &format!("agent-next-{i}")));
                 }
                 box_ = box_.child(chips);
             }
@@ -1794,9 +1793,11 @@ fn step_code(language: Option<String>, code: String) -> TextViewElement {
         .selectable(true)
 }
 
-/// A reply's suggestion, picked: it fills the box and sends nothing.
+/// A reply's suggestion, picked: it is added to the box on a line of its
+/// own after what is there, or taken back out while it is there unchanged
+/// (`suggestions`); nothing is sent.
 pub(super) fn pick_next(a: &Agents, suggestion: &str) {
-    a.update_draft(|draft| draft.text = suggestion.to_owned());
+    a.update_draft(|draft| draft.text = super::suggestions::toggle(&draft.text, suggestion));
 }
 
 /// Send to Message Box inserts the text at the caret and focuses the box.
@@ -3471,15 +3472,39 @@ fn pill_of(
         .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
         .on_press(press)
 }
-fn pill(label: &str, id: &str, press: impl Fn() + 'static) -> View {
+/// A reply's suggestion as a chip: a press, or Space or Return while it
+/// has the keyboard, picks it ([`pick_next`]). While its line is in the
+/// box it shows as picked: raised as the picked tab, with a check, in the
+/// text colour; screen readers hear a toggle that is on.
+fn suggestion_chip(a: &Agents, suggestion: &str, id: &str) -> View {
+    let p = palette();
+    let shown = a.clone();
+    let line = suggestion.to_owned();
+    let on = computed(move || super::suggestions::picked(&shown.draft().text, &line));
+    let pick = (a.clone(), suggestion.to_owned());
     look::capsule(look::control_row())
         .px(px(look::GAP_6))
-        .child(small(label))
+        .gap(px(look::GAP_4))
+        .child(when(
+            move || on.get(),
+            move || icon("check", look::icon_small, p.text).test_id("agent-next-check"),
+        ))
+        .child(small(suggestion).text_color(move || if on.get() { p.text } else { p.muted }))
         .test_id(id)
-        .label(label.to_owned())
+        .label(suggestion.to_owned())
         .role(AccessibilityRole::Button)
-        .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
-        .on_press(press)
+        .accessibility_state(move || AccessibilityState {
+            pressed: Some(if on.get() {
+                nsh_core::Checked::True
+            } else {
+                nsh_core::Checked::False
+            }),
+            ..Default::default()
+        })
+        .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+        .style_when(move || on.get(), move |s| look::raise(s.bg(p.cap_on)))
+        .focus_visible(look::focus_ring)
+        .on_press(move || pick_next(&pick.0, &pick.1))
 }
 fn chip(label: &str) -> View {
     look::capsule(look::tab_track())

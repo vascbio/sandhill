@@ -15,6 +15,7 @@ mod mentions;
 pub mod notify;
 mod picker;
 pub mod quick;
+mod suggestions;
 mod terminal;
 mod view;
 

@@ -366,7 +366,14 @@ differs, this wins.
   Explorer, which makes `ai_table_N` in the Console's session with a run
   shown as "run by Sandhill". Agents end a finished reply with one or two
   suggestions in a hidden line (`<!-- next: … | … -->`); the latest
-  reply's show as chips, and a click only fills the box. The cell toolbar's
+  reply's show as chips, and a click only fills the box. Picks add up
+  (Juanjose, 2026-12-16: "ai输入框上面的建议选了一个之后，再选另一个会把前一个
+  覆盖，能否同时两个建议都选"): a click, or Space or Return on a chip with
+  the keyboard, adds its suggestion on a line of its own after whatever the
+  box holds, typed text too, and the chip shows as picked (raised, with a
+  check) while that line is in the box unchanged; clicked again, that line
+  comes back out and the rest stays. Nothing is sent, and sending works as
+  before; before, a pick took the place of the box's text. The cell toolbar's
   Ask AI and the editor's right-click "Ask AI About Selection" put the cell
   (a # chip) or the selected code (a chip named "file:12–18") in the box
   and send nothing.
