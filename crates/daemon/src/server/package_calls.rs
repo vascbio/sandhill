@@ -207,17 +207,44 @@ impl Daemon {
                 .await;
         }
         blocking(move || {
-            let specs = kernelspecs::discover(&search);
-            let spec = choose_spec(&search, &specs, Language::R, None, None)?;
-            check_files(
-                spec,
-                &search,
-                &prefs,
-                Language::R,
+            // The R a Guide's job runs (the image Guide's Compare groups,
+            // `jobs::project_rscript`): the project's R kernel's, else the
+            // Rscript on the PATH.
+            if let Some(name) = projects::setup(&project).r {
+                let specs = kernelspecs::discover(&search);
+                let spec = choose_spec(&search, &specs, Language::R, Some(&name), None)?;
+                return check_files(
+                    spec,
+                    &search,
+                    &prefs,
+                    Language::R,
+                    packages,
+                    Some(&project),
+                    false,
+                );
+            }
+            let rscript = crate::agents::find("Rscript")
+                .context("Choose R for this analysis on the R and Python page first.")?;
+            let spec = jupyter_protocol::JupyterKernelspec {
+                argv: Vec::new(),
+                display_name: String::new(),
+                language: "R".into(),
+                metadata: None,
+                interrupt_mode: None,
+                env: None,
+            };
+            let checked = package_target::r_files(
+                &rscript.with_file_name("R"),
+                &spec,
                 packages,
                 Some(&project),
+                &prefs,
+                search.own.as_deref(),
                 false,
-            )
+            )?;
+            check_own(&checked.target, &search)?;
+            let label = sandhill_proto::kernel_label("r", None, None, None);
+            Ok(missing_reply(Language::R, label, checked, &search))
         })
         .await
     }

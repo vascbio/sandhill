@@ -377,7 +377,8 @@ by sentence); where an older plan differs, this wins.
   Guide's own session, else the project's R), then the same
   confirmation and job, on the device the Guide runs on. Once they are
   in, the line goes and the step says "Installed. Run the step again.";
-  a failure keeps the line.
+  a failure keeps the line, and so does a package R lists as installed
+  but the step couldn't load (it says so, with R and Python to check).
 
 ## Plots
 - There is no Plots pane (Juanjose, 2026-12-06, question 818, and

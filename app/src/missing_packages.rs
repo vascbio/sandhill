@@ -124,8 +124,6 @@ enum Stage {
     /// The job, and what to say once it ends (Install Without Asking).
     Job(Job, Option<String>),
     Installed,
-    /// A Guide step's packages were all there when R was asked again.
-    Present,
     Message(String),
 }
 
@@ -600,11 +598,12 @@ fn ask_guide_install(
                 plan_install(&w, place, id, change_for(found, reason), true);
                 return;
             }
+            // R lists them, yet the step couldn't load them (a package
+            // they need is missing, or they were built for another R):
+            // installing again wouldn't help, so the line stays.
             Ok(_) => {
-                // Installed meanwhile: the line goes all the same.
-                guide_now_there(&w, &project, step, &packages);
-                with_attempt(&w, &place, id, |a| a.stage = Stage::Present);
-                return;
+                "R lists these packages as installed, but the step couldn't load them. Run the step again; if it stops here again, open R and Python to check them."
+                    .to_string()
             }
             Err(error) if kernel_busy(&format!("{error:#}")) => {
                 "Wait for the current run to finish, then try installing again.".to_string()
@@ -649,7 +648,7 @@ pub fn guide_ran(wb: &Workbench, step: GuidedStepId) {
     let ended = wb.missing.errors.with_untracked(|e| {
         e.get(&place).is_some_and(|a| match &a.stage {
             Stage::Job(job, _) => job.finished.is_some(),
-            Stage::Installed | Stage::Present | Stage::Message(_) | Stage::Review(_) => true,
+            Stage::Installed | Stage::Message(_) | Stage::Review(_) => true,
             Stage::Checking | Stage::Starting => false,
         })
     });
@@ -761,7 +760,6 @@ pub fn guide_check(wb: &Workbench, step: GuidedStepId, cmd: &str) -> Result<Stri
                 ),
                 Some(Stage::Job(job, _)) => format!("job: finished {:?}", job.finished),
                 Some(Stage::Installed) => "installed".into(),
-                Some(Stage::Present) => "present".into(),
                 Some(Stage::Message(message)) => format!("message: {message}"),
             });
         }
@@ -980,11 +978,6 @@ fn inline_install(wb: &Workbench, place: &Place, a: &Attempt) -> View {
                 .child(inline_line(message, p.err, !guide))
                 .child(done)
         }
-        Stage::Present => inline_line(
-            "R has these packages now. Run the step again.",
-            p.text,
-            false,
-        ),
         Stage::Review(planned) => {
             let (cancel, run, pick) = (
                 (wb.clone(), place.clone()),
