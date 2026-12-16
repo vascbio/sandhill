@@ -349,8 +349,15 @@ fn facts_column(wb: &Workbench, q: &Quick) -> View {
         );
     }
     // The install asked for beside it, as it goes and how it ended; it
-    // stays once the line has gone ("Installed. Run it again.").
-    body = body.child(crate::missing_packages::explore_progress(wb));
+    // stays once the line has gone ("Installed. Run it again."). The
+    // column's own width: a folder's path or a command line that can't
+    // wrap would widen the column past its edge.
+    body = body.child(
+        view()
+            .w(px(GUIDE_FACTS - 2.0 * look::PANE_PAD_X))
+            .overflow_hidden()
+            .child(crate::missing_packages::explore_progress(wb)),
+    );
     // A template's packages are also installed from R and Python.
     if q.error
         .as_deref()
