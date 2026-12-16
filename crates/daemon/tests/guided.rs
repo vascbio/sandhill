@@ -1432,6 +1432,23 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         changed_step.figures.len(),
         if changed && plots { 3 } else { 0 }
     );
+    if changed && plots {
+        let ma = changed_step
+            .figures
+            .iter()
+            .find(|figure| figure.plot == Some(QuickPlot::Ma))
+            .expect("saved MA plot");
+        let slides = fs::read_to_string(project.join("report-slides.qmd")).unwrap();
+        let picture = format!("]({})", ma.file);
+        assert!(
+            report.contains(&picture),
+            "report places the Guide's MA plot"
+        );
+        assert!(
+            slides.contains(&picture),
+            "slides place the Guide's MA plot"
+        );
+    }
     assert_eq!(
         changed_step
             .outputs

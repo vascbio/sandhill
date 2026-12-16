@@ -1594,7 +1594,7 @@ differs, this wins.
   without it") draws the volcano plot (`vizVolcano()`) and the plots of
   Find Enriched Pathways (`vizEnrichment()`), and runs the enrichment
   (`runEnrichment()`); Getting Ready installs it from GitHub, pinned to one
-  commit: 0.3.7's since 2026-12-15. Volcano plots automatically label
+  commit: 0.3.8's since 2026-12-16. Volcano plots automatically label
   the most significant genes on each side that pass the adjusted p-value
   cutoff and are beyond the fold-change cutoff. In a gene volcano's
   Options…, Also label can still name a gene anywhere on the figure.
@@ -1613,6 +1613,9 @@ differs, this wins.
   colour key. Figure axes use subscripted log bases and a real minus
   sign. Log-scaled ticks use powers of ten, and linear ticks use full
   decimals.
+  From 2026-12-16 the MA and volcano plots use the same group-name size,
+  1.2 times the figure's text size. The report and slides place the saved
+  figure.
   Version 0.3.4 keeps a colour bar's tick
   labels from touching and colours GSEA bars and ridges by direction
   (question 930), after 0.3.3's, which writes no text of any
