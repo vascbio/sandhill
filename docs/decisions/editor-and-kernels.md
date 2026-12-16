@@ -699,8 +699,10 @@ by sentence); where an older plan differs, this wins.
   - **The look.** The block takes the 2026-11-14 tint, with a 1-point
     accent outline. The footer shows its size at the left and the counts at
     the right.
-- **The tables in the Guides** (Juanjose, 2026-12-16, "向导分析里的表格可以
-  选择和复制").
+- **The tables in the Guides.** Juanjose asked on 2026-12-16 that they can be
+  selected and copied ("向导分析里的表格可以选择和复制"). How it is done below
+  is as built that day, not yet looked at by him; whether the data
+  explorer's ⌘C should bring the column names is asked as Q1390.
   - A table a step opens (All results, Higher terms, the counts…) is the
     data explorer's and copies as above.
   - A table drawn in a step's page selects as text on a web page does

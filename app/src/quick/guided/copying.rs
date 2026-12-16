@@ -14,6 +14,8 @@
 //! the control's own words stay out (`select_none`), so that every row
 //! copies as many cells as the column names.
 
+use std::time::Duration;
+
 use nsh_core::element::desktop::{MenuItem, popup_menu_at};
 use nsh_core::keymap::{OverFocused, When};
 use nsh_core::prelude::*;
@@ -35,7 +37,31 @@ fn plain_minus(cell: &str) -> String {
 /// The texts selected, as a spreadsheet takes them: numbers it reads
 /// ([`plain_minus`]), and an empty cell where a dash stands for no value.
 fn pasted(selected: &str) -> String {
-    let rows: Vec<Vec<String>> = selected
+    rows_text(cells(selected)).unwrap_or_else(|| selected.to_string())
+}
+
+/// [`pasted`] for the whole table: every row as wide as the column names.
+/// The selection ends at the last text that shows something, so the last
+/// row comes without the empty cells at its end; a row that says one thing
+/// across the table ("Controls") is filled up too.
+fn pasted_whole(selected: &str) -> String {
+    let mut rows = cells(selected);
+    let width = rows.first().map_or(0, Vec::len);
+    for row in &mut rows {
+        if row.len() < width {
+            row.resize(width, String::new());
+        }
+    }
+    rows_text(rows).unwrap_or_else(|| selected.to_string())
+}
+
+fn rows_text(rows: Vec<Vec<String>>) -> Option<String> {
+    sandhill_daemon::tables::copy_text(&rows).ok()
+}
+
+/// The selected texts' rows and cells, each as a spreadsheet takes it.
+fn cells(selected: &str) -> Vec<Vec<String>> {
+    selected
         .split('\n')
         .map(|row| {
             row.split('\t')
@@ -45,8 +71,7 @@ fn pasted(selected: &str) -> String {
                 })
                 .collect()
         })
-        .collect();
-    sandhill_daemon::tables::copy_text(&rows).unwrap_or_else(|_| selected.to_string())
+        .collect()
 }
 
 /// `table` with its texts selectable and the right-click menu that copies
@@ -81,7 +106,7 @@ pub(crate) fn copies(table: View) -> View {
             selected.set(event.text.clone());
             if whole.get_untracked() && !event.text.is_empty() {
                 whole.set(false);
-                drop(set_clipboard_text(pasted(&event.text)));
+                drop(set_clipboard_text(pasted_whole(&event.text)));
             }
         })
         .on_context_menu(move |event: &ContextMenuEvent| {
@@ -98,6 +123,9 @@ pub(crate) fn copies(table: View) -> View {
                         area.clear_selection();
                         whole.set(true);
                         area.select_all();
+                        // A table with nothing to select reports nothing:
+                        // the next drag in it must not copy by itself.
+                        set_timeout(Duration::from_secs(1), move || whole.set(false));
                     }),
                 ],
                 event.page_position,
@@ -151,7 +179,6 @@ pub(crate) fn whole_table(app: &mut nsh_testing::Headless, inside: &str) -> Vec<
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
 
     use nsh_core::geometry::point;
     use nsh_testing::{DragOptions, Headless};
@@ -165,6 +192,11 @@ mod tests {
         assert_eq!(
             pasted("Gene\tShift\tM\nTBP\t−0.13\t–\nGAPDH\t−3 to −1\t—"),
             "Gene\tShift\tM\nTBP\t-0.13\t\nGAPDH\t-3 to -1\t"
+        );
+        // The whole table's rows are as wide as its column names.
+        assert_eq!(
+            pasted_whole("Sample\tGroup\tPeaks\nControls\tnone\nK562_2\tK562"),
+            "Sample\tGroup\tPeaks\nControls\tnone\t\nK562_2\tK562\t"
         );
         // A minus between words, and a dash inside a text, stay.
         assert_eq!(pasted("Later − first\tA–B"), "Later − first\tA–B");

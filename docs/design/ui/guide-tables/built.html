@@ -25,7 +25,7 @@
     <p class="gx-lede">步骤页面里画的表格以前都选不了，现在可以拖动选中、⌘C 复制，右键 Copy Whole Table 连列名一起复制整张表。粘贴到 Excel 或 Prism，每个值进一个格子。从步骤里打开的表格（All results、Higher terms 等）在 Data Explorer 里，本来就可以选择和复制，没有改。</p>
     <div class="gx-chips">
       <span class="gx-chip">人的数据</span>
-      <span class="gx-chip">测试都通过</span>
+      <span class="gx-chip">还没粘贴到 Excel 试过</span>
       <span class="gx-chip">没推送</span>
     </div>
   </header>
@@ -84,6 +84,7 @@ HPRT1	24.84	-0.23	-0.08	0.10	Yes</pre>
     <li>测试用的 Sandhill，有自己的临时 HOME 和后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和你的剪贴板。屏幕锁着，图是 app 自己画的窗口。</li>
     <li>GSE52778 是 GEO 的真实计数，DESeq2 真的跑过。RT-qPCR 的数字是为测试编的，基因和样本名是人的 LNCaP。</li>
     <li>真窗口里查了拖动和全选会复制什么。⌘C 和右键菜单是在没有窗口的界面测试里查的，那里有自己的剪贴板。没有真的粘贴到 Excel 或 Prism。</li>
+    <li>单元测试和向导的界面测试都通过；只有 Find changed genes 跑完后那一页的界面测试跳过了，因为测试用的 R 库里 PubOmixR 是 0.3.7，Sandhill 要 0.3.8。</li>
   </ul>
 </gx-page>
 </body>
