@@ -421,7 +421,7 @@ stopifnot(is.null(ggplot2::ggplot_build(plain)$plot$scales$get_scales("shape")))
 }
 
 #[test]
-fn the_ma_plot_and_the_heatmap_take_their_own_options() {
+fn the_ma_plot_sizes_points_by_fdr_and_keeps_its_options() {
     let dir = common::tempdir().unwrap();
     let code = format!(
         "{TABLE}{}",
@@ -431,11 +431,17 @@ s <- settings
 s$figure <- list(dots = "small", fold_change_limit = 2, text_size = 18)
 captured <- NULL
 q$de_plots("ma", get("res", envir = globalenv()), s, NULL, function(plot, ...) captured <<- plot)
-points <- Filter(function(l) inherits(l$geom, "GeomPoint"), captured$layers)[[1L]]
-stopifnot(identical(points$aes_params$size, 0.8))
 stopifnot(identical(captured$coordinates$limits$y, c(-2, 2)))
 built <- ggplot2::ggplot_build(captured)
-stopifnot(max(abs(built$data[[2L]]$y)) <= 2)
+point_layer <- which(vapply(captured$layers, function(l) inherits(l$geom, "GeomPoint"), logical(1)))
+stopifnot(length(point_layer) == 1L)
+points <- built$data[[point_layer]]
+# Small limits the size range. Within it, lower FDR gives larger dots.
+significance <- -log10(captured$data$padj)
+sizes <- points$size[order(significance)]
+stopifnot(all(diff(sizes) >= 0), min(sizes) < max(sizes),
+          isTRUE(all.equal(max(sizes), 1.6)))
+stopifnot(max(abs(points$y)) <= 2)
 stopifnot(identical(captured$theme$axis.text$size, 18))
 "##
     );
