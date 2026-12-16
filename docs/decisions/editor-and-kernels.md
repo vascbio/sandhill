@@ -725,6 +725,8 @@ by sentence); where an older plan differs, this wins.
     picked rows, or the row under the pointer) and Copy Whole Table.
   - The plates keep their own well selection (Q1347).
   - The checks beside a step select as text, one at a time.
+  - Every table, before and after, with pictures:
+    `docs/design/ui/guide-tables/built.html`.
 
 ## Cell map
 - Sandhill has a cell map (Juanjose, 2026-12-04;

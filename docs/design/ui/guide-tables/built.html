@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>向导里的表格可以选择和复制了</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 420px; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  pre { white-space: pre; overflow-x: auto; tab-size: 18; }
+  li code, td code { overflow-wrap: anywhere; }
+  .wide { overflow-x: auto; }
+  td, th { vertical-align: top; text-align: left; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">向导 · 表格 · 2026-12-16</span>
+    <h1>向导里的表格可以选择和复制了</h1>
+    <p class="gx-lede">步骤页面里画的表格以前都选不了，现在可以拖动选中、⌘C 复制，右键 Copy Whole Table 连列名一起复制整张表。粘贴到 Excel 或 Prism，每个值进一个格子。从步骤里打开的表格（All results、Higher terms 等）在 Data Explorer 里，本来就可以选择和复制，没有改。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">人的数据</span>
+      <span class="gx-chip">测试都通过</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <section class="p">
+    <h3>1. RT-qPCR 向导，Reference genes：同样拖一下</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="reference-genes-before.jpg" alt="改之前，拖动后什么都没选中"><figcaption>改之前：从表头拖到 HPRT1，什么都选不中。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="reference-genes-after.jpg" alt="改之后，三行被选中"><figcaption>改之后：同样一拖，选中三行，带列名。</figcaption></figure></div>
+    </div>
+    <p>复制出来是这样。勾选框复制成 Yes 或 No；负号改成 Excel 认得的普通负号；表示“没有值”的横线变成空格子。</p>
+    <pre>Reference gene	Mean Cq	Shift with Enza	Shift with R1881	Stability (M)	Use
+GAPDH	18.28	+0.05	+0.03	0.06	Yes
+HPRT1	24.84	-0.23	-0.08	0.10	Yes</pre>
+  </section>
+
+  <section class="p">
+    <h3>2. Bulk RNA-seq 向导，Your samples（GSE52778）</h3>
+    <figure class="gx-figure"><img src="your-samples-after.jpg" alt="Your samples，选中了三行"><figcaption>样子和以前一样。点一行、Shift 点另一行，还是选中整行（用来一起改分组）。</figcaption></figure>
+    <p>新的是：选中行以后按 ⌘C 复制这些行；右键 Copy 也一样，Copy Whole Table 复制整张表和列名。这张表不能拖选文字，因为点击已经用来选行，拖列名用来换因子的顺序（你 12 月 14 日定的）。</p>
+  </section>
+
+  <section class="p">
+    <h3>3. Find changed genes 的 All results（GSE52778，Data Explorer）</h3>
+    <figure class="gx-figure"><img src="all-results.jpg" alt="Data Explorer 里选中 8 行 5 列"><figcaption>本来就能这样选一块、一列或全部，没有改。⌘C 只复制数值；右键 Copy with Names 带列名和行名。</figcaption></figure>
+  </section>
+
+  <h2>每张表，改之前和现在</h2>
+  <div class="wide">
+  <table>
+    <thead><tr><th>表格</th><th>改之前</th><th>现在</th></tr></thead>
+    <tbody>
+      <tr><td><b>从步骤打开的表格</b>：All results、Changed genes、计数表、Higher terms、Lower terms、附近的基因、motif，单细胞的标记基因、细胞名、比较和通路</td><td>可以，在 Data Explorer 里</td><td>不变</td></tr>
+      <tr><td><b>打开成文件的表格</b>：图像向导的 Areas per field、Vessels、Positive cells by field、Cells；ATAC-seq 的峰计数</td><td>可以，当文字选</td><td>不变。.csv 复制出来带逗号，Excel 会放进一列</td></tr>
+      <tr><td><b>Your samples</b>（Bulk 和单细胞）</td><td>能选行，不能复制</td><td>⌘C 复制选中的行，右键复制整张表</td></tr>
+      <tr><td><b>测序</b>：Your reads 的样本表，数 reads 和完整流程的进度表，Read quality（RNA-seq、ATAC-seq、ChIP-seq、CUT&amp;RUN、CUT&amp;Tag），两种计数的对比</td><td>不可以</td><td>可以</td></tr>
+      <tr><td><b>Experiment design</b>：分组、三种方法的对比、样本清单、上样顺序</td><td>不可以</td><td>可以</td></tr>
+      <tr><td><b>RT-qPCR</b>：文件、列的含义、板间校准、Targets、样本、要看的孔、参考基因、Compare groups</td><td>不可以</td><td>可以</td></tr>
+      <tr><td><b>Western blot</b>：图片、泳道、条带、抗体、样本、Normalise、Compare groups</td><td>不可以</td><td>可以</td></tr>
+      <tr><td><b>图像</b>：样本、每个视野、通道和设置、找细胞、阳性细胞、面积、方块计数、校正、QuPath、Compare groups、报告里的显示范围</td><td>不可以</td><td>可以</td></tr>
+      <tr><td><b>单细胞</b>：Quality check 里每个样本的表</td><td>不可以</td><td>可以</td></tr>
+      <tr><td><b>检查结果</b>（每步旁边的勾和警告）</td><td>不可以</td><td>每条文字可以选择和复制</td></tr>
+      <tr><td><b>PCR 板</b></td><td>能选孔（用来改样本和基因）</td><td>不变，不能复制</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>要知道的</h2>
+  <ul>
+    <li>步骤页面里的小表像网页上的表一样选：拖过几行就选中几行。不能只选一列；要一列时，先复制整张表，再在 Excel 里取那一列。</li>
+    <li>⌘C 在 Data Explorer 里要不要带列名，另外问你了（Q1390），先保持原样。</li>
+  </ul>
+
+  <h2>怎么查的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和后台程序；没碰 <code>~/.sandhill</code>、装好的 Sandhill 和你的剪贴板。屏幕锁着，图是 app 自己画的窗口。</li>
+    <li>GSE52778 是 GEO 的真实计数，DESeq2 真的跑过。RT-qPCR 的数字是为测试编的，基因和样本名是人的 LNCaP。</li>
+    <li>真窗口里查了拖动和全选会复制什么。⌘C 和右键菜单是在没有窗口的界面测试里查的，那里有自己的剪贴板。没有真的粘贴到 Excel 或 Prism。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

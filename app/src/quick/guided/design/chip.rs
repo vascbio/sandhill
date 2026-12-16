@@ -24,7 +24,7 @@ use super::view::{
 };
 use crate::icons::icon;
 use crate::look;
-use crate::quick::guided::copying::copies;
+use crate::quick::guided::copying::{copied, copies};
 use crate::quick::view::{FACT_LABEL, gp, heading, line, pill};
 use crate::workbench::Workbench;
 
@@ -337,7 +337,14 @@ fn compare_section(s: &Shown, d: &DesignGuide, compare: &ChipCompare) -> View {
     let mut header = view()
         .flex_row()
         .items_stretch()
-        .child(view().w(px(FACT_LABEL)).flex_shrink_0());
+        // The empty corner copies as a column name: with nothing there the
+        // methods' names would paste one column to the left.
+        .child(
+            view()
+                .w(px(FACT_LABEL))
+                .flex_shrink_0()
+                .child(copied("Fact")),
+        );
     for method in ChipMethod::ALL {
         let name = if best(method) {
             format!("{} · suggested", method.label())

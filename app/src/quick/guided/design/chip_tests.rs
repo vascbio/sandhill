@@ -256,7 +256,7 @@ fn a_chip_seq_plan_of_a_wide_mark_has_its_inputs_by_batch_and_no_motifs() {
 /// reason, and the sheet waiting for a method (Q1249).
 #[test]
 fn not_decided_yet_shows_the_three_and_the_sheet_waits() {
-    let all = draw(
+    let (mut app, _turn) = shown(
         || {
             let mut a = answers(
                 ChipPlanMethod::NotDecided,
@@ -296,6 +296,7 @@ fn not_decided_yet_shows_the_three_and_the_sheet_waits() {
         },
         "id:design-compare-table",
     );
+    let all = app.screen().texts().join("|");
     for said in [
         "The three methods, for these answers",
         "CUT&RUN fits these answers best: 5,000 to 100,000 cells, and a transcription factor.",
@@ -313,6 +314,13 @@ fn not_decided_yet_shows_the_three_and_the_sheet_waits() {
     assert!(
         !all.contains("SEACR finds") && !all.contains("Before_IgG"),
         "{all}"
+    );
+    // Each fact copies under its method's name.
+    let copied = crate::quick::guided::copying::whole_table(&mut app, "id:design-compare-table");
+    assert_eq!(copied[0], "Fact | ChIP-seq | CUT&RUN · suggested | CUT&Tag");
+    assert!(
+        copied[1].starts_with("Cells | About 1 to 10 million"),
+        "{copied:?}"
     );
 }
 
