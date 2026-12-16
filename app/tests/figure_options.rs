@@ -16,6 +16,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use nsh_core::color::Rgba;
+use sandhill::look;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedFigure, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStepId,
     Known, QuickCard, QuickCardTable, QuickComparison, QuickCutoffs, QuickDifferentialInfo,
@@ -404,9 +406,30 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
         .unwrap()
         .unwrap()
         .bounds;
+    let file_name = screen.layout("id:plot-name").unwrap().unwrap().bounds;
+    let card = screen.layout("id:plot-zoom-card").unwrap().unwrap().bounds;
+    let right = button.origin.x.0 + button.size.width.0;
+    let bottom = button.origin.y.0 + button.size.height.0;
     assert!(
-        (label.center().x - button.center().x).0.abs() <= 1.0,
-        "Save is centered in its button: {label:?} in {button:?}"
+        (right - (file_name.origin.x.0 + file_name.size.width.0)).abs() <= 1.0,
+        "Save lines up with the right edge of the file name field: {button:?} and {file_name:?}"
+    );
+    assert!(
+        (card.origin.y.0 + card.size.height.0 - bottom - look::PANE_PAD_Y).abs() <= 1.0,
+        "Save sits against the bottom padding of the card: {button:?} in {card:?}"
+    );
+    let extra_width = button.size.width.0 - label.size.width.0;
+    assert!(
+        (23.0..=27.0).contains(&extra_width),
+        "Save takes the width of its label plus the shared button padding: {label:?} in {button:?}"
+    );
+    let style = screen.view_style("id:plot-save-file").unwrap().unwrap();
+    let accent = look::palette().accent;
+    assert!(
+        [accent.light, accent.dark]
+            .map(|color| Some(u32::from(Rgba::from(color))))
+            .contains(&style.background_color),
+        "Save uses the primary button's fill: {style:?}"
     );
     app.press("id:plot-save-file").unwrap();
     let pdf = folder.join("find-changed-genes-volcano-trt-vs-ctrl.pdf");

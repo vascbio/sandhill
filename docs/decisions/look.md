@@ -221,6 +221,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   and one tooltip (6-point corners) wherever a tooltip shows.
   Clicking the same dropdown trigger again closes it; outside clicks and
   Escape dismiss it.
+- In the plot window's save panel, the primary Save button sits at the
+  bottom right, with its width set by its label (Juanjose, 2026-12-16,
+  option B).
 - Card widths (Juanjose, 2026-12-06): question cards are 380 wide
   (`look::CARD_WIDTH`), forms 520 to 560 (`look::CARD_FORM_WIDTH`), the
   folder chooser 720; the daemon log card keeps its own style.

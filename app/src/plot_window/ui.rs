@@ -675,7 +675,7 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
             };
             let (wb, save) = save_it.clone();
             crate::window::button(label, true)
-                .justify_center()
+                .self_end()
                 .mx(px(look::PANE_PAD_X))
                 .mb(px(look::PANE_PAD_Y))
                 .role(AccessibilityRole::Button)
