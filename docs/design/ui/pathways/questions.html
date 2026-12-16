@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Pathways 页面：哪里乱，怎么重新设计</title>
+<style>
+  .pics { --gx-grid-min: 300px; }
+  .figs { --gx-grid-min: 260px; }
+  .pics figure, .figs figure, .gx-options figure { margin: 0; min-width: 0; }
+  figure.gx-figure img, .gx-frame img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  .figs img { background: #fff; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .opt ul { margin: 6px 0 0; padding-left: 18px; }
+  .opt li { margin-bottom: 3px; }
+  .opt .more { --gx-grid-min: 200px; margin-top: 8px; }
+  .opt .more figcaption { font-size: 12px; }
+  ol.issues > li, ul.faults > li { margin-bottom: 6px; }
+  td code, li code, p code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">Bulk RNA-seq 向导 · Pathways</span>
+    <h1>Pathways 页面：哪里乱，怎么重新设计</h1>
+    <p class="gx-lede">回答你的“Pathways 页面也太乱，按钮太多，需要重新设计”。你那张截图里有 33 个按钮。我在测试 app 里用人的数据把这一步的几种状态都拍了下来，也把截图里看着不对的地方一个个查了：有两个是真的毛病，一个是选项和结果对不上，还有一个是截图本身截到了边上。下面是三个改法的图（真实大小，浅色和深色随右上角的开关切换），后面 5 个问题请你选。这一步只设计，代码一行没改。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>11</b> 处让页面显乱</span>
+      <span class="gx-chip"><b>6</b> 处毛病查过</span>
+      <span class="gx-chip"><b>3</b> 个改法</span>
+      <span class="gx-chip"><b>5</b> 个问题</span>
+      <span class="gx-chip">只设计，没改代码</span>
+    </div>
+  </header>
+
+  <h2>怎么看的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME 和自己的后台程序，在这台 Mac 上，R 4.6.2，R 包用的是给测试做的那个库（只读）。用的是最新的 main（14801740，nsh 0.10.0，里面有 Find changed genes 的改法 C）。没碰 <code>~/.sandhill</code>、装好的 Sandhill 和剪贴板，没登录，没装东西。</li>
+    <li>数据都是人的：GEO 的 GSE52778（气道平滑肌细胞，8 个样本，未处理和地塞米松，4 个细胞系）。一个比较：dexamethasone vs untreated。三个比较：在 Find changed genes 里选“每个 cell_line 和 N61311 比”，得到 N052611（高 73 个、低 26 个通路）、N080611（180、0）、N061011（39、0）。这和你截图的样子一样：三个比较，有的比较一边一个通路都没有。你的小鼠项目我没用。</li>
+    <li>窗口 1,760 × 1,100，右栏和 Console 收起来。屏幕锁着，图是 app 自己画的窗口。</li>
+    <li>没跑 GSEA、g:Profiler 和要下载的基因集（KEGG 等）：它们要下载，或者要把基因列表发到网站上。它们页面上显示什么，是看代码得出的。</li>
+  </ul>
+
+  <h2>现在的样子</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-three-change-dark.jpg" alt="现在：跑完后打开选项"><img class="lt" src="web/now-three-change-light.jpg" alt="现在：跑完后打开选项"><figcaption>和你的截图一样：跑完后点 Change…，十一个选项按钮压在结果上面（7、9）；比较在一句话里列一遍，在每个结果上面又写一遍（1）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-changed-choices-dark.jpg" alt="现在：选了 GSEA 和 KEGG 还没跑"><img class="lt" src="web/now-changed-choices-light.jpg" alt="现在：选了 GSEA 和 KEGG 还没跑"><figcaption>跑的是 GO 生物过程，之后点了 GSEA 和 KEGG：上面的说明变成 GSEA 的，下面的图还是 GO 那次的，哪里都没说，底栏还是“Ready to continue”。这就是你截图里 KEGG 配着“GO:BP”的原因。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-three-done-scrolled-dark.jpg" alt="现在：一边没有通路的比较"><img class="lt" src="web/now-three-done-scrolled-light.jpg" alt="现在：一边没有通路的比较"><figcaption>N080611 和 N061011 只有“高”的通路：点图的横轴数字挤成“0.0250.050.0750.10.125”，左半边空着；条形图一半是空的，轴上是“2 1 0 1 2”。和你截图里一模一样。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-three-before-change-dark.jpg" alt="现在：还没跑，选项打开"><img class="lt" src="web/now-three-before-change-light.jpg" alt="现在：还没跑，选项打开"><figcaption>还没跑：选项要点 Change… 才出来（8）；说明、“It makes two figures…”、比较、方法的说明四行叠在一起（2）；右边空着。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="web/now-three-running-dark.jpg" alt="现在：正在跑"><img class="lt" src="web/now-three-running-light.jpg" alt="现在：正在跑"><figcaption>正在跑：所有选项还开着，还能点，点了改的是下一次（10）。</figcaption></figure></div>
+  </div>
+
+  <h2>让它乱的 11 处</h2>
+  <ol class="issues">
+    <li><b>比较说两遍</b>：一句“For N052611 vs N61311, N080611 vs N61311 and …”，每个结果上面又写一遍。</li>
+    <li><b>这一步找什么说两遍</b>：步骤的说明一遍，选项最上面方法的说明又一遍；没跑之前中间还夹着“It makes two figures…”。</li>
+    <li><b>“Term hits” 就是高加低</b>，多出来的第三个数；Find changed genes 管它叫 “In all”。</li>
+    <li><b>说明各占一行</b>：方法下面一行，基因集下面一行（“Works offline.” 或 “Downloaded once…”）；KEGG 的许可写在按钮名字里，“KEGG pathways (free for academic use)”，最宽的一个按钮。</li>
+    <li><b>Merge similar GO terms</b>：除了 clusterProfiler 配 GO，其他时候都是灰的，下面还有一行解释为什么灰（你截图里就有）。</li>
+    <li><b>基因集大小</b>：选 g:Profiler 时也是灰的加一行解释。</li>
+    <li><b>选项十一个按钮一栏排开</b>：三个方法、八个基因集，标题是灰的，间距都是 6 点，看不出分组。</li>
+    <li><b>没跑之前选项藏在 Change… 后面</b>：页面只说“The usual choices are picked”，不说选的是什么。Find changed genes 从 12 月 15 日起是没跑就显示选项。</li>
+    <li><b>跑完后 Change… 把选项放在结果上面</b>：打开时第一张图要往下半屏才看到（你的截图）。</li>
+    <li><b>正在跑时选项还能点</b>，点了改的是下一次，看不出来。</li>
+    <li><b>每个比较重复一整块</b>：名字、三个数、两张图（各带 Options… 和 Ask AI）、两个表格按钮。三个比较就是六张图、十二个图按钮、六个表格按钮，大约两屏半。</li>
+  </ol>
+
+  <h2>你截图里看着不对的地方，查了</h2>
+  <ul class="faults">
+    <li><b>选项和结果对不上：真的。</b>Change… 里点一下就改了卡片上的选项，结果却是上次跑的，页面上没有一句话说结果是用什么跑的，步骤还是绿的，底栏还是 “Ready to continue”。</li>
+    <li><b>条形图写 “GO:BP”，可选的是 KEGG：标签没错。</b>PubOmixR 从结果自己的 source 一栏拿这个名字，那次跑的确实是 GO 生物过程（上一条）。不过它写的是 GO 的缩写，页面上写的是 “GO biological process”。</li>
+    <li><b>点图横轴的数字挤在一起：真的，一边没有通路的时候。</b>两边都有通路时 Sandhill 把点图画成 14×7 英寸；只有一边时按普通的 8×6 画，PubOmixR 还是把一半宽度留给空的那边（只有一个标题）。有通路的那边只剩三分之一宽，数字就挤上了。</li>
+    <li><b>条形图轴上 “2 1 0 1 2”：是故意的，但没说清。</b>高的通路往右、低的往左，两边都按正数写 −log₁₀ FDR。图上没有说哪边是哪边（颜色图例关着），一边没有通路时那半边就空着。</li>
+    <li><b>另外发现：条形图里的通路名字压在一起。</b>20 根条画在 8×6 英寸里，名字一换行就压到下一行的名字上（N052611 那张，dexamethasone 那张也有）。真的。</li>
+    <li><b>右栏被截断：不是 Sandhill 的问题。</b>窗口 1,760、1,600、1,360 宽时，右边 30% 那一栏的 What to look at 都完整换行。你截图里右上角的文件名按钮（“01.”）也在同一个地方被截，是截图截到了那里。</li>
+    <li>顺带看到（不是这一页的）：跑完后几秒钟里，“Pathways finished in 15s” 的提示盖在底栏的按钮上。</li>
+  </ul>
+  <div class="gx-grid figs">
+    <figure class="gx-figure"><img src="web/fig-pathways-dot-n061011-vs-n61311.jpg" alt="点图，现在"><figcaption>点图，现在：左半边空着，数字挤在一起。</figcaption></figure>
+    <figure class="gx-figure"><img src="web/fig-proposed-dot-n061011-vs-n61311.jpg" alt="点图，改后"><figcaption>点图，改后：只画有通路的那边，满宽，数字分开。</figcaption></figure>
+    <figure class="gx-figure"><img src="web/fig-pathways-bar-n061011-vs-n61311.jpg" alt="条形图一边，现在"><figcaption>条形图（一边），现在：左半边空着，“2 1 0 1 2”。</figcaption></figure>
+    <figure class="gx-figure"><img src="web/fig-proposed-bar-n061011-vs-n61311.jpg" alt="条形图一边，改后"><figcaption>条形图（一边），改后：只画这一边，上面图例写 “Higher in N061011”。</figcaption></figure>
+    <figure class="gx-figure"><img src="web/fig-pathways-bar-n052611-vs-n61311.jpg" alt="条形图两边，现在"><figcaption>条形图（两边），现在：没说哪边是哪边，名字压在一起，“GO:BP”。</figcaption></figure>
+    <figure class="gx-figure"><img src="web/fig-proposed-bar-n052611-vs-n61311.jpg" alt="条形图两边，改后"><figcaption>条形图（两边），改后：图例写出两边，名字一行写得下就一行，写不下图就画高一点；写 “GO biological process”。</figcaption></figure>
+  </div>
+  <p>改后的图是用同一次的结果、PubOmixR 0.3.7 再加几行 ggplot2 画的，只是让你看改了是什么样，不是代码。</p>
+
+  <h2>三个改法都做的</h2>
+  <ul>
+    <li><b>一点 Run，选项就收起来</b>，只留一行说正在跑什么（和 Find changed genes 的 F2 一样）。</li>
+    <li><b>结果上面一行写清是用什么跑的</b>：“Found with Over-representation (clusterProfiler) · GO biological process · terms with adjusted p below 0.05, gene sets of 10 to 500 genes”。跑完后再改选项，这一行不变，底栏写 “Your changes apply when it runs again.”（Find changed genes 的原话），图留着直到 Run Again。</li>
+    <li><b>每件事说一遍</b>：比较只在没跑时写一行（“3 comparisons: each cell_line against N61311. Show all 3”），跑完后只在结果里；方法的说明只说一遍；“Term hits” 改叫 “In all”；KEGG 的许可从按钮名字里拿出来，写在它那一行说明里。</li>
+    <li><b>留着不动</b>：每张图下面的 Options… 和 Ask AI（Q864、Q1335）、数字照现在的样子（Q1338）、右栏的 What to look at（Q919），里面加一句条形图怎么看。</li>
+    <li>几个比较怎么摆（问题 2）、用不上的选项（问题 3）、图的毛病（问题 4）下面分开问。</li>
+  </ul>
+
+  <h2>选哪个改法</h2>
+  <p>下面每个改法第一张图是“还没跑、选项显示”，小图是它的其他状态。三个改法跑完后的结果都一样（问题 2 的图）。</p>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="P1" data-choice="A">
+      <h3>A. 原样，只是每件事说一遍</h3>
+      <div class="gx-frame"><img class="dk" src="web/a-ready-dark.jpg" alt="改法 A：还没跑"><img class="lt" src="web/a-ready-light.jpg" alt="改法 A：还没跑"></div>
+      <ul>
+        <li><b>改了</b>：上面“都做的”那些；没跑就显示选项。还是一栏，顺序照旧：方法、基因集、阈值。</li>
+        <li><b>拿掉</b>：重复的话（1–4）。</li>
+        <li><b>留着</b>：三个方法按钮、八个基因集按钮。</li>
+        <li><b>冲突</b>：没有。</li>
+        <li><b>剩下的</b>：选项还是十一个按钮一栏；没跑时右边还是空的。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="P1" data-choice="B">
+      <h3>B. 三行，每行一个菜单</h3>
+      <div class="gx-frame"><img class="dk" src="web/b-ready-dark.jpg" alt="改法 B：还没跑"><img class="lt" src="web/b-ready-light.jpg" alt="改法 B：还没跑"></div>
+      <ul>
+        <li><b>改了</b>：选项变成一组三行：Method、Gene sets、Cutoffs，每行写当前的选择和一句说明，右边一个菜单。</li>
+        <li><b>拿掉</b>：选项的按钮，只剩三个菜单。</li>
+        <li><b>收起</b>：除了当前的选择，全在菜单里。</li>
+        <li><b>冲突</b>：比 Q1335 的“都显示”多点一下。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="web/b-menu-dark.jpg" alt="B：基因集菜单"><img class="lt" src="web/b-menu-light.jpg" alt="B：基因集菜单"><figcaption>Gene sets 的菜单：八个基因集各带来源，KEGG 的许可在它那一行；最后是 My Own GMT File…。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="P1" data-choice="C">
+      <span class="gx-ribbon">推荐</span>
+      <h3>C. 左边选，右边说明</h3>
+      <div class="gx-frame"><img class="dk" src="web/c-ready-dark.jpg" alt="改法 C：还没跑"><img class="lt" src="web/c-ready-light.jpg" alt="改法 C：还没跑"></div>
+      <ul>
+        <li><b>改了</b>：和 Find changed genes 的改法 C 一样。没跑就显示选项。左边短：三个方法按钮、基因集一个菜单（和 Batch handling 一样）、阈值一行，后面一个 Change…，点开在原地改三个数和那个勾。右边 30% 那一栏说明当前选的：方法找什么、用不用 Find changed genes 的阈值，基因集从哪来、要不要下载、KEGG 的许可，GO 合并（用得上时）。</li>
+        <li><b>拿掉</b>：八个基因集按钮（变成一个菜单）、按钮下面的说明（挪到右边）、选项最上面那句方法说明。</li>
+        <li><b>冲突</b>：小小放宽一条。12 月 15 日（F1）定的是右栏放 Find changed genes 选项的说明；这里 Pathways 也这么用，这条规则就写成两个步骤。</li>
+        <li><b>为什么推荐</b>：选项的按钮从十一个变成四个，用上右边的空白，和前一步 Find changed genes 读起来一样。</li>
+      </ul>
+      <div class="gx-grid more">
+        <figure class="gx-figure"><img class="dk" src="web/c-cutoffs-dark.jpg" alt="C：阈值打开"><img class="lt" src="web/c-cutoffs-light.jpg" alt="C：阈值打开"><figcaption>阈值那行的 Change…：三个数和 Merge similar GO terms 在原地打开，Done 收起。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk" src="web/c-change-dark.jpg" alt="C：你的截图改后"><img class="lt" src="web/c-change-light.jpg" alt="C：你的截图改后"><figcaption>你的截图改后的样子：选了 GSEA 和 KEGG 还没跑，结果上面那行还写着是 GO 跑出来的，底栏写“Your changes apply when it runs again.”；右边是 GSEA 和 KEGG 的说明，下面是 What to look at。</figcaption></figure>
+      </div>
+    </section>
+    <section class="opt" data-question="P1" data-choice="D">
+      <h3>D. 保持现在的页面</h3>
+      <div class="gx-frame"><img class="dk" src="web/now-three-change-dark.jpg" alt="现在的页面"><img class="lt" src="web/now-three-change-light.jpg" alt="现在的页面"></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="P1" title="Pathways 页面选哪个改法？">
+    <p>A 改动最小；B 最短，但选项都进了菜单；C 用上右边的空白，和 Find changed genes 读起来一样（推荐）。三个改法都会把结果上面那行“用什么跑的”加上。</p>
+    <gx-choice value="A">A. 原样，只是每件事说一遍<small>改动最小，没有规则冲突；选项还是十一个按钮一栏。</small></gx-choice>
+    <gx-choice value="B">B. 三行，每行一个菜单<small>最短；别的选项要打开菜单才看到。</small></gx-choice>
+    <gx-choice value="C" recommended>C. 左边选，右边说明<small>和 Find changed genes 一样；右栏放选项的说明。</small></gx-choice>
+    <gx-choice value="D">D. 保持现在的页面</gx-choice>
+  </gx-question>
+
+  <h2>几个比较怎么摆</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="P2" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 每个比较一行，第一个打开，其他收起</h3>
+      <div class="gx-frame"><img class="dk" src="web/all-done-dark.jpg" alt="比较一行一个"><img class="lt" src="web/all-done-light.jpg" alt="比较一行一个"></div>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="web/all-third-dark.jpg" alt="打开第三个"><img class="lt" src="web/all-third-light.jpg" alt="打开第三个"><figcaption>点开第三个（N061011，只有“高”的通路），用的是改后的图。</figcaption></figure></div>
+    </section>
+    <section data-question="P2" data-choice="B">
+      <h3>B. 全部打开，一个接一个，和现在一样</h3>
+      <div class="gx-frame"><img class="dk" src="web/now-three-done-scrolled-dark.jpg" alt="全部打开"><img class="lt" src="web/now-three-done-scrolled-light.jpg" alt="全部打开"></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="P2" title="Pathways 有几个比较时，结果全部打开还是收起？">
+    <p>只有一个比较时两种一样。三个比较时，A 每行写着比较的名字和高、低、总数，第一个打开，点哪个开哪个，可以同时开几个；按钮少三分之二。B 和现在一样全部打开，大约两屏半。报告、幻灯片和脚本里照旧全部都有。</p>
+    <gx-choice value="A" recommended>A. 每个比较一行，第一个打开，其他收起</gx-choice>
+    <gx-choice value="B">B. 全部打开，和现在一样</gx-choice>
+  </gx-question>
+
+  <h2>当前方法用不上的选项</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="P3" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 不显示，右边说明里说清（图是改法 C）</h3>
+      <div class="gx-frame"><img class="dk" src="web/c-change-dark.jpg" alt="用不上的不显示"><img class="lt" src="web/c-change-light.jpg" alt="用不上的不显示"></div>
+    </section>
+    <section data-question="P3" data-choice="B">
+      <h3>B. 变灰，下面一行说为什么，和现在一样</h3>
+      <div class="gx-frame"><img class="dk" src="web/now-changed-choices-dark.jpg" alt="变灰加一行"><img class="lt" src="web/now-changed-choices-light.jpg" alt="变灰加一行"></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="P3" title="Pathways 里当前方法用不上的选项，显示还是不显示？">
+    <p>指 Merge similar GO terms（只有 clusterProfiler 配 GO 用得上）和基因集大小（g:Profiler 用不上）。A：用不上时不显示，换回能用的方法就回来，方法的说明里写它用哪些。B：照旧变灰，加一行原因。</p>
+    <gx-choice value="A" recommended>A. 不显示，说明里说清</gx-choice>
+    <gx-choice value="B">B. 变灰加一行原因，照旧</gx-choice>
+  </gx-question>
+
+  <h2>图的毛病在哪里改</h2>
+  <p>改的是上面“查了”那一节里的三处：一边没有通路时点图的数字挤在一起、条形图没说哪边是哪边还空着一半、名字压在一起；另外条形图把 “GO:BP” 写成 “GO biological process”。改后的样子见那一节的图。PubOmixR 是你自己的包，Sandhill 在 Getting Ready 里装的是钉死的一个版本（现在是 0.3.7）。</p>
+  <gx-question tag="P4" title="Pathways 点图和条形图的毛病，在 PubOmixR 里改还是只在 Sandhill 里改？">
+    <p>A：在 PubOmixR 里改，出一个新版本，Sandhill 钉到新版本；用 PubOmixR 画这两种图的地方（Explore a Table、你自己的脚本）都会对。B：只改 Sandhill 自己调用 PubOmixR 的那段 R 代码，PubOmixR 不动；只有 Sandhill 画的图会对。C：先不改。不管选哪个，报告和幻灯片里的图要等 Pathways 再跑一次才换。</p>
+    <gx-choice value="A" recommended>A. 在 PubOmixR 里改，出新版本<small>哪里用 PubOmixR 画都对；要在 GitHub 上给 PubOmixR 提交。</small></gx-choice>
+    <gx-choice value="B">B. 只在 Sandhill 里改<small>PubOmixR 不动；你自己的脚本里直接调用 PubOmixR 时还是老样子。</small></gx-choice>
+    <gx-choice value="C">C. 先不改</gx-choice>
+  </gx-question>
+
+  <h2>哪些页面一起改</h2>
+  <gx-question tag="P5" title="Pathways 的新页面用在哪些地方？">
+    <p>这一步在 Bulk RNA-seq、ATAC-seq、ChIP-seq / CUT&amp;RUN / CUT&amp;Tag 向导里是同一个页面（按 Q1340 一起改；ATAC-seq 和 ChIP-seq 多一个“所有变化的区域 / 只要启动子附近的”，跟在方法旁边）。Explore a Table 的 Find Enriched Pathways 用的是同一组选项；它没有右栏，改法 C 的说明在那里放在选项下面，和 Find changed genes 一样。单细胞（R 和 Python）的 Pathways 是另外的页面，不动。</p>
+    <gx-choice value="A" recommended>A. 向导和 Explore a Table 一起改</gx-choice>
+    <gx-choice value="B">B. 只改向导</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
