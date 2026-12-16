@@ -43,9 +43,10 @@ drawings and the questions, in Chinese: `docs/design/ui/pathways/questions.html`
 
 ## 2. What makes it busy
 
-His picture holds 33 buttons: Ask AI; three methods and eight gene sets;
-for each of three comparisons two Options…, two Ask AI and two tables; and
-the footer's three. Below, `choices.rs` is `app/src/quick/view/pathways.rs`,
+With three comparisons the page holds 33 buttons: Ask AI; three methods and
+eight gene sets; for each comparison two Options…, two Ask AI and two
+tables; and the footer's three. His picture, which ends at the first
+comparison's tables, shows 18 of them. Below, `choices.rs` is `app/src/quick/view/pathways.rs`,
 `pathways.rs` `app/src/quick/pathways.rs`, `view.rs`
 `app/src/quick/guided/view.rs` and `guided.rs` `app/src/quick/guided/mod.rs`.
 
@@ -134,8 +135,10 @@ Layout:
   on dexamethasone vs untreated). Real.
 - **The right column cut off: not in Sandhill.** At 1,760, 1,600 and 1,360
   points wide, the 30% column wraps What to look at whole. In his picture
-  the header's file chip is cut at the same edge ("01."): the picture ends
-  there, the column doesn't.
+  What to look at starts about 1,295 points from the Guide's left edge, as
+  it does in a 1,760-point window (1,297): his window was about that wide,
+  and the picture, 1,601 wide, ends inside the column. The header's file
+  chip is cut at the same edge ("01.").
 - Seen in passing, not this page's: the "Pathways finished in 15s" notice
   sits over the footer's buttons for a few seconds after a run
   (`now/three-done-*`).
@@ -155,9 +158,12 @@ genes' F2), so all three options share them. Drawings `all-running`,
   with Over-representation (clusterProfiler) · GO biological process · terms
   with adjusted p below 0.05, gene sets of 10 to 500 genes" (fault 1).
   After Change… and another press it stays as it was, and the footer says
-  "Your changes apply when it runs again." (Find changed genes' words); the
-  figures stay until Run Again, as on Find changed genes (Q1334's hiding is
-  for an agent's Apply).
+  "Your changes apply when it runs again." (new words: today both this step
+  and Find changed genes still say "Ready to continue" then); the figures
+  stay until Run Again, as on Find changed genes (Q1334's hiding is for an
+  agent's Apply). Find changed genes has the same gap, milder because its
+  result line names the method and the comparison but not, say, the batch
+  handling; for the two steps to read alike the footer's line goes to both.
 - **Each thing said once**: before a run the comparisons in Find changed
   genes' one line ("3 comparisons: each cell_line against N61311. Show
   all 3"), after it only in the results (1); what the method finds once, in
@@ -165,7 +171,11 @@ genes' F2), so all three options share them. Drawings `all-running`,
   of its button (4).
 - **Each comparison a row with its numbers** ("N080611 vs N61311 · 180
   higher · 0 lower · 180 in all"), the first open, the others folded, each
-  opening with a click (11), if P2 is answered A.
+  opening with a click (11), if P2 is answered A or B. This hides the other
+  comparisons' figures behind a click, as Q1335's option B would have
+  hidden a figure's buttons, which he turned down for option A (everything
+  shown); and Find changed genes shows all its comparisons open
+  (`changed_results`, `view.rs:2537`), so with A it folds them the same way.
 - **The choices a method doesn't take are not shown** (Merge similar GO
   terms but for clusterProfiler on GO; the gene set sizes with g:Profiler);
   the method's help says what it takes (5, 6), if P3 is answered A.
@@ -270,9 +280,9 @@ each with its tests.
 |---|---|---|---|
 | Run closes the choices; the running line | `view.rs` Pathways body, `guide_choices` cleared on run | small | a new screen test |
 | The line of what the results were found with | `view.rs:2794` `pathway_results`, from each run's `settings.choices` | small | a unit test of the words |
-| "Your changes apply when it runs again." when the card differs from the run | `view.rs` `footer_state` | small | a unit test |
+| "Your changes apply when it runs again." when the card differs from the run, here and on Find changed genes | `view.rs` `footer_state` | small | a unit test; `app/tests/find_changed_genes.rs` if it reads the footer |
 | Comparisons once, "In all", KEGG's licence on its line | `guided.rs:717`, `view.rs:2819`, `pathways.rs:56` | small | `guided/mod.rs` tests at 1364–1650 |
-| Each comparison a row, the first open (P2 A) | `view.rs` `pathway_results`, a fold per comparison in `Quick` | medium | a new screen test |
+| Each comparison a row, the first open (P2 A or B) | `view.rs` `pathway_results`, a fold per comparison in `Quick`; with A also `changed_results` (`view.rs:2537`) | medium; a little more with A | a new screen test; `app/tests/find_changed_genes.rs` with A |
 | Hide what the method doesn't take (P3 A) | `choices.rs:226–257` | small | none found by words |
 | Option A | `choices.rs` | small | as above |
 | Option B's rows and menus | `choices.rs` (new rows and menus) | larger | a new screen test; `app/tests/guide_ai.rs` if an agent's suggestion names a choice |
@@ -295,8 +305,12 @@ recorded.
   three rows with menus. C. Option C, the choices at the left and their help
   at the right (**recommended**). D. Keep today's page.
 - **P2. Several comparisons?** A. Each a row with its numbers; the first
-  open, the others folded, each opening with a click (**recommended**).
-  B. All open, one under another, as today.
+  open, the others folded, each opening with a click, on Pathways and on
+  Find changed genes alike (**recommended**: it cuts most of the page's
+  buttons, and the two steps read alike). B. The same on Pathways only.
+  C. All open, one under another, as today on both. A and B hide the other
+  comparisons' figures behind a click, against the spirit of Q1335 A
+  (everything shown).
 - **P3. Choices the method doesn't take** (Merge similar GO terms but for
   clusterProfiler on GO; gene set sizes with g:Profiler)? A. Not shown; the
   method's help says what it takes (**recommended**). B. Greyed with a line

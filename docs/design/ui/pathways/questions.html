@@ -27,7 +27,7 @@
   <header>
     <span class="gx-eyebrow">Bulk RNA-seq 向导 · Pathways</span>
     <h1>Pathways 页面：哪里乱，怎么重新设计</h1>
-    <p class="gx-lede">回答你的“Pathways 页面也太乱，按钮太多，需要重新设计”。你那张截图里有 33 个按钮。我在测试 app 里用人的数据把这一步的几种状态都拍了下来，也把截图里看着不对的地方一个个查了：有两个是真的毛病，一个是选项和结果对不上，还有一个是截图本身截到了边上。下面是三个改法的图（真实大小，浅色和深色随右上角的开关切换），后面 5 个问题请你选。这一步只设计，代码一行没改。</p>
+    <p class="gx-lede">回答你的“Pathways 页面也太乱，按钮太多，需要重新设计”。三个比较时整页有 33 个按钮，你截图里看得到其中 18 个。我在测试 app 里用人的数据把这一步的几种状态都拍了下来，也把截图里看着不对的地方一个个查了：有两个是真的毛病，一个是选项和结果对不上，还有一个是截图本身截到了边上。下面是三个改法的图（真实大小，浅色和深色随右上角的开关切换），后面 5 个问题请你选。这一步只设计，代码一行没改。</p>
     <div class="gx-chips">
       <span class="gx-chip"><b>11</b> 处让页面显乱</span>
       <span class="gx-chip"><b>6</b> 处毛病查过</span>
@@ -76,7 +76,7 @@
     <li><b>点图横轴的数字挤在一起：真的，一边没有通路的时候。</b>两边都有通路时 Sandhill 把点图画成 14×7 英寸；只有一边时按普通的 8×6 画，PubOmixR 还是把一半宽度留给空的那边（只有一个标题）。有通路的那边只剩三分之一宽，数字就挤上了。</li>
     <li><b>条形图轴上 “2 1 0 1 2”：是故意的，但没说清。</b>高的通路往右、低的往左，两边都按正数写 −log₁₀ FDR。图上没有说哪边是哪边（颜色图例关着），一边没有通路时那半边就空着。</li>
     <li><b>另外发现：条形图里的通路名字压在一起。</b>20 根条画在 8×6 英寸里，名字一换行就压到下一行的名字上（N052611 那张，dexamethasone 那张也有）。真的。</li>
-    <li><b>右栏被截断：不是 Sandhill 的问题。</b>窗口 1,760、1,600、1,360 宽时，右边 30% 那一栏的 What to look at 都完整换行。你截图里右上角的文件名按钮（“01.”）也在同一个地方被截，是截图截到了那里。</li>
+    <li><b>右栏被截断：不是 Sandhill 的问题。</b>窗口 1,760、1,600、1,360 宽时，右边 30% 那一栏的 What to look at 都完整换行。你截图里 What to look at 从离向导左边大约 1,295 点的地方开始，和 1,760 宽的窗口一样（1,297）：你的窗口大约这么宽，截图只有 1,601 宽，截在了右栏中间。右上角的文件名按钮（“01.”）也在同一个地方被截。</li>
     <li>顺带看到（不是这一页的）：跑完后几秒钟里，“Pathways finished in 15s” 的提示盖在底栏的按钮上。</li>
   </ul>
   <div class="gx-grid figs">
@@ -92,7 +92,7 @@
   <h2>三个改法都做的</h2>
   <ul>
     <li><b>一点 Run，选项就收起来</b>，只留一行说正在跑什么（和 Find changed genes 的 F2 一样）。</li>
-    <li><b>结果上面一行写清是用什么跑的</b>：“Found with Over-representation (clusterProfiler) · GO biological process · terms with adjusted p below 0.05, gene sets of 10 to 500 genes”。跑完后再改选项，这一行不变，底栏写 “Your changes apply when it runs again.”（Find changed genes 的原话），图留着直到 Run Again。</li>
+    <li><b>结果上面一行写清是用什么跑的</b>：“Found with Over-representation (clusterProfiler) · GO biological process · terms with adjusted p below 0.05, gene sets of 10 to 500 genes”。跑完后再改选项，这一行不变，底栏写 “Your changes apply when it runs again.”（新加的一句：现在这一步和 Find changed genes 改了选项后底栏都还是 “Ready to continue”），图留着直到 Run Again。Find changed genes 也有同样的缺口（轻一些，它的结果那行写了方法和比较），两步一起加上这句，读起来才一样。</li>
     <li><b>每件事说一遍</b>：比较只在没跑时写一行（“3 comparisons: each cell_line against N61311. Show all 3”），跑完后只在结果里；方法的说明只说一遍；“Term hits” 改叫 “In all”；KEGG 的许可从按钮名字里拿出来，写在它那一行说明里。</li>
     <li><b>留着不动</b>：每张图下面的 Options… 和 Ask AI（Q864、Q1335）、数字照现在的样子（Q1338）、右栏的 What to look at（Q919），里面加一句条形图怎么看。</li>
     <li>几个比较怎么摆（问题 2）、用不上的选项（问题 3）、图的毛病（问题 4）下面分开问。</li>
@@ -152,22 +152,24 @@
   </gx-question>
 
   <h2>几个比较怎么摆</h2>
+  <p>Find changed genes 现在也是几个比较全部打开、一个接一个。收起来的话，其他比较的图要点一下才看到；Q1335 你选的是“都显示”（没选把图的按钮藏到鼠标下面的 B），这和那次的想法有点相反，所以单独问。</p>
   <gx-wide><div class="gx-options">
     <section data-question="P2" data-choice="A">
       <span class="gx-ribbon">推荐</span>
-      <h3>A. 每个比较一行，第一个打开，其他收起</h3>
+      <h3>A. 每个比较一行，第一个打开，其他收起（Pathways 和 Find changed genes 都这样）</h3>
       <div class="gx-frame"><img class="dk" src="web/all-done-dark.jpg" alt="比较一行一个"><img class="lt" src="web/all-done-light.jpg" alt="比较一行一个"></div>
       <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="web/all-third-dark.jpg" alt="打开第三个"><img class="lt" src="web/all-third-light.jpg" alt="打开第三个"><figcaption>点开第三个（N061011，只有“高”的通路），用的是改后的图。</figcaption></figure></div>
     </section>
-    <section data-question="P2" data-choice="B">
-      <h3>B. 全部打开，一个接一个，和现在一样</h3>
+    <section data-question="P2" data-choice="C">
+      <h3>C. 全部打开，一个接一个，和现在一样</h3>
       <div class="gx-frame"><img class="dk" src="web/now-three-done-scrolled-dark.jpg" alt="全部打开"><img class="lt" src="web/now-three-done-scrolled-light.jpg" alt="全部打开"></div>
     </section>
   </div></gx-wide>
   <gx-question tag="P2" title="Pathways 有几个比较时，结果全部打开还是收起？">
-    <p>只有一个比较时两种一样。三个比较时，A 每行写着比较的名字和高、低、总数，第一个打开，点哪个开哪个，可以同时开几个；按钮少三分之二。B 和现在一样全部打开，大约两屏半。报告、幻灯片和脚本里照旧全部都有。</p>
-    <gx-choice value="A" recommended>A. 每个比较一行，第一个打开，其他收起</gx-choice>
-    <gx-choice value="B">B. 全部打开，和现在一样</gx-choice>
+    <p>只有一个比较时都一样。三个比较时，收起的那种每行写着比较的名字和高、低、总数，第一个打开，点哪个开哪个，可以同时开几个；按钮少三分之二。全部打开和现在一样，大约两屏半。报告、幻灯片和脚本里照旧全部都有。</p>
+    <gx-choice value="A" recommended>A. 收起，Pathways 和 Find changed genes 都这样<small>按钮最少，两步读起来一样。</small></gx-choice>
+    <gx-choice value="B">B. 只在 Pathways 收起<small>Find changed genes 照旧全部打开。</small></gx-choice>
+    <gx-choice value="C">C. 全部打开，和现在一样</gx-choice>
   </gx-question>
 
   <h2>当前方法用不上的选项</h2>
