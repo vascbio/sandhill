@@ -1,10 +1,9 @@
-# Sandhill's copy of nsh-platform-macos 0.9.0
+# Sandhill's copy of nsh-platform-macos 0.10.0
 
-Source: crates.io release `nsh-platform-macos` 0.9.0
+Source: crates.io release `nsh-platform-macos` 0.10.0
 (<https://github.com/longbridge/nsh>), Apache-2.0 (`LICENSE-APACHE`).
-Used through `[patch.crates-io]` in `app/Cargo.toml`. Copied again from
-0.9.0 and every change below re-applied on 2026-12-11 (Q1239; before:
-0.8.1, from 2026-12-04).
+Used through `[patch.crates-io]` in `app/Cargo.toml`. Updated to 0.10.0
+on 2026-12-16, after 0.9.0 on 2026-12-11 (Q1239).
 
 The release's `tests/` folder and `Cargo.lock` are left out, with the
 `[[test]]` entries of `Cargo.toml` that point into `tests/`
@@ -27,12 +26,10 @@ again when the copy is made from a newer release.
   can move. The wheel bridge passes unused steps out to the containing
   scroll views. Sandhill uses this for the capped scroll boxes around cell
   outputs.
-- `src/system.rs` and `src/window.rs`: the standalone runner observes
+- `src/system.rs`: the standalone runner observes
   AppKit's application appearance so System keeps following macOS when the
-  host window is hidden. Explicit Light and Dark apply to windows opened
-  later too, and switching back to System clears the host's override.
-  nsh 0.9.0 still follows only the root view's appearance (checked
-  2026-12-11).
+  host window is hidden. The release still derives the scheme from the
+  root view and watches the root's appearance changes.
 
 - `src/text.rs` and `src/lib.rs`: ligatures can be turned off in code
   (2026-11-29, General's Ligatures switch). nsh 0.7.1 has no ligature
@@ -47,17 +44,6 @@ again when the copy is made from a newer release.
   every font a view uses, the interface's included, and not from the
   window's root down to code alone; so the bit stays, now applied with
   those settings (a feature the settings name keeps their value).
-- `src/view.rs`: the Edit menu's Copy and Select All (`copy:`,
-  `selectAll:`) find their window's surface from a focused view inside
-  the root too, as its keys do (2026-12-03). nsh 0.7.1 looked only at the
-  view itself, which only a root has, so with a `focusable` view focused
-  (the Console's runs after a press in them) Copy copied nothing. nsh
-  0.9.0 first runs the key's binding where the focus is (a table's
-  cells), and greys Copy out when there is nothing to copy
-  (`validateMenuItem`), but still asks the view itself: Copy and Select
-  All take their surface from the root above a focused view, and so does
-  the check of whether Copy can copy, without entering the input as a
-  key does.
 - `src/long_text.rs` (new), `src/lib.rs` and `src/selectable_view.rs`:
   a copy from a long output drawn as a virtual list of pieces takes the
   whole selection (2026-12-13, `docs/design/performance-plan.md`, phase
@@ -79,16 +65,26 @@ again when the copy is made from a newer release.
   numbers).
 - `src/popup.rs`: configure the child panel's mouse handling before it
   appears, and keep `pointerEvents: none` overlays click-through. In
-  nsh 0.9.0 the panel's transparent shadow can take the mouse from a
+  nsh 0.10.0 the panel's transparent shadow can take the mouse from a
   stationary trigger as its tooltip appears. AppKit sends an exit to the
   trigger's window, the tooltip closes, and the mouse enters again. The
   plot window's Copy plot made this visible (2026-12-15).
   See the [unposted upstream issue draft](../../../docs/design/nsh-issue-tooltip-pointer.md).
 
-nsh 0.8.1 has none of these (checked 2026-12-04): a scroll view at its
-edge still keeps the rest of a scroll, web views still take every scroll
-over them, the host still follows only its root view's appearance,
-`fontVariant` still has no ligature setting, and Copy and Select All
-still ask the view itself. Nor has 0.9.0 (checked 2026-12-11), as each
-item says; the long text's copy was added on 0.9.0. Return to the crates.io release once upstream offers the same
-behavior.
+## What 0.10.0 already provides
+
+- `src/view.rs` routes the Edit menu's Copy and Select All through the
+  focused child's root. Copy validation and Services also use that root
+  via `menu_surface`. Sandhill dropped its Edit menu patch.
+- `system::apply_appearance` sets the appearance of the standalone
+  application, its windows, root and popups. New windows inherit the
+  chosen appearance. Sandhill dropped its window override and retained
+  only the standalone observation and scheme read above.
+
+The non-activating popup panels still set mouse pass-through in `follow`,
+after they can appear, and still test only the overlay's frame there.
+The wheel handoff for AppKit text inputs does not cover scrolling WebKit
+outputs or handing off a nested native scroll view's remaining glide.
+The release still lacks a code-only ligature switch and does not recover
+the intervening virtual rows when copying a long selection. Return to the
+crates.io release once upstream offers these behaviors.

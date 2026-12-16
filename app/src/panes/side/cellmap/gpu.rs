@@ -566,7 +566,7 @@ fn pipeline(
             entry_point: Some("dot_vertex"),
             compilation_options: Default::default(),
             buffers: &[
-                wgpu::VertexBufferLayout {
+                Some(wgpu::VertexBufferLayout {
                     array_stride: 8,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &[wgpu::VertexAttribute {
@@ -574,8 +574,8 @@ fn pipeline(
                         offset: 0,
                         shader_location: 0,
                     }],
-                },
-                wgpu::VertexBufferLayout {
+                }),
+                Some(wgpu::VertexBufferLayout {
                     array_stride: 4,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &[wgpu::VertexAttribute {
@@ -583,7 +583,7 @@ fn pipeline(
                         offset: 0,
                         shader_location: 1,
                     }],
-                },
+                }),
             ],
         },
         primitive: wgpu::PrimitiveState {
@@ -729,7 +729,10 @@ fn draw_off_screen(
     queue.submit([encoder.finish()]);
     buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
-    let mapped = buffer.slice(..).get_mapped_range();
+    let mapped = buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("read the cell map's rendered pixels");
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
     for row in mapped.chunks(stride as usize).take(height as usize) {
         pixels.extend_from_slice(&row[..(width * 4) as usize]);

@@ -1,6 +1,6 @@
-# Sandhill's copy of nsh-base 0.9.0
+# Sandhill's copy of nsh-base 0.10.0
 
-Source: the crates.io release `nsh-base` 0.9.0 (<https://github.com/longbridge/nsh>,
+Source: the crates.io release `nsh-base` 0.10.0 (<https://github.com/longbridge/nsh>,
 <https://nsh.dev>), Apache-2.0 (its `Cargo.toml`; the licence text is
 `LICENSE-APACHE`, beside this file), used through `[patch.crates-io]` in
 `app/Cargo.toml` (first 0.6.1 on 2026-11-24, phase 2 of
@@ -9,7 +9,7 @@ when Sandhill needs a change nsh does not have yet; copied again from 0.7.0
 and the changes re-applied on 2026-11-24; moved to 0.7.1 on 2026-11-25;
 copied again from 0.8.1 and every change re-applied on 2026-12-04;
 copied again from 0.9.0 and every change re-applied on 2026-12-11,
-Q1239).
+Q1239), and from 0.10.0 on 2026-12-16.
 
 The release's `tests/` folder and `Cargo.lock` are left out, with the
 `[[test]]` entries of `Cargo.toml` that point into `tests/`
@@ -17,8 +17,8 @@ The release's `tests/` folder and `Cargo.lock` are left out, with the
 again when the copy is made from a newer release.
 
 Every file is the release's, unchanged, except the files below and
-those left out above. In `src/editor/completion.rs`, 0.9.0's own snippet
-session (`SnippetSession`) and its unit tests are left out too:
+those left out above. In `src/editor/completion.rs`, the release's snippet
+session (`SnippetSession`) and the unit tests specific to it are left out too:
 Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
 0.8.1's.
 
@@ -145,17 +145,16 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   current lines of its blocks after an edit. The Quarto page uses its run
   blocks to keep the results under the original when a chunk is copied.
 
-nsh 0.7.0 has none of these changes (checked 2026-11-24), nor has 0.7.1
-(checked 2026-11-25), nor 0.8.1 (checked 2026-12-04: its completion list
-has no app hook for kinds, documentation or its box, and still reads an
-item's range against the text as it is when the item is accepted, not as
-it was when asked; its snippet walk offers Rust no calls, ends when a
-suggestion is accepted inside a blank and lingers after its last stop;
-its editors drop typing
-while read-only; its RichEditor offers Rust no key hook and no clipboard
-commands; its TextView has
-no body size, code font, spacing or heading sizes). Nor has 0.9.0
-(checked 2026-12-11: the same, and its DataTable still has no focus
-event; only the growing blank is in its own snippet session, which the
-walk replaces). Offering these changes to nsh waits (Juanjose, 2026-12-04, Q637: not now). Return to the
-crates.io release and remove the patch once nsh offers the same.
+## What 0.10.0 already provides
+
+Full-text replacement now ends the active snippet through
+`after_text_replaced`, so Sandhill uses that path for `set_text`. The
+release also keeps read-only completion guards, so the app-driven walk
+uses those where it replaces the upstream snippet session. The rest of
+the completion, snippet and editor changes above still supply Rust hooks
+or rendering the release does not have. The release has no equivalent of
+the code-block and Markdown sizing hooks, the composer's Rust key and
+clipboard hooks, or the table focus event. The DataTable's own `copy`
+copies its own rectangle. Sandhill still needs the focus event to route
+its table commands separately from the editor and Console. Return to the
+crates.io release once nsh offers the same behavior.
