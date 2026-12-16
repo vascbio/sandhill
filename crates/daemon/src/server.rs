@@ -355,6 +355,14 @@ impl Daemon {
             Call::MissingInError { session, error } => {
                 serde_json::to_value(self.missing_in_error(&session, &error).await?)?
             }
+            Call::MissingGuidePackages {
+                project,
+                session,
+                packages,
+            } => serde_json::to_value(
+                self.missing_guide_packages(&project, session.as_deref(), packages)
+                    .await?,
+            )?,
             Call::ExplainInstallFailure { log } => {
                 let folder = self.state.install_logs_dir();
                 serde_json::to_value(

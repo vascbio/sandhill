@@ -1204,6 +1204,7 @@ impl Workbench {
         let Some((project, revision, comparison, allow)) = self.images_comparison() else {
             return;
         };
+        crate::missing_packages::guide_ran(self, sandhill_proto::GuidedStepId::CompareGroups);
         self.images_start(
             Work::Compare,
             Call::CompareImageGroups {
@@ -1213,6 +1214,21 @@ impl Workbench {
                 allow_scheduler_node: allow,
             },
         );
+    }
+
+    /// Compare groups stopped for R packages that are installed now
+    /// (`missing_packages`): its stop goes, so Compare Groups can run.
+    pub fn images_compare_packages_there(&self, installed: &[String]) {
+        let covered = self.guide.images.with_untracked(|g| match &g.failed {
+            Some((Work::Compare, log)) => {
+                let named = crate::missing_packages::named_missing(log);
+                !named.is_empty() && named.iter().all(|name| installed.contains(name))
+            }
+            _ => false,
+        });
+        if covered {
+            self.images_update(|g| g.failed = None);
+        }
     }
 
     /// What Compare groups runs with now: the project, the revision, the

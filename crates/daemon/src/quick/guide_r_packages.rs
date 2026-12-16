@@ -221,4 +221,81 @@ mod tests {
         }
         assert!(problem.message.contains("Open R and Python"));
     }
+
+    /// A Guide step's Install goes through the package plan, which picks
+    /// each package's source: every package a step can say is missing is
+    /// one Sandhill knows, so none rests on a guess or on Bioconductor's
+    /// list being reachable, and PubOmixR comes from its pinned commit.
+    #[test]
+    fn every_package_a_step_names_has_a_known_source() {
+        use super::super::{package_plan, setup};
+        let known = |name: &str| {
+            setup::source_of(name).is_some()
+                || package_plan::kits()
+                    .flat_map(|kit| kit.r)
+                    .any(|(known, _)| *known == name)
+        };
+        let named = [
+            // `remaining`, every branch.
+            "readxl",
+            "ggplot2",
+            "ggsci",
+            "ggrepel",
+            "pheatmap",
+            "ChIPseeker",
+            "txdbmaker",
+            "rtracklayer",
+            "AnnotationDbi",
+            "GenomicRanges",
+            "IRanges",
+            "GenomeInfoDb",
+            "PubOmixR",
+            "DESeq2",
+            "apeglm",
+            "edgeR",
+            "limma",
+            "sva",
+            "RUVSeq",
+            "monaLisa",
+            "TFBSTools",
+            "Biostrings",
+            "Rsamtools",
+            "SummarizedExperiment",
+            "BiocParallel",
+            "RSQLite",
+            "tibble",
+            "patchwork",
+            "org.Hs.eg.db",
+            "clusterProfiler",
+            "fgsea",
+            "msigdbr",
+            "geneset",
+            "gprofiler2",
+            "ggridges",
+            "jsonlite",
+            // quick.R's `need_packages` with names of their own.
+            "tximport",
+            "ComplexHeatmap",
+            "enrichit",
+            "writexl",
+            "Seurat",
+            "SeuratObject",
+            "scop",
+            "speckle",
+            // Compare groups of the image, RT-qPCR and Western blot Guides.
+            "emmeans",
+            "multcomp",
+            "nlme",
+            "survival",
+        ];
+        let unknown: Vec<_> = named.iter().filter(|name| !known(name)).collect();
+        assert!(unknown.is_empty(), "no known source: {unknown:?}");
+        for name in ["fgsea", "DESeq2", "ChIPseeker", "monaLisa", "TFBSTools"] {
+            assert!(package_plan::bioconductor(name), "{name}");
+        }
+        for name in ["ggplot2", "ggridges", "msigdbr", "emmeans"] {
+            assert!(!package_plan::bioconductor(name), "{name}");
+        }
+        assert_eq!(setup::github_pin("PubOmixR"), Some(setup::PUBOMIXR));
+    }
 }

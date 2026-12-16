@@ -1803,6 +1803,93 @@ async fn cleared_cells_have_no_outputs_until_run_again() {
     let _: serde_json::Value = client.call(Call::ForceStop { session }).await.unwrap();
 }
 
+/// A Guide step's "Missing R packages" are asked again of the R that runs
+/// the step: its session while it runs (its own libraries say where they
+/// would go), else the project's R. Nothing is installed.
+#[tokio::test]
+async fn checks_a_guide_steps_missing_r_packages_where_the_step_runs() {
+    use sandhill_proto::{InstallTarget, KernelspecInfo, MissingPackage, MissingPackages};
+
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(&dir.path().join("state")).await;
+    let mut client = daemon.client().await;
+    let kernels: Vec<KernelspecInfo> = client.call(Call::ListKernelspecs).await.unwrap();
+    let Some(kernel) = kernels
+        .iter()
+        .find(|kernel| kernel.language.eq_ignore_ascii_case("r"))
+    else {
+        eprintln!("skipping: no R kernel is installed");
+        return;
+    };
+    let project = dir.path().join("analysis");
+    let library = dir.path().join("guide-library");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::create_dir(&library).unwrap();
+    let project = project.to_string_lossy().into_owned();
+    let check = |session: Option<String>, packages: &[&str]| Call::MissingGuidePackages {
+        project: project.clone(),
+        session,
+        packages: packages.iter().map(|name| (*name).to_string()).collect(),
+    };
+    let expected = vec![MissingPackage {
+        import: "sandhillnotapkg".into(),
+        package: "sandhillnotapkg".into(),
+    }];
+    // What isn't an R package's name never reaches R.
+    for bad in [&["fgsea\"); quit(\""][..], &[]] {
+        let refused = client.call::<MissingPackages>(check(None, bad)).await;
+        assert!(refused.is_err(), "{bad:?}");
+    }
+    let from_files: MissingPackages = client
+        .call(check(None, &["utils", "sandhillnotapkg"]))
+        .await
+        .unwrap();
+    assert_eq!(from_files.language, "r");
+    assert_eq!(from_files.missing, expected);
+    let session: sandhill_proto::SessionInfo = client
+        .call(Call::StartSession {
+            kernel: kernel.name.clone(),
+            cwd: Some(project.clone()),
+            project: Some(project.clone()),
+        })
+        .await
+        .unwrap();
+    let library = library.canonicalize().unwrap();
+    let path = serde_json::to_string(&library).unwrap();
+    let (_, finished) = run(
+        &mut client,
+        &session.id,
+        &format!(".libPaths(c({path}, .libPaths()))"),
+    )
+    .await;
+    assert_eq!(finished.status, "ok");
+    let from_session: MissingPackages = client
+        .call(check(
+            Some(session.id.clone()),
+            &["utils", "sandhillnotapkg"],
+        ))
+        .await
+        .unwrap();
+    assert_eq!(from_session.missing, expected);
+    let InstallTarget::R {
+        library: chosen, ..
+    } = &from_session.target
+    else {
+        panic!("not R: {:?}", from_session.target);
+    };
+    assert_eq!(
+        std::fs::canonicalize(chosen).unwrap(),
+        library,
+        "the session's first library it can write to"
+    );
+    let all_there: MissingPackages = client
+        .call(check(Some(session.id.clone()), &["utils", "stats"]))
+        .await
+        .unwrap();
+    assert!(all_there.missing.is_empty());
+    client.shutdown(&session.id).await.unwrap();
+}
+
 #[tokio::test]
 async fn finds_missing_packages_in_files_and_real_sessions() {
     use sandhill_proto::{KernelspecInfo, MissingPackage, MissingPackages};

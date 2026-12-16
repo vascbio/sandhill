@@ -167,6 +167,61 @@ impl Daemon {
         }
     }
 
+    /// A Guide step's missing R packages, asked again of the R that runs
+    /// the step, with where they would go: the Guide's session's own
+    /// libraries while it runs, else the project's R as a job runs it.
+    pub(super) async fn missing_guide_packages(
+        &self,
+        project: &str,
+        session: Option<&str>,
+        packages: Vec<String>,
+    ) -> Result<MissingPackages> {
+        anyhow::ensure!(!packages.is_empty(), "No package was named.");
+        // The names go into R's code: R package names only.
+        if let Some(name) = packages.iter().find(|name| !r_package(name)) {
+            anyhow::bail!("{name:?} isn't the name of an R package.");
+        }
+        let project = PathBuf::from(projects::normalize(project)?);
+        self.trusted(vec![project.clone()], "install packages")
+            .await?;
+        let info = session
+            .and_then(|id| self.session_info(id).ok())
+            .filter(|info| info.project.as_deref().map(Path::new) == Some(project.as_path()))
+            .filter(|info| Language::parse(&info.language) == Some(Language::R))
+            .filter(|info| self.live(&info.id).is_ok());
+        let (search, prefs) = {
+            let record = self.install_record();
+            let project = project.clone();
+            blocking(move || {
+                let own = crate::own_env::chosen(&record);
+                Ok((
+                    Search::from_env().in_project(Some(&project)).in_own(own),
+                    install::prefs(&record),
+                ))
+            })
+            .await?
+        };
+        if let Some(info) = info {
+            return self
+                .missing_in_session(info, Language::R, packages, search, prefs)
+                .await;
+        }
+        blocking(move || {
+            let specs = kernelspecs::discover(&search);
+            let spec = choose_spec(&search, &specs, Language::R, None, None)?;
+            check_files(
+                spec,
+                &search,
+                &prefs,
+                Language::R,
+                packages,
+                Some(&project),
+                false,
+            )
+        })
+        .await
+    }
+
     async fn missing_in_session(
         &self,
         info: SessionInfo,

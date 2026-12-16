@@ -984,15 +984,39 @@ fn failure(page: &Page, a: &Actions, log: &str) -> View {
             let open = a
                 .cells
                 .act(|wb| crate::welcome::show_page_on(crate::welcome::Page::Ready, &wb.host));
+            // Install beside the line: Compare groups runs the project's R
+            // as a job, so there is no session to ask (`missing_packages`).
+            let install = a.cells.0.as_ref().map(|wb| {
+                crate::missing_packages::guide_button(
+                    wb,
+                    GuidedStepId::CompareGroups,
+                    "Compare groups",
+                    None,
+                    crate::missing_packages::named_missing(log),
+                )
+            });
+            let progress =
+                a.cells.0.as_ref().map(|wb| {
+                    crate::missing_packages::guide_progress(wb, GuidedStepId::CompareGroups)
+                });
             column()
                 .gap(px(look::GAP_6))
                 .test_id("compare-missing")
                 .child(top("Comparing stopped.".into(), None))
-                .child(line(format!("Missing R packages: {list}."), p.err))
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(look::GAP_8))
+                        .child(line(format!("Missing R packages: {list}."), p.err))
+                        .children(install),
+                )
                 .child(t(format!(
-                    "Install them in R and Python for {}, then compare again. Nothing already saved was changed.",
+                    "Install them in the R this analysis uses on {}, then compare again. Nothing already saved was changed.",
                     page.device
                 )))
+                .children(progress)
                 .child(
                     small_button("Open R and Python", Kind::Plain, true, move || open())
                         .test_id("compare-open-r")

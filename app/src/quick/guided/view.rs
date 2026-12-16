@@ -1757,6 +1757,50 @@ pub(crate) fn input_problems(s: &Shown) -> Option<View> {
     Some(body)
 }
 
+/// A stop's red line with Install beside it, when the stop named R
+/// packages that are missing (`missing_packages::guide_button`).
+fn missing_beside(s: &Shown, id: GuidedStepId, shown: Text) -> AnyElement {
+    if s.q.missing_packages.is_empty() {
+        return shown.into_element();
+    }
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .child(shown.min_w(px(0.0)))
+        .child(crate::missing_packages::guide_button(
+            &s.wb,
+            id,
+            id.label_in(s.analysis.kind),
+            s.q.loaded_in.clone(),
+            s.q.missing_packages.clone(),
+        ))
+        .into_element()
+}
+
+/// RT-qPCR's and Western blot's pages, which don't show the Guide's own
+/// stop: a run that stopped for missing R packages says so under the
+/// page, with Install beside it.
+fn with_missing_r(s: &Shown, id: GuidedStepId, page: View) -> View {
+    let progress = crate::missing_packages::guide_progress(&s.wb, id);
+    if s.q.error.is_none() || s.q.missing_packages.is_empty() {
+        return page.child(progress);
+    }
+    let shown = line(
+        format!("Missing R packages: {}.", s.q.missing_packages.join(", ")),
+        gp().err,
+    )
+    .max_w(|| px(look::reading_measure()))
+    .test_id("guide-error");
+    page.child(
+        column()
+            .gap(px(look::GAP_8))
+            .child(missing_beside(s, id, shown))
+            .child(progress),
+    )
+}
+
 /// The open step: what it is for, its choices, Run, and what it found.
 fn step_body(s: &Shown, step: &GuidedStep) -> View {
     if images::is_images(&s.analysis)
@@ -1767,12 +1811,12 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     if super::qpcr::is_qpcr(&s.analysis)
         && let Some(page) = super::qpcr::guide::body(s, step)
     {
-        return page;
+        return with_missing_r(s, step.id, page);
     }
     if super::blots::is_blots(&s.analysis)
         && let Some(page) = super::blots::guide::body(s, step)
     {
-        return page;
+        return with_missing_r(s, step.id, page);
     }
     if step.id == GuidedStepId::Design {
         return super::design::view::body(s, step);
@@ -1952,11 +1996,13 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         if id == GuidedStepId::Changed && !single_cell && from_r(error) {
             // Said once, in plain words, R's own message under a fold
             // (Juanjose, 2026-12-15, part 3).
-            body = body.child(
+            body = body.child(missing_beside(
+                s,
+                id,
                 line(changed_stopped(error), p.err)
                     .max_w(|| px(look::reading_measure()))
                     .test_id("de-error"),
-            );
+            ));
             let key = "r-message:Changed".to_string();
             let shown = s.wb.guide.opened.with(|o| o.contains(&key));
             body = body.child(
@@ -1971,13 +2017,18 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 );
             }
         } else {
-            body = body.child(
+            body = body.child(missing_beside(
+                s,
+                id,
                 line(error.clone(), p.err)
                     .max_w(|| px(look::reading_measure()))
                     .test_id("guide-error"),
-            );
+            ));
         }
     }
+    // The Install asked for beside it, as it goes and how it ended; it
+    // stays once the line has gone ("Installed. Run the step again.").
+    body = body.child(crate::missing_packages::guide_progress(&s.wb, id));
     let header = (ran && id != GuidedStepId::Samples)
         .then(|| std::mem::replace(&mut body, view().gap(px(look::GAP_12)).min_w(px(0.0))));
     if !ran && id != GuidedStepId::Samples {

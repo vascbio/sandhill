@@ -369,6 +369,15 @@ by sentence); where an older plan differs, this wins.
   install says what went wrong in plain words with its fix as a button
   (Install Developer Tools, Choose Another Source, Free Up Space), the
   log one click away.
+  A Guide step whose run stopped on "Missing R packages" gets Install
+  beside that line (Juanjose, 2026-12-16: "提示缺包的时候，能否加个安装按钮"),
+  in every R Guide: the shared step page, RT-qPCR's and Western blot's
+  pages, and the image Guide's Compare groups. The R that runs the step
+  is asked again which of them it lacks and where they would go (the
+  Guide's own session, else the project's R), then the same
+  confirmation and job, on the device the Guide runs on. Once they are
+  in, the line goes and the step says "Installed. Run the step again.";
+  a failure keeps the line.
 
 ## Plots
 - There is no Plots pane (Juanjose, 2026-12-06, question 818, and

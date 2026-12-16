@@ -489,6 +489,13 @@ impl Workbench {
             q.problem = None;
             q.sentence = None;
         });
+        // What the step's Install said goes with its run (`missing_packages`).
+        if let Some(step) = self
+            .with_quick_untracked(|q| q.running.as_ref().and_then(|(_, step)| *step))
+            .flatten()
+        {
+            crate::missing_packages::guide_ran(self, step);
+        }
         let wb = self.clone();
         self.task(async move {
             let inputs = if check_inputs {

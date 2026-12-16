@@ -1303,6 +1303,17 @@ pub enum Call {
         session: String,
         error: String,
     },
+    /// The R packages a Guide step said were missing ("Missing R
+    /// packages: fgsea."), checked again in the R that runs the step: the
+    /// Guide's `session` while it runs in `project`, else the project's R
+    /// (the image Guide's Compare groups runs R as a job). Returns
+    /// [`MissingPackages`] (empty `missing` when every one is there now).
+    MissingGuidePackages {
+        project: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+        packages: Vec<String>,
+    },
     /// Reads a failed install's log (`QuickInstalling::log`) and says what
     /// went wrong in plain words, with a fix when there is one. Returns
     /// `Option<InstallFailure>`.
