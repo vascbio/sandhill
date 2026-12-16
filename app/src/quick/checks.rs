@@ -31,7 +31,8 @@
 //!   review's Install, Done, and where the install is (`missing_packages`);
 //! - `quick pick NAME`: the table the card describes;
 //! - `quick open ITEM`: a fact opened (kind, gene, fc, padj, values,
-//!   groups, comparison, cutoffs, organism);
+//!   groups, comparison, cutoffs, organism), or Pathways' cutoffs
+//!   (pathway-cutoffs);
 //! - `quick keep close|save|export`: the Keep card, as closing (or Save
 //!   Session…, Export…) asks it; `quick keep cancel`: its Cancel;
 //! - `quick one-file [save|cancel|NAME]`: Save as One File…'s card, its
@@ -829,6 +830,7 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                 "groups" => Item::Groups,
                 "comparison" => Item::Comparison,
                 "cutoffs" => Item::Cutoffs,
+                "pathway-cutoffs" => Item::PathwayCutoffs,
                 "organism" => Item::Organism,
                 other => return Err(format!("no fact {other}")),
             };

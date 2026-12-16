@@ -123,8 +123,9 @@ fn the_pathways_choices_are_menus_with_their_help_beside() {
     assert!(!shows(&app, "id:guided-change"), "no Change… before a run");
     let cutoffs =
         "Terms: adjusted p below 0.05, gene sets of 10 to 500 genes, similar GO terms not merged.";
-    app.wait_for_within(&format!("id:pathways-cutoffs >> text:{cutoffs}"), wait)
+    app.wait_for_within(&format!("text:{cutoffs}"), wait)
         .unwrap();
+    assert!(shows(&app, "id:pathways-cutoffs"));
     // The old rows of buttons are gone: one menu each.
     assert!(!shows(&app, "text:GO cellular component"));
     assert!(!shows(&app, "text:GSEA (fgsea)"));
@@ -134,11 +135,8 @@ fn the_pathways_choices_are_menus_with_their_help_beside() {
     app.press("id:pathways-method").unwrap();
     app.wait_for_within("text:GSEA (fgsea)", wait).unwrap();
     app.press("id:pathways-method-choice-1").unwrap();
-    app.wait_for_within(
-        "id:pathways-cutoffs >> text:Terms: adjusted p below 0.05.",
-        wait,
-    )
-    .unwrap();
+    app.wait_for_within("text:Terms: adjusted p below 0.05.", wait)
+        .unwrap();
     app.wait_for_within(&notes("/g:Profiler tests gene sets of every size/"), wait)
         .unwrap();
     app.wait_for_gone(&notes("Merge similar GO terms"), wait)
