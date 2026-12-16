@@ -550,10 +550,10 @@ impl Workbench {
                         }
                         Err(err) => {
                             if figure {
-                                figure_errors.push(format!("{err:#}"));
+                                figure_errors.push(crate::quick::plain_error(&err));
                                 continue;
                             }
-                            failed = Some(format!("{err:#}"));
+                            failed = Some(crate::quick::plain_error(&err));
                             break;
                         }
                     }
@@ -1560,7 +1560,7 @@ impl Workbench {
                 q.work = None;
                 match written {
                     Some(Ok(written)) => q.report = Some(written),
-                    Some(Err(err)) => q.error = Some(format!("{err:#}")),
+                    Some(Err(err)) => q.error = Some(crate::quick::plain_error(&err)),
                     None => {}
                 }
                 if let Some(analysis) = read {

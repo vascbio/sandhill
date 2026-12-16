@@ -95,7 +95,7 @@ fn options_is_a_dialog_that_keeps_the_keyboard_and_the_page() {
         .unwrap();
         if !app
             .screen()
-            .shows("daemon error: the session is busy running code; try again once it is idle")
+            .shows("the session is busy running code; try again once it is idle")
         {
             break;
         }

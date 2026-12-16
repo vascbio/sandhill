@@ -289,6 +289,43 @@ fn the_guides_own_reason_is_said_as_it_is() {
     assert!(!all.contains("Find changed genes stopped."), "{all}");
 }
 
+/// The Guide's stops say what the daemon or R said, without the client's
+/// "daemon error: " (Juanjose, 2026-12-16), as Explore a Table's do: the
+/// daemon's own refusal as it is, and R's failure still read as R's.
+#[test]
+fn a_stop_says_what_the_daemon_said_without_its_prefix() {
+    fn refused(message: &str) -> String {
+        crate::quick::plain_error(&anyhow::Error::from(
+            sandhill_proto::client::ClientError::Remote(message.into()),
+        ))
+    }
+    const BUSY: &str = "the session is busy running code; try again once it is idle";
+    assert_eq!(refused(BUSY), BUSY);
+    let (app, turn) = draw(|| Quick {
+        busy: None,
+        running: None,
+        work: None,
+        error: Some(refused(BUSY)),
+        ..changed_running(0)
+    });
+    let all = texts(&app);
+    assert!(all.contains(BUSY), "{all}");
+    assert!(!all.contains("daemon error"), "{all}");
+    drop((app, turn));
+    let (app, _turn) = draw(|| Quick {
+        busy: None,
+        running: None,
+        work: None,
+        error: Some(refused(
+            "Error in fitNbinomGLMs(object): DESeq2 couldn't fit the model.",
+        )),
+        ..changed_running(0)
+    });
+    let all = texts(&app);
+    assert!(all.contains("Find changed genes stopped."), "{all}");
+    assert!(!all.contains("daemon error"), "{all}");
+}
+
 /// A run that failed: the problem keeps its triangle, nothing turns.
 #[test]
 fn a_failed_run_stops_the_spinner() {
@@ -296,9 +333,7 @@ fn a_failed_run_stops_the_spinner() {
         busy: None,
         running: None,
         work: None,
-        error: Some(
-            "daemon error: Error in fitNbinomGLMs(object): DESeq2 couldn't fit the model.".into(),
-        ),
+        error: Some("Error in fitNbinomGLMs(object): DESeq2 couldn't fit the model.".into()),
         ..changed_running(0)
     });
     let all = texts(&app);

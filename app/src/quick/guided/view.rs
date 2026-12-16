@@ -2532,9 +2532,10 @@ fn expression_filter_summary(facts: &serde_json::Value) -> Option<String> {
     ))
 }
 
-/// Whether a step's error came from R (the daemon passes R's errors on as
-/// "daemon error: Error in …"), not from the Guide's or the daemon's own
-/// words ("daemon error: the session is busy running code…").
+/// Whether a step's error came from R (the daemon passes R's errors on,
+/// "Error in …"), not from the Guide's or the daemon's own words ("the
+/// session is busy running code…"); the client's "daemon error: " is
+/// dropped before either is kept (`quick::plain_error`).
 fn from_r(error: &str) -> bool {
     error.contains("Error in ") || error.contains("Error:") || error.starts_with("Error")
 }
