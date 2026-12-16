@@ -24,6 +24,7 @@ use super::{
     Act, Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer, split,
 };
 use crate::look;
+use crate::quick::guided::copying::copies;
 use crate::quick::guided::reads::view::{tick, title, top};
 use crate::quick::guided::view::{
     bold, check_line, column, look_at_note, plot_grid, prose, row, t,
@@ -1761,7 +1762,7 @@ fn comparisons_table(page: &Page, done: &CompareFacts) -> Option<View> {
     if holm {
         head.push(format!("p, {measures} measures (Holm’s)"));
     }
-    let mut table = view()
+    let mut table = copies(view())
         .w_full()
         .max_w(px(WIDE))
         .rounded(px(look::CONTROL_RADIUS))

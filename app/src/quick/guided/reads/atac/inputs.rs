@@ -7,6 +7,7 @@ use sandhill_proto::{GuidedOutcome, ReadsOrganism};
 
 use super::{CONFIRM_FIRST, Draft};
 use crate::look;
+use crate::quick::guided::copying::{typed, yes_no};
 use crate::quick::guided::reads::{
     ReadsGuide,
     pipeline::words::{listed, number_word},
@@ -374,15 +375,17 @@ fn table(page: &Page, a: &ReadsActions, edited: &Act, editable: bool) -> View {
             if let Some(value) = field_value {
                 column = if editable && used {
                     let edited = edited.clone();
-                    column.child(
-                        field(value, "")
-                            .label(format!("{label} for {}", sample.name))
-                            .on_change(move |new_value: &str| {
-                                value.set(new_value.to_owned());
-                                edited();
-                            })
-                            .test_id(&format!("atac-{id}-{ix}")),
-                    )
+                    column
+                        .child(
+                            field(value, "")
+                                .label(format!("{label} for {}", sample.name))
+                                .on_change(move |new_value: &str| {
+                                    value.set(new_value.to_owned());
+                                    edited();
+                                })
+                                .test_id(&format!("atac-{id}-{ix}")),
+                        )
+                        .child(typed(value))
                 } else {
                     column.child(cell_text(value.get_untracked()).text_color(colour))
                 };
@@ -392,13 +395,15 @@ fn table(page: &Page, a: &ReadsActions, edited: &Act, editable: bool) -> View {
         let name = if page.guide.renaming == Some((ix, false)) {
             let done = a.rename_done.clone();
             let cancel = a.rename_cancel.clone();
-            cell(sample_w).child(widgets::on_escape(
-                field(page.name, "")
-                    .label(format!("New name for {}", sample.name))
-                    .test_id("reads-rename-field")
-                    .on_submit(move |_: &str| done()),
-                move || cancel(),
-            ))
+            cell(sample_w)
+                .child(widgets::on_escape(
+                    field(page.name, "")
+                        .label(format!("New name for {}", sample.name))
+                        .test_id("reads-rename-field")
+                        .on_submit(move |_: &str| done()),
+                    move || cancel(),
+                ))
+                .child(typed(page.name))
         } else {
             cell(sample_w).child(
                 row()
@@ -412,6 +417,7 @@ fn table(page: &Page, a: &ReadsActions, edited: &Act, editable: bool) -> View {
                         (draft.pending && !draft.edited && draft.selection.sample_sheet.is_none())
                             .then(|| {
                                 cell_text("Guess")
+                                    .select_none()
                                     .text_color(p.muted)
                                     .px(px(look::GAP_4))
                                     .rounded(px(look::CONTROL_RADIUS))
@@ -444,12 +450,16 @@ fn table(page: &Page, a: &ReadsActions, edited: &Act, editable: bool) -> View {
         table = table.child(
             table_row(false, ix % 2 == 1)
                 .test_id(&format!("atac-reads-row-{ix}"))
-                .child(cell(use_w).child(tick(
-                    Some(used),
-                    editable,
-                    &format!("Use {}", sample.name),
-                    move |on| toggle(Some(ix), on),
-                )))
+                .child(
+                    cell(use_w)
+                        .child(tick(
+                            Some(used),
+                            editable,
+                            &format!("Use {}", sample.name),
+                            move |on| toggle(Some(ix), on),
+                        ))
+                        .child(yes_no(used)),
+                )
                 .child(name)
                 .child(assignment(
                     "Group",

@@ -105,6 +105,9 @@ pub struct Guide {
     pub samples_x: Signal<f32>,
     /// The rows picked in Your samples' table (Q1360 A).
     pub sample_selection: Signal<crate::quick::samples::SampleSelection>,
+    /// That table was the last thing pressed in the window: ⌘C copies its
+    /// picked rows (a press anywhere else gives ⌘C back).
+    pub samples_keys: Signal<bool>,
     /// Fill from Names…' rows, while its panel is open (Q1360 B).
     pub fill: Signal<Option<crate::quick::samples::FillNames>>,
     /// A factor's column being dragged (Q1362), and where Your samples'
@@ -155,6 +158,7 @@ impl Guide {
             opened: signal(Default::default()),
             samples_x: signal(0.0),
             sample_selection: signal(Default::default()),
+            samples_keys: signal(false),
             fill: signal(None),
             factor_drag: signal(None),
             factor_cells: signal(Vec::new()),

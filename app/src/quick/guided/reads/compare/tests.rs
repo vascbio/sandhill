@@ -579,3 +579,22 @@ fn the_rail_names_the_quick_count_beside_the_full_pipeline() {
         "{line}"
     );
 }
+
+#[test]
+fn the_tables_copy_a_cell_under_each_column_name() {
+    use crate::quick::guided::copying::whole_table;
+    let mut app = headless::<States>(12_000.0);
+    app.wait_for_within("id:before >> id:compare-samples", LIMIT)
+        .unwrap();
+    let samples = whole_table(&mut app, "id:before >> id:compare-samples");
+    assert_eq!(
+        samples[..2],
+        [
+            "Sample | Read pairs | Kept, quick | Kept, full | Counted, quick | Aligned, full | Library type, both",
+            "WT_1 | 30.8 M | 96.2% | 97.8% | 93.0% | 92.0% | paired, stranded (reverse)"
+        ]
+    );
+    let differ = whole_table(&mut app, "id:before >> id:compare-differ");
+    assert_eq!(differ[0], "Gene | Quick count | Full pipeline | Why");
+    assert_eq!(differ[4], "SNORD3A | 5,120 | 1,830 | Not known.");
+}

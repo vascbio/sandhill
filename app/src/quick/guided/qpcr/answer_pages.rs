@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::pages::Page;
 use crate::look;
+use crate::quick::guided::copying::yes_no;
 use crate::quick::guided::images::view::{
     Act, Do, Mark, bar, card, cell, cell_text, dropdown, mark_line, muted, split,
 };
@@ -279,18 +280,21 @@ pub fn references_body(page: &Page, d: &Do, figures: Option<View>) -> View {
                 Some(110.0),
                 cell_text(g.m.map_or_else(|| "–".into(), |m| qpcr_half_up(m, 2))).text_right(),
             ))
-            .child(cell(
-                Some(50.0),
-                tick(
-                    Some(g.used),
-                    !page.g.sending,
-                    &format!("Use {}", g.gene),
-                    move |on| {
-                        if on { use_it() } else { drop_it() }
-                    },
+            .child(
+                cell(
+                    Some(50.0),
+                    tick(
+                        Some(g.used),
+                        !page.g.sending,
+                        &format!("Use {}", g.gene),
+                        move |on| {
+                            if on { use_it() } else { drop_it() }
+                        },
+                    )
+                    .test_id(&format!("qpcr-reference-use-{i}")),
                 )
-                .test_id(&format!("qpcr-reference-use-{i}")),
-            ));
+                .child(yes_no(g.used)),
+            );
         table = table.child(line_row);
     }
     results = results.child(table);

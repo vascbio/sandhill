@@ -311,3 +311,20 @@ fn read_quality_for_both_ways() {
     // A sample already left out gets no Leave Out a Sample….
     assert!(!has(&app, "id:left >> text:Leave Out a Sample…"));
 }
+
+#[test]
+fn the_table_copies_a_cell_under_each_column_name() {
+    let mut app = headless::<States>(9000.0);
+    app.wait_for_within("id:full >> id:quality-table", LIMIT)
+        .unwrap();
+    let quality =
+        crate::quick::guided::copying::whole_table(&mut app, "id:full >> id:quality-table");
+    assert_eq!(quality.len(), 1 + 12);
+    assert_eq!(
+        quality[..2],
+        [
+            "Sample | Read pairs | Kept | Aligned | Duplicated | Ribosomal RNA | Mitochondrial | Exons | Introns | Between genes",
+            "WT_1 | 30.8 M | 97.8% | 92% | 47% | 2.0% | 4.1% | 87% | 9% | 4%"
+        ]
+    );
+}

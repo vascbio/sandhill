@@ -16,6 +16,7 @@ use super::{
 };
 use crate::look;
 use crate::look::Off as _;
+use crate::quick::guided::copying::copies;
 use crate::quick::guided::view::{
     Shown, bold, column, number_tile, result_table, result_tiles, row, sample_checks, step_figures,
     t,
@@ -95,14 +96,14 @@ fn quality_table(row: QualitySample, doublets_checked: bool) -> View {
         .max_mito
         .map(|_| count(row.high_mito))
         .unwrap_or_else(|| "Not measured".into());
-    view()
+    let title = bold(format!(
+        "{} · {} of {} cells kept",
+        row.sample,
+        count(row.kept),
+        count(row.cells)
+    ));
+    let table = copies(view())
         .gap(px(look::GAP_2))
-        .child(bold(format!(
-            "{} · {} of {} cells kept",
-            row.sample,
-            count(row.kept),
-            count(row.cells)
-        )))
         .child(quality_row("Reason", "Removed".into(), "Cutoff".into()))
         .child(quality_row(
             "Few genes",
@@ -156,7 +157,8 @@ fn quality_table(row: QualitySample, doublets_checked: bool) -> View {
             "% ribosomal",
             displayed_cutoff(row.median_ribo, "%"),
             above_cutoff(row.high_ribo, row.max_ribo),
-        ))
+        ));
+    view().gap(px(look::GAP_2)).child(title).child(table)
 }
 
 /// A labelled number field; `changed` runs as it is typed in.

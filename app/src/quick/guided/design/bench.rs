@@ -21,6 +21,7 @@ use super::DesignGuide;
 use super::view::{choices, groups_table, organism_question, pills, question, suggestions, title};
 use crate::icons::icon;
 use crate::look;
+use crate::quick::guided::copying::copies;
 use crate::quick::view::{field, gp, heading, line, pill, small_button};
 use crate::welcome::widgets::Kind;
 use crate::workbench::Workbench;
@@ -387,7 +388,7 @@ fn loading_order(a: &DesignAnswers, layout: &BenchLayout, pdf: bool) -> View {
             }
             c
         };
-        let mut strip = view()
+        let mut strip = copies(view())
             .gap(px(0.0))
             .border(px(look::HAIRLINE))
             .border_color(p.line)

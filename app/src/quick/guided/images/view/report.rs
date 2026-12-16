@@ -13,7 +13,9 @@ use super::super::{Work, run, words};
 use super::{Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer};
 use crate::images::small::Paper;
 use crate::look;
-use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, title};
+use crate::quick::guided::reads::view::{
+    scrolling_table, table_box, table_frame, table_row, title,
+};
 use crate::quick::guided::view::{bold, column, prose, row, t};
 use crate::quick::view::{gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
@@ -91,7 +93,8 @@ pub fn methods_text(analysis: &sandhill_proto::GuidedAnalysis) -> String {
 fn methods_box(page: &Page) -> Option<View> {
     let text = methods_text(page.analysis);
     (!text.is_empty()).then(|| {
-        table_box()
+        table_frame()
+            .selectable(true)
             .p(px(look::GAP_8))
             .gap(px(look::GAP_4))
             .max_w(px(WIDE))

@@ -19,6 +19,7 @@ use super::run::{COLUMN_ROLES, role_label};
 use super::select::{self, Line};
 use super::{Asking, ColourBy, Efficiency, QpcrGuide};
 use crate::look;
+use crate::quick::guided::copying::{copied, typed, yes_no};
 use crate::quick::guided::images::view::{
     Act, Do, Mark, bar, card, cell, cell_text, dropdown, mark_line, muted, plain_bar, split, tile,
 };
@@ -268,6 +269,7 @@ fn guess_tag() -> View {
         .test_id("qpcr-guess")
         .child(
             text("Guess")
+                .select_none()
                 .text_size(move || px(look::caption()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.muted),
@@ -500,6 +502,7 @@ fn files_table(page: &Page, d: &Do) -> View {
                         .test_id(&format!("qpcr-plate-target-{}", i + 1))
                         .on_submit(move |_: &str| submit()),
                 )
+                .child(typed(field_value))
                 .children(guessed.then(guess_tag))
         });
         let wells = plate.wells.len().to_string();
@@ -1593,6 +1596,25 @@ fn fit_line(fit: &sandhill_proto::QpcrStandardFit) -> String {
     )
 }
 
+/// What a target is, as its row's buttons say it.
+fn kind_word(kind: QpcrTargetKind) -> &'static str {
+    match kind {
+        QpcrTargetKind::Interest => "Gene of interest",
+        QpcrTargetKind::Reference => "Reference gene",
+        QpcrTargetKind::NotUsed => "Not used",
+    }
+}
+
+/// A target's efficiency as a copy of the table says it: the button
+/// picked, and what was typed.
+fn efficiency_word(r: &super::TargetRow) -> SharedString {
+    match r.efficiency {
+        Efficiency::Assumed => "100%".into(),
+        Efficiency::Standards => "From the standards".into(),
+        Efficiency::Typed => format!("{}%", r.percent.get().trim()).into(),
+    }
+}
+
 pub fn targets_body(page: &Page, d: &Do) -> View {
     let q = page.qpcr;
     let head = column()
@@ -1613,13 +1635,13 @@ pub fn targets_body(page: &Page, d: &Do) -> View {
     for (i, r) in page.g.targets.iter().enumerate() {
         let saved = q.targets.iter().find(|t| t.target == r.target);
         let mut kinds = row().gap(px(look::GAP_2));
-        for (label, kind) in [
-            ("Gene of interest", QpcrTargetKind::Interest),
-            ("Reference gene", QpcrTargetKind::Reference),
-            ("Not used", QpcrTargetKind::NotUsed),
+        for kind in [
+            QpcrTargetKind::Interest,
+            QpcrTargetKind::Reference,
+            QpcrTargetKind::NotUsed,
         ] {
             let act = d.act(move |wb| wb.qpcr_target_kind(i, kind));
-            kinds = kinds.child(pill(label, r.kind == kind, move || act()));
+            kinds = kinds.child(pill(kind_word(kind), r.kind == kind, move || act()));
         }
         let guessed = saved.is_some_and(|t| t.guessed);
         let has_fit = saved.and_then(|t| t.standards.as_ref()).is_some();
@@ -1668,11 +1690,12 @@ pub fn targets_body(page: &Page, d: &Do) -> View {
                     Some(320.0),
                     row()
                         .gap(px(look::GAP_4))
-                        .child(kinds)
+                        .child(kinds.select_none())
+                        .child(copied(kind_word(r.kind)))
                         .children(guessed.then(guess_tag)),
                 ))
                 .child(cell(Some(130.0), cell_text(measured)))
-                .child(cell(None, eff)),
+                .child(cell(None, eff.select_none()).child(copied(efficiency_word(r)))),
         );
     }
     results = results.child(table);
@@ -1823,29 +1846,38 @@ pub fn samples_body(page: &Page, d: &Do) -> View {
         });
         table = table.child(
             table_row(false, i % 2 == 1)
-                .child(cell(
-                    Some(60.0),
-                    tick(
-                        Some(r.keep),
-                        true,
-                        &format!("Keep {}", r.sample),
-                        move |_| keep(),
-                    ),
-                ))
+                .child(
+                    cell(
+                        Some(60.0),
+                        tick(
+                            Some(r.keep),
+                            true,
+                            &format!("Keep {}", r.sample),
+                            move |_| keep(),
+                        ),
+                    )
+                    .child(yes_no(r.keep)),
+                )
                 .child(cell(Some(180.0), cell_text(r.sample.clone())))
                 .child(cell(Some(140.0), cell_text(wells)))
-                .child(cell(
-                    Some(180.0),
-                    field(r.group, "Its group")
-                        .w(px(160.0))
-                        .test_id(&format!("qpcr-group-{i}")),
-                ))
-                .child(cell(
-                    None,
-                    field(r.experiment, "Optional")
-                        .w(px(160.0))
-                        .test_id(&format!("qpcr-experiment-{i}")),
-                )),
+                .child(
+                    cell(
+                        Some(180.0),
+                        field(r.group, "Its group")
+                            .w(px(160.0))
+                            .test_id(&format!("qpcr-group-{i}")),
+                    )
+                    .child(typed(r.group)),
+                )
+                .child(
+                    cell(
+                        None,
+                        field(r.experiment, "Optional")
+                            .w(px(160.0))
+                            .test_id(&format!("qpcr-experiment-{i}")),
+                    )
+                    .child(typed(r.experiment)),
+                ),
         );
     }
     results = results.child(table);
@@ -2049,13 +2081,16 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
             row()
                 .gap(px(look::GAP_4))
                 .child(t(format!("Left out: {}", l.reason)).number_of_lines(1))
-                .child(button(
-                    "Bring Back",
-                    Kind::Plain,
-                    !page.g.sending,
-                    &format!("qpcr-restore-{i}"),
-                    d.act(move |wb| wb.qpcr_restore(plate.clone(), w.clone())),
-                ))
+                .child(
+                    button(
+                        "Bring Back",
+                        Kind::Plain,
+                        !page.g.sending,
+                        &format!("qpcr-restore-{i}"),
+                        d.act(move |wb| wb.qpcr_restore(plate.clone(), w.clone())),
+                    )
+                    .select_none(),
+                )
         } else if f.suggest
             || matches!(
                 f.kind,
@@ -2077,7 +2112,8 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
                     &format!("Leave out {well}"),
                     move |_| ask(),
                 ))
-                .child(t("Leave out"))
+                .child(t("Leave out").select_none())
+                .child(copied("Counted"))
                 .children(f.suggest.then(|| {
                     view()
                         .px(px(look::GAP_4))
@@ -2085,6 +2121,7 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
                         .bg(p.ink(look::ROW_HOVER))
                         .child(
                             text("Suggested")
+                                .select_none()
                                 .text_size(move || px(look::caption()))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.muted),

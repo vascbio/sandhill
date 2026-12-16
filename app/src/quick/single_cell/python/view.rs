@@ -14,6 +14,7 @@ use super::{
     samples as quality_samples,
 };
 use crate::look;
+use crate::quick::guided::copying::copies;
 use crate::quick::guided::finished;
 use crate::quick::guided::view::{
     Shown, beside_notes, bold, column, input_problems, look_at_note, number_tile, preview, prose,
@@ -434,9 +435,8 @@ fn sample_table(table: &QualityTable) -> View {
         ["Reason".to_owned(), "Removed".into(), "Cutoff".into()],
         &table.reasons,
     );
-    let mut v = view()
+    let mut v = copies(view())
         .gap(px(look::GAP_2))
-        .child(bold(table.title.clone()))
         .child(table_row(&header, true));
     for cells in reasons {
         v = v.child(table_row(cells, false));
@@ -444,7 +444,10 @@ fn sample_table(table: &QualityTable) -> View {
     for (ix, cells) in table.shares.iter().enumerate() {
         v = v.child(table_row(cells, ix == 0));
     }
-    v
+    view()
+        .gap(px(look::GAP_2))
+        .child(bold(table.title.clone()))
+        .child(v)
 }
 
 fn table_row(cells: &[String; 3], header: bool) -> View {

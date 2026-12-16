@@ -13,6 +13,7 @@ use sandhill_proto::{
 
 use super::{BlotsGuide, thousands};
 use crate::look;
+use crate::quick::guided::copying::{typed, yes_no};
 use crate::quick::guided::images::view::{
     Act, Do, Mark, bar, card, cell, cell_text, dropdown, mark_line, muted, plain_bar, split,
 };
@@ -56,6 +57,7 @@ pub(super) fn guess_tag() -> View {
         .test_id("blots-guess")
         .child(
             text("Guess")
+                .select_none()
                 .text_size(move || px(look::caption()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.muted),
@@ -297,11 +299,13 @@ fn pictures_table(page: &Page, d: &Do) -> View {
             .collect();
         let mut shows_cell = row().gap(px(look::GAP_4)).items_center();
         shows_cell = match page.g.protein(&p.id) {
-            Some(typed) => shows_cell.child(
-                field(typed, "What it shows")
-                    .w(px(SHOWS - 64.0))
-                    .test_id(&format!("blots-shows-{i}")),
-            ),
+            Some(name) => shows_cell
+                .child(
+                    field(name, "What it shows")
+                        .w(px(SHOWS - 64.0))
+                        .test_id(&format!("blots-shows-{i}")),
+                )
+                .child(typed(name)),
             None => shows_cell.child(cell_text(p.protein.clone().unwrap_or_default())),
         };
         if p.guessed && p.protein.is_some() {
@@ -475,14 +479,22 @@ fn antibodies_box(page: &Page, d: &Do) -> Option<View> {
         table = table.child(
             table_row(false, i % 2 == 1)
                 .child(cell(Some(120.0), cell_text(r.protein.clone())))
-                .child(cell(
-                    Some(160.0),
-                    field(r.maker, "Cell Signaling").w(px(148.0)),
-                ))
-                .child(cell(Some(150.0), field(r.catalogue, "5365").w(px(138.0))))
-                .child(cell(Some(120.0), field(r.lot, "Optional").w(px(108.0))))
-                .child(cell(Some(150.0), field(r.rrid, "AB_10695057").w(px(138.0))))
-                .child(cell(None, field(r.dilution, "1:1000").w(px(100.0)))),
+                .child(
+                    cell(Some(160.0), field(r.maker, "Cell Signaling").w(px(148.0)))
+                        .child(typed(r.maker)),
+                )
+                .child(
+                    cell(Some(150.0), field(r.catalogue, "5365").w(px(138.0)))
+                        .child(typed(r.catalogue)),
+                )
+                .child(cell(Some(120.0), field(r.lot, "Optional").w(px(108.0))).child(typed(r.lot)))
+                .child(
+                    cell(Some(150.0), field(r.rrid, "AB_10695057").w(px(138.0)))
+                        .child(typed(r.rrid)),
+                )
+                .child(
+                    cell(None, field(r.dilution, "1:1000").w(px(100.0))).child(typed(r.dilution)),
+                ),
         );
     }
     Some(
@@ -728,29 +740,38 @@ pub fn samples_body(page: &Page, d: &Do) -> View {
         });
         table = table.child(
             table_row(false, i % 2 == 1)
-                .child(cell(
-                    Some(60.0),
-                    tick(
-                        Some(r.keep),
-                        true,
-                        &format!("Keep {}", r.sample),
-                        move |_| keep(),
-                    ),
-                ))
+                .child(
+                    cell(
+                        Some(60.0),
+                        tick(
+                            Some(r.keep),
+                            true,
+                            &format!("Keep {}", r.sample),
+                            move |_| keep(),
+                        ),
+                    )
+                    .child(yes_no(r.keep)),
+                )
                 .child(cell(Some(180.0), cell_text(r.sample.clone())))
                 .child(cell(Some(100.0), cell_text(lanes.to_string())))
-                .child(cell(
-                    Some(180.0),
-                    field(r.group, "Its group")
-                        .w(px(160.0))
-                        .test_id(&format!("blots-group-{i}")),
-                ))
-                .child(cell(
-                    None,
-                    field(r.experiment, "Optional")
-                        .w(px(160.0))
-                        .test_id(&format!("blots-experiment-{i}")),
-                )),
+                .child(
+                    cell(
+                        Some(180.0),
+                        field(r.group, "Its group")
+                            .w(px(160.0))
+                            .test_id(&format!("blots-group-{i}")),
+                    )
+                    .child(typed(r.group)),
+                )
+                .child(
+                    cell(
+                        None,
+                        field(r.experiment, "Optional")
+                            .w(px(160.0))
+                            .test_id(&format!("blots-experiment-{i}")),
+                    )
+                    .child(typed(r.experiment)),
+                ),
         );
     }
     results = results.child(table);

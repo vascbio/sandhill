@@ -897,3 +897,103 @@ fn compare_groups_shows_the_table_and_its_warning() {
     ));
     assert!(has("Change…"));
 }
+
+/// The step drawn, then the table around `inside` copied whole.
+fn copied_table(
+    qpcr: GuidedQpcr,
+    set: fn(&mut QpcrGuide),
+    step: GuidedStepId,
+    inside: &str,
+) -> Vec<String> {
+    let (_one, mut app) = shown_app(qpcr, set, step, inside);
+    crate::quick::guided::copying::whole_table(&mut app, inside)
+}
+
+/// Juanjose, 2026-12-16: a step's table copies with its column names and a
+/// cell under each, also where a cell shows a tick, a field or buttons.
+#[test]
+fn the_tables_copy_a_cell_under_each_column_name() {
+    assert_eq!(
+        copied_table(
+            swapped_record(),
+            |_| {},
+            GuidedStepId::Plates,
+            "text:Read as"
+        ),
+        [
+            "File | Read as | Wells | The Target column holds | Target on this plate",
+            "KLK3 -  Quantification Cq Results.xlsx | CFX, Cq Results | 9 | 3 sample names | KLK3",
+            "GAPDH -  Quantification Cq Results.xlsx | CFX, Cq Results | 9 | 3 sample names | GAPDH",
+        ]
+    );
+    // The page's "−0.13" copies as the number Excel and Prism read.
+    let references = copied_table(
+        referenced(),
+        |_| {},
+        GuidedStepId::ReferenceGenes,
+        "id:qpcr-reference-0",
+    );
+    assert_eq!(
+        references[..3],
+        [
+            "Reference gene | Mean Cq | Shift with R1881 | Shift with Enza | Stability (M) | Use",
+            "GAPDH | 18.32 | +0.00 | +0.02 | 0.31 | Yes",
+            "HPRT1 | 24.87 | -0.02 | -0.13 | 0.27 | Yes",
+        ]
+    );
+    let samples = |g: &mut QpcrGuide| {
+        g.samples = [
+            ("Veh_1", true, "Veh", ""),
+            ("R1881_1", false, "R1881", "day 2"),
+        ]
+        .into_iter()
+        .map(|(sample, keep, group, experiment)| super::SampleRow {
+            sample: sample.into(),
+            keep,
+            group: signal(group.into()),
+            experiment: signal(experiment.into()),
+        })
+        .collect();
+    };
+    assert_eq!(
+        copied_table(
+            swapped_record(),
+            samples,
+            GuidedStepId::Samples,
+            "text:Veh_1"
+        ),
+        [
+            "Keep | Sample | Wells | Group | Experiment",
+            "Yes | Veh_1 |  | Veh | ",
+            "No | R1881_1 |  | R1881 | day 2",
+        ]
+    );
+    let targets = |g: &mut QpcrGuide| {
+        g.targets = [
+            ("KLK3", QpcrTargetKind::Interest, super::Efficiency::Assumed),
+            ("GAPDH", QpcrTargetKind::Reference, super::Efficiency::Typed),
+        ]
+        .into_iter()
+        .map(|(target, kind, efficiency)| super::TargetRow {
+            target: target.into(),
+            kind,
+            efficiency,
+            percent: signal("95".into()),
+            source: signal(String::new()),
+        })
+        .collect();
+    };
+    assert_eq!(
+        copied_table(
+            swapped_record(),
+            targets,
+            GuidedStepId::Targets,
+            "text:Measured in"
+        ),
+        [
+            "Target | It is | Measured in | Efficiency",
+            "KLK3 | Gene of interest |  | 100%",
+            "GAPDH | Reference gene |  | 95%",
+        ]
+    );
+}

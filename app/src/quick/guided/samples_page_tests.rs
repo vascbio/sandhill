@@ -226,7 +226,13 @@ fn Page() -> impl IntoElement {
             untracked(|| echo.guide.links.update(|_| {}));
         });
     }
-    let mut bar = view().flex_row().flex_none().h(px(24.0));
+    let mut bar = view().flex_row().flex_none().h(px(24.0)).child(
+        view()
+            .w(px(40.0))
+            .h_full()
+            .test_id("elsewhere")
+            .on_press(|| {}),
+    );
     let quality = wb.clone();
     bar = bar.child(
         view()
@@ -258,8 +264,13 @@ fn Page() -> impl IntoElement {
                 .on_press(move || wb.quick_edit(edit())),
         );
     }
+    // Presses in the window, as its root hears them (`shell.rs`).
+    let pressed = wb.clone();
     view()
         .size_full()
+        .on_touch(move |touch: &nsh_core::TouchEvent| {
+            crate::quick::samples::view::pressed(&pressed, touch)
+        })
         .child(bar)
         .child(super::view::guided(&wb))
 }
@@ -797,5 +808,55 @@ fn another_step_opens_at_its_top() {
         (page.bounds.origin.y.0 - content.bounds.origin.y.0).abs() < 0.5,
         "Quality check opened {} points down",
         page.bounds.origin.y.0 - content.bounds.origin.y.0
+    );
+}
+
+/// Juanjose, 2026-12-16: a click picks rows as before (Q1360), ⌘C copies
+/// the picked rows, right-click ▸ Copy Whole Table every row under the
+/// column names; a press elsewhere gives ⌘C back.
+#[test]
+fn picked_rows_and_the_whole_table_copy() {
+    let (mut app, _turn) = draw((1800.0, 1300.0), session, false);
+    let clipboard = |app: &Headless| app.screen().clipboard().map(str::to_string);
+    app.press("id:quick-sample-row-S03").unwrap();
+    app.press_key("meta+c").unwrap();
+    assert_eq!(clipboard(&app).as_deref(), Some("Yes\tS03\tuntreated\tM0"));
+    app.hold_keys("shift", true).unwrap();
+    app.press("id:quick-sample-row-S05").unwrap();
+    app.hold_keys("shift", false).unwrap();
+    app.press_key("meta+c").unwrap();
+    let three = "Yes\tS03\tuntreated\tM0\nYes\tS04\tdexamethasone\tM0\nYes\tS05\tuntreated\tM0";
+    assert_eq!(clipboard(&app).as_deref(), Some(three));
+    app.right_click("id:quick-sample-row-S04").unwrap();
+    app.choose_menu_item("Copy Whole Table").unwrap();
+    let whole = clipboard(&app).unwrap();
+    let rows: Vec<&str> = whole.split('\n').collect();
+    assert_eq!(rows.len(), 1 + 18);
+    assert_eq!(rows[0], "Keep\tSample\tgroup\ttreatment");
+    assert_eq!(rows[1], "Yes\tS01\tuntreated\tM0");
+    // An unassigned level is an empty cell.
+    assert_eq!(rows[18], "Yes\tS18\tdexamethasone\t");
+    // On a picked row, the picked rows; on another, that row alone, and
+    // the picks stay.
+    app.right_click("id:quick-sample-row-S04").unwrap();
+    app.choose_menu_item("Copy").unwrap();
+    assert_eq!(clipboard(&app).as_deref(), Some(three));
+    app.right_click("id:quick-sample-row-S09").unwrap();
+    app.choose_menu_item("Copy").unwrap();
+    assert_eq!(clipboard(&app).as_deref(), Some("Yes\tS09\tuntreated\tM1"));
+    assert_eq!(
+        picked(&app, &["S03", "S04", "S05", "S09"]),
+        ["S03", "S04", "S05"]
+    );
+    // A press elsewhere gives ⌘C back: it copies no rows then.
+    app.press("id:elsewhere").unwrap();
+    app.set_clipboard(None);
+    let _ = app.press_key("meta+c");
+    assert_eq!(clipboard(&app), None);
+    app.press("id:quick-sample-row-S02").unwrap();
+    app.press_key("meta+c").unwrap();
+    assert_eq!(
+        clipboard(&app).as_deref(),
+        Some("Yes\tS02\tdexamethasone\tM0")
     );
 }

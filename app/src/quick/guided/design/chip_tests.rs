@@ -140,14 +140,19 @@ fn Page() -> impl IntoElement {
 }
 
 fn draw(make: fn() -> Case, wait: &str) -> String {
-    let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (app, _turn) = shown(make, wait);
+    app.screen().texts().join("|")
+}
+
+fn shown(make: fn() -> Case, wait: &str) -> (Headless, std::sync::MutexGuard<'static, ()>) {
+    let turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     *CASE.lock().unwrap() = Some(make);
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<Page>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1600.0), px(1600.0));
     let mut app = Headless::start(config).unwrap();
     app.wait_for_within(wait, LIMIT).unwrap();
-    app.screen().texts().join("|")
+    (app, turn)
 }
 
 /// `design-cutrun`: the method and the antibody first, AR guessed a
@@ -431,5 +436,33 @@ fn your_samples_counts_the_samples_alone() {
             vec!["Vehicle_1".into(), "Vehicle_IgG".into()]
         ),
         ["Vehicle_1"]
+    );
+}
+
+#[test]
+fn the_groups_table_copies_a_cell_under_each_column_name() {
+    let (mut app, _turn) = shown(
+        || {
+            let a = answers(
+                ChipPlanMethod::CutRun,
+                "AR",
+                &[("Vehicle", 3), ("R1881", 3)],
+            );
+            let design = DesignGuide {
+                answers: Some(a.clone()),
+                ..DesignGuide::default()
+            };
+            (plan(a), design)
+        },
+        "id:design-groups",
+    );
+    assert_eq!(
+        crate::quick::guided::copying::whole_table(&mut app, "id:design-group-name-1"),
+        [
+            "Group | Samples | Names for the tubes",
+            "Vehicle | 3 | Vehicle_1 to Vehicle_3",
+            "R1881 | 3 | R1881_1 to R1881_3",
+            "IgG | 2 | Vehicle_IgG, R1881_IgG: one for each group"
+        ]
     );
 }

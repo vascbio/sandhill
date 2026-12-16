@@ -16,6 +16,7 @@ use super::super::view::{Shown, bold, column, prose, row, t};
 use super::{DesignGuide, EXPLANATION, EXPLANATION_ATAC, sheet_file, skipped_page};
 use crate::icons::icon;
 use crate::look;
+use crate::quick::guided::copying::{copied, copies, typed};
 use crate::quick::view::{FACT_LABEL, field, gp, heading, line, pill, small_button};
 use crate::welcome::widgets::{self, Kind};
 use crate::workbench::Workbench;
@@ -418,7 +419,7 @@ pub(super) fn groups_table(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> Vie
     let wb = &s.wb;
     let names = design_sample_names(&a.groups, a.paired);
     let cell = |w: f32| view().w(px(w)).flex_shrink_0().min_w(px(0.0));
-    let mut table = view().gap(px(look::GAP_2)).test_id("design-groups").child(
+    let mut table = view().gap(px(look::GAP_2)).child(
         view()
             .flex_row()
             .items_center()
@@ -470,14 +471,16 @@ pub(super) fn groups_table(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> Vie
         }
         let name: View = if d.renaming == Some(ix) {
             let (done, cancel) = (wb.clone(), wb.clone());
-            view().child(widgets::on_escape(
-                field(wb.guide.design_text, "")
-                    .w(px(GROUP_NAME - look::GAP_6))
-                    .label(format!("New name for {}", group.name))
-                    .test_id("design-rename-field")
-                    .on_submit(move |_: &str| done.design_rename_done()),
-                move || cancel.guide.design.update(|d| d.renaming = None),
-            ))
+            view()
+                .child(widgets::on_escape(
+                    field(wb.guide.design_text, "")
+                        .w(px(GROUP_NAME - look::GAP_6))
+                        .label(format!("New name for {}", group.name))
+                        .test_id("design-rename-field")
+                        .on_submit(move |_: &str| done.design_rename_done()),
+                    move || cancel.guide.design.update(|d| d.renaming = None),
+                ))
+                .child(typed(wb.guide.design_text))
         } else {
             let wb = wb.clone();
             view()
@@ -498,21 +501,30 @@ pub(super) fn groups_table(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> Vie
                 .label(format!("One sample fewer in {}", group.name))
                 .test_id(&format!("design-fewer-{}", ix + 1)),
             )
-            .child(t(group.samples.to_string()).test_id(&format!("design-count-{}", ix + 1)))
+            .child(
+                t(group.samples.to_string())
+                    .select_none()
+                    .test_id(&format!("design-count-{}", ix + 1)),
+            )
             .child(
                 small_button("+", Kind::Plain, true, move || {
                     more.design_group_samples(ix, 1)
                 })
                 .label(format!("One sample more in {}", group.name))
                 .test_id(&format!("design-more-{}", ix + 1)),
-            );
+            )
+            .select_none();
         let mut r = view()
             .flex_row()
             .items_center()
             .gap(px(look::GAP_8))
             .min_h(move || px(look::row()))
             .child(cell(GROUP_NAME).child(name))
-            .child(cell(GROUP_COUNT).child(count))
+            .child(
+                cell(GROUP_COUNT)
+                    .child(count)
+                    .child(copied(group.samples.to_string())),
+            )
             .child(line(tubes, p.muted).flex_1().min_w(px(0.0)));
         if many {
             let wb = wb.clone();
@@ -541,7 +553,11 @@ pub(super) fn groups_table(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> Vie
         })
         .test_id("design-add-group")
     };
-    table.child(row().child(add))
+    view()
+        .gap(px(look::GAP_2))
+        .test_id("design-groups")
+        .child(copies(table))
+        .child(row().child(add))
 }
 
 fn groups_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {

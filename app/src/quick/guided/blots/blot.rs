@@ -22,6 +22,7 @@ use super::pages::{
 };
 use super::{Asking, Drag, edge_at, in_thousands, lane_at, live, pitch, scale_for, sizes_words};
 use crate::look;
+use crate::quick::guided::copying::{copies, typed};
 use crate::quick::guided::images::view::{Act, Do, Mark, bar, card, dropdown, muted, split};
 use crate::quick::guided::reads::view::title;
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
@@ -811,11 +812,13 @@ fn lanes_table(
         holds.push(holds_menu(d, i, l.holds, width(i), narrowest));
         if l.holds == BlotLaneHolds::Sample {
             names.push(
-                view().child(
-                    field(l.sample, "Name")
-                        .w(px(width(i)))
-                        .test_id(&format!("blots-sample-{}", i + 1)),
-                ),
+                view()
+                    .child(
+                        field(l.sample, "Name")
+                            .w(px(width(i)))
+                            .test_id(&format!("blots-sample-{}", i + 1)),
+                    )
+                    .child(typed(l.sample)),
             );
             let typed = l.sample.get_untracked();
             let (g, e) = samples
@@ -843,7 +846,7 @@ fn lanes_table(
             })
             .collect()
     });
-    column()
+    copies(column())
         .gap(px(0.0))
         .child(lane_row("Holds", lanes, slant, height, s, holds))
         .child(lane_row("Sample", lanes, slant, height, s, names))
@@ -1329,7 +1332,7 @@ fn bands_table(
             shade(i, view().child(t(said).number_of_lines(1)))
         })
         .collect();
-    let mut table = column()
+    let mut table = copies(column())
         .gap(px(0.0))
         .child(lane_row("Sample", lanes, m.slant, height, s, names));
     for (name, p, band) in table_rows(page, m) {

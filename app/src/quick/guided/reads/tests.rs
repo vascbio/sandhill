@@ -1195,3 +1195,33 @@ fn bulk_rnaseq_offers_to_read_differing_ends_as_two_samples() {
     ));
     app.press("id:ends >> id:reads-two-samples").unwrap();
 }
+
+/// Juanjose, 2026-12-16: the samples' tables copy with their column names
+/// and a cell under each, the ticks too.
+#[test]
+fn the_tables_copy_a_cell_under_each_column_name() {
+    use crate::quick::guided::copying::whole_table;
+    let mut app = headless::<YourReads>(6000.0);
+    app.wait_for_within("id:found >> id:reads-row-0", LIMIT)
+        .unwrap();
+    let reads = whole_table(&mut app, "id:found >> id:reads-row-0");
+    assert_eq!(
+        reads[..2],
+        [
+            "Count | Sample | Reads | Files | Size",
+            "Yes | WT_1 | Paired | WT_1_S1_R1_001.fastq.gz, WT_1_S1_R2_001.fastq.gz | 4.8 GB"
+        ]
+    );
+    let mut app = headless::<Running>(9000.0);
+    app.wait_for_within("id:running >> id:reads-rows", LIMIT)
+        .unwrap();
+    let running = whole_table(&mut app, "id:running >> id:reads-rows");
+    assert_eq!(
+        running[..2],
+        [
+            "Sample | State | Read pairs | Counted",
+            "WT_1 | Done | 31.2 M | 93%"
+        ]
+    );
+    assert_eq!(running[5], "WT_5 | Counting |  | ");
+}

@@ -699,6 +699,32 @@ by sentence); where an older plan differs, this wins.
   - **The look.** The block takes the 2026-11-14 tint, with a 1-point
     accent outline. The footer shows its size at the left and the counts at
     the right.
+- **The tables in the Guides** (Juanjose, 2026-12-16, "向导分析里的表格可以
+  选择和复制").
+  - A table a step opens (All results, Higher terms, the counts…) is the
+    data explorer's and copies as above.
+  - A table drawn in a step's page selects as text on a web page does
+    (`app/src/quick/guided/copying.rs`, on the one box every such table
+    uses, `reads::view::table_box`):
+    - A drag selects across the cells and rows, a Shift-click extends it,
+      and ⌘A takes the whole table once it was pressed.
+    - ⌘C copies a tab between cells and a line for each row. A minus sign
+      before a digit is written as Excel and Prism read it, and a dash
+      standing for no value is an empty cell.
+    - Right-click gives Copy and **Copy Whole Table** (every row, under the
+      column names).
+    - A cell that shows a tick, a field, a menu or buttons copies as its
+      value (Yes or No, what is typed, the choice), so every row has as many
+      cells as there are column names. Guess tags and buttons' words are
+      left out.
+    - It has no cell rectangle: one column alone is copied from the whole
+      table, or from the data explorer where the step opens it.
+  - Your samples keeps its picked rows (Q1360) and its columns dragged by
+    their names (Q1362), so its text doesn't select: ⌘C copies the picked
+    rows while the table was pressed last, and right-click gives Copy (the
+    picked rows, or the row under the pointer) and Copy Whole Table.
+  - The plates keep their own well selection (Q1347).
+  - The checks beside a step select as text, one at a time.
 
 ## Cell map
 - Sandhill has a cell map (Juanjose, 2026-12-04;

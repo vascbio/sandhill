@@ -603,3 +603,23 @@ fn images_still_coming_are_not_setting_up_once_samples_run() {
         Some("1 of 4 samples done")
     );
 }
+
+#[test]
+fn the_run_table_copies_a_cell_under_each_column_name() {
+    let mut app = headless::<ChipRunTable>(600.);
+    app.wait_for_within("id:pipeline-rows", LIMIT).unwrap();
+    let run = crate::quick::guided::copying::whole_table(&mut app, "id:pipeline-headings");
+    assert_eq!(
+        run[..2],
+        [
+            "Sample | Group | Control | State | Reads | Usable reads | Peaks",
+            "K562_CTCF_1 | K562 | K562_input_1 | Done | 31.2 M | 15.9 M | 52,310"
+        ]
+    );
+    assert_eq!(run[6], "K562_input_1 |  |  | Done | 31.2 M | 15.9 M | ");
+    let study = crate::quick::guided::copying::whole_table(&mut app, "id:pipeline-study");
+    assert_eq!(
+        study[..2],
+        ["The study | State", "Adding up the counts | Waiting"]
+    );
+}

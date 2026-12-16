@@ -401,6 +401,7 @@ pub fn region_fixes(page: &Page, a: &Actions) -> Option<View> {
                         last && !page.sending(),
                         move || undo(),
                     )
+                    .select_none()
                     .tooltip(look::tip(if last {
                         "Takes this change back"
                     } else {

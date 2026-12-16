@@ -699,11 +699,13 @@ fn own_pictures(page: &Page, a: &Actions) -> View {
                         .min_w(px(0.0)),
                 )
                 .child(
-                    small_button(label, Kind::Plain, true, move || pick()).test_id(if bright {
-                        "quality-flat-bright"
-                    } else {
-                        "quality-flat-dark"
-                    }),
+                    small_button(label, Kind::Plain, true, move || pick())
+                        .select_none()
+                        .test_id(if bright {
+                            "quality-flat-bright"
+                        } else {
+                            "quality-flat-dark"
+                        }),
                 )
         };
         b = b.child(

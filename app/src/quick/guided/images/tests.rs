@@ -916,14 +916,30 @@ fn factor_values_are_dropdowns_until_a_new_one_is_typed() {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
     // New Value…: that cell alone is typed into.
-    let typed = draw_with(i, a, GuidedStepId::Samples, |g| {
-        if let Some(d) = g.samples.as_mut() {
-            d.typing = Some((0, 0));
-        }
-    });
-    assert!(
-        typed.iter().filter(|t| *t == "N").count() < texts.iter().filter(|t| *t == "N").count(),
-        "{typed:?}"
+    let fields = |edit: fn(&mut ImagesGuide)| {
+        look_on(
+            i.clone(),
+            a.clone(),
+            GuidedStepId::Samples,
+            edit,
+            false,
+            |app| {
+                ["0-0", "0-1", "1-0"].map(|cell| {
+                    app.screen()
+                        .input_text(&format!("id:samples-value-{cell}"))
+                        .is_ok_and(|text| text.is_some())
+                })
+            },
+        )
+    };
+    assert_eq!(fields(|_| {}), [false; 3]);
+    assert_eq!(
+        fields(|g| {
+            if let Some(d) = g.samples.as_mut() {
+                d.typing = Some((0, 0));
+            }
+        }),
+        [true, false, false]
     );
 }
 
@@ -1674,4 +1690,88 @@ mod shown_names {
             prop_assert_eq!(unique.len(), shown.len(), "{:?} from {:?}", shown, files);
         }
     }
+}
+
+/// Juanjose, 2026-12-16: the image Guide's tables copy with their column
+/// names and a cell under each, also where a cell shows a control.
+#[test]
+fn the_tables_copy_a_cell_under_each_column_name() {
+    let im = imaging();
+    let copied = |imaging: GuidedImaging, analysis, step, edit, inside: &'static str| {
+        look_on(imaging, analysis, step, edit, false, |app| {
+            super::super::copying::whole_table(app, inside)
+        })
+    };
+    let by_sample = copied(
+        im.clone(),
+        analysis(&im, false),
+        GuidedStepId::Images,
+        |_| {},
+        "id:images-sample-0",
+    );
+    assert_eq!(
+        by_sample[..2],
+        [
+            "Use | Sample | Role | Fields | Files | Slices | Size",
+            "Yes | P01_N | Sample | 2 | P01_N_field01 and 02.czi | 8 | 180 MB"
+        ]
+    );
+    let channels = copied(
+        im.clone(),
+        analysis(&im, true),
+        GuidedStepId::Channels,
+        |_| {},
+        "id:channels-marker-0",
+    );
+    assert_eq!(
+        channels[..3],
+        [
+            "# | In the files | Light (in / out) | Colour | Marker | Use | Measure",
+            "1 | DAPI | 401 / 461 nm | From the Wavelength | DAPI | Nuclei | Finds the cells and the tissue",
+            "2 | AF488 | 460 / 520 nm | From the Wavelength | AF488 | Marker | Cells"
+        ]
+    );
+    let mut named = imaging();
+    named.samples = ImageSamples {
+        unit: Some(sandhill_proto::ImageSampleUnit::Person),
+        group_factor: Some("tissue".into()),
+        batch_factor: None,
+        rows: ["P01_N", "P01_T"]
+            .iter()
+            .map(|s| {
+                let (person, tissue) = s.split_once('_').unwrap();
+                ImageSample {
+                    sample: s.to_string(),
+                    fields: 2,
+                    usable_fields: 2,
+                    keep: *s == "P01_N",
+                    factors: BTreeMap::from([
+                        ("tissue".to_string(), tissue.to_string()),
+                        ("patient".to_string(), person.to_string()),
+                    ]),
+                }
+            })
+            .collect(),
+        checks: Vec::new(),
+        table: None,
+    };
+    let mut done = analysis(&named, true);
+    done.steps[1].status = GuidedStatus::Done;
+    assert_eq!(
+        copied(named, done, GuidedStepId::Samples, |_| {}, "text:Fields"),
+        [
+            "Keep | Sample | Fields | tissue | patient",
+            "Yes | P01_N | 2 | N | P01",
+            "No | P01_T | 2 | T | P01"
+        ]
+    );
+    let settings = copied(
+        im.clone(),
+        analysis(&im, true),
+        GuidedStepId::Channels,
+        |_| {},
+        "text:From the files",
+    );
+    assert_eq!(settings[0], "From the files | DAPI | AF488 | AF647");
+    assert_eq!(settings[2], "Detector gain | 640 V | 640 to 700 V | 680 V");
 }

@@ -15,6 +15,7 @@ use super::words::{self, Device, Way};
 use super::{Matching, ReadsGuide, cells, reference_send, references};
 use crate::icons::{icon, picture};
 use crate::look;
+use crate::quick::guided::copying::{copies, typed, yes_no};
 use crate::quick::guided::view::{
     GUIDE_CARD_WIDTH, beside_notes, bold, check_line, column, prose, result_table, row, t,
     text_tile,
@@ -153,7 +154,13 @@ pub(crate) fn table_row(header: bool, odd: bool) -> View {
     }
 }
 
+/// A step's table: its text selects and copies (`guided::copying`).
 pub(crate) fn table_box() -> View {
+    copies(table_frame())
+}
+
+/// The frame round a table, and round the methods' words.
+pub(crate) fn table_frame() -> View {
     let p = gp();
     view()
         .flex_none()
@@ -464,18 +471,20 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
         let name_cell = |sample_name, label: &str| {
             let contents = if page.reads.renaming == Some((ix, sample_name)) {
                 let (done, cancel) = (a.rename_done.clone(), a.rename_cancel.clone());
-                view().child(widgets::on_escape(
-                    field(page.rename, "")
-                        .w(px(name_w - look::GAP_6))
-                        .label(if sample_name {
-                            format!("Sample name for {}", sample.name)
-                        } else {
-                            format!("New name for {}", sample.name)
-                        })
-                        .test_id("reads-rename-field")
-                        .on_submit(move |_: &str| done()),
-                    move || cancel(),
-                ))
+                view()
+                    .child(widgets::on_escape(
+                        field(page.rename, "")
+                            .w(px(name_w - look::GAP_6))
+                            .label(if sample_name {
+                                format!("Sample name for {}", sample.name)
+                            } else {
+                                format!("New name for {}", sample.name)
+                            })
+                            .test_id("reads-rename-field")
+                            .on_submit(move |_: &str| done()),
+                        move || cancel(),
+                    ))
+                    .child(typed(page.rename))
             } else {
                 view().child(cell_text(label.to_owned()).text_color(colour))
             };
@@ -505,7 +514,7 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
         table = table.child(
             table_row(false, ix % 2 == 1)
                 .test_id(&format!("reads-row-{ix}"))
-                .child(cell(tick_w).child(toggle))
+                .child(cell(tick_w).child(toggle).child(yes_no(counted)))
                 .child(name_cell(false, &sample.name))
                 .children(single_cell.then(|| name_cell(true, sample.sample_name())))
                 .child(

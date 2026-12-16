@@ -570,7 +570,7 @@ pub fn mark_line(kind: Mark, s: impl Into<String>, tint: bool) -> View {
         Mark::No => Some(p.err),
         _ => None,
     };
-    let body = t(s.into()).flex_1().min_w(px(0.0));
+    let body = t(s.into()).select_text().flex_1().min_w(px(0.0));
     let body = if kind == Mark::Later {
         body.text_color(p.muted)
     } else {

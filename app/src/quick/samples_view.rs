@@ -6,7 +6,10 @@
 //! Combine Factors…, New Factor…), the panel below the table, and the
 //! cards for the sample sheet, gene symbols and Open as Table.
 
-use nsh_core::element::desktop::{MenuItem, popup_menu};
+use std::rc::Rc;
+
+use nsh_core::element::desktop::{MenuItem, popup_menu, popup_menu_at};
+use nsh_core::keymap::{OverFocused, When};
 use nsh_core::prelude::*;
 use nsh_core::{TouchEvent, TouchPhase};
 use sandhill_proto::{QuickCardTable, QuickFactor, QuickFrom};
@@ -29,6 +32,103 @@ const VISIBLE_EXPLORED_SAMPLE_ROWS: usize = 12;
 
 /// A sample, and for single-cell its cells and genes.
 pub type SampleRow = (String, Option<(u64, u64)>);
+
+/// Your samples as a copy gives it (Juanjose, 2026-12-16): the column
+/// names, then each sample with its row. Its rows are picked by a click
+/// and its columns moved by a drag (Q1360, Q1362), so it copies whole rows
+/// where the steps' other tables select their text (`guided::copying`).
+pub(super) struct CopiedSamples {
+    names: Vec<String>,
+    rows: Vec<(String, Vec<String>)>,
+}
+
+impl CopiedSamples {
+    /// The columns shown: Keep when the table has it (`keep` says whether
+    /// a sample is kept), the sample, each factor's level (empty while
+    /// unassigned, as a missing value), and single-cell's counts.
+    pub(super) fn new(
+        rows: &[SampleRow],
+        factors: &[QuickFactor],
+        keep: Option<&dyn Fn(&str) -> bool>,
+        single_cell: bool,
+    ) -> Self {
+        let mut names: Vec<String> = Vec::new();
+        names.extend(keep.map(|_| "Keep".to_string()));
+        names.push("Sample".into());
+        names.extend(factors.iter().map(|f| f.name.clone()));
+        if single_cell {
+            names.extend(["Cells".to_string(), "Genes".to_string()]);
+        }
+        let levels: Vec<_> = factors.iter().map(assignments).collect();
+        let rows = rows
+            .iter()
+            .map(|(sample, metrics)| {
+                let mut row: Vec<String> = Vec::with_capacity(names.len());
+                row.extend(keep.map(|kept| if kept(sample) { "Yes" } else { "No" }.to_string()));
+                row.push(sample.clone());
+                row.extend(levels.iter().map(|of| {
+                    of.get(sample.as_str())
+                        .map(|level| level.to_string())
+                        .unwrap_or_default()
+                }));
+                if single_cell {
+                    let (cells, genes) = metrics.unzip();
+                    row.extend([cells, genes].map(|n| n.map(count).unwrap_or_default()));
+                }
+                (sample.clone(), row)
+            })
+            .collect();
+        Self { names, rows }
+    }
+
+    /// The rows of `samples`, without the column names.
+    pub(super) fn picked(&self, samples: &[String]) -> Option<String> {
+        let rows: Vec<Vec<String>> = self
+            .rows
+            .iter()
+            .filter(|(sample, _)| samples.contains(sample))
+            .map(|(_, row)| row.clone())
+            .collect();
+        (!rows.is_empty()).then(|| sandhill_daemon::tables::copy_text(&rows).ok())?
+    }
+
+    /// Every row under the column names.
+    pub(super) fn whole(&self) -> Option<String> {
+        let rows: Vec<Vec<String>> = std::iter::once(self.names.clone())
+            .chain(self.rows.iter().map(|(_, row)| row.clone()))
+            .collect();
+        sandhill_daemon::tables::copy_text(&rows).ok()
+    }
+}
+
+/// A press anywhere in the project's window gives ⌘C back; on a row of the
+/// table, the press that ends there takes it again (`shell.rs`).
+pub fn pressed(wb: &Workbench, touch: &TouchEvent) {
+    if touch.phase == TouchPhase::Start && wb.guide.samples_keys.get_untracked() {
+        wb.guide.samples_keys.set(false);
+    }
+}
+
+fn to_clipboard(text: Option<String>) {
+    if let Some(text) = text {
+        drop(set_clipboard_text(text));
+    }
+}
+
+/// The table's right-click menu: the rows picked, or all of it.
+fn copy_menu(copied: &Rc<CopiedSamples>, samples: Vec<String>, at: Point<Points>) {
+    let (some, all) = (copied.clone(), copied.clone());
+    drop(popup_menu_at(
+        vec![
+            MenuItem::new("Copy")
+                .shortcut("mod+c")
+                .disabled(samples.is_empty())
+                .on_select(move || to_clipboard(some.picked(&samples))),
+            MenuItem::new("Copy Whole Table").on_select(move || to_clipboard(all.whole())),
+        ],
+        at,
+    ));
+}
 
 fn sample_count(count: usize) -> String {
     if count == 1 {
@@ -522,6 +622,34 @@ fn sample_table(
     if let Some(selection) = picking.filter(|_| !picked.samples.is_empty()) {
         on_key("escape", move |_| selection.set(SampleSelection::default()));
     }
+    let copied = Rc::new(CopiedSamples::new(
+        rows,
+        &factor_list,
+        show_keep.then_some(&kept as &dyn Fn(&str) -> bool),
+        single_cell,
+    ));
+    // ⌘C copies the picked rows while the table was pressed last. In an
+    // effect of its own: the page isn't drawn again as a press elsewhere
+    // gives ⌘C back, which would lose that press.
+    let keys = wb.guide.samples_keys;
+    if !picked.samples.is_empty() {
+        let (copied, samples) = (copied.clone(), picked.samples.clone());
+        effect(move || {
+            if !keys.get() {
+                return;
+            }
+            let once = KeyOptions {
+                when: When::NotEditing,
+                repeat: false,
+                over_focused: OverFocused::Always,
+                ..Default::default()
+            };
+            let (copied, samples) = (copied.clone(), samples.clone());
+            on_key_with("mod+c", once, move |_| {
+                to_clipboard(copied.picked(&samples))
+            });
+        });
+    }
     let picked_tint = AdaptiveColor::new(
         look::hex(look::ACCENT.0).alpha(look::data::ROW_SELECTED.0),
         look::hex(look::ACCENT.1).alpha(look::data::ROW_SELECTED.1),
@@ -660,11 +788,26 @@ fn sample_table(
         }
         if let Some(selection) = picking {
             let (order, key) = (order.clone(), sample.clone());
+            let (menu, under) = (copied.clone(), sample.clone());
             r = r
                 .test_id(&format!("quick-sample-row-{sample}"))
                 .on_press(move |e: &PressEvent| {
+                    keys.set(true);
                     selection
                         .update(|s| *s = s.click(&order, &key, e.modifiers.shift, e.modifiers.cmd))
+                })
+                // Copy takes the picked rows from one of them, else the row
+                // under the pointer, the picks left as they are (as Finder):
+                // a pick draws the table again, which closes the menu.
+                .on_context_menu(move |e: &ContextMenuEvent| {
+                    let samples = selection.with_untracked(|s| {
+                        if s.has(&under) {
+                            s.samples.clone()
+                        } else {
+                            vec![under.clone()]
+                        }
+                    });
+                    copy_menu(&menu, samples, e.page_position);
                 });
         }
         let colour = if is_kept { p.text } else { p.muted };
@@ -762,6 +905,12 @@ fn sample_table(
         .border_color(p.line)
         .overflow_hidden()
         .test_id("guide-samples-table")
+        .on_context_menu(move |e: &ContextMenuEvent| {
+            let samples = picking
+                .map(|p| p.with_untracked(|s| s.samples.clone()))
+                .unwrap_or_default();
+            copy_menu(&copied, samples, e.page_position);
+        })
         .child(sideways(wb, guided).child(if guided {
             // As wide as the column, or its columns' width and scrolling
             // sideways in a narrower one.

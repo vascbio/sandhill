@@ -14,6 +14,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use nsh_core::TouchEvent;
 use nsh_core::desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes, WindowPosition};
 use nsh_core::element::desktop::{self, WindowRef};
 use nsh_core::prelude::*;
@@ -738,7 +739,15 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
     wb.connect(Some(entry.folder.clone()));
     crate::checks::start(&wb);
     shell.tick.update(|t| *t += 1);
-    body.child(crate::window::project_view(&wb).absolute().inset_0())
+    let pressed = wb.clone();
+    body.child(
+        crate::window::project_view(&wb)
+            .absolute()
+            .inset_0()
+            .on_touch(move |touch: &TouchEvent| {
+                crate::quick::samples::view::pressed(&pressed, touch)
+            }),
+    )
 }
 
 // ---- The title bar's middle ---------------------------------------------

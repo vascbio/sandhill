@@ -2152,3 +2152,76 @@ fn every_step_lists_its_warnings_first() {
         ],
     );
 }
+
+/// The same for the cell steps' tables (`tests.rs`).
+#[test]
+fn the_cell_steps_tables_copy_a_cell_under_each_column_name() {
+    let copied = |imaging: GuidedImaging, analysis, step, inside: &str| {
+        super::look_on(
+            imaging,
+            analysis,
+            step,
+            |_| {},
+            false,
+            |app| super::super::super::copying::whole_table(app, inside),
+        )
+    };
+    let mut a = lines_ready();
+    let s = step(&mut a, GuidedStepId::PositiveCells);
+    s.status = GuidedStatus::Done;
+    s.facts = json!({
+        "thresholds": [{"channel": 1, "value": 412.0, "method": "control", "marker": "CD31", "control_cells": 1212, "groups_hidden": true}],
+        "groups_hidden": true,
+        "sample_shares": [
+            {"sample": "P01_N", "measure": "positive_1", "numerator": 309, "denominator": 3912, "share": 0.079},
+            {"sample": "P01_T", "measure": "positive_1", "numerator": 0, "denominator": 0, "share": null},
+        ],
+    });
+    assert_eq!(
+        copied(
+            imaging(),
+            a,
+            GuidedStepId::PositiveCells,
+            "id:positive-shares"
+        ),
+        [
+            "Sample | Cells | CD31+",
+            "P01_N | 3,912 | 7.9%",
+            "P01_T | 0 | "
+        ]
+    );
+    let mut a = compared_ready();
+    let s = step(&mut a, GuidedStepId::CompareGroups);
+    s.status = GuidedStatus::Done;
+    s.facts = json!({
+        "tests": [
+            {"label": "CD31+ cells", "test": "Dunnett", "comparison": "B - A", "p_value": 0.01, "p_holm": 0.02,
+             "difference": 0.06, "ci_low": 0.02, "ci_high": 0.1, "sentence": "B is above A.", "measure": "positive_1"},
+            {"label": "CD31+ cells", "test": "Dunnett", "comparison": "C - A", "p_value": 0.4, "p_holm": 0.4,
+             "difference": -0.01, "ci_low": -0.03, "ci_high": 0.05, "sentence": "C is below A.", "measure": "positive_1"},
+        ],
+        "samples_table": "results/tables/image-compare-1/samples.csv",
+        "selected_measures": ["positive_1"],
+        "comparison": {"test": "unpaired", "adjustment": "holm", "min_fields": 2, "min_cells": 100},
+    });
+    assert_eq!(
+        copied(
+            imaging(),
+            a,
+            GuidedStepId::CompareGroups,
+            "id:compare-comparisons"
+        ),
+        [
+            "Measure | Comparison | Difference | 95% interval | p (Dunnett’s)",
+            "CD31+ cells | B with A | +6 points | 2 to 10 | 0.01",
+            " | C with A | -1 point | -3 to 5 | 0.40"
+        ]
+    );
+    let (i, a) = squares_ready(true);
+    let squares = copied(i, a, GuidedStepId::PositiveAreas, "id:areas-squares-table");
+    assert_eq!(
+        squares[0],
+        "Square | Region | Sandhill | By hand | Difference"
+    );
+    assert_eq!(squares[2], "2 | Whole tissue | 49 | 51 | -4%");
+}

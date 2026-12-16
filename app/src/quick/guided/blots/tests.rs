@@ -1203,3 +1203,76 @@ fn the_blot_figures_options_is_a_dialog_that_draws_nothing_until_preview() {
     app.press_keys(&["escape"]).unwrap();
     app.wait_for_gone("id:blots-options-dialog", wait).unwrap();
 }
+
+/// The step drawn, then the table around `inside` copied whole.
+fn copied_table(blots: GuidedBlots, step: GuidedStepId, inside: &str) -> Vec<String> {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    *SHOW.lock().unwrap() = Some((blots, |_| {}, step));
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1500.), px(1200.));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.wait_for_within(inside, std::time::Duration::from_secs(5))
+        .unwrap();
+    crate::quick::guided::copying::whole_table(&mut app, inside)
+}
+
+/// Juanjose, 2026-12-16: a step's table copies with its column names (a
+/// lane's row under the picture with its own name first) and a cell under
+/// each, also where a cell shows a menu, a field or a tick.
+#[test]
+fn the_tables_copy_a_cell_under_each_column_name() {
+    let pictures = copied_table(record(), GuidedStepId::Blots, "text:Brightest pixel");
+    assert_eq!(
+        pictures[..2],
+        [
+            "Picture | Shows | It is | Membrane | Pixels | Depth | Brightest pixel",
+            "blot1_PSA.tif | PSA | Protein of interest | 1 | 1,440 × 1,080 | 16-bit | 41,260",
+        ]
+    );
+    let lanes = copied_table(record(), GuidedStepId::Lanes, "text:Experiment");
+    assert_eq!(
+        lanes[..2],
+        [
+            "Holds | Marker | Sample | Sample | Sample | Sample | Sample | Sample | Sample | Sample | Sample | Empty | Empty",
+            "Sample |  | Veh_1 | R1881_1 | Enza_1 | Veh_2 | R1881_2 | Enza_2 | Veh_3 | R1881_3 | Enza_3 |  | ",
+        ]
+    );
+    let samples = copied_table(record(), GuidedStepId::Samples, "id:blots-group-0");
+    assert_eq!(
+        samples[..2],
+        [
+            "Keep | Sample | Lanes | Group | Experiment",
+            "Yes | Veh_1 | 1 | Vehicle | 1",
+        ]
+    );
+    let bands = copied_table(
+        record(),
+        GuidedStepId::Bands,
+        "id:blots-bands >> text:Sample",
+    );
+    assert_eq!(
+        bands[1],
+        "PSA |  | 183 | 1,350 | 498 | 219 | 1,486 | 538 | 164 | 1,345 | 554 |  | "
+    );
+    let normalised_rows = copied_table(
+        normalised(),
+        GuidedStepId::Normalise,
+        "id:blots-normalised-0",
+    );
+    assert_eq!(
+        normalised_rows[..2],
+        [
+            "Lane | Sample | Group | PSA | Total protein | PSA ÷ total protein × 1,000 | Fold of Vehicle",
+            "2 | Veh_1 | Vehicle | 183 | 38,498 | 4.8 | 1.03",
+        ]
+    );
+    let folds = copied_table(normalised(), GuidedStepId::CompareGroups, "id:blots-fold-0");
+    assert_eq!(
+        folds[..2],
+        [
+            "Protein | Comparison | Fold | 95% interval | p",
+            "PSA | R1881 against Vehicle | 7.3 | 6.3 to 8.4 | < 0.0001",
+        ]
+    );
+}

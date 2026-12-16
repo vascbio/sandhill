@@ -1036,3 +1036,68 @@ fn bulk_atacseq_offers_to_read_differing_ends_as_two_samples() {
     );
     app.press("id:atac-ends >> id:reads-two-samples").unwrap();
 }
+
+/// Juanjose, 2026-12-16: the sample sheets and the quality tables copy with
+/// their column names and a cell under each, the ticks and fields too.
+#[test]
+fn the_tables_copy_a_cell_under_each_column_name() {
+    use crate::quick::guided::copying::whole_table;
+    let mut pages = app::<Reads>(5000.);
+    pages
+        .wait_for_within("id:guess >> id:atac-reads-table", LIMIT)
+        .unwrap();
+    let guess = whole_table(&mut pages, "id:guess >> id:atac-reads-table");
+    assert_eq!(
+        guess[0],
+        "Use | Sample | Group | Replicate | Reads | Files | Size"
+    );
+    assert!(guess[1].starts_with(
+        "Yes | GM12878_1 | GM12878 | 1 | Paired · 2 lanes | GM12878_1_S1_L001_R1_001.fastq.gz, "
+    ));
+    // A file name cut with "…" on the page copies whole.
+    assert!(guess[1].ends_with("GM12878_1_S1_L002_R2_001.fastq.gz | 4.6 GB"));
+    assert_eq!(
+        whole_table(&mut pages, "id:fixed >> id:atac-reads-table"),
+        guess,
+        "the same once fixed"
+    );
+    let mut pages = app::<QualityTableWidths>(400.);
+    pages
+        .wait_for_within("id:default >> id:atac-quality-table", LIMIT)
+        .unwrap();
+    let quality = whole_table(&mut pages, "id:default >> id:atac-quality-table");
+    assert_eq!(
+        quality[0],
+        "Sample | Read pairs | Aligned | Usable fragments | Mitochondrial | Nonduplicate | TSS enrichment | FRiP | Peaks"
+    );
+    assert_eq!(
+        quality[4],
+        "K562_2 | 38.6 M reads | 98.6% | 26.6 M reads |  |  |  | 41% | 98,600"
+    );
+    let mut pages = app::<ChipReads>(6400.);
+    pages
+        .wait_for_within("id:chip-guess >> id:chip-reads-table", LIMIT)
+        .unwrap();
+    let chip = whole_table(&mut pages, "id:chip-guess >> id:chip-reads-table");
+    assert_eq!(
+        chip[0],
+        "Use | Sample | Group | Replicate | Antibody | Control | Reads | Files | Size"
+    );
+    assert_eq!(
+        chip[5],
+        "No | K562_H3K27me3_1 | K562 | 1 | H3K27me3 | K562_input_1 | Single | K562_H3K27me3_1.fastq.gz | 800 MB"
+    );
+    assert_eq!(
+        chip[7],
+        "Yes | K562_input_1 |  |  | Input DNA |  | Single | K562_input_1.fastq.gz | 800 MB"
+    );
+    let mut pages = app::<ChipQuality>(2600.);
+    pages
+        .wait_for_within("id:chip-quality-page >> id:chip-quality-table", LIMIT)
+        .unwrap();
+    let quality = whole_table(&mut pages, "id:chip-quality-page >> id:chip-quality-table");
+    assert_eq!(
+        quality[1],
+        "K562_CTCF_1 | 19.7 M | 36 | 96.8% | 15.9 M | 0.88 | 18.4% | 2.41 | 1.62 | 52,310"
+    );
+}

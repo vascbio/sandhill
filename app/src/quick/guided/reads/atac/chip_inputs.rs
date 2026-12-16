@@ -18,6 +18,7 @@ use sandhill_proto::{
 use super::Draft;
 use super::inputs::Page;
 use crate::look;
+use crate::quick::guided::copying::{typed, yes_no};
 use crate::quick::guided::reads::{
     pipeline::words::listed,
     view::{
@@ -982,15 +983,17 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
             let text_field = |label: &str, value: Signal<String>, width: f32, id: &str| {
                 if editable && used {
                     let edited = c.edited.clone();
-                    cell(width).child(
-                        field(value, "")
-                            .label(format!("{label} for {}", sample.name))
-                            .on_change(move |new_value: &str| {
-                                value.set(new_value.to_owned());
-                                edited();
-                            })
-                            .test_id(&format!("chip-{id}-{ix}")),
-                    )
+                    cell(width)
+                        .child(
+                            field(value, "")
+                                .label(format!("{label} for {}", sample.name))
+                                .on_change(move |new_value: &str| {
+                                    value.set(new_value.to_owned());
+                                    edited();
+                                })
+                                .test_id(&format!("chip-{id}-{ix}")),
+                        )
+                        .child(typed(value))
                 } else {
                     cell(width).child(cell_text(value.get_untracked()).text_color(colour))
                 }
@@ -1006,6 +1009,7 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
                     )
                     .children(guess.then(|| {
                         cell_text("Guess")
+                            .select_none()
                             .text_color(p.muted)
                             .px(px(look::GAP_4))
                             .rounded(px(look::CONTROL_RADIUS))
@@ -1133,12 +1137,16 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
             table = table.child(
                 table_row(false, (*ix_start).is_multiple_of(2))
                     .test_id(&format!("chip-reads-row-{ix}"))
-                    .child(cell(use_w).child(tick(
-                        Some(used),
-                        editable,
-                        &format!("Use {}", sample.name),
-                        move |on| toggle(Some(ix), on),
-                    )))
+                    .child(
+                        cell(use_w)
+                            .child(tick(
+                                Some(used),
+                                editable,
+                                &format!("Use {}", sample.name),
+                                move |on| toggle(Some(ix), on),
+                            ))
+                            .child(yes_no(used)),
+                    )
                     .child(name_cell)
                     .child(group_cell)
                     .child(replicate_cell)
@@ -1218,12 +1226,16 @@ fn plain_row(
     let p = gp();
     let toggle = a.tick.clone();
     table_row(false, false)
-        .child(cell(look::dense_row() * 2.7).child(tick(
-            Some(sample.included),
-            editable,
-            &format!("Use {}", sample.name),
-            move |on| toggle(Some(ix), on),
-        )))
+        .child(
+            cell(look::dense_row() * 2.7)
+                .child(tick(
+                    Some(sample.included),
+                    editable,
+                    &format!("Use {}", sample.name),
+                    move |on| toggle(Some(ix), on),
+                ))
+                .child(yes_no(sample.included)),
+        )
         .child(
             cell(look::dense_row() * 7.4).child(cell_text(sample.name.clone()).text_color(p.muted)),
         )

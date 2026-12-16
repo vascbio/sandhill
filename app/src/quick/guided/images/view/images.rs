@@ -14,6 +14,7 @@ use super::{
     number_cell, plain_bar, ring, running_footer,
 };
 use crate::look;
+use crate::quick::guided::copying::{typed, yes_no};
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
 use crate::quick::guided::view::{bold, column, prose, row, t};
 use crate::quick::single_cell::python::download::decimal_size;
@@ -699,21 +700,29 @@ fn by_sample(page: &Page, a: &Actions) -> View {
         let open = a.open_field.clone();
         let first = fields.first().map(|f| f.id.clone());
         let slices = words::span(fields.iter().map(|f| f.slices)).unwrap_or_default();
-        let mut name = view().flex_row().items_center().gap(px(look::GAP_4)).child(
-            field(row_draft.name, "Sample")
-                .w(px(112.0))
-                .test_id(&format!("images-sample-{ix}")),
-        );
+        let mut name = view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_4))
+            .child(
+                field(row_draft.name, "Sample")
+                    .w(px(112.0))
+                    .test_id(&format!("images-sample-{ix}")),
+            )
+            .child(typed(row_draft.name));
         if !confirmed {
             name = name.child(guess_tag());
         }
         let row_view = table_row(false, ix % 2 == 1)
-            .child(cell(
-                Some(USE),
-                tick(Some(used), !busy, "Use this sample", move |on| {
-                    use_sample(ix, on)
-                }),
-            ))
+            .child(
+                cell(
+                    Some(USE),
+                    tick(Some(used), !busy, "Use this sample", move |on| {
+                        use_sample(ix, on)
+                    }),
+                )
+                .child(yes_no(used)),
+            )
             .child(cell(Some(SAMPLE), name))
             .child(cell(
                 Some(ROLE),
@@ -765,6 +774,7 @@ fn guess_tag() -> View {
         .bg(p.ink(8.0))
         .child(
             text("Guess")
+                .select_none()
                 .text_size(px(10.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.muted),

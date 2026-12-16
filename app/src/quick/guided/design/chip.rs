@@ -24,6 +24,7 @@ use super::view::{
 };
 use crate::icons::icon;
 use crate::look;
+use crate::quick::guided::copying::copies;
 use crate::quick::view::{FACT_LABEL, gp, heading, line, pill};
 use crate::workbench::Workbench;
 
@@ -345,7 +346,7 @@ fn compare_section(s: &Shown, d: &DesignGuide, compare: &ChipCompare) -> View {
         };
         header = header.child(shade(method, cell().child(bold(name))));
     }
-    let mut table = view()
+    let mut table = copies(view())
         .gap(px(0.0))
         .rounded(px(look::CONTROL_RADIUS))
         .border_1()
@@ -587,7 +588,7 @@ fn sheet_section(d: &DesignGuide, a: &DesignAnswers) -> View {
             v.child(t(s).number_of_lines(1))
         }
     };
-    let mut table = view()
+    let mut table = copies(view())
         .rounded(px(look::CONTROL_RADIUS))
         .border_1()
         .border_color(p.glass_edge)

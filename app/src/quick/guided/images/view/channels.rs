@@ -22,6 +22,7 @@ use super::{
     dropdown, mark_line, muted, swatch,
 };
 use crate::look;
+use crate::quick::guided::copying::{copied, typed};
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, title};
 use crate::quick::guided::view::{column, prose, row, t};
 use crate::quick::view::{field, gp, line, small_button};
@@ -410,6 +411,7 @@ pub fn guess_tag() -> View {
         .test_id("channels-guess")
         .child(
             text("Guess")
+                .select_none()
                 .text_size(move || px(look::caption()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.muted),
@@ -509,13 +511,23 @@ fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &Image
                 Some(LIGHT),
                 cell_text(channel.map_or_else(|| "unknown".into(), words::light)),
             ))
-            .child(cell(Some(COLOUR), colour_face))
-            .child(cell(
-                Some(MARKER),
-                field(r.marker, "Name")
-                    .w(px(104.0))
-                    .test_id(&format!("channels-marker-{ix}")),
-            ))
+            .child(
+                cell(Some(COLOUR), colour_face).child(copied(
+                    COLOURS
+                        .iter()
+                        .find(|(_, hex)| r.colour.as_deref() == Some(*hex))
+                        .map_or("From the Wavelength", |(name, _)| *name),
+                )),
+            )
+            .child(
+                cell(
+                    Some(MARKER),
+                    field(r.marker, "Name")
+                        .w(px(104.0))
+                        .test_id(&format!("channels-marker-{ix}")),
+                )
+                .child(typed(r.marker)),
+            )
             .child(cell(
                 Some(USE),
                 dropdown(
@@ -541,6 +553,7 @@ fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &Image
                     .child(t(format!("and {folded} more, not used")))
                     .child(
                         small_button("Show Them", Kind::Plain, true, move || fold(true))
+                            .select_none()
                             .test_id("channels-show-unused"),
                     ),
             )),
@@ -550,6 +563,7 @@ fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &Image
             table_row(false, false).child(cell(
                 None,
                 small_button("Fold the Not Used", Kind::Plain, true, move || fold(false))
+                    .select_none()
                     .test_id("channels-fold-unused"),
             )),
         );

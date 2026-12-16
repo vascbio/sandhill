@@ -352,7 +352,7 @@ pub fn check_line(check: &GuidedCheck) -> View {
                 .mt(px(look::GAP_2))
                 .child(icon(name, look::icon_small, colour)),
         )
-        .child(t(check.text.clone()).flex_1().min_w(px(0.0)))
+        .child(t(check.text.clone()).select_text().flex_1().min_w(px(0.0)))
 }
 
 /// The first step's checks, problems first, each tinted
@@ -437,7 +437,7 @@ fn guide_checks(
                         .mt(px(look::GAP_2))
                         .child(icon(mark, look::icon_small, color)),
                 )
-                .child(t(check.text.clone()).flex_1().min_w(px(0.0)))
+                .child(t(check.text.clone()).select_text().flex_1().min_w(px(0.0)))
                 // Ask AI about this warning, at the end of its row.
                 .children(ask.then(|| {
                     super::ai::ask_icon(

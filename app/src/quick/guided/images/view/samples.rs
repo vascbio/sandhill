@@ -14,6 +14,7 @@ use super::{
     Act, Actions, Mark, Page, WIDE, bar, card, cell, dropdown_with, mark_line, muted, number_cell,
 };
 use crate::look;
+use crate::quick::guided::copying::{typed, yes_no};
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
 use crate::quick::guided::view::{bold, column, prose, row, t};
 use crate::quick::view::{field, gp, line, pill, small_button};
@@ -183,6 +184,7 @@ fn table(page: &Page, a: &Actions, d: &SamplesDraft) -> View {
                         .w(px(FACTOR - 34.0))
                         .test_id(&format!("samples-factor-{ix}")),
                 )
+                .child(typed(*name))
                 .child(
                     view()
                         .role(AccessibilityRole::Button)
@@ -208,7 +210,9 @@ fn table(page: &Page, a: &Actions, d: &SamplesDraft) -> View {
     let add = a.add_factor.clone();
     header = header.child(cell(
         Some(ADD),
-        small_button("+ Factor", Kind::Plain, true, move || add()).test_id("samples-add-factor"),
+        small_button("+ Factor", Kind::Plain, true, move || add())
+            .select_none()
+            .test_id("samples-add-factor"),
     ));
     let mut b = table_box().child(header);
     for (ix, (sample, keep, values)) in d.rows.iter().enumerate() {
@@ -221,10 +225,13 @@ fn table(page: &Page, a: &Actions, d: &SamplesDraft) -> View {
             .map_or(0, |r| r.usable_fields);
         let set = a.keep.clone();
         let mut r = table_row(false, ix % 2 == 1)
-            .child(cell(
-                Some(KEEP),
-                tick(Some(*keep), true, "Keep this sample", move |on| set(ix, on)),
-            ))
+            .child(
+                cell(
+                    Some(KEEP),
+                    tick(Some(*keep), true, "Keep this sample", move |on| set(ix, on)),
+                )
+                .child(yes_no(*keep)),
+            )
             .child(cell(Some(SAMPLE), t(sample.clone())))
             .child(number_cell(FIELDS, fields.to_string()));
         for (j, value) in values.iter().enumerate() {
@@ -256,19 +263,21 @@ fn value_cell(
             a.factor_typing.clone(),
             a.factor_typing.clone(),
         );
-        return view().child(
-            field(value, "New value")
-                .w(px(FACTOR - 10.0))
-                .auto_focus(true)
-                .on_submit(move |_: &str| done(None))
-                .on_blur(move || blur(None))
-                .on_key_press(move |key: &str| {
-                    if key == "Escape" {
-                        escape(None);
-                    }
-                })
-                .test_id(&id),
-        );
+        return view()
+            .child(
+                field(value, "New value")
+                    .w(px(FACTOR - 10.0))
+                    .auto_focus(true)
+                    .on_submit(move |_: &str| done(None))
+                    .on_blur(move || blur(None))
+                    .on_key_press(move |key: &str| {
+                        if key == "Escape" {
+                            escape(None);
+                        }
+                    })
+                    .test_id(&id),
+            )
+            .child(typed(value));
     }
     // Read untracked, so the page isn't drawn again while a value is typed
     // (the field keeps the keyboard); the typing's end draws it again.

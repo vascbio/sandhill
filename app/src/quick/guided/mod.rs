@@ -9,6 +9,7 @@
 pub mod ai;
 pub mod atac_steps;
 pub mod blots;
+pub(crate) mod copying;
 pub mod design;
 pub mod figure_options;
 pub mod images;
