@@ -20,8 +20,9 @@ mod common;
 mod support;
 
 /// The AI pane's width where the row of pills is `NARROW_ROW` (372)
-/// wide: the box 20 points in on each side, its edge 1 point.
-const SWITCH: f32 = 372.0 + 2.0 * 20.0 + 2.0;
+/// wide: the box 20 points in on each side, its edge half a point, a
+/// field's (Juanjose, 2026-12-16, A and C).
+const SWITCH: f32 = 372.0 + 2.0 * 20.0 + 2.0 * sandhill::look::HAIRLINE;
 
 fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
     app.screen()

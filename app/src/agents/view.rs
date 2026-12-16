@@ -2319,10 +2319,12 @@ fn composer_box(wb: &Workbench) -> View {
         .test_id("agent-box")
         .mx(px(look::AI_PAD_X))
         .mb(px(look::GAP_6))
-        .border_1()
-        // A slightly stronger neutral edge, the accent while typing in it
-        // (docs/decisions/editor-and-kernels.md, Juanjose, 2026-11-16).
-        .border_color(palette().ink(24.0))
+        // A field's edge, half a point (Juanjose, 2026-12-16, A and C of
+        // docs/design/done/look-shadcn-compare-2-plan.md), the accent while
+        // typing in it (docs/decisions/editor-and-kernels.md, Juanjose,
+        // 2026-11-16).
+        .border(px(look::HAIRLINE))
+        .border_color(palette().control_edge)
         .focus_within(|s| s.border_color(palette().accent_a(0.6)))
         .rounded(px(look::AI_COMPOSER_RADIUS))
         .child(grip)

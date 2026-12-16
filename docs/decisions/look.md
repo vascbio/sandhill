@@ -184,7 +184,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   (Juanjose, Q1298). The AI message box has its own 16-point rounded
   corners (`look::AI_COMPOSER_RADIUS`) and a little more room around its
   text and pill row (Juanjose, 2026-12-16, choice C in
-  [AI pane Studio](../design/ai-pane-studio-plan.md)). Its neutral edge
+  [AI pane Studio](../design/ai-pane-studio-plan.md)). Its neutral edge is
+  a field's, the control edge at half a point (Juanjose, 2026-12-16, A
+  and C of `docs/design/done/look-shadcn-compare-2-plan.md`), and
   takes the accent while typing. The add-context button, Send and Stop
   are circles. A text field's placeholder is the panes' muted
   colour in both appearances (#737373, #A3A3A3), never Welcome's brighter
