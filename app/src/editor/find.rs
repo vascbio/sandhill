@@ -463,7 +463,7 @@ fn field(placeholder: &str) -> nsh_core::element::Input {
         .px(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
         .border(px(look::HAIRLINE))
-        .border_color(p.line)
+        .border_color(p.control_edge)
         .bg(p.bg)
         .text_size(move || px(look::small()))
         .focus_visible(look::focus_ring)

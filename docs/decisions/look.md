@@ -51,12 +51,17 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Sandhill's theme supplies neutral surfaces, semantic status, chart and
   terminal ANSI colours (the values of Kit's Default Light/Dark, kept
   when the app moved to nsh), except the line colour: lines (groups'
-  edges, separators, field and button edges, the floating edge) are
-  half a point and see-through, neutral grey at 29% in Light and 60% in
-  Dark (rgb 60 and 84), the Apple theme's separator without its faint
-  blue, so they show on every surface and are lighter than the surface
-  in Dark (Juanjose, 2026-12-08, Q964; Kit's opaque #E5E5E5 / #262626
-  was a groove in Dark; `look::LINE`, `look::HAIRLINE`). Interactive accents use the crane icon's
+  edges, separators, the floating edge) are half a point and
+  see-through, the Mac's own separator (`NSColor.separatorColor` on
+  macOS 27: black at 10% in Light, white at 12% in Dark), so they show on
+  every surface, as faint as Finder's in Light, and are lighter than the
+  surface in Dark (Juanjose, 2026-12-16, A;
+  `docs/design/look-shadcn-compare-2-plan.md`; they were grey at 29% and
+  60%, UIKit's separator, from 2026-12-08, Q964, and Kit's opaque
+  #E5E5E5 / #262626 before, a groove in Dark; `look::LINE`,
+  `look::HAIRLINE`). Fields' and plain buttons' edges keep the line of
+  2026-12-08, grey at 29% and 60%, as a colour of their own, so a field
+  still reads as a place to type (`look::CONTROL_EDGE`). Interactive accents use the crane icon's
   navy `#142844`, with a lighter blue counterpart in dark mode (Juanjose, 2026-11-08).
   Glass can be turned off on Settings → General (Juanjose, 2026-11-16; on by
   default, this Mac's choice): the window is then solid and the

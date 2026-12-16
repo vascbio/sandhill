@@ -464,7 +464,7 @@ pub fn field(value: Signal<String>, placeholder: &str) -> Input {
         .px(px(look::GAP_8))
         .rounded(px(look::CONTROL_RADIUS))
         .border(px(look::HAIRLINE))
-        .border_color(p.line)
+        .border_color(p.control_edge)
         .bg(clear())
         .text_size(move || px(look::small()))
         .text_color(p.text)

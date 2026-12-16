@@ -963,7 +963,7 @@ fn asking_box(page: &Page, d: &Do) -> Option<View> {
                         .py(px(look::GAP_4))
                         .rounded(px(look::CONTROL_RADIUS))
                         .border(px(look::HAIRLINE))
-                        .border_color(p.line)
+                        .border_color(p.control_edge)
                         .text_size(move || px(look::small()))
                         .test_id("blots-paste-field"),
                 )

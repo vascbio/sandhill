@@ -697,36 +697,63 @@ mod line_tests {
     use super::contrast::{contrast, luminance};
     use super::{HAIRLINE, Palette, over};
 
-    /// Lines are half a point and see-through, so they show on every
-    /// surface: about 1.7:1 on white, 1.6:1 on the editor and 1.3:1 on the
-    /// side columns in Dark, where they are always lighter than what they
-    /// sit on, never the groove Kit's #262626 was (Juanjose, 2026-12-08,
-    /// Q964).
+    /// Lines are half a point and see-through, the Mac's own separator
+    /// (Juanjose, 2026-12-16, A): they show on every surface, about 1.25:1
+    /// on white and the side columns in Light, as faint as Finder's, and
+    /// 1.4:1 or more in Dark, where they are always lighter than what they
+    /// sit on, never the groove Kit's #262626 was (2026-12-08, Q964). A
+    /// field's and a plain button's edge keeps the line of 2026-12-08:
+    /// about 1.7:1 on white and 1.5:1 on the editor.
     #[test]
     fn lines_show_on_every_surface() {
         let p = Palette::new(false);
         let line = p.line;
+        let edge = p.control_edge;
         for (name, line, surface, least) in [
-            ("light on white", line.light, p.content.light, 1.6),
+            ("light on white", line.light, p.content.light, 1.2),
             (
                 "light on the side columns",
                 line.light,
                 p.sidebar.light,
-                1.4,
+                1.2,
             ),
-            ("dark on the editor", line.dark, p.content.dark, 1.5),
-            ("dark on the side columns", line.dark, p.sidebar.dark, 1.25),
-            ("dark on what floats", line.dark, p.float.dark, 1.3),
+            ("dark on the editor", line.dark, p.content.dark, 1.4),
+            ("dark on the side columns", line.dark, p.sidebar.dark, 1.4),
+            ("dark on what floats", line.dark, p.float.dark, 1.4),
+            (
+                "a field's edge, light on white",
+                edge.light,
+                p.content.light,
+                1.6,
+            ),
+            (
+                "a field's edge, dark on the editor",
+                edge.dark,
+                p.content.dark,
+                1.5,
+            ),
+            (
+                "a field's edge, dark on what floats",
+                edge.dark,
+                p.float.dark,
+                1.3,
+            ),
         ] {
             let shown = over(line, surface);
             let ratio = contrast(shown, surface);
             assert!(ratio >= least, "{name}: {ratio:.2}:1");
-            if name.starts_with("dark") {
+            if name.contains("dark") {
                 assert!(luminance(shown) > luminance(surface), "{name}: a groove");
             }
         }
         assert_eq!(p.float_edge.light, line.light);
         assert_eq!(p.float_edge.dark, line.dark);
+        // The Mac's separator: black at 10%, white at 12%.
+        assert_eq!(
+            (super::LINE, super::LINE_A),
+            ((0x000000, 0xFFFFFF), (0.10, 0.12))
+        );
+        assert!(contrast(over(line.light, p.content.light), p.content.light) < 1.4);
         assert_eq!(HAIRLINE, 0.5);
     }
 }
@@ -1028,15 +1055,24 @@ pub fn both_a(light: u32, la: f32, dark: u32, da: f32) -> AdaptiveColor {
     AdaptiveColor::new(hex(light).alpha(la), hex(dark).alpha(da))
 }
 
-/// The line colour (groups' edges, separators, field and button edges,
-/// the floating edge): neutral grey, see-through, the Apple theme's
-/// separator without its faint blue, so a line shows on every surface
-/// and is lighter than the surface in Dark (Juanjose, 2026-12-08, Q964;
-/// `docs/design/done/look-shadcn-compare-plan.md`, pick 5). It was Kit's
+/// The line colour (groups' edges, separators, the floating edge): the
+/// Mac's own `NSColor.separatorColor` as macOS 27 gives it, black at 10%
+/// in Light and white at 12% in Dark, see-through, so a line shows on
+/// every surface, as faint as Finder's in Light, and is lighter than the
+/// surface in Dark (Juanjose, 2026-12-16, A;
+/// `docs/design/look-shadcn-compare-2-plan.md`). It was grey at 29% and
+/// 60% (UIKit's separator, 2026-12-08, Q964), which fields and plain
+/// buttons keep as their edge ([`CONTROL_EDGE`]); before that Kit's
 /// opaque #E5E5E5 / #262626, a groove in Dark.
-pub const LINE: (u32, u32) = (0x3C3C3C, 0x545454);
+pub const LINE: (u32, u32) = (0x000000, 0xFFFFFF);
 /// The line colour's opacity, Light and Dark.
-pub const LINE_A: (f32, f32) = (0.29, 0.60);
+pub const LINE_A: (f32, f32) = (0.10, 0.12);
+/// A field's and a plain button's edge: the line of 2026-12-08 (Q964),
+/// grey at 29% in Light and 60% in Dark, kept so a field still reads as a
+/// place to type (Juanjose, 2026-12-16, A).
+pub const CONTROL_EDGE: (u32, u32) = (0x3C3C3C, 0x545454);
+/// The control edge's opacity, Light and Dark.
+pub const CONTROL_EDGE_A: (f32, f32) = (0.29, 0.60);
 /// A line's width: half a point, one screen pixel on a Retina screen and
 /// one pixel on others (Juanjose, 2026-12-08, Q964; it was 1 point).
 pub const HAIRLINE: f32 = 0.5;
@@ -1109,6 +1145,10 @@ pub struct Palette {
     /// The floating surface's hairline edge: the line colour, half a
     /// point (Juanjose, 2026-12-08, Q964; it was black 8% / white 9%).
     pub float_edge: AdaptiveColor,
+    /// A field's and a plain button's edge (`CONTROL_EDGE`): the line of
+    /// 2026-12-08, kept so a field reads as a place to type (Juanjose,
+    /// 2026-12-16, A).
+    pub control_edge: AdaptiveColor,
     /// The faint dim behind a card that stops the window.
     pub scrim: AdaptiveColor,
     /// `ink(n)`: the text colour at n% opacity.
@@ -1210,6 +1250,12 @@ impl Palette {
             shadow: both_a(0x0A0A0A, 56.0 / 255.0, 0x0A0A0A, 179.0 / 255.0),
             float: both(0xFFFFFF, 0x2C2C2C),
             float_edge: both_a(LINE.0, LINE_A.0, LINE.1, LINE_A.1),
+            control_edge: both_a(
+                CONTROL_EDGE.0,
+                CONTROL_EDGE_A.0,
+                CONTROL_EDGE.1,
+                CONTROL_EDGE_A.1,
+            ),
             scrim: both_a(0x0A0A0A, 0.16, 0x0A0A0A, 0.45),
             text_rgb: (hex(0x0A0A0A), hex(0xFAFAFA)),
         }
@@ -1828,7 +1874,7 @@ pub fn button_look(b: View, kind: ButtonKind) -> View {
             let (hover, pressed) = (plain_fill_at(PLAIN_HOVER), plain_fill_at(PLAIN_PRESSED));
             b.bg(plain_fill())
                 .border(px(HAIRLINE))
-                .border_color(p.line)
+                .border_color(p.control_edge)
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))
         }
