@@ -674,10 +674,11 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
                 "Save"
             };
             let (wb, save) = save_it.clone();
-            action(label)
+            crate::window::button(label, true)
+                .justify_center()
                 .mx(px(look::PANE_PAD_X))
                 .mb(px(look::PANE_PAD_Y))
-                .bg(p.accent_a(0.16))
+                .role(AccessibilityRole::Button)
                 .disabled(busy.get())
                 .test_id("plot-save-file")
                 .on_press(move || save.save(&wb))

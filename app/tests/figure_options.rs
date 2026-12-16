@@ -397,6 +397,17 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
     )
     .unwrap();
     app.press("text:PDF").unwrap();
+    let screen = app.screen();
+    let button = screen.layout("id:plot-save-file").unwrap().unwrap().bounds;
+    let label = screen
+        .layout("id:plot-save-file >> text:Save")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    assert!(
+        (label.center().x - button.center().x).0.abs() <= 1.0,
+        "Save is centered in its button: {label:?} in {button:?}"
+    );
     app.press("id:plot-save-file").unwrap();
     let pdf = folder.join("find-changed-genes-volcano-trt-vs-ctrl.pdf");
     app.wait_until("the PDF saved", wait, |_| pdf.is_file())
