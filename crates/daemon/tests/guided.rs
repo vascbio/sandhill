@@ -978,6 +978,14 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
                             higher: "treated".into(),
                             lower: "control".into(),
                         }),
+                        // This comparison carries Ensembl IDs only. Draw
+                        // those IDs so the heatmap can show all 80 hits.
+                        figure: (plot == QuickPlot::ResultsHeatmap).then(|| {
+                            sandhill_proto::QuickFigure {
+                                only_named_genes: Some(false),
+                                ..Default::default()
+                            }
+                        }),
                         ..QuickSettings::default()
                     }),
                     output: None,

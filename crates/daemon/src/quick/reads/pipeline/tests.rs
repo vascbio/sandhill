@@ -402,7 +402,7 @@ fn a_full_run_hands_over_rounded_counts_and_read_quality() {
          ENSG00000141510.18\tTP53\t5000\t6100\t4800\n\
          ENSG00000201098.1\tRNY1\t300\t2\t0\n\
          ENSG00000210082.2\tMT-RNR2\t401\t400\t380\n\
-         ENSG00000000001.1\tENSG00000000001.1\t4298\t4000\t4100\n"
+         ENSG00000000001.1\tENSG00000000001\t4298\t4000\t4100\n"
     );
     let analysis = guided::read(project).unwrap();
     assert_eq!(analysis.reads_counts(), Some(PIPELINE_COUNTS));
