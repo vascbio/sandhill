@@ -457,7 +457,7 @@ fn name_field(wb: &Workbench, row: ReadSignal<Row>) -> View {
                 .px(px(look::GAP_4))
                 .rounded(px(look::CONTROL_RADIUS))
                 .border(px(look::HAIRLINE))
-                .border_color(p.line)
+                .border_color(p.control_edge)
                 // The one focus ring shows it is being typed in (it had
                 // an accent edge of its own; Juanjose, 2026-12-08, Q961).
                 .focus_visible(look::focus_ring)

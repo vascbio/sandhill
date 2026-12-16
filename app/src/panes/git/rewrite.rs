@@ -411,7 +411,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
                         .py(px(look::GAP_4))
                         .rounded(px(look::CONTROL_RADIUS))
                         .border(px(look::HAIRLINE))
-                        .border_color(p.line)
+                        .border_color(p.control_edge)
                         .focus_visible(look::focus_ring)
                         .bg(p.bg)
                         .font_family(look::mono_family)

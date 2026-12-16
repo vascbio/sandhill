@@ -363,10 +363,12 @@ rewritten:
 
 1. **A**: `look::LINE` and `LINE_A` are the Mac's `separatorColor`
    (black at 10%, white at 12%); `look::CONTROL_EDGE` keeps the line of
-   2026-12-08 for fields (`welcome::widgets::field` and the six fields
+   2026-12-08 for fields (`welcome::widgets::field` and the eight fields
    that draw their own edge: find, the outline's filter, the side panes'
-   filter, a job's command, the blot's and the plate's) and plain buttons
-   (`look::button_look`). `lines_show_on_every_surface` holds both.
+   filter, a job's command, the blot's and the plate's, the Files tree's
+   rename and Git's commit message) and plain buttons
+   (`look::button_look`); `docs/design/ui/consistency.html` takes the
+   same two colours (`--line`, `--edge`). `lines_show_on_every_surface` holds both.
 2. **B**: `welcome::widgets::slider`'s rail is `ink(BAR_TRACK)`.
 3. **C**: the 40 `glass_edge` edges take `p.line`, the 20 that were 1
    point (`px(1.0)` or `border_1()`) now half a point, the two menu
@@ -379,5 +381,5 @@ rewritten:
 build of Sandhill in a test home, before (the commit before A) and after,
 Light and Dark, cropped to General's groups and slider, the ☰ menu, two
 plain buttons (the same, pixel for pixel), the Guide's step list and
-footer, and Explore's column edge. The screen was locked: the pictures
-were drawn inside the app (`shot-views`), which draws no shadows.
+footer, and Explore's column edge. The pictures were drawn inside the
+app (`shot-views`), which draws no shadows and no glass blur.
