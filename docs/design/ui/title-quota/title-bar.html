@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>标题栏：胶囊留在中间栏里，AI 额度放到右栏上面</title>
+<style>
+  .pics { --gx-grid-min: 300px; }
+  .pics figure, .gx-options figure { margin: 0; min-width: 0; }
+  figure.gx-figure img, .gx-frame img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .bars figure { margin: 0 0 10px; }
+  .bars figcaption { font-size: 13px; margin-top: 4px; }
+  .opt ul { margin: 6px 0 0; padding-left: 18px; }
+  .opt li { margin-bottom: 3px; }
+  .opt .more { --gx-grid-min: 160px; margin-top: 8px; }
+  .opt .more figcaption { font-size: 12px; }
+  li code, td code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">主窗口 · 标题栏</span>
+    <h1>标题栏：胶囊留在中间栏里，AI 额度放到右栏上面</h1>
+    <p class="gx-lede">回答你的“将AI面板里输入框下面的AI使用额度美化之后放到右边栏上面的标题工具栏里。另外中间栏的标题栏如果打开胶囊过多不能超过中间栏和右边栏的分界线，所有胶囊保持在中间栏内”。第二件已经做好（第一部分是前后对比）。第一件先设计：我在测试 app 里画了三种样子，后面 7 个问题请你选，选完再做。图都是真实大小，浅色和深色跟着右上角的开关换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">胶囊：已做好</span>
+      <span class="gx-chip"><b>3</b> 种额度样子</span>
+      <span class="gx-chip"><b>7</b> 个问题</span>
+      <span class="gx-chip">额度：只设计，没改代码</span>
+    </div>
+  </header>
+
+  <h2>第一部分：胶囊留在中间栏里（已做好）</h2>
+  <ul>
+    <li><b>原来</b>：标题栏放项目和文件的那一段一直伸到右栏的按钮前面，文件一多，文件的标签就越过中间栏和右栏的分界线，名字也越缩越短，最后只剩图标。</li>
+    <li><b>现在</b>：那一段到分界线就停，“+” 离分界线 6 点（和左边一样，项目从左边那条线往右 6 点开始）。右栏上面只放右边的按钮。右栏收起来时，到按钮为止，和原来一样。</li>
+    <li><b>放不下时</b>：设计文档里没有标题栏标签放不下的规则，所以按 Terminal 的规则（Q1356）：放得下就全显示，名字不缩短（一个最多 240 点）；放不下就收成一个标签，写着前面那个文件的名字，后面一个小箭头，点开列出所有标签，前面那个打勾，每个有 ×。Guide、Signal、Pipeline map 和 Git diff 的标签也一起收。有地方了马上恢复。还放不下时，先缩别的项目的名字，再缩这个标签和这个项目的名字；“+” 和 Restricted 不缩。</li>
+    <li><b>测试</b>：测试 app 里 11 个文件（名字是编的），窗口 1,650 × 962 和 1,100 × 800。屏幕锁着，图是 app 自己画的窗口。</li>
+  </ul>
+  <gx-wide><div class="bars">
+    <figure class="gx-figure"><img class="dk" src="../title-tabs/bar-before-wide-dark.jpg" alt="原来：宽窗口"><img class="lt" src="../title-tabs/bar-before-wide-light.jpg" alt="原来：宽窗口"><figcaption>原来，1,650 点宽：标签一直排到右栏的按钮前面，越过了分界线。</figcaption></figure>
+    <figure class="gx-figure"><img class="dk" src="../title-tabs/bar-after-wide-dark.jpg" alt="现在：宽窗口"><img class="lt" src="../title-tabs/bar-after-wide-light.jpg" alt="现在：宽窗口"><figcaption>现在，同样 11 个文件：收成一个 “volcano_plot.R ⌄”，都在中间栏里。</figcaption></figure>
+    <figure class="gx-figure"><img class="dk" src="../title-tabs/bar-before-narrow-dark.jpg" alt="原来：窄窗口"><img class="lt" src="../title-tabs/bar-before-narrow-light.jpg" alt="原来：窄窗口"><figcaption>原来，1,100 点宽：名字缩到只剩图标，还是越过分界线。</figcaption></figure>
+    <figure class="gx-figure"><img class="dk" src="../title-tabs/bar-after-narrow-dark.jpg" alt="现在：窄窗口"><img class="lt" src="../title-tabs/bar-after-narrow-light.jpg" alt="现在：窄窗口"><figcaption>现在，1,100 点宽：一样收起来，前面那个文件的名字完整。</figcaption></figure>
+  </div></gx-wide>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="../title-tabs/after-list-dark.jpg" alt="收起后的列表"><img class="lt" src="../title-tabs/after-list-light.jpg" alt="收起后的列表"><figcaption>点那个标签：所有标签按原来的顺序，前面那个打勾，每个有 ×。点一行就换到它。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="../title-tabs/after-wide-dark.jpg" alt="现在：整个窗口"><img class="lt" src="../title-tabs/after-wide-light.jpg" alt="现在：整个窗口"><figcaption>整个窗口，1,650 点宽。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="../title-tabs/after-three-light.jpg" alt="三个文件：标签回来"><figcaption>关到剩 3 个：放得下，标签又一个个显示。只有浅色。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="../title-tabs/after-narrowest-light.jpg" alt="最窄的窗口"><figcaption>最窄的窗口（720 点）：还在中间栏里。只有浅色。</figcaption></figure></div>
+  </div>
+  <p><b>要注意</b>：中间栏能放标签的地方比看起来小。你常用的 1,470 点宽窗口，右栏开着时，大约 5 个短名字的文件就会收起来（一个测试里，1,470 点宽的窗口，5 个 .qmd 文件要 597 点，只有 595 点）。原来那时它们会挤着缩短名字；现在是一下全收起来。如果你更想要“放得下的照样显示，放不下的才收进列表”，告诉我，可以改。</p>
+
+  <h2>第二部分：AI 额度放到右栏上面（请选）</h2>
+  <ul>
+    <li><b>怎么画的</b>：同一个测试 app，用测试用的假 Codex，它自己报“5 小时用了 31%、一周用了 12%”（低额度那张改成 82%）。没启动真的 AI，没登录。三种样子都是在 app 里真画出来的，用的是 look.rs 的值。代码没提交，选完再做。</li>
+    <li><b>已经定了的</b>：agents.md 写的是“主窗口里额度只在 AI 面板消息框下面显示一行安静的字……点一下打开 Settings → Agents → Usage”。放到标题栏就要改这一条（问题 U4）。window.md 写“右栏上面的按钮不要用胶囊样式”，所以三种都不加胶囊，鼠标放上去只有淡淡的底色。</li>
+    <li><b>三种都一样的</b>：放在右栏上面那一段的左边，左边和下面对话的字对齐（20 点）；显示对话所用账号里最快用完的那个限额，和现在那一行一样；颜色按 Usage 页的圆环和条：剩 30% 以上绿，10–30% 琥珀，10% 以下红；鼠标停上去显示每个限额和重置时间；点一下打开 Settings → Agents → Usage。</li>
+    <li><b>“多个窗口”</b>：Sandhill 只有一个主窗口，Welcome 和图的窗口没有标题栏的这一段（window.md）。多个项目在同一个窗口里，额度跟着前面那个项目的对话（问题 U7 有图）。</li>
+  </ul>
+
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="none-dark.jpg" alt="还不知道额度"><img class="lt" src="none-light.jpg" alt="还不知道额度"><figcaption>新对话，代理还没报过额度，也没有存下的检查：右栏上面只有按钮（问题 U3）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="low-dark.jpg" alt="额度快用完"><img class="lt" src="low-light.jpg" alt="额度快用完"><figcaption>样子 A，剩 18%：圆环和字变琥珀色（10% 以下变红）。</figcaption></figure></div>
+  </div>
+  <gx-wide><div class="bars">
+    <figure class="gx-figure"><img class="dk" src="two-projects-dark.jpg" alt="两个项目"><img class="lt" src="two-projects-light.jpg" alt="两个项目"><figcaption>两个项目在一个窗口里，前面是 project2（新对话）：显示它对话所用账号存下的额度（问题 U7）。和低额度那张同一次测试，所以是 18%。</figcaption></figure>
+  </div></gx-wide>
+
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="U1" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 圆环和剩下的百分比</h3>
+      <div class="gx-frame"><img class="dk" src="a-wide-dark.jpg" alt="A：圆环"><img class="lt" src="a-wide-light.jpg" alt="A：圆环"></div>
+      <ul>
+        <li>一个图标大小的圆环（剩多少画多少），“69%”，后面灰字 “2h 40m” 是多久后重置。</li>
+        <li>窄的右栏只留圆环和 “69%”。</li>
+        <li><b>为什么推荐</b>：最安静，一眼看到剩多少；和设备菜单里的圆环、Usage 页的圆环是同一种东西。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="a-narrow-dark.jpg" alt="A：窄右栏"><img class="lt" src="a-narrow-light.jpg" alt="A：窄右栏"><figcaption>右栏最窄（240 点）。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="U1" data-choice="B">
+      <h3>B. 两条细条：5 小时和一周</h3>
+      <div class="gx-frame"><img class="dk" src="b-wide-dark.jpg" alt="B：两条细条"><img class="lt" src="b-wide-light.jpg" alt="B：两条细条"></div>
+      <ul>
+        <li>“5h” 一条、“7d” 一条，各带百分比，和 Settings 里 “5h 62%  7d 88%” 的说法一样。</li>
+        <li>窄的右栏只留最快用完的那一条。</li>
+        <li>两个限额都看得到；但重置时间只在提示里，这一段也最宽。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="b-narrow-dark.jpg" alt="B：窄右栏"><img class="lt" src="b-narrow-light.jpg" alt="B：窄右栏"><figcaption>右栏最窄（240 点）。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="U1" data-choice="C">
+      <h3>C. 代理的标志和一句话</h3>
+      <div class="gx-frame"><img class="dk" src="c-wide-dark.jpg" alt="C：标志和一句话"><img class="lt" src="c-wide-light.jpg" alt="C：标志和一句话"></div>
+      <ul>
+        <li>Codex 或 Claude 的标志，后面 “69% left · resets in 2h 40m”，就是现在消息框下面那一行换了个地方。</li>
+        <li>窄的右栏只留标志和 “69%”。</li>
+        <li>一看就知道是哪个代理；但字多，剩得多时没有颜色。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="c-narrow-dark.jpg" alt="C：窄右栏"><img class="lt" src="c-narrow-light.jpg" alt="C：窄右栏"><figcaption>右栏最窄（240 点）。</figcaption></figure></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="U1" title="AI 额度在标题栏里用哪种样子？">
+    <p>A 最安静，B 两个限额都显示，C 最像现在那一行。</p>
+    <gx-choice value="A" recommended>A. 圆环和剩下的百分比<small>窄右栏只留圆环和百分比。</small></gx-choice>
+    <gx-choice value="B">B. 两条细条：5 小时和一周<small>最宽；重置时间只在提示里。</small></gx-choice>
+    <gx-choice value="C">C. 代理的标志和一句话<small>字最多。</small></gx-choice>
+  </gx-question>
+
+  <h2>右栏收起来的时候</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="U2" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 跟着右栏一起收起来</h3>
+      <div class="gx-frame"><img class="dk" src="hidden-goes-dark.jpg" alt="右栏收起：额度也收起"><img class="lt" src="hidden-goes-light.jpg" alt="右栏收起：额度也收起"></div>
+    </section>
+    <section data-question="U2" data-choice="B">
+      <h3>B. 留在按钮旁边</h3>
+      <div class="gx-frame"><img class="dk" src="hidden-stays-dark.jpg" alt="右栏收起：额度留在按钮旁边"><img class="lt" src="hidden-stays-light.jpg" alt="右栏收起：额度留在按钮旁边"></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="U2" title="右栏收起来时，AI 额度怎么办？">
+    <p>收起来时按钮在中间栏上面。留着的话，它占的是中间栏放标签的地方，标签会早一点收起来。</p>
+    <gx-choice value="A" recommended>A. 跟着右栏一起收起来<small>它是 AI 面板的东西；中间栏上面只放项目和标签。</small></gx-choice>
+    <gx-choice value="B">B. 留在按钮旁边<small>AI 在后台干活时也看得到；只显示圆环和百分比。</small></gx-choice>
+  </gx-question>
+
+  <h2>其他几件</h2>
+  <gx-question tag="U3" title="不知道额度时（没开代理、没登录、从没查过、限额都重置了），标题栏这里显示什么？">
+    <p>现在消息框下面那一行在这些时候是不显示的。图在三种样子上面（“新对话”那张）。</p>
+    <gx-choice value="A" recommended>A. 什么都不显示<small>和现在那一行一样。</small></gx-choice>
+    <gx-choice value="B">B. 一个虚线的空圆环，提示里说还不知道<small>位置固定，但多了一个看不出意思的东西。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="U4" title="消息框下面现在那一行额度，放到标题栏以后还留吗？">
+    <p>三种样子的图里，那一行已经拿掉了。agents.md 定的是“只在消息框下面显示一行”，选 A 就把这一条改成标题栏。</p>
+    <gx-choice value="A" recommended>A. 拿掉，只在标题栏显示<small>一件事只说一遍；消息框下面多一行地方。</small></gx-choice>
+    <gx-choice value="B">B. 两处都留</gx-choice>
+  </gx-question>
+
+  <gx-question tag="U5" title="右栏很窄时，AI 额度显示多少？">
+    <p>右栏最窄 240 点，四个按钮占掉约 130 点，剩下约 90 点（图在 A、B、C 下面）。</p>
+    <gx-choice value="A" recommended>A. 只留最快用完的那个百分比，重置时间放进提示<small>A：圆环和 “69%”；B：一条；C：标志和 “69%”。</small></gx-choice>
+    <gx-choice value="B">B. 只留圆环（或细条、标志），百分比也放进提示</gx-choice>
+  </gx-question>
+
+  <gx-question tag="U6" title="点一下标题栏的 AI 额度，打开什么？">
+    <gx-choice value="A" recommended>A. Settings → Agents → Usage，和现在那一行一样<small>每个账号的卡片、圆环和条、Refresh 都在那里。</small></gx-choice>
+    <gx-choice value="B">B. 下面弹出一个小框<small>列出 5 小时和一周、账号名和多久前查的，最下面 Open Usage…；多一个要做的东西。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="U7" title="窗口里有多个项目时，标题栏的 AI 额度显示哪个？">
+    <p>同一台设备上，不同项目的对话可以用不同的账号。图在三种样子上面（“两个项目”那张）。</p>
+    <gx-choice value="A" recommended>A. 前面那个项目的对话所用的账号<small>和现在消息框下面那一行一样；换项目时跟着换。</small></gx-choice>
+    <gx-choice value="B">B. 这台设备所有账号里最快用完的那个<small>不管哪个项目在前面都一样；但可能不是你正在用的账号。</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
