@@ -299,7 +299,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   track, and its knob takes the raised shadow, so an off switch shows
   its shape in both appearances (Juanjose, 2026-12-08, Q965; the off
   track was #E5E5E5 / #262626 at 80%, 1.07:1 on the dark page). The
-  immunofluorescence Guide's own toggle became this switch. One icon, one meaning
+  immunofluorescence Guide's own toggle became this switch. The See-through
+  slider's rail is the same track (Juanjose, 2026-12-16, B;
+  `docs/design/look-shadcn-compare-2-plan.md`; it was #E5E5E5 / #262626
+  at 80%), so the slider, the off switch and the thin bars draw one
+  track. One icon, one meaning
   (2026-11-26, step 27 of the plan): stop is a filled square; the Data
   Explorer opens a new window with `window.pop-out` and shows columns with
   `column.select`, and its statistics chevron turns down when open;
