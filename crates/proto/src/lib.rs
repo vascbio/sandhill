@@ -1303,10 +1303,10 @@ pub enum Call {
         session: String,
         error: String,
     },
-    /// The R packages a Guide step said were missing ("Missing R
-    /// packages: fgsea."), checked again in the R that runs the step: the
-    /// Guide's `session` while it runs in `project`, else the project's R
-    /// (the image Guide's Compare groups runs R as a job). Returns
+    /// The R packages a Guide step or Explore a Table said were missing
+    /// ("Missing R packages: fgsea."), checked again in the R that ran it:
+    /// the `session` while it runs in `project`, else the project's R (the
+    /// image Guide's Compare groups runs R as a job). Returns
     /// [`MissingPackages`] (empty `missing` when every one is there now).
     MissingGuidePackages {
         project: String,

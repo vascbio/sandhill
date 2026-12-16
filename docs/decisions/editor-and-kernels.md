@@ -379,6 +379,10 @@ by sentence); where an older plan differs, this wins.
   in, the line goes and the step says "Installed. Run the step again.";
   a failure keeps the line, and so does a package R lists as installed
   but the step couldn't load (it says so, with R and Python to check).
+  Explore a Table's "Missing R packages" line has the same Install
+  (Juanjose, 2026-12-16), asked of the session that ran it; once they
+  are in, it says "Installed. Run it again." It runs only in R, so it
+  never names missing Python packages.
 
 ## Plots
 - There is no Plots pane (Juanjose, 2026-12-06, question 818, and

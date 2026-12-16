@@ -26,6 +26,9 @@
 //!   page's map (or the tab's, or the quick count's small map); `quick guided-map open|close|in|out|fit`: the
 //!   map's own tab and its zoom;
 //! - `quick guide [off]`: the Guide tab picked (or the Guide closed);
+//! - `quick install-packages`, `install-review`, `install-done`,
+//!   `install-state`: Install beside a "Missing R packages" stop, the
+//!   review's Install, Done, and where the install is (`missing_packages`);
 //! - `quick pick NAME`: the table the card describes;
 //! - `quick open ITEM`: a fact opened (kind, gene, fc, padj, values,
 //!   groups, comparison, cutoffs, organism);
@@ -953,6 +956,9 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                 )
             })
             .ok_or_else(|| "no session".to_string()),
+        "install-packages" | "install-review" | "install-done" | "install-state" => {
+            crate::missing_packages::explore_check(wb, cmd)
+        }
         "make" => {
             let plot: QuickPlot = serde_json::from_value(serde_json::Value::String(rest.into()))
                 .map_err(|_| format!("no plot {rest:?}"))?;

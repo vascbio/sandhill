@@ -326,17 +326,43 @@ fn facts_column(wb: &Workbench, q: &Quick) -> View {
         body = body.child(line(busy.clone(), p.muted));
     }
     if let Some(error) = &q.error {
-        body = body.child(line(error.clone(), p.err));
-        // A template's packages are installed from R and Python.
-        if error.contains("Missing R packages") {
-            let host = wb.host.clone();
-            body = body.child(small_button(
-                "Open R and Python",
-                Kind::Plain,
-                true,
-                move || crate::welcome::show_page_on(crate::welcome::Page::Ready, &host),
-            ));
-        }
+        // Install beside "Missing R packages" (Juanjose, 2026-12-16), as
+        // a Guide step has it (`missing_packages`).
+        let shown = line(error.clone(), p.err);
+        body = body.child(
+            if crate::missing_packages::named_missing(error).is_empty() {
+                shown.into_element()
+            } else {
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(look::GAP_8))
+                    .child(shown.min_w(px(0.0)))
+                    .child(crate::missing_packages::explore_button(
+                        wb,
+                        q.loaded_in.clone(),
+                        error,
+                    ))
+                    .into_element()
+            },
+        );
+    }
+    // The install asked for beside it, as it goes and how it ended; it
+    // stays once the line has gone ("Installed. Run it again.").
+    body = body.child(crate::missing_packages::explore_progress(wb));
+    // A template's packages are also installed from R and Python.
+    if q.error
+        .as_deref()
+        .is_some_and(|error| error.contains("Missing R packages"))
+    {
+        let host = wb.host.clone();
+        body = body.child(small_button(
+            "Open R and Python",
+            Kind::Plain,
+            true,
+            move || crate::welcome::show_page_on(crate::welcome::Page::Ready, &host),
+        ));
     }
     if let Some(path) = &q.exported {
         let at = path.clone();

@@ -167,8 +167,8 @@ impl Daemon {
         }
     }
 
-    /// A Guide step's missing R packages, asked again of the R that runs
-    /// the step, with where they would go: the Guide's session's own
+    /// A Guide step's or Explore a Table's missing R packages, asked again
+    /// of the R that ran it, with where they would go: the session's own
     /// libraries while it runs, else the project's R as a job runs it.
     pub(super) async fn missing_guide_packages(
         &self,

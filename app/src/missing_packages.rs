@@ -100,14 +100,15 @@ impl Offer {
 }
 
 /// Where an install was asked for: the document's bar, a cell's error, a
-/// Console run's error, or a Guide step's "Missing R packages" line (the
-/// project and the step).
+/// Console run's error, a Guide step's "Missing R packages" line (the
+/// project and the step), or Explore a Table's (the project).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Place {
     Document(String),
     Cell(String),
     Run(String),
     Guide(String, GuidedStepId),
+    Explore(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -254,6 +255,20 @@ pub fn watch(wb: &Workbench) {
             untracked(|| crate::locked::read_env_mode(&w));
         }
     });
+    // Explore a Table starts work (a run, a plot, a read): what Install
+    // said under its last stop goes. Its runs start in many places; each
+    // says it is busy.
+    let w = wb.clone();
+    let working = computed(move || {
+        w.quick
+            .with(|q| q.as_ref().is_some_and(|q| q.busy.is_some()))
+    });
+    let w = wb.clone();
+    effect(move || {
+        if working.get() {
+            untracked(|| ran_again(&w, Stop::Explore));
+        }
+    });
 }
 
 /// A session event: a run that finished may free a kernel that was busy
@@ -299,7 +314,9 @@ pub fn refresh(wb: &Workbench, force: bool) {
             batch(|| {
                 m.bar.set(Bar::default());
                 m.errors.update(|e| {
-                    e.retain(|place, _| matches!(place, Place::Run(_) | Place::Guide(..)))
+                    e.retain(|place, _| {
+                        matches!(place, Place::Run(_) | Place::Guide(..) | Place::Explore(_))
+                    })
                 });
             });
         }
@@ -311,8 +328,11 @@ pub fn refresh(wb: &Workbench, force: bool) {
                 path: Some(path.clone()),
                 ..Bar::default()
             });
-            m.errors
-                .update(|e| e.retain(|place, _| matches!(place, Place::Run(_) | Place::Guide(..))));
+            m.errors.update(|e| {
+                e.retain(|place, _| {
+                    matches!(place, Place::Run(_) | Place::Guide(..) | Place::Explore(_))
+                })
+            });
         });
     }
     if !matches!(format, Format::Ipynb | Format::Quarto | Format::Script) {
@@ -529,7 +549,7 @@ fn ask_error_install(wb: &Workbench, place: Place, session: String, error: Strin
     });
 }
 
-// ---- A Guide step's missing R packages ---------------------------------
+// ---- A Guide step's or Explore a Table's missing R packages ------------
 
 /// The R packages in "Missing R packages: emmeans, multcomp." (the first
 /// such line of `text`), as R's own `need_packages` writes them.
@@ -561,13 +581,38 @@ fn r_name(spec: &str) -> String {
     base.split('@').next().unwrap_or(base).to_string()
 }
 
-/// A Guide step's Install: R is asked again which of `packages` it lacks
-/// and where they would go (the step's session `session`, else the
-/// project's R), then the usual review, then the job.
-fn ask_guide_install(
+/// Where a stop's "Missing R packages" line is, in the open project.
+#[derive(Clone, Copy)]
+enum Stop {
+    Guide(GuidedStepId),
+    Explore,
+}
+
+impl Stop {
+    fn place(self, project: String) -> Place {
+        match self {
+            Self::Guide(step) => Place::Guide(project, step),
+            Self::Explore => Place::Explore(project),
+        }
+    }
+
+    /// Its Install's and its progress's test ids.
+    fn test_ids(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Guide(_) => ("guide-install-packages", "guide-install-progress"),
+            Self::Explore => ("explore-install-packages", "explore-install-progress"),
+        }
+    }
+}
+
+/// Install beside a stop's line: R is asked again which of `packages` it
+/// lacks and where they would go (the session `session` that ran it, else
+/// the project's R), then the usual review, then the job. `reason` goes
+/// in Sandhill's record.
+fn ask_r_install(
     wb: &Workbench,
-    step: GuidedStepId,
-    label: String,
+    stop: Stop,
+    reason: String,
     session: Option<String>,
     packages: Vec<String>,
 ) {
@@ -577,14 +622,14 @@ fn ask_guide_install(
     let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
         return;
     };
-    let place = Place::Guide(project.clone(), step);
+    let place = stop.place(project.clone());
     let Some(id) = start_attempt(wb, &place) else {
         return;
     };
     let check = daemon.call::<MissingPackages>(Call::MissingGuidePackages {
-        project: project.clone(),
+        project,
         session,
-        packages: packages.clone(),
+        packages,
     });
     let w = wb.clone();
     wb.task(async move {
@@ -594,15 +639,14 @@ fn ask_guide_install(
         }
         let message = match checked {
             Ok(found) if !found.missing.is_empty() => {
-                let reason = format!("Needed by {label} in the Guide");
                 plan_install(&w, place, id, change_for(found, reason), true);
                 return;
             }
-            // R lists them, yet the step couldn't load them (a package
+            // R lists them, yet the run couldn't load them (a package
             // they need is missing, or they were built for another R):
             // installing again wouldn't help, so the line stays.
             Ok(_) => {
-                "R lists these packages as installed, but the step couldn't load them. Run the step again; if it stops here again, open R and Python to check them."
+                "R lists these packages as installed, but they couldn't be loaded. Run it again; if it stops here again, open R and Python to check them."
                     .to_string()
             }
             Err(error) if kernel_busy(&format!("{error:#}")) => {
@@ -614,17 +658,29 @@ fn ask_guide_install(
     });
 }
 
-/// The packages a Guide step stopped for are there now: its "Missing R
-/// packages" line goes, so the step can run again. Only while the stop
-/// still names nothing else, so a newer stop stays.
-fn guide_now_there(wb: &Workbench, project: &str, step: GuidedStepId, installed: &[String]) {
+/// The packages a stop named are there now: its "Missing R packages" line
+/// goes, so it can run again. Only while the stop names nothing else, so
+/// a newer stop stays.
+fn now_there(wb: &Workbench, place: &Place, installed: &[String]) {
+    let (Place::Guide(project, _) | Place::Explore(project)) = place else {
+        return;
+    };
     if wb.project_path().as_deref() != Some(project) {
         return;
     }
     let covered =
         |names: &[String]| !names.is_empty() && names.iter().all(|n| installed.contains(n));
+    // A Guide keeps the names; Explore a Table has only the words.
     if wb
-        .with_quick_untracked(|q| q.error.is_some() && covered(&q.missing_packages))
+        .with_quick_untracked(|q| {
+            q.error.as_deref().is_some_and(|error| {
+                if q.missing_packages.is_empty() {
+                    covered(&named_missing(error))
+                } else {
+                    covered(&q.missing_packages)
+                }
+            })
+        })
         .unwrap_or(false)
     {
         wb.update_quick(|q| {
@@ -633,18 +689,18 @@ fn guide_now_there(wb: &Workbench, project: &str, step: GuidedStepId, installed:
             q.problem = None;
         });
     }
-    if step == GuidedStepId::CompareGroups {
+    if matches!(place, Place::Guide(_, GuidedStepId::CompareGroups)) {
         wb.images_compare_packages_there(installed);
     }
 }
 
-/// A Guide step runs again: what its Install said goes, unless an
+/// It runs again: what Install said under its last stop goes, unless an
 /// install is still under way.
-pub fn guide_ran(wb: &Workbench, step: GuidedStepId) {
+fn ran_again(wb: &Workbench, stop: Stop) {
     let Some(project) = wb.project_path() else {
         return;
     };
-    let place = Place::Guide(project, step);
+    let place = stop.place(project);
     let ended = wb.missing.errors.with_untracked(|e| {
         e.get(&place).is_some_and(|a| match &a.stage {
             Stage::Job(job, _) => job.finished.is_some(),
@@ -659,6 +715,55 @@ pub fn guide_ran(wb: &Workbench, step: GuidedStepId) {
     }
 }
 
+/// A Guide step runs again (`ran_again`).
+pub fn guide_ran(wb: &Workbench, step: GuidedStepId) {
+    ran_again(wb, Stop::Guide(step));
+}
+
+/// Install, while no install was asked for here (tracked).
+fn r_button(
+    wb: &Workbench,
+    stop: Stop,
+    reason: String,
+    session: Option<String>,
+    packages: Vec<String>,
+) -> AnyElement {
+    let w = wb.clone();
+    dynamic(move || {
+        let project = w
+            .project
+            .with(|p| p.as_ref().filter(|p| p.trusted).map(|p| p.path.clone()))?;
+        let place = stop.place(project);
+        if packages.is_empty() || w.missing.errors.with(|e| e.contains_key(&place)) {
+            return None;
+        }
+        let (w, reason, session, packages) =
+            (w.clone(), reason.clone(), session.clone(), packages.clone());
+        Some(
+            widgets::button("Install", None, Kind::Plain, Size::Row)
+                .test_id(stop.test_ids().0)
+                .flex_shrink_0()
+                .on_press(move || {
+                    ask_r_install(&w, stop, reason.clone(), session.clone(), packages.clone())
+                }),
+        )
+    })
+    .into_element()
+}
+
+/// Under the line: the install asked for there, as it goes, and how it
+/// ended (tracked); nothing otherwise.
+fn r_progress(wb: &Workbench, stop: Stop) -> AnyElement {
+    let w = wb.clone();
+    dynamic(move || {
+        let project = w.project.with(|p| p.as_ref().map(|p| p.path.clone()))?;
+        let place = stop.place(project);
+        let a = w.missing.errors.with(|e| e.get(&place).cloned())?;
+        Some(inline_install(&w, &place, &a).test_id(stop.test_ids().1))
+    })
+    .into_element()
+}
+
 /// Beside a Guide step's "Missing R packages" line: Install, while no
 /// install was asked for here (tracked). `packages` are the names the
 /// step gave; `session` is the Guide's R session, none when the step's
@@ -671,27 +776,25 @@ pub fn guide_button(
     session: Option<String>,
     packages: Vec<String>,
 ) -> AnyElement {
-    let (w, label) = (wb.clone(), label.to_string());
-    dynamic(move || {
-        let project = w
-            .project
-            .with(|p| p.as_ref().filter(|p| p.trusted).map(|p| p.path.clone()))?;
-        let place = Place::Guide(project, step);
-        if packages.is_empty() || w.missing.errors.with(|e| e.contains_key(&place)) {
-            return None;
-        }
-        let (w, label, session, packages) =
-            (w.clone(), label.clone(), session.clone(), packages.clone());
-        Some(
-            widgets::button("Install", None, Kind::Plain, Size::Row)
-                .test_id("guide-install-packages")
-                .flex_shrink_0()
-                .on_press(move || {
-                    ask_guide_install(&w, step, label.clone(), session.clone(), packages.clone())
-                }),
-        )
-    })
-    .into_element()
+    let reason = format!("Needed by {label} in the Guide");
+    r_button(wb, Stop::Guide(step), reason, session, packages)
+}
+
+/// Under a Guide step's "Missing R packages" line (`r_progress`).
+pub fn guide_progress(wb: &Workbench, step: GuidedStepId) -> AnyElement {
+    r_progress(wb, Stop::Guide(step))
+}
+
+/// Beside Explore a Table's "Missing R packages" line: Install, with the
+/// names its words give and the session that ran it (tracked).
+pub fn explore_button(wb: &Workbench, session: Option<String>, error: &str) -> AnyElement {
+    let reason = "Needed by Explore a Table".to_string();
+    r_button(wb, Stop::Explore, reason, session, named_missing(error))
+}
+
+/// Under Explore a Table's stop (`r_progress`).
+pub fn explore_progress(wb: &Workbench) -> AnyElement {
+    r_progress(wb, Stop::Explore)
 }
 
 /// The check aid's `guide install-…` commands (`guide::checks`), each doing
@@ -701,31 +804,50 @@ pub fn guide_button(
 /// `install-state` (logs where the attempt is: at the review, the folder
 /// and each package's source).
 pub fn guide_check(wb: &Workbench, step: GuidedStepId, cmd: &str) -> Result<String, String> {
+    check_at(wb, Stop::Guide(step), cmd)
+}
+
+/// The same for Explore a Table: `quick install-packages`,
+/// `install-review`, `install-done`, `install-state` (`quick::checks`).
+pub fn explore_check(wb: &Workbench, cmd: &str) -> Result<String, String> {
+    check_at(wb, Stop::Explore, cmd)
+}
+
+fn check_at(wb: &Workbench, stop: Stop, cmd: &str) -> Result<String, String> {
     let project = wb.project_path().ok_or("no project is open")?;
-    let place = Place::Guide(project, step);
+    let place = stop.place(project);
     let now = attempt_at(wb, &place);
     match cmd {
         "install-packages" => {
-            let (label, session, mut packages) = wb
+            let (kind, session, mut packages, error) = wb
                 .with_quick_untracked(|q| {
-                    let kind = q.analysis.as_ref().map(|a| a.kind).unwrap_or_default();
                     (
-                        step.label_in(kind).to_string(),
+                        q.analysis.as_ref().map(|a| a.kind).unwrap_or_default(),
                         q.loaded_in.clone(),
                         q.missing_packages.clone(),
+                        q.error.clone().unwrap_or_default(),
                     )
                 })
-                .ok_or("no guided analysis is open")?;
+                .ok_or("no table or guided analysis is open")?;
             let mut session = session;
-            if packages.is_empty() && step == GuidedStepId::CompareGroups {
-                // The image Guide's stop, read from its log; no session.
-                packages = wb.images_compare_missing();
-                session = None;
-            }
+            let reason = match stop {
+                Stop::Guide(step) => {
+                    if packages.is_empty() && step == GuidedStepId::CompareGroups {
+                        // The image Guide's stop, read from its log; no session.
+                        packages = wb.images_compare_missing();
+                        session = None;
+                    }
+                    format!("Needed by {} in the Guide", step.label_in(kind))
+                }
+                Stop::Explore => {
+                    packages = named_missing(&error);
+                    "Needed by Explore a Table".into()
+                }
+            };
             if packages.is_empty() {
-                return Err("the open step names no missing R packages".into());
+                return Err("no missing R packages are named here".into());
             }
-            ask_guide_install(wb, step, label, session, packages);
+            ask_r_install(wb, stop, reason, session, packages);
         }
         "install-review" => match now.map(|a| a.stage) {
             Some(Stage::Review(Review::Ready(plan))) if review::runnable(&plan) => {
@@ -763,26 +885,13 @@ pub fn guide_check(wb: &Workbench, step: GuidedStepId, cmd: &str) -> Result<Stri
                 Some(Stage::Message(message)) => format!("message: {message}"),
             });
         }
-        other => return Err(format!("no guide command {other}")),
+        other => return Err(format!("no install command {other}")),
     }
     Ok(String::new())
 }
 
 fn attempt_at(wb: &Workbench, place: &Place) -> Option<Attempt> {
     wb.missing.errors.with_untracked(|e| e.get(place).cloned())
-}
-
-/// Under a Guide step's "Missing R packages" line: the install asked for
-/// there, as it goes, and how it ended (tracked); nothing otherwise.
-pub fn guide_progress(wb: &Workbench, step: GuidedStepId) -> AnyElement {
-    let w = wb.clone();
-    dynamic(move || {
-        let project = w.project.with(|p| p.as_ref().map(|p| p.path.clone()))?;
-        let place = Place::Guide(project, step);
-        let a = w.missing.errors.with(|e| e.get(&place).cloned())?;
-        Some(inline_install(&w, &place, &a).test_id("guide-install-progress"))
-    })
-    .into_element()
 }
 
 /// Works out the install, shown before it runs; it runs at once when
@@ -893,9 +1002,7 @@ fn run_install(wb: &Workbench, place: Place, id: u64, plan: PackagePlan, automat
                 }
                 crate::panes::packages::refresh(&follow);
                 installed(&follow);
-                if let Place::Guide(project, step) = &place {
-                    guide_now_there(&follow, project, *step, &change_names);
-                }
+                now_there(&follow, &place, &change_names);
             }
             found
         })
@@ -961,7 +1068,7 @@ fn done_button(wb: &Workbench, place: &Place, id: u64) -> View {
 fn inline_install(wb: &Workbench, place: &Place, a: &Attempt) -> View {
     let p = palette();
     let id = a.id;
-    let guide = matches!(place, Place::Guide(..));
+    let guide = matches!(place, Place::Guide(..) | Place::Explore(_));
     match &a.stage {
         Stage::Checking if guide => {
             inline_line("Asking R where these packages would go…", p.muted, false)
@@ -1021,6 +1128,7 @@ fn inline_install(wb: &Workbench, place: &Place, a: &Attempt) -> View {
                 Place::Cell(_) => "Installed. Run the cell again.",
                 Place::Run(_) => "Installed. Run it again.",
                 Place::Guide(..) => "Installed. Run the step again.",
+                Place::Explore(_) => "Installed. Run it again.",
             },
             p.text,
             !guide,
