@@ -356,6 +356,17 @@ like PR and CI.
   every recommendation: option C) and built the same day in the Bulk
   Guides and Explore a Table. Drawings, the pictures before, the questions
   page and the proof page in `docs/design/ui/find-changed-genes/`.
+- `docs/design/pathways-plan.md`: the Guide's Pathways step redesigned
+  after Juanjose's "Pathways页面也太乱，按钮太多，需要重新设计"
+  (2026-12-16): what makes it busy, the faults in his picture checked in a
+  test app on GSE52778 (the choices shown are not what the results were
+  found with; a dot plot with one side empty crowds its numbers; the bar
+  plot's sides unnamed; the right column was the picture's edge), and three
+  options (A: the same page, each thing said once; B: three rows with menus;
+  C: the choices at the left and their help at the right, as Find changed
+  genes); written on 2026-12-16, waiting for his answers (P1–P5). Drawings,
+  the pictures of today's page and the questions page in
+  `docs/design/ui/pathways/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
