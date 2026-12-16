@@ -3,9 +3,10 @@
 //! 所有胶囊保持在中间栏内"), on nsh's headless driver with a home and a
 //! daemon of the test's own:
 //!
-//! - three files: their tabs at their own width, which is the width the
-//!   app works out for them, all of it before the line between the middle
-//!   and right columns, 6 points short of it at most;
+//! - in a 1650-point window, three files: their tabs at their own width,
+//!   which is the width the app works out for them, all of it before the
+//!   line between the middle and right columns, 6 points short of it at
+//!   most;
 //! - twelve files: the tabs fold into one tab naming the file in front,
 //!   the `+` after it, still short of the line; its list has every file,
 //!   a row brings its file in front and its × closes it;
@@ -158,6 +159,8 @@ fn the_title_bars_tabs_stay_in_the_middle_column() {
     let mut sent = String::new();
     support::open_project(&mut app, &project, wait);
     support::trust_project(&mut app, wait);
+    // The main window opens at 1470 points whatever the config says.
+    app.set_viewport(size(px(1650.0), px(962.0))).unwrap();
     let open = |app: &mut Headless, sent: &mut String, rel: &str| {
         check(
             &checks,

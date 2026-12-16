@@ -26,11 +26,11 @@
   <header>
     <span class="gx-eyebrow">主窗口 · 标题栏</span>
     <h1>标题栏：胶囊留在中间栏里，AI 额度放到右栏上面</h1>
-    <p class="gx-lede">回答你的“将AI面板里输入框下面的AI使用额度美化之后放到右边栏上面的标题工具栏里。另外中间栏的标题栏如果打开胶囊过多不能超过中间栏和右边栏的分界线，所有胶囊保持在中间栏内”。第二件已经做好（第一部分是前后对比）。第一件先设计：我在测试 app 里画了三种样子，后面 7 个问题请你选，选完再做。图都是真实大小，浅色和深色跟着右上角的开关换。</p>
+    <p class="gx-lede">回答你的“将AI面板里输入框下面的AI使用额度美化之后放到右边栏上面的标题工具栏里。另外中间栏的标题栏如果打开胶囊过多不能超过中间栏和右边栏的分界线，所有胶囊保持在中间栏内”。第二件已经做好（第一部分是前后对比）。第一件先设计：我在测试 app 里画了三种样子，后面 8 个问题（U1–U8）请你选，选完再做；第一部分还有一个问题（B1）。图都是真实大小，浅色和深色跟着右上角的开关换。</p>
     <div class="gx-chips">
       <span class="gx-chip">胶囊：已做好</span>
       <span class="gx-chip"><b>3</b> 种额度样子</span>
-      <span class="gx-chip"><b>7</b> 个问题</span>
+      <span class="gx-chip"><b>9</b> 个问题</span>
       <span class="gx-chip">额度：只设计，没改代码</span>
     </div>
   </header>
@@ -54,13 +54,13 @@
     <div class="gx-card"><figure class="gx-figure"><img src="../title-tabs/after-three-light.jpg" alt="三个文件：标签回来"><figcaption>关到剩 3 个：放得下，标签又一个个显示。只有浅色。</figcaption></figure></div>
     <div class="gx-card"><figure class="gx-figure"><img src="../title-tabs/after-narrowest-light.jpg" alt="最窄的窗口"><figcaption>最窄的窗口（720 点）：还在中间栏里。只有浅色。</figcaption></figure></div>
   </div>
-  <p><b>要注意</b>：中间栏能放标签的地方比看起来小。你常用的 1,470 点宽窗口，右栏开着时，大约 5 个短名字的文件就会收起来（一个测试里，1,470 点宽的窗口，5 个 .qmd 文件要 597 点，只有 595 点）。原来那时它们会挤着缩短名字；现在是一下全收起来。如果你更想要“放得下的照样显示，放不下的才收进列表”，告诉我，可以改。</p>
+  <p><b>要注意</b>：中间栏能放标签的地方比看起来小。你常用的 1,470 点宽窗口，右栏开着时，大约 5 个短名字的文件就会收起来（一个测试里，1,470 点宽的窗口，5 个 .qmd 文件要 597 点，只有 595 点）。原来那时它们会挤着缩短名字；现在是一下全收起来。最后有一个问题（B1）问这件事。</p>
 
   <h2>第二部分：AI 额度放到右栏上面（请选）</h2>
   <ul>
     <li><b>怎么画的</b>：同一个测试 app，用测试用的假 Codex，它自己报“5 小时用了 31%、一周用了 12%”（低额度那张改成 82%）。没启动真的 AI，没登录。三种样子都是在 app 里真画出来的，用的是 look.rs 的值。代码没提交，选完再做。</li>
     <li><b>已经定了的</b>：agents.md 写的是“主窗口里额度只在 AI 面板消息框下面显示一行安静的字……点一下打开 Settings → Agents → Usage”。放到标题栏就要改这一条（问题 U4）。window.md 写“右栏上面的按钮不要用胶囊样式”，所以三种都不加胶囊，鼠标放上去只有淡淡的底色。</li>
-    <li><b>三种都一样的</b>：放在右栏上面那一段的左边，左边和下面对话的字对齐（20 点）；显示对话所用账号里最快用完的那个限额，和现在那一行一样；颜色按 Usage 页的圆环和条：剩 30% 以上绿，10–30% 琥珀，10% 以下红；鼠标停上去显示每个限额和重置时间；点一下打开 Settings → Agents → Usage。</li>
+    <li><b>三种都一样的</b>：放在右栏上面那一段的左边，左边和下面对话的字对齐（20 点）；显示对话所用账号里最快用完的那个限额，和现在那一行一样；剩 10–30% 琥珀色，10% 以下红色（和现在那一行一样）；鼠标停上去显示每个限额和重置时间；点一下打开 Settings → Agents → Usage。</li>
     <li><b>“多个窗口”</b>：Sandhill 只有一个主窗口，Welcome 和图的窗口没有标题栏的这一段（window.md）。多个项目在同一个窗口里，额度跟着前面那个项目的对话（问题 U7 有图）。</li>
   </ul>
 
@@ -80,6 +80,7 @@
       <ul>
         <li>一个图标大小的圆环（剩多少画多少），“69%”，后面灰字 “2h 40m” 是多久后重置。</li>
         <li>窄的右栏只留圆环和 “69%”。</li>
+        <li><b>冲突</b>：剩 30% 以上时圆环是绿色（Usage 页圆环的规则）；agents.md 定的主窗口那一行这时是灰色（问题 U8）。额度不再只在消息框下面（问题 U4）。</li>
         <li><b>为什么推荐</b>：最安静，一眼看到剩多少；和设备菜单里的圆环、Usage 页的圆环是同一种东西。</li>
       </ul>
       <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="a-narrow-dark.jpg" alt="A：窄右栏"><img class="lt" src="a-narrow-light.jpg" alt="A：窄右栏"><figcaption>右栏最窄（240 点）。</figcaption></figure></div>
@@ -90,6 +91,7 @@
       <ul>
         <li>“5h” 一条、“7d” 一条，各带百分比，和 Settings 里 “5h 62%  7d 88%” 的说法一样。</li>
         <li>窄的右栏只留最快用完的那一条。</li>
+        <li><b>冲突</b>：剩 30% 以上时细条是绿色（Usage 页条的规则），主窗口那一行这时是灰色（问题 U8）。额度不再只在消息框下面（问题 U4）。</li>
         <li>两个限额都看得到；但重置时间只在提示里，这一段也最宽。</li>
       </ul>
       <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="b-narrow-dark.jpg" alt="B：窄右栏"><img class="lt" src="b-narrow-light.jpg" alt="B：窄右栏"><figcaption>右栏最窄（240 点）。</figcaption></figure></div>
@@ -100,6 +102,7 @@
       <ul>
         <li>Codex 或 Claude 的标志，后面 “69% left · resets in 2h 40m”，就是现在消息框下面那一行换了个地方。</li>
         <li>窄的右栏只留标志和 “69%”。</li>
+        <li><b>冲突</b>：颜色和现在那一行一样（剩得多时灰色），没有冲突；只是额度不再只在消息框下面（问题 U4）。</li>
         <li>一看就知道是哪个代理；但字多，剩得多时没有颜色。</li>
       </ul>
       <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="c-narrow-dark.jpg" alt="C：窄右栏"><img class="lt" src="c-narrow-light.jpg" alt="C：窄右栏"><figcaption>右栏最窄（240 点）。</figcaption></figure></div>
@@ -154,10 +157,22 @@
     <gx-choice value="B">B. 下面弹出一个小框<small>列出 5 小时和一周、账号名和多久前查的，最下面 Open Usage…；多一个要做的东西。</small></gx-choice>
   </gx-question>
 
+  <gx-question tag="U8" title="剩 30% 以上时，标题栏的圆环（或细条）用什么颜色？">
+    <p>只问 A 和 B；C 只有字，按现在那一行的规则。快用完时都一样：10–30% 琥珀，10% 以下红。</p>
+    <gx-choice value="A" recommended>A. 绿色，和 Usage 页的圆环、条一样<small>A、B 的图就是这样。</small></gx-choice>
+    <gx-choice value="B">B. 灰色，和现在那一行一样<small>只有快用完时才有颜色，更安静。</small></gx-choice>
+  </gx-question>
+
   <gx-question tag="U7" title="窗口里有多个项目时，标题栏的 AI 额度显示哪个？">
     <p>同一台设备上，不同项目的对话可以用不同的账号。图在三种样子上面（“两个项目”那张）。</p>
     <gx-choice value="A" recommended>A. 前面那个项目的对话所用的账号<small>和现在消息框下面那一行一样；换项目时跟着换。</small></gx-choice>
     <gx-choice value="B">B. 这台设备所有账号里最快用完的那个<small>不管哪个项目在前面都一样；但可能不是你正在用的账号。</small></gx-choice>
+  </gx-question>
+  <h2>回到第一部分：标签放不下时</h2>
+  <gx-question tag="B1" title="标题栏的文件标签放不下时，怎么收？">
+    <p>已经按 A 做好了；选 B 我再改。</p>
+    <gx-choice value="A" recommended>A. 照现在做的：全收成一个，写着前面那个文件<small>和 Terminal 的标签一样（Q1356）；最安静。</small></gx-choice>
+    <gx-choice value="B">B. 放得下的照样显示，放不下的才收进一个 “+3 ⌄” 列表<small>前面那个文件一直显示；标签多时更忙。</small></gx-choice>
   </gx-question>
 </gx-questions>
 </body>
