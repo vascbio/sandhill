@@ -345,7 +345,10 @@ differs, this wins.
   choice of this Mac for every device: off, an agent is not offered, never
   asked for models, accounts or quota, and its old chats take no messages.
   The page lists the turned-on agents first, then the others, each by
-  name. The order is set when the page opens (Juanjose, 2026-11-16).
+  name. The order is set when the page opens (Juanjose, 2026-11-16) and
+  kept while it shows: switching an agent off or on, or saving any other
+  setting, moves no row until the page is opened again (Juanjose,
+  2026-12-17; the rows moved, as a save makes the page again).
   Each agent has a box of rows, as General's settings (Juanjose,
   2026-12-16, Q1420 B; `docs/design/agents-page-plan.md`; from 2026-11-15
   it was a box with a "Default for new chats" tag on every account and

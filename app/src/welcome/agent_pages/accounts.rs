@@ -157,11 +157,20 @@ pub(crate) fn check(arg: &str) -> Result<String, String> {
 }
 
 pub(super) fn page(device: Device) -> AnyElement {
-    let mut order = agents::KINDS
-        .iter()
-        .map(|k| k.kind.to_owned())
-        .collect::<Vec<_>>();
-    order.sort_by_key(|kind| (agents::turned_off(kind), kind.clone()));
+    // The agents' order is set when the page opens, the ones that are on
+    // first, and Welcome keeps it while the page shows (Juanjose,
+    // 2026-11-16): switching an agent off or on, as any save, makes the
+    // page again, which sorted them anew and moved the rows (2026-12-17).
+    let kept = device.w.agent_order;
+    let order = kept.get_untracked().unwrap_or_else(|| {
+        let mut order = agents::KINDS
+            .iter()
+            .map(|k| k.kind.to_owned())
+            .collect::<Vec<_>>();
+        order.sort_by_key(|kind| (agents::turned_off(kind), kind.clone()));
+        kept.set(Some(order.clone()));
+        order
+    });
     // Another device's page: a question asked on the last one closes, as
     // leaving the page closes it.
     let question = device.w.agent_question;

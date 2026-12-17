@@ -183,6 +183,10 @@ pub struct Welcome {
     /// Settings → Agents: the question open in an agent's row and the name
     /// typed in it, kept while saving a setting makes the page again.
     pub(crate) agent_question: agent_pages::RowQuestion,
+    /// Settings → Agents: the agents' order, set when the page opens and
+    /// kept while it shows, though switching an agent off or on, as any
+    /// save, makes the page again.
+    pub(crate) agent_order: Signal<Option<Vec<String>>>,
     /// The page column's scroll view, made in the window that draws it: a
     /// reference belongs to the window it was made in.
     scroll: Rc<Cell<Option<ElementRef>>>,
@@ -237,6 +241,7 @@ impl Welcome {
             folder: signal(None),
             general: general::GeneralState::new(),
             agent_question: agent_pages::RowQuestion::new(),
+            agent_order: signal(None),
             scroll: Rc::new(Cell::new(None)),
             inner: Rc::new(Inner {
                 owner: Owner::current(),
@@ -335,6 +340,8 @@ impl Welcome {
         }
         if page != Page::Accounts {
             self.agent_question.leave();
+            // Opened again, the page sets its order again.
+            self.agent_order.set(None);
         }
         if page != Page::Analysis {
             start_analysis::geo::leave(self);
