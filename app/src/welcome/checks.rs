@@ -48,6 +48,13 @@
 //!   HOST`: a gene file's Remove… asked in its row, its red Remove and
 //!   Cancel;
 //! - `install-sample`: the install confirmation with a made-up plan;
+//! - `agents …`: Settings → Agents (`agent_pages::check`): `agents state`
+//!   logs whether it is checking, the accounts and the sign-in shown;
+//!   `agents sign-in ID` an account's Sign In… (Sandhill's first page);
+//!   `agents start` its Start or Continue in Browser, only in a test home;
+//!   `agents close` the sheet's Cancel or Done; `agents install-ask KIND`,
+//!   `agents add-ask KIND` and `agents cancel` the page's own questions.
+//!   It never presses Copy Link or Copy Code (the clipboard is this Mac's);
 //! - R and Python (`ready/mod.rs`, `command`): `ready-state` logs the
 //!   device, the check, the cards and what is open; `ready-host HOST`;
 //!   `ready-card N` opens or closes card N (from 0); `ready-panel
@@ -352,6 +359,7 @@ pub async fn run(line: &str) -> Result<String, String> {
                 return Err(format!("{arg} isn't a session file"));
             }
         }
+        "agents" => return super::agent_pages::check(arg),
         "ready-state" => return Ok(super::ready::state_line(&w)),
         cmd if cmd.starts_with("ready-") => super::ready::command(&w, cmd, arg)?,
         "close" => {

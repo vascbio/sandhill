@@ -19,6 +19,7 @@ use crate::{
     },
 };
 
+pub(crate) use accounts::check;
 pub(crate) use sign_in::{Login, login_event};
 
 #[derive(Clone)]

@@ -318,6 +318,54 @@ fn close(devices: &Devices, daemon: &Rc<Daemon>, login: &Login) {
     devices.bump();
 }
 
+/// The sign-in shown, in words, for the check aid's `welcome agents state`.
+pub(super) fn stage_words(devices: &Devices) -> String {
+    devices.agent_login.with_untracked(|login| {
+        let Some(login) = login else {
+            return "none".into();
+        };
+        let stage = login.stage.with_untracked(|stage| match stage {
+            Stage::Ready => "ready".to_owned(),
+            Stage::Starting => "starting".to_owned(),
+            Stage::Screens(screens) => format!("screens, step {}", screens.step.get_untracked()),
+            Stage::Browser(sign_in) => format!("browser, code {:?}", sign_in.code),
+            Stage::Ended { signed_in, problem } => {
+                format!("ended, signed in {signed_in}, {problem:?}")
+            }
+        });
+        format!("{} on {}: {stage}", login.account, login.host)
+    })
+}
+
+/// The check aid's `welcome agents start`: the first page's Start or
+/// Continue in Browser, only in a test home, so it never starts a sign-in
+/// in this account's own.
+pub(super) fn check_start(device: &Device) -> Result<(), String> {
+    let home = std::env::var_os("HOME").ok_or("HOME isn't set")?;
+    crate::checks::may_install(std::path::Path::new(&home))
+        .map_err(|_| "the check aid starts a sign-in only in a test home".to_owned())?;
+    let login = device
+        .w
+        .devices
+        .agent_login
+        .get_untracked()
+        .filter(|login| login.host == device.host)
+        .ok_or("no sign-in is shown")?;
+    start(device, &login);
+    Ok(())
+}
+
+/// The check aid's `welcome agents close`: the sheet's Cancel or Done.
+pub(super) fn check_close(device: &Device) -> Result<(), String> {
+    let devices = &device.w.devices;
+    let login = devices
+        .agent_login
+        .get_untracked()
+        .ok_or("no sign-in is shown")?;
+    close(devices, &device.daemon, &login);
+    Ok(())
+}
+
 /// What Claude Code's sign-in terminal sends: its screen, the step it
 /// shows, and its end.
 pub(crate) fn login_event(w: &Devices, host: &str, event: &TerminalEvent) {

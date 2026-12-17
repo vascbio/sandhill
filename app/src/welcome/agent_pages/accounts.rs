@@ -46,6 +46,54 @@ pub(super) struct Accounts {
     installed_order: Signal<Vec<String>>,
 }
 
+thread_local! {
+    /// The Agents page shown, for the check aid's `welcome agents …`.
+    static SHOWN: std::cell::RefCell<Option<Accounts>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The check aid's `welcome agents …` on the page shown, each as its
+/// button does (`state`, `sign-in ID`, `start`, `close`, `install-ask
+/// KIND`, `add-ask KIND`, `cancel`); `start` only in a test home.
+pub(crate) fn check(arg: &str) -> Result<String, String> {
+    let state = SHOWN
+        .with(|shown| shown.borrow().clone())
+        .filter(|state| state.accounts.try_get().is_some())
+        .ok_or("the Agents page isn't open")?;
+    let (cmd, value) = arg.split_once(' ').unwrap_or((arg, ""));
+    let value = value.trim();
+    match cmd {
+        "state" => {
+            let accounts = state
+                .accounts
+                .get_untracked()
+                .iter()
+                .map(|a| format!("{} {:?} {:?} {:?}", a.id, a.signed_in, a.identity, a.plan))
+                .collect::<Vec<_>>();
+            return Ok(format!(
+                ": checking {}, accounts {accounts:?}, sign-in {}",
+                state.checking.get_untracked(),
+                sign_in::stage_words(&state.device.w.devices)
+            ));
+        }
+        "sign-in" => {
+            let account = state
+                .accounts
+                .get_untracked()
+                .into_iter()
+                .find(|a| a.id == value)
+                .ok_or(format!("no account {value:?}"))?;
+            sign_in::open(&state.device, &account, state.problem);
+        }
+        "start" => sign_in::check_start(&state.device)?,
+        "close" => sign_in::check_close(&state.device)?,
+        "install-ask" => state.edit.set(Some(Edit::Install(value.to_owned()))),
+        "add-ask" => state.edit_name(Edit::Add(value.to_owned()), ""),
+        "cancel" => state.edit.set(None),
+        other => return Err(format!("unknown agents command {other:?}")),
+    }
+    Ok(String::new())
+}
+
 pub(super) fn page(device: Device) -> AnyElement {
     let mut order = agents::KINDS
         .iter()
@@ -64,6 +112,7 @@ pub(super) fn page(device: Device) -> AnyElement {
         installed_order: signal(order),
     };
     state.open();
+    SHOWN.with(|shown| *shown.borrow_mut() = Some(state.clone()));
     let watch = state.clone();
     let seen = signal(watch.device.w.tick.get_untracked());
     effect(move || {
