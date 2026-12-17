@@ -552,8 +552,10 @@ stopped after 30 idle minutes, which needs it idle.
 
 Claude Code writes its own record of the conversation (the file its hooks
 name as `transcript_path`, which Sandhill already copies for a project's
-conversations, `crates/daemon/src/chats.rs`). At the Stop it wrote, in the
-same millisecond as the step's end:
+conversations, `crates/daemon/src/chats.rs`). At the Stop it wrote, within
+a millisecond of the step's end and 78 milliseconds after the Escape
+(03:05:55.720 in the test app's log, 03:05:55.797 in Claude Code's
+record):
 
 ```
 {"type":"user","message":{"role":"user","content":[{"type":"text",
@@ -571,10 +573,13 @@ record and screen are kept in `stuck/trial/` (nothing personal in them).
 ### The fix
 
 1. **Watch after an Escape.** Where Claude Code's terminal host passes
-   typed input on (`crates/daemon/src/terminal/host.rs`), an Escape or a
-   Ctrl+C going into a busy Claude Code starts a watch of up to 10
-   seconds: Sandhill's Stop and an Escape typed in Claude Code's command
-   line alike. Sandhill's Stop itself doesn't change.
+   typed input on (`crates/daemon/src/terminal/host.rs`), a lone Escape
+   (input that is exactly that one key) or a Ctrl+C going into a Claude
+   Code that is busy or asking starts a watch of up to 10 seconds:
+   Sandhill's Stop and an Escape typed in Claude Code's command line
+   alike. Arrow keys, Shift+Tab and mouse reports also begin with an
+   Escape but are longer, so they start nothing. Sandhill's Stop itself
+   doesn't change.
 2. **End the turn only when Claude Code says so.** Every quarter second the
    host reads the end of Claude Code's record: when the newest message in
    it is a "[Request interrupted by user" line whose `promptId` is the
@@ -586,12 +591,16 @@ record and screen are kept in `stuck/trial/` (nothing personal in them).
    into a Claude Code still at work.
 3. **Late reports.** Until the next message, a late step report from that
    turn doesn't make Claude Code busy again, and a late Stop doesn't end
-   it a second time.
+   it a second time. For this the hooks' reports of busy and idle carry
+   their turn (`prompt_id`), which today only their chat entries do.
 4. **Already stuck.** A conversation stuck today has the line already in
    its record: pressing Stop again ends it at once.
 5. **One press.** A second press of Stop within 2 seconds does nothing,
    so two Escapes never open Claude Code's rewind menu (Escape twice).
 6. **If Claude Code doesn't say it stopped in 10 seconds:** question S1.
+   The app keeps its own clock for this, started by its Stop and stopped
+   when the turn ends, so a watch started by anything else never shows
+   S1's line.
 
 The chat needs nothing new: a turn that ended with "interrupted" already
 shows as stopped (`app/src/agents/chat.rs`).
@@ -605,7 +614,9 @@ Pictures of a test app with a stand-in Claude Code that shows
   `trial/real-stuck-dark.jpg`): "Working for 41s", "Wait 60 seconds"
   turning, Stop, and the refusal under the box.
 - **After the fix** (`fixed-*.jpg`, drawn with the stand-in ending the
-  turn as the fix will): within about a second of Stop, "Stopped after
+  turn with a Stop hook; the fix writes the same end with the status
+  "interrupted", expected to look the same): within a second of Stop,
+  "Stopped after
   4.7s", the changed file's card, the time, and under it Edit and Resend
   and Remove, greyed, with "Not available for Claude Code yet." (as
   decided in section 14; question S2). The round button is Send again and
@@ -625,7 +636,9 @@ Codex conversations look as they do now.
   with the real Claude Code before the build is called done.
 - **Stop while Claude Code asks permission:** not offered. While it asks,
   the round button is Send and the question's own Deny answers it;
-  unchanged.
+  unchanged. An Escape typed in Claude Code's own command line then is
+  watched like any other (item 1), and the question is closed if the
+  turn ends.
 - **Stop just as the turn ends:** Claude Code's Stop hook has already made
   it idle; the Escape does nothing at an idle prompt (section 13), and no
   interrupt line comes, so nothing more happens.

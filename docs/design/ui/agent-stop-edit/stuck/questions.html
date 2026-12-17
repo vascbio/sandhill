@@ -37,12 +37,12 @@
   <ul>
     <li><b>Codex</b>：点停止，Codex 自己说“这一轮被打断了”，Sandhill 就把这一轮标成停止，输入框能再发。</li>
     <li><b>Claude Code</b>：点停止，Sandhill 往它的终端里按一下 Esc。它确实停了（屏幕上写 “Interrupted · What should Claude do instead?”），但什么也不告诉 Sandhill。Sandhill 只能靠它的通知知道它在忙还是空闲，所以一直以为它在忙：一直显示 “Working”，圆按钮一直是停止，再发就说 “Wait for the agent or answer its question above.”。试验里卡了 6 分 51 秒，直到我直接在它的终端里打字。</li>
-    <li>不过 Claude Code 自己的对话记录里，停的同一毫秒就写了一行 “[Request interrupted by user for tool use]”，还写明是哪一轮。Sandhill 本来就会读这个记录（项目里保存对话用的）。</li>
+    <li>不过 Claude Code 自己的对话记录里，按 Esc 后 78 毫秒就写了一行 “[Request interrupted by user for tool use]”，还写明是哪一轮。Sandhill 本来就会读这个记录（项目里保存对话用的）。</li>
   </ul>
 
   <h2>修法</h2>
   <ul>
-    <li>Claude Code 在忙的时候，只要有 Esc 进到它的终端（点停止，或者你在它的命令行里按 Esc），Sandhill 就在 10 秒内看它的对话记录。</li>
+    <li>Claude Code 在忙的时候，只要有单独一个 Esc 进到它的终端（点停止，或者你在它的命令行里按 Esc），Sandhill 就在 10 秒内看它的对话记录。方向键、鼠标这些也以 Esc 开头，但不算。</li>
     <li>看到“这一轮被打断了”那一行，才把这一轮标成停止、让输入框能再发。没看到就不动：只凭时间结束一轮，下一句可能打进还在干活的 Claude Code。</li>
     <li>现在已经卡住的对话，再点一次停止就会解开。</li>
     <li>两秒内连点两下停止只算一下，免得两个 Esc 打开 Claude Code 自己的撤回菜单。</li>
@@ -52,12 +52,12 @@
   <h2>现在和修好后</h2>
   <div class="gx-grid pics">
     <div class="gx-card"><figure class="gx-figure"><img class="dk" src="today-dark.jpg" alt="现在：停止后卡住"><img class="lt" src="today-light.jpg" alt="现在：停止后卡住"><figcaption>现在：点了停止，还是 “Working for 41s”，“Wait 60 seconds” 一直转，圆按钮还是停止；想发下一句，下面一行红字拒绝。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="fixed-dark.jpg" alt="修好后：停止后"><img class="lt" src="fixed-light.jpg" alt="修好后：停止后"><figcaption>修好后：一秒左右就变成 “Stopped after 4.7s”，改过的文件卡片还在；下面是灰的 Edit and Resend 和 Remove（问题 S2）；圆按钮变回发送，下一句能发出去。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="fixed-dark.jpg" alt="修好后：停止后"><img class="lt" src="fixed-light.jpg" alt="修好后：停止后"><figcaption>修好后（假 Claude Code 画的，真修好后应该一样）：不到一秒就变成 “Stopped after 4.7s”，改过的文件卡片还在；下面是灰的 Edit and Resend 和 Remove（问题 S2）；圆按钮变回发送，下一句能发出去。</figcaption></figure></div>
     <div class="gx-card"><figure class="gx-figure"><img class="dk" src="trial/real-stuck-dark.jpg" alt="真的 Claude Code 卡住"><figcaption>今晚试验里真的 Claude Code 2.1.351，点停止后也是这样卡着（只有深色）。</figcaption></figure></div>
   </div>
 
   <h2>停止 10 秒后 Claude Code 还没说停了</h2>
-  <p>试验里 Claude Code 停止后不到一秒就写了那一行，所以 10 秒还没有，多半是它没理那个 Esc。</p>
+  <p>试验里 Claude Code 按 Esc 后 78 毫秒就写了那一行，所以 10 秒还没有，多半是它没理那个 Esc。这 10 秒从你点停止算起，只有点了停止才会出现这行。</p>
   <gx-wide><div class="gx-options">
     <section class="opt" data-question="S1" data-choice="A">
       <span class="gx-ribbon">推荐</span>
