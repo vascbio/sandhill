@@ -133,9 +133,12 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
             a.mention(wb, sign, value[sign.len_utf8()..].trim().to_owned(), false);
         }
         "send" => a.send(wb),
-        // The round button's Stop, as pressed.
+        // The round button's Stop, as pressed: only while it says Stop.
         "stop" => {
-            let c = a.current().ok_or("no conversation is open")?;
+            let c = a
+                .current()
+                .filter(Conversation::active)
+                .ok_or("the round button doesn't say Stop")?;
             a.stop(wb, &c);
         }
         "review" => {

@@ -692,3 +692,48 @@ S1 A (Q1417) and S2 A (Q1418), both as recommended.
     available for Claude Code yet.", as decided in section 14, until his
     choice in section 15.
   - **B:** nothing under it until then.
+
+### Built, and run with the real Claude Code, 2026-12-16
+
+Built as planned (commit "Stop in a Claude Code conversation ends the turn
+when Claude Code says so"):
+
+- `crates/daemon/src/terminal/interrupt.rs` reads the end of Claude Code's
+  record (its last 256 KB, from the first whole line) and says whether the
+  newest message is the interrupt line of the turn going on. Its tests run
+  on the trial's real lines.
+- The terminal host (`host.rs`) starts the watch on a lone Escape or
+  Ctrl+C into a busy or asking Claude Code, reads the record every quarter
+  second for 10 seconds, and ends the turn only on that line: the turn's
+  open questions closed, Claude Code idle, then `stop` with "interrupted".
+  A late busy report or Stop of that turn is passed over until the next
+  message. The hooks' busy, idle and asking reports carry their turn
+  (`events.rs`).
+- The app (`agents/mod.rs`) passes over a second Stop within 2 seconds,
+  and after 10 seconds shows S1's line under the box while the same turn
+  still goes on; it goes when the turn ends.
+- Tests: `crates/daemon/tests/agent_interrupt.rs` (real terminal hosts,
+  stand-ins that write the line or don't: stopped, not stopped, already
+  stuck, another turn's line, asking, idle) and `app/tests/agent_stop.rs`
+  (the app with a stand-in Claude Code: Stop, the turn stopped with the
+  greyed row, the next message reaching Claude Code, two quick presses
+  sending one Escape, S1's line after the shortened wait and gone when the
+  turn ends). With the watch turned off, the app test fails where it waits
+  for "Stopped after".
+
+The real run, in the trial folder kept from section 13 (Claude Code
+2.1.351, its own login, no new sign-in), times from Sandhill's Stop to the
+turn's end in the record:
+
+| What was going on at Stop | What Claude Code wrote | Ended after |
+|---|---|---|
+| A shell step (`sleep 60`) | "[Request interrupted by user for tool use]", the turn's `promptId` | 368 ms |
+| Its reply (number words, at "sixty-six") | "[Request interrupted by user]", the turn's `promptId` | 392 ms |
+| Its question "Do you want to make this edit to notes.txt?" (an Escape sent by the test aid; in the pane the round button says Send then, so this is an Escape typed in its command line) | the same line; its question closed | 328 ms |
+| Its reply, Stop pressed twice at once | one Escape went, no rewind menu; the line | (not timed; ended when the screen was read 2.5 s later) |
+
+After each, the next message went through and Claude Code answered
+("Say only the word ready." → "ready"). The chat showed "Stopped after
+4.7s" and the greyed row under the latest stopped turn
+(`claude-proof/`). S1's line was never needed with the real Claude Code:
+every Stop ended its turn within 0.4 seconds; the stand-in test covers it.
