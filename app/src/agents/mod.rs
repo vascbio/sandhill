@@ -240,6 +240,15 @@ impl Conversation {
         }
     }
 
+    /// The turn of its latest message.
+    fn latest_turn(&self) -> Option<String> {
+        self.entries.values().rev().find_map(|entry| {
+            (entry.event["kind"] == "prompt")
+                .then(|| entry.event["turn"].as_str().map(str::to_owned))
+                .flatten()
+        })
+    }
+
     fn name(&self) -> String {
         self.info
             .name
@@ -317,7 +326,41 @@ pub struct Agents {
     /// Edit and Resend, Remove or Edit being asked about, or under way
     /// (`take_out`).
     take_out: Signal<Option<take_out::TakeOut>>,
+    /// Claude Code's last Stop (`docs/design/agent-stop-edit-plan.md`,
+    /// section 16).
+    stopping: Signal<Option<Stopping>>,
 }
+
+/// Claude Code stops without a word to Sandhill; its terminal host ends
+/// the turn when Claude Code's own record says it was interrupted. Here:
+/// a second Stop soon after is passed over (two Escapes open Claude Code's
+/// rewind menu), and if the turn still goes on a while later, a line under
+/// the box says so (S1, Q1417).
+#[derive(Clone, PartialEq)]
+struct Stopping {
+    conversation: String,
+    turn: Option<String>,
+    at: std::time::Instant,
+    late: bool,
+}
+
+/// A second Stop this soon after one is passed over.
+const STOP_AGAIN: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How long after Stop the line shows when Claude Code hasn't stopped
+/// (`SANDHILL_TEST_STOP_LINE_MS` shortens it for tests).
+fn stop_line_after() -> std::time::Duration {
+    std::env::var("SANDHILL_TEST_STOP_LINE_MS")
+        .ok()
+        .and_then(|ms| ms.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map_or(
+            std::time::Duration::from_secs(10),
+            std::time::Duration::from_millis,
+        )
+}
+
+pub(crate) const NOT_STOPPED: &str = "Claude Code hasn't stopped yet. Press Stop again, or show its command line to see what it's doing.";
 
 impl Default for Agents {
     fn default() -> Self {
@@ -363,6 +406,7 @@ impl Default for Agents {
             editor_changes: signal(0),
             notify: notify::Follow::default(),
             take_out: signal(None),
+            stopping: signal(None),
         }
     }
 }
@@ -1245,6 +1289,9 @@ impl Agents {
     }
 
     fn stop(&self, wb: &Workbench, c: &Conversation) {
+        if c.info.kind == "claude" && !self.stop_claude(wb, c) {
+            return;
+        }
         let terminal = c.info.id.clone();
         let command = if c.info.kind == "claude" {
             Call::TerminalInput {
@@ -1258,6 +1305,52 @@ impl Agents {
             }
         };
         self.call(wb, command);
+    }
+
+    /// Notes a Stop of Claude Code, and whether its Escape goes: not a
+    /// second one this soon after the last.
+    fn stop_claude(&self, wb: &Workbench, c: &Conversation) -> bool {
+        let turn = c.latest_turn();
+        let again = self.stopping.with_untracked(|s| {
+            s.as_ref().is_some_and(|s| {
+                s.conversation == c.info.id && s.turn == turn && s.at.elapsed() < STOP_AGAIN
+            })
+        });
+        if again {
+            return false;
+        }
+        let at = std::time::Instant::now();
+        self.stopping.set(Some(Stopping {
+            conversation: c.info.id.clone(),
+            turn,
+            at,
+            late: false,
+        }));
+        let this = self.clone();
+        wb.task(async move {
+            timer(stop_line_after()).await;
+            this.stopping.update(|s| {
+                if let Some(s) = s.as_mut().filter(|s| s.at == at) {
+                    s.late = true;
+                }
+            });
+        });
+        true
+    }
+
+    /// The line under the box while a Claude Code turn goes on a while
+    /// after Stop.
+    pub(crate) fn not_stopped(&self) -> Option<&'static str> {
+        let c = self.current()?;
+        self.stopping
+            .with(|s| {
+                s.as_ref().is_some_and(|s| {
+                    s.late && s.conversation == c.info.id && s.turn == c.latest_turn()
+                })
+            })
+            .then_some(())
+            .filter(|()| c.going())
+            .map(|()| NOT_STOPPED)
     }
 
     pub fn switch_account(&self, wb: &Workbench, account: AgentAccount) {

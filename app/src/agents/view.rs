@@ -103,12 +103,17 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                         }
                     }))
                     .child(dynamic(move || {
-                        agents.problem.get().map(|problem| {
-                            view()
-                                .px(px(look::AI_PAD_X))
-                                .py(px(look::GAP_8))
-                                .child(widgets::small(problem, palette().err))
-                        })
+                        agents
+                            .problem
+                            .get()
+                            .or_else(|| agents.not_stopped().map(str::to_owned))
+                            .map(|problem| {
+                                view()
+                                    .px(px(look::AI_PAD_X))
+                                    .py(px(look::GAP_8))
+                                    .test_id("agent-problem")
+                                    .child(widgets::small(problem, palette().err))
+                            })
                     }))
                     .into_element()
             },

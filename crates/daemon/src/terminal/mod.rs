@@ -24,6 +24,7 @@ pub mod codex;
 pub mod events;
 pub mod host;
 pub(crate) mod idle;
+pub mod interrupt;
 pub mod log;
 pub mod pty;
 

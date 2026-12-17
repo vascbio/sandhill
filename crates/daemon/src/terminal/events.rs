@@ -212,6 +212,13 @@ fn with_mode(mut report: Value, input: &Value) -> Value {
     if let Some(session) = input["session_id"].as_str().filter(|s| !s.is_empty()) {
         report["session_id"] = json!(session);
     }
+    // The turn a state belongs to, so a late one of a turn already ended
+    // can be told apart (`super::interrupt`).
+    if report.get("state").is_some()
+        && let Some(turn) = input["prompt_id"].as_str().filter(|t| !t.is_empty())
+    {
+        report["turn"] = json!(turn);
+    }
     // Claude Code's own copy of the conversation, which goes with the project (see `chats`).
     if let Some(transcript) = input["transcript_path"].as_str().filter(|s| !s.is_empty()) {
         report["transcript"] = json!(transcript);

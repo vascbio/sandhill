@@ -78,6 +78,17 @@ struct Shared {
     pid: u32,
     /// Kept until reaped under this lock; never signal a recycled child PID.
     child: Mutex<Option<std::process::Child>>,
+    /// Claude Code stopped by the user (`super::interrupt`).
+    interrupt: Mutex<Interrupt>,
+}
+
+/// Claude Code stops without a hook; its host watches for it.
+#[derive(Default)]
+struct Interrupt {
+    watching: bool,
+    /// The turn ended as interrupted: its late reports are passed over
+    /// until the next message.
+    ended: Option<String>,
 }
 
 /// Runs the program until it exits, serving clients meanwhile.
@@ -155,6 +166,7 @@ pub async fn run(options: HostOptions) -> Result<()> {
         pid,
         child: Mutex::new(Some(child)),
         paths: paths.clone(),
+        interrupt: Mutex::new(Interrupt::default()),
     });
     tokio::spawn(write_input(master.clone(), input_rx));
     tokio::spawn(accept(shared.clone(), listener));
@@ -334,7 +346,11 @@ async fn serve(shared: Arc<Shared>, stream: UnixStream) {
             }
             ToHost::Input { data } => {
                 shared.touch();
+                let stops = shared.kind == "claude" && super::interrupt::stops(data.as_bytes());
                 let _ = shared.input.send(data.into_bytes());
+                if stops {
+                    shared.clone().watch_interrupt();
+                }
             }
             ToHost::Resize { cols, rows } => shared.resize(cols, rows),
             ToHost::Hangup => shared.hang_up(),
@@ -569,9 +585,84 @@ impl Shared {
         true
     }
 
+    /// After a lone Escape or Ctrl+C into a Claude Code that is busy or
+    /// asking: reads Claude Code's record for a while, and ends the turn
+    /// as interrupted only when the record says so (a timer alone never
+    /// does: Send would then type into a Claude Code still at work).
+    fn watch_interrupt(self: Arc<Self>) {
+        if !self.going() {
+            return;
+        }
+        {
+            let mut interrupt = self.interrupt.lock().unwrap();
+            if interrupt.watching {
+                return;
+            }
+            interrupt.watching = true;
+        }
+        tokio::spawn(async move {
+            let turn = super::chat::read(self.paths.dir(), 0)
+                .into_iter()
+                .rev()
+                .find(|entry| entry.event["kind"] == "prompt")
+                .and_then(|entry| entry.event["turn"].as_str().map(str::to_owned));
+            let (watch, every) = super::interrupt::timing();
+            let end = tokio::time::Instant::now() + watch;
+            while let Some(turn) = &turn {
+                if !self.going() {
+                    break;
+                }
+                let transcript = self.agent.lock().unwrap()["transcript"]
+                    .as_str()
+                    .map(PathBuf::from);
+                if transcript
+                    .as_deref()
+                    .and_then(super::interrupt::read_tail)
+                    .is_some_and(|tail| super::interrupt::interrupted(&tail, turn))
+                {
+                    self.end_interrupted(turn);
+                    break;
+                }
+                if tokio::time::Instant::now() >= end {
+                    break;
+                }
+                tokio::time::sleep(every).await;
+            }
+            self.interrupt.lock().unwrap().watching = false;
+        });
+    }
+
+    /// Whether the agent's turn goes on: busy, or asking the user.
+    fn going(&self) -> bool {
+        let agent = self.agent.lock().unwrap();
+        agent["state"] == "busy" || agent["state"] == "waiting"
+    }
+
+    /// Ends `turn` as Claude Code's interrupt left it: its open questions
+    /// closed, the agent idle, then the turn's end, as Codex's is written.
+    fn end_interrupted(&self, turn: &str) {
+        self.interrupt.lock().unwrap().ended = Some(turn.to_owned());
+        let open: Vec<String> = self.asks.lock().unwrap().keys().cloned().collect();
+        for id in open {
+            self.answer(&id, Value::Null);
+        }
+        self.report(json!({"state": "idle"}));
+        self.add_chat(
+            json!({"kind": "stop", "turn": turn, "status": "interrupted", "at_ms": now_ms()}),
+        );
+    }
+
     /// Merges what an agent reported (`{state}` from a hook, `{status}` from
     /// its status line) and tells the clients.
-    fn report(&self, value: Value) {
+    fn report(&self, mut value: Value) {
+        // A late hook of a turn ended as interrupted doesn't start it again.
+        if let Some(ended) = &self.interrupt.lock().unwrap().ended
+            && value["turn"].as_str() == Some(ended)
+            && let Some(update) = value.as_object_mut()
+        {
+            update.remove("state");
+            update.remove("message");
+        }
         let mut activity = self.activity.lock().unwrap();
         if let Some(activity) = activity.as_mut() {
             activity.touch();
@@ -633,6 +724,19 @@ impl Shared {
 
     /// Keeps an entry of the agent's conversation and tells the clients.
     fn add_chat(&self, event: Value) {
+        {
+            let mut interrupt = self.interrupt.lock().unwrap();
+            if event["kind"] == "prompt" {
+                interrupt.ended = None;
+            } else if event["kind"] == "stop"
+                && event["status"].is_null()
+                && interrupt.ended.is_some()
+                && event["turn"].as_str() == interrupt.ended.as_deref()
+            {
+                // A late Stop of a turn already ended as interrupted.
+                return;
+            }
+        }
         self.touch();
         let mut chat = self.chat.lock().unwrap();
         match chat.append(event) {

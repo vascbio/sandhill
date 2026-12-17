@@ -133,6 +133,11 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
             a.mention(wb, sign, value[sign.len_utf8()..].trim().to_owned(), false);
         }
         "send" => a.send(wb),
+        // The round button's Stop, as pressed.
+        "stop" => {
+            let c = a.current().ok_or("no conversation is open")?;
+            a.stop(wb, &c);
+        }
         "review" => {
             let c = a.current().ok_or("no conversation")?;
             let files = c
