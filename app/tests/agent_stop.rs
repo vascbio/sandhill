@@ -181,7 +181,8 @@ fn stop_ends_a_claude_code_turn_when_claude_code_says_so() {
     app.wait_for_within("id:agent-composer", wait).unwrap();
 
     // Stop during a step: Claude Code says so only in its record, and the
-    // turn ends as stopped, with the greyed row under it (S2 A).
+    // turn ends as stopped, with Edit and Resend and Remove under it
+    // (greyed until Q1415's B was built, S2 A).
     app.type_text("id:agent-composer", FIRST).unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_within("text:Wait 60 seconds", wait)
@@ -191,7 +192,7 @@ fn stop_ends_a_claude_code_turn_when_claude_code_says_so() {
     app.wait_for_within("text:/Stopped after/", wait)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     app.wait_for_within(
-        "id:agent-take-out >> text:Not available for Claude Code yet.",
+        "id:agent-take-out >> text:This turn stays until you choose.",
         wait,
     )
     .unwrap();

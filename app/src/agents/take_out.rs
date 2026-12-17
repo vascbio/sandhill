@@ -7,11 +7,13 @@
 //! place, naming the files the turns taken out changed (ticked: they are
 //! put back), and saying that code run in the R or Python session stays.
 //! Then the agent takes the turns out of its conversation (Codex:
-//! `thread/revert` before the turn), Sandhill puts the files back from the
-//! changes it recorded for the turns' file cards, only where a file is
-//! still as the turns left it, and the message goes back in the box with
-//! its chips (not after Remove). Claude Code's part waits for its trial:
-//! its conversations show these controls greyed, with why.
+//! `thread/revert` before the turn; Claude Code: its rewind menu, driven by
+//! keys, `super::rewind`), Sandhill puts the files back from the changes it
+//! recorded for the turns' file cards, only where a file is still as the
+//! turns left it, and the message goes back in the box with its chips (not
+//! after Remove). Claude Code forgets a take-out when it starts again unless
+//! a message was sent after it, so Sandhill takes the same turns out again
+//! first whenever it starts Claude Code again (Juanjose, 2026-12-16, Q1415).
 
 use std::time::Duration;
 
@@ -26,11 +28,6 @@ use crate::{
     welcome::widgets::{self, Kind, Size},
     workbench::Workbench,
 };
-
-/// Why Claude Code's conversations show these controls greyed: its rewind
-/// menu, driven by keys, waits for a trial with a real Claude Code
-/// (Juanjose, 2026-12-16).
-pub(crate) const NOT_YET: &str = "Not available for Claude Code yet.";
 
 /// Which press asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,16 +62,18 @@ pub(crate) struct TakeOut {
     pub op: Option<String>,
 }
 
-/// Whether this agent can take turns out yet.
+/// Whether this agent can take turns out.
 pub(crate) fn available(kind: &str) -> bool {
-    kind == "codex"
+    matches!(kind, "codex" | "claude")
 }
 
 /// The question, for `turn` of `c` and the turns after it. Only files
 /// Sandhill can put back are named and ticked.
 pub(crate) fn ask(wb: &Workbench, c: &Conversation, turn: &str, what: What) {
     let a = &wb.agents;
-    if !available(&c.info.kind) || c.going() {
+    // Not while Sandhill starts the agent again (it may be taking turns
+    // out of Claude Code by keys).
+    if !available(&c.info.kind) || c.going() || a.pending.get_untracked() {
         return;
     }
     let chart = c.chart();
@@ -121,6 +120,15 @@ pub(crate) fn confirm(wb: &Workbench) {
     } else {
         "stopped"
     };
+    let claude = a.conversations.with_untracked(|all| {
+        all.iter()
+            .find(|c| c.info.id == asked.conversation && c.info.kind == "claude")
+            .cloned()
+    });
+    if let Some(c) = claude {
+        take_out_of_claude(wb, c, asked, op, what);
+        return;
+    }
     let sent = daemon.call_in_order::<Value>(Call::TellTerminal {
         terminal: asked.conversation.clone(),
         command: json!({"kind": "undo", "turn": asked.turn, "op": op, "what": what}),
@@ -161,6 +169,69 @@ pub(crate) fn confirm(wb: &Workbench) {
                     "The agent didn't answer, so nothing was taken out.".into(),
                 ));
             }
+        }
+    });
+}
+
+/// Claude Code: Sandhill takes the turns out through its rewind menu, then
+/// writes the take-out itself (the host keeps it). A Claude Code that isn't
+/// running owes it: Sandhill takes it out by keys first when it starts
+/// Claude Code again (`super::rewind::owed`).
+fn take_out_of_claude(wb: &Workbench, c: Conversation, asked: TakeOut, op: String, what: &str) {
+    let Some(daemon) = wb.daemon() else { return };
+    let workbench = wb.clone();
+    let what = what.to_string();
+    wb.task(async move {
+        let a = &workbench.agents;
+        let message = c
+            .entries
+            .values()
+            .find(|e| e.event["kind"] == "prompt" && e.event["turn"] == asked.turn.as_str())
+            .and_then(|e| e.event["text"].as_str())
+            .unwrap_or(&asked.text)
+            .to_string();
+        let outcome = match (c.info.running, c.screen.as_ref()) {
+            (true, Some(screen)) => {
+                super::rewind::rewind(screen, asked.turns.len(), &message).await
+            }
+            (true, None) => Err(super::rewind::Why::Unexpected),
+            (false, _) => Ok(()),
+        };
+        let event = match outcome {
+            Ok(()) | Err(super::rewind::Why::Kept) => json!({"kind": "revert",
+                "turn": asked.turn, "turns": asked.turns, "op": op, "what": what}),
+            Err(why) => json!({"kind": "error", "op": op, "text": why.words()}),
+        };
+        let noted: anyhow::Result<Value> = daemon
+            .call_in_order(Call::TellTerminal {
+                terminal: asked.conversation.clone(),
+                command: json!({"kind": "chat_note", "event": event}),
+            })
+            .await;
+        // Finished once the conversation has the entry, as for Codex: a
+        // message sent or a start before it would miss the take-out.
+        for _ in 0..100 {
+            let arrived = a.conversations.with_untracked(|all| {
+                all.iter()
+                    .find(|c| c.info.id == asked.conversation)
+                    .is_some_and(|c| c.entries.values().any(|e| e.event["op"] == op.as_str()))
+            });
+            if arrived || noted.is_err() {
+                break;
+            }
+            timer(Duration::from_millis(50)).await;
+        }
+        match (outcome, noted) {
+            (_, Err(err)) => {
+                a.take_out.set(None);
+                a.problem.set(Some(format!("{err:#}")));
+            }
+            (Ok(()), Ok(_)) => finish(&workbench, &asked, &op).await,
+            (Err(super::rewind::Why::Kept), Ok(_)) => {
+                finish(&workbench, &asked, &op).await;
+                a.problem.set(Some(super::rewind::Why::Kept.words().into()));
+            }
+            (Err(_), Ok(_)) => a.take_out.set(None),
         }
     });
 }
@@ -651,15 +722,13 @@ pub(crate) fn row(wb: &Workbench, turn: String) -> View {
     {
         return question(wb, asked);
     }
-    let usable = available(&c.info.kind) && !c.going();
+    if !available(&c.info.kind) {
+        return view();
+    }
+    let usable = !c.going();
     let (resend, remove) = (wb.clone(), wb.clone());
     let (resend_c, remove_c) = (c.clone(), c.clone());
     let (resend_turn, remove_turn) = (turn.clone(), turn);
-    let note = if available(&c.info.kind) {
-        "This turn stays until you choose."
-    } else {
-        NOT_YET
-    };
     view()
         .gap(px(look::GAP_4))
         .test_id("agent-take-out")
@@ -685,28 +754,26 @@ pub(crate) fn row(wb: &Workbench, turn: String) -> View {
                     usable,
                 )),
         )
-        .child(widgets::small(note, palette().muted).test_id("agent-take-out-note"))
+        .child(
+            widgets::small("This turn stays until you choose.", palette().muted)
+                .test_id("agent-take-out-note"),
+        )
 }
 
-/// Edit, under one of the user's messages while the pointer is over it;
-/// greyed with why for Claude Code.
+/// Edit, under one of the user's messages while the pointer is over it.
 pub(crate) fn edit_button(wb: &Workbench, turn: String) -> Option<View> {
     let a = wb.agents.clone();
     let c = a.current()?;
-    if c.read_only() || c.going() {
+    if c.read_only() || c.going() || !available(&c.info.kind) {
         return None;
     }
-    let usable = available(&c.info.kind);
     let edit_wb = wb.clone();
-    let b = widgets::button("Edit", Some("edit.rename"), Kind::Plain, Size::Row)
-        .test_id("agent-message-edit")
-        .tooltip(look::tip(if usable {
-            "Edit this message and send it again"
-        } else {
-            NOT_YET
-        }))
-        .on_press(move || ask(&edit_wb, &c, &turn, What::Edit));
-    Some(widgets::enabled(b, usable))
+    Some(
+        widgets::button("Edit", Some("edit.rename"), Kind::Plain, Size::Row)
+            .test_id("agent-message-edit")
+            .tooltip(look::tip("Edit this message and send it again"))
+            .on_press(move || ask(&edit_wb, &c, &turn, What::Edit)),
+    )
 }
 
 /// Whether `turn`'s message is among those an Edit question would take

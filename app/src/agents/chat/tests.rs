@@ -359,6 +359,30 @@ fn a_take_out_removes_its_turns_and_says_what_was_put_back() {
         Item::TakenOut { text, .. } if text == "Took out the stopped turn and put back analysis.qmd.")));
 }
 
+/// Claude Code started again with a taken-out turn back, and Sandhill
+/// couldn't take it out again: the turn shows again, with the row under it
+/// and why (Q1415 B).
+#[test]
+fn a_take_out_given_up_brings_its_turn_back() {
+    let chat = build(
+        &entries(vec![
+            json!({"turn": "t1", "kind": "prompt", "text": "one", "at_ms": 1}),
+            json!({"turn": "t1", "kind": "stop", "status": "interrupted", "at_ms": 2}),
+            json!({"kind": "revert", "turn": "t1", "turns": ["t1"], "op": "o1",
+                "what": "stopped", "at_ms": 3}),
+            json!({"kind": "returned", "ops": ["o1"], "at_ms": 4}),
+            json!({"kind": "error", "op": "o1", "at_ms": 5,
+                "text": "Claude Code brought back the turn you took out; take it out again from its row."}),
+        ]),
+        false,
+    );
+    assert_eq!(chat.turns.len(), 1);
+    assert!(!kinds(&chat).contains(&"taken-out"));
+    assert!(kinds(&chat).contains(&"take-out"));
+    assert!(chat.items.iter().any(|i| matches!(i,
+        Item::Error { text, .. } if text.starts_with("Claude Code brought back"))));
+}
+
 #[test]
 fn shows_questions_codex_requests_and_errors() {
     let chat = build(

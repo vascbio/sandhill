@@ -1,0 +1,30 @@
+  ⎿  $ sleep 60
+  ⎿  Interrupted · What should Claude do instead?
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+  
+  Restore the code and/or conversation to the point before…
+ 
+    ↑ 2 more
+    Run the shell command sleep 60, then say done.
+    No code changes
+  
+    Say only the word ready.
+    No code changes
+
+    Write the numbers from one to three hundred as English words, one per line. Use no tools.
+    No code changes
+
+    Write the numbers from one to three hundred as English words, one per line. Use no tools.
+    No code changes
+
+    Say only the word ready.
+    No code changes
+
+  ❯ Run the shell command sleep 60, then say done.
+    No code changes
+
+
+    ↓ 1 more
+
+  ↑/↓ to navigate · enter to continue · esc to cancel

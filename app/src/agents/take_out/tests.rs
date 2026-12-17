@@ -271,9 +271,9 @@ fn the_question_says_what_goes_and_what_stays() {
 }
 
 #[test]
-fn only_codex_can_take_turns_out_until_claude_codes_trial() {
+fn codex_and_claude_code_can_take_turns_out() {
     assert!(available("codex"));
-    assert!(!available("claude"));
+    assert!(available("claude"));
 }
 
 /// Lines from a few words, so passages repeat as they do in code.

@@ -1,0 +1,22 @@
+
+  Restore to the point before you sent this message:
+
+  │ Do exactly these three things, then reply with one word: done. 1) Use your Write tool to
+  │ create made.txt containing the line: hello. 2) Use your Edit tool to change the line '-
+  │ TP53' to '- TP53 (tumour suppressor)' in notes.txt. 3) Run this shell command: printf '%s\…
+  │ (38s ago) 
+     
+  The conversation goes back to before this message.
+  The code will be restored +1 -3 in notes.txt and made.txt.
+     
+  ❯ 1. Restore code and conversation
+    2. Restore conversation
+    3. Restore code
+    4. Summarize from here
+    5. Summarize up to here
+    6. Never mind
+    
+  ⚠ Restored files go back whole, losing later changes by anyone. Bash changes to other files are 
+  not undone.
+
+  enter to confirm · esc to go back

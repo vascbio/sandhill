@@ -763,9 +763,17 @@ impl Shared {
     fn command(&self, command: Value) {
         // What the app put back after a turn was taken out (the files it
         // changed): kept in the conversation for any agent, never passed
-        // on to the agent (docs/design/agent-stop-edit-plan.md).
+        // on to the agent (docs/design/agent-stop-edit-plan.md). Claude
+        // Code takes turns out through its own menu, which only the app
+        // reads, so for it the app also writes the take-out (`revert`),
+        // one given up after Claude Code started again (`returned`), and
+        // why one failed (`error`, naming its `op`).
         if command["kind"] == "chat_note" {
-            if command["event"]["kind"] == "put_back" {
+            let kind = command["event"]["kind"].as_str().unwrap_or_default();
+            let claude = self.kind == "claude"
+                && matches!(kind, "revert" | "returned" | "error")
+                && (command["event"]["op"].is_string() || command["event"]["ops"].is_array());
+            if kind == "put_back" || claude {
                 let mut event = command["event"].clone();
                 event["at_ms"] = json!(now_ms());
                 self.add_chat(event);

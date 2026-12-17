@@ -15,6 +15,7 @@ mod mentions;
 pub mod notify;
 mod picker;
 pub mod quick;
+mod rewind;
 mod suggestions;
 mod take_out;
 mod terminal;
@@ -342,6 +343,28 @@ struct Stopping {
     turn: Option<String>,
     at: std::time::Instant,
     late: bool,
+}
+
+/// A Claude Code about to be started again, and the turns it will owe
+/// (`rewind::owed`): its last entry before, and its screen then.
+struct Restarted {
+    owed: rewind::Owed,
+    after: u64,
+    before: Option<String>,
+}
+
+impl Restarted {
+    fn of(c: &Conversation) -> Option<Self> {
+        if c.info.kind != "claude" {
+            return None;
+        }
+        let entries: Vec<chat::Entry> = c.entries.values().cloned().collect();
+        Some(Self {
+            owed: rewind::owed(&entries)?,
+            after: c.entries.keys().next_back().copied().unwrap_or(0),
+            before: c.screen.as_ref().map(AgentTerminal::screen_text),
+        })
+    }
 }
 
 /// A second Stop this soon after one is passed over.
@@ -1125,6 +1148,9 @@ impl Agents {
     ) {
         if !wb.trusted()
             || self.pending.get_untracked()
+            || self
+                .take_out
+                .with_untracked(|t| t.as_ref().is_some_and(|t| t.op.is_some()))
             || self.summary.get_untracked().is_some()
             || self.command_line.get_untracked()
             || self.switching_view.get_untracked()
@@ -1209,6 +1235,14 @@ impl Agents {
         refs.extend(late_guide_results.iter().map(|(_, _, result)| {
             json!({"kind": "guide_run_result", "name": "Guide run result", "text": result.to_string()})
         }));
+        // A Claude Code started again owes the turns taken out since the
+        // last message: it starts without the message, they are taken out
+        // by keys, then the message goes (Q1415 B).
+        let owed = c
+            .as_ref()
+            .filter(|c| key.is_some() && !c.info.running)
+            .and_then(Restarted::of);
+        let later = owed.as_ref().map(|_| (prompt.clone(), refs.clone()));
         let this = self.clone();
         let workbench = wb.clone();
         wb.task(async move {
@@ -1219,14 +1253,14 @@ impl Agents {
                     .map(|()| None)
             } else {
                 let mut options = options;
-                options.refs = refs;
+                options.refs = if owed.is_some() { Vec::new() } else { refs };
                 let request = match &key {
                     Some(id) => Call::RestartTerminal {
                         terminal: id.clone(),
                         options: Some(options),
                         cols: Some(SCREEN.0),
                         rows: Some(SCREEN.1),
-                        prompt: Some(prompt),
+                        prompt: owed.is_none().then_some(prompt),
                     },
                     None => {
                         let models = this.available_models(&kind, options.model.as_deref());
@@ -1256,28 +1290,40 @@ impl Agents {
             if this.generation.get_untracked() != generation {
                 return;
             }
-            this.pending.set(false);
+            let owed = owed.filter(|_| result.is_ok());
+            if owed.is_none() {
+                this.pending.set(false);
+            }
             match result {
                 Ok(info) => {
-                    if !late_guide_results.is_empty() {
+                    let mut sent = true;
+                    if let Some(info) = info {
+                        let id = info.id.clone();
+                        this.follow(&workbench, info);
+                        if this.selected.get_untracked() == key {
+                            this.select(Some(id.clone()));
+                        }
+                        if let Some(owed) = owed {
+                            sent = this.settle_owed(&workbench, &id, owed, later).await;
+                            this.pending.set(false);
+                            if !sent && this.problem.get_untracked().is_none() {
+                                this.problem.set(Some("Your message wasn't sent.".into()));
+                            }
+                        }
+                    }
+                    // Its Guide results went with it only if it went.
+                    if sent && !late_guide_results.is_empty() {
                         workbench.guide.ai_work.update(|work| {
                             work.next_message
                                 .retain(|entry| !late_guide_results.contains(entry));
                         });
                     }
-                    if from_box {
+                    if from_box && sent {
                         this.drafts.update(|all| {
                             if all.get(&key) == Some(&draft) {
                                 all.remove(&key);
                             }
                         });
-                    }
-                    if let Some(info) = info {
-                        let id = info.id.clone();
-                        this.follow(&workbench, info);
-                        if this.selected.get_untracked() == key {
-                            this.select(Some(id));
-                        }
                     }
                     this.follow.scroll_to_end();
                 }
@@ -1376,6 +1422,9 @@ impl Agents {
         if self.pending.get_untracked() {
             return;
         }
+        let owed = self
+            .conversations
+            .with_untracked(|all| all.iter().find(|c| c.info.id == id).and_then(Restarted::of));
         self.menu.set(None);
         self.pending.set(true);
         let done = daemon.call::<TerminalInfo>(Call::RestartTerminal {
@@ -1393,19 +1442,93 @@ impl Agents {
             if this.generation.get_untracked() != generation {
                 return;
             }
-            this.pending.set(false);
+            if owed.is_none() || result.is_err() {
+                this.pending.set(false);
+            }
             match result {
                 Ok(info) => {
                     this.choices.update(|all| {
                         all.remove(&info.id);
                     });
+                    let id = info.id.clone();
                     this.follow(&workbench, info);
+                    if let Some(owed) = owed {
+                        this.settle_owed(&workbench, &id, owed, None).await;
+                        this.pending.set(false);
+                    }
                 }
                 Err(err) => this
                     .problem
                     .set(Some(format!("Could not switch accounts: {err:#}"))),
             }
         });
+    }
+
+    /// After Sandhill started Claude Code again: the turns it owes taken
+    /// out by keys before anything else, then `message`, if any, sent.
+    /// Whether the message went. If the turns can't be taken out, their
+    /// take-outs are given up, with why, and nothing is sent.
+    async fn settle_owed(
+        &self,
+        wb: &Workbench,
+        id: &str,
+        owed: Restarted,
+        message: Option<(String, Vec<Value>)>,
+    ) -> bool {
+        let Some(daemon) = wb.daemon() else {
+            return false;
+        };
+        // The new Claude Code: its session begun and its screen redrawn
+        // (the conversation keeps the last one's screen until then).
+        let mut screen = None;
+        for _ in 0..300 {
+            screen = self.conversations.with_untracked(|all| {
+                let c = all.iter().find(|c| c.info.id == id)?;
+                let started = c
+                    .entries
+                    .range(owed.after + 1..)
+                    .any(|(_, e)| e.event["kind"] == "session");
+                let screen = c.screen.clone()?;
+                (started && Some(screen.screen_text()) != owed.before).then_some(screen)
+            });
+            if screen.is_some() {
+                break;
+            }
+            timer(std::time::Duration::from_millis(100)).await;
+        }
+        let outcome = match &screen {
+            Some(screen) => {
+                // Its first drawing settles.
+                timer(std::time::Duration::from_millis(800)).await;
+                rewind::rewind(screen, owed.owed.back, &owed.owed.message).await
+            }
+            None => Err(rewind::Why::NotReady),
+        };
+        let note = |event: Value| {
+            daemon.call_in_order::<Value>(Call::TellTerminal {
+                terminal: id.to_string(),
+                command: json!({"kind": "chat_note", "event": event}),
+            })
+        };
+        match outcome {
+            Ok(()) => match message {
+                Some((text, refs)) => send_existing(&daemon, "claude", id.to_string(), text, refs)
+                    .await
+                    .is_ok(),
+                None => true,
+            },
+            Err(rewind::Why::Kept) => {
+                self.problem.set(Some(rewind::Why::Kept.words().into()));
+                false
+            }
+            Err(_) => {
+                let _ = note(json!({"kind": "returned", "ops": owed.owed.ops})).await;
+                let _ = note(json!({"kind": "error", "text": rewind::BROUGHT_BACK,
+                    "op": owed.owed.ops.first()}))
+                .await;
+                false
+            }
+        }
     }
 
     fn summarize(&self, wb: &Workbench, c: &Conversation) {

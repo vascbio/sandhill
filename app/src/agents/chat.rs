@@ -251,6 +251,15 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
     let mut undone: Vec<&str> = Vec::new();
     // What was put back after each take-out, by its `op`.
     let mut put_back: HashMap<&str, &Value> = HashMap::new();
+    // Take-outs given up: Claude Code started again with their turns back
+    // and couldn't be made to take them out again (`rewind`).
+    let returned: Vec<&str> = entries
+        .iter()
+        .filter(|e| str_of(&e.event, "kind") == Some("returned"))
+        .flat_map(|e| e.event["ops"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect();
+    let given_up = |event: &Value| str_of(event, "op").is_some_and(|op| returned.contains(&op));
     for entry in entries {
         match str_of(&entry.event, "kind") {
             Some("answered") => {
@@ -258,6 +267,7 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                     answers.insert(id.to_string(), entry.event["answer"].clone());
                 }
             }
+            Some("revert") if given_up(&entry.event) => {}
             Some("revert") => match entry.event["turns"].as_array() {
                 Some(turns) => undone.extend(turns.iter().filter_map(Value::as_str)),
                 None => undone.extend(str_of(&entry.event, "turn")),
@@ -281,7 +291,9 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
             continue;
         }
         if kind == "revert" {
-            order.push(Part::Loose(entry.clone()));
+            if !given_up(event) {
+                order.push(Part::Loose(entry.clone()));
+            }
             continue;
         }
         let Some(turn_id) = str_of(event, "turn") else {
