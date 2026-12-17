@@ -1654,10 +1654,11 @@ enum AgentDoing {
 /// (Juanjose's design for the window, 2026-11-28, question 324).
 fn ai_doing(wb: &Workbench, picked: Signal<Tab>) -> Memo<AgentDoing> {
     let agents = wb.agents.clone();
+    let wb = wb.clone();
     computed(move || {
         if picked.get() == Tab::Right(RightTab::Ai) {
             AgentDoing::Nothing
-        } else if agents.any_waiting() {
+        } else if agents.any_waiting() || crate::quick::guided::ai_work::waiting(&wb) {
             AgentDoing::Waiting
         } else if agents.any_working() {
             AgentDoing::Working

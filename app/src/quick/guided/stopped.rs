@@ -155,6 +155,13 @@ impl Workbench {
     /// running, which didn't finish and now says so instead of the
     /// daemon's error.
     pub(crate) fn guided_stopped(&self, step: Option<GuidedStepId>) {
+        if let Some(id) = step {
+            super::ai_work::failed(
+                self,
+                id,
+                "The Guide’s session ended before the step finished.",
+            );
+        }
         let language = self.guided_language();
         self.update_quick(|q| {
             q.loaded_in = None;
@@ -283,6 +290,7 @@ impl Workbench {
         let Some(id) = halted else {
             return;
         };
+        super::ai_work::failed(self, id, "The analyst stopped the step.");
         self.guide.figures.invalidate(id);
         self.guided_update(|analysis| {
             if let Some(step) = super::step_mut(analysis, id)

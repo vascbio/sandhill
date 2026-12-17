@@ -47,6 +47,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
             move || {
                 let wb = body.clone();
                 let composer = box_wb.clone();
+                let guide = body.clone();
                 let agents = agents.clone();
                 let trust_wb = trust_wb.clone();
                 view()
@@ -70,6 +71,20 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                         }
                         trust_card(&trust_wb)
                             .map(|card| card.mx(px(look::AI_PAD_X)).mb(px(look::GAP_4)))
+                    }))
+                    .child(dynamic(move || {
+                        if guide.agents.menu.get() == Some(Menu::History)
+                            || guide.agents.command_line.get()
+                        {
+                            return None;
+                        }
+                        let conversation = guide.agents.current()?;
+                        crate::quick::guided::ai_work::card(
+                            &guide,
+                            None,
+                            Some(&conversation.info.id),
+                        )
+                        .map(|card| card.mx(px(look::AI_PAD_X)).mb(px(look::GAP_4)))
                     }))
                     .child(when(move || composer.project.with(Option::is_some), {
                         let wb = box_wb.clone();
@@ -2907,10 +2922,13 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
             )
         },
     ));
-    // Explore has no editor to put code in.
+    // Explore has no editor. The Guide's companion notebook does.
     let (explore, code_wb) = (wb.clone(), wb.clone());
     actions = actions.child(when(
-        move || explore.with_quick(|_| ()).is_none(),
+        move || {
+            explore.with_quick(|_| ()).is_none()
+                || crate::quick::guided::ai_work::notebook_is_open(&explore)
+        },
         move || {
             let code_wb = code_wb.clone();
             pill_of(

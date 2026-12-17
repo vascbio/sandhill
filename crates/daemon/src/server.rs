@@ -458,7 +458,17 @@ impl Daemon {
                 request,
                 guided_step,
             } => {
-                self.quick_run(session, project, request, guided_step)
+                self.quick_run(session, project, request, guided_step, None)
+                    .await?
+            }
+            Call::GuideRunTemplate {
+                session,
+                project,
+                step,
+                request,
+                author,
+            } => {
+                self.quick_run(session, project, request, Some(step), Some(author))
                     .await?
             }
             Call::GuidedFigureDraw {
@@ -939,6 +949,40 @@ impl Daemon {
                     .await?
             }
             Call::GuideSuggestions { project } => self.guide_suggestions(project).await?,
+            Call::GuideNotebookRead { project, file } => {
+                self.guide_notebook_read(project, file).await?
+            }
+            Call::GuideNotebookRefresh { project, file } => {
+                let root = PathBuf::from(projects::normalize(&project)?);
+                blocking(move || crate::quick::guide_work::refresh_notebook(&root, &file)).await?;
+                Value::Null
+            }
+            Call::GuideReportFigures { project } => {
+                let root = PathBuf::from(projects::normalize(&project)?);
+                serde_json::to_value(
+                    blocking(move || crate::quick::guide_work::report_figures(&root)).await?,
+                )?
+            }
+            Call::GuideReportAdd {
+                project,
+                notebook,
+                caption,
+                code,
+                png,
+            } => {
+                let root = PathBuf::from(projects::normalize(&project)?);
+                blocking(move || {
+                    crate::quick::guide_work::add_figure(&root, &notebook, &caption, code, &png)
+                })
+                .await?;
+                Value::Null
+            }
+            Call::GuideReportRemove { project, file } => {
+                let root = PathBuf::from(projects::normalize(&project)?);
+                blocking(move || crate::quick::guide_work::remove_figure(&root, &file)).await?;
+                Value::Null
+            }
+            Call::GuideRunAnswer { id, result } => json!(self.windows.answer(id, Ok(result))),
             Call::GuideSuggestionSet { project, id, state } => {
                 self.guide_suggestion_set(project, id, state).await?
             }

@@ -917,6 +917,8 @@ pub struct GuidedStep {
     /// and in analyses saved before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_run_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<crate::GuideHistory>,
 }
 
 impl GuidedStep {
@@ -933,6 +935,7 @@ impl GuidedStep {
             left_out: Vec::new(),
             facts: serde_json::Value::Null,
             last_run_ms: None,
+            history: Vec::new(),
         }
     }
 

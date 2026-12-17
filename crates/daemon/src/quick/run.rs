@@ -2160,6 +2160,14 @@ fn left_out(facts: &Value) -> String {
 /// Adds a run to the session's `steps.R`, which with `.sandhill/quick.R`
 /// repeats the session in plain R.
 pub fn record_step(folder: &Path, request: &QuickRequest) -> Result<()> {
+    record_step_with_note(folder, request, None)
+}
+
+pub(crate) fn record_step_with_note(
+    folder: &Path,
+    request: &QuickRequest,
+    note: Option<&str>,
+) -> Result<()> {
     if matches!(
         request,
         QuickRequest::Sheets { .. }
@@ -2187,6 +2195,9 @@ pub fn record_step(folder: &Path, request: &QuickRequest) -> Result<()> {
     }
     if integrates(request) {
         write!(file, "{INTEGRATION_COMMENT}")?;
+    }
+    if let Some(note) = note {
+        writeln!(file, "# {note}")?;
     }
     writeln!(file, "{}", recorded_line(request)?)?;
     Ok(())

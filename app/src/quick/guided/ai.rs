@@ -104,7 +104,7 @@ pub fn question(step: &GuidedStep, about: &About, stopped: bool) -> &'static str
 
 /// The choices Find changed genes' form holds now, in the Guide's words,
 /// by the card's row label.
-fn form_says(form: &DeForm, label: &str) -> Option<String> {
+pub(super) fn form_says(form: &DeForm, label: &str) -> Option<String> {
     match label {
         guide_words::METHOD => Some(form.method.label().to_string()),
         guide_words::BATCH => Some(form.batch.labels().0.to_string()),
@@ -288,6 +288,29 @@ impl Workbench {
         else {
             return;
         };
+        if suggestion.step == GuidedStepId::CountReads
+            && let Some(cores) = suggestion.changes.cores
+        {
+            let use_pipeline = self
+                .guide
+                .reads
+                .with_untracked(|reads| reads.way == Some(super::reads::pipeline::Way::Pipeline));
+            if self
+                .guide
+                .reads
+                .with_untracked(|reads| reads.started() || reads.pipeline.started())
+            {
+                return;
+            }
+            self.guide.reads_cores.set(cores.to_string());
+            if use_pipeline {
+                self.pipeline_apply_choices();
+            } else {
+                self.reads_apply_choices();
+            }
+            self.guide_suggestion_decided(id, GuideSuggestionState::Applied);
+            return;
+        }
         if suggestion.step != GuidedStepId::Changed
             || self.with_quick_untracked(|q| q.busy.is_some() || stale(&q.de, &suggestion))
                 != Some(false)
@@ -299,7 +322,23 @@ impl Workbench {
             q.show_differential = true;
             q.step_open = Some(GuidedStepId::Changed);
         });
-        self.guided_update(|analysis| super::run::outdate_from(analysis, GuidedStepId::Changed));
+        self.guided_update(|analysis| {
+            super::run::outdate_from(analysis, GuidedStepId::Changed);
+            if analysis.kind == sandhill_proto::GuidedKind::BulkRnaseq
+                && let Some(step) = super::step_mut(analysis, GuidedStepId::Changed)
+            {
+                step.history.push(sandhill_proto::GuideHistory {
+                    at_ms: crate::workbench::now_ms(),
+                    elapsed_ms: None,
+                    author: Some(sandhill_proto::GuideAuthor {
+                        agent: agent_of(&suggestion.agent).1.to_string(),
+                        conversation: suggestion.conversation.clone().unwrap_or_default(),
+                        model: None,
+                    }),
+                    changes: suggestion.rows.clone(),
+                });
+            }
+        });
         self.guide_suggestion_decided(id, GuideSuggestionState::Applied);
     }
 }
@@ -703,7 +742,7 @@ mod tests {
             let mut form = DeForm { method: held_method, ..DeForm::default() };
             form.batch = BatchChoice::of(&held);
             form.batch_factor = held.factor().map(str::to_string);
-            let changes = GuideChanges { method, batch: batch.clone() };
+            let changes = GuideChanges { method, batch: batch.clone(), cores: None };
             // Made against a run with what the form holds.
             let made = suggestion(changes.clone(), Some(&held));
             let mut seen = made.clone();

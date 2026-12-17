@@ -263,6 +263,7 @@ pub fn run_all(wb: &Workbench) {
         .page
         .chunks
         .with_untracked(|c| c.iter().map(|c| c.key).collect());
+    crate::quick::guided::ai_work::notebook_run_all(wb);
     run_keys(wb, &keys);
 }
 

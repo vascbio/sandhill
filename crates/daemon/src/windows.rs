@@ -188,6 +188,31 @@ impl Windows {
         }
     }
 
+    pub async fn ask_guide(
+        &self,
+        project: String,
+        method: &str,
+        params: Value,
+        wait: Duration,
+    ) -> Result<Value> {
+        let out = self.connections.lock().unwrap().values().find_map(|c| {
+            c.projects
+                .get(&project)
+                .filter(|focus| focus.explore)
+                .map(|_| c.out.clone())
+        });
+        let closed = || anyhow!("Open this analysis in Sandhill first.");
+        let out = out.ok_or_else(closed)?;
+        match self.ask_on(&out, project, method, params, wait).await {
+            Some(Ok(value)) => Ok(value),
+            Some(Err(Unanswered::Said(reason))) => Err(anyhow!("{reason}")),
+            Some(Err(Unanswered::Late)) => Err(anyhow!(
+                "The wait ended. The Run card is still in the Guide. If the analyst runs it later, Sandhill will send the result with their next message."
+            )),
+            Some(Err(Unanswered::Closed)) | None => Err(closed()),
+        }
+    }
+
     /// Asks the `project` window of the connection that `out` sends to;
     /// `None` when it has gone.
     pub async fn ask_on(
@@ -211,20 +236,25 @@ impl Windows {
             self.pending.lock().unwrap().remove(&id);
             return None;
         }
-        let answer = tokio::time::timeout(wait, rx).await;
+        let answer = tokio::select! {
+            reply = tokio::time::timeout(wait, rx) => match reply {
+                Ok(Ok(Ok(value))) => Ok(value),
+                Ok(Ok(Err(message))) => Err(Unanswered::Said(message)),
+                Ok(Err(_)) => Err(Unanswered::Closed),
+                Err(_) => Err(Unanswered::Late),
+            },
+            _ = out.closed() => Err(Unanswered::Closed),
+        };
         self.pending.lock().unwrap().remove(&id);
-        Some(match answer {
-            Ok(Ok(Ok(value))) => Ok(value),
-            Ok(Ok(Err(message))) => Err(Unanswered::Said(message)),
-            Ok(Err(_)) => Err(Unanswered::Closed),
-            Err(_) => Err(Unanswered::Late),
-        })
+        Some(answer)
     }
 
-    pub fn answer(&self, id: u64, answer: Answer) {
-        if let Some(tx) = self.pending.lock().unwrap().remove(&id) {
-            let _ = tx.send(answer);
-        }
+    pub fn answer(&self, id: u64, answer: Answer) -> bool {
+        self.pending
+            .lock()
+            .unwrap()
+            .remove(&id)
+            .is_some_and(|tx| tx.send(answer).is_ok())
     }
 
     fn window_with(

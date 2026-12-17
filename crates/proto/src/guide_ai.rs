@@ -18,6 +18,8 @@ pub const GUIDE_REF: &str = "guide";
 pub enum GuideAgentTool {
     State,
     Suggest,
+    Run,
+    Notebook,
 }
 
 impl GuideAgentTool {
@@ -25,11 +27,13 @@ impl GuideAgentTool {
         match self {
             Self::State => "guide_state",
             Self::Suggest => "guide_suggest",
+            Self::Run => "guide_run",
+            Self::Notebook => "guide_notebook",
         }
     }
 
     pub fn from_method(method: &str) -> Option<Self> {
-        [Self::State, Self::Suggest]
+        [Self::State, Self::Suggest, Self::Run, Self::Notebook]
             .into_iter()
             .find(|tool| tool.method() == method)
     }
@@ -38,6 +42,78 @@ impl GuideAgentTool {
 /// What the window does after the daemon kept a suggestion: reads them
 /// again (`AppRequest::method`).
 pub const GUIDE_SUGGESTED: &str = "guide_suggested";
+
+/// The run requests are choices the Guide already offers, never code.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuideRunRequest {
+    pub step: GuidedStepId,
+    #[serde(default)]
+    pub changes: GuideChanges,
+    #[serde(default)]
+    pub then: Vec<GuidedStepId>,
+}
+
+/// Who proposed the work, for the card and for the analysis's record.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct GuideAuthor {
+    pub agent: String,
+    pub conversation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct GuideRunCard {
+    pub request: GuideRunRequest,
+    pub author: GuideAuthor,
+}
+
+/// A successful run or an applied suggestion. Older records have no history.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct GuideHistory {
+    pub at_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<GuideAuthor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<GuideChangeRow>,
+}
+
+/// A result file loaded by a notebook's first chunk.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct GuideNotebookInput {
+    pub step: GuidedStepId,
+    pub file: String,
+    pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct GuideNotebook {
+    pub file: String,
+    pub author: GuideAuthor,
+    pub inputs: Vec<GuideNotebookInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct GuideNotebookState {
+    pub notebook: GuideNotebook,
+    pub stale: Vec<GuidedStepId>,
+}
+
+/// One picture the analyst chose to copy from a Guide notebook into the report.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct GuideReportFigure {
+    pub file: String,
+    pub caption: String,
+    pub notebook: GuideNotebook,
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stale: Vec<GuidedStepId>,
+}
 
 /// The choices of a step a suggestion may change: only what the step's
 /// own Change… offers. Choices as data, never code. The cutoffs are left
@@ -52,6 +128,9 @@ pub struct GuideChanges {
     /// Find changed genes: Batch handling, with its factor.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub batch: Option<QuickDeBatch>,
+    /// Count the reads: a proposed core count for the review.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cores: Option<u32>,
 }
 
 impl GuideChanges {
@@ -177,6 +256,9 @@ impl GuideChanges {
                 method.label().to_string(),
             );
         }
+        if let Some(cores) = self.cores {
+            row("Cores to use", None, cores.to_string());
+        }
         if let Some(batch) = &self.batch {
             row(
                 BATCH,
@@ -241,6 +323,7 @@ mod tests {
                 factor: "day".into(),
             }),
             method: Some(QuickDeMethod::Edger),
+            cores: None,
         };
         let rows = changes.rows(None);
         assert_eq!(

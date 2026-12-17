@@ -1933,7 +1933,11 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             return atac_quality(s, false);
         }
         GuidedStepId::Reads => return reads_page_body(s),
-        GuidedStepId::CountReads => return count_page_body(s, step),
+        GuidedStepId::CountReads => {
+            return column()
+                .children(super::ai::cards(s, step))
+                .child(count_page_body(s, step));
+        }
         GuidedStepId::ReadQuality if reads::is_reads(&s.analysis) => {
             return quality_page_body(s, step);
         }
@@ -2032,6 +2036,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     });
     // A change an agent suggested to this step, as a card at its top.
     body = body.children(super::ai::cards(s, step));
+    body = body.children(super::ai_work::card(&s.wb, Some(id), None));
     let explained = atac
         .then(|| super::atac_steps::explanation(s.analysis.kind, id))
         .flatten()
@@ -2125,6 +2130,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     let header = (ran && id != GuidedStepId::Samples)
         .then(|| std::mem::replace(&mut body, view().gap(px(look::GAP_12)).min_w(px(0.0))));
     if !ran && id != GuidedStepId::Samples {
+        body = body.children(super::ai_work::history(step, &s.wb));
         if step.status != GuidedStatus::OutOfDate {
             body = body.children(guide_checks(&s.wb, step, false, false, &[]));
         }
@@ -2208,6 +2214,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         }
         GuidedStepId::Report => body
             .children(report_files(s, step))
+            .children(super::ai_work::figures(&s.wb))
             // RT-qPCR's raw curves as RDES tables (phase 5, Q1163).
             .children(super::qpcr::guide::raw_curves(s))
             .children(
@@ -2230,7 +2237,11 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             })
             .flatten()
             .or_else(|| look_at(step, single_cell));
-        body = if notes.is_some() || !step.checks.is_empty() || choices_help.is_some() {
+        body = if notes.is_some()
+            || !step.checks.is_empty()
+            || choices_help.is_some()
+            || !step.history.is_empty()
+        {
             let notes_col = view()
                 .min_w(px(0.0))
                 .gap(px(look::GAP_8))
@@ -2244,7 +2255,8 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                     ask_ai,
                     &repeated_checks(s, id),
                 ))
-                .children(notes.map(look_at_note));
+                .children(notes.map(look_at_note))
+                .children(super::ai_work::history(step, &s.wb));
             beside_notes(s.notes_beside(), header, body, notes_col)
         } else {
             header.child(body)

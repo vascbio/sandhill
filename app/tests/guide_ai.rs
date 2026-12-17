@@ -1,4 +1,4 @@
-//! The AI and the Guide, phase A (`docs/design/ai-guide-plan.md`, Juanjose,
+//! The AI and the Guide (`docs/design/ai-guide-plan.md`, Juanjose,
 //! 2026-12-13, Q1318–Q1330), on nsh's headless driver: a Bulk RNA-seq
 //! analysis whose Quality check and Find changed genes ran, with made-up
 //! human results, and a Codex stand-in that only uses the test daemon's
@@ -13,6 +13,8 @@
 //! - The agent's suggestion is a card on its step; nothing of the
 //!   analysis changes before Apply, Apply changes the choices and runs
 //!   nothing, and Dismiss only takes the card away (Q1322).
+//! - A run request waits in both places, and declining it leaves the
+//!   analysis alone. A notebook figure enters the report by the user's click.
 //!
 //! Against a test-owned sandhilld and a temporary home with IRkernel: the
 //! Guide opens its steps once the count table is read into the project's
@@ -404,6 +406,99 @@ fn the_ai_sees_the_guide() {
         .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
     app.press("id:toggle-right").unwrap();
     wait_for(&mut app, "id:guide-ask-step");
+
+    drop(app);
+    let _ = w.serve.kill();
+    let _ = w.serve.wait();
+    run_card_and_notebook();
+}
+
+fn run_card_and_notebook() {
+    let Some(mut w) = world(true) else { return };
+    let mut app = recovery::open(
+        &w.dir.app_daemon(&w.exe).unwrap(),
+        &w.home,
+        &w.state,
+        &w.project,
+    );
+    wait_for(&mut app, "id:guide-header");
+    wait_for(&mut app, "id:agent-composer");
+    let before = record(&w.project);
+    open_step(
+        &mut app,
+        step_index(&before, GuidedStepId::Quality),
+        &format!("text:{WARNING}"),
+    );
+    app.wait_until(
+        "the Guide to finish loading its counts",
+        Duration::from_secs(90),
+        |screen| screen.enabled("id:guided-run").unwrap_or(false),
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    let session_runs = runs(&w.socket, &w.project);
+    app.type_text("id:agent-composer", "Ask to run Quality check")
+        .unwrap();
+    send(&mut app);
+    wait_for(&mut app, "id:agents-pane >> id:guide-run-card");
+    wait_for(&mut app, "id:guide-run-yes");
+    assert_eq!(record(&w.project), before);
+    assert_eq!(runs(&w.socket, &w.project), session_runs);
+    app.press("id:agents-pane >> id:guide-run-no").unwrap();
+    app.wait_for_gone("id:guide-run-card", Duration::from_secs(15))
+        .unwrap();
+    wait_for(&mut app, "text:/declined/");
+    assert_eq!(record(&w.project), before);
+    assert_eq!(runs(&w.socket, &w.project), session_runs);
+
+    app.type_text("id:agent-composer", "Make a Guide notebook")
+        .unwrap();
+    send(&mut app);
+    wait_for(&mut app, "id:quarto-page");
+    wait_for(&mut app, "id:guide-notebook-source");
+    let notebook =
+        std::fs::read_to_string(std::path::Path::new(&w.project).join("notebooks/comparison.qmd"))
+            .unwrap();
+    assert!(notebook.contains("SHA-256"));
+    assert!(notebook.contains("results/counts_deseq2_R1881_vs_Vehicle.csv"));
+    assert_eq!(record(&w.project), before);
+    wait_for(&mut app, "id:agent-code-target >> text:Code File");
+    app.press("id:run-line-from-the-guide >> id:chunk-run")
+        .unwrap();
+    wait_for(&mut app, "id:run-line-from-the-guide >> text:/Output/");
+    wait_for(&mut app, "id:run-line-from-the-guide >> id:chunk-run");
+    app.type_text("id:agent-composer", "Draw the notebook figure")
+        .unwrap();
+    send(&mut app);
+    wait_for(&mut app, "id:guide-report-add");
+    app.press("id:guide-report-add").unwrap();
+    app.type_text("id:guide-report-caption", "Mean counts and fold changes")
+        .unwrap();
+    assert!(app.screen().enabled("id:guide-report-add-confirm").unwrap());
+    app.press("id:guide-report-add-confirm").unwrap();
+    app.wait_until(
+        "the report figure result",
+        Duration::from_secs(12),
+        |screen| {
+            screen.texts().iter().any(|text| {
+                text.contains("Figure added to the report")
+                    || text.contains("Could not add the figure")
+            })
+        },
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    let figures = try_call(
+        &w.socket,
+        Call::GuideReportFigures {
+            project: w.project.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        figures[0]["caption"],
+        "Mean counts and fold changes",
+        "{}",
+        texts(&app)
+    );
 
     drop(app);
     let _ = w.serve.kill();

@@ -424,12 +424,30 @@ fn output(wb: &Workbench, page: &Page, key: u64, n: usize) -> AnyElement {
                 let file = wb
                     .notebook
                     .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
-                crate::cells::plot_with_tools(
+                let add = crate::quick::guided::ai_work::figure_action(&wb, &plot, || {
+                    run()
+                        .and_then(|run| run.code)
+                        .or_else(|| {
+                            chunks.with_untracked(|chunks| {
+                                chunks
+                                    .iter()
+                                    .find(|chunk| chunk.key == key)
+                                    .map(|chunk| chunk.code.clone())
+                            })
+                        })
+                        .unwrap_or_default()
+                });
+                let drawn = crate::cells::plot_with_tools(
                     &wb,
                     plot,
                     move || run().map(|r| r.session).unwrap_or_default(),
                     file,
-                )
+                );
+                view()
+                    .gap(px(look::GAP_4))
+                    .child(drawn)
+                    .children(add)
+                    .into_element()
             }
             other => capped(crate::cells::render_output(other, pictures, pages)),
         }

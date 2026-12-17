@@ -887,7 +887,7 @@ pub(crate) fn write_beside(
 ) -> anyhow::Result<Vec<String>> {
     use anyhow::Context;
     let exists = |file: &str| project.join(file).is_file();
-    let deck = deck(
+    let mut deck = deck(
         analysis,
         &Extras {
             compared,
@@ -895,6 +895,28 @@ pub(crate) fn write_beside(
             exists: &exists,
         },
     );
+    let further = super::guide_work::report_figures(project)?;
+    let first = deck.figures.last().map_or(2, |figure| figure.number + 1);
+    for (number, figure) in (first..).zip(&further) {
+        deck.figures.push(DeckFigure {
+            number,
+            step: GuidedStepId::Report,
+            file: figure.file.clone(),
+            label: figure.caption.clone(),
+            comparison: None,
+            title: "Further analysis".into(),
+            caption: super::guide_work::figure_caption(figure),
+            script: None,
+            notes: "Made in a notebook prepared with an AI assistant, outside the Guide’s tested steps.",
+            quality: false,
+        });
+    }
+    if !further.is_empty() {
+        deck.methods.push((
+            "Further analysis".into(),
+            super::guide_work::MORE_METHODS.into(),
+        ));
+    }
     let slides = slides_file(report);
     let mut written = Vec::new();
     let mut write = |file: &str, text: &str| -> anyhow::Result<()> {
@@ -910,12 +932,33 @@ pub(crate) fn write_beside(
     };
     write(&slides, &slides_text(&deck, date))?;
     write(METHODS, &methods_text(&deck))?;
-    for (file, text) in scripts(analysis, &deck) {
+    let notebooks = further
+        .iter()
+        .map(|figure| &figure.notebook.file)
+        .collect::<std::collections::BTreeSet<_>>();
+    for (file, mut text) in scripts(analysis, &deck) {
+        if file == format!("{SCRIPTS}/README.txt") {
+            for notebook in &notebooks {
+                text.push_str(&format!(
+                    "\n{}: notebook made with an AI assistant.\n",
+                    notebook.trim_start_matches("notebooks/")
+                ));
+            }
+        }
         write(&file, &text)?;
+    }
+    for notebook in notebooks {
+        let source = super::folder::inside(project, notebook)?.canonicalize()?;
+        anyhow::ensure!(
+            source.starts_with(project),
+            "Choose a notebook inside this analysis."
+        );
+        let file = format!("{SCRIPTS}/{}", notebook.trim_start_matches("notebooks/"));
+        write(&file, &std::fs::read_to_string(source)?)?;
     }
     for old in before {
         let ours = old.starts_with(&format!("{SCRIPTS}/"))
-            && (old.ends_with(".R") || old.ends_with(".txt"));
+            && (old.ends_with(".R") || old.ends_with(".txt") || old.ends_with(".qmd"));
         if ours && !written.contains(old) {
             let path = project.join(old);
             if path.is_file() {

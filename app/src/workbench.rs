@@ -789,6 +789,9 @@ impl Workbench {
                             && request_wb.project_path().as_deref() == Some(&request.project)
                         {
                             crate::panes::git::credential(&request_wb, request.id, &request.params);
+                        } else if matches!(request.method.as_str(), "guide_run" | "guide_notebook")
+                        {
+                            crate::quick::guided::ai_work::on_request(&request_wb, request);
                         } else {
                             crate::agents::on_request(&request_wb, request);
                         }
@@ -897,6 +900,9 @@ impl Workbench {
             wb.inner.tabs_restored.set(false);
             *wb.inner.editor.borrow_mut() = kept_tabs.clone();
             batch(|| {
+                if wb.project_path().as_deref() != Some(&info.path) {
+                    wb.guide.ai_work.set(Default::default());
+                }
                 wb.asking_trust.set(!info.trusted);
                 wb.trust_error.set(None);
                 wb.bottom.reset(&wb);
@@ -1191,6 +1197,9 @@ impl Workbench {
         if let Session::Ready(id) = session {
             self.bottom.console.follow_document(self, id);
         }
+        if let Some(file) = self.open_file.get_untracked() {
+            crate::quick::guided::ai_work::notebook_opened(self, &file);
+        }
         self.fetch_pictures_for_notebook();
     }
 
@@ -1209,6 +1218,7 @@ impl Workbench {
             }
         });
         self.open_file.set(Some(rel.to_string()));
+        crate::quick::guided::ai_work::notebook_opened(self, rel);
     }
 
     /// File → Close Tab (⌘W), or a title bar tab's close button: closes the
@@ -2582,6 +2592,7 @@ impl Workbench {
                 .notice("Wait for the notebook to open before running its cells.");
             return;
         };
+        crate::quick::guided::ai_work::notebook_run_all(self);
         for cell in notebook
             .cells
             .iter()
@@ -2958,6 +2969,7 @@ impl Workbench {
                         .cell_runs
                         .with_untracked(|r| r.iter().any(|(id, run)| *id != cell && !run.finished));
                 crate::agents::cell_ai::run_finished(self, &cell, &view, more);
+                crate::quick::guided::ai_work::notebook_finished(self, more);
             }
             if images {
                 self.fetch_pictures(&view.outputs);

@@ -110,6 +110,13 @@ pub fn editor_pane(wb: &Workbench) -> View {
                     move || crate::missing_packages::bar(&bar_wb, pane_height),
                 )),
         )
+        .child(dynamic({
+            let wb = wb.clone();
+            move || {
+                let file = wb.open_file.get()?;
+                crate::quick::guided::ai_work::notebook_note(&wb, &file)
+            }
+        }))
         .child(
             view()
                 .flex_1()
@@ -785,7 +792,24 @@ fn outputs(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
                                     )
                                     .into_element();
                             }
-                            plot_with_tools(&wb, output, ran_in.clone(), file.clone())
+                            let add =
+                                crate::quick::guided::ai_work::figure_action(&wb, &output, || {
+                                    runs.with_untracked(|r| {
+                                        r.get(&cell).and_then(|run| run.code.clone())
+                                    })
+                                    .or_else(|| wb.cell_source(&cell))
+                                    .unwrap_or_default()
+                                });
+                            let drawn = plot_with_tools(&wb, output, ran_in.clone(), file.clone());
+                            if let Some(add) = add {
+                                view()
+                                    .gap(px(look::GAP_4))
+                                    .child(drawn)
+                                    .child(add)
+                                    .into_element()
+                            } else {
+                                drawn
+                            }
                         })
                     },
                 )),

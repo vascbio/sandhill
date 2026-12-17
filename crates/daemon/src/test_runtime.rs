@@ -178,7 +178,7 @@ pub fn daemon_env(
     root: &Path,
     default_kernel: bool,
 ) -> impl IntoIterator<Item = (&'static str, OsString)> {
-    [
+    let base = [
         (TEST_ROOT, root.as_os_str().to_owned()),
         (TEST_DEFAULT, if default_kernel { "1" } else { "0" }.into()),
         (
@@ -189,7 +189,18 @@ pub fn daemon_env(
         ),
         ("PYTHONDONTWRITEBYTECODE", "1".into()),
         ("PYTHONNOUSERSITE", "1".into()),
-    ]
+    ];
+    let isolated_r = std::env::var_os("SANDHILL_TEST_R_LIBS");
+    base.into_iter()
+        .chain(isolated_r.into_iter().flat_map(|dir| {
+            [
+                ("R_LIBS", dir.clone()),
+                ("R_LIBS_SITE", dir.clone()),
+                ("R_LIBS_USER", dir),
+                ("R_PROFILE_USER", "/dev/null".into()),
+                ("R_ENVIRON_USER", "/dev/null".into()),
+            ]
+        }))
 }
 
 pub fn pin_env(python: &Path) -> (&'static str, &OsStr) {

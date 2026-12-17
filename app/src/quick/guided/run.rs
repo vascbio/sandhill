@@ -230,6 +230,13 @@ impl Workbench {
             q.guide_choices = None;
             q.error = None;
         });
+        if id == GuidedStepId::Report
+            && self
+                .guided_analysis()
+                .is_some_and(|analysis| analysis.kind == sandhill_proto::GuidedKind::BulkRnaseq)
+        {
+            super::ai_work::load_figures(self);
+        }
         if self.is_peaks() {
             match id {
                 GuidedStepId::FindPeaks
@@ -450,6 +457,15 @@ impl Workbench {
         };
         let busy = busy.to_string();
         let now = crate::workbench::now_ms();
+        let first_batch = self
+            .with_quick_untracked(|q| !q.work.as_ref().is_some_and(|w| w.step == step_id))
+            == Some(true);
+        let author = step_id
+            .filter(|_| first_batch)
+            .and_then(|id| super::ai_work::attribution(self, id).0);
+        if first_batch {
+            super::ai_work::before_run(self, step_id);
+        }
         self.update_quick(|q| {
             // A step's next run (its figures after its tables) keeps the
             // step's start and words; anything else starts anew.
@@ -527,12 +543,22 @@ impl Workbench {
                         wb.update_quick(|q| q.phase = Some(phase));
                     }
                     let figure = step_id.is_some() && matches!(request, QuickRequest::Plot { .. });
-                    let run = daemon.call::<QuickResult>(Call::QuickRun {
-                        session: session.clone(),
-                        project: project.clone(),
-                        request: request.clone(),
-                        guided_step: step_id,
-                    });
+                    let call = match (at, step_id, &author) {
+                        (0, Some(step), Some(author)) => Call::GuideRunTemplate {
+                            session: session.clone(),
+                            project: project.clone(),
+                            step,
+                            request: request.clone(),
+                            author: author.clone(),
+                        },
+                        _ => Call::QuickRun {
+                            session: session.clone(),
+                            project: project.clone(),
+                            request: request.clone(),
+                            guided_step: step_id,
+                        },
+                    };
+                    let run = daemon.call::<QuickResult>(call);
                     match run.await {
                         Ok(result) => {
                             if let Some(problem) = result.problem {
@@ -607,6 +633,13 @@ impl Workbench {
                 wb.guide.links.update(|l| l.update(inputs));
             }
             if blocked {
+                if let Some(id) = step_id {
+                    super::ai_work::failed(
+                        &wb,
+                        id,
+                        "The Guide needs its input files before it can run.",
+                    );
+                }
                 return;
             }
             wb.update_quick(|q| q.made = true);
@@ -617,11 +650,16 @@ impl Workbench {
                 }
             }
             match failed {
-                Some(err) => wb.update_quick(|q| {
-                    q.error = Some(err);
-                    q.missing_packages = missing;
-                    q.problem = stopped;
-                }),
+                Some(err) => {
+                    if let Some(id) = step_id {
+                        super::ai_work::failed(&wb, id, &err);
+                    }
+                    wb.update_quick(|q| {
+                        q.error = Some(err);
+                        q.missing_packages = missing;
+                        q.problem = stopped;
+                    });
+                }
                 None => {
                     done(&wb, requests, results).await;
                     if wb.project_path().as_deref() != Some(&project) {
@@ -658,12 +696,32 @@ impl Workbench {
                         // kept for the next run's "last time".
                         wb.notice.notice(finished_notice(id.label(), took));
                         if own_run {
+                            let (author, changes) = super::ai_work::attribution(&wb, id);
+                            let changes = super::ai_work::history_changes(&wb, id, changes);
                             wb.guided_update(|analysis| {
+                                let bulk = analysis.kind == sandhill_proto::GuidedKind::BulkRnaseq;
                                 if let Some(step) = step_mut(analysis, id) {
                                     step.last_run_ms = Some(took.max(0) as u64);
+                                    if bulk {
+                                        step.history.push(sandhill_proto::GuideHistory {
+                                            at_ms: crate::workbench::now_ms(),
+                                            elapsed_ms: step.last_run_ms,
+                                            author: author.clone(),
+                                            changes: changes.clone(),
+                                        });
+                                    }
                                 }
                             });
+                            super::ai_work::finished(&wb, id);
                         }
+                    } else if let Some(id) = step_id
+                        && wb.with_quick_untracked(|q| q.work.is_none()) == Some(true)
+                    {
+                        let error = wb
+                            .with_quick_untracked(|q| q.error.clone())
+                            .flatten()
+                            .unwrap_or_else(|| "The step did not finish.".into());
+                        super::ai_work::failed(&wb, id, &error);
                     }
                 }
             }

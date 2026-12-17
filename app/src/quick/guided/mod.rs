@@ -7,6 +7,7 @@
 //! Guide draws it (`view`). Ported from `app/src/quick/guided.rs`.
 
 pub mod ai;
+pub(crate) mod ai_work;
 pub mod atac_steps;
 pub mod blots;
 pub(crate) mod copying;

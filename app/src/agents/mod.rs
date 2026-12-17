@@ -1155,6 +1155,16 @@ impl Agents {
         self.recall.set(None);
         let generation = self.generation.get_untracked();
         let key = self.selected.get_untracked();
+        let late_guide_results = wb.guide.ai_work.with_untracked(|work| {
+            work.next_message
+                .iter()
+                .filter(|(folder, id, _)| *folder == project && key.as_ref() == Some(id))
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+        refs.extend(late_guide_results.iter().map(|(_, _, result)| {
+            json!({"kind": "guide_run_result", "name": "Guide run result", "text": result.to_string()})
+        }));
         let this = self.clone();
         let workbench = wb.clone();
         wb.task(async move {
@@ -1205,6 +1215,12 @@ impl Agents {
             this.pending.set(false);
             match result {
                 Ok(info) => {
+                    if !late_guide_results.is_empty() {
+                        workbench.guide.ai_work.update(|work| {
+                            work.next_message
+                                .retain(|entry| !late_guide_results.contains(entry));
+                        });
+                    }
                     if from_box {
                         this.drafts.update(|all| {
                             if all.get(&key) == Some(&draft) {

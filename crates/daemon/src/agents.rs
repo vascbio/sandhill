@@ -465,7 +465,9 @@ fn codex_args(options: &AgentOptions, context: &Context<'_>, codex: &Path) -> Ve
         "-c".into(),
         format!("mcp_servers.sandhill.args={}", toml_array(&mcp_args)),
     ]);
-    if crate::mcp::quick::is_explore(context.project) {
+    if crate::mcp::quick::is_explore(context.project)
+        || crate::mcp::guide::is_guided(context.project)
+    {
         args.extend([
             "-c".into(),
             format!(

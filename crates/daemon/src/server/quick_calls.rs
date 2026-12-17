@@ -789,12 +789,22 @@ impl Daemon {
                         "No step has that id. Use a step's id from guide_state's `steps`.",
                     )?),
                 };
-                blocking(move || guide_ai::state(&root, open, asked)).await
+                let mut state = blocking(move || guide_ai::state(&root, open, asked)).await?;
+                if agent.as_deref() != Some("Codex")
+                    && state["step"]["can_suggest"].get("cores").is_some()
+                {
+                    state["step"]["can_suggest"] = Value::Null;
+                }
+                Ok(state)
             }
             sandhill_proto::GuideAgentTool::Suggest => {
                 let input: guide_ai::Suggested = serde_json::from_value(params).context(
                     "A suggestion takes a step, a title, a reason, and changes holding only method or batch.",
                 )?;
+                ensure!(
+                    input.changes.cores.is_none() || agent.as_deref() == Some("Codex"),
+                    "Pipeline suggestions are available in a Bulk RNA-seq Codex conversation."
+                );
                 let now = crate::journal::now_ms();
                 let (kind, suggestion) = blocking(move || {
                     let kept = guide_ai::suggest(&root, input, agent, conversation, now)?;
@@ -808,7 +818,87 @@ impl Daemon {
                 );
                 Ok(guide_ai::suggested_reply(kind, &suggestion))
             }
+            sandhill_proto::GuideAgentTool::Run | sandhill_proto::GuideAgentTool::Notebook => {
+                use crate::quick::guide_work;
+                let id = conversation.context("Open a Codex conversation in Sandhill first.")?;
+                let terminal = self.terminals.info(&id)?;
+                ensure!(
+                    terminal.running
+                        && terminal.kind == crate::agents::CODEX
+                        && terminal.project.as_deref() == Some(&project),
+                    "Open a Codex conversation in this analysis first."
+                );
+                let reported = terminal.agent.as_ref();
+                let mode = reported
+                    .and_then(|report| report["permission"].as_str())
+                    .or(terminal.options.permission.as_deref());
+                ensure!(
+                    !matches!(mode, Some("readonly" | "plan")),
+                    "This mode can read the Guide and suggest choices. Switch modes to ask to run a step or make a notebook."
+                );
+                let author = sandhill_proto::GuideAuthor {
+                    agent: "Codex".into(),
+                    conversation: terminal.id,
+                    model: reported
+                        .and_then(|report| report["model"].as_str())
+                        .map(str::to_owned)
+                        .or(terminal.options.model),
+                };
+                let analysis = blocking({
+                    let root = root.clone();
+                    move || guided::read(&root)
+                })
+                .await?;
+                ensure!(
+                    analysis.kind == GuidedKind::BulkRnaseq,
+                    "Guide work starts with Bulk RNA-seq."
+                );
+                if tool == sandhill_proto::GuideAgentTool::Run {
+                    let request: sandhill_proto::GuideRunRequest = serde_json::from_value(params)?;
+                    guide_work::validate_run(&root, &analysis, &request)?;
+                    self.windows
+                        .ask_guide(
+                            project,
+                            tool.method(),
+                            serde_json::to_value(sandhill_proto::GuideRunCard { request, author })?,
+                            crate::mcp::quick::RUN_WAIT,
+                        )
+                        .await
+                } else {
+                    let request = serde_json::from_value(params)?;
+                    let notebook =
+                        blocking(move || guide_work::create_notebook(&root, request, author))
+                            .await?;
+                    if let Err(error) = self
+                        .terminals
+                        .send(
+                            &id,
+                            ToHost::Agent {
+                                value: serde_json::json!({"code": "file"}),
+                            },
+                        )
+                        .await
+                    {
+                        tracing::warn!(%error, "could not switch the Guide conversation to Code File");
+                    }
+                    self.windows
+                        .tell(&project, tool.method(), serde_json::to_value(&notebook)?);
+                    Ok(serde_json::to_value(notebook)?)
+                }
+            }
         }
+    }
+
+    pub(super) async fn guide_notebook_read(&self, project: String, file: String) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        blocking(move || {
+            let Some(notebook) = crate::quick::guide_work::notebook(&root, &file)? else {
+                return Ok(Value::Null);
+            };
+            let stale = crate::quick::guide_work::stale_inputs(&root, &notebook)?;
+            Ok(serde_json::json!({"notebook": notebook, "stale": stale}))
+        })
+        .await
     }
 
     pub(super) async fn guide_suggestions(&self, project: String) -> Result<Value> {
@@ -970,6 +1060,7 @@ impl Daemon {
         project: String,
         request: QuickRequest,
         guided_step: Option<GuidedStepId>,
+        author: Option<sandhill_proto::GuideAuthor>,
     ) -> Result<Value> {
         // Where this request's time goes, kept however it ends
         // (`crate::timings`; docs/design/performance-plan.md, phase 0).
@@ -1364,7 +1455,26 @@ impl Daemon {
         );
         blocking(move || {
             if !live {
-                run::record_step(&root, &step)?;
+                if let Some(author) = author {
+                    let model = author.model.map_or_else(String::new, |model| {
+                        format!(
+                            " ({})",
+                            model.split_whitespace().collect::<Vec<_>>().join(" ")
+                        )
+                    });
+                    run::record_step_with_note(
+                        &root,
+                        &step,
+                        Some(&format!(
+                            "{} · choices proposed by Codex{model}, approved in Sandhill",
+                            chrono::DateTime::from_timestamp_millis(crate::journal::now_ms())
+                                .context("The system clock could not be read.")?
+                                .format("%Y-%m-%d %H:%M UTC")
+                        )),
+                    )?;
+                } else {
+                    run::record_step(&root, &step)?;
+                }
             }
             if let Some(package) = symbol_package {
                 guided::record_geo_symbol_package(&root, &step, &package)?;

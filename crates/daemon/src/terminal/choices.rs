@@ -135,7 +135,26 @@ pub fn refs_text(refs: &[Ref]) -> Option<String> {
             guide.join("; ")
         )
     });
-    let added = |r: &&Ref| r.kind != "skill" && r.kind != sandhill_proto::GUIDE_REF;
+    let late = refs
+        .iter()
+        .filter(|r| r.kind == "guide_run_result")
+        .filter_map(|r| r.text.as_deref())
+        .collect::<Vec<_>>();
+    let about = if late.is_empty() {
+        about
+    } else {
+        Some(format!(
+            "{}Sandhill: result of an approved Guide run that finished after the tool stopped waiting: {}",
+            about.map(|text| format!("{text}\n")).unwrap_or_default(),
+            late.join("\n")
+        ))
+    };
+    let added = |r: &&Ref| {
+        !matches!(
+            r.kind.as_str(),
+            "skill" | sandhill_proto::GUIDE_REF | "guide_run_result"
+        )
+    };
     if !refs.iter().any(|r| added(&r)) {
         return about;
     }

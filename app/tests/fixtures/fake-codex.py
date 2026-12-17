@@ -318,6 +318,22 @@ elif "app-server" in sys.argv:
                 item["result"] = reply
                 send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
                 answer = "Tidied the first cell." if item["status"] == "completed" else f"Notebook problem: {reply}"
+            elif text == "Ask to run Quality check":
+                reply = tool("guide_run", {"step": "quality"})
+                answer = reply["content"][0]["text"]
+            elif text == "Make a Guide notebook":
+                reply = tool("guide_notebook", {
+                    "name": "comparison",
+                    "files": ["results/counts_deseq2_R1881_vs_Vehicle.csv"],
+                })
+                answer = reply["content"][0]["text"]
+            elif text == "Draw the notebook figure":
+                reply = tool("add_cell", {
+                    "file": "notebooks/comparison.qmd",
+                    "code": 'table <- guide_results[[1]]\nplot(table$baseMean, table$log2FoldChange, xlab="Mean count", ylab="Log2 fold change", col="#3778A7", pch=19)',
+                    "run": True,
+                })
+                answer = "I added the comparison figure." if reply and not reply["isError"] else f"Notebook problem: {reply}"
             elif text in GUIDE_QUESTIONS or text.startswith("Guide:") or "account for" in text:
                 # The Guide's tools (docs/design/ai-guide-plan.md): the
                 # step the message's chip names is read with guide_state,

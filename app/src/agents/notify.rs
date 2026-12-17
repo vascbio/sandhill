@@ -280,7 +280,12 @@ impl Follow {
         if ids.is_empty() {
             return;
         }
-        let glances = wb.agents.glances(&ids);
+        let mut glances = wb.agents.glances(&ids);
+        if let Some((conversation, ask)) = crate::quick::guided::ai_work::notification(wb)
+            && let Some(glance) = glances.iter_mut().find(|glance| glance.id == conversation)
+        {
+            glance.asks.push(ask);
+        }
         let now = crate::workbench::now_ms();
         let prefix = prefix(&wb.host);
         let project = wb
@@ -328,6 +333,16 @@ pub fn changed(wb: &Workbench, event: &sandhill_proto::TerminalEvent) {
     }
     let follow = &wb.agents.notify;
     follow.0.changed.borrow_mut().insert(event.terminal.clone());
+    follow.look_after(wb, GATHER);
+}
+
+pub(crate) fn guide_changed(wb: &Workbench, conversation: &str) {
+    let follow = &wb.agents.notify;
+    follow
+        .0
+        .changed
+        .borrow_mut()
+        .insert(conversation.to_owned());
     follow.look_after(wb, GATHER);
 }
 

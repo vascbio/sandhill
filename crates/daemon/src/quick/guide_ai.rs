@@ -294,6 +294,11 @@ fn step_json(
             "batch": ["none", "model", "pairs", "sva", "ruv", "combat_seq", "combat_ref"],
             "batch_factors": batch_factors(card, before),
         })
+    } else if step.id == GuidedStepId::CountReads
+        && analysis.kind == GuidedKind::BulkRnaseq
+        && analysis.reads.is_some()
+    {
+        json!({"cores": "A positive whole number. The analyst reviews this choice and starts the count."})
     } else {
         Value::Null
     };
@@ -346,6 +351,18 @@ pub fn checked(
         .iter()
         .find(|step| step.id == input.step)
         .with_context(|| format!("This analysis has no step {:?}.", input.step))?;
+    if let Some(cores) = input.changes.cores {
+        ensure!(
+            input.step == GuidedStepId::CountReads
+                && analysis.kind == GuidedKind::BulkRnaseq
+                && analysis.reads.is_some()
+                && input.changes.method.is_none()
+                && input.changes.batch.is_none()
+                && (1..=1024).contains(&cores),
+            "Count the reads takes a whole core count from 1 to 1024, with no other changes."
+        );
+        return Ok(input.changes.rows(None));
+    }
     ensure!(
         takes_suggestions(analysis, input.step),
         "{} can't take a suggestion yet: say the change in words, and the user makes it in the Guide.",
@@ -402,7 +419,8 @@ pub fn suggest(
     let mut kept = read_suggestions(project)?;
     for earlier in &mut kept.list {
         let same_choices = (earlier.changes.method.is_some() && input.changes.method.is_some())
-            || (earlier.changes.batch.is_some() && input.changes.batch.is_some());
+            || (earlier.changes.batch.is_some() && input.changes.batch.is_some())
+            || (earlier.changes.cores.is_some() && input.changes.cores.is_some());
         if earlier.state == GuideSuggestionState::Waiting
             && earlier.step == input.step
             && earlier.conversation == conversation
@@ -834,7 +852,7 @@ mod tests {
                 step: GuidedStepId::Changed,
                 title: "t".into(),
                 reason: "r".into(),
-                changes: GuideChanges { method, batch: batch.clone() },
+                changes: GuideChanges { method, batch: batch.clone(), cores: None },
             };
             if let Ok(rows) = checked(&analysis, &card(), &input) {
                 prop_assert!(!rows.is_empty());

@@ -1511,6 +1511,14 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         guided_step: Option<GuidedStepId>,
     },
+    /// The first template of a Guide run approved by the analyst.
+    GuideRunTemplate {
+        session: String,
+        project: String,
+        step: GuidedStepId,
+        request: QuickRequest,
+        author: GuideAuthor,
+    },
     /// Draws a Guide figure again with `request`'s options in `session`,
     /// quietly, drawn only into its file and never recorded
     /// (`docs/design/figure-options-plan.md`): a preview into
@@ -2809,6 +2817,35 @@ pub enum Call {
     /// The suggestions an analysis keeps. Returns `Vec<GuideSuggestion>`.
     GuideSuggestions {
         project: String,
+    },
+    /// Provenance of a notebook made from the Guide and the inputs that changed.
+    GuideNotebookRead {
+        project: String,
+        file: String,
+    },
+    /// The analyst ran all of a Guide notebook's chunks successfully.
+    GuideNotebookRefresh {
+        project: String,
+        file: String,
+    },
+    GuideReportFigures {
+        project: String,
+    },
+    GuideReportAdd {
+        project: String,
+        notebook: String,
+        caption: String,
+        code: String,
+        png: String,
+    },
+    GuideReportRemove {
+        project: String,
+        file: String,
+    },
+    /// Send the completed Guide work to the caller. False if the caller's wait ended.
+    GuideRunAnswer {
+        id: u64,
+        result: serde_json::Value,
     },
     /// Apply or Dismiss on a suggestion's card: records what the user
     /// chose. It changes nothing in the analysis.

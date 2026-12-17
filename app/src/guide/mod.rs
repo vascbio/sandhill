@@ -95,6 +95,7 @@ pub struct Guide {
     /// The changes agents suggested to the analysis's steps, as the daemon
     /// keeps them, newest first (`crate::quick::guided::ai`).
     pub suggestions: Signal<Vec<sandhill_proto::GuideSuggestion>>,
+    pub(crate) ai_work: Signal<crate::quick::guided::ai_work::Work>,
     /// The folds opened on the steps' pages while the window is open:
     /// "About this step" (`about:<step>`) and the passed checks
     /// (`passes:<step>`), closed until pressed (Juanjose, 2026-12-14,
@@ -155,6 +156,7 @@ impl Guide {
             design_antibody: signal(String::new()),
             page: element_ref(),
             suggestions: signal(Vec::new()),
+            ai_work: signal(Default::default()),
             opened: signal(Default::default()),
             samples_x: signal(0.0),
             sample_selection: signal(Default::default()),

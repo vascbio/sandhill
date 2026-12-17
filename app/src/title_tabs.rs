@@ -168,8 +168,12 @@ pub(crate) fn entries(wb: &Workbench) -> Vec<Entry> {
             wb.parked_dirty.with(|d| d.contains(&rel))
         };
         let front = is_shown && !others;
+        let mut label = crate::window::file_tab_label(wb, &rel);
+        if crate::quick::guided::ai_work::notebook_stale(wb, &rel) {
+            label.push_str(" · Out of date");
+        }
         out.push(Entry {
-            label: crate::window::file_tab_label(wb, &rel),
+            label,
             picture: Some(crate::icons::file_icon(&rel)),
             icon: "",
             front,

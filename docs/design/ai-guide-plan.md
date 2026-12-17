@@ -2,7 +2,8 @@
 
 Status: **phase A built for the Bulk Guides on 2026-12-13. Juanjose
 started phase B on 2026-12-16 and chose a Codex-only trial first.** The
-trial is complete and the results below fit Q1323–Q1328. Written on
+trial is complete and the results below fit Q1323–Q1328. Phase B is built
+for the Bulk RNA-seq Guide with Codex. Written on
 2026-12-13 after
 Juanjose's question "怎么将AI和guided analysis合体" and his choice of
 direction A+B (Q1313), built in two phases, A first. He answered all
@@ -426,15 +427,16 @@ the settled sign-in line. After Continue Without AI the entries stay
 hidden until he shows the right column again. An agent turned off on
 Settings → Agents counts as not there.
 
-**The two agents get the same tools and the same cards.** What differs:
+Phase A stays available to both agents. Phase B starts in Bulk RNA-seq
+with Codex, following the measured trial:
 
 | | Claude Code | Codex |
 |---|---|---|
 | `guide_state`, `guide_suggest` | Allowed by Sandhill's list when it starts | No native approval on the calls made in the trial |
 | Agent approval for a writable Guide tool | To be checked later | The trial write went straight to Sandhill's hold in four modes. Plan mode declined to invoke it. |
-| A mode that asks nothing (Bypass permissions, Full Access) | Sandhill's card still shows | Sandhill's card still shows |
-| Read-only and plan modes | `guide_run` refused; suggestions allowed | The same |
-| New tools | Seen by conversations started after the update | The same |
+| A mode that asks nothing (Bypass permissions, Full Access) | Bypass remains to be checked | Sandhill still holds the tool for its Run card |
+| Read-only and plan modes | Phase A | `guide_run` refused; suggestions allowed |
+| New tools | Phase A | Seen by conversations started after the update |
 
 A conversation started before the update keeps its old tools; the Guide
 chip's line tells such an agent nothing it can use, so Ask AI in an old
@@ -686,6 +688,42 @@ folder and a copy of the system's public certificates.
 
 The results fit the approved card, including keeping it open after a tool
 timeout and leaving the server pipeline's Start with Juanjose.
+
+## Phase B as built
+
+- In Bulk RNA-seq, Codex can ask to run Quality check, Find changed
+  genes or Pathways. One Run card appears in the Guide and the
+  conversation. Either copy answers the same request. The daemon refuses
+  runs in Read Only and Plan mode. A late run's result goes with the
+  next message in that conversation. For Count the reads, Codex can
+  suggest the number of cores and the analyst still presses Start in
+  the server review.
+- A completed step records its run in History. The report's Methods and
+  `steps.R` disclose approved assistance when it contributed to the
+  recorded run.
+- Guide notebooks open beside the Guide, load the selected saved CSV or
+  TSV tables in their own R session, and track when the inputs change.
+  The conversation switches to Code File when it creates a Guide
+  notebook. Run All refreshes the notebook after a successful run.
+- Add to Report saves the chosen PNG with its caption. The Report step
+  lists the selected figures with Remove, and the report and slides
+  place the saved pictures. The scripts folder carries a copy of the
+  notebook. An already edited report still stays as it was.
+- Claude Code keeps phase A. Its own approvals for a writable Guide
+  tool, wait limits, late replies, and Bypass permissions still need a
+  measured trial before it gets phase B.
+
+The app proof used the eight human airway samples from GEO GSE52778 and
+a Codex stand-in. Approving Quality check wrote its duration and
+approval to History. The report named that approval in Methods and
+included the chosen notebook figure. The rendered slides used the same
+saved picture, and `scripts/` carried the notebook.
+
+The workspace and the app passed formatting and Clippy with warnings
+denied. The workspace had 1,576 passing tests and the app had 1,441,
+with no failures. Mouse-specific tests were excluded and the usual
+opt-in tests stayed ignored. The proof page passed the light and dark
+Ghostex layout checks.
 
 ## Answers (Juanjose, 2026-12-13)
 

@@ -148,15 +148,16 @@ differs, this wins.
     reads "Suggested a change to Find changed genes" with Show in Guide.
     The cutoffs are not suggested: changing them draws the figures
     again at once, and Apply runs nothing.
-  - *Phase B, the AI works the Guide, decided and not built.* It needs a
-    measured trial first, with an agent Juanjose signs in for it, and he
-    answered "not now" (2026-12-14, Q1333): the trial and phase B wait
-    for his word, and no agent is signed in for them. As decided: a step
+  - *Phase B, the AI works the Guide, starting with Bulk RNA-seq and
+    Codex* (Juanjose, 2026-12-16). The measured trial is in
+    `docs/design/ai-guide-plan.md`. Claude Code continues with phase A
+    until its own trial. A step
     the agent asks to run runs only after the user's Run on Sandhill's
     own card, the same card in the Guide and in the conversation, either
     answering it (Q1323; "the AI never runs a step on its own",
     2026-11-21, reads "never without the user's click on Sandhill's
-    card"); every run asks, in every mode of either agent (Q1324); a
+    card"); every agent run asks, including Full Access (Q1324).
+    Read Only and Plan mode can read or propose choices. A
     pipeline run on a server stays the user's Start, the agent only
     suggests its choices (Q1325); each step keeps a history of who asked,
     and the report's Methods say in one sentence when choices were
@@ -164,7 +165,9 @@ differs, this wins.
     notebook in `notebooks/`, in a tab beside the Guide, starting from
     the Guide's saved results (Q1327); a figure from it reaches the
     report one at a time by the user's Add to Report…, marked as made
-    outside the Guide's steps (Q1328).
+    outside the Guide's steps (Q1328). If Codex's wait ends before the
+    analyst answers or the step finishes, Sandhill sends the result with
+    the next message to that conversation.
 - History (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`): a
   search field (names and messages), then Waiting for you, Today and
   Earlier; each row the name and when, then the agent's mark, the file

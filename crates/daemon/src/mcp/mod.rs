@@ -169,7 +169,7 @@ impl Tools {
                     .iter()
                     .find(|v| **v == asked)
                     .unwrap_or(&PROTOCOL_VERSIONS[0]);
-                let instructions = if self.explore || self.guided {
+                let mut instructions = if self.explore || self.guided {
                     format!(
                         "{} {} {}",
                         crate::agents::explore_instructions(
@@ -189,6 +189,16 @@ impl Tools {
                     crate::agents::append_plot_guidance(&mut text, self.use_pubomixr_for_ai_plots);
                     text
                 };
+                if self.guide_work_available() {
+                    instructions.push_str(
+                        concat!(
+                            " For a Bulk RNA-seq Guide step, use guide_run to ask for the analyst’s Run.",
+                            " Every request waits for their own click on the Sandhill card, even in Full Access.",
+                            " For server counting use guide_suggest for the cores; the analyst reviews and starts it.",
+                            " For additional analysis use guide_notebook with saved tables and add_cell or edit_cell in the notebook it opens.",
+                        ),
+                    );
+                }
                 json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}},
@@ -197,7 +207,21 @@ impl Tools {
                 })
             }
             "ping" => json!({}),
-            "tools/list" => json!({"tools": tool_list(self.explore, self.guided)}),
+            "tools/list" => {
+                let mut tools = tool_list(self.explore, self.guided);
+                if self.guide_work_available() {
+                    let tools = tools.as_array_mut().unwrap();
+                    if let Some(suggest) = tools
+                        .iter_mut()
+                        .find(|tool| tool["name"] == "guide_suggest")
+                    {
+                        suggest["inputSchema"]["properties"]["changes"]["properties"]["cores"] = json!({"type": "integer", "minimum": 1, "maximum": 1024,
+                                   "description": "Cores to use in Count the reads. The analyst reviews the request and starts it."});
+                    }
+                    tools.extend(guide::work_tools());
+                }
+                json!({"tools": tools})
+            }
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or("");
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));

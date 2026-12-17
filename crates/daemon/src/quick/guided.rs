@@ -1064,6 +1064,8 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
         compared_figure.as_ref(),
         &exists,
     );
+    let further = super::guide_work::report_figures(project)?;
+    let text = super::guide_work::further_analysis(text, &further);
     let file = report_target(project, &analysis)?;
     write_atomic(&project.join(&file), text.as_bytes())
         .with_context(|| format!("cannot write {file}"))?;
@@ -1989,6 +1991,29 @@ fn methods_with(
     compared: Option<&str>,
 ) -> Vec<String> {
     let mut methods = report_methods(analysis, done);
+    let assisted = done
+        .iter()
+        .filter_map(|step| {
+            let author = step
+                .history
+                .iter()
+                .rev()
+                .find_map(|entry| entry.author.as_ref())?;
+            let agent = match author.model.as_deref() {
+                Some(model) if !model.is_empty() => {
+                    format!("{} ({})", author.agent, heading(model))
+                }
+                _ => author.agent.clone(),
+            };
+            Some(format!("{} by {agent}", step.id.label_in(analysis.kind)))
+        })
+        .collect::<Vec<_>>();
+    if !assisted.is_empty() {
+        methods.push(format!(
+            "AI assistance contributed to the choices or run requests for {}, with the analyst’s approval and Sandhill’s Guide templates.",
+            run::listed(&assisted)
+        ));
+    }
     if let Some(paragraph) = compared {
         // After the counting's own paragraph, before the later steps'.
         let at = methods

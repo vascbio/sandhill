@@ -57,11 +57,26 @@ Say the shares were tested only when `facts.shares_tested` is true. Use scCODA's
 credible changes from `facts.sccoda`, and explain skipped comparisons from the reported checks.";
 
 impl Tools {
+    pub(super) fn guide_work_available(&self) -> bool {
+        self.agent_name() == Some("Codex")
+            && self.project.as_ref().is_some_and(|project| {
+                crate::quick::guided::read(std::path::Path::new(project))
+                    .is_ok_and(|analysis| analysis.kind == sandhill_proto::GuidedKind::BulkRnaseq)
+            })
+    }
+
     pub(super) async fn guide_tool(
         &self,
         tool: GuideAgentTool,
         args: &Value,
     ) -> Result<Vec<Value>> {
+        if matches!(tool, GuideAgentTool::Run | GuideAgentTool::Notebook)
+            && !self.guide_work_available()
+        {
+            anyhow::bail!(
+                "Guide runs and notebooks are available in a Bulk RNA-seq Codex conversation."
+            );
+        }
         let project = self
             .project
             .as_ref()
@@ -80,6 +95,35 @@ impl Tools {
             .await?;
         Ok(vec![text_item(&reply.to_string())])
     }
+}
+
+pub(super) fn work_tools() -> [Value; 2] {
+    let mut changes = tool_list()[1]["inputSchema"]["properties"]["changes"].clone();
+    changes["description"] =
+        json!("Optional choices from guide_state. Only Find changed genes takes changes.");
+    [
+        json!({
+            "name": "guide_run",
+            "description": "Ask the analyst to run one local Bulk RNA-seq Guide step. Sandhill shows the same Run and Don’t Run card in the conversation and Guide. The analyst must press Run every time. Available steps: quality, changed, pathways. Server pipeline Start stays with the analyst. Never substitute shell or notebook code for this tool.",
+            "inputSchema": {"type": "object", "required": ["step"], "additionalProperties": false, "properties": {
+                "step": {"enum": ["quality", "changed", "pathways"]},
+                "changes": changes,
+                "then": {"type": "array", "items": {"enum": ["changed", "pathways"]}, "uniqueItems": true,
+                    "description": "Optional following steps, in Guide order, to list on the same approval card."}
+            }},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+        }),
+        json!({
+            "name": "guide_notebook",
+            "description": "Make and open a notebook beside the Bulk RNA-seq Guide. Its first chunk loads saved Guide result tables. Use add_cell or edit_cell for the notebook’s own analysis.",
+            "inputSchema": {"type": "object", "required": ["name", "files"], "additionalProperties": false, "properties": {
+                "name": {"type": "string", "description": "A short notebook name, without a path or extension."},
+                "files": {"type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": true,
+                    "items": {"type": "string"}, "description": "Saved result tables listed by guide_state."}
+            }},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+        }),
+    ]
 }
 
 /// The tools that change nothing by themselves and so never ask first,

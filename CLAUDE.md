@@ -339,11 +339,13 @@ like PR and CI.
   and are fixed (the agent's Explore tools never reached the window, a
   guided analysis got Explore's instructions, a new conversation started
   with no chips). Checked on GEO's GSE52778 with a stand-in agent; no
-  real agent was started. Phase B (a step run for the agent after his
-  Run on Sandhill's card, the step's history, a notebook beside the
-  Guide, Add to Report…) is decided and not built: it needs a
-  measured trial with an agent he signs in for it, to which he answered
-  "not now" on 2026-12-14 (Q1333), so phase B waits for his word. After
+  real agent was started in phase A. Juanjose started phase B on
+  2026-12-16 and chose to measure Codex first. In Bulk RNA-seq, Codex
+  now asks to run on the same Sandhill card in the Guide and the
+  conversation. The Guide records the run in History and Methods.
+  A notebook opens beside the Guide, and Add to Report… brings over
+  one figure at a time. Claude Code keeps phase A while its own
+  approval and wait behaviour remain to be measured. After
   Apply and before Run Again a step shows its choices and hides its old
   figures, as built (Q1334, 2026-12-14). Drawings, proof pictures and
   pages in
