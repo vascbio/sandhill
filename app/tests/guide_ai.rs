@@ -482,6 +482,17 @@ fn run_card_and_notebook(mut w: World, agent: &str) {
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
     let session_runs = runs(&w.socket, &w.project);
     if agent == "Claude Code" {
+        app.press("id:agent-model").unwrap();
+        wait_for(&mut app, "id:model-picker-tab-claude");
+        app.press("id:model-picker-tab-claude").unwrap();
+        let model = "id:agent-model-option >> text:Sonnet 5.5";
+        wait_for(&mut app, model);
+        app.press(model).unwrap();
+        wait_for(&mut app, "id:agent-model >> text:Sonnet 5.5");
+        app.press_key("escape").unwrap();
+        app.wait_for_gone("id:model-picker", Duration::from_secs(15))
+            .unwrap();
+        wait_for(&mut app, "text:/are sent to Anthropic/");
         app.type_text("id:agent-composer", "Ask to run Quality check in Plan mode")
             .unwrap();
         send(&mut app);
@@ -576,6 +587,8 @@ fn run_card_and_notebook(mut w: World, agent: &str) {
     assert_eq!(figures.as_array().unwrap().len(), 1);
 
     if agent == "Claude Code" {
+        app.wait_for_gone("text:Figure added to the report", Duration::from_secs(15))
+            .unwrap();
         app.press("id:guide-tab").unwrap();
         open_step(
             &mut app,
