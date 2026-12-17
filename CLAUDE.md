@@ -436,8 +436,12 @@ like PR and CI.
   it), and three options drawn in a test app with stand-in agents (A:
   today's boxes put right; B: rows, Sandhill's own pages around Claude
   Code's screens and Codex's sign-in through app-server, recommended; C: one
-  list with the sign-in in the agent's row); written on 2026-12-16,
-  waiting for his answers (Q1420–Q1425). The page's first plan, of 2026-11-15, has
+  list with the sign-in in the agent's row); written on 2026-12-16 and
+  answered the same day (Q1420–Q1425, every recommendation: B, the sign-in
+  state read when the page opens, Codex's sign-in through app-server,
+  "Default" kept, the Light/Dark fault fixed first on its own); being built
+  in that order, the finish at the folder question (Q1423 A) only after one
+  real trial on his Mac. The page's first plan, of 2026-11-15, has
   the same name in `docs/design/done/`. Pictures and the questions page in
   `docs/design/ui/agents-page/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.

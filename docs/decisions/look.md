@@ -246,7 +246,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   option B).
 - Card widths (Juanjose, 2026-12-06): question cards are 380 wide
   (`look::CARD_WIDTH`), forms 520 to 560 (`look::CARD_FORM_WIDTH`), the
-  folder chooser 720; the daemon log card keeps its own style.
+  folder chooser 720, Claude Code's sign-in beside its steps 940 (its
+  first page and Codex's sign-in a form's, its finish a question card's;
+  Juanjose, 2026-12-16, Q1420 B; the sign-in card was 650); the daemon log
+  card keeps its own style.
 
 ## Icons, crane and fonts
 - Icons (Juanjose, 2026-11-06): use Gruvbox Material Icons for files/folders,

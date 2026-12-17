@@ -1,7 +1,11 @@
 # Settings → Agents and its sign-in, again
 
-Status: **written, waiting for Juanjose's answers** (2026-12-16). Nothing is
-built and no code has changed.
+Status: **answered by Juanjose on 2026-12-16, every recommendation**
+(Q1420 B, Q1421 A, Q1422 A, Q1423 A, Q1424 A, Q1425 A); **being built** in
+that order: the Light/Dark fault first, on its own; then option B with the
+sign-in state read when the page opens, Codex's sign-in through app-server
+and "Default" kept; then the finish at the folder question, which ships only
+after one real trial on his Mac (section 12).
 
 Written on 2026-12-16 after his "登录界面也要重新设计" (the sign-in screens
 need a redesign too) and "Claude登录为什么是terminal 窗口" (why is Claude's
@@ -329,6 +333,8 @@ Pictures `c-page`, `c-theme`, `c-codex`, `c-two`.
 ## 11. Questions for Juanjose
 
 Asked as Q1420–Q1425 on the page; first tagged L1–L6, in the same order.
+Answered by Juanjose on 2026-12-16 with every recommendation: Q1420 B,
+Q1421 A, Q1422 A, Q1423 A, Q1424 A, Q1425 A.
 
 - **Q1420. Which design?** A. Today's boxes, put right. B. Rows, and Sandhill's
   pages around Claude Code's screens, Codex's sign-in Sandhill's own
@@ -357,3 +363,20 @@ Asked as Q1420–Q1425 on the page; first tagged L1–L6, in the same order.
 - **Q1425. The Light/Dark fault?** A. Fixed now, on its own, before the
   redesign (**recommended**: it loses a sign-in in progress). B. With the
   redesign.
+
+## 12. How it is built
+
+- **Q1425 A first, on its own:** the sign-in's state is made in the window's
+  owner, so a rebuilt page no longer drops it; a screen test changes the
+  appearance during a sign-in.
+- **Then B, with Q1421 A, Q1422 A and Q1424 A:** the page's rows and words;
+  the state read when the page opens (who and the plan, never the limits);
+  `AgentAccount` carrying the plan; Claude Code's sign-in in its three parts;
+  Codex's sign-in through app-server, a new call in the background program
+  tested with a stand-in app-server.
+- **Q1423 A last:** finishing at the folder question once the account says
+  it is signed in. It ships only after one real trial on his Mac, in a fresh
+  temporary home with a keychain file of its own, where he signs in once
+  with Claude Code's own screens; if the trial fails, the sign-in keeps
+  finishing at Claude Code's prompt (B) and this part is taken out.
+

@@ -346,12 +346,23 @@ differs, this wins.
   asked for models, accounts or quota, and its old chats take no messages.
   The page lists the turned-on agents first, then the others, each by
   name. The order is set when the page opens (Juanjose, 2026-11-16).
-  Each agent has a box (mark, name, version and plan or "Not installed
-  on …", switch) and its accounts with a "Default for new chats" tag,
-  Sign In when needed, a ⋯ menu (Use for New Chats, Rename…, Remove…)
-  and "+ Add Account…". Removing asks in the row. The agent's own login
-  is never renamed or removed. Refresh keeps the selected model and
-  existing conversations.
+  Each agent has a box of rows, as General's settings (Juanjose,
+  2026-12-16, Q1420 B; `docs/design/agents-page-plan.md`; from 2026-11-15
+  it was a box with a "Default for new chats" tag on every account and
+  full-width buttons): the agent's row (mark, name, "Uses your Claude
+  plan · version …", "Uses your ChatGPT plan · version …" or "Not
+  installed on …", Install… when it isn't installed, switch), then its
+  accounts, then "+ Add Account…" at its own width. An agent that isn't
+  installed shows no accounts. With one account its row has no name:
+  "Signed in as …" over its plan, or "Not signed in" with Sign In…; with
+  two or more each shows its name, and the one used for new chats says
+  "used for new chats" in its second line (Q1424 A: the agent's own login
+  stays "Default" in the picker, Usage and "Continue with …"). The ⋯ menu
+  (Use for New Chats, Rename…, Remove…) shows only when it has an item.
+  One main button at a time: Sign In… of the first account to sign in,
+  the agents' own before added ones, or Install while Install… asks.
+  Removing asks in the row. The agent's own login is never renamed or
+  removed. Refresh keeps the selected model and existing conversations.
 - Message box (Juanjose, 2026-11-16; `docs/design/done/composer-plan.md`):
   chips, then the text across the full width, then one row of pills:
   + (opens the @ list), the mode, "Code File/Console", the context ring,
@@ -673,7 +684,25 @@ differs, this wins.
   the account new conversations start with; switching a
   conversation leaves that default alone. Claude's folder-trust question
   (asked once per account and folder) is pinned above the chat composer.
-  Sandhill never reads or rewrites an agent's login. The quota panel (Juanjose,
+  Sandhill never reads or rewrites an agent's login.
+- Signing in (Juanjose, 2026-12-16, Q1420 B, Q1422 A;
+  `docs/design/agents-page-plan.md`): Claude Code signs itself in, in its
+  own screens, as Anthropic's terms ask (`docs/design.md` §5). Sandhill's
+  page first says what Claude Code will ask and why its own screens, with
+  Cancel and Start; then Claude Code's screen beside its four steps, the
+  current one read from the screen and saying what to press (none marked
+  on a screen Sandhill doesn't know); then Sandhill's finish names the
+  account and its plan. Sandhill presses no key for it, offers no field for
+  its code and keeps nothing of the login; its words say "Sign in to Claude
+  Code", never "Sign in with Claude". Codex signs in through its app-server
+  (`account/login/start`; it was `codex login` in a terminal): on This Mac
+  in the browser, with Open the Page Again and Copy Link, closing by itself;
+  on a server the page and the code to enter there; Codex keeps the login.
+  The sign-in belongs to the window, so changing Light/Dark keeps it
+  (Q1425 A; it was lost). Claude Code's sign-in finishes at its prompt once
+  the account says it is signed in; finishing at its folder question
+  instead (Q1423 A) waits for one real trial on Juanjose's Mac.
+- The quota panel (Juanjose,
   2026-11-13) shows each account as a card: bars and rings show what is
   LEFT (green ≥30%, amber 10–30%, red <10%) with the time to reset; Codex
   cards show banked resets and "Use Now…" (the soonest to expire, confirmed
@@ -704,7 +733,11 @@ differs, this wins.
   it from 2026-11-26 (`docs/design/look-refresh-plan.md`; before, from
   2026-11-23, usage wasn't shown in the main window) is gone (U4).
   Sandhill asks for quota or sign-in status after a Refresh click or a
-  finished sign-in (Juanjose, 2026-11-14). Otherwise Usage shows what the last check saved on the
+  finished sign-in (Juanjose, 2026-11-14), and the Agents tab asks each
+  account whether it is signed in, as whom and on which plan, never its
+  limits, when the tab opens, saying "Checking…" meanwhile (Juanjose,
+  2026-12-16, Q1421 A; it showed "Sign-in status unknown" until a
+  Refresh on Usage). Otherwise Usage shows what the last check saved on the
   device, until its window resets; the panel says beside each Refresh
   button how old the numbers are ("Updated 3h ago").
 - Usage (Juanjose, 2026-11-16; `docs/design/done/usage-stats-plan.md`): a
