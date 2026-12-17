@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 68314f1a0fa42d093e2206f3533071c0b614fc323cd5051a389a3ce144a5f835 # shrinks to head = ["a"], bodies = [], new = NotesSection { title: "a", found: [], decided: [], files: [], still_open: [] }, replace = false

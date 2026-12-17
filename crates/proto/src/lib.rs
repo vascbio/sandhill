@@ -56,10 +56,12 @@ pub use guided::*;
 mod imaging;
 pub use blots::*;
 mod measure;
+mod notes;
 pub use h5ad::*;
 pub use imaging::*;
 pub use install::*;
 pub use measure::*;
+pub use notes::*;
 pub use packages::*;
 pub use pipeline::*;
 pub use projects::*;
@@ -2853,6 +2855,34 @@ pub enum Call {
         project: String,
         id: String,
         state: GuideSuggestionState,
+    },
+    /// The project notes for the new conversation page
+    /// (`docs/design/rho-ideas-plan.md`, Q1436–Q1440): their sections, the
+    /// latest added, the open items, the sections that may be out of date
+    /// and the cards already decided. Returns [`NotesSummary`]. It writes
+    /// nothing in the project.
+    NotesSummary {
+        project: String,
+    },
+    /// Add to Notes on a suggestion's card (`key`, `<conversation>/<step>`):
+    /// writes `section` into `.sandhill/notes.md`, in place of a section
+    /// with the same title, keeps the fingerprints of the files it names,
+    /// and makes `.sandhill/` if need be. `agent` and `conversation` (its
+    /// name) go in the section's first line. Returns [`NotesSummary`].
+    NotesAdd {
+        project: String,
+        key: String,
+        section: NotesSection,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<String>,
+    },
+    /// Dismiss on a suggestion's card: kept in the daemon's own state;
+    /// nothing in the project changes. Returns [`NotesSummary`].
+    NotesDismiss {
+        project: String,
+        key: String,
     },
     /// What the machine is doing: CPU, memory, GPUs, the disk `path` is on
     /// (the home folder without it), and the memory each running kernel

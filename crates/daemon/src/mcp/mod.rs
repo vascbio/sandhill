@@ -15,6 +15,7 @@ pub(crate) mod connectors;
 mod documents;
 pub(crate) mod guide;
 mod jobs;
+pub(crate) mod notes;
 pub(crate) mod quick;
 mod session;
 pub(crate) mod skills;
@@ -187,6 +188,8 @@ impl Tools {
                         connectors::GUIDANCE
                     );
                     crate::agents::append_plot_guidance(&mut text, self.use_pubomixr_for_ai_plots);
+                    text.push(' ');
+                    text.push_str(&notes::guidance(self.project.as_deref(), false));
                     text
                 };
                 if self.guide_work_available() {
@@ -254,6 +257,9 @@ impl Tools {
         }
         if let Some(tool) = sandhill_proto::GuideAgentTool::from_method(name) {
             return self.guide_tool(tool, args).await;
+        }
+        if matches!(name, "notes_read" | "notes_suggest") {
+            return self.notes_tool(name, args);
         }
         let text = |s: &str| args[s].as_str().map(str::trim).filter(|s| !s.is_empty());
         match name {
@@ -1015,6 +1021,7 @@ fn tool_list(explore: bool, guided: bool) -> Value {
         },
     ]);
     tools.as_array_mut().unwrap().push(skills::tool());
+    tools.as_array_mut().unwrap().extend(notes::tool_list());
     tools
         .as_array_mut()
         .unwrap()

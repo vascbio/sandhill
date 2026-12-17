@@ -8,6 +8,7 @@
 
 pub mod envfiles;
 pub mod environments;
+pub mod notes;
 pub mod settings;
 pub mod trust;
 

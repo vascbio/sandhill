@@ -45,6 +45,7 @@ mod file_history;
 mod help_calls;
 mod image_calls;
 mod install_calls;
+mod notes_calls;
 mod package_calls;
 mod package_scan;
 mod pipeline_calls;
@@ -986,6 +987,18 @@ impl Daemon {
             Call::GuideSuggestionSet { project, id, state } => {
                 self.guide_suggestion_set(project, id, state).await?
             }
+            Call::NotesSummary { project } => self.notes_summary(project).await?,
+            Call::NotesAdd {
+                project,
+                key,
+                section,
+                agent,
+                conversation,
+            } => {
+                self.notes_add(project, key, section, agent, conversation)
+                    .await?
+            }
+            Call::NotesDismiss { project, key } => self.notes_dismiss(project, key).await?,
             Call::GuidedPythonReadiness { kernel, project } => {
                 self.guided_python_readiness(kernel, project).await?
             }

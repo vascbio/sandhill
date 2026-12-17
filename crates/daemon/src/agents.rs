@@ -515,7 +515,9 @@ pub fn instructions_for(options: &AgentOptions, project: Option<&str>) -> String
     if crate::mcp::quick::is_explore(project) || crate::mcp::guide::is_guided(project) {
         explore_instructions(project, options.use_pubomixr_for_ai_plots.unwrap_or(true))
     } else {
-        instructions(options)
+        // The project notes, read first when there are any
+        // (`docs/design/rho-ideas-plan.md`, Q1439).
+        instructions(options) + &crate::mcp::notes::read_first(project, false)
     }
 }
 
@@ -541,6 +543,11 @@ pub(crate) fn explore_instructions(project: Option<&str>, pubomixr: bool) -> Str
     };
     let mut text = format!("{general}\n\n{}", if python { py } else { r });
     append_plot_guidance(&mut text, !python && pubomixr);
+    text.push_str("\n\n");
+    text.push_str(&crate::mcp::notes::guidance(
+        project,
+        crate::mcp::guide::is_guided(project),
+    ));
     text
 }
 
@@ -574,6 +581,8 @@ pub fn instructions(options: &AgentOptions) -> String {
     text.push_str(crate::mcp::skills::GUIDANCE);
     text.push(' ');
     text.push_str(crate::mcp::connectors::GUIDANCE);
+    text.push(' ');
+    text.push_str(crate::mcp::notes::GUIDANCE);
     if let Some(pin) = &options.pin {
         text.push_str(&format!(
             " The user pinned this session to {pin}; add_cell writes there."
@@ -895,6 +904,52 @@ mod tests {
         assert!(prompt.contains("`quick_suggest` with `cluster_names`"));
         assert!(!prompt.contains("only write your own R code"));
         assert!(!prompt.contains("PubOmixR"));
+        // The project notes (Q1438, Q1439): suggested for what the Guide
+        // doesn't record, and read after guide_state once there are some.
+        assert!(prompt.contains("call notes_suggest once"));
+        assert!(prompt.contains("work in the notebooks beside it"));
+        assert!(!prompt.contains("call notes_read after guide_state"));
+        std::fs::write(
+            project.join(".sandhill/notes.md"),
+            "# Project notes\n\n## Clusters\n\n**Still open**\n\n- Name cluster 4\n",
+        )
+        .unwrap();
+        let prompt = instructions_for(&AgentOptions::default(), project.to_str());
+        assert!(prompt.contains("call notes_read after guide_state"));
+    }
+
+    /// The project notes (`docs/design/rho-ideas-plan.md`, Q1438, Q1439):
+    /// every agent is told when to suggest a section, and to read the
+    /// notes first only once there are some; neither tool asks first.
+    #[test]
+    fn notes_are_read_first_only_when_the_project_has_some() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().to_str().unwrap();
+        let options = AgentOptions::default();
+        let plain = instructions_for(&options, Some(project));
+        assert!(plain.contains("call notes_suggest once"));
+        assert!(!plain.contains("call notes_read before"));
+        let allowed = crate::mcp::never_ask_tools_in(Some(project));
+        assert!(allowed.iter().any(|t| t == "notes_read"));
+        assert!(allowed.iter().any(|t| t == "notes_suggest"));
+
+        std::fs::create_dir(dir.path().join(".sandhill")).unwrap();
+        std::fs::write(
+            dir.path().join(".sandhill/notes.md"),
+            "# Project notes\n\n## PCA\n\n**Found**\n\n- PC1 splits treated from untreated\n",
+        )
+        .unwrap();
+        assert!(
+            instructions_for(&options, Some(project))
+                .contains("call notes_read before your first answer")
+        );
+        // Explore a Table is told the same.
+        std::fs::write(dir.path().join(".sandhill/quick.json"), "{}").unwrap();
+        let explore = instructions_for(&options, Some(project));
+        assert!(explore.contains("call notes_read before your first answer"));
+        assert!(explore.contains("call notes_suggest once"));
+        let allowed = crate::mcp::never_ask_tools_in(Some(project));
+        assert!(allowed.iter().any(|t| t == "notes_suggest"));
     }
 
     fn context() -> Context<'static> {
