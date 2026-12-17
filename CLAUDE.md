@@ -421,8 +421,12 @@ like PR and CI.
   stand-in on GEO's GSE52778 (A, project notes in `.sandhill/notes.md`
   that the agent suggests sections for and every new conversation reads;
   B, a kept hand-over note; C, Sandhill's tools for agents he starts
-  himself); written on 2026-12-17, waiting for his answers (R1–R7).
-  Drawings and the questions page in `docs/design/ui/rho-ideas/`.
+  himself); written on 2026-12-17 and answered the same day (R1–R7 asked
+  as Q1436–Q1442, A to every one): A, the project notes, with the agent's
+  card and his Add to Notes, `notes_read` and the out-of-date marks;
+  nothing for the hand-over note (Q1441 applied only if it was picked) or
+  for outside agents (Q1442, not now). Drawings and the questions page in
+  `docs/design/ui/rho-ideas/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

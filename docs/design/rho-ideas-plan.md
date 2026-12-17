@@ -1,9 +1,11 @@
 # Borrowing from Rho: project notes, a hand-over note, Sandhill's tools for other agents
 
-Status: **a plan, waiting for Juanjose's answers** (R1–R7, section 9).
+Status: **answered on 2026-12-17: A to all seven questions** (R1–R7,
+asked as Q1436–Q1442; section 9). Idea A, the project notes, is built
+(section 10). Nothing is built for R6 (Q1441), which applied only if the
+hand-over note was picked, or for R7 (Q1442), "not now".
 Written on 2026-12-17 after his "让线程把 Rho 的几个想法画出来给我挑" (draw a
-few of Rho's ideas for me to pick from). Nothing is built until he
-answers.
+few of Rho's ideas for me to pick from).
 
 Drawings, light and dark, from a test app: `docs/design/ui/rho-ideas/`.
 The questions page, in Chinese: `docs/design/ui/rho-ideas/questions.html`.
@@ -331,3 +333,16 @@ All from the test app (section 1), at 1,650 × 962 points, light and dark
 - **R7. Sandhill's tools for agents he starts outside Sandhill?** A. Not
   now (recommended). B. The tools that only read. C. All the tools, with
   the outside agent's own approvals.
+
+**His answers (2026-12-17).** The questions page was published with R1–R7
+asked as Q1436–Q1442, in the same order, and he chose A for every one:
+
+| Question | Asked as | Answer | What it means for the build |
+|---|---|---|---|
+| R1 | Q1436 | A | Project notes (idea A) are built; the hand-over note (B) is not |
+| R2 | Q1437 | A | The notes are `.sandhill/notes.md`, ignored by git |
+| R3 | Q1438 | A | The agent suggests a section as a card; nothing is written until he presses Add to Notes |
+| R4 | Q1439 | A | The agent reads the notes itself with the read-only `notes_read`; nothing is added to his messages |
+| R5 | Q1440 | A | "May be out of date" from SHA-256 fingerprints, changing nothing by itself |
+| R6 | Q1441 | A | Nothing to build: it applied only if B was picked, and B wasn't |
+| R7 | Q1442 | A | Nothing to build: "not now" |

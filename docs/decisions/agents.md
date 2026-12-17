@@ -87,12 +87,54 @@ differs, this wins.
   tables and figures), are sent to OpenAI (Codex). Sample and group names
   are part of it." (Juanjose, 2026-12-13, Q1319: the agent may read the
   step's choices and results, the tables it reads and the figures'
-  pictures). Continue Without AI hides the
+  pictures). When the project has notes, the notice names them too:
+  "Your messages, any part of your tables the AI reads, and the project
+  notes are sent to …", and in a guided analysis "Your messages, what
+  the AI reads of this analysis (its choices, results, tables and
+  figures), and the project notes are sent to …" (Juanjose, 2026-12-17,
+  Q1439; "Project notes" below). Continue Without AI hides the
   right column; the title bar's button or ⌘I shows it again (Juanjose,
   2026-12-07, question 847, with question 822). From 2026-11-29 to
   2026-12-07 it put Plots in front and kept the column (question 393,
   `docs/design/xcode-layout-plan.md`), replacing the 2026-11-19 rule
   (`docs/design/explore-next-plan.md`) that hid that session's AI pane.
+- Project notes (Juanjose, 2026-12-17, Q1436–Q1440, A to each;
+  `docs/design/rho-ideas-plan.md`: an idea borrowed from YuLab-SMU's
+  Rho, in Sandhill's own words): a project can keep notes in
+  `.sandhill/notes.md`, one section for each piece of work, under
+  Sandhill's own headings: Found, Decided, Files and Still open. Git
+  ignores the file, as it does `agents/`, because it holds results,
+  sample names and paths (Q1437).
+  - *The agent suggests, he adds (Q1438).* At the end of a piece of work
+    (a result, a decision, an open question; never after small talk) the
+    agent may call `notes_suggest`, which writes nothing: the section
+    shows as a card after its reply, on the floating surface, with the
+    agent's mark and "Codex suggests adding to the project notes", the
+    section as it would be written, then Dismiss and Add to Notes. Add to
+    Notes writes it (making `.sandhill/` if need be), in place of a
+    section with the same title; the card then says "Added to the project
+    notes" with Open. Dismiss takes the card away and writes nothing in
+    the project folder. He can edit the file himself; Sandhill only adds
+    or replaces whole sections and keeps the rest as he wrote it.
+  - *Each new conversation's agent reads them itself (Q1439).* When the
+    project has notes, Claude Code and Codex are told to read them first
+    with the read-only `notes_read` (in a guided analysis, after
+    `guide_state`); its step reads "Read the project notes". Nothing is
+    added to his messages, so "messages carry no implicit document
+    context" stands.
+  - *The new conversation page* shows, over Continue, "Project notes"
+    with Open (the file in the Rendered view), a line such as "2 sections
+    · Codex added the latest today", then "Still open" with each open
+    item as a row like Start with's: a press fills the box and sends
+    nothing.
+  - *Out of date (Q1440).* Add to Notes keeps a SHA-256 fingerprint of
+    each file inside the project that the section names. When one changes
+    or goes, the page says "1 section may be out of date: analysis.qmd
+    changed after it was written" with the warning mark, and `notes_read`
+    tells the agent the same; nothing changes by itself.
+  - Not built: the hand-over note (Q1441 applied only if it was picked)
+    and Sandhill's tools for agents started outside Sandhill (Q1442: not
+    now).
 - The AI and the Guide (Juanjose, 2026-12-13, Q1313 for A+B, Q1318–Q1330
   every recommendation; `docs/design/ai-guide-plan.md`). Phase A, the AI
   sees the Guide, built on 2026-12-13 for the Bulk Guides (Q1329: Bulk
