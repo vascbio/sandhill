@@ -201,7 +201,8 @@ fn without_closing_marks(text: &str) -> &str {
 /// A section's parts as written: its title and the items under Found,
 /// Decided, Files and Still open, wherever they are and however they are
 /// marked as headings ("**Still open**", "**Still open:**", "### Still
-/// open").
+/// open"), or as a line's start ("- **Found:** 1,163 genes", as drawn in
+/// `docs/design/ui/rho-ideas/`).
 pub(crate) fn parse(title: &str, text: &str) -> NotesSection {
     let mut section = NotesSection {
         title: title.to_string(),
@@ -231,7 +232,28 @@ pub(crate) fn parse(title: &str, text: &str) -> NotesSection {
         if trimmed.is_empty() {
             continue;
         }
+        if let Some((at, first)) = inline_label(trimmed) {
+            part = Some(at);
+            let items = if at == 2 {
+                first
+                    .split(", ")
+                    .map(|file| unwrap_file(file.trim()))
+                    .filter(|file| !file.is_empty())
+                    .collect()
+            } else {
+                vec![unescape(first)]
+            };
+            part_mut(&mut section, at).extend(items);
+            open_item = true;
+            continue;
+        }
         if let Some(item) = list_item(trimmed) {
+            // "- **Found:**" over a list of its own.
+            if let Some(at) = label(item) {
+                part = Some(at);
+                open_item = false;
+                continue;
+            }
             if let Some(at) = part {
                 let item = if at == 2 {
                     unwrap_file(item)
@@ -309,23 +331,50 @@ fn label(line: &str) -> Option<usize> {
         .position(|part| part.eq_ignore_ascii_case(word))
 }
 
-/// The characters that would make a list item's text Markdown of its own
-/// (a heading, a quote, another list) when they start it.
+/// A part's name in bold at a line's start, then the part's first item:
+/// "**Found:** 1,163 genes", "- __Files__: analysis.qmd".
+fn inline_label(line: &str) -> Option<(usize, &str)> {
+    let line = list_item(line).unwrap_or(line);
+    for marks in ["**", "__"] {
+        let Some(rest) = line.strip_prefix(marks) else {
+            continue;
+        };
+        let Some(end) = rest.find(marks) else {
+            continue;
+        };
+        let (word, after) = (rest[..end].trim(), &rest[end + marks.len()..]);
+        // The colon inside the bold, or just after it.
+        let (word, after) = match (word.strip_suffix(':'), after.strip_prefix(':')) {
+            (Some(word), _) => (word, after),
+            (None, Some(after)) => (word, after),
+            _ => continue,
+        };
+        let at = PARTS
+            .iter()
+            .position(|part| part.eq_ignore_ascii_case(word.trim()))?;
+        let after = after.trim();
+        // A name alone is a heading (`label`).
+        return (!after.is_empty()).then_some((at, after));
+    }
+    None
+}
+
+/// What would make a list item's text Markdown of its own (a heading, a
+/// quote, another list) or a part's name, when it starts it.
 fn needs_escape(item: &str) -> bool {
     let first = item.chars().next();
     if matches!(first, Some('#' | '>' | '-' | '+' | '*' | '\\')) {
         return true;
     }
     let digits = item.len() - item.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    digits > 0 && item[digits..].starts_with(['.', ')'])
+    (digits > 0 && item[digits..].starts_with(['.', ')']))
+        || label(item).is_some()
+        || inline_label(item).is_some()
 }
 
 fn unescape(item: &str) -> String {
     match item.strip_prefix('\\') {
-        Some(rest)
-            if rest.starts_with(['#', '>', '-', '+', '*', '\\'])
-                || rest.starts_with(|c: char| c.is_ascii_digit()) =>
-        {
+        Some(rest) if needs_escape(rest) || rest.starts_with(|c: char| c.is_ascii_digit()) => {
             rest.to_string()
         }
         _ => item.to_string(),

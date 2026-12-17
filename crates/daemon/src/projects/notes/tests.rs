@@ -86,6 +86,50 @@ fn hand_written_parts_are_read_however_they_are_marked() {
 }
 
 #[test]
+fn the_drawings_own_style_is_read_too() {
+    // As `docs/design/ui/rho-ideas/a-file` drew it: each part's name in
+    // bold at the start of its line.
+    let text = "## The samples\n\nClaude Code · 2026-12-16 · from “Read the samples”\n\n\
+                - **Found:** GEO's GSE52778 has 16 samples from four airway cell lines\n\
+                - **Decided**: the eight samples given albuterol are left out\n\
+                - __Files:__ samples.csv, `analysis.qmd`\n\
+                **Still open:** draw the volcano plot\n  with the top 20 genes named\n\
+                - **Found:**\n  - DUSP1 up\n  - FKBP5 up\n";
+    let section = parse("The samples", text);
+    assert_eq!(
+        section.found,
+        [
+            "GEO's GSE52778 has 16 samples from four airway cell lines",
+            "DUSP1 up",
+            "FKBP5 up"
+        ]
+    );
+    assert_eq!(
+        section.decided,
+        ["the eight samples given albuterol are left out"]
+    );
+    assert_eq!(section.files, ["samples.csv", "analysis.qmd"]);
+    assert_eq!(
+        section.still_open,
+        ["draw the volcano plot with the top 20 genes named"]
+    );
+    // Items that would read as a part's name are written so they don't.
+    let tricky = NotesSection {
+        title: "Words".into(),
+        found: vec![
+            "Found".into(),
+            "still open:".into(),
+            "**Decided:** x".into(),
+        ],
+        decided: vec!["__Files__: y".into(), "Files: z".into()],
+        ..NotesSection::default()
+    }
+    .tidy();
+    let written = render(&tricky, "");
+    assert_eq!(parse("Words", &written), tricky, "{written}");
+}
+
+#[test]
 fn a_section_with_the_same_title_takes_the_old_ones_place() {
     let text = "# Project notes\n\nMine, kept.\n\n## PCA\n\n**Found**\n\n- PC1 is dex\n\n\
                 ## Dexamethasone against untreated\n\n**Found**\n\n- 988 genes\n\n\
@@ -309,9 +353,21 @@ fn hand_removed_sections_leave_the_record() {
 }
 
 /// Text an agent might send: words, Markdown marks, line breaks and
-/// characters beyond ASCII.
+/// characters beyond ASCII, or a part's name, alone or in bold at the
+/// start.
 fn words() -> impl Strategy<Value = String> {
-    proptest::string::string_regex("[a-zA-Z0-9 #>*+\\-_.)(`\\\\~\n\t“”é,:]{0,40}").unwrap()
+    let any =
+        proptest::string::string_regex("[a-zA-Z0-9 #>*+\\-_.)(`\\\\~\n\t“”é,:]{0,40}").unwrap();
+    let named = (
+        proptest::sample::select(vec!["Found", "decided", "Files", "Still open"]),
+        proptest::sample::select(vec!["", ":", "**", "**:", ":**", "__", ":__"]),
+        proptest::string::string_regex("[a-z :]{0,8}").unwrap(),
+    )
+        .prop_map(|(name, mark, rest)| match mark {
+            "" | ":" => format!("{name}{mark}{rest}"),
+            _ => format!("{}{name}{mark}{rest}", &mark[mark.len() - 2..]),
+        });
+    prop_oneof![3 => any, 1 => named]
 }
 
 fn sections() -> impl Strategy<Value = NotesSection> {
