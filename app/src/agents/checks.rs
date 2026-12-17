@@ -47,7 +47,10 @@
 //!   Tab, `\xHH` any byte);
 //! - `status`: the conversation, and whether it is busy;
 //! - `state`: the box (text and chips), the open popup, the problem shown,
-//!   the agent's status line and the latest reply's suggestions.
+//!   the agent's status line and the latest reply's suggestions;
+//! - `notes add|dismiss|open|load|state`: the open conversation's latest
+//!   card for the project notes, Add to Notes or Dismiss; the notes in
+//!   the Rendered view; read again; what the page knows of them.
 
 use serde_json::Value;
 
@@ -182,6 +185,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
             });
         }
         "cells" => return super::cell_ai::check(wb, value),
+        "notes" => return super::notes::check(wb, value),
         // Option N (from 1) of the open question's first question, as a
         // click on its row does.
         "answer" => {

@@ -22,6 +22,21 @@ GUIDE_QUESTIONS = (
     "What does this check tell me about my samples?",
     "Why did this stop, and how do I fix it?",
 )
+# The project notes (docs/design/rho-ideas-plan.md): a section suggested
+# through Sandhill's own notes_suggest, and a new conversation that reads
+# the notes first with notes_read. GEO's GSE52778, airway smooth muscle
+# cells from four human donors, treated with dexamethasone.
+NOTES_TURNS = ("Note the dexamethasone comparison", "Where did we leave the airway analysis?")
+NOTES_SECTION = {
+    "title": "Dexamethasone against untreated",
+    "found": ["1,163 genes change within each donor's cells (DESeq2, ~ cell_line + dex, "
+              "adjusted p below 0.05), in results/deseq2_dex.csv",
+              "FKBP5, TSC22D3 and DUSP1 are among the genes that go up"],
+    "decided": ["Keep cell_line in the model: each donor gave one untreated and one treated sample"],
+    "files": ["analysis.qmd", "results/deseq2_dex.csv"],
+    "still_open": ["Run pathways on the genes that go up",
+                   "Draw the volcano plot with the top 20 genes named"],
+}
 
 
 SENDING = threading.Lock()
@@ -408,6 +423,29 @@ elif "app-server" in sys.argv:
                                        "\n<!-- next: What would leaving a sample out cost? | Explain PC2 -->")
                         else:
                             answer += " The Guide refused that: " + (kept["content"][0]["text"] if kept else "no answer")
+            elif text in NOTES_TURNS:
+                suggest = text == NOTES_TURNS[0]
+                name, arguments = ("notes_suggest", NOTES_SECTION) if suggest else ("notes_read", {})
+                item = {"type": "mcpToolCall", "id": f"notes-{number}", "server": "sandhill",
+                        "tool": name, "arguments": arguments}
+                send({"method": "item/started", "params": {"turnId": turn["id"], "item": item}})
+                reply = tool(name, arguments)
+                item["status"] = "failed" if not reply or reply["isError"] else "completed"
+                item["result"] = reply
+                send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+                said = reply["content"][0]["text"] if reply else ""
+                if item["status"] != "completed":
+                    answer = f"Notes problem: {reply}"
+                elif suggest:
+                    answer = ("Within each donor's cells, 1,163 genes change between dexamethasone and "
+                              "untreated (adjusted p below 0.05). I suggested a section for the project notes.")
+                elif "1,163 genes" in said:
+                    answer = ("The notes say the dexamethasone comparison is done: 1,163 genes change "
+                              "within each donor's cells. Still open: pathways on the genes that go up.")
+                    if "May be out of date" in said:
+                        answer += " One section may be out of date: results/deseq2_dex.csv changed since."
+                else:
+                    answer = "This project has no notes yet."
             elif text.startswith("Show me `mean(x)`"):
                 steps = [
                     {"type": "commandExecution", "id": "sample-command",

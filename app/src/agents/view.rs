@@ -631,6 +631,7 @@ fn item_key(item: &Item) -> String {
         | Item::Thinking { key }
         | Item::Work { key, .. }
         | Item::Made { key, .. }
+        | Item::Notes { key, .. }
         | Item::TakenOut { key, .. }
         | Item::TakeOut { key, .. } => key.clone(),
     }
@@ -909,12 +910,14 @@ fn start(wb: &Workbench) -> AnyElement {
             let mut suggestions = starters(open.as_deref(), tables.first());
             suggestions.extend(guide_rows.get().into_iter().flatten());
             let start_with = starter_rows(a, suggestions);
+            // The project notes, over Continue (`docs/design/rho-ideas-plan.md`).
+            let notes = super::notes::block(&wb);
             // The latest active first, as today's app (`start.rs`).
             let mut past = a.conversations.get();
             past.retain(|c| !c.read_only());
             past.sort_by_key(|c| std::cmp::Reverse(last_active(c)));
-            let has_rows = start_with.is_some() || !past.is_empty();
-            let mut rows = view().gap(px(look::GAP_4)).child(start_with);
+            let has_rows = start_with.is_some() || notes.is_some() || !past.is_empty();
+            let mut rows = view().gap(px(look::GAP_4)).child(start_with).child(notes);
             if !past.is_empty() {
                 rows = rows.child(heading("Continue"));
                 for c in past.iter().take(3) {
@@ -1007,12 +1010,22 @@ fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
     // Q1319): its choices and results, with the samples' and groups'
     // names in them, the tables it reads and the figures it opens.
     let guided = wb.with_quick_untracked(|q| q.analysis.is_some()) == Some(true);
-    let notice = if guided {
-        format!(
+    // The agent reads the project notes too, when there are some
+    // (Juanjose, 2026-12-17, Q1439).
+    let notes = wb.agents.notes.exist();
+    let notice = match (guided, notes) {
+        (true, false) => format!(
             "Your messages, and what the AI reads of this analysis (its choices, results, tables and figures), are sent to {provider}. Sample and group names are part of it."
-        )
-    } else {
-        format!("Your messages, and any part of your tables the AI reads, are sent to {provider}.")
+        ),
+        (true, true) => format!(
+            "Your messages, what the AI reads of this analysis (its choices, results, tables and figures), and the project notes are sent to {provider}. Sample and group names are part of it."
+        ),
+        (false, false) => format!(
+            "Your messages, and any part of your tables the AI reads, are sent to {provider}."
+        ),
+        (false, true) => format!(
+            "Your messages, any part of your tables the AI reads, and the project notes are sent to {provider}."
+        ),
     };
     Some(
         view()
@@ -1181,6 +1194,7 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
             ..
         } => work(wb, turn, parts, state, start_ms, end_ms, waiting_ms),
         Item::Made { plots, files, .. } => made_card(wb, plots, files),
+        Item::Notes { step, section, .. } => super::notes::card(wb, step, section),
     }
 }
 

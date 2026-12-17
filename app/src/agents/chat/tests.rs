@@ -41,6 +41,7 @@ fn kinds(chat: &Chat) -> Vec<&'static str> {
             Item::Thinking { .. } => "thinking",
             Item::Work { .. } => "work",
             Item::Made { .. } => "made",
+            Item::Notes { .. } => "notes",
             Item::TakenOut { .. } => "taken-out",
             Item::TakeOut { .. } => "take-out",
         })

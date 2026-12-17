@@ -12,6 +12,7 @@ mod edits;
 mod follow;
 pub mod history;
 mod mentions;
+pub(crate) mod notes;
 pub mod notify;
 mod picker;
 pub mod quick;
@@ -298,6 +299,8 @@ pub struct Agents {
     composer: ComponentRef<nsh_base::rich_editor::view::RichEditor>,
     /// The agent's work on the open notebook (`cell_ai`).
     pub(crate) cell_ai: cell_ai::CellAi,
+    /// The project notes (`notes`).
+    pub(crate) notes: notes::Notes,
     preferences: Signal<u64>,
     confirm_remove: Signal<bool>,
     rename: Signal<Option<String>>,
@@ -415,6 +418,7 @@ impl Default for Agents {
             box_height: signal(settings::agent_input_height()),
             composer: component_ref(),
             cell_ai: cell_ai::CellAi::default(),
+            notes: notes::Notes::new(),
             preferences: signal(0),
             confirm_remove: signal(false),
             rename: signal(None),
@@ -479,6 +483,7 @@ impl Agents {
             self.choices.set(HashMap::new());
             self.sessions.set(Vec::new());
             self.starter_tables.set(Vec::new());
+            self.notes.clear();
             self.installed.set(Vec::new());
             self.accounts.set(Vec::new());
             self.models.set(HashMap::new());
@@ -489,6 +494,8 @@ impl Agents {
             self.pending.set(false);
             self.select(None);
         });
+        // The new project's notes, for its cards and its page.
+        notes::load(wb);
         let list = daemon.call::<Vec<TerminalInfo>>(Call::ListTerminals);
         self.notify.begin();
         let this = self.clone();

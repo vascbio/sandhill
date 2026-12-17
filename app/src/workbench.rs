@@ -567,6 +567,7 @@ impl Workbench {
     /// missing packages.
     fn watch(&self) {
         crate::agents::watch_focus(self);
+        crate::agents::notes::watch(self);
         self.watch_guide();
         self.watch_signal();
         self.watch_pipeline_map();

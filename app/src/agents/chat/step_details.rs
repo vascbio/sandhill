@@ -130,6 +130,16 @@ pub fn step_view(
                 view.detail = input["title"].as_str().map(str::to_string);
                 view.output = Some(text.clone());
             }
+            // The project notes (`docs/design/rho-ideas-plan.md`).
+            "notes_read" => {
+                view.desc = "Read the project notes".into();
+                view.output = Some(text.clone());
+            }
+            "notes_suggest" => {
+                view.desc = "Suggest a section for the project notes".into();
+                view.detail = input["title"].as_str().map(str::to_string);
+                view.output = Some(text.clone());
+            }
             "quick_state" => {
                 view.desc = "Read the What we know card".into();
                 view.output = Some(text.clone());

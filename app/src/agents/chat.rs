@@ -169,6 +169,14 @@ pub enum Item {
         plots: Vec<story::MadePlot>,
         files: Vec<story::MadeFile>,
     },
+    /// A section the agent suggested for the project notes, from the
+    /// `notes_suggest` step `step`'s own call, tidied: a card with Dismiss
+    /// and Add to Notes (`docs/design/rho-ideas-plan.md`, Q1438).
+    Notes {
+        key: String,
+        step: String,
+        section: sandhill_proto::NotesSection,
+    },
     /// Where turns were taken out: what went, and the files put back.
     TakenOut {
         key: String,
@@ -749,6 +757,12 @@ fn arrange_work(
         .ended()
         .then(|| story::made(&parts))
         .filter(|(plots, files)| !plots.is_empty() || !files.is_empty());
+    // And with the sections it suggested for the project notes (Q1438).
+    let notes = if state.ended() {
+        notes_suggested(&parts)
+    } else {
+        Vec::new()
+    };
     if !parts.is_empty() || !state.ended() || (state != WorkState::Done && said) {
         items.push(Item::Work {
             key: format!("w{turn}"),
@@ -768,6 +782,41 @@ fn arrange_work(
             files,
         });
     }
+    for (step, section) in notes {
+        items.push(Item::Notes {
+            key: format!("notes{step}"),
+            step,
+            section,
+        });
+    }
+}
+
+/// The sections a turn suggested for the project notes: each of Sandhill's
+/// `notes_suggest` that went through, the latest for a title.
+fn notes_suggested(parts: &[WorkPart]) -> Vec<(String, sandhill_proto::NotesSection)> {
+    let mut found: Vec<(String, sandhill_proto::NotesSection)> = Vec::new();
+    for part in parts {
+        let WorkPart::Step { step, .. } = part else {
+            continue;
+        };
+        if step.tool != "mcp__sandhill__notes_suggest"
+            || step.status != StepStatus::Done
+            || step.error.is_some()
+        {
+            continue;
+        }
+        let Some(section) =
+            serde_json::from_value::<sandhill_proto::NotesSection>(step.input.clone())
+                .ok()
+                .map(|section| section.tidy())
+                .filter(|section| !section.title.is_empty() && !section.is_empty())
+        else {
+            continue;
+        };
+        found.retain(|(_, kept)| kept.title != section.title);
+        found.push((step.id.clone(), section));
+    }
+    found
 }
 
 /// The reply without the suggestions line the agent ends it with,
@@ -1333,7 +1382,7 @@ pub fn ask_view(ask: &Ask, linked: Option<&str>, agent: &str) -> AskView {
         "grep" | "glob" | "list_variables" | "list_sessions" | "get_focus" | "get_outputs"
         | "list_jobs" | "read_job_log" | "get_console" | "get_plots" | "view_table"
         | "get_help" | "list_packages" | "guide_state" | "guide_suggest" | "quick_state"
-        | "quick_suggest" | "quick_make" => {
+        | "quick_suggest" | "quick_make" | "notes_read" | "notes_suggest" => {
             let title = if view.desc.is_empty() {
                 wants(&format!("use {}", view.name))
             } else {

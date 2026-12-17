@@ -95,6 +95,13 @@ fn focus_now(wb: &Workbench, rel: Option<String>, cell: Option<String>) -> Focus
 pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
     // The daemon kept or decided a suggestion to a step: the Guide reads
     // them again (`docs/design/ai-guide-plan.md`).
+    // Another window added to the notes, or dismissed a card.
+    if request.method == sandhill_proto::NOTES_CHANGED {
+        if wb.project_path().as_deref() == Some(&request.project) {
+            super::notes::load(wb);
+        }
+        return;
+    }
     if request.method == sandhill_proto::GUIDE_SUGGESTED {
         if wb.project_path().as_deref() == Some(&request.project) {
             wb.guide_suggestions_load();
