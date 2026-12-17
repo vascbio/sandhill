@@ -384,7 +384,7 @@ pub(crate) fn login_event(w: &Devices, host: &str, event: &TerminalEvent) {
     if let Some(exit) = &event.exit {
         program_ended(w, host, &login, exit.code == Some(0));
     } else {
-        finish_at_prompt(w, host, &login, &screens, &screen);
+        finish_at_the_end(w, host, &login, &screens, &screen);
     }
 }
 
@@ -420,14 +420,26 @@ fn program_ended(w: &Devices, host: &str, login: &Login, exited_well: bool) {
     });
 }
 
-/// Finishes Claude Code's sign-in once Claude Code shows its own prompt
-/// and the account says it is signed in. Sandhill runs Claude Code's whole
-/// first run (theme, sign-in, the screens after it), which then waits at
-/// its prompt instead of ending (Juanjose, 2026-12-16). The account is asked
-/// again every few seconds while the prompt shows, in case the login is
-/// saved a moment after it appears.
-fn finish_at_prompt(w: &Devices, host: &str, login: &Login, screens: &Screens, screen: &str) {
-    if screens.asking.get() || !login.running() || !agents::composer::claude_prompt(screen) {
+/// Whether Claude Code's `screen` is where its sign-in ends: its question
+/// about the folder it runs in, which Sandhill leaves unanswered, so the
+/// home folder it starts in is never offered for trust (Juanjose,
+/// 2026-12-16, Q1423 A), or its own prompt, where a folder it already
+/// trusts goes straight on to.
+fn at_the_end(screen: &str) -> bool {
+    agents::composer::trust_question(screen).is_some()
+        || screen.contains("Accessing workspace")
+        || agents::composer::claude_prompt(screen)
+}
+
+/// Finishes Claude Code's sign-in once Claude Code shows the folder
+/// question or its own prompt (`at_the_end`) and the account says it is
+/// signed in, then closes Claude Code there. Sandhill runs Claude Code's
+/// whole first run (theme, sign-in, the screens after it), which then waits
+/// instead of ending (Juanjose, 2026-12-16). The account is asked again
+/// every few seconds while that screen shows, in case the login is saved a
+/// moment after it appears.
+fn finish_at_the_end(w: &Devices, host: &str, login: &Login, screens: &Screens, screen: &str) {
+    if screens.asking.get() || !login.running() || !at_the_end(screen) {
         return;
     }
     let Some(daemon) = w.daemon(host) else {

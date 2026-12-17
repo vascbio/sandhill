@@ -19,11 +19,9 @@ pub(super) const STEPS: [(&str, &str); 4] = [
     ("Finish in Claude Code", FINISH),
 ];
 
-/// What the last step asks. The sign-in finishes at Claude Code's own
-/// prompt, after its question about the folder it runs in, which either
-/// answer ends (Q1423 B, as before, until his trial of finishing at that
-/// question).
-const FINISH: &str = "Press Return after “Login successful”. If Claude Code then asks about a folder, either answer is fine; this closes by itself.";
+/// What the last step asks. The sign-in finishes when Claude Code asks
+/// about the folder it runs in, unanswered (Q1423 A).
+const FINISH: &str = "Press Return after “Login successful”. This closes by itself.";
 
 /// The step Claude Code's `screen` shows, from 1; 0 for a screen Sandhill
 /// doesn't know. Read from Claude Code 2.1.351's own screens.
