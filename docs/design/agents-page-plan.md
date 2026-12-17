@@ -196,8 +196,10 @@ Pictures `a-page`, `a-install`, `a-theme`, `a-done`, `a-codex`, `a-two`.
   with "Signed in to Claude Code as … · Team plan." and Done.
 - Codex: the same sheet around `codex login`, with its own line.
 - Rules it changes: the Agents page rule (`agents.md`, 304–309: the words,
-  the tag, Install… and the accounts), and the 2026-11-14 rule for this page
-  if L2 is A.
+  the tag, Install… and the accounts); the 2026-11-14 rule for this page if
+  L2 is A; and the card widths (`look.md`, 247–249: question cards 380,
+  forms 520 to 560, the folder chooser 720), which would name the sign-in
+  card at 780 (today's 650 is not written there either).
 - What it leaves: the colour question first, nothing while the browser is
   open, the folder question (unless L4 is A), Codex's long address.
 
@@ -251,7 +253,16 @@ Pictures `b-page`, `b-checking`, `b-start`, `b-method`, `b-browser`,
 - **Rules it changes:** the Agents page rule (`agents.md`, 304–309: rows,
   words, the tag, Install…), the 2026-11-14 rule for this page if L2 is A, and
   a new rule for the sign-in's three parts. Codex's sign-in then follows
-  `design.md` line 854.
+  `design.md` line 854. The card widths (`look.md`, 247–249) would name the
+  step page at 940; the first page and Codex's pages are a form's 540; the
+  finish, drawn at 480, would be built at a question card's 380.
+- **Drawn differently from the rules, built by them:** "+ Add Account…" was
+  drawn as plain text with its icon, which `look.md` allows only for the side
+  panes' text actions (Clear Filters, Export, Apply, Source; 237–239), and
+  CLAUDE.md's UI rules ask for Sandhill's Button; it would be the plain
+  button at its own width. The current step's number was drawn in the
+  accent, which `look.md` (202) keeps for the one main button, focus and
+  links; it would be in the text colour.
 - **Why recommended:** it answers both of his sentences. The page says each
   thing once, and the sign-in says why it is Claude Code's screen, what it
   will ask, what to do in the browser, and who signed in, without changing
@@ -271,8 +282,12 @@ Pictures `c-page`, `c-theme`, `c-codex`, `c-two`.
   says "Signing in…", and when signed in the screen goes and the row says who.
 - Codex's: "Waiting for your browser…" in its row, Open Again and Cancel
   (`c-codex`).
-- Rules it changes: as B, and a sign-in with no sheet, and Add Account… in a
-  menu.
+- Rules it changes: as B, and three more. The sign-in has no card, though
+  CLAUDE.md's UI rules keep a card for actions that affect the whole app,
+  which a sign-in does (every project's conversations use it). The row grows
+  by Claude Code's screen, where `look.md` (215) keeps a row's height when
+  something is asked in it. And "+ Add Account…" leaves the page for the ⋯
+  menu (`agents.md`, 304–309).
 - The quietest page, but Claude Code's screen is cramped in a row and can be
   scrolled away, and Add Account… is hidden.
 
@@ -287,6 +302,9 @@ Pictures `c-page`, `c-theme`, `c-codex`, `c-two`.
   sign-in (`Accounts::sign_in_from`), so it gets the same sheet.
 - The name "Default" in the picker, Usage, the quota panel and "Continue
   with …" stays unless L5 is B.
+- Getting Ready shows each agent "signed in as Agents last saw (never asked
+  here)" (`docs/decisions/window.md`, 1429–1430); with L2 A that is fresher,
+  and Getting Ready still asks nothing.
 - Tests that read today's words and ids: `app/tests/agent_sign_in.rs` and
   `agent_sign_in_exit.rs` (`welcome-agent-claude`, "Sign In", "Sign-in
   finished.", `agent-sign-in-terminal`), `edit_menu_chat.rs` (the switches
