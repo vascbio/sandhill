@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Agents 登录页：改好以后的样子</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 340px; }
+  .wide { --gx-grid-min: 480px; }
+  .one { --gx-grid-min: 300px; }
+  .pair figure, .wide figure, .one figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  figure.small img { max-width: 428px; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  li code, td code, p code, figcaption code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Settings → Agents · 登录 · 2026-12-17</span>
+    <h1>Agents 登录页：改好以后的样子</h1>
+    <p class="gx-lede">按你的回答做好了：Q1420 选 B，Q1421 到 Q1425 都按 A。图是测试用的 Sandhill 拍的，Claude Code 和 Codex 都是替身，没有真的登录；浅色、深色跟着页面的开关换。Q1423（在问文件夹的时候就结束）已经做好，但要你在自己的 Mac 上真的登录一次试过才算数，试不通就退回现在的做法。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">改法 B</span>
+      <span class="gx-chip">Q1421–Q1425 都按 A</span>
+      <span class="gx-chip">替身 Claude Code 2.1.351 和 Codex 0.178.0</span>
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>改了什么</h2>
+  <ul>
+    <li><b>一行一行</b>（Q1420 B）：每个 agent 一行（标志、名字、“Uses your Claude plan · version …”、开关），下面是它的账号。整页最多一个深色的主按钮，就是第一个要登录的账号的 Sign In…；⋯ 只在菜单里有东西时才出现。</li>
+    <li><b>“Default” 不改名</b>（Q1424 A）：有两个以上账号时每个写名字，新对话用的那个在第二行写 “used for new chats”。</li>
+    <li><b>打开页面就问一次</b>（Q1421 A）：每个账号登没登录、是谁、什么套餐，不问额度；问的时候写 “Checking…”。</li>
+    <li><b>Claude Code 的登录分三段</b>：先是 Sandhill 自己的一页，说 Claude Code 会问什么、为什么要用它自己的画面，有 Cancel 和 Start；然后是 Claude Code 自己的画面，旁边四步，当前这一步是从画面上读出来的，写着要按什么；最后 Sandhill 写出登上的账号和套餐。Sandhill 不替你按键，不留下任何登录的东西，按 Anthropic 的规定写 “Sign in to Claude Code”。</li>
+    <li><b>问文件夹的时候就结束</b>（Q1423 A，等你试）：登录成功、账号说已登录以后，Claude Code 会问要不要信任它所在的文件夹（你的主文件夹）。Sandhill 不回答，直接结束并关掉它，所以主文件夹不会被信任。这一步单独放在一个提交里，要你真的登录一次，确认这样关掉以后登录和颜色都还在。</li>
+    <li><b>Codex 走它自己的 app-server</b>（Q1422 A）：在这台 Mac 上点 Continue in Browser，浏览器打开 ChatGPT 的登录页，登好了这里自己关；在服务器上给一个码和网址，在这台 Mac 上打开、输入。不再是终端里的 <code>codex login</code>。</li>
+    <li><b>换浅色/深色不再丢掉登录</b>（Q1425 A）：其实不只是换颜色，登录时存任何一个设置都会丢，都修好了。下面每张深色的图都是登录进行中切到深色拍的。</li>
+    <li>加了账号以后直接进它的登录；Usage 页的 Sign In… 也走同样的这几页。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时 HOME、后台程序和设置。Claude Code 和 Codex 是替身，画面上的字是从真的 Claude Code 2.1.351 记下来的；账号是编的 stand-in@example.org。</li>
+    <li>服务器 “lab” 也是替身：在这台 Mac 上，用一个假的 ssh，没有连任何服务器。</li>
+    <li>没碰 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.sandhill</code>、钥匙串和剪贴板，没有打开浏览器，没有登录。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 打开页面：先问，再显示</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/checking-dark.jpg" alt="正在问"><img class="lt" src="built/checking-light.jpg" alt="正在问"><figcaption>刚打开：每个账号写 “Checking…”，按钮先不出来。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/page-dark.jpg" alt="问完"><img class="lt" src="built/page-light.jpg" alt="问完"><figcaption>问完：都没登录。Claude Code 的 Sign In… 是唯一的主按钮。</figcaption></figure>
+    </div>
+    <div class="gx-grid one">
+      <figure class="gx-figure"><img class="dk" src="built/install-dark.jpg" alt="装 Codex"><img class="lt" src="built/install-light.jpg" alt="装 Codex"><figcaption>没装的 agent 有 Install…，点了在原地问一句，写出要跑的命令。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. Claude Code：第一页</h3>
+    <div class="gx-grid one">
+      <figure class="gx-figure small"><img class="dk" src="built/claude-start-dark.jpg" alt="Claude Code 第一页"><img class="lt" src="built/claude-start-light.jpg" alt="Claude Code 第一页"><figcaption>说 Claude Code 会问的三件事，和为什么要用它自己的画面。点 Start 才启动 Claude Code。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. Claude Code 自己的画面，旁边四步</h3>
+    <div class="gx-grid wide">
+      <figure class="gx-figure"><img class="dk" src="built/claude-step1-dark.jpg" alt="第 1 步"><img class="lt" src="built/claude-step1-light.jpg" alt="第 1 步"><figcaption>第 1 步，选颜色：哪个都行，按 Return 继续。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/claude-step2-dark.jpg" alt="第 2 步"><img class="lt" src="built/claude-step2-light.jpg" alt="第 2 步"><figcaption>第 2 步，登录方式：选 1 “Claude account with subscription”。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/claude-step3-dark.jpg" alt="第 3 步"><img class="lt" src="built/claude-step3-light.jpg" alt="第 3 步"><figcaption>第 3 步，浏览器：在 claude.ai 点 Authorize 再回来；没打开就点 Claude Code 画面里的链接。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/claude-step4-dark.jpg" alt="第 4 步"><img class="lt" src="built/claude-step4-light.jpg" alt="第 4 步"><figcaption>第 4 步：看到 “Login successful” 按 Return，后面自己结束（Q1423 A）。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>4. 登上了</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/claude-done-dark.jpg" alt="登上了"><img class="lt" src="built/claude-done-light.jpg" alt="登上了"><figcaption>在问文件夹的时候结束，没有回答：写出账号和套餐，以及新对话用这个账号。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/page-signed-dark.jpg" alt="登上以后的页面"><img class="lt" src="built/page-signed-light.jpg" alt="登上以后的页面"><figcaption>回到页面：Claude Code 写 “Signed in as …” 和 Team plan；现在 Codex 的 Sign In… 是主按钮。</figcaption></figure>
+    </div>
+    <div class="gx-grid one">
+      <figure class="gx-figure small"><img class="dk" src="built/ended-dark.jpg" alt="没登上"><img class="lt" src="built/ended-light.jpg" alt="没登上"><figcaption>Claude Code 没登录就退出了：说没登上，为什么。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>5. 再加一个账号</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/work-start-dark.jpg" alt="Work 的第一页"><img class="lt" src="built/work-start-light.jpg" alt="Work 的第一页"><figcaption>加了 “Work” 以后直接到它的第一页，标题下面写 “Work · Claude Code 2.1.351 on This Mac”。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/two-dark.jpg" alt="两个账号"><img class="lt" src="built/two-light.jpg" alt="两个账号"><figcaption>两个账号各写名字；新对话用的 Default 写 “used for new chats”，没有 ⋯（菜单里没东西）。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>6. Codex</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/codex-start-dark.jpg" alt="Codex 第一页"><img class="lt" src="built/codex-start-light.jpg" alt="Codex 第一页"><figcaption>第一页：用 ChatGPT 账号在浏览器里登录，密码 Sandhill 看不到。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/codex-browser-dark.jpg" alt="在浏览器里登录"><img class="lt" src="built/codex-browser-light.jpg" alt="在浏览器里登录"><figcaption>浏览器已经打开 ChatGPT 的登录页；登好了这里自己关。可以再打开一次，或者复制链接。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/codex-code-dark.jpg" alt="服务器上的码"><img class="lt" src="built/codex-code-light.jpg" alt="服务器上的码"><figcaption>Codex 在服务器上：服务器打不开你的浏览器，所以给一个码，在这台 Mac 上打开网页输入。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/codex-done-dark.jpg" alt="Codex 登上了"><img class="lt" src="built/codex-done-light.jpg" alt="Codex 登上了"><figcaption>登上了：账号和 Plus plan。</figcaption></figure>
+    </div>
+  </section>
+
+  <h2>测过什么</h2>
+  <ul>
+    <li>后台程序：新测试用一个替身 app-server 走 Codex 的登录：浏览器、服务器上的码、取消、同时只能一个、从不问额度、加的账号用它自己的文件夹。</li>
+    <li>App 的界面测试，都用替身：Claude Code 的三段和它的四步、没登上、登录中换浅色/深色（没修之前这个测试失败）、Codex 的登录和加账号后取消、在问文件夹时不回答就结束（Q1423）。</li>
+    <li>整套检查：见下一条，跑完再写。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

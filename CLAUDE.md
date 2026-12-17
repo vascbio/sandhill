@@ -439,11 +439,14 @@ like PR and CI.
   list with the sign-in in the agent's row); written on 2026-12-16 and
   answered the same day (Q1420–Q1425, every recommendation: B, the sign-in
   state read when the page opens, Codex's sign-in through app-server,
-  "Default" kept, the Light/Dark fault fixed first on its own); being built
-  in that order, the finish at the folder question (Q1423 A) only after one
-  real trial on his Mac. The page's first plan, of 2026-11-15, has
-  the same name in `docs/design/done/`. Pictures and the questions page in
-  `docs/design/ui/agents-page/`.
+  "Default" kept, the Light/Dark fault fixed first on its own); built in
+  that order on 2026-12-16 and 2026-12-17 (saving any setting lost a
+  sign-in, not only Light/Dark), with screen tests on stand-in agents; the
+  finish at the folder question (Q1423 A) is built in its own commit and
+  ships only after one real trial on his Mac, otherwise it is taken out.
+  The page's first plan, of 2026-11-15, has the same name in
+  `docs/design/done/`. Pictures, the questions page and the proof page
+  (`built.html`) in `docs/design/ui/agents-page/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

@@ -1,11 +1,12 @@
 # Settings → Agents and its sign-in, again
 
 Status: **answered by Juanjose on 2026-12-16, every recommendation**
-(Q1420 B, Q1421 A, Q1422 A, Q1423 A, Q1424 A, Q1425 A); **being built** in
-that order: the Light/Dark fault first, on its own; then option B with the
-sign-in state read when the page opens, Codex's sign-in through app-server
-and "Default" kept; then the finish at the folder question, which ships only
-after one real trial on his Mac (section 12).
+(Q1420 B, Q1421 A, Q1422 A, Q1423 A, Q1424 A, Q1425 A); **built** on
+2026-12-16 and 2026-12-17 in that order: the Light/Dark fault first, on its
+own; then option B with the sign-in state read when the page opens,
+Codex's sign-in through app-server and "Default" kept (section 13); the
+finish at the folder question is built in its own commit and **waits for
+one real trial on his Mac** before it ships (sections 12 and 13).
 
 Written on 2026-12-16 after his "登录界面也要重新设计" (the sign-in screens
 need a redesign too) and "Claude登录为什么是terminal 窗口" (why is Claude's
@@ -380,3 +381,42 @@ Q1421 A, Q1422 A, Q1423 A, Q1424 A, Q1425 A.
   with Claude Code's own screens; if the trial fails, the sign-in keeps
   finishing at Claude Code's prompt (B) and this part is taken out.
 
+## 13. Built, 2026-12-17
+
+- **Q1425 A** (`app/src/devices.rs`, `accounts.rs`): the sign-in is made
+  under the window's owner, so a rebuilt page keeps it. The fault was wider
+  than Light/Dark: saving any setting while the sheet was open rebuilt
+  Welcome's page and lost the sign-in (`look::live()` follows
+  `settings::changed()`); the fix covers them all.
+  `app/tests/agent_sign_in_appearance.rs` failed on the old code ("Reading…"
+  and a panic) and passes on the new.
+- **The background program** (`crates/daemon/src/sign_in.rs`,
+  `accounts.rs`, `terminal/codex/mod.rs`): `AgentAccount` carries the plan;
+  `check_agent_accounts` asks who and which plan and never the limits;
+  `start_agent_sign_in`, `agent_sign_in_state` and `cancel_agent_sign_in`
+  run Codex's `account/login/start` in its app-server, an added account in
+  its own folder, the browser on This Mac or a code on a server, one sign-in
+  at a time, ended after 15 minutes (`docs/protocol.md`). Tested with a
+  stand-in app-server (`crates/daemon/tests/agent_accounts.rs`).
+- **The page and its sign-in** (`app/src/welcome/agent_pages/`): the rows
+  of option B, "Checking…" as the page opens, Sandhill's first page,
+  Claude Code's screen beside its four steps (`claude_steps.rs`, read from
+  2.1.351's own screens), Codex's browser and code pages, and Sandhill's
+  finish with the account and its plan; adding an account goes on to its
+  sign-in, and Usage's Sign In… opens the same pages. Screen tests with
+  stand-in agents: `agent_sign_in.rs`, `agent_sign_in_exit.rs`,
+  `agent_sign_in_appearance.rs`, `agent_sign_in_codex.rs`.
+- **Q1423 A, for the trial:** the sign-in finishes at the folder question,
+  unanswered, once the account says it is signed in
+  (`agent_sign_in_folder.rs`), in a commit of its own. It ships only if his
+  trial shows that Claude Code closed there keeps the sign-in and its
+  colour; otherwise that commit is taken out and the sign-in finishes at the
+  prompt (B).
+- **Seen while building, not changed:** saving a setting still closes the
+  page's own questions (Install…, Add Account, Rename, Remove), as before;
+  the sign-in is kept.
+- **The check aid** has `welcome agents …` for the proof's pictures; it
+  starts a sign-in or adds an account only in a test home and never presses
+  Copy Link or Copy Code.
+- The proof page, in light and dark, is
+  `docs/design/ui/agents-page/built.html`.

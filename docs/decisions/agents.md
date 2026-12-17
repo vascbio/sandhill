@@ -698,8 +698,8 @@ differs, this wins.
   (`account/login/start`; it was `codex login` in a terminal): on This Mac
   in the browser, with Open the Page Again and Copy Link, closing by itself;
   on a server the page and the code to enter there; Codex keeps the login.
-  The sign-in belongs to the window, so changing Light/Dark keeps it
-  (Q1425 A; it was lost). Claude Code's sign-in finishes at its prompt once
+  The sign-in belongs to the window, so changing Light/Dark, or saving any
+  other setting, keeps it (Q1425 A; it was lost). Claude Code's sign-in finishes at its prompt once
   the account says it is signed in; finishing at its folder question
   instead (Q1423 A) waits for one real trial on Juanjose's Mac.
 - The quota panel (Juanjose,
