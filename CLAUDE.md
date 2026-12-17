@@ -449,6 +449,20 @@ like PR and CI.
   The page's first plan, of 2026-11-15, has the same name in
   `docs/design/done/`. Pictures, the questions page and the proof page
   (`built.html`) in `docs/design/ui/agents-page/`.
+- `docs/design/experiment-groups-plan.md`: several unrelated experiments
+  in one reads folder in the Bulk RNA-seq Guide, after Juanjose's question
+  of 2026-12-17 and his choice of 按实验分组 (group by experiment): what
+  happens today, why each experiment is analysed apart (tximport's adding
+  up averages gene length over the samples imported together; DESeq2 fits
+  one spread per gene from all its samples), the edge cases, and four
+  options drawn in a test app (A: an Experiment column in Your reads,
+  counted once, each experiment added up from its own samples and made
+  into its own analysis beside the run; B: an Experiments step after Read
+  quality; C: one analysis with the experiments as tabs; D: today's way);
+  written on 2026-12-17 and answered the same day (Q1448–Q1455, A to every
+  one); phases 1 and 2 built in this round, phase 3 (Into the Plan…, the
+  "how alike" figure) later. Drawings, the questions page and the proof
+  page in `docs/design/ui/experiment-groups/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

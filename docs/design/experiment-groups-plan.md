@@ -11,11 +11,13 @@ experiment. He then chose "按实验分组" (group by experiment): read the
 folder once, mark which experiment each sample belongs to, count once, and
 split into each experiment's own analysis.
 
-**Status:** design only, written 2026-12-17. Nothing in Sandhill has
-changed. The drawings, light and dark, come from a test app (section 10)
-and are in `docs/design/ui/experiment-groups/`; the questions page, in
-Chinese, is `docs/design/ui/experiment-groups/questions.html`, its questions
-tagged Q1448–Q1455 (section 11).
+**Status:** written 2026-12-17 and approved by Juanjose the same day
+(Q1448–Q1455: A to every question, every recommendation; section 11).
+Phases 1 and 2 are built in this round; phase 3 (Into the Plan…, the "how
+alike" figure) comes later. The drawings, light and dark, come from a test
+app (section 10) and are in `docs/design/ui/experiment-groups/`; the
+questions page, in Chinese, is
+`docs/design/ui/experiment-groups/questions.html`.
 
 Words used below, once:
 - **The run:** one delivery from the facility: one folder of FASTQ files,
@@ -542,11 +544,15 @@ column cut off.
 
 Made up for the pictures: the shades of B's "how alike" figure (drawn, not
 computed), Recent's folder lines (`~/Analyses/…`; the test home was a
-temporary folder) and the counting's numbers.
+temporary folder) and the counting's numbers. The run's pictures show
+Experiment design skipped as its first step; as section 5 says, the run's
+analysis has no Experiment design step (a plan is about one experiment),
+and that is how it is built.
 
 ## 11. Questions for Juanjose
 
-Tagged on the page; each has a recommended answer.
+Tagged on the page; each has a recommended answer. **Answered on
+2026-12-17: A to every question** (Juanjose, every recommendation).
 
 - **Q1448. Which way?** A. An Experiment column in Your reads, one analysis
   per experiment after counting (**recommended**). B. An Experiments step

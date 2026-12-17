@@ -939,6 +939,26 @@ differs, this wins.
   its row and refused while a run holds it; Recent says "Full pipeline:
   4 of 12 samples", "Counts ready" or "Stopped: no space left"; the
   macOS notification names the analysis and the server.
+  Several unrelated experiments in one reads folder (Juanjose,
+  2026-12-17, Q1448–Q1455, every recommendation,
+  [plan](../design/experiment-groups-plan.md)): Your reads gains an
+  Experiment column, guessed from the sub-folders, a sample sheet's
+  Experiment, Project or Sample_Project column or the first part of the
+  names, and confirmed by the person; a folder with one experiment shows
+  no column, only Several Experiments… under the table. The samples and
+  their experiments are fixed once counting starts. The reads are counted
+  once; the quick check and Read quality compare each sample with its own
+  experiment, and each experiment's counts are added up from its own
+  samples. A run with several experiments has no Experiment design step
+  and ends at a step called Experiments, which after counting makes one
+  ordinary Bulk RNA-seq analysis per experiment beside the run's (Make
+  the Analyses), each with its own copy of its samples' counted results;
+  a counted sample may be in no experiment, and Move to… puts a sample
+  right after counting. In such a run the table of all samples is for
+  Read quality only. Recent says "Counts ready · 3 experiments" for the
+  run, and an experiment's ⋯ menu has Open the Run. One organism per
+  run; Bulk ATAC-seq, ChIP-seq, CUT&RUN and CUT&Tag are left for a plan
+  of their own.
   Bulk ATAC-seq starts from FASTQ on the connected server holding the
   reads (Juanjose, 2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)),
   or from a plan made before sequencing, which continues on a server
