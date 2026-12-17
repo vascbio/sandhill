@@ -501,11 +501,12 @@ differs, this wins.
   were ("Took out the stopped turn and put back analysis.qmd."); a turn
   taken out can't come back. Edit and Resend and Edit put the message back
   in the box with its chips; Remove leaves the box as it is. Codex's Undo
-  last exchange stays in the context panel. Claude Code: its trial is
-  pending (he chose not to sign in again on 2026-12-16), so its
-  conversations show these controls greyed with "Not available for Claude
-  Code yet." until its rewind menu, driven by keys, is tried on a real
-  Claude Code and built.
+  last exchange stays in the context panel. Claude Code: its trial was run
+  on 2026-12-16 (2.1.351): its rewind menu can be driven by keys, but it
+  forgets a rewind when it starts again unless a message was sent after
+  it, so its conversations show these controls greyed with "Not available
+  for Claude Code yet." until he chooses
+  (`docs/design/agent-stop-edit-plan.md`, section 15).
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,

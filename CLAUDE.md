@@ -307,9 +307,12 @@ like PR and CI.
   Edit and Resend and Remove under it; E2 A: Edit under any of your
   messages; E3 A: no copy; E4 A: the files asked about, ticked; E5 A: a
   trial with the real agents first); Codex's trial run and passed the same
-  day and Codex's part built the same day; Claude Code's trial pending (he
-  chose not to sign in again that day), its conversations showing the
-  controls greyed with "Not available for Claude Code yet."
+  day and Codex's part built the same day; Claude Code's trial (2.1.351)
+  run that evening: its rewind menu can be driven by keys, but Claude Code
+  forgets a rewind when it starts again unless a message was sent after
+  it, so its part waits for his choice (section 15: A, B recommended, C),
+  its conversations showing the controls greyed with "Not available for
+  Claude Code yet."
   Drawings, today's pictures, the questions page and the proof page in
   `docs/design/ui/agent-stop-edit/`.
 - `docs/design/static-running-mark-plan.md`: still marks for "working

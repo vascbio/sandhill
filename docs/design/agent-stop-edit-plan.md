@@ -5,7 +5,10 @@ E5 A; section 11): the stopped turn stays, with Edit and Resend and Remove
 under it; any of your messages can be edited; no copy is kept; the files
 are asked about in the row, ticked; a trial with the real agents comes
 first. **Codex's trial was run the same day and passed; Codex's part is
-built the same day (section 14). Claude Code's trial is pending** (section 13): until it is run, a
+built the same day (section 14). Claude Code's trial (2.1.351) was run
+that evening** (section 13): it can take a turn out and edit a message,
+but forgets that when it starts again unless a message was sent after, so
+**its part waits for Juanjose's choice** (section 15); until then a
 Claude Code conversation shows these controls greyed, with "Not available
 for Claude Code yet." Written on 2026-12-16 after his
 "ai面板里，已经发出去的信息强制打断后，能否回滚或者修改提示词重新提交" (in the AI pane,
@@ -211,7 +214,9 @@ Drawings `c-hover`, `c-ask`, `c-copy-codex`, `c-copy-claude`.
   Claude Code. Sandhill reads the screen at each step and stops with one
   plain line ("Claude Code's rewind menu wasn't as expected; nothing was
   taken out.") when it isn't what it expects. This needs a trial with a real
-  Claude Code (E5).
+  Claude Code (E5). Tried on 2026-12-16 (section 13): the menu can be
+  driven, but Claude Code forgets a rewind when it starts again unless a
+  message was sent after it (section 15).
 - **Codex's `thread/revert` on real conversations.** It refuses threads that
   aren't paginated or are ephemeral (its own words); Sandhill's Undo already
   relies on it, but only the stand-in was tried here (E5). Tried on a
@@ -329,25 +334,103 @@ turns. What Codex did:
 So the Codex part is built as sections 4, 6 and 7 say, with E2 A, E3 A and
 E4 A.
 
-**Claude Code 2.1.350: not run; its trial is pending.** Its sign-in in the
+**Claude Code 2.1.350: not run on the first try.** Its sign-in in the
 temporary home failed: Claude Code keeps its login in the Mac's keychain,
 and a temporary home has none, so it said "Couldn't save your login" and
 macOS asked "Keychain Not Found" (answered Cancel; Juanjose's own keychain
-was checked unchanged). A keychain file only inside the temporary home was
-then made and checked (the default there, his own default and keychain
-list unchanged, read with the Mac's dialogs turned off), but Juanjose
-chose on 2026-12-16 not to sign in to Claude Code again that day, as he
-had signed in many times. So Claude Code's rewind menu by keys is not
-built: in a Claude Code conversation, Edit and Resend, Remove and Edit
-show greyed, with "Not available for Claude Code yet." Its trial comes
-when he says, with the same setup (that keychain file inside the
-temporary home, or `claude setup-token`'s token in
-`CLAUDE_CODE_OAUTH_TOKEN`, which keeps no login at all), and then
-Claude Code's part is built as section 4 says.
+was checked unchanged). Juanjose chose that day not to sign in again, and
+Claude Code's controls stayed greyed.
 
-Everything the trial made was deleted afterwards by its literal paths (the
-temporary home with Codex's login, signed out first, and the keychain
+**Claude Code 2.1.351: run the same evening; one result changes E1 for
+Claude Code, so its part is not built and a choice is asked (section 15).**
+Signed in by Juanjose once, in a new temporary home holding a keychain file
+of its own (the default there; his own keychain list, default and entries
+checked unchanged before and after, with the Mac's dialogs turned off), in
+a test Sandhill whose background program, state and Python (the tests' own)
+were the trial's. Claude Code ran in Sandhill's terminal in accept-edits
+mode on a throwaway folder holding one small text file; Sandhill's Stop and
+the rewind menu were driven by keys, and the screen read as Sandhill reads
+it. What Claude Code did:
+
+- **Stop** (one Escape, as Sandhill's Stop sends) during a shell step:
+  Claude Code wrote "Interrupted · What should Claude do instead?" and its
+  edit stayed on disk. It sent no hook at all (no step failure, no Stop),
+  so Sandhill kept showing the turn as working and refused new messages
+  ("Wait for the agent or answer its question above.") for the more than
+  four minutes it was watched, until a message was typed straight into
+  Claude Code. Today's app does this too: after Stop during a step, a
+  Claude Code conversation can't be sent to.
+- **The rewind menu** (`/rewind`, then Enter): "Rewind", "Restore the code
+  and/or conversation to the point before…", then every message, oldest
+  first, each over a line about its code ("No code changes",
+  "notes.txt +1", "Code changes unknown"), the cursor on "(current)" at the
+  bottom; ↑ moves up one message. The `/rewind` typed isn't listed. Enter
+  on a message shows it whole and its choices: "1. Restore code and
+  conversation, 2. Restore conversation, 3. Restore code, 4. Summarize from
+  here, 5. Summarize up to here, 6. Never mind" when code changed after
+  it, but "1. Restore conversation, 2. Summarize from here, 3. Summarize up
+  to here, 4. Never mind" when none did. The choice has to be found by its
+  words, not its number.
+- **Restore conversation:** the turn left the screen, its message came back
+  into Claude Code's own input line, and the files stayed as they were.
+  Asked for every message it had been sent, word for word, Claude Code
+  listed only the ones before it and the question.
+- **Back to an earlier message:** two ↑ from "(current)" reached the second
+  of three messages; it and the turn after it left together (asked again,
+  Claude Code listed the first message and the new one).
+- **Its input line:** Ctrl+U clears one screen row at a time and does
+  nothing on an empty line. A grey suggestion Claude Code puts in an empty
+  line ("show me notes.txt") reads on the screen the same as typed text,
+  and Ctrl+U leaves it, so clearing has to check that the message's own
+  words have gone, not wait for an empty line. One Escape at an idle,
+  empty line does nothing. Claude Code may first ask "Make auto mode your
+  default permission mode?", which has to be declined (Escape) before
+  anything else.
+- **The R or Python session:** a turn set `trial_value = 42` in the session
+  through Sandhill's tool; after the turn was taken out,
+  `print(trial_value)` still printed 42.
+- **The files:** Sandhill recorded Claude Code's Write as a file it made
+  (`type: create`) and its Edit with the hunks, which is what Sandhill's own
+  put-back uses; a line the shell appended (`printf … >> notes.txt`) is a
+  command, not a recorded change. Claude Code's own "Restore code" put
+  `notes.txt` back whole as it was before the turn, so the shell's line
+  went too, and deleted the file the turn made, as its warning says
+  ("Restored files go back whole, losing later changes by anyone. Bash
+  changes to other files are not undone.").
+- **No hook** runs on a rewind.
+- **After Claude Code starts again:** Claude Code keeps a rewind only in the
+  running program. Its conversation file records nothing until the next
+  message is sent, which is then written after the earlier point. A turn
+  taken out and followed by a message stayed out after `--resume`. A turn
+  taken out with nothing sent after it came back: Claude Code was ended
+  (as Sandhill ends one idle for 30 minutes, with a hang-up), Sandhill
+  started it again with `--resume` for the next message, and Claude Code
+  listed the taken-out message again with its work. `--resume-session-at`,
+  which would resume before a given message, is still "Ignored outside
+  print mode" in 2.1.351.
+
+So, for Claude Code, a take-out holds only until Claude Code next starts
+again, unless a message is sent before. Remove sends none; Edit and Resend
+and Edit send one only once the edited message is sent. Sandhill ends a
+Claude Code idle for 30 minutes and starts it again with `--resume` on the
+next message, as it does after Sandhill quits or the account changes; the
+turn is then back in Claude Code's mind while Sandhill's conversation shows
+it taken out. That changes E1 for Claude Code (section 15).
+
+The sign-in sheet stayed on Claude Code's prompt after his sign-in had
+worked: it waited for the program to end, and Claude Code's first run goes
+on to its prompt. Fixed the same day (the sheet finishes once that prompt
+shows and the account says it is signed in, or when the program ends with
+the account signed in), with tests. Sandhill also read Claude Code's
+screen at 80 × 24 while Claude Code drew it at 100 × 30 until a view of it
+was shown, which jumbled the text; fixed the same day.
+
+Everything Codex's trial made was deleted afterwards by its literal paths
+(the temporary home with Codex's login, signed out first, and the keychain
 file), and Juanjose's keychain list and default were checked unchanged.
+Claude Code's trial home, with its login in its own keychain file, is kept
+until his choice (section 15), so a build can be checked with the real
+Claude Code without signing in again; then it is deleted the same way.
 
 ## 14. Built, 2026-12-16 (Codex; Claude Code greyed)
 
@@ -397,4 +480,28 @@ file), and Juanjose's keychain list and default were checked unchanged.
 - **Proof**: before and after pictures of the AI pane, light and dark,
   from a test app with the Codex stand-in, on
   `docs/design/ui/agent-stop-edit/proof/proof.html` (in Chinese).
+
+## 15. Claude Code: the choice after its trial (asked 2026-12-16)
+
+Section 13: Claude Code forgets a rewind when it starts again unless a
+message was sent after it, and Sandhill starts it again after 30 idle
+minutes, a quit or an account change. Whichever is chosen, Sandhill first
+has to say a Claude Code turn was stopped when it pressed Stop and Claude
+Code says "Interrupted" (it sends no hook), and so free the message box.
+
+- **A. Edit and Resend and Edit for Claude Code; Remove greyed** ("Claude
+  Code would bring the turn back the next time it starts."). A message
+  taken out and not sent before Claude Code starts again comes back into
+  its mind, with nothing to say so.
+- **B. All three, with Sandhill taking the turn out again after Claude Code
+  starts again** (**recommended**): when Sandhill's record shows a take-out
+  with nothing sent after it, Sandhill rewinds to the same message by keys
+  before anything else, as it did the first time; if the menu isn't as
+  expected it says so ("Claude Code brought back the turn you took out;
+  take it out again from its row."). More key steps that a new Claude Code
+  could break, all of them read back from the screen. A Claude Code
+  started outside Sandhill (`claude --resume` in a terminal) still has the
+  turn.
+- **C. Claude Code stays greyed** ("Not available for Claude Code yet.")
+  until a Claude Code keeps a rewind when it starts again.
 
