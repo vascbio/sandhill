@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>按实验分组：几种做法</title>
+<style>
+  .pics { --gx-grid-min: 300px; }
+  .pics figure, .gx-options figure { margin: 0; min-width: 0; }
+  figure.gx-figure img, .gx-frame img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .opt ul { margin: 6px 0 0; padding-left: 18px; }
+  .opt li { margin-bottom: 3px; }
+  .opt .more { --gx-grid-min: 160px; margin-top: 8px; }
+  .opt .more figcaption { font-size: 12px; }
+  .opt figcaption { font-size: 13px; margin-top: 4px; }
+  li code, td code, p code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">Bulk RNA-seq Guide · 一个文件夹里几个实验</span>
+    <h1>按实验分组：几种做法</h1>
+    <p class="gx-lede">回答你问的：测序公司一次交来的一个文件夹里，有几个互不相干的实验，各有各的对照，从来不互相比。你选了“按实验分组”：文件夹读一次，标出每个样本属于哪个实验，只数一次，再分成每个实验自己的分析。下面四种做法（A–D）在测试 app 里画了出来，8 个问题（Q1448–Q1455）请你选，选完再做；现在什么都没改。图的浅色、深色跟着右上角的开关换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>4</b> 种做法</span>
+      <span class="gx-chip"><b>8</b> 个问题</span>
+      <span class="gx-chip">推荐 A</span>
+      <span class="gx-chip">只设计，没改代码</span>
+      <span class="gx-chip">测试 app，编的人类样本</span>
+    </div>
+  </header>
+
+  <h2>现在能怎么做</h2>
+  <ul>
+    <li>每个实验开一个 Bulk RNA-seq 分析，每次选同一个文件夹，在 Your reads 里只勾这个实验的样本（没勾的不数），在 Your samples 里给它分组。图在 Q1448 的 D。</li>
+    <li>代价：同一个文件夹要数好几次，每个实验一次，每次都要跑 fastp 和 Salmon，几个小时。</li>
+  </ul>
+
+  <h2>为什么每个实验要单独分析</h2>
+  <ul>
+    <li><b>数，一个样本一个样本做</b>：fastp 和 Salmon 每次只处理一个样本。一个样本单独数，还是和另外 15 个一起数，结果一样。所以只数一次没问题。</li>
+    <li><b>加总不是</b>：tximport 把转录本加成基因时，Sandhill 用的 <code>lengthScaledTPM</code> 会乘上“一起导入的所有样本的平均基因长度”（tximport 的 <code>makeCountsFromAbundance</code>；<a href="https://bioconductor.org/packages/release/bioc/vignettes/tximport/inst/doc/tximport.html">tximport 的说明</a>，读的是 1.42.0 版）。整批一起加总再切开，一个实验的数就会受别的实验的样本影响：倍数变化几乎不变，但平均数、离散度、低表达过滤和取整会变；以后用它自己的脚本单独再算，也对不上。所以每个实验用它自己的样本单独加总，只多几秒（整批加总一次是 8 秒）。</li>
+    <li><b>DESeq2 每个基因只估一个离散度</b>（离散度：同一组的样本之间，这个基因的数波动多大），用给它的所有样本。它自己的说明（<a href="https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html">DESeq2 vignette</a> 的 FAQ “If I have multiple groups, should I run all together or split into pairs of groups?”；读的是这台 Mac 上装的 1.52.0 版，Bioconductor 现在是 1.54.1，那一版的文字没读）：
+      <ul>
+        <li>一般建议所有组放在一起跑，再用 <code>contrast</code> 取想要的比较；</li>
+        <li>但如果有的组组内波动比别的组大得多，会“把 A 组和 B 组的离散度也撑大”，这时只用一部分样本更灵敏。</li>
+      </ul>
+    </li>
+    <li><b>不相干的实验最可能是这种情况</b>：不同的细胞、不同的处理，有时不同的建库试剂。一个吵的实验会把安静实验每个基因的离散度撑大，安静的实验找到的变化基因就少了。实验之间从来不比，分开只少了“多几个样本帮着估离散度”。</li>
+    <li>DESeq2 没说要按实验分开；它说的“一起跑”是同一个实验里的几组。这个方案保留这一点：每个实验里，所有组放在一个模型里。Quality check 的图、size factor 和低表达过滤也都只用这个实验的样本。</li>
+  </ul>
+
+  <h2>怎么画的</h2>
+  <ul>
+    <li><b>测试 app</b>：这个分支的 Sandhill 真代码（debug 版），用临时的 home 和临时的后台程序；没有用你的 Sandhill，没有启动 AI。</li>
+    <li><b>样本是编的人类样本</b>，16 个，三个实验，在一个编的文件夹 <code>/Volumes/Sequencing/run-2026-12-15</code> 里，每个实验一个子文件夹：LNCaP DHT（vehicle、DHT 各 3 个）、MCF7 siTP53（siNT、siTP53 各 3 个）、HUVEC hypoxia（normoxia、hypoxia 各 2 个）。没有真的数，图里数的数字是编的。</li>
+    <li><b>新的东西</b>（Experiment 那一列、Experiments 那一步、实验的标签、Recent 里的字）是为了画图临时加的代码画的，画完已经拿掉，没有提交。B 里“样本之间多像”那张图的深浅是编的，不是算出来的。Recent 下面的路径写成 <code>~/Analyses/…</code>，因为测试的 home 在一个临时文件夹里。</li>
+    <li>窗口 1,650 × 962 点，截掉了左边 Files 那一栏。</li>
+  </ul>
+
+  <h2>Q1448：用哪种做法</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1448" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. Your reads 里多一列 Experiment，数完再分成每个实验的分析</h3>
+      <div class="gx-frame"><img class="dk" src="a-reads-dark.jpg" alt="这批的 Your reads，多了 Experiment 一列"><img class="lt" src="a-reads-light.jpg" alt="这批的 Your reads，多了 Experiment 一列"></div>
+      <ul>
+        <li>Your reads 多一列 Experiment：Sandhill 先猜（Q1449），你确认或改。上面一行写 “16 samples in 3 experiments”，再一行写是从哪里猜的（上图）。</li>
+        <li>只有一个实验的文件夹（最常见）什么都不变：没有这一列，表下面只多一个不显眼的 Several Experiments… 按钮。</li>
+        <li>整批一起数一次。快速检查和 Read quality 在每个实验里面比：一个实验用不分链的试剂，不会让整批停下来；一个实验故意测得浅，也不会被标出来。</li>
+        <li>数完以后，每个实验用自己的样本单独加总（几秒）。</li>
+        <li>这批的分析到第 5 步 Experiments 为止：上面两行检查（每个样本最像自己实验的样本；每个数过的样本都有实验），每个实验一行，Make the 3 Analyses（图 1）。</li>
+        <li>做出来的是 3 个普通的 Bulk RNA-seq 分析，放在这批旁边：前面几步已经完成，写着 “Counted in Run 2026-12-15, with 10 samples of 2 other experiments”，有 Open the Run；从 Your samples 开始和现在一模一样（图 2）。Recent 里这批写 “Counts ready · 3 experiments”，每个实验写 “From Run 2026-12-15”（图 3）。</li>
+        <li><b>要改的</b>：Your reads 的一列和它的菜单、按实验检查、按实验加总、这批新的最后一步、用 Start Again 的办法做出每个实验的分析。大约 3–4 天，带测试。</li>
+        <li><b>改规则</b>：window.md 写着 Your reads 里的东西开始数以后就固定，实验也一起固定；数完才发现分错了，在 Experiments 这一步用 Move to… 挪，几秒重新加总。</li>
+        <li><b>风险</b>：这批的分析是一个新样子（停在 Experiments）；按名字猜可能猜错，所以一定先给你看；磁盘上多几个文件夹。</li>
+        <li><b>为什么推荐</b>：数之前就知道实验，检查不会互相干扰；每个实验最后是一个完全普通的分析，后面的步骤、报告和脚本都不用改。</li>
+      </ul>
+      <div class="gx-grid more">
+        <figure class="gx-figure"><img class="dk" src="a-split-dark.jpg" alt="这批的最后一步 Experiments，Make the 3 Analyses"><img class="lt" src="a-split-light.jpg" alt="这批的最后一步 Experiments，Make the 3 Analyses"><figcaption>图 1：数完以后，这批的 Experiments。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk" src="a-made-dark.jpg" alt="LNCaP DHT 自己的分析，在 Your samples"><img class="lt" src="a-made-light.jpg" alt="LNCaP DHT 自己的分析，在 Your samples"><figcaption>图 2：LNCaP DHT 自己的分析；标题栏里是这批和 3 个分析。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk" src="recent-dark.jpg" alt="Recent 里这批和 3 个实验的分析"><img class="lt" src="recent-light.jpg" alt="Recent 里这批和 3 个实验的分析"><figcaption>图 3：Recent。</figcaption></figure>
+      </div>
+    </section>
+    <section class="opt" data-question="Q1448" data-choice="B">
+      <h3>B. Read quality 后面多一步 Experiments</h3>
+      <div class="gx-frame"><img class="dk" src="b-step-dark.jpg" alt="Read quality 和 Your samples 之间的 Experiments 一步"><img class="lt" src="b-step-light.jpg" alt="Read quality 和 Your samples 之间的 Experiments 一步"></div>
+      <ul>
+        <li>Your reads 不变。每个从 FASTQ 开始的分析，在 Read quality 和 Your samples 之间多一步 Experiments（上图）。</li>
+        <li>One Experiment（最常见）直接过去；Several Experiments 时，和 A 一样的表和猜，再加一张“样本之间多像”的图，同一个实验的样本连成一块，看得出分得对不对；然后 Make the Analyses，这批后面的步骤画成跳过。</li>
+        <li><b>比 A 好</b>：Your reads 和那条规则不变；分实验的时候就能看着数和“多像”的图来分（A 在数之前就分好，数完用一行检查，分错了用 Move to… 挪）。</li>
+        <li><b>比 A 差</b>：每个 FASTQ 分析都多第十步，只有一个实验也有；要数完（几个小时）才知道分几组，所以快速检查和 Read quality 还是在整批里比：一个不分链的实验夹在分链的实验里，会让快速检查停下；测得浅的实验会被标出来。</li>
+        <li>大小和 A 差不多。A 也可以借 B 那张“多像”的图，放在 Experiments 一步（第三阶段，你要的话）。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1448" data-choice="C">
+      <h3>C. 一个分析里装几个实验，用标签切换</h3>
+      <div class="gx-frame"><img class="dk" src="c-tabs-dark.jpg" alt="一个分析里，Your samples 上面一排实验的标签"><img class="lt" src="c-tabs-light.jpg" alt="一个分析里，Your samples 上面一排实验的标签"></div>
+      <ul>
+        <li>Your reads 有 A 那一列，数和 Read quality 共用；从 Your samples 开始，上面一排标签，每个实验有自己的 Your samples、Quality check、Find changed genes、Pathways 和 Report（上图）。</li>
+        <li><b>好处</b>：一个项目、Recent 里一行、一个窗口。</li>
+        <li><b>坏处</b>：改动最大。分析的记录现在只有一串步骤、一个报告、一个 Experiment design、一套颜色，都要变成每个实验一份；每一步的代码、报告、脚本、Methods、History、AI 的 <code>guide_state</code> 和 <code>guide_suggest</code>、图的选项、Guide 旁边的笔记本、Recent 里的字都要分实验。哪里漏了，一个实验的改动就会把另一个实验的步骤标成过期。一个实验的文件夹也没法单独交给它的主人。</li>
+        <li>两周以上，后面还有很长的检查。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1448" data-choice="D">
+      <h3>D. 保持现在的办法</h3>
+      <div class="gx-frame"><img class="dk" src="now-dark.jpg" alt="今天：LNCaP DHT 的分析只勾了它的 6 个样本"><img class="lt" src="now-light.jpg" alt="今天：LNCaP DHT 的分析只勾了它的 6 个样本"></div>
+      <ul>
+        <li>每个实验一个分析，每次选同一个文件夹，只勾它的样本（上图：LNCaP DHT 勾了 6 个，另外 10 个不数）。</li>
+        <li>什么都不用做；可以在 Your reads 的表下面加一行提示：“Several experiments in this folder? Start one analysis for each, and tick its samples here.”</li>
+        <li>代价：同一批要数好几次。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1448" title="按实验分组，用哪种做法？">
+    <p>A 和 B 大小差不多，区别是什么时候知道实验：A 在数之前，B 在数完以后。C 最大。Q1449–Q1454 问 A 的细节（选 B 时大多也用得上）。</p>
+    <gx-choice value="A" recommended>A. Your reads 多一列，数完分成每个实验的分析<small>数之前就分好；每个实验是普通的分析。约 3–4 天。</small></gx-choice>
+    <gx-choice value="B">B. Read quality 后面多一步 Experiments<small>Your reads 不变；每个 FASTQ 分析多一步。约 3–4 天。</small></gx-choice>
+    <gx-choice value="C">C. 一个分析里用标签装几个实验<small>改动最大，两周以上。</small></gx-choice>
+    <gx-choice value="D">D. 保持现在的办法<small>每个实验数一次。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1449：每个样本的实验，开始时怎么来</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1449" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. Sandhill 先猜，一定先给你看</h3>
+      <ul>
+        <li>按这个顺序猜：子文件夹（<code>LNCaP_DHT/</code>、<code>MCF7_siTP53/</code>，每个里面有几个样本）；样本表里叫 Experiment、Project 或 Sample_Project 的一列；名字的第一段（到 <code>_</code>、<code>-</code> 或 <code>.</code> 为止），要能分成至少两组、每组至少两个样本（<code>LNCaP_veh_1</code>、<code>MCF7_siNT_1</code>）。</li>
+        <li>都猜不出来就是一个实验：没有这一列，表下面一个 Several Experiments… 按钮，按了才加。</li>
+        <li>Your reads 写一行猜的来源（A 那张图：“Experiments from the sub-folders…”），每一行都能用菜单改。</li>
+        <li>和 ATAC-seq 现在猜分组、Fill from Names… 是同一个办法。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1449" data-choice="B">
+      <h3>B. 只让你自己设</h3>
+      <ul>
+        <li>开始时每个样本都没有实验，你在那一列里一个一个选，或者选几行一起设。</li>
+        <li>不会猜错，但 16 个样本要点 16 次左右。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1449" title="每个样本属于哪个实验，开始时怎么来？">
+    <gx-choice value="A" recommended>A. 先猜，给你确认<small>子文件夹、样本表的一列、名字；你随时改。</small></gx-choice>
+    <gx-choice value="B">B. 只让你自己设</gx-choice>
+  </gx-question>
+
+  <h2>Q1450：每个实验的分析什么时候做出来</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1450" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 数完以后，按 Make the Analyses</h3>
+      <div class="gx-frame"><img class="dk" src="a-split-dark.jpg" alt="这批的 Experiments 一步，Make the 3 Analyses"><img class="lt" src="a-split-light.jpg" alt="这批的 Experiments 一步，Make the 3 Analyses"></div>
+      <ul>
+        <li>数完、Read quality 看过，再在这批的最后一步做出来（上图）。</li>
+        <li>分错了，做之前 Move to… 只要几秒；名字和放的地方先给你看。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1450" data-choice="B">
+      <h3>B. 一开始就和这批一起做出来</h3>
+      <ul>
+        <li>每个实验的分析一开始就有，它的 Count the reads 跟着这批走；数的时候就能先填 Your samples，像现在 FASTQ 的分析那样。</li>
+        <li>数之前分错了，要改这批和两个分析；Recent 里一开始就多 3 行，都在等。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1450" title="每个实验的分析什么时候做出来？">
+    <gx-choice value="A" recommended>A. 数完以后，按 Make the Analyses<small>数完、查完再分。</small></gx-choice>
+    <gx-choice value="B">B. 一开始就和这批一起做<small>数的时候就能填 Your samples。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1451：每个实验的计数表</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1451" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 用它自己的样本单独加总</h3>
+      <ul>
+        <li>和单独数这个实验得到的表一样；以后用它自己的脚本重算，也一样。</li>
+        <li>每个实验几秒（整批加总一次是 8 秒，大多花在读注释上）。完整流程也一样，从每个样本的 Salmon 结果加总。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1451" data-choice="B">
+      <h3>B. 把整批的表按列切开</h3>
+      <ul>
+        <li>省几秒。</li>
+        <li>每个基因的数会受别的实验影响（上面说的平均基因长度），平均数、离散度和低表达过滤会跟着变；单独重算对不上。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1451" title="每个实验的计数表怎么来？">
+    <gx-choice value="A" recommended>A. 用它自己的样本单独加总<small>和单独数它一样，多几秒。</small></gx-choice>
+    <gx-choice value="B">B. 把整批的表按列切开<small>会受别的实验影响。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1452：实验的分析放在哪里</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1452" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 放在这批旁边，各带一份自己的结果</h3>
+      <div class="gx-frame"><img class="dk" src="recent-dark.jpg" alt="Recent 里这批和旁边的 3 个分析"><img class="lt" src="recent-light.jpg" alt="Recent 里这批和旁边的 3 个分析"></div>
+      <ul>
+        <li><code>~/Analyses/LNCaP DHT</code> 这样，和这批并排（上图），像 Start Again 那样做出来。</li>
+        <li>每个分析复制它自己样本数出来的结果，FASTQ 还是链接，不复制。</li>
+        <li>可以单独拷走、交给别人；这批删了或挪了，它也不坏。多占一点磁盘。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1452" data-choice="B">
+      <h3>B. 放在这批的文件夹里面，用这批的结果</h3>
+      <ul>
+        <li>不复制，省磁盘。</li>
+        <li>这批不能删也不能挪；一个实验的文件夹没法单独交出去。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1452" title="每个实验的分析放在哪里？">
+    <gx-choice value="A" recommended>A. 这批旁边，各带一份自己的结果<small>每个都能单独用。</small></gx-choice>
+    <gx-choice value="B">B. 这批的文件夹里面<small>不复制，但离不开这批。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1453：数过的样本不属于任何实验</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1453" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 可以</h3>
+      <ul>
+        <li>照样数，留在这批里，不进任何分析；Experiments 一步用一行说，比如 “2 samples are in no experiment.”</li>
+        <li>比如试测的样本、坏掉的样本。以后要用，Move to… 放进一个实验，或者新建一个实验。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1453" data-choice="B">
+      <h3>B. 不可以</h3>
+      <ul>
+        <li>每个数过的样本都必须属于一个实验，不然不让做分析；不想要的样本在数之前取消勾选。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1453" title="数过的样本可以不属于任何实验吗？">
+    <gx-choice value="A" recommended>A. 可以，一行说明<small>留在这批里，不进任何分析。</small></gx-choice>
+    <gx-choice value="B">B. 不可以<small>每个数过的样本都要有实验。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1454：一批里有两个物种的实验</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1454" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 一批一个物种</h3>
+      <ul>
+        <li>另一个物种的实验单独开一个分析去数，和现在一样：一个分析一个参考，只勾它的样本；这批里那几个样本不勾。</li>
+        <li>快速检查已经会提醒 reads 看起来像另一个物种。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1454" data-choice="B">
+      <h3>B. 每个实验自己选物种</h3>
+      <ul>
+        <li>一批里两个参考，数的时候按实验选参考。</li>
+        <li>数、快速检查、Read quality 和完整流程都要按实验分参考，复杂很多。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1454" title="一批里有两个物种的实验怎么办？">
+    <gx-choice value="A" recommended>A. 一批一个物种<small>另一个物种单独数。</small></gx-choice>
+    <gx-choice value="B">B. 每个实验自己选物种<small>一批两个参考。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1455：ATAC-seq、ChIP-seq、CUT&amp;RUN 和 CUT&amp;Tag</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1455" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 先不做</h3>
+      <ul>
+        <li>这些流程把所有样本的峰合成一套共同区域再数，“一起数一次再切开”在那里不成立：每个实验要自己的共同区域。</li>
+        <li>这个做好以后，单独写一个方案。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1455" data-choice="B">
+      <h3>B. 现在一起计划</h3>
+      <ul>
+        <li>这次的方案就把这几个 Guide 也写进去，设计会大不少。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1455" title="ATAC-seq、ChIP-seq、CUT&amp;RUN 和 CUT&amp;Tag 也按实验分组吗？">
+    <gx-choice value="A" recommended>A. 先不做<small>做好 Bulk RNA-seq 以后单独写方案。</small></gx-choice>
+    <gx-choice value="B">B. 现在一起计划</gx-choice>
+  </gx-question>
+
+  <p>完整的设计在 <code>docs/design/experiment-groups-plan.md</code>（英文）。</p>
+</gx-questions>
+</body>
+</html>
