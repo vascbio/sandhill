@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Agents 登录页：几种改法</title>
+<style>
+  .pics { --gx-grid-min: 300px; }
+  .pics figure, .gx-options figure { margin: 0; min-width: 0; }
+  figure.gx-figure img, .gx-frame img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .bars figure { margin: 0 0 10px; }
+  .bars figcaption, .pics figcaption { font-size: 13px; margin-top: 4px; }
+  .opt ul { margin: 6px 0 0; padding-left: 18px; }
+  .opt li { margin-bottom: 3px; }
+  li code, td code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">Settings → Agents · 登录</span>
+    <h1>Agents 登录页：几种改法</h1>
+    <p class="gx-lede">回答你说的“登录界面也要重新设计”和“Claude登录为什么是terminal 窗口”。我在测试 app 里用假的 Claude Code 和 Codex（不是真的，没有登录任何账号）画了现在的样子和三种改法。后面 6 个问题（L1–L6）请你选，选完再做。图是真实大小，浅色和深色跟着右上角的开关换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>3</b> 种改法</span>
+      <span class="gx-chip"><b>6</b> 个问题</span>
+      <span class="gx-chip">只设计，没改代码</span>
+      <span class="gx-chip">发现 <b>1</b> 个故障</span>
+    </div>
+  </header>
+
+  <h2>为什么 Claude 的登录是一个终端</h2>
+  <ul>
+    <li><b>Anthropic 的规定</b>（design.md 第 5 节）：可以让你在原封不动的 Claude Code 程序里用自己的 Claude 订阅登录，别的 app 运行 Claude Code 时也可以；但不允许别的 app 自己做一个“用 Claude 登录”，也不允许收集、保存或转交 Claude.ai 的登录和令牌。</li>
+    <li>所以 Sandhill 只能启动 Claude Code，让它用<b>自己的画面</b>登录：先选画面颜色，再选登录方式，然后浏览器打开 claude.ai，点 Authorize。窗口里那个终端，就是 Claude Code 自己的画面。</li>
+    <li><b>三种改法都不变的</b>：画面是 Claude Code 的，由你自己选；Sandhill 不替你按键，不给你填验证码的框，也不读、不存登录信息。</li>
+    <li><b>能改的</b>是外面那一圈：登录前说什么、窗口多大、浏览器打开时显示什么、什么时候结束、结束时说什么。</li>
+    <li><b>Codex 不一样</b>：OpenAI 公开了 Codex app-server 的登录方式，Codex 自己完成、自己保存登录，所以 Codex 的登录可以全由 Sandhill 自己画（问题 L3）。design.md 本来就写的是这种方式，只是 Agents 页还没用上。</li>
+  </ul>
+
+  <h2>怎么画的</h2>
+  <ul>
+    <li>测试 app 用 main 的 <code>bb170773</code> 编译（已经有“Claude Code 出现自己的提示符、账号也说登录了，窗口就自己结束”），有自己的临时 home 和后台程序，在 This Mac 上。窗口 1,650 × 962 点，在主显示器上，图是 app 自己画的。</li>
+    <li>用两个假的程序代替 Claude Code 和 Codex：它们回答版本号（2.1.351 和 0.178.0）和有没有登录，按顺序显示登录的各个画面，字和颜色是你 2.1.351 真实登录时记下来的。没运行真的 Claude Code 或 Codex，没登录任何账号，没碰钥匙串、<code>~/.claude</code>、<code>~/.codex</code>、<code>~/.sandhill</code>、装好的 Sandhill 和它的后台程序。</li>
+    <li>三种改法是在同一套代码里临时改出来的样子，没有提交。图里的套餐（Team、Plus）、邮箱、Codex 的验证码和网址都是编的。</li>
+  </ul>
+
+  <h2>现在的样子，哪里乱</h2>
+  <gx-wide><div class="bars">
+    <figure class="gx-figure"><img class="dk" src="now-page-dark.jpg" alt="现在的 Agents 页"><img class="lt" src="now-page-light.jpg" alt="现在的 Agents 页"><figcaption>现在的 Agents 页，和你的图一样：Claude Code 登录状态“不知道”，Codex 没装。</figcaption></figure>
+  </div></gx-wide>
+  <ul>
+    <li><b>“Sign-in status unknown”</b>：其实查得到。页面打开时不去问（2026-11-14 定的：只有点 Refresh 或登录完才问），而 Agents 这一页没有 Refresh，所以一直是“不知道”。</li>
+    <li><b>整行宽的长条按钮</b>：Install…、+ Add Account…，还有登录窗口的 Cancel 和 Done。</li>
+    <li><b>Install… 在账号上面</b>；没装的代理也显示 Default 账号和 Add Account…，可是装之前用不了。</li>
+    <li><b>“Terminal”“Codex app-server”</b> 说的是 Sandhill 怎么运行它们，对你没意义；版本号还排在最前面。</li>
+    <li><b>“Default” 两次，意思不一样</b>：账号名叫 Default，旁边又写 “Default for new chats”（只有一个账号时也写）。</li>
+    <li><b>点了没反应的 ⋯</b>：代理自己的账号、又是新对话用的那个时，菜单是空的。画改法时发现的。</li>
+    <li>登录后只显示邮箱，不显示套餐。</li>
+  </ul>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="now-theme-dark.jpg" alt="登录窗口第一屏"><img class="lt" src="now-theme-light.jpg" alt="登录窗口第一屏"><figcaption>点 Sign In：标题是账号名 “Sign in to Default”，一打开就问画面颜色，前面一句说明都没有；650 点宽，终端只有 340 点高。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="now-browser-dark.jpg" alt="浏览器打开时"><img class="lt" src="now-browser-light.jpg" alt="浏览器打开时"><figcaption>浏览器打开时：只有 Claude Code 的一行字，不说浏览器开了 claude.ai、要点什么、没打开怎么办。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="now-folder-dark.jpg" alt="信任主文件夹的问题"><img class="lt" src="now-folder-light.jpg" alt="信任主文件夹的问题"><figcaption>登录成功、按 Enter 之后，还问要不要信任主文件夹 <code>~</code>，因为 Claude Code 是在主文件夹里启动的（问题 L4）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="now-done-dark.jpg" alt="结束"><img class="lt" src="now-done-light.jpg" alt="结束"><figcaption>结束：只写 “Sign-in finished.”，不说是谁、什么套餐；Done 是整行宽。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="now-codex-dark.jpg" alt="Codex 的登录"><img class="lt" src="now-codex-light.jpg" alt="Codex 的登录"><figcaption>Codex 也是终端，跑 <code>codex login</code>，一个很长的网址折成六行（网址是编的）。</figcaption></figure></div>
+  </div>
+
+  <h2>发现一个故障：登录时换浅色/深色</h2>
+  <ul>
+    <li>登录窗口开着的时候换浅色/深色，Agents 页一直显示 “Reading…”，登录窗口不见了，登录也结束不了。</li>
+    <li>在测试 app 里试了两次，用的是检查工具的换颜色命令，它调用的和 General 里的选择、右上角太阳/月亮按钮是同一个函数；那个按钮本身没有点。</li>
+    <li>原因：登录用的一个状态是在页面里建的，换颜色时页面重建，它就没了，可是登录还拿着它。改起来很小（最后一个问题 L6）。上面的图都是重新截的：登录窗口开着时没有换颜色。</li>
+  </ul>
+
+  <h2>三种改法</h2>
+  <p><b>三种都一样的</b>：按钮只有自己的宽度；一页只有一个蓝色（主）按钮：第一个要登录的账号，先代理自己的账号，Install… 在问的时候就是它的 Install；字改成 “Uses your Claude plan · version 2.1.351”；没装的代理只有 Install…，不显示账号；只有两个以上账号时才写哪个是新对话用的；⋯ 只在有菜单时出现；页面打开时查登录状态（问题 L2）；结束时说是谁、什么套餐。</p>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="L1" data-choice="A">
+      <h3>A. 还是现在的框，把毛病改掉</h3>
+      <div class="gx-frame"><img class="dk" src="a-page-dark.jpg" alt="A：页面"><img class="lt" src="a-page-light.jpg" alt="A：页面"></div>
+      <ul>
+        <li>每个代理一个框，账号有名字、状态、Sign In 和 ⋯，下面 Add Account… 只有自己的宽度。</li>
+        <li>登录窗口还是 Claude Code 的画面，标题改成 “Sign in to Claude Code”，上面一行说明，大一些（780 点宽、终端 430 点高），Cancel 在右边；结束写 “Signed in to Claude Code as … · Team plan.”。</li>
+        <li>Codex 还是 <code>codex login</code> 的终端，也加一行说明。</li>
+        <li><b>没解决的</b>：一打开还是问颜色；浏览器打开时还是没说明；信任文件夹的问题（L4 不选 A 时）；Codex 的长网址。</li>
+        <li><b>改的规则</b>：agents.md 的 Agents 页那一条（字、标签、Install… 和账号的位置）；L2 选 A 时还有 2026-11-14 那条。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="L1" data-choice="B">
+      <span class="gx-ribbon">推荐</span>
+      <h3>B. 一行一行，Claude Code 的画面外面加 Sandhill 自己的说明</h3>
+      <div class="gx-frame"><img class="dk" src="b-page-dark.jpg" alt="B：页面"><img class="lt" src="b-page-light.jpg" alt="B：页面"></div>
+      <ul>
+        <li>页面像 General 那样一行一行：代理一行，下面是账号，再下面一行淡淡的 “+ Add Account…”。只有一个账号时不写名字：“Signed in as … / Team plan” 或 “Not signed in”。</li>
+        <li>Claude Code 的登录分三步：Sandhill 先说一页（为什么用 Claude Code 自己的画面、它会问哪三件事）；然后 Claude Code 的画面，旁边列出步骤，当前那步告诉你该选什么、浏览器里点什么；最后 Sandhill 自己的结束页，写是谁、什么套餐。图在下面。</li>
+        <li>Codex 的登录全是 Sandhill 自己画的：浏览器登录，服务器上显示要输入的验证码（L3）。</li>
+        <li><b>为什么不违反规定</b>：点 Start 启动的是原封不动的 Claude Code，它自己登录；Sandhill 只说它会问什么、从它的画面看到了哪一步，不把它的登录选项画成 Sandhill 的按钮，不按键，没有填验证码的框，什么都不存。字写的是 “Sign in to Claude Code”（这个程序），不是 “Sign in with Claude”。</li>
+        <li><b>改的规则</b>：和 A 一样，再加一条新的：登录分这三步。Codex 改成 design.md 本来写的 app-server 登录。</li>
+        <li><b>为什么推荐</b>：两句话都回答了：页面每件事只说一遍；登录时说清楚为什么是 Claude Code 的画面、要做什么、最后是谁登录了，而 Claude Code 本身一点没变。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="L1" data-choice="C">
+      <h3>C. 一个列表，登录在代理那一行里</h3>
+      <div class="gx-frame"><img class="dk" src="c-page-dark.jpg" alt="C：页面"><img class="lt" src="c-page-light.jpg" alt="C：页面"></div>
+      <ul>
+        <li>所有代理在一个框里，一个代理一行：状态写在第二行，后面 Sign In 或 Install…、⋯、开关。有别的账号时才显示，缩进在代理下面；Add Account… 放进 ⋯ 菜单。</li>
+        <li>点 Sign In，不开窗口，Claude Code 的画面直接在那一行下面展开（300 点高）；登录好了画面收起，那一行写是谁。</li>
+        <li>最安静；但画面挤在一行里，会被滚走；Add Account… 藏起来了。</li>
+        <li><b>改的规则</b>：和 B 一样，另外：登录不开窗口；Add Account… 放进菜单。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="L1" title="Agents 页和登录，用哪一种？">
+    <p>A 改动最小，B 把登录说清楚，C 页面最安静。</p>
+    <gx-choice value="A">A. 还是现在的框，把毛病改掉<small>登录窗口还是一个终端，只是大一些、多一行说明。</small></gx-choice>
+    <gx-choice value="B" recommended>B. 一行一行，Claude Code 的画面外面加 Sandhill 自己的说明<small>Codex 的登录全由 Sandhill 画。</small></gx-choice>
+    <gx-choice value="C">C. 一个列表，登录在代理那一行里<small>没有登录窗口。</small></gx-choice>
+    <gx-choice value="D">D. 保持现在这样</gx-choice>
+  </gx-question>
+
+  <h2>B 的 Claude Code 登录，一步一步</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="b-start-dark.jpg" alt="B：Sandhill 先说一页"><img class="lt" src="b-start-light.jpg" alt="B：Sandhill 先说一页"><figcaption>1. 点 Sign In…：Sandhill 先说为什么用 Claude Code 自己的画面、它会问哪三件事，你的密码只在浏览器里给 claude.ai，Sandhill 什么都不存。点 Start 才启动 Claude Code。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="b-method-dark.jpg" alt="B：选登录方式"><img class="lt" src="b-method-light.jpg" alt="B：选登录方式"><figcaption>2. Claude Code 自己的画面在右边，左边是步骤：这一步告诉你选 1 “Claude account with subscription”。步骤是从 Claude Code 的画面看出来的；看不懂的画面就不标哪一步。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="b-browser-dark.jpg" alt="B：浏览器打开时"><img class="lt" src="b-browser-light.jpg" alt="B：浏览器打开时"><figcaption>3. 浏览器打开时：告诉你浏览器开了 claude.ai，在那里点 Authorize 再回来；没打开就点 Claude Code 画面里的链接。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="b-done-dark.jpg" alt="B：结束"><img class="lt" src="b-done-light.jpg" alt="B：结束"><figcaption>4. 结束：是谁、什么套餐（邮箱和套餐是编的），新对话用这个账号。这张是在信任文件夹那个问题时就结束的（问题 L4）。</figcaption></figure></div>
+  </div>
+  <gx-question tag="L4" title="Claude Code 的登录什么时候结束？">
+    <p>现在是等 Claude Code 出现自己的提示符，也就是你回答完“要不要信任主文件夹”之后。回答 Yes 就信任了整个主文件夹；Claude Code 会不会因此也信任里面所有的文件夹，这次没查。</p>
+    <gx-choice value="A" recommended>A. 一到信任文件夹的问题、而且账号说已经登录，就结束<small>不再问你信任主文件夹。但要先在你的 Mac 上真登录试一次（你同意后），确认在那里关掉 Claude Code，登录和颜色都还在。</small></gx-choice>
+    <gx-choice value="B">B. 和现在一样，等 Claude Code 的提示符<small>先回答信任文件夹的问题。</small></gx-choice>
+  </gx-question>
+
+  <h2>B 的 Codex 登录</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="b-codex-wait-dark.jpg" alt="B：Codex 等浏览器"><img class="lt" src="b-codex-wait-light.jpg" alt="B：Codex 等浏览器"><figcaption>在这台 Mac 上：浏览器打开 ChatGPT 的登录页，登录好了这里自己关掉；有 Open the Page Again 和 Copy Link。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="b-codex-code-dark.jpg" alt="B：服务器上的验证码"><img class="lt" src="b-codex-code-light.jpg" alt="B：服务器上的验证码"><figcaption>Codex 在服务器上时，服务器打不开你 Mac 的浏览器：显示网址和要输入的验证码（都是编的），可以复制。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="b-codex-done-dark.jpg" alt="B：Codex 结束"><img class="lt" src="b-codex-done-light.jpg" alt="B：Codex 结束"><figcaption>结束：和 Claude Code 一样，写是谁、什么套餐。</figcaption></figure></div>
+  </div>
+  <gx-question tag="L3" title="Codex 怎么登录？">
+    <p>后台程序跟 Codex 对话的部分已经会用 app-server 登录，只是 Agents 页从来没用它。</p>
+    <gx-choice value="A" recommended>A. Sandhill 自己画，用 Codex app-server 的登录<small>和 design.md 写的一样；要在后台程序里加一个新的调用，另加的 Codex 账号也一样。</small></gx-choice>
+    <gx-choice value="B">B. 还是 <code>codex login</code> 的终端，外面像 Claude Code 那样加说明</gx-choice>
+  </gx-question>
+
+  <h2>A 和 C 的登录</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="a-theme-dark.jpg" alt="A：登录窗口"><img class="lt" src="a-theme-light.jpg" alt="A：登录窗口"><figcaption>A：还是 Claude Code 的画面，标题是代理名，上面一行说明，大一些，Cancel 在右边。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="a-done-dark.jpg" alt="A：结束"><img class="lt" src="a-done-light.jpg" alt="A：结束"><figcaption>A：结束时写是谁、什么套餐，Done 在右边。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="a-codex-dark.jpg" alt="A：Codex"><img class="lt" src="a-codex-light.jpg" alt="A：Codex"><figcaption>A：Codex 还是 <code>codex login</code> 的终端（网址是编的）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="a-install-dark.jpg" alt="A：Install"><img class="lt" src="a-install-light.jpg" alt="A：Install"><figcaption>A：点 Install… 先在框里问，蓝色按钮是 Install（B 一样）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="c-theme-dark.jpg" alt="C：在一行里登录"><img class="lt" src="c-theme-light.jpg" alt="C：在一行里登录"><figcaption>C：Claude Code 的画面在那一行下面展开，那一行写 “Signing in…”。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="c-codex-dark.jpg" alt="C：Codex 等浏览器"><img class="lt" src="c-codex-light.jpg" alt="C：Codex 等浏览器"><figcaption>C：Codex 在那一行里等浏览器。</figcaption></figure></div>
+  </div>
+
+  <h2>页面打开时查登录状态</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="b-checking-dark.jpg" alt="正在查"><img class="lt" src="b-checking-light.jpg" alt="正在查"><figcaption>打开页面，查的那一下写 “Checking…”，然后是 “Signed in as …” 或 “Not signed in”（B 的样子；A、C 一样）。</figcaption></figure></div>
+  </div>
+  <gx-question tag="L2" title="Agents 页上，账号有没有登录，什么时候查？">
+    <p>Claude Code 和 Codex 自己都能很快回答。2026-11-14 定的是“只有点 Refresh 或登录完才问”，Agents 页又没有 Refresh，所以现在一直写“不知道”。</p>
+    <gx-choice value="A" recommended>A. 打开页面就查，只查谁登录了、什么套餐，不查额度<small>查的时候写 “Checking…”；对这一页改 2026-11-14 那条规则。</small></gx-choice>
+    <gx-choice value="B">B. Agents 页加一个 Check 按钮，点了才查<small>规则不变；2026-11-15 的设计本来就有一个 Refresh。</small></gx-choice>
+    <gx-choice value="C">C. 和现在一样</gx-choice>
+  </gx-question>
+
+  <h2>两个账号时</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="a-two-dark.jpg" alt="A：两个账号"><img class="lt" src="a-two-light.jpg" alt="A：两个账号"><figcaption>A：两个账号时才写 “Default for new chats”。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="b-two-dark.jpg" alt="B：两个账号"><img class="lt" src="b-two-light.jpg" alt="B：两个账号"><figcaption>B：Default 第二行写 “used for new chats”；Work 是另加的账号。只有一个蓝色按钮（Codex 的）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="c-two-dark.jpg" alt="C：两个账号"><img class="lt" src="c-two-light.jpg" alt="C：两个账号"><figcaption>C：Work 缩进在 Claude Code 下面。</figcaption></figure></div>
+  </div>
+  <gx-question tag="L5" title="有两个以上账号时，代理自己的那个账号叫什么？">
+    <p>现在叫 “Default”，旁边的标签又是 “Default for new chats”，容易混。只有一个账号时，A、B、C 都不再写名字和标签。</p>
+    <gx-choice value="A" recommended>A. 还叫 “Default”；新对话用的那个，第二行写 “used for new chats”<small>模型选择器、Usage、对话里的说明都不用改名字。</small></gx-choice>
+    <gx-choice value="B">B. 到处都改叫 “Main”<small>后台程序给的名字、模型选择器、Usage、对话里的说明和 “Continue with Main” 都跟着改。</small></gx-choice>
+  </gx-question>
+
+  <h2>最后：那个故障</h2>
+  <gx-question tag="L6" title="登录时换浅色/深色会丢掉登录，什么时候修？">
+    <p>原因和改法在上面“发现一个故障”那一节。正在改登录窗口的另一件工作也可能顺手修掉。</p>
+    <gx-choice value="A" recommended>A. 现在就单独修<small>它会弄丢正在进行的登录；改动很小，加一个换颜色的测试。</small></gx-choice>
+    <gx-choice value="B">B. 和这次重新设计一起修</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

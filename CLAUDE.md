@@ -428,6 +428,18 @@ like PR and CI.
   for outside agents (Q1442, not now); A built the same day and tested
   with the Codex stand-in (section 10). Drawings, the questions page and
   the proof page (`built/`) in `docs/design/ui/rho-ideas/`.
+- `docs/design/agents-page-plan.md`: Settings → Agents and its sign-in
+  again, after Juanjose's "登录界面也要重新设计" and "Claude登录为什么是terminal
+  窗口" (2026-12-16): why Claude Code's sign-in stays its own screens
+  (Anthropic's terms), what makes today's page and sheet unclear, each with
+  its place in the code, a fault (changing Light/Dark during a sign-in loses
+  it), and three options drawn in a test app with stand-in agents (A:
+  today's boxes put right; B: rows, Sandhill's own pages around Claude
+  Code's screens and Codex's sign-in through app-server, recommended; C: one
+  list with the sign-in in the agent's row); written on 2026-12-16,
+  waiting for his answers (L1–L6). The page's first plan, of 2026-11-15, has
+  the same name in `docs/design/done/`. Pictures and the questions page in
+  `docs/design/ui/agents-page/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
