@@ -404,8 +404,9 @@ it. What Claude Code did:
   message is sent, which is then written after the earlier point. A turn
   taken out and followed by a message stayed out after `--resume`. A turn
   taken out with nothing sent after it came back: Claude Code was ended
-  (as Sandhill ends one idle for 30 minutes, with a hang-up), Sandhill
-  started it again with `--resume` for the next message, and Claude Code
+  with TERM (it closed cleanly, writing its costs; Sandhill's own stops
+  send a hang-up, not tried), Sandhill started it again with `--resume`
+  for the next message, and Claude Code
   listed the taken-out message again with its work. `--resume-session-at`,
   which would resume before a given message, is still "Ignored outside
   print mode" in 2.1.351.
@@ -414,9 +415,10 @@ So, for Claude Code, a take-out holds only until Claude Code next starts
 again, unless a message is sent before. Remove sends none; Edit and Resend
 and Edit send one only once the edited message is sent. Sandhill ends a
 Claude Code idle for 30 minutes and starts it again with `--resume` on the
-next message, as it does after Sandhill quits or the account changes; the
-turn is then back in Claude Code's mind while Sandhill's conversation shows
-it taken out. That changes E1 for Claude Code (section 15).
+next message, as it does after Stop All (also Stop All and Quit), an
+account change, the switch to full permissions or the Mac restarting (a
+plain Quit, Keep Running, leaves it running); the turn is then back in
+Claude Code's mind while Sandhill's conversation shows it taken out. That changes E1 for Claude Code (section 15).
 
 The sign-in sheet stayed on Claude Code's prompt after his sign-in had
 worked: it waited for the program to end, and Claude Code's first run goes
@@ -486,7 +488,8 @@ Claude Code without signing in again; then it is deleted the same way.
 
 Section 13: Claude Code forgets a rewind when it starts again unless a
 message was sent after it, and Sandhill starts it again after 30 idle
-minutes, a quit or an account change. Whichever is chosen, Sandhill first
+minutes, Stop All, an account change, the switch to full permissions or
+the Mac restarting. Whichever is chosen, Sandhill first
 has to say a Claude Code turn was stopped when it pressed Stop and Claude
 Code says "Interrupted" (it sends no hook), and so free the message box.
 

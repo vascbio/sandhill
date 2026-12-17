@@ -1,5 +1,5 @@
 //! A sign-in whose program ends badly still finishes when the account is
-//! signed in: Claude Code ends so when its folder question after the
+//! signed in, as Claude Code may when its folder question after the
 //! sign-in is answered "No, exit". One that ends before signing in says
 //! so. On nsh's headless driver, against a test-owned sandhilld, a
 //! temporary home and a stand-in Claude Code; it never contacts a provider.
@@ -20,7 +20,7 @@ mod support;
 /// A stand-in for Claude Code: `auth status` says whether it is signed in;
 /// run with nothing, its first run ends with 1 before signing in, its
 /// second signs in and then ends with 1, as "No, exit" at Claude Code's
-/// folder question does.
+/// folder question may.
 fn stand_in(bin: &std::path::Path) {
     let script = r#"#!/bin/sh
 here=$(dirname "$0")

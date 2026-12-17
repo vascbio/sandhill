@@ -63,9 +63,9 @@ pub(crate) fn login_event(w: &crate::devices::Devices, host: &str, event: &Termi
         let host = host.to_owned();
         spawn(async move {
             let list = done.await;
-            // A program that ended badly may still have signed in: Claude
-            // Code ends so when its folder question after the sign-in is
-            // answered "No, exit". The account says which.
+            // A program that ended badly may still have signed in, as
+            // Claude Code may when its folder question after the sign-in
+            // is answered "No, exit". The account says which.
             let signed_in = list.as_ref().is_ok_and(|list| {
                 list.iter()
                     .any(|a| a.id == login.account && a.signed_in == Some(true))
