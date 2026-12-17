@@ -737,7 +737,10 @@ Today three jobs run side by side after each push:
   with Python, IRkernel and Ark;
 - **macOS** (`ci.yml`): `cargo test --workspace`;
 - **Mac app** (`mac-app.yml`): builds the daemon and the app, the app's
-  checks and tests, the server builds and the bundle.
+  checks and tests, the server builds and the bundle. The app's checks
+  compile without debug information and log free disk space before and
+  after. On 2026-12-17, a fresh local build of all 80 test programs used
+  21.6 GiB where it had used 30.5 GiB.
 
 The 45 minutes is the longest of the three. Property tests run inside
 the same `cargo test` steps: the daemon's, the protocol's and the

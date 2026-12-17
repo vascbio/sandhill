@@ -35,6 +35,10 @@ jobs:
   macos:
     name: macOS (Apple silicon, app bundle)
     runs-on: macos-15
+    env:
+      # Both Clippy and Cargo's test profile use the dev settings. Omit debug
+      # info to fit all the test programs, and let rust-cache key on this setting.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -73,6 +77,8 @@ jobs:
         # Keep this Mac without R to exercise first-run setup. CI's Linux
         # job tests the daemon with both Ark and IRkernel.
         run: |
+          trap 'df -h .' EXIT
+          df -h .
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           SANDHILL_DAEMON="$GITHUB_WORKSPACE/target/release/sandhilld" cargo test --no-fail-fast
