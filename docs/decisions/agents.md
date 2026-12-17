@@ -488,10 +488,16 @@ differs, this wins.
   The turn and every turn after it leave the agent's memory too (Codex:
   `thread/revert` before the turn); no copy is kept (no Edit in a Copy).
   Sandhill puts each file back from the changes it recorded for the
-  turns' file cards, only where the file is still as they left it (one
-  changed since is named and left; a file they made goes to the Trash);
-  files written by code the agent ran (R, Python, the shell, which Codex
-  often uses to edit) are not put back. One line stays where the turns
+  turns' file cards, only where the file is still as they left it: a
+  notebook cell changed through Sandhill goes back in that cell, through
+  the open notebook when it is in front and saved as the agent's edit
+  was; a file the agent wrote behind the open document goes back on disk.
+  One changed since is named and left; a file they made goes to the
+  Trash. A file it can't put back (a cell or chunk the agent added or
+  deleted, a change whose lines weren't recorded) isn't named in the
+  question, and one that fails is named as couldn't be put back. Files
+  written by code the agent ran (R, Python, the shell, which Codex often
+  uses to edit) are not put back. One line stays where the turns
   were ("Took out the stopped turn and put back analysis.qmd."); a turn
   taken out can't come back. Edit and Resend and Edit put the message back
   in the box with its chips; Remove leaves the box as it is. Codex's Undo

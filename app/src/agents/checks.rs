@@ -401,7 +401,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                     } else {
                         take_out::What::Remove
                     };
-                    take_out::ask(a, &c, &turn, what);
+                    take_out::ask(wb, &c, &turn, what);
                 }
                 "confirm" => take_out::confirm(wb),
                 "cancel" => a.take_out.set(None),
@@ -429,7 +429,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                 .get(number(value)? - 1)
                 .map(|t| t.id.clone())
                 .ok_or("no such message")?;
-            take_out::ask(a, &c, &turn, take_out::What::Edit);
+            take_out::ask(wb, &c, &turn, take_out::What::Edit);
         }
         // Claude Code's own screen, as Sandhill reads it, and keys typed
         // into it (`\e` Escape, `\r` Return, `\t` Tab, `\xHH` any byte).

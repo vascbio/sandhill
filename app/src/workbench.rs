@@ -2136,6 +2136,61 @@ impl Workbench {
         self.inner.sources.borrow().get(id).cloned()
     }
 
+    /// The open document's path, when it is `path` and holds what was
+    /// last read or saved from disk (`agents::take_out`: else the disk is
+    /// newer, as after an agent wrote the file itself).
+    pub(crate) fn open_and_current(&self, path: &str, disk_mtime_ms: i64) -> bool {
+        self.notebook
+            .with_untracked(|nb| nb.as_ref().is_some_and(|nb| nb.path == path))
+            && self.inner.mtime_ms.get() >= disk_mtime_ms
+    }
+
+    /// Puts back cells of the open document (taking an agent's turns out),
+    /// as an agent's own cell edit changes them; the caller saves.
+    pub(crate) fn set_cells(&self, path: &str, cells: &[(String, String)]) -> bool {
+        let Some(mut nb) = self.notebook.get_untracked().filter(|nb| nb.path == path) else {
+            return false;
+        };
+        for (id, text) in cells {
+            let Some(cell) = nb.cells.iter_mut().find(|cell| &cell.id == id) else {
+                return false;
+            };
+            cell.source = text.clone();
+        }
+        // Unsaved edits in the other cells stay, as `make_edit` keeps them.
+        for cell in nb.cells.iter_mut() {
+            if !cells.iter().any(|(id, _)| id == &cell.id)
+                && let Some(text) = self.source_text(&cell.id)
+            {
+                cell.source = text;
+            }
+        }
+        batch(|| {
+            self.find.clear();
+            self.notebook.set(Some(nb));
+            self.dirty.set(true);
+            self.agents
+                .editor_changes
+                .update(|rev| *rev = rev.wrapping_add(1));
+        });
+        for (id, text) in cells {
+            self.edited(id, text);
+        }
+        true
+    }
+
+    /// The file at `path` was written with `text` behind the open
+    /// document's back: when the document already holds that text, later
+    /// saves start from the new modification time instead of refusing.
+    pub(crate) fn caught_up(&self, path: &str, text: &str, mtime_ms: i64) {
+        if self
+            .edit_now()
+            .is_some_and(|edit| edit.path == path && edit.text == text)
+        {
+            self.inner.mtime_ms.set(mtime_ms);
+        }
+    }
+
     /// A cell's editor changed its text.
     pub fn edited(&self, cell: &str, text: &str) {
         self.inner

@@ -70,8 +70,10 @@ pub(crate) fn available(kind: &str) -> bool {
     kind == "codex"
 }
 
-/// The question, for `turn` of `c` and the turns after it.
-pub(crate) fn ask(a: &super::Agents, c: &Conversation, turn: &str, what: What) {
+/// The question, for `turn` of `c` and the turns after it. Only files
+/// Sandhill can put back are named and ticked.
+pub(crate) fn ask(wb: &Workbench, c: &Conversation, turn: &str, what: What) {
+    let a = &wb.agents;
     if !available(&c.info.kind) || c.going() {
         return;
     }
@@ -89,6 +91,7 @@ pub(crate) fn ask(a: &super::Agents, c: &Conversation, turn: &str, what: What) {
             }
         }
     }
+    files.retain(|f| undoable(&f.path, &super::earlier::known_now(wb, &f.changes)));
     a.take_out.set(Some(TakeOut {
         conversation: c.info.id.clone(),
         turn: turn.to_string(),
@@ -166,19 +169,20 @@ pub(crate) fn confirm(wb: &Workbench) {
 /// the message in the box.
 async fn finish(wb: &Workbench, asked: &TakeOut, op: &str) {
     let a = &wb.agents;
-    let (put, left) = if asked.put_back {
+    let back = if asked.put_back {
         put_back(wb, &asked.files).await
     } else {
-        (Vec::new(), Vec::new())
+        PutBack::default()
     };
-    if (!put.is_empty() || !left.is_empty())
+    if !(back.put.is_empty() && back.changed.is_empty() && back.unable.is_empty())
         && let Some(daemon) = wb.daemon()
     {
         let _: anyhow::Result<Value> = daemon
             .call_in_order(Call::TellTerminal {
                 terminal: asked.conversation.clone(),
                 command: json!({"kind": "chat_note", "event": {
-                    "kind": "put_back", "op": op, "files": put, "left": left}}),
+                    "kind": "put_back", "op": op, "files": back.put,
+                    "left": back.changed, "unable": back.unable}}),
             })
             .await;
     }
@@ -210,13 +214,24 @@ fn refill(a: &super::Agents, text: &str, chips: &[Value]) {
     super::view::fill_box(a, text);
 }
 
+/// What putting the files back did: the paths put back, those that had
+/// changed since (left as they are), and those it couldn't.
+#[derive(Default)]
+struct PutBack {
+    put: Vec<String>,
+    changed: Vec<String>,
+    unable: Vec<String>,
+}
+
 /// Puts back each file as it was before the turns, from their recorded
-/// changes, only where the file is still as they left it. Returns the
-/// paths put back and those left as they are.
-async fn put_back(wb: &Workbench, files: &[MadeFile]) -> (Vec<String>, Vec<String>) {
-    let (mut put, mut left) = (Vec::new(), Vec::new());
+/// changes, only where the file is still as they left it: the open
+/// document in the window when it holds the newest text (an agent's cell
+/// edits go through it), else the file on disk.
+async fn put_back(wb: &Workbench, files: &[MadeFile]) -> PutBack {
+    let mut back = PutBack::default();
     let Some(daemon) = wb.daemon() else {
-        return (put, files.iter().map(|f| f.path.clone()).collect());
+        back.unable = files.iter().map(|f| f.path.clone()).collect();
+        return back;
     };
     for file in files {
         let path = if file.path.starts_with('/') {
@@ -224,28 +239,80 @@ async fn put_back(wb: &Workbench, files: &[MadeFile]) -> (Vec<String>, Vec<Strin
         } else {
             wb.join(&file.path)
         };
-        let Some(path) = path else {
-            left.push(file.path.clone());
-            continue;
-        };
         let changes = super::earlier::known_now(wb, &file.changes);
-        let done = async {
-            let now: FileText = daemon
-                .call(Call::ReadFile { path: path.clone() })
-                .await
-                .ok()?;
-            match undo(&now.text, &changes)? {
+        let done: Result<(), Why> = async {
+            let path = path.ok_or(Why::Unable)?;
+            let ipynb = crate::notebook::format_of(&path) == Some(crate::notebook::Format::Ipynb);
+            let read = if ipynb {
+                Call::ReadNotebook { path: path.clone() }
+            } else {
+                Call::ReadFile { path: path.clone() }
+            };
+            let now: FileText = daemon.call(read).await.map_err(|_| Why::Unable)?;
+            // The open document holds the agent's cell edits: they go back
+            // there, and it is saved as the agent's edit was.
+            if wb.open_and_current(&path, now.mtime_ms)
+                && changes.iter().all(|c| cell_of(&c.diff).is_some())
+            {
+                let mut cells: Vec<(String, String)> = Vec::new();
+                for change in changes.iter().rev() {
+                    let cell = cell_of(&change.diff).ok_or(Why::Unable)?;
+                    let at = cells.iter().position(|(id, _)| *id == cell);
+                    let source = match at {
+                        Some(at) => cells[at].1.clone(),
+                        None => wb
+                            .source_text(&cell)
+                            .or_else(|| {
+                                wb.notebook.with_untracked(|nb| {
+                                    nb.as_ref()?
+                                        .cells
+                                        .iter()
+                                        .find(|c| c.id == cell)
+                                        .map(|c| c.source.clone())
+                                })
+                            })
+                            .ok_or(Why::Unable)?,
+                    };
+                    let undone = undo_cell_text(&source, change)?;
+                    match at {
+                        Some(at) => cells[at].1 = undone,
+                        None => cells.push((cell, undone)),
+                    }
+                }
+                if !wb.set_cells(&path, &cells) {
+                    return Err(Why::Unable);
+                }
+                let (sent, saved) = tokio::sync::oneshot::channel();
+                wb.autosave_then(move |ok| {
+                    let _ = sent.send(ok);
+                });
+                return if saved.await.unwrap_or(false) {
+                    Ok(())
+                } else {
+                    Err(Why::Unable)
+                };
+            }
+            match undo(&path, &now.text, &changes)? {
                 Back::Text(text) => {
-                    let _: FileWritten = daemon
-                        .call(Call::WriteFile {
+                    let write = if ipynb {
+                        Call::WriteNotebook {
                             path: path.clone(),
-                            text,
+                            text: text.clone(),
+                            expected_mtime_ms: Some(now.mtime_ms),
+                        }
+                    } else {
+                        Call::WriteFile {
+                            path: path.clone(),
+                            text: text.clone(),
                             expected_mtime_ms: Some(now.mtime_ms),
                             base64: false,
                             create: false,
-                        })
-                        .await
-                        .ok()?;
+                        }
+                    };
+                    let written: FileWritten = daemon.call(write).await.map_err(|_| Why::Unable)?;
+                    // An open document that already shows this text (it
+                    // never saw the agent's change) saves from here on.
+                    wb.caught_up(&path, &text, written.mtime_ms);
                 }
                 // A file the turns made goes to the Trash.
                 Back::Remove => {
@@ -255,18 +322,19 @@ async fn put_back(wb: &Workbench, files: &[MadeFile]) -> (Vec<String>, Vec<Strin
                             trash: true,
                         })
                         .await
-                        .ok()?;
+                        .map_err(|_| Why::Unable)?;
                 }
             }
-            Some(())
+            Ok(())
         }
         .await;
         match done {
-            Some(()) => put.push(file.path.clone()),
-            None => left.push(file.path.clone()),
+            Ok(()) => back.put.push(file.path.clone()),
+            Err(Why::Changed) => back.changed.push(file.path.clone()),
+            Err(Why::Unable) => back.unable.push(file.path.clone()),
         }
     }
-    (put, left)
+    back
 }
 
 /// A file as it was before some changes.
@@ -277,19 +345,64 @@ pub(crate) enum Back {
     Remove,
 }
 
-/// `now` with `changes` undone, the last first: `None` when the file
-/// isn't as they left it, or a change can't be undone (its lines weren't
-/// recorded, or file history hasn't said what it replaced).
-pub(crate) fn undo(now: &str, changes: &[Change]) -> Option<Back> {
+/// Why a file was left as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Why {
+    /// It isn't as the turns left it.
+    Changed,
+    /// Its changes can't be undone: their lines weren't recorded, file
+    /// history didn't say what they replaced, a cell was added or
+    /// deleted, or the file couldn't be read or written.
+    Unable,
+}
+
+/// The cell a change is to (`@@ … @@ cell ID`), when it is a cell's own.
+fn cell_of(diff: &str) -> Option<String> {
+    diff.lines()
+        .find(|line| line.starts_with("@@"))
+        .and_then(|header| header.rsplit_once("@@ cell "))
+        .map(|(_, id)| id.trim().to_string())
+}
+
+/// Whether Sandhill can undo `changes` to `path`: their lines were
+/// recorded, and in a notebook none adds or deletes a cell or a chunk.
+pub(crate) fn undoable(path: &str, changes: &[Change]) -> bool {
+    let notebook = matches!(
+        crate::notebook::format_of(path),
+        Some(crate::notebook::Format::Ipynb | crate::notebook::Format::Quarto)
+    );
+    changes.iter().all(|change| {
+        if change.earlier.is_some() || change.added.is_none() || change.removed.is_none() {
+            return false;
+        }
+        let whole = change
+            .diff
+            .lines()
+            .find(|l| l.starts_with("@@"))
+            .is_some_and(|h| h.starts_with("@@ -0,0 ") || h.contains(" +0,0 @@"));
+        !(notebook && whole && !change.made)
+    })
+}
+
+/// A cell's text with one change to it undone.
+fn undo_cell_text(source: &str, change: &Change) -> Result<String, Why> {
+    let hunks = hunks(&change.diff).ok_or(Why::Unable)?;
+    undo_hunks(source, &hunks).ok_or(Why::Changed)
+}
+
+/// `now`, the text of the file at `path`, with `changes` undone, the last
+/// first. A cell's own change is undone in that cell of the notebook, the
+/// rest in the text.
+pub(crate) fn undo(path: &str, now: &str, changes: &[Change]) -> Result<Back, Why> {
+    if !undoable(path, changes) {
+        return Err(Why::Unable);
+    }
     let mut text = now.to_string();
     for (at, change) in changes.iter().enumerate().rev() {
-        if change.earlier.is_some() || change.added.is_none() || change.removed.is_none() {
-            return None;
-        }
         if change.diff.trim().is_empty() {
             continue;
         }
-        let hunks = hunks(&change.diff)?;
+        let hunks = hunks(&change.diff).ok_or(Why::Unable)?;
         // The first change made the file: it goes, if it is as made.
         if at == 0 && change.made {
             let made: Vec<&str> = hunks
@@ -297,11 +410,28 @@ pub(crate) fn undo(now: &str, changes: &[Change]) -> Option<Back> {
                 .flat_map(|h| h.new.iter().map(String::as_str))
                 .collect();
             let lines: Vec<&str> = text.lines().collect();
-            return (lines == made).then_some(Back::Remove);
+            return if lines == made {
+                Ok(Back::Remove)
+            } else {
+                Err(Why::Changed)
+            };
         }
-        text = undo_hunks(&text, &hunks)?;
+        text = match cell_of(&change.diff) {
+            Some(cell) => {
+                let nb = crate::notebook::parse(path, &text).map_err(|_| Why::Unable)?;
+                let ix = nb
+                    .cells
+                    .iter()
+                    .position(|c| c.id == cell)
+                    .ok_or(Why::Changed)?;
+                let mut sources: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
+                sources[ix] = undo_cell_text(&sources[ix], change)?;
+                nb.render(&sources).map_err(|_| Why::Unable)?
+            }
+            None => undo_hunks(&text, &hunks).ok_or(Why::Changed)?,
+        };
     }
-    Some(Back::Text(text))
+    Ok(Back::Text(text))
 }
 
 struct Hunk {
@@ -522,7 +652,7 @@ pub(crate) fn row(wb: &Workbench, turn: String) -> View {
         return question(wb, asked);
     }
     let usable = available(&c.info.kind) && !c.going();
-    let (resend, remove) = (a.clone(), a.clone());
+    let (resend, remove) = (wb.clone(), wb.clone());
     let (resend_c, remove_c) = (c.clone(), c.clone());
     let (resend_turn, remove_turn) = (turn.clone(), turn);
     let note = if available(&c.info.kind) {
@@ -567,6 +697,7 @@ pub(crate) fn edit_button(wb: &Workbench, turn: String) -> Option<View> {
         return None;
     }
     let usable = available(&c.info.kind);
+    let edit_wb = wb.clone();
     let b = widgets::button("Edit", Some("edit.rename"), Kind::Plain, Size::Row)
         .test_id("agent-message-edit")
         .tooltip(look::tip(if usable {
@@ -574,7 +705,7 @@ pub(crate) fn edit_button(wb: &Workbench, turn: String) -> Option<View> {
         } else {
             NOT_YET
         }))
-        .on_press(move || ask(&a, &c, &turn, What::Edit));
+        .on_press(move || ask(&edit_wb, &c, &turn, What::Edit));
     Some(widgets::enabled(b, usable))
 }
 

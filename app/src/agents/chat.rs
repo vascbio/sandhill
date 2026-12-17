@@ -949,7 +949,7 @@ fn revert_note(revert: &Value, back: Option<&Value>) -> String {
             .map(base_name)
             .collect()
     };
-    let (put, left) = (names("files"), names("left"));
+    let (put, left, unable) = (names("files"), names("left"), names("unable"));
     match put.len() {
         0 => {}
         1 | 2 => text.push_str(&format!(" and put back {}", put.join(" and "))),
@@ -963,6 +963,17 @@ fn revert_note(revert: &Value, back: Option<&Value>) -> String {
         )),
         many => text.push_str(&format!(
             " {} files had changed since, so they were left as they are: {}.",
+            many.len(),
+            many.join(", ")
+        )),
+    }
+    match unable.as_slice() {
+        [] => {}
+        [one] => text.push_str(&format!(
+            " {one} couldn't be put back, so it was left as it is."
+        )),
+        many => text.push_str(&format!(
+            " {} files couldn't be put back, so they were left as they are: {}.",
             many.len(),
             many.join(", ")
         )),

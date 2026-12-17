@@ -368,9 +368,17 @@ file), and Juanjose's keychain list and default were checked unchanged.
 - **Taking out** (`app/src/agents/take_out.rs`): the question in place,
   as drawn (`b-ask`, `c-ask`), Edit under the pointer (`c-hover`), and the
   files put back by undoing each recorded change, last first, where the
-  file still holds it; a change whose lines weren't recorded, or that
-  file history hasn't answered for, leaves its file as it is. A file a
-  turn made (`made`) goes to the Trash. Claude Code: greyed, "Not
+  file still holds it. A cell's own change (Sandhill's `edit_cell`,
+  Claude Code's `NotebookEdit`) is undone in that cell: through the open
+  notebook when it holds the newest text (`Workbench::set_cells`, then
+  saved as the agent's edit was), else in the notebook on disk, written
+  back in nbformat's layout. A file the agent wrote behind the open
+  document goes back on disk, and the open copy, which already shows
+  that text, saves from then on (`Workbench::caught_up`). A file a turn
+  made (`made`) goes to the Trash. What can't be undone (a cell or chunk
+  added or deleted, lines not recorded, file history not answered) isn't
+  named in the question; the line after says which files had changed
+  since and which couldn't be put back. Claude Code: greyed, "Not
   available for Claude Code yet."
 - **Tests**: the undo of recorded changes, by example and by a property
   test (undoing a recorded change gives back exactly the text before; its
@@ -378,8 +386,14 @@ file), and Juanjose's keychain list and default were checked unchanged.
   emptied, are example tests and fixed); the chat's reverts and row; the
   daemon's Codex test (revert before an earlier turn, an unknown turn);
   and an app test with the Codex stand-in (`app/tests/agent_take_out.rs`):
-  Stop, the row, Cancel, Take Out with the file put back and the message
-  in the box, then Edit on the earlier message.
+  a cell changed by `edit_cell` in the open notebook, then Stop on a turn
+  that changed the open `analysis.qmd` on disk, the row, Cancel, Escape,
+  Take Out with the file put back (a save of the open file afterwards
+  shows no conflict) and the message in the box, then Edit on the earlier
+  messages, the notebook's cell put back through the open notebook.
+  Only the stand-in's hand-written `fileChange` diff and Sandhill's own
+  `edit_cell` were put back; the real Codex in the trial changed its file
+  with a shell command, so no real `fileChange` diff was tried.
 - **Proof**: before and after pictures of the AI pane, light and dark,
   from a test app with the Codex stand-in, on
   `docs/design/ui/agent-stop-edit/proof/proof.html` (in Chinese).
