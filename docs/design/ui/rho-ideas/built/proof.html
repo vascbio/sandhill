@@ -75,7 +75,7 @@
     <thead><tr><th>检查</th><th>结果</th></tr></thead>
     <tbody>
       <tr><td><code>cargo fmt</code>、<code>cargo clippy -D warnings</code>（工作区和 <code>app/</code>）</td><td>通过</td></tr>
-      <tr><td>工作区的全部测试</td><td>1,596 个通过，14 个是标了平时不跑的（比如实测试验），5 个失败。5 个失败都是同一个原因：你电脑上 R 里的 PubOmixR 是 0.3.5，而这些画图测试从 2026-12-16 起要 0.3.7 或更新（其中一个要正好 0.3.9）。和笔记无关；我没有动你的 R 包。</td></tr>
+      <tr><td>工作区的全部测试</td><td>1,596 个通过，14 个是标了平时不跑的（比如实测试验），5 个失败。5 个都是因为你电脑上 R 里的 PubOmixR 是 0.3.5：其中 4 个直接这么说（这些画图测试从 2026-12-16 起要 0.3.7 或更新，有一个要正好 0.3.9）；第 5 个是找不到 MA 图，而 Guide 的 <code>quick.R</code> 在 PubOmixR 低于 0.3.7 时不画 MA 图。和笔记无关；我没有动你的 R 包。</td></tr>
       <tr><td>app 的全部测试</td><td>1,460 个通过，0 个失败，1 个标了平时不跑。之后把卡片挪到页脚下面、加了圆点，又在最后的代码上跑了 app 的全部单元测试（1,380 个通过）、<code>agent_notes</code> 和 <code>guide_ai</code>，都通过。</td></tr>
       <tr><td>笔记文件的两个属性测试，各跑 10,000 次</td><td>通过</td></tr>
       <tr><td><code>app/tests/agent_notes.rs</code>（Codex 替身，GSE52778）</td><td>通过</td></tr>

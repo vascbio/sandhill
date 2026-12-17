@@ -447,10 +447,11 @@ cells from four human donors, treated with dexamethasone). No real agent
 was started.
 
 **Checks.** `cargo fmt` and `cargo clippy -D warnings` in the workspace
-and `app/`. The workspace's tests: 1,596 passed and 5 failed, all five
-because this Mac's R has PubOmixR 0.3.5 where the figure tests have
-wanted 0.3.7 or later (one of them exactly 0.3.9) since 2026-12-16;
-nothing in R was changed. The app's tests: 1,460 passed and none failed;
+and `app/`. The workspace's tests: 1,596 passed and 5 failed, all from
+this Mac's R having PubOmixR 0.3.5: four say so (the figure tests have
+wanted 0.3.7 or later, one of them exactly 0.3.9, since 2026-12-16), and
+the fifth finds no MA plot, which the Guide's `quick.R` skips below
+0.3.7; nothing in R was changed. The app's tests: 1,460 passed and none failed;
 after the card moved under the footer and gained its bullets, the app's
 unit tests (1,380), `agent_notes` and `guide_ai` passed again on the
 final code.
