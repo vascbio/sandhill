@@ -507,9 +507,14 @@ differs, this wins.
   last exchange stays in the context panel. Claude Code: its trial was run
   on 2026-12-16 (2.1.351): its rewind menu can be driven by keys, but it
   forgets a rewind when it starts again unless a message was sent after
-  it, so its conversations show these controls greyed with "Not available
-  for Claude Code yet." until he chooses
-  (`docs/design/agent-stop-edit-plan.md`, section 15).
+  it. Juanjose chose B the same day (Q1415): Edit and Resend, Remove and
+  Edit work for Claude Code too, and whenever Sandhill starts Claude Code
+  again it first takes the same turn out again by keys, before anything
+  else, saying so plainly if Claude Code's menu isn't as expected
+  (`docs/design/agent-stop-edit-plan.md`, section 15). It is built after
+  the fix for the message box stuck after Stop (section 16) is approved
+  and in; until then Claude Code's controls show greyed with "Not
+  available for Claude Code yet."
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,

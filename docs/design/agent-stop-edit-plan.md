@@ -8,9 +8,10 @@ first. **Codex's trial was run the same day and passed; Codex's part is
 built the same day (section 14). Claude Code's trial (2.1.351) was run
 that evening** (section 13): it can take a turn out and edit a message,
 but forgets that when it starts again unless a message was sent after, so
-**its part waits for Juanjose's choice** (section 15); until then a
-Claude Code conversation shows these controls greyed, with "Not available
-for Claude Code yet." The message box stuck after Stop in a Claude Code
+**Juanjose chose B the same day** (section 15, Q1415: all three, the turn
+taken out again by keys whenever Sandhill starts Claude Code again); it is
+built after section 16's fix, and until then a Claude Code conversation
+shows these controls greyed, with "Not available for Claude Code yet." The message box stuck after Stop in a Claude Code
 conversation is to be fixed first (Juanjose, 2026-12-16): its plan is
 section 16, written the same day and waiting for his answers (S1, S2). Written on 2026-12-16 after his
 "ai面板里，已经发出去的信息强制打断后，能否回滚或者修改提示词重新提交" (in the AI pane,
@@ -486,7 +487,14 @@ Claude Code without signing in again; then it is deleted the same way.
   from a test app with the Codex stand-in, on
   `docs/design/ui/agent-stop-edit/proof/proof.html` (in Chinese).
 
-## 15. Claude Code: the choice after its trial (asked 2026-12-16)
+## 15. Claude Code: the choice after its trial (asked and answered 2026-12-16)
+
+**Answered: B** (Juanjose, 2026-12-16, Q1415): Edit and Resend, Remove and
+Edit all work for Claude Code, and whenever Sandhill starts Claude Code
+again it first takes the same turn out again by keys, before anything
+else, saying so plainly if Claude Code's menu isn't as expected. It is
+built after the fix of section 16, once he has approved that plan and the
+fix is in; until then Claude Code's controls stay greyed.
 
 Section 13: Claude Code forgets a rewind when it starts again unless a
 message was sent after it, and Sandhill starts it again after 30 idle
@@ -500,7 +508,7 @@ Code says "Interrupted" (it sends no hook), and so free the message box.
   taken out and not sent before Claude Code starts again comes back into
   its mind, with nothing to say so.
 - **B. All three, with Sandhill taking the turn out again after Claude Code
-  starts again** (**recommended**): when Sandhill's record shows a take-out
+  starts again** (**recommended; chosen**): when Sandhill's record shows a take-out
   with nothing sent after it, Sandhill rewinds to the same message by keys
   before anything else, as it did the first time; if the menu isn't as
   expected it says so ("Claude Code brought back the turn you took out;

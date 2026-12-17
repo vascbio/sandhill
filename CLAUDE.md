@@ -310,9 +310,10 @@ like PR and CI.
   day and Codex's part built the same day; Claude Code's trial (2.1.351)
   run that evening: its rewind menu can be driven by keys, but Claude Code
   forgets a rewind when it starts again unless a message was sent after
-  it, so its part waits for his choice (section 15: A, B recommended, C),
-  its conversations showing the controls greyed with "Not available for
-  Claude Code yet."; the message box stuck after Stop in a Claude Code
+  it; he chose B the same day (Q1415: all three, the turn taken out again
+  by keys whenever Sandhill starts Claude Code again), built after the fix
+  below, its conversations showing the controls greyed with "Not available
+  for Claude Code yet." until then; the message box stuck after Stop in a Claude Code
   conversation fixed first (his "先修", 2026-12-16): its plan, section 16,
   written the same day and asked as S1 and S2.
   Drawings, today's pictures, the questions page and the proof page in
