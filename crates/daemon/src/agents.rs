@@ -301,7 +301,9 @@ pub async fn launch(kind: &str, options: &AgentOptions, context: &Context<'_>) -
         CLAUDE => {
             launch.args = claude_args(options, context, &help);
             launch.program = program.clone();
-            if crate::mcp::quick::is_explore(context.project) {
+            if crate::mcp::quick::is_explore(context.project)
+                || crate::quick::guide_work::available(context.project)
+            {
                 let wait = crate::mcp::quick::RUN_WAIT + Duration::from_secs(5);
                 launch
                     .env
@@ -380,6 +382,11 @@ fn claude_args(options: &AgentOptions, context: &Context<'_>, help: &str) -> Vec
     let tool_hook = json!([{"matcher": "*", "hooks": [{"type": "command", "command": command}]}]);
     // A permission waits for the user, who may be away for a while.
     let ask_hook = json!([{"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": ASK_TIMEOUT_S}]}]);
+    let mut allowed = crate::mcp::never_ask_tools_in(context.project);
+    if crate::quick::guide_work::available(context.project) {
+        // Q1447: Sandhill's own card asks before every Guide run.
+        allowed.push(sandhill_proto::GuideAgentTool::Run.method().into());
+    }
     let settings = json!({
         "hooks": {
             "SessionStart": hook,
@@ -392,9 +399,7 @@ fn claude_args(options: &AgentOptions, context: &Context<'_>, help: &str) -> Vec
             "Notification": hook,
             "Stop": hook,
         },
-        // Sandhill's tools that only look, like Claude Code's own Read and
-        // Grep, don't ask first.
-        "permissions": {"allow": crate::mcp::never_ask_tools_in(context.project).iter().map(|t| format!("mcp__sandhill__{t}")).collect::<Vec<_>>()},
+        "permissions": {"allow": allowed.iter().map(|t| format!("mcp__sandhill__{t}")).collect::<Vec<_>>()},
         "statusLine": {"type": "command", "command": format!("{} terminal-event status", shell_quote(&exe)), "padding": 0},
     });
     let mut args = vec!["--mcp-config".to_string(), mcp.to_string()];
@@ -961,6 +966,47 @@ mod tests {
             prompt: None,
             resume: None,
         }
+    }
+
+    #[test]
+    fn claude_run_card_is_the_only_added_permission_in_bulk_rna() {
+        use sandhill_proto::{GuidedKind, GuidedLanguage};
+
+        let dir = tempfile::tempdir().unwrap();
+        let counts = dir.path().join("counts.csv");
+        std::fs::write(&counts, "gene,control,treated\nENSG00000000001,4,9\n").unwrap();
+        let project = crate::quick::guided::create(
+            GuidedKind::BulkRnaseq,
+            GuidedLanguage::R,
+            dir.path().to_str().unwrap(),
+            "Bulk counts",
+            &[counts.to_str().unwrap().into()],
+            None,
+        )
+        .unwrap();
+        let allowed = |project| {
+            let context = Context {
+                project: Some(project),
+                ..context()
+            };
+            let args = claude_args(&AgentOptions::default(), &context, "--settings");
+            let settings = args
+                .windows(2)
+                .find(|pair| pair[0] == "--settings")
+                .unwrap();
+            let settings: Value = serde_json::from_str(&settings[1]).unwrap();
+            settings["permissions"]["allow"].as_array().unwrap().clone()
+        };
+        let actual = allowed(project.to_str().unwrap());
+        let mut expected: Vec<_> = crate::mcp::never_ask_tools_in(project.to_str())
+            .iter()
+            .map(|tool| json!(format!("mcp__sandhill__{tool}")))
+            .collect();
+        expected.push(json!("mcp__sandhill__guide_run"));
+        assert_eq!(actual, expected);
+        assert!(
+            !allowed(dir.path().to_str().unwrap()).contains(&json!("mcp__sandhill__guide_run"))
+        );
     }
 
     #[test]

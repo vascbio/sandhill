@@ -576,97 +576,85 @@ pub(crate) fn figure_action(
     let code = code();
     let wb = wb.clone();
     let value = value.clone();
-    Some(
+    Some(view().child(dynamic(move || {
+        if !showing.get() {
+            return widgets::button("Add to Report…", None, Kind::Plain, Size::Row)
+                .test_id("guide-report-add")
+                .on_press(move || showing.set(true));
+        }
+        let wb = wb.clone();
+        let file = file.clone();
+        let value = value.clone();
+        let code = code.clone();
+        // Keep the caption controls in the figure's row. Quarto draws this
+        // result in a block whose measured height may already be in use.
         view()
-            .gap(px(look::GAP_4))
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
             .child(
-                widgets::button("Add to Report…", None, Kind::Plain, Size::Row)
-                    .test_id("guide-report-add")
-                    .on_press(move || showing.set(true)),
+                view().flex_1().min_w(px(0.0)).child(
+                    widgets::on_escape(widgets::field(caption, "Figure caption"), move || {
+                        showing.set(false);
+                    })
+                    .h(move || px(look::control_row()))
+                    .test_id("guide-report-caption"),
+                ),
             )
-            .child(dynamic(move || {
-                if !showing.get() {
-                    return None;
-                }
-                let wb = wb.clone();
-                let file = file.clone();
-                let value = value.clone();
-                let code = code.clone();
-                Some(
-                    look::float_surface()
-                        .p(px(look::GAP_8))
-                        .gap(px(look::GAP_6))
-                        .child(
-                            widgets::field(caption, "Figure caption")
-                                .test_id("guide-report-caption"),
-                        )
-                        .child(
-                            view()
-                                .flex_row()
-                                .gap(px(look::GAP_8))
-                                .child(
-                                    widgets::button("Cancel", None, Kind::Plain, Size::Row)
-                                        .on_press(move || showing.set(false)),
-                                )
-                                .child(
-                                    widgets::button("Add Figure", None, Kind::Primary, Size::Row)
-                                        .test_id("guide-report-add-confirm")
-                                        .disabled(caption_missing)
-                                        .style_when(caption_missing, |style| style.opacity(0.5))
-                                        .on_press(move || {
-                                            let (Some(daemon), Some(project)) =
-                                                (wb.daemon(), wb.project_path())
-                                            else {
-                                                return;
-                                            };
-                                            let near = wb.join(&file);
-                                            let item = crate::plot_window::Item::picture(
-                                                "",
-                                                "Notebook figure",
-                                                "image/png",
-                                                value.clone(),
-                                                near.as_deref(),
-                                            );
-                                            let file = file.clone();
-                                            let code = code.clone();
-                                            let words = caption.get_untracked();
-                                            let wb = wb.clone();
-                                            showing.set(false);
-                                            wb.clone().task(async move {
-                                                let result = async {
-                                                    let png = crate::plot_window::original(
-                                                        &daemon, &item,
-                                                    )
-                                                    .await?;
-                                                    daemon
-                                                        .call::<()>(Call::GuideReportAdd {
-                                                            project,
-                                                            notebook: file,
-                                                            caption: words,
-                                                            code,
-                                                            png,
-                                                        })
-                                                        .await?;
-                                                    Ok::<_, anyhow::Error>(())
-                                                }
-                                                .await;
-                                                match result {
-                                                    Ok(()) => {
-                                                        wb.notice
-                                                            .notice("Figure added to the report");
-                                                        load_figures(&wb);
-                                                    }
-                                                    Err(err) => wb.notice.problem(format!(
-                                                        "Could not add the figure: {err:#}"
-                                                    )),
-                                                }
-                                            });
-                                        }),
-                                ),
-                        ),
-                )
-            })),
-    )
+            .child(
+                widgets::button("Cancel", None, Kind::Plain, Size::Row)
+                    .on_press(move || showing.set(false)),
+            )
+            .child(
+                widgets::button("Add Figure", None, Kind::Primary, Size::Row)
+                    .test_id("guide-report-add-confirm")
+                    .disabled(caption_missing)
+                    .style_when(caption_missing, |style| style.opacity(0.5))
+                    .on_press(move || {
+                        let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+                            return;
+                        };
+                        let near = wb.join(&file);
+                        let item = crate::plot_window::Item::picture(
+                            "",
+                            "Notebook figure",
+                            "image/png",
+                            value.clone(),
+                            near.as_deref(),
+                        );
+                        let file = file.clone();
+                        let code = code.clone();
+                        let words = caption.get_untracked();
+                        let wb = wb.clone();
+                        showing.set(false);
+                        wb.clone().task(async move {
+                            let result = async {
+                                let png = crate::plot_window::original(&daemon, &item).await?;
+                                daemon
+                                    .call::<()>(Call::GuideReportAdd {
+                                        project,
+                                        notebook: file,
+                                        caption: words,
+                                        code,
+                                        png,
+                                    })
+                                    .await?;
+                                Ok::<_, anyhow::Error>(())
+                            }
+                            .await;
+                            match result {
+                                Ok(()) => {
+                                    wb.notice.notice("Figure added to the report");
+                                    load_figures(&wb);
+                                }
+                                Err(err) => wb
+                                    .notice
+                                    .problem(format!("Could not add the figure: {err:#}")),
+                            }
+                        });
+                    }),
+            )
+    })))
 }
 
 pub(super) fn figures(wb: &Workbench) -> Option<View> {
@@ -749,12 +737,13 @@ pub(crate) fn card(
     let req = &run.card.request;
     let p = gp();
     let name = req.step.label();
+    let agent = &run.card.author.agent;
     let mut body = look::float_surface()
         .w_full()
         .gap(px(look::GAP_8))
         .p(px(look::GAP_12))
         .test_id("guide-run-card")
-        .child(t(format!("Codex wants to run {name}")).font_weight(FontWeight::SEMIBOLD));
+        .child(t(format!("{agent} wants to run {name}")).font_weight(FontWeight::SEMIBOLD));
     for row in &run.rows {
         let from = row.from.as_deref().unwrap_or("Not set");
         body = body.child(line(format!("{}  {from} → {}", row.label, row.to), p.muted));
@@ -799,11 +788,12 @@ pub(crate) fn card(
     let stale = stale(wb, &run);
     if stale {
         body = body.child(line(
-            "The Guide changed since Codex asked. Ask again with the current choices.",
+            format!("The Guide changed since {agent} asked. Ask again with the current choices."),
             p.muted,
         ));
     } else {
         let queued = run.queued_ms;
+        let ended = format!("{agent}’s wait ended. You can still run the step.");
         body = body.child(
             text(move || {
                 let elapsed = look::motion::second().saturating_sub(queued);
@@ -815,7 +805,7 @@ pub(crate) fn card(
                         crate::units::duration(look::motion::seconds_counted(elapsed))
                     )
                 } else {
-                    "Codex’s wait ended. You can still run the step.".into()
+                    ended.clone()
                 }
             })
             .text_color(p.muted)

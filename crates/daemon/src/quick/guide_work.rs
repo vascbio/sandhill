@@ -15,6 +15,17 @@ use super::{folder, guide_ai, guided};
 
 const FIGURES: &str = ".sandhill/further-analysis.json";
 
+pub(crate) fn available(project: Option<&str>) -> bool {
+    project.is_some_and(|project| {
+        guided::read(Path::new(project))
+            .is_ok_and(|analysis| analysis.kind == GuidedKind::BulkRnaseq)
+    })
+}
+
+pub(crate) fn supported_agent(name: Option<&str>) -> bool {
+    matches!(name, Some("Claude" | "Codex"))
+}
+
 pub fn validate_run(
     project: &Path,
     analysis: &GuidedAnalysis,

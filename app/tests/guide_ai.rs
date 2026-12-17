@@ -15,6 +15,7 @@
 //!   nothing, and Dismiss only takes the card away (Q1322).
 //! - A run request waits in both places, and declining it leaves the
 //!   analysis alone. A notebook figure enters the report by the user's click.
+//!   This also runs with Claude Code, including its live Plan and Bypass modes.
 //!
 //! Against a test-owned sandhilld and a temporary home with IRkernel: the
 //! Guide opens its steps once the count table is read into the project's
@@ -29,8 +30,8 @@ use std::time::Duration;
 
 use nsh_testing::Headless;
 use sandhill_proto::{
-    Call, GuideSuggestion, GuideSuggestionState, GuidedStatus, GuidedStepId, QuickAgentTool,
-    SessionInfo, SessionRuns,
+    Call, GuideSuggestion, GuideSuggestionState, GuidedAnalysis, GuidedStatus, GuidedStep,
+    GuidedStepId, QuickAgentTool, SessionInfo, SessionRuns,
 };
 use serde_json::{Value, json};
 
@@ -38,8 +39,10 @@ use serde_json::{Value, json};
 mod common;
 mod support;
 
-use support::guide_world::{PCA, WARNING, record, step_index, try_call, world};
-use support::recovery;
+use support::guide_world::{
+    PCA, WARNING, World, claude_world, record, step_index, try_call, world,
+};
+use support::{recovery, wait_outside};
 
 const WARNING_QUESTION: &str = "Is this a problem for my analysis, and what can I do about it?";
 
@@ -97,6 +100,10 @@ fn suggestions(socket: &std::path::Path, project: &str) -> Vec<GuideSuggestion> 
             project: project.into(),
         },
     )
+}
+
+fn step(analysis: &GuidedAnalysis, id: GuidedStepId) -> &GuidedStep {
+    analysis.steps.iter().find(|step| step.id == id).unwrap()
 }
 
 /// How many runs the project's R has had: a step that ran adds one.
@@ -344,13 +351,19 @@ fn the_ai_sees_the_guide() {
         &mut app,
         &format!("id:guided-step-{changed} >> text:Out of date: run it again"),
     );
-    app.wait_until("Apply to be recorded", Duration::from_secs(60), |_| {
-        suggestions(&w.socket, &w.project)[0].state == GuideSuggestionState::Applied
-            && record(&w.project).steps[changed - 1].status == GuidedStatus::OutOfDate
-    })
-    .unwrap();
+    wait_outside(
+        &mut app,
+        "Apply to be recorded",
+        Duration::from_secs(60),
+        || {
+            suggestions(&w.socket, &w.project).iter().any(|suggestion| {
+                suggestion.id == waiting[0].id && suggestion.state == GuideSuggestionState::Applied
+            }) && step(&record(&w.project), GuidedStepId::Changed).status == GuidedStatus::OutOfDate
+        },
+    );
     let after = record(&w.project);
-    let (was, now) = (&record_before.steps[changed - 1], &after.steps[changed - 1]);
+    let was = step(&record_before, GuidedStepId::Changed);
+    let now = step(&after, GuidedStepId::Changed);
     // What it ran with, its files and its figures are as they were: the
     // record changes them only when the step runs.
     assert_eq!(now.requests, was.requests);
@@ -364,10 +377,12 @@ fn the_ai_sees_the_guide() {
     app.type_text("id:agent-composer", "Guide: suggest edgeR")
         .unwrap();
     send(&mut app);
-    app.wait_until("the second suggestion", Duration::from_secs(90), |_| {
-        suggestions(&w.socket, &w.project).len() == 2
-    })
-    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    wait_outside(
+        &mut app,
+        "the second suggestion",
+        Duration::from_secs(90),
+        || suggestions(&w.socket, &w.project).len() == 2,
+    );
     let second = suggestions(&w.socket, &w.project)[0].clone();
     let card = format!("id:guide-suggestion-{}", second.id);
     wait_for(&mut app, &format!("{card} >> text:edgeR"));
@@ -383,10 +398,12 @@ fn the_ai_sees_the_guide() {
     app.press(&format!("id:guide-suggestion-dismiss-{}", second.id))
         .unwrap();
     app.wait_for_gone(&card, Duration::from_secs(60)).unwrap();
-    app.wait_until("Dismiss to be recorded", Duration::from_secs(60), |_| {
-        suggestions(&w.socket, &w.project)[0].state == GuideSuggestionState::Dismissed
-    })
-    .unwrap();
+    wait_outside(
+        &mut app,
+        "Dismiss to be recorded",
+        Duration::from_secs(60),
+        || suggestions(&w.socket, &w.project)[0].state == GuideSuggestionState::Dismissed,
+    );
     assert_eq!(record(&w.project), before_dismiss);
 
     // What a step doesn't offer never becomes a card: the agent is told why.
@@ -405,10 +422,12 @@ fn the_ai_sees_the_guide() {
         .unwrap();
     app.type_text("id:agent-composer", "Thanks").unwrap();
     send(&mut app);
-    app.wait_until("the last message", Duration::from_secs(90), |_| {
-        messages(&w.messages).len() == 4
-    })
-    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    wait_outside(
+        &mut app,
+        "the last message",
+        Duration::from_secs(90),
+        || messages(&w.messages).len() == 4,
+    );
     let last = messages(&w.messages)[3].to_string();
     assert!(
         last.contains("Thanks") && !last.contains("the Guide"),
@@ -432,11 +451,15 @@ fn the_ai_sees_the_guide() {
     drop(app);
     let _ = w.serve.kill();
     let _ = w.serve.wait();
-    run_card_and_notebook();
+    // Opening a headless app points SANDHILL_DAEMON at that world's
+    // temporary launcher. Prepare both worlds before opening either.
+    let codex = world(true).expect("the Codex Guide test world");
+    let claude = claude_world().expect("the Claude Code Guide test world");
+    run_card_and_notebook(codex, "Codex");
+    run_card_and_notebook(claude, "Claude Code");
 }
 
-fn run_card_and_notebook() {
-    let Some(mut w) = world(true) else { return };
+fn run_card_and_notebook(mut w: World, agent: &str) {
     let mut app = recovery::open(
         &w.dir.app_daemon(&w.exe).unwrap(),
         &w.home,
@@ -458,10 +481,27 @@ fn run_card_and_notebook() {
     )
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
     let session_runs = runs(&w.socket, &w.project);
+    if agent == "Claude Code" {
+        app.type_text("id:agent-composer", "Ask to run Quality check in Plan mode")
+            .unwrap();
+        send(&mut app);
+        wait_for(&mut app, "text:/Switch modes to ask to run a step/");
+        assert!(
+            app.screen()
+                .accessibility(Some("id:guide-run-card"))
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(record(&w.project), before);
+    }
     app.type_text("id:agent-composer", "Ask to run Quality check")
         .unwrap();
     send(&mut app);
     wait_for(&mut app, "id:agents-pane >> id:guide-run-card");
+    wait_for(
+        &mut app,
+        &format!("text:{agent} wants to run Quality check"),
+    );
     wait_for(&mut app, "id:guide-run-yes");
     assert_eq!(record(&w.project), before);
     assert_eq!(runs(&w.socket, &w.project), session_runs);
@@ -471,6 +511,18 @@ fn run_card_and_notebook() {
     wait_for(&mut app, "text:/declined/");
     assert_eq!(record(&w.project), before);
     assert_eq!(runs(&w.socket, &w.project), session_runs);
+
+    if agent == "Claude Code" {
+        app.type_text("id:agent-composer", "Bypass and ask to run Quality check")
+            .unwrap();
+        send(&mut app);
+        wait_for(&mut app, "id:agents-pane >> id:guide-run-card");
+        assert_eq!(record(&w.project), before);
+        assert_eq!(runs(&w.socket, &w.project), session_runs);
+        app.press("id:agents-pane >> id:guide-run-no").unwrap();
+        app.wait_for_gone("id:guide-run-card", Duration::from_secs(15))
+            .unwrap();
+    }
 
     app.type_text("id:agent-composer", "Make a Guide notebook")
         .unwrap();
@@ -521,6 +573,44 @@ fn run_card_and_notebook() {
         "{}",
         texts(&app)
     );
+    assert_eq!(figures.as_array().unwrap().len(), 1);
+
+    if agent == "Claude Code" {
+        app.press("id:guide-tab").unwrap();
+        open_step(
+            &mut app,
+            step_index(&before, GuidedStepId::Quality),
+            &format!("text:{WARNING}"),
+        );
+        app.type_text("id:agent-composer", "Ask to run Quality check")
+            .unwrap();
+        send(&mut app);
+        wait_for(&mut app, "id:agents-pane >> id:guide-run-card");
+        wait_for(&mut app, "id:guide >> id:guide-run-card");
+        // Press the Guide's copy. The conversation's copy must close too.
+        app.press("id:guide >> id:guide-run-yes").unwrap();
+        app.wait_for_gone("id:guide-run-card", Duration::from_secs(15))
+            .unwrap();
+        wait_for(&mut app, "text:/Run for Claude Code, approved by you/");
+        wait_for(&mut app, "text:/completed/");
+        let after = record(&w.project);
+        let quality = step(&after, GuidedStepId::Quality);
+        let history = quality.history.last().unwrap();
+        assert_eq!(history.author.as_ref().unwrap().agent, "Claude Code");
+        assert!(history.elapsed_ms.is_some());
+        let report: sandhill_proto::GuidedReportWritten = recovery::call(
+            &w.socket,
+            Call::GuidedReport {
+                project: w.project.clone(),
+                render: false,
+            },
+        );
+        let report =
+            std::fs::read_to_string(std::path::Path::new(&w.project).join(report.file)).unwrap();
+        assert!(report.contains("Quality check by Claude Code"));
+        assert!(report.contains("with the analyst’s approval"));
+        assert!(report.contains("Mean counts and fold changes"));
+    }
 
     drop(app);
     let _ = w.serve.kill();

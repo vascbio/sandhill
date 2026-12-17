@@ -196,7 +196,7 @@ impl Tools {
                     instructions.push_str(
                         concat!(
                             " For a Bulk RNA-seq Guide step, use guide_run to ask for the analyst’s Run.",
-                            " Every request waits for their own click on the Sandhill card, even in Full Access.",
+                            " Every request waits for their own click on the Sandhill card, including in Bypass permissions and Full Access.",
                             " For server counting use guide_suggest for the cores; the analyst reviews and starts it.",
                             " For additional analysis use guide_notebook with saved tables and add_cell or edit_cell in the notebook it opens.",
                         ),

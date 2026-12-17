@@ -3,8 +3,8 @@
 Status: **phase A built for the Bulk Guides on 2026-12-13. Juanjose
 started phase B on 2026-12-16 and chose a Codex-only trial first.** The
 Codex trial fit Q1323–Q1328. Phase B is built for the Bulk RNA-seq Guide
-with Codex. The Claude Code trial found an additional approval question
-in two modes. Claude Code's phase B waits for that choice. Written on
+with Codex and Claude Code. After Claude Code's trial, Q1447 chose
+Sandhill's Run card as the only approval for each Guide run. Written on
 2026-12-13 after
 Juanjose's question "怎么将AI和guided analysis合体" and his choice of
 direction A+B (Q1313), built in two phases, A first. He answered all
@@ -428,16 +428,16 @@ the settled sign-in line. After Continue Without AI the entries stay
 hidden until he shows the right column again. An agent turned off on
 Settings → Agents counts as not there.
 
-Phase A stays available to both agents. Phase B starts in Bulk RNA-seq
-with Codex, following the measured trial:
+Phase A stays available to both agents. Phase B is available to both in
+Bulk RNA-seq after their measured trials:
 
 | | Claude Code | Codex |
 |---|---|---|
 | `guide_state`, `guide_suggest` | No native approval when called in the trial. Plan mode called only `guide_state`. | No native approval on the calls made in the trial |
 | Agent approval for a writable Guide tool | Manual and Accept edits requested native approval. Auto and Bypass permissions reached the trial hold. Plan mode declined to invoke the write. | The trial write went straight to Sandhill's hold in four modes. Plan mode declined to invoke it. |
 | A mode that asks nothing (Bypass permissions, Full Access) | The trial tool still waited for the operator's release. | Sandhill still holds the tool for its Run card |
-| Read-only and plan modes | Phase A | `guide_run` refused; suggestions allowed |
-| New tools | Phase A | Seen by conversations started after the update |
+| Read-only and plan modes | The daemon refuses `guide_run` and `guide_notebook` in Plan mode. Claude Code chose to call only `guide_state` in the Plan trial. | `guide_run` and `guide_notebook` refused; suggestions allowed |
+| New tools | Seen by conversations started after the update | Seen by conversations started after the update |
 
 A conversation started before the update keeps its old tools; the Guide
 chip's line tells such an agent nothing it can use, so Ask AI in an old
@@ -726,19 +726,21 @@ permissions the trial tool reached the hold without a native approval
 and wrote its marker only after release.
 
 Manual and Accept edits would add a Claude Code permission question before
-Sandhill could display its Run card. The recommended choice is for Claude
-Code to allow only the Guide's run-request tool in Bulk RNA-seq. The
-daemon would still require the analyst's click every time and refuse
-runs in Plan mode. The decision is in
+Sandhill could display its Run card. In Q1447 the analyst chose **Only
+Sandhill's Run card**. Claude Code's Bulk RNA-seq launcher allows
+`mcp__sandhill__guide_run` through to Sandhill. The daemon still requires
+the analyst's click every time and refuses runs in Plan mode. The
+notebook tool keeps Claude Code's ordinary permission rules. The
+decision was shown in
 [Claude Code's Guide approval choices](ui/ai-guide/claude-guide-approval-choice.html).
 
 ## Phase B as built
 
-- In Bulk RNA-seq, Codex can ask to run Quality check, Find changed
+- In Bulk RNA-seq, Codex and Claude Code can ask to run Quality check, Find changed
   genes or Pathways. One Run card appears in the Guide and the
   conversation. Either copy answers the same request. The daemon refuses
   runs in Read Only and Plan mode. A late run's result goes with the
-  next message in that conversation. For Count the reads, Codex can
+  next message in that conversation. For Count the reads, either agent can
   suggest the number of cores and the analyst still presses Start in
   the server review.
 - A completed step records its run in History. The report's Methods and
@@ -752,10 +754,12 @@ runs in Plan mode. The decision is in
   lists the selected figures with Remove, and the report and slides
   place the saved pictures. The scripts folder carries a copy of the
   notebook. An already edited report still stays as it was.
-- Claude Code keeps phase A while the decision about its additional
-  permission question is open.
+- Claude Code's new Bulk RNA-seq sessions give the Run request 725
+  seconds, five more than Sandhill's 12-minute wait. The daemon reads
+  the current mode reported by Claude Code's hook and uses the real
+  conversation for the author and the project.
 
-The app proof used the eight human airway samples from GEO GSE52778 and
+The Codex app proof used the eight human airway samples from GEO GSE52778 and
 a Codex stand-in. Approving Quality check wrote its duration and
 approval to History. The report named that approval in Methods and
 included the chosen notebook figure. The rendered slides used the same

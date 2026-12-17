@@ -351,8 +351,9 @@ like PR and CI.
   conversation. The Guide records the run in History and Methods.
   A notebook opens beside the Guide, and Add to Report… brings over
   one figure at a time. Claude Code's trial on 2026-12-17 found an
-  additional permission question in Manual and Accept edits. Its
-  phase B waits for a choice about that question. After
+  additional permission question in Manual and Accept edits. Q1447
+  chose Sandhill's Run card alone. Claude Code now has the same Bulk
+  RNA-seq run, notebook and report controls. After
   Apply and before Run Again a step shows its choices and hides its old
   figures, as built (Q1334, 2026-12-14). Drawings, proof pictures and
   pages in

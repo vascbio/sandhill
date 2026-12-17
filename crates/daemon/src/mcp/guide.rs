@@ -25,7 +25,7 @@ A message may say which step, figure or check it is about (\"Sandhill: the user 
 about the Guide: …\"): read that step with guide_state before you answer. \
 guide_state never holds a table's rows: read a table with view_table or from the file the \
 step names, and open a figure's picture file when you need to look at it. \
-You don't run the Guide's steps, and you don't write under `.sandhill/`, `data/` or \
+Leave running the Guide's steps to the analyst, and don't write under `.sandhill/`, `data/` or \
 `results/`. When a step's choices should change, call guide_suggest with the step, the \
 choices, a short title and one sentence of reason: it becomes a card in the Guide and \
 changes nothing until the user presses Apply there, and the step runs only when the user \
@@ -58,11 +58,8 @@ credible changes from `facts.sccoda`, and explain skipped comparisons from the r
 
 impl Tools {
     pub(super) fn guide_work_available(&self) -> bool {
-        self.agent_name() == Some("Codex")
-            && self.project.as_ref().is_some_and(|project| {
-                crate::quick::guided::read(std::path::Path::new(project))
-                    .is_ok_and(|analysis| analysis.kind == sandhill_proto::GuidedKind::BulkRnaseq)
-            })
+        crate::quick::guide_work::supported_agent(self.agent_name())
+            && crate::quick::guide_work::available(self.project.as_deref())
     }
 
     pub(super) async fn guide_tool(
@@ -74,7 +71,7 @@ impl Tools {
             && !self.guide_work_available()
         {
             anyhow::bail!(
-                "Guide runs and notebooks are available in a Bulk RNA-seq Codex conversation."
+                "Guide runs and notebooks are available in Bulk RNA-seq with Claude Code or Codex."
             );
         }
         let project = self

@@ -1,8 +1,8 @@
 //! A Bulk RNA-seq analysis for the AI and the Guide's tests
 //! (`docs/design/ai-guide-plan.md`): its Quality check ran with a warning
 //! and its Find changed genes ran on the groups only, with made-up human
-//! results, the samples' day beside their group on the card. A Codex
-//! stand-in is installed; signed in or not as the test asks.
+//! results, the samples' day beside their group on the card. The selected
+//! agent stand-in is installed, signed in or out as the test asks.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
@@ -154,6 +154,14 @@ pub fn try_call(socket: &Path, request: Call) -> Result<Value, String> {
 
 /// The daemon with a signed-in Codex stand-in, and the analysis.
 pub fn world(signed_in: bool) -> Option<World> {
+    world_with("codex", signed_in)
+}
+
+pub fn claude_world() -> Option<World> {
+    world_with("claude", true)
+}
+
+fn world_with(agent: &str, signed_in: bool) -> Option<World> {
     let (Some(exe), Some(python)) = (super::sandhilld(), crate::common::python()) else {
         eprintln!("skipping: build sandhilld and install the test Python first");
         return None;
@@ -185,7 +193,15 @@ pub fn world(signed_in: bool) -> Option<World> {
         .to_string(),
     )
     .unwrap();
-    super::fake_codex(&bin.join("codex"), &python);
+    if agent == "claude" {
+        crate::common::write_python_script(
+            &bin.join(agent),
+            &python,
+            include_str!("../fixtures/fake-claude-guide.py"),
+        );
+    } else {
+        super::fake_codex(&bin.join(agent), &python);
+    }
     let accounts = home.join(sandhill_proto::ACCOUNTS_PATH);
     std::fs::create_dir_all(&accounts).unwrap();
     // The stand-in is installed either way; signed in as Sandhill last saw
@@ -193,14 +209,20 @@ pub fn world(signed_in: bool) -> Option<World> {
     if signed_in {
         std::fs::write(
             accounts.join("snapshots.json"),
-            json!({"codex": {"signed_in": true}}).to_string(),
+            json!({(agent): {"signed_in": true}}).to_string(),
         )
         .unwrap();
     }
     let counts = lab.join("LNCaP_R1881_counts.csv");
     let mut table = format!("gene,{}\n", SAMPLES.join(","));
     for i in 0..200 {
-        table.push_str(&format!("ENSG{:011},10,12,11,30,28,31\n", i + 1));
+        let counts = if agent == "claude" {
+            [3, 5, 7, 11, 13, 17].map(|offset| 10 + (offset * i + i / offset) % 97)
+        } else {
+            [10, 12, 11, 30, 28, 31]
+        };
+        let [a, b, c, d, e, f] = counts;
+        table.push_str(&format!("ENSG{:011},{a},{b},{c},{d},{e},{f}\n", i + 1));
     }
     std::fs::write(&counts, table).unwrap();
 

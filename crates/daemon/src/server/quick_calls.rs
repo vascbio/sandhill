@@ -774,7 +774,7 @@ impl Daemon {
         agent: Option<String>,
         conversation: Option<String>,
     ) -> Result<Value> {
-        use crate::quick::guide_ai;
+        use crate::quick::{guide_ai, guide_work};
         let project = projects::normalize(&project)?;
         if !guide_ai::is_guided(Some(&project)) {
             bail!("This folder is not a guided analysis.");
@@ -790,7 +790,7 @@ impl Daemon {
                     )?),
                 };
                 let mut state = blocking(move || guide_ai::state(&root, open, asked)).await?;
-                if agent.as_deref() != Some("Codex")
+                if !guide_work::supported_agent(agent.as_deref())
                     && state["step"]["can_suggest"].get("cores").is_some()
                 {
                     state["step"]["can_suggest"] = Value::Null;
@@ -802,8 +802,8 @@ impl Daemon {
                     "A suggestion takes a step, a title, a reason, and changes holding only method or batch.",
                 )?;
                 ensure!(
-                    input.changes.cores.is_none() || agent.as_deref() == Some("Codex"),
-                    "Pipeline suggestions are available in a Bulk RNA-seq Codex conversation."
+                    input.changes.cores.is_none() || guide_work::supported_agent(agent.as_deref()),
+                    "Pipeline suggestions are available in Bulk RNA-seq with Claude Code or Codex."
                 );
                 let now = crate::journal::now_ms();
                 let (kind, suggestion) = blocking(move || {
@@ -819,25 +819,29 @@ impl Daemon {
                 Ok(guide_ai::suggested_reply(kind, &suggestion))
             }
             sandhill_proto::GuideAgentTool::Run | sandhill_proto::GuideAgentTool::Notebook => {
-                use crate::quick::guide_work;
-                let id = conversation.context("Open a Codex conversation in Sandhill first.")?;
+                let conversation_error =
+                    "Open a Claude Code or Codex conversation in this analysis first.";
+                let id = conversation.context(conversation_error)?;
                 let terminal = self.terminals.info(&id)?;
                 ensure!(
-                    terminal.running
-                        && terminal.kind == crate::agents::CODEX
-                        && terminal.project.as_deref() == Some(&project),
-                    "Open a Codex conversation in this analysis first."
+                    terminal.running && terminal.project.as_deref() == Some(&project),
+                    "{conversation_error}"
                 );
+                let (name, mode_key) = match terminal.kind.as_str() {
+                    crate::agents::CLAUDE => ("Claude Code", "mode"),
+                    crate::agents::CODEX => ("Codex", "permission"),
+                    _ => bail!("{conversation_error}"),
+                };
                 let reported = terminal.agent.as_ref();
                 let mode = reported
-                    .and_then(|report| report["permission"].as_str())
+                    .and_then(|report| report[mode_key].as_str())
                     .or(terminal.options.permission.as_deref());
                 ensure!(
                     !matches!(mode, Some("readonly" | "plan")),
                     "This mode can read the Guide and suggest choices. Switch modes to ask to run a step or make a notebook."
                 );
                 let author = sandhill_proto::GuideAuthor {
-                    agent: "Codex".into(),
+                    agent: name.into(),
                     conversation: terminal.id,
                     model: reported
                         .and_then(|report| report["model"].as_str())
