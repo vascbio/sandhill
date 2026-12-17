@@ -41,6 +41,8 @@ fn kinds(chat: &Chat) -> Vec<&'static str> {
             Item::Thinking { .. } => "thinking",
             Item::Work { .. } => "work",
             Item::Made { .. } => "made",
+            Item::TakenOut { .. } => "taken-out",
+            Item::TakeOut { .. } => "take-out",
         })
         .collect()
 }
@@ -253,7 +255,108 @@ fn an_undone_exchange_leaves_the_chat() {
         .collect();
     assert_eq!(users, ["one"]);
     assert!(steps(&chat).is_empty());
-    assert_eq!(kinds(&chat).last(), Some(&"note"));
+    assert_eq!(kinds(&chat).last(), Some(&"taken-out"));
+    assert!(chat.items.iter().any(|i| matches!(i,
+        Item::TakenOut { text, .. } if text == "The last exchange was undone.")));
+}
+
+/// After Stop (Juanjose, 2026-12-16, E1 B): the stopped turn stays, with
+/// its message and chips kept for Edit and Resend, and the row under it.
+#[test]
+fn a_stopped_turn_offers_edit_and_resend_under_it() {
+    let chip = json!({"kind": "file", "name": "notes.txt", "path": "notes.txt"});
+    let chat = build(
+        &entries(vec![
+            json!({"turn": "t1", "kind": "prompt", "text": "one", "at_ms": 1}),
+            json!({"turn": "t1", "kind": "stop", "at_ms": 2}),
+            json!({"turn": "t2", "kind": "prompt", "text": "two", "at_ms": 3,
+                "place": {"refs": ["notes.txt"], "chips": [chip]}}),
+            json!({"turn": "t2", "kind": "step", "id": "e", "tool": "apply_patch", "at_ms": 4,
+                "input": {"changes": [{"path": "notes.txt", "kind": "update",
+                    "diff": "@@ -1 +1,2 @@\n a\n+b"}]}}),
+            json!({"turn": "t2", "kind": "step_done", "id": "e", "at_ms": 5}),
+            json!({"turn": "t2", "kind": "stop", "status": "interrupted", "at_ms": 6}),
+        ]),
+        false,
+    );
+    assert_eq!(kinds(&chat).last(), Some(&"take-out"));
+    assert_eq!(chat.turns.len(), 2);
+    let stopped = &chat.turns[1];
+    assert_eq!(stopped.state, WorkState::Stopped);
+    assert_eq!(stopped.text, "two");
+    assert_eq!(stopped.chips, [chip]);
+    assert_eq!(stopped.files.len(), 1);
+    assert_eq!(stopped.files[0].path, "notes.txt");
+    // A turn that ended well has no row; nor does a stopped one with a
+    // turn after it.
+    assert!(
+        !kinds(&build(
+            &entries(vec![
+                json!({"turn": "t1", "kind": "prompt", "text": "one", "at_ms": 1}),
+                json!({"turn": "t1", "kind": "stop", "at_ms": 2}),
+            ]),
+            false
+        ))
+        .contains(&"take-out")
+    );
+}
+
+/// Edit on an earlier message (E2 A): the revert names every turn it took
+/// out, and the line says what went and what was put back.
+#[test]
+fn a_take_out_removes_its_turns_and_says_what_was_put_back() {
+    let chat = build(
+        &entries(vec![
+            json!({"turn": "t1", "kind": "prompt", "text": "one", "at_ms": 1}),
+            json!({"turn": "t1", "kind": "stop", "at_ms": 2}),
+            json!({"turn": "t2", "kind": "prompt", "text": "two", "at_ms": 3}),
+            json!({"turn": "t2", "kind": "stop", "at_ms": 4}),
+            json!({"turn": "t3", "kind": "prompt", "text": "three", "at_ms": 5}),
+            json!({"turn": "t3", "kind": "stop", "at_ms": 6}),
+            json!({"kind": "revert", "turn": "t2", "turns": ["t2", "t3"], "op": "o1",
+                "what": "edit", "at_ms": 7}),
+            json!({"kind": "put_back", "op": "o1", "files": ["/p/analysis.qmd"],
+                "left": ["/p/notes.txt"], "at_ms": 8}),
+        ]),
+        false,
+    );
+    let users: Vec<_> = chat
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::User { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(users, ["one"]);
+    assert_eq!(chat.turns.len(), 1);
+    let said: Vec<_> = chat
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::TakenOut { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "Took out your message, its reply and the turn after it and put back analysis.qmd. notes.txt had changed since, so it was left as it is."
+        ]
+    );
+    let stopped = build(
+        &entries(vec![
+            json!({"turn": "t1", "kind": "prompt", "text": "one", "at_ms": 1}),
+            json!({"turn": "t1", "kind": "stop", "status": "interrupted", "at_ms": 2}),
+            json!({"kind": "revert", "turn": "t1", "turns": ["t1"], "op": "o2",
+                "what": "stopped", "at_ms": 3}),
+            json!({"kind": "put_back", "op": "o2", "files": ["analysis.qmd"], "left": [], "at_ms": 4}),
+        ]),
+        false,
+    );
+    assert_eq!(kinds(&stopped), ["taken-out"]);
+    assert!(stopped.items.iter().any(|i| matches!(i,
+        Item::TakenOut { text, .. } if text == "Took out the stopped turn and put back analysis.qmd.")));
 }
 
 #[test]
@@ -597,7 +700,8 @@ fn a_turn_stopped_before_its_first_step_keeps_its_line() {
         ]),
         false,
     );
-    assert_eq!(kinds(&stopped), ["user", "work", "footer"]);
+    // Codex said it was stopped: Edit and Resend under it (E1 B).
+    assert_eq!(kinds(&stopped), ["user", "work", "footer", "take-out"]);
     let (parts, state, start, end) = work_of(&stopped);
     assert!(parts.is_empty());
     assert_eq!(state, WorkState::Stopped);

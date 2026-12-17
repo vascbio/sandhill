@@ -226,6 +226,7 @@ mod tests {
             removed: None,
             diff: "@@ -0,0 +1,2 @@ cell load\n+x = 2\n+y = x * 3\n".into(),
             earlier: Some((earlier.clone(), "x = 2\ny = x * 3".into())),
+            made: false,
         };
         let mut all = Lookups::new();
         assert_eq!(resolve(std::slice::from_ref(&change), &all), None);

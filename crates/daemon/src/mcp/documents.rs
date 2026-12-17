@@ -118,6 +118,10 @@ impl Tools {
         }
         if !choices.refs.is_empty() {
             place["refs"] = json!(choices.refs.iter().map(|r| &r.name).collect::<Vec<_>>());
+            // The chips themselves, so Edit and Resend and Edit put them
+            // back in the box with the message
+            // (docs/design/agent-stop-edit-plan.md).
+            place["chips"] = json!(choices.refs);
         }
         // Null when the message names none, so the last one doesn't stay.
         let mut report = json!({"document": document});

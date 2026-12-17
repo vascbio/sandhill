@@ -38,13 +38,20 @@
 //!   of how far it goes, and whether it follows its end; `latest`: a click
 //!   on Latest; `focus`: the keyboard to the conversation, as a click in
 //!   it gives it;
+//! - `take-out resend|remove`: the stopped turn's Edit and Resend or
+//!   Remove; `edit N`: Edit under the user's message N (from 1);
+//!   `take-out confirm|cancel|tick|state`: the question's red verb, its
+//!   Cancel, its files' tick, and what it holds;
+//! - `screen`: Claude Code's own screen as text, as Sandhill reads it;
+//!   `keys TEXT`: TEXT typed into it (`\e` Escape, `\r` Return, `\t`
+//!   Tab, `\xHH` any byte);
 //! - `status`: the conversation, and whether it is busy;
 //! - `state`: the box (text and chips), the open popup, the problem shown,
 //!   the agent's status line and the latest reply's suggestions.
 
 use serde_json::Value;
 
-use super::{Conversation, Menu, chat, composer, edits, view};
+use super::{Conversation, Menu, chat, composer, edits, take_out, view};
 use crate::workbench::Workbench;
 
 pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
@@ -375,6 +382,73 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
             }
             a.follow.follow_end();
         }
+        // Edit and Resend, Remove and Edit (docs/design/agent-stop-edit-plan.md).
+        "take-out" => {
+            let c = a.current().ok_or("no conversation")?;
+            match value {
+                "resend" | "remove" => {
+                    let turn = c
+                        .chart()
+                        .items
+                        .into_iter()
+                        .find_map(|item| match item {
+                            chat::Item::TakeOut { turn, .. } => Some(turn),
+                            _ => None,
+                        })
+                        .ok_or("no stopped turn offers it")?;
+                    let what = if value == "resend" {
+                        take_out::What::Resend
+                    } else {
+                        take_out::What::Remove
+                    };
+                    take_out::ask(a, &c, &turn, what);
+                }
+                "confirm" => take_out::confirm(wb),
+                "cancel" => a.take_out.set(None),
+                "tick" => a.take_out.update(|t| {
+                    if let Some(t) = t {
+                        t.put_back = !t.put_back;
+                    }
+                }),
+                "state" => {
+                    return Ok(Some(format!("take-out: {:?}", a.take_out.get_untracked())));
+                }
+                other => {
+                    return Err(format!(
+                        "take-out resend|remove|confirm|cancel|tick|state, not {other:?}"
+                    ));
+                }
+            }
+        }
+        // Edit under the user's message N (from 1), as its button does.
+        "edit" => {
+            let c = a.current().ok_or("no conversation")?;
+            let turn = c
+                .chart()
+                .turns
+                .get(number(value)? - 1)
+                .map(|t| t.id.clone())
+                .ok_or("no such message")?;
+            take_out::ask(a, &c, &turn, take_out::What::Edit);
+        }
+        // Claude Code's own screen, as Sandhill reads it, and keys typed
+        // into it (`\e` Escape, `\r` Return, `\t` Tab, `\xHH` any byte).
+        "screen" => {
+            let c = a.current().ok_or("no conversation")?;
+            let screen = c.screen.as_ref().ok_or("this agent has no screen")?;
+            return Ok(Some(format!("agent-screen:\n{}", screen.screen_text())));
+        }
+        "keys" => {
+            let c = a.current().ok_or("no conversation")?;
+            let screen = c.screen.clone().ok_or("this agent has no screen")?;
+            let keys = unescape(value)?;
+            let problem = a.problem;
+            wb.task(async move {
+                if let Err(err) = screen.send_key(&keys).await {
+                    problem.set(Some(format!("{err:#}")));
+                }
+            });
+        }
         "status" => {
             let current = a.current();
             let state = current.as_ref().map_or_else(
@@ -439,6 +513,32 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
         _ => return Err(format!("Unknown agent command {cmd:?}")),
     }
     Ok(None)
+}
+
+/// `keys`' text: `\e`, `\r`, `\n`, `\t`, `\\` and `\xHH`.
+fn unescape(text: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('e') => out.push('\x1b'),
+            Some('r') => out.push('\r'),
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('\\') => out.push('\\'),
+            Some('x') => {
+                let hex: String = chars.by_ref().take(2).collect();
+                let byte = u8::from_str_radix(&hex, 16).map_err(|_| format!("bad \\x{hex}"))?;
+                out.push(char::from(byte));
+            }
+            other => return Err(format!("unknown escape \\{}", other.unwrap_or(' '))),
+        }
+    }
+    Ok(out)
 }
 
 fn number(value: &str) -> Result<usize, String> {

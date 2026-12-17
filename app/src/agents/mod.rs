@@ -16,6 +16,7 @@ pub mod notify;
 mod picker;
 pub mod quick;
 mod suggestions;
+mod take_out;
 mod terminal;
 pub mod title_usage;
 mod view;
@@ -309,6 +310,9 @@ pub struct Agents {
     pub(crate) earlier: Signal<earlier::Lookups>,
     /// The notifications of this window's conversations (`notify`).
     pub(crate) notify: notify::Follow,
+    /// Edit and Resend, Remove or Edit being asked about, or under way
+    /// (`take_out`).
+    take_out: Signal<Option<take_out::TakeOut>>,
 }
 
 impl Default for Agents {
@@ -354,6 +358,7 @@ impl Default for Agents {
             earlier: signal(Default::default()),
             editor_changes: signal(0),
             notify: notify::Follow::default(),
+            take_out: signal(None),
         }
     }
 }
@@ -642,6 +647,14 @@ impl Agents {
             self.problem.set(None);
             self.rename.set(None);
             self.confirm_remove.set(false);
+            // A question in place belongs to the conversation it was asked in.
+            if self
+                .take_out
+                .get_untracked()
+                .is_some_and(|t| t.op.is_none())
+            {
+                self.take_out.set(None);
+            }
             let show_terminal = self.current().is_some_and(|c| {
                 !c.read_only()
                     && c.info

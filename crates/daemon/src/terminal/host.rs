@@ -657,6 +657,17 @@ impl Shared {
     /// where the agent's code goes for the MCP server (Claude Code doesn't
     /// listen; its commands just wait here).
     fn command(&self, command: Value) {
+        // What the app put back after a turn was taken out (the files it
+        // changed): kept in the conversation for any agent, never passed
+        // on to the agent (docs/design/agent-stop-edit-plan.md).
+        if command["kind"] == "chat_note" {
+            if command["event"]["kind"] == "put_back" {
+                let mut event = command["event"].clone();
+                event["at_ms"] = json!(now_ms());
+                self.add_chat(event);
+            }
+            return;
+        }
         if command["kind"] == "set"
             && let Some(code) = command.get("code")
         {

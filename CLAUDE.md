@@ -307,9 +307,11 @@ like PR and CI.
   Edit and Resend and Remove under it; E2 A: Edit under any of your
   messages; E3 A: no copy; E4 A: the files asked about, ticked; E5 A: a
   trial with the real agents first); Codex's trial run and passed the same
-  day, Claude Code's pending (he chose not to sign in again that day).
-  Drawings, today's pictures
-  and the questions page in `docs/design/ui/agent-stop-edit/`.
+  day and Codex's part built the same day; Claude Code's trial pending (he
+  chose not to sign in again that day), its conversations showing the
+  controls greyed with "Not available for Claude Code yet."
+  Drawings, today's pictures, the questions page and the proof page in
+  `docs/design/ui/agent-stop-edit/`.
 - `docs/design/static-running-mark-plan.md`: still marks for "working
   now" in place of the working spinner and the metro map's travelling
   dot, which made the window draw 60 and 30 times a second: the circle

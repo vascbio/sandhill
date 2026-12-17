@@ -102,6 +102,8 @@ elif "app-server" in sys.argv:
     # The model list's answer, held back until the first turn ends.
     late_models = None
     held_back = False
+    # The conversation's folder, as Sandhill gives it.
+    cwd = Path.cwd()
     for line in sys.stdin:
         request = json.loads(line)
         method = request.get("method")
@@ -124,6 +126,15 @@ elif "app-server" in sys.argv:
             continue
         params = request.get("params", {})
         result = {}
+        if method in ("thread/start", "thread/resume") and params.get("cwd"):
+            cwd = Path(params["cwd"])
+        if method == "thread/revert":
+            # Taking turns out (docs/design/agent-stop-edit-plan.md): what
+            # Sandhill asked for, for the tests; Codex answers with the thread.
+            with (directory / "reverts.jsonl").open("a") as out:
+                out.write(json.dumps(params) + "\n")
+            send({"id": request["id"], "result": {"thread": {"id": THREAD, "turns": []}}})
+            continue
         if method in ("thread/start", "thread/resume"):
             result = {"thread": {"id": THREAD, "turns": []}, "model": params.get("model") or MODEL,
                       "reasoningEffort": params.get("effort") or "medium"}
@@ -159,6 +170,27 @@ elif "app-server" in sys.argv:
                 streaming = turn
                 stop_stream.clear()
                 threading.Thread(target=stream_reports, args=(stop_stream,), daemon=True).start()
+                continue
+            if text == "Plot the genes that change, with the top 20 labelled":
+                # A turn that changes analysis.qmd for real, then keeps
+                # writing until Stop (the stop-and-edit drawings' turn).
+                qmd = cwd / "analysis.qmd"
+                before = "res <- results(dds)\n"
+                after = ('res <- results(dds, name = "dex_trt_vs_untrt")\n'
+                         "top <- head(res[order(res$padj), ], 20)\n")
+                qmd.write_text(qmd.read_text().replace(before, after))
+                edit = {"type": "fileChange", "id": "plot-edit", "changes": [
+                    {"path": str(qmd), "kind": {"type": "update"},
+                     "diff": "@@ -1,3 +1,4 @@\n # Dexamethasone vs untreated\n-" + before
+                             + "".join("+" + line + "\n" for line in after.splitlines()) + " plot(res)\n"}]}
+                send({"method": "item/started", "params": {"turnId": turn["id"], "item": edit}})
+                edit["status"] = "completed"
+                send({"method": "item/completed", "params": {"turnId": turn["id"], "item": edit}})
+                send({"method": "item/agentMessage/delta", "params": {
+                    "turnId": turn["id"], "itemId": "reply-" + turn["id"],
+                    "delta": "I changed analysis.qmd so the results name the comparison, "
+                             "dexamethasone against untreated. Next I will draw the volcano plot with"}})
+                streaming = turn
                 continue
             if text == "Stop streaming":
                 stop_stream.set()

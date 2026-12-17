@@ -5,7 +5,7 @@ E5 A; section 11): the stopped turn stays, with Edit and Resend and Remove
 under it; any of your messages can be edited; no copy is kept; the files
 are asked about in the row, ticked; a trial with the real agents comes
 first. **Codex's trial was run the same day and passed; Codex's part is
-built. Claude Code's trial is pending** (section 13): until it is run, a
+built the same day (section 14). Claude Code's trial is pending** (section 13): until it is run, a
 Claude Code conversation shows these controls greyed, with "Not available
 for Claude Code yet." Written on 2026-12-16 after his
 "ai面板里，已经发出去的信息强制打断后，能否回滚或者修改提示词重新提交" (in the AI pane,
@@ -348,3 +348,39 @@ Claude Code's part is built as section 4 says.
 Everything the trial made was deleted afterwards by its literal paths (the
 temporary home with Codex's login, signed out first, and the keychain
 file), and Juanjose's keychain list and default were checked unchanged.
+
+## 14. Built, 2026-12-16 (Codex; Claude Code greyed)
+
+- **The daemon** (`crates/daemon/src/terminal/codex/`): `undo` takes the
+  turn to revert before (`turn`), and the app's `op` and `what`; it and
+  every turn after it leave Sandhill's bookkeeping, and the `revert`
+  entry names them all (`turns`). A turn Codex no longer has, or Codex's
+  own refusal, is an error entry naming `op`. The terminal host keeps the
+  app's `put_back` note (`chat_note`) for any agent. A message's chips are
+  kept with it (`place.chips`), so they go back in the box.
+- **The chat** (`app/src/agents/chat.rs`): a revert takes out every turn
+  it names; its line says what went and what was put back
+  ("Took out the stopped turn and put back analysis.qmd.", "Took out your
+  message, its reply and the turn after it"; Undo last exchange keeps "The
+  last exchange was undone."). The row under the latest turn shows only
+  once the agent said it was stopped (Codex's "interrupted", or a step
+  cut short), never while a turn's end is merely not here yet.
+- **Taking out** (`app/src/agents/take_out.rs`): the question in place,
+  as drawn (`b-ask`, `c-ask`), Edit under the pointer (`c-hover`), and the
+  files put back by undoing each recorded change, last first, where the
+  file still holds it; a change whose lines weren't recorded, or that
+  file history hasn't answered for, leaves its file as it is. A file a
+  turn made (`made`) goes to the Trash. Claude Code: greyed, "Not
+  available for Claude Code yet."
+- **Tests**: the undo of recorded changes, by example and by a property
+  test (undoing a recorded change gives back exactly the text before; its
+  two counterexamples, an empty file filled and a lone empty line
+  emptied, are example tests and fixed); the chat's reverts and row; the
+  daemon's Codex test (revert before an earlier turn, an unknown turn);
+  and an app test with the Codex stand-in (`app/tests/agent_take_out.rs`):
+  Stop, the row, Cancel, Take Out with the file put back and the message
+  in the box, then Edit on the earlier message.
+- **Proof**: before and after pictures of the AI pane, light and dark,
+  from a test app with the Codex stand-in, on
+  `docs/design/ui/agent-stop-edit/proof/proof.html` (in Chinese).
+

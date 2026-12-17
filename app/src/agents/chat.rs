@@ -169,6 +169,35 @@ pub enum Item {
         plots: Vec<story::MadePlot>,
         files: Vec<story::MadeFile>,
     },
+    /// Where turns were taken out: what went, and the files put back.
+    TakenOut {
+        key: String,
+        text: String,
+    },
+    /// Under the latest turn when it was stopped: Edit and Resend and
+    /// Remove (Juanjose, 2026-12-16, E1 B;
+    /// `docs/design/agent-stop-edit-plan.md`).
+    TakeOut {
+        key: String,
+        turn: String,
+    },
+}
+
+/// A turn the user's message began, for taking it out
+/// (`docs/design/agent-stop-edit-plan.md`): its message and chips, how it
+/// stands, and the files its finished steps changed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnSummary {
+    pub id: String,
+    pub text: String,
+    /// The message's chips as the box had them (`place.chips`; older
+    /// messages kept only their names).
+    pub chips: Vec<Value>,
+    pub state: WorkState,
+    /// The agent said it was stopped (Codex's "interrupted", a step cut
+    /// short): only then does Edit and Resend show under it.
+    pub stop_said: bool,
+    pub files: Vec<story::MadeFile>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -180,6 +209,8 @@ pub struct Chat {
     pub title: Option<String>,
     /// How the latest turn stands, for the notifications (`notify`).
     pub last_turn: Option<TurnState>,
+    /// The turns with a message of the user's, in order.
+    pub turns: Vec<TurnSummary>,
 }
 
 /// A turn's state, with or without steps to show it on.
@@ -214,8 +245,12 @@ enum Part {
 /// agent says it is busy: a turn the agent was stopped in has no `stop`.
 pub fn build(entries: &[Entry], working: bool) -> Chat {
     let mut answers: HashMap<String, Value> = HashMap::new();
-    // Exchanges undone (Codex's Undo last exchange): their entries go.
+    // Turns taken out (Codex's Undo last exchange, Edit and Resend,
+    // Remove, Edit): their entries go. A revert names every turn it took
+    // out (`turns`), or only its own (`turn`).
     let mut undone: Vec<&str> = Vec::new();
+    // What was put back after each take-out, by its `op`.
+    let mut put_back: HashMap<&str, &Value> = HashMap::new();
     for entry in entries {
         match str_of(&entry.event, "kind") {
             Some("answered") => {
@@ -223,7 +258,15 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                     answers.insert(id.to_string(), entry.event["answer"].clone());
                 }
             }
-            Some("revert") => undone.extend(str_of(&entry.event, "turn")),
+            Some("revert") => match entry.event["turns"].as_array() {
+                Some(turns) => undone.extend(turns.iter().filter_map(Value::as_str)),
+                None => undone.extend(str_of(&entry.event, "turn")),
+            },
+            Some("put_back") => {
+                if let Some(op) = str_of(&entry.event, "op") {
+                    put_back.insert(op, &entry.event);
+                }
+            }
             _ => {}
         }
     }
@@ -286,9 +329,10 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                         name: str_of(&entry.event, "name").unwrap_or("account").into(),
                     });
                 } else if str_of(&entry.event, "kind") == Some("revert") {
-                    chat.items.push(Item::Note {
+                    let back = str_of(&entry.event, "op").and_then(|op| put_back.get(op).copied());
+                    chat.items.push(Item::TakenOut {
                         key: format!("n{}", entry.seq),
-                        text: "The last exchange was undone.".into(),
+                        text: revert_note(&entry.event, back),
                     });
                 } else if let Some(text) = session_note(&entry.event) {
                     chat.items.push(Item::Note {
@@ -545,6 +589,15 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
         // its end is merely not here yet (the agent goes idle a moment
         // before its "completed" arrives).
         let said = failed || matches!(status, Some("interrupted" | "failed"));
+        // Said to have been stopped: Codex's "interrupted", or a step cut
+        // short. A turn whose end is only not here yet offers no Edit and
+        // Resend (the agent goes idle a moment before it says).
+        let stop_said = state == WorkState::Stopped
+            && (status == Some("interrupted")
+                || chat.items[first..].iter().any(|item| {
+                    matches!(item, Item::Step { step, .. }
+                        if step.status == StepStatus::Cancel || step.error.as_deref() == Some("Stopped"))
+                }));
         chat.last_turn = Some(TurnState {
             turn: turn.id.clone(),
             state,
@@ -561,6 +614,28 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
             waiting,
             said,
         );
+        if let Some(prompt) = &turn.prompt
+            && let Some(text) = str_of(prompt, "text")
+        {
+            let files = chat.items[first..]
+                .iter()
+                .find_map(|item| match item {
+                    Item::Made { files, .. } => Some(files.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            chat.turns.push(TurnSummary {
+                id: turn.id.clone(),
+                stop_said,
+                text: text.to_string(),
+                chips: prompt["place"]["chips"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default(),
+                state,
+                files,
+            });
+        }
         if let Some(text) = footer_text {
             chat.items.push(Item::Footer {
                 key: format!("f{}", turn.id),
@@ -583,6 +658,17 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
         {
             *retry = None;
         }
+    }
+    // Under the latest turn when it was stopped (E1 B): it stays until
+    // the user chooses.
+    if let Some(latest) = chat.turns.last()
+        && latest.stop_said
+        && turns.last().is_some_and(|t| t.id == latest.id)
+    {
+        chat.items.push(Item::TakeOut {
+            key: format!("takeout{}", latest.id),
+            turn: latest.id.clone(),
+        });
     }
     // Suggestions only while their turn is the last thing in the chat.
     let last = chat.items.len().saturating_sub(1);
@@ -835,6 +921,53 @@ fn step_status(step: &Step, ended: bool) -> StepStatus {
     } else {
         StepStatus::Run
     }
+}
+
+/// The line where turns were taken out: what went and, after Edit and
+/// Resend, Remove or Edit, the files put back and those left as they were
+/// (`docs/design/agent-stop-edit-plan.md`). Codex's Undo last exchange
+/// keeps its own words.
+fn revert_note(revert: &Value, back: Option<&Value>) -> String {
+    let taken = revert["turns"].as_array().map_or(1, Vec::len).max(1);
+    let mut text = match str_of(revert, "what") {
+        Some("stopped") => "Took out the stopped turn".to_string(),
+        Some("edit") => match taken {
+            1 => "Took out your message and its reply".to_string(),
+            2 => "Took out your message, its reply and the turn after it".to_string(),
+            n => format!(
+                "Took out your message, its reply and the {} turns after it",
+                n - 1
+            ),
+        },
+        _ => return "The last exchange was undone.".into(),
+    };
+    let names = |key: &str| -> Vec<String> {
+        back.and_then(|b| b[key].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(base_name)
+            .collect()
+    };
+    let (put, left) = (names("files"), names("left"));
+    match put.len() {
+        0 => {}
+        1 | 2 => text.push_str(&format!(" and put back {}", put.join(" and "))),
+        n => text.push_str(&format!(" and put back {n} files")),
+    }
+    text.push('.');
+    match left.as_slice() {
+        [] => {}
+        [one] => text.push_str(&format!(
+            " {one} had changed since, so it was left as it is."
+        )),
+        many => text.push_str(&format!(
+            " {} files had changed since, so they were left as they are: {}.",
+            many.len(),
+            many.join(", ")
+        )),
+    }
+    text
 }
 
 fn session_note(event: &Value) -> Option<&'static str> {

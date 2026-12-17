@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The report keys the app sets with `{kind: "set", ...}`; `refs` also
@@ -27,40 +27,40 @@ pub struct Choices {
 /// `plot`, `attach` (a file from the user's Mac), `skill` (native Codex
 /// input), or `guide` (the Guide's step, figure or check the message is
 /// about; `docs/design/ai-guide-plan.md`); `name` is how the app showed it.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Ref {
     pub kind: String,
     pub name: String,
     /// A file's path, as the agent should use it: a project file, or where
     /// a plot or an attached file was saved.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// A chunk's label or a notebook cell's id, in `path`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cell: Option<String>,
     /// A variable's session, and its language.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
     /// The code a `selection` chip carries, as the user selected it.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     /// A `guide` chip: the step's id and name, its state in words, and the
     /// analysis ("Bulk RNA-seq analysis LNCaP R1881").
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_name: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analysis: Option<String>,
     /// A `guide` chip about one figure: its label (its file is `path`).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub figure: Option<String>,
     /// A `guide` chip about one check or warning: its words.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<String>,
 }
 

@@ -563,23 +563,53 @@ struct State {
 }
 
 impl State {
-    fn undo_target(&self) -> Result<(&str, &str)> {
+    /// The thread and the turn to revert before: `turn` (the stopped
+    /// turn, or one of the user's earlier messages: Edit and Resend,
+    /// Remove, Edit), else the last one (Undo last exchange).
+    fn undo_target(&self, turn: Option<&str>) -> Result<(&str, &str)> {
         anyhow::ensure!(
             !self.paused && self.turn.is_none() && self.waiting == 0,
             "Stop the running turn before undoing its exchange."
         );
-        let turn = self
-            .completed
-            .last()
-            .context("There is no exchange to undo.")?;
+        let turn = match turn {
+            Some(turn) => self
+                .completed
+                .iter()
+                .find(|id| *id == turn)
+                .context("That turn isn't in Codex's conversation any more.")?,
+            None => self
+                .completed
+                .last()
+                .context("There is no exchange to undo.")?,
+        };
         Ok((&self.thread, turn))
     }
 
-    fn reverted(&mut self, turn: &str) -> Value {
-        self.completed.pop();
-        self.history.remove(turn);
-        self.shown.retain(|id| id != turn);
-        json!({"kind": "revert", "turn": turn})
+    /// Codex has taken `turn` and every turn after it out: they leave
+    /// Sandhill's bookkeeping, and the chat's `revert` entry names them
+    /// all (`turns`), with the app's `op` and `what` when it asked.
+    fn reverted(&mut self, turn: &str, op: Option<&Value>, what: Option<&Value>) -> Value {
+        let at = self
+            .completed
+            .iter()
+            .position(|id| id == turn)
+            .unwrap_or(self.completed.len().saturating_sub(1));
+        let gone: Vec<String> = self.completed.drain(at..).collect();
+        for id in &gone {
+            self.history.remove(id);
+            self.shown.retain(|shown| shown != id);
+        }
+        let mut event = json!({"kind": "revert", "turn": turn});
+        if gone.len() > 1 || op.is_some() {
+            event["turns"] = json!(gone);
+        }
+        if let Some(op) = op {
+            event["op"] = op.clone();
+        }
+        if let Some(what) = what {
+            event["what"] = what.clone();
+        }
+        event
     }
 }
 

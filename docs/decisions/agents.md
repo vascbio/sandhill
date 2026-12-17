@@ -472,6 +472,34 @@ differs, this wins.
   while Sandhill runs. Tests and the check aid record what would show and
   never post or ask. Exporting a conversation (from
   `docs/design/agents-v2-plan.md`) is not planned.
+- Stop, then edit and send again (Juanjose, 2026-12-16, E1 B, E2 A, E3 A,
+  E4 A, E5 A; `docs/design/agent-stop-edit-plan.md`). Stop leaves the
+  turn as it was, with what it wrote and its file card. Under the latest
+  turn, once the agent says it was stopped, Edit and Resend and Remove,
+  and "This turn stays until you choose." Each of your messages shows
+  Edit under it while the pointer is over it. Each asks once in place
+  ("Take this turn out and put your message back in the box?", "Take
+  this turn out of the conversation?", "Edit this message? It and the
+  turn after it leave the conversation.", the messages it takes out
+  faded), with a tick to put back the files those turns changed, ticked
+  and naming them, and the line "Code it ran in your R or Python session
+  stays: its variables, plots and the files that code wrote."; then
+  Cancel before the red Take Out, Remove or Edit, and Escape is Cancel.
+  The turn and every turn after it leave the agent's memory too (Codex:
+  `thread/revert` before the turn); no copy is kept (no Edit in a Copy).
+  Sandhill puts each file back from the changes it recorded for the
+  turns' file cards, only where the file is still as they left it (one
+  changed since is named and left; a file they made goes to the Trash);
+  files written by code the agent ran (R, Python, the shell, which Codex
+  often uses to edit) are not put back. One line stays where the turns
+  were ("Took out the stopped turn and put back analysis.qmd."); a turn
+  taken out can't come back. Edit and Resend and Edit put the message back
+  in the box with its chips; Remove leaves the box as it is. Codex's Undo
+  last exchange stays in the context panel. Claude Code: its trial is
+  pending (he chose not to sign in again on 2026-12-16), so its
+  conversations show these controls greyed with "Not available for Claude
+  Code yet." until its rewind menu, driven by keys, is tried on a real
+  Claude Code and built.
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,

@@ -88,6 +88,11 @@ impl AgentTerminal {
         self.trust_answer().is_some()
     }
 
+    /// The agent's screen as text, as Sandhill reads it.
+    pub fn screen_text(&self) -> String {
+        self.buffer.screen_text()
+    }
+
     pub fn mode(&self) -> Option<&'static str> {
         super::composer::screen_mode(&self.buffer.screen_text())
     }

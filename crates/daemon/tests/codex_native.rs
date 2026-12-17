@@ -784,11 +784,13 @@ for line in sys.stdin:
         after = 'interrupt'
     elif method == 'thread/revert':
         assert active is None
-        assert params == dict(threadId=thread, beforeTurnId=turns[-1]['id'])
+        ids = [turn['id'] for turn in turns]
+        assert params['threadId'] == thread and params['beforeTurnId'] in ids, params
         if (root / 'fail-revert').exists():
             send(dict(id=request['id'], error=dict(code=-32000, message='test revert failure')))
             continue
-        turns.pop()
+        # Before any turn: it and every turn after it go, as Codex does.
+        del turns[ids.index(params['beforeTurnId']):]
         save()
         result = dict(thread=dict(id=thread, turns=turns))
         after = 'usage'
@@ -1107,6 +1109,98 @@ for line in sys.stdin:
         },
     )
     .await;
+    // Edit on an earlier message (docs/design/agent-stop-edit-plan.md,
+    // E2 A): Codex reverts before that turn, and it and the turns after
+    // it go, named in one revert entry with the app's op.
+    let mut said = Vec::new();
+    for text in ["Alpha", "Beta", "Gamma"] {
+        command(
+            &terminals,
+            &resumed.id,
+            json!({"kind": "say", "text": text}),
+        )
+        .await;
+        until(
+            &terminals,
+            &resumed.id,
+            &mut resumed_events,
+            &mut resumed_entries,
+            &mut resumed_output,
+            |entries, _, agent| {
+                let turn = entries
+                    .iter()
+                    .find(|e| e["kind"] == "prompt" && e["text"] == text)
+                    .map(|e| e["turn"].clone());
+                agent["state"] == "idle"
+                    && turn.is_some_and(|turn| {
+                        entries
+                            .iter()
+                            .any(|e| e["kind"] == "stop" && e["turn"] == turn)
+                    })
+            },
+        )
+        .await;
+        said.push(
+            resumed_entries
+                .iter()
+                .find(|e| e["kind"] == "prompt" && e["text"] == text)
+                .unwrap()["turn"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+        );
+    }
+    command(
+        &terminals,
+        &resumed.id,
+        json!({"kind": "undo", "turn": "turn-9", "op": "op-unknown", "what": "edit"}),
+    )
+    .await;
+    until(
+        &terminals,
+        &resumed.id,
+        &mut resumed_events,
+        &mut resumed_entries,
+        &mut resumed_output,
+        |entries, _, _| {
+            entries.iter().any(|e| {
+                e["kind"] == "error"
+                    && e["op"] == "op-unknown"
+                    && e["text"]
+                        .as_str()
+                        .unwrap()
+                        .contains("isn't in Codex's conversation")
+            })
+        },
+    )
+    .await;
+    command(
+        &terminals,
+        &resumed.id,
+        json!({"kind": "undo", "turn": said[0], "op": "op-edit", "what": "edit"}),
+    )
+    .await;
+    until(
+        &terminals,
+        &resumed.id,
+        &mut resumed_events,
+        &mut resumed_entries,
+        &mut resumed_output,
+        |entries, _, _| {
+            entries.iter().any(|e| {
+                e["kind"] == "revert"
+                    && e["turn"] == said[0].as_str()
+                    && e["turns"] == json!(said)
+                    && e["op"] == "op-edit"
+                    && e["what"] == "edit"
+            })
+        },
+    )
+    .await;
+    let kept: Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("context-thread.json")).unwrap())
+            .unwrap();
+    assert_eq!(kept, json!([]));
     terminals.close(&resumed.id).await.unwrap();
     let missing = dir.path().join("terminals").join("missing-thread");
     std::fs::create_dir_all(&missing).unwrap();

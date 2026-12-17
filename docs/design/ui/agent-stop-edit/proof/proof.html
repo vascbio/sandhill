@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>停止后撤回、改了再发：做好了（Codex）</title>
+<style>
+  .pics { --gx-grid-min: 240px; }
+  .pics figure { margin: 0; min-width: 0; }
+  .pics.one { max-width: 420px; }
+  figure.gx-figure img { border-radius: 8px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  td code, li code, p code { overflow-wrap: anywhere; }
+  table { font-size: 13px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">AI 面板 · 证明页</span>
+    <h1>停止后撤回、改了再发：Codex 做好了，Claude Code 暂时变灰</h1>
+    <p class="gx-lede">按你 2026-12-16 的回答做的（E1 B、E2 A、E3 A、E4 A、E5 A）。先拿真的 Codex 0.178.0 试过（你登录的临时副本，试完已删除），全部能用，所以 Codex 这部分照计划做了。Claude Code 这次没登录试，它的部分等以后试过再做；在那之前，Claude Code 的对话里这几个按钮是灰的，写着 “Not available for Claude Code yet.”。下面的图都是测试 app 里 AI 面板的真实样子，用的是测试自带的 Codex 替身（不连 OpenAI），浅色和深色随右上角的开关切换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">Codex <b>做好了</b></span>
+      <span class="gx-chip">Claude Code <b>变灰，等试</b></span>
+      <span class="gx-chip">真 Codex 试验 <b>通过</b></span>
+      <span class="gx-chip">测试 <b>全部通过</b></span>
+    </div>
+  </header>
+
+  <h2>停止之后：之前和之后</h2>
+  <p>同一段对话：第二轮改了 analysis.qmd，然后在写的时候按了停止。</p>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="before-dark.jpg" alt="之前：停止后"><img class="lt" src="before-light.jpg" alt="之前：停止后"><figcaption>之前：停掉的一轮留着，下面什么都没有；想撤回只能去圆环面板里找 Undo last exchange，文件也不会改回去。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="stopped-dark.jpg" alt="之后：停止后"><img class="lt" src="stopped-light.jpg" alt="之后：停止后"><figcaption>之后（E1 B）：停掉的一轮照样留着，下面多了 Edit and Resend 和 Remove，写着 “This turn stays until you choose.”。光点停止什么都不会丢。</figcaption></figure></div>
+  </div>
+
+  <h2>撤回并改了再发</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="ask-dark.jpg" alt="原地问"><img class="lt" src="ask-light.jpg" alt="原地问"><figcaption>点 Edit and Resend：原地问一次。默认勾上把 analysis.qmd 改回去（E4 A），并说明 R 或 Python 会话里跑过的代码不会变。Cancel 在红色 Take Out 前面，Esc 等于 Cancel。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="after-dark.jpg" alt="撤回之后"><img class="lt" src="after-light.jpg" alt="撤回之后"><figcaption>点 Take Out 之后：那一轮从对话和 Codex 的记忆里都拿掉了，原处一行 “Took out the stopped turn and put back analysis.qmd.”，那句话（连同附件标签）回到输入框，光标在框里。文件已经改回原样（测试里逐字比对过）。</figcaption></figure></div>
+  </div>
+
+  <h2>改更早的一句（E2 A）</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="hover-dark.jpg" alt="鼠标移到消息上"><img class="lt" src="hover-light.jpg" alt="鼠标移到消息上"><figcaption>鼠标移到你发的某一句上，下面出现 Edit（移开就没有，不占地方）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="editask-dark.jpg" alt="改更早的一句"><img class="lt" src="editask-light.jpg" alt="改更早的一句"><figcaption>点 Edit：原地问，“It and the turn after it leave the conversation.”，会拿掉的几句变淡；勾上就把那几轮改过的文件改回去。不另存一份（E3 A）。</figcaption></figure></div>
+  </div>
+
+  <h2>Claude Code：暂时变灰</h2>
+  <div class="gx-grid pics one">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="claude-dark.jpg" alt="Claude Code 变灰"><img class="lt" src="claude-light.jpg" alt="Claude Code 变灰"><figcaption>Claude Code 的对话里，停掉的一轮下面同样有这两个按钮，但是灰的，写着 “Not available for Claude Code yet.”；消息下面的 Edit 也是灰的。等你哪天愿意登录试它的 /rewind 菜单，试过再做。</figcaption></figure></div>
+  </div>
+
+  <h2>真 Codex 试验的结果</h2>
+  <table>
+    <thead><tr><th>试了什么</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>停止一轮</td><td>标成 interrupted，留在记录里</td></tr>
+      <tr><td>撤回停掉的那一轮</td><td>成功；再问它“我发过哪些话”，它已经不记得那一轮</td></tr>
+      <tr><td>撤回更早的一句和它后面的一轮</td><td>成功，两轮一起拿掉，它也不记得了</td></tr>
+      <tr><td>关掉重开对话后再撤回</td><td>成功（新对话是“分页的”，所以能撤回）</td></tr>
+      <tr><td>文件</td><td>Codex 自己不会改回文件；而且这次它是用一条终端命令加的那行字，不是用它的改文件工具。这种改动不在文件卡片上，Sandhill 改不回去，问的时候也不会列出来，只会说“跑过的代码写的文件不会变”。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>检查</h2>
+  <ul>
+    <li>新加的 app 测试：停止、出现按钮、Cancel、Take Out 后文件改回原样、那句话回到输入框，再改更早的一句，全部通过。</li>
+    <li>把文件改回去的逻辑有一个随机测试（改了再撤回，必须逐字回到原样），跑了 1 万次通过；它找到的两个边角情况（空文件写了一行、只有一个空行的文件被清空）已修好并各自有测试。</li>
+    <li>后台程序这边：撤回更早一轮、撤回一个不存在的轮次，都有测试。</li>
+    <li>cargo fmt、clippy（警告即错误）、受影响的测试（后台和 app）全部通过；没有打包 Sandhill.app，没有 push。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

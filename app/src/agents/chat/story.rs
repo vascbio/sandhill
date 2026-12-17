@@ -468,6 +468,10 @@ pub struct Change {
     /// What it replaced, when only file history can say, and the text the
     /// step wrote there. Until [`Change::known`], it shows no counts.
     pub earlier: Option<(Earlier, String)>,
+    /// The step made the file (Claude Code's `Write` of a new file, Codex's
+    /// added file): taking its turn out sends the file to the Trash
+    /// (`agents::take_out`).
+    pub made: bool,
 }
 
 /// What a step replaced, to look up in file history: the file (or one of
@@ -492,6 +496,7 @@ impl Change {
             removed: Some(if sign == '-' { n } else { 0 }),
             diff: whole(&lines, sign, cell),
             earlier: None,
+            made: false,
         }
     }
 
@@ -503,6 +508,7 @@ impl Change {
             removed: Some(removed),
             diff: unified(old, new, cell),
             earlier: None,
+            made: false,
         }
     }
 
@@ -589,6 +595,7 @@ pub fn changes(step: &Step) -> Vec<(String, Change)> {
                     removed: Some(0),
                     diff: String::new(),
                     earlier: None,
+                    made: false,
                 };
                 for edit in edits {
                     let one = Change::between(
@@ -630,6 +637,7 @@ pub fn changes(step: &Step) -> Vec<(String, Change)> {
                         removed: Some(removed),
                         diff,
                         earlier: None,
+                        made: change["kind"].as_str() == Some("add"),
                     },
                 )
             })
@@ -710,6 +718,7 @@ fn reported(step: &Step) -> Option<Change> {
         removed: Some(removed),
         diff,
         earlier: None,
+        made: false,
     })
 }
 
@@ -718,13 +727,19 @@ fn reported(step: &Step) -> Option<Change> {
 /// history kept last before the step, or counted as all added when none
 /// was kept (the plan's rule).
 fn written(step: &Step, file: &str, content: &str) -> Change {
-    if let Some(change) = reported(step) {
-        return change;
-    }
     let output = step.output.as_ref();
     let kind = output.and_then(|o| o["type"].as_str());
+    if let Some(change) = reported(step) {
+        return Change {
+            made: kind == Some("create"),
+            ..change
+        };
+    }
     if kind == Some("create") {
-        return Change::whole(content, '+', None);
+        return Change {
+            made: true,
+            ..Change::whole(content, '+', None)
+        };
     }
     // No hunks, and the same text as before: nothing changed.
     if kind == Some("update") && output.and_then(|o| o["originalFile"].as_str()) == Some(content) {
@@ -733,6 +748,7 @@ fn written(step: &Step, file: &str, content: &str) -> Change {
             removed: Some(0),
             diff: String::new(),
             earlier: None,
+            made: false,
         };
     }
     let all_added = Change::whole(content, '+', None);
@@ -784,6 +800,7 @@ fn notebook_edit(step: &Step) -> Change {
             removed: None,
             diff: String::new(),
             earlier: None,
+            made: false,
         },
         (_, Some(old)) => Change::between(old, new, cell),
         // An older Claude Code: the cell as file history kept it.

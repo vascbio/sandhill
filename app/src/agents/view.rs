@@ -607,7 +607,9 @@ fn item_key(item: &Item) -> String {
         | Item::Error { key, .. }
         | Item::Thinking { key }
         | Item::Work { key, .. }
-        | Item::Made { key, .. } => key.clone(),
+        | Item::Made { key, .. }
+        | Item::TakenOut { key, .. }
+        | Item::TakeOut { key, .. } => key.clone(),
     }
 }
 
@@ -1011,12 +1013,16 @@ fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
 fn message(wb: &Workbench, item: Item) -> AnyElement {
     let a = wb.agents.clone();
     match item {
-        Item::User { text, place, .. } => {
+        Item::User { key, text, place } => {
+            // Its turn, for Edit (Juanjose, 2026-12-16, E2 A): `u<turn>`.
+            let turn = key.strip_prefix('u').unwrap_or(&key).to_string();
+            let fading = super::take_out::fading(&a, &turn);
             let bubble = view()
                 .max_w(relative(0.88))
                 .p(px(look::GAP_8))
                 .rounded(px(look::RADIUS))
                 .bg(palette().ink(8.0))
+                .opacity(if fading { 0.45 } else { 1.0 })
                 .child(sent_text(wb, text));
             let refs = place["refs"]
                 .as_array()
@@ -1024,11 +1030,37 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
                 .flatten()
                 .filter_map(|reference| reference.as_str().or_else(|| reference["name"].as_str()))
                 .collect::<Vec<_>>();
+            let asked = a.take_out.get().filter(|t| {
+                t.turn == turn
+                    && t.what == super::take_out::What::Edit
+                    && a.selected.get_untracked().as_deref() == Some(t.conversation.as_str())
+            });
+            // Edit shows under the message only while the pointer is over
+            // it (the drawing `c-hover`), and its question in its place.
+            let hovered = signal(false);
+            let under = match asked {
+                Some(asked) => super::take_out::question(wb, asked)
+                    .mt(px(look::GAP_4))
+                    .into_element(),
+                None => {
+                    let edit_wb = wb.clone();
+                    dynamic(move || {
+                        hovered
+                            .get()
+                            .then(|| super::take_out::edit_button(&edit_wb, turn.clone()))
+                            .flatten()
+                            .map(|b| b.mt(px(look::GAP_4)))
+                    })
+                    .into_element()
+                }
+            };
             view()
                 .items_end()
-                .gap(px(look::GAP_4))
+                .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+                .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
                 .child(bubble)
-                .child((!refs.is_empty()).then(|| small(refs.join(" · "))))
+                .child((!refs.is_empty()).then(|| small(refs.join(" · ")).mt(px(look::GAP_4))))
+                .child(under)
                 .into_element()
         }
         Item::Reply { text, .. } => reply_text(wb, move || text.clone()),
@@ -1091,6 +1123,16 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
             box_.into_element()
         }
         Item::Note { text, .. } => small(text).into_element(),
+        // Where turns were taken out (Juanjose, 2026-12-16): what went,
+        // and the files put back.
+        Item::TakenOut { text, .. } => row()
+            .gap(px(look::GAP_4))
+            .items_center()
+            .test_id("agent-taken-out")
+            .child(icon("edit.undo", look::icon, palette().muted))
+            .child(small(text))
+            .into_element(),
+        Item::TakeOut { turn, .. } => super::take_out::row(wb, turn).into_element(),
         Item::Account { name, .. } => small(format!("Continued with {name}")).into_element(),
         Item::Error {
             key,
@@ -1820,6 +1862,18 @@ fn step_code(language: Option<String>, code: String) -> TextViewElement {
 /// (`suggestions`); nothing is sent.
 pub(super) fn pick_next(a: &Agents, suggestion: &str) {
     a.update_draft(|draft| draft.text = super::suggestions::toggle(&draft.text, suggestion));
+}
+
+/// A message put back in the box (Edit and Resend, Edit): the box holds
+/// it, the caret at its end, and takes the keyboard.
+pub(super) fn fill_box(a: &Agents, text: &str) {
+    if let Some(api) = a.composer.api::<RichEditorApi>()
+        && api.set_doc_json(document(text)).is_ok()
+    {
+        let position = editor_position(text);
+        api.set_selection(position, position);
+        api.focus();
+    }
 }
 
 /// Send to Message Box inserts the text at the caret and focuses the box.
@@ -2575,6 +2629,13 @@ fn handle_keys(
     let menu = a.menu.get_untracked();
     let key = event.key.as_str();
     if key == "Escape" {
+        if a.take_out
+            .with_untracked(|t| t.as_ref().is_some_and(|t| t.op.is_none()))
+        {
+            // A question in place: Escape is Cancel.
+            a.take_out.set(None);
+            return true;
+        }
         if let Some(Menu::Mention { typed, .. }) = menu {
             close_mention(a, reference, typed);
         } else if menu == Some(Menu::Models) && a.picker.with_untracked(|s| s.accounts) {

@@ -63,17 +63,23 @@ impl Bridge {
                         .await;
                 }
             }
-            "undo" => self.undo().await,
+            "undo" => self.undo(&command).await,
             "login" => self.login(command["method"].as_str() == Some("code")).await,
             _ => {}
         }
     }
 
-    async fn undo(self: &Arc<Self>) {
+    /// Takes a turn back out of Codex's conversation, and every turn
+    /// after it: `turn` names it (else the last, Undo last exchange).
+    /// `op` and `what` come back in the `revert` entry, or `op` in the
+    /// error entry, so the app knows which of its asks it answers.
+    async fn undo(self: &Arc<Self>, command: &Value) {
+        let op = command.get("op").filter(|op| !op.is_null());
+        let what = command.get("what").filter(|what| !what.is_null());
         let target = {
             let mut state = self.state.lock().unwrap();
             let target = state
-                .undo_target()
+                .undo_target(command["turn"].as_str())
                 .map(|(thread, turn)| (thread.to_owned(), turn.to_owned()));
             if target.is_ok() {
                 // Reserve the conversation, as say does while starting a turn:
@@ -82,11 +88,17 @@ impl Bridge {
             }
             target
         };
+        let error = |text: String| {
+            let mut event = json!({"kind": "error", "text": text});
+            if let Some(op) = op {
+                event["op"] = op.clone();
+            }
+            event
+        };
         let (thread, turn) = match target {
             Ok(target) => target,
             Err(err) => {
-                self.chat(json!({"kind": "error", "text": err.to_string()}))
-                    .await;
+                self.chat(error(err.to_string())).await;
                 return;
             }
         };
@@ -104,13 +116,18 @@ impl Bridge {
                 let event = {
                     let mut state = self.state.lock().unwrap();
                     state.turn = None;
-                    state.reverted(&turn)
+                    state.reverted(&turn, op, what)
                 };
                 self.chat(event).await;
             }
             Err(err) => {
                 self.state.lock().unwrap().turn = None;
-                self.chat(json!({"kind": "error", "text": format!("Codex couldn't undo the last exchange: {err:#}")})).await;
+                let said = if command["turn"].is_string() {
+                    format!("Codex couldn't take the turn out: {err:#}")
+                } else {
+                    format!("Codex couldn't undo the last exchange: {err:#}")
+                };
+                self.chat(error(said)).await;
             }
         }
         self.report(json!({})).await;
@@ -372,17 +389,45 @@ mod tests {
             ..State::default()
         };
         state.history.extend(state.completed.iter().cloned());
-        assert_eq!(state.undo_target().unwrap(), ("thread-1", "turn-2"));
+        assert_eq!(state.undo_target(None).unwrap(), ("thread-1", "turn-2"));
         state.turn = Some("turn-3".into());
-        assert!(state.undo_target().is_err());
+        assert!(state.undo_target(None).is_err());
         state.turn = None;
         assert_eq!(
-            state.reverted("turn-2"),
+            state.reverted("turn-2", None, None),
             json!({"kind": "revert", "turn": "turn-2"})
         );
         assert!(!state.history.contains("turn-2"));
-        assert_eq!(state.undo_target().unwrap(), ("thread-1", "turn-1"));
-        state.reverted("turn-1");
-        assert!(state.undo_target().is_err());
+        assert_eq!(state.undo_target(None).unwrap(), ("thread-1", "turn-1"));
+        state.reverted("turn-1", None, None);
+        assert!(state.undo_target(None).is_err());
+    }
+
+    /// Edit on an earlier message (Juanjose, 2026-12-16, E2 A): Codex
+    /// reverts before that turn, and it and every turn after it go.
+    #[test]
+    fn undo_before_an_earlier_turn_takes_out_the_turns_after_it() {
+        let mut state = State {
+            thread: "thread-1".into(),
+            completed: vec!["turn-1".into(), "turn-2".into(), "turn-3".into()],
+            shown: vec!["turn-1".into(), "turn-2".into(), "turn-3".into()],
+            ..State::default()
+        };
+        state.history.extend(state.completed.iter().cloned());
+        assert_eq!(
+            state.undo_target(Some("turn-2")).unwrap(),
+            ("thread-1", "turn-2")
+        );
+        assert!(state.undo_target(Some("turn-9")).is_err());
+        let op = json!("op-1");
+        let what = json!("edit");
+        assert_eq!(
+            state.reverted("turn-2", Some(&op), Some(&what)),
+            json!({"kind": "revert", "turn": "turn-2", "turns": ["turn-2", "turn-3"],
+                "op": "op-1", "what": "edit"})
+        );
+        assert_eq!(state.completed, ["turn-1"]);
+        assert_eq!(state.shown, ["turn-1"]);
+        assert!(!state.history.contains("turn-3"));
     }
 }
