@@ -178,6 +178,14 @@ impl Devices {
         self.inner.owner.run(|| spawn(future));
     }
 
+    /// Makes something the app keeps (an agent's sign-in, with its
+    /// signals and terminal) under the app's own owner, so it outlives the
+    /// page that asked for it: saving a setting, as Light/Dark does, makes
+    /// Welcome's page again (Juanjose, 2026-12-16, Q1425).
+    pub(crate) fn own<T>(&self, make: impl FnOnce() -> T) -> T {
+        self.inner.owner.run(make)
+    }
+
     /// Starts connecting: This Mac and the servers with Connect
     /// automatically on, now and as servers are added ([`to_connect`]).
     /// Once; later calls do nothing.

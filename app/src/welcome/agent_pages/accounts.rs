@@ -323,22 +323,29 @@ impl Accounts {
                 cols: Some(SIGN_IN.0),
             });
         let this = self.clone();
-        self.device.task(async move {
+        // The sign-in is the app's, as `agent_login` is: it is made and run
+        // under the app's own owner, so it goes on while this page is made
+        // again (saving a setting, as Light/Dark does, rebuilds the page, and
+        // the sign-in made in the page's task went with it: Juanjose,
+        // 2026-12-16, Q1425). The page's own state is written only while the
+        // page lives.
+        let devices = self.device.w.devices.clone();
+        devices.clone().task(async move {
             let result = async {
                 let info = done.await?;
-                let terminal = AgentTerminal::new(&info, this.device.daemon.clone(), SIGN_IN)?;
-                let id = info.id.clone();
-                let login = Login {
-                    host: this.device.host.clone(),
-                    id,
-                    name: account.name,
-                    account: account.id,
-                    terminal,
-                    ended: signal(info.exit.as_ref().map(|e| e.code == Some(0))),
-                    claude: account.kind == "claude",
-                    asking: Rc::default(),
-                };
-                this.device.w.agent_login.set(Some(login));
+                let login = devices.own(|| -> anyhow::Result<Login> {
+                    Ok(Login {
+                        host: this.device.host.clone(),
+                        id: info.id.clone(),
+                        name: account.name.clone(),
+                        account: account.id.clone(),
+                        terminal: AgentTerminal::new(&info, this.device.daemon.clone(), SIGN_IN)?,
+                        ended: signal(info.exit.as_ref().map(|e| e.code == Some(0))),
+                        claude: account.kind == "claude",
+                        asking: Rc::default(),
+                    })
+                })?;
+                devices.agent_login.set(Some(login));
                 this.device
                     .daemon
                     .call::<TerminalSubscribed>(Call::SubscribeTerminal {
@@ -350,10 +357,10 @@ impl Accounts {
                 anyhow::Ok(())
             }
             .await;
-            this.busy.set(false);
+            this.busy.try_set(false);
             if let Err(err) = result {
                 this.problem
-                    .set(Some(format!("Could not start sign-in: {err:#}")));
+                    .try_set(Some(format!("Could not start sign-in: {err:#}")));
             }
         });
     }
