@@ -41,6 +41,13 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
+      - name: Remove the unused Android SDK
+        if: runner.environment == 'github-hosted'
+        # The macOS app and Linux server builds use Xcode and Zig.
+        run: |
+          trap 'df -h .' EXIT
+          df -h .
+          sudo -n rm -rf -- /Users/runner/Library/Android/sdk
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

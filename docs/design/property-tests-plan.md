@@ -740,7 +740,10 @@ Today three jobs run side by side after each push:
   checks and tests, the server builds and the bundle. The app's checks
   compile without debug information and log free disk space before and
   after. On 2026-12-17, a fresh local build of all 80 test programs used
-  21.6 GiB where it had used 30.5 GiB.
+  21.6 GiB where it had used 30.5 GiB. The failed run on that date had
+  filled the disk with an estimated 26–30 GiB of active app build files.
+  The GitHub-hosted job also removes the unused Android SDK before
+  restoring the cache and logs free space before and after the cleanup.
 
 The 45 minutes is the longest of the three. Property tests run inside
 the same `cargo test` steps: the daemon's, the protocol's and the
