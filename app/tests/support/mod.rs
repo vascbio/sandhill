@@ -199,6 +199,24 @@ pub fn welcome_back(app: &mut nsh_testing::Headless, wait: Duration) {
     }
 }
 
+/// Waits until `done` holds for something outside the window (a file a
+/// stand-in writes, a process), `wait` at most, looking between short
+/// waits. `wait_until` looks again only when the window draws: with the
+/// window idle it waits to its end and fails, though `done` came true
+/// meanwhile.
+pub fn wait_outside(
+    app: &mut nsh_testing::Headless,
+    what: &str,
+    wait: Duration,
+    mut done: impl FnMut() -> bool,
+) {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < wait, "{what} never happened in {wait:?}");
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+}
+
 pub fn trust_project(app: &mut nsh_testing::Headless, wait: Duration) {
     app.wait_for_within("id:trust-folder", wait).unwrap();
     app.press("id:trust-folder").unwrap();

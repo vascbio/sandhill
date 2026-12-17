@@ -190,14 +190,13 @@ fn codex_signs_in_through_sandhills_own_pages() {
     app.press("id:agent-sign-in-browser >> text:Cancel")
         .unwrap();
     app.wait_for_gone("id:agent-sign-in-browser", long).unwrap();
-    app.wait_until("Codex is asked to stop", long, |_| {
+    support::wait_outside(&mut app, "Codex is asked to stop", long, || {
         std::fs::read_to_string(bin.join("cancelled")).is_ok_and(|homes| {
             homes
                 .lines()
                 .any(|home| home.contains("accounts") && home.contains("codex"))
         })
-    })
-    .unwrap();
+    });
     // Two accounts: each by name, the one used for new chats saying so.
     app.wait_for_within(
         "id:welcome-agent-codex >> text:Signed in as spare@example.org · Plus plan · used for new chats",

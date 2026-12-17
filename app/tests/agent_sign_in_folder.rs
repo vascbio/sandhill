@@ -120,8 +120,7 @@ fn claude_codes_sign_in_finishes_at_the_folder_question_unanswered() {
     )
     .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     let pid = std::fs::read_to_string(bin.join("first-run.pid")).unwrap();
-    app.wait_until("Claude Code is closed", long, |_| !running(&pid))
-        .unwrap();
+    support::wait_outside(&mut app, "Claude Code is closed", long, || !running(&pid));
     assert!(
         !bin.join("answered").exists(),
         "Sandhill answered Claude Code's folder question"

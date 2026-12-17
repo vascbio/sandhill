@@ -15,12 +15,7 @@
 
 #![cfg(target_os = "macos")]
 
-use std::{
-    os::unix::fs::PermissionsExt as _,
-    path::Path,
-    process::Stdio,
-    time::{Duration, Instant},
-};
+use std::{os::unix::fs::PermissionsExt as _, path::Path, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 
@@ -55,15 +50,11 @@ fn save(app: &mut Headless, checks: &Path, saves: &mut usize) {
     let mut commands = std::fs::read_to_string(&file).unwrap_or_default();
     commands.push_str(&format!("welcome theme {theme}\n"));
     std::fs::write(&file, commands).unwrap();
-    // Read here between short waits: a wait for a file rechecks only as the
-    // window draws.
-    let deadline = Instant::now() + LONG;
-    while !std::fs::read_to_string(checks.join("log"))
-        .is_ok_and(|log| log.matches("did: welcome theme").count() >= *saves)
-    {
-        assert!(Instant::now() < deadline, "the save {saves} did not run");
-        app.wait(Duration::from_millis(100)).unwrap();
-    }
+    let done = *saves;
+    support::wait_outside(app, "the save", LONG, || {
+        std::fs::read_to_string(checks.join("log"))
+            .is_ok_and(|log| log.matches("did: welcome theme").count() >= done)
+    });
     app.settle();
 }
 

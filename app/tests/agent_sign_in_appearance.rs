@@ -116,10 +116,9 @@ fn changing_light_or_dark_keeps_an_agents_sign_in() {
         commands.push_str(&format!("welcome theme {theme}\n"));
         std::fs::write(checks.join("commands"), &commands).unwrap();
         let done = format!("did: welcome theme {theme}");
-        app.wait_until("the appearance changes", long, |_| {
+        support::wait_outside(&mut app, "the appearance changes", long, || {
             std::fs::read_to_string(checks.join("log")).is_ok_and(|log| log.contains(&done))
-        })
-        .unwrap();
+        });
         app.wait_for_within("id:welcome-agents-page", long)
             .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
         app.wait_for_within("id:agent-sign-in-terminal", long)
