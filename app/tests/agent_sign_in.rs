@@ -1,8 +1,10 @@
-//! Claude Code's sign-in sheet finishes once Claude Code shows its own
-//! prompt and the account says it is signed in. Sandhill runs Claude Code's
+//! Claude Code's sign-in in its three parts (Juanjose, 2026-12-16, Q1420
+//! B): Sandhill's first page, Claude Code's own screen beside its steps,
+//! the current one read from the screen, and Sandhill's finish with the
+//! account and its plan. The sheet finishes once Claude Code shows its own
+//! prompt and the account says it is signed in: Sandhill runs Claude Code's
 //! whole first run, which goes on from the sign-in to its prompt and waits
-//! there instead of ending, so the sheet stayed on that prompt after a
-//! sign-in that had worked (Juanjose, 2026-12-16). On nsh's headless
+//! there instead of ending (Juanjose, 2026-12-16). On nsh's headless
 //! driver, against a test-owned sandhilld, a temporary home and a stand-in
 //! Claude Code that signs itself in; it never contacts a provider.
 //!
@@ -41,7 +43,7 @@ case "$1" in
 esac
 echo $$ > "$here/first-run.pid"
 printf 'Select login method:\r\n\r\n❯ 1. Claude account with subscription\r\n'
-sleep 1
+sleep 2
 : > "$here/signed-in"
 printf '\033[2J\033[HLogin successful. Press Enter to continue\r\n'
 sleep 1
@@ -107,16 +109,51 @@ fn claude_codes_sign_in_finishes_at_its_own_prompt() {
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
     app.press("id:page-accounts").unwrap();
     app.wait_for_within("id:welcome-agents-page", long).unwrap();
-    let sign_in = "id:welcome-agent-claude >> text:Sign In";
+    // Not signed in, once the page has asked.
+    app.wait_for_within("id:welcome-agent-claude >> text:Not signed in", long)
+        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    let sign_in = "id:welcome-agent-claude >> text:Sign In…";
     app.wait_for_within(sign_in, long).unwrap();
     app.press(sign_in).unwrap();
 
-    // The sheet shows Claude Code's own screens, then finishes by itself
-    // once its prompt shows, and closes the program left waiting there.
+    // Sandhill's first page says what Claude Code will ask; nothing runs
+    // until Start.
+    app.wait_for_within(
+        "id:agent-sign-in-start >> text:Sign in to Claude Code",
+        long,
+    )
+    .unwrap();
+    assert!(
+        !bin.join("first-run.pid").exists(),
+        "Claude Code started before Start"
+    );
+    app.press("id:agent-sign-in-start >> text:Start").unwrap();
+
+    // Claude Code's own screen beside its steps, the current one read from
+    // the screen; then the sheet finishes by itself once its prompt shows,
+    // and closes the program left waiting there.
     app.wait_for_within("id:agent-sign-in-terminal", long)
         .unwrap();
-    app.wait_for_within("text:Sign-in finished.", long)
-        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.wait_for_within(
+        "id:agent-sign-in-step-now >> text:Choose how to sign in",
+        long,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.wait_for_within(
+        "id:agent-sign-in-done >> text:Signed in to Claude Code",
+        long,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.wait_for_within(
+        "id:agent-sign-in-done >> text:stand-in@example.org · Team plan",
+        long,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.wait_for_within(
+        "id:agent-sign-in-done >> text:New conversations with Claude Code use this account.",
+        long,
+    )
+    .unwrap();
     assert!(bin.join("signed-in").is_file());
     let pid = std::fs::read_to_string(bin.join("first-run.pid")).unwrap();
     let pid = pid.trim();
@@ -126,12 +163,18 @@ fn claude_codes_sign_in_finishes_at_its_own_prompt() {
     }
     assert!(!running(pid), "Claude Code's first run was left running");
 
-    // Done closes it; the account is signed in, with no Sign In left.
-    app.press("text:Done").unwrap();
-    app.wait_for_gone("text:Sign-in finished.", long).unwrap();
+    // Done closes it; the account is signed in, with its plan and no
+    // Sign In… left.
+    app.press("id:agent-sign-in-done >> text:Done").unwrap();
+    app.wait_for_gone("id:agent-sign-in-done", long).unwrap();
     app.wait_for_gone(sign_in, long).unwrap();
-    app.wait_for_within("id:welcome-agent-claude >> text:stand-in@example.org", long)
-        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.wait_for_within(
+        "id:welcome-agent-claude >> text:Signed in as stand-in@example.org",
+        long,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.wait_for_within("id:welcome-agent-claude >> text:Team plan", long)
+        .unwrap();
 
     drop(app);
     let _ = serve.kill();

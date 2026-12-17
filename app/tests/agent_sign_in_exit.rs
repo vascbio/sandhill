@@ -96,27 +96,37 @@ fn a_sign_in_that_ends_badly_finishes_when_the_account_is_signed_in() {
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
     app.press("id:page-accounts").unwrap();
     app.wait_for_within("id:welcome-agents-page", long).unwrap();
-    let sign_in = "id:welcome-agent-claude >> text:Sign In";
+    let sign_in = "id:welcome-agent-claude >> text:Sign In…";
     app.wait_for_within(sign_in, long).unwrap();
     app.press(sign_in).unwrap();
+    app.press("id:agent-sign-in-start >> text:Start").unwrap();
 
     // Ended before signing in: it says so.
-    app.wait_for_within("text:Sign-in ended before it completed.", long)
-        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
-    app.press("text:Done").unwrap();
-    app.wait_for_gone("text:Sign-in ended before it completed.", long)
-        .unwrap();
+    app.wait_for_within(
+        "id:agent-sign-in-ended >> text:Claude Code ended before the sign-in finished.",
+        long,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.press("id:agent-sign-in-ended >> text:Done").unwrap();
+    app.wait_for_gone("id:agent-sign-in-ended", long).unwrap();
     // Signed in, then ended badly: the account is signed in, so it
     // finished.
     app.wait_for_within(sign_in, long).unwrap();
     app.press(sign_in).unwrap();
-    app.wait_for_within("text:Sign-in finished.", long)
-        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.press("id:agent-sign-in-start >> text:Start").unwrap();
+    app.wait_for_within(
+        "id:agent-sign-in-done >> text:Signed in to Claude Code",
+        long,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     assert!(bin.join("signed-in").is_file());
-    app.press("text:Done").unwrap();
+    app.press("id:agent-sign-in-done >> text:Done").unwrap();
     app.wait_for_gone(sign_in, long).unwrap();
-    app.wait_for_within("id:welcome-agent-claude >> text:stand-in@example.org", long)
-        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.wait_for_within(
+        "id:welcome-agent-claude >> text:Signed in as stand-in@example.org",
+        long,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
 
     drop(app);
     let _ = serve.kill();

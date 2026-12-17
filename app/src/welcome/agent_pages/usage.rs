@@ -288,8 +288,8 @@ fn quota_account(s: &Usage, account: &AgentAccount, now: i64) -> View {
         let problem = s.problem;
         let account = account.clone();
         head = head.child(
-            button("Sign In", move || {
-                super::accounts::Accounts::sign_in_from(device.clone(), account.clone(), problem)
+            button("Sign In…", move || {
+                super::sign_in::open_from(device.clone(), account.clone(), problem)
             })
             .test_id("quota-sign-in"),
         );

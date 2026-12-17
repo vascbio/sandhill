@@ -1,7 +1,9 @@
 //! Welcome's per-device AI settings and tools.
 
 mod accounts;
+mod claude_steps;
 mod connectors;
+mod sign_in;
 mod skills;
 mod usage;
 
@@ -17,7 +19,7 @@ use crate::{
     },
 };
 
-pub(crate) use accounts::{Login, login_event};
+pub(crate) use sign_in::{Login, login_event};
 
 #[derive(Clone)]
 struct Device {
