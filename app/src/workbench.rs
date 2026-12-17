@@ -572,8 +572,7 @@ impl Workbench {
         self.watch_signal();
         self.watch_pipeline_map();
         crate::missing_packages::watch(self);
-        let live = self.clone();
-        effect(move || live.agents.refresh_start(&live));
+        crate::agents::watch_start(self);
         // The tabs and the one shown, saved in the project's state as they
         // change, so the project comes back with them (question 446).
         let tabs = self.clone();

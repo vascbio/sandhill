@@ -31,7 +31,11 @@ use sandhill_proto::{
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 
-use crate::{settings, workbench::Workbench};
+use crate::{
+    layout::{Panel, RightTab},
+    settings,
+    workbench::Workbench,
+};
 use composer::{Mention, Models};
 
 pub use edits::ask_cell;
@@ -281,6 +285,9 @@ pub struct Agents {
     models: Signal<HashMap<String, Vec<Value>>>,
     sessions: Signal<Vec<SessionInfo>>,
     starter_tables: Signal<Vec<Value>>,
+    /// Runs of one's own ended in the Console's session, counted: the new
+    /// conversation page reads its tables again after each.
+    ran: Signal<u64>,
     problem: Signal<Option<String>>,
     pending: Signal<bool>,
     menu: Signal<Option<Menu>>,
@@ -404,6 +411,7 @@ impl Default for Agents {
             models: signal(HashMap::new()),
             sessions: signal(Vec::new()),
             starter_tables: signal(Vec::new()),
+            ran: signal(0),
             problem: signal(None),
             pending: signal(false),
             menu: signal(None),
@@ -519,40 +527,97 @@ impl Agents {
         self.catalogue(wb);
     }
 
-    pub(crate) fn refresh_start(&self, wb: &Workbench) {
+    /// What the new conversation page offers, read again: the project's
+    /// sessions, for its chips, and the first tables of the Console's
+    /// `session`, for Start with. Run by [`watch_start`]'s effect; it asks
+    /// the daemon only while the page is on screen.
+    pub(crate) fn refresh_start(&self, wb: &Workbench, session: Option<(String, String)>) {
+        // All it follows is read before anything can return: it once
+        // returned first for want of a daemon as the window opened and,
+        // having read nothing, never ran again (Juanjose, 2026-12-17, Q1443).
+        let shown = self.selected.with(Option::is_none)
+            && wb.layout.right_tab.get() == RightTab::Ai
+            && wb.layout.visible(Panel::Right);
+        let trusted = wb
+            .project
+            .with(|p| p.as_ref().is_some_and(|project| project.trusted));
+        let generation = self.generation.get();
+        let ran = self.ran.get();
         let Some(daemon) = wb.daemon() else { return };
-        let session = wb.bottom.console.current_session();
-        let selected = self.selected.get();
-        if selected.is_some()
-            || !wb
-                .project
-                .with(|p| p.as_ref().is_some_and(|project| project.trusted))
-        {
+        if !shown || !trusted {
             return;
         }
-        let generation = self.generation.get_untracked();
         let state = self.clone();
         let workbench = wb.clone();
         wb.task(async move {
-            let request = daemon.call::<Vec<SessionInfo>>(Call::ListSessions);
-            let variables = session.as_ref().map(|(id, _)| daemon.call_within::<sandhill_proto::Variables>(
-                Call::ListVariables { session: id.clone(), path: Vec::new() },
-                std::time::Duration::from_secs(4),
-            ));
-            let recent = request.await;
-            if state.generation.get_untracked() != generation { return; }
-            if let Ok(recent) = recent { state.sessions.set(recent); }
-            if let (Some(variables), Some((id, language))) = (variables, session)
-                && let Ok(variables) = variables.await
-                && state.generation.get_untracked() == generation
-                && workbench.bottom.console.current_session().as_ref().is_some_and(|(current, _)| current == &id)
-            {
-                state.starter_tables.set(variables.variables.into_iter().filter(|v| v.table).take(2)
-                    .map(|v| json!({"kind":"variable","name":v.name,"session":id,"language":language})).collect());
-            } else if state.generation.get_untracked() == generation {
-                state.starter_tables.set(Vec::new());
+            let recent = daemon.call::<Vec<SessionInfo>>(Call::ListSessions).await;
+            if state.generation.get_untracked() != generation {
+                return;
             }
+            if let Ok(recent) = recent {
+                state.sessions.set(recent);
+            }
+            let Some((id, language)) = session else {
+                state.starter_tables.set(Vec::new());
+                return;
+            };
+            let listed = daemon
+                .call_within::<sandhill_proto::Variables>(
+                    Call::ListVariables {
+                        session: id.clone(),
+                        path: Vec::new(),
+                    },
+                    std::time::Duration::from_secs(4),
+                )
+                .await;
+            // A newer reading follows a change of project, of the Console's
+            // session or another run; this one leaves the rows to it.
+            if state.generation.get_untracked() != generation
+                || state.ran.get_untracked() != ran
+                || !workbench
+                    .bottom
+                    .console
+                    .current_session_untracked()
+                    .is_some_and(|(current, _)| current == id)
+            {
+                return;
+            }
+            let tables: Vec<Value> = match listed {
+                Ok(listed) => listed
+                    .variables
+                    .into_iter()
+                    .filter(|v| v.table)
+                    .take(2)
+                    .map(|v| {
+                        json!({"kind": "variable", "name": v.name, "session": id, "language": language})
+                    })
+                    .collect(),
+                // Busy with a run or another pane's reading, or slow to
+                // answer: the rows this session offered stay until the next
+                // reading, rather than going and coming back.
+                Err(_) => state.starter_tables.with_untracked(|rows| {
+                    rows.iter()
+                        .filter(|table| table["session"].as_str() == Some(id.as_str()))
+                        .cloned()
+                        .collect()
+                }),
+            };
+            state.starter_tables.set(tables);
         });
+    }
+
+    /// A run of one's own ended in `session` (after Variables and the Data
+    /// Explorer asked for theirs): the page reads the Console's tables again
+    /// when that is the Console's session.
+    pub(crate) fn console_ran(&self, wb: &Workbench, session: &str) {
+        if wb
+            .bottom
+            .console
+            .current_session_untracked()
+            .is_some_and(|(id, _)| id == session)
+        {
+            self.ran.update(|n| *n = n.wrapping_add(1));
+        }
     }
 
     pub fn catalogue(&self, wb: &Workbench) {
@@ -1813,6 +1878,16 @@ impl Agents {
             .is_some_and(|c| c.info.kind == kind && !c.active())
             && !turned_off(kind)
     }
+}
+
+/// Follows what the new conversation page offers ([`Agents::refresh_start`])
+/// from the window's start: the Console's session by its id and language
+/// alone, so a new list of the same sessions doesn't read it again.
+pub(crate) fn watch_start(wb: &Workbench) {
+    let window = wb.clone();
+    let session = computed(move || window.bottom.console.current_session());
+    let wb = wb.clone();
+    effect(move || wb.agents.refresh_start(&wb, session.get()));
 }
 
 async fn send_existing(

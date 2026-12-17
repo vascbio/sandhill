@@ -81,6 +81,9 @@ impl Side {
                 if self.runs.borrow_mut().remove(&key) {
                     self.variables.finished(wb, &event.session);
                     self.data.finished(wb, &event.session);
+                    // After them: the new conversation page's own reading
+                    // waits its turn (`Agents::refresh_start`).
+                    wb.agents.console_ran(wb, &event.session);
                 }
             }
             EVENT_VIEW => {

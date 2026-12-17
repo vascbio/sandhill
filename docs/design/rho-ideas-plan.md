@@ -473,5 +473,22 @@ again: in the app's own test, with a line printed for the check (since
 removed), it never ran once a project was open. The notes have their
 own watcher instead; `refresh_start` is left as it was.
 
+**Fixed afterwards (Juanjose, 2026-12-17, Q1443: "修").** The page now
+reads everything it follows before it looks for the daemon, so its
+reading runs again: when the project opens or is trusted, when the
+Console's session changes (by its id and language, not each new list of
+the same sessions), when a run of one's own ends in the Console's session
+(after Variables and the Data Explorer have asked for theirs) and when
+the page comes back, and asks the daemon only while the page is on
+screen (no conversation open, the AI tab in front, the right column
+shown). Its live sessions' chips and "Summarise …" for the Console's
+first table come back with it; when the kernel is busy, the rows the
+session offered stay until the next reading. `app/tests/agent_start.rs`
+failed on the code before (the page still said "Works on all of airway."
+with Python running in the Console) and passes after: the live session
+is named, a table made while the page shows is offered, one made while a
+conversation shows is offered when the page comes back, and pressing the
+row fills the box and sends nothing.
+
 **Proof page**, in Chinese, with the pictures beside it:
 `docs/design/ui/rho-ideas/built/proof.html`.

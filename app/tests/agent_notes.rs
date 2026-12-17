@@ -13,7 +13,7 @@
 
 #![cfg(target_os = "macos")]
 
-use std::{path::Path, process::Stdio, time::Duration};
+use std::{os::unix::fs::PermissionsExt as _, path::Path, process::Stdio, time::Duration};
 
 use nsh_testing::Headless;
 
@@ -75,7 +75,12 @@ fn notes_are_suggested_added_and_read_first() {
     ] {
         std::fs::create_dir_all(folder).unwrap();
     }
+    // Stand-ins for both agents come first on PATH, so the daemon never
+    // finds a real one.
     support::fake_codex(&bin.join("codex"), &python);
+    let claude = bin.join("claude");
+    std::fs::write(&claude, "#!/bin/sh\nprintf '1.0.0 (test CLI)\\n'\n").unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o700)).unwrap();
     let search = std::env::join_paths([bin.clone()].into_iter().chain(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),
     )))
