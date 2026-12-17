@@ -512,9 +512,21 @@ differs, this wins.
   again it first takes the same turn out again by keys, before anything
   else, saying so plainly if Claude Code's menu isn't as expected
   (`docs/design/agent-stop-edit-plan.md`, section 15). It is built after
-  the fix for the message box stuck after Stop (section 16) is approved
-  and in; until then Claude Code's controls show greyed with "Not
-  available for Claude Code yet."
+  the fix for the message box stuck after Stop (section 16) is in; until
+  then Claude Code's controls show greyed with "Not available for Claude
+  Code yet."
+- After Stop in a Claude Code conversation (Juanjose, 2026-12-16,
+  `docs/design/agent-stop-edit-plan.md`, section 16): Claude Code stops
+  without a word to Sandhill, so after a lone Escape or Ctrl+C into a
+  Claude Code that is busy or asking, Sandhill reads Claude Code's own
+  record for 10 seconds and ends the turn as stopped only when the record
+  says it was interrupted; a timer alone never ends a turn. Codex is
+  unchanged. If Claude Code hasn't said it stopped 10 seconds after Stop,
+  one line under the box says "Claude Code hasn't stopped yet. Press Stop
+  again, or show its command line to see what it's doing." (S1 A, Q1417).
+  Under a Claude Code turn stopped this way, Edit and Resend and Remove
+  show greyed with "Not available for Claude Code yet." until section 15's
+  B is built (S2 A, Q1418).
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,

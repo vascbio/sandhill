@@ -315,7 +315,7 @@ like PR and CI.
   below, its conversations showing the controls greyed with "Not available
   for Claude Code yet." until then; the message box stuck after Stop in a Claude Code
   conversation fixed first (his "先修", 2026-12-16): its plan, section 16,
-  written the same day and asked as S1 and S2.
+  written and approved the same day (S1 A, Q1417; S2 A, Q1418).
   Drawings, today's pictures, the questions page and the proof page in
   `docs/design/ui/agent-stop-edit/`.
 - `docs/design/static-running-mark-plan.md`: still marks for "working

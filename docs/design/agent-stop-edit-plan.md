@@ -12,8 +12,8 @@ but forgets that when it starts again unless a message was sent after, so
 taken out again by keys whenever Sandhill starts Claude Code again); it is
 built after section 16's fix, and until then a Claude Code conversation
 shows these controls greyed, with "Not available for Claude Code yet." The message box stuck after Stop in a Claude Code
-conversation is to be fixed first (Juanjose, 2026-12-16): its plan is
-section 16, written the same day and waiting for his answers (S1, S2). Written on 2026-12-16 after his
+conversation is fixed first (Juanjose, 2026-12-16): its plan, section 16,
+was written and approved the same day (S1 A, Q1417; S2 A, Q1418). Written on 2026-12-16 after his
 "ai面板里，已经发出去的信息强制打断后，能否回滚或者修改提示词重新提交" (in the AI pane,
 after a sent message is stopped, can it be rolled back, or the prompt edited
 and sent again?).
@@ -523,8 +523,11 @@ Code says "Interrupted" (it sends no hook), and so free the message box.
 ## 16. The message box stuck after Stop in a Claude Code conversation (plan, 2026-12-16)
 
 Juanjose chose to fix this first ("先修", 2026-12-16), before his choice in
-section 15, which this plan doesn't touch. Written on 2026-12-16; nothing is
-built until he approves it. Drawings, the trial's evidence and the
+section 15, which this plan doesn't touch. Written on 2026-12-16 and
+**approved by Juanjose the same day, with S1 A (Q1417) and S2 A (Q1418)**:
+after 10 seconds without Claude Code saying it stopped, one line under the
+box; under a turn stopped this way, the greyed row until section 15's B is
+built. Drawings, the trial's evidence and the
 questions page are in `docs/design/ui/agent-stop-edit/stuck/`.
 
 ### What Stop does today
@@ -671,7 +674,9 @@ Codex conversations look as they do now.
   section 13 with its login (no new sign-in): Stop during a step and
   during a reply, each followed by a message. The only real run needed.
 
-### Questions (`stuck/questions.html`)
+### Questions (`stuck/questions.html`), answered 2026-12-16
+
+S1 A (Q1417) and S2 A (Q1418), both as recommended.
 
 - **S1. If Claude Code hasn't said it stopped 10 seconds after Stop:**
   - **A (recommended):** the turn goes on showing as working, and one
