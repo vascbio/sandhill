@@ -14,6 +14,9 @@ use crate::{
     welcome::widgets::{self, wp},
 };
 
+/// The sign-in's command line, in cells.
+const SIGN_IN: (u16, u16) = (92, 24);
+
 #[derive(Clone, PartialEq)]
 pub(crate) struct Login {
     host: String,
@@ -44,22 +47,37 @@ pub(crate) fn login_event(w: &crate::devices::Devices, host: &str, event: &Termi
     if let Some(exit) = &event.exit
         && login.ended.get_untracked().is_none()
     {
-        let success = exit.code == Some(0);
-        login.ended.set(Some(success));
-        if success && let Some(daemon) = w.daemon(host) {
-            let done = daemon.call::<Vec<AgentAccount>>(Call::ListAgentAccounts {
-                refresh: true,
-                ids: Some(vec![login.account]),
-            });
-            let w = w.clone();
-            let host = host.to_owned();
-            spawn(async move {
-                if done.await.is_ok() {
-                    refresh_open_projects(&w, &host);
-                }
-                w.bump();
-            });
+        let exited_well = exit.code == Some(0);
+        let Some(daemon) = w.daemon(host) else {
+            login.ended.set(Some(exited_well));
+            return;
+        };
+        if exited_well {
+            login.ended.set(Some(true));
         }
+        let done = daemon.call::<Vec<AgentAccount>>(Call::ListAgentAccounts {
+            refresh: true,
+            ids: Some(vec![login.account.clone()]),
+        });
+        let w = w.clone();
+        let host = host.to_owned();
+        spawn(async move {
+            let list = done.await;
+            // A program that ended badly may still have signed in: Claude
+            // Code ends so when its folder question after the sign-in is
+            // answered "No, exit". The account says which.
+            let signed_in = list.as_ref().is_ok_and(|list| {
+                list.iter()
+                    .any(|a| a.id == login.account && a.signed_in == Some(true))
+            });
+            if login.ended.get_untracked().is_none() {
+                login.ended.set(Some(signed_in));
+            }
+            if list.is_ok() {
+                refresh_open_projects(&w, &host);
+            }
+            w.bump();
+        });
     }
 }
 
@@ -301,14 +319,14 @@ impl Accounts {
             .daemon
             .call::<TerminalInfo>(Call::SignInAgentAccount {
                 id: account.id.clone(),
-                rows: Some(24),
-                cols: Some(92),
+                rows: Some(SIGN_IN.1),
+                cols: Some(SIGN_IN.0),
             });
         let this = self.clone();
         self.device.task(async move {
             let result = async {
                 let info = done.await?;
-                let terminal = AgentTerminal::new(&info, this.device.daemon.clone())?;
+                let terminal = AgentTerminal::new(&info, this.device.daemon.clone(), SIGN_IN)?;
                 let id = info.id.clone();
                 let login = Login {
                     host: this.device.host.clone(),
