@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>借鉴 Rho：几种做法</title>
+<style>
+  .pics { --gx-grid-min: 300px; }
+  .pics figure, .gx-options figure { margin: 0; min-width: 0; }
+  figure.gx-figure img, .gx-frame img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .opt ul { margin: 6px 0 0; padding-left: 18px; }
+  .opt li { margin-bottom: 3px; }
+  .opt .more { --gx-grid-min: 160px; margin-top: 8px; }
+  .opt .more figcaption { font-size: 12px; }
+  .opt figcaption { font-size: 13px; margin-top: 4px; }
+  li code, td code, p code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">AI 面板 · 借鉴 Rho</span>
+    <h1>借鉴 Rho：几种做法</h1>
+    <p class="gx-lede">回答你的“让线程把 Rho 的几个想法画出来给我挑”。Rho 是 YuLab-SMU 做的一个工作台，人和 AI 代理在同一个项目里一起干活。我挑了三个值得借的想法：<b>项目笔记</b>、<b>交接说明</b>、<b>让你自己开的代理用 Sandhill 的工具</b>，在测试 app 里画了出来。下面 7 个问题（R1–R7）请你选，选完再做；现在什么都没做。图浅色、深色跟着右上角的开关换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>3</b> 种做法</span>
+      <span class="gx-chip"><b>7</b> 个问题</span>
+      <span class="gx-chip">只设计，没改代码</span>
+      <span class="gx-chip">测试 app，假 Codex</span>
+      <span class="gx-chip">人类数据 GSE52778</span>
+    </div>
+  </header>
+
+  <h2>Rho 是什么</h2>
+  <p>Rho 装在自己的电脑上，用浏览器打开。人和外面的代理（Claude Code、Codex 等）用同一个项目文件夹、同一个 R 和 Python 笔记本。它最核心的想法叫“共享的工作状态”：一件事的目标、进度、用到的东西、做过什么、结果和还没解决的问题，放在人和任何代理都能看、都能接着做的地方（<a href="https://github.com/YuLab-SMU/Rho/blob/a6da4189bf35734eee630a465d4fe76b0b5c79ec/README.md">README</a>，<a href="https://github.com/YuLab-SMU/Rho/blob/a6da4189bf35734eee630a465d4fe76b0b5c79ec/docs/ARCHITECTURE.md">架构</a>）。和这里有关的四块：</p>
+  <ul>
+    <li><b>项目里一个笔记文件</b>：代理开始算之前先写一节，边做边填：问题、数据和方法、结果、选择、文件、还剩什么。下一个人或代理从这里接着做（<a href="https://github.com/YuLab-SMU/Rho/blob/a6da4189bf35734eee630a465d4fe76b0b5c79ec/skills/rho/references/analysis.md">规则</a>，<a href="https://github.com/YuLab-SMU/Rho/blob/a6da4189bf35734eee630a465d4fe76b0b5c79ec/assets/example/bike-share-demand/project-notes.md">例子</a>）。</li>
+    <li><b>每次代理开始时，先给它几百字的项目现状</b>：在做哪几件事、最近的结果、还没做的、笔记里哪些结论的文件后来改过（<a href="https://github.com/YuLab-SMU/Rho/blob/a6da4189bf35734eee630a465d4fe76b0b5c79ec/skills/rho/operations/rho-work-graph/SKILL.md">工作图</a>）。</li>
+    <li><b>给外面代理的一份说明书</b>（叫 Skill）：教它装 Rho、连上项目、用 Rho 的工具、在 Rho 的笔记本里跑分析（<a href="https://github.com/YuLab-SMU/Rho/blob/a6da4189bf35734eee630a465d4fe76b0b5c79ec/skills/rho/SKILL.md">SKILL.md</a>）。</li>
+    <li><b>小东西</b>：任务地图；接受答案时选“检查过”还是“看懂了”；钉在某一行的批注；看外面的代理做了什么（<a href="https://github.com/YuLab-SMU/Rho/blob/a6da4189bf35734eee630a465d4fe76b0b5c79ec/docs/COLLABORATION.md">协作</a>）。</li>
+  </ul>
+  <p>它自己的路线图也写着：没做过它的人能不能看懂这些界面，还没测过（<a href="https://github.com/YuLab-SMU/Rho/blob/a6da4189bf35734eee630a465d4fe76b0b5c79ec/docs/ROADMAP.md">路线图</a>）。Rho 是 AGPL-3.0，Sandhill 是 GPL-3.0-or-later，借来的代码必须和 GPL-3.0 兼容（licences.md）：这里只借想法，用 Sandhill 自己的话，没抄它的代码、文字、文件名和格式。看的是它 2026-12-17 的版本（<code>a6da4189</code>），没装也没运行。</p>
+
+  <h2>Sandhill 已经有的</h2>
+  <ul>
+    <li>代理的代码进你的文档，在你的会话里跑；它的工具能读你的会话、输出、图和任务。</li>
+    <li>对话跟着项目存在 <code>.sandhill/agents/</code>；新对话页的 Continue 列出最近三个。</li>
+    <li>Guide 里：代理先用 <code>guide_state</code> 读这一步，有 Guide chip，每一步有 History，报告有 Methods。</li>
+    <li>上下文圆环的面板里有 “New conversation with a summary”：同一个代理写一段总结，带到新对话里。但总结不保存，按钮不好找，旧对话还得在跑。</li>
+    <li><b>缺的</b>：在 Guide 外面，新对话不知道以前的对话发现了什么，Claude Code 和 Codex 之间也不传；也没有一个地方把发现收在一起，让你一周后回来一眼看到做到哪了。</li>
+  </ul>
+
+  <h2>怎么画的</h2>
+  <ul>
+    <li><b>测试 app</b>：这个分支的 Sandhill 真代码（debug 版），用临时的 home 和临时的后台程序。AI 是测试用的假 Codex，回答是我编好的三段。没有启动真的 AI，没有登录；测试用的 PATH 上放了一个什么都不做的 <code>claude</code>，真的 Claude Code 也起不来。</li>
+    <li><b>数据</b>：GEO 的 GSE52778（人的气道平滑肌细胞），用其中 8 个样本：4 个细胞系，每个一个未处理、一个地塞米松处理。笔记里的数字是以前真跑 DESeq2 的结果：只放 treatment 是 988 个基因变了，加上 cell_line 是 1,163 个。</li>
+    <li><b>新的东西</b>（笔记那一块、卡片、chip、菜单项、外面代理的卡片）是为了画图临时加的代码画的，画完已经拿掉，没有提交。</li>
+    <li>屏幕锁着，图是 app 自己画的窗口（1,650 × 962 点），只截变的那一块。</li>
+  </ul>
+
+  <h2>R1：在对话之间带走做过的事</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="R1" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 项目笔记</h3>
+      <div class="gx-frame"><img class="dk" src="a-start-dark.jpg" alt="新对话页上的项目笔记"><img class="lt" src="a-start-light.jpg" alt="新对话页上的项目笔记"></div>
+      <ul>
+        <li>每个项目一份笔记。每做完一件事一节：发现了什么（每个数字带它来自的文件）、定了什么、文件、还剩什么。</li>
+        <li>一件事做完（有结果、有决定、有新问题时；闲聊不算），代理在回答最后建议加一节，你按 Add to Notes 才写进去（R3）。</li>
+        <li>新对话页 Continue 上面：Project notes 和 Open；几节、谁最近加的；还没做的事每件一行，点一下填进消息框，不发送（上图）。</li>
+        <li>每个新对话的代理（Claude Code 或 Codex）开始时先读笔记（R4）。</li>
+        <li><b>要改的</b>：后台程序里一个只读的新工具 <code>notes_read</code> 和建议卡片用的 <code>notes_suggest</code>；新对话页和 AI 面板的卡片；给代理的一句说明。大小和 Guide 的建议卡片差不多。</li>
+        <li><b>改规则</b>：agents.md 加一条笔记的规则；第一条消息前的提示加上“和项目笔记”；design.md 5c 里 <code>.sandhill/</code> 多一个 <code>notes.md</code>，git 不管它。“消息不带隐含的文档内容”这条不变：是代理自己去读。</li>
+        <li><b>为什么推荐</b>：这是 Sandhill 真缺的那一块。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="R1" data-choice="B">
+      <h3>B. 交接说明</h3>
+      <div class="gx-frame"><img class="dk" src="b-card-dark.jpg" alt="对话最后的交接说明卡片"><img class="lt" src="b-card-light.jpg" alt="对话最后的交接说明卡片"></div>
+      <ul>
+        <li>对话菜单里加 Hand Over…（R6）：代理写一份交接说明，目标、做了什么、定了什么、文件、下一步，作为卡片出现在对话最后，Discard 或 Keep（上图）。</li>
+        <li>Keep 了就存在这个对话自己的文件夹里（<code>.sandhill/agents/&lt;id&gt;/handover.md</code>）。</li>
+        <li>新对话页 Continue 那一行显示 “Hand-over”；点它，说明作为 chip 放进消息框，Codex 和 Claude Code 都能接，不发送（下图）。</li>
+        <li><b>要改的</b>：小。“New conversation with a summary” 已经会写总结，只是不保存。</li>
+        <li><b>改规则</b>：agents.md 上下文面板那一条。agents.md 写着“导出对话不做”：说明还在 <code>.sandhill/agents/</code> 里，不算导出，但最接近，写明。</li>
+        <li>有了 A 就不需要：笔记的卡片就是交接，而且以后所有对话和你都看得到。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="b-continue-dark.jpg" alt="Continue 那一行和消息框里的交接 chip"><img class="lt" src="b-continue-light.jpg" alt="Continue 那一行和消息框里的交接 chip"><figcaption>Keep 以后：Continue 那一行的 Hand-over，和放进消息框的 chip。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="R1" data-choice="C">
+      <h3>C. 两个都做</h3>
+      <ul>
+        <li>A 的笔记管整个项目，B 的说明管一个对话。</li>
+        <li>同一件事会写两遍：做完一件事一张笔记卡片，交接时再写一份差不多的说明。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="R1" data-choice="D">
+      <h3>D. 都先不做</h3>
+      <ul>
+        <li>保持现在：Guide 里有记录；Guide 外面靠 “New conversation with a summary”。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="R1" title="在对话之间带走做过的事，借哪个？">
+    <p>A 给整个项目一份记录，Guide 外面也有；R2–R5 问 A 的细节。B 小，一个对话交给下一个；R6 问它什么时候写。</p>
+    <gx-choice value="A" recommended>A. 项目笔记<small>代理建议、你按 Add 才写；每个新对话先读。</small></gx-choice>
+    <gx-choice value="B">B. 只做交接说明<small>你按 Hand Over… 时写，存在对话里。</small></gx-choice>
+    <gx-choice value="C">C. 两个都做<small>同一件事写两遍。</small></gx-choice>
+    <gx-choice value="D">D. 都先不做</gx-choice>
+  </gx-question>
+
+  <h2>R2：笔记放哪里（R1 选 A 或 C 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="R2" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. <code>.sandhill/notes.md</code></h3>
+      <div class="gx-frame"><img class="dk" src="a-file-dark.jpg" alt="编辑器里的 notes.md"><img class="lt" src="a-file-light.jpg" alt="编辑器里的 notes.md"></div>
+      <ul>
+        <li>和对话一样跟着项目文件夹走；从新对话页的 Open 打开，在编辑器的 Rendered 里看（上图），你可以随便改。</li>
+        <li>git 不管它，和 <code>agents/</code> 一样：里面有结果、样本名和路径，仓库可能是公开的。</li>
+        <li><code>.sandhill/</code> 还是只在你自己动手时才建：这里是你第一次按 Add。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="R2" data-choice="B">
+      <h3>B. 项目最上面的 <code>NOTES.md</code></h3>
+      <ul>
+        <li>和你的文件放在一起，Files 里看得到。</li>
+        <li>git 会记录它，会跟着推到 GitHub；别人打开你的仓库也看得到。</li>
+        <li>可能和你自己的笔记文件撞名字。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="R2" title="项目笔记放哪里？">
+    <gx-choice value="A" recommended>A. <code>.sandhill/notes.md</code><small>跟着项目走，git 不管。</small></gx-choice>
+    <gx-choice value="B">B. 项目最上面的 <code>NOTES.md</code><small>看得到，git 记录。</small></gx-choice>
+  </gx-question>
+
+  <h2>R3：谁来写笔记</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="R3" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 代理建议，你按 Add 才写</h3>
+      <div class="gx-frame"><img class="dk" src="a-card-dark.jpg" alt="回答最后的笔记建议卡片"><img class="lt" src="a-card-light.jpg" alt="回答最后的笔记建议卡片"></div>
+      <ul>
+        <li>卡片在回答最后，和 Guide 的建议卡片一样：Codex suggests adding to the project notes，写出来的样子，Dismiss 和 Add to Notes。</li>
+        <li>Dismiss 什么都不写。同名的一节加进去时替换旧的。</li>
+        <li>代理在原来的回答里顺便写，不多跑一轮。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="R3" data-choice="B">
+      <h3>B. 代理自己改</h3>
+      <ul>
+        <li>一件事做完，代理自己往 <code>notes.md</code> 里写，和改别的文件一样，回答最后的 “1 file changed” 里有它，可以 Review。</li>
+        <li>样子和 C 的图一样，只是你没让它写。</li>
+        <li>少按一下，但笔记里会有你没看过的话；Guide 的规则也说代理不写 <code>.sandhill/</code>。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="R3" data-choice="C">
+      <h3>C. 只在你让它写的时候</h3>
+      <div class="gx-frame"><img class="dk" src="a-self-dark.jpg" alt="让代理写笔记：它读了再改"><img class="lt" src="a-self-light.jpg" alt="让代理写笔记：它读了再改"></div>
+      <ul>
+        <li>你说 “Add what we found to the project notes.”，代理读了笔记再改：Edited notes.md +9，回答最后的卡片可以 Review（上图）。</li>
+        <li>几乎不用新做东西，但你得记得说。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="R3" title="谁来写项目笔记？">
+    <gx-choice value="A" recommended>A. 代理建议，你按 Add 才写<small>笔记里只有你看过的话。</small></gx-choice>
+    <gx-choice value="B">B. 代理自己改<small>最省事；笔记里会有你没看过的话。</small></gx-choice>
+    <gx-choice value="C">C. 只在你让它写的时候<small>你得记得说。</small></gx-choice>
+  </gx-question>
+
+  <h2>R4：新对话怎么拿到笔记</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="R4" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 代理自己读</h3>
+      <div class="gx-frame"><img class="dk" src="a-read-dark.jpg" alt="新对话的第一步：Read the project notes"><img class="lt" src="a-read-light.jpg" alt="新对话的第一步：Read the project notes"></div>
+      <ul>
+        <li>每个新对话，代理第一步 “Read the project notes”，你看得到（上图）。</li>
+        <li>你的消息里什么都不加，“消息不带隐含的文档内容”这条不变。</li>
+        <li>在 Guide 里，代理还是先读 <code>guide_state</code>；笔记管 Guide 管不到的：旁边笔记本里的事和你自己的决定。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="R4" data-choice="B">
+      <h3>B. 消息框里一个笔记 chip</h3>
+      <div class="gx-frame"><img class="dk" src="a-chip-dark.jpg" alt="消息框里的 Project notes chip"><img class="lt" src="a-chip-light.jpg" alt="消息框里的 Project notes chip"></div>
+      <ul>
+        <li>和 Guide chip 一样，第一条消息带上笔记里还没做的事；× 可以拿掉（上图）。</li>
+        <li>要在 agents.md “消息只带框里看得到的东西”那条加一个例外，像 Guide chip 那样。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="R4" title="新对话怎么拿到项目笔记？">
+    <gx-choice value="A" recommended>A. 代理自己读（<code>notes_read</code>）<small>消息里什么都不加。</small></gx-choice>
+    <gx-choice value="B">B. 消息框里一个笔记 chip<small>和 Guide chip 一样，要加一个例外。</small></gx-choice>
+  </gx-question>
+
+  <h2>R5：笔记提到的文件后来改了</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="R5" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 提醒“可能过时”</h3>
+      <div class="gx-frame"><img class="dk" src="a-stale-dark.jpg" alt="笔记一节可能过时的提醒"><img class="lt" src="a-stale-light.jpg" alt="笔记一节可能过时的提醒"></div>
+      <ul>
+        <li>加一节时，记下它提到的每个文件的指纹（SHA-256，和 Guide 笔记本的 “From the Guide” 一样）。</li>
+        <li>文件后来改了，新对话页那里多一行琥珀色的提醒（上图：analysis.qmd 后来改过），代理读笔记时也会被告诉。</li>
+        <li>什么都不自动改。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="R5" data-choice="B">
+      <h3>B. 先不要</h3>
+      <ul>
+        <li>新对话页就是 R1 A 那张图的样子，没有那一行。</li>
+        <li>笔记里的数字可能和文件对不上，你和代理都不知道。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="R5" title="笔记提到的文件后来改了，要不要提醒？">
+    <gx-choice value="A" recommended>A. 要：“可能过时”<small>只提醒，不改任何东西。</small></gx-choice>
+    <gx-choice value="B">B. 先不要</gx-choice>
+  </gx-question>
+
+  <h2>R6：交接说明什么时候写（R1 选 B 或 C 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="R6" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 只在你按 Hand Over… 时</h3>
+      <div class="gx-frame"><img class="dk" src="b-menu-dark.jpg" alt="对话菜单里的 Hand Over…"><img class="lt" src="b-menu-light.jpg" alt="对话菜单里的 Hand Over…"></div>
+      <ul>
+        <li>对话标题右边的齿轮菜单里，在 Rename… 上面（上图）。圆环面板里原来的按钮留着。</li>
+        <li>每份说明要代理跑一轮，花你的额度；Ghost cells 默认关着也是这个原因。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="R6" data-choice="B">
+      <h3>B. 新对话页也提示</h3>
+      <div class="gx-frame"><img class="dk" src="b-offer-dark.jpg" alt="Start with 里的 Hand over from … first"><img class="lt" src="b-offer-light.jpg" alt="Start with 里的 Hand over from … first"></div>
+      <ul>
+        <li>上一个对话改过文件，新对话页 Start with 里多一行 “Hand over from … first”（上图），点了才写。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="R6" data-choice="C">
+      <h3>C. 每个长回合之后自动写</h3>
+      <ul>
+        <li>不用记得按；但每个长回合多花一轮，大多数没人看。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="R6" title="交接说明什么时候写？">
+    <gx-choice value="A" recommended>A. 只在你按 Hand Over… 时<small>不按就不花额度。</small></gx-choice>
+    <gx-choice value="B">B. 新对话页也提示<small>点了才写。</small></gx-choice>
+    <gx-choice value="C">C. 每个长回合之后自动写<small>每次都花一轮。</small></gx-choice>
+  </gx-question>
+
+  <h2>R7：你在 Sandhill 外面自己开的代理</h2>
+  <p>比如你在终端里，或者 ssh 到实验室服务器上，自己开 Claude Code。现在只有 Sandhill 开的代理能用 Sandhill 的工具：读你的会话、输出、图、任务和 Guide，往你的文档里加代码，在你的会话里跑。</p>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="R7" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 先不做</h3>
+      <ul>
+        <li>你在 Sandhill 的 AI 面板里干活，两个代理已经有全部工具，还有 Sandhill 的卡片和记录。</li>
+        <li>agents.md 也定了：不给别的工具写 Skill，等你说。</li>
+        <li>哪天你常在服务器上自己开 Claude Code，再从 B 开始。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="R7" data-choice="B">
+      <h3>B. 只给读的工具</h3>
+      <div class="gx-frame"><img class="dk" src="c-read-dark.jpg" alt="外面代理的卡片：只给读的工具"><img class="lt" src="c-read-light.jpg" alt="外面代理的卡片：只给读的工具"></div>
+      <ul>
+        <li>项目的 ☰ 菜单里一张卡片：Claude Code 和 Codex 各一条命令，旁边 Copy；你自己在终端里跑一次。Sandhill 不改代理的设置。</li>
+        <li>它能读你的会话、输出、图、任务和 Guide，不能跑代码、不能改笔记本。</li>
+        <li>命令里的 <code>--read-only</code> 是新加的；后台程序已经知道哪些工具只读。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="R7" data-choice="C">
+      <h3>C. 全部工具</h3>
+      <div class="gx-frame"><img class="dk" src="c-all-dark.jpg" alt="外面代理的卡片：全部工具"><img class="lt" src="c-all-light.jpg" alt="外面代理的卡片：全部工具"></div>
+      <ul>
+        <li>还能在你的会话里跑代码、改你的笔记本。</li>
+        <li>它的确认只在它自己的终端里：Sandhill 没有卡片，也不保存它的对话。</li>
+        <li>ai-guide 的规则“代理要跑东西都在 Sandhill 的卡片上问”，在 Guide 外面就不成立了（Guide 里的 Run 卡片还在）。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="R7" title="让你在 Sandhill 外面自己开的代理用 Sandhill 的工具吗？">
+    <gx-choice value="A" recommended>A. 先不做<small>AI 面板里的两个代理已经有全部工具。</small></gx-choice>
+    <gx-choice value="B">B. 只给读的工具<small>安全的第一步。</small></gx-choice>
+    <gx-choice value="C">C. 全部工具<small>确认在它自己的终端里，Sandhill 看不到。</small></gx-choice>
+  </gx-question>
+
+  <h2>看过但没拿来的</h2>
+  <ul>
+    <li><b>任务地图</b>（代理画出任务的几块和各自的状态）：Guide 的步骤列表就是；Claude Code 自己的待办列表也已经在对话里显示。</li>
+    <li><b>接受答案时选“检查过”还是“看懂了”</b>：想得周到，但每个回答都要走一遍；报告的 Methods 已经写了哪些是 AI 提的、你同意的。</li>
+    <li><b>钉在某一行、某个表格行的批注</b>：问某个地方已经有 @、# 和 Ask AI About Selection；存这种批注是另一个大功能。</li>
+    <li><b>哪个脚本做出哪个文件的图</b>：大；Guide 的记录已经管着它自己的步骤。</li>
+    <li><b>看外面代理做了什么</b>：只有 R7 选 B 或 C 才有用。</li>
+    <li><b>代理来摆窗口里的面板</b>：Sandhill 的布局是你的。</li>
+  </ul>
+  <p>完整的设计在 <code>docs/design/rho-ideas-plan.md</code>（英文）。</p>
+</gx-questions>
+</body>
+</html>

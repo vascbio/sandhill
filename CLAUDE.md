@@ -414,6 +414,15 @@ like PR and CI.
   the share left) and built the same day. Pictures, the questions page
   and the proof page in `docs/design/ui/title-tabs/` and
   `docs/design/ui/title-quota/`.
+- `docs/design/rho-ideas-plan.md`: ideas borrowed from YuLab-SMU's Rho
+  (AGPL-3.0: ideas only, in Sandhill's words), after Juanjose's
+  "让线程把 Rho 的几个想法画出来给我挑" (2026-12-17): what Rho does, what
+  Sandhill already has, and three ideas drawn in a test app with the Codex
+  stand-in on GEO's GSE52778 (A, project notes in `.sandhill/notes.md`
+  that the agent suggests sections for and every new conversation reads;
+  B, a kept hand-over note; C, Sandhill's tools for agents he starts
+  himself); written on 2026-12-17, waiting for his answers (R1–R7).
+  Drawings and the questions page in `docs/design/ui/rho-ideas/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
