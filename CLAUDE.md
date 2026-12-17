@@ -437,7 +437,7 @@ like PR and CI.
   today's boxes put right; B: rows, Sandhill's own pages around Claude
   Code's screens and Codex's sign-in through app-server, recommended; C: one
   list with the sign-in in the agent's row); written on 2026-12-16,
-  waiting for his answers (L1–L6). The page's first plan, of 2026-11-15, has
+  waiting for his answers (Q1420–Q1425). The page's first plan, of 2026-11-15, has
   the same name in `docs/design/done/`. Pictures and the questions page in
   `docs/design/ui/agents-page/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.

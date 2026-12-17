@@ -156,7 +156,7 @@ The sheet:
   window keeps (`agent_login`), still holds it.
 - The fix is small: make the sign-in's state belong to the window, not the
   page, and a screen test that changes the appearance during a sign-in.
-  Question L6.
+  Question Q1425.
 - Today's pictures were taken again without changing the appearance while a
   sheet was open.
 
@@ -176,7 +176,7 @@ The sheet:
 - An agent that isn't installed shows only Install…, no accounts.
 - "Default for new chats" only with two or more accounts; the ⋯ only where
   its menu has something.
-- The sign-in state read when the page opens (question L2): "Checking…" for
+- The sign-in state read when the page opens (question Q1421): "Checking…" for
   the moment it takes (`b-checking`), then "Signed in as … · Team plan" or
   "Not signed in".
 - The finish names the account and its plan.
@@ -197,11 +197,11 @@ Pictures `a-page`, `a-install`, `a-theme`, `a-done`, `a-codex`, `a-two`.
 - Codex: the same sheet around `codex login`, with its own line.
 - Rules it changes: the Agents page rule (`agents.md`, 304–309: the words,
   the tag, Install… and the accounts); the 2026-11-14 rule for this page if
-  L2 is A; and the card widths (`look.md`, 247–249: question cards 380,
+  Q1421 is A; and the card widths (`look.md`, 247–249: question cards 380,
   forms 520 to 560, the folder chooser 720), which would name the sign-in
   card at 780 (today's 650 is not written there either).
 - What it leaves: the colour question first, nothing while the browser is
-  open, the folder question (unless L4 is A), Codex's long address.
+  open, the folder question (unless Q1423 is A), Codex's long address.
 
 ## 7. Option B: rows, and Sandhill's pages around Claude Code's screens (recommended)
 
@@ -236,8 +236,8 @@ Pictures `b-page`, `b-checking`, `b-start`, `b-method`, `b-browser`,
   3. *Sandhill's finish* (`b-done`, 480 points): a green check, "Signed in to
      Claude Code", the email and plan, "New conversations with Claude Code use
      this account.", Done. Pictured finishing at the folder question, which is
-     question L4; otherwise it finishes at Claude Code's prompt as today.
-- **Codex's sign-in all Sandhill's own**, through app-server (question L3):
+     question Q1423; otherwise it finishes at Claude Code's prompt as today.
+- **Codex's sign-in all Sandhill's own**, through app-server (question Q1422):
   the same first page with Continue in Browser; then "Finish signing in in
   your browser", Open the Page Again and Copy Link, closing by itself
   (`b-codex-wait`); on a server, which can't open the Mac's browser, the
@@ -251,7 +251,7 @@ Pictures `b-page`, `b-checking`, `b-start`, `b-method`, `b-browser`,
   program), never "Sign in with Claude". Today's Sign In already starts the
   same sign-in; B adds words around it.
 - **Rules it changes:** the Agents page rule (`agents.md`, 304–309: rows,
-  words, the tag, Install…), the 2026-11-14 rule for this page if L2 is A, and
+  words, the tag, Install…), the 2026-11-14 rule for this page if Q1421 is A, and
   a new rule for the sign-in's three parts. Codex's sign-in then follows
   `design.md` line 854. The card widths (`look.md`, 247–249) would name the
   step page at 940; the first page and Codex's pages are a form's 540; the
@@ -301,9 +301,9 @@ Pictures `c-page`, `c-theme`, `c-codex`, `c-two`.
 - Usage's Sign In on a signed-out card (`usage.rs:291`) opens the same
   sign-in (`Accounts::sign_in_from`), so it gets the same sheet.
 - The name "Default" in the picker, Usage, the quota panel and "Continue
-  with …" stays unless L5 is B.
+  with …" stays unless Q1424 is B.
 - Getting Ready shows each agent "signed in as Agents last saw (never asked
-  here)" (`docs/decisions/window.md`, 1429–1430); with L2 A that is fresher,
+  here)" (`docs/decisions/window.md`, 1429–1430); with Q1421 A that is fresher,
   and Getting Ready still asks nothing.
 - Tests that read today's words and ids: `app/tests/agent_sign_in.rs` and
   `agent_sign_in_exit.rs` (`welcome-agent-claude`, "Sign In", "Sign-in
@@ -317,44 +317,43 @@ Pictures `c-page`, `c-theme`, `c-codex`, `c-two`.
 
 | Change | Where | Size | Tests |
 |---|---|---|---|
-| The state read when the page opens, "Checking…" (L2 A) | `accounts.rs` `load`; for Codex an account read that stops before the limits (today's refresh also reads them, `terminal/codex/mod.rs:418–421`) | small | a screen test with stand-ins |
+| The state read when the page opens, "Checking…" (Q1421 A) | `accounts.rs` `load`; for Codex an account read that stops before the limits (today's refresh also reads them, `terminal/codex/mod.rs:418–421`) | small | a screen test with stand-ins |
 | The plan beside the email | `AgentAccount` gets `plan` (`crates/proto/src/terminals.rs`), `apply_snapshot` passes it (`crates/daemon/src/accounts.rs:475`) | small | daemon unit test |
 | Words, Install… on the agent's line, no accounts before install, the tag with two or more, ⋯ only with items, buttons at their width | `accounts.rs` `group`, `account_row`; `agents/mod.rs` `KINDS`, `agents/view.rs:822` | small with A; medium with B's rows or C's list | `agent_sign_in*.rs`, `edit_menu_chat.rs` |
 | A's sheet: title, line, size, finish | `accounts.rs` `login_card` | small | `agent_sign_in*.rs` |
 | B's first page, steps beside the screen, finish | `accounts.rs` `login_card` in three parts; the step read in `composer.rs` beside `claude_prompt` | medium | unit tests on the recorded screens (`composer.rs` tests); a screen test |
-| Finishing at the folder question (L4 A) | `finish_at_prompt` | small | after one real trial on his Mac |
-| Codex through app-server outside a conversation (L3 A), for added accounts in their own `CODEX_HOME` too | the background program: a new call that starts app-server's sign-in and reports its address, code and end, from the bridge's (`commands.rs:276–296`); the app's pages | medium | a daemon test with a stand-in app-server |
-| The Light/Dark fault (L6) | `accounts.rs` `sign_in`: the sign-in's state made in the window's owner | small | a screen test changing the appearance during a sign-in |
+| Finishing at the folder question (Q1423 A) | `finish_at_prompt` | small | after one real trial on his Mac |
+| Codex through app-server outside a conversation (Q1422 A), for added accounts in their own `CODEX_HOME` too | the background program: a new call that starts app-server's sign-in and reports its address, code and end, from the bridge's (`commands.rs:276–296`); the app's pages | medium | a daemon test with a stand-in app-server |
+| The Light/Dark fault (Q1425) | `accounts.rs` `sign_in`: the sign-in's state made in the window's owner | small | a screen test changing the appearance during a sign-in |
 
 ## 11. Questions for Juanjose
 
-Tagged L1–L6 on the page; their Q numbers are given when the answers are
-recorded.
+Asked as Q1420–Q1425 on the page; first tagged L1–L6, in the same order.
 
-- **L1. Which design?** A. Today's boxes, put right. B. Rows, and Sandhill's
+- **Q1420. Which design?** A. Today's boxes, put right. B. Rows, and Sandhill's
   pages around Claude Code's screens, Codex's sign-in Sandhill's own
   (**recommended**). C. One list, the sign-in in the agent's row. D. Keep
   today's.
-- **L2. Whether an account is signed in, on the Agents tab?** A. Read when
+- **Q1421. Whether an account is signed in, on the Agents tab?** A. Read when
   the page opens, only who is signed in and the plan, never the limits;
   "Checking…" meanwhile (**recommended**; changes the 2026-11-14 rule for
-  this page). B. A Check button on the Agents tab; the rule stays (the
-  2026-11-15 plan had a Refresh there). C. As today.
-- **L3. Codex's sign-in?** A. Sandhill's own pages through Codex's
+  this page). B. As today. C. A Check button on the Agents tab; the rule
+  stays (the 2026-11-15 plan had a Refresh there).
+- **Q1422. Codex's sign-in?** A. Sandhill's own pages through Codex's
   app-server, as `design.md` says: the browser, or on a server the code to
   enter (**recommended**; a new call in the background program). B. The
   terminal with `codex login`, framed like Claude Code's.
-- **L4. When does Claude Code's sign-in finish?** A. At the folder question,
+- **Q1423. When does Claude Code's sign-in finish?** A. At the folder question,
   as soon as Claude Code says the account is signed in, so the home folder
   is never offered for trust; only after one real trial on his Mac, with his
   word, showing that Claude Code closed there keeps the sign-in and its
   colour (**recommended**). B. At Claude Code's prompt, as today, after the
   folder question is answered.
-- **L5. The agent's own login, with two or more accounts?** A. Keep
+- **Q1424. The agent's own login, with two or more accounts?** A. Keep
   "Default" everywhere; the one used says "used for new chats" in its second
   line (**recommended**: no new name in the picker, Usage or the captions).
   B. "Main" everywhere: the background program's name, the picker, Usage,
   the captions and "Continue with Main".
-- **L6. The Light/Dark fault?** A. Fixed now, on its own, before the
+- **Q1425. The Light/Dark fault?** A. Fixed now, on its own, before the
   redesign (**recommended**: it loses a sign-in in progress). B. With the
   redesign.
