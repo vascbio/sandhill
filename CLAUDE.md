@@ -425,8 +425,9 @@ like PR and CI.
   as Q1436–Q1442, A to every one): A, the project notes, with the agent's
   card and his Add to Notes, `notes_read` and the out-of-date marks;
   nothing for the hand-over note (Q1441 applied only if it was picked) or
-  for outside agents (Q1442, not now). Drawings and the questions page in
-  `docs/design/ui/rho-ideas/`.
+  for outside agents (Q1442, not now); A built the same day and tested
+  with the Codex stand-in (section 10). Drawings, the questions page and
+  the proof page (`built/`) in `docs/design/ui/rho-ideas/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

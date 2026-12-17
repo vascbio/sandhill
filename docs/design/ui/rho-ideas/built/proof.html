@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>项目笔记：做好了</title>
+<style>
+  .pics { --gx-grid-min: 260px; }
+  .pics figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 8px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  td code, li code, p code { overflow-wrap: anywhere; }
+  table { font-size: 13px; }
+  pre { white-space: pre-wrap; font-size: 12px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">AI 面板 · 证明页</span>
+    <h1>项目笔记：做好了</h1>
+    <p class="gx-lede">按你 2026-12-17 的回答做的：R1–R7 你都选了 A（发出去时编号是 Q1436–Q1442）。做好的是想法 A，项目笔记。另外两个问题按你的回答什么都没做：R6（Q1441）只有选了交接说明才用得上，你没选；R7（Q1442）选的是“现在不做”。下面的图都是测试 app 里 AI 面板的真实样子，用的是测试自带的 Codex 替身（不连 OpenAI，也没登录任何账号），数据是人类的 GSE52778（四个捐献者的气道平滑肌细胞，地塞米松处理）。浅色、深色跟着右上角的开关换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">想法 A <b>做好了</b></span>
+      <span class="gx-chip">R6、R7 <b>按回答不做</b></span>
+      <span class="gx-chip">笔记的测试 <b>全部通过</b></span>
+      <span class="gx-chip">Codex 替身 · GSE52778</span>
+    </div>
+  </header>
+
+  <h2>1. 代理建议加一节：一张卡片</h2>
+  <p>一件事做完（有结果、有决定、或者留下没解决的问题，闲聊不算），代理会调用一次 <code>notes_suggest</code>，建议往笔记里加一节。这个工具什么都不写，所以 Claude Code 和 Codex 调用它都不用问你。</p>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="card-dark.jpg" alt="建议卡片"><img class="lt" src="card-light.jpg" alt="建议卡片"><figcaption>和画的一样，卡片在回答的最后，在复制、编辑、时间那一行和建议下面：Codex 的标志和 “Codex suggests adding to the project notes”，这一节的标题，Found、Decided、Files、Still open（一部分有几条时每条前面一个圆点，Files 写在一行），最后是 Dismiss 和 Add to Notes。这时候笔记还没写：<code>.sandhill/</code> 里只有对话自己的记录。</figcaption></figure></div>
+  </div>
+
+  <h2>2. 按 Add to Notes：写进 .sandhill/notes.md</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="added-dark.jpg" alt="加入之后"><img class="lt" src="added-light.jpg" alt="加入之后"><figcaption>卡片变成一行 “Added to the project notes” 和 Open。笔记写进 <code>.sandhill/notes.md</code>（<code>.sandhill/</code> 还没有的话这时才建），<code>.sandhill/.gitignore</code> 里加上 <code>notes.md</code> 和 <code>notes.json</code>：笔记里有结果、样本名和路径，git 不会把它们传上去。</figcaption></figure></div>
+  </div>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="file-dark.jpg" alt="笔记文件"><img class="lt" src="file-light.jpg" alt="笔记文件"><figcaption>点 Open：笔记在编辑器里用 Rendered 视图打开。每一节先写谁加的、哪天、来自哪段对话，然后是 Found、Decided、Files、Still open，每个名字下面一列，一条一行。你可以像改别的 Markdown 一样改它。</figcaption></figure></div>
+  </div>
+  <p>新的一节加在最后（计划里写的是“只追加或替换整节”）；画的图开头写着“newest first”，这一点没照画的做，不过新对话页上 Still open 是最新的一节排在前面。同一个标题再加一次，会在原处替换那一节；文件里别的字（包括你自己写的）一个字节都不动。你自己写的一节，不管用 <code>**Found**</code>、<code>### Found</code>、<code>Found:</code>，还是像画里那样 <code>- **Found:** 1,163 genes</code>，都读得出来。</p>
+
+  <h2>3. 新对话页：Continue 上面的“Project notes”</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="start-dark.jpg" alt="新对话页"><img class="lt" src="start-light.jpg" alt="新对话页"><figcaption>Open、“1 section · Codex added it today”，然后 Still open 列出最多三条（多的写 “N more in the notes”）。点一条只把这句话放进输入框，不发送，和 Start with 的行一样。</figcaption></figure></div>
+  </div>
+
+  <h2>4. 新对话的代理先读笔记</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="read-dark.jpg" alt="先读笔记"><img class="lt" src="read-light.jpg" alt="先读笔记"><figcaption>项目有笔记时，新对话的代理会被告知先用只读的 <code>notes_read</code> 读笔记（在 Guide 里是 <code>guide_state</code> 之后）。它的第一步写着 “Read the project notes”。你发的消息里什么都没加。</figcaption></figure></div>
+  </div>
+
+  <h2>5. 文件改过：可能过时</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="stale-dark.jpg" alt="可能过时"><img class="lt" src="stale-light.jpg" alt="可能过时"><figcaption>加入的时候，Sandhill 记下这一节提到的每个文件的指纹（SHA-256）。analysis.qmd 改了以后，新对话页写 “1 section may be out of date: analysis.qmd changed after it was written.”，带警告标志；<code>notes_read</code> 也告诉代理同样的话。什么都不会自动改。</figcaption></figure></div>
+  </div>
+  <p>只看项目里面的文件，<code>.sandhill/</code> 里的不算；文件删了也算改过。超过 1 GB 的文件只记大小和时间，不算 SHA-256，这样一节里提到很大的 BAM 也不会让 Add 变慢。</p>
+
+  <h2>6. 同一个标题再建议一次，和 Dismiss</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="replace-dark.jpg" alt="同名的卡片"><img class="lt" src="replace-light.jpg" alt="同名的卡片"><figcaption>卡片多一句 “Added, it takes the place of the section with the same title.”；上面那一步写着 “Suggested a section for the project notes”。按 Dismiss 卡片就没了，以后也不会再出来；笔记文件一个字节都没变（测试里和这次都比对过）。Dismiss 只记在 Sandhill 自己的状态文件夹里，不写项目文件夹，因为 <code>.sandhill/</code> 只在你自己动手时才建。</figcaption></figure></div>
+  </div>
+
+  <h2>7. 第一条消息前的提示</h2>
+  <p>在 Explore 和 Guide 的对话里，第一条消息前有一句提示，说什么会发给 OpenAI 或 Anthropic。项目有笔记时，这句话会加上笔记，例如 Guide 里：“Your messages, what the AI reads of this analysis (its choices, results, tables and figures), and the project notes are sent to OpenAI (Codex). Sample and group names are part of it.”。这一点在 Guide 的 AI 测试（<code>app/tests/guide_ai.rs</code>）里检查：加一节笔记以后，提示换成上面这句。</p>
+
+  <h2>8. 测试和检查</h2>
+  <table>
+    <thead><tr><th>检查</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td><code>cargo fmt</code>、<code>cargo clippy -D warnings</code>（工作区和 <code>app/</code>）</td><td>通过</td></tr>
+      <tr><td>工作区的全部测试</td><td>1,596 个通过，14 个是标了平时不跑的（比如实测试验），5 个失败。5 个失败都是同一个原因：你电脑上 R 里的 PubOmixR 是 0.3.5，而这些画图测试从 2026-12-16 起要 0.3.7 或更新（其中一个要正好 0.3.9）。和笔记无关；我没有动你的 R 包。</td></tr>
+      <tr><td>app 的全部测试</td><td>1,460 个通过，0 个失败，1 个标了平时不跑。之后把卡片挪到页脚下面、加了圆点，又在最后的代码上跑了 app 的全部单元测试（1,380 个通过）、<code>agent_notes</code> 和 <code>guide_ai</code>，都通过。</td></tr>
+      <tr><td>笔记文件的两个属性测试，各跑 10,000 次</td><td>通过</td></tr>
+      <tr><td><code>app/tests/agent_notes.rs</code>（Codex 替身，GSE52778）</td><td>通过</td></tr>
+      <tr><td><code>app/tests/guide_ai.rs</code>（Guide 里的提示写明项目笔记）</td><td>通过</td></tr>
+      <tr><td><code>crates/daemon/tests/project_notes.rs</code>（真的 <code>sandhilld mcp</code>）</td><td>通过</td></tr>
+    </tbody>
+  </table>
+  <p>测试里只用 Codex 替身，没有启动真的 Claude Code 或 Codex，也没有登录任何账号。</p>
+
+  <h2>9. 属性测试找到的一个反例</h2>
+  <p>属性测试 <code>upsert_keeps_everything_else</code> 第一次跑就找到一个反例：文件里只有你自己写的一个字 “a”，再加一节标题也叫 “a”。Sandhill 在你的字和新的一节之间空了一行，而这个测试原来不允许加任何东西。代码是对的（标题前空一行更好读），是测试定得太严：现在只允许在新的一节前面加换行。这个最小的例子单独留成一个测试（<code>a_first_section_after_words_of_ones_own_follows_a_blank_line</code>），proptest 的记录文件也提交了。</p>
+
+  <h2>10. 顺便发现、没改的</h2>
+  <p>新对话页自己的刷新（<code>app/src/agents/mod.rs</code> 的 <code>refresh_start</code>，负责 Start with 里表格那几行）是在窗口连上 daemon 之前装上的。它一开始就停了，什么都没读，所以以后再也不会跑；在 app 的测试里（我临时加了一行打印，已经删掉），项目打开以后它一次都没跑过。笔记用了自己的监听，不靠它；<code>refresh_start</code> 照原样留着，要不要修你来定。</p>
+</gx-page>
+</body>
+</html>

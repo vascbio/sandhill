@@ -346,3 +346,131 @@ asked as Q1436–Q1442, in the same order, and he chose A for every one:
 | R5 | Q1440 | A | "May be out of date" from SHA-256 fingerprints, changing nothing by itself |
 | R6 | Q1441 | A | Nothing to build: it applied only if B was picked, and B wasn't |
 | R7 | Q1442 | A | Nothing to build: "not now" |
+
+## 10. What was built (2026-12-17)
+
+Idea A, as section 4 describes it, in every project conversation with
+Claude Code or Codex. Nothing is built for R6 (Q1441), which applied only
+if the hand-over note was picked, or for R7 (Q1442), "not now".
+
+**The agent's two tools** (`crates/daemon/src/mcp/notes.rs`).
+`notes_read` gives the notes as written, with a last paragraph naming the
+sections that may be out of date and their files. `notes_suggest` takes a
+title and the four parts (Found, Decided, Files, Still open) and writes
+nothing: it answers that Sandhill shows the section as a card. Both are
+marked as only reading, so neither Claude Code nor Codex asks before
+them, as `guide_suggest` (section 4: "never asks"); the writing is done
+by Add to Notes, which he presses.
+
+**What the agent is told** (`crates/daemon/src/agents.rs`,
+`mcp/notes.rs`). In every project conversation: when a piece of work ends
+with a result, a decision or an open question, suggest one short section
+once, and never write the notes file itself or repeat the section in the
+reply. Only when the project has notes: read them first with
+`notes_read` (in a guided analysis, after `guide_state`, keeping to what
+the Guide doesn't record).
+
+**The file** (`crates/daemon/src/projects/notes.rs`). `.sandhill/notes.md`
+starts with a short heading and a line saying what it is for. A section
+is written as `## Title`, a line "Codex · 2026-12-17 · from “the
+conversation's name”", then each part that has something: its name in
+bold over a list, one item to a line, so a part with several items keeps
+them apart. A new section goes after the last, as section 4 says ("only
+appends or replaces whole sections"), where the drawing's opening line
+said "newest first"; the page shows the newest section's open items
+first. A section with the same title is replaced where it stands;
+everything else in the file stays as it was, byte for byte. A section
+he wrote himself is read however its parts are marked (`**Found**`,
+`### Found`, `Found:`), and also as the drawing wrote them, each part's
+name in bold at the start of its line (`- **Found:** 1,163 genes`,
+`**Files:** samples.csv, analysis.qmd`).
+
+**What else is kept, and where.**
+
+- The fingerprints of the files a section names go beside the notes, in
+  `.sandhill/notes.json`, ignored by git like `notes.md`; the same Add
+  writes both and the `.gitignore` lines.
+- Dismiss writes nothing in the project: the dismissed cards are kept in
+  Sandhill's own state folder, one small file per project, because
+  `.sandhill/` is made only by his own action (`design.md` 5c).
+- A fingerprint is the file's size, time and SHA-256. Another size means
+  changed; the same size and time means unchanged; otherwise the SHA-256
+  decides. Files over 1 GB keep their size and time only, so a section
+  naming a large BAM doesn't make Add slow. Only files inside the project
+  count, never those in `.sandhill/`; a file that has gone counts as
+  changed.
+
+**The AI pane** (`app/src/agents/notes.rs`, with small changes in
+`chat.rs`, `view.rs`, `chat/step_details.rs`, `edits.rs`, `checks.rs`
+and `workbench.rs`).
+
+- After a finished turn, each section the agent suggested (the latest for
+  a title) is a card on the floating surface, under the reply's footer
+  and its suggestions, as drawn: the agent's mark, "Codex suggests adding
+  to the project notes", the title and the parts (a bullet for each item
+  when a part has several; the files on one line), then Dismiss and Add
+  to Notes. A title already in the notes adds "Added, it
+  takes the place of the section with the same title." Once added the card
+  is one line, "Added to the project notes", with Open; once dismissed it
+  goes. Both choices are kept, so the card doesn't come back.
+- The new conversation page shows, over Continue, "Project notes" with
+  Open (the file in the Rendered view), "1 section · Codex added it
+  today", the out-of-date line with the warning mark when a file changed,
+  then "Still open" with at most three items ("2 more in the notes"); a
+  press puts the item in the box and sends nothing.
+- The notes are read again each time the new conversation page shows, so
+  a file changed since shows there, and when another window adds or
+  dismisses (`notes_changed`).
+- The notice before the first message names the project notes when the
+  project has some, in Explore and in a guided analysis.
+- The agent's steps read "Read the project notes" and, once done,
+  "Suggested a section for the project notes".
+- The check aid's `agent notes add|dismiss|open|load|state` presses the
+  latest card's buttons, opens the notes and says what the page knows.
+
+**Tests.** The file's reading, writing, replacing, record and fingerprints
+(`crates/daemon/src/projects/notes/tests.rs`, eleven examples and two
+property tests, also run at 10,000 cases, their words including the
+parts' names); the two tools through a real
+`sandhilld mcp` and the daemon's calls
+(`crates/daemon/tests/project_notes.rs`); what each agent is told
+(`agents.rs`); the page's lines (`app/src/agents/notes.rs`); the card's
+place after the footer, which keeps its suggestions
+(`app/src/agents/chat/tests.rs`); the notice in a guided analysis
+(`app/tests/guide_ai.rs`); and the AI pane with the Codex stand-in
+(`app/tests/agent_notes.rs`): the card
+writes nothing, Add writes the section and the `.gitignore` lines, a
+Still open row fills the box and sends nothing, the next conversation
+reads the notes first, a changed file marks its section, and Dismiss
+leaves the notes as they were. Every example is GEO's GSE52778 (airway
+cells from four human donors, treated with dexamethasone). No real agent
+was started.
+
+**Checks.** `cargo fmt` and `cargo clippy -D warnings` in the workspace
+and `app/`. The workspace's tests: 1,596 passed and 5 failed, all five
+because this Mac's R has PubOmixR 0.3.5 where the figure tests have
+wanted 0.3.7 or later (one of them exactly 0.3.9) since 2026-12-16;
+nothing in R was changed. The app's tests: 1,460 passed and none failed;
+after the card moved under the footer and gained its bullets, the app's
+unit tests (1,380), `agent_notes` and `guide_ai` passed again on the
+final code.
+
+**A property test's counterexample.** `upsert_keeps_everything_else`
+failed on its first run: a file holding only the word "a", to which a
+section titled "a" was added. Sandhill put a blank line between his words
+and the new section, which the property didn't allow. The code was right
+(a heading reads best after a blank line); the property now allows only
+line breaks to be added before the new section. The shrunk case is kept
+as its own test, `a_first_section_after_words_of_ones_own_follows_a_blank_line`,
+and in `crates/daemon/proptest-regressions/`.
+
+**Seen while building, not changed.** The new conversation page's own
+refresh (`refresh_start` in `app/src/agents/mod.rs`, which fills Start
+with's table rows) is set up before the window is connected to the
+daemon. It stops at once without reading anything, so it is never run
+again: in the app's own test, with a line printed for the check (since
+removed), it never ran once a project was open. The notes have their
+own watcher instead; `refresh_start` is left as it was.
+
+**Proof page**, in Chinese, with the pictures beside it:
+`docs/design/ui/rho-ideas/built/proof.html`.
