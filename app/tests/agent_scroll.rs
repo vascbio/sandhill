@@ -18,7 +18,7 @@
 
 #![cfg(target_os = "macos")]
 
-use std::{process::Stdio, time::Duration};
+use std::{path::PathBuf, process::Stdio, time::Duration};
 
 use nsh_core::geometry::{Bounds, Points, point, px};
 use nsh_testing::Headless;
@@ -62,13 +62,36 @@ fn items_height(s: &nsh_testing::Screen) -> f32 {
         .map_or(0.0, |l| l.bounds.size.height.0)
 }
 
-/// Waits until the reply grew by `more` points.
-fn grows(app: &mut Headless, more: f32, wait: Duration) {
-    let from = items_height(app.screen());
-    app.wait_until(&format!("the reply to grow by {more}"), wait, |s| {
-        items_height(s) > from + more
-    })
-    .unwrap_or_else(|err| panic!("{err}"));
+/// Lets the stand-in send a batch after the test has performed its next
+/// scroll or click. A slow screen cannot use up the rest of the stream.
+struct Reply {
+    steps: PathBuf,
+    next: usize,
+    lines: usize,
+}
+
+impl Reply {
+    fn send(&mut self, lines: usize) {
+        let draft = self.steps.join("next");
+        std::fs::write(&draft, lines.to_string()).unwrap();
+        std::fs::rename(draft, self.steps.join(self.next.to_string())).unwrap();
+        self.next += 1;
+    }
+
+    fn advance(&mut self, app: &mut Headless, lines: usize, wait: Duration) {
+        self.send(lines);
+        self.lines += lines;
+        // Wait for the whole batch before measuring or scrolling again.
+        app.wait_for_within(&format!("text:/^Line {}: /", self.lines), wait)
+            .unwrap();
+    }
+
+    fn grows(&mut self, app: &mut Headless, more: f32, wait: Duration) {
+        let from = items_height(app.screen());
+        self.advance(app, 8, wait);
+        let to = items_height(app.screen());
+        assert!(to > from + more, "reply height went from {from} to {to}");
+    }
 }
 
 #[test]
@@ -84,7 +107,18 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
     let state = root.join("state");
     let socket = state.join("sandhilld.sock");
     let bin = root.join("bin");
-    for folder in [&home, &project, &bin, &project.join(".sandhill")] {
+    let mut stream = Reply {
+        steps: root.join("reply-steps"),
+        next: 0,
+        lines: 1,
+    };
+    for folder in [
+        &home,
+        &project,
+        &bin,
+        &project.join(".sandhill"),
+        &stream.steps,
+    ] {
         std::fs::create_dir_all(folder).unwrap();
     }
     support::fake_codex(&bin.join("codex"), &python);
@@ -106,10 +140,7 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
             .env("CLAUDE_CONFIG_DIR", home.join("claude"))
             .env_remove("OPENAI_API_KEY")
             .env_remove("ANTHROPIC_API_KEY")
-            // A line every 0.15 s for about 30 s: long enough to scroll
-            // around in while it streams.
-            .env("FAKE_CODEX_PIECES", "200")
-            .env("FAKE_CODEX_PIECE_SECONDS", "0.15")
+            .env("FAKE_CODEX_REPLY_STEPS", &stream.steps)
             .envs(common::daemon_env(temp.path(), false))
             .stdin(Stdio::null())
             .stderr(log),
@@ -181,12 +212,10 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
     // At the end, the end stays in view while the reply grows past the
     // view's height.
     let view = app.screen().id(VIEW).unwrap();
-    app.wait_until("the reply to outgrow the view", wait, |s| {
-        items_height(s) > height + 600.0
-    })
-    .unwrap();
+    stream.advance(&mut app, 48, wait);
+    assert!(items_height(app.screen()) > height + 600.0);
     for round in 0..3 {
-        grows(&mut app, 60.0, wait);
+        stream.grows(&mut app, 60.0, wait);
         app.wait_until(&format!("round {round}: the end in view"), wait, at_end)
             .unwrap_or_else(|err| panic!("{err}; {} below the end", below_end(&app)));
     }
@@ -197,7 +226,7 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
     app.scroll(VIEW, px(-300.0)).unwrap();
     let top = bounds(&app, ITEMS).origin.y.0;
     for round in 0..3 {
-        grows(&mut app, 90.0, wait);
+        stream.grows(&mut app, 90.0, wait);
         app.wait(Duration::from_millis(300)).unwrap();
         let now = bounds(&app, ITEMS).origin.y.0;
         assert!(
@@ -221,7 +250,7 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
         .unwrap_or_else(|err| panic!("{err}; {} below the end", below_end(&app)));
     app.wait_for_gone(LATEST, wait).unwrap();
     for round in 0..2 {
-        grows(&mut app, 60.0, wait);
+        stream.grows(&mut app, 60.0, wait);
         app.wait_until(
             &format!("after Latest, round {round}: the end"),
             wait,
@@ -236,7 +265,7 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
     app.wait_for_within(LATEST, wait).unwrap();
     let top = bounds(&app, ITEMS).origin.y.0;
     for round in 0..2 {
-        grows(&mut app, 90.0, wait);
+        stream.grows(&mut app, 90.0, wait);
         app.wait(Duration::from_millis(300)).unwrap();
         let now = bounds(&app, ITEMS).origin.y.0;
         assert!(
@@ -253,14 +282,13 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
     app.scroll(VIEW, px(-120.0)).unwrap();
     app.wait_for_within(LATEST, wait).unwrap();
     let top = bounds(&app, ITEMS).origin.y.0;
-    grows(&mut app, 60.0, wait);
+    stream.grows(&mut app, 60.0, wait);
     app.wait(Duration::from_millis(300)).unwrap();
     assert!(
         (bounds(&app, ITEMS).origin.y.0 - top).abs() < 0.5,
         "a little scroll up was undone"
     );
-    // The reply grows while the reader scrolls down: down again until the
-    // end, as a reader keeps scrolling.
+    // Scroll down to the end by hand and follow the next batch.
     for _ in 0..20 {
         let left = below_end(&app);
         if left < 0.5 && !app.screen().matches(LATEST).unwrap() {
@@ -270,7 +298,7 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
         let _ = app.scroll(VIEW, px(left.max(1.0)));
     }
     app.wait_for_gone(LATEST, wait).unwrap();
-    grows(&mut app, 60.0, wait);
+    stream.grows(&mut app, 60.0, wait);
     app.wait_until("scrolled back down: the end", wait, at_end)
         .unwrap_or_else(|err| panic!("{err}; {} below the end", below_end(&app)));
 
@@ -279,6 +307,7 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
     app.scroll(VIEW, px(-400.0)).unwrap();
     app.wait_for_within(LATEST, wait).unwrap();
     let top = bounds(&app, ITEMS).origin.y.0;
+    stream.send(0);
     app.wait_for_within("label:Send", Duration::from_secs(90))
         .unwrap();
     app.wait(Duration::from_millis(500)).unwrap();

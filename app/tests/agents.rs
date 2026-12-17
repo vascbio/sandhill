@@ -62,6 +62,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     let socket = state.join("sandhilld.sock");
     let bin = root.join("bin");
     let codex = bin.join("codex");
+    let approval_ready = root.join("approval-ready");
     for folder in [&home, &project, &bin] {
         std::fs::create_dir_all(folder).unwrap();
     }
@@ -127,6 +128,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
             // Sandhill asks who is signed in: the order that lost the
             // allowance line on GitHub's Mac (2026-12-06).
             .env("FAKE_CODEX_MODELS_AFTER_FIRST_TURN", "1")
+            .env("FAKE_CODEX_APPROVAL_READY", &approval_ready)
             .env("JUPYTER_PATH", &jupyter)
             .env("CODEX_HOME", home.join("codex"))
             .env("CLAUDE_CONFIG_DIR", home.join("claude"))
@@ -544,6 +546,11 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         .unwrap();
     send(&mut app, wait);
     app.press("id:tab-viewer").unwrap();
+    app.wait_for_within("text:/^Web pages shown from the Console/", wait)
+        .unwrap();
+    // A wait that starts while the conversation is visible is already
+    // seen. Let the stand-in ask only after the Viewer is on screen.
+    std::fs::write(approval_ready, b"").unwrap();
     app.wait_for_within("id:ai-dot", wait).unwrap();
     app.wait_until("the wait's notification", wait, |_| {
         !shown_notices().is_empty()

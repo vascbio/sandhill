@@ -199,8 +199,8 @@ fn a_project_comes_back_with_its_tabs() {
     support::welcome_back(&mut app, long);
 
     // The guided analysis, with a file open beside its Guide: closed and
-    // reopened from Recent, its tab comes back and the Guide and the
-    // guided layout stay.
+    // reopened from Recent, the file comes back in front, with the Guide
+    // still available in the guided layout.
     app.on_pick_paths(vec![PathBuf::from(&guided)]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:guide-header", long)
@@ -220,12 +220,22 @@ fn a_project_comes_back_with_its_tabs() {
     let row = format!("id:welcome-page >> id:project-{guided}");
     app.wait_for_within(&row, long).unwrap();
     app.press(&row).unwrap();
-    app.wait_for_within("id:guide-header", long).unwrap();
     app.wait_for_within("id:file-tab-.sandhill/analysis.json", long)
         .unwrap();
     app.wait_for_within("id:guide-tab", long).unwrap();
+    app.wait_for_within("id:document-lines", long).unwrap();
+    let tabs = check(&checks, &mut sent, "file-tabs", "file-tabs:");
+    assert!(
+        tabs.contains("file-tabs: *.sandhill/analysis.json "),
+        "{tabs}"
+    );
     let after = check(&checks, &mut sent, "guide state", "guide:");
-    assert!(after.contains("guided layout true"), "{after}");
+    assert!(
+        after.contains("tab true, shown false, guided layout true"),
+        "{after}"
+    );
+    app.press("id:guide-tab").unwrap();
+    app.wait_for_within("id:guide-header", long).unwrap();
 
     drop(app);
     let _ = serve.kill();

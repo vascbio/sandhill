@@ -1,4 +1,4 @@
-//! A guided project opens on the Guide in the editor, with the left column
+//! A guided project opens with the Guide tab available, with the left column
 //! hidden, the Console minimized and the right column on the AI, which
 //! says how to sign in while no agent is (Juanjose, 2026-12-07, question
 //! 821). The full layout opens every pane. Switching never changes
@@ -238,8 +238,8 @@ fn saved(host: &str, path: &str) -> Option<Panes> {
 
 impl Workbench {
     /// Opens the project's saved or default panes, and selects the Guide
-    /// when its tab shows. Called when the daemon has opened the folder,
-    /// with what the folder's record says.
+    /// when the editor is empty. Called when the daemon has opened the
+    /// folder, with what the folder's record says.
     pub fn open_panes(&self, path: &str, record: Option<GuideRecord>) {
         let guide = &self.guide;
         let had_guide = self.has_quick();
@@ -267,7 +267,8 @@ impl Workbench {
         }
         panes.apply(&self.layout, guide);
         guide.panes_saved.set(Some(panes));
-        if self.guide_tab_visible_untracked() {
+        // The saved file can come back before or after the Guide record.
+        if self.guide_tab_visible_untracked() && self.open_file.with_untracked(Option::is_none) {
             self.select_guide();
         }
     }
@@ -328,6 +329,30 @@ impl Panes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_late_guide_keeps_the_restored_document_in_front() {
+        #[component]
+        fn LateGuide() -> impl IntoElement {
+            let wb = Workbench::new("local".into());
+            wb.open_file.set(Some("analysis.json".into()));
+            wb.open_panes("/fixture/guided-reopen", Some(GuideRecord::Analysis));
+            let visible = wb.guide_tab_visible() && !wb.guide_active();
+            view().size_full().child(text(if visible {
+                "File in front"
+            } else {
+                "Unexpected selection"
+            }))
+        }
+
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<LateGuide>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(400.0), px(300.0));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for_within("text:File in front", std::time::Duration::from_secs(5))
+            .unwrap();
+    }
 
     #[test]
     fn guided_panes_hide_the_left_column_open_the_ai_and_collapse_the_console() {

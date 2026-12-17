@@ -475,12 +475,13 @@ fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> 
 /// has scrolled up from its end: back to the end, following it again
 /// (Juanjose, 2026-12-15). A labelled button on the floating surface, so
 /// it stands out from the text it lies over in Light and Dark.
-fn latest(state: &Agents) -> AnyElement {
-    let (shown, press) = (state.clone(), state.clone());
+fn latest(wb: &Workbench) -> AnyElement {
+    let follow = wb.agents.follow;
+    let wb = wb.clone();
     when(
-        move || !shown.follow.following.get(),
+        move || !follow.following.get(),
         move || {
-            let press = press.clone();
+            let wb = wb.clone();
             view()
                 .absolute()
                 .left(px(0.0))
@@ -499,7 +500,9 @@ fn latest(state: &Agents) -> AnyElement {
                         look::CONTROL_RADIUS,
                     )
                     .test_id("agent-latest")
-                    .on_press(move || press.follow.follow_end()),
+                    // Latest disappears as soon as following resumes.
+                    // Keep the next-frame scroll alive in the window.
+                    .on_press(move || wb.in_window(|| follow.follow_end())),
                 )
         },
     )
@@ -587,7 +590,7 @@ fn transcript(wb: &Workbench) -> AnyElement {
             .min_h(px(0.0))
             .relative()
             .child(conversation)
-            .child(latest(&state))
+            .child(latest(wb))
             .into_element()
     } else {
         start(wb)
