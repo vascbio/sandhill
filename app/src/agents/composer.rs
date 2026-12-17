@@ -560,6 +560,21 @@ pub fn screen_mode(screen: &str) -> Option<&'static str> {
     screen.contains("? for shortcuts").then_some(DEFAULT)
 }
 
+/// Whether Claude Code's screen shows its own prompt, ready for a message:
+/// the mode line under it, or its input line (`❯`) between the two rules
+/// that box it. Its first-run screens (the theme, the sign-in, the notes
+/// after it, the folder question) show neither.
+pub fn claude_prompt(screen: &str) -> bool {
+    if screen_mode(screen).is_some() {
+        return true;
+    }
+    let rule = |line: &str| line.chars().count() >= 10 && line.chars().all(|c| c == '─');
+    let lines: Vec<&str> = screen.lines().map(str::trim).collect();
+    lines
+        .windows(3)
+        .any(|w| rule(w[0]) && w[1].starts_with('❯') && rule(w[2]))
+}
+
 /// Whether Claude Code's screen asks if the user trusts the folder (it
 /// does once for each folder, before anything else), and if so whether
 /// its "Yes" is the one picked: `Some(true)` when Enter would trust it.
@@ -1140,6 +1155,32 @@ mod tests {
             trust_question("❯ \n⏸ manual mode on · ? for shortcuts"),
             None
         );
+    }
+
+    #[test]
+    fn sees_claude_codes_own_prompt_and_not_its_first_run() {
+        // What the sign-in sheet showed after Juanjose's sign-in on
+        // 2026-12-16 (Claude Code 2.1.351), and the same prompt in the
+        // default mode, whose line under it may be empty.
+        let rule = "─".repeat(60);
+        let banner = " ▐▛███▜▌   Claude Code v2.1.351\n▝▜█████▛▘  Opus 5.5 · Claude Team\n  ▘▘ ▝▝    ~/trial/home\n";
+        let signed_in = format!(
+            "{banner}\n{rule}\n❯ Try \"fix lint errors\"\n{rule}\n  ⏵⏵ accept edits on (shift+tab to cycle)\n"
+        );
+        assert!(claude_prompt(&signed_in));
+        assert!(claude_prompt(&format!("{banner}\n{rule}\n❯ \n{rule}\n")));
+        assert!(claude_prompt("  ? for shortcuts"));
+        // Its first run: the theme, the sign-in, the notes after it and the
+        // folder question are not the prompt.
+        for first_run in [
+            "Let's get started.\n\nChoose the text style that looks best with your terminal\n❯ 1. Auto (match terminal)\n  2. Dark mode\n  3. Light mode",
+            "Select login method:\n\n❯ 1. Claude account with subscription · Pro, Max, Team, or Enterprise\n  2. Anthropic Console account · API usage billing\n  3. 3rd-party platform",
+            "Opening browser to sign in…\n\nPaste code here if prompted >",
+            "Login successful. Press Enter to continue…",
+            " Accessing workspace:\n ~/trial/home\n Quick safety check: Is this a project you created or one you trust?\n ❯ 1. Yes, I trust this folder\n   2. No, exit\n Enter to confirm · Esc to cancel",
+        ] {
+            assert!(!claude_prompt(first_run), "{first_run}");
+        }
     }
 
     #[test]

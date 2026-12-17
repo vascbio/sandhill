@@ -1,3 +1,5 @@
+use std::{cell::Cell, rc::Rc};
+
 use nsh_core::prelude::*;
 use sandhill_proto::{
     AgentAccount, AgentInfo, Call, QuickInstalling, TerminalEvent, TerminalInfo, TerminalSubscribed,
@@ -20,6 +22,11 @@ pub(crate) struct Login {
     account: String,
     terminal: AgentTerminal,
     ended: Signal<Option<bool>>,
+    /// Claude Code's sign-in: its first run goes on from the sign-in to
+    /// its own prompt and never ends by itself.
+    claude: bool,
+    /// Whether the account is being asked if it is signed in.
+    asking: Rc<Cell<bool>>,
 }
 
 pub(crate) fn login_event(w: &crate::devices::Devices, host: &str, event: &TerminalEvent) {
@@ -31,7 +38,12 @@ pub(crate) fn login_event(w: &crate::devices::Devices, host: &str, event: &Termi
         return;
     };
     login.terminal.feed(event);
-    if let Some(exit) = &event.exit {
+    if event.exit.is_none() {
+        finish_at_prompt(w, host, &login);
+    }
+    if let Some(exit) = &event.exit
+        && login.ended.get_untracked().is_none()
+    {
         let success = exit.code == Some(0);
         login.ended.set(Some(success));
         if success && let Some(daemon) = w.daemon(host) {
@@ -49,6 +61,58 @@ pub(crate) fn login_event(w: &crate::devices::Devices, host: &str, event: &Termi
             });
         }
     }
+}
+
+/// Finishes a Claude Code sign-in once Claude Code shows its own prompt
+/// and the account says it is signed in. Sandhill runs Claude Code's whole
+/// first run (theme, sign-in, the screens after it), which then waits at
+/// its prompt instead of ending, so the sheet stayed on that prompt after
+/// a sign-in that had worked (Juanjose, 2026-12-16). The account is asked
+/// again every few seconds while the prompt shows, in case the login is
+/// saved a moment after it appears.
+fn finish_at_prompt(w: &crate::devices::Devices, host: &str, login: &Login) {
+    if !login.claude
+        || login.asking.get()
+        || login.ended.get_untracked().is_some()
+        || !agents::composer::claude_prompt(&login.terminal.screen_text())
+    {
+        return;
+    }
+    let Some(daemon) = w.daemon(host) else {
+        return;
+    };
+    login.asking.set(true);
+    let w = w.clone();
+    let host = host.to_owned();
+    let login = login.clone();
+    spawn(async move {
+        for _ in 0..10 {
+            let list = daemon
+                .call::<Vec<AgentAccount>>(Call::ListAgentAccounts {
+                    refresh: true,
+                    ids: Some(vec![login.account.clone()]),
+                })
+                .await;
+            if login.ended.get_untracked().is_some() {
+                return;
+            }
+            let signed_in = list.is_ok_and(|list| {
+                list.iter()
+                    .any(|a| a.id == login.account && a.signed_in == Some(true))
+            });
+            if signed_in {
+                login.ended.set(Some(true));
+                daemon.fire(Call::CloseTerminal {
+                    terminal: login.id.clone(),
+                });
+                refresh_open_projects(&w, &host);
+                w.bump();
+                return;
+            }
+            timer(std::time::Duration::from_secs(3)).await;
+        }
+        login.asking.set(false);
+    });
 }
 
 fn refresh_open_projects(w: &crate::devices::Devices, host: &str) {
@@ -253,6 +317,8 @@ impl Accounts {
                     account: account.id,
                     terminal,
                     ended: signal(info.exit.as_ref().map(|e| e.code == Some(0))),
+                    claude: account.kind == "claude",
+                    asking: Rc::default(),
                 };
                 this.device.w.agent_login.set(Some(login));
                 this.device
