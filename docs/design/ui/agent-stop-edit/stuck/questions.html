@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 面板：Claude Code 停止后输入框卡住</title>
+<style>
+  .pics { --gx-grid-min: 220px; }
+  .pics figure, .gx-options figure { margin: 0; min-width: 0; }
+  figure.gx-figure img, .gx-frame img { border-radius: 8px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  .gx-options { --gx-option-min: 260px; }
+  .gx-options .gx-frame img { max-width: 340px; margin: 0 auto; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .opt ul { margin: 6px 0 0; padding-left: 18px; }
+  .opt li { margin-bottom: 3px; }
+  li code, p code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">AI 面板 · Claude Code</span>
+    <h1>Claude Code 停止后，输入框卡住：修的计划</h1>
+    <p class="gx-lede">你说“先修”。下面是原因、修法和修好后的样子，后面 2 个问题请你选。这一步只写计划、画图，没改代码，也没启动真的 Claude Code（图里是测试 app 和一个假的 Claude Code，它像真的一样停下来、什么也不告诉 Sandhill）。浅色和深色随右上角的开关切换。撤回重发的 A、B、C 不在这里，还等你选。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">Claude Code <b>2.1.351</b></span>
+      <span class="gx-chip">Codex 不变</span>
+      <span class="gx-chip"><b>2</b> 个问题</span>
+      <span class="gx-chip">只设计，没改代码</span>
+    </div>
+  </header>
+
+  <h2>为什么卡住</h2>
+  <ul>
+    <li><b>Codex</b>：点停止，Codex 自己说“这一轮被打断了”，Sandhill 就把这一轮标成停止，输入框能再发。</li>
+    <li><b>Claude Code</b>：点停止，Sandhill 往它的终端里按一下 Esc。它确实停了（屏幕上写 “Interrupted · What should Claude do instead?”），但什么也不告诉 Sandhill。Sandhill 只能靠它的通知知道它在忙还是空闲，所以一直以为它在忙：一直显示 “Working”，圆按钮一直是停止，再发就说 “Wait for the agent or answer its question above.”。试验里卡了 6 分 51 秒，直到我直接在它的终端里打字。</li>
+    <li>不过 Claude Code 自己的对话记录里，停的同一毫秒就写了一行 “[Request interrupted by user for tool use]”，还写明是哪一轮。Sandhill 本来就会读这个记录（项目里保存对话用的）。</li>
+  </ul>
+
+  <h2>修法</h2>
+  <ul>
+    <li>Claude Code 在忙的时候，只要有 Esc 进到它的终端（点停止，或者你在它的命令行里按 Esc），Sandhill 就在 10 秒内看它的对话记录。</li>
+    <li>看到“这一轮被打断了”那一行，才把这一轮标成停止、让输入框能再发。没看到就不动：只凭时间结束一轮，下一句可能打进还在干活的 Claude Code。</li>
+    <li>现在已经卡住的对话，再点一次停止就会解开。</li>
+    <li>两秒内连点两下停止只算一下，免得两个 Esc 打开 Claude Code 自己的撤回菜单。</li>
+    <li>Codex 不变。</li>
+  </ul>
+
+  <h2>现在和修好后</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="today-dark.jpg" alt="现在：停止后卡住"><img class="lt" src="today-light.jpg" alt="现在：停止后卡住"><figcaption>现在：点了停止，还是 “Working for 41s”，“Wait 60 seconds” 一直转，圆按钮还是停止；想发下一句，下面一行红字拒绝。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="fixed-dark.jpg" alt="修好后：停止后"><img class="lt" src="fixed-light.jpg" alt="修好后：停止后"><figcaption>修好后：一秒左右就变成 “Stopped after 4.7s”，改过的文件卡片还在；下面是灰的 Edit and Resend 和 Remove（问题 S2）；圆按钮变回发送，下一句能发出去。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="trial/real-stuck-dark.jpg" alt="真的 Claude Code 卡住"><figcaption>今晚试验里真的 Claude Code 2.1.351，点停止后也是这样卡着（只有深色）。</figcaption></figure></div>
+  </div>
+
+  <h2>停止 10 秒后 Claude Code 还没说停了</h2>
+  <p>试验里 Claude Code 停止后不到一秒就写了那一行，所以 10 秒还没有，多半是它没理那个 Esc。</p>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="S1" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 输入框下面一行说明</h3>
+      <div class="gx-frame"><img class="dk" src="notstopped-dark.jpg" alt="A：一行说明"><img class="lt" src="notstopped-light.jpg" alt="A：一行说明"></div>
+      <ul>
+        <li>这一轮照样显示 Working，下面一行：“Claude Code hasn't stopped yet. Press Stop again, or show its command line to see what it's doing.”（图是测试 app 里临时加的这一行，没保留。）</li>
+        <li>这一轮结束时这行就没了。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="S1" data-choice="B">
+      <h3>B. 什么也不加</h3>
+      <div class="gx-frame"><img class="dk" src="today-dark.jpg" alt="B：和现在一样"><img class="lt" src="today-light.jpg" alt="B：和现在一样"></div>
+      <ul>
+        <li>和现在一样一直显示 Working，等 Claude Code 自己有动静。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="S1" title="Claude Code 点停止 10 秒后还没说停了，Sandhill 怎么办？">
+    <gx-choice value="A" recommended>A. 输入框下面一行说明<small>告诉你再点一次停止，或打开它的命令行看看。</small></gx-choice>
+    <gx-choice value="B">B. 什么也不加，和现在一样</gx-choice>
+    <gx-choice value="C">C. 不管它，直接把这一轮标成停止<small>不推荐：它可能还在干活，下一句会混进它这一轮。</small></gx-choice>
+  </gx-question>
+
+  <h2>停掉的那一轮下面</h2>
+  <p>以前 Claude Code 的一轮从来停不下来，所以这排灰按钮你没见过；修好后每次停止都会出现（上面“修好后”那张图）。Codex 下面是能用的同一排按钮。</p>
+  <gx-question tag="S2" title="Claude Code 停掉的一轮下面，要不要显示灰的 Edit and Resend 和 Remove？">
+    <gx-choice value="A" recommended>A. 显示，灰的，写着 “Not available for Claude Code yet.”<small>就是 12 月 16 日定下的样子，等你选了撤回重发的 A、B、C 再变。</small></gx-choice>
+    <gx-choice value="B">B. 先什么也不显示<small>等你选了 A、B、C 再说。</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

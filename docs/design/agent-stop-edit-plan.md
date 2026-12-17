@@ -10,7 +10,9 @@ that evening** (section 13): it can take a turn out and edit a message,
 but forgets that when it starts again unless a message was sent after, so
 **its part waits for Juanjose's choice** (section 15); until then a
 Claude Code conversation shows these controls greyed, with "Not available
-for Claude Code yet." Written on 2026-12-16 after his
+for Claude Code yet." The message box stuck after Stop in a Claude Code
+conversation is to be fixed first (Juanjose, 2026-12-16): its plan is
+section 16, written the same day and waiting for his answers (S1, S2). Written on 2026-12-16 after his
 "ai面板里，已经发出去的信息强制打断后，能否回滚或者修改提示词重新提交" (in the AI pane,
 after a sent message is stopped, can it be rolled back, or the prompt edited
 and sent again?).
@@ -509,3 +511,158 @@ Code says "Interrupted" (it sends no hook), and so free the message box.
 - **C. Claude Code stays greyed** ("Not available for Claude Code yet.")
   until a Claude Code keeps a rewind when it starts again.
 
+
+## 16. The message box stuck after Stop in a Claude Code conversation (plan, 2026-12-16)
+
+Juanjose chose to fix this first ("先修", 2026-12-16), before his choice in
+section 15, which this plan doesn't touch. Written on 2026-12-16; nothing is
+built until he approves it. Drawings, the trial's evidence and the
+questions page are in `docs/design/ui/agent-stop-edit/stuck/`.
+
+### What Stop does today
+
+- **Codex:** Stop sends `interrupt` to Sandhill's Codex host, which asks
+  Codex `turn/interrupt`. Codex ends the turn with the status
+  "interrupted"; Sandhill then reports Codex idle and writes the turn's end
+  (`stop`, status "interrupted"). The chat shows "Stopped after …", the box
+  takes the next message. Unchanged by this plan.
+- **Claude Code:** Stop types one Escape into Claude Code's terminal.
+  Claude Code stops: during a step it writes "Interrupted · What should
+  Claude do instead?" and waits at its prompt. But it runs none of its
+  hooks: no step failure, no Stop (in the trial, section 13). 2.1.351
+  describes its Stop hook as running "right before Claude concludes its
+  response", and its `StopFailure` "when the turn ends due to an API
+  error"; neither covers a Stop. Claude Code's "waiting for your input"
+  notice (`idle_prompt`) never came either.
+
+### Why the box stays stuck
+
+Sandhill learns that Claude Code is working or idle only from those hooks.
+After Stop nothing comes, so it keeps the state "busy": the chat says
+"Working for …" with the step turning, the round button stays Stop, and
+Send answers "Wait for the agent or answer its question above."
+(`app/src/agents/mod.rs`, `send`). In the trial (section 13) every one of
+more than 80 checks over about 4 minutes said busy, and the record had no
+entry for 6 minutes 51 seconds, until a message was typed straight into
+Claude Code. It stays so until something else ends it: typing in its
+command line, or starting it again. A Claude Code stuck busy is also never
+stopped after 30 idle minutes, which needs it idle.
+
+### What Claude Code does write
+
+Claude Code writes its own record of the conversation (the file its hooks
+name as `transcript_path`, which Sandhill already copies for a project's
+conversations, `crates/daemon/src/chats.rs`). At the Stop it wrote, in the
+same millisecond as the step's end:
+
+```
+{"type":"user","message":{"role":"user","content":[{"type":"text",
+ "text":"[Request interrupted by user for tool use]"}]},
+ "promptId":"d54c6ddf-…","interruptedMessageId":"msg_011C…", …}
+```
+
+Its `promptId` is the turn Sandhill knows the turn by (the prompt hook's
+`prompt_id`), so this line says which turn ended. Its screen said the same
+("Interrupted · What should Claude do instead?"), but Claude Code redraws
+only the letters that change, so its words reach the background program in
+pieces; only the app, which draws the screen, could read them. The trial's
+record and screen are kept in `stuck/trial/` (nothing personal in them).
+
+### The fix
+
+1. **Watch after an Escape.** Where Claude Code's terminal host passes
+   typed input on (`crates/daemon/src/terminal/host.rs`), an Escape or a
+   Ctrl+C going into a busy Claude Code starts a watch of up to 10
+   seconds: Sandhill's Stop and an Escape typed in Claude Code's command
+   line alike. Sandhill's Stop itself doesn't change.
+2. **End the turn only when Claude Code says so.** Every quarter second the
+   host reads the end of Claude Code's record: when the newest message in
+   it is a "[Request interrupted by user" line whose `promptId` is the
+   turn going on, the host reports Claude Code idle and writes the turn's
+   end (`stop`, status "interrupted", at that time), and closes any of the
+   turn's questions still open. Nothing else ends it: an Escape that only
+   closed a menu, or one Claude Code didn't act on, leaves the turn
+   working. A timer alone never ends a turn, since Send would then type
+   into a Claude Code still at work.
+3. **Late reports.** Until the next message, a late step report from that
+   turn doesn't make Claude Code busy again, and a late Stop doesn't end
+   it a second time.
+4. **Already stuck.** A conversation stuck today has the line already in
+   its record: pressing Stop again ends it at once.
+5. **One press.** A second press of Stop within 2 seconds does nothing,
+   so two Escapes never open Claude Code's rewind menu (Escape twice).
+6. **If Claude Code doesn't say it stopped in 10 seconds:** question S1.
+
+The chat needs nothing new: a turn that ended with "interrupted" already
+shows as stopped (`app/src/agents/chat.rs`).
+
+### What changes on screen
+
+Pictures of a test app with a stand-in Claude Code that shows
+"Interrupted" and sends no hook, as 2.1.351 does (`stuck/`):
+
+- **Today** (`today-*.jpg`; the real Claude Code looked the same,
+  `trial/real-stuck-dark.jpg`): "Working for 41s", "Wait 60 seconds"
+  turning, Stop, and the refusal under the box.
+- **After the fix** (`fixed-*.jpg`, drawn with the stand-in ending the
+  turn as the fix will): within about a second of Stop, "Stopped after
+  4.7s", the changed file's card, the time, and under it Edit and Resend
+  and Remove, greyed, with "Not available for Claude Code yet." (as
+  decided in section 14; question S2). The round button is Send again and
+  the next message goes.
+- **S1's line** (`notstopped-*.jpg`, drawn with a temporary line in the
+  test app, not kept): "Claude Code hasn't stopped yet. Press Stop again,
+  or show its command line to see what it's doing." under the box, with
+  the turn still working.
+
+Codex conversations look as they do now.
+
+### The cases
+
+- **Stop during a step:** seen in the trial (above).
+- **Stop while Claude Code writes its reply** (no step): expected to write
+  "[Request interrupted by user]" with the same `promptId`; checked once
+  with the real Claude Code before the build is called done.
+- **Stop while Claude Code asks permission:** not offered. While it asks,
+  the round button is Send and the question's own Deny answers it;
+  unchanged.
+- **Stop just as the turn ends:** Claude Code's Stop hook has already made
+  it idle; the Escape does nothing at an idle prompt (section 13), and no
+  interrupt line comes, so nothing more happens.
+
+### Tests
+
+- The reading of the record, on the trial's real lines (`stuck/trial/`):
+  the interrupt of the turn going on ends it; an ordinary reply, an older
+  turn's interrupt or a half-written last line don't.
+- The background program with a real daemon and a stand-in Claude Code
+  that reports its hooks and writes a record: Escape, then the interrupt
+  line, makes it idle with the turn's end; Escape without the line leaves
+  it busy after the watch; a late step report doesn't make it busy again;
+  a turn already stuck ends on the next Escape.
+- The app, headless, with a stand-in Claude Code: send, press Stop, the
+  turn shows stopped with the greyed row, the button is Send, and the next
+  message reaches Claude Code. S1's choice as answered, with the watch's
+  10 seconds shortened for the test.
+- `cargo fmt`, clippy with `-D warnings`, the touched tests and the full
+  app and workspace suites.
+- **One run with the real Claude Code**, in the trial folder kept from
+  section 13 with its login (no new sign-in): Stop during a step and
+  during a reply, each followed by a message. The only real run needed.
+
+### Questions (`stuck/questions.html`)
+
+- **S1. If Claude Code hasn't said it stopped 10 seconds after Stop:**
+  - **A (recommended):** the turn goes on showing as working, and one
+    line under the box says "Claude Code hasn't stopped yet. Press Stop
+    again, or show its command line to see what it's doing." It goes when
+    the turn ends.
+  - **B:** nothing more: it shows as working, as today, until Claude Code
+    says something.
+  - **C:** Sandhill ends the turn anyway. Not recommended: Claude Code may
+    still be at work, and the next message would mix into its turn.
+- **S2. Under a Claude Code turn stopped this way:**
+  - **A (recommended):** Edit and Resend and Remove, greyed, with "Not
+    available for Claude Code yet.", as decided in section 14, until his
+    choice in section 15.
+  - **B:** nothing under it until then.

@@ -312,7 +312,9 @@ like PR and CI.
   forgets a rewind when it starts again unless a message was sent after
   it, so its part waits for his choice (section 15: A, B recommended, C),
   its conversations showing the controls greyed with "Not available for
-  Claude Code yet."
+  Claude Code yet."; the message box stuck after Stop in a Claude Code
+  conversation fixed first (his "先修", 2026-12-16): its plan, section 16,
+  written the same day and asked as S1 and S2.
   Drawings, today's pictures, the questions page and the proof page in
   `docs/design/ui/agent-stop-edit/`.
 - `docs/design/static-running-mark-plan.md`: still marks for "working
