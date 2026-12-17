@@ -1145,12 +1145,18 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
         Item::Note { text, .. } => small(text).into_element(),
         // Where turns were taken out (Juanjose, 2026-12-16): what went,
         // and the files put back.
+        // The words wrap in the column: an Edit far up names its turns and
+        // files in a long line.
         Item::TakenOut { text, .. } => row()
             .gap(px(look::GAP_4))
-            .items_center()
+            .items_start()
             .test_id("agent-taken-out")
-            .child(icon("edit.undo", look::icon, palette().muted))
-            .child(small(text))
+            .child(view().mt(px(look::GAP_2)).flex_none().child(icon(
+                "edit.undo",
+                look::icon,
+                palette().muted,
+            )))
+            .child(view().flex_1().min_w(px(0.0)).child(small(text)))
             .into_element(),
         Item::TakeOut { turn, .. } => super::take_out::row(wb, turn).into_element(),
         Item::Account { name, .. } => small(format!("Continued with {name}")).into_element(),

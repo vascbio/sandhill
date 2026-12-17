@@ -411,6 +411,17 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                     };
                     take_out::ask(wb, &c, &turn, what);
                 }
+                // Edit under the Nth message shown (from 1).
+                edit if edit.starts_with("edit ") => {
+                    let n: usize = edit[5..].trim().parse().map_err(|_| "edit N")?;
+                    let turn = c
+                        .chart()
+                        .turns
+                        .get(n.checked_sub(1).ok_or("edit N, from 1")?)
+                        .map(|t| t.id.clone())
+                        .ok_or("no such message")?;
+                    take_out::ask(wb, &c, &turn, take_out::What::Edit);
+                }
                 "confirm" => take_out::confirm(wb),
                 "cancel" => a.take_out.set(None),
                 "tick" => a.take_out.update(|t| {
@@ -423,7 +434,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                 }
                 other => {
                     return Err(format!(
-                        "take-out resend|remove|confirm|cancel|tick|state, not {other:?}"
+                        "take-out resend|remove|edit N|confirm|cancel|tick|state, not {other:?}"
                     ));
                 }
             }

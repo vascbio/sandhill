@@ -350,7 +350,8 @@ struct Stopping {
 struct Restarted {
     owed: rewind::Owed,
     after: u64,
-    before: Option<String>,
+    /// How much of the last Claude Code's output the screen had read.
+    before: Option<u64>,
 }
 
 impl Restarted {
@@ -362,7 +363,7 @@ impl Restarted {
         Some(Self {
             owed: rewind::owed(&entries)?,
             after: c.entries.keys().next_back().copied().unwrap_or(0),
-            before: c.screen.as_ref().map(AgentTerminal::screen_text),
+            before: c.screen.as_ref().and_then(AgentTerminal::offset),
         })
     }
 }
@@ -1464,6 +1465,98 @@ impl Agents {
         });
     }
 
+    /// The screen of the Claude Code Sandhill just started again in `id`:
+    /// once its session began (an entry after `after`) and the screen read
+    /// its output (the conversation keeps the last one's screen, which had
+    /// read up to `before`; the new one may draw the same picture), and its
+    /// first drawing settled. `None` after 30 s.
+    async fn new_screen(&self, id: &str, after: u64, before: Option<u64>) -> Option<AgentTerminal> {
+        for _ in 0..300 {
+            let screen = self.conversations.with_untracked(|all| {
+                let c = all.iter().find(|c| c.info.id == id)?;
+                let started = c
+                    .entries
+                    .range(after + 1..)
+                    .any(|(_, e)| e.event["kind"] == "session");
+                let screen = c.screen.clone()?;
+                let read = screen
+                    .offset()
+                    .is_some_and(|at| before.is_none_or(|b| at > b));
+                (started && read).then_some(screen)
+            });
+            if screen.is_some() {
+                timer(std::time::Duration::from_millis(800)).await;
+                return screen;
+            }
+            timer(std::time::Duration::from_millis(100)).await;
+        }
+        None
+    }
+
+    /// Starts the Claude Code of `c`, which isn't running, again for a
+    /// take-out, without a message: the turns it owes are taken out
+    /// first, as at any start (Q1415 B). Its screen, or `None` with the
+    /// problem said.
+    async fn start_for_take_out(
+        &self,
+        wb: &Workbench,
+        c: &Conversation,
+    ) -> Option<AgentTerminal> {
+        let daemon = wb.daemon()?;
+        if !composer::can_resume(&c.info) {
+            self.problem.set(Some(
+                "Claude Code can't continue this conversation, so nothing was taken out.".into(),
+            ));
+            return None;
+        }
+        let id = c.info.id.clone();
+        let owed = Restarted::of(c);
+        let after = c.entries.keys().next_back().copied().unwrap_or(0);
+        let before = c.screen.as_ref().and_then(AgentTerminal::offset);
+        let mut options = self.options(Some(c));
+        options.refs.clear();
+        self.pending.set(true);
+        let started = daemon
+            .call::<TerminalInfo>(Call::RestartTerminal {
+                terminal: id.clone(),
+                options: Some(options),
+                cols: Some(SCREEN.0),
+                rows: Some(SCREEN.1),
+                prompt: None,
+            })
+            .await;
+        let screen = match started {
+            Ok(info) => {
+                self.choices.update(|all| {
+                    all.remove(&info.id);
+                });
+                self.follow(wb, info);
+                match owed {
+                    Some(owed) => self
+                        .settle_owed(wb, &id, owed, None)
+                        .await
+                        .then(|| self.screen_of(&id))
+                        .flatten(),
+                    None => self.new_screen(&id, after, before).await,
+                }
+            }
+            Err(err) => {
+                self.problem.set(Some(format!("{err:#}")));
+                None
+            }
+        };
+        self.pending.set(false);
+        screen
+    }
+
+    fn screen_of(&self, id: &str) -> Option<AgentTerminal> {
+        self.conversations.with_untracked(|all| {
+            all.iter()
+                .find(|c| c.info.id == id)
+                .and_then(|c| c.screen.clone())
+        })
+    }
+
     /// After Sandhill started Claude Code again: the turns it owes taken
     /// out by keys before anything else, then `message`, if any, sent.
     /// Whether the message went. If the turns can't be taken out, their
@@ -1478,30 +1571,9 @@ impl Agents {
         let Some(daemon) = wb.daemon() else {
             return false;
         };
-        // The new Claude Code: its session begun and its screen redrawn
-        // (the conversation keeps the last one's screen until then).
-        let mut screen = None;
-        for _ in 0..300 {
-            screen = self.conversations.with_untracked(|all| {
-                let c = all.iter().find(|c| c.info.id == id)?;
-                let started = c
-                    .entries
-                    .range(owed.after + 1..)
-                    .any(|(_, e)| e.event["kind"] == "session");
-                let screen = c.screen.clone()?;
-                (started && Some(screen.screen_text()) != owed.before).then_some(screen)
-            });
-            if screen.is_some() {
-                break;
-            }
-            timer(std::time::Duration::from_millis(100)).await;
-        }
+        let screen = self.new_screen(id, owed.after, owed.before).await;
         let outcome = match &screen {
-            Some(screen) => {
-                // Its first drawing settles.
-                timer(std::time::Duration::from_millis(800)).await;
-                rewind::rewind(screen, owed.owed.back, &owed.owed.message).await
-            }
+            Some(screen) => rewind::rewind(screen, owed.owed.back, &owed.owed.message).await,
             None => Err(rewind::Why::NotReady),
         };
         let note = |event: Value| {

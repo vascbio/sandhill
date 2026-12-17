@@ -366,9 +366,12 @@ fn claude_code_takes_turns_out_by_keys_and_again_when_it_starts_again() {
     assert!(app.screen().matches("id:agent-take-out-remove").unwrap());
     assert_eq!(box_text(&mut app), BYE);
 
-    // Its menu as expected again: Edit on an earlier message takes it and
-    // the turn after it out, live.
+    // Its menu as expected again, and Claude Code ended: Edit on an
+    // earlier message starts it again without a message, then takes the
+    // message and the turn after it out.
     std::fs::remove_file(bin.join("odd")).unwrap();
+    end_claude(&mut app, &bin, &terminals, wait);
+    let before = starts(&bin).len();
     app.clear("id:agent-composer").unwrap();
     app.hover(&format!("id:agent-transcript >> text:{BRIEF}"))
         .unwrap();
@@ -389,6 +392,11 @@ fn claude_code_takes_turns_out_by_keys_and_again_when_it_starts_again() {
     });
     assert_eq!(messages(&bin), [HELLO]);
     assert_eq!(box_text(&mut app), BRIEF);
+    let started = starts(&bin);
+    assert_eq!(started.len(), before + 1);
+    let last = started.last().unwrap();
+    assert!(last.iter().any(|a| a == "--resume"));
+    assert!(!last.iter().any(|a| a == BRIEF || a == BYE));
 
     drop(app);
     let _ = serve.kill();

@@ -174,9 +174,10 @@ pub(crate) fn confirm(wb: &Workbench) {
 }
 
 /// Claude Code: Sandhill takes the turns out through its rewind menu, then
-/// writes the take-out itself (the host keeps it). A Claude Code that isn't
-/// running owes it: Sandhill takes it out by keys first when it starts
-/// Claude Code again (`super::rewind::owed`).
+/// writes the take-out itself (the host keeps it). A Claude Code that
+/// isn't running is started again first, without a message. One that ends
+/// before the next message owes the take-out: Sandhill takes it out by
+/// keys first when it starts Claude Code again (`super::rewind::owed`).
 fn take_out_of_claude(wb: &Workbench, c: Conversation, asked: TakeOut, op: String, what: &str) {
     let Some(daemon) = wb.daemon() else { return };
     let workbench = wb.clone();
@@ -190,12 +191,24 @@ fn take_out_of_claude(wb: &Workbench, c: Conversation, asked: TakeOut, op: Strin
             .and_then(|e| e.event["text"].as_str())
             .unwrap_or(&asked.text)
             .to_string();
-        let outcome = match (c.info.running, c.screen.as_ref()) {
-            (true, Some(screen)) => {
-                super::rewind::rewind(screen, asked.turns.len(), &message).await
+        let screen = if c.info.running {
+            c.screen.clone()
+        } else {
+            match a.start_for_take_out(&workbench, &c).await {
+                Some(screen) => Some(screen),
+                None => {
+                    a.take_out.set(None);
+                    if a.problem.get_untracked().is_none() {
+                        a.problem
+                            .set(Some(super::rewind::Why::NotReady.words().into()));
+                    }
+                    return;
+                }
             }
-            (true, None) => Err(super::rewind::Why::Unexpected),
-            (false, _) => Ok(()),
+        };
+        let outcome = match &screen {
+            Some(screen) => super::rewind::rewind(screen, asked.turns.len(), &message).await,
+            None => Err(super::rewind::Why::Unexpected),
         };
         let event = match outcome {
             Ok(()) | Err(super::rewind::Why::Kept) => json!({"kind": "revert",
