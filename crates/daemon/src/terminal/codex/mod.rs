@@ -251,8 +251,9 @@ fn app_server(options: &Options, dir: &std::path::Path) -> tokio::process::Comma
 }
 
 /// Added accounts use their own file-backed login, never the shared keyring.
-/// Live bridges inherit their account home; read-only queries select it here.
-fn configure_account(command: &mut tokio::process::Command, home: Option<&Path>) {
+/// Live bridges inherit their account home; read-only queries and sign-ins
+/// select it here.
+pub(crate) fn configure_account(command: &mut tokio::process::Command, home: Option<&Path>) {
     if let Some(home) = home {
         command.env("CODEX_HOME", home);
     }
@@ -267,7 +268,7 @@ pub(crate) const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 /// The models Codex offers, before any conversation: `codex app-server`
 /// started only to ask (`model/list`), for a new conversation's model menu.
 pub async fn list_models(codex: &std::path::Path) -> Result<Value> {
-    read_only(codex, false, None).await
+    read_only(codex, false, false, None).await
 }
 
 /// Queries only identity and subscription limits, never starting a thread or turn.
@@ -278,7 +279,13 @@ pub async fn read_account(codex: &std::path::Path) -> Result<Value> {
 /// Queries an account in its own Codex home without changing the daemon's
 /// environment. `None` uses the inherited home and account policy.
 pub async fn read_account_in(codex: &Path, home: Option<&Path>) -> Result<Value> {
-    read_only(codex, true, home).await
+    read_only(codex, true, true, home).await
+}
+
+/// Queries only who an account is signed in as and on which plan
+/// (`account/read`), never its limits: Settings → Agents as it opens.
+pub async fn read_identity_in(codex: &Path, home: Option<&Path>) -> Result<Value> {
+    read_only(codex, true, false, home).await
 }
 
 /// Uses a banked reset (`account/rateLimitResetCredit/consume`): `credit`, else
@@ -354,7 +361,12 @@ pub async fn use_reset_credit(
     outcome?
 }
 
-async fn read_only(codex: &Path, account: bool, home: Option<&Path>) -> Result<Value> {
+async fn read_only(
+    codex: &Path,
+    account: bool,
+    limits: bool,
+    home: Option<&Path>,
+) -> Result<Value> {
     let mut command = tokio::process::Command::new(codex);
     configure_account(&mut command, home);
     command
@@ -413,7 +425,7 @@ async fn read_only(codex: &Path, account: bool, home: Option<&Path>) -> Result<V
                     let read = &message["result"];
                     snapshot = json!({"account": account_summary(&read["account"]),
                         "observed_at_ms": now_ms()});
-                    if read["account"]["type"] != "chatgpt" {
+                    if !limits || read["account"]["type"] != "chatgpt" {
                         return Ok(snapshot);
                     }
                     send(json!({"jsonrpc": "2.0", "id": 3,

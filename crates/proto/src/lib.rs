@@ -2988,6 +2988,14 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ids: Option<Vec<String>>,
     },
+    /// The accounts as `list_agent_accounts` gives them, each asked only
+    /// whether it is signed in, as whom and on which plan, never its limits
+    /// (official CLI queries only), or only the accounts in `ids`: what
+    /// Settings → Agents asks as it opens. Returns `Vec<AgentAccount>`.
+    CheckAgentAccounts {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ids: Option<Vec<String>>,
+    },
     /// Adds an account for `kind` in its own Sandhill folder. Sign in with
     /// `sign_in_agent_account`. Returns [`AgentAccount`].
     AddAgentAccount {
@@ -3013,6 +3021,31 @@ pub enum Call {
         cols: Option<u16>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rows: Option<u16>,
+    },
+    /// Starts Codex's sign-in for an account through `codex app-server`
+    /// (`account/login/start`), in the account's own home: in a browser on
+    /// this device, or with `code`, a code entered on any device (for a
+    /// server, whose own browser is out of reach). The daemon keeps the
+    /// app-server running until the sign-in ends; starting another sign-in
+    /// ends one still waiting. Returns [`AgentSignIn`].
+    StartAgentSignIn {
+        id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        code: bool,
+    },
+    /// A sign-in's state: at once once it has ended, else after it ends or
+    /// `wait_ms` (at most 20 s), whichever is sooner. One the daemon no
+    /// longer knows (it was restarted) reads as ended without signing in.
+    /// Returns [`AgentSignIn`].
+    AgentSignInState {
+        login: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wait_ms: Option<u64>,
+    },
+    /// Ends a sign-in still waiting; Codex is asked to stop it. Returns
+    /// null.
+    CancelAgentSignIn {
+        login: String,
     },
     /// Uses one of a Codex account's banked resets now: `credit` (the
     /// `next_id` in its usage's `reset_credits`, the soonest to expire),

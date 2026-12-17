@@ -14,7 +14,7 @@ use sandhill_daemon::accounts::Registry;
 use sandhill_daemon::chats::Homes;
 use sandhill_daemon::terminal::{Terminals, ToHost};
 use sandhill_proto::client::Client;
-use sandhill_proto::{AgentAccount, AgentOptions, Call, ChatEntry, TerminalInfo};
+use sandhill_proto::{AgentAccount, AgentOptions, AgentSignIn, Call, ChatEntry, TerminalInfo};
 use serde_json::{Value, json};
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
@@ -688,6 +688,243 @@ async fn using_a_banked_reset_asks_codex_in_the_accounts_home() {
             .call::<Value>(Call::UseAgentReset {
                 id: claude.id,
                 credit: None,
+            })
+            .await
+            .is_err()
+    );
+    machine.finish().await;
+}
+
+/// A stand-in `codex app-server` for the sign-in: it logs each start (its
+/// pid, `CODEX_HOME` and arguments) and each request, starts a browser
+/// sign-in or one with a code, signs in once the test writes `authorized`
+/// (keeping a mark in its home that `account/read` then reports), and
+/// answers Codex's cancel.
+fn sign_in_stand_in(dir: &Path) -> String {
+    format!(
+        r#"#!/bin/sh
+dir='{dir}'
+home="${{CODEX_HOME:-$HOME/.codex}}"
+main=$$
+printf 'start|%s|%s|%s\n' "$main" "${{CODEX_HOME:-}}" "$*" >> "$dir/codex-runs"
+while IFS= read -r line; do
+  printf 'ask|%s|%s\n' "$main" "$line" >> "$dir/codex-runs"
+  case "$line" in
+    *'"method":"initialize"'*) echo '{{"id":1,"result":{{}}}}' ;;
+    *'"method":"account/login/start"'*)
+      case "$line" in
+        *chatgptDeviceCode*) echo "{{\"id\":2,\"result\":{{\"type\":\"chatgptDeviceCode\",\"loginId\":\"login-$main\",\"verificationUrl\":\"https://auth.example.test/codex/device\",\"userCode\":\"ABCD-EFGH\"}}}}" ;;
+        *) echo "{{\"id\":2,\"result\":{{\"type\":\"chatgpt\",\"loginId\":\"login-$main\",\"authUrl\":\"https://auth.example.test/oauth/authorize?state=1\"}}}}" ;;
+      esac
+      (
+        while [ ! -f "$dir/authorized" ] && kill -0 "$main" 2>/dev/null; do sleep 0.1; done
+        if kill -0 "$main" 2>/dev/null; then
+          rm -f "$dir/authorized"
+          mkdir -p "$home" && : > "$home/stand-in-login"
+          echo "{{\"method\":\"account/login/completed\",\"params\":{{\"loginId\":\"login-$main\",\"success\":true,\"error\":null}}}}"
+        fi
+      ) &
+      ;;
+    *'"method":"account/login/cancel"'*) echo '{{"id":3,"result":{{"status":"canceled"}}}}' ;;
+    *'"method":"account/read"'*)
+      if [ -f "$home/stand-in-login" ]; then
+        echo '{{"id":2,"result":{{"account":{{"type":"chatgpt","email":"spare@example.org","planType":"plus"}},"requiresOpenaiAuth":true}}}}'
+      else
+        echo '{{"id":2,"result":{{"account":null,"requiresOpenaiAuth":true}}}}'
+      fi ;;
+  esac
+done
+"#,
+        dir = dir.display()
+    )
+}
+
+/// The runs the stand-in logged: each start's pid, `CODEX_HOME` and
+/// arguments, and each request with its run's pid.
+struct Runs(String);
+
+impl Runs {
+    fn read(dir: &Path) -> Self {
+        Self(std::fs::read_to_string(dir.join("codex-runs")).unwrap_or_default())
+    }
+
+    /// The pids of the runs asked something that contains `pattern`.
+    fn asked(&self, pattern: &str) -> Vec<String> {
+        self.0
+            .lines()
+            .filter_map(|line| line.strip_prefix("ask|"))
+            .filter(|line| line.contains(pattern))
+            .map(|line| line.split('|').next().unwrap().to_owned())
+            .collect()
+    }
+
+    /// A run's `CODEX_HOME` and arguments.
+    fn started(&self, pid: &str) -> (String, String) {
+        let line = self
+            .0
+            .lines()
+            .filter_map(|line| line.strip_prefix("start|"))
+            .find(|line| line.split('|').next() == Some(pid))
+            .unwrap();
+        let mut parts = line.splitn(3, '|').skip(1);
+        (
+            parts.next().unwrap().to_owned(),
+            parts.next().unwrap().to_owned(),
+        )
+    }
+}
+
+async fn sign_in_state(machine: &Machine, login: &str, wait_ms: Option<u64>) -> AgentSignIn {
+    machine
+        .client
+        .call(Call::AgentSignInState {
+            login: login.into(),
+            wait_ms,
+        })
+        .await
+        .unwrap()
+}
+
+/// Codex signs in through its own app-server, in the account's own home: an
+/// added account with its own file-backed login, the agent's own login with
+/// neither. The daemon gives the page to open (or, for a server, the page
+/// and the code), hears the end and reads the account again, never its
+/// limits; another sign-in ends the one waiting, and Cancel asks Codex to
+/// stop and ends its app-server. A stand-in Codex keeps real logins
+/// untouched (Juanjose, 2026-12-16, Q1422 A).
+#[tokio::test]
+async fn codex_signs_in_through_its_app_server_in_the_accounts_home() {
+    let machine = Machine::start(false).await;
+    let dir = machine.dir.path().to_path_buf();
+    let program = dir.join("bin/codex");
+    std::fs::write(&program, sign_in_stand_in(&dir)).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let account = machine.add("codex", "Spare").await;
+
+    // In a browser on this device.
+    let started: AgentSignIn = machine
+        .client
+        .call(Call::StartAgentSignIn {
+            id: account.id.clone(),
+            code: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(started.account, account.id);
+    assert_eq!(
+        started.url.as_deref(),
+        Some("https://auth.example.test/oauth/authorize?state=1")
+    );
+    assert_eq!(started.code, None);
+    assert_eq!(started.finished, None);
+    assert_eq!(
+        sign_in_state(&machine, &started.login, None).await.finished,
+        None
+    );
+    std::fs::write(dir.join("authorized"), "").unwrap();
+    let ended = sign_in_state(&machine, &started.login, Some(20_000)).await;
+    assert_eq!(ended.finished, Some(true), "{ended:?}");
+    assert_eq!(ended.error, None);
+    // Read again as it ended: who it is and on which plan.
+    let accounts: Vec<AgentAccount> = machine
+        .client
+        .call(Call::ListAgentAccounts {
+            refresh: false,
+            ids: None,
+        })
+        .await
+        .unwrap();
+    let spare = accounts.iter().find(|a| a.id == account.id).unwrap();
+    assert_eq!(spare.signed_in, Some(true));
+    assert_eq!(spare.identity.as_deref(), Some("spare@example.org"));
+    assert_eq!(spare.plan.as_deref(), Some("plus"));
+    // In the added account's own home, with its own file-backed login.
+    let runs = Runs::read(&dir);
+    let browser = runs.asked(r#""type":"chatgpt"}"#);
+    assert_eq!(browser.len(), 1, "{}", runs.0);
+    let (home, args) = runs.started(&browser[0]);
+    assert_eq!(home, machine.folder(&account).to_str().unwrap());
+    assert_eq!(args, r#"-c cli_auth_credentials_store="file" app-server"#);
+
+    // Another sign-in ends the one waiting: here the agent's own login, on
+    // a server (the page and the code).
+    let waiting: AgentSignIn = machine
+        .client
+        .call(Call::StartAgentSignIn {
+            id: account.id.clone(),
+            code: false,
+        })
+        .await
+        .unwrap();
+    let code: AgentSignIn = machine
+        .client
+        .call(Call::StartAgentSignIn {
+            id: "codex".into(),
+            code: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(code.account, "codex");
+    assert_eq!(
+        code.url.as_deref(),
+        Some("https://auth.example.test/codex/device")
+    );
+    assert_eq!(code.code.as_deref(), Some("ABCD-EFGH"));
+    let ended = sign_in_state(&machine, &waiting.login, Some(20_000)).await;
+    assert_eq!(ended.finished, Some(false), "{ended:?}");
+    assert!(ended.error.unwrap().contains("cancelled"));
+    // The agent's own login: no home of Sandhill's, no file-backed login.
+    let runs = Runs::read(&dir);
+    let device = runs.asked("chatgptDeviceCode");
+    assert_eq!(device.len(), 1, "{}", runs.0);
+    assert_eq!(
+        runs.started(&device[0]),
+        (String::new(), "app-server".to_owned())
+    );
+
+    // Cancel: Codex is asked to stop, and its app-server ends.
+    let _: Value = machine
+        .client
+        .call(Call::CancelAgentSignIn {
+            login: code.login.clone(),
+        })
+        .await
+        .unwrap();
+    let ended = sign_in_state(&machine, &code.login, Some(20_000)).await;
+    assert_eq!(ended.finished, Some(false), "{ended:?}");
+    let runs = Runs::read(&dir);
+    let cancelled = runs.asked("account/login/cancel");
+    assert!(cancelled.contains(&device[0]), "{}", runs.0);
+    let alive = std::process::Command::new("/bin/kill")
+        .args(["-0", &device[0]])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(!alive.success(), "the app-server ended");
+
+    // Checking the accounts asks who each is and on which plan; neither
+    // the sign-in nor the check ever read Codex's limits.
+    let checked: Vec<AgentAccount> = machine
+        .client
+        .call(Call::CheckAgentAccounts {
+            ids: Some(vec![account.id.clone()]),
+        })
+        .await
+        .unwrap();
+    let spare = checked.iter().find(|a| a.id == account.id).unwrap();
+    assert_eq!(spare.plan.as_deref(), Some("plus"));
+    assert!(Runs::read(&dir).asked("rateLimits").is_empty());
+
+    // A sign-in the daemon no longer knows reads as ended.
+    let unknown = sign_in_state(&machine, "no-such-sign-in", Some(20_000)).await;
+    assert_eq!(unknown.finished, Some(false));
+    // Claude Code signs in in its own screens, never here.
+    assert!(
+        machine
+            .client
+            .call::<AgentSignIn>(Call::StartAgentSignIn {
+                id: "claude".into(),
+                code: false,
             })
             .await
             .is_err()

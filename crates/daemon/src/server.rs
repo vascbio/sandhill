@@ -1699,6 +1699,27 @@ impl Daemon {
             Call::SignInAgentAccount { id, cols, rows } => {
                 self.sign_in_agent_account(id, cols, rows).await?
             }
+            Call::CheckAgentAccounts { ids } => serde_json::to_value(
+                crate::accounts::Registry::from_env()
+                    .check(ids.as_deref())
+                    .await?,
+            )?,
+            Call::StartAgentSignIn { id, code } => serde_json::to_value(
+                crate::accounts::Registry::from_env()
+                    .start_sign_in(&id, code)
+                    .await?,
+            )?,
+            Call::AgentSignInState { login, wait_ms } => serde_json::to_value(
+                crate::sign_in::state(
+                    &login,
+                    std::time::Duration::from_millis(wait_ms.unwrap_or(0)),
+                )
+                .await,
+            )?,
+            Call::CancelAgentSignIn { login } => {
+                crate::sign_in::cancel(&login);
+                Value::Null
+            }
             Call::UseAgentReset { id, credit } => {
                 crate::accounts::Registry::from_env()
                     .use_reset(&id, credit.as_deref())

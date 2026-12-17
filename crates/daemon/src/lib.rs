@@ -55,6 +55,7 @@ pub mod redraw;
 pub mod server;
 pub mod session;
 pub mod sidecar;
+mod sign_in;
 pub mod signal;
 pub mod skills;
 pub mod startup;

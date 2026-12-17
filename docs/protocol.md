@@ -120,6 +120,10 @@ Responses can arrive out of order; match them by `id`.
 | `rename_agent_account` | `id`, `name` | `AgentAccount`; added accounts only, preserving the ID and login folder |
 | `remove_agent_account` | `id` | `null`; added accounts only, refused while a running terminal uses the account |
 | `sign_in_agent_account` | `id`, `cols?`, `rows?` | `TerminalInfo` of kind `login`, running the agent's own sign-in |
+| `check_agent_accounts` | `ids?` | `[AgentAccount]`: as `list_agent_accounts`, each (or each of `ids`) asked only whether it is signed in, as whom and on which plan, never its limits |
+| `start_agent_sign_in` | `id`, `code?` | `AgentSignIn` `{login, account, url, code?}`: Codex's sign-in through `codex app-server`, in a browser or (`code`) with a code entered on any device |
+| `agent_sign_in_state` | `login`, `wait_ms?` | `AgentSignIn`, with `finished` (and `error`) once it has ended; waits for the end up to `wait_ms`, at most 20 s |
+| `cancel_agent_sign_in` | `login` | `null`; Codex is asked to stop the sign-in and its app-server ends |
 | `use_agent_reset` | `id`, `credit?` | `{outcome, account}`; Codex accounts only; spends one banked reset |
 | `start_terminal` | `kind`, `cwd?`, `project?`, `cols?`, `rows?`, `options?`, `prompt?` | `TerminalInfo` |
 | `restart_terminal` | `terminal`, `options?`, `cols?`, `rows?`, `prompt?` | `TerminalInfo` |
@@ -1202,6 +1206,23 @@ conversation or sign-in terminal uses that account.
 agent's own interactive sign-in with that account's environment. Clients
 display and subscribe to it as a terminal; Sandhill does not fill in,
 read or copy login tokens.
+
+`start_agent_sign_in` signs a Codex account in through Codex's own
+`account/login/start` in `codex app-server`, started in the account's
+environment (an added account's `CODEX_HOME` and file-backed login, as its
+runs). It returns Sandhill's `login` id and where to go: `url`, Codex's
+sign-in page for a browser on the same device, or with `code: true` the page
+where `code` is entered, from any device (for a server). The daemon keeps
+the app-server running until Codex reports `account/login/completed`, the
+sign-in is cancelled or 15 minutes pass, then reads the account again
+(`account/read`, never its limits) so `list_agent_accounts` shows it signed
+in. One sign-in waits at a time: starting another ends the one waiting.
+`agent_sign_in_state` answers once the sign-in has ended (`finished`: whether
+it signed in, and `error` when it did not), or after `wait_ms`; a `login` the
+daemon no longer knows, as after a restart, reads as ended. Claude Code has
+no such call: it signs in only in its own screens (`sign_in_agent_account`).
+Each account's `plan` is the plan its agent reports (Claude Code's
+`subscriptionType`, Codex's `planType`), when signed in.
 
 Codex accounts' `usage.reset_credits` is `{available, expires_at, next_id,
 observed_at_ms}`, read from Codex's `account/rateLimits/read`

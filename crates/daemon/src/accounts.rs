@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail};
-use sandhill_proto::{AgentAccount, AgentOptions, TERMINAL_LOGIN, TerminalInfo};
+use sandhill_proto::{AgentAccount, AgentOptions, AgentSignIn, TERMINAL_LOGIN, TerminalInfo};
 use serde_json::{Value, json};
 
 use crate::agents::{CLAUDE, CODEX};
@@ -72,6 +72,7 @@ impl Registry {
                 default: true,
                 signed_in: None,
                 identity: None,
+                plan: None,
                 usage: None,
             })
             .collect();
@@ -146,6 +147,7 @@ impl Registry {
             default: false,
             signed_in: None,
             identity: None,
+            plan: None,
             usage: None,
         };
         let result = (|| {
@@ -338,7 +340,7 @@ impl Registry {
                 if ids.is_some_and(|ids| !ids.contains(&account.id)) {
                     continue;
                 }
-                if let Ok(snapshot) = self.query(account).await {
+                if let Ok(snapshot) = self.query(account, true).await {
                     self.remember(&account.id, &snapshot)?;
                     apply_snapshot(account, &snapshot);
                 }
@@ -347,7 +349,59 @@ impl Registry {
         Ok(accounts)
     }
 
-    async fn query(&self, account: &AgentAccount) -> Result<Value> {
+    /// Asks the agents whether each account, or each of `ids`, is signed
+    /// in, as whom and on which plan, never its limits; an account the
+    /// agent could not answer for says `signed_in: None`.
+    pub async fn check(&self, ids: Option<&[String]>) -> Result<Vec<AgentAccount>> {
+        let mut accounts = {
+            let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            self.metadata()?
+        };
+        for account in &mut accounts {
+            if ids.is_some_and(|ids| !ids.contains(&account.id)) {
+                continue;
+            }
+            match self.query(account, false).await {
+                Ok(snapshot) => {
+                    self.remember(&account.id, &snapshot)?;
+                    apply_snapshot(account, &snapshot);
+                }
+                // Not installed, or no answer: unknown, not last time's.
+                Err(_) => {
+                    account.signed_in = None;
+                    account.identity = None;
+                    account.plan = None;
+                }
+            }
+        }
+        Ok(accounts)
+    }
+
+    /// Reads an account again after it signed in, as whom and on which
+    /// plan, and keeps that.
+    pub(crate) async fn check_one(&self, id: &str) -> Result<()> {
+        let account = self.account(id)?;
+        let snapshot = self.query(&account, false).await?;
+        self.remember(id, &snapshot)
+    }
+
+    /// Starts Codex's own sign-in for an account through `codex
+    /// app-server`, in the account's home (`crate::sign_in`).
+    pub async fn start_sign_in(&self, id: &str, code: bool) -> Result<AgentSignIn> {
+        let account = self.account(id)?;
+        if account.kind != CODEX {
+            bail!("only Codex signs in through Sandhill's pages; Claude Code signs in in its own");
+        }
+        let home = if account.default {
+            None
+        } else {
+            self.link_shared(&account)?;
+            Some(self.folder(id)?)
+        };
+        crate::sign_in::start(account.id, home, code).await
+    }
+
+    async fn query(&self, account: &AgentAccount, limits: bool) -> Result<Value> {
         let folder = (!account.default)
             .then(|| self.folder(&account.id))
             .transpose()?;
@@ -360,7 +414,11 @@ impl Registry {
             }
             CODEX => {
                 let program = crate::agents::find("codex").context("Codex is not installed")?;
-                crate::terminal::codex::read_account_in(&program, folder.as_deref()).await
+                if limits {
+                    crate::terminal::codex::read_account_in(&program, folder.as_deref()).await
+                } else {
+                    crate::terminal::codex::read_identity_in(&program, folder.as_deref()).await
+                }
             }
             _ => unreachable!(),
         }
@@ -380,7 +438,7 @@ impl Registry {
         let program = crate::agents::find("codex").context("Codex is not installed")?;
         let outcome =
             crate::terminal::codex::use_reset_credit(&program, folder.as_deref(), credit).await?;
-        if let Ok(snapshot) = self.query(&account).await {
+        if let Ok(snapshot) = self.query(&account, true).await {
             self.remember(&account.id, &snapshot)?;
             apply_snapshot(&mut account, &snapshot);
         }
@@ -481,6 +539,10 @@ fn apply_snapshot(account: &mut AgentAccount, snapshot: &Value) {
         account.identity = ["email", "name", "id"]
             .iter()
             .find_map(|key| identity[key].as_str().map(str::to_owned));
+        account.plan = identity["plan"]
+            .as_str()
+            .filter(|plan| !plan.is_empty())
+            .map(str::to_owned);
     }
     if snapshot["status"]["rate_limits"].is_object() {
         account.usage = Some(
@@ -575,13 +637,19 @@ mod tests {
             default: true,
             signed_in: None,
             identity: None,
+            plan: None,
             usage: Some(json!({"rate_limits": {}, "observed_at_ms": 10})),
         };
         apply_snapshot(
             &mut account,
-            &json!({"account": {"email": "owner@example.test"}}),
+            &json!({"account": {"email": "owner@example.test", "plan": "max"}}),
         );
         assert_eq!(account.identity.as_deref(), Some("owner@example.test"));
+        assert_eq!(account.plan.as_deref(), Some("max"));
         assert_eq!(account.usage.as_ref().unwrap()["observed_at_ms"], 10);
+        // Signed out: no plan left from before.
+        apply_snapshot(&mut account, &json!({"account": null}));
+        assert_eq!(account.signed_in, Some(false));
+        assert_eq!(account.plan, None);
     }
 }

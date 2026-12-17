@@ -114,6 +114,11 @@ pub struct AgentAccount {
     /// The email or account name the agent reports, when signed in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,
+    /// The plan the agent reports for that login, as it names it (Claude
+    /// Code's `subscriptionType`, Codex's `planType`: `pro`, `max`, `plus`,
+    /// `team`…), when signed in and known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
     /// Its last known use, as conversations and status queries report it:
     /// `{rate_limits: {<window>: {used_percentage, resets_at?}}, observed_at_ms,
     /// reset_credits?}`. `reset_credits` is Codex's banked resets, `{available,
@@ -121,6 +126,32 @@ pub struct AgentAccount {
     /// no official way to read its limit resets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<Value>,
+}
+
+/// A Codex sign-in the daemon runs through `codex app-server` (see
+/// [`Call::StartAgentSignIn`]): where to sign in and, once it is over, how
+/// it ended. Codex keeps the login; Sandhill only shows where to go.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct AgentSignIn {
+    /// Sandhill's id for this sign-in, for [`Call::AgentSignInState`] and
+    /// [`Call::CancelAgentSignIn`].
+    pub login: String,
+    /// The account it signs in.
+    pub account: String,
+    /// The page to open: Codex's sign-in page in a browser, or the page
+    /// where `code` is entered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The code to enter on that page, for a sign-in finished on another
+    /// device (a server's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// `None` while it waits; once it is over, whether it signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished: Option<bool>,
+    /// Why it ended without signing in, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// How to start an agent. Empty fields leave the CLI's own defaults.
