@@ -1,9 +1,9 @@
 # The AI and the Guide together: plan
 
-Status: **phase 1 (A) built for the Bulk Guides on 2026-12-13; phase 2
-(B) waits for Juanjose's word.** On 2026-12-14 he answered "not now" to
-its measured trial (Q1333): he signs in to no agent for now, and nothing
-of B is built until he says so. Written on 2026-12-13 after
+Status: **phase A built for the Bulk Guides on 2026-12-13. Juanjose
+started phase B on 2026-12-16 and chose a Codex-only trial first.** The
+trial is complete and the results below fit Q1323–Q1328. Written on
+2026-12-13 after
 Juanjose's question "怎么将AI和guided analysis合体" and his choice of
 direction A+B (Q1313), built in two phases, A first. He answered all
 thirteen questions the same day, every recommendation (Q1318–Q1330;
@@ -430,8 +430,8 @@ Settings → Agents counts as not there.
 
 | | Claude Code | Codex |
 |---|---|---|
-| Read-only tools (`guide_state`, `guide_suggest`) | Allowed by Sandhill's list when it starts | Codex decides; checked in phase 1 that it doesn't ask |
-| Its own approval for `guide_run` | A permission request Sandhill answers with its own card | A request Sandhill answers with its own card |
+| `guide_state`, `guide_suggest` | Allowed by Sandhill's list when it starts | No native approval on the calls made in the trial |
+| Agent approval for a writable Guide tool | To be checked later | The trial write went straight to Sandhill's hold in four modes. Plan mode declined to invoke it. |
 | A mode that asks nothing (Bypass permissions, Full Access) | Sandhill's card still shows | Sandhill's card still shows |
 | Read-only and plan modes | `guide_run` refused; suggestions allowed | The same |
 | New tools | Seen by conversations started after the update | The same |
@@ -642,45 +642,50 @@ step of ATAC-seq and ChIP-seq; Q1329):
 
 ## The measured trial phase B needs first (Q1333)
 
-Not now (Juanjose, 2026-12-14): the trial waits for his word, and so does
-phase B. What follows is what it will need when he asks for it.
+Juanjose chose Codex only on 2026-12-16. He signed in once in the trial's
+own folder. Claude Code keeps phase A; its approval prompts, timeouts,
+late replies and Bypass permissions are still unchecked for phase B.
 
 Phase B puts Sandhill's own card in front of a tool call, and how each
 agent treats a tool that waits is theirs to decide, so it is measured
 before B is built. It needs a real, signed-in agent, which only Juanjose
 can give.
 
-**What it needs from him:**
+### Measured on 2026-12-16
 
-- *Which agent:* Codex and Claude Code, one after the other (or one of
-  them, if he prefers; B's card is then built from that one and checked
-  on the other later).
-- *What he does:* one sign-in for each agent, in a temporary folder made
-  for the trial, never his own login's folder. In a terminal he runs the
-  one line he is given (`CODEX_HOME=<temp folder> codex login`, and
-  `CLAUDE_CONFIG_DIR=<temp folder> claude` with its `/login`) and signs
-  in through his browser. About five minutes in all. He types no
-  passwords for anyone else and approves nothing during the trial.
-- *How long:* about 45 minutes for each agent, most of it waiting on
-  purpose (a tool held for 1, 5 and 13 minutes), with a few dozen short
-  turns from his plan's allowance.
-- *Afterwards:* the temporary folders are deleted, which signs those
-  copies out. His own Codex and Claude Code logins are never read or
-  changed.
+Codex CLI 0.178.0 with Astra 6.3, a temporary Sandhill and daemon, and a
+made-up human Bulk RNA-seq count table. The real Guide tools went to the
+daemon. A trial tool waited for an operator signal before writing a random
+marker in the trial analysis. The harness used Sandhill's five Codex mode
+settings and the 725-second tool timeout it gives Explore (12 minutes
+plus 5 seconds). Plan mode's timed cases used a held read-only tool.
+No statistical step ran. The CLI's file-backed sign-in used the trial
+folder and a copy of the system's public certificates.
 
-**What is measured**, in each mode of each agent, on a test Sandhill
-with its own daemon and a made-up human analysis:
+| Codex mode | Native approval for Guide state / suggestion / trial write | Release at 1 min | Release at 5 min | Release at 13 min |
+| --- | --- | --- | --- | --- |
+| Read Only | None / none / none | Result returned | Result returned | Timed out at 725 s |
+| Default | None / none / none | Result returned | Result returned | Timed out at 725 s |
+| Approve for me | None / none / none | Result returned | Result returned | Timed out at 725 s |
+| Full Access | None / none / none | Result returned | Result returned | Timed out at 725 s |
+| Plan mode | None / none when called / write declined before a call | Result returned | Result returned | Timed out at 725 s |
 
-1. whether the agent's own approval appears for a Sandhill tool that
-   changes something, and for `guide_suggest` and `guide_state`;
-2. how long a tool call may wait for his click before the agent gives up
-   (Sandhill asks for 12 minutes today), and what the agent then shows;
-3. what the agent does with an answer that arrives after it gave up;
-4. whether a mode that asks nothing (Full Access, Bypass permissions)
-   can skip a tool that Sandhill itself holds.
+- Plan mode declined two requests to queue a suggestion and submitted
+  one when asked to prepare a plan. That call created a pending Guide card
+  without a native approval. Plan mode declined both write requests before
+  they reached the tool, including a request whose operator would decline.
+- At 725 seconds Codex cancelled the tool, marked it failed and showed
+  `timed out awaiting tools/call after 725s`. At roughly 780 seconds the
+  harness sent the late result. In every mode the next turn reported the
+  marker was unavailable. Sandhill needs to carry a late result itself
+  with the next message to that conversation, as B1 already proposes.
+- Full Access went straight to the Sandhill hold, with no native approval,
+  and wrote nothing before release in all three cases. Read Only also
+  reached the writable test tool without a native prompt. Sandhill has to
+  enforce its own run rules and the Run card in both modes.
 
-The card's wiring in B follows what is measured. Nothing of B is built
-before it.
+The results fit the approved card, including keeping it open after a tool
+timeout and leaving the server pipeline's Start with Juanjose.
 
 ## Answers (Juanjose, 2026-12-13)
 
