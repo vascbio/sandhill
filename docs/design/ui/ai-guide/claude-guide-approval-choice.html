@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claude Code 向导运行审批</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --surface: light-dark(#f5f7fa, #202735);
+      --line: light-dark(#d8dee8, #465268);
+      --text: light-dark(#1e2531, #e5eaf4);
+      --muted: light-dark(#465164, #b9c4d6);
+      --accent: light-dark(#234f85, #9cc8ff);
+      font: 16px/1.6 system-ui, sans-serif;
+    }
+    :root[data-gx-theme="light"] { color-scheme: light; }
+    :root[data-gx-theme="dark"] { color-scheme: dark; }
+    body { margin: 0; color: var(--text); }
+    main { box-sizing: border-box; width: min(100%, 48rem); margin-inline: auto; padding: clamp(1.2rem, 4vw, 2.5rem); }
+    h1 { font-size: clamp(1.8rem, 5vw, 2.55rem); line-height: 1.15; margin: .35rem 0 .75rem; }
+    h1 span { display: inline-block; }
+    h2 { font-size: 1.12rem; margin: 0 0 .4rem; }
+    h3 { font-size: 1rem; margin: 0 0 .15rem; }
+    p { margin: 0; }
+    .context { color: var(--muted); font-size: .875rem; }
+    .lede { color: var(--muted); }
+    section { margin-block: 1.55rem; }
+    dl { margin: 0; }
+    dl div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: .8rem; padding: .5rem .1rem; border-bottom: 1px solid var(--line); }
+    dt { font-weight: 600; }
+    dd { margin: 0; }
+    .detail { color: var(--muted); margin-top: .75rem; }
+    .option { background: var(--surface); border: 1px solid var(--line); border-radius: .65rem; padding: .8rem .9rem; margin-top: .55rem; }
+    .recommended { border-color: var(--accent); }
+    .recommended h3 { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="context">Sandhill · Bulk RNA-seq</p>
+      <h1>Claude Code <span>运行审批</span></h1>
+      <p class="lede">手动和接受编辑模式下，Claude Code 会先为试验中的写入工具请求权限。如果沿用这一设置，一次向导运行就需要点两次。</p>
+    </header>
+    <section aria-labelledby="measured">
+      <h2 id="measured">实测结果</h2>
+      <dl>
+        <div><dt>手动、接受编辑</dt><dd>Claude Code 请求审批</dd></div>
+        <div><dt>自动、绕过权限</dt><dd>本次直接进入 Sandhill 的等待</dd></div>
+        <div><dt>计划模式</dt><dd>Claude Code 拒绝调用写入工具</dd></div>
+      </dl>
+      <p class="detail">五种模式都收到了等候 1 分钟和 5 分钟后放行的结果。等候 13 分钟的五次试验都在设定的 12 分 5 秒时超时。稍后送来的结果在下一轮仍未被 Claude Code 收到。</p>
+      <p class="detail">试验使用虚构的人类计数表。绕过权限模式下，写入工具也等到了放行信号才写入标记。</p>
+    </section>
+    <section aria-labelledby="choose">
+      <h2 id="choose">向导运行时，要点几次？</h2>
+      <article class="option recommended">
+        <h3>只点 Sandhill 的运行卡（推荐）</h3>
+        <p>仅在这个向导里允许 Claude Code 提交运行请求。每次仍要由你在向导或对话里点「运行」。这项许可只覆盖提交请求这一个工具。</p>
+      </article>
+      <article class="option">
+        <h3>两边都确认</h3>
+        <p>在会询问权限的模式下，先确认 Claude Code 的工具请求，再点 Sandhill 的「运行」。</p>
+      </article>
+      <article class="option">
+        <h3>暂时保持阶段 A</h3>
+        <p>Claude Code 可以查看向导并提出建议。由你直接在向导中开始运行。</p>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

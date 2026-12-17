@@ -350,8 +350,9 @@ like PR and CI.
   now asks to run on the same Sandhill card in the Guide and the
   conversation. The Guide records the run in History and Methods.
   A notebook opens beside the Guide, and Add to Report… brings over
-  one figure at a time. Claude Code keeps phase A while its own
-  approval and wait behaviour remain to be measured. After
+  one figure at a time. Claude Code's trial on 2026-12-17 found an
+  additional permission question in Manual and Accept edits. Its
+  phase B waits for a choice about that question. After
   Apply and before Run Again a step shows its choices and hides its old
   figures, as built (Q1334, 2026-12-14). Drawings, proof pictures and
   pages in

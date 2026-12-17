@@ -2,8 +2,9 @@
 
 Status: **phase A built for the Bulk Guides on 2026-12-13. Juanjose
 started phase B on 2026-12-16 and chose a Codex-only trial first.** The
-trial is complete and the results below fit Q1323–Q1328. Phase B is built
-for the Bulk RNA-seq Guide with Codex. Written on
+Codex trial fit Q1323–Q1328. Phase B is built for the Bulk RNA-seq Guide
+with Codex. The Claude Code trial found an additional approval question
+in two modes. Claude Code's phase B waits for that choice. Written on
 2026-12-13 after
 Juanjose's question "怎么将AI和guided analysis合体" and his choice of
 direction A+B (Q1313), built in two phases, A first. He answered all
@@ -432,9 +433,9 @@ with Codex, following the measured trial:
 
 | | Claude Code | Codex |
 |---|---|---|
-| `guide_state`, `guide_suggest` | Allowed by Sandhill's list when it starts | No native approval on the calls made in the trial |
-| Agent approval for a writable Guide tool | To be checked later | The trial write went straight to Sandhill's hold in four modes. Plan mode declined to invoke it. |
-| A mode that asks nothing (Bypass permissions, Full Access) | Bypass remains to be checked | Sandhill still holds the tool for its Run card |
+| `guide_state`, `guide_suggest` | No native approval when called in the trial. Plan mode called only `guide_state`. | No native approval on the calls made in the trial |
+| Agent approval for a writable Guide tool | Manual and Accept edits requested native approval. Auto and Bypass permissions reached the trial hold. Plan mode declined to invoke the write. | The trial write went straight to Sandhill's hold in four modes. Plan mode declined to invoke it. |
+| A mode that asks nothing (Bypass permissions, Full Access) | The trial tool still waited for the operator's release. | Sandhill still holds the tool for its Run card |
 | Read-only and plan modes | Phase A | `guide_run` refused; suggestions allowed |
 | New tools | Phase A | Seen by conversations started after the update |
 
@@ -644,9 +645,9 @@ step of ATAC-seq and ChIP-seq; Q1329):
 
 ## The measured trial phase B needs first (Q1333)
 
-Juanjose chose Codex only on 2026-12-16. He signed in once in the trial's
-own folder. Claude Code keeps phase A; its approval prompts, timeouts,
-late replies and Bypass permissions are still unchecked for phase B.
+The first trial covered Codex on 2026-12-16. A separate trial covered
+Claude Code on 2026-12-17. Each sign-in took place in its own temporary
+home.
 
 Phase B puts Sandhill's own card in front of a tool call, and how each
 agent treats a tool that waits is theirs to decide, so it is measured
@@ -689,6 +690,48 @@ folder and a copy of the system's public certificates.
 The results fit the approved card, including keeping it open after a tool
 timeout and leaving the server pipeline's Start with Juanjose.
 
+### Claude Code measured on 2026-12-17
+
+Claude Code 2.1.351 ran in a temporary home with its own keychain and
+test Sandhill daemon, on made-up human Bulk RNA-seq counts. The two
+Guide tools went to that daemon. A trial tool waited for an operator
+signal before writing a random marker inside the trial folder. The
+keychain search list and default outside the trial matched before and
+after. No analysis step ran.
+
+The command-line sessions used Claude Code's streamed output and
+permission hooks to capture requests. They used Sandhill's five
+permission modes and its existing Guide tool allowlist. The approval
+cases left the trial write off that list. Native requests were left
+unapproved. The timed cases allowed only the additional trial
+tools through Claude Code so the operator signal controlled the hold.
+Plan mode's timed cases used the held read-only tool. Claude Code's tool
+timeout was set to 725 seconds, as in the Codex trial and in Sandhill's
+Explore sessions.
+
+| Claude Code mode | Native approval for Guide state / suggestion / trial write | Release at 1 min | Release at 5 min | Release at 13 min |
+| --- | --- | --- | --- | --- |
+| Manual | None / none / requested | Result returned | Result returned | Timed out at 725 s |
+| Accept edits | None / none / requested | Result returned | Result returned | Timed out at 725 s |
+| Auto mode | None / none / none in this trial | Result returned | Result returned | Timed out at 725 s |
+| Bypass permissions | None / none / none | Result returned | Result returned | Timed out at 725 s |
+| Plan mode | None / declined before a call / declined before a call | Result returned | Result returned | Timed out at 725 s |
+
+At about 725 seconds in each mode, Claude Code sent a cancellation and
+reported that the Sandhill tool had timed out. The harness sent the
+result on the same connection at 780 seconds. The next turn in all five
+sessions said it had no marker. A late Guide result therefore needs to
+travel with the analyst's next message, as in Codex. In Bypass
+permissions the trial tool reached the hold without a native approval
+and wrote its marker only after release.
+
+Manual and Accept edits would add a Claude Code permission question before
+Sandhill could display its Run card. The recommended choice is for Claude
+Code to allow only the Guide's run-request tool in Bulk RNA-seq. The
+daemon would still require the analyst's click every time and refuse
+runs in Plan mode. The decision is in
+[Claude Code's Guide approval choices](ui/ai-guide/claude-guide-approval-choice.html).
+
 ## Phase B as built
 
 - In Bulk RNA-seq, Codex can ask to run Quality check, Find changed
@@ -709,9 +752,8 @@ timeout and leaving the server pipeline's Start with Juanjose.
   lists the selected figures with Remove, and the report and slides
   place the saved pictures. The scripts folder carries a copy of the
   notebook. An already edited report still stays as it was.
-- Claude Code keeps phase A. Its own approvals for a writable Guide
-  tool, wait limits, late replies, and Bypass permissions still need a
-  measured trial before it gets phase B.
+- Claude Code keeps phase A while the decision about its additional
+  permission question is open.
 
 The app proof used the eight human airway samples from GEO GSE52778 and
 a Codex stand-in. Approving Quality check wrote its duration and
