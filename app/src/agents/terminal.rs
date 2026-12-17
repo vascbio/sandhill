@@ -29,11 +29,18 @@ impl PartialEq for AgentTerminal {
 }
 
 impl AgentTerminal {
-    pub fn new(info: &TerminalInfo, daemon: Rc<Daemon>) -> anyhow::Result<Self> {
+    /// `cols` × `rows`: the size its program was started with. Until a
+    /// view of it is shown, Sandhill reads its screen at that size (an
+    /// 80 × 24 buffer read Claude Code's 100 × 30 screen jumbled).
+    pub fn new(
+        info: &TerminalInfo,
+        daemon: Rc<Daemon>,
+        (cols, rows): (u16, u16),
+    ) -> anyhow::Result<Self> {
         Ok(Self {
             daemon,
             id: info.id.clone(),
-            buffer: TerminalBuffer::new(10_000)?,
+            buffer: TerminalBuffer::with_cells(10_000, cols, rows)?,
             reference: component_ref(),
             offset: Rc::default(),
             claude: info.kind == "claude",

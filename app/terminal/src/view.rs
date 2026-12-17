@@ -70,9 +70,19 @@ impl TerminalBuffer {
         Self::with_size(scrollback, (18, 36))
     }
 
+    /// A buffer of `cols` × `rows` cells: the size its program was started
+    /// with, so its screen reads right before any view is shown.
+    pub fn with_cells(scrollback: u32, cols: u16, rows: u16) -> crate::VtResult<Self> {
+        Self::sized(TerminalSize::new(cols, rows), scrollback, (18, 36))
+    }
+
     fn with_size(scrollback: u32, pixels: (u32, u32)) -> crate::VtResult<Self> {
+        Self::sized(TerminalSize::default(), scrollback, pixels)
+    }
+
+    fn sized(size: TerminalSize, scrollback: u32, pixels: (u32, u32)) -> crate::VtResult<Self> {
         Ok(Self(Rc::new(RefCell::new(GhosttyEmulator::new(
-            TerminalSize::default(),
+            size,
             scrollback as usize,
             pixels,
         )?))))
@@ -555,5 +565,34 @@ impl TerminalEmulator for RowsEmulator {
         // The wrapper forwards events directly, keeping binary replies out
         // of nsh 0.6.1's string-based Data event.
         Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TerminalBuffer;
+
+    /// Claude Code draws its command line 100 cells wide. A buffer made at
+    /// that size reads its rule and input line whole before any view is
+    /// shown; the 80-cell default read them jumbled (Claude Code's trial,
+    /// 2026-12-16).
+    #[test]
+    fn a_buffer_made_at_its_programs_size_reads_its_screen_whole() {
+        let rule = "─".repeat(100);
+        let screen =
+            format!("\x1b[2J\x1b[H{rule}\r\n❯ Say hello in one short sentence.\r\n{rule}\r\n");
+        let whole = |buffer: &TerminalBuffer| {
+            buffer
+                .screen_text()
+                .lines()
+                .filter(|line| line.trim_end() == rule)
+                .count()
+        };
+        let sized = TerminalBuffer::with_cells(100, 100, 30).unwrap();
+        sized.feed(screen.as_bytes());
+        assert_eq!(whole(&sized), 2, "{}", sized.screen_text());
+        let default = TerminalBuffer::new(100).unwrap();
+        default.feed(screen.as_bytes());
+        assert_eq!(whole(&default), 0);
     }
 }

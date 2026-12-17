@@ -44,6 +44,10 @@ pub struct Kind {
     pub placeholder: &'static str,
 }
 
+/// The size, in cells, an agent's command line is started with: Sandhill
+/// reads its screen at this size until a view of it is shown.
+const SCREEN: (u16, u16) = (100, 30);
+
 pub const KINDS: &[Kind] = &[
     Kind {
         kind: "claude",
@@ -532,7 +536,19 @@ impl Agents {
             previous
                 .as_ref()
                 .and_then(|c| c.screen.clone())
-                .or_else(|| AgentTerminal::new(&info, daemon.clone()).ok())
+                .or_else(|| {
+                    let screen = AgentTerminal::new(&info, daemon.clone(), SCREEN).ok()?;
+                    // One started earlier may have another size; the
+                    // screen read and the program's must agree.
+                    if info.running {
+                        drop(daemon.call_in_order::<Value>(Call::ResizeTerminal {
+                            terminal: info.id.clone(),
+                            cols: SCREEN.0,
+                            rows: SCREEN.1,
+                        }));
+                    }
+                    Some(screen)
+                })
         };
         let from = if read_only {
             Some(u64::MAX)
@@ -1154,8 +1170,8 @@ impl Agents {
                     Some(id) => Call::RestartTerminal {
                         terminal: id.clone(),
                         options: Some(options),
-                        cols: Some(100),
-                        rows: Some(30),
+                        cols: Some(SCREEN.0),
+                        rows: Some(SCREEN.1),
                         prompt: Some(prompt),
                     },
                     None => {
@@ -1174,8 +1190,8 @@ impl Agents {
                             kind,
                             cwd: Some(project.clone()),
                             project: Some(project),
-                            cols: Some(100),
-                            rows: Some(30),
+                            cols: Some(SCREEN.0),
+                            rows: Some(SCREEN.1),
                             options,
                             prompt: Some(prompt),
                         }
@@ -1256,8 +1272,8 @@ impl Agents {
         let done = daemon.call::<TerminalInfo>(Call::RestartTerminal {
             terminal: id,
             options: Some(options),
-            cols: Some(100),
-            rows: Some(30),
+            cols: Some(SCREEN.0),
+            rows: Some(SCREEN.1),
             prompt,
         });
         let this = self.clone();
@@ -1387,8 +1403,8 @@ impl Agents {
             kind: c.info.kind.clone(),
             cwd: Some(project.clone()),
             project: Some(project),
-            cols: Some(100),
-            rows: Some(30),
+            cols: Some(SCREEN.0),
+            rows: Some(SCREEN.1),
             options,
             prompt: None,
         });
