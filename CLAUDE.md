@@ -311,11 +311,14 @@ like PR and CI.
   run that evening: its rewind menu can be driven by keys, but Claude Code
   forgets a rewind when it starts again unless a message was sent after
   it; he chose B the same day (Q1415: all three, the turn taken out again
-  by keys whenever Sandhill starts Claude Code again), built after the fix
-  below, its conversations showing the controls greyed with "Not available
-  for Claude Code yet." until then; the message box stuck after Stop in a Claude Code
-  conversation fixed first (his "先修", 2026-12-16): its plan, section 16,
-  written and approved the same day (S1 A, Q1417; S2 A, Q1418).
+  by keys whenever Sandhill starts Claude Code again); the message box stuck
+  after Stop in a Claude Code conversation fixed first (his "先修",
+  2026-12-16): its plan, section 16, written and approved the same day
+  (S1 A, Q1417; S2 A, Q1418), built and run with the real Claude Code the
+  same day (every Stop ended in under a second); then B built and run with the
+  real Claude Code the same day (section 17): Edit and Resend, Remove and
+  Edit by its rewind menu's keys, taken out again at each start, and a
+  take-out after Claude Code has ended starting it again first.
   Drawings, today's pictures, the questions page and the proof page in
   `docs/design/ui/agent-stop-edit/`.
 - `docs/design/static-running-mark-plan.md`: still marks for "working

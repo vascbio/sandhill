@@ -735,5 +735,121 @@ turn's end in the record:
 After each, the next message went through and Claude Code answered
 ("Say only the word ready." → "ready"). The chat showed "Stopped after
 4.7s" and the greyed row under the latest stopped turn
-(`claude-proof/`). S1's line was never needed with the real Claude Code:
+(`claude-proof/stuck-greyed-dark.jpg`; the row is live since section 17). S1's line was never needed with the real Claude Code:
 every Stop ended its turn within 0.4 seconds; the stand-in test covers it.
+
+## 17. Claude Code's take-out by keys (Q1415 B), built and run 2026-12-16
+
+Built after section 16's fix, as Juanjose chose (Q1415): under a stopped
+Claude Code turn, Edit and Resend and Remove work, and so does Edit under
+any of your messages, with the same question as Codex's (the files named
+and ticked, E4 A; Cancel before the red verb; Escape is Cancel). The row
+says "This turn stays until you choose." as for Codex.
+
+### How Sandhill takes a turn out of Claude Code
+
+`app/src/agents/rewind.rs` drives Claude Code's rewind menu one step at a
+time, each read back from its screen before the next key:
+
+1. Claude Code at its prompt, its command line empty (if it has text,
+   nothing is done and the line says so: Sandhill never clears what you
+   typed there). Its offer "Make auto mode your default permission mode?"
+   is declined once with Escape.
+2. `/rewind` typed and read back in its command line, then Enter.
+3. Up from "(current)" once per turn taken out; the row under the cursor
+   must begin with the message, then Enter.
+4. The confirmation's quoted message must begin with the message too.
+5. "Restore conversation" found by its words (4 choices, or 6 when code
+   changed), never "Restore code and conversation": Sandhill puts the
+   files back itself, from the changes it recorded (E4 A).
+6. Claude Code puts the message back in its command line; Sandhill clears
+   it with Ctrl+U until a press changes nothing.
+
+Anything else backs out one Escape at a time, only while a menu shows (an
+Escape at its prompt twice would open the menu again), and says
+"Claude Code's rewind menu wasn't as expected; nothing was taken out."
+
+### When Claude Code starts again
+
+Claude Code forgets a rewind when it starts again unless a message was sent
+after it (section 13). So the take-outs since the last message are owed:
+whenever Sandhill starts Claude Code again (a message to a Claude Code that
+has ended, after 30 idle minutes, Stop All or the Mac restarting; an account
+change; the switch to full permissions), it starts it without the message,
+waits for its new session and for the screen to read its output, takes the
+same turns out again by keys, and only then sends the message. If that
+fails, the take-outs are given up: the turns show again with their row,
+the conversation says "Claude Code brought back the turn you took out;
+take it out again from its row.", and the message stays in the box with
+"Your message wasn't sent." Nothing reaches Claude Code in that case.
+
+One choice made while building, not in the plan: a take-out confirmed while
+Claude Code isn't running now starts Claude Code again first, without a
+message, and takes the turns out while it runs. The plan left such a
+take-out owed until the next start, but the record of a take-out is kept by
+Claude Code's terminal host, which has gone once Claude Code has ended: the
+real run below showed "terminal … has ended", nothing taken out, and the
+next message going to Claude Code with the turns still in it. Starting it
+is how all three buttons work after Claude Code has ended; it changes no
+answer.
+
+### What was found and fixed in the real run
+
+- The take-out after Claude Code had ended (above).
+- In a long conversation the question under a stopped turn, taller than
+  the row it replaces, had Cancel and Take Out under the message box: the
+  conversation now scrolls to it while it follows its end (Codex too).
+- The line left where turns were taken out ran past the column's edge
+  when long ("Took out your message, its reply and the 2 turns after it
+  and put back notes.txt."): it wraps.
+- A turn taken out between two starts of Claude Code left "Conversation
+  resumed" two or three times in a row: a run with nothing between shows
+  once.
+
+### Tests
+
+- `app/src/agents/rewind/tests.rs`: the screen reading on Claude Code
+  2.1.351's real screens (kept in `ui/agent-stop-edit/rewind/`), and the
+  steps against a stand-in that draws them: a stopped turn, an earlier
+  message, a long message, code changed (6 choices), a quote that isn't
+  the message and a row counted too far (each backed out with no Escape
+  at the prompt), text in its command line left as it was, the auto-mode
+  offer, and what a start owes (Remove then Edit stacked; a take-out given
+  up owes nothing).
+- `app/src/agents/chat/tests.rs`: a given-up take-out brings its turn
+  back; one resumed line for a run.
+- `app/tests/agent_take_out_claude.rs`: the app with a stand-in Claude Code
+  that draws the menu and, like the real one, forgets a rewind when it
+  starts again: Edit and Resend; the message sent after Claude Code ended
+  (taken out again first); Remove; the menu not as expected after a start
+  (said plainly, the turn back with its row, nothing sent, no Escape at the
+  prompt); Edit on an earlier message after Claude Code ended (started
+  again without a message, then taken out).
+- `app/tests/agent_stop.rs` now expects the live row.
+
+### The real run, 2026-12-16
+
+In the trial folder kept from section 13 (Claude Code 2.1.351, its own
+login, no new sign-in), with the idle limit shortened to 25 seconds so that
+Claude Code ended between steps. After each case Claude Code was asked to
+list every message it had been sent, word for word:
+
+| Case | What Sandhill did | Claude Code's own list afterwards |
+|---|---|---|
+| Stop during a shell step after its Edit tool added "- MYC" to notes.txt, then Edit and Resend | Taken out 1.0 s after Take Out, notes.txt put back, the message in the box. Claude Code ended; the edited message started it again, the turn taken out again, then sent, 1.9 s after its session began | one, the edited message, the list request |
+| Stop during a shell step (0.53 s to stopped), then Remove | Taken out 0.75 s after Take Out. Claude Code ended; the next message: taken out again first, 1.9 s | the removed message is not in it |
+| Edit under the 2nd message, Claude Code running | 3 turns taken out 1.2 s after Edit, notes.txt put back | one, then only what came after |
+| Edit under the 2nd message after Claude Code ended (after the fix) | Started again without a message; 4 turns taken out 2.3 s after Edit | one, five, the list request |
+| Stop (0.41 s and 0.55 s), Edit and Resend, twice, for the pictures | 1.0 s each; once more taken out again when Claude Code started, 1.8 s | — |
+
+Claude Code's menu was as expected every time. Not tried with the real
+Claude Code: the menu not as expected (the stand-in covers it), and a start
+after an account change or the switch to full permissions (the same code as
+a message after an end; no test drives those two). A Claude Code started
+outside Sandhill (`claude --resume` in a terminal) still has a turn taken
+out with nothing sent after it, as section 15 said. Pictures, in both
+themes, and the page: `ui/agent-stop-edit/claude-proof/`.
+
+Codex, found while reading for this and not changed: a Codex take-out
+confirmed after Codex has ended also goes to its ended terminal host and
+would say "terminal … has ended" (read in the code, not tried).

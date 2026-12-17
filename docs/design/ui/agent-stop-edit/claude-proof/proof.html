@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>停止后撤回、改了再发：Claude Code 也做好了</title>
+<style>
+  .pics { --gx-grid-min: 240px; }
+  .pics figure { margin: 0; min-width: 0; }
+  .pics.one { max-width: 420px; }
+  figure.gx-figure img { border-radius: 8px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  td code, li code, p code { overflow-wrap: anywhere; }
+  table { font-size: 13px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">AI 面板 · 证明页</span>
+    <h1>停止后撤回、改了再发：Claude Code 也做好了</h1>
+    <p class="gx-lede">按你 2026-12-16 的回答做的：先修好停止后输入框卡住（S1 A、S2 A），再做 Claude Code 的 B（Q1415）：三个按钮都能用，Sandhill 每次重新启动 Claude Code，都会先用按键把同一轮再拿掉一次。两样都在保留下来的试验文件夹里用真的 Claude Code 2.1.351 试过（用的是你之前在那里登录的账号，没有重新登录）。下面的图都是那次试验里 AI 面板的真实样子，浅色和深色随右上角的开关切换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">输入框卡住 <b>修好了</b></span>
+      <span class="gx-chip">Claude Code 撤回 <b>做好了</b></span>
+      <span class="gx-chip">真 Claude Code 试验 <b>通过</b></span>
+      <span class="gx-chip">测试 <b>通过（除了和这次无关的）</b></span>
+    </div>
+  </header>
+
+  <h2>停止之后，输入框不再卡住</h2>
+  <p>Claude Code 被停止时不会通知 Sandhill。现在 Sandhill 按了停止以后去读 Claude Code 自己的记录，看到它写了“被中断”，就把这一轮标成停止、放开输入框。真 Claude Code 上每次都在一秒内结束（第一次试验 0.33 到 0.39 秒，这次 0.41 到 0.55 秒）。10 秒还没停时那行提示（S1）这几次一次也没用上，替身测试里试过。</p>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img src="stuck-greyed-dark.jpg" alt="修好输入框时，还没做 B"><figcaption>修好输入框那一步（还没做 B）：这一轮跑了 4.7 秒被停止，马上结束，输入框能用了；下面两个按钮是灰的，写着 “Not available for Claude Code yet.”（S2 A）。这张只有深色。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="stopped-dark.jpg" alt="现在：停止后"><img class="lt" src="stopped-light.jpg" alt="现在：停止后"><figcaption>现在（做了 B）：同样的地方，Edit and Resend 和 Remove 可以点了，写着 “This turn stays until you choose.”，和 Codex 一样。上面那段对话就是让 Claude Code 列出它记得的话，它的回答和面板上看到的一致。</figcaption></figure></div>
+  </div>
+
+  <h2>撤回并改了再发</h2>
+  <p>这一轮里 Claude Code 先用它的改文件工具在 notes.txt 末尾加了一行 “- KRAS”，然后在跑 <code>sleep 60</code> 时被停止。</p>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="ask-dark.jpg" alt="原地问"><img class="lt" src="ask-light.jpg" alt="原地问"><figcaption>点 Edit and Resend：原地问一次，默认勾上把 notes.txt 改回去（E4 A），并说明 R 或 Python 会话里跑过的代码不会变。Cancel 在红色 Take Out 前面，Esc 等于 Cancel。（之前在长对话里这张卡片的按钮会被输入框挡住，已修好。）</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="after-dark.jpg" alt="撤回之后"><img class="lt" src="after-light.jpg" alt="撤回之后"><figcaption>点 Take Out 一秒后：那一轮从对话里和 Claude Code 的记忆里都拿掉了，原处一行 “Took out the stopped turn and put back notes.txt.”，那句话回到输入框。notes.txt 的最后一行又是 “- BRCA1”。</figcaption></figure></div>
+  </div>
+
+  <h2>改更早的一句（E2 A）</h2>
+  <div class="gx-grid pics one">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="edit-dark.jpg" alt="改更早的一句"><img class="lt" src="edit-light.jpg" alt="改更早的一句"><figcaption>鼠标移到你发的某一句上点 Edit：原地问，“It and the turn after it leave the conversation.”，会拿掉的几句变淡。Claude Code 停着的时候也能用：Sandhill 先不带消息把它重新启动，再拿掉。</figcaption></figure></div>
+  </div>
+
+  <h2>Sandhill 是怎么让 Claude Code 拿掉一轮的</h2>
+  <p>用的是 Claude Code 自己的 /rewind 菜单，Sandhill 替你按键，每按一步都先从它的屏幕上读回来，对了才按下一步：</p>
+  <ol>
+    <li>Claude Code 停在提示符、它自己的命令行是空的。如果你在它的命令行里打了字，Sandhill 什么也不做并说明原因，绝不清掉你打的字。</li>
+    <li>打 <code>/rewind</code>，读回来确认，再按回车。</li>
+    <li>从 “(current)” 往上数到要拿掉的那句，光标所在行必须是那句话，确认页引用的也必须是那句话。</li>
+    <li>按文字找到 “Restore conversation”，不选 “Restore code and conversation”：文件由 Sandhill 自己按记录改回去（E4 A）。</li>
+    <li>Claude Code 会把那句话放回它的命令行，Sandhill 用 Ctrl+U 清掉。</li>
+  </ol>
+  <p>任何一步对不上，就只在菜单开着的时候一次按一个 Esc 退出来，并说 “Claude Code's rewind menu wasn't as expected; nothing was taken out.”。这次真 Claude Code 的菜单每次都和预期一样。</p>
+
+  <h2>Claude Code 重新启动时（Q1415 B）</h2>
+  <p>Claude Code 重新启动时，只要撤回之后还没发过消息，它就会忘了这次撤回。所以 Sandhill 记着“欠着”的撤回：每次它要重新启动 Claude Code（停了 30 分钟后再发消息、换账号、切到完全权限等），先不带消息启动，等它起来，用按键把同样的几轮再拿掉，然后才把你的消息发出去。如果再拿不掉，就放弃这几次撤回：那几轮重新出现，下面还有按钮，对话里说 “Claude Code brought back the turn you took out; take it out again from its row.”，你的消息留在输入框里，不会发出去。</p>
+  <p>试验时把“停多久算闲置”缩短到 25 秒，让 Claude Code 在两步之间自己结束。每一步之后都让它“逐字列出我发过的每一句话”来核对：</p>
+  <table>
+    <thead><tr><th>试了什么</th><th>Sandhill 做了什么</th><th>之后 Claude Code 自己列出的话</th></tr></thead>
+    <tbody>
+      <tr><td>它改了 notes.txt（加 “- MYC”）后在跑命令时被停止，点 Edit and Resend</td><td>1.0 秒拿掉，notes.txt 改回去，那句话回到输入框。Claude Code 结束后发改过的话：重新启动、先再拿掉一次、再发，从它起来到发出 1.9 秒</td><td>第一句、改过的那句、列表请求；停掉的那句不在</td></tr>
+      <tr><td>停止（0.53 秒停住）后点 Remove</td><td>0.75 秒拿掉。Claude Code 结束后发下一句：先再拿掉一次，1.9 秒</td><td>删掉的那句不在</td></tr>
+      <tr><td>Claude Code 开着时，在第 2 句上点 Edit</td><td>1.2 秒拿掉 3 轮，notes.txt 改回去</td><td>只剩第一句和之后发的</td></tr>
+      <tr><td>Claude Code 已经结束时，在第 2 句上点 Edit（修好之后）</td><td>先不带消息重新启动，2.3 秒拿掉 4 轮</td><td>one、five、列表请求，正好</td></tr>
+      <tr><td>为截图又停了两次（0.41、0.55 秒）并 Edit and Resend</td><td>每次 1.0 秒；其中一次重新启动时先再拿掉，1.8 秒</td><td>—</td></tr>
+    </tbody>
+  </table>
+
+  <h2>试的时候发现并修好的</h2>
+  <ul>
+    <li><b>Claude Code 已经结束时撤回会失败：</b>原来的做法是先记下、等下次启动再拿掉，但撤回的记录要交给 Claude Code 的“终端主机”保存，而它结束后那个主机也没了，于是报 “terminal … has ended”，什么也没拿掉，下一句发出去时那几轮还在它记忆里。现在改成：这种情况下先不带消息把 Claude Code 重新启动，再拿掉。这是做的时候我自己定的，计划里没写；它不改变你的任何回答，只是让三个按钮在 Claude Code 结束后也能用。</li>
+    <li><b>长对话里，停掉那一轮下面的问题卡片被输入框挡住：</b>现在会滚到它（Codex 也一样，共用这段）。</li>
+    <li><b>撤回后留下的那行字太长时伸出栏外：</b>现在会换行。</li>
+    <li><b>两次重新启动之间的那几轮被拿掉后，“Conversation resumed” 会连着出现两三次：</b>现在连着的只显示一次。</li>
+  </ul>
+
+  <h2>没有用真 Claude Code 试到的</h2>
+  <ul>
+    <li>菜单和预期不一样的情况：只在替身测试里试过（引用对不上、数过头都会退出来，提示符下不会多按 Esc）。</li>
+    <li>换账号、切到完全权限时的重新启动：和“结束后再发消息”走同一段代码，但没有测试专门走这两条路。</li>
+    <li>在 Sandhill 外面自己用 <code>claude --resume</code> 打开的 Claude Code，仍然记得撤回后还没发过消息的那一轮（第 15 节就说过）。</li>
+    <li>Codex：读代码时发现，Codex 已经结束时再撤回，也会报 “terminal … has ended”（没有实际试，没有改）。</li>
+  </ul>
+
+  <h2>检查</h2>
+  <ul id="checks">
+    <li>新加的测试：按 2.1.351 真实屏幕存下来的画面读菜单；一个会画菜单、而且像真的一样重新启动就忘了撤回的 Claude Code 替身，在 app 里走完 Edit and Resend、结束后发消息（先再拿掉）、Remove、菜单不对（说明原因、那一轮回来、不发消息）、结束后改更早的一句（先重新启动再拿掉）。全部通过。</li>
+    <li>修输入框卡住的测试：后台程序用真的终端主机和替身试了“停住了”“没停住”“已经卡住”“别的轮次的那一行”“在问问题时”“空闲时”；app 测试里试了停止、按两下只发一个 Esc、10 秒提示出现又消失。把读记录这一步关掉，app 测试就会失败。</li>
+    <li>cargo fmt、clippy（警告算错误）在后台程序和 app 两边都通过。</li>
+    <li>全部 app 测试：1,455 个通过，1 个没过：等 macOS 通知的那个测试在整套一起跑、机器很忙时超时，单独再跑就通过了（16 秒）。</li>
+    <li>全部后台程序测试：1,578 个通过，5 个没过，都和这次改动无关：它们需要 PubOmixR 0.3.7 以上，而你 Homebrew R 里装的是 0.3.5（只读查过，没有动你的 R 库）。上次整套跑时偶尔没过的那个量 CPU 的测试，这次通过了。</li>
+    <li>没有打包 Sandhill.app，没有 push。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

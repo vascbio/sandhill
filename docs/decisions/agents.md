@@ -511,10 +511,20 @@ differs, this wins.
   Edit work for Claude Code too, and whenever Sandhill starts Claude Code
   again it first takes the same turn out again by keys, before anything
   else, saying so plainly if Claude Code's menu isn't as expected
-  (`docs/design/agent-stop-edit-plan.md`, section 15). It is built after
-  the fix for the message box stuck after Stop (section 16) is in; until
-  then Claude Code's controls show greyed with "Not available for Claude
-  Code yet."
+  (`docs/design/agent-stop-edit-plan.md`, section 15). Built on
+  2026-12-16 after the fix for the message box stuck after Stop (section
+  16) and run with the real Claude Code (section 17): Sandhill drives
+  Claude Code's rewind menu by keys, each step read back from its screen,
+  and chooses "Restore conversation" (Sandhill puts the files back
+  itself); anything unexpected backs out with Escape and says "Claude
+  Code's rewind menu wasn't as expected; nothing was taken out." Text you
+  typed in Claude Code's own command line is never cleared. A take-out
+  confirmed while Claude Code isn't running starts it again first,
+  without a message. If the same turns can't be taken out again after a
+  start, the take-outs are given up: the turns show again with their row,
+  the conversation says "Claude Code brought back the turn you took out;
+  take it out again from its row.", and the message stays in the box,
+  unsent.
 - After Stop in a Claude Code conversation (Juanjose, 2026-12-16,
   `docs/design/agent-stop-edit-plan.md`, section 16): Claude Code stops
   without a word to Sandhill, so after a lone Escape or Ctrl+C into a
@@ -525,8 +535,8 @@ differs, this wins.
   one line under the box says "Claude Code hasn't stopped yet. Press Stop
   again, or show its command line to see what it's doing." (S1 A, Q1417).
   Under a Claude Code turn stopped this way, Edit and Resend and Remove
-  show greyed with "Not available for Claude Code yet." until section 15's
-  B is built (S2 A, Q1418).
+  showed greyed with "Not available for Claude Code yet." until section
+  15's B was built (S2 A, Q1418); they work since 2026-12-16 (section 17).
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,
