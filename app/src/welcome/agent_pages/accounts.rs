@@ -341,6 +341,22 @@ impl Accounts {
         self.ask(edit);
     }
 
+    /// Whether the question open on this device is in `kind`'s rows: its
+    /// Install…, its Add Account, or one of its accounts' Rename or Remove.
+    fn asks_about(&self, kind: &str) -> bool {
+        match self.question.open.get_untracked() {
+            Some((host, edit)) if host == self.device.host => match edit {
+                Edit::Install(of) | Edit::Add(of) => of == kind,
+                Edit::Rename(id, _) | Edit::Remove(id) => {
+                    self.accounts.with_untracked(|accounts| {
+                        accounts.iter().any(|a| a.id == id && a.kind == kind)
+                    })
+                }
+            },
+            _ => false,
+        }
+    }
+
     /// Cancel, Escape, or its action done: closes this device's question.
     fn close(&self) {
         let host = &self.device.host;
@@ -584,18 +600,22 @@ fn agent_row(state: &Accounts, info: &AgentInfo, install: Option<View>) -> View 
                 .child(muted(agent_line(state, info))),
         )
         .child(install)
-        .child(widgets::switch(
-            on,
-            true,
-            &info.name,
-            move |on| match settings::set_agent_off(&kind, !on) {
+        .child(widgets::switch(on, true, &info.name, move |on| {
+            // Turned off, the agent's rows go, and so does a question
+            // asked in them; read before saving, which makes the page
+            // again.
+            let goes = !on && switch.asks_about(&kind);
+            match settings::set_agent_off(&kind, !on) {
                 Ok(()) => {
+                    if goes {
+                        switch.close();
+                    }
                     switch.device.w.bump();
                     refresh_open_projects(&switch.device.w, &switch.device.host);
                 }
                 Err(err) => switch.problem.set(Some(err)),
-            },
-        ))
+            }
+        }))
 }
 
 /// Install…'s question: the agent's own installer, with Cancel and Install.

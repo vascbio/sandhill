@@ -364,8 +364,9 @@ differs, this wins.
   Removing asks in the row. A question asked in a row (Install…, Add
   Account, Rename, Remove) stays open when a setting is saved, with the
   name typed in it, and Escape is Cancel in each; leaving the page or its
-  device closes it (Juanjose, 2026-12-17; a save closed it and lost what
-  was typed). The agent's own login is never renamed or removed. Refresh
+  device closes it, unless its action runs, and turning its agent off
+  closes it (Juanjose, 2026-12-17; a save closed it and lost what was
+  typed). The agent's own login is never renamed or removed. Refresh
   keeps the selected model and existing conversations.
 - Message box (Juanjose, 2026-11-16; `docs/design/done/composer-plan.md`):
   chips, then the text across the full width, then one row of pills:

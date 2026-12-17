@@ -437,8 +437,9 @@ Q1421 A, Q1422 A, Q1423 A, Q1424 A, Q1425 A.
   question, the name typed and whether its action runs, and the action
   runs to its end on Welcome's own, not the page's, so a save keeps the
   question open with what was typed. Leaving the page or its device still
-  closes it, and Escape is Cancel in all four (it was only in Remove).
-  Screen test with a stand-in Claude Code: `agent_row_questions.rs`.
+  closes it, unless its action runs, and so does turning its agent off;
+  Escape is Cancel in all four (it was only in Remove). Screen test with a
+  stand-in Claude Code: `agent_row_questions.rs`.
 - **The check aid** has `welcome agents …` for the proof's pictures; it
   starts a sign-in or adds an account only in a test home and never presses
   Copy Link or Copy Code.

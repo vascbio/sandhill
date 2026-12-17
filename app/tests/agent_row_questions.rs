@@ -4,10 +4,11 @@
 //! page again, which closed the question and lost what was typed (Juanjose,
 //! 2026-12-17). The setting saved is Light/Dark, through the check aid's
 //! `welcome theme`, which calls the function General's Theme and the
-//! sun/moon button call. Leaving the page still closes the question. On
-//! nsh's headless driver, against a test-owned sandhilld, a temporary home
-//! and a stand-in Claude Code, with Codex not installed for its Install…;
-//! it never contacts a provider, and no installer runs.
+//! sun/moon button call. Leaving the page, or turning its agent off, still
+//! closes the question. On nsh's headless driver, against a test-owned
+//! sandhilld, a temporary home and a stand-in Claude Code, with Codex not
+//! installed for its Install…; it never contacts a provider, and no
+//! installer runs.
 //!
 //! Skips when sandhilld is missing. A file of its own, so its `HOME` is its
 //! own process's.
@@ -160,6 +161,22 @@ fn a_save_keeps_a_question_open_in_an_agents_row() {
     assert!(
         typed(&app).is_none(),
         "Add Account stayed open after leaving"
+    );
+
+    // Turning its agent off closes it with the agent's rows: on again, the
+    // question isn't back.
+    let switch = "id:welcome-agent-claude >> role:switch[Claude Code]";
+    app.press(add).unwrap();
+    app.type_text("id:agent-account-name", "Lab").unwrap();
+    app.press(switch).unwrap();
+    app.wait_for_gone("id:agent-account-name", LONG).unwrap();
+    app.wait_for_gone(add, LONG).unwrap();
+    app.press(switch).unwrap();
+    app.wait_for_within(add, LONG)
+        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    assert!(
+        typed(&app).is_none(),
+        "Add Account came back with its agent"
     );
 
     // A second account, for Rename and Remove: added, its sign-in not
