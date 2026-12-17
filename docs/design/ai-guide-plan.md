@@ -750,7 +750,9 @@ decision was shown in
   TSV tables in their own R session, and track when the inputs change.
   The conversation switches to Code File when it creates a Guide
   notebook. Run All refreshes the notebook after a successful run.
-- Add to Report saves the chosen PNG with its caption. The Report step
+- Add to Report opens the caption and confirmation in the figure's
+  action row so both fit under the plot. It saves the chosen PNG with
+  its caption. The Report step
   lists the selected figures with Remove, and the report and slides
   place the saved pictures. The scripts folder carries a copy of the
   notebook. An already edited report still stays as it was.
@@ -765,11 +767,23 @@ approval to History. The report named that approval in Methods and
 included the chosen notebook figure. The rendered slides used the same
 saved picture, and `scripts/` carried the notebook.
 
-The workspace and the app passed formatting and Clippy with warnings
-denied. The workspace had 1,576 passing tests and the app had 1,441,
-with no failures. Mouse-specific tests were excluded and the usual
-opt-in tests stayed ignored. The proof page passed the light and dark
-Ghostex layout checks.
+The Claude Code app proof used made-up human Bulk RNA-seq counts and a
+stand-in. The app tested a refusal in Plan mode, a held request in Bypass
+permissions, declining a request from the conversation, and approving one
+from the Guide. It also opened the notebook beside the Guide and added
+one figure to the report. In the timed app check, Sandhill returned its
+timeout at 720 seconds. The card stayed open. Running Quality check from
+that card completed the step, and the next message in the same
+conversation included the completed result and its checks. See the
+[Claude Code proof page](ui/ai-guide/claude-phase-b-proof/index.html).
+
+For the Claude Code change, formatting and Clippy with warnings denied
+passed in the workspace and the app. The full app suite passed 1,469
+tests. The workspace run passed 1,600 tests and reported one failure in
+the machine's CPU-sampling test. The test passed on its own and in a
+full rerun of the workspace library tests (1,167 passing). Mouse-specific
+tests were excluded and the usual opt-in tests stayed ignored. The proof
+page passed six light and six dark Ghostex layout checks.
 
 ## Answers (Juanjose, 2026-12-13)
 

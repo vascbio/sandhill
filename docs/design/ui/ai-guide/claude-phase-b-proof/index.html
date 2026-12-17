@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claude Code · Bulk RNA-seq 向导</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --text: light-dark(#1b2434, #edf0f6);
+      --muted: light-dark(#41526a, #b4bfd0);
+      --line: light-dark(#d8e0eb, #404d61);
+      --panel: light-dark(#f5f7fa, #1e2633);
+      font: 16px/1.6 system-ui, sans-serif;
+    }
+    :root[data-gx-theme="light"] { color-scheme: light; }
+    :root[data-gx-theme="dark"] { color-scheme: dark; }
+    body { margin: 0; color: var(--text); }
+    main { box-sizing: border-box; width: min(100%, 62rem); margin-inline: auto; padding: clamp(1rem, 4vw, 2.75rem); }
+    header { margin-bottom: 1.4rem; }
+    h1 { margin: 0 0 .5rem; font-size: clamp(1.7rem, 4.5vw, 2.6rem); line-height: 1.2; }
+    h2 { margin: 0 0 .4rem; font-size: 1.1rem; }
+    p { margin: 0; }
+    header p, figcaption, footer { color: var(--muted); }
+    section { margin-bottom: 1rem; padding: clamp(.8rem, 2.4vw, 1.35rem); border: 1px solid var(--line); border-radius: .75rem; background: var(--panel); }
+    .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+    figure { margin: .85rem 0 0; min-width: 0; }
+    figcaption { font-size: .9rem; margin-top: .35rem; }
+    img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: .45rem; box-sizing: border-box; }
+    footer { font-size: .9rem; }
+    code { overflow-wrap: anywhere; }
+    @media (max-width: 40rem) { .pair { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Claude Code · Bulk RNA-seq 向导</h1>
+      <p>在向导或对话里按 Run，Sandhill 才会运行这一步。</p>
+    </header>
+    <section>
+      <h2>一张运行卡</h2>
+      <p>两处显示同一个请求，任一处点选后两张卡一起关闭。即使在 Bypass permissions 模式，也要等你点击。Plan 模式会拒绝运行，服务器上的 Start 仍由你按下。</p>
+      <div class="pair">
+        <figure>
+          <img src="run-in-guide.jpg" alt="向导里的 Quality check 运行卡">
+          <figcaption>向导 · Run / Don’t Run</figcaption>
+        </figure>
+        <figure>
+          <img src="run-in-conversation.jpg" alt="Claude Code 对话里的同一个运行请求">
+          <figcaption>对话 · 可以直接确认，也可以回到向导</figcaption>
+        </figure>
+      </div>
+    </section>
+    <section>
+      <h2>运行结果留在向导里</h2>
+      <p>History 写下 Claude Code、你的批准和用时。报告的 Methods 记录这次协助。等待超过 12 分钟后，卡仍可运行，结果随同一对话的下一条消息送回。</p>
+      <figure>
+        <img src="history.jpg" alt="Quality check 的 History 显示 Claude Code 请求、分析者批准以及用时">
+      </figure>
+      <figure>
+        <img src="late-card.jpg" alt="等待已结束，向导里的 Run 按钮仍可用">
+        <figcaption>等满 12 分钟后点 Run，成功运行的结果随下一条消息送回。</figcaption>
+      </figure>
+    </section>
+    <section>
+      <h2>笔记本与报告</h2>
+      <p>笔记本保存在 <code>notebooks/</code>，在 Guide 旁打开，第一段代码读取向导已保存的表。用图下的 Add to Report… 输入图注，一次加入一张图。</p>
+      <figure>
+        <img src="notebook.jpg" alt="Guide 旁边的 comparison.qmd 标签及读取结果表的代码">
+      </figure>
+      <figure>
+        <img src="add-figure.jpg" alt="图下的图注输入框和 Add Figure 按钮">
+      </figure>
+      <figure>
+        <img src="report-figure.jpg" alt="Report 步骤中已加入的单张图">
+      </figure>
+    </section>
+    <footer>画面取自当前 Sandhill 的测试窗口，使用模拟人类 RNA-seq 数据和 Claude Code 替身。权限与等待时间由隔离环境中的 Claude Code 2.1.351 实测。</footer>
+  </main>
+</body>
+</html>
