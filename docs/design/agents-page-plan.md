@@ -4,9 +4,9 @@ Status: **answered by Juanjose on 2026-12-16, every recommendation**
 (Q1420 B, Q1421 A, Q1422 A, Q1423 A, Q1424 A, Q1425 A); **built** on
 2026-12-16 and 2026-12-17 in that order: the Light/Dark fault first, on its
 own; then option B with the sign-in state read when the page opens,
-Codex's sign-in through app-server and "Default" kept (section 13); the
-finish at the folder question is built in its own commit and **waits for
-one real trial on his Mac** before it ships (sections 12 and 13).
+Codex's sign-in through app-server and "Default" kept (section 13); then the
+finish at the folder question, in its own commit, which **passed his one
+real trial on his Mac on 2026-12-17** (Q1435; sections 12 and 13).
 
 Written on 2026-12-16 after his "登录界面也要重新设计" (the sign-in screens
 need a redesign too) and "Claude登录为什么是terminal 窗口" (why is Claude's
@@ -379,7 +379,8 @@ Q1421 A, Q1422 A, Q1423 A, Q1424 A, Q1425 A.
   it is signed in. It ships only after one real trial on his Mac, in a fresh
   temporary home with a keychain file of its own, where he signs in once
   with Claude Code's own screens; if the trial fails, the sign-in keeps
-  finishing at Claude Code's prompt (B) and this part is taken out.
+  finishing at Claude Code's prompt (B) and this part is taken out. The
+  trial passed on 2026-12-17 (section 13).
 
 ## 13. Built, 2026-12-17
 
@@ -406,12 +407,29 @@ Q1421 A, Q1422 A, Q1423 A, Q1424 A, Q1425 A.
   sign-in, and Usage's Sign In… opens the same pages. Screen tests with
   stand-in agents: `agent_sign_in.rs`, `agent_sign_in_exit.rs`,
   `agent_sign_in_appearance.rs`, `agent_sign_in_codex.rs`.
-- **Q1423 A, for the trial:** the sign-in finishes at the folder question,
-  unanswered, once the account says it is signed in
-  (`agent_sign_in_folder.rs`), in a commit of its own. It ships only if his
-  trial shows that Claude Code closed there keeps the sign-in and its
-  colour; otherwise that commit is taken out and the sign-in finishes at the
-  prompt (B).
+- **Q1423 A, tried for real on 2026-12-17:** the sign-in finishes at the
+  folder question, unanswered, once the account says it is signed in
+  (`agent_sign_in_folder.rs`), in a commit of its own. Juanjose's one trial
+  (Q1435) passed:
+  - Where: a test Sandhill built from this branch, with a temporary home
+    holding a keychain file of its own (named for the trial: a file named
+    "login" can't be opened with its own password), its launcher refusing
+    to start unless that keychain was the default there and unlocked, and
+    Claude Code 2.1.351 with its own screens. A dry run first, with a
+    stand-in in Claude Code's place, showed the trial's home, folder and
+    keychain used all the way from the app to Claude Code.
+  - He signed in once, in Claude Code's own screens; no keychain dialog
+    appeared.
+  - The sheet closed Claude Code 12 seconds after Claude Code saved the
+    login, at the folder question, which nobody answered, and named his
+    account and its plan.
+  - Claude Code kept the sign-in and its first run: started again in the
+    same home it went straight to the folder question, asking neither the
+    colour nor the sign-in, and no folder was trusted. The login was in the
+    trial's keychain, not in a file.
+  - Afterwards the trial was signed out with Claude Code's own logout and
+    its keychain and folder deleted; his keychain list, default keychain,
+    Claude Code's entries and `~/.claude` were the same as before.
 - **Seen while building, not changed:** saving a setting still closes the
   page's own questions (Install…, Add Account, Rename, Remove), as before;
   the sign-in is kept.

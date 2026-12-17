@@ -442,8 +442,8 @@ like PR and CI.
   "Default" kept, the Light/Dark fault fixed first on its own); built in
   that order on 2026-12-16 and 2026-12-17 (saving any setting lost a
   sign-in, not only Light/Dark), with screen tests on stand-in agents; the
-  finish at the folder question (Q1423 A) is built in its own commit and
-  ships only after one real trial on his Mac, otherwise it is taken out.
+  finish at the folder question (Q1423 A) built in its own commit and
+  passed his one real trial on his Mac on 2026-12-17 (Q1435).
   The page's first plan, of 2026-11-15, has the same name in
   `docs/design/done/`. Pictures, the questions page and the proof page
   (`built.html`) in `docs/design/ui/agents-page/`.

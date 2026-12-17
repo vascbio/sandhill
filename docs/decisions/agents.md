@@ -700,9 +700,11 @@ differs, this wins.
   on a server the page and the code to enter there; Codex keeps the login.
   The sign-in belongs to the window, so changing Light/Dark, or saving any
   other setting, keeps it (Q1425 A; it was lost). Claude Code's sign-in
-  finishes at its prompt once the account says it is signed in; finishing
-  at its folder question instead (Q1423 A) waits for one real trial on
-  Juanjose's Mac.
+  finishes at its folder question, unanswered, once the account says it is
+  signed in, so the home folder it starts in is never trusted (Q1423 A; it
+  finished at Claude Code's prompt, after the question was answered);
+  Juanjose's one real trial on 2026-12-17 (Q1435) showed the sign-in and
+  Claude Code's first run kept.
 - The quota panel (Juanjose,
   2026-11-13) shows each account as a card: bars and rings show what is
   LEFT (green ≥30%, amber 10–30%, red <10%) with the time to reset; Codex
