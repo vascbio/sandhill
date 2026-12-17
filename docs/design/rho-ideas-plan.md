@@ -236,8 +236,11 @@ that adds Sandhill's tool server for this project to an agent he starts
 himself, with Copy beside each, and a tick "Only the tools that read"
 (drawings `c-all`, `c-read`). The command names the `sandhilld` of the
 device the project is on, so an agent he starts on the lab server over ssh
-uses the lab server's. He runs the command; Sandhill never changes the
-agents' settings (`design.md` section 5: the CLIs stay unmodified).
+uses the lab server's. Given no `--socket`, `sandhilld mcp` already finds
+the running Sandhill's own socket in its usual place
+(`crates/daemon/src/main.rs`); only `--read-only` is new. He runs the
+command; Sandhill never changes the agents' settings (`design.md` section
+5: the CLIs stay unmodified).
 Optionally a short Skill telling such an agent Sandhill's rules (read the
 notes first, put code in his document).
 
