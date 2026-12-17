@@ -3,6 +3,8 @@
 //! Q1424 A; `docs/design/agents-page-plan.md`). The sign-in's sheets are in
 //! `sign_in.rs`.
 
+use std::collections::BTreeSet;
+
 use nsh_core::prelude::*;
 use sandhill_proto::{AgentAccount, AgentInfo, Call, QuickInstalling, TerminalInfo};
 use serde_json::Value;
@@ -31,6 +33,43 @@ enum Edit {
     Install(String),
 }
 
+/// The question open in one of the page's rows (Install…, Add Account,
+/// Rename, Remove), the name typed in it, and the devices where a
+/// question's action runs. Welcome keeps them, not the page: saving any
+/// setting, as Light/Dark does, makes the page again, which closed the
+/// question and lost what was typed (Juanjose, 2026-12-17). Leaving the
+/// page or its device still closes it, unless its action runs.
+#[derive(Clone, Copy)]
+pub(crate) struct RowQuestion {
+    /// The device it is about, and the question.
+    open: Signal<Option<(String, Edit)>>,
+    /// The name typed in Add Account or Rename.
+    name: Signal<String>,
+    /// The devices where Install, Add Account, Save or Remove runs.
+    busy: Signal<BTreeSet<String>>,
+}
+
+impl RowQuestion {
+    pub(crate) fn new() -> Self {
+        RowQuestion {
+            open: signal(None),
+            name: signal(String::new()),
+            busy: signal(BTreeSet::new()),
+        }
+    }
+
+    /// Leaving the page: the question closes, unless its action runs.
+    pub(crate) fn leave(&self) {
+        let running = self.busy.get_untracked();
+        if self.open.with_untracked(|open| {
+            open.as_ref()
+                .is_some_and(|(host, _)| !running.contains(host))
+        }) {
+            self.open.set(None);
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Accounts {
     device: Device,
@@ -39,16 +78,25 @@ pub(super) struct Accounts {
     /// Whether the accounts are being asked if they are signed in, as the
     /// page opens (Q1421 A).
     checking: Signal<bool>,
-    edit: Signal<Option<Edit>>,
-    name: Signal<String>,
+    /// Welcome's ([`RowQuestion`]).
+    question: RowQuestion,
     problem: Signal<Option<String>>,
-    busy: Signal<bool>,
     installed_order: Signal<Vec<String>>,
 }
 
 thread_local! {
-    /// The Agents page shown, for the check aid's `welcome agents …`.
+    /// The Agents page shown, for the check aid's `welcome agents …` and
+    /// the end of a question's action.
     static SHOWN: std::cell::RefCell<Option<Accounts>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The Agents page shown now for `host`, if it is: a question's action
+/// can end after a save has made the page again, or after the page was
+/// left.
+fn shown(host: &str) -> Option<Accounts> {
+    SHOWN
+        .with(|shown| shown.borrow().clone())
+        .filter(|page| page.device.host == host && page.checking.try_get().is_some())
 }
 
 /// The check aid's `welcome agents …` on the page shown, each as its
@@ -87,13 +135,13 @@ pub(crate) fn check(arg: &str) -> Result<String, String> {
         }
         "start" => sign_in::check_start(&state.device)?,
         "close" => sign_in::check_close(&state.device)?,
-        "install-ask" => state.edit.set(Some(Edit::Install(value.to_owned()))),
-        "add-ask" => state.edit_name(Edit::Add(value.to_owned()), ""),
+        "install-ask" => state.ask(Edit::Install(value.to_owned())),
+        "add-ask" => state.ask_name(Edit::Add(value.to_owned()), ""),
         // Add Account with NAME typed, which goes on to its sign-in.
         "add" => {
             sign_in::test_home()?;
             let (kind, name) = value.split_once(' ').ok_or("agents add KIND NAME")?;
-            state.edit_name(Edit::Add(kind.to_owned()), name.trim());
+            state.ask_name(Edit::Add(kind.to_owned()), name.trim());
             state.submit(
                 Call::AddAgentAccount {
                     kind: kind.to_owned(),
@@ -102,7 +150,7 @@ pub(crate) fn check(arg: &str) -> Result<String, String> {
                 true,
             );
         }
-        "cancel" => state.edit.set(None),
+        "cancel" => state.close(),
         other => return Err(format!("unknown agents command {other:?}")),
     }
     Ok(String::new())
@@ -114,15 +162,22 @@ pub(super) fn page(device: Device) -> AnyElement {
         .map(|k| k.kind.to_owned())
         .collect::<Vec<_>>();
     order.sort_by_key(|kind| (agents::turned_off(kind), kind.clone()));
+    // Another device's page: a question asked on the last one closes, as
+    // leaving the page closes it.
+    let question = device.w.agent_question;
+    if question
+        .open
+        .with_untracked(|open| open.as_ref().is_some_and(|(host, _)| host != &device.host))
+    {
+        question.leave();
+    }
     let state = Accounts {
         device,
         agents: signal(None),
         accounts: signal(Vec::new()),
         checking: signal(true),
-        edit: signal(None),
-        name: signal(String::new()),
+        question,
         problem: signal(None),
-        busy: signal(false),
         installed_order: signal(order),
     };
     state.open();
@@ -180,7 +235,7 @@ fn main_sign_in(
     infos: &[&AgentInfo],
     accounts: &[AgentAccount],
 ) -> Option<String> {
-    if state.edit.get().is_some() || state.checking.get() {
+    if state.asking().is_some() || state.checking.get() {
         return None;
     }
     let needs = |a: &&AgentAccount| {
@@ -265,42 +320,109 @@ impl Accounts {
         });
     }
 
-    fn edit_name(&self, edit: Edit, name: &str) {
-        self.name.set(name.to_owned());
+    /// The question open in one of this device's rows.
+    fn asking(&self) -> Option<Edit> {
+        self.question
+            .open
+            .get()
+            .and_then(|(host, edit)| (host == self.device.host).then_some(edit))
+    }
+
+    fn ask(&self, edit: Edit) {
+        self.question
+            .open
+            .set(Some((self.device.host.clone(), edit)));
+    }
+
+    /// Add Account or Rename, with `name` typed.
+    fn ask_name(&self, edit: Edit, name: &str) {
+        self.question.name.set(name.to_owned());
         self.problem.set(None);
-        self.edit.set(Some(edit));
+        self.ask(edit);
+    }
+
+    /// Cancel, Escape, or its action done: closes this device's question.
+    fn close(&self) {
+        let host = &self.device.host;
+        if self
+            .question
+            .open
+            .with_untracked(|open| open.as_ref().is_some_and(|(on, _)| on == host))
+        {
+            self.question.open.set(None);
+        }
+    }
+
+    /// Whether a question's action runs on this device.
+    fn busy(&self) -> bool {
+        self.question
+            .busy
+            .with(|busy| busy.contains(&self.device.host))
+    }
+
+    fn busy_now(&self) -> bool {
+        self.question
+            .busy
+            .with_untracked(|busy| busy.contains(&self.device.host))
+    }
+
+    fn set_busy(&self, on: bool) {
+        let host = self.device.host.clone();
+        self.question.busy.update(|busy| {
+            if on {
+                busy.insert(host);
+            } else {
+                busy.remove(&host);
+            }
+        });
+    }
+
+    /// A question's action, run on Welcome's own, not the page's: a save
+    /// makes the page again meanwhile, and the action still ends and
+    /// closes its question (Juanjose, 2026-12-17). Its end acts on the page
+    /// shown then ([`shown`]).
+    fn task(&self, action: impl std::future::Future<Output = ()> + 'static) {
+        self.device.w.task(action);
     }
 
     fn submit(&self, call: Call, sign_in: bool) {
-        if self.busy.get_untracked() {
+        if self.busy_now() {
             return;
         }
-        self.busy.set(true);
+        self.set_busy(true);
         self.problem.set(None);
         let result = self.device.daemon.call::<Value>(call);
         let this = self.clone();
-        self.device.task(async move {
+        self.task(async move {
             let result = result.await;
-            this.busy.set(false);
+            this.set_busy(false);
+            let page = shown(&this.device.host);
             match result {
                 Ok(value) => {
-                    this.edit.set(None);
+                    this.close();
                     if sign_in && let Ok(account) = serde_json::from_value::<AgentAccount>(value) {
-                        sign_in::open(&this.device, &account, this.problem);
+                        let problem = page.as_ref().map_or(this.problem, |page| page.problem);
+                        sign_in::open(&this.device, &account, problem);
                     }
-                    this.load();
+                    if let Some(page) = page {
+                        page.load();
+                    }
                     refresh_open_projects(&this.device.w, &this.device.host);
                 }
-                Err(err) => this.problem.set(Some(format!("{err:#}"))),
+                Err(err) => {
+                    if let Some(page) = page {
+                        page.problem.set(Some(format!("{err:#}")));
+                    }
+                }
             }
         });
     }
 
     fn install(&self, info: AgentInfo) {
-        if self.busy.get_untracked() {
+        if self.busy_now() {
             return;
         }
-        self.busy.set(true);
+        self.set_busy(true);
         self.problem.set(None);
         let done = self
             .device
@@ -310,7 +432,7 @@ impl Accounts {
                 command: Some(info.install),
             });
         let this = self.clone();
-        self.device.task(async move {
+        self.task(async move {
             let result = async {
                 let job = done.await?.job;
                 for _ in 0..360 {
@@ -331,12 +453,15 @@ impl Accounts {
                 anyhow::bail!("Installation is still running on the device.");
             }
             .await;
-            this.busy.set(false);
-            this.edit.set(None);
-            this.open();
+            this.set_busy(false);
+            this.close();
+            let page = shown(&this.device.host);
+            if let Some(page) = &page {
+                page.open();
+            }
             refresh_open_projects(&this.device.w, &this.device.host);
-            if let Err(err) = result {
-                this.problem.set(Some(format!("{err:#}")));
+            if let (Err(err), Some(page)) = (result, page) {
+                page.problem.set(Some(format!("{err:#}")));
             }
         });
     }
@@ -406,14 +531,12 @@ fn group(
     let kind = info.kind.clone();
     let on = !agents::turned_off(&kind);
     let installed = info.path.is_some();
-    let busy = state.busy.get();
-    let asking = state.edit.get() == Some(Edit::Install(kind.clone()));
+    let busy = state.busy();
+    let asking = state.asking() == Some(Edit::Install(kind.clone()));
     let install = (on && !installed && !info.install.is_empty() && !asking).then(|| {
-        let edit = state.edit;
+        let s = state.clone();
         let kind = kind.clone();
-        button("Install…", move || {
-            edit.set(Some(Edit::Install(kind.clone())))
-        })
+        button("Install…", move || s.ask(Edit::Install(kind.clone())))
     });
     let mut cells = vec![agent_row(state, info, install)];
     if on && !installed && asking {
@@ -477,8 +600,9 @@ fn agent_row(state: &Accounts, info: &AgentInfo, install: Option<View>) -> View 
 
 /// Install…'s question: the agent's own installer, with Cancel and Install.
 fn install_ask(state: &Accounts, info: &AgentInfo, busy: bool) -> View {
-    let edit = state.edit;
-    let s = state.clone();
+    let (s, cancel, escape) = (state.clone(), state.clone(), state.clone());
+    // Escape is Cancel (the shared rules).
+    look::on_escape(move || escape.close());
     let info = info.clone();
     column()
         .child(muted(format!(
@@ -493,7 +617,7 @@ fn install_ask(state: &Accounts, info: &AgentInfo, busy: bool) -> View {
         .child(
             row()
                 .child(view().flex_1())
-                .child(button("Cancel", move || edit.set(None)))
+                .child(button("Cancel", move || cancel.close()))
                 .child(widgets::enabled(
                     widgets::button("Install", None, Kind::Primary, Size::Row)
                         .on_press(move || s.install(info.clone())),
@@ -505,10 +629,11 @@ fn install_ask(state: &Accounts, info: &AgentInfo, busy: bool) -> View {
 /// "+ Add Account…", or the new account's name with Cancel and Add Account.
 fn add_row(state: &Accounts, kind: &str, busy: bool) -> View {
     let kind = kind.to_owned();
-    if state.edit.get() == Some(Edit::Add(kind.clone())) {
-        let s = state.clone();
-        let field = state.name;
-        let edit = state.edit;
+    if state.asking() == Some(Edit::Add(kind.clone())) {
+        let (s, cancel, escape) = (state.clone(), state.clone(), state.clone());
+        let field = state.question.name;
+        // Escape is Cancel (the shared rules), in the field too.
+        look::on_escape(move || escape.close());
         return row()
             .pl(px(indent()))
             .child(
@@ -516,7 +641,7 @@ fn add_row(state: &Accounts, kind: &str, busy: bool) -> View {
                     .test_id("agent-account-name")
                     .flex_1(),
             )
-            .child(button("Cancel", move || edit.set(None)))
+            .child(button("Cancel", move || cancel.close()))
             .child(widgets::enabled(
                 button("Add Account", move || {
                     let name = field.get_untracked().trim().to_owned();
@@ -539,7 +664,7 @@ fn add_row(state: &Accounts, kind: &str, busy: bool) -> View {
     row()
         .pl(px(indent()))
         .child(button("+ Add Account…", move || {
-            s.edit_name(Edit::Add(kind.clone()), "")
+            s.ask_name(Edit::Add(kind.clone()), "")
         }))
 }
 
@@ -600,24 +725,30 @@ fn account_row(
     busy: bool,
 ) -> View {
     let id = account.id.clone();
-    let edit = state.edit;
-    if edit.get() == Some(Edit::Remove(id.clone())) {
-        let s = state.clone();
+    let asking = state.asking();
+    if asking == Some(Edit::Remove(id.clone())) {
+        let (s, cancel) = (state.clone(), state.clone());
         let a = account.clone();
         return view().pl(px(indent())).child(inline_confirm(
             format!("Remove {}?", account.name),
             "Remove",
-            move || edit.set(None),
+            move || cancel.close(),
             move || remove(&s, &a),
         ));
     }
-    if matches!(edit.get(), Some(Edit::Rename(ref editing, _)) if editing == &id) {
-        let field = state.name;
-        let s = state.clone();
+    if matches!(asking, Some(Edit::Rename(ref editing, _)) if editing == &id) {
+        let field = state.question.name;
+        let (s, cancel, escape) = (state.clone(), state.clone(), state.clone());
+        // Escape is Cancel (the shared rules), in the field too.
+        look::on_escape(move || escape.close());
         return row()
             .pl(px(indent()))
-            .child(widgets::field(field, "Account name").flex_1())
-            .child(button("Cancel", move || edit.set(None)))
+            .child(
+                widgets::field(field, "Account name")
+                    .test_id("agent-account-name")
+                    .flex_1(),
+            )
+            .child(button("Cancel", move || cancel.close()))
             .child(widgets::enabled(
                 button("Save", move || {
                     let name = field.get_untracked().trim().to_owned();
@@ -686,15 +817,15 @@ fn account_row(
                     }));
                 }
                 if !account.default {
-                    let s = this.clone();
+                    let (s, ask) = (this.clone(), this.clone());
                     let a = account.clone();
                     let id = account.id.clone();
                     menu.push(MenuItem::new("Rename…").on_select(move || {
-                        s.edit_name(Edit::Rename(a.id.clone(), a.name.clone()), &a.name)
+                        s.ask_name(Edit::Rename(a.id.clone(), a.name.clone()), &a.name)
                     }));
                     menu.push(
                         MenuItem::new("Remove…")
-                            .on_select(move || edit.set(Some(Edit::Remove(id.clone())))),
+                            .on_select(move || ask.ask(Edit::Remove(id.clone()))),
                     );
                 }
                 drop(popup_menu(menu));
@@ -705,7 +836,7 @@ fn account_row(
 /// Remove: the account's own folder and login go; new chats go back to the
 /// agent's own login if they used it.
 fn remove(state: &Accounts, account: &AgentAccount) {
-    if state.busy.get_untracked() {
+    if state.busy_now() {
         return;
     }
     let done = state.device.daemon.call::<Value>(Call::RemoveAgentAccount {
@@ -713,23 +844,35 @@ fn remove(state: &Accounts, account: &AgentAccount) {
     });
     let s = state.clone();
     let a = account.clone();
-    s.busy.set(true);
-    state.device.task(async move {
+    s.set_busy(true);
+    state.task(async move {
         let result = done.await;
-        s.busy.set(false);
+        s.set_busy(false);
         match result {
             Ok(_) => {
-                if settings::agent_account(&s.device.host, &a.kind).as_deref()
+                // Saving this makes the page again: the page shown is
+                // looked for after it.
+                let problem = if settings::agent_account(&s.device.host, &a.kind).as_deref()
                     == Some(a.id.as_str())
-                    && let Err(err) = settings::set_agent_account(&s.device.host, &a.kind, None)
                 {
-                    s.problem.set(Some(err));
+                    settings::set_agent_account(&s.device.host, &a.kind, None).err()
+                } else {
+                    None
+                };
+                s.close();
+                if let Some(page) = shown(&s.device.host) {
+                    if problem.is_some() {
+                        page.problem.set(problem);
+                    }
+                    page.load();
                 }
-                s.edit.set(None);
-                s.load();
                 refresh_open_projects(&s.device.w, &s.device.host);
             }
-            Err(err) => s.problem.set(Some(format!("{err:#}"))),
+            Err(err) => {
+                if let Some(page) = shown(&s.device.host) {
+                    page.problem.set(Some(format!("{err:#}")));
+                }
+            }
         }
     });
 }

@@ -430,9 +430,15 @@ Q1421 A, Q1422 A, Q1423 A, Q1424 A, Q1425 A.
   - Afterwards the trial was signed out with Claude Code's own logout and
     its keychain and folder deleted; his keychain list, default keychain,
     Claude Code's entries and `~/.claude` were the same as before.
-- **Seen while building, not changed:** saving a setting still closes the
-  page's own questions (Install…, Add Account, Rename, Remove), as before;
-  the sign-in is kept.
+- **Seen while building, fixed on 2026-12-17:** saving a setting closed
+  the page's own questions (Install…, Add Account, Rename, Remove) and lost
+  the name typed in them; the sign-in was kept. Fixed after Juanjose's
+  "修一下设置保存后 Agents 行里的问题被关掉": Welcome keeps the open
+  question, the name typed and whether its action runs, and the action
+  runs to its end on Welcome's own, not the page's, so a save keeps the
+  question open with what was typed. Leaving the page or its device still
+  closes it, and Escape is Cancel in all four (it was only in Remove).
+  Screen test with a stand-in Claude Code: `agent_row_questions.rs`.
 - **The check aid** has `welcome agents …` for the proof's pictures; it
   starts a sign-in or adds an account only in a test home and never presses
   Copy Link or Copy Code.

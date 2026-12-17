@@ -361,8 +361,12 @@ differs, this wins.
   (Use for New Chats, Rename…, Remove…) shows only when it has an item.
   One main button at a time: Sign In… of the first account to sign in,
   the agents' own before added ones, or Install while Install… asks.
-  Removing asks in the row. The agent's own login is never renamed or
-  removed. Refresh keeps the selected model and existing conversations.
+  Removing asks in the row. A question asked in a row (Install…, Add
+  Account, Rename, Remove) stays open when a setting is saved, with the
+  name typed in it, and Escape is Cancel in each; leaving the page or its
+  device closes it (Juanjose, 2026-12-17; a save closed it and lost what
+  was typed). The agent's own login is never renamed or removed. Refresh
+  keeps the selected model and existing conversations.
 - Message box (Juanjose, 2026-11-16; `docs/design/done/composer-plan.md`):
   chips, then the text across the full width, then one row of pills:
   + (opens the @ list), the mode, "Code File/Console", the context ring,

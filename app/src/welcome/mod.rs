@@ -180,6 +180,9 @@ pub struct Welcome {
     /// Server folder dialog, when one is open.
     pub folder: Signal<Option<folder_dialog::FolderDialog>>,
     pub general: general::GeneralState,
+    /// Settings → Agents: the question open in an agent's row and the name
+    /// typed in it, kept while saving a setting makes the page again.
+    pub(crate) agent_question: agent_pages::RowQuestion,
     /// The page column's scroll view, made in the window that draws it: a
     /// reference belongs to the window it was made in.
     scroll: Rc<Cell<Option<ElementRef>>>,
@@ -233,6 +236,7 @@ impl Welcome {
             rename_text: signal(String::new()),
             folder: signal(None),
             general: general::GeneralState::new(),
+            agent_question: agent_pages::RowQuestion::new(),
             scroll: Rc::new(Cell::new(None)),
             inner: Rc::new(Inner {
                 owner: Owner::current(),
@@ -328,6 +332,9 @@ impl Welcome {
         }
         if page != Page::Resources {
             self.resources.leave();
+        }
+        if page != Page::Accounts {
+            self.agent_question.leave();
         }
         if page != Page::Analysis {
             start_analysis::geo::leave(self);
