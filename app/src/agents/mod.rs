@@ -1497,11 +1497,7 @@ impl Agents {
     /// take-out, without a message: the turns it owes are taken out
     /// first, as at any start (Q1415 B). Its screen, or `None` with the
     /// problem said.
-    async fn start_for_take_out(
-        &self,
-        wb: &Workbench,
-        c: &Conversation,
-    ) -> Option<AgentTerminal> {
+    async fn start_for_take_out(&self, wb: &Workbench, c: &Conversation) -> Option<AgentTerminal> {
         let daemon = wb.daemon()?;
         if !composer::can_resume(&c.info) {
             self.problem.set(Some(

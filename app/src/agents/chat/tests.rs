@@ -384,6 +384,38 @@ fn a_take_out_given_up_brings_its_turn_back() {
 }
 
 #[test]
+fn resumed_once_when_the_turns_between_were_taken_out() {
+    let chat = build(
+        &entries(vec![
+            json!({"turn": "t1", "kind": "prompt", "text": "one", "at_ms": 1}),
+            json!({"kind": "session", "source": "resume", "at_ms": 2}),
+            json!({"turn": "t2", "kind": "prompt", "text": "two", "at_ms": 3}),
+            json!({"kind": "session", "source": "resume", "at_ms": 4}),
+            json!({"kind": "revert", "turn": "t2", "turns": ["t2"], "op": "o1",
+                "what": "edit", "at_ms": 5}),
+            json!({"kind": "session", "source": "resume", "at_ms": 6}),
+            json!({"turn": "t3", "kind": "prompt", "text": "three", "at_ms": 7}),
+        ]),
+        false,
+    );
+    let notes: Vec<&str> = chat
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Note { text, .. } => Some(text.as_str()),
+            Item::TakenOut { .. } => Some("taken out"),
+            _ => None,
+        })
+        .collect();
+    // The first stays (its turn was taken out after it); the two after
+    // the take-out are one.
+    assert_eq!(
+        notes,
+        ["Conversation resumed", "taken out", "Conversation resumed"]
+    );
+}
+
+#[test]
 fn shows_questions_codex_requests_and_errors() {
     let chat = build(
         &entries(vec![

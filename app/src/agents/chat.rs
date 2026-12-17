@@ -347,10 +347,16 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                         text: revert_note(&entry.event, back),
                     });
                 } else if let Some(text) = session_note(&entry.event) {
-                    chat.items.push(Item::Note {
-                        key: format!("n{}", entry.seq),
-                        text: text.into(),
-                    });
+                    // Once for a run with nothing between: a turn taken
+                    // out between two starts of Claude Code leaves none.
+                    let again = matches!(chat.items.last(),
+                        Some(Item::Note { text: last, .. }) if last == text);
+                    if !again {
+                        chat.items.push(Item::Note {
+                            key: format!("n{}", entry.seq),
+                            text: text.into(),
+                        });
+                    }
                 }
                 continue;
             }

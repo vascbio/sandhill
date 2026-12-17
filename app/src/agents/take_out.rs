@@ -102,6 +102,12 @@ pub(crate) fn ask(wb: &Workbench, c: &Conversation, turn: &str, what: What) {
         files,
         op: None,
     }));
+    // Under the stopped turn, the question takes the row's place at the
+    // end and is taller: it stays in view while the conversation follows
+    // its end (an Edit far up asks where its message is).
+    if what != What::Edit {
+        a.follow.scroll_to_end();
+    }
 }
 
 /// The question's verb: the agent takes the turns out, then Sandhill puts
