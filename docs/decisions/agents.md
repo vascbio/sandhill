@@ -699,9 +699,10 @@ differs, this wins.
   in the browser, with Open the Page Again and Copy Link, closing by itself;
   on a server the page and the code to enter there; Codex keeps the login.
   The sign-in belongs to the window, so changing Light/Dark, or saving any
-  other setting, keeps it (Q1425 A; it was lost). Claude Code's sign-in finishes at its prompt once
-  the account says it is signed in; finishing at its folder question
-  instead (Q1423 A) waits for one real trial on Juanjose's Mac.
+  other setting, keeps it (Q1425 A; it was lost). Claude Code's sign-in
+  finishes at its prompt once the account says it is signed in; finishing
+  at its folder question instead (Q1423 A) waits for one real trial on
+  Juanjose's Mac.
 - The quota panel (Juanjose,
   2026-11-13) shows each account as a card: bars and rings show what is
   LEFT (green ≥30%, amber 10–30%, red <10%) with the time to reset; Codex

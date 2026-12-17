@@ -115,7 +115,7 @@
   <ul>
     <li>后台程序：新测试用一个替身 app-server 走 Codex 的登录：浏览器、服务器上的码、取消、同时只能一个、从不问额度、加的账号用它自己的文件夹。</li>
     <li>App 的界面测试，都用替身：Claude Code 的三段和它的四步、没登上、登录中换浅色/深色（没修之前这个测试失败）、Codex 的登录和加账号后取消、在问文件夹时不回答就结束（Q1423）。</li>
-    <li>整套检查：见下一条，跑完再写。</li>
+    <li>整套检查，变基到 main 08dfa780 以后跑的：<code>cargo fmt</code> 和 <code>clippy -D warnings</code> 在整个仓库和 <code>app/</code> 里都通过。App 的全套测试 1462 个通过，没有失败。后台程序这边的测试 1581 个通过、5 个没过；这 5 个都是 R 画图的测试，原因是这台 Mac 上 Homebrew R 装的 PubOmixR 是 0.3.5，而 main 上 Pathways 那次改动以后测试要 0.3.9。跟这次改的东西无关，也没有替你装任何东西。</li>
   </ul>
 </gx-page>
 </body>
