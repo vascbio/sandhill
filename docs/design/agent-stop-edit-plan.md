@@ -356,9 +356,10 @@ it. What Claude Code did:
   Claude Code wrote "Interrupted · What should Claude do instead?" and its
   edit stayed on disk. It sent no hook at all (no step failure, no Stop),
   so Sandhill kept showing the turn as working and refused new messages
-  ("Wait for the agent or answer its question above.") for the more than
-  four minutes it was watched, until a message was typed straight into
-  Claude Code. Today's app does this too: after Stop during a step, a
+  ("Wait for the agent or answer its question above."): its record has no
+  entry at all for the 6 minutes 51 seconds from the step to a message
+  typed straight into Claude Code, where the step alone would have taken
+  60 seconds. Today's app does this too: after Stop during a step, a
   Claude Code conversation can't be sent to.
 - **The rewind menu** (`/rewind`, then Enter): "Rewind", "Restore the code
   and/or conversation to the point before…", then every message, oldest
