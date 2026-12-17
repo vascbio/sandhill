@@ -337,13 +337,19 @@ pub(super) fn stage_words(devices: &Devices) -> String {
     })
 }
 
+/// Whether this is a test home, where the check aid may start a sign-in
+/// or add an account; never this account's own.
+pub(super) fn test_home() -> Result<(), String> {
+    let home = std::env::var_os("HOME").ok_or("HOME isn't set")?;
+    crate::checks::may_install(std::path::Path::new(&home))
+        .map_err(|_| "the check aid does this only in a test home".to_owned())
+}
+
 /// The check aid's `welcome agents start`: the first page's Start or
 /// Continue in Browser, only in a test home, so it never starts a sign-in
 /// in this account's own.
 pub(super) fn check_start(device: &Device) -> Result<(), String> {
-    let home = std::env::var_os("HOME").ok_or("HOME isn't set")?;
-    crate::checks::may_install(std::path::Path::new(&home))
-        .map_err(|_| "the check aid starts a sign-in only in a test home".to_owned())?;
+    test_home()?;
     let login = device
         .w
         .devices

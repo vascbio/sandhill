@@ -53,7 +53,9 @@
 //!   `agents sign-in ID` an account's Sign In… (Sandhill's first page);
 //!   `agents start` its Start or Continue in Browser, only in a test home;
 //!   `agents close` the sheet's Cancel or Done; `agents install-ask KIND`,
-//!   `agents add-ask KIND` and `agents cancel` the page's own questions.
+//!   `agents add-ask KIND` and `agents cancel` the page's own questions;
+//!   `agents add KIND NAME` its Add Account with NAME typed, only in a
+//!   test home.
 //!   It never presses Copy Link or Copy Code (the clipboard is this Mac's);
 //! - R and Python (`ready/mod.rs`, `command`): `ready-state` logs the
 //!   device, the check, the cards and what is open; `ready-host HOST`;

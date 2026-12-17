@@ -53,7 +53,8 @@ thread_local! {
 
 /// The check aid's `welcome agents …` on the page shown, each as its
 /// button does (`state`, `sign-in ID`, `start`, `close`, `install-ask
-/// KIND`, `add-ask KIND`, `cancel`); `start` only in a test home.
+/// KIND`, `add-ask KIND`, `add KIND NAME`, `cancel`); `start` and `add`
+/// only in a test home.
 pub(crate) fn check(arg: &str) -> Result<String, String> {
     let state = SHOWN
         .with(|shown| shown.borrow().clone())
@@ -88,6 +89,19 @@ pub(crate) fn check(arg: &str) -> Result<String, String> {
         "close" => sign_in::check_close(&state.device)?,
         "install-ask" => state.edit.set(Some(Edit::Install(value.to_owned()))),
         "add-ask" => state.edit_name(Edit::Add(value.to_owned()), ""),
+        // Add Account with NAME typed, which goes on to its sign-in.
+        "add" => {
+            sign_in::test_home()?;
+            let (kind, name) = value.split_once(' ').ok_or("agents add KIND NAME")?;
+            state.edit_name(Edit::Add(kind.to_owned()), name.trim());
+            state.submit(
+                Call::AddAgentAccount {
+                    kind: kind.to_owned(),
+                    name: name.trim().to_owned(),
+                },
+                true,
+            );
+        }
         "cancel" => state.edit.set(None),
         other => return Err(format!("unknown agents command {other:?}")),
     }
