@@ -671,6 +671,24 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                 next,
             });
         }
+        // A finished turn's suggestions for the project notes come last,
+        // after its footer and its suggestions, as drawn (`a-card`, Q1438).
+        if state.ended() {
+            let notes = chat.items[first..]
+                .iter()
+                .find_map(|item| match item {
+                    Item::Work { parts, .. } => Some(notes_suggested(parts)),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            for (step, section) in notes {
+                chat.items.push(Item::Notes {
+                    key: format!("notes{step}"),
+                    step,
+                    section,
+                });
+            }
+        }
     }
     // Try again only for the latest turn's failure.
     let latest = chat
@@ -696,8 +714,13 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
             turn: latest.id.clone(),
         });
     }
-    // Suggestions only while their turn is the last thing in the chat.
-    let last = chat.items.len().saturating_sub(1);
+    // Suggestions only while their turn is the last thing in the chat, but
+    // for its cards for the project notes.
+    let last = chat
+        .items
+        .iter()
+        .rposition(|item| !matches!(item, Item::Notes { .. }))
+        .unwrap_or(0);
     for (at, item) in chat.items.iter_mut().enumerate() {
         if let Item::Footer { next, .. } = item
             && at != last
@@ -757,12 +780,6 @@ fn arrange_work(
         .ended()
         .then(|| story::made(&parts))
         .filter(|(plots, files)| !plots.is_empty() || !files.is_empty());
-    // And with the sections it suggested for the project notes (Q1438).
-    let notes = if state.ended() {
-        notes_suggested(&parts)
-    } else {
-        Vec::new()
-    };
     if !parts.is_empty() || !state.ended() || (state != WorkState::Done && said) {
         items.push(Item::Work {
             key: format!("w{turn}"),
@@ -780,13 +797,6 @@ fn arrange_work(
             key: format!("made{turn}"),
             plots,
             files,
-        });
-    }
-    for (step, section) in notes {
-        items.push(Item::Notes {
-            key: format!("notes{step}"),
-            step,
-            section,
         });
     }
 }

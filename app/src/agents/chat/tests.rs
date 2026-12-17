@@ -634,6 +634,53 @@ fn a_stopped_or_failed_turn_says_so() {
 }
 
 #[test]
+fn a_suggestion_for_the_notes_comes_after_the_footer_which_keeps_its_suggestions() {
+    let section = json!({
+        "title": "Dexamethasone against untreated",
+        "found": ["1,163 genes change within each donor's cells"],
+        "still_open": ["Run pathways on the genes that go up"],
+    });
+    let suggest = |id: &str, title: &str, done: bool| {
+        let mut input = section.clone();
+        input["title"] = json!(title);
+        let mut events = vec![
+            json!({"kind": "step", "id": id, "tool": "mcp__sandhill__notes_suggest", "input": input, "at_ms": 2_000}),
+        ];
+        if done {
+            events.push(json!({"kind": "step_done", "id": id, "output": {"text": "Sandhill shows this section as a card"}, "at_ms": 3_000}));
+        }
+        events
+    };
+    let mut events = suggest("s1", "Dexamethasone against untreated", true);
+    // The latest for a title; another server's tool of the same name and
+    // an empty title are not Sandhill's suggestions.
+    events.extend(suggest("s2", "Dexamethasone against untreated", true));
+    events.extend(suggest("s3", "", true));
+    events.push(json!({"kind": "step", "id": "s4", "tool": "mcp__other__notes_suggest", "input": section.clone(), "at_ms": 2_500}));
+    events.push(json!({"kind": "step_done", "id": "s4", "output": {}, "at_ms": 2_600}));
+    events.push(json!({"kind": "text", "message": "m", "text": "Noted.\n<!-- next: Run pathways -->", "at_ms": 4_000}));
+    let ended = events.clone();
+    events.push(json!({"kind": "stop", "at_ms": 5_000}));
+    let chat = build(&turn(events), false);
+    assert_eq!(kinds(&chat), ["user", "work", "reply", "footer", "notes"]);
+    let Item::Footer { next, .. } = &chat.items[3] else {
+        panic!()
+    };
+    assert_eq!(*next, vec!["Run pathways"]);
+    let Item::Notes { step, section, .. } = &chat.items[4] else {
+        panic!()
+    };
+    assert_eq!(step, "s2");
+    assert_eq!(
+        section.still_open,
+        vec!["Run pathways on the genes that go up"]
+    );
+    // Not while the turn goes on.
+    let going = build(&turn(ended), true);
+    assert!(!kinds(&going).contains(&"notes"));
+}
+
+#[test]
 fn a_turn_that_changed_a_file_ends_with_its_card() {
     let chat = build(
         &turn(vec![

@@ -175,6 +175,28 @@ fn the_ai_sees_the_guide() {
         &mut app,
         "text:Your messages, and what the AI reads of this analysis (its choices, results, tables and figures), are sent to OpenAI (Codex). Sample and group names are part of it.",
     );
+    // With project notes, the notice names them too (Juanjose, 2026-12-17,
+    // Q1439; `docs/design/rho-ideas-plan.md`): a section added as Add to
+    // Notes adds it, and the window told.
+    try_call(
+        &w.socket,
+        Call::NotesAdd {
+            project: w.project.clone(),
+            key: "guide-ai/notes".into(),
+            section: sandhill_proto::NotesSection {
+                title: "Beside the Guide".into(),
+                found: vec!["A section added by the test, as Add to Notes adds one".into()],
+                ..Default::default()
+            },
+            agent: Some("Codex".into()),
+            conversation: None,
+        },
+    )
+    .unwrap();
+    wait_for(
+        &mut app,
+        "text:Your messages, what the AI reads of this analysis (its choices, results, tables and figures), and the project notes are sent to OpenAI (Codex). Sample and group names are part of it.",
+    );
     // The chip alone sends nothing: Send waits for words.
     assert!(!app.screen().enabled("id:agent-send").unwrap());
 

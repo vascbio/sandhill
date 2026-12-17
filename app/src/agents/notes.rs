@@ -155,15 +155,23 @@ fn row() -> View {
     view().flex_row().items_center().gap(px(look::GAP_4))
 }
 
-/// One part of a suggested section: its name, then each item on a line.
-fn part(label: &str, items: &[String]) -> Option<View> {
+/// One part of a suggested section: its name, then its items, each with a
+/// bullet when there are several, or (the files) on one line, as drawn.
+fn part(label: &str, items: &[String], one_line: bool) -> Option<View> {
     if items.is_empty() {
         return None;
     }
     let p = palette();
     let mut part = view().gap(px(look::GAP_2)).child(small(label));
+    if one_line {
+        return Some(part.child(text(items.join(", ")).text_color(p.text)));
+    }
     for item in items {
-        part = part.child(text(item.clone()).text_color(p.text));
+        let mut line = row().items_start().gap(px(look::GAP_6));
+        if items.len() > 1 {
+            line = line.child(text("•").text_color(p.muted));
+        }
+        part = part.child(line.child(text(item.clone()).text_color(p.text).flex_1()));
     }
     Some(part)
 }
@@ -233,10 +241,10 @@ pub(crate) fn card(wb: &Workbench, step: String, section: NotesSection) -> AnyEl
                             .text_color(p.text)
                             .font_weight(FontWeight::SEMIBOLD),
                     )
-                    .child(part("Found", &section.found))
-                    .child(part("Decided", &section.decided))
-                    .child(part("Files", &section.files))
-                    .child(part("Still open", &section.still_open))
+                    .child(part("Found", &section.found, false))
+                    .child(part("Decided", &section.decided, false))
+                    .child(part("Files", &section.files, true))
+                    .child(part("Still open", &section.still_open, false))
                     .child(replaces.then(|| {
                         small("Added, it takes the place of the section with the same title.")
                     }))
