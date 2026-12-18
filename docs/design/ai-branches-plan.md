@@ -441,8 +441,8 @@ Made up for the pictures:
     changed.
 - The replies' words are the stand-in's, not a real fit.
 - Pictures: the check aid's `shot-views`, cropped to the right column.
-- Clips: each a still image at 14 points of the spring's slide, joined
-  at 60 frames a second. The slide is the real one, held at each point.
+- Clips: still images at 14 steps of the spring's slide, joined at 60
+  frames a second. The slide is the real one, held at each step.
 - KokonutUI's clip was filmed from its own demo page.
 
 | Picture | Shows |
