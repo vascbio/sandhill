@@ -18,10 +18,10 @@
   code { font: 13px ui-monospace, "SF Mono", Menlo, monospace; }
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
   figure { margin: 0; min-width: 0; }
-  figure img, figure video { display: block; max-width: 100%; height: auto; border-radius: 6px; border: 0.5px solid rgba(127, 127, 127, 0.35); }
+  figure img, figure video { display: block; box-sizing: border-box; max-width: 100%; height: auto; border-radius: 6px; border: 0.5px solid rgba(127, 127, 127, 0.35); }
   figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
   .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 7px; margin-right: 6px; border-radius: 999px; border: 0.5px solid currentColor; }
-  .clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+  .clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; }
   table { border-collapse: collapse; font-size: 14px; }
   td, th { padding: 4px 12px 4px 0; text-align: left; vertical-align: top; border-bottom: 0.5px solid var(--line); }
   @media (max-width: 700px) { .grid { grid-template-columns: minmax(0, 1fr); } }
