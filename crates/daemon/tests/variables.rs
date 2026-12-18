@@ -193,6 +193,41 @@ async fn python_variables_are_listed_opened_and_deleted() {
     client.shutdown(&session).await.unwrap();
 }
 
+/// After a run the Variables pane and the new conversation page ask for the
+/// same list at once, and the kernel reads it once for both: two reads kept
+/// it busy past the second that Enter in the Console waits before asking
+/// whether code is finished (`app/tests/console_prompt.rs`). Reading `slow`
+/// takes 0.6 seconds and says how many times it has been read.
+#[tokio::test]
+async fn a_list_asked_for_twice_at_once_is_read_once() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let mut client = daemon.client().await;
+    let session = client.start_session("python3", None).await.unwrap().id;
+    run(
+        &mut client,
+        &session,
+        "import time\nclass Slow:\n    reads = 0\n    def __repr__(self):\n        Slow.reads += 1\n        time.sleep(0.6)\n        return f'read {Slow.reads}'\nslow = Slow()",
+        None,
+        None,
+    )
+    .await;
+    let slow = |variables: &[Variable]| find(variables, "slow").summary.clone();
+    assert_eq!(slow(&list(&client, &session, &[]).await), "read 1");
+
+    let (first, second) = tokio::join!(list(&client, &session, &[]), list(&client, &session, &[]));
+    assert_eq!(
+        (slow(&first), slow(&second)),
+        ("read 2".into(), "read 2".into())
+    );
+    // Once that read has ended, the list is read again.
+    assert_eq!(slow(&list(&client, &session, &[]).await), "read 3");
+    client.shutdown(&session).await.unwrap();
+}
+
 #[tokio::test]
 async fn r_variables_are_listed_opened_and_deleted() {
     let kernel = if have_kernel("ark").await {

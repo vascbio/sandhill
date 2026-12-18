@@ -2,8 +2,84 @@
 
 use super::*;
 
+/// A variable list being read: its answer once the read ends, an error as
+/// its message.
+pub(super) type VariableRead = tokio::sync::watch::Receiver<Option<Result<Value, String>>>;
+
+/// A read on the daemon's list of those under way, taken off the list
+/// however it ends.
+struct Reading<'a> {
+    daemon: &'a Daemon,
+    key: (String, Vec<String>),
+    read: VariableRead,
+}
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        let mut reads = self.daemon.variable_reads.lock().unwrap();
+        if reads
+            .get(&self.key)
+            .is_some_and(|read| read.same_channel(&self.read))
+        {
+            reads.remove(&self.key);
+        }
+    }
+}
+
 impl Daemon {
+    /// A session's variables at `path`. A list asked for while the same list
+    /// is being read waits for that read and gets its answer: after a run
+    /// the Variables pane and the new conversation page ask at once, and two
+    /// reads kept the kernel busy twice as long, past the second that Enter
+    /// in the Console waits before asking whether code is finished, so
+    /// unfinished code ran (`app/tests/console_prompt.rs`). A list asked for
+    /// after a read has ended is read again.
     pub(super) async fn list_variables(&self, session: String, path: Vec<String>) -> Result<Value> {
+        let key = (session.clone(), path.clone());
+        let joined = {
+            let mut reads = self.variable_reads.lock().unwrap();
+            match reads.get(&key) {
+                Some(read) => Err(read.clone()),
+                None => {
+                    let (answer, read) = tokio::sync::watch::channel(None);
+                    reads.insert(key.clone(), read.clone());
+                    Ok((answer, read))
+                }
+            }
+        };
+        let (answer, read) = match joined {
+            Ok(own) => own,
+            Err(mut read) => {
+                let answer = match read.wait_for(Option::is_some).await {
+                    Ok(answer) => answer.clone(),
+                    Err(_) => None,
+                };
+                return match answer {
+                    Some(answer) => answer.map_err(|error| anyhow!(error)),
+                    // That read ended without an answer.
+                    None => self.read_variables(session, path).await,
+                };
+            }
+        };
+        let reading = Reading {
+            daemon: self,
+            key,
+            read,
+        };
+        let listed = self.read_variables(session, path).await;
+        // Off the list before its answer: a list asked for from now on is
+        // read again.
+        drop(reading);
+        let _ = answer.send(Some(
+            listed
+                .as_ref()
+                .map(Value::clone)
+                .map_err(|error| format!("{error:#}")),
+        ));
+        listed
+    }
+
+    async fn read_variables(&self, session: String, path: Vec<String>) -> Result<Value> {
         let printed = self
             .quietly(&session, "list the variables", |language| {
                 variables::list_code(language, &path)

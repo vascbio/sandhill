@@ -79,6 +79,9 @@ pub struct Daemon {
     pub(crate) journal: Arc<Journal>,
     history_limits: Mutex<sandhill_proto::FileHistoryLimits>,
     pub(crate) sessions: Mutex<HashMap<String, Arc<SessionHandle>>>,
+    /// Variable lists being read from a kernel, by session and path
+    /// (`Daemon::list_variables`).
+    variable_reads: Mutex<HashMap<(String, Vec<String>), table_calls::VariableRead>>,
     pub(crate) terminals: Terminals,
     windows: Windows,
     pages: Pages,
@@ -193,6 +196,7 @@ impl Daemon {
             journal: journal.clone(),
             history_limits: Mutex::new(history_limits),
             sessions: Mutex::new(HashMap::new()),
+            variable_reads: Mutex::default(),
             windows: Windows::default(),
             language_servers: crate::lsp::LanguageServers::default(),
             own_sessions: Arc::new(tokio::sync::RwLock::new(())),
