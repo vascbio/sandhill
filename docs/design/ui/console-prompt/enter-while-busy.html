@@ -98,8 +98,8 @@
   <h2>做好了什么（2026-12-17，你选了 B）</h2>
   <ul>
     <li><b>回车时 R 正忙，另开的 R 判断。</b>刚跑完时，回车照旧最多等 1 秒让 R 自己回答；R 还在忙，就问另开的 R。你的代码在跑时，直接问另开的 R。没写完：加 <code>+</code> 行（Python 加 <code>...</code> 和 Python 自己的缩进），不运行，也不排队；写完了：照旧运行或排队。</li>
-    <li><b>另开的是什么。</b>R 会话用这个会话自己的 R，加 <code>--vanilla --no-echo</code>：不读 <code>.Rprofile</code> 和 <code>.Renviron</code>，一个包也不载入（连 R 默认的 stats、utils 也不载入）。Python 会话用这个会话自己的 Python，加 <code>-I -B</code>，只载入 IPython 里判断“写完没有”的那一小部分，不写 <code>.pyc</code>，也不在你的家目录里写东西。它只读你的草稿，用 R 的 <code>parse()</code>（Python 用 IPython 的 <code>check_complete</code>）判断，从不运行你的代码，不改你的 R 库和 Python 环境。用 Sandhill 自己的 R 和 Python 时，只用它自己的，和会话一样关在 Sandhill 的锁里。</li>
-    <li><b>什么时候开，什么时候关。</b>这个会话在 Console 里第一次按回车时，在后台开一个，一个会话最多一个；从来没在 Console 里按过回车的会话（比如只给笔记本用的）不开。会话结束（停止、强制停止、关掉 Sandhill）时，Sandhill 关掉它的输入，它自己退出；1 秒还没退出就结束它。Sandhill 的后台程序意外退出时，它的输入也随之关上，它也自己退出。测试里按进程号查过：停止和强制停止以后，它都已经不在了。</li>
+    <li><b>另开的是什么。</b>R 会话用这个会话自己的 R，加 <code>--vanilla --no-echo</code>：不读 <code>.Rprofile</code> 和 <code>.Renviron</code>，一个包也不载入（连 R 默认的 stats、utils 也不载入）。Python 会话用这个会话自己的 Python，加 <code>-I -B</code>，载入这个会话的环境里本来就有的 IPython，和 IPython 自己要用的包（开起来要 0.9 秒、63 MB 就是因为它），别的包一个也不载入；不写 <code>.pyc</code>，也不在你的家目录里写东西。它只读你的草稿，用 R 的 <code>parse()</code>（Python 用 IPython 的 <code>check_complete</code>）判断，从不运行你的代码，不改你的 R 库和 Python 环境。用 Sandhill 自己的 R 和 Python 时，只用它自己的，和会话一样关在 Sandhill 的锁里。</li>
+    <li><b>什么时候开，什么时候关。</b>这个会话在 Console 里第一次按回车时，在后台开一个，一个会话最多一个；从来没在 Console 里按过回车的会话（比如只给笔记本用的）不开。会话结束（停止、强制停止、内核自己退出，或者退出 Sandhill 时选了 Stop All and Quit）时，Sandhill 关掉它的输入，它自己退出；1 秒还没退出就结束它。退出 Sandhill 时选 Keep Running and Quit（默认），会话照旧在跑，它也跟着留着，会话结束时再走。Sandhill 的后台程序意外退出时，它的输入也随之关上，它也自己退出。测试里按进程号查过：停止、强制停止，和从外面直接结束内核以后，它都已经不在了。</li>
     <li><b>占多少。</b>这台 Mac 上，开着不动时 R 约 20 MB，Python 加 IPython 约 63 MB。开起来：R 0.05 秒，Python 约 0.9 秒（要载入 IPython）；开好以后，每判断一次都不到 2 毫秒。实验室服务器上的会话没量过。</li>
     <li><b>什么时候照 A 的办法等。</b>找不到这个会话用的 R 或 Python 时：Python 内核是通过 <code>conda run</code>、<code>uv run</code> 之类的命令开的；IRkernel 旁边找不到它的 R；另开的 R 开不起来（之后 60 秒内不再试）。这时刚跑完按回车，就等 R 读完再问它，过了 1 秒提示符的位置显示运行标记；你的代码在跑时，照旧排队。</li>
     <li><b>测过的。</b>用真的 R（Ark 0.1.252）和测试用的 Python：

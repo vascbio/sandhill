@@ -575,6 +575,50 @@ async fn ipykernel_s_checker_ends_when_forced() {
     the_checker_ends_when_forced("python3", "import time\ntime.sleep(30)", "x = (1,").await;
 }
 
+/// Its kernel gone on its own (a crash, or killed from outside), the
+/// session ends, and its checker with it.
+async fn the_checker_ends_when_its_kernel_dies(kernel: &str, sleep: &str, unfinished: &str) {
+    let Some((client, session, _dir)) = draft_session(kernel).await else {
+        return;
+    };
+    check_idle_draft(&client, &session, "1").await;
+    client.execute(&session, sleep, None).await.unwrap();
+    assert!(matches!(
+        ask(&client, &session, unfinished, true).await,
+        IsCompleteReply::Incomplete { .. }
+    ));
+    let checker = checker_of(&session).expect("the checker runs");
+    let pid = client
+        .list_sessions()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|info| info.id == session)
+        .and_then(|info| info.pid)
+        .expect("the kernel's process id");
+    // The test started this kernel.
+    let killed = std::process::Command::new("kill")
+        .args(["-9", &pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    wait_ended(checker).await;
+}
+
+#[tokio::test]
+async fn ark_s_checker_ends_when_its_kernel_dies() {
+    let Some(name) = ark_kernel().await else {
+        return;
+    };
+    the_checker_ends_when_its_kernel_dies(&name, "Sys.sleep(30)", "x <- c(1,").await;
+}
+
+#[tokio::test]
+async fn ipykernel_s_checker_ends_when_its_kernel_dies() {
+    the_checker_ends_when_its_kernel_dies("python3", "import time\ntime.sleep(30)", "x = (1,")
+        .await;
+}
+
 async fn completion_uses_runtime_without_execution(name: &str, setup: &str, prefix: &str) {
     let Some(test) = TestSession::start(name).await else {
         return;

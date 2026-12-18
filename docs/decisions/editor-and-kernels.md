@@ -192,7 +192,9 @@ by sentence); where an older plan differs, this wins.
   separate R decides: the session's own R (Python with IPython for a
   Python session), started apart from the kernel at the Console's first
   Enter, which only reads the draft, runs none of your code, loads no
-  packages and ends with the session. Unfinished code gets its `+` line
+  packages (Python only IPython and what IPython needs, from the
+  session's own environment), writes nothing and ends with the session.
+  Unfinished code gets its `+` line
   (`...` with Python's indent) and never runs because R was busy. When
   the session's R or Python can't be found (a kernel started through
   `conda run` or `uv run`, IRkernel without its R), Enter waits for the
