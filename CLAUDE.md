@@ -482,7 +482,11 @@ like PR and CI.
   no settled decision changes; C, only the new pieces), ten settled look
   decisions A changes each asked, the to-do list as a card and a failed
   command's last lines; answered the same day (Q1466–Q1479, A to every
-  one) and built in phases (section 16). Pictures, KokonutUI's own (with
+  one) and built the same day in phases (section 16), checked with Glass,
+  text sizes 12 and 18, a narrow pane and Reduce Motion; asked after
+  building: the to-do card's not-started ring beside the dashed running
+  mark (Q1480) and when to time it before and after
+  (`tools/perf/ai_pane_marks.sh`, Q1481). Pictures, KokonutUI's own (with
   its licence), the questions page and the proof page in
   `docs/design/ui/ai-pane-kokonut/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.

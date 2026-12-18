@@ -59,14 +59,23 @@ stop() { # PID: stopped if it is still this check's own app or daemon
     if [ -n "$1" ] && ps -p "$1" -o command= 2>/dev/null | grep -q -e "$S" -e "$APP_BIN"; then kill "$1" 2>/dev/null; fi
     return 0
 }
-cleanup() { stop "$APP"; stop "$DAEMON"; if [ -n "$CAFF" ]; then kill "$CAFF" 2>/dev/null; fi; return 0; }
+leftovers() { # the run's conversation: the agent's terminal host, its bridge
+    # and the stand-in outlive the daemon by design; each is stopped by its pid
+    [ -n "${H:-}" ] || return 0
+    for pid in $(ps -axo pid=,command= | awk -v h="$H/" 'index($0, h) && $2 !~ /(^|\/)(awk|ps)$/ { print $1 }'); do
+        kill "$pid" 2>/dev/null || true
+    done
+    return 0
+}
+cleanup() { stop "$APP"; stop "$DAEMON"; leftovers; if [ -n "$CAFF" ]; then kill "$CAFF" 2>/dev/null; fi; return 0; }
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 # The display stays awake for the whole check; it stops by itself.
 if [ "$MODE" != try ]; then caffeinate -d -t 1200 & CAFF=$!; fi
 
-seconds() { # ps's cumulative CPU time in seconds
-    ps -o time= -p "$1" | awk -F: '{ if (NF == 3) print $1*3600 + $2*60 + $3; else print $1*60 + $2 }'
+seconds() { # ps's cumulative CPU time in seconds, to the hundredth: awk's
+    # plain print keeps six digits, whole seconds for the window server
+    ps -o time= -p "$1" | awk -F: '{ if (NF == 3) printf "%.2f\n", $1*3600 + $2*60 + $3; else printf "%.2f\n", $1*60 + $2 }'
 }
 say() { echo "$1" >> "$H/checks/commands"; }
 MARKS=0
@@ -144,6 +153,8 @@ finish() { # the app quits, its daemon stops
     APP=""
     stop "$DAEMON"
     DAEMON=""
+    sleep 1
+    leftovers
 }
 show() {
     case "$1" in

@@ -104,7 +104,7 @@
     <h3>6. Context 面板</h3>
     <div class="gx-grid pair">
       <figure class="gx-figure pop"><img class="dk" src="built/context-before-dark.jpg" alt="改之前"><img class="lt" src="built/context-before-light.jpg" alt="改之前"><figcaption><span class="tag">改之前</span>Compact 是蓝色。</figcaption></figure>
-      <figure class="gx-figure pop"><img class="dk" src="built/context-after-dark.jpg" alt="改之后"><img class="lt" src="built/context-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>Compact 是黑色的主按钮（深色里是白色）。深色图里 Compact 外面的浅蓝圈是键盘焦点的圈：测试程序没有用过鼠标，就当是键盘打开的，所以显示；你用鼠标点开时不显示。以前也有这个圈，只是和以前浅蓝色的按钮同色，看不出来。</figcaption></figure>
+      <figure class="gx-figure pop"><img class="dk" src="built/context-after-dark.jpg" alt="改之后"><img class="lt" src="built/context-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>Compact 是黑色的主按钮（深色里是白色）。深色图里 Compact 外面的浅蓝圈是键盘焦点的圈：测试程序没有用过鼠标，就当是键盘打开的，所以显示；你用鼠标点开时不显示。这个圈不是这次加的（这次没改焦点）；以前的 Compact 是浅蓝色，和圈同一个颜色，所以以前的图上看不出来。</figcaption></figure>
     </div>
   </section>
 
@@ -183,7 +183,7 @@
   <h2>测过什么</h2>
   <ul>
     <li><code>app/</code> 里 <code>cargo fmt</code> 和 <code>cargo clippy --all-targets -- -D warnings</code> 都通过。</li>
-    <li>App 的全套测试：前三次提交以后跑的一遍，1486 个通过，0 个失败（1 个本来就跳过）。最后这些小改动以后又跑了一遍，结果见下面“现在的状态”。</li>
+    <li>App 的全套测试跑了两遍，都是 1486 个通过、0 个失败（1 个本来就跳过）：一遍在前三次提交以后，一遍在最后改 App 的提交（<code>98fcaefd</code>）以后。</li>
     <li>新的界面测试 <code>agent_kokonut</code>，浅色和深色各查一遍：页面、托盘、卡片的颜色；几种工作的小圆；待办卡片（“1 of 4”、三种状态、做完的划掉、正在做的有运行图标）；失败的最后三行和 Show all；Context 里黑色的 Compact；批准卡片的命令和黑色主按钮，按下以后 “Installed apeglm.”。</li>
     <li>碰到的界面测试都重跑过，都通过：agents、agent_scroll、agent_suggestions、agent_notes、agent_stop、agent_take_out、edit_menu、edit_menu_chat、guide_ai、input_boxes、message_box_presses、model_picker、model_pill_width。</li>
     <li>读待办和读失败几行的代码有自己的测试；失败几行还有一个 property test：不管命令输出什么，显示的都是它自己的最后几行，行号也对。</li>
@@ -193,14 +193,15 @@
   <ul>
     <li>量法和以前一样（性能计划、静止运行图标那次）：用 release 编的程序（不是 Sandhill.app），改之前一个、改之后一个；窗口在主显示器的最前面，Glass 关，1650×962；Codex 替身做一轮（待办、失败的命令），然后什么都不做（idle），再让一段回答一点一点出来（每 50 毫秒几个字），浅色、深色各一次；记 Sandhill 和 WindowServer 用了多少 CPU、每秒画几帧，每种状态拍一张窗口的图。</li>
     <li>脚本写好了：<code>tools/perf/ai_pane_marks.sh</code>；两个程序都编好了。</li>
-    <li>用 <code>try</code> 把每一步走了一遍（窗口不放到最前面，所以数字不算数）：都走通了，什么都不做时每秒 0 帧，回答出来时每秒大约 20 帧，和应该的一样。</li>
+    <li>用 <code>try</code> 把每一步走了一遍（窗口不放到最前面，所以数字不算数）：都走通了，什么都不做时每秒 0 帧，回答出来时每秒大约 20 帧，和应该的一样。这一遍找到两个小毛病：结束以后对话的进程还留着；WindowServer 的读数只精确到整秒。都改好了，又走了一遍，都对了。</li>
     <li>正式量的时候窗口要在最前面，大约 15 分钟，这期间 Mac 最好没人用。你今天上午一直在用 Mac，所以还没量。见下面的 Q1481。</li>
   </ul>
 
   <h2>现在的状态</h2>
   <ul>
     <li>做好了，提交在分支 <code>ghostex/ai-pane-kokonutui-plan</code> 上，没推送。</li>
-    <li id="final-tests">最后一遍全套测试：见下一次更新。</li>
+    <li id="final-tests">最后一遍全套测试（<code>98fcaefd</code>）：1486 个通过，0 个失败，1 个本来就跳过；<code>cargo fmt</code> 和 <code>clippy -D warnings</code> 也通过。</li>
+    <li>还没做的：量快慢（Q1481），和你选了 Q1480 以后改那一行。</li>
   </ul>
 
   <h2>要你定的</h2>
