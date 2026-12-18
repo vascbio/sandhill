@@ -1386,7 +1386,12 @@ pub fn done_sentence(state: &ReadsRunState) -> String {
     }
     let reads: Vec<u64> = done.iter().filter_map(|s| s.reads).collect();
     let shares: Vec<f64> = done.iter().filter_map(|s| s.percent_counted).collect();
-    let mut line = format!("Counted {k} of {n} samples in {took}");
+    // An experiment's analysis made from a run counted nothing itself: it
+    // says where its samples were counted, not a time of its own.
+    let mut line = match &state.counted_in {
+        Some(run) => format!("Counted in {run}"),
+        None => format!("Counted {k} of {n} samples in {took}"),
+    };
     if let (Some(lo), Some(hi)) = (reads.iter().min(), reads.iter().max()) {
         let unit = if done.iter().all(|s| {
             s.library_type

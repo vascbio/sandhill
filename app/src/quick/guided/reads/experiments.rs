@@ -68,6 +68,21 @@ pub fn to_make(state: &ReadsExperiments) -> Vec<String> {
         .collect()
 }
 
+/// The folders of the experiments' analyses that are there.
+pub fn made_folders(state: &ReadsExperiments) -> Vec<String> {
+    state
+        .experiments
+        .iter()
+        .filter(|e| !e.analysis_missing)
+        .filter_map(|e| e.analysis.clone())
+        .collect()
+}
+
+/// Two spellings of one folder, as the daemon and the tabs give them.
+pub fn same_folder(a: &str, b: &str) -> bool {
+    a.trim_end_matches('/') == b.trim_end_matches('/')
+}
+
 /// The words for a sample most like another experiment's samples.
 pub fn unlike_line(sample: &str, experiment: Option<&str>, like: &str) -> String {
     match experiment {
@@ -561,6 +576,9 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
+            if let Ok(state) = &sent {
+                wb.experiments_reread_made(state);
+            }
             wb.guide.reads.update(|r| {
                 r.experiments_sending = false;
                 match sent {
@@ -570,6 +588,35 @@ impl Workbench {
             });
             wb.sc_load_record(read);
         });
+    }
+
+    /// Move to…, Rename… and Make Again change the experiments' analyses
+    /// too: one open in another tab reads its record again, so its steps
+    /// show what went out of date. Not one running a step: it reads its
+    /// record when the step ends.
+    fn experiments_reread_made(&self, state: &ReadsExperiments) {
+        let folders = made_folders(state);
+        for (other, host, path) in crate::devices::devices().projects_open() {
+            if host != self.host
+                || !folders.iter().any(|f| same_folder(f, &path))
+                || other.with_quick_untracked(|q| q.busy.is_some()) != Some(false)
+            {
+                continue;
+            }
+            let Some(daemon) = other.daemon() else {
+                continue;
+            };
+            let read = daemon.call::<sandhill_proto::GuidedAnalysis>(Call::GuidedRead {
+                project: path.clone(),
+            });
+            let wb = other.clone();
+            other.task(async move {
+                let read = read.await;
+                if wb.project_path().as_deref() == Some(&path) {
+                    wb.sc_load_record(read);
+                }
+            });
+        }
     }
 
     pub fn experiments_make(&self, experiments: Vec<String>) {

@@ -121,6 +121,12 @@
 //!   and their status, the open step and the footer's problem; in a Python
 //!   analysis also the Python it uses (kernel, OmicVerse's version and
 //!   compatibility) and the footer's line;
+//! - a run of several experiments' Experiments step
+//!   (`quick::guided::reads::experiments`): `experiments make` (Make the
+//!   Analyses, every one left), `experiments move SAMPLE [TO]` (Move to…;
+//!   no TO: Not in an Experiment), `experiments rename FROM => TO`
+//!   (Rename…), `experiments state` (logs the step's experiments, their
+//!   samples and analyses, and its lines);
 //! - a step stopped on "Missing R packages" (`missing_packages`):
 //!   `install-packages` (Install beside the line), `install-review` (the
 //!   review's Install), `install-done` (Done) and `install-state` (logs
@@ -187,6 +193,7 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 .unwrap_or_else(|| "options: closed".into());
             return Ok(Some(state));
         }
+        "experiments" => return experiments(wb, arg),
         "figure" => {
             let n: usize = arg.parse().map_err(|_| format!("no figure {arg:?}"))?;
             let id = open()?;
@@ -1867,6 +1874,79 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
             return Ok(Some(state));
         }
         _ => return Err(format!("unknown imaging command {cmd:?}")),
+    }
+    Ok(None)
+}
+
+/// The Experiments step's buttons, as `experiments …` (above).
+fn experiments(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
+    let (verb, rest) = arg.split_once(' ').unwrap_or((arg, ""));
+    let rest = rest.trim();
+    let state = wb
+        .guide
+        .reads
+        .with_untracked(|r| r.experiments.clone())
+        .ok_or("the Experiments step isn't read yet")?
+        .map_err(|error| format!("the Experiments step: {error}"))?;
+    match verb {
+        "make" => {
+            let left = crate::quick::guided::reads::experiments::to_make(&state);
+            if left.is_empty() {
+                return Err("every experiment's analysis is made".into());
+            }
+            wb.experiments_make(left);
+        }
+        "move" => {
+            let (sample, to) = rest.split_once(' ').unwrap_or((rest, ""));
+            let to = to.trim();
+            wb.experiments_move(sample.to_owned(), (!to.is_empty()).then(|| to.to_owned()));
+        }
+        "rename" => {
+            let (from, to) = rest
+                .split_once("=>")
+                .ok_or("experiments rename FROM => TO")?;
+            wb.guide.reads_text.set(to.trim().to_owned());
+            wb.guide.reads.update(|r| {
+                r.renaming_experiment = Some(from.trim().to_owned());
+                r.experiment_for = None;
+            });
+            wb.experiments_named();
+        }
+        "state" => {
+            let (sending, error) = wb
+                .guide
+                .reads
+                .with_untracked(|r| (r.experiments_sending, r.experiments_error.clone()));
+            let rows: Vec<String> = state
+                .experiments
+                .iter()
+                .map(|e| {
+                    format!(
+                        "{} [{}] {}",
+                        e.name,
+                        e.samples.join(", "),
+                        match (&e.analysis, e.analysis_missing) {
+                            (Some(folder), false) => format!("made in {folder}"),
+                            (Some(_), true) => "deleted".into(),
+                            (None, _) => format!("to make as {}", e.folder_name),
+                        }
+                    )
+                })
+                .collect();
+            return Ok(Some(format!(
+                "experiments: {}; outside [{}]; compared {}; unlike [{}]; sending {sending}; error {error:?}",
+                rows.join(" | "),
+                state.outside.join(", "),
+                state.compared,
+                state
+                    .unlike
+                    .iter()
+                    .map(|u| format!("{} like {}", u.sample, u.like))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )));
+        }
+        _ => return Err(format!("no experiments command {verb:?}")),
     }
     Ok(None)
 }

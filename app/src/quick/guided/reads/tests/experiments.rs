@@ -484,6 +484,17 @@ fn only_what_is_left_is_made() {
     some.experiments[0].analysis_missing = true;
     some.experiments[1].samples.clear();
     assert_eq!(step::to_make(&some), ["LNCaP DHT"]);
+    // A change in the run reaches the analyses that are there, open in
+    // another tab under either spelling of their folder.
+    assert_eq!(step::made_folders(&some), ["/data/Analyses/HUVEC hypoxia"]);
+    assert!(step::same_folder(
+        "/data/Analyses/HUVEC hypoxia",
+        "/data/Analyses/HUVEC hypoxia/"
+    ));
+    assert!(!step::same_folder(
+        "/data/Analyses/HUVEC hypoxia",
+        "/data/Analyses/HUVEC"
+    ));
 }
 
 fn lncap() -> CountedIn {
