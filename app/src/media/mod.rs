@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Context as _, Result, ensure};
-use sandhill_proto::{Call, PageUrl};
+use sandhill_proto::PageUrl;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use crate::daemon::Daemon;
@@ -89,11 +89,12 @@ async fn request(port: u16, path: &str) -> Result<(BufReader<tokio::net::TcpStre
 /// A small file the daemon serves (an image view's tile), read into
 /// memory on the daemon link's runtime: exactly `expected` bytes, or an
 /// error.
-pub async fn fetch_bytes(url: PageUrl, expected: u64) -> Result<Vec<u8>> {
+pub async fn fetch_bytes(daemon: &Daemon, url: PageUrl, expected: u64) -> Result<Vec<u8>> {
     ensure!(
         expected <= MAX_MEDIA_BYTES,
         "this tile is too large to read"
     );
+    let url = daemon.reach_page(url).await?;
     crate::daemon::runtime()
         .spawn(async move {
             tokio::time::timeout(
@@ -187,7 +188,7 @@ pub fn is_pdf(path: &str) -> bool {
 /// a PNG), for the preview to open; on the daemon link's runtime.
 pub async fn load(daemon: &Daemon, path: String) -> Result<MediaFile> {
     let svg = extension(&path) == "svg";
-    let url: PageUrl = daemon.call(Call::ServePage { path }).await?;
+    let url = daemon.serve_file(path).await?;
     crate::daemon::runtime()
         .spawn(async move {
             tokio::time::timeout(

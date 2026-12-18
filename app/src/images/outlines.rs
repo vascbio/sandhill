@@ -299,7 +299,7 @@ async fn fetch(daemon: &crate::daemon::Daemon, call: Call) -> Result<OutlineTile
         tile.encoding
     );
     let expected = u64::from(tile.width) * u64::from(tile.height) * 4;
-    let bytes = crate::media::fetch_bytes(tile.url, expected).await?;
+    let bytes = crate::media::fetch_bytes(daemon, tile.url, expected).await?;
     Ok(OutlineTile {
         width: tile.width,
         height: tile.height,

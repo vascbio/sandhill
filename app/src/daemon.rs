@@ -5,6 +5,7 @@
 //! an nsh task awaits: tokio's join handles and channels wake any executor.
 //! Nothing here uses tokio's timers or IO from an nsh task.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -12,7 +13,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use sandhill_link::{Options, Target};
 use sandhill_proto::client::Client;
-use sandhill_proto::{AppRequest, Call, Event, TerminalEvent};
+use sandhill_proto::{AppRequest, Call, Event, PageUrl, TerminalEvent};
 use serde::de::DeserializeOwned;
 use tokio::process::Child;
 use tokio::runtime::Runtime;
@@ -61,6 +62,8 @@ type Queued = (
 pub struct Daemon {
     rt: Arc<Runtime>,
     client: Arc<Client>,
+    /// For SSH only: the Mac's listener for each port reached on this device.
+    forwarded_ports: Option<Arc<tokio::sync::Mutex<HashMap<u16, u16>>>>,
     /// Calls that must reach the daemon in the order they were made.
     queue: UnboundedSender<Queued>,
     /// The language servers' messages, until the editor takes them.
@@ -94,7 +97,7 @@ fn link_options() -> Options {
 
 /// A connection to This Mac's sandhilld on its way: `sandhilld attach`
 /// started, greeted and its streams taken, on the link's own threads.
-type Connecting = tokio::task::JoinHandle<Result<(sandhill_link::Connection, Streams)>>;
+type Connecting = tokio::task::JoinHandle<Result<(sandhill_link::Connection, Streams, bool)>>;
 
 /// The connections to This Mac begun as the program starts
 /// ([`Daemon::connect_early`]), until they are taken: the first project's
@@ -200,13 +203,14 @@ impl Daemon {
                     terminals,
                     requests,
                 },
+                matches!(target, Target::Ssh(_)),
             ))
         })
     }
 
     /// The rest, where the window's task waits for it.
     async fn finish(rt: Arc<Runtime>, task: Connecting) -> Result<(Daemon, Streams)> {
-        let (mut conn, events) = task.await??;
+        let (mut conn, events, remote) = task.await??;
         let lsp = conn.client.take_lsp_messages();
         let client = Arc::new(conn.client);
         let (queue, mut queued) = tokio::sync::mpsc::unbounded_channel::<Queued>();
@@ -225,6 +229,7 @@ impl Daemon {
             Daemon {
                 rt,
                 client,
+                forwarded_ports: remote.then(Default::default),
                 queue,
                 lsp: std::sync::Mutex::new(lsp),
                 _child: Arc::new(tokio::sync::Mutex::new(conn.child)),
@@ -270,6 +275,47 @@ impl Daemon {
         let client = self.client.clone();
         let task = self.rt.spawn(async move { client.call::<T>(call).await });
         async move { Ok(task.await??) }
+    }
+
+    /// Serves a file and its folder at an address reachable from this Mac.
+    pub async fn serve_file(&self, path: String) -> Result<PageUrl> {
+        let url = self.call(Call::ServePage { path }).await?;
+        self.reach_page(url).await
+    }
+
+    /// Keeps the signed path and makes only the port local. A page and its
+    /// relative assets share one listener, which ends with this SSH link.
+    pub(crate) async fn reach_page(&self, mut url: PageUrl) -> Result<PageUrl> {
+        let Some(ports) = self.forwarded_ports.clone() else {
+            return Ok(url);
+        };
+        let remote_port = url.port;
+        let client = self.client.clone();
+        url.port = self
+            .rt
+            .spawn(async move {
+                let mut ports = ports.lock().await;
+                if let Some(&local) = ports.get(&remote_port) {
+                    return Ok(local);
+                }
+                let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+                let local = listener.local_addr()?.port();
+                let link = client.clone();
+                tokio::spawn(async move {
+                    let forward =
+                        sandhill_link::forward::forward(listener, remote_port, move || {
+                            Some(client.clone())
+                        });
+                    tokio::select! {
+                        _ = link.wait_closed() => {}
+                        _ = forward => {}
+                    }
+                });
+                ports.insert(remote_port, local);
+                anyhow::Ok(local)
+            })
+            .await??;
+        Ok(url)
     }
 
     /// Sends one request for the open project (`project`), so the daemon

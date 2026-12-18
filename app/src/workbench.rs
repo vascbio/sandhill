@@ -548,6 +548,11 @@ impl Workbench {
         self.inner.daemon.borrow().clone()
     }
 
+    pub(crate) fn is_current_daemon(&self, daemon: &Rc<Daemon>) -> bool {
+        self.daemon()
+            .is_some_and(|current| Rc::ptr_eq(&current, daemon))
+    }
+
     pub fn latency(&self) -> Option<String> {
         self.inner.latency.borrow().summary()
     }
@@ -848,6 +853,8 @@ impl Workbench {
         if let Some(daemon) = self.inner.daemon.borrow_mut().take() {
             daemon.close();
         }
+        self.pages
+            .update(|pages| pages.retain(|key, _| !key.starts_with("file:")));
         self.language.forget_transport();
         self.device.forget();
     }
@@ -1552,12 +1559,10 @@ impl Workbench {
             }));
         });
         let wb = self.clone();
+        let load = self.inner.document_load.get();
         self.task(async move {
             let loaded = crate::media::load(&daemon, path).await;
-            if wb
-                .open_file
-                .with_untracked(|f| f.as_deref() != Some(rel.as_str()))
-            {
+            if wb.inner.document_load.get() != load || !wb.is_current_daemon(&daemon) {
                 return;
             }
             let state = match loaded {
@@ -3068,6 +3073,7 @@ impl Workbench {
                                 near: near.clone(),
                             })
                         };
+                        let served_file = matches!(page, notebook::Page::File(_));
                         let got: anyhow::Result<String> = match page {
                             // A blob's HTML.
                             notebook::Page::Blob(hash) => blob(hash).await.map(|b| b.data),
@@ -3080,11 +3086,14 @@ impl Workbench {
                             // An HTML file (R's viewer), served by the
                             // daemon with the folder it is in.
                             notebook::Page::File(path) => d
-                                .call::<sandhill_proto::PageUrl>(Call::ServePage { path })
+                                .serve_file(path)
                                 .await
                                 .map(|u| format!("http://127.0.0.1:{}{}", u.port, u.path)),
                             _ => return,
                         };
+                        if served_file && !wb.is_current_daemon(&d) {
+                            return;
+                        }
                         let page = match got {
                             Ok(v) => Picture::Ready(v, None),
                             Err(err) => Picture::Failed(format!("{err:#}")),

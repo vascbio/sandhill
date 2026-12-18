@@ -322,38 +322,37 @@ async fn address(wb: &Workbench, page: Page) -> anyhow::Result<String> {
         .notebook
         .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
     let served = |url: PageUrl| format!("http://127.0.0.1:{}{}", url.port, url.path);
-    Ok(match page {
-        Page::Url(url) => url,
-        Page::Html(html) => served(
+    let url = match page {
+        Page::Url(url) => return Ok(url),
+        Page::File(path) => return Ok(served(daemon.serve_file(path).await?)),
+        Page::Html(html) => {
             daemon
                 .call(Call::ServeHtml {
                     html: Some(html),
                     blob: None,
                 })
-                .await?,
-        ),
-        Page::Blob(hash) => served(
+                .await?
+        }
+        Page::Blob(hash) => {
             daemon
                 .call(Call::ServeHtml {
                     html: None,
                     blob: Some(hash),
                 })
-                .await?,
-        ),
+                .await?
+        }
         Page::PlotlyBlob(hash) => {
             let blob: sandhill_proto::Blob = daemon.call(Call::GetBlob { hash, near }).await?;
             let figure: Value = serde_json::from_str(&blob.data)?;
-            served(
-                daemon
-                    .call(Call::ServeHtml {
-                        html: Some(notebook::plotly_page(&figure)),
-                        blob: None,
-                    })
-                    .await?,
-            )
+            daemon
+                .call(Call::ServeHtml {
+                    html: Some(notebook::plotly_page(&figure)),
+                    blob: None,
+                })
+                .await?
         }
-        Page::File(path) => served(daemon.call(Call::ServePage { path }).await?),
-    })
+    };
+    Ok(served(daemon.reach_page(url).await?))
 }
 
 /// Opens the Viewer's page in the Mac's web browser.
@@ -602,6 +601,7 @@ fn fetch(wb: &Workbench, page: &Page) {
         .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
     let pages = wb.pages;
     let page = page.clone();
+    let wb2 = wb.clone();
     wb.task(async move {
         // Marked first, off the drawing, so it is fetched once.
         if pages.with_untracked(|p| p.contains_key(&key)) {
@@ -610,6 +610,7 @@ fn fetch(wb: &Workbench, page: &Page) {
         pages.update(|p| {
             p.insert(key.clone(), Picture::Loading);
         });
+        let served_file = matches!(page, Page::File(_));
         let got: anyhow::Result<String> = match page {
             Page::Blob(hash) => daemon
                 .call::<sandhill_proto::Blob>(Call::GetBlob { hash, near })
@@ -623,11 +624,14 @@ fn fetch(wb: &Workbench, page: &Page) {
                     Ok(notebook::plotly_page(&figure))
                 }),
             Page::File(path) => daemon
-                .call::<PageUrl>(Call::ServePage { path })
+                .serve_file(path)
                 .await
                 .map(|u| format!("http://127.0.0.1:{}{}", u.port, u.path)),
             Page::Html(_) | Page::Url(_) => return,
         };
+        if served_file && !wb2.is_current_daemon(&daemon) {
+            return;
+        }
         let shown = match got {
             Ok(v) => Picture::Ready(v, None),
             Err(err) => Picture::Failed(format!("{err:#}")),
