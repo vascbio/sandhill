@@ -2,9 +2,11 @@
 //! follows the picked tab, sliding to the next one on its spring, and the
 //! tabs' words' copy for the dark pill lies on the tabs (Juanjose,
 //! 2026-12-18, Q1496 B); with the Mac's Reduce Motion the pill is on the
-//! new tab at once; and what opens faded or small is at rest by the
-//! failsafe's deadline even when its animation never runs. On nsh's
-//! headless driver, in a home of its own.
+//! new tab at once; what opens faded or small is at rest by the
+//! failsafe's deadline even when its animation never runs; and the one
+//! loop, the shimmer over "Working for …" (Juanjose, 2026-12-18, Q1508 B),
+//! shows only while the work goes on and things move. On nsh's headless
+//! driver, in a home of its own.
 
 #![cfg(target_os = "macos")]
 
@@ -201,6 +203,74 @@ fn a_view_whose_animation_never_runs_is_shown_by_the_deadline() {
         rest_at >= deadline - 20 && rest_at <= deadline + 300,
         "{line}"
     );
+}
+
+/// "Working for …" while `working`, shimmering, and a button that stops
+/// the work (the AI pane makes the line again when its turn's state
+/// changes, as this does).
+#[component]
+fn Working() -> impl IntoElement {
+    let working = signal(true);
+    view()
+        .p(px(20.0))
+        .gap(px(10.0))
+        .child(
+            view()
+                .test_id("stop")
+                .size(px(20.0))
+                .on_press(move || working.set(false)),
+        )
+        .child(view().flex_row().child(dynamic(move || {
+            let words = text("Working for 12s").test_id("words");
+            if working.get() {
+                look::motion::shimmering(words, look::palette().ai.page)
+                    .test_id("line")
+                    .into_element()
+            } else {
+                words.into_element()
+            }
+        })))
+}
+
+fn start_working(reduce_motion: bool) -> Headless {
+    let mut config = EngineConfig::new(windowed_root::<Working>());
+    config.environment.os = Os::MacOs;
+    config.environment.reduce_motion = reduce_motion;
+    config.viewport = nsh_core::geometry::size(px(400.0), px(120.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for_within("id:words", Duration::from_secs(5))
+        .unwrap();
+    app
+}
+
+/// The one loop (Q1508 B): while the work goes on, a band sweeps over the
+/// words, inside their own box (the line is the words' size and clips
+/// it); it goes when the work stops, and with Reduce Motion there is none.
+#[test]
+fn the_shimmer_shows_only_while_working_and_moving() {
+    let _home = home();
+    let wait = Duration::from_secs(3);
+    let mut app = start_working(false);
+    app.wait_for_within("id:line >> id:shimmer", wait).unwrap();
+    {
+        let s = app.screen();
+        let b = |sel: &str| s.layout(sel).unwrap().unwrap().bounds;
+        let (line, words) = (b("id:line"), b("id:words"));
+        assert!(
+            (line.size.width.0 - words.size.width.0).abs() < 0.5
+                && (line.size.height.0 - words.size.height.0).abs() < 0.5,
+            "{line:?} {words:?}"
+        );
+    }
+    app.press("id:stop").unwrap();
+    app.wait_for_gone("id:shimmer", wait).unwrap();
+    assert!(app.screen().matches("id:words").unwrap());
+    drop(app);
+
+    let mut app = start_working(true);
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert!(!app.screen().matches("id:shimmer").unwrap());
+    assert!(app.screen().matches("id:words").unwrap());
 }
 
 fn start_menu(reduce_motion: bool) -> Headless {

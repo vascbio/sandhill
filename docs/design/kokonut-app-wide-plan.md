@@ -644,3 +644,23 @@ Built in phases on 2026-12-18, each its own commit:
    the way, as it was before this work: opening the model popup over a
    conversation with steps makes the conversation flash white for about
    0.15 s (its steps are made again and fade in).
+5. **The shimmer** (Q1508 B). While an agent works, a band of the AI
+   page's own colour, 75% in its middle and clear at its ends, sweeps
+   across the "Working for …" words once every 1.8 s at a steady speed,
+   clipped to the words, so they lighten under it in Light and dim under
+   it in Dark, as KokonutUI's shimmering words do
+   (`look::motion::shimmering`). Its width and sweep follow the text size
+   (70 points, from 90 left of the words to 260 right of their start, at
+   13). The turn's line is made again whenever a step arrives, so the
+   band's place is worked out from the clock (`shimmer_frames`) and it
+   goes on from where it was. It is there only while the turn is
+   Working: waiting for you, done, stopped or failed, the line is made
+   without it, and the loop ends with it. With Reduce Motion, read live,
+   it goes at once; with the check aid's still mode it is not made. It
+   takes no pointer and VoiceOver passes it by. Measured in the test app's
+   window with nsh's own monitor and the stand-in agent's 8-second step:
+   0 frames a second before the turn, 60 while it worked, and 0 again from
+   the second the turn ended. A screen test checks that the band is
+   inside the words' box, goes when the work stops and is never there
+   with Reduce Motion; a unit test that its keyframes go on from where
+   the sweep is at any moment, at one speed.

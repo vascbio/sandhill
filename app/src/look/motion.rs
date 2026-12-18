@@ -9,7 +9,9 @@
 //! are left alone, and with the Mac's Reduce Motion on everything lands
 //! where it ends at once. What runs shows the still running mark and its
 //! time, counted on one clock that ticks once a second ([`spinner`],
-//! [`time_since`]).
+//! [`time_since`]). One loop since 2026-12-18 (Juanjose, Q1508 B): the
+//! shimmer over the AI pane's "Working for …" while an agent works
+//! ([`shimmering`]).
 //!
 //! A failsafe (2026-11-26): whatever becomes of its animation, a view that
 //! opens faded, small or offset is fully shown, at full size and in place
@@ -22,7 +24,7 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use nsh_core::animation::{Easing, KeyframeTiming, MotionChannel, MotionSpec};
+use nsh_core::animation::{Easing, Keyframe, KeyframeTiming, MotionChannel, MotionSpec};
 use nsh_core::element::{Motion, Spring, create_root, motion, reduce_motion, set_timeout};
 use nsh_core::prelude::*;
 use nsh_core::{LayoutAnimation, LayoutCurve, LayoutTransition};
@@ -228,6 +230,96 @@ pub fn entrance(spec: MotionSpec) -> Motion {
 
 fn timing(ms: f32) -> KeyframeTiming {
     KeyframeTiming::new(ms).easing(Easing::EaseOut)
+}
+
+// ---- The one loop: the shimmer while an agent works ------------------------------
+
+/// The one loop in Sandhill (Juanjose, 2026-12-18, Q1508 B, chosen knowing
+/// that it took Sandhill from about 2.3% to 6% of a core and drew the window
+/// 60 times a second for the whole turn): while an agent works, a light
+/// band sweeps across the AI pane's "Working for …" words, once every 1.8 s
+/// at a steady speed, as KokonutUI's shimmering words do.
+pub const SHIMMER_MS: f32 = 1800.0;
+/// The band's width, in the words' text size: 70 points at 13 (the trial
+/// that was measured).
+pub const SHIMMER_BAND: f32 = 70.0 / 13.0;
+/// Where the band's left edge sweeps from and to, in the words' text size:
+/// 90 points left of the words to 260 right of their start at 13, so it
+/// comes in and goes out whole and rests out of sight between sweeps.
+pub const SHIMMER_FROM: f32 = -90.0 / 13.0;
+pub const SHIMMER_TO: f32 = 260.0 / 13.0;
+/// The band's middle: the page's colour at 75%, none at its ends.
+pub const SHIMMER_PEAK: f32 = 0.75;
+
+/// One sweep's keyframes for the band's left edge, `from` to `to`, starting
+/// at wall-clock time `now_ms`: where the band is is a function of the
+/// time, so a view made again (a step arriving) goes on from where the
+/// band was, at the same speed. From its place now to `to`, back at once
+/// to `from` (out of sight at both), and on to its place now, the round
+/// [`SHIMMER_MS`] long, repeated.
+pub fn shimmer_frames(now_ms: i64, from: f32, to: f32) -> Vec<Keyframe> {
+    let round = SHIMMER_MS as i64;
+    let phase = now_ms.rem_euclid(round) as f32 / SHIMMER_MS;
+    if phase < 0.001 {
+        return vec![Keyframe::at(0.0, from), Keyframe::at(1.0, to)];
+    }
+    let here = from + phase * (to - from);
+    let back = 1.0 - phase;
+    vec![
+        Keyframe::at(0.0, here),
+        Keyframe::at(back, to),
+        Keyframe::at(back, from),
+        Keyframe::at(1.0, here),
+    ]
+}
+
+/// `words` with the shimmer over them ([`SHIMMER_MS`]): a band of `under`
+/// (the page's colour) clipped to the words, sweeping across them for as
+/// long as the view lasts; its loop ends with it. None while things don't
+/// move: Reduce Motion is read live, so turning it on takes the band away
+/// at once, and the check aid's still mode applies to what is made after
+/// it. The band takes no pointer and VoiceOver passes it by.
+pub fn shimmering(words: impl IntoElement, under: AdaptiveColor) -> View {
+    view()
+        .relative()
+        .overflow_hidden()
+        .child(words)
+        .child(when(moves, move || shimmer_band(under)))
+}
+
+fn shimmer_band(under: AdaptiveColor) -> View {
+    let size = super::label();
+    let frames = shimmer_frames(
+        crate::workbench::now_ms(),
+        SHIMMER_FROM * size,
+        SHIMMER_TO * size,
+    );
+    let m = motion();
+    m.value(MotionChannel::TranslateX).set(frames[0].value);
+    drop(
+        m.play(
+            MotionSpec::new(
+                KeyframeTiming::new(SHIMMER_MS)
+                    .easing(Easing::Linear)
+                    .infinite(),
+            )
+            .track(MotionChannel::TranslateX, frames),
+        ),
+    );
+    view()
+        .absolute()
+        .top(px(0.0))
+        .bottom(px(0.0))
+        .left(px(0.0))
+        .w(px(SHIMMER_BAND * size))
+        .bg_linear_to_r()
+        .gradient_from(under.opacity(0.0))
+        .gradient_via(under.opacity(SHIMMER_PEAK))
+        .gradient_to(under.opacity(0.0))
+        .pointer_events(nsh_core::PointerEvents::None)
+        .accessibility_elements_hidden(true)
+        .test_id("shimmer")
+        .bind_motion(&m)
 }
 
 // ---- The running mark and its time ----------------------------------------------
@@ -835,6 +927,42 @@ pub(crate) mod tests {
         let settle = s.settle_ms();
         assert!((150.0..=250.0).contains(&settle), "{settle}");
         assert!(s.progress(settle * 2.0) <= 1.0 + 1e-3, "no overshoot");
+    }
+
+    /// The shimmer's band goes on from where it was whenever its view is
+    /// made again (Q1508 B): at any moment its keyframes start where the
+    /// sweep is then, keep the one steady speed, and end where they start,
+    /// so the loop never jumps but out of sight.
+    #[test]
+    fn the_shimmer_goes_on_from_where_it_was() {
+        let (from, to) = (SHIMMER_FROM * 13.0, SHIMMER_TO * 13.0);
+        let speed = (to - from) / SHIMMER_MS;
+        for now in [0_i64, 1, 450, 900, 1799, 1800, 1_734_000_123_456, -5] {
+            let frames = shimmer_frames(now, from, to);
+            let phase = now.rem_euclid(SHIMMER_MS as i64) as f32 / SHIMMER_MS;
+            let first = frames.first().unwrap();
+            let last = frames.last().unwrap();
+            assert_eq!(first.offset, Some(0.0), "{now}");
+            assert_eq!(last.offset, Some(1.0), "{now}");
+            assert!(
+                (first.value - (from + phase * (to - from))).abs() < 0.5,
+                "{now}"
+            );
+            // Each moving stretch at the one speed; the one jump, from the
+            // far end back to the start, out of sight.
+            for pair in frames.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                let span = (b.offset.unwrap() - a.offset.unwrap()) * SHIMMER_MS;
+                if span > 0.0 {
+                    assert!(((b.value - a.value) / span - speed).abs() < 1e-3, "{now}");
+                } else {
+                    assert_eq!((a.value, b.value), (to, from), "{now}");
+                }
+            }
+            if frames.len() == 4 {
+                assert_eq!(first.value, last.value, "{now}");
+            }
+        }
     }
 
     /// With Reduce Motion nothing moves: no slide, no layout animation.

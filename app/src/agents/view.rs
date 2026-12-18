@@ -1577,16 +1577,24 @@ fn work(
         // The kinds of work it did, as KokonutUI's tinted circles
         // (Juanjose, 2026-12-18, Q1478).
         .child(surfaces::kind_circles(&kinds))
-        .child(
-            text(label)
+        .child({
+            let words = text(label)
                 .tabular_nums()
                 .text_size(move || px(look::label()))
                 .text_color(if state == WorkState::Failed {
                     p.err
                 } else {
                     p.ai.mid
-                }),
-        )
+                });
+            // The one loop (Juanjose, 2026-12-18, Q1508 B): a light band
+            // sweeps across the words while the agent works, and only
+            // then; this is made again when it stops.
+            if state == WorkState::Working {
+                look::motion::shimmering(words, p.ai.page).into_element()
+            } else {
+                words.into_element()
+            }
+        })
         .child((!empty).then(|| look::fold_chevron(move || open.get(), look::icon_small, p.muted)));
     let card_turn = turn.clone();
     let header = if state.ended() && !empty {
