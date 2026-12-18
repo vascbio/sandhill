@@ -214,7 +214,7 @@ fn sides(wb: &Workbench, page: &Page, key: u64) -> View {
         .border_l(px(1.0))
         .border_r(px(1.0))
         .border_color(move || match run() {
-            Some(r) if !r.finished => p.busy,
+            Some(r) if !r.finished => p.running,
             Some(r) if matches!(r.status.as_deref(), Some(s) if s != "ok") => p.err,
             _ => p.line,
         })
@@ -351,7 +351,7 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
                     .text_size(move || px(look::caption()))
                     .number_of_lines(1)
                     .text_color(move || match tone().1 {
-                        crate::cells::Tone::Busy => p.busy,
+                        crate::cells::Tone::Busy => p.running,
                         crate::cells::Tone::Err => p.err,
                         crate::cells::Tone::Faint => p.faint,
                     }),
@@ -521,7 +521,7 @@ fn end(wb: &Workbench, page: &Page, key: u64) -> View {
             .rounded_bl(px(look::RADIUS))
             .rounded_br(px(look::RADIUS))
             .border_color(move || match run() {
-                Some(r) if !r.finished => p.busy,
+                Some(r) if !r.finished => p.running,
                 Some(r) if matches!(r.status.as_deref(), Some(s) if s != "ok") => p.err,
                 _ => p.line,
             })

@@ -896,7 +896,11 @@ fn start(wb: &Workbench) -> AnyElement {
                             .px(px(look::GAP_8))
                             .gap(px(look::GAP_4))
                             .bg(p.cap_bg)
-                            .child(look::dot(if busy { p.busy } else { p.ok }))
+                            .child(if busy {
+                                look::motion::running_dot(look::BUSY_DOT)
+                            } else {
+                                look::dot(p.ok)
+                            })
                             .child(
                                 small(crate::panes::import::session_label(&session, &specs))
                                     .text_color(p.text),
@@ -1695,13 +1699,14 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
     let mark_view = match mark {
         Mark::Done => icon("step.done", look::icon, p.faint).into_element(),
         Mark::Failed => icon("step.failed", look::icon, p.err).into_element(),
-        // The one working spinner (look.md, Q925–Q927; Juanjose, 2026-12-13,
-        // Q1298: it had a grey ring of its own), in the icon's room.
+        // The running mark (look.md, Q925–Q927; Juanjose, 2026-12-13,
+        // Q1298: it had a grey ring of its own), the done mark's size
+        // (Juanjose, 2026-12-18).
         Mark::Running => view()
             .size(move || px(look::icon()))
             .items_center()
             .justify_center()
-            .child(look::motion::spinner(look::icon_small))
+            .child(look::motion::spinner(look::icon))
             .into_element(),
         Mark::Waiting => view()
             .size(px(look::GAP_8))

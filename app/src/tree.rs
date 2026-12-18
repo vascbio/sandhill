@@ -672,7 +672,7 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
                         .rounded_full()
                         .border_1()
                         .border_color(p.faint),
-                    Session::Starting => look::dot(p.busy).flex_none(),
+                    Session::Starting => look::motion::running_dot(look::BUSY_DOT),
                     Session::Ready(_) => look::dot(p.ok).flex_none(),
                     Session::Failed(_) => look::dot(p.err).flex_none(),
                 }

@@ -1531,23 +1531,26 @@ pub(super) fn tools(wb: &Workbench) -> View {
                             .map(|name| words(text(format!("{name} ·")), 1000.0))
                     }))
                     .child(words(text(move || label.get().1), 1.0))
-                    .child(
+                    // Starting: the running mark at the dot's size (Juanjose,
+                    // 2026-12-18); then green while live, faint while not.
+                    .child(dynamic(move || {
+                        if starting.with(Option::is_some) {
+                            return look::motion::running_dot(look::GAP_6).flex_shrink_0();
+                        }
                         view()
                             .size(px(look::GAP_6))
                             .rounded_full()
                             .flex_shrink_0()
                             .bg(move || {
-                                if starting.with(Option::is_some) {
-                                    p.busy
-                                } else if active.with(|a| {
+                                if active.with(|a| {
                                     live.with(|s| s.iter().any(|s| a.as_ref() == Some(&s.id)))
                                 }) {
                                     p.ok
                                 } else {
                                     p.faint
                                 }
-                            }),
-                    )
+                            })
+                    }))
                     .child(icon("chevron.down", look::icon_small, p.muted).flex_shrink_0())
             },
         ))
@@ -1987,7 +1990,8 @@ fn marks_column(marks: (&'static str, &'static str), rows: usize, busy: bool) ->
 }
 
 /// The prompt line's right end (Juanjose, 2026-12-07, Q926): "running 48s"
-/// in the busy colour from 1 second into a run, counted on the one clock
+/// in the running green (cyan until 2026-12-18) from 1 second into a run,
+/// counted on the one clock
 /// (Juanjose, 2026-12-13, Q1294; `look::motion::time_since`; none for the
 /// Guide's runs, whose footer has it), then "took 1m 56s" in
 /// grey, or "failed after 12s" in red, until something is typed. It shows
@@ -2014,7 +2018,7 @@ fn prompt_end(console: &Console) -> View {
         if let Some(since) = running.since() {
             return Some(words(
                 look::motion::time_since(move || Some(since), |t| format!("running {t}"))
-                    .text_color(p.busy),
+                    .text_color(p.running),
             ));
         }
         if running.busy() {
@@ -2329,7 +2333,8 @@ fn kernel_popup(wb: &Workbench) -> View {
                         picker::Row {
                             language,
                             name: format!("{file} · {}", kernel_name(&s, &kernels)),
-                            dot: Some(if s.pending_runs > 0 { p.busy } else { p.ok }),
+                            dot: Some(p.ok),
+                            working: s.pending_runs > 0,
                             picked: Some(&s.id) == active.as_ref(),
                             test_id: format!("live-session-{}", s.id),
                             ..Default::default()

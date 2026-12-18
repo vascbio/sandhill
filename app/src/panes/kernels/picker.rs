@@ -54,6 +54,9 @@ pub struct Row {
     pub detail: Option<String>,
     /// A running session's status dot, after the name.
     pub dot: Option<AdaptiveColor>,
+    /// The session is at work: the running mark at the dot's size in its
+    /// place (Juanjose, 2026-12-18).
+    pub working: bool,
     /// The one in use.
     pub picked: bool,
     pub test_id: String,
@@ -98,7 +101,13 @@ pub fn row(r: Row, press: impl Fn() + 'static) -> View {
                                 .number_of_lines(1)
                                 .text_overflow(nsh_core::EllipsizeMode::Tail),
                         )
-                        .child(r.dot.map(look::dot))
+                        .child(r.dot.map(|dot| {
+                            if r.working {
+                                look::motion::running_dot(look::BUSY_DOT)
+                            } else {
+                                look::dot(dot)
+                            }
+                        }))
                         .child(r.note.map(|n| text(n).text_color(p.muted))),
                 )
                 .child(r.detail.map(|d| {

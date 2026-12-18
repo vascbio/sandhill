@@ -537,8 +537,10 @@ pub fn icon_small() -> f32 {
 pub fn icon_prompt() -> f32 {
     (code() - 5.0).max(BUSY_DOT)
 }
-/// The still busy dot ([`dot`]: connection and kernel state, the Kernels
-/// list).
+/// The status dot ([`dot`]: connection and kernel state, the Kernels
+/// list); while something starts, connects or works, the running mark at
+/// its size takes its place (`look::motion::running_dot`; Juanjose,
+/// 2026-12-18).
 pub const BUSY_DOT: f32 = 7.0;
 /// Every icon beside body or label text: bars, menus, buttons, rows, file
 /// pictures in tabs and capsules: n (14).
@@ -1099,8 +1101,17 @@ pub struct Palette {
     pub faint: AdaptiveColor,
     pub accent: AdaptiveColor,
     pub chunk: AdaptiveColor,
+    /// Cyan: Git's changed files and tags, and Storage's "in use". Nothing
+    /// that works now takes it since Juanjose, 2026-12-18 ("青色和整体不搭配",
+    /// cyan doesn't go with the rest): that is [`Palette::running`].
     pub busy: AdaptiveColor,
     pub ok: AdaptiveColor,
+    /// What works now (Juanjose, 2026-12-18: "绿色的空心圆，和上面带钩的已完成图标
+    /// 一样颜色和大小"): the done mark's green, `ok`, for the running mark
+    /// (`look::motion::spinner`), a running cell's frame, "running 48s",
+    /// a working station on the metro map. It was the cyan `busy` from
+    /// 2026-12-07 (Q925) to 2026-12-18.
+    pub running: AdaptiveColor,
     /// The Console's prompt marks (`>`, `+`, `>>>`, `...`), drawn bold
     /// (Juanjose, 2026-12-03: “Use green bold ">"”). Dark is `ok`'s green;
     /// Light is a step darker, 5:1 on white (`ok`'s is 2.3:1).
@@ -1221,6 +1232,7 @@ pub fn glass_mix(level: u8) -> GlassMix {
 impl Palette {
     pub fn new(glass: bool) -> Self {
         let (wall_a, glass_a) = if glass { (WALL_A, GLASS_A) } else { (1.0, 1.0) };
+        let ok = both(0x22C55E, 0x4ADE80);
         Palette {
             bg: both(0xFFFFFF, 0x0A0A0A),
             panel: both(0xFAFAFA, 0x0A0A0A),
@@ -1231,7 +1243,8 @@ impl Palette {
             accent: both(ACCENT.0, ACCENT.1),
             chunk: both(0xF5F5F5, 0x262626),
             busy: both(0x06B6D4, 0x22D3EE),
-            ok: both(0x22C55E, 0x4ADE80),
+            ok,
+            running: ok,
             prompt: both(0x15803D, 0x4ADE80),
             err: both(0xEF4444, 0xF87171),
             warn: both(0xEAB308, 0xFACC15),

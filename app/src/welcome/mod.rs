@@ -1401,13 +1401,17 @@ fn sidebar_rows(w: &Welcome) -> View {
         let state = connection_text(link);
         let color = match link {
             Some(Link::Ready) => p.ok,
-            Some(Link::Connecting) => p.busy,
+            Some(Link::Connecting) => p.running,
             Some(Link::Failed(_)) => p.err,
             _ => p.muted,
         };
         let hollow = matches!(link, None | Some(Link::Disconnected));
         let fg = p.text;
-        let dot = if hollow {
+        let dot = if matches!(link, Some(Link::Connecting)) {
+            // Connecting: the running mark at the dot's size (Juanjose,
+            // 2026-12-18).
+            look::motion::running_dot(look::BUSY_DOT)
+        } else if hollow {
             view()
                 .size(px(7.0))
                 .rounded_full()

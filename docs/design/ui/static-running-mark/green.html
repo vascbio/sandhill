@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>运行中的标记改成绿色虚线空心圆：修前修后对照</title>
+<style>
+  .p { margin-top: 28px; }
+  .p h3 { margin-bottom: 6px; }
+  .meta { color: var(--gx-muted); font-size: 14px; margin: 4px 0; }
+  .meta b { color: var(--gx-text); font-weight: 600; }
+  .meta code, .p code, li code { overflow-wrap: anywhere; }
+  .pics figure { margin: 0; min-width: 0; }
+  .pics img { max-width: 100%; height: auto; box-sizing: border-box; border-radius: 6px; }
+  .pics figcaption { font-size: 13px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">运行中的标记 · 做好了</span>
+    <h1>运行中的标记改成绿色虚线空心圆：修前修后对照</h1>
+    <p class="gx-lede">按你 12-18 说的：正在运行的青色半圆改成绿色的空心圆，和带钩的完成图标一样颜色、一样大，只是空心、用虚线画；其它地方用青色表示“在运行”的也都改成同一个绿；地铁图的药丸不用青色，也不用虚线。下面每一类地方都有浅色和深色的修前修后截图。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">和 ✓ 一样绿、一样大</span>
+      <span class="gx-chip">虚线只用在圆形标记上</span>
+      <span class="gx-chip">地铁图没有青色了</span>
+      <span class="gx-chip">已提交，没推送</span>
+    </div>
+  </header>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>修改前和修改后的两个版本各跑一遍同一个脚本：同样的窗口（1650 × 962）、同样的步骤，浅色和深色各一次。每次都用新的临时 HOME 和自己的测试后台；内核是测试用的 Python（只用来跑 <code>time.sleep</code>，不碰任何数据）；AI 对话用测试里的假 Codex（不连网，不登录）。没碰 <code>~/.sandhill</code>、装好的 Sandhill 和真实剪贴板。</li>
+    <li>引导和地铁图的页面是检查工具做的假数据（人的样本：肺成纤维细胞，对照和 TGF-β 各 4 个），什么都没真的跑。</li>
+    <li>截图是 app 自己画出来的（检查工具的 <code>shot-views</code>），2 倍像素，这里按一半大小显示。图里的时间是拍照那一刻的，修前修后差几秒很正常。</li>
+  </ul>
+  <section class="p">
+    <h3>1. 引导的步骤列表：正在跑的那一步</h3>
+    <p>正在跑的步骤，标记从青色的半满圆变成绿色的虚线空心圆：和上面带钩的 ✓ 同一个绿、同样大（以前比 ✓ 小一号），只是空心、用虚线画。右边仍是 “Running · 1m 16s”，每秒加一。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:380px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/steps-before-light.jpg" alt="浅色 · 修前：青色半满的圆，比 ✓ 小。" width="550" height="230"><figcaption>浅色 · 修前：青色半满的圆，比 ✓ 小。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/steps-after-light.jpg" alt="浅色 · 修后：绿色虚线空心圆，和 ✓ 一样大、一样绿。" width="550" height="230"><figcaption>浅色 · 修后：绿色虚线空心圆，和 ✓ 一样大、一样绿。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/steps-before-dark.jpg" alt="深色 · 修前：青色半满的圆，比 ✓ 小。" width="550" height="230"><figcaption>深色 · 修前：青色半满的圆，比 ✓ 小。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/steps-after-dark.jpg" alt="深色 · 修后：绿色虚线空心圆，和 ✓ 一样大、一样绿。" width="550" height="230"><figcaption>深色 · 修后：绿色虚线空心圆，和 ✓ 一样大、一样绿。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/look/motion.rs</code>（<code>spinner</code> 用绿色画 <code>step.running</code>）、<code>app/src/quick/guided/view.rs</code>（步骤列表里按 ✓ 的大小画）、图标 <code>docs/design/ui/icons/vendor/sandhill/icons/step-running.svg</code>（用 <code>build.py</code> 重新生成）。</p>
+    <p class="meta"><b>测试：</b><code>the_running_mark_is_the_done_marks_green_and_size</code>（新的：颜色等于 ✓ 的绿，大小等于 ✓）、<code>the_running_mark_is_a_steps_circle_hollow_and_dashed</code>（新的：六段弧，不填充，线和 ✓ 一样粗）。</p>
+  </section>
+  <section class="p">
+    <h3>2. 快速计数页：样本行、小地铁图、底栏</h3>
+    <p>Counting 那一行和底栏换成绿色虚线空心圆。小地铁图上正在做的站（Salmon）原来是青色描边加一圈青色光环，现在描边和光环都是绿色、实线（照你说的“地铁的药丸不用虚线”），图例里的 Running 也一样。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:734px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/counting-before-light.jpg" alt="浅色 · 修前：青色半满的圆；Salmon 站和图例是青色。" width="700" height="374"><figcaption>浅色 · 修前：青色半满的圆；Salmon 站和图例是青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/counting-after-light.jpg" alt="浅色 · 修后：绿色虚线空心圆；Salmon 站和图例是绿色实线，没有青色。" width="700" height="374"><figcaption>浅色 · 修后：绿色虚线空心圆；Salmon 站和图例是绿色实线，没有青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/counting-before-dark.jpg" alt="深色 · 修前：青色半满的圆；Salmon 站和图例是青色。" width="700" height="374"><figcaption>深色 · 修前：青色半满的圆；Salmon 站和图例是青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/counting-after-dark.jpg" alt="深色 · 修后：绿色虚线空心圆；Salmon 站和图例是绿色实线，没有青色。" width="700" height="374"><figcaption>深色 · 修后：绿色虚线空心圆；Salmon 站和图例是绿色实线，没有青色。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/quick/guided/reads/metro.rs</code>（站的描边、光环和图例用 <code>running</code> 的绿）。</p>
+    <p class="meta"><b>测试：</b><code>a_working_station_is_ringed_green_while_the_run_works</code>（新的，替换原来的青色光环测试：在跑时有绿色光环；整张图没有任何青色的线或填充；站没有虚线）、<code>the_map_of_a_working_run_is_still</code>。</p>
+  </section>
+  <section class="p">
+    <h3>3. 完整流程的运行页（Bulk RNA-seq）：地铁图</h3>
+    <p>STAR、Salmon、Picard、bedGraphToBigWig、RSeQC 这些正在做的站，青色描边和青色光环都换成绿色实线；步骤列表和底栏是绿色虚线空心圆。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:734px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-before-light.jpg" alt="浅色 · 修前：正在做的站是青色。" width="700" height="322"><figcaption>浅色 · 修前：正在做的站是青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-after-light.jpg" alt="浅色 · 修后：正在做的站是绿色实线，没有虚线。" width="700" height="322"><figcaption>浅色 · 修后：正在做的站是绿色实线，没有虚线。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-before-dark.jpg" alt="深色 · 修前：正在做的站是青色。" width="700" height="322"><figcaption>深色 · 修前：正在做的站是青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-after-dark.jpg" alt="深色 · 修后：正在做的站是绿色实线，没有虚线。" width="700" height="322"><figcaption>深色 · 修后：正在做的站是绿色实线，没有虚线。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/quick/guided/reads/metro.rs</code>。</p>
+    <p class="meta"><b>测试：</b>同上。</p>
+  </section>
+  <section class="p">
+    <h3>4. Bulk ATAC-seq 的运行页：地铁图</h3>
+    <p>ATAC-seq 自己的地图（样本线绿、分组线蓝）：正在做的站（底部 ataqv 两边）换成绿色实线。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:734px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-atac-before-light.jpg" alt="浅色 · 修前：正在做的站是青色。" width="700" height="354"><figcaption>浅色 · 修前：正在做的站是青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-atac-after-light.jpg" alt="浅色 · 修后：绿色实线。" width="700" height="354"><figcaption>浅色 · 修后：绿色实线。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-atac-before-dark.jpg" alt="深色 · 修前：正在做的站是青色。" width="700" height="354"><figcaption>深色 · 修前：正在做的站是青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-atac-after-dark.jpg" alt="深色 · 修后：绿色实线。" width="700" height="354"><figcaption>深色 · 修后：绿色实线。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b>同一个画图函数，所有地图都走这里。</p>
+    <p class="meta"><b>测试：</b>同上。</p>
+  </section>
+  <section class="p">
+    <h3>5. ChIP-seq 的运行页：地铁图</h3>
+    <p>正在做的站（BWA）换成绿色实线。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:734px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-chip-before-light.jpg" alt="浅色 · 修前：BWA 站是青色。" width="700" height="354"><figcaption>浅色 · 修前：BWA 站是青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-chip-after-light.jpg" alt="浅色 · 修后：绿色实线。" width="700" height="354"><figcaption>浅色 · 修后：绿色实线。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-chip-before-dark.jpg" alt="深色 · 修前：BWA 站是青色。" width="700" height="354"><figcaption>深色 · 修前：BWA 站是青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-chip-after-dark.jpg" alt="深色 · 修后：绿色实线。" width="700" height="354"><figcaption>深色 · 修后：绿色实线。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b>同上。</p>
+    <p class="meta"><b>测试：</b>同上。</p>
+  </section>
+  <section class="p">
+    <h3>6. CUT&amp;Tag 的运行页：地铁图</h3>
+    <p>正在做的站（Picard）换成绿色实线。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:654px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-cut-before-light.jpg" alt="浅色 · 修前：Picard 站是青色。" width="620" height="314"><figcaption>浅色 · 修前：Picard 站是青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-cut-after-light.jpg" alt="浅色 · 修后：绿色实线。" width="620" height="314"><figcaption>浅色 · 修后：绿色实线。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-cut-before-dark.jpg" alt="深色 · 修前：Picard 站是青色。" width="620" height="314"><figcaption>深色 · 修前：Picard 站是青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/page-cut-after-dark.jpg" alt="深色 · 修后：绿色实线。" width="620" height="314"><figcaption>深色 · 修后：绿色实线。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b>同上。</p>
+    <p class="meta"><b>测试：</b>同上。</p>
+  </section>
+  <section class="p">
+    <h3>7. Pipeline map 标签页：顶栏、地铁图、图例、样本行</h3>
+    <p>顶栏的运行标记、各个样本行（Measuring quality、Counting、Aligning）换成绿色虚线空心圆；地图上的站和图例是绿色实线。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:734px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/tab-before-light.jpg" alt="浅色 · 修前：全是青色。" width="700" height="320"><figcaption>浅色 · 修前：全是青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/tab-after-light.jpg" alt="浅色 · 修后：顶栏和行是绿色虚线圆；站是绿色实线。" width="700" height="320"><figcaption>浅色 · 修后：顶栏和行是绿色虚线圆；站是绿色实线。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/tab-before-dark.jpg" alt="深色 · 修前：全是青色。" width="700" height="320"><figcaption>深色 · 修前：全是青色。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/tab-after-dark.jpg" alt="深色 · 修后：顶栏和行是绿色虚线圆；站是绿色实线。" width="700" height="320"><figcaption>深色 · 修后：顶栏和行是绿色虚线圆；站是绿色实线。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/panes/pipeline_map.rs</code> 和行都用同一个 <code>spinner</code>。</p>
+    <p class="meta"><b>测试：</b><code>pipeline_map</code> 的 13 个测试（地图大小、图例的说明等）都通过。</p>
+  </section>
+  <section class="p">
+    <h3>8. 站的弹窗：每个样本在这一站的状态</h3>
+    <p>Running 的两行换成绿色虚线空心圆，和 ✓ 一样大。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:380px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/station-before-light.jpg" alt="浅色 · 修前：青色半满的圆。" width="345" height="345"><figcaption>浅色 · 修前：青色半满的圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/station-after-light.jpg" alt="浅色 · 修后：绿色虚线空心圆。" width="345" height="345"><figcaption>浅色 · 修后：绿色虚线空心圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/station-before-dark.jpg" alt="深色 · 修前：青色半满的圆。" width="345" height="345"><figcaption>深色 · 修前：青色半满的圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/station-after-dark.jpg" alt="深色 · 修后：绿色虚线空心圆。" width="345" height="345"><figcaption>深色 · 修后：绿色虚线空心圆。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/quick/guided/reads/metro_stations.rs</code>（用同一个 <code>spinner</code>）。</p>
+    <p class="meta"><b>测试：</b>没有专门的屏幕测试；样子看截图。</p>
+  </section>
+  <section class="p">
+    <h3>9. Console：提示符的位置和 “running 3.0s”</h3>
+    <p>代码在跑时，提示符位置的标记换成绿色虚线空心圆（9 点大，和以前一样），右边的 “running 3.0s” 从青色变成绿色。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:734px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/console-before-light.jpg" alt="浅色 · 修前：青色半满的圆，青色的 “running 4.0s”。" width="700" height="84"><figcaption>浅色 · 修前：青色半满的圆，青色的 “running 4.0s”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/console-after-light.jpg" alt="浅色 · 修后：绿色虚线空心圆，绿色的 “running 3.0s”。" width="700" height="84"><figcaption>浅色 · 修后：绿色虚线空心圆，绿色的 “running 3.0s”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/console-before-dark.jpg" alt="深色 · 修前：青色半满的圆，青色的 “running 4.0s”。" width="700" height="84"><figcaption>深色 · 修前：青色半满的圆，青色的 “running 4.0s”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/console-after-dark.jpg" alt="深色 · 修后：绿色虚线空心圆，绿色的 “running 3.0s”。" width="700" height="84"><figcaption>深色 · 修后：绿色虚线空心圆，绿色的 “running 3.0s”。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/panes/bottom/console.rs</code>。</p>
+    <p class="meta"><b>测试：</b>没有专门读这个颜色的屏幕测试：颜色是 <code>Palette::running</code>，<code>the_running_mark_is_the_done_marks_green_and_size</code> 检查它就是 ✓ 的绿（浅色、深色都查）；样子看上面的截图。</p>
+  </section>
+  <section class="p">
+    <h3>10. Jobs：任务行、“Running”，以及 Console 标签上的标记和时间</h3>
+    <p>Jobs 在前面时，Console 标签带着标记和时间（“Console 11s”），现在是绿色；任务行的标记和 ✓ 一样大（以前小一号）；右边的 “Running” 也是绿色。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:734px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/jobs-before-light.jpg" alt="浅色 · 修前：青色的标记、“12s” 和 “Running”。" width="700" height="89"><figcaption>浅色 · 修前：青色的标记、“12s” 和 “Running”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/jobs-after-light.jpg" alt="浅色 · 修后：绿色虚线空心圆、绿色的 “11s” 和 “Running”。" width="700" height="89"><figcaption>浅色 · 修后：绿色虚线空心圆、绿色的 “11s” 和 “Running”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/jobs-before-dark.jpg" alt="深色 · 修前：青色的标记、“12s” 和 “Running”。" width="700" height="89"><figcaption>深色 · 修前：青色的标记、“12s” 和 “Running”。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/jobs-after-dark.jpg" alt="深色 · 修后：绿色虚线空心圆、绿色的 “11s” 和 “Running”。" width="700" height="89"><figcaption>深色 · 修后：绿色虚线空心圆、绿色的 “11s” 和 “Running”。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/panes/bottom/jobs.rs</code>、<code>app/src/window.rs</code>（Console 标签上的时间）。</p>
+    <p class="meta"><b>测试：</b>没有专门读这些颜色的屏幕测试；样子看截图。</p>
+  </section>
+  <section class="p">
+    <h3>11. 笔记本单元格在跑</h3>
+    <p>单元格的外框、“running 2.0s” 和它前面的标记都从青色变成绿色。Quarto 文档里的 chunk 也一样。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:734px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/cell-before-light.jpg" alt="浅色 · 修前：青色的外框、标记和文字。" width="700" height="109"><figcaption>浅色 · 修前：青色的外框、标记和文字。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/cell-after-light.jpg" alt="浅色 · 修后：绿色的外框、虚线空心圆和文字。" width="700" height="109"><figcaption>浅色 · 修后：绿色的外框、虚线空心圆和文字。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/cell-before-dark.jpg" alt="深色 · 修前：青色的外框、标记和文字。" width="700" height="109"><figcaption>深色 · 修前：青色的外框、标记和文字。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/cell-after-dark.jpg" alt="深色 · 修后：绿色的外框、虚线空心圆和文字。" width="700" height="109"><figcaption>深色 · 修后：绿色的外框、虚线空心圆和文字。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/cells.rs</code>、<code>app/src/quarto_page/results.rs</code>。</p>
+    <p class="meta"><b>测试：</b><code>a_cell_shows_the_running_mark_only_while_it_runs</code>。</p>
+  </section>
+  <section class="p">
+    <h3>12. AI 面板：新对话里的会话、正在跑的步骤</h3>
+    <p>新对话下面列出的会话，忙的那个原来是青色小圆点；现在是同样大小的绿色虚线空心圆（绿色实心点表示空闲，所以忙的不能也是实心绿点）。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:380px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/ai-chips-before-light.jpg" alt="浅色 · 修前：两个忙着的会话是青色小圆点。" width="487" height="165"><figcaption>浅色 · 修前：两个忙着的会话是青色小圆点。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/ai-chips-after-light.jpg" alt="浅色 · 修后：绿色虚线空心圆。" width="487" height="165"><figcaption>浅色 · 修后：绿色虚线空心圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/ai-chips-before-dark.jpg" alt="深色 · 修前：两个忙着的会话是青色小圆点。" width="487" height="165"><figcaption>深色 · 修前：两个忙着的会话是青色小圆点。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/ai-chips-after-dark.jpg" alt="深色 · 修后：绿色虚线空心圆。" width="487" height="165"><figcaption>深色 · 修后：绿色虚线空心圆。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/agents/view.rs</code>、<code>app/src/look/motion.rs</code>（新的 <code>running_dot</code>：圆点大小的运行标记）。</p>
+    <p class="meta"><b>测试：</b><code>the_running_mark_is_the_done_marks_green_and_size</code> 也检查 <code>running_dot</code> 是 7 × 7 点；样子看截图。</p>
+  </section>
+  <section class="p">
+    <h3>13. AI 面板：对话标题旁和正在跑的步骤</h3>
+    <p>标题右边的标记和 “Running Rscript fit.R” 前的标记换成绿色虚线空心圆；步骤里的和完成的 ✓ 一样大（以前小一号）。</p>
+    <div class="gx-grid pics" style="--gx-grid-min:380px">
+      <div class="gx-card"><figure class="gx-figure"><img src="green/ai-turn-before-light.jpg" alt="浅色 · 修前：青色半满的圆。" width="487" height="145"><figcaption>浅色 · 修前：青色半满的圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/ai-turn-after-light.jpg" alt="浅色 · 修后：绿色虚线空心圆。" width="487" height="145"><figcaption>浅色 · 修后：绿色虚线空心圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/ai-turn-before-dark.jpg" alt="深色 · 修前：青色半满的圆。" width="487" height="145"><figcaption>深色 · 修前：青色半满的圆。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="green/ai-turn-after-dark.jpg" alt="深色 · 修后：绿色虚线空心圆。" width="487" height="145"><figcaption>深色 · 修后：绿色虚线空心圆。</figcaption></figure></div>
+    </div>
+    <p class="meta"><b>改了：</b><code>app/src/agents/view.rs</code>。</p>
+    <p class="meta"><b>测试：</b><code>tests/agents.rs</code> 的 <code>project_chat_and_welcome_use_an_isolated_daemon</code>（等 AI 标签上的小点出现、消失）。</p>
+  </section>
+  <h2>改了的所有地方</h2>
+  <p>凡是原来用青色表示“正在运行 / 正在工作”的地方都换了：圆形的标记用绿色虚线空心圆，原来是小圆点的地方用同样大小的绿色虚线空心圆（旁边绿色实心点表示“好了”，所以不能也用实心绿点），文字和边框用同一个绿。</p>
+  <ul>
+    <li><b>引导</b>：步骤列表（和 ✓ 一样大）、底栏、读数页和图像页的底栏和行、完整流程的行和各行状态、Explore a Table 的计算中</li>
+    <li><b>地铁图</b>：快速计数的小图、四种 nf-core 运行页的图、Pipeline map 标签页、站的弹窗：站和图例是绿色实线，弹窗里的行是虚线空心圆</li>
+    <li><b>Console</b>：提示符位置的标记、“running 48s”、Terminal 或 Jobs 在前面时 Console 标签上的标记和时间、内核启动时内核胶囊上的点、会话列表里忙着的会话</li>
+    <li><b>Jobs</b>：任务行的标记（和 ✓ 一样大）、右边的 “Running”</li>
+    <li><b>笔记本和 Quarto</b>：单元格 / chunk 的外框、标记、“running 12s”、笔记本工具栏上内核启动时的点、文件树里内核启动时的点</li>
+    <li><b>AI</b>：正在跑的步骤（和 ✓ 一样大）、对话标题旁、新对话的会话小圆点、右栏 AI 标签上 “正在工作” 的小点</li>
+    <li><b>设备</b>：标题栏设备胶囊上 “连接中” 的点、设备菜单里的点和 “Connecting”、Welcome 设备列表里 “连接中” 的点</li>
+    <li><b>其他</b>：Kernels 列表里忙着的内核的点、Signal 标签的等待、Copy the Tracks、Git 拉取 / 推送时的 “…”</li>
+  </ul>
+  <div class="gx-callout">没有截图的几处：内核启动、设备连接中这类只有一两秒的状态，还有 Kernels 列表、会话列表和 Git 的 “…”。它们和上面截图里的用同一个函数画（圆点大小的标记由新测试检查大小），但没在屏幕上单独看过。</div>
+
+  <h2>还是青色的地方（不表示运行）</h2>
+  <ul>
+    <li><b>Git</b>：改过的文件、“unstaged” 数、标签、合并时的提示底色。</li>
+    <li><b>存储</b>（Settings → Resources and Storage）：存储条里 “in use” 那一段和它的图例。</li>
+    <li>编辑器里终端输出的 ANSI 青色、补全列表里 “模块” 的标记、图像的 Cyan 通道、图表配色里的 Cyan：这些是内容本身的颜色。</li>
+  </ul>
+  <p>这些都不表示“在运行”，所以没有动。</p>
+
+  <h2>记下来的决定</h2>
+  <ul>
+    <li><code>docs/decisions/look.md</code>（动效一节：运行标记和地铁图）、<code>docs/decisions/editor-and-kernels.md</code>（Console 的 “running 48s”）、<code>docs/decisions/window.md</code>（地铁图的站），都写了 12-18 和你的原话。</li>
+    <li><code>docs/design/static-running-mark-plan.md</code> 开头加了一节 “Changed on 2026-12-18”。</li>
+  </ul>
+
+  <h2>测试</h2>
+  <ul>
+    <li><code>app/</code> 里的全部测试（单元测试和屏幕测试）：<b>1,479 个通过，0 个失败</b>，1 个本来就标了跳过。测试用的后台的 PATH 里没有真的 claude 和 codex。</li>
+    <li><code>cargo fmt</code> 和 <code>cargo clippy --all-targets -- -D warnings</code>：都没问题。</li>
+    <li>新加或改了的测试：<code>the_running_mark_is_the_done_marks_green_and_size</code>、<code>the_running_mark_is_a_steps_circle_hollow_and_dashed</code>、<code>a_working_station_is_ringed_green_while_the_run_works</code>。</li>
+  </ul>
+
+</gx-page>
+</body>
+</html>

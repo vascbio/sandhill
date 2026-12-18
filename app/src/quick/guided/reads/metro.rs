@@ -14,11 +14,14 @@
 //!   line across the column, at most 1,100 points (Q1312).
 //! - This run's line is green, faint ahead of the work and solid behind
 //!   it; other routes and the stations this run's settings skip are grey.
-//!   A station fills as its samples finish; a working station has a busy
-//!   outline and, while the run works, a still ring in the busy colour
-//!   around it (Juanjose, 2026-12-13, Q1295: the dot that travelled into
-//!   it is gone, `docs/design/static-running-mark-plan.md`); failed is red
-//!   with a ring and its name in red; reused is a paler green.
+//!   A station fills as its samples finish; a working station has a
+//!   thicker green outline and, while the run works, a still green ring
+//!   around it (Juanjose, 2026-12-13, Q1295: the dot that travelled into it
+//!   is gone, `docs/design/static-running-mark-plan.md`), both solid
+//!   (Juanjose, 2026-12-18: "地铁图里的药丸也不要用青色" and "地铁的药丸不用虚线";
+//!   both were cyan, and only the round running mark is dashed); failed is
+//!   red with a ring and its name in red; reused is a paler green. No cyan
+//!   is left on a map.
 //! - Names are placed failed first, then running, part done, done,
 //!   waiting; one that would cover one already placed is left out.
 //! - The legend line names the states the run has and the pipeline.
@@ -559,7 +562,7 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
     let faint = muted.alpha(0.35);
     let hair = now(p.line);
     let ok = now(p.ok);
-    let busy = now(p.busy);
+    let running = now(p.running);
     let err = now(p.err);
     let panel = now(p.panel);
     let green = now(look::METRO_LINE);
@@ -675,7 +678,7 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
         let (stroke, width_) = match state {
             State::NotInRun => (faint, 1.0),
             State::Waiting => (muted, 1.25),
-            State::Running => (busy, 1.75),
+            State::Running => (running, 1.75),
             State::PartDone | State::Done | State::Reused => (ok, 1.25),
             State::Failed => (err, 1.25),
         };
@@ -711,12 +714,13 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
             .stroke_color(stroke)
             .line_width(width_)
             .stroke();
-        // A ring 3 points out: red around a failed station, and in the busy
-        // colour around one working now while the run works (Q1295), the
-        // still sign of work where a dot travelled in.
+        // A ring 3 points out: red around a failed station, and green around
+        // one working now while the run works (Q1295; cyan until Juanjose,
+        // 2026-12-18), the still sign of work where a dot travelled in.
+        // Solid: a station has no dashes (his "地铁的药丸不用虚线").
         let ring = match state {
             State::Failed => Some(err),
-            State::Running if run.running => Some(busy),
+            State::Running if run.running => Some(running),
             _ => None,
         };
         if let Some(colour) = ring {
@@ -909,8 +913,9 @@ pub(crate) fn legend_mark(state: State) -> View {
     match state {
         State::Done => base.bg(p.ok).border_color(p.ok),
         State::Reused => base.bg(p.ok).opacity(0.5).border_color(p.ok),
+        // Green and solid, as on the map (Juanjose, 2026-12-18).
         State::Running => base
-            .border_color(p.busy)
+            .border_color(p.running)
             .child(
                 view()
                     .absolute()
@@ -930,7 +935,7 @@ pub(crate) fn legend_mark(state: State) -> View {
                     .bottom(px(-4.0))
                     .rounded_full()
                     .border_2()
-                    .border_color(p.busy)
+                    .border_color(p.running)
                     .opacity(0.4)
                     .test_id("metro-legend-ring"),
             ),

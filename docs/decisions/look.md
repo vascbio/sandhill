@@ -527,17 +527,27 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   and while either showed the window drew 60 or 30 times a second],
   menus the Mac draws itself are left alone, and with the Mac's Reduce
   Motion on everything lands at once.
-  The running mark (Juanjose, 2026-12-13, Q1292–Q1294,
-  `docs/design/static-running-mark-plan.md`; it replaces the working
-  spinner of 2026-12-07, Q925–Q927, a ring with a quarter in the busy
-  colour turning once a second): the circle of a done or failed step
-  with its left half filled (`step.running`, drawn for Sandhill in
-  Lucide's stroke, with the same line as `step.done`), in the busy
-  colour, 12 points across (9 in the Console's prompt mark), never
-  moving. Running, waiting, done and failed stay apart by shape and
-  colour as before (Q1293): ✓ in green, ✕ in red, the triangle in
-  yellow, ↻ in grey, an empty grey ring, "Waiting" in grey, and the half
-  circle in the busy colour. It stands wherever something is working
+  The running mark (Juanjose, 2026-12-18, with a picture of Count the
+  reads: "正在运行的青色半圆改成绿色的空心圆，和上面带钩的已完成图标一样颜色和大小，
+  只不过是空心的，另外用虚线画圆" — the running cyan half circle becomes a
+  green hollow circle, the same colour and size as the done mark with
+  its tick above, only hollow, and drawn with a dashed line; and
+  "其它地方用青色的运行图标也都改了" — every other cyan running mark
+  changes too): the circle of a done or failed step, hollow and drawn as
+  six dashes (`step.running`, drawn for Sandhill in Lucide's stroke, with
+  the same line as `step.done`; six so the dashes still show at a status
+  dot's 7 points), in the done mark's green (`Palette::running`, which is
+  `ok`), at the size of the done mark beside it (`look::icon` in the
+  Guide's step list, the AI's steps and the Jobs list, `look::icon_small`
+  in tables, rows and footers, 9 points in the Console's prompt mark),
+  never moving. From 2026-12-13 (Q1292–Q1294,
+  `docs/design/static-running-mark-plan.md`) it was the same circle with
+  its left half filled in the cyan busy colour, 12 points across; before
+  that the working spinner of 2026-12-07, Q925–Q927, a ring with a quarter
+  in the busy colour turning once a second. Running, waiting, done and
+  failed stay apart by shape (Q1293): ✓ in green, the dashed hollow circle
+  in the same green, ✕ in red, the triangle in yellow, ↻ in grey, an empty
+  grey ring, "Waiting" in grey. It stands wherever something is working
   now, where the spinner turned and the still busy dot stood before it:
   the Guide's step list and footer, the Console's prompt and its tab, a
   notebook cell's or chunk's run line before "running 12s", the reads
@@ -545,8 +555,22 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   rows, a station's popup, the Pipeline map tab's bar, the Signal tab's
   waits, Copy the Tracks' "Reading what to copy…", the Jobs list,
   Explore a Table's working lines, and the AI conversation's running
-  step and the conversation's row while its agent works (Q1298); the
-  Kernels list keeps its still dot, read every 5 seconds. Its sign of
+  step and the conversation's row while its agent works (Q1298). Since
+  2026-12-18 it also stands, at the dot's size, where a cyan status dot
+  meant starting, connecting or working (`look::motion::running_dot`; a
+  green dot beside it means ready, so it stays hollow): a kernel starting
+  (the notebook's kernel chip, the Files tree, the Console's kernel
+  capsule), a device connecting (the title bar's device capsule, its
+  menu, Welcome's device rows), a session at work (the AI's live session
+  chips, the Console's session list), a kernel in use at work (the
+  Kernels list, read every 5 seconds) and an agent at work (the dot on
+  the AI tab). The words and lines of work take the same green where
+  they were cyan: "running 12s" under a cell or chunk and in the
+  Console's prompt and tab, a running cell's or chunk's frame, the Jobs
+  list's "Running", the device menu's "Connecting", and Git's "…" while
+  a pull, push or fetch runs. Cyan (`busy`) is left only where nothing
+  runs: Git's changed files, unstaged count and tags, the merge banner's
+  wash, and Storage's "in use" share. Its sign of
   life is the time beside it (Q1294): a running time shows from 1 second,
   whatever Reduce Motion says, and counts each second in whole seconds
   ("1.0s", "2.0s" … "9.0s", "10s", so none is skipped); every time on
@@ -560,9 +584,15 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   The metro map (Juanjose, 2026-12-13, Q1295; it replaces the dot of
   2026-12-09, Q1092, Q1154, that travelled the stretch of line into each
   working station at 30 frames a second): a station working now keeps
-  its busy outline and its green fill and, while the run works, has a
-  still ring in the busy colour at 40%, 3 points out and 2 points wide, as
-  a failed one has a red ring; the legend's Running shows the ring, and
+  its thicker outline and its green fill and, while the run works, has a
+  still ring at 40%, 3 points out and 2 points wide, as a failed one has
+  a red ring. Its outline and ring are green and solid (Juanjose,
+  2026-12-18: "地铁图里的药丸也不要用青色，青色和整体不搭配" — no cyan for the
+  map's pills either, cyan doesn't go with the rest — and "地铁的药丸不用
+  虚线" — the map's pills take no dashed line; they were cyan): only the
+  round running mark is dashed, and no cyan is left on any map (the quick
+  count's, the nf-core run pages', the Pipeline map tab and the station's
+  popup). The legend's Running shows the ring, and
   the Pipeline map tab's legend says "the fill is the share of samples
   done; a ring around it". Nothing on the map moves. The
   map's line of the run is `look::METRO_LINE`, nf-core's green for STAR

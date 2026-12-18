@@ -906,17 +906,20 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
                         .test_id("device-version")
                         .style_when(move || !name_shown() || no_version(), |s| s.hidden()),
                 )
-                .child(
+                // Connecting: the running mark at the dot's size (Juanjose,
+                // 2026-12-18).
+                .child(dynamic(move || {
+                    let color = match link.get() {
+                        Link::Connecting => return look::motion::running_dot(DEVICE_DOT),
+                        Link::Ready => p.ok,
+                        Link::Failed(_) => p.err,
+                    };
                     view()
                         .size(px(DEVICE_DOT))
                         .flex_none()
                         .rounded_full()
-                        .bg(move || match link.get() {
-                            Link::Ready => p.ok,
-                            Link::Connecting => p.busy,
-                            Link::Failed(_) => p.err,
-                        }),
-                )
+                        .bg(color)
+                }))
                 .relative()
                 .child(crate::device_menu::attention_dot(&shell, &host)),
         )

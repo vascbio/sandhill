@@ -1116,7 +1116,7 @@ fn header(wb: &Workbench) -> AnyElement {
         );
         let (dot, state) = match &link {
             Link::Ready => (p.ok, if local { "Running" } else { "Connected" }),
-            Link::Connecting => (p.busy, "Connecting"),
+            Link::Connecting => (p.running, "Connecting"),
             Link::Failed(_) => (p.err, "Disconnected"),
         };
         let mark = crate::shell::device_mark(&wb.host, &kind);
@@ -1145,7 +1145,13 @@ fn header(wb: &Workbench) -> AnyElement {
                             .items_center()
                             .flex_none()
                             .gap(px(look::GAP_4))
-                            .child(look::dot(dot).size(px(6.0)))
+                            // Connecting: the running mark at the dot's size
+                            // (Juanjose, 2026-12-18).
+                            .child(if matches!(link, Link::Connecting) {
+                                look::motion::running_dot(look::GAP_6)
+                            } else {
+                                look::dot(dot).size(px(6.0))
+                            })
                             .child(text(state).text_color(p.muted)),
                     ),
             )

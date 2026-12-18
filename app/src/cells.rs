@@ -280,17 +280,17 @@ pub(crate) fn kernel_capsule(
                     let label_wb = wb.clone();
                     text(move || kernel_label(&label_wb)).text_size(move || px(look::label()))
                 })
-                .child(
-                    view()
-                        .size(px(7.0))
-                        .rounded_full()
-                        .bg(move || match session.get() {
-                            Session::Ready(_) => p.ok,
-                            Session::Starting => p.busy,
-                            Session::Failed(_) => p.err,
-                            Session::None => p.faint,
-                        }),
-                )
+                // A kernel starting: the running mark at the dot's size
+                // (Juanjose, 2026-12-18).
+                .child(dynamic(move || {
+                    let color = match session.get() {
+                        Session::Starting => return look::motion::running_dot(look::BUSY_DOT),
+                        Session::Ready(_) => p.ok,
+                        Session::Failed(_) => p.err,
+                        Session::None => p.faint,
+                    };
+                    look::dot(color)
+                }))
                 .child(icon("chevron.down", look::icon_small, p.muted)),
         )
         .child(crate::panes::kernels::picker(wb, anchor))
@@ -518,7 +518,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
             {
                 p.accent
             }
-            Some(r) if !r.finished => p.busy,
+            Some(r) if !r.finished => p.running,
             Some(r) if matches!(r.status.as_deref(), Some(s) if s != "ok") => p.err,
             _ => p.line,
         }
@@ -651,7 +651,7 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
                 .font_family(look::mono_family)
                 .text_size(move || px(look::caption()))
                 .text_color(move || match runs.with(|r| status_text(r.get(&id3), 0)).1 {
-                    Tone::Busy => p.busy,
+                    Tone::Busy => p.running,
                     Tone::Err => p.err,
                     Tone::Faint => p.faint,
                 }),

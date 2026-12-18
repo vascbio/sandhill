@@ -2079,7 +2079,8 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                     .w(move || px(look::icon()))
                     .items_center()
                     .pt(px(look::GAP_2))
-                    .child(look::motion::spinner(look::icon_small)),
+                    // The done marks' size in these rows (Juanjose, 2026-12-18).
+                    .child(look::motion::spinner(look::icon)),
                 if page.is_atac() {
                     "Work folder".into()
                 } else {
@@ -2224,7 +2225,7 @@ pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
         Phase::Running => {
             let state = state.expect("a state while running");
             footer_bar(
-                Some((super::super::view::SPINNER, p.busy)),
+                Some((super::super::view::SPINNER, p.running)),
                 if page.is_atac() {
                     atac::footer_running(state)
                 } else {

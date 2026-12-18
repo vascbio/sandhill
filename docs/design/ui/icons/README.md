@@ -44,11 +44,12 @@ of the bigWig file icon, drawn for Sandhill as a line in Lucide's stroke
 The Pipeline map tab (2026-12-09, `../../metro-map-plan.md`) takes the
 drawing `tab`'s mark, two metro lines with their stations, drawn for
 Sandhill in Lucide's stroke (`pipeline.map`).
-Running (2026-12-13, Q1292, `../../static-running-mark-plan.md`) is the
-circle of a done or failed step (`step.done`, `step.failed`) with its
-left half filled, drawn for Sandhill in Lucide's stroke
-(`step.running`): the still mark in the busy colour that stands where the
-working spinner turned.
+Running (`step.running`, `../../static-running-mark-plan.md`) is the
+circle of a done or failed step (`step.done`, `step.failed`), hollow and
+drawn as six dashes in Lucide's stroke, the still mark in the done mark's
+green that stands where the working spinner turned (Juanjose, 2026-12-18;
+from 2026-12-13, Q1292, its left half was filled, in the busy colour).
+Six dashes still read as dashes at the 7-point size of a status dot.
 Sandhill's crane and macOS app icon remain separate in
 [`../brand/`](../brand/README.md). Code is in SF Mono and the interface in
 the system font (2026-11-18).

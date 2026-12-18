@@ -1729,7 +1729,8 @@ fn step_row(
             .items_center()
             .justify_center()
             .test_id("guided-step-running")
-            .child(look::motion::spinner(look::icon_small)),
+            // The done mark's size (Juanjose, 2026-12-18).
+            .child(look::motion::spinner(look::icon)),
         GuidedStatus::Done => view().child(icon("step.done", look::icon, p.ok)),
         GuidedStatus::Warning => view().child(icon("warning", look::icon, p.warn)),
         GuidedStatus::OutOfDate => view().child(icon("refresh", look::icon, p.muted)),
@@ -4086,7 +4087,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     let (message, mark, color) = if let Some(problem) = &problem {
         (problem.clone(), "warning", p.warn)
     } else if let Some(line) = running_line {
-        (line, "spinner", p.busy)
+        (line, "spinner", p.running)
     } else if let Some(halted) = halted {
         (halted.footer(), "refresh", p.muted)
     } else if id == GuidedStepId::Report {

@@ -332,8 +332,12 @@ like PR and CI.
   (Q1296): on the Guide, the run page and the Pipeline map tab Sandhill
   went from 7.2–9.9% of one core to 1.2–1.4%, as with nothing on screen,
   and the window from 58–60 frames a second to one change a second
-  where a time shows. Drawings and the
-  measured page in `docs/design/ui/static-running-mark/`.
+  where a time shows; on 2026-12-18 Juanjose made the mark a green dashed
+  hollow circle, the done mark's colour and size, every cyan sign of work
+  the same green, and the map's working stations solid green (its first
+  section). Drawings, the
+  measured page and the 2026-12-18 proof in
+  `docs/design/ui/static-running-mark/`.
 - `docs/design/ai-guide-plan.md`: the AI and the Guide together, after
   Juanjose's choice of A+B (Q1313), written and answered on 2026-12-13
   (Q1318–Q1330, every recommendation). Phase A, the AI sees the Guide,

@@ -21,6 +21,34 @@ and the metro map's travelling dot". Section 9 lists every sentence that
 changed, there and in `window.md` and `editor-and-kernels.md` (changed
 on 2026-12-13 with the answers).
 
+## Changed on 2026-12-18: a green dashed hollow circle, no cyan
+
+Juanjose, with a picture of the Count the reads page in Dark:
+"正在运行的青色半圆改成绿色的空心圆，和上面带钩的已完成图标一样颜色和大小，只不过是
+空心的，另外用虚线画圆。地铁图里的药丸也不要用青色，青色和整体不搭配。" Then
+"其它地方用青色的运行图标也都改了" and "地铁的药丸不用虚线". A small change he
+asked for, so no plan; built the same day, `docs/decisions/look.md`
+(Motion) has the settled words.
+
+- **The mark** (`step.running`): the circle of `step.done`, hollow and
+  drawn as six dashes, in the done mark's green (`Palette::running`, which
+  is `ok`), at the done mark's size where one stands beside it (the
+  Guide's step list, the AI's steps and the Jobs list now draw it at
+  `look::icon`, as their ✓; tables and footers at `look::icon_small`,
+  as theirs). Six dashes, not Lucide's eight, so they still show at a
+  status dot's 7 points; Q1292's half fill is gone. It still never moves.
+- **Every cyan sign of work** became the same green (14 more places): a
+  status dot that meant starting, connecting or working is now the mark
+  at the dot's size (`look::motion::running_dot`), since a green dot
+  beside it means ready; "running 12s", a running cell's frame, Jobs'
+  "Running", "Connecting" and Git's "…" are green.
+- **The metro map** (Q1295): a working station keeps its thicker
+  outline and its ring at 40%, now green and solid; no station is dashed
+  and no cyan is left on any map. Q1293 holds by shape: ✓ and the dashed
+  circle share the green.
+- Cyan (`busy`) is left only where nothing runs: Git's changed files,
+  unstaged count, tags and merge banner, and Storage's "in use".
+
 ## Juanjose's answers (2026-12-13)
 
 Every recommendation, which approves the plan for building:

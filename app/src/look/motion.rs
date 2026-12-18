@@ -180,13 +180,18 @@ pub fn seconds_counted(elapsed_ms: i64) -> i64 {
     elapsed_ms.div_euclid(1000) * 1000
 }
 
-/// The running mark (Juanjose, 2026-12-13, Q1292–Q1295,
-/// `docs/design/static-running-mark-plan.md`): the circle of a done or
-/// failed step with its left half filled (the icon `step.running`), in
-/// the busy colour, `size` points across (`look::icon_small`, or
-/// `look::icon_prompt` in the Console's prompt mark), never moving. It
-/// stands wherever something is working now, where the working spinner of
-/// 2026-12-07 (Q925–Q927) turned; the name and the test id `spinner` are
+/// The running mark (Juanjose, 2026-12-18: "正在运行的青色半圆改成绿色的
+/// 空心圆，和上面带钩的已完成图标一样颜色和大小，只不过是空心的，另外用虚线画圆"):
+/// the circle of a done or failed step, hollow and dashed (the icon
+/// `step.running`), in the done mark's green (`Palette::running`), `size`
+/// points across: the done mark's size where one stands beside it
+/// (`look::icon` in the Guide's step list, the AI's steps and Jobs,
+/// `look::icon_small` in tables and footers), `look::icon_prompt` in the
+/// Console's prompt mark, a dot's size where a status dot stood
+/// ([`running_dot`]). It never moves (Q1292–Q1295,
+/// `docs/design/static-running-mark-plan.md`: it was the busy colour's
+/// half-filled circle from 2026-12-13, and the working spinner of
+/// 2026-12-07, Q925–Q927, before); the name and the test id `spinner` are
 /// kept for its callers. Its sign of life is the time beside it, on the
 /// one clock ([`time_since`]).
 pub fn spinner(size: impl Fn() -> f32 + Copy + 'static) -> View {
@@ -197,8 +202,17 @@ pub fn spinner(size: impl Fn() -> f32 + Copy + 'static) -> View {
         .child(crate::icons::icon(
             "step.running",
             size,
-            super::palette().busy,
+            super::palette().running,
         ))
+}
+
+/// The running mark where a status dot stands (`look::BUSY_DOT`, or
+/// `size` where the dot is smaller): a session starting, a device
+/// connecting, a kernel or an agent at work, where a cyan dot was (Juanjose,
+/// 2026-12-18: "其它地方用青色的运行图标也都改了"). A green dot beside it
+/// means ready, so it stays hollow and dashed.
+pub fn running_dot(size: f32) -> View {
+    spinner(move || size).test_id("running-dot")
 }
 
 /// The one clock every running time counts on (Q1294): one timer for the
@@ -715,6 +729,46 @@ pub(crate) mod tests {
         // Quicker than the failsafe's deadline, on no spring.
         assert!(swap().spring.is_none());
         assert!(SWAP_MS < SHOWN_BY_MS as f32);
+    }
+
+    /// The running mark (Juanjose, 2026-12-18) is the done mark's green and,
+    /// at the done mark's size, the same size; at a status dot's size it
+    /// stands in the dot's room, and still nothing loops.
+    #[test]
+    fn the_running_mark_is_the_done_marks_green_and_size() {
+        let p = super::super::palette();
+        assert_eq!((p.running.light, p.running.dark), (p.ok.light, p.ok.dark));
+        let (mut app, looped, _turn) = watched(
+            || {
+                let p = super::super::palette();
+                view()
+                    .flex_row()
+                    .items_start()
+                    .child(view().test_id("done").child(crate::icons::icon(
+                        "step.done",
+                        super::super::icon,
+                        p.ok,
+                    )))
+                    .child(view().test_id("step").child(spinner(super::super::icon)))
+                    .child(running_dot(super::super::BUSY_DOT))
+            },
+            false,
+        );
+        app.wait_for_within("id:running-dot", Duration::from_secs(10))
+            .unwrap();
+        let bounds = |id: &str| app.screen().layout(id).unwrap().unwrap().bounds;
+        let done = bounds("id:done");
+        assert_eq!(bounds("id:step >> id:spinner").size, done.size, "{done:?}");
+        assert_eq!(
+            done.size,
+            nsh_core::geometry::size(px(super::super::icon()), px(super::super::icon()))
+        );
+        assert_eq!(
+            bounds("id:running-dot").size,
+            nsh_core::geometry::size(px(super::super::BUSY_DOT), px(super::super::BUSY_DOT))
+        );
+        app.wait(Duration::from_millis(300)).unwrap();
+        assert!(!looped.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     /// The failsafe's deadline comes after the spring settles, and soon:

@@ -205,7 +205,8 @@ by sentence); where an older plan differs, this wins.
   (the working spinner until 2026-12-13, when it stood still, Q1292–Q1294,
   `docs/design/static-running-mark-plan.md`) and, from 1 second (3 until
   then), "running 48s" shows at the line's right end in
-  the busy colour; when it ends the mark comes back and the right end
+  the running green (the done mark's; cyan until Juanjose, 2026-12-18,
+  `docs/decisions/look.md`, Motion); when it ends the mark comes back and the right end
   says "took 1m 56s" in grey until you type, and the run's first line
   keeps "· took 1m 56s" after its source ("failed after 12s" in red for
   a failure) [Juanjose, 2026-12-07, Q932: "took" only for a run of 3 seconds or

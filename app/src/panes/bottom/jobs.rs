@@ -451,7 +451,8 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
         let name = job.name.as_ref().unwrap_or(&job.title).clone();
         let selected = jobs.selected.with(|id| id.as_ref() == Some(&job.id));
         let mark = if job.running {
-            look::motion::spinner(look::icon_small)
+            // The done mark's size (Juanjose, 2026-12-18).
+            look::motion::spinner(look::icon)
         } else {
             let success = job.exit.as_ref().and_then(|e| e.code) == Some(0);
             // A result's marks (`check` is only for a picked item).
@@ -592,7 +593,7 @@ fn job_log(wb: &Workbench) -> View {
                 .list
                 .with(|jobs| jobs.iter().find(|job| job.id == id).cloned())?;
             let (state, color) = if job.running {
-                ("Running".to_string(), p.busy)
+                ("Running".to_string(), p.running)
             } else {
                 match job.exit.as_ref().map(|e| (e.code, e.signal)) {
                     Some((Some(0), _)) => ("Finished".into(), p.ok),

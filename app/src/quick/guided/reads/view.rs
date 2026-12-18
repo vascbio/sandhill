@@ -2452,7 +2452,7 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
                 Some(if failed {
                     ("warning", p.warn)
                 } else {
-                    (SPINNER, p.busy)
+                    (SPINNER, p.running)
                 }),
                 if page.reads.single_cell {
                     words::top_line_cells(state, &page.device, page.organism)

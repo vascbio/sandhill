@@ -658,7 +658,7 @@ fn kernel_row(
                     .text_size(move || px(look::label()))
                     .text_color(if used.is_empty() { p.muted } else { p.text }),
             )
-            .child(busy.then(|| look::dot(p.busy).size(px(6.0))))
+            .child(busy.then(|| look::motion::running_dot(look::GAP_6)))
             .child(
                 text(if used.is_empty() {
                     "· unused".to_string()

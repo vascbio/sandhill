@@ -326,28 +326,36 @@ mod tests {
         );
     }
 
-    /// The running mark (Juanjose, 2026-12-13, Q1292) is the circle of a
-    /// done or failed step with its left half filled, Sandhill's own
-    /// drawing, with the same line as theirs at every size.
+    /// The running mark (Juanjose, 2026-12-18: "绿色的空心圆…只不过是空心的，另外用
+    /// 虚线画圆") is the circle of a done or failed step, hollow and drawn
+    /// as six dashes, Sandhill's own drawing, with the same line as theirs at
+    /// every size; nothing in it is filled (it was half filled from
+    /// 2026-12-13, Q1292).
     #[test]
-    fn the_running_mark_is_a_steps_circle_half_filled() {
+    fn the_running_mark_is_a_steps_circle_hollow_and_dashed() {
         let running = super::markup("system/step.running.svg").unwrap();
         let done = super::markup("system/step.done.svg").unwrap();
-        let circle = "<circle cx=\"12\" cy=\"12\" r=\"10\"";
         assert!(
-            running.contains(circle) && done.contains(circle),
+            done.contains("<circle cx=\"12\" cy=\"12\" r=\"10\""),
+            "{done}"
+        );
+        // Six arcs of the done mark's circle (radius 10 about 12, 12), with
+        // gaps between them.
+        assert!(!running.contains("<circle"), "{running}");
+        let arcs = running.matches("A10 10 0 0 1 ").count();
+        assert_eq!(arcs, 6, "{running}");
+        assert_eq!(running.matches('M').count(), 6, "{running}");
+        assert!(
+            !running.contains("currentColor\" stroke=\"none\""),
             "{running}"
         );
-        assert!(
-            running.contains("d=\"M12 2a10 10 0 0 0 0 20z\" fill=\"currentColor\" stroke=\"none\""),
-            "{running}"
-        );
+        assert!(running.contains("fill=\"none\""), "{running}");
         let registry: serde_json::Value =
             serde_json::from_str(&super::markup("registry.json").unwrap()).unwrap();
         let icon = &registry["icons"]["step.running"];
         assert_eq!(icon["paint"], "stroke", "{icon}");
         assert_eq!(icon["source"]["library"], "sandhill", "{icon}");
-        for (size, line) in [(12.0, 1.0), (9.0, 1.0), (14.0, 1.5)] {
+        for (size, line) in [(12.0, 1.0), (9.0, 1.0), (14.0, 1.5), (7.0, 1.0)] {
             let width = |name: &str| {
                 let svg = super::lined_markup(name, size, line).unwrap();
                 let at = svg.find("stroke-width=\"").unwrap() + 14;

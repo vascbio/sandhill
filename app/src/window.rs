@@ -1670,18 +1670,19 @@ fn ai_doing(wb: &Workbench, picked: Signal<Tab>) -> Memo<AgentDoing> {
 
 fn ai_dot(doing: Memo<AgentDoing>) -> View {
     let p = palette();
-    // At the icon's top right corner, a little outside it.
+    // At the icon's top right corner, a little outside it: the running mark
+    // while an agent works (Juanjose, 2026-12-18; a cyan dot before), the
+    // warning colour's dot while one waits for you.
     view()
         .absolute()
         .top(px(-2.0))
         .right(px(-4.0))
         .size(px(6.0))
-        .rounded_full()
         .test_id("ai-dot")
-        .bg(move || match doing.get() {
-            AgentDoing::Working => p.busy,
-            _ => p.warn,
-        })
+        .child(dynamic(move || match doing.get() {
+            AgentDoing::Working => look::motion::running_dot(6.0),
+            _ => view().size(px(6.0)).rounded_full().bg(p.warn),
+        }))
         .style_when(move || doing.get() == AgentDoing::Nothing, |s| s.hidden())
 }
 
@@ -1784,7 +1785,7 @@ fn console_frame(
                             running.since().map(|since| {
                                 look::motion::time_since(move || Some(since), |t| t)
                                     .text_size(move || px(look::label()))
-                                    .text_color(palette().busy)
+                                    .text_color(palette().running)
                                     .test_id("console-tab-time")
                                     .into_element()
                             }),

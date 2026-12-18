@@ -1596,7 +1596,7 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     }
     if ui.running.get() {
         return footer_bar(
-            Some((SPINNER, p.busy)),
+            Some((SPINNER, p.running)),
             if d.facts.xy.is_some() {
                 "Fitting…".into()
             } else if d.facts.survival.is_some() {
@@ -1692,7 +1692,7 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             );
         }
         return footer_bar(
-            Some((SPINNER, p.busy)),
+            Some((SPINNER, p.running)),
             "Working the result out again…".into(),
             change_buttons(),
         );

@@ -733,10 +733,12 @@ pub fn tools(wb: &Workbench) -> View {
                     .test_id(id)
                     .label(tip.clone())
                     .tooltip(look::tip(&tip));
+                // At work: "…" in the running green (Juanjose, 2026-12-18;
+                // it was cyan).
                 t = if busy_now == Some(op) {
                     t.child(
                         text("…")
-                            .text_color(p.busy)
+                            .text_color(p.running)
                             .text_size(move || px(look::small())),
                     )
                 } else {

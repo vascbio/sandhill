@@ -712,11 +712,21 @@ fn a_cut_run_draws_its_controls_line_as_far_as_its_peak_finder() {
     );
 }
 
-// ---- A working station, still (Q1295) ------------------------------------------
+// ---- A working station, still (Q1295), green (2026-12-18) ---------------------
 
-/// Whether the map drawn for `run` strokes a ring in the busy colour at 40%,
-/// 2 points wide, as the canvas's drawing ops say.
-fn rings_in_busy(run: MapRun) -> bool {
+/// What the map drawn for `run` strokes, as the canvas's drawing ops say:
+/// whether it drew a ring in the running green at 40%, 2 points wide, and
+/// whether anything at all was stroked or filled in the cyan `busy`, or
+/// with a dash.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+struct Drawn {
+    map: bool,
+    green_ring: bool,
+    cyan: bool,
+    dashed_station: bool,
+}
+
+fn drawn(run: MapRun) -> Drawn {
     use std::sync::{Arc, Mutex};
 
     use nsh_core::MountItem;
@@ -739,32 +749,57 @@ fn rings_in_busy(run: MapRun) -> bool {
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1120.0), px(900.0));
     let mut app = Headless::start(config).unwrap();
-    let busy = look::palette().busy.light.to_rgb();
+    let rgb_of = |c: Hsla| {
+        let c = c.to_rgb();
+        [
+            (c.r * 255.0).round() as u8,
+            (c.g * 255.0).round() as u8,
+            (c.b * 255.0).round() as u8,
+        ]
+    };
+    let p = look::palette();
+    let (green, cyan) = (
+        [rgb_of(p.running.light), rgb_of(p.running.dark)],
+        [rgb_of(p.busy.light), rgb_of(p.busy.dark)],
+    );
     let rgb = |c: u32| [(c >> 24) as u8, (c >> 16) as u8, (c >> 8) as u8];
-    let want = [
-        (busy.r * 255.0).round() as u8,
-        (busy.g * 255.0).round() as u8,
-        (busy.b * 255.0).round() as u8,
-    ];
-    let near = move |a: [u8; 3]| a.iter().zip(want).all(|(x, y)| x.abs_diff(y) <= 1);
-    let seen = Arc::new(Mutex::new((false, false)));
+    let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 1);
+    let seen = Arc::new(Mutex::new(Drawn::default()));
     let record = seen.clone();
     app.observe(move |_, batch| {
         for item in &batch.items {
             if let MountItem::Canvas { drawing, .. } = item {
-                let (mut colour, mut width) = (0u32, 0.0f32);
+                let (mut stroke, mut fill, mut width, mut dashed) = (0u32, 0u32, 0.0f32, false);
                 for op in &drawing.ops {
+                    let mut s = record.lock().unwrap();
                     match op {
-                        CanvasOp::StrokeStyle(Paint::Color(c)) => colour = c.0,
+                        CanvasOp::StrokeStyle(Paint::Color(c)) => stroke = c.0,
+                        CanvasOp::FillStyle(Paint::Color(c)) => fill = c.0,
                         CanvasOp::LineWidth(Num::Const(w)) => width = *w,
+                        CanvasOp::LineDash(d) => dashed = !d.is_empty(),
                         CanvasOp::Stroke(_) => {
-                            let alpha = (colour & 0xff) as f32 / 255.0;
-                            let mut s = record.lock().unwrap();
-                            // The map was drawn; and a busy ring among it.
-                            s.0 = true;
-                            if near(rgb(colour)) && (alpha - 0.4).abs() < 0.01 && width == 2.0 {
-                                s.1 = true;
+                            // The map was drawn; and a green ring among it.
+                            s.map = true;
+                            let alpha = (stroke & 0xff) as f32 / 255.0;
+                            let colour = rgb(stroke);
+                            if green.iter().any(|g| near(colour, *g))
+                                && (alpha - 0.4).abs() < 0.01
+                                && width == 2.0
+                            {
+                                s.green_ring = true;
                             }
+                            if cyan.iter().any(|c| near(colour, *c)) {
+                                s.cyan = true;
+                            }
+                            // A section's box is the map's only dash.
+                            if dashed && green.iter().any(|g| near(colour, *g)) {
+                                s.dashed_station = true;
+                            }
+                        }
+                        CanvasOp::Fill(..) | CanvasOp::FillRect(_)
+                            if cyan.iter().any(|c| near(rgb(fill), *c)) =>
+                        {
+                            s.cyan = true;
                         }
                         _ => {}
                     }
@@ -775,30 +810,33 @@ fn rings_in_busy(run: MapRun) -> bool {
     app.wait_for_within("id:pipeline-map", std::time::Duration::from_secs(10))
         .unwrap();
     app.wait_until("the map drawn", std::time::Duration::from_secs(10), |_| {
-        seen.lock().unwrap().0
+        seen.lock().unwrap().map
     })
     .unwrap();
     app.wait(std::time::Duration::from_millis(300)).unwrap();
-    seen.lock().unwrap().1
+    *seen.lock().unwrap()
 }
 
-/// A working station has a still ring in the busy colour while the run
-/// works (Juanjose, 2026-12-13, Q1295, where a dot travelled in), none
-/// once it stopped, and nothing else is ringed in that colour.
+/// A working station has a still green ring while the run works (Juanjose,
+/// 2026-12-13, Q1295, where a dot travelled in; cyan until 2026-12-18),
+/// none once it stopped, and nothing else is ringed so; no cyan is drawn
+/// and no station is dashed (Juanjose, 2026-12-18: "地铁图里的药丸也不要用青色",
+/// "地铁的药丸不用虚线").
 #[test]
-fn a_working_station_is_ringed_while_the_run_works() {
+fn a_working_station_is_ringed_green_while_the_run_works() {
     let states = [
         ("star", State::Running, 5, 8),
         ("salmon_quant", State::PartDone, 4, 8),
     ];
-    assert!(rings_in_busy(
-        MapRun::pipeline(&map(&states), true).unwrap()
-    ));
-    assert!(!rings_in_busy(
-        MapRun::pipeline(&map(&states), false).unwrap()
-    ));
+    let working = drawn(MapRun::pipeline(&map(&states), true).unwrap());
+    assert!(working.green_ring, "{working:?}");
+    assert!(!working.cyan, "{working:?}");
+    assert!(!working.dashed_station, "{working:?}");
+    let stopped = drawn(MapRun::pipeline(&map(&states), false).unwrap());
+    assert!(!stopped.green_ring && !stopped.cyan, "{stopped:?}");
     let done = [("star", State::Done, 8, 8)];
-    assert!(!rings_in_busy(MapRun::pipeline(&map(&done), true).unwrap()));
+    let done = drawn(MapRun::pipeline(&map(&done), true).unwrap());
+    assert!(!done.green_ring && !done.cyan, "{done:?}");
 }
 
 /// The run page's map is still (Q1295): nothing on it loops, and the

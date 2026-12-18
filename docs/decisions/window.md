@@ -853,9 +853,10 @@ differs, this wins.
   heading whose chevron folds it away (remembered). This run's line is green, faint ahead of the work;
   the routes and stations it doesn't take are grey; a station fills as
   its samples finish and shows "STAR 5/8" while part done; a working
-  station has the busy outline and, while the run works, a still ring
-  in the busy colour around it (Juanjose, 2026-12-13, Q1295; a dot
-  travelled into it before); failed is
+  station has a thicker green outline and, while the run works, a still
+  green ring around it, both solid (Juanjose, 2026-12-13, Q1295; a dot
+  travelled into it before; cyan until Juanjose, 2026-12-18: "地铁图里的
+  药丸也不要用青色" and "地铁的药丸不用虚线"); failed is
   red with a ring and its name in red; steps kept by Continue Counting
   are a paler green. A line under it names the states the run has
   (Done, Running, Waiting, Reused or Failed when there are any, Not in
