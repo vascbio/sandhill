@@ -35,7 +35,12 @@ pub enum IsCompleteReply {
         indent: Option<String>,
     },
     Invalid,
+    /// No one could say: the kernel doesn't know, is slower than its
+    /// second, or is busy (for a question that isn't `checked`).
     Unknown,
+    /// The kernel is busy, and nothing else could answer: only for a
+    /// `checked` question.
+    Busy,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

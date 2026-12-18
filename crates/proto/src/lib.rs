@@ -273,6 +273,13 @@ pub enum Call {
     IsComplete {
         session: String,
         code: String,
+        /// While the kernel is busy, or doesn't answer within its second,
+        /// the session's own R or Python, started apart and running
+        /// nothing, answers instead (Juanjose, 2026-12-17, Q1458 B); when
+        /// it can't, "busy" if the kernel is busy, else "unknown". Without
+        /// it a busy kernel's answer is "unknown".
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        checked: bool,
     },
     /// Attaches this connection to the project's shared language server.
     LspStart {

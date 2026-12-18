@@ -2,15 +2,20 @@
 //! console input style instead of a input box."), with a real Ark kernel,
 //! against a home and a daemon of the test's own: the prompt after the
 //! output, `+` lines where R isn't finished (the kernel says, through the
-//! daemon's is-complete call), and the running mark in the prompt's place while
-//! code runs, with Enter queueing what is typed meanwhile.
+//! daemon's is-complete call; while it is busy, the session's own R started
+//! apart: Juanjose, 2026-12-17, Q1458 B), and the running mark in the
+//! prompt's place while code runs, with Enter queueing what is typed
+//! meanwhile once it is finished.
 //!
 //! Skips (with a message) without sandhilld, or without `ark` and `R` on
 //! PATH.
 
 #![cfg(target_os = "macos")]
 
-use std::{process::Stdio, time::Duration};
+use std::{
+    process::Stdio,
+    time::{Duration, Instant},
+};
 
 use nsh_testing::Headless;
 use serde_json::json;
@@ -182,6 +187,41 @@ fn the_console_prompt_continues_unfinished_r() {
     app.wait_for_within("id:console-runs >> text:[1] 6", slow)
         .unwrap();
 
+    // A read longer than Enter's second (Juanjose, 2026-12-17, Q1458 B): R
+    // is still busy after it, and the session's own R, started apart and
+    // running nothing, says the code isn't finished, long before the read
+    // (five seconds) ends. Finished, it runs once the read has.
+    app.type_text(
+        "id:console-input",
+        "rm(slow); makeActiveBinding(\"slower\", function() { Sys.sleep(5); 1 }, globalenv()); \"slower\"",
+    )
+    .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-runs >> text:[1] \"slower\"", slow)
+        .unwrap();
+    app.wait_for_within("id:console-input-box >> id:console-prompt-mark", wait)
+        .unwrap();
+    app.type_text("id:console-input", "later <- 10 +").unwrap();
+    let pressed = Instant::now();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-input-box >> text:/^\\+/", wait)
+        .unwrap();
+    let took = pressed.elapsed();
+    assert!(took < Duration::from_millis(3500), "{took:?}");
+    assert_eq!(draft(app.screen()).lines().next(), Some("later <- 10 +"));
+    app.wait_until("two lines", wait, |s| draft_lines(s) == 2)
+        .unwrap();
+    assert!(
+        !app.screen()
+            .matches("id:console-runs >> text:/later <- 10/")
+            .unwrap()
+    );
+    app.type_text("id:console-input", "1; rm(slower); later")
+        .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-runs >> text:[1] 11", slow)
+        .unwrap();
+
     // Typing after a press in old output goes to the prompt (Juanjose,
     // 2026-12-03, as in RStudio): a run's code takes the press, and a
     // letter typed there goes to the prompt, which then has the keys (its
@@ -223,15 +263,30 @@ fn the_console_prompt_continues_unfinished_r() {
     app.wait_for_gone("id:console-answer", slow).unwrap();
 
     // While code runs, the running mark stands in the prompt's place; what is
-    // typed meanwhile is queued at Enter and runs after it.
-    app.type_text("id:console-input", "Sys.sleep(3)").unwrap();
+    // typed meanwhile is queued at Enter and runs after it, once finished:
+    // unfinished, it gets its `+` line while the code still runs, the
+    // session's own R saying so (Juanjose, 2026-12-17, Q1458 B).
+    app.type_text("id:console-input", "Sys.sleep(6)").unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_within("id:console-input-box >> id:console-busy", wait)
         .unwrap();
-    app.type_text("id:console-input", "paste(\"after\", \"sleep\")")
-        .unwrap();
+    app.type_text("id:console-input", "more <- 20 +").unwrap();
     app.press_key("enter").unwrap();
-    app.wait_for_within("id:console-runs >> text:[1] \"after sleep\"", slow)
+    app.wait_for_within("id:console-input-box >> text:/^\\+/", wait)
+        .unwrap();
+    assert!(
+        app.screen()
+            .matches("id:console-input-box >> id:console-busy")
+            .unwrap()
+    );
+    assert!(
+        !app.screen()
+            .matches("id:console-runs >> text:/more <- 20/")
+            .unwrap()
+    );
+    app.type_text("id:console-input", "2; more").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-runs >> text:[1] 22", slow)
         .unwrap();
     app.wait_for_gone("id:console-input-box >> id:console-busy", wait)
         .unwrap();

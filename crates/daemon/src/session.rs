@@ -51,6 +51,9 @@ const SHUTDOWN_INTERRUPT: Duration = Duration::from_secs(1);
 const LIVENESS_INTERVAL: Duration = Duration::from_secs(2);
 const COMPLETION_TIMEOUT: Duration = Duration::from_secs(2);
 const IS_COMPLETE_TIMEOUT: Duration = Duration::from_secs(1);
+/// A checked question's bound: the kernel's second, then the checker's own
+/// start (Python imports IPython) and answer.
+const CHECKED_TIMEOUT: Duration = Duration::from_secs(20);
 const ARK_LSP_TIMEOUT: Duration = Duration::from_secs(5);
 const LANGUAGE_SEND_TIMEOUT: Duration = Duration::from_millis(100);
 
@@ -79,6 +82,9 @@ enum Command {
     IsComplete {
         code: String,
         deadline: tokio::time::Instant,
+        /// The checker answers if the kernel can't (see
+        /// [`SessionHandle::is_complete`]).
+        checked: bool,
         reply: oneshot::Sender<IsCompleteReply>,
     },
     StartArkLsp {
@@ -161,6 +167,7 @@ impl SessionHandle {
             .filter(|p| p.is_dir());
         let found =
             kernel::find_named(kernel, root.as_deref(), kernel::own_folder(kernels_dir)).await?;
+        let found_spec = found.dir.kernelspec.clone();
         let spec = &found.dir.kernelspec;
         let language = spec.language.clone();
         let ark = crate::kernel_versions::engine(spec) == Some("Ark");
@@ -279,6 +286,11 @@ impl SessionHandle {
             child: Some(child),
             prelude,
             ark,
+            checker: Some(crate::checker::Source::Started(crate::checker::Kernel {
+                spec: found_spec,
+                env: start.env,
+                project: root,
+            })),
             ..Begin::default()
         };
         Ok(Self::spawn(record, journal, conn, rx, begin))
@@ -364,12 +376,21 @@ impl SessionHandle {
                 let probe = JupyterMessage::new(KernelInfoRequest {}, None);
                 let probe_id = probe.header.msg_id.clone();
                 conn.shell.send(probe).await?;
+                let checker = crate::checker::Source::Adopted {
+                    kernel: record.kernel.clone(),
+                    project: record
+                        .project
+                        .as_deref()
+                        .map(PathBuf::from)
+                        .filter(|p| p.is_dir()),
+                };
                 let begin = Begin {
                     runs,
                     probe_id: Some(probe_id),
                     ark,
                     asking,
                     kernel: Some(identity),
+                    checker: Some(checker),
                     ..Begin::default()
                 };
                 Ok(Self::spawn(record, journal, conn, rx, begin))
@@ -396,6 +417,14 @@ impl SessionHandle {
         let (events, _) = broadcast::channel(1024);
         let id = record.id.clone();
         let started_with = begin.prelude.clone();
+        let checker = begin.checker.map(|source| {
+            let kernels = record
+                .connection_file
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
+            crate::checker::Checker::new(source, kernels, &id)
+        });
         let actor = Actor {
             sidecars: SidecarUpdates::start(journal.clone()),
             record,
@@ -414,6 +443,7 @@ impl SessionHandle {
             completions: HashMap::new(),
             inspections: HashMap::new(),
             completeness_checks: HashMap::new(),
+            checker,
             lsp_starts: HashMap::new(),
             asking: begin.asking,
             started_with,
@@ -512,23 +542,38 @@ impl SessionHandle {
     }
 
     /// Checks a Console draft, bounding both queueing and the kernel reply.
-    pub async fn is_complete(&self, code: String) -> IsCompleteReply {
-        let deadline = tokio::time::Instant::now() + IS_COMPLETE_TIMEOUT;
+    /// `checked` (Juanjose, 2026-12-17, Q1458 B): while the kernel is busy,
+    /// or doesn't answer within its second, the session's checker answers
+    /// (`checker`), given its own time to start. When it can't: "busy" while
+    /// the kernel is busy, or when the checker's time ran out, else
+    /// "unknown".
+    pub async fn is_complete(&self, code: String, checked: bool) -> IsCompleteReply {
+        let now = tokio::time::Instant::now();
+        let deadline = now + IS_COMPLETE_TIMEOUT;
         let (reply, rx) = oneshot::channel();
-        tokio::time::timeout_at(deadline, async {
+        let asked = async {
             self.send(Command::IsComplete {
                 code,
                 deadline,
+                checked,
                 reply,
             })
             .await
             .ok()?;
             rx.await.ok()
-        })
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or(IsCompleteReply::Unknown)
+        };
+        if checked {
+            return tokio::time::timeout_at(now + CHECKED_TIMEOUT, asked)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or(IsCompleteReply::Busy);
+        }
+        tokio::time::timeout_at(deadline, asked)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(IsCompleteReply::Unknown)
     }
 
     /// Starts Ark's built-in language server on the daemon's loopback interface.
@@ -616,6 +661,8 @@ struct Begin {
     /// The kernel process, by birth as well as PID, when this daemon
     /// adopted it after a restart rather than starting it.
     kernel: Option<crate::lifecycle::ProcessIdentity>,
+    /// What the Console's checker starts from.
+    checker: Option<crate::checker::Source>,
 }
 
 struct RunState {
@@ -663,6 +710,14 @@ struct Asking {
 struct PendingLanguage<T> {
     reply: oneshot::Sender<T>,
     deadline: tokio::time::Instant,
+}
+
+/// An is-complete question sent to the kernel; `checked` holds its draft
+/// when the checker answers if the kernel doesn't in time.
+struct PendingCheck {
+    reply: oneshot::Sender<IsCompleteReply>,
+    deadline: tokio::time::Instant,
+    checked: Option<String>,
 }
 
 /// Save on one worker per session. Many output messages for the same
@@ -727,7 +782,10 @@ struct Actor {
     ark: bool,
     completions: HashMap<String, PendingLanguage<Result<CompletionReply>>>,
     inspections: HashMap<String, PendingLanguage<Result<InspectReply>>>,
-    completeness_checks: HashMap<String, PendingLanguage<IsCompleteReply>>,
+    completeness_checks: HashMap<String, PendingCheck>,
+    /// The Console's checker (`checker`); dropped with the actor, which
+    /// stops it.
+    checker: Option<crate::checker::Checker>,
     lsp_starts: HashMap<String, PendingLanguage<Result<u16>>>,
     asking: Option<Asking>,
     /// What the runtime checks remember (`sandhill_proto::checks`); nothing
@@ -876,22 +934,34 @@ impl Actor {
             Command::IsComplete {
                 code,
                 deadline,
+                checked,
                 reply,
             } => {
                 if reply.is_closed() || deadline <= tokio::time::Instant::now() {
                     return;
                 }
+                // Started at the Console's first Enter, it is ready by the
+                // time code runs and Enter is typed ahead.
+                if let Some(checker) = &self.checker {
+                    checker.warm();
+                }
                 if self.language_busy() {
-                    let _ = reply.send(IsCompleteReply::Unknown);
+                    self.not_asked(code, checked, true, reply);
                     return;
                 }
-                let request = JupyterMessage::new(IsCompleteRequest { code }, None);
+                let request = JupyterMessage::new(IsCompleteRequest { code: code.clone() }, None);
                 let id = request.header.msg_id.clone();
                 if self.send_language(request, deadline).await.is_ok() {
-                    self.completeness_checks
-                        .insert(id, PendingLanguage { reply, deadline });
+                    self.completeness_checks.insert(
+                        id,
+                        PendingCheck {
+                            reply,
+                            deadline,
+                            checked: checked.then_some(code),
+                        },
+                    );
                 } else {
-                    let _ = reply.send(IsCompleteReply::Unknown);
+                    self.not_asked(code, checked, false, reply);
                 }
             }
             Command::StartArkLsp { deadline, reply } => {
@@ -954,6 +1024,31 @@ impl Actor {
             || self.prelude.is_some()
     }
 
+    /// An is-complete question the kernel can't answer now: "unknown", or
+    /// for a `checked` one the checker's answer, which it sends itself.
+    /// When the checker can't answer, "busy" says the kernel is (`busy`),
+    /// so Enter waits for it; a kernel that was asked and is slow, or
+    /// couldn't be asked, says "unknown", and the code runs as before.
+    fn not_asked(
+        &self,
+        code: String,
+        checked: bool,
+        busy: bool,
+        reply: oneshot::Sender<IsCompleteReply>,
+    ) {
+        let otherwise = if checked && busy {
+            IsCompleteReply::Busy
+        } else {
+            IsCompleteReply::Unknown
+        };
+        match &self.checker {
+            Some(checker) if checked => checker.check(code, otherwise, reply),
+            _ => {
+                let _ = reply.send(otherwise);
+            }
+        }
+    }
+
     async fn send_language(
         &mut self,
         request: JupyterMessage,
@@ -984,11 +1079,20 @@ impl Actor {
                 .reply
                 .send(Err(anyhow!("kernel inspection timed out")));
         }
-        for (_, pending) in self
+        let expired: Vec<PendingCheck> = self
             .completeness_checks
             .extract_if(|_, pending| pending.deadline <= now || pending.reply.is_closed())
-        {
-            let _ = pending.reply.send(IsCompleteReply::Unknown);
+            .map(|(_, pending)| pending)
+            .collect();
+        for pending in expired {
+            match pending.checked {
+                Some(code) if !pending.reply.is_closed() => {
+                    self.not_asked(code, true, false, pending.reply);
+                }
+                _ => {
+                    let _ = pending.reply.send(IsCompleteReply::Unknown);
+                }
+            }
         }
         for (_, pending) in self
             .lsp_starts

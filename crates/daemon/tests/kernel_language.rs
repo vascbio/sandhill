@@ -146,6 +146,7 @@ async fn check_draft(client: &Client, session: &str, code: &str) -> IsCompleteRe
         client.call(Call::IsComplete {
             session: session.into(),
             code: code.into(),
+            checked: false,
         }),
     )
     .await
@@ -277,6 +278,16 @@ time.sleep(3)"#,
         IsCompleteReply::Unknown
     );
     assert!(started.elapsed() >= Duration::from_millis(900));
+    // Checked (Q1458 B), the checker answers when the kernel doesn't in
+    // time, long before the kernel's three seconds.
+    let started = tokio::time::Instant::now();
+    assert_eq!(
+        ask(&client, &session, "def f():", true).await,
+        IsCompleteReply::Incomplete {
+            indent: Some("    ".into())
+        }
+    );
+    assert!(started.elapsed() < Duration::from_millis(2500));
 
     // The Console can submit the draft while the late reply is still pending.
     let run = tokio::time::timeout(
@@ -292,6 +303,276 @@ time.sleep(3)"#,
         IsCompleteReply::Complete
     );
     client.shutdown(&session).await.unwrap();
+}
+
+/// A draft checked while the kernel is busy (Juanjose, 2026-12-17, Q1458
+/// B): the session's own R or Python, started apart from the kernel and
+/// running nothing, answers.
+async fn ask(client: &Client, session: &str, code: &str, checked: bool) -> IsCompleteReply {
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        client.call(Call::IsComplete {
+            session: session.into(),
+            code: code.into(),
+            checked,
+        }),
+    )
+    .await
+    .expect("the daemon did not bound the checked draft")
+    .unwrap()
+}
+
+/// An answer as the Console reads it: Ark gives R's `+` as the indent,
+/// which the Console drops; the checker gives none.
+fn as_read(reply: IsCompleteReply) -> IsCompleteReply {
+    match reply {
+        IsCompleteReply::Incomplete { indent } => IsCompleteReply::Incomplete {
+            indent: indent.filter(|i| i.chars().all(|c| c == ' ' || c == '\t')),
+        },
+        other => other,
+    }
+}
+
+/// The checker of `session`: a child of this process (the daemon runs in
+/// it) named by its label and the session's id.
+fn checker_of(session: &str) -> Option<u32> {
+    let me = std::process::id().to_string();
+    let children = std::process::Command::new("pgrep")
+        .args(["-P", &me])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&children.stdout)
+        .split_whitespace()
+        .filter_map(|pid| pid.parse::<u32>().ok())
+        .find(|pid| {
+            std::process::Command::new("ps")
+                .args(["-ww", "-o", "command=", "-p", &pid.to_string()])
+                .output()
+                .is_ok_and(|out| {
+                    let command = String::from_utf8_lossy(&out.stdout);
+                    command.contains("sandhill-check") && command.contains(session)
+                })
+        })
+}
+
+/// Whether process `pid` has ended (and been reaped, or is waiting to be).
+fn ended(pid: u32) -> bool {
+    std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .is_ok_and(|out| {
+            let stat = String::from_utf8_lossy(&out.stdout);
+            stat.trim().is_empty() || stat.trim_start().starts_with('Z')
+        })
+}
+
+async fn wait_ended(pid: u32) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !ended(pid) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the checker {pid} outlived its session"));
+}
+
+struct BusyCase<'a> {
+    kernel: &'a str,
+    /// A variable whose read takes two seconds.
+    slow: &'a str,
+    /// The user's code, running five seconds.
+    sleep: &'a str,
+    unfinished: &'a str,
+    /// What the checker says of it.
+    expected: IsCompleteReply,
+    finished: &'a str,
+    /// Drafts the checker and the kernel must agree on.
+    drafts: &'a [&'a str],
+}
+
+/// While the user's code runs, and while the Variables list is read, a
+/// checked question is answered at once, as the kernel answers it when
+/// free; when the session ends, so does the checker.
+async fn drafts_are_checked_while_busy(case: BusyCase<'_>) {
+    let Some((mut client, session, _dir)) = draft_session(case.kernel).await else {
+        return;
+    };
+    let setup = client.execute(&session, case.slow, None).await.unwrap();
+    wait_for_wire_run(&mut client, &setup.run).await;
+    // What the kernel says of each draft while it is free; the first
+    // question also starts the checker, as the Console's first Enter does.
+    let mut kernel_says = Vec::new();
+    for draft in case.drafts {
+        kernel_says.push(check_idle_draft(&client, &session, draft).await);
+    }
+
+    // The user's code runs: the kernel can't answer, the checker does.
+    let run = client.execute(&session, case.sleep, None).await.unwrap();
+    let started = tokio::time::Instant::now();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        check_draft(&client, &session, case.unfinished).await,
+        IsCompleteReply::Unknown
+    );
+    assert_eq!(
+        ask(&client, &session, case.unfinished, true).await,
+        case.expected
+    );
+    assert_eq!(
+        ask(&client, &session, case.finished, true).await,
+        IsCompleteReply::Complete
+    );
+    for (draft, said) in case.drafts.iter().zip(&kernel_says) {
+        assert_eq!(
+            as_read(ask(&client, &session, draft, true).await),
+            as_read(said.clone()),
+            "{draft:?}"
+        );
+    }
+    // A NUL in a draft is that draft's error, not the checker's end (Ark
+    // 0.1.252 itself ends on one, so the kernel isn't asked).
+    assert_eq!(
+        ask(&client, &session, "a\u{0}b", true).await,
+        IsCompleteReply::Invalid
+    );
+    assert_eq!(
+        ask(&client, &session, case.unfinished, true).await,
+        case.expected
+    );
+    // All answered before the run ended: the checker's answers, not the
+    // kernel's.
+    let took = started.elapsed();
+    assert!(took < Duration::from_millis(4500), "{took:?}");
+    wait_for_wire_run(&mut client, &run.run).await;
+
+    // The Variables list is read (two seconds): asked 0.3 s in, answered
+    // long before it ends.
+    let read = client.call::<serde_json::Value>(Call::ListVariables {
+        session: session.clone(),
+        path: Vec::new(),
+    });
+    let asked = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let asked = tokio::time::Instant::now();
+        let unchecked = check_draft(&client, &session, case.unfinished).await;
+        let checked = ask(&client, &session, case.unfinished, true).await;
+        (unchecked, checked, asked.elapsed())
+    };
+    let (listed, (unchecked, checked, took)) = tokio::join!(read, asked);
+    listed.unwrap();
+    assert_eq!(unchecked, IsCompleteReply::Unknown);
+    assert_eq!(checked, case.expected);
+    assert!(took < Duration::from_millis(1000), "{took:?}");
+    // Nothing the checker was asked about ran.
+    let runs = client.session_runs(&session, None).await.unwrap().runs;
+    assert_eq!(runs.len(), 2, "{runs:?}");
+
+    let checker = checker_of(&session).expect("the checker runs");
+    client.shutdown(&session).await.unwrap();
+    wait_ended(checker).await;
+}
+
+#[tokio::test]
+async fn ark_drafts_are_checked_while_busy() {
+    let Some(name) = ark_kernel().await else {
+        return;
+    };
+    drafts_are_checked_while_busy(BusyCase {
+        kernel: &name,
+        slow: "makeActiveBinding(\"slow\", function() { Sys.sleep(2); 1 }, globalenv())",
+        sleep: "Sys.sleep(5)",
+        unfinished: "total <- 1 +",
+        expected: IsCompleteReply::Incomplete { indent: None },
+        finished: "total <- 1 + 2",
+        drafts: &[
+            "total <- 1 +",
+            "mean(1:3)",
+            "1 +* 2",
+            "1 + )",
+            "x <- \"abc",
+            "f <- function(x) {",
+            "x |>",
+            "\\(x) x + 1",
+            "g <- \\(x)",
+            "if (TRUE) 1 else",
+            "x <- '中文",
+            "名字 <- 1 +",
+            "`a b` <- 1",
+            "x[1",
+            "# a comment",
+            "r\"(abc",
+            "1\n2 +",
+            "x <- c(1,\n2,",
+        ],
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn ipykernel_drafts_are_checked_while_busy() {
+    drafts_are_checked_while_busy(BusyCase {
+        kernel: "python3",
+        slow: "import time\nclass Slow:\n    def __repr__(self):\n        time.sleep(2)\n        return 'slow'\nslow = Slow()",
+        sleep: "time.sleep(5)",
+        unfinished: "for i in range(3):",
+        expected: IsCompleteReply::Incomplete {
+            indent: Some("    ".into()),
+        },
+        finished: "total = 1 + 2",
+        drafts: &[
+            "for i in range(3):",
+            "x = (1,",
+            "print(1)",
+            "def f(:",
+            "if True print(1)",
+            "%time 1 + 1",
+            "%%time",
+            "!ls",
+            "x?",
+            "def f():\n    return 1",
+            "x = \"中文",
+            "名字 = (1 +",
+            "class A:\n    def f(self):",
+            "lambda: (",
+            "'''abc",
+            "x = 1\n",
+        ],
+    })
+    .await;
+}
+
+/// Stopped by force, the session takes its checker with it.
+async fn the_checker_ends_when_forced(kernel: &str, sleep: &str, unfinished: &str) {
+    let Some((client, session, _dir)) = draft_session(kernel).await else {
+        return;
+    };
+    check_idle_draft(&client, &session, "1").await;
+    client.execute(&session, sleep, None).await.unwrap();
+    assert!(matches!(
+        ask(&client, &session, unfinished, true).await,
+        IsCompleteReply::Incomplete { .. }
+    ));
+    let checker = checker_of(&session).expect("the checker runs");
+    client
+        .call::<serde_json::Value>(Call::ForceStop {
+            session: session.clone(),
+        })
+        .await
+        .unwrap();
+    wait_ended(checker).await;
+}
+
+#[tokio::test]
+async fn ark_s_checker_ends_when_forced() {
+    let Some(name) = ark_kernel().await else {
+        return;
+    };
+    the_checker_ends_when_forced(&name, "Sys.sleep(30)", "x <- c(1,").await;
+}
+
+#[tokio::test]
+async fn ipykernel_s_checker_ends_when_forced() {
+    the_checker_ends_when_forced("python3", "import time\ntime.sleep(30)", "x = (1,").await;
 }
 
 async fn completion_uses_runtime_without_execution(name: &str, setup: &str, prefix: &str) {

@@ -53,41 +53,56 @@ pub fn versions(specs: &[&JupyterKernelspec], search: &Search) -> Vec<Option<Str
     })
 }
 
-fn version(spec: &JupyterKernelspec, search: &Search) -> Option<String> {
+/// The R or Python a kernel runs, as its kernelspec says: Python's own
+/// program (not a wrapper such as `conda run` or `uv run`), the R at Ark's
+/// R_HOME else the first on PATH, or IRkernel's `R` or `Rscript`. As
+/// given, not with links followed: a venv's `python` is a link that picks
+/// its environment. The search path is used for a bare program name if the
+/// kernel sets no PATH.
+pub(crate) fn program(spec: &JupyterKernelspec, search: &Search) -> Option<PathBuf> {
     let language = spec.language.to_ascii_lowercase();
     let vars = spec.env.as_ref();
     let kernel_path = vars
         .and_then(|vars| vars.get("PATH"))
         .map(|p| p.as_ref())
         .or(search.path.as_deref());
-    let program = if language.starts_with("python") {
+    if language.starts_with("python") {
         let program = spec.argv.first()?;
         // Wrappers (`conda run`, `uv run`) aren't asked.
         if !file_name(program).starts_with("python") {
             return None;
         }
-        locate(program, kernel_path, search)?
+        locate(program, kernel_path, search)
     } else if language == "r" {
         match engine(spec) {
             // Ark runs the R at R_HOME, else the first on PATH.
             Some("Ark") => match vars.and_then(|vars| vars.get("R_HOME")) {
                 Some(home) => {
                     let program = Path::new(home).join("bin/R");
-                    search.is_file(&program).then_some(program)?
+                    search.is_file(&program).then_some(program)
                 }
-                None => locate("R", kernel_path, search)?,
+                None => locate("R", kernel_path, search),
             },
             _ => {
                 let program = spec.argv.first()?;
                 if !matches!(file_name(program).as_str(), "R" | "Rscript") {
                     return None;
                 }
-                locate(program, kernel_path, search)?
+                locate(program, kernel_path, search)
             }
         }
     } else {
-        return None;
-    };
+        None
+    }
+}
+
+fn version(spec: &JupyterKernelspec, search: &Search) -> Option<String> {
+    let vars = spec.env.as_ref();
+    let kernel_path = vars
+        .and_then(|vars| vars.get("PATH"))
+        .map(|p| p.as_ref())
+        .or(search.path.as_deref());
+    let program = program(spec, search)?;
     let program = std::fs::canonicalize(&program).unwrap_or(program);
     let modified = std::fs::metadata(&program).and_then(|m| m.modified()).ok();
     if let Some((when, said)) = ANSWERS

@@ -29,7 +29,8 @@ use crate::{
 const RUNS: usize = 100;
 /// How long Enter waits, at most, for the kernel to finish the app's own
 /// work after a run before asking whether code is finished: the daemon's
-/// limit for that answer. Then the code runs.
+/// limit for that answer. Then the session's checker answers (Juanjose,
+/// 2026-12-17, Q1458 B).
 const SETTLE: Duration = Duration::from_secs(1);
 /// How often that wait looks again.
 const SETTLE_STEP: Duration = Duration::from_millis(50);
@@ -367,6 +368,9 @@ pub struct Console {
     walk: Rc<RefCell<Option<(usize, String)>>>,
     /// Counts Enter presses: only the last one acts on its answer.
     enters: Rc<Cell<u64>>,
+    /// The Enter that waits for the kernel itself, no checker having
+    /// answered: the running mark stands in the prompt's place meanwhile.
+    waiting: Signal<Option<u64>>,
     /// The script run whose plot last unfolded the Console: once per run,
     /// so folding it again while the run goes on keeps it folded.
     unfolded_by: Rc<RefCell<Option<String>>>,
@@ -392,6 +396,7 @@ impl Console {
             focuses: signal(0),
             walk: Rc::default(),
             enters: Rc::default(),
+            waiting: signal(None),
             unfolded_by: Rc::default(),
         }
     }
@@ -948,7 +953,10 @@ impl Console {
 
     /// Enter at the prompt (Juanjose, 2026-12-03): finished code runs;
     /// code the kernel finds unfinished gets a new line, marked `+` (`...`
-    /// in Python), as R's console does.
+    /// in Python), as R's console does. While the kernel is busy, the
+    /// session's own R or Python, started apart and running nothing, says
+    /// (Juanjose, 2026-12-17, Q1458 B): unfinished code never runs because
+    /// R was busy, and finished code typed while code runs is queued.
     pub(super) fn enter(&self, wb: &Workbench) {
         let Some(api) = self.editor.api::<EditorApi>() else {
             return;
@@ -965,13 +973,18 @@ impl Console {
             }
         }
         let code = api.value();
-        // Not asked while code runs: a busy kernel can't answer (the daemon
-        // says "unknown"), so Enter queues the draft at once.
-        let session = self
-            .active_id()
-            .filter(|_| !code.trim().is_empty() && !untracked(|| self.busy()));
+        let session = self.active_id().filter(|_| !code.trim().is_empty());
         let kernel = untracked(|| self.active());
-        let mut asked = Box::pin(ask_complete(wb.daemon(), session, code.clone(), kernel));
+        // Code runs: the kernel can't answer before it ends, so the checker
+        // does at once.
+        let running = untracked(|| self.busy());
+        let mut asked = Box::pin(ask_complete(
+            wb.daemon(),
+            session.clone(),
+            code.clone(),
+            kernel,
+            running,
+        ));
         let turn = self.enters.get() + 1;
         self.enters.set(turn);
         let waker = std::task::Waker::noop();
@@ -982,13 +995,60 @@ impl Console {
         }
         let (wb, console) = (wb.clone(), self.clone());
         in_window(wb.bottom.owner, async move {
-            let finished = asked.await;
+            let mut finished = asked.await;
+            if finished == Finished::Wait
+                && let (Some(daemon), Some(session)) = (wb.daemon(), session)
+            {
+                finished = console.wait_for_kernel(daemon, session, &code, turn).await;
+            }
             // Enter again, or typed on, while the kernel was asked: the
             // later Enter acts, and this answer was for other code.
-            if console.enters.get() == turn && untracked(|| console.draft()) == code {
+            if console.current_enter(turn, &code) {
                 console.after_enter(&wb, code, finished);
             }
         });
+    }
+
+    /// Whether Enter `turn`, with `code`, still counts: no later Enter, and
+    /// nothing typed since.
+    fn current_enter(&self, turn: u64, code: &str) -> bool {
+        self.enters.get() == turn && untracked(|| self.draft()) == code
+    }
+
+    /// No checker could answer while the kernel was busy (none found for
+    /// its R or Python, or it failed): Enter waits for the kernel itself as
+    /// long as that is busy, the running mark in the prompt's place; once
+    /// code runs, the draft is queued, as before (Juanjose, 2026-12-17,
+    /// Q1458 B, by its option A).
+    async fn wait_for_kernel(
+        &self,
+        daemon: Rc<crate::daemon::Daemon>,
+        session: String,
+        code: &str,
+        turn: u64,
+    ) -> Finished {
+        self.waiting.set(Some(turn));
+        let finished = loop {
+            if !self.current_enter(turn, code) || untracked(|| self.busy()) {
+                break Finished::Yes;
+            }
+            timer(SETTLE_STEP).await;
+            let reply = daemon
+                .call::<IsCompleteReply>(Call::IsComplete {
+                    session: session.clone(),
+                    code: code.to_owned(),
+                    checked: true,
+                })
+                .await;
+            match reply {
+                Ok(IsCompleteReply::Busy) => continue,
+                reply => break reply.map_or(Finished::Yes, finished),
+            }
+        };
+        if self.waiting.get_untracked() == Some(turn) {
+            self.waiting.set(None);
+        }
+        finished
     }
 
     fn after_enter(&self, wb: &Workbench, code: String, finished: Finished) {
@@ -1004,7 +1064,8 @@ impl Console {
                     None => api.run(EditorCommand::Newline),
                 }
             }
-            Finished::Yes => self.submit(wb, code),
+            // Never `Wait` here: Enter waited for the kernel first.
+            Finished::Yes | Finished::Wait => self.submit(wb, code),
         }
     }
 
@@ -1166,17 +1227,31 @@ async fn read_pending_prefix(
 /// Right after a run the kernel is busy a moment longer with the app's own
 /// work (the Variables list's read): the question waits for that, and is
 /// asked again after an "unknown" while it lasts, up to [`SETTLE`] after
-/// Enter. Unfinished code typed at once would otherwise run, and R would
-/// show an error.
+/// Enter. Then, the kernel still busy, it is asked `checked`: the
+/// session's own R or Python, started apart and running nothing, answers
+/// (Juanjose, 2026-12-17, Q1458 B), and "busy" when none can. While code
+/// runs (`running`) it is asked `checked` at once. Unfinished code would
+/// otherwise run, and R would show an error.
 async fn ask_complete(
     daemon: Option<Rc<crate::daemon::Daemon>>,
     session: Option<String>,
     code: String,
     kernel: Option<Transcript>,
+    running: bool,
 ) -> Finished {
     let (Some(daemon), Some(session)) = (daemon, session) else {
         return Finished::Yes;
     };
+    let ask = |checked| {
+        daemon.call::<IsCompleteReply>(Call::IsComplete {
+            session: session.clone(),
+            code: code.clone(),
+            checked,
+        })
+    };
+    if running {
+        return ask(true).await.map_or(Finished::Yes, finished);
+    }
     let until = Instant::now() + SETTLE;
     let settling = || kernel.as_ref().is_some_and(Transcript::settling) && Instant::now() < until;
     let mut again = true;
@@ -1184,20 +1259,15 @@ async fn ask_complete(
         while settling() {
             timer(SETTLE_STEP).await;
         }
-        let reply = daemon
-            .call::<IsCompleteReply>(Call::IsComplete {
-                session: session.clone(),
-                code: code.clone(),
-            })
-            .await;
-        // A read that began just as the question went may not have been
-        // seen yet: one more try.
-        if matches!(reply, Ok(IsCompleteReply::Unknown))
-            && Instant::now() < until
-            && (std::mem::take(&mut again) || settling())
-        {
-            timer(SETTLE_STEP).await;
-            continue;
+        let reply = ask(false).await;
+        if matches!(reply, Ok(IsCompleteReply::Unknown)) {
+            // A read that began just as the question went may not have
+            // been seen yet: one more try.
+            if Instant::now() < until && (std::mem::take(&mut again) || settling()) {
+                timer(SETTLE_STEP).await;
+                continue;
+            }
+            return ask(true).await.map_or(Finished::Yes, finished);
         }
         return reply.map_or(Finished::Yes, finished);
     }
@@ -1211,12 +1281,15 @@ enum Finished {
     Yes,
     /// A new line, with the kernel's indent when it gave one.
     No { indent: Option<String> },
+    /// The kernel is busy and nothing else could say: Enter waits for it
+    /// (`Console::wait_for_kernel`).
+    Wait,
 }
 
 /// The kernel's answer: only "incomplete" adds a line; "complete",
-/// "invalid" (the kernel shows the error) and "unknown" run. The kernel's
-/// indent is used when it is spaces or tabs: Ark gives R's `+` there, which
-/// would have been typed into the code.
+/// "invalid" (the kernel shows the error) and "unknown" run, and "busy"
+/// waits. The kernel's indent is used when it is spaces or tabs: Ark gives
+/// R's `+` there, which would have been typed into the code.
 fn finished(reply: IsCompleteReply) -> Finished {
     match reply {
         IsCompleteReply::Incomplete { indent } => Finished::No {
@@ -1225,6 +1298,7 @@ fn finished(reply: IsCompleteReply) -> Finished {
         IsCompleteReply::Complete | IsCompleteReply::Invalid | IsCompleteReply::Unknown => {
             Finished::Yes
         }
+        IsCompleteReply::Busy => Finished::Wait,
     }
 }
 
@@ -2002,7 +2076,12 @@ fn prompt(wb: &Workbench) -> View {
         } else {
             marked.draft().split('\n').count()
         };
-        (prompt_marks(language.as_deref()), rows, marked.busy())
+        let waiting = marked.waiting.get().is_some();
+        (
+            prompt_marks(language.as_deref()),
+            rows,
+            marked.busy() || waiting,
+        )
     });
     let mut parts = EditorClasses::default();
     // No box: the code follows its mark, as the runs' above do.
@@ -2704,8 +2783,10 @@ mod tests {
         assert_eq!(finished(Complete), Finished::Yes);
         // The kernel shows the error.
         assert_eq!(finished(Invalid), Finished::Yes);
-        // The kernel busy, or slower than a second.
+        // The kernel says it doesn't know.
         assert_eq!(finished(Unknown), Finished::Yes);
+        // The kernel busy, and no checker could say: Enter waits for it.
+        assert_eq!(finished(Busy), Finished::Wait);
         assert_eq!(
             finished(Incomplete {
                 indent: Some("    ".into())

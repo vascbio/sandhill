@@ -12,6 +12,7 @@ pub mod blobs;
 mod cellmap;
 pub mod cells;
 pub mod chats;
+mod checker;
 pub mod connectors;
 #[doc(hidden)]
 pub mod csv_line;

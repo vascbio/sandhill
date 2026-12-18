@@ -187,7 +187,18 @@ by sentence); where an older plan differs, this wins.
   blank is untouched, Enter selects it and runs nothing], as the kernel says
   through Jupyter's is-complete request; right after a run, while the
   kernel still reads the Variables list, Enter waits up to a second for
-  it before asking (2026-12-03). Shift+Enter always adds a line.
+  it before asking (2026-12-03). [Juanjose, 2026-12-17, Q1458 B: when
+  the kernel is still busy after that second, or while code runs, a
+  separate R decides: the session's own R (Python with IPython for a
+  Python session), started apart from the kernel at the Console's first
+  Enter, which only reads the draft, runs none of your code, loads no
+  packages and ends with the session. Unfinished code gets its `+` line
+  (`...` with Python's indent) and never runs because R was busy. When
+  the session's R or Python can't be found (a kernel started through
+  `conda run` or `uv run`, IRkernel without its R), Enter waits for the
+  kernel itself as long as the read lasts, the running mark in the
+  prompt mark's place from the first second, then asks it; while code
+  runs, it queues as before.] Shift+Enter always adds a line.
   While code runs, the running mark stands in the prompt mark's place
   (the working spinner until 2026-12-13, when it stood still, Q1292–Q1294,
   `docs/design/static-running-mark-plan.md`) and, from 1 second (3 until
@@ -203,7 +214,9 @@ by sentence); where an older plan differs, this wins.
   show the running mark without a time, which the Guide's footer has
   (Juanjose, 2026-12-07, Q926, `docs/design/done/running-indicator-plan.md`,
   replacing the still busy dot of 2026-12-03). Typing ahead still works,
-  and Enter queues. Minimized, the panel shows its tab
+  and Enter queues finished code [Juanjose, 2026-12-17, Q1458 B:
+  unfinished code gets its `+` line instead, said by the separate R
+  above, and is queued once it is finished]. Minimized, the panel shows its tab
   bar and the prompt line. The completion list opens as in scripts, under
   the line when it fits. Typing after scrolling up goes to the prompt and
   brings it back into view; a press under the prompt puts the caret
