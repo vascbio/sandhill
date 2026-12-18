@@ -6,9 +6,9 @@
 //! ring and "1 of 4" over the items in the agent's order, each with its
 //! mark (Q1472): an ink disc with a check for a done one, struck through;
 //! the running mark on the running green's wash for the one in hand; a
-//! dashed grey ring for one not started. It changes in place as the agent
-//! updates it, and the "Updated the to-do list" lines go, since it says
-//! them. Nothing on it moves or loops.
+//! solid grey ring for one not started (Q1482). It changes in place as
+//! the agent updates it, and the "Updated the to-do list" lines go, since
+//! it says them. Nothing on it moves or loops.
 
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -163,15 +163,16 @@ fn row(item: &Todo) -> View {
             "agent-todo-now",
             ai.strong,
         ),
-        // A dashed grey ring inside the mark's square (Q1472).
+        // An empty grey ring inside the mark's square, solid: the running
+        // mark is dashed, and the two stay apart by shape (Juanjose,
+        // 2026-12-18, Q1482; Q1293).
         State::NotStarted => (
             view()
-                .size(move || px(look::ai_todo_mark() - 2.0 * look::AI_TODO_DASH))
-                .m(px(look::AI_TODO_DASH))
+                .size(move || px(look::ai_todo_mark() - 2.0 * look::AI_TODO_RING))
+                .m(px(look::AI_TODO_RING))
                 .rounded_full()
-                .border(px(look::AI_TODO_DASH))
-                .border_dashed()
-                .border_color(ai.dashed),
+                .border(px(look::AI_TODO_RING))
+                .border_color(ai.todo_ring),
             "agent-todo-later",
             ai.mid,
         ),

@@ -1217,8 +1217,8 @@ pub struct AiColours {
     /// A command in a card (what an approval would run).
     pub field: AdaptiveColor,
     pub field_ring: AdaptiveColor,
-    /// A to-do not started: its dashed ring (Q1472).
-    pub dashed: AdaptiveColor,
+    /// A to-do not started: its solid grey ring (Q1472, Q1482).
+    pub todo_ring: AdaptiveColor,
     /// The middle of the line under the to-do card's head.
     pub todo_rule: AdaptiveColor,
     /// The panel under a failed command, its words and its line numbers,
@@ -1269,7 +1269,7 @@ impl AiColours {
             bubble: both(0xF5F5F5, 0x262626),
             field: both(0xFAFAFA, 0x222222),
             field_ring: both_a(0x000000, 0.05, 0xFFFFFF, 0.10),
-            dashed: both(0xD4D4D4, 0x525252),
+            todo_ring: both(0xD4D4D4, 0x525252),
             todo_rule: both_a(0x000000, 0.07, 0xFFFFFF, 0.08),
             panel: both(0x0A0A0A, 0x0A0A0A),
             panel_text: both(0xD4D4D4, 0xD4D4D4),
@@ -1716,8 +1716,9 @@ pub fn ai_todo_mark() -> f32 {
 pub fn ai_todo_mark_top() -> f32 {
     ((label() * INTERFACE_LINE - ai_todo_mark()) / 2.0).max(0.0)
 }
-/// A to-do not started: its dashed ring's line (Q1472).
-pub const AI_TODO_DASH: f32 = 1.5;
+/// A to-do not started: its ring's line, solid, so it stays apart by shape
+/// from the dashed running mark (Juanjose, 2026-12-18, Q1482).
+pub const AI_TODO_RING: f32 = 1.5;
 /// The item in hand's wash: the running green at these opacities from
 /// its left to its middle, none at its right, and its ring.
 pub const AI_TODO_WASH: (f32, f32) = (0.10, 0.03);

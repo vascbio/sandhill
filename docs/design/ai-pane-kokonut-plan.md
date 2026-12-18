@@ -673,7 +673,10 @@ the proof page). Asked after building, on the proof page:
   so in the to-do card the item in hand (green, dashed) and one not
   started (grey, dashed, Q1472) differ by colour only, where Q1293 keeps
   states apart by shape with an empty grey ring for not started.
-  A: a solid grey ring (recommended); B: the dashed grey ring.
+  A: a solid grey ring (recommended); B: the dashed grey ring. Answered A
+  (2026-12-18) and built the same day: the not-started ring is solid
+  (`look::AI_TODO_RING`, `Palette::ai.todo_ring`), recorded in
+  `docs/decisions/look.md` and `agents.md`.
 - **Q1481.** When to time it: Juanjose chose to skip it (2026-12-18), so
   the before and after speed measurement was not run. The script
   (`tools/perf/ai_pane_marks.sh`) is kept, its steps tried.

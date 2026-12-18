@@ -503,8 +503,9 @@ differs, this wins.
   Q1475, Q1476, `docs/design/ai-pane-kokonut-plan.md`): the agent's to-do
   list (Claude Code's TodoWrite, Codex's plan) is a card at the top of
   the turn's work, KokonutUI's To-dos: a ring and "1 of 4", each item with
-  its mark (Q1472), the one in hand washed in the running green with the
-  running mark, done ones struck through and kept in the agent's order.
+  its mark (Q1472; a solid grey ring for one not started, Q1482), the one
+  in hand washed in the running green with the running mark, done ones
+  struck through and kept in the agent's order.
   It shows the latest list, changes in place, folds with the steps, and
   the "Updated the to-do list" lines go. Under a failed command's line its
   last three lines show on a dark panel with their numbers (Q1479),

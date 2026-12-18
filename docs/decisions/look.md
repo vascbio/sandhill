@@ -592,8 +592,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   place of the faint tick (a document for a read, a terminal for a run,
   a globe for the web, a pencil for an edit, a small dot for a thought),
   and the to-do card marks a done item with an ink disc holding a white
-  check and one not started with a dashed grey ring; running keeps the
-  running mark, and failed the red ✕. It stands wherever something is working
+  check and one not started with a solid grey ring (Juanjose, 2026-12-18,
+  Q1482: drawn dashed after KokonutUI at first, but the running mark is
+  dashed too since that morning, so the two stay apart by shape); running
+  keeps the running mark, and failed the red ✕. It stands wherever something is working
   now, where the spinner turned and the still busy dot stood before it:
   the Guide's step list and footer, the Console's prompt and its tab, a
   notebook cell's or chunk's run line before "running 12s", the reads

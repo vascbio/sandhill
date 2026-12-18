@@ -484,11 +484,12 @@ like PR and CI.
   command's last lines; answered the same day (Q1466–Q1479, A to every
   one) and built the same day in phases (section 16), checked with Glass,
   text sizes 12 and 18, a narrow pane and Reduce Motion; asked after
-  building: the to-do card's not-started ring beside the dashed running
-  mark (Q1482); the timing before and after not run, by his choice
-  (Q1481), its script `tools/perf/ai_pane_marks.sh` kept. Pictures,
-  KokonutUI's own (with its licence), the questions page and the proof
-  page in `docs/design/ui/ai-pane-kokonut/`.
+  building: the to-do card's not-started ring, made a solid grey ring
+  beside the dashed running mark (Q1482, A); the timing before and after
+  not run, by his choice (Q1481), its script
+  `tools/perf/ai_pane_marks.sh` kept. Pictures, KokonutUI's own (with its
+  licence), the questions page and the proof page in
+  `docs/design/ui/ai-pane-kokonut/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
