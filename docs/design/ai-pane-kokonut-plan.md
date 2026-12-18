@@ -649,3 +649,48 @@ What the build changes from the plan, and why:
 - **The exit code.** No screen in A shows it ("Failed after 1.3s" stands
   where KokonutUI says "exit 1"), so the background program is not
   changed for it, and the build stays inside `app/`.
+
+Built on 2026-12-18, in three commits after the answers' (`1054b024`):
+- `be3d467b`, phases 1 to 5: `app/src/agents/surfaces.rs` (the page,
+  the tray and raised card, the popup, the white and ghost pills, the
+  bubble, the ink and ghost buttons, the kinds' circles, a step's marks,
+  its verb and the thread), the AI pane's colours as `Palette::ai` and
+  every corner, room and shadow by name in `look.rs`; the conversation,
+  the cards, the message box and the popups.
+- `88fe75b9`, phases 6 and 7: the to-do card (`app/src/agents/todos.rs`)
+  and a failed command's last lines (`chat::story::failed_lines`, with a
+  property test), the tests' Codex stand-in's turn with both, and a
+  screen test of the new parts in Light and Dark
+  (`app/tests/agent_kokonut.rs`).
+- A third commit: what the checks below found, the timing script
+  (`tools/perf/ai_pane_marks.sh`) and the proof page
+  (`docs/design/ui/ai-pane-kokonut/built.html`).
+
+Decided while building, each the drawing's or the nearest settled rule:
+- **Two buttons of equal weight stay equal.** Claude's folder trust
+  (Cancel, Trust folder) and a failed turn's Try again and Continue with …
+  are ghost buttons: Q1469's ink list names neither.
+- **A tool Sandhill can't name** (Kind "other": the to-do list, a plan, a
+  tool it has no words for) keeps the done tick; only the four kinds of
+  work have grey marks and circles.
+- **The changed-files card and a step's details** are the raised card
+  alone, as drawn (Q1470's list in `look.md` says so now).
+- **A step's details** open in from the marks, the thread beside them.
+- **The new conversation page** changes only its page; its starters stay.
+- **The Guide's Run card** takes the tray, the ghost buttons and Run in
+  ink only in the conversation; in the Guide it keeps its accent.
+- **The conversation's ⚙ menu** in the pane's header takes the AI pane's
+  popup too, as its other popups.
+- **The item in hand** shows Claude Code's "-ing" words (its
+  `activeForm`), as KokonutUI and Claude Code do; Codex's plan has only
+  the item's words.
+- **The to-do ring** is drawn in the accent at every share; the context
+  ring's amber and red (running out) don't apply to a list.
+- **The failed panel's numbers** grow with the code size and the number
+  of digits (at least 28 points), and its foot's line is the card's
+  ring; the panel's own line colour was dropped.
+- **Narrow panes.** An approval's Deny and main choice, and the Run
+  card's Don't Run and Run, wrap together to the right, never the ink
+  button alone at the left.
+- **The model pill's narrow switch** stays at the same width of the pane
+  (`NARROW_ROW` less the tray's 4 points and the card's ring).

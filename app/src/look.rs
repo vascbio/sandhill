@@ -1732,8 +1732,12 @@ pub const AI_FAILED_LINES: usize = 3;
 pub fn ai_failed_foot() -> f32 {
     sized(37.0)
 }
-/// The width of the panel's line numbers.
+/// The width of the panel's line numbers, at least: wider for more
+/// digits and a larger code size.
 pub const AI_LINE_NUMBERS: f32 = 28.0;
+/// A digit's width in the code font, as a share of its size (the
+/// monospaced fonts' 0.6, a little over).
+pub const CODE_DIGIT: f32 = 0.62;
 /// The room after a line number and at the lines' right.
 pub const AI_PANEL_PAD: f32 = 10.0;
 

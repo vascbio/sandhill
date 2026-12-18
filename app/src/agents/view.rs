@@ -218,9 +218,10 @@ fn header_popup(content: AnyElement) -> View {
         .left(px(look::GAP_6))
         .right(px(look::GAP_6))
         .z_index(12)
-        // The shared floating surface (Juanjose, 2026-11-26).
+        // The AI pane's popup, as its others (Juanjose, 2026-12-18, Q1470:
+        // it was the shared floating surface, 2026-11-26).
         .child(
-            look::float_surface()
+            surfaces::popup()
                 .p(px(look::GAP_6))
                 .gap(px(look::GAP_4))
                 .max_h(px(310.0))
@@ -1927,6 +1928,11 @@ fn failed_panel(
 ) -> View {
     let p = palette();
     let ai = p.ai;
+    // The numbers' column fits the longest number at the code size.
+    let digits = shown.total.to_string().len() as f32;
+    let numbers = move || {
+        (digits * look::code() * look::CODE_DIGIT + look::AI_PANEL_PAD).max(look::AI_LINE_NUMBERS)
+    };
     let mut lines = view()
         .w_full()
         .py(px(look::GAP_8))
@@ -1943,7 +1949,7 @@ fn failed_panel(
                         .tabular_nums()
                         .text_color(ai.panel_number)
                         .text_right()
-                        .w(px(look::AI_LINE_NUMBERS))
+                        .w(move || px(numbers()))
                         .pr(px(look::AI_PANEL_PAD))
                         .flex_none(),
                 )
@@ -2435,6 +2441,9 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
     let (deny, remember): (Vec<_>, Vec<_>) = rest
         .into_iter()
         .partition(|(_, answer)| answer["behavior"] == "deny");
+    // Deny and the main one stay together at the right: in a narrow pane
+    // they go under the others together, the main one never alone at the
+    // left (their group grows to its line's end, its buttons at the end).
     controls = controls.justify_start();
     for (label, answer) in remember {
         let send = send.clone();
@@ -2443,23 +2452,24 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
             can_answer,
         ));
     }
-    controls = controls.child(view().flex_1());
+    let mut right = row().gap(px(look::GAP_4)).flex_grow(1.0).justify_end();
     for (label, answer) in deny {
         let send = send.clone();
-        controls = controls.child(widgets::enabled(
+        right = right.child(widgets::enabled(
             surfaces::ghost_button(label).on_press(move || send(answer.clone())),
             can_answer,
         ));
     }
     for (label, answer) in main {
         let send = send.clone();
-        controls = controls.child(widgets::enabled(
+        right = right.child(widgets::enabled(
             surfaces::ink_button(label)
                 .test_id("agent-ask-main")
                 .on_press(move || send(answer.clone())),
             can_answer,
         ));
     }
+    controls = controls.child(right);
     surfaces::tray_card(contents.child(controls))
         .test_id("agent-ask")
         .into_element()

@@ -117,6 +117,16 @@ Run the Python ones with `/usr/bin/python3 -I` (never a personal Python).
   it once on a build from before them and once after, `APP_BIN` naming
   each app's program. Run that way on 2026-12-13 in the evening, about
   16 minutes a build: the numbers are in the plan's section 2.
+- `ai_pane_marks.sh FOLDER [quick]`: what the AI pane after KokonutUI
+  costs (`docs/design/ai-pane-kokonut-plan.md`, section 16): the tests'
+  Codex stand-in's turn with its to-do list and a failed command, its
+  work open and nothing happening, then a reply streaming in, in Light
+  and in Dark; Sandhill's CPU and the window server's from `ps`, the
+  frames shown from nsh's monitor and a picture of the window by its id,
+  as `running_marks.sh`. Run it once with `APP_BIN` naming a build from
+  before the change and once after, both with the same `DAEMON_BIN`.
+  About 7 minutes a build with the screen unlocked; it refuses a locked
+  screen. No real agent: the app's PATH holds only the stand-in.
 
 ## Sandhill's own meters
 

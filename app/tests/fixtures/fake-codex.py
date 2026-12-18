@@ -337,6 +337,29 @@ elif "app-server" in sys.argv:
                     "command": item["command"], "availableDecisions": ["accept", "acceptForSession", "decline"]}})
                 waiting = turn
                 continue
+            elif text == "Stream a long reply":
+                # A reply that streams in as a model writes it, a few words
+                # every 50 ms for FAKE_CODEX_REPLY_SECONDS (60), for the AI
+                # pane's timing script (tools/perf/ai_pane_marks.sh).
+                markers = ("CD3E marks T cells", "MS4A1 marks B cells",
+                           "CD14 marks classical monocytes", "NKG7 marks NK cells",
+                           "PPBP marks platelets", "FCER1A marks dendritic cells")
+                end = time.time() + float(os.environ.get("FAKE_CODEX_REPLY_SECONDS", "60"))
+                written = ""
+                n = 0
+                while time.time() < end:
+                    for word in f"{markers[n % len(markers)]} in human blood. ".split(" "):
+                        piece = word + " "
+                        written += piece
+                        send({"method": "item/agentMessage/delta", "params": {
+                            "turnId": turn["id"], "itemId": "reply-" + turn["id"], "delta": piece}})
+                        time.sleep(0.05)
+                    n += 1
+                    if n % 4 == 0:
+                        written += "\n\n"
+                        send({"method": "item/agentMessage/delta", "params": {
+                            "turnId": turn["id"], "itemId": "reply-" + turn["id"], "delta": "\n\n"}})
+                answer = written + "End of the list."
             elif text == TODO_TURN:
                 def plan(*states):
                     send({"method": "turn/plan/updated", "params": {

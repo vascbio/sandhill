@@ -832,16 +832,16 @@ pub(crate) fn card(
     if in_chat {
         let show = wb.clone();
         let step = req.step;
-        actions = actions
-            .child(
-                widgets::button("Show in Guide", None, plain, size).on_press(move || {
-                    show.select_guide();
-                    show.guided_open(step);
-                }),
-            )
-            .child(view().flex_1());
+        actions = actions.child(
+            widgets::button("Show in Guide", None, plain, size).on_press(move || {
+                show.select_guide();
+                show.guided_open(step);
+            }),
+        );
     }
-    actions = actions
+    let decision = view()
+        .flex_row()
+        .gap(px(if in_chat { look::GAP_4 } else { look::GAP_8 }))
         .child(
             widgets::button("Don’t Run", None, plain, size)
                 .test_id("guide-run-no")
@@ -853,7 +853,14 @@ pub(crate) fn card(
                 .on_press(move || decide(&yes, id, true)),
             ready && !stale,
         ));
-    let body = body.child(actions);
+    // In the conversation Don't Run and Run stay together at the right,
+    // going under Show in Guide together in a narrow pane.
+    let decision = if in_chat {
+        decision.flex_grow(1.0).justify_end()
+    } else {
+        decision
+    };
+    let body = body.child(actions.child(decision));
     Some(if in_chat {
         crate::agents::surfaces::tray_card(body).test_id("guide-run-card")
     } else {
