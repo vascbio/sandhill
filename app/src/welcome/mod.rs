@@ -851,6 +851,51 @@ pub fn pipeline_word(state: &sandhill_proto::PipelineRunState) -> Option<(String
     }
 }
 
+/// Recent's words for a count of reads: a run of several experiments
+/// ("Counting: sample 5 of 16", "Counts ready · 3 experiments"), an
+/// experiment's analysis made from one ("From Run 2026-12-15"), or a
+/// single-cell count (`docs/design/experiment-groups-plan.md`, section 5).
+pub fn reads_word(state: &sandhill_proto::ReadsRunState) -> Option<(String, bool)> {
+    use sandhill_proto::{ReadsCheckStage, ReadsStage};
+    if let Some(run) = &state.counted_in {
+        return Some((format!("From {run}"), false));
+    }
+    if state.experiments == 0 {
+        return cell_reads_word(state);
+    }
+    if state.stage == ReadsStage::NotStarted {
+        return None;
+    }
+    let n = state.samples.len();
+    if state.quick_check.stage == ReadsCheckStage::Paused {
+        return Some(("Check the reads".into(), true));
+    }
+    match state.stage {
+        ReadsStage::Done | ReadsStage::Failed
+            if state.completed_samples > 0 && !state.assignments_wait_for_counts =>
+        {
+            Some((
+                format!("Counts ready · {} experiments", state.experiments),
+                state.partial,
+            ))
+        }
+        ReadsStage::Stopped | ReadsStage::Failed => Some((
+            format!(
+                "Stopped · {} of {n} samples counted",
+                state.completed_samples
+            ),
+            true,
+        )),
+        _ => Some((
+            format!(
+                "Counting: sample {} of {n}",
+                (state.completed_samples + 1).min(n)
+            ),
+            false,
+        )),
+    }
+}
+
 pub fn cell_reads_word(state: &sandhill_proto::ReadsRunState) -> Option<(String, bool)> {
     use sandhill_proto::{ReadsCheckStage, ReadsFailureKind, ReadsStage};
     if !state.single_cell || state.stage == ReadsStage::NotStarted {

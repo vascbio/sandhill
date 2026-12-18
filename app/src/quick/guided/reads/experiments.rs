@@ -1,0 +1,689 @@
+//! The last step of a run of several experiments, Experiments, and the
+//! "Counted in" line of an experiment's analysis made from it
+//! (`docs/design/experiment-groups-plan.md`, sections 3.4 and 5; drawn in
+//! `docs/design/ui/experiment-groups/`). The pages are drawn from plain
+//! values, with what each button does given by the caller, so every state
+//! is drawn in the tests without a window; the workbench's side asks the
+//! background program to make, move and rename.
+
+use std::rc::Rc;
+
+use nsh_core::element::desktop::{MenuItem, popup_menu};
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    Call, CountedIn, GuidedOutcome, ReadsExperiments, ReadsRunState, ReadsSampleProgress,
+};
+
+use super::view::{
+    Act, act, cell, cell_text, footer_bar, mark_line, muted, table_box, table_row, title,
+};
+use crate::look;
+use crate::quick::guided::copying::typed;
+use crate::quick::guided::view::{column, prose};
+use crate::quick::view::{field, gp, small_button};
+use crate::welcome::widgets::{self, Kind};
+use crate::workbench::Workbench;
+
+/// The step's explanation.
+pub const EXPLANATION: &str = "Each experiment becomes its own Bulk RNA-seq analysis, with its own groups, changed genes, pathways and report. Its counts are added up from its own samples only, the same as counting it alone.";
+
+/// What the Experiments step shows.
+pub struct ExperimentsPage<'a> {
+    /// The step's facts, once read.
+    pub state: Option<&'a Result<ReadsExperiments, String>>,
+    /// Counting has ended and its counts are the analysis's.
+    pub counted: bool,
+    /// Make, Move or Rename is on its way.
+    pub sending: bool,
+    pub error: Option<&'a str>,
+    /// The experiment whose new name is typed in its row.
+    pub renaming: Option<&'a str>,
+    /// The sample whose new experiment's name is typed.
+    pub naming_for: Option<&'a str>,
+    pub text: Signal<String>,
+}
+
+pub struct ExperimentsActions {
+    pub make: Rc<dyn Fn(Vec<String>)>,
+    /// Opens a made analysis's folder.
+    pub open: Rc<dyn Fn(String)>,
+    /// An experiment's arrow (none: the samples in no experiment).
+    pub menu: Rc<dyn Fn(Option<String>)>,
+    /// The typed name, with Return.
+    pub named: Act,
+    pub cancel: Act,
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// The experiments with counted samples whose analysis isn't there.
+pub fn to_make(state: &ReadsExperiments) -> Vec<String> {
+    state
+        .experiments
+        .iter()
+        .filter(|e| !e.samples.is_empty() && (e.analysis.is_none() || e.analysis_missing))
+        .map(|e| e.name.clone())
+        .collect()
+}
+
+/// The words for a sample most like another experiment's samples.
+pub fn unlike_line(sample: &str, experiment: Option<&str>, like: &str) -> String {
+    match experiment {
+        Some(own) => format!(
+            "{sample}’s counts are most like {like}’s samples, not {own}’s: it may be in the wrong experiment. {own}’s arrow moves it."
+        ),
+        None => format!("{sample}’s counts are most like {like}’s samples."),
+    }
+}
+
+/// The two lines heading the step, from the run's counts, and a line for
+/// an experiment with one group.
+fn lines(state: &ReadsExperiments) -> Vec<View> {
+    let mut out = Vec::new();
+    if state.compared {
+        if state.unlike.is_empty() {
+            out.push(
+                mark_line(
+                    GuidedOutcome::Pass,
+                    "Each sample’s counts are most like the other samples of its experiment.",
+                    false,
+                )
+                .test_id("experiments-alike"),
+            );
+        }
+        for unlike in &state.unlike {
+            out.push(
+                mark_line(
+                    GuidedOutcome::Warning,
+                    unlike_line(&unlike.sample, unlike.experiment.as_deref(), &unlike.like),
+                    true,
+                )
+                .test_id("experiments-unlike"),
+            );
+        }
+    }
+    if state.outside.is_empty() {
+        out.push(
+            mark_line(
+                GuidedOutcome::Pass,
+                "Every counted sample is in an experiment.",
+                false,
+            )
+            .test_id("experiments-all-in"),
+        );
+    } else {
+        let n = state.outside.len();
+        out.push(
+            mark_line(
+                GuidedOutcome::Warning,
+                format!(
+                    "{} in no experiment: {}. {} counted in this run and {} in no analysis.",
+                    plural(n, "sample is", "samples are"),
+                    state.outside.join(", "),
+                    if n == 1 { "It is" } else { "They are" },
+                    if n == 1 { "goes" } else { "go" },
+                ),
+                true,
+            )
+            .test_id("experiments-outside"),
+        );
+    }
+    for experiment in state.experiments.iter().filter(|e| e.groups == Some(1)) {
+        out.push(mark_line(
+            GuidedOutcome::Warning,
+            format!(
+                "{} has one group: Find changed genes needs two.",
+                experiment.name
+            ),
+            true,
+        ));
+    }
+    out
+}
+
+fn header_cell(width: f32, label: &str) -> View {
+    cell(width).child(cell_text(label.to_string()).font_weight(FontWeight::SEMIBOLD))
+}
+
+/// The name cell: the arrow, or the field while a name is typed: the
+/// experiment's new name (Rename…), or a new experiment for one of its
+/// samples (New Experiment…).
+fn name_cell(
+    page: &ExperimentsPage,
+    a: &ExperimentsActions,
+    width: f32,
+    name: Option<&str>,
+    samples: &[String],
+    id: &str,
+) -> View {
+    let typing = if name.is_some() && page.renaming == name {
+        Some(format!("New name for {}", name.unwrap_or_default()))
+    } else {
+        page.naming_for
+            .filter(|sample| samples.iter().any(|s| s == sample))
+            .map(|sample| format!("New experiment for {sample}"))
+    };
+    if let Some(label) = typing {
+        let (done, cancel) = (a.named.clone(), a.cancel.clone());
+        return cell(width).child(
+            view()
+                .child(widgets::on_escape(
+                    field(page.text, "")
+                        .w(px(width - look::GAP_6))
+                        .label(label)
+                        .test_id("experiments-name-field")
+                        .on_submit(move |_: &str| done()),
+                    move || cancel(),
+                ))
+                .child(typed(page.text)),
+        );
+    }
+    let open = a.menu.clone();
+    let owned = name.map(str::to_owned);
+    cell(width).child(crate::quick::samples::view::caret_button(
+        name.unwrap_or("In no experiment"),
+        page.counted && !page.sending,
+        width - look::GAP_8,
+        id,
+        move || open(owned.clone()),
+    ))
+}
+
+fn table(page: &ExperimentsPage, state: &ReadsExperiments, a: &ExperimentsActions) -> View {
+    let p = gp();
+    let h = look::row();
+    let (name_w, n_w, names_w, made_w) = (h * 5.5, h * 2.6, h * 13.0, h * 8.0);
+    // Once some are made, an experiment added later is made from its row.
+    let some_made = state
+        .experiments
+        .iter()
+        .any(|e| e.analysis.is_some() && !e.analysis_missing);
+    let mut table = table_box().test_id("experiments-table").child(
+        table_row(true, false)
+            .child(header_cell(name_w, "Experiment"))
+            .child(header_cell(n_w, "Samples"))
+            .child(header_cell(names_w, "Their names"))
+            .child(header_cell(made_w, "Analysis")),
+    );
+    for (ix, experiment) in state.experiments.iter().enumerate() {
+        let analysis = match (&experiment.analysis, experiment.analysis_missing) {
+            (Some(folder), false) => {
+                let (open, folder) = (a.open.clone(), folder.clone());
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_8))
+                    .child(cell_text(experiment.folder_name.clone()).min_w(px(0.0)))
+                    .child(
+                        small_button("Open", Kind::Plain, true, move || open(folder.clone()))
+                            .test_id(&format!("experiments-open-{ix}")),
+                    )
+            }
+            (Some(_), true) => {
+                let (make, name) = (a.make.clone(), experiment.name.clone());
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_8))
+                    .child(cell_text("Deleted").text_color(p.muted))
+                    .child(
+                        small_button(
+                            "Make Again",
+                            Kind::Plain,
+                            page.counted && !page.sending,
+                            move || make(vec![name.clone()]),
+                        )
+                        .test_id(&format!("experiments-again-{ix}")),
+                    )
+            }
+            (None, _) if page.counted && !experiment.samples.is_empty() && some_made => {
+                let (make, name) = (a.make.clone(), experiment.name.clone());
+                view().child(
+                    small_button("Make Analysis", Kind::Plain, !page.sending, move || {
+                        make(vec![name.clone()])
+                    })
+                    .test_id(&format!("experiments-make-{ix}")),
+                )
+            }
+            (None, _) if page.counted && !experiment.samples.is_empty() => view().child(
+                cell_text(format!("{} · not made yet", experiment.folder_name)).text_color(p.muted),
+            ),
+            (None, _) => view().child(cell_text("After counting").text_color(p.muted)),
+        };
+        table = table.child(
+            table_row(false, ix % 2 == 1)
+                .test_id(&format!("experiments-row-{ix}"))
+                .child(name_cell(
+                    page,
+                    a,
+                    name_w,
+                    Some(&experiment.name),
+                    &experiment.samples,
+                    &format!("experiments-name-{ix}"),
+                ))
+                .child(
+                    cell(n_w).child(cell_text(experiment.samples.len().to_string()).tabular_nums()),
+                )
+                .child(
+                    cell(names_w).child(
+                        cell_text(experiment.samples.join(", "))
+                            .number_of_lines(1)
+                            .text_overflow(nsh_core::EllipsizeMode::Tail),
+                    ),
+                )
+                .child(cell(made_w).child(analysis)),
+        );
+    }
+    if !state.outside.is_empty() {
+        let ix = state.experiments.len();
+        table = table.child(
+            table_row(false, ix % 2 == 1)
+                .test_id("experiments-row-outside")
+                .child(name_cell(
+                    page,
+                    a,
+                    name_w,
+                    None,
+                    &state.outside,
+                    "experiments-name-outside",
+                ))
+                .child(cell(n_w).child(cell_text(state.outside.len().to_string()).tabular_nums()))
+                .child(
+                    cell(names_w).child(
+                        cell_text(state.outside.join(", "))
+                            .number_of_lines(1)
+                            .text_overflow(nsh_core::EllipsizeMode::Tail),
+                    ),
+                )
+                .child(cell(made_w).child(cell_text("In no analysis").text_color(p.muted))),
+        );
+    }
+    table
+}
+
+/// The step's page.
+pub fn body(page: &ExperimentsPage, a: &ExperimentsActions) -> View {
+    let mut page_view = column()
+        .test_id("experiments-page")
+        .child(title("Experiments"))
+        .child(prose(EXPLANATION));
+    let state = match page.state {
+        None => return page_view.child(muted("Reading the experiments…")),
+        Some(Err(error)) => {
+            return page_view.child(mark_line(GuidedOutcome::Fail, error.clone(), true));
+        }
+        Some(Ok(state)) => state,
+    };
+    if page.counted {
+        page_view = page_view.children(lines(state));
+    } else {
+        page_view = page_view.child(muted(
+            "Each experiment’s analysis is made once counting ends; the lines on how alike the samples’ counts are come then too.",
+        ));
+    }
+    if let Some(error) = page.error {
+        page_view = page_view.child(
+            mark_line(GuidedOutcome::Fail, error.to_string(), true).test_id("experiments-error"),
+        );
+    }
+    let made = state
+        .experiments
+        .iter()
+        .any(|e| e.analysis.is_some() && !e.analysis_missing);
+    page_view
+        .child(table(page, state, a))
+        .child(muted(if made {
+            format!(
+                "Made in {}, beside this one. Each opens on Your samples; this run keeps the reads, the counting and Read quality.",
+                state.parent
+            )
+        } else {
+            format!(
+                "Made in {}, beside this one. An experiment’s arrow renames it, or moves one of its samples to another experiment; experiments that share their controls belong together.",
+                state.parent
+            )
+        }))
+}
+
+/// The step's footer: Make the 3 Analyses, then how many were made.
+pub fn footer(page: &ExperimentsPage, a: &ExperimentsActions) -> View {
+    let p = gp();
+    let Some(Ok(state)) = page.state else {
+        return footer_bar(None, "Reading the experiments…".into(), Vec::new());
+    };
+    if !page.counted {
+        return footer_bar(
+            None,
+            "Each experiment’s analysis is made once counting ends.".into(),
+            Vec::new(),
+        );
+    }
+    let counted: usize = state
+        .experiments
+        .iter()
+        .map(|e| e.samples.len())
+        .sum::<usize>()
+        + state.outside.len();
+    let with_samples = state
+        .experiments
+        .iter()
+        .filter(|e| !e.samples.is_empty())
+        .count();
+    let left = to_make(state);
+    if page.sending {
+        return footer_bar(
+            Some((super::view::SPINNER, p.muted)),
+            "Making the analyses…".into(),
+            Vec::new(),
+        );
+    }
+    if left.is_empty() {
+        let made = with_samples;
+        return footer_bar(
+            Some(("step.done", p.ok)),
+            format!(
+                "{} made, beside this one.",
+                plural(made, "analysis", "analyses")
+            ),
+            Vec::new(),
+        );
+    }
+    let label = if left.len() == 1 {
+        "Make the Analysis".to_string()
+    } else {
+        format!("Make the {} Analyses", left.len())
+    };
+    let make = a.make.clone();
+    footer_bar(
+        None,
+        format!(
+            "{} counted, in {}.",
+            plural(counted, "sample", "samples"),
+            plural(with_samples, "experiment", "experiments")
+        ),
+        vec![
+            small_button(&label, Kind::Primary, true, move || make(left.clone()))
+                .test_id("experiments-make"),
+        ],
+    )
+}
+
+// ---- An experiment's analysis made from a run ------------------------------
+
+/// "Counted in Run 2026-12-15, with 10 samples of 2 other experiments;
+/// these 6 samples’ counts were added up on their own."
+pub fn counted_words(counted_in: &CountedIn, samples: usize) -> String {
+    let these = if samples == 1 {
+        "this sample’s counts were added up on its own".to_string()
+    } else {
+        format!("these {samples} samples’ counts were added up on their own")
+    };
+    format!(
+        "Counted in {}, with {} of {} other {}; {these}.",
+        counted_in.run_name,
+        plural(counted_in.other_samples, "sample", "samples"),
+        counted_in.other_experiments,
+        if counted_in.other_experiments == 1 {
+            "experiment"
+        } else {
+            "experiments"
+        },
+    )
+}
+
+/// The line with Open the Run, while the run is where it was.
+pub fn counted_line(counted_in: &CountedIn, samples: usize, open_run: Option<Act>) -> View {
+    let p = gp();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .test_id("counted-in")
+        .child(
+            view().flex_1().min_w(px(0.0)).child(
+                crate::quick::view::line(counted_words(counted_in, samples), p.muted)
+                    .max_w(|| px(look::reading_measure())),
+            ),
+        )
+        .children(open_run.map(|open| {
+            view().flex_shrink_0().child(
+                small_button("Open the Run", Kind::Plain, true, act(&open))
+                    .test_id("counted-in-open-run"),
+            )
+        }))
+}
+
+fn percent(n: Option<f64>) -> String {
+    n.map_or_else(|| "–".into(), |n| format!("{n:.1}%"))
+}
+
+fn reads(n: Option<u64>) -> String {
+    n.map_or_else(
+        || "–".into(),
+        |n| format!("{:.1} million", n as f64 / 1_000_000.0),
+    )
+}
+
+/// Count the reads in an experiment's analysis: done in the run, with its
+/// samples as counted there.
+pub fn counted_body(
+    counted_in: &CountedIn,
+    state: Option<&ReadsRunState>,
+    open_run: Option<Act>,
+) -> View {
+    let rows: &[ReadsSampleProgress] = state.map_or(&[], |s| s.samples.as_slice());
+    let h = look::row();
+    let (name_w, reads_w, counted_w, type_w) = (h * 6.0, h * 4.5, h * 3.5, h * 4.0);
+    let mut table = table_box().test_id("counted-in-samples").child(
+        table_row(true, false)
+            .child(header_cell(name_w, "Sample"))
+            .child(header_cell(reads_w, "Reads"))
+            .child(header_cell(counted_w, "Counted"))
+            .child(header_cell(type_w, "Library type")),
+    );
+    for (ix, row) in rows.iter().enumerate() {
+        table = table.child(
+            table_row(false, ix % 2 == 1)
+                .child(cell(name_w).child(cell_text(row.name.clone())))
+                .child(cell(reads_w).child(cell_text(reads(row.reads)).tabular_nums()))
+                .child(
+                    cell(counted_w).child(cell_text(percent(row.percent_counted)).tabular_nums()),
+                )
+                .child(cell(type_w).child(cell_text(
+                    row.library_type.clone().unwrap_or_else(|| "–".into()),
+                ))),
+        );
+    }
+    column()
+        .test_id("counted-in-page")
+        .child(title("Count the reads"))
+        .child(counted_line(counted_in, rows.len(), open_run))
+        .child(table)
+        .child(muted(format!(
+            "The FASTQ files stay where they were, and the run keeps its counting. This analysis has its own copies of these samples’ Salmon results, and {} adds them up again.",
+            "add-up-counts.sh"
+        )))
+}
+
+/// Its footer: done, and on to Read quality.
+pub fn counted_footer(counted_in: &CountedIn, next: Act) -> View {
+    footer_bar(
+        Some(("step.done", gp().ok)),
+        format!("Counted in {}", counted_in.run_name),
+        vec![small_button("Continue", Kind::Primary, true, act(&next)).test_id("guided-continue")],
+    )
+}
+
+// ---- The workbench's side ---------------------------------------------------
+
+impl Workbench {
+    /// Reads the run's Experiments step from the background program.
+    pub fn experiments_load(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let call = daemon.call::<ReadsExperiments>(Call::ReadsExperiments {
+            project: project.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let result = call.await.map_err(|error| format!("{error:#}"));
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            wb.guide.reads.update(|r| r.experiments = Some(result));
+        });
+    }
+
+    /// Make the Analyses, Make Again, Move to… and Rename… all answer with
+    /// the step's facts; the record is read again for the step's mark.
+    fn experiments_send(&self, call: Call) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        self.guide.reads.update(|r| {
+            r.experiments_sending = true;
+            r.experiments_error = None;
+        });
+        let sent = daemon.call::<ReadsExperiments>(call);
+        let read = daemon.call::<sandhill_proto::GuidedAnalysis>(Call::GuidedRead {
+            project: project.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let sent = sent.await;
+            let read = read.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            wb.guide.reads.update(|r| {
+                r.experiments_sending = false;
+                match sent {
+                    Ok(state) => r.experiments = Some(Ok(state)),
+                    Err(error) => r.experiments_error = Some(format!("{error:#}")),
+                }
+            });
+            wb.sc_load_record(read);
+        });
+    }
+
+    pub fn experiments_make(&self, experiments: Vec<String>) {
+        let Some(project) = self.project_path() else {
+            return;
+        };
+        self.experiments_send(Call::MakeExperimentAnalyses {
+            project,
+            experiments,
+        });
+    }
+
+    pub fn experiments_move(&self, sample: String, to: Option<String>) {
+        let Some(project) = self.project_path() else {
+            return;
+        };
+        self.experiments_send(Call::MoveExperimentSample {
+            project,
+            sample,
+            to,
+        });
+    }
+
+    /// Opens another analysis of this device in the main window.
+    pub fn experiments_open(&self, folder: String) {
+        crate::shell::open_project(&self.host, &folder);
+    }
+
+    /// An experiment's arrow: Rename…, then each sample's Move to.
+    pub fn experiments_menu(&self, experiment: Option<String>) {
+        let Some(Ok(state)) = self.guide.reads.with_untracked(|r| r.experiments.clone()) else {
+            return;
+        };
+        let names: Vec<String> = state.experiments.iter().map(|e| e.name.clone()).collect();
+        let samples: Vec<String> = match &experiment {
+            Some(name) => state
+                .experiments
+                .iter()
+                .find(|e| e.name == *name)
+                .map(|e| e.samples.clone())
+                .unwrap_or_default(),
+            None => state.outside.clone(),
+        };
+        let mut menu = Vec::new();
+        if let Some(name) = &experiment {
+            let (wb, name) = (self.clone(), name.clone());
+            menu.push(MenuItem::new("Rename…").on_select(move || {
+                wb.guide.reads_text.set(name.clone());
+                wb.guide.reads.update(|r| {
+                    r.renaming_experiment = Some(name.clone());
+                    r.experiment_for = None;
+                });
+            }));
+            menu.push(MenuItem::separator());
+        }
+        for sample in samples {
+            let mut moves = Vec::new();
+            for other in names.iter().filter(|n| Some(*n) != experiment.as_ref()) {
+                let (wb, sample, other) = (self.clone(), sample.clone(), other.clone());
+                moves.push(
+                    MenuItem::new(other.as_str()).on_select(move || {
+                        wb.experiments_move(sample.clone(), Some(other.clone()))
+                    }),
+                );
+            }
+            if !moves.is_empty() {
+                moves.push(MenuItem::separator());
+            }
+            let (wb, named) = (self.clone(), sample.clone());
+            moves.push(MenuItem::new("New Experiment…").on_select(move || {
+                wb.guide.reads_text.set(String::new());
+                wb.guide.reads.update(|r| {
+                    r.experiment_for = Some(named.clone());
+                    r.renaming_experiment = None;
+                });
+            }));
+            if experiment.is_some() {
+                let (wb, sample) = (self.clone(), sample.clone());
+                moves.push(
+                    MenuItem::new("Not in an Experiment")
+                        .on_select(move || wb.experiments_move(sample.clone(), None)),
+                );
+            }
+            menu.push(MenuItem::submenu(format!("Move {sample} to"), moves));
+        }
+        drop(popup_menu(menu));
+    }
+
+    /// The typed name, for Rename… or a sample's New Experiment….
+    pub fn experiments_named(&self) {
+        let name = self.guide.reads_text.get_untracked().trim().to_string();
+        let (renaming, for_sample) = self
+            .guide
+            .reads
+            .with_untracked(|r| (r.renaming_experiment.clone(), r.experiment_for.clone()));
+        self.experiments_cancel();
+        if name.is_empty() {
+            return;
+        }
+        let Some(project) = self.project_path() else {
+            return;
+        };
+        if let Some(from) = renaming {
+            self.experiments_send(Call::RenameExperiment {
+                project,
+                from,
+                to: name,
+            });
+        } else if let Some(sample) = for_sample {
+            self.experiments_move(sample, Some(name));
+        }
+    }
+
+    pub fn experiments_cancel(&self) {
+        self.guide.reads.update(|r| {
+            r.renaming_experiment = None;
+            r.experiment_for = None;
+        });
+    }
+}

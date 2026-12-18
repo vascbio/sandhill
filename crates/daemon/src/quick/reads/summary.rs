@@ -1009,6 +1009,16 @@ pub(in crate::quick) fn quick_methods(
     if quality.multiqc_report.is_some() {
         let _ = write!(text, " {} gathered the measurements.", tool("MultiQC"));
     }
+    if let Some(counted_in) = reads.counted_in.as_deref() {
+        let _ = write!(
+            text,
+            " {} The steps are in {} and {}.",
+            super::experiments::analyses::methods_sentence(counted_in),
+            sandhill_proto::READS_SCRIPT,
+            super::experiments::adding::SCRIPT
+        );
+        return Some(text);
+    }
     let _ = write!(text, " The steps are in {}.", sandhill_proto::READS_SCRIPT);
     Some(text)
 }

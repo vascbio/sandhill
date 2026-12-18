@@ -1629,6 +1629,37 @@ pub enum Call {
         #[serde(default)]
         sample_sheet: Option<String>,
     },
+    /// A run of several experiments' Experiments step: each experiment,
+    /// whether each sample's counts are most like its own experiment's,
+    /// the samples in none, the analyses made. Returns [ReadsExperiments].
+    ReadsExperiments {
+        project: String,
+    },
+    /// Make the Analyses: one Bulk RNA-seq analysis for each experiment
+    /// named, beside the run, from its own samples' counted results,
+    /// standing alone (`docs/design/experiment-groups-plan.md`, section
+    /// 3.4); Make Again for one whose folder is gone. Returns
+    /// [ReadsExperiments].
+    MakeExperimentAnalyses {
+        project: String,
+        experiments: Vec<String>,
+    },
+    /// Move to…: a counted sample into another experiment, a new one, or
+    /// none. Both experiments are added up again; their analyses, once
+    /// made, take the change and their steps after Read quality go out of
+    /// date. Returns [ReadsExperiments].
+    MoveExperimentSample {
+        project: String,
+        sample: String,
+        #[serde(default)]
+        to: Option<String>,
+    },
+    /// Rename…: an experiment's name in the run. Returns [ReadsExperiments].
+    RenameExperiment {
+        project: String,
+        from: String,
+        to: String,
+    },
     /// Reads an ATAC or conditions sheet; nf-core's sample column is a group.
     ReadAtacSheet {
         path: String,

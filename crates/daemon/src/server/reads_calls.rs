@@ -136,7 +136,7 @@ impl Daemon {
         selection: ReadsSelection,
     ) -> Result<Value> {
         let project = self
-            .reads_project(&project, "edit the read samples")
+            .counting_project(&project, "edit the read samples")
             .await?;
         let _gate = self.reads_gate.lock().await;
         let result = blocking({
@@ -201,7 +201,7 @@ impl Daemon {
         smaller: bool,
     ) -> Result<Value> {
         let project = self
-            .reads_project(&project, "review the read count")
+            .counting_project(&project, "review the read count")
             .await?;
         let _gate = self.reads_gate.lock().await;
         let record = self.install_record();
@@ -236,7 +236,7 @@ impl Daemon {
         review: String,
         allow_scheduler_node: bool,
     ) -> Result<Value> {
-        let project = self.reads_project(&project, "count reads").await?;
+        let project = self.counting_project(&project, "count reads").await?;
         let _gate = self.reads_gate.lock().await;
         if self.reads_terminal(&project).is_some_and(|job| job.running) {
             bail!("This analysis is already counting reads.");
@@ -299,7 +299,7 @@ impl Daemon {
 
     pub(super) async fn continue_reads(&self, project: String) -> Result<Value> {
         let project = self
-            .reads_project(&project, "continue counting reads")
+            .counting_project(&project, "continue counting reads")
             .await?;
         let _gate = self.reads_gate.lock().await;
         let state = self.reads_state_at(&project).await?;
@@ -340,7 +340,7 @@ impl Daemon {
         sample: String,
     ) -> Result<Value> {
         let project = self
-            .reads_project(&project, "leave out the failed sample")
+            .counting_project(&project, "leave out the failed sample")
             .await?;
         let _gate = self.reads_gate.lock().await;
         let running = self.reads_terminal(&project).is_some_and(|job| job.running);
@@ -445,7 +445,7 @@ impl Daemon {
 
     pub(super) async fn plan_clean_reads(&self, project: String) -> Result<Value> {
         let project = self
-            .reads_project(&project, "review unfinished read work")
+            .counting_project(&project, "review unfinished read work")
             .await?;
         let _gate = self.reads_gate.lock().await;
         if self.reads_terminal(&project).is_some_and(|job| job.running) {
@@ -470,7 +470,7 @@ impl Daemon {
         review: Option<String>,
     ) -> Result<Value> {
         let project = self
-            .reads_project(&project, "clean unfinished read work")
+            .counting_project(&project, "clean unfinished read work")
             .await?;
         let _gate = self.reads_gate.lock().await;
         let plan = {
@@ -789,6 +789,87 @@ impl Daemon {
         let path = PathBuf::from(projects::normalize(project)?);
         self.trusted(vec![path.clone()], action).await?;
         Ok(path)
+    }
+
+    /// A request that counts, cleans up or changes the counts: refused in
+    /// an experiment's analysis made from a run of several, whose counting
+    /// is the run's (`docs/design/experiment-groups-plan.md`, section 3.4).
+    pub(super) async fn counting_project(
+        &self,
+        project: &str,
+        action: &'static str,
+    ) -> Result<PathBuf> {
+        let path = self.reads_project(project, action).await?;
+        let check = path.clone();
+        blocking(move || reads::experiments::analyses::refuse_made(&check)).await?;
+        Ok(path)
+    }
+
+    /// The run's Experiments step.
+    pub(super) async fn reads_experiments(&self, project: String) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "read the run's experiments")
+            .await?;
+        let state = blocking(move || reads::experiments::analyses::state(&project)).await?;
+        Ok(serde_json::to_value(state)?)
+    }
+
+    /// Make the Analyses (and Make Again): each made analysis is trusted,
+    /// as Start an Analysis trusts the one it makes.
+    pub(super) async fn make_experiment_analyses(
+        &self,
+        project: String,
+        experiments: Vec<String>,
+    ) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "make the experiments' analyses")
+            .await?;
+        let _gate = self.reads_gate.lock().await;
+        let journal = self.journal.clone();
+        let state = blocking(move || {
+            for made in reads::experiments::analyses::make(&project, &experiments)? {
+                projects::trust::trust(&journal, &made.to_string_lossy())?;
+            }
+            reads::experiments::analyses::state(&project)
+        })
+        .await?;
+        Ok(serde_json::to_value(state)?)
+    }
+
+    /// Move to… in the Experiments step.
+    pub(super) async fn move_experiment_sample(
+        &self,
+        project: String,
+        sample: String,
+        to: Option<String>,
+    ) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "move a sample to another experiment")
+            .await?;
+        let _gate = self.reads_gate.lock().await;
+        let state = blocking(move || {
+            reads::experiments::analyses::move_sample(&project, &sample, to)?;
+            reads::experiments::analyses::state(&project)
+        })
+        .await?;
+        Ok(serde_json::to_value(state)?)
+    }
+
+    /// Rename… in the Experiments step.
+    pub(super) async fn rename_experiment(
+        &self,
+        project: String,
+        from: String,
+        to: String,
+    ) -> Result<Value> {
+        let project = self.reads_project(&project, "rename an experiment").await?;
+        let _gate = self.reads_gate.lock().await;
+        let state = blocking(move || {
+            reads::experiments::analyses::rename(&project, &from, &to)?;
+            reads::experiments::analyses::state(&project)
+        })
+        .await?;
+        Ok(serde_json::to_value(state)?)
     }
 }
 

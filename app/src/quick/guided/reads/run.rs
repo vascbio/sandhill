@@ -75,6 +75,11 @@ impl Workbench {
         if !single_cell {
             self.pipeline_open(&analysis);
         }
+        // A run of several experiments: its last step's facts, read again
+        // with each record read (after counting, Make and Move).
+        if analysis.splits_experiments() {
+            self.experiments_load();
+        }
         super::banners::follow(&crate::welcome::host_label(&self.host), &daemon);
         let state = daemon.call::<ReadsRunState>(Call::ReadsState {
             project: project.clone(),

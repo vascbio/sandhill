@@ -866,6 +866,27 @@ pub struct ReadsRunState {
     /// A running bulk count is still taking exclusions before adding up genes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub can_leave_out: bool,
+    /// A run of several experiments: how many (Recent's "Counts ready · 3
+    /// experiments"); 0 otherwise.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub experiments: usize,
+    /// An experiment's analysis made from a run: the run's name (Recent's
+    /// "From Run 2026-12-15"). Its counting is the run's, done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counted_in: Option<String>,
+    /// That run's folder, while its analysis is still there (Open the
+    /// Run); none once it was moved or deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_folder: Option<String>,
+    /// In a run of several, how many experiments' analyses made from it
+    /// are still there (Recent's Delete Folder… says they keep their
+    /// counts).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub made: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

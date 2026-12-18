@@ -273,7 +273,7 @@ fn names_are_settled_before_saving() {
     }
 }
 
-fn reference() -> ReadsReferenceUsed {
+pub(super) fn reference() -> ReadsReferenceUsed {
     ReadsReferenceUsed {
         organism: ReadsOrganism::Human,
         release: "50".into(),
@@ -523,7 +523,7 @@ proptest! {
 // The adding up per experiment, with R.
 
 /// A transcript row of the test annotation.
-fn transcript(id: &str, gene: &str, name: &str) -> String {
+pub(super) fn transcript(id: &str, gene: &str, name: &str) -> String {
     format!(
         "chr1\tHAVANA\ttranscript\t100\t900\t.\t+\t.\tgene_id \"{gene}\"; transcript_id \"{id}\"; gene_name \"{name}\";"
     )
@@ -531,7 +531,7 @@ fn transcript(id: &str, gene: &str, name: &str) -> String {
 
 /// One sample's Salmon results: each transcript with its effective length
 /// and reads, so genes' lengths differ between the experiments.
-fn quant(rows: &[(&str, f64, f64)]) -> String {
+pub(super) fn quant(rows: &[(&str, f64, f64)]) -> String {
     let mut text = String::from("Name\tLength\tEffectiveLength\tTPM\tNumReads\n");
     let per_base: f64 = rows.iter().map(|(_, length, reads)| reads / length).sum();
     for (name, length, reads) in rows {
@@ -544,7 +544,7 @@ fn quant(rows: &[(&str, f64, f64)]) -> String {
     text
 }
 
-fn r_with_tximport() -> Option<std::path::PathBuf> {
+pub(super) fn r_with_tximport() -> Option<std::path::PathBuf> {
     let rscript = tool("Rscript")?;
     Command::new(&rscript)
         .args([
@@ -558,7 +558,7 @@ fn r_with_tximport() -> Option<std::path::PathBuf> {
 }
 
 /// quick.R's adding up of `samples` alone, as counting only them gives.
-fn alone(
+pub(super) fn alone(
     rscript: &Path,
     project: &Path,
     annotation: &Path,

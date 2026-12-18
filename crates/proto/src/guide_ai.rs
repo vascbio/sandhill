@@ -79,6 +79,10 @@ pub struct GuideHistory {
     pub author: Option<GuideAuthor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<GuideChangeRow>,
+    /// An experiment's analysis made, or made again, from a run of
+    /// several: the run's name ("Made from Run 2026-12-15").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_from: Option<String>,
 }
 
 /// A result file loaded by a notebook's first chunk.

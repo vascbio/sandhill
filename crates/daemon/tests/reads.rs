@@ -10,9 +10,9 @@ use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedInputRole, GuidedKind, GuidedLanguage, GuidedStepId, ProjectInfo,
-    READS_SCRIPT, READS_SHEET, ReadsCleanupPlan, ReadsFound, ReadsIndex, ReadsLayout, ReadsOptions,
-    ReadsOrganism, ReadsPlan, ReadsQualitySample, ReadsReferences, ReadsRunState, ReadsSampleStage,
-    ReadsSelection, ReadsStage, TrustedFolder,
+    READS_SCRIPT, READS_SHEET, ReadsCleanupPlan, ReadsExperiments, ReadsFound, ReadsIndex,
+    ReadsLayout, ReadsOptions, ReadsOrganism, ReadsPlan, ReadsQualitySample, ReadsReferences,
+    ReadsRunState, ReadsSampleStage, ReadsSelection, ReadsStage, TrustedFolder,
 };
 use serde_json::{Value, json};
 use tokio::net::UnixListener;
@@ -348,6 +348,248 @@ async fn a_project_shortcut_recognises_completed_cell_counts_and_cleans_unfinish
     symlink(&finished_work, &unfinished).unwrap();
     let cleanup: ReadsCleanupPlan = client.call(Call::PlanCleanReads { project }).await.unwrap();
     assert!(cleanup.items.is_empty());
+    serving.abort();
+    let _ = serving.await;
+}
+
+/// A run of several experiments through the Guide's requests
+/// (`docs/design/experiment-groups-plan.md`): its steps end at Experiments,
+/// the step lists each experiment's samples, nothing is made before the
+/// reads are counted, Rename… and Move to… keep two experiments at least,
+/// and an experiment's analysis made from a run never counts again.
+#[tokio::test]
+async fn a_run_of_several_experiments_ends_at_experiments_and_its_analyses_keep_their_counts() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let daemon = Daemon::open(StateDir::new(root.join("state")))
+        .await
+        .unwrap();
+    let socket = root.join("reads.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let serving = tokio::spawn(async move { daemon.serve(listener).await.unwrap() });
+    let client = Client::connect_unix(&socket).await.unwrap();
+    let fastq = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/reads/fastq");
+    let found: ReadsFound = client
+        .call(Call::FindReads {
+            folder: fastq.to_string_lossy().into_owned(),
+            single_cell: false,
+        })
+        .await
+        .unwrap();
+    let mut samples = found.samples;
+    for sample in &mut samples {
+        let experiment = if sample.name.starts_with("control") {
+            "LNCaP"
+        } else {
+            "MCF7"
+        };
+        sample.experiment = Some(experiment.into());
+    }
+    let selection = ReadsSelection {
+        organism: ReadsOrganism::Human,
+        reference: None,
+        samples,
+        sample_sheet: None,
+    };
+    let run: String = client
+        .call(Call::CreateReads {
+            language: None,
+            parent: root.to_string_lossy().into_owned(),
+            name: "Run 2026-12-15".into(),
+            selection: selection.clone(),
+        })
+        .await
+        .unwrap();
+    let analysis: GuidedAnalysis = client
+        .call(Call::GuidedRead {
+            project: run.clone(),
+        })
+        .await
+        .unwrap();
+    let steps: Vec<GuidedStepId> = analysis.steps.iter().map(|step| step.id).collect();
+    assert_eq!(
+        steps,
+        [
+            GuidedStepId::Reads,
+            GuidedStepId::CountReads,
+            GuidedStepId::ReadQuality,
+            GuidedStepId::Experiments
+        ]
+    );
+
+    let names = |state: &ReadsExperiments| -> Vec<(String, Vec<String>)> {
+        state
+            .experiments
+            .iter()
+            .map(|e| (e.name.clone(), e.samples.clone()))
+            .collect()
+    };
+    let state: ReadsExperiments = client
+        .call(Call::ReadsExperiments {
+            project: run.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        names(&state),
+        [
+            (
+                "LNCaP".to_string(),
+                vec!["control1".into(), "control2".into(), "control3".into()]
+            ),
+            (
+                "MCF7".to_string(),
+                vec!["treated1".into(), "treated2".into(), "treated3".into()]
+            ),
+        ]
+    );
+    assert!(state.experiments.iter().all(|e| e.analysis.is_none()));
+    assert_eq!(state.experiments[0].folder_name, "LNCaP");
+    assert!(!state.compared && state.outside.is_empty());
+    assert_eq!(state.parent, root.to_string_lossy());
+    let counting: ReadsRunState = client
+        .call(Call::ReadsState {
+            project: run.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!((counting.experiments, counting.made), (2, 0));
+    assert!(counting.counted_in.is_none() && counting.run_folder.is_none());
+
+    // Nothing is made before the reads are counted.
+    let error = client
+        .call::<ReadsExperiments>(Call::MakeExperimentAnalyses {
+            project: run.clone(),
+            experiments: vec!["LNCaP".into()],
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("once the reads are counted"),
+        "{error:#}"
+    );
+    assert!(!root.join("LNCaP").exists());
+
+    // Rename… to another experiment's name is refused, whatever its case.
+    let error = client
+        .call::<ReadsExperiments>(Call::RenameExperiment {
+            project: run.clone(),
+            from: "MCF7".into(),
+            to: "lncap".into(),
+        })
+        .await
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("is an experiment already"));
+    let state: ReadsExperiments = client
+        .call(Call::RenameExperiment {
+            project: run.clone(),
+            from: "MCF7".into(),
+            to: "MCF-7".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(state.experiments[1].name, "MCF-7");
+
+    // Move to… takes an experiment's own spelling; Not in an Experiment
+    // keeps the sample counted, in no analysis.
+    let state: ReadsExperiments = client
+        .call(Call::MoveExperimentSample {
+            project: run.clone(),
+            sample: "treated3".into(),
+            to: Some(" lncap ".into()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(state.experiments[0].samples.len(), 4);
+    let state: ReadsExperiments = client
+        .call(Call::MoveExperimentSample {
+            project: run.clone(),
+            sample: "treated1".into(),
+            to: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(state.outside, ["treated1"]);
+    let state: ReadsExperiments = client
+        .call(Call::MoveExperimentSample {
+            project: run.clone(),
+            sample: "treated2".into(),
+            to: Some("LNCaP".into()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(names(&state).len(), 1);
+    let error = client
+        .call::<ReadsExperiments>(Call::MoveExperimentSample {
+            project: run.clone(),
+            sample: "treated1".into(),
+            to: Some("LNCaP".into()),
+        })
+        .await
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("keeps at least two"));
+
+    // An experiment's analysis made from the run keeps its counts: what
+    // would count it again is refused, and it says where it was counted.
+    let made: String = client
+        .call(Call::CreateReads {
+            language: None,
+            parent: root.to_string_lossy().into_owned(),
+            name: "LNCaP".into(),
+            selection: ReadsSelection {
+                samples: selection
+                    .samples
+                    .iter()
+                    .filter(|s| s.name.starts_with("control"))
+                    .cloned()
+                    .map(|mut s| {
+                        s.experiment = None;
+                        s
+                    })
+                    .collect(),
+                ..selection.clone()
+            },
+        })
+        .await
+        .unwrap();
+    let record = Path::new(&made).join(".sandhill/analysis.json");
+    let mut stored: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    stored["reads"]["counted_in"] = json!({
+        "run": run,
+        "run_name": "Run 2026-12-15",
+        "experiment": "LNCaP",
+        "other_samples": 3,
+        "other_experiments": 1,
+    });
+    fs::write(&record, serde_json::to_vec(&stored).unwrap()).unwrap();
+    let error = client
+        .call::<ReadsPlan>(Call::PlanReads {
+            project: made.clone(),
+            options: ReadsOptions::default(),
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("These samples were counted in Run 2026-12-15"),
+        "{error:#}"
+    );
+    let error = client
+        .call::<GuidedAnalysis>(Call::SaveReads {
+            project: made.clone(),
+            selection: selection.clone(),
+        })
+        .await
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("keeps the counts it was made with"));
+    let state: ReadsRunState = client
+        .call(Call::ReadsState {
+            project: made.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(state.stage, ReadsStage::Done);
+    assert_eq!(state.counted_in.as_deref(), Some("Run 2026-12-15"));
+    assert_eq!(state.run_folder.as_deref(), Some(run.as_str()));
     serving.abort();
     let _ = serving.await;
 }

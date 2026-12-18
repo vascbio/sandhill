@@ -336,6 +336,7 @@ impl Workbench {
                         model: None,
                     }),
                     changes: suggestion.rows.clone(),
+                    made_from: None,
                 });
             }
         });

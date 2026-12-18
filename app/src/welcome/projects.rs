@@ -331,7 +331,7 @@ fn delete_confirm(w: &Welcome, host: &str, path: &str) -> Option<View> {
         return None;
     }
     let p = wp();
-    let detail = if host == sandhill_link::LOCAL {
+    let mut detail = if host == sandhill_link::LOCAL {
         "It goes to the Trash, with everything in it.".to_string()
     } else {
         format!(
@@ -339,6 +339,15 @@ fn delete_confirm(w: &Welcome, host: &str, path: &str) -> Option<View> {
             host_label(host)
         )
     };
+    // A run of several experiments: the analyses made from it keep their
+    // counts (`docs/design/experiment-groups-plan.md`, section 5).
+    match w.recent_reads_run(host, path).1 {
+        0 => {}
+        1 => detail.push_str(" The experiment’s analysis keeps its counts."),
+        n => detail.push_str(&format!(
+            " The {n} experiments’ analyses keep their counts."
+        )),
+    }
     let (cancel, delete) = (w.clone(), w.clone());
     let (host, path) = (host.to_string(), path.to_string());
     let escape = cancel.clone();
@@ -1130,6 +1139,20 @@ pub fn project_menu(w: &Welcome, host: String, path: String, at: Point<Points>) 
             });
         }),
     ];
+    // An experiment's analysis: the run it was counted in, while it is
+    // there (`docs/design/experiment-groups-plan.md`, section 5).
+    if let (Some(run), _) = w.recent_reads_run(&host, &path) {
+        let (open_run, host) = (w.clone(), host.clone());
+        items.push(widgets::menu_item(
+            "folder",
+            "Open the Run",
+            true,
+            move || {
+                open_run.menu.set(None);
+                open_run.open_row(host.clone(), run.clone());
+            },
+        ));
+    }
     if host == sandhill_link::LOCAL {
         let reveal = w.clone();
         let path = path.clone();

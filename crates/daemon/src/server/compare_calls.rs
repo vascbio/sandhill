@@ -16,7 +16,7 @@ impl Daemon {
         route: ReadsRoute,
     ) -> Result<Value> {
         let project = self
-            .reads_project(&project, "choose the analysis's counts")
+            .counting_project(&project, "choose the analysis's counts")
             .await?;
         let _gate = self.reads_gate.lock().await;
         if self.reads_terminal(&project).is_some_and(|job| job.running)

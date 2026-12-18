@@ -16,7 +16,7 @@ impl Daemon {
         options: PipelineOptions,
     ) -> Result<Value> {
         let project = self
-            .reads_project(&project, "review the full pipeline")
+            .counting_project(&project, "review the full pipeline")
             .await?;
         let _gate = self.reads_gate.lock().await;
         let record = self.install_record();
@@ -54,7 +54,7 @@ impl Daemon {
         allow_scheduler_node: bool,
     ) -> Result<Value> {
         let project = self
-            .reads_project(&project, "run the full pipeline")
+            .counting_project(&project, "run the full pipeline")
             .await?;
         let _gate = self.reads_gate.lock().await;
         if self

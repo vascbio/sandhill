@@ -588,6 +588,19 @@ impl Daemon {
                 })
                 .await?
             }
+            Call::ReadsExperiments { project } => self.reads_experiments(project).await?,
+            Call::MakeExperimentAnalyses {
+                project,
+                experiments,
+            } => self.make_experiment_analyses(project, experiments).await?,
+            Call::MoveExperimentSample {
+                project,
+                sample,
+                to,
+            } => self.move_experiment_sample(project, sample, to).await?,
+            Call::RenameExperiment { project, from, to } => {
+                self.rename_experiment(project, from, to).await?
+            }
             Call::ReadAtacSheet { path } => {
                 blocking(move || {
                     Ok(serde_json::to_value(

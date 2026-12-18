@@ -6,6 +6,10 @@
 //! step one ordinary Bulk RNA-seq analysis made for each (`analyses`).
 
 pub(crate) mod adding;
+pub(crate) mod alike;
+pub(crate) mod analyses;
+#[cfg(test)]
+mod made_tests;
 #[cfg(test)]
 mod tests;
 

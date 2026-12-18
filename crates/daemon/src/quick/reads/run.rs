@@ -63,7 +63,7 @@ const PROGRESS: &str = ".sandhill/reads/progress.tsv";
 const WORK: &str = ".sandhill/reads/approved.json";
 /// The quick count's Read quality, kept beside the record so it can wait
 /// beside the full pipeline's and come back with Use These Counts.
-const QUALITY: &str = ".sandhill/reads/quality.json";
+pub(super) const QUALITY: &str = ".sandhill/reads/quality.json";
 const SKIP: &str = ".sandhill/reads/skip-samples.txt";
 const LIVE_LEAVE_OUT: &str = ".sandhill/reads/leave-out.tsv";
 const OUT: &str = "results/reads";
@@ -1880,6 +1880,14 @@ fn read_progress(project: &Path) -> Result<Progress> {
 
 pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<ReadsRunState> {
     let analysis = guided::read(project)?;
+    // An experiment's analysis made from a run: its counting is the run's.
+    if let Some(counted_in) = analysis
+        .reads
+        .as_ref()
+        .and_then(|reads| reads.counted_in.as_deref())
+    {
+        return super::experiments::analyses::made_state(project, &analysis, counted_in);
+    }
     let single_cell = analysis.kind == GuidedKind::SingleCell;
     let mut progress = read_progress(project)?;
     let counts = counted(project, &analysis, &progress);
@@ -2129,6 +2137,21 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
         assignments_wait_for_counts: !counts && !cells_ready,
         partial: progress.partial && progress.stage == ReadsStage::Failed,
         can_leave_out,
+        experiments: if analysis.splits_experiments() {
+            analysis
+                .reads
+                .as_ref()
+                .map_or(0, |reads| reads.selection.experiments().len())
+        } else {
+            0
+        },
+        counted_in: None,
+        run_folder: None,
+        made: if analysis.splits_experiments() {
+            super::experiments::analyses::made_count(&analysis)
+        } else {
+            0
+        },
         left_out: work
             .iter()
             .flat_map(|work| &work.leave_out)

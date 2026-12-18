@@ -6,6 +6,7 @@
 //! samples alone: the table counting that experiment on its own would give.
 //! The run's table of all samples stays, for its Read quality only.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -240,6 +241,29 @@ pub(crate) fn is_current(project: &Path, experiment: &str, planned: &Planned) ->
     fs::read_to_string(at.join(LIST)).is_ok_and(|done| done == planned.list)
         && fs::read_to_string(at.join(SCRIPT)).is_ok_and(|done| done == planned.script)
         && at.join("gene_counts.tsv").is_file()
+}
+
+/// Whether every experiment with a counted sample has its table, added up
+/// from its samples as they are now, the way in use.
+pub(crate) fn all_current(project: &Path, route: ReadsRoute) -> Result<BTreeMap<String, bool>> {
+    let analysis = guided::read(project)?;
+    let selection = &analysis
+        .reads
+        .as_ref()
+        .context("This analysis doesn't start from FASTQ.")?
+        .selection;
+    let settings = settings(project, route)?;
+    let counted = counted(project, route)?;
+    Ok(selection
+        .experiments()
+        .into_iter()
+        .map(|experiment| {
+            let samples = selection.samples_of(experiment);
+            let current = planned(&settings, &counted, &samples, experiment)
+                .is_some_and(|planned| is_current(project, experiment, &planned));
+            (experiment.to_owned(), current)
+        })
+        .collect())
 }
 
 /// Adds up the experiments named (every one when `only` is none) from the

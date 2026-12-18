@@ -38,6 +38,10 @@ pub const REPORT_QUICK: &str =
     "MultiQC’s page, with every figure fastp and Salmon made, in the Viewer.";
 pub const REPORT_PIPELINE: &str =
     "nf-core’s MultiQC page, with every figure the pipeline’s tools made, in the Viewer.";
+/// The report line in an experiment's analysis made from a run.
+pub fn report_of_the_run(samples: usize) -> String {
+    format!("MultiQC’s page of the whole run, with its {samples} samples, in the Viewer.")
+}
 pub const NO_ALIGNMENTS: &str = "This way counts without aligning the reads, so there are no alignments to open in a genome browser.";
 pub const ALSO_RUN: &str = "Also Run the Full Pipeline…";
 pub const QUICK_WAY: &str =
@@ -75,6 +79,9 @@ pub struct QualityPage<'a> {
     /// order, the table's rows grouped under them
     /// (`docs/design/experiment-groups-plan.md`, section 4); empty for one.
     pub experiments: Vec<(String, Vec<String>)>,
+    /// An experiment's analysis made from a run: the run's samples, which
+    /// its copy of MultiQC's report covers (section 4).
+    pub run_samples: Option<usize>,
 }
 
 /// What Read quality's buttons do.
@@ -560,6 +567,7 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
         library_samples,
         wide,
         experiments,
+        run_samples,
     } = page;
     let full = pipeline(route);
     let single_cell = route == ReadsRoute::SingleCell;
@@ -631,7 +639,11 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
                     .test_id("quality-open-report"),
                 )
                 .child(line(
-                    if full { REPORT_PIPELINE } else { REPORT_QUICK },
+                    match run_samples {
+                        Some(n) => report_of_the_run(n),
+                        None if full => REPORT_PIPELINE.to_owned(),
+                        None => REPORT_QUICK.to_owned(),
+                    },
                     p.muted,
                 )),
         );

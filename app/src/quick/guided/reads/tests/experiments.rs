@@ -223,6 +223,7 @@ fn GroupedQuality() -> impl IntoElement {
                 vec!["siNT_1".into(), "siTP53_1".into()],
             ),
         ],
+        run_samples: None,
     };
     let nothing: view::Act = Rc::new(|| {});
     let actions = QualityActions {
@@ -277,4 +278,392 @@ fn read_quality_groups_the_rows_under_each_experiment() {
             "{id}: {words}"
         );
     }
+}
+
+// ---- Phase 2: the run's Experiments step, and an experiment's analysis ----
+
+use super::super::experiments::{
+    self as step, ExperimentsActions, ExperimentsPage, counted_body, counted_words,
+};
+use sandhill_proto::{CountedIn, ExperimentUnlike, ReadsExperiment, ReadsExperiments};
+
+/// The drawings' run after counting: three experiments, and two samples
+/// in none.
+fn counted_run() -> ReadsExperiments {
+    let experiment = |name: &str, samples: &[&str]| ReadsExperiment {
+        name: name.into(),
+        samples: samples.iter().map(|s| s.to_string()).collect(),
+        added_up: true,
+        analysis: None,
+        analysis_missing: false,
+        folder_name: name.into(),
+        groups: Some(2),
+    };
+    ReadsExperiments {
+        experiments: vec![
+            experiment("LNCaP DHT", &["veh_1", "veh_2", "DHT_1", "DHT_2"]),
+            experiment("MCF7 siTP53", &["siNT_1", "siNT_2", "siTP53_1", "siTP53_2"]),
+            experiment("HUVEC hypoxia", &["normoxia_1", "hypoxia_1"]),
+        ],
+        outside: Vec::new(),
+        compared: true,
+        unlike: Vec::new(),
+        parent: "/data/Analyses".into(),
+    }
+}
+
+fn made(mut state: ReadsExperiments, which: &[usize]) -> ReadsExperiments {
+    for &ix in which {
+        let e = &mut state.experiments[ix];
+        e.analysis = Some(format!("/data/Analyses/{}", e.name));
+    }
+    state
+}
+
+fn experiments_actions() -> ExperimentsActions {
+    ExperimentsActions {
+        make: Rc::new(|_| {}),
+        open: Rc::new(|_| {}),
+        menu: Rc::new(|_| {}),
+        named: Rc::new(|| {}),
+        cancel: Rc::new(|| {}),
+    }
+}
+
+/// One state of the step: its page and footer under an id.
+fn step_drawing(
+    id: &str,
+    state: Option<ReadsExperiments>,
+    counted: bool,
+    change: impl FnOnce(&mut ExperimentsPage),
+) -> View {
+    let state: &'static Option<Result<ReadsExperiments, String>> =
+        Box::leak(Box::new(state.map(Ok)));
+    let mut page = ExperimentsPage {
+        state: state.as_ref(),
+        counted,
+        sending: false,
+        error: None,
+        renaming: None,
+        naming_for: None,
+        text: signal(String::new()),
+    };
+    change(&mut page);
+    drawn(
+        id,
+        step::body(&page, &experiments_actions()),
+        step::footer(&page, &experiments_actions()),
+    )
+}
+
+#[component]
+fn ExperimentsStep() -> impl IntoElement {
+    let run = counted_run();
+    // DHT_2's counts are most like MCF7's; two samples in no experiment;
+    // HUVEC hypoxia with one group.
+    let mut doubtful = run.clone();
+    doubtful.unlike = vec![ExperimentUnlike {
+        sample: "DHT_2".into(),
+        experiment: Some("LNCaP DHT".into()),
+        like: "MCF7 siTP53".into(),
+    }];
+    doubtful.outside = vec!["spare_1".into(), "spare_2".into()];
+    doubtful.experiments[2].groups = Some(1);
+    let all_made = made(run.clone(), &[0, 1, 2]);
+    let mut deleted = all_made.clone();
+    deleted.experiments[1].analysis_missing = true;
+    let mut late = made(run.clone(), &[0, 1]);
+    late.experiments[2].name = "Spare".into();
+    view()
+        .child(step_drawing("before", Some(run.clone()), false, |_| {}))
+        .child(step_drawing("ready", Some(run.clone()), true, |_| {}))
+        .child(step_drawing(
+            "doubtful",
+            Some(doubtful.clone()),
+            true,
+            |_| {},
+        ))
+        .child(step_drawing("made", Some(all_made), true, |_| {}))
+        .child(step_drawing("deleted", Some(deleted), true, |_| {}))
+        .child(step_drawing("late", Some(late), true, |_| {}))
+        .child(step_drawing("renaming", Some(run.clone()), true, |p| {
+            p.renaming = Some("HUVEC hypoxia");
+        }))
+        .child(step_drawing("naming", Some(doubtful), true, |p| {
+            p.naming_for = Some("spare_1");
+        }))
+        .child(step_drawing("sending", Some(run.clone()), true, |p| {
+            p.sending = true;
+        }))
+        .child(step_drawing("failed", Some(run), true, |p| {
+            p.error = Some("The run is counting. Move samples once it ends.");
+        }))
+        .child(step_drawing("reading", None, true, |_| {}))
+}
+
+#[test]
+fn the_experiments_step_lists_each_experiment_and_makes_their_analyses() {
+    let mut app = headless::<ExperimentsStep>(12000.0);
+    app.wait_for_within("id:ready >> text:Experiments", LIMIT)
+        .unwrap();
+    let says = |app: &Headless, id: &str, words: &str| {
+        has(app, &format!("id:{id} >> {}", text_contains(words)))
+    };
+    // Before counting: the experiments, nothing to make yet.
+    assert!(says(&app, "before", "LNCaP DHT"));
+    assert!(says(&app, "before", "After counting"));
+    assert!(says(
+        &app,
+        "before",
+        "Each experiment’s analysis is made once counting ends."
+    ));
+    assert!(!has(&app, "id:before >> id:experiments-make"));
+    assert!(!has(&app, "id:before >> id:experiments-alike"));
+    // After counting: the two lines, each experiment's samples and where
+    // its analysis goes, and Make the 3 Analyses.
+    for words in [
+        "Each sample’s counts are most like the other samples of its experiment.",
+        "Every counted sample is in an experiment.",
+        "veh_1, veh_2, DHT_1, DHT_2",
+        "LNCaP DHT · not made yet",
+        "Made in /data/Analyses, beside this one.",
+        "experiments that share their controls belong together.",
+        "10 samples counted, in 3 experiments.",
+        "Make the 3 Analyses",
+    ] {
+        assert!(says(&app, "ready", words), "{words}");
+    }
+    // A sample like another experiment's, samples in none, one group.
+    for words in [
+        "DHT_2’s counts are most like MCF7 siTP53’s samples, not LNCaP DHT’s: it may be in the wrong experiment. LNCaP DHT’s arrow moves it.",
+        "2 samples are in no experiment: spare_1, spare_2. They are counted in this run and go in no analysis.",
+        "HUVEC hypoxia has one group: Find changed genes needs two.",
+        "In no experiment",
+        "12 samples counted, in 3 experiments.",
+    ] {
+        assert!(says(&app, "doubtful", words), "{words}");
+    }
+    assert!(!has(&app, "id:doubtful >> id:experiments-alike"));
+    assert!(has(&app, "id:doubtful >> id:experiments-row-outside"));
+    // Made: each row opens its analysis; the footer says so.
+    assert!(has(&app, "id:made >> id:experiments-open-0"));
+    assert!(has(&app, "id:made >> id:experiments-open-2"));
+    assert!(says(&app, "made", "3 analyses made, beside this one."));
+    assert!(says(&app, "made", "Each opens on Your samples"));
+    assert!(!has(&app, "id:made >> id:experiments-make"));
+    // One deleted: Make Again in its row, and in the footer.
+    assert!(says(&app, "deleted", "Deleted"));
+    assert!(has(&app, "id:deleted >> id:experiments-again-1"));
+    assert!(says(&app, "deleted", "Make the Analysis"));
+    // An experiment added after the others were made: Make Analysis in
+    // its row.
+    assert!(has(&app, "id:late >> id:experiments-make-2"));
+    // Rename… and New Experiment… are typed in the experiment's row.
+    assert!(has(&app, "id:renaming >> id:experiments-name-field"));
+    assert!(!has(&app, "id:renaming >> id:experiments-name-2"));
+    assert!(has(&app, "id:naming >> id:experiments-name-field"));
+    assert!(!has(&app, "id:naming >> id:experiments-name-outside"));
+    // Making, an error, and before the facts are read.
+    assert!(says(&app, "sending", "Making the analyses…"));
+    assert!(says(
+        &app,
+        "failed",
+        "The run is counting. Move samples once it ends."
+    ));
+    assert!(says(&app, "reading", "Reading the experiments…"));
+}
+
+#[test]
+fn only_what_is_left_is_made() {
+    let run = counted_run();
+    assert_eq!(step::to_make(&run).len(), 3);
+    let mut some = made(run.clone(), &[0, 2]);
+    assert_eq!(step::to_make(&some), ["MCF7 siTP53"]);
+    // A deleted analysis is made again; an experiment with no counted
+    // samples isn't made.
+    some.experiments[0].analysis_missing = true;
+    some.experiments[1].samples.clear();
+    assert_eq!(step::to_make(&some), ["LNCaP DHT"]);
+}
+
+fn lncap() -> CountedIn {
+    CountedIn {
+        run: "/data/Analyses/Run 2026-12-15".into(),
+        run_name: "Run 2026-12-15".into(),
+        experiment: "LNCaP DHT".into(),
+        other_samples: 6,
+        other_experiments: 2,
+        run_names: Default::default(),
+    }
+}
+
+#[component]
+fn MadeAnalysis() -> impl IntoElement {
+    let counted: &'static ReadsRunState = Box::leak(Box::new(ReadsRunState {
+        stage: ReadsStage::Done,
+        samples: ["veh_1", "DHT_1"]
+            .into_iter()
+            .map(|name| ReadsSampleProgress {
+                name: name.into(),
+                stage: ReadsSampleStage::Done,
+                reads: Some(31_400_000),
+                percent_counted: Some(88.4),
+                library_type: Some("ISR".into()),
+                message: None,
+                cells: None,
+            })
+            .collect(),
+        counted_in: Some("Run 2026-12-15".into()),
+        run_folder: Some("/data/Analyses/Run 2026-12-15".into()),
+        ..Default::default()
+    }));
+    let open: view::Act = Rc::new(|| {});
+    // Its Read quality: its own rows, and the run's report.
+    let measured: &'static ReadsQuality = Box::leak(Box::new(ReadsQuality {
+        route: ReadsRoute::Quick,
+        summary: "2 samples.".into(),
+        samples: ["veh_1", "DHT_1"].into_iter().map(quality_row).collect(),
+        median_reads: Some(30_000_000.),
+        median_percent_counted: Some(86.2),
+        warning_count: 0,
+        checks: Vec::new(),
+        table: "results/reads/read_quality.tsv".into(),
+        figures: Vec::new(),
+        figure_notes: Vec::new(),
+        multiqc_report: Some("results/reads/multiqc_report.html".into()),
+    }));
+    let quality_page = QualityPage {
+        route: ReadsRoute::Quick,
+        quality: Some(measured),
+        figures: Vec::new(),
+        pills: None,
+        also_run: false,
+        also_count: false,
+        compare: None,
+        leave_out: None,
+        left_out: Vec::new(),
+        library_samples: Default::default(),
+        wide: false,
+        experiments: Vec::new(),
+        run_samples: Some(8),
+    };
+    let nothing: view::Act = Rc::new(|| {});
+    let quality_actions = QualityActions {
+        way: Rc::new(|_| {}),
+        open_report: nothing.clone(),
+        also_run: nothing.clone(),
+        also_count: nothing.clone(),
+        leave_out: Rc::new(|_| {}),
+        next: nothing,
+    };
+    view()
+        .w(px(1000.0))
+        .child(
+            view()
+                .test_id("made-quality")
+                .child(quality::body(quality_page, &quality_actions)),
+        )
+        .child(
+            view()
+                .test_id("there")
+                .child(counted_body(&lncap(), Some(counted), Some(open))),
+        )
+        .child(
+            view()
+                .test_id("gone")
+                .child(counted_body(&lncap(), Some(counted), None)),
+        )
+}
+
+#[test]
+fn an_experiments_analysis_says_where_it_was_counted() {
+    let mut app = headless::<MadeAnalysis>(2000.0);
+    app.wait_for_within("id:there >> text:Count the reads", LIMIT)
+        .unwrap();
+    for words in [
+        "Counted in Run 2026-12-15, with 6 samples of 2 other experiments; these 2 samples’ counts were added up on their own.",
+        "veh_1",
+        "31.4 million",
+        "88.4%",
+        "ISR",
+        "add-up-counts.sh",
+    ] {
+        assert!(
+            has(&app, &format!("id:there >> {}", text_contains(words))),
+            "{words}"
+        );
+    }
+    assert!(has(&app, "id:there >> id:counted-in-open-run"));
+    assert!(has(
+        &app,
+        &format!(
+            "id:made-quality >> {}",
+            text_contains("MultiQC’s page of the whole run, with its 8 samples, in the Viewer.")
+        )
+    ));
+    // The run moved or deleted: the line stays, without Open the Run.
+    assert!(has(&app, "id:gone >> id:counted-in"));
+    assert!(!has(&app, "id:gone >> id:counted-in-open-run"));
+    let one = CountedIn {
+        other_samples: 1,
+        other_experiments: 1,
+        ..lncap()
+    };
+    assert_eq!(
+        counted_words(&one, 1),
+        "Counted in Run 2026-12-15, with 1 sample of 1 other experiment; this sample’s counts were added up on its own."
+    );
+}
+
+#[test]
+fn recent_names_a_run_of_several_and_its_experiments_analyses() {
+    use crate::welcome::reads_word;
+    let progress = |done: bool| ReadsSampleProgress {
+        name: "s".into(),
+        stage: if done {
+            ReadsSampleStage::Done
+        } else {
+            ReadsSampleStage::Counting
+        },
+        reads: None,
+        percent_counted: None,
+        library_type: None,
+        message: None,
+        cells: None,
+    };
+    let run = |stage: ReadsStage, completed: usize| ReadsRunState {
+        stage,
+        started_at: Some(1),
+        completed_samples: completed,
+        samples: (0..16).map(|i| progress(i < completed)).collect(),
+        experiments: 3,
+        ..Default::default()
+    };
+    let word = |state: ReadsRunState| reads_word(&state).map(|(w, _)| w);
+    assert_eq!(
+        word(run(ReadsStage::CountingSamples, 4)).as_deref(),
+        Some("Counting: sample 5 of 16")
+    );
+    assert_eq!(
+        word(run(ReadsStage::Done, 16)).as_deref(),
+        Some("Counts ready · 3 experiments")
+    );
+    assert_eq!(
+        word(run(ReadsStage::Stopped, 4)).as_deref(),
+        Some("Stopped · 4 of 16 samples counted")
+    );
+    assert_eq!(word(run(ReadsStage::NotStarted, 0)), None);
+    // An experiment's analysis made from it.
+    let made = ReadsRunState {
+        stage: ReadsStage::Done,
+        counted_in: Some("Run 2026-12-15".into()),
+        ..Default::default()
+    };
+    assert_eq!(word(made).as_deref(), Some("From Run 2026-12-15"));
+    // A bulk count of one experiment says nothing, as before.
+    let one = ReadsRunState {
+        experiments: 0,
+        ..run(ReadsStage::Done, 16)
+    };
+    assert_eq!(word(one), None);
 }

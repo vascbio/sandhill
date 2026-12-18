@@ -708,6 +708,7 @@ impl Workbench {
                                             elapsed_ms: step.last_run_ms,
                                             author: author.clone(),
                                             changes: changes.clone(),
+                                            made_from: None,
                                         });
                                     }
                                 }

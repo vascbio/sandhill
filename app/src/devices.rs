@@ -93,6 +93,10 @@ pub struct Devices {
     /// and project, and when each was last asked for.
     pub pipeline_words: Signal<HashMap<String, (String, bool)>>,
     pipeline_asked: Rc<RefCell<HashMap<String, Instant>>>,
+    /// From the same reads: an experiment's analysis's run folder (Open
+    /// the Run in its ⋯ menu) and a run's experiments' analyses made (its
+    /// Delete Folder… says they keep their counts), by device and project.
+    pub reads_runs: Signal<HashMap<String, (Option<String>, usize)>>,
     /// Resources and Storage, with the maintenance guard (devices being
     /// stopped, and those not to be reconnected by themselves).
     pub resources: resources::Resources,
@@ -157,6 +161,7 @@ impl Devices {
             tick: signal(0),
             pipeline_words: signal(HashMap::new()),
             pipeline_asked: Rc::default(),
+            reads_runs: signal(HashMap::new()),
             resources: resources::Resources::new(),
             footprint: footprint::FootprintPage::new(),
             ready: ready::Ready::new(),
@@ -537,8 +542,9 @@ impl Devices {
         prefs::save_pinned_projects(&self.pinned.get_untracked());
     }
 
-    /// Recent's words for a project's single-cell count, read once, and
-    /// again every 5 seconds while it counts.
+    /// Recent's words for a project's count of reads (a single-cell count,
+    /// a run of several experiments, or an experiment's analysis made from
+    /// one), read once, and again every 5 seconds while it counts.
     pub fn recent_cell_reads(&self, host: &str, path: &str) -> Option<(String, bool)> {
         let key = format!("reads\n{host}\n{path}");
         let running = self.machines.with_untracked(|machines| {
@@ -566,11 +572,18 @@ impl Devices {
             let call = daemon.call::<sandhill_proto::ReadsRunState>(Call::ReadsState {
                 project: path.to_owned(),
             });
-            let words = self.pipeline_words;
+            let (words, runs) = (self.pipeline_words, self.reads_runs);
             crate::tasks::lasting(async move {
                 if let Ok(state) = call.await {
+                    runs.update(|values| {
+                        if state.run_folder.is_some() || state.made > 0 {
+                            values.insert(key.clone(), (state.run_folder.clone(), state.made));
+                        } else {
+                            values.remove(&key);
+                        }
+                    });
                     words.update(|values| {
-                        if let Some(word) = crate::welcome::cell_reads_word(&state) {
+                        if let Some(word) = crate::welcome::reads_word(&state) {
                             values.insert(key, word);
                         } else {
                             values.remove(&key);
@@ -580,6 +593,15 @@ impl Devices {
             });
         }
         prior
+    }
+
+    /// An experiment's analysis's run folder, and a run's experiments'
+    /// analyses made, as Recent last read them.
+    pub fn recent_reads_run(&self, host: &str, path: &str) -> (Option<String>, usize) {
+        let key = format!("reads\n{host}\n{path}");
+        self.reads_runs
+            .with_untracked(|runs| runs.get(&key).cloned())
+            .unwrap_or_default()
     }
 
     /// Recent's words for a project's full pipeline, read once, and again

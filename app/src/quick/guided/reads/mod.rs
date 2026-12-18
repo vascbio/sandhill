@@ -22,6 +22,7 @@ pub mod banners;
 pub(crate) mod cells;
 pub mod check;
 pub mod compare;
+pub mod experiments;
 pub mod failures;
 pub(crate) mod metro;
 pub mod pipeline;
@@ -62,6 +63,15 @@ pub fn counted(analysis: &GuidedAnalysis) -> bool {
         } else {
             analysis.reads_counts().is_some()
         }
+}
+
+/// An experiment's analysis made from a run of several: where it was
+/// counted (`docs/design/experiment-groups-plan.md`, section 3.4).
+pub fn made_from(analysis: &GuidedAnalysis) -> Option<&sandhill_proto::CountedIn> {
+    analysis
+        .reads
+        .as_ref()
+        .and_then(|reads| reads.counted_in.as_deref())
 }
 
 pub fn is_cell_reads(analysis: &GuidedAnalysis) -> bool {
@@ -339,6 +349,15 @@ pub struct ReadsGuide {
     pub experiments_from: Option<sandhill_proto::ExperimentsFrom>,
     /// The row whose New Experiment… name is being typed.
     pub naming_experiment: Option<usize>,
+    /// A run of several experiments: its Experiments step, as read.
+    pub experiments: Option<Result<sandhill_proto::ReadsExperiments, String>>,
+    /// Make, Move or Rename is on its way, and what went wrong.
+    pub experiments_sending: bool,
+    pub experiments_error: Option<String>,
+    /// The experiment whose new name is typed in the Experiments step.
+    pub renaming_experiment: Option<String>,
+    /// The sample whose New Experiment… name is typed there.
+    pub experiment_for: Option<String>,
 }
 
 impl ReadsGuide {

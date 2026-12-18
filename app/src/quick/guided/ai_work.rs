@@ -889,6 +889,13 @@ fn history_line(entry: &GuideHistory) -> View {
         .map(|at| at.format("%b %-d %H:%M").to_string())
         .unwrap_or_default();
     let description = match (&entry.author, entry.elapsed_ms) {
+        // An experiment's analysis made from a run of several.
+        _ if entry.made_from.is_some() => {
+            format!(
+                "Made from {}",
+                entry.made_from.as_deref().unwrap_or_default()
+            )
+        }
         (Some(author), Some(ms)) => format!(
             "Run for {}, approved by you · {}",
             author.agent,

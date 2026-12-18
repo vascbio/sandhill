@@ -1935,11 +1935,15 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             return atac_quality(s, false);
         }
         GuidedStepId::Reads => return reads_page_body(s),
+        GuidedStepId::CountReads if reads::made_from(&s.analysis).is_some() => {
+            return made_count_body(s, step);
+        }
         GuidedStepId::CountReads => {
             return column()
                 .children(super::ai::cards(s, step))
                 .child(count_page_body(s, step));
         }
+        GuidedStepId::Experiments => return experiments_body(s),
         GuidedStepId::ReadQuality if reads::is_reads(&s.analysis) => {
             return quality_page_body(s, step);
         }
@@ -2330,6 +2334,95 @@ pub(crate) fn without_controls(analysis: &GuidedAnalysis, names: Vec<String>) ->
 /// Your samples while a bulk analysis's reads are counted (the drawings'
 /// screen 11): open for naming the groups; its checks wait for the counts,
 /// and the gene symbols come with them.
+/// Open the Run, while the run an experiment's analysis was made from is
+/// where it was.
+fn open_the_run(s: &Shown) -> Option<reads::view::Act> {
+    let folder =
+        s.wb.guide
+            .reads
+            .with(|r| r.state.as_ref().and_then(|state| state.run_folder.clone()))?;
+    let wb = s.wb.clone();
+    Some(std::rc::Rc::new(move || {
+        wb.experiments_open(folder.clone())
+    }))
+}
+
+/// Count the reads in an experiment's analysis: done in the run.
+fn made_count_body(s: &Shown, step: &GuidedStep) -> View {
+    let Some(counted_in) = reads::made_from(&s.analysis) else {
+        return view();
+    };
+    let state = s.wb.guide.reads.with(|r| r.state.clone());
+    column()
+        .child(reads::experiments::counted_body(
+            counted_in,
+            state.as_ref(),
+            open_the_run(s),
+        ))
+        .children(super::ai_work::history(step, &s.wb))
+}
+
+fn made_count_footer(s: &Shown) -> View {
+    let Some(counted_in) = reads::made_from(&s.analysis) else {
+        return view();
+    };
+    let wb = s.wb.clone();
+    reads::experiments::counted_footer(
+        counted_in,
+        std::rc::Rc::new(move || wb.guided_open_next(GuidedStepId::CountReads)),
+    )
+}
+
+/// The run's Experiments step (`docs/design/experiment-groups-plan.md`,
+/// section 3.4).
+fn experiments_parts(s: &Shown) -> (reads::ReadsGuide, bool) {
+    (s.wb.guide.reads.get(), reads::counted(&s.analysis))
+}
+
+fn experiments_page<'a>(
+    s: &Shown,
+    guide: &'a reads::ReadsGuide,
+    counted: bool,
+) -> reads::experiments::ExperimentsPage<'a> {
+    reads::experiments::ExperimentsPage {
+        state: guide.experiments.as_ref(),
+        counted,
+        sending: guide.experiments_sending,
+        error: guide.experiments_error.as_deref(),
+        renaming: guide.renaming_experiment.as_deref(),
+        naming_for: guide.experiment_for.as_deref(),
+        text: s.wb.guide.reads_text,
+    }
+}
+
+fn experiments_actions(wb: &Workbench) -> reads::experiments::ExperimentsActions {
+    let (make, open, menu, named, cancel) =
+        (wb.clone(), wb.clone(), wb.clone(), wb.clone(), wb.clone());
+    reads::experiments::ExperimentsActions {
+        make: std::rc::Rc::new(move |names| make.experiments_make(names)),
+        open: std::rc::Rc::new(move |folder| open.experiments_open(folder)),
+        menu: std::rc::Rc::new(move |experiment| menu.experiments_menu(experiment)),
+        named: std::rc::Rc::new(move || named.experiments_named()),
+        cancel: std::rc::Rc::new(move || cancel.experiments_cancel()),
+    }
+}
+
+fn experiments_body(s: &Shown) -> View {
+    let (guide, counted) = experiments_parts(s);
+    reads::experiments::body(
+        &experiments_page(s, &guide, counted),
+        &experiments_actions(&s.wb),
+    )
+}
+
+fn experiments_footer(s: &Shown) -> View {
+    let (guide, counted) = experiments_parts(s);
+    reads::experiments::footer(
+        &experiments_page(s, &guide, counted),
+        &experiments_actions(&s.wb),
+    )
+}
+
 fn bulk_samples_while_counting(s: &Shown) -> View {
     let p = gp();
     let state = s.wb.guide.reads.with(|r| r.state.clone());
@@ -2364,6 +2457,23 @@ fn bulk_samples_while_counting(s: &Shown) -> View {
 
 /// Bulk Your samples under `body`, the step's title and lines.
 fn bulk_samples(s: &Shown, mut body: View) -> View {
+    // An experiment's analysis says where it was counted (drawn in
+    // `docs/design/ui/experiment-groups/a-made-*.jpg`).
+    if let Some(counted_in) = reads::made_from(&s.analysis) {
+        let samples = s.analysis.reads.as_ref().map_or(0, |reads| {
+            reads
+                .selection
+                .samples
+                .iter()
+                .filter(|r| r.included)
+                .count()
+        });
+        body = body.child(reads::experiments::counted_line(
+            counted_in,
+            samples,
+            open_the_run(s),
+        ));
+    }
     let checks =
         s.wb.with_quick_untracked(super::quick_sample_checks)
             .unwrap_or_default();
@@ -4306,7 +4416,11 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
             return atac_quality(s, true);
         }
         GuidedStepId::Reads => return reads_page_footer(s),
+        GuidedStepId::CountReads if reads::made_from(&s.analysis).is_some() => {
+            return made_count_footer(s);
+        }
         GuidedStepId::CountReads => return count_page_footer(s, step),
+        GuidedStepId::Experiments => return experiments_footer(s),
         GuidedStepId::ReadQuality if reads::is_reads(&s.analysis) => {
             return quality_page_footer(s);
         }
@@ -5615,12 +5729,16 @@ fn quality_page_body(s: &Shown, step: &GuidedStep) -> View {
         quality: shown.as_ref().map(|(q, _)| q),
         figures,
         pills: two.then(|| pills_note(&s.analysis, &guide, way, true)),
+        // An experiment's analysis keeps the counts it was made with:
+        // the other way of counting is the run's.
         also_run: !reads::is_cell_reads(&s.analysis)
+            && reads::made_from(&s.analysis).is_none()
             && !mac
             && way == Way::Quick
             && reads::counted(&s.analysis)
             && !reads::pipeline::pipeline_started(&s.analysis, &guide),
         also_count: !reads::is_cell_reads(&s.analysis)
+            && reads::made_from(&s.analysis).is_none()
             && way == Way::Pipeline
             && reads::pipeline::in_use(&s.analysis) == Some(Way::Pipeline)
             && reads::counted(&s.analysis)
@@ -5656,6 +5774,18 @@ fn quality_page_body(s: &Shown, step: &GuidedStep) -> View {
                     .collect()
             })
             .unwrap_or_default(),
+        // Its copy of the run's MultiQC report covers the whole run.
+        run_samples: reads::made_from(&s.analysis).map(|counted_in| {
+            counted_in.other_samples
+                + s.analysis.reads.as_ref().map_or(0, |reads| {
+                    reads
+                        .selection
+                        .samples
+                        .iter()
+                        .filter(|r| r.included)
+                        .count()
+                })
+        }),
     };
     // The plan's notes (stranded, the reads' median) come first; today's
     // checks still decide warnings (section 6).
