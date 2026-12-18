@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Console 回车：R 正忙时，没写完的代码怎么办</title>
+<style>
+  .opt ul { margin: 6px 0 0; padding-left: 18px; }
+  .opt li { margin-bottom: 3px; }
+  li code, td code, p code { overflow-wrap: anywhere; }
+  table { font-size: 13px; }
+  td { vertical-align: top; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">Console · 回车 · 问题页</span>
+    <h1>回车时 R 正忙：没写完的代码怎么办</h1>
+    <p class="gx-lede">你说按我的建议做：没写完的代码，不能因为 R 正忙就被运行。查下来，每一种修法都会改变你看到的东西，或者改变 2026-12-03 定下的规则，所以先问你（Q1458），选了再做。现在什么都没改。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>1</b> 个问题</span>
+      <span class="gx-chip">推荐 B</span>
+      <span class="gx-chip">只查了，没改代码</span>
+      <span class="gx-chip">用真的 R（Ark 0.1.252）和 Python 试过</span>
+    </div>
+  </header>
+
+  <h2>今天怎样</h2>
+  <ul>
+    <li>规则（2026-12-03）：回车运行写完的代码；没写完的代码加一行 <code>+</code>（Python 是 <code>...</code>），由 R 自己判断。</li>
+    <li>刚跑完代码时，Sandhill 会让 R 读一遍 Variables 列表。回车最多等这一遍读 1 秒，再问 R。读得超过 1 秒（很大的 Seurat 对象，或者 Variables 里展开了很多行），R 还没空，只能回答“不知道”，回车就照样运行：<code>total &lt;- 1 +</code> 被运行，R 报错 “Can't parse incomplete input”。</li>
+    <li>还有一种一样的情况：你自己的代码正在跑时按回车（规则：“Typing ahead still works, and Enter queues”），今天是不问 R、直接排队。没写完的代码排上队，轮到它时也一样报错。</li>
+  </ul>
+
+  <h2>我查到的</h2>
+  <ul>
+    <li><b>R 忙的时候回答不了。</b>我用真的 R（Ark 0.1.252）和 Python 各试了一次：Sandhill 正在读一个要 2 秒的变量，读到 0.3 秒时问“写完没有”。两个都等读完才回答，问了 1.7 秒以后。所以没有“你看不出任何变化”的修法：要么等 R，要么另外找一个 R 来判断。</li>
+    <li><b>另开一个 R 只做判断很快。</b>用同一个 R，不运行代码，不载入任何包，每次 0.06 秒，答案就是 R 自己的：
+      <table>
+        <thead><tr><th>代码</th><th>另开的 R 说</th></tr></thead>
+        <tbody>
+          <tr><td><code>total &lt;- 1 +</code>、<code>f &lt;- function(x) {</code>、<code>x &lt;- "abc</code>、<code>if (x)</code>、<code>x |&gt;</code></td><td>没写完</td></tr>
+          <tr><td><code>1 +* 2</code></td><td>写错了（照今天的办法运行，让 R 报错）</td></tr>
+          <tr><td><code>mean(1:3)</code></td><td>写完了</td></tr>
+        </tbody>
+      </table>
+    </li>
+    <li><b>Python 慢一些。</b>用这个会话自己的 Python 判断，答案和 Python 会话给的一样，但每次约 1 秒（要载入 IPython）。</li>
+  </ul>
+
+  <h2>Q1458：回车时 R 正忙，没写完的代码怎么办</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1458" data-choice="A">
+      <h3>A. 等 R 读完再问</h3>
+      <ul>
+        <li>刚跑完时，回车不再只等 1 秒，而是等到 Sandhill 自己读 Variables 结束，再久也等；然后问 R，答案一定准。</li>
+        <li>等过 1 秒，提示符的位置显示运行标记，表示在等。</li>
+        <li>你自己的代码在跑时：照旧排队，不变。没写完的代码轮到时仍会报错。</li>
+        <li>改动最小。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1458" data-choice="B">
+      <span class="gx-ribbon">推荐</span>
+      <h3>B. R 忙时，另开一个 R 判断</h3>
+      <ul>
+        <li>刚跑完时：回车照旧最多等 1 秒，让 R 自己回答；R 还在忙，就另开一个 R 判断，多 0.06 秒。</li>
+        <li>你自己的代码在跑时：也先让另开的 R 判断。没写完：加 <code>+</code> 行，不排队，你接着写。写完了：照旧排队。</li>
+        <li>两种情况下，没写完的代码都不会被运行，和 R 自己的控制台一样：R 读到这一行时才判断，没写完就给 <code>+</code>。</li>
+        <li>Python 也一样，用这个会话自己的 Python 判断，约 1 秒。</li>
+        <li>找不到这个会话用的 R（或 Python）时，就照 A 的办法等。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1458" data-choice="C">
+      <h3>C. 照旧排队，轮到时先问 R</h3>
+      <ul>
+        <li>回车跟今天一样：刚跑完时最多等 1 秒；你的代码在跑时直接排队，代码马上显示在上面的记录里。</li>
+        <li>轮到排队的代码时，Sandhill 先问 R。没写完就不运行，把它从记录里撤回到提示符，加 <code>+</code> 行。</li>
+        <li>两种情况都管，答案准；但代码会先上去再回来，你在这期间打的字要跟它接在一起。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1458" title="回车时 R 正忙，没写完的代码怎么办？">
+    <p>B 两种情况都管，又不用多等；A 只管刚跑完的情况；C 也都管，但代码会先上去再退回来。</p>
+    <gx-choice value="A">A. 等 R 读完再问<small>只管刚跑完的情况；可能等超过 1 秒。</small></gx-choice>
+    <gx-choice value="B" recommended>B. R 忙时另开一个 R 判断<small>两种情况都管；R 多 0.06 秒，Python 约 1 秒。</small></gx-choice>
+    <gx-choice value="C">C. 照旧排队，轮到时先问 R<small>两种情况都管；没写完的代码先上去再退回。</small></gx-choice>
+  </gx-question>
+
+  <h2>选了以后</h2>
+  <ul>
+    <li>写一个用真的 R 的测试：一个变量要读 1 秒以上，刚跑完时打 <code>total &lt;- 1 +</code> 按回车，出现 <code>+</code> 行，什么都没运行。选 B 或 C 时再加一个：代码在跑时打没写完的代码，按回车。</li>
+    <li>改 <code>docs/decisions/editor-and-kernels.md</code> 里那一句规则的说法。</li>
+  </ul>
+</gx-questions>
+</body>
+</html>
