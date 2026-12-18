@@ -2958,7 +2958,9 @@ pub fn fold_chevron(
 /// own box; at once with Reduce Motion. The box keeps the old words' width
 /// while they go, so they leave whole (not cut short, as "Sa…", by shorter
 /// words coming), and takes the new words' width smoothly once they are
-/// gone. `style` sets both words' size and colour.
+/// gone: only the frames its change moves (the button, the buttons beside
+/// it), not whatever else changes then; nothing once the box has gone.
+/// `style` sets both words' size and colour.
 pub fn changing_words(
     words: impl Fn() -> String + 'static,
     style: impl Fn(Text) -> Text + 'static,
@@ -2971,6 +2973,7 @@ pub fn changing_words(
     // words go.
     let laid = std::rc::Rc::new(std::cell::Cell::new(0.0_f32));
     let held = signal(None::<f32>);
+    let boxed = element_ref();
     let comes = new_motion();
     let goes = new_motion();
     goes.value(MotionChannel::Opacity).set(0.0);
@@ -3005,7 +3008,9 @@ pub fn changing_words(
             std::time::Duration::from_millis(motion::CONTROL_MS as u64 + 50),
             move || {
                 old.set(String::new());
-                motion::smoothly();
+                if motion::moves() {
+                    boxed.animate_layout(nsh_core::LayoutTransition::spring(motion::spring()));
+                }
                 held.set(None);
             },
         ));
@@ -3017,6 +3022,7 @@ pub fn changing_words(
         .overflow_hidden()
         .items_center()
         .min_w(move || px(kept()))
+        .element_ref(&boxed)
         .on_layout(move |b: &Bounds<Points>| laid.set(b.size.width.0))
         .child(style(text(move || now.get())).bind_motion(&comes))
         .child(

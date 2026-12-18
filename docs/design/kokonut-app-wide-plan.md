@@ -626,7 +626,9 @@ Built in phases on 2026-12-18, each its own commit:
    place as the old rise out, in 0.2 s, without the blur
    (`window::button_saying`, `look::changing_words`); the button keeps
    the old words' width while they go and then narrows smoothly to the
-   new. Filmed before that was added, the old words were cut short to
+   new (a spring on the button's own change: it and the buttons it
+   pushes move, nothing else changing then does). Filmed before that
+   was added, the old words were cut short to
    "Sa…" as "Saving…" came, and a save on This Mac, which ends in a few
    hundredths of a second, closed the card at that moment, so the card
    faded out reading "Sa…"; a screen test now holds the width. A to-do ticked off

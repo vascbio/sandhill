@@ -115,9 +115,11 @@
     <figure><img src="ai-after-light.jpg" alt="改之后，浅色" loading="lazy"><figcaption><span class="tag">改之后</span>标签是黑色胶囊。“Working for …” 上的光在静止的图里看不到，看下面的录像。</figcaption></figure>
     <figure><img src="ai-before-dark.jpg" alt="改之前，深色" loading="lazy"><figcaption><span class="tag">改之前</span>深色</figcaption></figure>
     <figure><img src="ai-after-dark.jpg" alt="改之后，深色" loading="lazy"><figcaption><span class="tag">改之后</span>深色</figcaption></figure>
+    <figure><img src="shimmer-still-light.jpg" alt="光扫到字中间，浅色" loading="lazy"><figcaption><span class="tag">改之后</span>从录像里截的一帧：光正扫到 “Working” 中间，这几个字变浅。</figcaption></figure>
+    <figure><img src="shimmer-still-dark.jpg" alt="光扫到字中间，深色" loading="lazy"><figcaption><span class="tag">改之后</span>深色：光扫到 “for”，字变暗。</figcaption></figure>
   </div>
 
-  <h2>动效（录像，每秒 60 帧，从测试窗口本身录的）</h2>
+  <h2>动效（录像，每秒 60 帧，从测试用的 App 录的）</h2>
   <div class="clips">
     <figure><video src="shimmer-light.webm" width="494" autoplay loop muted playsinline controls></video><figcaption>智能体工作时，“Working for …” 上扫过的光（浅色，字在光下面变浅）。</figcaption></figure>
     <figure><video src="shimmer-dark.webm" width="494" autoplay loop muted playsinline controls></video><figcaption>深色：字在光下面变暗。从录像量出来，光带走字的深浅大约浅色 31%、深色 28%，差不多一样明显。</figcaption></figure>
@@ -133,7 +135,7 @@
     <figure><video src="fold-about-light.webm" autoplay loop muted playsinline controls></video><figcaption>引导页的 About this step 展开再收起。</figcaption></figure>
     <figure><video src="bar-light.webm" autoplay loop muted playsinline controls></video><figcaption>第 5 个样本数完：细条 0.15 秒左右从一半长到八分之五，先快后慢。</figcaption></figure>
     <figure><video src="bar-dark.webm" autoplay loop muted playsinline controls></video><figcaption>深色的细条。</figcaption></figure>
-    <figure><video src="save-held-light.webm" autoplay loop muted playsinline controls></video><figcaption>关文件时点 Save and Close：“Saving…” 升上来，旧字完整地往上淡出，然后按钮慢慢变窄。这段是用一个临时改动让保存停 3 秒拍的（没有提交），因为本机保存只要几百分之一秒。</figcaption></figure>
+    <figure><video src="save-held-light.webm" autoplay loop muted playsinline controls></video><figcaption>关文件时点 Save and Close：“Saving…” 升上来，旧字完整地往上淡出，然后按钮慢慢变窄，旁边的 Don't Save 跟着滑过去。这段是用一个临时改动让保存停 3 秒拍的（没有提交），因为本机保存只要几百分之一秒。</figcaption></figure>
     <figure><video src="save-words-light.webm" autoplay loop muted playsinline controls></video><figcaption>真实的本机保存：太快了，卡片关上时按钮还是完整的 “Save and Close”。</figcaption></figure>
     <figure><video src="todo-tick-light.webm" width="494" autoplay loop muted playsinline controls></video><figcaption>替身智能体做完第一项：圆点变大，对勾从左往右画出来，一圈环往外散开，字上划一条线。</figcaption></figure>
   </div>
@@ -141,7 +143,7 @@
   <h2>检查</h2>
   <ul>
     <li><b>一直动的光的代价</b>：用测试窗口和 nsh 自己的帧数计量，替身智能体做 8 秒的一步。工作前每秒画 0 次，工作时 60 次，结束的那一秒又回到 0。工作时把右栏换到 Viewer，AI 面板看不到，也是 0。CPU 是问题页量的：从大约 2.3% 到 6%（一个核）。</li>
-    <li><b>录像里发现并改好的</b>：按钮的字从 “Save and Close” 换成 “Saving…” 时，按钮一下子变窄，旧字被截成 “Sa…”。本机保存太快，卡片就在那一刻关上，所以会淡出成 “Sa…”。现在旧字走的时候按钮先保持原来的宽度，字走完再慢慢变窄。加了一个画面测试；改之前它失败（一下子从 108 点变成 54 点），改之后通过。</li>
+    <li><b>录像里发现并改好的</b>：按钮的字从 “Save and Close” 换成 “Saving…” 时，按钮一下子变窄，旧字被截成 “Sa…”。本机保存太快，卡片就在那一刻关上，所以会淡出成 “Sa…”。现在旧字走的时候按钮先保持原来的宽度，字走完再慢慢变窄。加了一个画面测试；改之前它失败（一下子从 108 点变成 54 点），改之后通过。变窄的动画只动这个按钮和被它推着走的按钮，同一时刻别的变化（比如对话里正在出来的字、每秒走的时间）照常一下子变，不会跟着弹。</li>
     <li><b>代码检查</b>：<code>cargo fmt</code>、<code>cargo clippy --all-targets -- -D warnings</code> 都通过。单元测试 1401 个通过，1 个本来就跳过。整套测试（92 组，1495 个，用替身智能体，PATH 里没有真的 claude 和 codex）：1494 个通过，1 个失败。失败的是一个数 “second.ipynb” 在屏幕上出现几次的测试：第 3 步让标题栏标签的字在胶囊颜色里多画了一遍，它就多数了一次。改成把那一层单独数，它想查的“编辑器那一栏不写文件名”照旧检查，现在通过。</li>
     <li>每一步都用替身智能体跑过 AI 面板的 10 组画面测试，标签、菜单、保存卡片、引导页的画面测试也都跑过。</li>
   </ul>
@@ -149,7 +151,7 @@
   <h2>要注意的</h2>
   <ul>
     <li><b>关上时只淡出，没有缩到 96%</b>（Q1506）：nsh 0.10.0 让一个消失的东西要么淡出、要么缩到没有，不能停在 96%。同一次变化里别的东西消失也会一起淡出；同一次变化里折叠的弹簧动画会让给它。</li>
-    <li><b>停下（Stop）</b>：Codex 要回应了才算停下。回应之前那一行还写 “Working for …”，光也还在扫。只有替身睡在一个 300 秒的步骤里时没回应；真的 Codex 会马上回应。</li>
+    <li><b>停下（Stop）</b>：智能体回应了 Stop 才算停下。回应之前那一行还写 “Working for …”，光也还在扫；一直不回应，光就一直扫。试过的只有替身：在测试里它马上回应；拍片时它正在一个 300 秒的步骤里，就没有回应，直到我把它关掉。真的 Claude Code 和 Codex 这次都没有跑。</li>
     <li><b>打开模型弹出框时对话会闪一下白</b>（大约 0.15 秒）：改之前的程序也一样，不是这次改出来的，原因没查（可能是对话里的步骤被重新做了一遍又淡入）。</li>
     <li><b>滑动的标签</b>：每个标签的字画了两遍（灰色一层，胶囊颜色一层盖在上面），所以字的边缘可能比以前稍微粗一点点。</li>
     <li>菜单和弹出框按 Q960 保留浮起来的底色，所以样子和以前差不多。</li>
