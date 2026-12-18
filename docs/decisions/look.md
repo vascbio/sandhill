@@ -611,7 +611,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   one-shot motions (Q1504 A): a press's colour in 0.15 s, a switch's
   knob, a box's tick, a radio's dot, a chevron turning as its section
   opens, a thin bar moving, a button's words changing (the new rising
-  into place as the old rise out, without KokonutUI's blur), and a to-do
+  into place as the old rise out, without KokonutUI's blur; built for the
+  save card's Save and the linked file's Save Original, whose words change
+  as they save), and a to-do
   ticked off with its disc, its check, one ring bursting out once and a
   line through its words, while the agent works (one already done when
   its card is made stands still)]. One

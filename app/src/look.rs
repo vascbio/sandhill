@@ -2955,8 +2955,10 @@ pub fn fold_chevron(
 /// KokonutUI's without its blur (Juanjose, 2026-12-18, Q1504 A): the new
 /// words rise 6 points into place as they fade in while the old rise 6
 /// points out as they fade, in 0.2 s on the house curve, inside the words'
-/// own box; at once with Reduce Motion. `style` sets both words' size and
-/// colour.
+/// own box; at once with Reduce Motion. The box keeps the old words' width
+/// while they go, so they leave whole (not cut short, as "Sa…", by shorter
+/// words coming), and takes the new words' width smoothly once they are
+/// gone. `style` sets both words' size and colour.
 pub fn changing_words(
     words: impl Fn() -> String + 'static,
     style: impl Fn(Text) -> Text + 'static,
@@ -2965,16 +2967,22 @@ pub fn changing_words(
     use nsh_core::element::{motion as new_motion, set_timeout};
     let now = computed(words);
     let old = signal(String::new());
+    // The words' width as last laid out, and the width kept while the old
+    // words go.
+    let laid = std::rc::Rc::new(std::cell::Cell::new(0.0_f32));
+    let held = signal(None::<f32>);
     let comes = new_motion();
     let goes = new_motion();
     goes.value(MotionChannel::Opacity).set(0.0);
     let last = std::rc::Rc::new(RefCell::new(now.get_untracked()));
+    let width = laid.clone();
     effect(move || {
         let next = now.get();
         let before = std::mem::replace(&mut *last.borrow_mut(), next.clone());
         if before == next || !motion::moves() {
             return;
         }
+        held.set(Some(width.get()));
         old.set(before);
         let timing = || KeyframeTiming::new(motion::CONTROL_MS).easing(motion::house());
         drop(
@@ -2991,15 +2999,25 @@ pub fn changing_words(
                     .values(MotionChannel::TranslateY, [motion::WORDS_RISE, 0.0]),
             ),
         );
-        // Gone with its motion, so only the words now are read.
+        // Gone with its motion, so only the words now are read; then the
+        // box goes to their width.
         drop(set_timeout(
             std::time::Duration::from_millis(motion::CONTROL_MS as u64 + 50),
-            move || old.set(String::new()),
+            move || {
+                old.set(String::new());
+                motion::smoothly();
+                held.set(None);
+            },
         ));
     });
+    let kept = move || held.get().unwrap_or(0.0);
+    // Centred in the width kept, as a button's words are.
     view()
         .relative()
         .overflow_hidden()
+        .items_center()
+        .min_w(move || px(kept()))
+        .on_layout(move |b: &Bounds<Points>| laid.set(b.size.width.0))
         .child(style(text(move || now.get())).bind_motion(&comes))
         .child(
             style(text(move || old.get()))
@@ -3007,6 +3025,7 @@ pub fn changing_words(
                 .absolute()
                 .left(px(0.0))
                 .top(px(0.0))
+                .w(move || px(kept()))
                 .accessibility_elements_hidden(true)
                 .pointer_events(nsh_core::PointerEvents::None)
                 .bind_motion(&goes),

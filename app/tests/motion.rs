@@ -3,10 +3,11 @@
 //! tabs' words' copy for the dark pill lies on the tabs (Juanjose,
 //! 2026-12-18, Q1496 B); with the Mac's Reduce Motion the pill is on the
 //! new tab at once; what opens faded or small is at rest by the
-//! failsafe's deadline even when its animation never runs; and the one
-//! loop, the shimmer over "Working for …" (Juanjose, 2026-12-18, Q1508 B),
-//! shows only while the work goes on and things move. On nsh's headless
-//! driver, in a home of its own.
+//! failsafe's deadline even when its animation never runs; a button's
+//! words changing to shorter ones keep its width while the old go, then
+//! give it up (Q1504 A); and the one loop, the shimmer over "Working for …"
+//! (Juanjose, 2026-12-18, Q1508 B), shows only while the work goes on and
+//! things move. On nsh's headless driver, in a home of its own.
 
 #![cfg(target_os = "macos")]
 
@@ -271,6 +272,89 @@ fn the_shimmer_shows_only_while_working_and_moving() {
     app.wait(Duration::from_millis(200)).unwrap();
     assert!(!app.screen().matches("id:shimmer").unwrap());
     assert!(app.screen().matches("id:words").unwrap());
+}
+
+/// "Save and Close" turning "Saving…" when pressed, as the save card's
+/// button does.
+#[component]
+fn Words() -> impl IntoElement {
+    let saving = signal(false);
+    view()
+        .p(px(20.0))
+        .gap(px(10.0))
+        .child(
+            view()
+                .test_id("press")
+                .size(px(20.0))
+                .on_press(move || saving.set(true)),
+        )
+        .child(
+            view().flex_row().child(
+                look::changing_words(
+                    move || {
+                        if saving.get() {
+                            "Saving…"
+                        } else {
+                            "Save and Close"
+                        }
+                        .to_string()
+                    },
+                    |t| t,
+                )
+                .test_id("words"),
+            ),
+        )
+}
+
+fn start_words(reduce_motion: bool) -> Headless {
+    let mut config = EngineConfig::new(windowed_root::<Words>());
+    config.environment.os = Os::MacOs;
+    config.environment.reduce_motion = reduce_motion;
+    config.viewport = nsh_core::geometry::size(px(400.0), px(120.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for_within("text:Save and Close", Duration::from_secs(5))
+        .unwrap();
+    app
+}
+
+fn words_width(screen: &nsh_testing::Screen) -> f32 {
+    screen
+        .layout("id:words")
+        .unwrap()
+        .unwrap()
+        .bounds
+        .size
+        .width
+        .0
+}
+
+/// Words changing to shorter ones (Q1504 A): the box keeps the old words'
+/// width while they go, so they leave whole, then takes the new words'
+/// width; with Reduce Motion it takes it at once.
+#[test]
+fn shorter_words_keep_the_width_while_the_old_go() {
+    let _home = home();
+    let wait = Duration::from_secs(3);
+    let mut app = start_words(false);
+    let wide = words_width(app.screen());
+    app.press("id:press").unwrap();
+    app.wait_for_within("text:Saving…", wait).unwrap();
+    let kept = words_width(app.screen());
+    assert!((kept - wide).abs() < 0.5, "kept {kept} of {wide}");
+    app.wait_until("the words' own width", wait, |s| {
+        words_width(s) < wide - 5.0
+    })
+    .unwrap();
+    app.wait_for_gone("text:Save and Close", wait).unwrap();
+    drop(app);
+
+    let mut app = start_words(true);
+    let wide = words_width(app.screen());
+    app.press("id:press").unwrap();
+    app.wait_for_within("text:Saving…", wait).unwrap();
+    let now = words_width(app.screen());
+    assert!(now < wide - 5.0, "at once: {now} of {wide}");
+    assert!(!app.screen().matches("text:Save and Close").unwrap());
 }
 
 fn start_menu(reduce_motion: bool) -> Headless {

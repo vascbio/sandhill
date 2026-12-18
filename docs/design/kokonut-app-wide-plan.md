@@ -624,7 +624,12 @@ Built in phases on 2026-12-18, each its own commit:
    on from where it stood (`look::progress_bar_at`). The Save card's and
    Save Original's words change in place, the new rising 6 points into
    place as the old rise out, in 0.2 s, without the blur
-   (`window::button_saying`, `look::changing_words`). A to-do ticked off
+   (`window::button_saying`, `look::changing_words`); the button keeps
+   the old words' width while they go and then narrows smoothly to the
+   new. Filmed before that was added, the old words were cut short to
+   "Sa…" as "Saving…" came, and a save on This Mac, which ends in a few
+   hundredths of a second, closed the card at that moment, so the card
+   faded out reading "Sa…"; a screen test now holds the width. A to-do ticked off
    while the agent works ticks off as KokonutUI's: its disc grows from
    90% as it fades in, a line is drawn through its words in 0.3 s, its
    check is uncovered in 0.25 s from 0.08 s on, and one ring bursts to
@@ -643,13 +648,15 @@ Built in phases on 2026-12-18, each its own commit:
    chevrons turning, a to-do ticked off by the stand-in agent. Found on
    the way, as it was before this work: opening the model popup over a
    conversation with steps makes the conversation flash white for about
-   0.15 s (its steps are made again and fade in).
+   0.15 s (probably its steps made again and fading in; not looked into).
 5. **The shimmer** (Q1508 B). While an agent works, a band of the AI
    page's own colour, 75% in its middle and clear at its ends, sweeps
    across the "Working for …" words once every 1.8 s at a steady speed,
    clipped to the words, so they lighten under it in Light and dim under
-   it in Dark, as KokonutUI's shimmering words do
-   (`look::motion::shimmering`). Its width and sweep follow the text size
+   it in Dark: KokonutUI's sweep (section 8) in the page's own colour in
+   place of its indigo (`look::motion::shimmering`). Read from the
+   recordings, the band takes away about the same share of the words' ink
+   in both (31% in Light, 28% in Dark, over a stretch of the words). Its width and sweep follow the text size
    (70 points, from 90 left of the words to 260 right of their start, at
    13). The turn's line is made again whenever a step arrives, so the
    band's place is worked out from the clock (`shimmer_frames`) and it
@@ -660,7 +667,10 @@ Built in phases on 2026-12-18, each its own commit:
    takes no pointer and VoiceOver passes it by. Measured in the test app's
    window with nsh's own monitor and the stand-in agent's 8-second step:
    0 frames a second before the turn, 60 while it worked, and 0 again from
-   the second the turn ended. A screen test checks that the band is
+   the second the turn ended; with the Viewer in front of the AI pane
+   during the turn, 0 too (the pane's line isn't drawn then). Stop ends
+   the turn when the agent answers it: the line says Working, and
+   shimmers, until then. A screen test checks that the band is
    inside the words' box, goes when the work stops and is never there
    with Reduce Motion; a unit test that its keyframes go on from where
    the sweep is at any moment, at one speed.

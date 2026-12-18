@@ -8,7 +8,8 @@
 //!   RNA-seq Guide (lung fibroblasts, control and TGF-β) while Find
 //!   changed genes runs again 1m 12s in, or while the quick count counts
 //!   sample 5 of 8, to picture the running indicators (nothing runs;
-//!   Juanjose, 2026-12-07, Q925–Q927);
+//!   Juanjose, 2026-12-07, Q925–Q927); `quick guided-counting N`: with N
+//!   samples counted (1 to 7), to see the thin bar move as one more is;
 //! - `quick guided-send downloading|sending|ready`: the same analysis's
 //!   Count the reads with Download on This Mac and Send under way, made up
 //!   (nothing downloads; 2026-12-14, the Stop Download button's width);
@@ -255,7 +256,9 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             Ok(String::new())
         }
         "guided-counting" => {
-            let (quick, reads) = wb.in_window(guided_counting_session);
+            let counted = rest.parse().ok().filter(|n| (1..8).contains(n));
+            let (quick, reads) =
+                wb.in_window(|| guided_counting_session_at(counted.unwrap_or(4)));
             wb.guide.reads.set(reads);
             wb.quick.set(Some(quick));
             Ok(String::new())
@@ -1180,6 +1183,11 @@ pub fn guided_running_session() -> Quick {
 /// `quick guided-counting`: the analysis from FASTQ files while the quick
 /// count counts sample 5 of 8, with its thin bar (made up as above).
 pub fn guided_counting_session() -> (Quick, crate::quick::guided::reads::ReadsGuide) {
+    guided_counting_session_at(4)
+}
+
+/// The same with `counted` of the 8 samples counted and the next counting.
+fn guided_counting_session_at(counted: usize) -> (Quick, crate::quick::guided::reads::ReadsGuide) {
     use sandhill_proto::{
         GuidedStatus, GuidedStepId, ReadsRunState, ReadsSampleProgress, ReadsSampleStage,
         ReadsStage,
@@ -1213,8 +1221,8 @@ pub fn guided_counting_session() -> (Quick, crate::quick::guided::reads::ReadsGu
         .enumerate()
         .map(|(ix, name)| {
             let stage = match ix {
-                0..4 => ReadsSampleStage::Done,
-                4 => ReadsSampleStage::Counting,
+                ix if ix < counted => ReadsSampleStage::Done,
+                ix if ix == counted => ReadsSampleStage::Counting,
                 _ => ReadsSampleStage::Waiting,
             };
             let done = stage == ReadsSampleStage::Done;
@@ -1235,7 +1243,7 @@ pub fn guided_counting_session() -> (Quick, crate::quick::guided::reads::ReadsGu
         started_at: Some(1),
         elapsed_seconds: 72 * 60,
         estimated_remaining_seconds: Some(38 * 60 + 20),
-        completed_samples: 4,
+        completed_samples: counted,
         samples,
         can_continue: false,
         ..Default::default()
