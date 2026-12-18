@@ -1625,6 +1625,20 @@ fn work(
         })
         .filter(|ask| ask.answer.is_none())
         .collect();
+    // The agent's to-do list as a card over the steps (Juanjose,
+    // 2026-12-18, Q1475): the latest list, and no "Updated the to-do list"
+    // lines while it shows.
+    let todos = super::todos::latest(&parts);
+    let parts: Vec<chat::WorkPart> = if todos.is_some() {
+        parts
+            .into_iter()
+            .filter(|part| {
+                !matches!(part, chat::WorkPart::Step { step, .. } if super::todos::is_list(step))
+            })
+            .collect()
+    } else {
+        parts
+    };
     let workbench = wb.clone();
     let mut contents = view()
         .w_full()
@@ -1650,7 +1664,13 @@ fn work(
                 for (line, thread) in lines.into_iter().zip(threads) {
                     list = list.child(story_line(&workbench, line, now, thread));
                 }
-                list
+                match &todos {
+                    Some(items) => view()
+                        .gap(px(look::GAP_8))
+                        .child(super::todos::card(items).mt(px(look::GAP_4)))
+                        .child(list),
+                    None => list,
+                }
             },
         ));
     for ask in asks {
@@ -1829,6 +1849,22 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>, thread:
                 .text_color(ai.quiet),
         );
     }
+    // A failed command's last lines under its line, until its details
+    // open (Juanjose, 2026-12-18, Q1476).
+    let failed = steps
+        .first()
+        .filter(|_| mark == Mark::Failed)
+        .and_then(|step| {
+            chat::story::failed_lines(step, look::AI_FAILED_LINES)
+                .map(|lines| (lines, step.took_ms()))
+        })
+        .map(|(lines, took)| {
+            let key = key.clone();
+            when(
+                move || !shown.get(),
+                move || failed_panel(&lines, took, open_steps, key.clone()),
+            )
+        });
     let workbench = wb.clone();
     view()
         .w_full()
@@ -1860,6 +1896,7 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>, thread:
                 .child(words_row),
         )
         .child(thread.then(surfaces::thread))
+        .child(failed)
         .child(when(
             move || shown.get(),
             move || {
@@ -1874,6 +1911,102 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>, thread:
                 details
             },
         ))
+}
+
+/// A failed command's last lines (Juanjose, 2026-12-18, Q1476, after
+/// KokonutUI's terminal): numbered on a panel dark in Light too (Q1479), in
+/// General's code font and size, selectable as text outputs are; under
+/// them "Failed after 1.3s", Sandhill's words for a failed turn, and Show
+/// all, which opens the step's details as a click on its line does. In
+/// from the marks, as the details.
+fn failed_panel(
+    shown: &chat::story::FailedLines,
+    took: Option<i64>,
+    open_steps: Signal<std::collections::HashSet<String>>,
+    key: String,
+) -> View {
+    let p = palette();
+    let ai = p.ai;
+    let mut lines = view()
+        .w_full()
+        .py(px(look::GAP_8))
+        .bg(ai.panel)
+        .test_id("agent-failed-lines");
+    for (number, line) in &shown.lines {
+        lines = lines.child(
+            row()
+                .items_start()
+                .child(
+                    text(number.to_string())
+                        .font_family(look::mono_family)
+                        .text_size(move || px(look::code()))
+                        .tabular_nums()
+                        .text_color(ai.panel_number)
+                        .text_right()
+                        .w(px(look::AI_LINE_NUMBERS))
+                        .pr(px(look::AI_PANEL_PAD))
+                        .flex_none(),
+                )
+                .child(
+                    text(line.clone())
+                        .font_family(look::mono_family)
+                        .text_size(move || px(look::code()))
+                        .text_color(ai.panel_text)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .pr(px(look::AI_PANEL_PAD))
+                        .select_text()
+                        .test_id("agent-failed-line"),
+                ),
+        );
+    }
+    let failed = match took {
+        Some(ms) => format!("Failed after {}", crate::units::duration(ms)),
+        None => "Failed".to_owned(),
+    };
+    let total = shown.total;
+    let foot = row()
+        .h(move || px(look::ai_failed_foot()))
+        .pl(px(look::GAP_12))
+        .pr(px(look::GAP_4))
+        .border_t(px(look::HAIRLINE))
+        .border_color(ai.card_ring)
+        .child(
+            text(failed)
+                .tabular_nums()
+                .text_size(move || px(look::small()))
+                .text_color(p.err),
+        )
+        .child(view().flex_1())
+        .child(
+            surfaces::ghost_pill()
+                .role(AccessibilityRole::Button)
+                .label(format!("Show all {total} lines"))
+                .test_id("agent-failed-show-all")
+                .focus_visible(look::focus_ring)
+                .child(
+                    text(format!("Show all {total} lines"))
+                        .text_size(move || px(look::small()))
+                        .text_color(ai.mid),
+                )
+                .on_press(move || {
+                    look::motion::smoothly();
+                    open_steps.update(|o| {
+                        o.insert(key.clone());
+                    })
+                }),
+        );
+    view()
+        .w_full()
+        .pl(move || px(look::ai_mark_column() + look::GAP_8))
+        .child(
+            surfaces::raised(view(), look::AI_INNER_RADIUS)
+                .w_full()
+                .overflow_hidden()
+                .test_id("agent-failed")
+                .child(lines)
+                .child(foot),
+        )
 }
 
 /// A step's code, diff and output, as a click on its line shows them.

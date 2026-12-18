@@ -22,6 +22,20 @@ GUIDE_QUESTIONS = (
     "What does this check tell me about my samples?",
     "Why did this stop, and how do I fix it?",
 )
+# The AI pane after KokonutUI (docs/design/ai-pane-kokonut-plan.md): a turn
+# with a to-do list updated as it goes, a read, a fit, and a shrink that
+# fails for want of apeglm, its R error six lines. GEO's GSE52778, airway
+# smooth muscle cells from four human donors.
+TODO_TURN = "Fit DESeq2 and shrink the fold changes"
+TODO_STEPS = ("Fit DESeq2 with the donor in the model", "Shrink the fold changes with apeglm",
+              "Draw the volcano plot", "Write up the genes that change")
+SHRINK_ERROR = (
+    "using 'apeglm' for LFC shrinkage. If used in published research, please cite:\n"
+    "    Zhu, A., Ibrahim, J.G., Love, M.I. (2018) Heavy-tailed prior distributions for\n"
+    "    sequence count data: removing the noise and preserving large differences.\n"
+    "Error in loadNamespace(x) : there is no package called ‘apeglm’\n"
+    "Calls: lfcShrink ... loadNamespace -> withRestarts -> withOneRestart -> doWithOneRestart\n"
+    "Execution halted\n")
 # The project notes (docs/design/rho-ideas-plan.md): a section suggested
 # through Sandhill's own notes_suggest, and a new conversation that reads
 # the notes first with notes_read. GEO's GSE52778, airway smooth muscle
@@ -323,6 +337,31 @@ elif "app-server" in sys.argv:
                     "command": item["command"], "availableDecisions": ["accept", "acceptForSession", "decline"]}})
                 waiting = turn
                 continue
+            elif text == TODO_TURN:
+                def plan(*states):
+                    send({"method": "turn/plan/updated", "params": {
+                        "threadId": THREAD, "turnId": turn["id"],
+                        "plan": [{"step": s, "status": t} for s, t in zip(TODO_STEPS, states)]}})
+
+                def run(item):
+                    send({"method": "item/started", "params": {"turnId": turn["id"], "item": item}})
+                    item.setdefault("status", "completed")
+                    send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+
+                plan("inProgress", "pending", "pending", "pending")
+                run({"type": "commandExecution", "id": "todo-read", "command": "sed -n 1,20p samples.csv",
+                     "commandActions": [{"type": "read", "command": "sed -n 1,20p samples.csv",
+                                         "name": "samples.csv", "path": "samples.csv"}],
+                     "aggregatedOutput": "sample,cell,dex\n", "exitCode": 0})
+                run({"type": "commandExecution", "id": "todo-fit", "command": "Rscript fit.R",
+                     "aggregatedOutput": "1163 genes with adjusted p < 0.05\n", "exitCode": 0,
+                     "durationMs": 2200})
+                plan("completed", "inProgress", "pending", "pending")
+                run({"type": "commandExecution", "id": "todo-shrink", "command": "Rscript shrink.R",
+                     "aggregatedOutput": SHRINK_ERROR, "exitCode": 1, "durationMs": 1300,
+                     "status": "failed"})
+                answer = ("The fit worked: 1,163 genes change within donors. Shrinking the fold "
+                          "changes needs apeglm, which isn't installed.")
             elif text == "Make a plot":
                 # A small picture shown by the kernel, as a plot would be.
                 code = ("import base64; from IPython.display import Image, display; "

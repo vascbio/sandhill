@@ -78,7 +78,6 @@ fn ring_svgs(fraction: f32, size: f32) -> (String, Option<String>) {
 /// the agent's reports move it.
 pub(super) fn ring_following(percent: impl Fn() -> f64 + Copy + 'static) -> View {
     let p = palette();
-    const SIZE: f32 = 14.;
     let color = move || {
         let percent = percent();
         if percent >= 90. {
@@ -89,20 +88,31 @@ pub(super) fn ring_following(percent: impl Fn() -> f64 + Copy + 'static) -> View
             p.accent
         }
     };
-    let (track, _) = ring_svgs(0., SIZE);
+    ring(14., percent, color)
+}
+
+/// A ring `size` points across drawn to `percent` in `color` over a faint
+/// track, following both in place: the context's and the to-do card's.
+pub(super) fn ring(
+    size: f32,
+    percent: impl Fn() -> f64 + Copy + 'static,
+    color: impl Fn() -> AdaptiveColor + Copy + 'static,
+) -> View {
+    let p = palette();
+    let (track, _) = ring_svgs(0., size);
     // Nothing used yet draws no arc: an empty picture of the ring's size.
     let empty = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{SIZE}\" height=\"{SIZE}\" viewBox=\"0 0 {SIZE} {SIZE}\"></svg>"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{size}\" height=\"{size}\" viewBox=\"0 0 {size} {size}\"></svg>"
     );
     let arc = move || {
-        let (_, arc) = ring_svgs((percent() / 100.) as f32, SIZE);
+        let (_, arc) = ring_svgs((percent() / 100.) as f32, size);
         nsh_core::element::ImageSrc::svg_markup(&arc.unwrap_or_else(|| empty.clone()))
     };
     let layer =
-        |svg: nsh_core::element::Svg| svg.absolute().top(px(0.)).left(px(0.)).size(px(SIZE));
+        move |svg: nsh_core::element::Svg| svg.absolute().top(px(0.)).left(px(0.)).size(px(size));
     view()
         .relative()
-        .size(px(SIZE))
+        .size(px(size))
         .flex_shrink_0()
         .child(
             layer(nsh_core::element::svg(

@@ -228,6 +228,61 @@ pub fn kinds(parts: &[WorkPart]) -> Vec<Kind> {
     seen
 }
 
+/// A failed command's last lines, shown under its line (Juanjose,
+/// 2026-12-18, Q1476): each with its number in what the command printed,
+/// and how many lines it printed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailedLines {
+    pub lines: Vec<(usize, String)>,
+    pub total: usize,
+}
+
+/// The last `most` lines a failed command printed (its error, or what it
+/// printed when it has none), blank lines at its end left out. None for a
+/// step that isn't a command, or that printed nothing: Sandhill's own
+/// "Failed", "Stopped" and "Exit code 2" aren't what it printed.
+pub fn failed_lines(step: &Step, most: usize) -> Option<FailedLines> {
+    if kind(step) != Kind::Run || step.status != StepStatus::Fail || most == 0 {
+        return None;
+    }
+    let printed = match &step.error {
+        Some(error) => Cow::Borrowed(error.as_str()),
+        None => {
+            let output = step.output.as_ref()?;
+            let parts: Vec<&str> = [&output["stdout"], &output["stderr"]]
+                .into_iter()
+                .filter_map(|part| part.as_str().filter(|text| !text.is_empty()))
+                .collect();
+            if parts.is_empty() {
+                Cow::Owned(content_text(output))
+            } else {
+                Cow::Owned(parts.join("\n"))
+            }
+        }
+    };
+    let said_by_sandhill = |text: &str| {
+        matches!(text, "Failed" | "Stopped")
+            || text
+                .strip_prefix("Exit code ")
+                .is_some_and(|code| code.parse::<i64>().is_ok())
+    };
+    let printed = printed.trim_end();
+    if printed.trim().is_empty() || said_by_sandhill(printed.trim()) {
+        return None;
+    }
+    let all: Vec<&str> = printed.lines().collect();
+    let total = all.len();
+    let from = total.saturating_sub(most);
+    Some(FailedLines {
+        lines: all[from..]
+            .iter()
+            .enumerate()
+            .map(|(at, line)| (from + at + 1, (*line).to_owned()))
+            .collect(),
+        total,
+    })
+}
+
 /// A step's words parted after its verb, for their colours (Juanjose,
 /// 2026-12-18, Q1472: the verb darker, the rest lighter): "Ran" and
 /// " Rscript fit.R"; "Searched the web" and " for “GSE52778”". Together
@@ -1598,6 +1653,66 @@ mod tests {
         );
     }
 
+    fn failed_step(input: Value, error: &str) -> Step {
+        Step {
+            error: Some(error.into()),
+            ..step("Bash", input, StepStatus::Fail)
+        }
+    }
+
+    #[test]
+    fn a_failed_command_shows_its_last_lines() {
+        let printed = "Loading required package: S4Vectors\n\nusing 'apeglm' for LFC shrinkage\n\
+            Error in loadNamespace(x) : there is no package called ‘apeglm’\n\
+            Calls: lfcShrink ... loadNamespace\nExecution halted\n\n";
+        let step = failed_step(json!({"command": "Rscript shrink.R"}), printed);
+        assert_eq!(
+            failed_lines(&step, 3),
+            Some(FailedLines {
+                lines: vec![
+                    (
+                        4,
+                        "Error in loadNamespace(x) : there is no package called ‘apeglm’".into()
+                    ),
+                    (5, "Calls: lfcShrink ... loadNamespace".into()),
+                    (6, "Execution halted".into()),
+                ],
+                total: 6,
+            })
+        );
+        // Fewer lines than asked for: all of them.
+        let short = failed_step(json!({"command": "false"}), "no such file");
+        assert_eq!(
+            failed_lines(&short, 3).unwrap().lines,
+            vec![(1, "no such file".into())]
+        );
+        // Sandhill's own words, a look-up and a step that didn't fail show
+        // nothing.
+        for said in ["Failed", "Stopped", "Exit code 2", "  "] {
+            assert_eq!(
+                failed_lines(&failed_step(json!({"command": "false"}), said), 3),
+                None
+            );
+        }
+        let read = failed_step(
+            json!({"command": "cat a.csv", "description": "Read a.csv"}),
+            "x",
+        );
+        assert_eq!(failed_lines(&read, 3), None);
+        let done = Step {
+            status: StepStatus::Done,
+            ..failed_step(json!({"command": "false"}), "x")
+        };
+        assert_eq!(failed_lines(&done, 3), None);
+        // A failed command with no error of its own: what it printed.
+        let printed = Step {
+            error: None,
+            output: Some(json!({"stdout": "one", "stderr": "two"})),
+            ..failed_step(json!({"command": "false"}), "")
+        };
+        assert_eq!(failed_lines(&printed, 3).unwrap().total, 2);
+    }
+
     #[test]
     fn a_steps_verb_parts_from_its_words() {
         assert_eq!(
@@ -1631,6 +1746,30 @@ mod tests {
                 words.chars().count() <= "Run ".len() + COMMAND_WORDS + " …".len(),
                 "{} chars: {words:?}", words.chars().count()
             );
+        }
+
+        /// A failed command's lines shown under it (Q1476) are its last
+        /// ones, numbered in order up to the count of what it printed,
+        /// never more than asked for, and each one of its lines.
+        #[test]
+        fn a_failed_commands_last_lines_are_its_own(
+            printed in "(?s).{0,300}",
+            most in 1usize..6,
+        ) {
+            let step = failed_step(json!({"command": "Rscript shrink.R"}), &printed);
+            if let Some(shown) = failed_lines(&step, most) {
+                proptest::prop_assert!(!shown.lines.is_empty());
+                proptest::prop_assert!(shown.lines.len() <= most);
+                proptest::prop_assert_eq!(shown.lines.last().map(|(n, _)| *n), Some(shown.total));
+                for pair in shown.lines.windows(2) {
+                    proptest::prop_assert_eq!(pair[0].0 + 1, pair[1].0);
+                }
+                let all: Vec<&str> = printed.trim_end().lines().collect();
+                proptest::prop_assert_eq!(all.len(), shown.total);
+                for (number, line) in &shown.lines {
+                    proptest::prop_assert_eq!(all[number - 1], line.as_str());
+                }
+            }
         }
 
         /// A step's words part after the verb for their colours (Q1472)

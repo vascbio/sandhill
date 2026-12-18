@@ -1219,12 +1219,13 @@ pub struct AiColours {
     pub field_ring: AdaptiveColor,
     /// A to-do not started: its dashed ring (Q1472).
     pub dashed: AdaptiveColor,
+    /// The middle of the line under the to-do card's head.
+    pub todo_rule: AdaptiveColor,
     /// The panel under a failed command, its words and its line numbers,
     /// the Dark theme's in Light too (Q1479).
     pub panel: AdaptiveColor,
     pub panel_text: AdaptiveColor,
     pub panel_number: AdaptiveColor,
-    pub panel_rule: AdaptiveColor,
     /// The kinds of work's tints (Q1478): a pale wash and its mark.
     pub read: Tint,
     pub run: Tint,
@@ -1269,10 +1270,10 @@ impl AiColours {
             field: both(0xFAFAFA, 0x222222),
             field_ring: both_a(0x000000, 0.05, 0xFFFFFF, 0.10),
             dashed: both(0xD4D4D4, 0x525252),
+            todo_rule: both_a(0x000000, 0.07, 0xFFFFFF, 0.08),
             panel: both(0x0A0A0A, 0x0A0A0A),
             panel_text: both(0xD4D4D4, 0xD4D4D4),
             panel_number: both(0x737373, 0x737373),
-            panel_rule: both_a(0xFFFFFF, 0.08, 0xFFFFFF, 0.08),
             read: tint((0xF5F3FF, 0x2E1065), (0x7C3AED, 0xC4B5FD)),
             run: tint((0xECFDF5, 0x022C22), (0x059669, 0x6EE7B7)),
             web: tint((0xF0F9FF, 0x082F49), (0x0284C7, 0x7DD3FC)),
@@ -1698,15 +1699,33 @@ pub fn ai_todo_row() -> f32 {
 pub const AI_TODO_RADIUS: f32 = 12.0;
 pub const AI_TODO_ROW_PAD_X: f32 = 10.0;
 pub const AI_TODO_ROW_PAD_Y: f32 = 8.0;
+/// The room round the card's rows, between them and between a row's mark
+/// and its words.
+pub const AI_TODO_ROWS_PAD: f32 = 6.0;
+pub const AI_TODO_ROWS_GAP: f32 = 1.0;
+pub const AI_TODO_MARK_GAP: f32 = 12.0;
+/// The room between the head's ring, its title and its count.
+pub const AI_TODO_HEAD_GAP: f32 = 10.0;
+/// An item's mark and the head's ring: KokonutUI's 16 beside its 13.5
+/// text, growing with General's size.
+pub fn ai_todo_mark() -> f32 {
+    icon() + 2.0
+}
+/// The room over an item's mark that puts its middle at its words' first
+/// line's.
+pub fn ai_todo_mark_top() -> f32 {
+    ((label() * INTERFACE_LINE - ai_todo_mark()) / 2.0).max(0.0)
+}
 /// A to-do not started: its dashed ring's line (Q1472).
 pub const AI_TODO_DASH: f32 = 1.5;
 /// The item in hand's wash: the running green at these opacities from
 /// its left to its middle, none at its right, and its ring.
 pub const AI_TODO_WASH: (f32, f32) = (0.10, 0.03);
 pub const AI_TODO_WASH_RING: f32 = 0.14;
-/// The line under the to-do card's head: the line colour at these
-/// opacities, fading out at both ends.
-pub const AI_TODO_RULE: (f32, f32) = (0.07, 0.08);
+/// The line under the to-do card's head, 1 point: black at 7% (white at
+/// 8% in Dark) in its middle, fading out at both ends
+/// ([`AiColours::todo_rule`]).
+pub const AI_TODO_RULE: f32 = 1.0;
 /// A failed command's last lines shown on its panel (Q1476), and its
 /// foot's height: 36.
 pub const AI_FAILED_LINES: usize = 3;
@@ -1715,6 +1734,8 @@ pub fn ai_failed_foot() -> f32 {
 }
 /// The width of the panel's line numbers.
 pub const AI_LINE_NUMBERS: f32 = 28.0;
+/// The room after a line number and at the lines' right.
+pub const AI_PANEL_PAD: f32 = 10.0;
 
 /// A raised card's long soft shadow, KokonutUI's `0 1px 2px /4%, 0 12px
 /// 32px -16px /18%`; in Dark a highlight along its top and the shadow at

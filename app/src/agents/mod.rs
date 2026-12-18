@@ -22,6 +22,7 @@ pub(crate) mod surfaces;
 mod take_out;
 mod terminal;
 pub mod title_usage;
+pub(crate) mod todos;
 mod view;
 
 use nsh_core::prelude::*;
