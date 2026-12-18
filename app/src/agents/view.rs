@@ -1306,17 +1306,11 @@ fn error_note(
             .text_size(move || px(look::small()))
             .text_color(p.muted),
         )
-        .child(dynamic(move || {
-            icon(
-                if shown.get() {
-                    "chevron.down"
-                } else {
-                    "chevron.right"
-                },
-                look::icon_small,
-                p.muted,
-            )
-        }))
+        .child(look::fold_chevron(
+            move || shown.get(),
+            look::icon_small,
+            p.muted,
+        ))
         .on_press(move || {
             look::motion::smoothly();
             open_steps.update(|o| {
@@ -1593,19 +1587,8 @@ fn work(
                     p.ai.mid
                 }),
         )
-        .child((!empty).then(|| {
-            dynamic(move || {
-                icon(
-                    if open.get() {
-                        "chevron.down"
-                    } else {
-                        "chevron.right"
-                    },
-                    look::icon_small,
-                    p.muted,
-                )
-            })
-        }));
+        .child((!empty).then(|| look::fold_chevron(move || open.get(), look::icon_small, p.muted)));
+    let card_turn = turn.clone();
     let header = if state.ended() && !empty {
         header.on_press(move || {
             // The steps open and close smoothly (motion).
@@ -1669,7 +1652,10 @@ fn work(
                 match &todos {
                     Some(items) => view()
                         .gap(px(look::GAP_8))
-                        .child(super::todos::card(items).mt(px(look::GAP_4)))
+                        .child(
+                            super::todos::card(&card_turn, items, state == WorkState::Working)
+                                .mt(px(look::GAP_4)),
+                        )
                         .child(list),
                     None => list,
                 }
@@ -3458,16 +3444,11 @@ fn composer_actions(
         .child(when(
             move || !narrow.get(),
             move || {
-                view()
-                    .flex_none()
-                    .scale_y(move || {
-                        if open_menu.get() == Some(Menu::Models) {
-                            -1.0_f32
-                        } else {
-                            1.0
-                        }
-                    })
-                    .child(icon("chevron.down", look::icon_small, palette().muted))
+                look::turning(
+                    move || open_menu.get() == Some(Menu::Models),
+                    2.0,
+                    icon("chevron.down", look::icon_small, palette().muted),
+                )
             },
         ))
         .on_press(move || {

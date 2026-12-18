@@ -610,8 +610,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   what slides on its springs, none with a visible bounce; and with more
   one-shot motions (Q1504 A): a press's colour in 0.15 s, a switch's
   knob, a box's tick, a radio's dot, a chevron turning as its section
-  opens, a thin bar moving, and a to-do ticked off with its disc, its
-  check, one ring bursting out once and a line through its words]. One
+  opens, a thin bar moving, a button's words changing (the new rising
+  into place as the old rise out, without KokonutUI's blur), and a to-do
+  ticked off with its disc, its check, one ring bursting out once and a
+  line through its words, while the agent works (one already done when
+  its card is made stands still)]. One
   raised pill behind a strip's tabs slides to the picked tab (the pane
   strips and the title bar's file tabs; the side columns' inner capsule in
   their track since 2026-11-29, a raised square from 2026-11-28); Sandhill's menus and popups
@@ -625,8 +628,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Older models unfold smoothly; the pill's words fade across and its
   chevron turns up while it is open (the levels' 0.12 s fade across is
   gone). Closing doesn't fade yet (the plan's 0.12 s fade out
-  is not built) [since 2026-12-18 (Juanjose, Q1506 A) menus and popups
-  fade and shrink to 96% in 0.1 s as they close]. Numbers don't count up
+  is not built) [since 2026-12-18 (Juanjose, Q1506 A) menus, popups and
+  cards fade and shrink to 96% in 0.1 s as they close; built as the fade
+  alone, since nsh 0.10.0 animates a view that goes by a fade or by a
+  shrink to nothing, one or the other]. Numbers don't count up
   (still so, Q1507 A), nothing loops [Juanjose,
   2026-12-13, Q1292–Q1295, `docs/design/static-running-mark-plan.md`:
   until then a working spinner and the metro map's travelling dot did,

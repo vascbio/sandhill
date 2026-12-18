@@ -1787,6 +1787,8 @@ pub fn ai_todo_mark_top() -> f32 {
 /// A to-do not started: its ring's line, solid, so it stays apart by shape
 /// from the dashed running mark (Juanjose, 2026-12-18, Q1482).
 pub const AI_TODO_RING: f32 = 1.5;
+/// The ring that bursts from a to-do ticked off live, in the ink.
+pub const AI_TODO_BURST: f32 = 1.5;
 /// The item in hand's wash: the running green at these opacities from
 /// its left to its middle, none at its right, and its ring.
 pub const AI_TODO_WASH: (f32, f32) = (0.10, 0.03);
@@ -2466,8 +2468,10 @@ pub fn dot(color: AdaptiveColor) -> View {
 /// high, the share done in the work green on a faint track (Juanjose,
 /// 2026-12-18, Q1499 A; the accent until then), as the compress and extract
 /// card's. Empty while nothing is counted yet. Amount meters (Storage,
-/// usage) draw their own fill in the ink.
-pub fn progress_bar(done: u64, total: u64) -> View {
+/// usage) draw their own fill in the ink. Its share moves in 0.2 s on the
+/// house curve (Q1504 A), at once with Reduce Motion: the fill is the
+/// whole track, its clip moving.
+pub fn progress_bar_of(share: impl Fn() -> Option<f32> + 'static) -> View {
     let p = palette();
     view()
         .w_full()
@@ -2475,13 +2479,44 @@ pub fn progress_bar(done: u64, total: u64) -> View {
         .rounded_full()
         .bg(p.ink(BAR_TRACK))
         .test_id("progress-bar")
-        .children(bar_share(done, total).map(|share| {
+        .child(
             view()
-                .h_full()
-                .w(relative(share))
+                .absolute()
+                .inset_0()
                 .rounded_full()
                 .bg(p.running)
-        }))
+                .test_id("progress-fill")
+                .clip_path(move || bar_clip(share().unwrap_or(0.0)))
+                .eases_clip(motion::CONTROL_MS),
+        )
+}
+
+/// [`progress_bar_of`] for a bar made again with each count, known by
+/// `key`: its share moves on from where the last one with that key stood
+/// (and back to the start of another run at once).
+pub fn progress_bar_at(key: &str, done: u64, total: u64) -> View {
+    thread_local! {
+        static SHARES: RefCell<std::collections::HashMap<String, f32>> = RefCell::default();
+    }
+    let now = bar_share(done, total).unwrap_or(0.0);
+    let was = SHARES.with(|s| s.borrow_mut().insert(key.to_string(), now));
+    let start = match was {
+        Some(was) if was < now && motion::moves() => was,
+        _ => now,
+    };
+    if start == now {
+        return progress_bar_of(move || Some(now));
+    }
+    // Once it is in the window, from where it was to where it is.
+    let drawn = motion::after_first_draw();
+    progress_bar_of(move || Some(if drawn.get() { now } else { start }))
+}
+
+/// A thin bar's fill clipped at `share` of the track, its end round.
+fn bar_clip(share: f32) -> ClipInset {
+    let mut c = ClipInset::new().rounded(px(GAP_4 / 2.0));
+    c.fractions.right = Percentage(1.0 - share.clamp(0.0, 1.0));
+    c
 }
 
 /// A thin bar's track, as a percentage of the text colour.
@@ -2876,17 +2911,137 @@ pub fn chevron_button(open: impl Fn() -> bool + 'static) -> View {
         .hover(move |s| s.text_color(p.text).bg(p.ink(BUTTON_HOVER)))
         .active(move |s| s.text_color(p.text).bg(p.ink(PRESSED_TINT)))
         .focus_visible(focus_ring)
-        .child(crate::icons::glyph_of(
-            move || {
-                if open() {
-                    "chevron.down"
-                } else {
-                    "chevron.right"
-                }
-                .to_string()
-            },
-            icon_small,
+        .child(turning(
+            open,
+            1.0,
+            crate::icons::glyph("chevron.right", icon_small),
         ))
+}
+
+/// What turns where it used to swap (a chevron; Juanjose, 2026-12-18,
+/// Q1504 A): `child` turned `quarters` quarter turns while `turned`,
+/// turning in 0.2 s on the house curve, at once with Reduce Motion.
+pub fn turning(
+    turned: impl Fn() -> bool + 'static,
+    quarters: f32,
+    child: impl IntoElement,
+) -> View {
+    view()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rotate(move || {
+            Radians(if turned() {
+                quarters * std::f32::consts::FRAC_PI_2
+            } else {
+                0.0
+            })
+        })
+        .eases(motion::CONTROL_MS)
+        .child(child)
+}
+
+/// A fold's chevron: pointing right while folded, turning down as it
+/// opens.
+pub fn fold_chevron(
+    open: impl Fn() -> bool + 'static,
+    size: impl crate::icons::IconSize,
+    colour: AdaptiveColor,
+) -> View {
+    turning(open, 1.0, crate::icons::icon("chevron.right", size, colour))
+}
+
+/// Words that change in place (a button's Save turning Saving…), after
+/// KokonutUI's without its blur (Juanjose, 2026-12-18, Q1504 A): the new
+/// words rise 6 points into place as they fade in while the old rise 6
+/// points out as they fade, in 0.2 s on the house curve, inside the words'
+/// own box; at once with Reduce Motion. `style` sets both words' size and
+/// colour.
+pub fn changing_words(
+    words: impl Fn() -> String + 'static,
+    style: impl Fn(Text) -> Text + 'static,
+) -> View {
+    use nsh_core::animation::{KeyframeTiming, MotionChannel, MotionSpec};
+    use nsh_core::element::{motion as new_motion, set_timeout};
+    let now = computed(words);
+    let old = signal(String::new());
+    let comes = new_motion();
+    let goes = new_motion();
+    goes.value(MotionChannel::Opacity).set(0.0);
+    let last = std::rc::Rc::new(RefCell::new(now.get_untracked()));
+    effect(move || {
+        let next = now.get();
+        let before = std::mem::replace(&mut *last.borrow_mut(), next.clone());
+        if before == next || !motion::moves() {
+            return;
+        }
+        old.set(before);
+        let timing = || KeyframeTiming::new(motion::CONTROL_MS).easing(motion::house());
+        drop(
+            goes.play(
+                MotionSpec::new(timing())
+                    .values(MotionChannel::Opacity, [1.0, 0.0])
+                    .values(MotionChannel::TranslateY, [0.0, -motion::WORDS_RISE]),
+            ),
+        );
+        drop(
+            comes.play(
+                MotionSpec::new(timing())
+                    .values(MotionChannel::Opacity, [0.0, 1.0])
+                    .values(MotionChannel::TranslateY, [motion::WORDS_RISE, 0.0]),
+            ),
+        );
+        // Gone with its motion, so only the words now are read.
+        drop(set_timeout(
+            std::time::Duration::from_millis(motion::CONTROL_MS as u64 + 50),
+            move || old.set(String::new()),
+        ));
+    });
+    view()
+        .relative()
+        .overflow_hidden()
+        .child(style(text(move || now.get())).bind_motion(&comes))
+        .child(
+            style(text(move || old.get()))
+                .number_of_lines(1)
+                .absolute()
+                .left(px(0.0))
+                .top(px(0.0))
+                .accessibility_elements_hidden(true)
+                .pointer_events(nsh_core::PointerEvents::None)
+                .bind_motion(&goes),
+        )
+}
+
+/// [`turning`] for what is made again as it turns (a row of a page made
+/// anew when it opens or folds), known by `key`: it turns from where the
+/// last one with that key was, and stands where it is the first time.
+pub fn turned_at(key: &str, turned: bool, quarters: f32, child: impl IntoElement) -> View {
+    use nsh_core::animation::{KeyframeTiming, MotionChannel, MotionSpec};
+    thread_local! {
+        static TURNED: RefCell<std::collections::HashMap<String, bool>> = RefCell::default();
+    }
+    let was = TURNED.with(|t| t.borrow_mut().insert(key.to_string(), turned));
+    // The motion's turn is in degrees.
+    let degrees = move |t: bool| if t { quarters * 90.0 } else { 0.0 };
+    let v = view()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .child(child);
+    if was == Some(!turned) && motion::moves() {
+        let m = nsh_core::element::motion();
+        m.value(MotionChannel::Rotate).set(degrees(!turned));
+        drop(
+            m.play(
+                MotionSpec::new(KeyframeTiming::new(motion::CONTROL_MS).easing(motion::house()))
+                    .values(MotionChannel::Rotate, [degrees(!turned), degrees(turned)]),
+            ),
+        );
+        v.bind_motion(&m)
+    } else {
+        v.rotate(Radians(degrees(turned).to_radians()))
+    }
 }
 
 /// A button's disabled state, one for all (the shared rules): faint, no

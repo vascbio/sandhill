@@ -1656,7 +1656,11 @@ pub(crate) fn samples_bar(done: usize, total: usize) -> View {
         .max_w(|| px(look::reading_measure()))
         .pt(px(look::GAP_2))
         .test_id("reads-samples-bar")
-        .child(look::progress_bar(done as u64, total as u64))
+        .child(look::progress_bar_at(
+            "reads-samples",
+            done as u64,
+            total as u64,
+        ))
 }
 
 /// A row per sample: its state, its reads and the share counted; while

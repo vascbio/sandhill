@@ -182,9 +182,9 @@ pub fn card(
                     },
                 )),
         )
-        .child(dynamic(move || {
+        .child(look::progress_bar_of(move || {
             let t = task();
-            look::progress_bar(t.done, t.total)
+            look::bar_share(t.done, t.total)
         }))
 }
 

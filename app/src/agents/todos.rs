@@ -8,7 +8,19 @@
 //! the running mark on the running green's wash for the one in hand; a
 //! solid grey ring for one not started (Q1482). It changes in place as
 //! the agent updates it, and the "Updated the to-do list" lines go, since
-//! it says them. Nothing on it moves or loops.
+//! it says them. An item ticked off while one looks ticks off as
+//! KokonutUI's does (Juanjose, 2026-12-18, Q1504 A): its disc grows in, its
+//! check is uncovered, one ring bursts out and a line is drawn through its
+//! words, then it stands as any done item. Only while the agent works: one
+//! already done when the card is first made, or when an ended turn is
+//! opened again, stands still, and nothing loops.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use nsh_core::ClipInset;
+use nsh_core::animation::{KeyframeTiming, MotionChannel, MotionSpec};
+use nsh_core::element::motion;
 
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -76,7 +88,7 @@ pub(crate) fn latest(parts: &[WorkPart]) -> Option<Vec<Todo>> {
 
 /// The card: KokonutUI's tray around its raised card, the head with the
 /// ring and the count, a line fading at both ends, then the items.
-pub(crate) fn card(items: &[Todo]) -> View {
+pub(crate) fn card(turn: &str, items: &[Todo], working: bool) -> View {
     let p = palette();
     let ai = p.ai;
     let total = items.len();
@@ -125,7 +137,7 @@ pub(crate) fn card(items: &[Todo]) -> View {
         .pb(px(look::AI_TODO_ROWS_PAD))
         .gap(px(look::AI_TODO_ROWS_GAP));
     for item in items {
-        rows = rows.child(row(item));
+        rows = rows.child(row(turn, item, working));
     }
     super::surfaces::tray()
         .w_full()
@@ -140,22 +152,114 @@ pub(crate) fn card(items: &[Todo]) -> View {
         )
 }
 
-/// One item's row: its mark beside its words.
-fn row(item: &Todo) -> View {
-    let p = palette();
-    let ai = p.ai;
-    let (mark, id, colour) = match item.state {
-        State::Done => (
+thread_local! {
+    /// Where each turn's items stood when its card was last made, so the
+    /// one ticked off since ticks off before one's eyes.
+    static SEEN: RefCell<HashMap<String, State>> = RefCell::default();
+}
+
+/// Where `item` of `turn` stood before, when it was ticked off since the
+/// card was last made while the agent works (`working`) and things move:
+/// it ticks off live. The first card of a turn, made as a conversation
+/// opens, ticks nothing.
+fn ticked_since(turn: &str, item: &Todo, working: bool) -> Option<State> {
+    let key = format!("{turn}\u{1f}{}", item.words);
+    let was = SEEN.with(|seen| seen.borrow_mut().insert(key, item.state));
+    was.filter(|was| {
+        working && *was != State::Done && item.state == State::Done && look::motion::moves()
+    })
+}
+
+/// A clip that hides all of a view (`from_left`: from its left edge, so
+/// what shows goes from the right), or none of it.
+fn wipe(hidden: bool, from_left: bool) -> ClipInset {
+    match (hidden, from_left) {
+        (false, _) => ClipInset::new(),
+        (true, true) => ClipInset::new().left(relative(1.0)),
+        (true, false) => ClipInset::new().right(relative(1.0)),
+    }
+}
+
+/// A done item's disc: the ink with its check. Ticking off (`live`, true
+/// once the row is in the window), it grows from 90% as it fades in, its
+/// check is uncovered from the left, and one ring bursts out behind it.
+fn done_disc(ticking: Option<Signal<bool>>) -> View {
+    let ai = palette().ai;
+    let (x1, y1, x2, y2) = look::motion::HOUSE;
+    let size = move || px(look::ai_todo_mark());
+    let Some(live) = ticking else {
+        return view()
+            .size(size)
+            .rounded_full()
+            .items_center()
+            .justify_center()
+            .bg(ai.ink)
+            .child(icon("check", look::icon_tick, ai.on_ink));
+    };
+    let timing = |ms: f32| KeyframeTiming::new(ms).easing(look::motion::house());
+    let grows = motion();
+    drop(
+        grows.play(
+            MotionSpec::new(timing(look::motion::CONTROL_MS))
+                .values(MotionChannel::Scale, [look::motion::DISC_FROM, 1.0])
+                .values(MotionChannel::Opacity, [0.0, 1.0]),
+        ),
+    );
+    let bursts = motion();
+    drop(
+        bursts.play(
+            MotionSpec::new(timing(look::motion::BURST_MS))
+                .values(MotionChannel::Scale, [1.0, look::motion::BURST_TO])
+                .values(
+                    MotionChannel::Opacity,
+                    [look::motion::BURST_FROM_OPACITY, 0.0],
+                ),
+        ),
+    );
+    view()
+        .size(size)
+        .relative()
+        .child(
             view()
-                .size(move || px(look::ai_todo_mark()))
+                .absolute()
+                .inset_0()
+                .rounded_full()
+                .border(px(look::AI_TODO_BURST))
+                .border_color(ai.ink)
+                .pointer_events(nsh_core::PointerEvents::None)
+                .bind_motion(&bursts),
+        )
+        .child(
+            view()
+                .absolute()
+                .inset_0()
                 .rounded_full()
                 .items_center()
                 .justify_center()
                 .bg(ai.ink)
-                .child(icon("check", look::icon_tick, ai.on_ink)),
-            "agent-todo-done",
-            ai.quiet,
-        ),
+                .bind_motion(&grows)
+                .child(
+                    view()
+                        .clip_path(move || wipe(!live.get(), false))
+                        .transition_clip_path()
+                        .duration(look::motion::CHECK_MS)
+                        .delay(look::motion::CHECK_DELAY_MS)
+                        .ease_bezier(x1, y1, x2, y2)
+                        .child(icon("check", look::icon_tick, ai.on_ink)),
+                ),
+        )
+}
+
+/// One item's row: its mark beside its words.
+fn row(turn: &str, item: &Todo, working: bool) -> View {
+    let p = palette();
+    let ai = p.ai;
+    let was = ticked_since(turn, item, working);
+    // Ticking off: false until the row is in the window, then true, which
+    // uncovers the check and draws the line.
+    let live = was.map(|_| look::motion::after_first_draw());
+    let (mark, id, colour) = match item.state {
+        State::Done => (done_disc(live), "agent-todo-done", ai.quiet),
         // The running mark, still: the green dashed hollow circle
         // (`docs/design/static-running-mark-plan.md`).
         State::InHand => (
@@ -177,14 +281,71 @@ fn row(item: &Todo) -> View {
             ai.mid,
         ),
     };
-    let mut words = text(item.words.clone())
-        .text_size(move || px(look::label()))
-        .text_color(colour)
-        .flex_1()
-        .min_w(px(0.0));
-    if item.state == State::Done {
-        words = words.line_through().text_decoration_color(ai.quiet);
-    }
+    let words_in = |colour: AdaptiveColor| {
+        text(item.words.clone())
+            .text_size(move || px(look::label()))
+            .text_color(colour)
+    };
+    let words = match (item.state, live) {
+        // Ticked off live: the struck words in the quiet grey are uncovered
+        // from the left over the words as they were, which go as they are
+        // covered, so the line is drawn through them in 0.3 s; then the
+        // struck words alone, as any done item's.
+        (State::Done, Some(live)) => {
+            let before = if was == Some(State::InHand) {
+                ai.strong
+            } else {
+                ai.mid
+            };
+            let settled = signal(false);
+            drop(nsh_core::element::set_timeout(
+                std::time::Duration::from_millis((look::motion::STRIKE_MS + 150.0) as u64),
+                move || settled.set(true),
+            ));
+            let words = item.words.clone();
+            view().flex_1().min_w(px(0.0)).child(dynamic(move || {
+                let words_in = |colour: AdaptiveColor| {
+                    text(words.clone())
+                        .text_size(move || px(look::label()))
+                        .text_color(colour)
+                };
+                if settled.get() {
+                    return words_in(ai.quiet)
+                        .line_through()
+                        .text_decoration_color(ai.quiet)
+                        .into_element();
+                }
+                view()
+                    .relative()
+                    .child(
+                        words_in(before)
+                            .clip_path(move || wipe(live.get(), true))
+                            .transition_clip_path()
+                            .duration(look::motion::STRIKE_MS)
+                            .ease_out(),
+                    )
+                    .child(
+                        words_in(ai.quiet)
+                            .line_through()
+                            .text_decoration_color(ai.quiet)
+                            .absolute()
+                            .inset_0()
+                            .accessibility_elements_hidden(true)
+                            .clip_path(move || wipe(!live.get(), false))
+                            .transition_clip_path()
+                            .duration(look::motion::STRIKE_MS)
+                            .ease_out(),
+                    )
+                    .into_element()
+            }))
+        }
+        (State::Done, None) => view().flex_1().min_w(px(0.0)).child(
+            words_in(colour)
+                .line_through()
+                .text_decoration_color(ai.quiet),
+        ),
+        _ => view().flex_1().min_w(px(0.0)).child(words_in(colour)),
+    };
     let row = view()
         .flex_row()
         .items_start()

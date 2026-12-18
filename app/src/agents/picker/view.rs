@@ -840,11 +840,12 @@ fn older_row(wb: &Workbench, count: usize, open: bool) -> View {
                 .text_size(move || px(look::label()))
                 .text_color(p.faint),
         )
-        .child(view().scale_y(if open { -1.0 } else { 1.0 }).child(icon(
-            "chevron.down",
-            look::icon_small,
-            p.muted,
-        )))
+        .child(look::turned_at(
+            "model-picker-older",
+            open,
+            2.0,
+            icon("chevron.down", look::icon_small, p.muted),
+        ))
 }
 
 /// `kind`'s accounts as the popup shows them, and its name.

@@ -523,6 +523,12 @@ fn repeated_checks(s: &Shown, id: GuidedStepId) -> Vec<String> {
 fn fold_line(wb: &Workbench, key: String, open: bool, words: String, lead: Option<View>) -> View {
     let p = gp();
     let toggle = wb.clone();
+    let chevron = look::turned_at(
+        &format!("fold:{key}"),
+        open,
+        1.0,
+        icon("chevron.right", look::icon_small, p.muted),
+    );
     view()
         .flex_row()
         .items_center()
@@ -545,15 +551,7 @@ fn fold_line(wb: &Workbench, key: String, open: bool, words: String, lead: Optio
         })
         .children(lead)
         .child(t(words).text_color(p.muted))
-        .child(icon(
-            if open {
-                "chevron.down"
-            } else {
-                "chevron.right"
-            },
-            look::icon_small,
-            p.muted,
-        ))
+        .child(chevron)
 }
 
 /// The numbers higher, lower and in all, in PubOmixR's volcano colours.
@@ -621,6 +619,12 @@ fn comparison_row(
     let p = gp();
     let key = comparison_key(id, name);
     let open = first != s.wb.guide.opened.with(|o| o.contains(&key));
+    let chevron = look::turned_at(
+        &format!("fold:{key}"),
+        open,
+        1.0,
+        icon("chevron.right", look::icon_small, p.muted),
+    );
     let (higher, lower) = change_colours(&super::figure_options::project_colours(&s.analysis));
     let toggle = s.wb.clone();
     let number = |value: u64, word: &'static str, colour: AdaptiveColor| {
@@ -658,15 +662,7 @@ fn comparison_row(
                 }
             })
         })
-        .child(icon(
-            if open {
-                "chevron.down"
-            } else {
-                "chevron.right"
-            },
-            look::icon_small,
-            p.muted,
-        ))
+        .child(chevron)
         .child(bold(label));
     if let Some(counts) = counts {
         row = row
@@ -4291,7 +4287,11 @@ fn running_footer(wb: &Workbench, line: String, running: FooterRunning) -> View 
                 view()
                     .w(px(GUIDE_PHASE_BAR))
                     .flex_shrink_0()
-                    .child(look::progress_bar(phase.done, phase.total)),
+                    .child(look::progress_bar_at(
+                        &format!("guide-phase:{}", phase.name),
+                        phase.done,
+                        phase.total,
+                    )),
             )
             .child(
                 view()

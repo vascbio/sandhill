@@ -13,6 +13,7 @@ use nsh_core::prelude::*;
 
 use crate::icons::{icon, picture};
 use crate::layout::{ConsoleTab, Layout, LeftTab, Panel, RightTab, Split};
+use crate::look::motion::Eases as _;
 use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, palette};
 use crate::panes::{self, Tab};
@@ -345,14 +346,11 @@ fn appearance_rows(menu: Signal<bool>) -> AnyElement {
         let mut rows = view().gap(px(look::GAP_2)).child(
             look::menu_row(Some("theme.dark"), "Appearance", Some(name), false)
                 .test_id("mm-appearance")
-                .child(icon(
-                    if showing {
-                        "chevron.down"
-                    } else {
-                        "chevron.right"
-                    },
-                    look::icon_small,
-                    p.muted,
+                .child(look::turned_at(
+                    "main-menu-appearance",
+                    showing,
+                    1.0,
+                    icon("chevron.right", look::icon_small, p.muted),
                 ))
                 .on_press(move || choices.update(|c| *c = !*c)),
         );
@@ -998,16 +996,24 @@ fn save_card(wb: &Workbench) -> AnyElement {
                                             discard.answer_save(SaveAnswer::Discard)
                                         })
                                 }))
-                                .child(dynamic(move || {
+                                .child({
                                     let s = save.clone();
                                     let stop = stop_save.clone();
-                                    let label = match (saving.get(), dirty, closing) {
-                                        (true, ..) => "Saving…",
-                                        (false, true, true) => "Save and Close",
-                                        (false, true, false) => "Save",
-                                        (false, false, _) => "Close",
-                                    };
-                                    button(label, true).test_id("save-save").on_press(move || {
+                                    // Its words change in place (Q1504 A).
+                                    button_saying(
+                                        move || {
+                                            match (saving.get(), dirty, closing) {
+                                                (true, ..) => "Saving…",
+                                                (false, true, true) => "Save and Close",
+                                                (false, true, false) => "Save",
+                                                (false, false, _) => "Close",
+                                            }
+                                            .to_string()
+                                        },
+                                        true,
+                                    )
+                                    .test_id("save-save")
+                                    .on_press(move || {
                                         stop();
                                         s.answer_save(if dirty {
                                             SaveAnswer::Save
@@ -1015,7 +1021,7 @@ fn save_card(wb: &Workbench) -> AnyElement {
                                             SaveAnswer::Discard
                                         })
                                     })
-                                })),
+                                }),
                         ),
                 )
         },
@@ -1886,8 +1892,16 @@ fn console_frame(
                 "Fold the Console"
             })
         }))
-        // Its chevron points up while folded: where the Console comes back.
-        .scale_y(move || if folded.get() { -1.0_f32 } else { 1.0 })
+        // Its chevron points up while folded: where the Console comes back,
+        // turning in 0.2 s (Q1504 A).
+        .rotate(move || {
+            Radians(if folded.get() {
+                std::f32::consts::PI
+            } else {
+                0.0
+            })
+        })
+        .eases(look::motion::CONTROL_MS)
         .on_press(move || l.fold_console());
     let head = view()
         .flex_row()
@@ -2246,6 +2260,40 @@ pub fn button_with(lead: Option<AnyElement>, label: &str, primary: bool) -> View
 /// The one labelled button (`look::button_look`, Juanjose, 2026-12-08,
 /// Q963): plain ones filled as Welcome's, a pressed look for every kind.
 fn labelled(lead: Option<AnyElement>, label: &str, kind: look::ButtonKind) -> View {
+    labelled_with(
+        lead,
+        text(label.to_string())
+            .text_size(move || px(look::label()))
+            .text_color(look::button_label(kind)),
+        kind,
+    )
+}
+
+/// [`button`] whose words change while it shows (Save turning Saving…):
+/// the new rise into place as the old rise out (Juanjose, 2026-12-18,
+/// Q1504 A; `look::changing_words`).
+pub fn button_saying(words: impl Fn() -> String + 'static, primary: bool) -> View {
+    let kind = if primary {
+        look::ButtonKind::Primary
+    } else {
+        look::ButtonKind::Plain
+    };
+    labelled_with(
+        None,
+        look::changing_words(words, move |t| {
+            t.text_size(move || px(look::label()))
+                .text_color(look::button_label(kind))
+        }),
+        kind,
+    )
+}
+
+/// [`labelled`] with its words made already.
+fn labelled_with(
+    lead: Option<AnyElement>,
+    words: impl IntoElement,
+    kind: look::ButtonKind,
+) -> View {
     let b = view()
         .flex_row()
         .items_center()
@@ -2255,11 +2303,7 @@ fn labelled(lead: Option<AnyElement>, label: &str, kind: look::ButtonKind) -> Vi
         .rounded(px(look::CONTROL_RADIUS))
         .focus_visible(look::focus_ring)
         .child(lead)
-        .child(
-            text(label.to_string())
-                .text_size(move || px(look::label()))
-                .text_color(look::button_label(kind)),
-        );
+        .child(words);
     look::button_look(b, kind)
 }
 

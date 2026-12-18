@@ -614,3 +614,33 @@ Built in phases on 2026-12-18, each its own commit:
    keeps to its tab as a column is dragged. The model popup's pill never
    showed (it followed refs made anew at each redraw); each agent now
    keeps one, with a test.
+4. **One-shot motions** (Q1504 A, Q1506 A). Fold chevrons turn where
+   they swapped icons: a section's a quarter turn in 0.2 s on the house
+   curve (`look::fold_chevron`, `look::turning`), the model pill's, Older
+   models' and the Console's fold a half turn; a row the page makes again
+   as it opens turns from where it was (`look::turned_at`). A thin bar's
+   share moves in 0.2 s: its fill is the whole track with a moving clip
+   (`look::progress_bar_of`), and a bar made again with each count moves
+   on from where it stood (`look::progress_bar_at`). The Save card's and
+   Save Original's words change in place, the new rising 6 points into
+   place as the old rise out, in 0.2 s, without the blur
+   (`window::button_saying`, `look::changing_words`). A to-do ticked off
+   while the agent works ticks off as KokonutUI's: its disc grows from
+   90% as it fades in, a line is drawn through its words in 0.3 s, its
+   check is uncovered in 0.25 s from 0.08 s on, and one ring bursts to
+   twice its size as it fades in 0.55 s, then it stands as any done item;
+   one already done when its card is made, or when an ended turn is
+   opened again, stands still. Menus, popups and cards fade out in 0.1 s
+   as they close, drawn by the window but taking no click, and gone from
+   the app at once, so the screen tests see them gone as before
+   (`motion::closing_layout`, asked by `pops_in` and `rises_in` as what
+   they made goes). Not built: the shrink to 96%, since nsh 0.10.0
+   animates a view that goes by a fade or by a shrink to nothing, one or
+   the other. The fade covers the whole change it closes with: what else
+   that change removes fades with it, and a fold's spring asked in the
+   same change gives way to it. Recorded at 60 frames a second from the
+   test app's window: the menu and the model popup fading out, the
+   chevrons turning, a to-do ticked off by the stand-in agent. Found on
+   the way, as it was before this work: opening the model popup over a
+   conversation with steps makes the conversation flash white for about
+   0.15 s (its steps are made again and fade in).

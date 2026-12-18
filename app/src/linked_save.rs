@@ -197,16 +197,22 @@ pub fn card(wb: &Workbench) -> AnyElement {
                                         .test_id("linked-cancel")
                                         .on_press(answer(LinkedSave::cancel)),
                                 )
-                                .child(dynamic(move || {
-                                    let label = if saving.get() {
-                                        "Saving…"
-                                    } else {
-                                        "Save Original"
-                                    };
-                                    button(label, true)
-                                        .test_id("linked-save")
-                                        .on_press(save.clone())
-                                })),
+                                .child(
+                                    // Its words change in place (Q1504 A).
+                                    crate::window::button_saying(
+                                        move || {
+                                            if saving.get() {
+                                                "Saving…"
+                                            } else {
+                                                "Save Original"
+                                            }
+                                            .to_string()
+                                        },
+                                        true,
+                                    )
+                                    .test_id("linked-save")
+                                    .on_press(save.clone()),
+                                ),
                         ),
                 )
         },

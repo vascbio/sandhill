@@ -62,9 +62,29 @@ pub const PRESS_MS: f32 = 150.0;
 pub const CONTROL_MS: f32 = 200.0;
 /// A tick going away: 0.1 s.
 pub const UNTICK_MS: f32 = 100.0;
-/// A menu, popup or card closing: it fades and shrinks to 96% in 0.1 s
-/// (Q1506 A).
+/// A menu, popup or card closing: it fades out in 0.1 s (Q1506 A;
+/// [`closing_layout`] says why without the plan's shrink to 96%).
 pub const CLOSE_MS: f32 = 100.0;
+/// How far changing words travel: the old rise this far out, the new rise
+/// from this far below.
+pub const WORDS_RISE: f32 = 6.0;
+/// A to-do ticked off (KokonutUI's, Q1504 A): its disc grows from 90% as it
+/// fades in ([`CONTROL_MS`]), its check is uncovered in 0.25 s from 0.08 s
+/// on, one ring bursts to twice its size as it fades in 0.55 s, and a line
+/// is drawn through its words in 0.3 s.
+pub const DISC_FROM: f32 = 0.9;
+pub const CHECK_MS: f32 = 250.0;
+pub const CHECK_DELAY_MS: f32 = 80.0;
+pub const BURST_MS: f32 = 550.0;
+pub const BURST_TO: f32 = 2.0;
+pub const BURST_FROM_OPACITY: f32 = 0.8;
+pub const STRIKE_MS: f32 = 300.0;
+
+/// KokonutUI's house curve as a keyframe easing.
+pub fn house() -> Easing {
+    let (x1, y1, x2, y2) = HOUSE;
+    Easing::Bezier(x1, y1, x2, y2)
+}
 
 /// KokonutUI's smooth tab's spring, stiffness 420 and damping 38: a damping
 /// ratio of 0.93, so it settles within about 0.05% of its end, with no
@@ -459,11 +479,57 @@ pub fn smooth_layout(moving: bool) -> Option<LayoutAnimation> {
     })
 }
 
+/// How long after a view is made its change may start: about a frame, the
+/// app's next turn, by when its first look has reached the window.
+pub const FIRST_DRAWN_MS: u64 = 16;
+
+/// A signal that turns true just after what is made now is first drawn
+/// ([`FIRST_DRAWN_MS`]): for a change that must start from how it was first
+/// drawn (a rebuilt bar's clip moving on from where it stood, a check
+/// uncovered), which asked at once would only be drawn as it ends. Its
+/// timer goes with the current owner.
+pub fn after_first_draw() -> Signal<bool> {
+    let drawn = signal(false);
+    drop(set_timeout(
+        Duration::from_millis(FIRST_DRAWN_MS),
+        move || drawn.set(true),
+    ));
+    drawn
+}
+
+/// A menu, popup or card closing (Juanjose, 2026-12-18, Q1506 A): what
+/// the commit removes fades out over [`CLOSE_MS`], speeding up as it goes,
+/// drawn by the platform but taking no pointer, and gone from the app at
+/// once (so no click lands on a menu on its way out, and the screen tests
+/// see it gone as before). nsh 0.10.0's removal fades or shrinks to
+/// nothing, one or the other, so it fades without the plan's shrink to
+/// 96%. Nothing when things don't move.
+pub fn closing_layout(moving: bool) -> Option<LayoutAnimation> {
+    moving.then(|| LayoutAnimation {
+        create: None,
+        update: None,
+        delete: Some(LayoutTransition::new(LayoutCurve::EaseIn, CLOSE_MS)),
+    })
+}
+
+/// What is being made now (a menu, popup or card, by its entrance) fades
+/// out when it goes ([`closing_layout`]), asked as its owner goes. The
+/// commit's other removals fade with it, and a fold's spring asked in the
+/// same commit gives way to it: frames there change at once.
+fn fades_out_when_gone() {
+    cleanup(|| {
+        if let Some(animation) = closing_layout(moves()) {
+            nsh_core::element::animate_layout(animation);
+        }
+    });
+}
+
 /// The entrances, on any view that appears.
 pub trait Moves {
-    /// A menu or popup: fades in and grows from 96%.
+    /// A menu or popup: fades in and grows from 96%, and fades out as it
+    /// goes.
     fn pops_in(self) -> Self;
-    /// A card: fades in and rises 4 points.
+    /// A card: fades in and rises 4 points, and fades out as it goes.
     fn rises_in(self) -> Self;
     /// A notice: fades in and slides up 8 points.
     fn slides_up(self) -> Self;
@@ -475,10 +541,12 @@ pub trait Moves {
 
 impl Moves for View {
     fn pops_in(self) -> Self {
+        fades_out_when_gone();
         self.bind_motion(&entrance(pop()))
     }
 
     fn rises_in(self) -> Self {
+        fades_out_when_gone();
         self.bind_motion(&entrance(rise()))
     }
 
@@ -778,6 +846,14 @@ pub(crate) mod tests {
         assert!(slide.run_ms() <= 250.0, "{}", slide.run_ms());
         let layout = smooth_layout(true).unwrap();
         assert!(layout.update.is_some() && layout.delete.is_some());
+        // A menu, popup or card closing fades what goes in 0.1 s and moves
+        // nothing else (Q1506 A).
+        assert!(closing_layout(false).is_none());
+        let closing = closing_layout(true).unwrap();
+        assert!(closing.create.is_none() && closing.update.is_none());
+        let gone = closing.delete.unwrap();
+        assert_eq!(gone.duration_ms, CLOSE_MS);
+        assert_eq!(gone.property, nsh_core::LayoutProperty::Opacity);
         // Nothing comes in by the platform's fade, which only display
         // frames finish: what unfolds fades in with the failsafe.
         assert!(layout.create.is_none());
