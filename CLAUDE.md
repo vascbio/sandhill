@@ -473,6 +473,17 @@ like PR and CI.
   (Into the Plan…, the "how alike" figure) later.
   Drawings, the questions page and the proof page (`built/`) in
   `docs/design/ui/experiment-groups/`.
+- `docs/design/ai-pane-kokonut-plan.md`: the AI pane after KokonutUI's
+  AI components (MIT; its paid Pro set not used), after Juanjose's
+  "ai控件能否做成这个网站里的 https://kokonutui.com/docs/ai" and
+  "希望外观尽量使用kokonutui，之前的UI不好看" (2026-12-18): every feature he
+  chose kept, three options drawn in a test app with the Codex stand-in on
+  GEO's GSE52778 (A, KokonutUI throughout, recommended; B, KokonutUI where
+  no settled decision changes; C, only the new pieces), seven settled look
+  decisions A changes each asked, the to-do list as a card and a failed
+  command's last lines; questions Q1466–Q1476, not yet answered. Pictures,
+  KokonutUI's own (with its licence) and the questions page in
+  `docs/design/ui/ai-pane-kokonut/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
