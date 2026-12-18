@@ -505,6 +505,19 @@ like PR and CI.
   while an agent works) and built in phases the same day (section 13).
   Pictures, videos, the questions page and the proof page in
   `docs/design/ui/kokonut-app-wide/`.
+- `docs/design/ai-branches-plan.md`: conversation branches in the AI
+  pane after KokonutUI's "AI Conversation Branches", after Juanjose's
+  "加入kokonutUI里面的AI Conversation Branches功能" (2026-12-18): an edited
+  message or an answer asked again kept as a version with ‹ 1/2 › instead
+  of taken out, each version its own agent conversation (Claude Code's
+  `--fork-session`, Codex's `thread/fork` through a turn; read, not run),
+  what a switch can't undo (the R or Python session, files written by
+  code), and three options drawn in a test app with the Codex stand-in on
+  GEO's GSE52778 (A, versions; B, the files the agent changed follow the
+  version; C, B with KokonutUI's map, recommended); written on 2026-12-18
+  and asked as Q1510–Q1517, not yet answered. Pictures, two clips,
+  KokonutUI's own (with its licence) and the questions page in
+  `docs/design/ui/ai-branches/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

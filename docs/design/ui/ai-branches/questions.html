@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 对话分支：几种做法</title>
+<style>
+  .pics { --gx-grid-min: 280px; }
+  .pics figure, .gx-options figure { margin: 0; min-width: 0; }
+  figure.gx-figure img, .gx-frame img, .gx-frame video, figure.gx-figure video { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt, .vid.lt { display: none !important; }
+  [data-gx-theme=light] img.lt, [data-gx-theme=light] .vid.lt { display: block !important; }
+  [data-gx-theme=light] img.dk, [data-gx-theme=light] .vid.dk { display: none !important; }
+  .opt ul { margin: 6px 0 0; padding-left: 18px; }
+  .opt li { margin-bottom: 3px; }
+  .opt .more { --gx-grid-min: 260px; margin-top: 8px; }
+  .opt .more figcaption, .pics figcaption { font-size: 12px; margin-top: 4px; }
+  .opt figcaption { font-size: 13px; margin-top: 4px; }
+  li code, td code, p code { overflow-wrap: anywhere; }
+  td, th { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">AI 面板 · 对话分支</span>
+    <h1>AI 对话分支：几种做法</h1>
+    <p class="gx-lede">回答你的“加入kokonutUI里面的AI Conversation Branches功能”。意思是：改过的消息、重新问的回答，都留下来当作一个<b>版本</b>，用 ‹ 1/2 › 来回切换，不再像今天这样把后面的回合扔掉。我在测试 app 里画了三种做法，推荐 <b>C：版本 + 文件跟着版本走 + KokonutUI 的小地图</b>。下面 8 个问题（Q1510–Q1517）请你选，选完再做；现在什么都没做。图和短片的浅色、深色跟着右上角的开关换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>3</b> 种做法</span>
+      <span class="gx-chip"><b>8</b> 个问题</span>
+      <span class="gx-chip">只设计，没改代码</span>
+      <span class="gx-chip">测试 app，假 Codex</span>
+      <span class="gx-chip">人类数据 GSE52778</span>
+      <span class="gx-chip">没有跑真的 AI</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="info">
+    <p><b>“版本”是什么。</b>你改了第 2 条消息，原来的第 2 条和它后面的对话是版本 1，改过的是版本 2，两个都留着，消息下面的 ‹ 1/2 › 切换。在“重新问”（Ask Again）的时候，原来的回答也留下当版本 1。KokonutUI 把版本叫 branch（分支）。</p>
+    <p><b>两个代理都能做，但都不能在一个对话里切换。</b>Claude Code（2.1.353）和 Codex（0.179.0）都能把一个对话复制到某条消息为止，原来的不变。所以每个版本是代理那边一个单独的对话，切换就是接着另一个对话。切换本身什么都不发；切换以后发第一条消息时，代理要把这个版本的整段对话重新读一遍，所以可能比平时贵一点（下面“两个代理能做什么”）。</p>
+  </div>
+
+  <div class="gx-callout" data-tone="warn">
+    <p><b>切换版本撤销不了的东西（三种做法都一样）：</b>R 或 Python 会话里的变量、读进来的数据、拟合的模型和画过的图；代理跑的代码写出来的文件；Guide 跑过的步骤和结果；项目笔记；在实验室服务器上开始的东西。只有代理自己改的文件（Sandhill 给回合的文件卡片记下了改动）能跟着版本走，这是 B 和 C 才有的。</p>
+  </div>
+
+  <h2>KokonutUI 自己的样子</h2>
+  <div class="gx-grid pics">
+    <figure class="gx-figure"><img class="dk" src="kokonutui/kk-dark.jpg" alt="KokonutUI 的对话分支，深色"><img class="lt" src="kokonutui/kk-light.jpg" alt="KokonutUI 的对话分支，浅色"><figcaption>右边一栏是小地图：空心点是你的消息，实心点是回答，正在看的版本用紫色画。</figcaption></figure>
+    <figure class="gx-figure"><img class="dk" src="kokonutui/kk-hover-dark.jpg" alt="指着一个点，深色"><img class="lt" src="kokonutui/kk-hover-light.jpg" alt="指着一个点，浅色"><figcaption>指着一个点：点变大，左边出来一张小卡片（You asked 和前三行），点一下就换到那个版本。</figcaption></figure>
+    <figure class="gx-figure"><img class="dk" src="kokonutui/kk-edit-dark.jpg" alt="在气泡里改，深色"><img class="lt" src="kokonutui/kk-edit-light.jpg" alt="在气泡里改，浅色"><figcaption>Edit：气泡变成输入框，写着 “Sending starts a new branch”，然后 Cancel 和 Send。</figcaption></figure>
+    <figure class="gx-figure"><div class="vid dk"><video src="kokonutui/kk-switch-dark.webm" controls playsinline preload="none"></video></div><div class="vid lt"><video src="kokonutui/kk-switch-light.webm" controls playsinline preload="none"></video></div><figcaption>切换：变了的消息从侧面滑进来、淡入（0.28 秒），地图上亮的路线跟着换。</figcaption></figure>
+  </div>
+  <p>KokonutUI 的回答没有“重新问”，只有改过的消息会变成版本；它的演示回答一个字一个字打出来，光标一直闪，这个 Sandhill 不拿（没有东西一直动）。它的颜色是紫色，Sandhill 的规则是颜色只表示意思，所以亮的路线用黑色（深色里是白色）。这里的图是 KokonutUI 网站上的演示（去里斯本、波尔图旅行是它的演示内容），旁边放了它的 MIT 许可。</p>
+
+  <h2>今天的 Edit</h2>
+  <div class="gx-grid pics">
+    <figure class="gx-figure"><img class="dk" src="now-edit-dark.jpg" alt="今天的 Edit 问题，深色"><img class="lt" src="now-edit-light.jpg" alt="今天的 Edit 问题，浅色"><figcaption>这张是没有试验代码的今天：Edit 先在这一行问，红色的 Edit 把这个回合和后面的都拿掉，拿掉的回不来（E2 A、E3 A、E4 A）。</figcaption></figure>
+  </div>
+
+  <h2>两个代理能做什么（看的文档和程序，没有运行）</h2>
+  <table>
+    <thead><tr><th></th><th>Claude Code 2.1.353</th><th>Codex 0.179.0</th></tr></thead>
+    <tbody>
+      <tr><td>复制到某条消息为止</td><td><code>--resume</code> 加 <code>--fork-session</code> 复制整段到一个新会话，Sandhill 再用回退菜单的按键把后面的回合拿掉（今天的 Edit 就是这样）；也有 <code>/branch</code></td><td><code>thread/fork</code> 加 <code>lastTurnId</code>（稳定的）复制到那个回合为止</td></tr>
+      <tr><td>原来的还在吗</td><td>在：“复制到新的会话 ID，原来的不变”</td><td>在：“fork 是新的 thread”</td></tr>
+      <tr><td>切换</td><td>用 <code>--resume</code> 接着那个版本的会话</td><td><code>thread/resume</code> 那个版本的 thread</td></tr>
+      <tr><td>删掉一个版本</td><td>Sandhill 不再列出；Claude Code 自己的记录大约 30 天后自己清掉</td><td><code>thread/archive</code>（Codex 存档里还有）</td></tr>
+      <tr><td>切换的花费</td><td>切换什么都不发。下一条消息要重读这个版本；过了缓存时间（Claude 套餐内 1 小时，其他 5 分钟）要重新存一遍。它文档的例子：18 万多个 token、90 分钟后，按 API 价格约 1.14 美元；气道分析这几轮只是零头</td><td>切换什么都不发。下一条消息把这个版本发过去；文档没有给花费</td></tr>
+    </tbody>
+  </table>
+  <p>切换以后代理只知道这个版本的对话，另一个版本的内容不会混进来。<b>没有试过的</b>：Claude Code 用 <code>--fork-session</code> 复制出来的会话里，回退菜单是不是和原来一样能用；Codex 0.179.0 的 <code>lastTurnId</code> 用在 Sandhill 的对话上（E5 试的是 0.178.0 的 <code>beforeTurnId</code>）。所以最后一个问题（Q1517）问要不要先用真的代理试。</p>
+
+  <h2>Q1510：走哪种做法</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1510" data-choice="A">
+      <h3>A. 版本</h3>
+      <div class="gx-frame"><img class="dk" src="a-pager-dark.jpg" alt="A：消息下面的 2/2，深色"><img class="lt" src="a-pager-light.jpg" alt="A：消息下面的 2/2，浅色"></div>
+      <ul>
+        <li>Edit 和 Ask Again 都留下原来的版本；版本分开的那条消息下面有 ‹ 2/2 ›。</li>
+        <li>按一下马上换，变了的消息从箭头那边滑进来（约 0.2 秒，减少动态效果时直接到位）。</li>
+        <li>文件不动，箭头下面一行写 “Files stay as they are: fit.R still has version 2's change.”。</li>
+        <li>最简单，但切换后文件可能还是另一个版本的，R 读到的和眼前的对话对不上。</li>
+      </ul>
+      <div class="gx-grid more">
+        <figure class="gx-figure"><img class="dk" src="a-switched-dark.jpg" alt="A 切换以后，深色"><img class="lt" src="a-switched-light.jpg" alt="A 切换以后，浅色"><figcaption>切换到版本 1 以后：文件不动的那一行。</figcaption></figure>
+        <figure class="gx-figure"><div class="vid dk"><video src="a-switch-dark.webm" controls playsinline preload="none"></video></div><div class="vid lt"><video src="a-switch-light.webm" controls playsinline preload="none"></video></div><figcaption>A 的切换（真的弹簧动画，一帧一帧停下来拍的）。</figcaption></figure>
+      </div>
+    </section>
+    <section class="opt" data-question="Q1510" data-choice="B">
+      <h3>B. A + 文件跟着版本走</h3>
+      <div class="gx-frame"><img class="dk" src="b-ask-dark.jpg" alt="B：切换前在这一行问，深色"><img class="lt" src="b-ask-light.jpg" alt="B：切换前在这一行问，浅色"></div>
+      <ul>
+        <li>和 A 一样，只是切换前先在这一行问：“Show version 1 of this message?”，默认勾上 “Also put fit.R back as version 1 left it (+1 −1)”。</li>
+        <li>下面一行说 R 或 Python 会话里的东西不变；然后 Cancel 和黑色的 Show Version 1。什么都不丢，所以没有红色。</li>
+        <li>只换代理自己改过、并且还是那个版本留下样子的文件；之后被你或代码改过的文件，写出名字，不动。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1510" data-choice="C">
+      <span class="gx-ribbon">推荐</span>
+      <h3>C. B + KokonutUI 的小地图</h3>
+      <div class="gx-frame"><img class="dk" src="c-rail-dark.jpg" alt="C：右边的小地图，深色"><img class="lt" src="c-rail-light.jpg" alt="C：右边的小地图，浅色"></div>
+      <ul>
+        <li>和 B 一样，再加对话右边 52 点宽的一栏小地图，只在有版本的对话里出现；标题那一行写 “2 versions”。</li>
+        <li>空心点是你的消息，实心点是回答；正在看的版本用黑色（深色里白色），不用 KokonutUI 的紫色。</li>
+        <li>指着一个点出来小卡片，点一下像 B 一样先问再切换。</li>
+        <li>代价：测试窗口里 AI 面板 494 点宽，对话的字从 454 点窄到 402 点，只在有版本的对话里。</li>
+        <li><b>为什么推荐</b>：这就是你要的 KokonutUI 功能（地图和箭头都有），文件也跟着眼前的版本。</li>
+      </ul>
+      <div class="gx-grid more">
+        <figure class="gx-figure"><img class="dk" src="c-hover-dark.jpg" alt="C：指着一个点，深色"><img class="lt" src="c-hover-light.jpg" alt="C：指着一个点，浅色"><figcaption>指着版本 1 的消息。</figcaption></figure>
+        <figure class="gx-figure"><div class="vid dk"><video src="c-switch-dark.webm" controls playsinline preload="none"></video></div><div class="vid lt"><video src="c-switch-light.webm" controls playsinline preload="none"></video></div><figcaption>C 的切换：先问，再滑进来，地图上的路线换到版本 1。</figcaption></figure>
+      </div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1510" title="对话分支用哪种做法？">
+    <p>三种做法都保留今天 AI 面板的所有功能，区别在切换时文件怎么办，和要不要 KokonutUI 的小地图。A 最简单，切换只换对话和代理的记忆，文件不动并写一行说明；B 切换前在这一行问要不要把代理改过的文件换成那个版本的样子，默认勾上；C 在 B 上再加右边一栏小地图，指着看、点了换。推荐 C，因为这是你要的 KokonutUI 功能，文件也跟着眼前的版本。下面 Q1513、Q1514 只在 B 或 C 里用。</p>
+    <gx-choice value="A">A. 版本<small>文件不动，写一行说明。</small></gx-choice>
+    <gx-choice value="B">B. A + 文件跟着版本走<small>切换前在这一行问，默认勾上。</small></gx-choice>
+    <gx-choice value="C" recommended>C. B + KokonutUI 的小地图<small>只在有版本的对话里出现。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1511：Ask Again 放在哪里</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1511" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 只在最后一个回答下面</h3>
+      <div class="gx-frame"><img class="dk" src="again-dark.jpg" alt="最后一个回答下面的 Ask Again，深色"><img class="lt" src="again-light.jpg" alt="最后一个回答下面的 Ask Again，浅色"></div>
+      <ul>
+        <li>↻ 放在 Copy 和 Send to Message Box 旁边，指着写 “Ask Again: this answer stays as version 2”。</li>
+        <li>更早的回答想重新问，用那条消息的 Edit，不改字直接 Send，效果一样。</li>
+        <li>要改 Q1301（Try again 只在最后一个失败的回合）：这是做完的回合也能重新问。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1511" data-choice="B">
+      <h3>B. 每个回答下面</h3>
+      <ul>
+        <li>每个回答的 Copy 旁边都有 ↻；重新问那一个，它后面的回合留在原来的版本里。</li>
+        <li>按钮多了，每个回答下面多一个图标；KokonutUI 那一轮没拿“每个回答下面的 Retry”。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1511" data-choice="C">
+      <h3>C. 不要 Ask Again</h3>
+      <ul>
+        <li>只有 Edit 做新版本，和 KokonutUI 一样；重新问就用 Edit 不改字再发。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1511" title="重新问一遍的 Ask Again 放在哪里？">
+    <p>你说的“重新问的回答”也留成一个版本：Ask Again 就是把同一条消息再发一次，旧的回答留在版本 1。它对两个代理来说和 Edit 不改字一样，所以只是放在哪里的问题。推荐只放在最后一个回答下面：最常用的是“刚才那个再来一次”，回答下面也安静；更早的回答用 Edit 也能做。放在每个回答下面按钮会多；不要的话只剩 Edit。</p>
+    <gx-choice value="A" recommended>A. 只在最后一个回答下面<small>改 Q1301。</small></gx-choice>
+    <gx-choice value="B">B. 每个回答下面</gx-choice>
+    <gx-choice value="C">C. 不要 Ask Again</gx-choice>
+  </gx-question>
+
+  <h2>Q1512：在哪里改消息</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1512" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 在气泡里改（KokonutUI）</h3>
+      <div class="gx-frame"><img class="dk" src="a-edit-dark.jpg" alt="在气泡里改，深色"><img class="lt" src="a-edit-light.jpg" alt="在气泡里改，浅色"></div>
+      <ul>
+        <li>Edit 把气泡变成输入框，写着 “Sending makes version 3. Versions 1 and 2 stay.”，然后 Cancel 和黑色的 Send；Return 发送，Escape 取消。</li>
+        <li>什么都不丢，所以不先问，没有红色。消息带的 chip 留在框里，@ 和 # 照样能用。</li>
+        <li>一眼看出改的是哪一条。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="c-edit-dark.jpg" alt="C 里在气泡里改，深色"><img class="lt" src="c-edit-light.jpg" alt="C 里在气泡里改，浅色"><figcaption>C 里一样，旁边是小地图。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="Q1512" data-choice="B">
+      <h3>B. 在消息框里改（像今天）</h3>
+      <ul>
+        <li>Edit 把消息放回下面的消息框，框上面一行写正在改第几条，发出去就是新版本，Escape 取消。</li>
+        <li>和今天的用法一样，只是不再先问、不再拿掉回合；但离要改的那条消息远。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1512" title="改消息是在气泡里改，还是在消息框里改？">
+    <p>有了版本，Edit 不再拿掉任何东西，所以不用先问“It and its reply leave the conversation”，也不用红色按钮。剩下的问题是在哪里改：KokonutUI 是在气泡里直接改，旁边写发出去会变成第几个版本；今天的 Sandhill 是把消息放回下面的消息框。推荐在气泡里改，因为一眼看出改的是哪一条，也是 KokonutUI 的样子；chip、@ 和 # 照样能用。</p>
+    <gx-choice value="A" recommended>A. 在气泡里改<small>KokonutUI 的样子。</small></gx-choice>
+    <gx-choice value="B">B. 在消息框里改<small>像今天。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1513：切换时，代理改过的文件（B、C 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1513" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 在这一行问，默认勾上</h3>
+      <div class="gx-frame"><img class="dk" src="b-ask-dark.jpg" alt="切换前在这一行问，深色"><img class="lt" src="b-ask-light.jpg" alt="切换前在这一行问，浅色"></div>
+      <ul>
+        <li>写出每个要换的文件和改了几行；不想换就去掉勾。Escape 是 Cancel。</li>
+        <li>没有要换的文件时不问，直接切换。和今天 Edit 放回文件的规则一样（E4 A）。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1513" data-choice="B">
+      <h3>B. 不问，直接换</h3>
+      <ul>
+        <li>点 ‹ › 马上切换并换文件，换完在箭头下面写一行换了哪些，旁边一个 Undo。</li>
+        <li>快，但可能在你没注意的时候改了正在用的文件。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1513" data-choice="C">
+      <h3>C. 从不换文件</h3>
+      <div class="gx-frame"><img class="dk" src="a-switched-dark.jpg" alt="文件不动的一行，深色"><img class="lt" src="a-switched-light.jpg" alt="文件不动的一行，浅色"></div>
+      <ul>
+        <li>就是 A 的做法：只写一行说明文件不动。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1513" title="切换版本时，代理改过的文件怎么办？">
+    <p>只有代理用自己的编辑改过的文件能跟着版本换（Codex 的文件改动、Claude Code 的 Edit 和 Write）；代码写出来的文件和 R 会话里的东西换不了。推荐切换前在这一行问、默认勾上，和今天 Edit 放回文件一样：看得见要换哪些文件，不想换去掉勾就行，之后被改过的文件写名字不动。不问直接换更快但会悄悄改文件；从不换就是 A 的做法。</p>
+    <gx-choice value="A" recommended>A. 在这一行问，默认勾上<small>和今天的 Edit 一样。</small></gx-choice>
+    <gx-choice value="B">B. 不问，直接换<small>换完可以 Undo。</small></gx-choice>
+    <gx-choice value="C">C. 从不换文件</gx-choice>
+  </gx-question>
+
+  <h2>Q1514：小地图放在哪里（C 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1514" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 对话右边一栏，窄的时候放进弹出框</h3>
+      <div class="gx-frame"><img class="dk" src="c-rail-dark.jpg" alt="右边一栏的小地图，深色"><img class="lt" src="c-rail-light.jpg" alt="右边一栏的小地图，浅色"></div>
+      <ul>
+        <li>KokonutUI 的位置：一直看得见，52 点宽，左边一条细线，托盘的淡灰底。</li>
+        <li>只在有版本的对话里出现；AI 面板窄于 400 点时，地图放进标题行 “2 versions” 的弹出框。</li>
+        <li>两个版本放得下；三个以上这一栏最宽到 88 点，再多就左右滚。</li>
+        <li>要改 Q1382、Q1385：有地图时对话右边不是 20 点。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1514" data-choice="B">
+      <h3>B. 一直放在弹出框里</h3>
+      <div class="gx-frame"><img class="dk" src="c-popup-dark.jpg" alt="标题行弹出的小地图，深色"><img class="lt" src="c-popup-light.jpg" alt="标题行弹出的小地图，浅色"></div>
+      <ul>
+        <li>标题行的 “2 versions” 是一个按钮，点开是小地图和每个版本的一句话。</li>
+        <li>对话两边保持 20 点，但平时看不见地图。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1514" title="KokonutUI 的小地图放在对话右边，还是放进弹出框？">
+    <p>小地图画出每个版本从哪里分开、现在看的是哪一个。KokonutUI 把它放在对话右边一直看得见；Sandhill 的 AI 面板比较窄，放在右边会让对话的字窄 52 点（测试窗口里从 454 点到 402 点）。推荐放在右边一栏，只在有版本的对话里出现，面板太窄时自动放进 “2 versions” 的弹出框；不想让对话变窄就一直用弹出框。</p>
+    <gx-choice value="A" recommended>A. 右边一栏，窄的时候放进弹出框<small>KokonutUI 的位置。</small></gx-choice>
+    <gx-choice value="B">B. 一直放在弹出框里<small>对话宽度不变。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1515：History 里怎么列</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1515" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 一个对话一行，写 “2 versions”</h3>
+      <div class="gx-frame"><img class="dk" src="history-dark.jpg" alt="History 里一行，深色"><img class="lt" src="history-light.jpg" alt="History 里一行，浅色"></div>
+      <ul>
+        <li>这一行是上次看的版本，状态前面写 “2 versions”；打开就是那个版本。</li>
+        <li>搜索找所有版本里的字，打开字所在的版本。从 History 删掉对话就删掉所有版本。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1515" data-choice="B">
+      <h3>B. 每个版本一行</h3>
+      <ul>
+        <li>每个版本单独一行，名字后面写 “version 2”。</li>
+        <li>同一个对话出现好几行，列表变长，也容易打开错。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1515" title="History 里，有版本的对话列一行还是每个版本一行？">
+    <p>每个版本在后台是一个单独的对话（各自有代理那边的会话），但对你来说是同一个对话。推荐 History 里只列一行，就是上次看的那个版本，状态前面写 “2 versions”，打开就接着看；搜索仍然能找到所有版本里的字。每个版本一行会让同一个对话出现好几次。这会改 History 一行的样子（agents.md）。</p>
+    <gx-choice value="A" recommended>A. 一个对话一行<small>写 “2 versions”。</small></gx-choice>
+    <gx-choice value="B">B. 每个版本一行</gx-choice>
+  </gx-question>
+
+  <h2>Q1516：删掉一个版本</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1516" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. Remove Version…，在这一行问</h3>
+      <div class="gx-frame"><img class="dk" src="remove-dark.jpg" alt="在这一行问删掉版本 2，深色"><img class="lt" src="remove-light.jpg" alt="在这一行问删掉版本 2，浅色"></div>
+      <ul>
+        <li>在对话的操作（⚙）里；在这一行问 “Remove version 2 of this message?”，一行说清楚会怎样、文件不动，然后 Cancel 和红色的 Remove。</li>
+        <li>最后一个版本不能这样删；删整个对话还是在 History 里，和今天一样。</li>
+        <li>Codex 把那个 thread 存档；Claude Code 自己的记录到它清理时才没。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1516" data-choice="B">
+      <h3>B. 不能单独删</h3>
+      <ul>
+        <li>版本一直留着，直到整个对话被删。简单，但试错多了 ‹ 1/12 › 会很长。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1516" title="能不能单独删掉对话的一个版本？">
+    <p>试了几次以后可能有不想要的版本。推荐在对话的操作里放 Remove Version…，照 Sandhill 删除一样东西的规则在这一行问，Cancel 在红色的 Remove 前面，Escape 是 Cancel；删掉的是那个版本的消息和回合，文件不动，另一个版本还在。最后一个版本不能这样删，要删就从 History 删整个对话。不能单独删最简单，但版本会越积越多。</p>
+    <gx-choice value="A" recommended>A. Remove Version…，在这一行问<small>红色的 Remove。</small></gx-choice>
+    <gx-choice value="B">B. 不能单独删</gx-choice>
+  </gx-question>
+
+  <h2>Q1517：先用真的代理试</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1517" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 先试，再做</h3>
+      <ul>
+        <li>像 E5 一样：用你登录的 Claude Code 和 Codex，在一段很短的对话上试复制到某条消息、切换回来、再发消息。</li>
+        <li>Claude Code 试 <code>--fork-session</code> 加回退菜单的按键；Codex 试 <code>lastTurnId</code>。结果写进计划，再开始做。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1517" data-choice="B">
+      <h3>B. 不试，直接做</h3>
+      <ul>
+        <li>照文档做，做完再一起试；如果代理和文档不一样，要返工。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1517" title="做之前先用真的 Claude Code 和 Codex 试一下吗？">
+    <p>这次只看了两个代理的文档和程序，没有运行。两件事没试过：Claude Code 用 --fork-session 复制出来的会话里，回退菜单的按键是不是和原来一样能把后面的回合拿掉；Codex 0.179.0 用 lastTurnId 复制到某个回合在 Sandhill 的对话上行不行。推荐像 E5 那样先在一段很短的对话上试，要你自己登录的代理，结果写进计划再做，免得返工。</p>
+    <gx-choice value="A" recommended>A. 先试，再做<small>需要你登录的代理。</small></gx-choice>
+    <gx-choice value="B">B. 不试，直接做</gx-choice>
+  </gx-question>
+
+  <h2>要改的已经定下的规则</h2>
+  <table>
+    <thead><tr><th>定下的规则</th><th>A</th><th>B</th><th>C</th></tr></thead>
+    <tbody>
+      <tr><td>E3 A：不留拷贝，拿掉的回合回不来</td><td>改：旧版本留下</td><td>改</td><td>改</td></tr>
+      <tr><td>Edit 先问、红色的 Edit（E2 A 的字）</td><td>改：在气泡里改，不红</td><td>改</td><td>改</td></tr>
+      <tr><td>E1 B：Stop 以后 Edit and Resend 拿掉回合</td><td>改：停下的回合留作版本 1（Remove 不变）</td><td>改</td><td>改</td></tr>
+      <tr><td>Q1301：Try again 只在最后一个失败的回合</td><td>Q1511</td><td>Q1511</td><td>Q1511</td></tr>
+      <tr><td>KokonutUI 那一轮没拿“版本之间的箭头”</td><td>拿</td><td>拿</td><td>拿，加小地图</td></tr>
+      <tr><td>History 的一行</td><td>Q1515</td><td>Q1515</td><td>Q1515</td></tr>
+      <tr><td>E4 A：放回文件，默认勾上</td><td>Edit 照旧；切换不动文件</td><td>切换也问（Q1513）</td><td>同 B</td></tr>
+      <tr><td>Q1382、Q1385：对话离两边 20 点</td><td>不动</td><td>不动</td><td>有地图时右边是地图（Q1514）</td></tr>
+      <tr><td>look.md：颜色只表示意思、动画约 0.2 秒、没有东西一直动、减少动态效果直接到位</td><td>照着做</td><td>照着做</td><td>照着做：路线用黑色，不用紫色</td></tr>
+    </tbody>
+  </table>
+
+  <h2>边上的情况</h2>
+  <ul>
+    <li><b>回合正在跑或在等你</b>：箭头、地图的点、Edit 和 Ask Again 都变淡，指着写 “Stop the turn first, or let it finish”。切换不会让一个版本在看不见的地方干活。</li>
+    <li><b>重启 Sandhill 以前做的版本</b>：还在；打开时上次看的那个版本，切到别的版本时再接着它的代理会话。Claude Code 清掉自己的记录以后，Sandhill 先把自己存的那份放回去（今天就这样做）。</li>
+    <li><b>很多版本</b>：‹ 3/12 ›；每个分开的地方有自己的箭头；地图一个版本一条线。</li>
+    <li><b>改第一条消息</b>：一个新的开头，地图上画两个起点，像 KokonutUI。</li>
+    <li><b>两台 Mac</b>：每个版本是单独的对话文件夹，照今天的规则复制；两台 Mac 同时做版本，得到两个版本，不会互相覆盖。</li>
+    <li><b>磁盘</b>：每个版本留一份分开之前的历史；对话很长时，代理自己的记录可能有几 MB。</li>
+  </ul>
+
+  <h2>怎么画的</h2>
+  <ul>
+    <li><b>测试 app</b>：这个分支的 Sandhill 真代码（debug 版），临时的 home 和临时的后台程序。AI 是测试用的假 Codex，我给它写了三段回答；Claude Code 是一个只报版本号的假程序。没有启动真的 AI，没有登录。</li>
+    <li><b>数据</b>：GEO 的 GSE52778（人的气道平滑肌细胞，4 个供体，每个一个未处理、一个地塞米松处理，8 个样本）。两段对话第一句一样（看样本和设计），第二句不一样：“Fit DESeq2 with ~ dex” 和 “Fit DESeq2 with ~ cell + dex, so each donor is its own baseline”。回答是我写的，不是真的拟合。</li>
+    <li><b>哪些是编的</b>：为了画图临时加的代码（没有提交）把这两段对话当成同一个对话的版本 1 和版本 2；没有真的复制或切换代理的对话；问题里的按钮什么都不做；假 Codex 只报告改了 fit.R，文件其实没改。“今天的 Edit” 那张是关掉试验代码画的。</li>
+    <li><b>短片</b>：切换的弹簧动画是真的，只是在 14 个位置一帧一帧停下来拍，再按每秒 60 帧接起来。KokonutUI 的短片是在它自己的演示页上录的。</li>
+    <li>窗口 1,650 × 962 点，app 自己画的，只截右边一栏。字号 14，没开玻璃；字号 12、18、玻璃、减少动态效果和很窄的面板没有检查。</li>
+  </ul>
+  <p>完整的设计在 <code>docs/design/ai-branches-plan.md</code>（英文）。</p>
+</gx-questions>
+</body>
+</html>
