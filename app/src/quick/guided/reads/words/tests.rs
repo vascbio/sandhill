@@ -764,6 +764,12 @@ fn the_fixture_counts_read_as_numbers_not_millions() {
         done_sentence(&made),
         "Counted in Run 2026-12-17: 1,994 to 3,987 reads each, 97% of them counted."
     );
+    // Made from the full pipeline's counts: the share is STAR's.
+    made.counts = Some(sandhill_proto::PIPELINE_COUNTS.into());
+    assert_eq!(
+        done_sentence(&made),
+        "Counted in Run 2026-12-17: 1,994 to 3,987 reads each, 97% of them aligned to one place."
+    );
     assert_eq!(reads_cell(1_994), "1,994");
     assert_eq!(reads_cell(31_200_000), "31.2 M");
     assert_eq!(

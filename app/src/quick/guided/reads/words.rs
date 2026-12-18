@@ -1424,12 +1424,18 @@ pub fn done_sentence(state: &ReadsRunState) -> String {
         line.push_str(&format!(": {range} each"));
         let lo = shares.iter().cloned().fold(f64::INFINITY, f64::min);
         let hi = shares.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        // Made from the full pipeline's counts: its share is STAR's.
+        let what = if super::experiments::from_pipeline(Some(state)) {
+            "aligned to one place"
+        } else {
+            "counted"
+        };
         if lo.is_finite() && hi.is_finite() {
             if (lo.round() - hi.round()).abs() < 0.5 {
-                line.push_str(&format!(", {} of them counted", percent(lo)));
+                line.push_str(&format!(", {} of them {what}", percent(lo)));
             } else {
                 line.push_str(&format!(
-                    ", {} to {} of them counted",
+                    ", {} to {} of them {what}",
                     percent(lo),
                     percent(hi)
                 ));

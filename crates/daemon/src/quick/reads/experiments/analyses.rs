@@ -13,23 +13,39 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use sandhill_proto::{
     CountedIn, GuideChangeRow, GuideHistory, GuidedAnalysis, GuidedInput, GuidedInputRole,
-    GuidedKind, GuidedLanguage, GuidedReads, GuidedStatus, GuidedStepId, MadeExperiment, QuickCard,
-    QuickFactor, READS_COUNTS, READS_SCRIPT, READS_SHEET, ReadsExperiment, ReadsExperiments,
-    ReadsQuality, ReadsRoute, ReadsRunState, ReadsSampleProgress, ReadsSampleStage, ReadsSelection,
-    ReadsStage,
+    GuidedKind, GuidedLanguage, GuidedPipeline, GuidedReads, GuidedStatus, GuidedStepId,
+    MadeExperiment, PIPELINE_COUNTS, PIPELINE_MULTIQC, PIPELINE_RESULTS, QuickCard, QuickFactor,
+    READS_SCRIPT, READS_SHEET, ReadsExperiment, ReadsExperiments, ReadsQuality, ReadsRoute,
+    ReadsRunState, ReadsSampleProgress, ReadsSampleStage, ReadsSelection, ReadsStage,
 };
 
 use super::{adding, alike};
 use crate::quick::{folder, guided};
 
+use super::super::pipeline::quality as pipeline_quality;
 use super::super::{counts, find, run, summary};
 
 /// The tables an experiment's adding up makes, copied into its analysis.
 const TABLES: [&str; 3] = ["gene_counts.tsv", "gene_tpm.tsv", "gene_lengths.tsv"];
-/// The made analysis's own list of samples for its adding-up script.
-const OWN_LIST: &str = "results/reads/quant.tsv";
+/// The full pipeline's record of its software and parameters, which its
+/// Methods name.
+const PIPELINE_INFO: &str = "results/pipeline/pipeline_info";
 /// Words for a sample in no experiment, in History.
 const NONE: &str = "Not in an experiment";
+
+/// Where a made analysis keeps the tables of the way whose counts it was
+/// made from, beside that way's own: its table is that way's table.
+fn tables_folder(route: ReadsRoute) -> &'static str {
+    match route {
+        ReadsRoute::Pipeline => PIPELINE_RESULTS,
+        ReadsRoute::Quick | ReadsRoute::SingleCell => "results/reads",
+    }
+}
+
+/// The made analysis's own list of samples for its adding-up script.
+fn own_list(route: ReadsRoute) -> String {
+    format!("{}/{}", tables_folder(route), adding::LIST)
+}
 
 /// The run's reads record, once it holds several experiments.
 fn run_reads(analysis: &GuidedAnalysis) -> Result<&GuidedReads> {
@@ -300,38 +316,67 @@ pub(crate) fn made_state(
     analysis: &GuidedAnalysis,
     counted_in: &CountedIn,
 ) -> Result<ReadsRunState> {
-    let rows: Vec<ReadsSampleProgress> = super::super::samples(project, analysis)?
-        .into_iter()
-        .map(|sample| {
-            let info =
-                summary::salmon_info(&run::destination(project, &sample.name).join("salmon"));
-            ReadsSampleProgress {
-                stage: ReadsSampleStage::Done,
-                message: None,
-                reads: info.num_processed,
-                percent_counted: info.percent_mapped,
-                library_type: info.library_type(),
-                cells: None,
-                name: sample.name,
-            }
-        })
-        .collect();
-    let counts = project.join(READS_COUNTS).is_file();
+    let done = |name: String, reads, percent, library_type| ReadsSampleProgress {
+        stage: ReadsSampleStage::Done,
+        message: None,
+        reads,
+        percent_counted: percent,
+        library_type,
+        cells: None,
+        name,
+    };
+    let route = counts::in_use(analysis).unwrap_or(ReadsRoute::Quick);
+    let rows: Vec<ReadsSampleProgress> = match route {
+        // The full pipeline's: the reads given to it and the share STAR
+        // aligned to one place, from its own measurements.
+        ReadsRoute::Pipeline => pipeline_quality::saved(project)
+            .map(|quality| {
+                quality
+                    .samples
+                    .into_iter()
+                    .map(|row| {
+                        done(
+                            row.sample,
+                            row.reads.or(row.kept),
+                            row.percent_aligned,
+                            row.library_type,
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        ReadsRoute::Quick | ReadsRoute::SingleCell => super::super::samples(project, analysis)?
+            .into_iter()
+            .map(|sample| {
+                let info =
+                    summary::salmon_info(&run::destination(project, &sample.name).join("salmon"));
+                done(
+                    sample.name,
+                    info.num_processed,
+                    info.percent_mapped,
+                    info.library_type(),
+                )
+            })
+            .collect(),
+    };
+    let table = counts::file(route);
+    let counts = project.join(table).is_file();
+    let multiqc = match route {
+        ReadsRoute::Pipeline => PIPELINE_MULTIQC,
+        ReadsRoute::Quick | ReadsRoute::SingleCell => summary::MULTIQC,
+    };
     Ok(ReadsRunState {
         stage: ReadsStage::Done,
         completed_samples: rows.len(),
         assignment_samples: if counts {
-            adding::table_samples(&project.join(READS_COUNTS))?
+            adding::table_samples(&project.join(table))?
         } else {
             rows.iter().map(|row| row.name.clone()).collect()
         },
         samples: rows,
-        counts: counts.then(|| READS_COUNTS.into()),
+        counts: counts.then(|| table.into()),
         counts_in_use: counts,
-        multiqc_report: project
-            .join(summary::MULTIQC)
-            .is_file()
-            .then(|| summary::MULTIQC.into()),
+        multiqc_report: project.join(multiqc).is_file().then(|| multiqc.into()),
         counted_in: Some(counted_in.run_name.clone()),
         run_folder: guided::read(Path::new(&counted_in.run))
             .is_ok()
@@ -373,8 +418,17 @@ pub(crate) fn refuse_made(project: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The run is not counting, and its counts are the quick count's.
-fn ready(run: &Path) -> Result<(super::super::FileLock, GuidedAnalysis, adding::Settings)> {
+/// The run is not counting: its record, how its experiments are added up
+/// and the way whose counts it uses (the quick count's or the full
+/// pipeline's).
+fn ready(
+    run: &Path,
+) -> Result<(
+    super::super::FileLock,
+    GuidedAnalysis,
+    adding::Settings,
+    ReadsRoute,
+)> {
     let lease = run::try_project_lock(run).map_err(|_| {
         anyhow!("The run is counting. The experiments’ analyses wait until it ends.")
     })?;
@@ -382,19 +436,15 @@ fn ready(run: &Path) -> Result<(super::super::FileLock, GuidedAnalysis, adding::
     run_reads(&analysis)?;
     let route = counts::in_use(&analysis)
         .context("Each experiment’s analysis is made once the reads are counted.")?;
-    ensure!(
-        route == ReadsRoute::Quick,
-        "For now the experiments’ analyses are made from the quick count’s counts. Use the quick count’s counts in Read quality to make them."
-    );
     adding::add_up(run, route, None)?;
     let settings = adding::settings(run, route)?;
-    Ok((lease, analysis, settings))
+    Ok((lease, analysis, settings, route))
 }
 
 /// Make the Analyses, and Make Again for one whose folder is gone: the
 /// folders made, each to be trusted.
 pub(crate) fn make(run: &Path, names: &[String]) -> Result<Vec<PathBuf>> {
-    let (_lease, analysis, settings) = ready(run)?;
+    let (_lease, analysis, settings, route) = ready(run)?;
     let reads = run_reads(&analysis)?;
     let counted = counted_names(run, &analysis);
     let mut made = Vec::new();
@@ -414,7 +464,10 @@ pub(crate) fn make(run: &Path, names: &[String]) -> Result<Vec<PathBuf>> {
             continue;
         }
         let plan = plan(run, &analysis, &counted, &experiment)?;
-        made.push((experiment, new_analysis(run, &analysis, &settings, &plan)?));
+        made.push((
+            experiment,
+            new_analysis(run, &analysis, &settings, &plan, route)?,
+        ));
     }
     let _record = guided::record_lock(run)?;
     let mut analysis = guided::read(run)?;
@@ -630,6 +683,105 @@ fn copy_sample(from: &Path, to: &Path, run_name: &str, own: &str) -> Result<()> 
     Ok(())
 }
 
+/// A file of the run's, copied when it is there.
+fn copy_if_there(from: &Path, to: &Path) -> Result<()> {
+    if from.is_file() {
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(from, to)?;
+    }
+    Ok(())
+}
+
+/// A folder of the run's with everything in it (links followed), except
+/// alignments and coverage tracks, which stay in the run.
+fn copy_folder(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Ok(meta) = entry.path().metadata() else {
+            continue;
+        };
+        let lower = name.to_string_lossy().to_ascii_lowercase();
+        if [".bam", ".bai", ".csi", ".cram", ".crai", ".bigwig"]
+            .iter()
+            .any(|end| lower.ends_with(end))
+        {
+            continue;
+        }
+        if meta.is_dir() {
+            copy_folder(&entry.path(), &to.join(&name))?;
+        } else if meta.is_file() {
+            fs::copy(entry.path(), to.join(&name))?;
+        }
+    }
+    Ok(())
+}
+
+/// A sample's results from the full pipeline under its own name: its
+/// Salmon folder and the measurements its Read quality reads (STAR's log,
+/// Picard's, RSeQC's, Qualimap's and Trim Galore's); its alignments and
+/// coverage tracks stay in the run.
+fn copy_pipeline_sample(run: &Path, project: &Path, run_name: &str, own: &str) -> Result<()> {
+    let salmon = run.join(pipeline_quality::salmon_folder(run_name));
+    ensure!(
+        salmon.join("quant.sf").is_file(),
+        "{run_name}’s results from the full pipeline aren’t in the run."
+    );
+    let mine = project.join(pipeline_quality::salmon_folder(own));
+    if mine.symlink_metadata().is_ok() {
+        fs::remove_dir_all(&mine)?;
+    }
+    copy_folder(&salmon, &mine)?;
+    for (from, to) in pipeline_quality::sample_files(run_name)
+        .into_iter()
+        .zip(pipeline_quality::sample_files(own))
+    {
+        copy_if_there(&run.join(from), &project.join(to))?;
+    }
+    Ok(())
+}
+
+/// Removes a sample's copied results of both ways, when it leaves an
+/// experiment's analysis.
+fn remove_sample(project: &Path, own: &str) -> Result<()> {
+    let quick = run::destination(project, own);
+    if quick.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        fs::remove_dir_all(quick)?;
+    }
+    let salmon = project.join(pipeline_quality::salmon_folder(own));
+    if salmon.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        fs::remove_dir_all(salmon)?;
+    }
+    for file in pipeline_quality::sample_files(own) {
+        let path = project.join(file);
+        if path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            fs::remove_file(path)?;
+        }
+    }
+    let qualimap = project.join(format!("{PIPELINE_RESULTS}/star_salmon/qualimap/{own}"));
+    if qualimap.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        fs::remove_dir_all(qualimap)?;
+    }
+    Ok(())
+}
+
+/// Whether each of the plan's samples is paired-end, by its own name,
+/// from its read files.
+fn paired(plan: &Plan) -> Vec<(String, bool)> {
+    plan.pairs()
+        .map(|(_, own)| {
+            let paired =
+                plan.selection.samples.iter().any(|row| {
+                    row.name == own && row.lanes.iter().any(|lane| lane.read2.is_some())
+                });
+            (own.to_owned(), paired)
+        })
+        .collect()
+}
+
 /// A table with its samples' columns under their own names.
 fn copy_table(from: &Path, to: &Path, own: &BTreeMap<String, String>) -> Result<()> {
     crate::files::write_atomic(to, renamed_table(from, own)?.as_bytes())
@@ -649,27 +801,33 @@ fn renamed_table(from: &Path, own: &BTreeMap<String, String>) -> Result<String> 
     Ok(format!("{header}\n{rest}"))
 }
 
-/// The analysis's copies of the run's results: its samples' counted
-/// results, its experiment's tables, MultiQC's report of the run, the
-/// run's counting script and its own adding-up script; then its own Read
-/// quality, measured on its samples.
+/// The analysis's copies of the run's results, for the way whose counts
+/// it is made from: its samples' counted results, its experiment's
+/// tables, MultiQC's report of the run, the run's counting script (the
+/// quick count's) or the pipeline's record of its software and
+/// parameters, and its own adding-up script; then its own Read quality,
+/// measured on its samples.
 fn fill_results(
     run: &Path,
     project: &Path,
     analysis: &GuidedAnalysis,
     settings: &adding::Settings,
     plan: &Plan,
+    route: ReadsRoute,
 ) -> Result<ReadsQuality> {
     for (run_name, own) in plan.pairs() {
-        copy_sample(
-            &run::destination(run, run_name),
-            &run::destination(project, own),
-            run_name,
-            own,
-        )?;
+        match route {
+            ReadsRoute::Pipeline => copy_pipeline_sample(run, project, run_name, own)?,
+            ReadsRoute::Quick | ReadsRoute::SingleCell => copy_sample(
+                &run::destination(run, run_name),
+                &run::destination(project, own),
+                run_name,
+                own,
+            )?,
+        }
     }
     let tables = adding::folder(run, &plan.experiment);
-    let out = project.join("results/reads");
+    let out = project.join(tables_folder(route));
     fs::create_dir_all(&out)?;
     for table in TABLES {
         if tables.join(table).is_file() {
@@ -677,32 +835,47 @@ fn fill_results(
         }
     }
     ensure!(
-        out.join("gene_counts.tsv").is_file(),
+        project.join(counts::file(route)).is_file(),
         "{}’s counts weren’t added up.",
         plan.experiment
     );
-    if run.join(summary::MULTIQC).is_file() {
-        fs::copy(run.join(summary::MULTIQC), project.join(summary::MULTIQC))?;
-    }
-    if run.join(READS_SCRIPT).is_file() {
-        fs::copy(run.join(READS_SCRIPT), project.join(READS_SCRIPT))?;
+    match route {
+        ReadsRoute::Pipeline => {
+            copy_if_there(&run.join(PIPELINE_MULTIQC), &project.join(PIPELINE_MULTIQC))?;
+            if run.join(PIPELINE_INFO).is_dir() {
+                copy_folder(&run.join(PIPELINE_INFO), &project.join(PIPELINE_INFO))?;
+            }
+        }
+        ReadsRoute::Quick | ReadsRoute::SingleCell => {
+            copy_if_there(&run.join(summary::MULTIQC), &project.join(summary::MULTIQC))?;
+            copy_if_there(&run.join(READS_SCRIPT), &project.join(READS_SCRIPT))?;
+        }
     }
     let own: Vec<(String, String)> = plan
         .pairs()
-        .map(|(_, own)| (own.to_owned(), adding::quant_file(ReadsRoute::Quick, own)))
+        .map(|(_, own)| (own.to_owned(), adding::quant_file(route, own)))
         .collect();
     let names: Vec<&str> = own.iter().map(|(name, _)| name.as_str()).collect();
     crate::files::write_atomic(
-        &project.join(OWN_LIST),
+        &project.join(own_list(route)),
         adding::list(&own, &names).as_bytes(),
     )?;
     let script = project.join(adding::SCRIPT);
     crate::files::write_atomic(
         &script,
-        adding::script(settings, ".", "results/reads").as_bytes(),
+        adding::script(settings, ".", tables_folder(route)).as_bytes(),
     )?;
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
     crate::quick::run::write_templates(project)?;
+    if route == ReadsRoute::Pipeline {
+        fs::create_dir_all(project.join(".sandhill/pipeline"))?;
+        return pipeline_quality::measure_samples(
+            project,
+            paired(plan),
+            Some(&settings.annotation),
+            Some(&settings.rscript),
+        );
+    }
     fs::create_dir_all(project.join(".sandhill/reads"))?;
     let samples = super::super::samples(project, analysis)?;
     let quality = summary::measure(
@@ -725,6 +898,7 @@ fn reads_steps(
     plan: &Plan,
     quality: &ReadsQuality,
     change: Option<GuideChangeRow>,
+    route: ReadsRoute,
 ) -> Result<()> {
     let n = plan.samples.len();
     let run_name = plan.counted_in.run_name.clone();
@@ -739,7 +913,7 @@ fn reads_steps(
             }
             GuidedStepId::CountReads => {
                 step.status = GuidedStatus::Done;
-                step.outputs = vec![READS_COUNTS.into()];
+                step.outputs = vec![counts::file(route).into()];
                 step.sentence = Some(format!("Counted in {run_name}"));
                 step.history.push(GuideHistory {
                     at_ms: crate::journal::now_ms(),
@@ -755,12 +929,23 @@ fn reads_steps(
     summary::record(analysis, quality)
 }
 
+/// The run's record of the full pipeline (its release, software and
+/// reference, which the Methods name), for an analysis made from its
+/// counts: its samples, by their names there.
+fn pipeline_record(run: &GuidedAnalysis, plan: &Plan) -> Option<Box<GuidedPipeline>> {
+    let mut record = run.reads.as_ref()?.pipeline.clone()?;
+    record.samples = plan.pairs().map(|(_, own)| own.to_owned()).collect();
+    record.counts = Some(PIPELINE_COUNTS.into());
+    Some(record)
+}
+
 /// A new analysis for the experiment, beside the run.
 fn new_analysis(
     run: &Path,
     analysis: &GuidedAnalysis,
     settings: &adding::Settings,
     plan: &Plan,
+    route: ReadsRoute,
 ) -> Result<PathBuf> {
     let reads = run_reads(analysis)?;
     let parent = run
@@ -789,7 +974,9 @@ fn new_analysis(
                     reference: reads.reference.clone(),
                     tools: reads.tools.clone(),
                     counts: None,
-                    pipeline: None,
+                    pipeline: (route == ReadsRoute::Pipeline)
+                        .then(|| pipeline_record(analysis, plan))
+                        .flatten(),
                     atac: None,
                     compare_in_report: false,
                     fastq_checksum_issues: Default::default(),
@@ -802,9 +989,9 @@ fn new_analysis(
     let filled = (|| {
         let _record = guided::record_lock(&made)?;
         let mut fresh = guided::read(&made)?;
-        let quality = fill_results(run, &made, &fresh, settings, plan)?;
-        counts::set_input(&made, &mut fresh, READS_COUNTS)?;
-        reads_steps(&mut fresh, plan, &quality, None)?;
+        let quality = fill_results(run, &made, &fresh, settings, plan, route)?;
+        counts::set_input(&made, &mut fresh, counts::file(route))?;
+        reads_steps(&mut fresh, plan, &quality, None, route)?;
         guided::save_record(&made, &fresh)
     })();
     if let Err(error) = filled {
@@ -816,15 +1003,19 @@ fn new_analysis(
 }
 
 /// A made analysis takes its experiment's samples as they are now (after
-/// Move to…): the samples gone leave with their links and results, new
-/// ones come in, its table is its experiment's again, and the steps after
-/// Read quality go out of date when the table changed.
+/// Move to…), and the run's counts as they are now (counted again, or the
+/// other way's after Use These Counts): the samples gone leave with their
+/// links and results, new ones come in, its table is its experiment's
+/// again, and the steps after Read quality go out of date when the table
+/// changed.
 fn refresh(
     run: &Path,
+    run_analysis: &GuidedAnalysis,
     settings: &adding::Settings,
     plan: &Plan,
     project: &Path,
     change: GuideChangeRow,
+    route: ReadsRoute,
 ) -> Result<()> {
     let _record = guided::record_lock(project)?;
     let mut mine = guided::read(project)?;
@@ -865,10 +1056,7 @@ fn refresh(
         {
             let _ = fs::remove_file(project.join(&input.file));
         }
-        let results = run::destination(project, own);
-        if results.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-            fs::remove_dir_all(results)?;
-        }
+        remove_sample(project, own)?;
     }
     mine.inputs.retain(|input| {
         input.role != GuidedInputRole::Fastq || input.sample.as_deref().is_some_and(&kept)
@@ -882,12 +1070,15 @@ fn refresh(
         .context("This analysis doesn't start from FASTQ.")?;
     reads.selection = plan.selection.clone();
     reads.counted_in = Some(Box::new(plan.counted_in.clone()));
+    if route == ReadsRoute::Pipeline {
+        reads.pipeline = pipeline_record(run_analysis, plan);
+    }
     write_sheet(project, &plan.selection, &mine.inputs)?;
     let card = own_card(&folder::card(run)?, folder::card(project).ok(), plan);
     folder::save_card(project, &card)?;
-    let quality = fill_results(run, project, &mine, settings, plan)?;
-    counts::set_input(project, &mut mine, READS_COUNTS)?;
-    reads_steps(&mut mine, plan, &quality, Some(change))?;
+    let quality = fill_results(run, project, &mine, settings, plan, route)?;
+    counts::set_input(project, &mut mine, counts::file(route))?;
+    reads_steps(&mut mine, plan, &quality, Some(change), route)?;
     guided::save_record(project, &mine)
 }
 
@@ -973,7 +1164,15 @@ fn after_change(run: &Path, change: GuideChangeRow, changed: &[String]) -> Resul
         let project = Path::new(&made.project);
         if changed.contains(&made.experiment) {
             let plan = plan(run, &analysis, &counted, &made.experiment)?;
-            refresh(run, &settings, &plan, project, change.clone())?;
+            refresh(
+                run,
+                &analysis,
+                &settings,
+                &plan,
+                project,
+                change.clone(),
+                route,
+            )?;
         } else if let Ok(plan) = plan(run, &analysis, &counted, &made.experiment) {
             let _record = guided::record_lock(project)?;
             let mut mine = guided::read(project)?;
@@ -993,49 +1192,64 @@ fn after_change(run: &Path, change: GuideChangeRow, changed: &[String]) -> Resul
 }
 
 /// After the run counted again (Continue Counting, a sample counted after
-/// it failed), with each experiment added up again: each made analysis
-/// whose experiment's counts changed is brought up to date and its later
-/// steps go out of date; the others are left as they are (section 5).
+/// it failed, the full pipeline continued) or Use These Counts switched
+/// its way, with each experiment added up again: each made analysis whose
+/// experiment's counts changed takes them and its later steps go out of
+/// date; the others are left as they are (section 5).
 pub(crate) fn refresh_made(run: &Path) -> Result<()> {
     let analysis = guided::read(run)?;
-    if counts::in_use(&analysis) != Some(ReadsRoute::Quick) {
+    let Some(route) = counts::in_use(&analysis) else {
         return Ok(());
-    }
+    };
     let reads = run_reads(&analysis)?;
     let made: Vec<&MadeExperiment> = reads.made.iter().filter(|m| present(m)).collect();
     if made.is_empty() {
         return Ok(());
     }
     let counted = counted_names(run, &analysis);
-    let settings = adding::settings(run, ReadsRoute::Quick)?;
+    let settings = adding::settings(run, route)?;
     let run_name = analysis.name.clone();
     for made in made {
         let project = Path::new(&made.project);
         let plan = plan(run, &analysis, &counted, &made.experiment)?;
-        let theirs = adding::folder(run, &made.experiment).join("gene_counts.tsv");
-        let unchanged = renamed_table(&theirs, &plan.own)
+        let before = guided::read(project)
             .ok()
-            .zip(fs::read_to_string(project.join(READS_COUNTS)).ok())
-            .is_some_and(|(theirs, mine)| theirs == mine);
+            .and_then(|mine| counts::in_use(&mine));
+        let theirs = adding::folder(run, &made.experiment).join("gene_counts.tsv");
+        let unchanged = before == Some(route)
+            && renamed_table(&theirs, &plan.own)
+                .ok()
+                .zip(fs::read_to_string(project.join(counts::file(route))).ok())
+                .is_some_and(|(theirs, mine)| theirs == mine);
         if unchanged {
             continue;
         }
-        refresh(
-            run,
-            &settings,
-            &plan,
-            project,
-            GuideChangeRow {
+        let change = match before.filter(|way| *way != route) {
+            Some(way) => GuideChangeRow {
+                label: "Counts".into(),
+                from: Some(way_words(way).into()),
+                to: format!("{}, as {run_name} uses now", way_words(route)),
+            },
+            None => GuideChangeRow {
                 label: "Counts".into(),
                 from: None,
                 to: format!("added up again after {run_name} counted again"),
             },
-        )?;
+        };
+        refresh(run, &analysis, &settings, &plan, project, change, route)?;
     }
     let _record = guided::record_lock(run)?;
     let mut analysis = guided::read(run)?;
     experiments_step(&mut analysis, &counted);
     guided::save_record(run, &analysis)
+}
+
+/// A way of counting, in History's words.
+fn way_words(route: ReadsRoute) -> &'static str {
+    match route {
+        ReadsRoute::Pipeline => "the full pipeline’s counts",
+        ReadsRoute::Quick | ReadsRoute::SingleCell => "the quick count’s counts",
+    }
 }
 
 /// Rename…: an experiment's name in the run, its folder of tables and its

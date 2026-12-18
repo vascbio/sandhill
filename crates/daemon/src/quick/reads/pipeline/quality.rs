@@ -375,6 +375,33 @@ pub(crate) fn make_quality(
     summary::review_within(samples, report, &FULL, &HashMap::new())
 }
 
+/// The files Read quality reads for one sample besides its Salmon folder
+/// (`star_salmon/<sample>/`), project-relative: what an experiment's
+/// analysis made from a run copies of each of its samples
+/// (`docs/design/experiment-groups-plan.md`, section 3.4). The alignments
+/// and coverage tracks stay in the run.
+pub(crate) fn sample_files(sample: &str) -> Vec<String> {
+    let star = format!("{PIPELINE_RESULTS}/star_salmon");
+    vec![
+        format!("{star}/log/{sample}.Log.final.out"),
+        format!("{star}/picard_metrics/{sample}.markdup.sorted.MarkDuplicates.metrics.txt"),
+        format!("{star}/rseqc/read_distribution/{sample}.read_distribution.txt"),
+        format!("{star}/rseqc/infer_experiment/{sample}.infer_experiment.txt"),
+        format!("{star}/qualimap/{sample}/rnaseq_qc_results.txt"),
+        format!(
+            "{star}/qualimap/{sample}/raw_data_qualimapReport/coverage_profile_along_genes_(total).txt"
+        ),
+        format!("{PIPELINE_RESULTS}/trimgalore/{sample}.fastq.gz_trimming_report.txt"),
+        format!("{PIPELINE_RESULTS}/trimgalore/{sample}_1.fastq.gz_trimming_report.txt"),
+        format!("{PIPELINE_RESULTS}/trimgalore/{sample}_2.fastq.gz_trimming_report.txt"),
+    ]
+}
+
+/// Each sample's Salmon folder, project-relative.
+pub(crate) fn salmon_folder(sample: &str) -> String {
+    format!("{PIPELINE_RESULTS}/star_salmon/{sample}")
+}
+
 /// Measures every sample in the handed-over table and writes the table file.
 pub(crate) fn measure(
     project: &Path,
@@ -385,12 +412,28 @@ pub(crate) fn measure(
     let counted: BTreeSet<String> = super::state::handover_samples(project)
         .into_iter()
         .collect();
-    let markers = annotation.and_then(|path| Markers::read(path).ok());
-    let rows = work
+    let samples = work
         .samples
         .iter()
         .filter(|sample| counted.contains(&sample.name))
-        .map(|sample| sample_quality(project, &sample.name, sample.paired, markers.as_ref()))
+        .map(|sample| (sample.name.clone(), sample.paired))
+        .collect();
+    measure_samples(project, samples, annotation, rscript)
+}
+
+/// Measures the samples named, each with whether it is paired-end, from
+/// the project's own copies of the pipeline's files, and writes the table
+/// file, the figures and the saved measurements.
+pub(crate) fn measure_samples(
+    project: &Path,
+    samples: Vec<(String, bool)>,
+    annotation: Option<&Path>,
+    rscript: Option<&Path>,
+) -> Result<ReadsQuality> {
+    let markers = annotation.and_then(|path| Markers::read(path).ok());
+    let rows = samples
+        .iter()
+        .map(|(name, paired)| sample_quality(project, name, *paired, markers.as_ref()))
         .collect();
     let report = project
         .join(PIPELINE_MULTIQC)
@@ -635,6 +678,16 @@ pub(in crate::quick) fn methods(analysis: &GuidedAnalysis, done: &[&GuidedStep])
             .map(|(sample, reason)| format!("{sample} ({reason})"))
             .collect::<Vec<_>>();
         let _ = write!(text, " Samples left out were {}.", names.join(", "));
+    }
+    // An experiment's analysis made from a run of several: where its
+    // samples were counted, and its own adding up.
+    if let Some(counted_in) = reads.counted_in.as_deref() {
+        let _ = write!(
+            text,
+            " {} The adding up is in {}.",
+            crate::quick::reads::experiments::analyses::methods_sentence(counted_in),
+            crate::quick::reads::experiments::adding::SCRIPT
+        );
     }
     text.push_str(" Please cite nf-core/rnaseq (doi:10.5281/zenodo.1400710), the nf-core framework (Ewels et al., Nat Biotechnol 2020) and the tools in the pipeline's CITATIONS.md.");
     Some(text)

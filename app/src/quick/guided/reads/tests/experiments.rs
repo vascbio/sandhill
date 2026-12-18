@@ -528,6 +528,10 @@ fn MadeAnalysis() -> impl IntoElement {
         run_folder: Some("/data/Analyses/Run 2026-12-15".into()),
         ..Default::default()
     }));
+    let pipeline: &'static ReadsRunState = Box::leak(Box::new(ReadsRunState {
+        counts: Some(sandhill_proto::PIPELINE_COUNTS.into()),
+        ..counted.clone()
+    }));
     let open: view::Act = Rc::new(|| {});
     // Its Read quality: its own rows, and the run's report.
     let measured: &'static ReadsQuality = Box::leak(Box::new(ReadsQuality {
@@ -584,6 +588,11 @@ fn MadeAnalysis() -> impl IntoElement {
                 .test_id("gone")
                 .child(counted_body(&lncap(), Some(counted), None)),
         )
+        .child(
+            view()
+                .test_id("from-pipeline")
+                .child(counted_body(&lncap(), Some(pipeline), None)),
+        )
 }
 
 #[test]
@@ -615,6 +624,27 @@ fn an_experiments_analysis_says_where_it_was_counted() {
     // The run moved or deleted: the line stays, without Open the Run.
     assert!(has(&app, "id:gone >> id:counted-in"));
     assert!(!has(&app, "id:gone >> id:counted-in-open-run"));
+    // Made from the full pipeline's counts: STAR's share, and the
+    // alignments left in the run.
+    assert!(has(
+        &app,
+        &format!("id:there >> {}", text_contains("Counted"))
+    ));
+    assert!(has(
+        &app,
+        &format!("id:from-pipeline >> {}", text_contains("Aligned"))
+    ));
+    assert!(has(
+        &app,
+        &format!(
+            "id:from-pipeline >> {}",
+            text_contains("the run keeps its counting and the full pipeline’s alignments")
+        )
+    ));
+    assert!(!has(
+        &app,
+        &format!("id:there >> {}", text_contains("alignments"))
+    ));
     let one = CountedIn {
         other_samples: 1,
         other_experiments: 1,

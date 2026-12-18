@@ -48,8 +48,8 @@ impl Daemon {
             run::keep_quality(&project)?;
             let analysis = counts::use_counts(&project, &handed)?;
             // A run of several experiments: each added up again from the
-            // counts now in use, and the analyses made from the quick
-            // count's brought up to date when those are back in use.
+            // counts now in use, and the experiments' analyses made from
+            // the other way's counts switched to them.
             if analysis.splits_experiments() {
                 let added = experiments::adding::add_up(&project, route, None)
                     .and_then(|()| experiments::analyses::refresh_made(&project));

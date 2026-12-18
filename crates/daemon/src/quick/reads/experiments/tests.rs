@@ -565,11 +565,32 @@ pub(super) fn alone(
     samples: &[&str],
     out: &Path,
 ) -> String {
+    alone_from(
+        rscript,
+        project,
+        annotation,
+        samples,
+        out,
+        ReadsRoute::Quick,
+    )
+}
+
+/// The same, from the Salmon results of the way named: the quick count's
+/// or the full pipeline's.
+pub(super) fn alone_from(
+    rscript: &Path,
+    project: &Path,
+    annotation: &Path,
+    samples: &[&str],
+    out: &Path,
+    route: ReadsRoute,
+) -> String {
     fs::create_dir_all(out).unwrap();
     let mut list = String::from("sample\tquant\n");
     for sample in samples {
         list.push_str(&format!(
-            "{sample}\tresults/reads/samples/{sample}/salmon/quant.sf\n"
+            "{sample}\t{}\n",
+            adding::quant_file(route, sample)
         ));
     }
     fs::write(out.join("quant.tsv"), list).unwrap();

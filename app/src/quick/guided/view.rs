@@ -5602,6 +5602,14 @@ fn count_page_footer(s: &Shown, step: &GuidedStep) -> View {
 /// Which way's Read quality shows: the picked pill's when both counts are
 /// there, else the one in use, else the way Count the reads shows.
 fn quality_route(s: &Shown, guide: &reads::ReadsGuide) -> (reads::pipeline::Way, bool) {
+    // An experiment's analysis made from a run shows the way it was made
+    // from: the other way of counting is the run's.
+    if reads::made_from(&s.analysis).is_some() {
+        return (
+            reads::pipeline::in_use(&s.analysis).unwrap_or_default(),
+            false,
+        );
+    }
     let (_, mac) = device(s);
     let showing = reads::pipeline::showing(&s.analysis, guide, !mac);
     let way = if showing.two {

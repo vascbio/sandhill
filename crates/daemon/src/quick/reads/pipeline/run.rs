@@ -1609,7 +1609,9 @@ fn add_up_experiments(project: &Path, annotation: Option<&Path>) {
             return Ok(());
         }
         println!("Adding up each experiment's counts from its own samples.");
-        adding::add_up(project, sandhill_proto::ReadsRoute::Pipeline, None)
+        adding::add_up(project, sandhill_proto::ReadsRoute::Pipeline, None)?;
+        // The experiments' analyses made before it ran again.
+        crate::quick::reads::experiments::analyses::refresh_made(project)
     })();
     if let Err(error) = result {
         eprintln!("Each experiment's counts couldn't be added up: {error:#}");

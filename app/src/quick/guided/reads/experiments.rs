@@ -489,13 +489,19 @@ pub fn counted_body(
     open_run: Option<Act>,
 ) -> View {
     let rows: &[ReadsSampleProgress] = state.map_or(&[], |s| s.samples.as_slice());
+    // Made from the full pipeline's counts: the share STAR aligned to one
+    // place, as the pipeline's own page shows it.
+    let pipeline = from_pipeline(state);
     let h = look::row();
     let (name_w, reads_w, counted_w, type_w) = (h * 6.0, h * 4.5, h * 3.5, h * 4.0);
     let mut table = table_box().test_id("counted-in-samples").child(
         table_row(true, false)
             .child(header_cell(name_w, "Sample"))
             .child(header_cell(reads_w, "Reads"))
-            .child(header_cell(counted_w, "Counted"))
+            .child(header_cell(
+                counted_w,
+                if pipeline { "Aligned" } else { "Counted" },
+            ))
             .child(header_cell(type_w, "Library type")),
     );
     for (ix, row) in rows.iter().enumerate() {
@@ -516,10 +522,24 @@ pub fn counted_body(
         .child(title("Count the reads"))
         .child(counted_line(counted_in, rows.len(), open_run))
         .child(table)
-        .child(muted(format!(
-            "The FASTQ files stay where they were, and the run keeps its counting. This analysis has its own copies of these samples’ Salmon results, and {} adds them up again.",
-            "add-up-counts.sh"
-        )))
+        .child(muted(if pipeline {
+            format!(
+                "The FASTQ files stay where they were, and the run keeps its counting and the full pipeline’s alignments. This analysis has its own copies of these samples’ Salmon results and quality measurements, and {} adds them up again.",
+                "add-up-counts.sh"
+            )
+        } else {
+            format!(
+                "The FASTQ files stay where they were, and the run keeps its counting. This analysis has its own copies of these samples’ Salmon results, and {} adds them up again.",
+                "add-up-counts.sh"
+            )
+        }))
+}
+
+/// An experiment's analysis made from the full pipeline's counts.
+pub fn from_pipeline(state: Option<&ReadsRunState>) -> bool {
+    state.is_some_and(|s| {
+        s.counted_in.is_some() && s.counts.as_deref() == Some(sandhill_proto::PIPELINE_COUNTS)
+    })
 }
 
 /// Its footer: done, and on to Read quality.
