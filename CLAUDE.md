@@ -479,9 +479,9 @@ like PR and CI.
   "希望外观尽量使用kokonutui，之前的UI不好看" (2026-12-18): every feature he
   chose kept, three options drawn in a test app with the Codex stand-in on
   GEO's GSE52778 (A, KokonutUI throughout, recommended; B, KokonutUI where
-  no settled decision changes; C, only the new pieces), nine settled look
+  no settled decision changes; C, only the new pieces), ten settled look
   decisions A changes each asked, the to-do list as a card and a failed
-  command's last lines; questions Q1466–Q1478, not yet answered. Pictures,
+  command's last lines; questions Q1466–Q1479, not yet answered. Pictures,
   KokonutUI's own (with its licence) and the questions page in
   `docs/design/ui/ai-pane-kokonut/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.

@@ -10,7 +10,7 @@ controls build on the AI pane designed before?). He also said
 "希望外观尽量使用kokonutui，之前的UI不好看" (I want the look to follow
 KokonutUI as far as possible; the old UI doesn't look good).
 
-This plan answers those three. The questions are Q1466–Q1478. Pictures,
+This plan answers those three. The questions are Q1466–Q1479. Pictures,
 the questions page and KokonutUI's own pictures (with its licence) are in
 `docs/design/ui/ai-pane-kokonut/`.
 
@@ -40,8 +40,8 @@ the questions page and KokonutUI's own pictures (with its licence) are in
   - two new parts: the agent's to-do list as a card, and the last lines
     of a failed command
 
-  It changes nine look decisions settled before (Q1467–Q1473, Q1477,
-  Q1478). Each is its own question, and the KokonutUI answer is
+  It changes ten look decisions settled before (Q1467–Q1473 and
+  Q1477–Q1479). Each is its own question, and the KokonutUI answer is
   recommended in each. Where KokonutUI differs from Sandhill only in a
   detail that is hard to see (a weight, a grey's faint blue, the font of a
   time), A keeps Sandhill's rule and asks nothing (section 13).
@@ -157,6 +157,8 @@ he chose:
 | The accent (crane navy) for the one main button | look.md | Q1469 | stays | stays |
 | Approval buttons: ordinary, all one size | agents.md, Q1300 | Q1471 | stays | stays |
 | Finished steps keep a faint grey tick | agents.md, Q1383 | Q1472 | stays | stays |
+| States apart by shape and colour: an empty grey ring for not started, the half circle in the busy colour for running | look.md, Q1293 | Q1472 (the to-do card's ink disc and dashed ring) | stays | stays |
+| The theme's neutral surfaces, in Light and Dark | look.md | Q1479 (the failed command's panel stays dark in Light) | stays | stays |
 | The half-point line left of a turn's steps | agents.md, Studio C | Q1473 | stays | stays |
 | Reading text spaced 1.5 in side panes (replies, messages, Help) | look.md, 2026-11-26 | Q1477 (replies only) | stays | stays |
 | Icons in their own colours: Sandhill's own icons are grey, and the accent is never an icon's | look.md | Q1478 (tinted circles for the kinds, a green mark on the approval) | stays | stays |
@@ -188,8 +190,8 @@ drawn (`app/src/agents/view.rs` unless named), and what option A takes.
 | Composer and Chat's box: a tray (the page darkened 3.5%, 22-point corners, 4 inside) around a white card (18-point corners, a ring at 6–8%, a long soft shadow); attached items and the token count on the tray's top line; ghost buttons; an ink Send | `message_box` (2304), `composer_box` (2324), `composer_actions` (2899), `send_button` (3171), `pills` (2833) | All of it (Q1468, Q1469); the @, # and / hint and the context ring move to the tray's top line; Send stays a circle (Chat's own), filled with ink |
 | Reasoning: a thread through the marks, a 7-point dot for a thought, Search and File icons for steps, the verb dark and its object light, grey once done | `work` (1515), `story_line` (1673): a faint tick for every finished step, the half-point rail at the left | The kinds' grey icons (Q1472), the thread (Q1473), the verb and object, times at the right |
 | Tool calls: "Used 3 tools 3.6s" after small overlapping tinted circles, one per kind | `work`'s header: "Worked for 1.6s" | The circles before Sandhill's own words, tinted (Q1478) |
-| To-dos: a card with a progress ring, "1 of 4", a dashed circle for a waiting item, a half-filled circle for the one in hand on a tinted row, a filled disc with a check and a struck-through line for a done one | Only lines, "Updated the to-do list"; the list itself only in the step's details (`chat/step_details.rs` 451) | The card (Q1475) at the top of the turn's work; the half-filled circle is Sandhill's own still running mark in the busy colour |
-| Terminal and Stack trace: the command's last lines on a dark panel, line numbers, "exit 0 · 6.9s", Show all | Only "Ran Rscript shrink.R 1.3s" with a red ✕; the output in the step's details | The last three lines under the failed step, with "Failed after 1.3s" in Sandhill's words and Show all (Q1476) |
+| To-dos: a card with a progress ring, "1 of 4", a dashed circle for a waiting item, a half-filled circle for the one in hand on a tinted row, a filled disc with a check and a struck-through line for a done one | Only lines, "Updated the to-do list"; the list itself only in the step's details (`chat/step_details.rs` 451) | The card (Q1475) at the top of the turn's work, its done and not-started marks asked in Q1472; the half-filled circle is Sandhill's own still running mark in the busy colour |
+| Terminal and Stack trace: the command's last lines on a dark panel, line numbers, "exit 0 · 6.9s", Show all | Only "Ran Rscript shrink.R 1.3s" with a red ✕; the output in the step's details | The last three lines under the failed step, with "Failed after 1.3s" in Sandhill's words and Show all (Q1476), on a panel dark in Light too (Q1479) |
 | Tool approval: a card with the kind's icon and title, the command in a field after a faint `$`, the reason, Deny as words and Allow in ink | `ask_card` (2055): the floating surface, Allow once, For this chat, For this project and Deny, all one size | The card and field, the kind's mark in green (Q1478); Allow once in ink, the rest as words (Q1471) |
 | Model selector: a popup of models with a line each and a check, Effort as Low/Medium/High/Max below | `picker/view.rs` (`popup`, 162): tabs per agent, levels across the top, a well of dots per model, one click picks both | KokonutUI's popup surface around today's picker (Q1474) |
 | Context meter: a coloured bar, rows with dots, Compact now in ink | `context_panel.rs` (`panel`, 195), Compact in the accent | The popup surface, Compact in ink |
@@ -268,10 +270,11 @@ What changes:
   the verb dark and its object light, and the time at the right. A thought
   is a small dot with its words in grey.
 - **The to-do list** is a card at the top of the turn's work: KokonutUI's
-  tray and card. The item in hand is tinted in the busy colour with the
+  tray and card, with its ink disc for done and dashed ring for not
+  started (Q1472). The item in hand is tinted in the busy colour with the
   still running mark.
-- **A failed command** shows its last three lines on a dark panel, with
-  "Failed after 1.3s" and Show all.
+- **A failed command** shows its last three lines on a dark panel, dark
+  in Light too (Q1479), with "Failed after 1.3s" and Show all.
 - **The approval card** is KokonutUI's: a green terminal mark (Q1478), the
   sentence, the reason, the command after a faint `$`. "For this chat"
   and "Deny" are words, and "Allow once" is the ink button.
@@ -291,7 +294,7 @@ What stays exactly: everything in section 3 marked "stays". This includes
 the words, the sizes General sets, Sandhill's weights and fonts, the
 20-point sides, the running mark, the one clock, and the usage ring.
 
-Settled decisions it changes: Q1467–Q1473, Q1477 and Q1478 (section 8). The model popup's
+Settled decisions it changes: Q1467–Q1473 and Q1477–Q1479 (section 8). The model popup's
 layout is kept unless Q1474 says otherwise.
 
 Risks:
@@ -310,7 +313,11 @@ Risks:
 What changes is what A changes where no settled decision says otherwise:
 - your bubble, and the turn's kinds as small grey circles
 - the steps' verb and object, and times at the right
-- the to-do card and the failed run's panel, on the floating surface
+- the to-do card and the failed run's lines in KokonutUI's layout, on
+  the floating surface, with today's marks (a faint tick, an empty grey
+  ring, the half circle) and a panel that follows Light and Dark, as in
+  C's pictures. B's own pictures show KokonutUI's marks and dark panel
+  there.
 - the approval card's inside (its grey mark, the field with `$`) with
   today's buttons
 - the ring pills
@@ -323,6 +330,7 @@ What stays: everything else. That means:
 - the faint ticks and the rail
 - buttons all one size
 - replies spaced 1.5, and icons in their own grey
+- today's marks for done, not started and running
 
 Settled decisions it changes: none.
 
@@ -387,12 +395,17 @@ Each question's KokonutUI answer is recommended, as he asked.
   others as words. Recommended: "Allow once" in ink at the right, "Deny"
   beside it as words, "For this chat" and "For this project" as words at
   the left. Each is still one click, and the choices are the same.
-- **Q1472 A finished step's mark.** Today it is a faint grey tick (Q1383,
-  because a turn has a dozen steps and the red failure must stand out).
-  KokonutUI marks each kind (a file for a read, a terminal for a run, a
-  globe for the web, a pencil for an edit, a dot for a thought), grey once
-  done. Recommended: the kinds' marks. They are as faint as the tick, and
-  the red ✕ still stands out.
+- **Q1472 The marks for done and not started, in steps and to-dos.**
+  Today a finished step has a faint grey tick (Q1383, because a turn has
+  a dozen steps and the red failure must stand out), and states stay apart
+  by Sandhill's shapes: an empty grey ring for not started, the half
+  circle for running (look.md, Q1293). KokonutUI marks each kind of step
+  (a file for a read, a terminal for a run, a globe for the web, a pencil
+  for an edit, a dot for a thought), grey once done; in its to-do list a
+  done item is an ink disc with a white check and one not started a
+  dashed ring. Recommended: KokonutUI's marks. The steps' marks are as
+  faint as the tick, the red ✕ still stands out, and running stays
+  Sandhill's half circle.
 - **Q1473 The line beside the steps.** Today Studio C has a half-point
   line to the left of a turn's steps. KokonutUI runs a thread through the
   marks, fading downward. Recommended: KokonutUI's thread.
@@ -409,6 +422,11 @@ Each question's KokonutUI answer is recommended, as he asked.
   and the approval card's mark green. Recommended: the tints, in those
   two places only. The steps' own marks stay grey (Q1472), so the red ✕
   still stands out.
+- **Q1479 The failed command's panel in Light.** Today the theme gives
+  every surface a Light and a Dark value (look.md), and C's code block
+  follows them. KokonutUI's terminal is dark in both. Recommended:
+  KokonutUI's dark panel, as in A's pictures, its text in the Dark
+  theme's colours in both.
 
 ## 9. The new pieces (one question each)
 
@@ -419,21 +437,24 @@ Each question's KokonutUI answer is recommended, as he asked.
   - The card shows the latest list at the top of the turn's work, changed
     in place as the agent updates it, and folds with the steps when the
     turn ends. Those lines go, since the card says it.
-  - A's and B's card is KokonutUI's (the progress ring, "1 of 4", a
-    dashed circle, the running mark on a tinted row, the ink disc,
-    struck-through words), on its tray in A and on the floating surface
-    in B. C's is a plain card in today's look.
+  - A's card is KokonutUI's (the progress ring, "1 of 4", a dashed
+    circle, the running mark on a tinted row, the ink disc,
+    struck-through words), on its tray; its marks are asked in Q1472.
+    B's is the same layout on the floating surface with today's marks,
+    as C's card has them; B's pictures show KokonutUI's marks there. C's
+    is a plain card in today's look.
   - Unlike KokonutUI's demo, done items stay in the agent's order: a
     "Done" fold would hide them.
   - Recommended: yes, in the option's look.
 - **Q1476 A failed command's last lines.**
   - Under a failed command's line, its last three lines and Show all,
     which opens the step's details as a click on the line does today.
-  - A's and B's is KokonutUI's dark panel with line numbers, "Failed
-    after 1.3s" (Sandhill's words) and Show all. It stays dark in Light,
-    as KokonutUI's terminal does, where Sandhill's Terminal and code
-    blocks follow Light and Dark. C's is today's code block. The lines
-    are in General's code font and size.
+  - A's is KokonutUI's dark panel with line numbers, "Failed after
+    1.3s" (Sandhill's words) and Show all. It stays dark in Light, as
+    KokonutUI's terminal does (Q1479). B's is the same layout on a panel
+    that follows Light and Dark (B's pictures show the dark one). C's is
+    today's code block. The lines are in General's code font and size,
+    and select and copy as text outputs do.
   - KokonutUI shows "exit 1". Sandhill doesn't know the exit code today:
     the background program keeps a failed command's output and drops its
     code when there is output (`crates/daemon/src/terminal/codex/items.rs`,
@@ -485,6 +506,13 @@ one click, with a dot for each level and the family's colour.
     section 13.
   - The next-step chips weren't drawn: the last turn drawn waits for you,
     and chips show only under a finished turn's reply.
+  - B's pictures show KokonutUI's to-do marks and the dark panel. As
+    built, B uses today's marks and a panel that follows Light and Dark,
+    as in C's pictures.
+  - The step words in A's and B's pictures lost a word in the split
+    ("Searched the web GSE52778…" for "Searched the web for “GSE52778…”").
+    As built, the words stay today's, with the verb dark and the rest
+    light.
   - The model popup's and context panel's insides are today's, inside
     KokonutUI's surface.
   - Light and Dark used the same code.
@@ -550,6 +578,9 @@ because the difference is hard to see; drawn this way):
   General's code font and size.
 - **Greys.** KokonutUI's zinc becomes Sandhill's neutral grey of the same
   step.
+- **Step words.** The words stay today's ("Searched the web for
+  “GSE52778…”"); only their colours split, the verb dark and the rest
+  light.
 
 Checks:
 - `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and
@@ -573,6 +604,9 @@ Checks:
 - **How fast it draws.** The new shadows and the gradient in the to-do
   row weren't measured. Nothing loops, so the window still draws only
   when something changes.
+- **B as it would be built.** B's pictures show KokonutUI's to-do marks
+  and the dark panel, which B wouldn't build; C's pictures show what B
+  would use there.
 - **KokonutUI's site, only partly.** It was pictured from the public demo
   pages. The Pro pages were read for their terms only.
 
@@ -586,10 +620,11 @@ Checks:
 | Q1469 | The main button's colour in the AI pane | Ink |
 | Q1470 | Cards and popups in the AI pane | KokonutUI's |
 | Q1471 | The approval card's buttons | Allow once in ink, the rest as words |
-| Q1472 | A finished step's mark | Each kind's grey mark |
+| Q1472 | The marks for done and not started, in steps and to-dos | KokonutUI's: each kind's grey mark; the ink disc and dashed ring |
 | Q1473 | The line beside the steps | KokonutUI's thread through the marks |
 | Q1474 | The model popup | Today's picker in KokonutUI's surface |
 | Q1475 | The to-do list as a card | Yes |
 | Q1476 | A failed command's last lines | Yes |
 | Q1477 | Line spacing in replies | 1.85, KokonutUI's |
 | Q1478 | Colour for the kinds of work | KokonutUI's tints |
+| Q1479 | The failed command's panel in Light | KokonutUI's dark panel |
