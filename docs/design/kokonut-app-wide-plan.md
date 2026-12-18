@@ -594,3 +594,23 @@ Built in phases on 2026-12-18, each its own commit:
    the floating surface's fill, so Dark's popups stay a step lighter than
    the editor (Q960). Cards, dialogs, notices and tooltips keep the
    floating surface.
+3. **Tabs.** Every picked tab is KokonutUI's dark pill (Q1496 B). A tab
+   that raises itself (General's System, Light and Dark, the Guide's,
+   Signal's, Pipeline map's and a diff's tabs in the title bar, a
+   terminal's, the devices', the agents' pages, the side panes', the
+   plot window's) is ink with white words and icon, white with ink in
+   Dark, its colours changing in 0.15 s; a × or folded mark on it is its
+   words at 70% with its own wash. The four strips whose pill slides (the
+   Console's header, the title bar's file tabs, both side columns' icon
+   tabs and the model popup's agents) are built KokonutUI's way: the ink
+   pill under the tabs follows the picked one on KokonutUI's spring
+   (`motion::tab_slide`), the tabs' words stay grey, and a second copy of
+   them in the pill's colours (`look::pill_words`) lies over the tabs,
+   taking no pointer and passed by VoiceOver, clipped to the picked tab
+   and moving on the same spring, so each word is white on the pill and
+   grey off it all through a slide (checked frame by frame in recordings
+   of the three window strips). The clip comes from where each tab is
+   (`look::TabSpots`), the side columns' from their even shares, so it
+   keeps to its tab as a column is dragged. The model popup's pill never
+   showed (it followed refs made anew at each redraw); each agent now
+   keeps one, with a test.

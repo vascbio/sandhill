@@ -132,6 +132,13 @@ pub fn slide() -> Option<LayoutTransition> {
     slide_when(moves())
 }
 
+/// How the picked tab's dark pill moves to the new tab: on KokonutUI's
+/// spring (Q1496 B, Q1505 A), or at once with Reduce Motion or the check
+/// aid's still mode.
+pub fn tab_slide() -> Option<LayoutTransition> {
+    moves().then(|| LayoutTransition::spring(tab_spring()))
+}
+
 /// [`slide`] when things move (`moving`).
 pub fn slide_when(moving: bool) -> Option<LayoutTransition> {
     moving.then(|| LayoutTransition::spring(spring()))
