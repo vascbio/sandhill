@@ -756,7 +756,8 @@ fn width_choice(wb: &Workbench, save: &Save, column: Option<Column>) -> View {
         })
         .on_press(move || save.update(&wb, |o| o.pick_column(column, room.get_untracked()), true))
         .child(dynamic(move || {
-            crate::quick::guided::images::view::ring(options.with(|o| o.column == column), p.muted)
+            // The one radio (Juanjose, 2026-12-18, Q1494 A).
+            look::controls::radio(options.with(|o| o.column == column), look::icon_small)
         }))
         .child(note(label, p.text).flex_1().min_w(px(0.0)))
         .child(note(size, p.muted).flex_shrink(0.0))
@@ -778,6 +779,8 @@ fn check(
         .focus_visible(look::focus_ring)
         .on_press(toggle)
         .label(label)
-        .child(text(move || if value() { "☑" } else { "☐" }).text_color(p.accent))
+        // The one checkbox in place of the characters ☑ and ☐ (Juanjose,
+        // 2026-12-18, Q1494 A).
+        .child(dynamic(move || look::controls::check_box(Some(value()))))
         .child(note(label, p.text))
 }

@@ -106,15 +106,8 @@ pub(super) fn help_line(s: impl Into<String>) -> Text {
 /// inert when it can't run with these samples (e19253c5's check).
 fn design_row(label: &str, on: bool, usable: bool, pick: impl Fn() + 'static) -> View {
     let p = gp();
-    let mark = view()
-        .size(move || px(look::icon()))
-        .flex_shrink_0()
-        .rounded_full()
-        .border_1()
-        .border_color(if on { p.accent } else { p.ink(40.0) })
-        .items_center()
-        .justify_center()
-        .child(on.then(|| view().size(px(6.0)).rounded_full().bg(p.accent)));
+    // The one radio (Juanjose, 2026-12-18, Q1494 A).
+    let mark = look::controls::radio(on, look::icon);
     let row = view()
         .flex_row()
         .items_center()

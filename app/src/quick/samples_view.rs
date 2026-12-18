@@ -265,28 +265,10 @@ pub(crate) fn caret_button(
 /// A tick box with no words beside it, named for the screen reader; a
 /// dash when only some are ticked.
 fn tick(on: Option<bool>, usable: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
-    let p = gp();
-    let bx = view()
-        .size(move || px(look::icon()))
-        .flex_shrink_0()
-        .rounded(px(4.0))
-        .border_1()
-        .items_center()
-        .justify_center()
+    // The one checkbox (Juanjose, 2026-12-18, Q1494 A).
+    let bx = look::controls::check_box(on)
         .role(AccessibilityRole::Checkbox)
         .label(label.to_string());
-    let bx = match on {
-        Some(true) => bx.bg(p.accent).border_color(p.accent).child(icon(
-            "check",
-            look::icon_tick,
-            look::primary_text(),
-        )),
-        None => bx
-            .bg(p.accent)
-            .border_color(p.accent)
-            .child(view().w(px(8.0)).h(px(2.0)).bg(look::primary_text())),
-        Some(false) => bx.border_color(p.ink(40.0)),
-    };
     if usable {
         let next = on != Some(true);
         // The focus ring when Tab brings the keyboard (Q1001).
@@ -299,18 +281,10 @@ fn tick(on: Option<bool>, usable: bool, label: &str, change: impl Fn(bool) + 'st
 
 /// A round choice: the reference among a factor's levels.
 fn radio(on: bool, usable: bool, label: &str, pick: impl Fn() + 'static) -> View {
-    let p = gp();
-    let r = view()
-        .size(move || px(look::icon()))
-        .flex_shrink_0()
-        .rounded_full()
-        .border_1()
-        .border_color(if on { p.accent } else { p.ink(40.0) })
-        .items_center()
-        .justify_center()
+    // The one radio (Juanjose, 2026-12-18, Q1494 A).
+    let r = look::controls::radio(on, look::icon)
         .role(AccessibilityRole::Radio)
-        .label(label.to_string())
-        .child(on.then(|| view().size(px(6.0)).rounded_full().bg(p.accent)));
+        .label(label.to_string());
     if usable {
         r.on_press(pick)
     } else {

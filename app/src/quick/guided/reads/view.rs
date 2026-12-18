@@ -189,28 +189,10 @@ pub(crate) fn tick(
     label: &str,
     change: impl Fn(bool) + 'static,
 ) -> View {
-    let p = gp();
-    let bx = view()
-        .size(move || px(look::icon()))
-        .flex_shrink_0()
-        .rounded(px(4.0))
-        .border_1()
-        .items_center()
-        .justify_center()
+    // The one checkbox (Juanjose, 2026-12-18, Q1494 A).
+    let bx = look::controls::check_box(on)
         .role(AccessibilityRole::Checkbox)
         .label(label.to_string());
-    let bx = match on {
-        Some(true) => bx.bg(p.accent).border_color(p.accent).child(icon(
-            "check",
-            look::icon_tick,
-            look::primary_text(),
-        )),
-        None => bx
-            .bg(p.accent)
-            .border_color(p.accent)
-            .child(view().w(px(8.0)).h(px(2.0)).bg(look::primary_text())),
-        Some(false) => bx.border_color(p.ink(40.0)),
-    };
     if usable {
         let next = on != Some(true);
         // The focus ring when Tab brings the keyboard (Q1001).

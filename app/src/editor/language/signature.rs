@@ -330,7 +330,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::look::Floats as _;
+use crate::look::Pops as _;
 use nsh_base::{Editor, EditorApi, EditorSelection};
 use nsh_core::prelude::*;
 use sandhill_proto::{Call, InspectReply};
@@ -815,8 +815,8 @@ pub fn hint_box(wb: &Workbench) -> AnyElement {
                     .max_w(px(MAX_HINT_WIDTH))
                     .px(px(8.0))
                     .py(px(4.0))
-                    // The floating surface (the shared rules).
-                    .on_float()
+                    // The popup surface (the shared rules; Q1497 A).
+                    .on_popup()
                     .test_id("signature-hint")
                     .child(
                         text("")

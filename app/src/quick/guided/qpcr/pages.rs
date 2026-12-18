@@ -18,7 +18,7 @@ use sandhill_proto::{
 use super::run::{COLUMN_ROLES, role_label};
 use super::select::{self, Line};
 use super::{Asking, ColourBy, Efficiency, QpcrGuide};
-use crate::look;
+use crate::look::{self, FieldLook as _};
 use crate::quick::guided::copying::{copied, typed, yes_no};
 use crate::quick::guided::images::view::{
     Act, Do, Mark, bar, card, cell, cell_text, dropdown, mark_line, muted, plain_bar, split, tile,
@@ -996,7 +996,6 @@ fn selection(page: &Page, plate: &QpcrPlate, d: &Do) -> Option<View> {
 
 fn paste_box(page: &Page, d: &Do) -> Option<View> {
     let value = page.g.pasting?;
-    let p = gp();
     let preview = parse_layout(&value.get(), 96)
         .map(|cells| format!("{} wells named.", cells.len()))
         .unwrap_or_else(|e| e);
@@ -1017,9 +1016,7 @@ fn paste_box(page: &Page, d: &Do) -> Option<View> {
                     .max_w(px(760.0))
                     .px(px(look::GAP_8))
                     .py(px(look::GAP_4))
-                    .rounded(px(look::CONTROL_RADIUS))
-                    .border(px(look::HAIRLINE))
-                    .border_color(p.control_edge)
+                    .field_look()
                     .text_size(move || px(look::small()))
                     .test_id("qpcr-paste-field"),
             )

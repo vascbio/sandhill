@@ -11,6 +11,7 @@
 //! keeps the one list of matches across the editors, in order, and moves
 //! between them by selecting the match in its editor.
 
+use crate::look::FieldLook as _;
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -461,12 +462,9 @@ fn field(placeholder: &str) -> nsh_core::element::Input {
         .min_w(px(60.0))
         .h(px(look::control_row() + 2.0))
         .px(px(look::GAP_6))
-        .rounded(px(look::CONTROL_RADIUS))
-        .border(px(look::HAIRLINE))
-        .border_color(p.control_edge)
+        .field_look()
         .bg(p.bg)
         .text_size(move || px(look::small()))
-        .focus_visible(look::focus_ring)
 }
 
 /// A text button of the bar ("Aa", "Word", "Replace"), filled while `on`.

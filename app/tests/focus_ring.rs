@@ -1,9 +1,10 @@
 //! One focus ring (Juanjose, 2026-12-08, Q961;
 //! `docs/design/done/look-shadcn-compare-plan.md`, pick 2), KokonutUI's
 //! since 2026-12-18 (Q1495 A): 2 points with a 2-point gap, `#71717B` in
-//! Light. A field shows it while it
-//! edits; a labelled button, a tab, an icon button, a switch and a
-//! checkbox (Q1001) when Tab brings the keyboard there, not after a click.
+//! Light. A labelled button, a tab, an icon button, a switch and a
+//! checkbox (Q1001) show it when Tab brings the keyboard there, not after
+//! a click. A field shows KokonutUI's own focus instead while it edits, a
+//! darker edge and a faint 4-point halo (Q1498 B).
 //! A checkbox's ring sits on its box, not around its words. On nsh's headless driver, in a home
 //! of its own (the light appearance, as the headless driver draws).
 
@@ -49,11 +50,10 @@ fn Controls() -> impl IntoElement {
         .child(text(move || format!("pressed {}", pressed.get())))
 }
 
-/// The ring a view was last sent with: its outline the ring's gap outside
-/// its edge, as `(width, colour)`.
-type Rings = Arc<Mutex<HashMap<NodeId, Option<(f32, u32)>>>>;
+/// The outline a view was last sent with, as `(width, offset, colour)`.
+type Rings = Arc<Mutex<HashMap<NodeId, Option<(f32, f32, u32)>>>>;
 
-fn ring(rings: &Rings, id: NodeId) -> Option<(f32, u32)> {
+fn ring(rings: &Rings, id: NodeId) -> Option<(f32, f32, u32)> {
     rings.lock().unwrap().get(&id).copied().flatten()
 }
 
@@ -75,8 +75,7 @@ fn the_keyboard_shows_one_ring() {
         for item in &batch.items {
             if let MountItem::ViewStyle { id, style } = item {
                 let o = style.outline;
-                let ring = (o.width.0 > 0.0 && o.offset.0 == look::FOCUS_RING_GAP)
-                    .then_some((o.width.0, o.color.0));
+                let ring = (o.width.0 > 0.0).then_some((o.width.0, o.offset.0, o.color.0));
                 record.lock().unwrap().insert(*id, ring);
             }
         }
@@ -93,11 +92,21 @@ fn the_keyboard_shows_one_ring() {
         id(&app, "id:checkbox"),
     );
 
-    // KokonutUI's grey, one shade darker in Light, opaque: 2 points wide.
+    // KokonutUI's grey, one shade darker in Light, opaque: 2 points wide,
+    // 2 points outside the edge.
     let grey = 0x71717B;
-    let is_ring = |r: Option<(f32, u32)>| {
-        r.is_some_and(|(spread, rgba)| {
-            spread == look::FOCUS_RING && rgba >> 8 == grey && rgba & 0xff == 0xff
+    let is_ring = |r: Option<(f32, f32, u32)>| {
+        r.is_some_and(|(spread, offset, rgba)| {
+            spread == look::FOCUS_RING
+                && offset == look::FOCUS_RING_GAP
+                && rgba >> 8 == grey
+                && rgba & 0xff == 0xff
+        })
+    };
+    // A field's halo: 4 points at its edge, the ink at 5%.
+    let is_halo = |r: Option<(f32, f32, u32)>| {
+        r.is_some_and(|(spread, offset, rgba)| {
+            spread == look::FIELD_HALO && offset == 0.0 && rgba & 0xff < 0x10
         })
     };
 
@@ -107,7 +116,8 @@ fn the_keyboard_shows_one_ring() {
     assert!(!is_ring(ring(&rings, button)), "after a click");
 
     // Tab goes through the field, the button, the tab, the icon button and
-    // the switch: each rings while it has the keyboard, and only it.
+    // the switch: the field shows its halo and no ring; then each rings
+    // while it has the keyboard, and only it.
     let ringed = || -> Vec<NodeId> {
         let rings = rings.lock().unwrap();
         let mut on: Vec<NodeId> = rings
@@ -118,7 +128,12 @@ fn the_keyboard_shows_one_ring() {
         on.sort_by_key(|id| format!("{id:?}"));
         on
     };
-    for (n, now) in [field, button, tab, icon, switch].into_iter().enumerate() {
+    app.press_key("tab").unwrap();
+    app.wait_until("the field's halo, no ring", wait, |_| {
+        is_halo(ring(&rings, field)) && ringed().is_empty()
+    })
+    .unwrap();
+    for (n, now) in [button, tab, icon, switch].into_iter().enumerate() {
         app.press_key("tab").unwrap();
         app.wait_until(&format!("stop {n} ringed alone"), wait, |_| {
             ringed() == vec![now]

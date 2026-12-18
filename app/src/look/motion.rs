@@ -50,6 +50,72 @@ pub fn spring() -> Spring {
     Spring::new(140.0)
 }
 
+// ---- KokonutUI's timing (Juanjose, 2026-12-18, Q1505 A) -----------------------
+
+/// KokonutUI's house curve, cubic-bezier(0.23, 1, 0.32, 1): a strong ease
+/// out, for small controls.
+pub const HOUSE: (f32, f32, f32, f32) = (0.23, 1.0, 0.32, 1.0);
+/// A press's colour and a box's fill change in 0.15 s.
+pub const PRESS_MS: f32 = 150.0;
+/// A switch's knob, a tick, a radio's dot, a chevron and a thin bar move
+/// in 0.2 s.
+pub const CONTROL_MS: f32 = 200.0;
+/// A tick going away: 0.1 s.
+pub const UNTICK_MS: f32 = 100.0;
+/// A menu, popup or card closing: it fades and shrinks to 96% in 0.1 s
+/// (Q1506 A).
+pub const CLOSE_MS: f32 = 100.0;
+
+/// KokonutUI's smooth tab's spring, stiffness 420 and damping 38: a damping
+/// ratio of 0.93, so it settles within about 0.05% of its end, with no
+/// bounce one can see (Q1496 B, Q1505 A).
+pub fn tab_spring() -> Spring {
+    Spring::from_stiffness(420.0).damping_ratio(38.0 / (2.0 * 420.0_f32.sqrt()))
+}
+
+/// Smooth changes of a control's look while things move ([`moves`]), on
+/// the house curve: none with Reduce Motion or the check aid's still mode,
+/// so the change lands at once.
+pub trait Eases: Sized {
+    /// Its colours (fill, edge, words) change over `ms`.
+    fn eases_colors(self, ms: f32) -> Self;
+    /// Its colours, opacity and transform (a knob's slide, a dot's grow)
+    /// change over `ms`.
+    fn eases(self, ms: f32) -> Self;
+    /// Its clip changes over `ms` (a tick uncovered left to right).
+    fn eases_clip(self, ms: f32) -> Self;
+}
+
+impl Eases for View {
+    fn eases_colors(self, ms: f32) -> Self {
+        if !moves() {
+            return self;
+        }
+        let (x1, y1, x2, y2) = HOUSE;
+        self.transition_colors()
+            .duration(ms)
+            .ease_bezier(x1, y1, x2, y2)
+    }
+
+    fn eases(self, ms: f32) -> Self {
+        if !moves() {
+            return self;
+        }
+        let (x1, y1, x2, y2) = HOUSE;
+        self.transition().duration(ms).ease_bezier(x1, y1, x2, y2)
+    }
+
+    fn eases_clip(self, ms: f32) -> Self {
+        if !moves() {
+            return self;
+        }
+        let (x1, y1, x2, y2) = HOUSE;
+        self.transition_clip_path()
+            .duration(ms)
+            .ease_bezier(x1, y1, x2, y2)
+    }
+}
+
 /// Whether things move now: not with the Mac's Reduce Motion (read live),
 /// nor while the check aid pictures it (`reduce-motion on`).
 pub fn moves() -> bool {

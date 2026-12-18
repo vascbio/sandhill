@@ -7,6 +7,7 @@
 //! version, so a size given as a closure (`move || px(look::small())`)
 //! changes at once in every window when General changes it.
 
+pub mod controls;
 pub mod data;
 pub mod motion;
 use motion::Moves as _;
@@ -871,23 +872,27 @@ mod red_button_tests {
 #[cfg(test)]
 mod button_tests {
     use super::contrast::luminance;
-    use super::{PLAIN_HOVER, PLAIN_PRESSED, plain_fill, plain_fill_at};
+    use super::{Palette, over, plain_fill, plain_fill_hover, plain_fill_pressed};
 
     /// A plain button is filled and answers the pointer and a press, each a
     /// step further from its fill in both appearances (Juanjose,
-    /// 2026-12-08, Q963).
+    /// 2026-12-08, Q963; KokonutUI's white, zinc-50 and zinc-100 since
+    /// 2026-12-18, Q1491 A), over each surface it sits on in Dark.
     #[test]
     fn a_plain_button_steps_away_from_its_fill() {
-        let (rest, hover, pressed) = (
-            plain_fill(),
-            plain_fill_at(PLAIN_HOVER),
-            plain_fill_at(PLAIN_PRESSED),
-        );
+        let (rest, hover, pressed) = (plain_fill(), plain_fill_hover(), plain_fill_pressed());
         // Light darkens toward the text, Dark lightens toward it.
         let l = |c| luminance(c);
         assert!(l(rest.light) > l(hover.light) && l(hover.light) > l(pressed.light));
-        assert!(l(rest.dark) < l(hover.dark) && l(hover.dark) < l(pressed.dark));
-        assert_eq!(plain_fill_at(0.0).light, rest.light);
+        let p = Palette::new(false);
+        for under in [p.float.dark, p.content.dark, p.sidebar.dark] {
+            let (r, h, d) = (
+                over(rest.dark, under),
+                over(hover.dark, under),
+                over(pressed.dark, under),
+            );
+            assert!(l(r) < l(h) && l(h) < l(d));
+        }
     }
 
     /// In Dark a plain button is a step lighter than the card it sits on,
@@ -896,28 +901,45 @@ mod button_tests {
     /// 2026-12-08, Q999).
     #[test]
     fn a_plain_button_is_raised_on_a_card_and_its_label_reads() {
-        use super::Palette;
         use super::contrast::contrast;
         let p = Palette::new(false);
-        let rest = plain_fill();
-        assert!(
-            luminance(rest.dark) > luminance(p.float.dark),
-            "a slot in Dark"
-        );
-        let step = contrast(rest.dark, p.float.dark);
+        let card = p.float.dark;
+        let rest = over(plain_fill().dark, card);
+        assert!(luminance(rest) > luminance(card), "a slot in Dark");
+        let step = contrast(rest, card);
         assert!(step >= 1.1, "not a step lighter: {step:.2}:1");
         for (state, fill) in [
-            ("at rest", rest),
-            ("pointed at", plain_fill_at(PLAIN_HOVER)),
-            ("pressed", plain_fill_at(PLAIN_PRESSED)),
+            ("at rest", plain_fill()),
+            ("pointed at", plain_fill_hover()),
+            ("pressed", plain_fill_pressed()),
         ] {
             for (name, label, fill) in [
-                ("light", p.text.light, fill.light),
-                ("dark", p.text.dark, fill.dark),
+                ("light", p.text.light, over(fill.light, p.content.light)),
+                ("dark", p.text.dark, over(fill.dark, card)),
             ] {
                 let ratio = contrast(label, fill);
                 assert!(ratio >= 4.5, "{state}, {name}: {ratio:.2}:1");
             }
+        }
+    }
+
+    /// The main button's words read on the ink at rest, pointed at and
+    /// pressed, in both appearances (Q1491 A).
+    #[test]
+    fn the_main_buttons_words_read_on_the_ink() {
+        use super::contrast::contrast;
+        let p = Palette::new(false);
+        let words = super::primary_text();
+        for (name, fill, label) in [
+            ("light", p.accent.light, words.light),
+            ("light pointed at", p.ai.ink_hover.light, words.light),
+            ("light pressed", p.ai.ink_pressed.light, words.light),
+            ("dark", p.accent.dark, words.dark),
+            ("dark pointed at", p.ai.ink_hover.dark, words.dark),
+            ("dark pressed", p.ai.ink_pressed.dark, words.dark),
+        ] {
+            let ratio = contrast(label, fill);
+            assert!(ratio >= 4.5, "{name}: {ratio:.2}:1");
         }
     }
 }
@@ -1603,6 +1625,38 @@ pub fn float_surface() -> View {
     float_on(view(), RADIUS)
 }
 
+/// The surface of every menu, dropdown and popup Sandhill draws (Juanjose,
+/// 2026-12-18, Q1497 A): the AI pane's KokonutUI popup (Q1470), 16-point
+/// corners, a point of edge at 10% and its soft wide shadow, on the
+/// floating surface's fill, a step lighter than the editor in Dark (Q960).
+/// Cards, dialogs, notices and tooltips keep [`float_surface`].
+pub fn popup_on(v: View) -> View {
+    let p = palette();
+    v.bg(p.float)
+        .border(px(AI_RING))
+        .border_color(p.ai.popup_edge)
+        .rounded(px(AI_POPUP_RADIUS))
+        .shadow(ai_popup_shadows(false))
+        .dark(|s| s.shadow(ai_popup_shadows(true)))
+}
+
+/// [`popup_on`] on a new view.
+pub fn popup_surface() -> View {
+    popup_on(view())
+}
+
+/// `.on_popup()`: a menu, dropdown or popup built elsewhere on
+/// [`popup_on`]'s surface.
+pub trait Pops {
+    fn on_popup(self) -> Self;
+}
+
+impl Pops for View {
+    fn on_popup(self) -> Self {
+        popup_on(self)
+    }
+}
+
 // ---- The AI pane, after KokonutUI ------------------------------------------
 //
 // KokonutUI's free AI parts (MIT, kokonut-labs/kokonutui `0a991d4f`;
@@ -1833,7 +1887,7 @@ pub fn ai_ink_shadows() -> Vec<BoxShadow> {
 /// apart, its text at the label size.
 pub fn menu() -> View {
     let p = palette();
-    float_surface()
+    popup_surface()
         .p(px(GAP_6))
         .gap(px(GAP_2))
         .text_size(move || px(label()))
@@ -2154,6 +2208,67 @@ pub fn bar_share(done: u64, total: u64) -> Option<f32> {
     (total > 0 && done > 0).then(|| (done.min(total) as f64 / total as f64) as f32)
 }
 
+/// A text field's corners, after KokonutUI's (Q1498 B): 12 points, or a
+/// pill where the field is lower than 24.
+pub const FIELD_RADIUS: f32 = 12.0;
+/// A focused field's halo, outside its edge: 4 points.
+pub const FIELD_HALO: f32 = 4.0;
+
+/// A text field's edge: zinc-200 `#E4E4E7` (about 1.3:1 on white), white
+/// at 10% in Dark.
+pub fn field_edge() -> AdaptiveColor {
+    both_a(0xE4E4E7, 1.0, 0xFFFFFF, 0.10)
+}
+
+/// A focused field's edge: zinc-400 `#9F9FA9`, zinc-600 `#52525C` in Dark.
+pub fn field_focused_edge() -> AdaptiveColor {
+    both(0x9F9FA9, 0x52525C)
+}
+
+/// A focused field's faint halo: the ink at 5%, white at 5% in Dark.
+pub fn field_halo() -> AdaptiveColor {
+    both_a(ACCENT.0, 0.05, 0xFFFFFF, 0.05)
+}
+
+/// KokonutUI's text field on an input (Juanjose, 2026-12-18, Q1498 B; the
+/// control edge at 29% and 60% with the focus ring until then): 12-point
+/// corners and a point of its light edge; while it edits, the edge darkens
+/// and a faint 4-point halo shows around it in place of the focus ring.
+pub trait FieldLook: Sized {
+    fn field_look(self) -> Self;
+}
+
+impl FieldLook for nsh_core::element::Input {
+    fn field_look(self) -> Self {
+        let (edge, focused, halo) = (field_edge(), field_focused_edge(), field_halo());
+        self.rounded(px(FIELD_RADIUS))
+            .border_1()
+            .border_color(edge)
+            .focus_visible(move |s| {
+                s.border_color(focused)
+                    .outline(px(FIELD_HALO))
+                    .outline_offset(px(0.0))
+                    .outline_color(halo)
+            })
+    }
+}
+
+/// [`FieldLook`] on a frame around a field (a search field with its icon):
+/// the frame takes the field's edge, and its darker edge and halo while
+/// the field inside edits.
+pub fn field_frame(v: View) -> View {
+    let (edge, focused, halo) = (field_edge(), field_focused_edge(), field_halo());
+    v.rounded(px(FIELD_RADIUS))
+        .border_1()
+        .border_color(edge)
+        .focus_within(move |s| {
+            s.border_color(focused)
+                .outline(px(FIELD_HALO))
+                .outline_offset(px(0.0))
+                .outline_color(halo)
+        })
+}
+
 /// The Mac's own colour for selected text (System Settings → Appearance →
 /// Highlight colour), as fields and the editor show it, for the texts nsh
 /// draws itself: replies, rendered documents, Help, outputs (Juanjose,
@@ -2254,40 +2369,35 @@ pub fn danger_text() -> AdaptiveColor {
 // ---- Labelled buttons ------------------------------------------------------
 //
 // One labelled button (Juanjose, 2026-12-08, Q963;
-// `docs/design/done/look-shadcn-compare-plan.md`, pick 4): Welcome's filled
-// plain look everywhere, and a pressed look for every kind. Nothing
-// shrinks: the Mac's own buttons darken and keep their size.
+// `docs/design/done/look-shadcn-compare-plan.md`, pick 4), KokonutUI's
+// pills since 2026-12-18 (Q1491 A): the main button ink with the AI pane's
+// highlight and contact shadow, the plain one white with the control edge
+// and a hair of shadow, the red one a red pill; colours change in 0.15 s
+// and nothing shrinks (Q1492 A): the Mac's own buttons darken and keep
+// their size.
 
-/// A plain button's fill, Light and Dark: Kit's secondary #F5F5F5 in
-/// Light; in Dark #3A3A3A, a step lighter than the floating surface
-/// (#2C2C2C) a card's buttons sit on, so a plain button reads as raised,
-/// not a slot (Juanjose, 2026-12-08, Q999; Kit's #262626 had become a
-/// shade darker than the card once pick 1 lifted it).
-pub const PLAIN_FILL: (u32, u32) = (0xF5F5F5, 0x3A3A3A);
-
-/// A plain button's fill, with an edge in the line colour.
+/// A plain button's fill, after KokonutUI's outline button: white in
+/// Light; in Dark white at 6% over what it sits on, so it stays a step
+/// lighter than the card under it, raised rather than a slot (Q999).
 pub fn plain_fill() -> AdaptiveColor {
-    both(PLAIN_FILL.0, PLAIN_FILL.1)
+    both_a(0xFFFFFF, 1.0, 0xFFFFFF, 0.06)
 }
 
-/// A plain button pointed at: the text colour at this percent over its
-/// fill (the hover wash).
-pub const PLAIN_HOVER: f32 = BUTTON_HOVER;
-/// A plain button pressed: the text colour at this percent over its fill
-/// (the icon buttons' pressed wash).
-pub const PLAIN_PRESSED: f32 = PRESSED_TINT;
-
-/// A plain button's fill with the text colour at `percent`% laid over it,
-/// as one opaque colour, so nothing behind the button shows through.
-pub fn plain_fill_at(percent: f32) -> AdaptiveColor {
-    let (fill, wash) = (plain_fill(), palette().ink(percent));
-    AdaptiveColor::new(over(wash.light, fill.light), over(wash.dark, fill.dark))
+/// A plain button pointed at: zinc-50 `#FAFAFA` (white at 10% in Dark).
+pub fn plain_fill_hover() -> AdaptiveColor {
+    both_a(0xFAFAFA, 1.0, 0xFFFFFF, 0.10)
 }
 
-/// The main button's opacity pointed at and pressed, as Welcome's were:
-/// its label keeps 7.8:1 in Light and 4.6:1 in Dark pressed.
-pub const PRIMARY_HOVER: f32 = 0.9;
-pub const PRIMARY_PRESSED: f32 = 0.8;
+/// A plain button pressed: zinc-100 `#F4F4F5` (white at 14% in Dark).
+pub fn plain_fill_pressed() -> AdaptiveColor {
+    both_a(0xF4F4F5, 1.0, 0xFFFFFF, 0.14)
+}
+
+/// A plain button's hair of shadow: black at 5%, a point down, 2 points
+/// soft (KokonutUI's `shadow-xs`).
+fn plain_shadow() -> Vec<BoxShadow> {
+    vec![layer(hex(0x000000).alpha(0.05), 1.0, 2.0, 0.0, false)]
+}
 
 /// A red button pointed at and pressed: black at this percent over its
 /// red, so its white label keeps 5.6:1 and 6.4:1 (fading it, as before,
@@ -2321,43 +2431,48 @@ pub enum ButtonKind {
 
 /// Gives `b` a labelled button's fill, edge and the looks it answers the
 /// pointer and a press with; its label takes [`button_label`]'s colour.
+/// Every kind is a pill whose colours change in 0.15 s while things move
+/// (Q1491 A); its height stays General's.
 pub fn button_look(b: View, kind: ButtonKind) -> View {
+    use motion::Eases as _;
     let p = palette();
+    let b = b.rounded_full().eases_colors(motion::PRESS_MS);
     match kind {
         ButtonKind::Plain => {
-            let (hover, pressed) = (plain_fill_at(PLAIN_HOVER), plain_fill_at(PLAIN_PRESSED));
+            let (hover, pressed) = (plain_fill_hover(), plain_fill_pressed());
             b.bg(plain_fill())
                 .border(px(HAIRLINE))
                 .border_color(p.control_edge)
+                .shadow(plain_shadow())
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))
         }
-        ButtonKind::Primary => b
-            .bg(p.accent)
-            .border_1()
-            .border_color(p.accent)
-            .hover(|s| s.opacity(PRIMARY_HOVER))
-            .active(|s| s.opacity(PRIMARY_PRESSED)),
+        // The ink, as the AI pane's main button: `#262626` pointed at and
+        // `#404040` pressed (white, `#E5E5E5` and `#D4D4D4` in Dark).
+        ButtonKind::Primary => {
+            let ai = p.ai;
+            b.bg(p.accent)
+                .shadow(ai_ink_shadows())
+                .hover(move |s| s.bg(ai.ink_hover))
+                .active(move |s| s.bg(ai.ink_pressed))
+        }
         ButtonKind::Danger => {
             let (hover, pressed) = (danger_fill_at(DANGER_HOVER), danger_fill_at(DANGER_PRESSED));
             b.bg(danger_fill())
-                .border_1()
-                .border_color(danger_fill())
-                .hover(move |s| s.bg(hover).border_color(hover))
-                .active(move |s| s.bg(pressed).border_color(pressed))
+                .shadow(ai_ink_shadows())
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(pressed))
         }
         ButtonKind::Ink => {
             let ai = p.ai;
             b.bg(ai.ink)
-                .rounded_full()
                 .shadow(ai_ink_shadows())
                 .hover(move |s| s.bg(ai.ink_hover))
                 .active(move |s| s.bg(ai.ink_pressed))
         }
         ButtonKind::Ghost => {
             let ai = p.ai;
-            b.rounded_full()
-                .hover(move |s| s.bg(ai.ghost_hover))
+            b.hover(move |s| s.bg(ai.ghost_hover))
                 .active(move |s| s.bg(ai.ghost_pressed))
         }
     }

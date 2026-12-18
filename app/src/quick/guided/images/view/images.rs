@@ -11,7 +11,7 @@ use super::super::review::{ReviewActions, ReviewPage, review_view};
 use super::super::{Work, run, sample_groups, words};
 use super::{
     Actions, Mark, Page, WIDE, bar, card, cell, cell_text, dropdown, mark, mark_line, muted,
-    number_cell, plain_bar, ring, running_footer,
+    number_cell, plain_bar, running_footer,
 };
 use crate::look;
 use crate::quick::guided::copying::{typed, yes_no};
@@ -877,7 +877,7 @@ fn chosen_card(page: &Page, a: &Actions) -> View {
             .role(AccessibilityRole::Radio)
             .label(words::choice_label(choice).to_string())
             .test_id(&format!("images-chosen-{ix}"))
-            .child(ring(choice == chosen, gp().faint))
+            .child(look::controls::radio(choice == chosen, look::icon_small))
             .child(t(words::choice_label(choice)));
         if !busy {
             r = r.on_press(move || set(choice));

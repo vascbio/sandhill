@@ -1,5 +1,6 @@
 //! Background scripts and commands, with their logs kept by sandhilld.
 
+use crate::look::FieldLook as _;
 use std::{collections::HashMap, time::Duration};
 
 use nsh_core::{element::input, prelude::*};
@@ -412,10 +413,8 @@ pub(super) fn pane(wb: &Workbench) -> View {
                                 .child(input().element_ref(&cmd).test_id("job-command")
                                     .text_size(move || px(look::small()))
                                     .h(move || px(look::control_card())).w_full()
-                                    .border(px(look::HAIRLINE)).border_color(p.control_edge)
-                                    .rounded(px(look::CONTROL_RADIUS))
+                                    .field_look()
                                     .px(px(look::GAP_6))
-                                    .focus_visible(look::focus_ring)
                                     .placeholder("A command, like snakemake -j 8 or bash align.sh")
                                     .on_submit(move |command: &str| wb.bottom.jobs.start_command(&wb, command)))
                                 .child(note("Runs in this project’s folder. Enter starts it.", p.faint))

@@ -16,7 +16,6 @@ use super::mix;
 use super::paint::{self, black, data_colour};
 use super::tiles::{Priority, TileKey};
 use super::{Doc, Opened, State, words};
-use crate::icons::icon;
 use crate::look::{self, palette};
 use crate::workbench::Workbench;
 
@@ -790,25 +789,10 @@ fn swatch(rgb: [f32; 3]) -> View {
 
 /// A tick box, as Kit's (Welcome's look, in the main window).
 pub(crate) fn tick_box(on: bool) -> View {
-    let p = palette();
-    let bx = view()
-        .size(move || px(look::icon()))
-        .flex_none()
-        .rounded(px(4.0))
-        .border_1()
-        .items_center()
-        .justify_center()
-        // The focus ring on the box when Tab brings its row (Q1001).
-        .group_focus_visible_named(look::CHECKBOX_GROUP, look::focus_ring);
-    if on {
-        bx.bg(p.accent).border_color(p.accent).child(icon(
-            "check",
-            look::icon_tick,
-            look::primary_text(),
-        ))
-    } else {
-        bx.border_color(p.ink(40.0))
-    }
+    // The one checkbox (Juanjose, 2026-12-18, Q1494 A), the focus ring on
+    // the box when Tab brings its row (Q1001).
+    look::controls::check_box(Some(on))
+        .group_focus_visible_named(look::CHECKBOX_GROUP, look::focus_ring)
 }
 
 /// A section of the right side, a line under it.

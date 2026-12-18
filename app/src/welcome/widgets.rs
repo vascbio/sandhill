@@ -2,6 +2,7 @@
 //! looks as Welcome uses them: buttons in three heights, the small switch,
 //! settings groups and rows, the dialog card, the pop-up menu, a stepper.
 
+use crate::look::FieldLook as _;
 use nsh_core::prelude::*;
 
 use crate::icons::icon;
@@ -107,33 +108,51 @@ pub fn icon_button(name: &str, round: bool) -> View {
     look::icon_button(name, round, || false)
 }
 
-/// The one switch (Kit's small switch): a 28 × 16 track, a 12 px thumb
-/// with the raised shadow, the accent when on; off, the track is the text
-/// colour at 12% (the thin bars' track), so an off switch shows its shape
-/// in both appearances (Juanjose, 2026-12-08, Q965; it was #E5E5E5 and
-/// #262626 at 80%, 1.07:1 on the dark page). The immunofluorescence
-/// Guide's switches are this one too.
+/// An off switch's track, and the slider's rail: KokonutUI's zinc-300
+/// `#D4D4D8` (zinc-600 `#52525C` in Dark), 1.5:1 and 2.2:1 on the page, so
+/// an off switch shows its shape (Juanjose, 2026-12-18, Q1493 A; the text
+/// at 12% until then, from Q965 and 2026-12-16 B).
+pub fn switch_off() -> AdaptiveColor {
+    look::both(0xD4D4D8, 0x52525C)
+}
+
+/// The one switch, KokonutUI's small switch (Juanjose, 2026-12-18, Q1493 A;
+/// Kit's from Q965 until then): a 28 × 16 track and a 12-point knob with
+/// the raised shadow, which slides 12 points in 0.2 s on KokonutUI's curve
+/// as the track's colour changes (at once with Reduce Motion); on, the ink
+/// with a white knob (white with an ink knob in Dark); off,
+/// [`switch_off`] with a white knob. The immunofluorescence Guide's
+/// switches are this one too.
 pub fn switch(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
+    use look::motion::{CONTROL_MS, Eases as _};
     let p = wp();
-    let track = if on { p.accent } else { p.ink(look::BAR_TRACK) };
+    let track = if on { p.accent } else { switch_off() };
     let thumb = if on {
         look::primary_text()
     } else {
         AdaptiveColor::new(hex(0xFFFFFF), hex(0xFAFAFA))
     };
+    let knob = look::raise(
+        view()
+            .size(px(12.0))
+            .rounded_full()
+            .bg(thumb)
+            .translate_x(px(if on { 12.0 } else { 0.0 })),
+    )
+    .eases(CONTROL_MS);
     let s = view()
         .w(px(28.0))
         .h(px(16.0))
         .flex_shrink_0()
         .rounded(px(8.0))
         .bg(track)
+        .eases_colors(CONTROL_MS)
         .p(px(2.0))
         .flex_row()
         .justify_start()
-        .when(on, |v| v.justify_end())
         .role(AccessibilityRole::Switch)
         .label(label.to_string())
-        .child(look::raise(view().size(px(12.0)).rounded_full().bg(thumb)));
+        .child(knob);
     if usable {
         // The focus ring when Tab brings the keyboard (Q1001).
         s.focus_visible(look::focus_ring)
@@ -150,11 +169,11 @@ const SLIDER_THUMB: f32 = 16.0;
 /// The track's height: room for the thumb, and the mark under the rail.
 const SLIDER_H: f32 = 22.0;
 
-/// A slider beside the small switch: a 4-point rail, the thin bars' track
-/// (the text at 12%, as the off switch's: Juanjose, 2026-12-16, B; it was
-/// #E5E5E5 and #262626 at 80%, 1.07:1 on the dark page), the accent from
-/// its start to the thumb, a raised
-/// 16-point thumb, and a short mark under the rail at `mark` (a default).
+/// A slider beside the small switch: a 4-point rail, the off switch's track
+/// (Juanjose, 2026-12-16, B; KokonutUI's zinc-300 since 2026-12-18,
+/// Q1493 A), the ink from its start to the thumb, a raised 16-point thumb
+/// with an ink edge, as shadcn's slider (Q1493 A), and a short mark under
+/// the rail at `mark` (a default).
 /// It keeps its own value while dragged and tells `change` each step
 /// (`false`), then where the change ended (`true`: the pointer lifted, a
 /// key or a press on the rail done); `ends` name its two ends either side.
@@ -173,7 +192,7 @@ pub fn slider(
     let change = std::rc::Rc::new(change);
     let ended = change.clone();
     let p = wp();
-    let rail = p.ink(look::BAR_TRACK);
+    let rail = switch_off();
     let thumb = AdaptiveColor::new(hex(0xFFFFFF), hex(0xFAFAFA));
     let (low, high) = (*range.start(), *range.end());
     let track = nsh_base::slider()
@@ -193,7 +212,11 @@ pub fn slider(
         })
         .indicator_style(move |s| s.h(px(SLIDER_RAIL)).rounded_full().bg(rail))
         .range_style(move |s| s.rounded_full().bg(p.accent))
-        .thumb_style(move |s| look::raise(s.size(px(SLIDER_THUMB)).rounded_full().bg(thumb)))
+        .thumb_style(move |s| {
+            look::raise(s.size(px(SLIDER_THUMB)).rounded_full().bg(thumb))
+                .border_1()
+                .border_color(p.accent)
+        })
         .on_change(move |v: &nsh_base::SliderValue| change(v.start() as f32, false))
         .on_change_end(move |v: &nsh_base::SliderValue| ended(v.start() as f32, true));
     let marked = mark
@@ -231,26 +254,10 @@ pub fn wrapping_checkbox(on: bool, label: &str, change: impl Fn(bool) + 'static)
 }
 
 fn checkbox_row(on: bool, label: &str, change: impl Fn(bool) + 'static, wrap: bool) -> View {
-    let p = wp();
-    let bx = view()
-        .size(move || px(look::icon()))
-        .flex_shrink_0()
-        .rounded(px(4.0))
-        .border_1()
-        .items_center()
-        .justify_center()
-        // The focus ring on the box when Tab brings its row the keyboard
-        // (Juanjose, 2026-12-08, Q1001).
+    // The one checkbox (Juanjose, 2026-12-18, Q1494 A), the focus ring on
+    // the box when Tab brings its row the keyboard (Q1001).
+    let bx = look::controls::check_box(Some(on))
         .group_focus_visible_named(look::CHECKBOX_GROUP, look::focus_ring);
-    let bx = if on {
-        bx.bg(p.accent).border_color(p.accent).child(icon(
-            "check",
-            look::icon_tick,
-            look::primary_text(),
-        ))
-    } else {
-        bx.border_color(p.ink(40.0))
-    };
     view()
         .flex_row()
         .items_center()
@@ -475,14 +482,10 @@ pub fn field(value: Signal<String>, placeholder: &str) -> Input {
         .auto_capitalize(AutoCapitalize::None)
         .h(move || px(look::control_card()))
         .px(px(look::GAP_8))
-        .rounded(px(look::CONTROL_RADIUS))
-        .border(px(look::HAIRLINE))
-        .border_color(p.control_edge)
+        .field_look()
         .bg(clear())
         .text_size(move || px(look::small()))
         .text_color(p.text)
-        // The focus ring while it edits (Juanjose, 2026-12-08, Q961).
-        .focus_visible(look::focus_ring)
 }
 
 /// Escape in a field: the field reports it as a key press and leaves the

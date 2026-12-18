@@ -56,25 +56,10 @@ pub(super) fn menu_button(
 
 /// A tick box with no words beside it, named for the screen reader.
 pub(super) fn tick(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
-    let p = wp();
-    let bx = view()
-        .size(move || px(look::icon()))
-        .flex_shrink_0()
-        .rounded(px(4.0))
-        .border_1()
-        .items_center()
-        .justify_center()
+    // The one checkbox (Juanjose, 2026-12-18, Q1494 A).
+    let bx = look::controls::check_box(Some(on))
         .role(AccessibilityRole::Checkbox)
         .label(label.to_string());
-    let bx = if on {
-        bx.bg(p.accent).border_color(p.accent).child(icon(
-            "check",
-            look::icon_tick,
-            look::primary_text(),
-        ))
-    } else {
-        bx.border_color(p.ink(40.0))
-    };
     if usable {
         // The focus ring when Tab brings the keyboard (Q1001).
         bx.focus_visible(look::focus_ring)

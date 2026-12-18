@@ -569,3 +569,28 @@ Built in phases on 2026-12-18, each its own commit:
    colour (`look::text_highlight`, read from AppKit in both
    appearances), set on those texts rather than on the window, so text
    fields keep AppKit's own. The switch's knob lost its hard-coded navy.
+2. **Controls.** `look::button_look` makes every labelled button a pill:
+   the main one ink (`#262626` pointed at, `#404040` pressed; white,
+   `#E5E5E5`, `#D4D4D4` in Dark) with the AI pane's highlight and
+   contact shadow, the plain one white with the control edge and a hair
+   of shadow (`#FAFAFA` and `#F4F4F5`; white at 6, 10 and 14% in Dark),
+   the red one a red pill; colours change in 0.15 s and nothing shrinks.
+   The switch is KokonutUI's small one, its knob sliding 12 points in
+   0.2 s, off `#D4D4D8` (`#52525C`); the See-through slider's rail is
+   that off track and its thumb has an ink edge. `look::controls` holds
+   the one checkbox (tick, dash for "some") and the one radio, which
+   replace the boxes of Welcome, the images, Your samples, Your reads,
+   GEO's list and Git's squash, the plot window's ☑ and ☐, and the radios
+   of Your samples, the measure layouts, the ready-made designs, the
+   images' choices, import and the plot window's widths; and the picked
+   option card (a point of ink and a 4% tint) for import, the measure,
+   New Table and two-way layouts and the project icons. Every text field
+   takes `FieldLook` (12-point corners, `#E4E4E7`; focused `#9F9FA9`
+   with a 4-point halo at 5%, no ring), and the Signal tab's search its
+   frame (`look::field_frame`). Menus (`look::menu`), the accounts menu,
+   the Signal tab's list, the completion list, the hover box, the
+   signature hint and the metro map's station popup take `look::popup_on`:
+   16-point corners, the edge at 10% and the AI popup's soft shadow, on
+   the floating surface's fill, so Dark's popups stay a step lighter than
+   the editor (Q960). Cards, dialogs, notices and tooltips keep the
+   floating surface.

@@ -252,6 +252,7 @@ mod tests {
 
 // ---- The outline button and its popup ------------------------------------
 
+use crate::look::FieldLook as _;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -519,11 +520,8 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
                                 .auto_focus(true)
                                 .h(px(look::control_row() + 4.0))
                                 .px(px(look::GAP_6))
-                                .rounded(px(look::CONTROL_RADIUS))
-                                .border(px(look::HAIRLINE))
-                                .border_color(p.control_edge)
+                                .field_look()
                                 .text_size(move || px(look::small()))
-                                .focus_visible(look::focus_ring)
                                 .test_id("outline-filter")
                                 .on_change(move |t: &str| filter.set(t.to_string()))
                                 .on_key_down({

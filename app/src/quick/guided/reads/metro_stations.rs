@@ -23,7 +23,7 @@ use sandhill_proto::{
 
 use super::{Frame, MapRun};
 use crate::icons::icon;
-use crate::look::{self, Floats, palette};
+use crate::look::{self, Pops, palette};
 use crate::quick::view::small_button;
 use crate::welcome::widgets::Kind;
 
@@ -838,7 +838,7 @@ fn card(
         })
         .unwrap_or_default();
     let mut card = view()
-        .on_float()
+        .on_popup()
         .w(px(340.0))
         .py(px(look::GAP_8))
         .gap(px(look::GAP_6))

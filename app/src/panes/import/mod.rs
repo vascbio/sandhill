@@ -653,32 +653,21 @@ fn link(label: &str, enabled: bool) -> View {
 /// One choice of the question: a radio mark, a title, one line.
 fn option(id: &str, picked: bool, enabled: bool, title: &str, detail: String) -> View {
     let p = palette();
-    let mut row = view()
+    // KokonutUI's picked card and the one radio (Juanjose, 2026-12-18,
+    // Q1494 A).
+    let card = view()
         .w_full()
         .p(px(look::GAP_8))
         .gap(px(look::GAP_2))
-        .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
-        .border_color(if picked { p.accent } else { p.line })
+        .rounded(px(look::CONTROL_RADIUS));
+    let mut row = look::controls::option_card(card, picked)
         .test_id(id)
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_4))
-                .child(
-                    view()
-                        .size(px(12.0))
-                        .flex_none()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(if picked { p.accent } else { p.muted })
-                        .bg(if picked {
-                            p.accent
-                        } else {
-                            AdaptiveColor::new(transparent_black(), transparent_black())
-                        }),
-                )
+                .child(look::controls::radio(picked, look::icon_small))
                 .child(text(title.to_string()).text_color(p.text)),
         )
         .child(text(detail).pl(px(16.0)).text_color(p.muted));

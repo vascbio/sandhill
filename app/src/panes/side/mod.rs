@@ -6,6 +6,7 @@ pub mod data;
 pub mod help;
 pub mod variables;
 
+use crate::look::FieldLook as _;
 use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
 use nsh_base::{ButtonElement, button};
@@ -113,15 +114,11 @@ pub(crate) fn note(message: impl Into<String>, color: AdaptiveColor) -> Text {
 }
 
 pub(crate) fn field() -> Input {
-    let p = look::palette();
     input()
         .text_size(move || px(look::small()))
         .h(move || px(look::control_card()))
         .px(px(look::GAP_6))
-        .border(px(look::HAIRLINE))
-        .border_color(p.control_edge)
-        .rounded(px(look::CONTROL_RADIUS))
-        .focus_visible(look::focus_ring)
+        .field_look()
 }
 
 pub(crate) fn action(label: impl Into<String>) -> ButtonElement {

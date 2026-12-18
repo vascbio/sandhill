@@ -5,6 +5,7 @@
 //! with when it changed), sorted by name, size or date modified, with the
 //! name field and the right-click menu of `panes/files`.
 
+use crate::look::FieldLook as _;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
@@ -493,12 +494,7 @@ fn name_field(wb: &Workbench, row: Memo<Row>) -> View {
                 .min_w(px(0.0))
                 .h(move || px(look::control_row()))
                 .px(px(look::GAP_4))
-                .rounded(px(look::CONTROL_RADIUS))
-                .border(px(look::HAIRLINE))
-                .border_color(p.control_edge)
-                // The one focus ring shows it is being typed in (it had
-                // an accent edge of its own; Juanjose, 2026-12-08, Q961).
-                .focus_visible(look::focus_ring)
+                .field_look()
                 .bg(p.bg)
                 .text_size(move || px(look::small()))
                 .text_color(p.text),

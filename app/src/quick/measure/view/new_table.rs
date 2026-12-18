@@ -70,9 +70,9 @@ fn layout_card(name: &str, detail: &str, offered: bool, picked: &str, a: &Action
         .min_w(px(120.0))
         .gap(px(look::GAP_4))
         .p(px(look::GAP_8))
-        .rounded(px(look::RADIUS))
-        .border(px(if on { 1.0 } else { look::HAIRLINE }))
-        .border_color(if on { p.accent } else { p.line })
+        .rounded(px(look::RADIUS));
+    // KokonutUI's picked card (Juanjose, 2026-12-18, Q1490 A).
+    let card = look::controls::option_card(card, on)
         .child(mini)
         .child(bold(name.to_string()))
         .child(line(detail.to_string(), p.muted));

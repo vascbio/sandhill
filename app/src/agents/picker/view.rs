@@ -940,7 +940,7 @@ fn lead(chosen: bool) -> View {
 fn accounts_menu(wb: &Workbench, shown: Memo<Now>) -> View {
     let picker = wb.agents.picker;
     let wb = wb.clone();
-    look::float_surface()
+    look::popup_surface()
         .absolute()
         .right(px(0.0))
         .bottom(px(look::menu_row_h() + look::GAP_4))

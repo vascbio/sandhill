@@ -19,7 +19,7 @@ use std::time::Duration;
 use nsh_base::editor::{EditorCompletionItem, EditorCompletionKind, EditorCompletionLook};
 use nsh_core::prelude::*;
 
-use crate::look::Floats as _;
+use crate::look::Pops as _;
 use crate::look::{self, palette};
 use crate::workbench::Workbench;
 
@@ -268,10 +268,11 @@ pub fn completion_look(wb: &Workbench) -> EditorCompletionLook {
             docs.select(&wb, item);
             Some(panel(&docs))
         })),
-        // The list and its documentation joined on the one floating
-        // surface, a line between (Juanjose, 2026-11-26; the shared rules); the
-        // picked item tinted neutrally.
-        surface: Some(Rc::new(|both: View| look::float_on(both, look::RADIUS))),
+        // The list and its documentation joined on the one popup surface,
+        // a line between (Juanjose, 2026-11-26; the shared rules; the AI
+        // pane's popup since 2026-12-18, Q1497 A); the picked item tinted
+        // neutrally.
+        surface: Some(Rc::new(look::popup_on)),
         picked: Some(p.ink(look::MENU_TINT)),
     }
 }
@@ -303,8 +304,8 @@ pub fn hover_box(wb: &Workbench) -> AnyElement {
                     Some((_, h)) => Length::from(px(h)),
                     None => Length::Auto,
                 })
-                // The floating surface (the shared rules).
-                .on_float()
+                // The popup surface (the shared rules; Q1497 A).
+                .on_popup()
                 .overflow_hidden()
                 .font_family(look::UI_FONT)
                 .text_size(|| px(look::small()))

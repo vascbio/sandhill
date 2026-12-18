@@ -5,13 +5,13 @@
 //! messages under it, to edit. The daemon makes the commits again
 //! (`GitAction::Rewrite`, an interactive rebase).
 
+use crate::look::FieldLook as _;
 use std::collections::{HashMap, HashSet};
 
 use nsh_core::prelude::*;
 use sandhill_proto::{Call, GitAction, GitOwnCommits, GitRewrite};
 
 use super::{act, card_button, tool_button};
-use crate::icons::icon;
 use crate::look::{self, palette};
 use crate::welcome::widgets::{Kind, enabled};
 use crate::workbench::Workbench;
@@ -320,17 +320,8 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
             .px(px(look::GAP_4))
             .rounded(px(look::CONTROL_RADIUS))
             .test_id(&format!("rw-squash-{i}"))
-            .child(
-                view()
-                    .size(move || px(look::icon()))
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(look::CONTROL_RADIUS))
-                    .border_1()
-                    .border_color(if folds { p.accent } else { p.line })
-                    .bg(if folds { p.accent } else { super::clear() })
-                    .child(folds.then(|| icon("check", look::icon_small, look::primary_text()))),
-            )
+            // The one checkbox (Juanjose, 2026-12-18, Q1494 A).
+            .child(look::controls::check_box(Some(folds)))
             .child(text("Squash").text_color(p.muted));
         if last {
             squash = squash.opacity(0.35);
@@ -409,10 +400,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
                         .max_h(move || px(10.0 * look::line_height(look::small())))
                         .px(px(look::GAP_8))
                         .py(px(look::GAP_4))
-                        .rounded(px(look::CONTROL_RADIUS))
-                        .border(px(look::HAIRLINE))
-                        .border_color(p.control_edge)
-                        .focus_visible(look::focus_ring)
+                        .field_look()
                         .bg(p.bg)
                         .font_family(look::mono_family)
                         .text_size(move || px(look::small()))

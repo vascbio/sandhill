@@ -292,17 +292,8 @@ pub(crate) fn tag(s: &str) -> View {
 
 /// A round choice.
 fn radio(on: bool, usable: bool) -> View {
-    let p = gp();
-    let r = view()
-        .size(move || px(look::icon()))
-        .flex_shrink_0()
-        .rounded_full()
-        .border_1()
-        .border_color(if on { p.accent } else { p.ink(40.0) })
-        .items_center()
-        .justify_center()
-        .role(AccessibilityRole::Radio)
-        .child(on.then(|| view().size(px(6.0)).rounded_full().bg(p.accent)));
+    // The one radio (Juanjose, 2026-12-18, Q1494 A).
+    let r = look::controls::radio(on, look::icon).role(AccessibilityRole::Radio);
     if usable { r } else { r.opacity(0.5) }
 }
 
@@ -479,9 +470,9 @@ pub(super) fn layout_cards(
             .min_w(px(120.0))
             .gap(px(look::GAP_4))
             .p(px(look::GAP_8))
-            .rounded(px(look::RADIUS))
-            .border(px(if is_on { 1.0 } else { look::HAIRLINE }))
-            .border_color(if is_on { p.accent } else { p.line })
+            .rounded(px(look::RADIUS));
+        // KokonutUI's picked card (Juanjose, 2026-12-18, Q1490 A).
+        let card = look::controls::option_card(card, is_on)
             .opacity(if can { 1.0 } else { 0.5 })
             .test_id(id)
             .child(bold(name.to_string()))

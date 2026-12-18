@@ -21,7 +21,7 @@ use super::pages::{
     Page, button, check_lines, file_name, measured, notes_head, shows, warning_line, warnings,
 };
 use super::{Asking, Drag, edge_at, in_thousands, lane_at, live, pitch, scale_for, sizes_words};
-use crate::look;
+use crate::look::{self, FieldLook as _};
 use crate::quick::guided::copying::{copies, typed};
 use crate::quick::guided::images::view::{Act, Do, Mark, bar, card, dropdown, muted, split};
 use crate::quick::guided::reads::view::title;
@@ -891,7 +891,6 @@ fn removing_row(page: &Page, d: &Do) -> Option<View> {
 
 fn asking_box(page: &Page, d: &Do) -> Option<View> {
     let (asking, value) = page.g.asking?;
-    let p = gp();
     let cancel = button(
         "Cancel",
         Kind::Plain,
@@ -961,9 +960,7 @@ fn asking_box(page: &Page, d: &Do) -> Option<View> {
                         .max_w(px(760.0))
                         .px(px(look::GAP_8))
                         .py(px(look::GAP_4))
-                        .rounded(px(look::CONTROL_RADIUS))
-                        .border(px(look::HAIRLINE))
-                        .border_color(p.control_edge)
+                        .field_look()
                         .text_size(move || px(look::small()))
                         .test_id("blots-paste-field"),
                 )

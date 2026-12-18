@@ -15,7 +15,7 @@ use super::{
     connection_text, device_icon, host_label, kernel_counts, opened_ago, prefs, project_work,
 };
 use crate::icons::{icon, picture};
-use crate::look;
+use crate::look::{self, motion::Eases as _};
 
 /// How many projects Recent lists under Opened before.
 const RECENTLY: usize = 8;
@@ -1219,14 +1219,17 @@ pub fn icon_dialog(w: &Welcome, host: String, path: String) -> AnyElement {
             .border_color(if on { p.accent } else { p.line })
             .tip(tip)
             .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+            .eases_colors(look::motion::PRESS_MS)
             .child(picture(&icon_path, look::icon_card))
             .on_press(move || {
                 prefs::save_project_icon(&set.1, &set.2, Some(&set.3));
                 set.0.close_dialog();
                 set.0.bump();
             });
+        // KokonutUI's picked card: a point of ink and a faint tint
+        // (Juanjose, 2026-12-18, Q1490 A).
         if on {
-            cell = cell.bg(p.accent_a(0.12));
+            cell = cell.bg(p.ink(look::controls::PICKED_TINT));
         }
         grid = grid.child(cell);
     }

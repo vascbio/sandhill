@@ -276,11 +276,10 @@ fn bar(wb: &Workbench, tab: &SignalTab) -> View {
         .flex_none()
         .h(move || px(look::control_card()))
         .px(px(look::GAP_8))
-        .rounded(px(look::CONTROL_RADIUS))
-        .bg(p.cap_bg)
-        // The one focus ring on the field's frame while it edits
-        // (Juanjose, 2026-12-08, Q961).
-        .focus_within(look::focus_ring)
+        .bg(p.cap_bg);
+    // KokonutUI's field on the field's frame: its edge, and a darker edge
+    // and a faint halo while it edits (Juanjose, 2026-12-18, Q1498 B).
+    let search = look::field_frame(search)
         .child(icon("search", look::icon, p.muted))
         .child(input);
     let mode = |label: &'static str, on: bool, id: &'static str| {
@@ -477,7 +476,7 @@ fn dropdown(wb: &Workbench, tab: &SignalTab) -> View {
         .child(dynamic(move || {
             if let Some(note) = note.get() {
                 return Some(
-                    look::float_surface()
+                    look::popup_surface()
                         .px(px(look::GAP_8))
                         .py(px(look::GAP_6))
                         .test_id("signal-field-note")
