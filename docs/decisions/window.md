@@ -14,7 +14,7 @@ differs, this wins.
   with no line between them (Juanjose, 2026-11-29: "remove the grey
   vertical grey lines between column panes"; split by thin lines until
   then): their backgrounds set them apart, and their edges still drag,
-  the accent line showing under the pointer and while dragged; nothing
+  the accent line (ink since 2026-12-18, Q1501 A) showing under the pointer and while dragged; nothing
   floats. The line over the Console and lines inside panes stay. Their backgrounds are Finder's
   (Juanjose, 2026-11-29: "I'd like to have left and right column of
   sandhill the same left background pane settings of finder, and the mid
@@ -667,7 +667,8 @@ differs, this wins.
   ATAC-seq's and ChIP-seq's groups, named in Your reads where nf-core
   used them, keep their levels' names. The factor columns can be
   reordered (Juanjose, 2026-12-14, Q1362, A): a factor's column is
-  dragged by its name, a line in the accent showing where it will land,
+  dragged by its name, a line in the accent (ink since 2026-12-18,
+  Q1501 A) showing where it will land,
   and its menu has Move Left and Move Right. The first factor is the
   grouping: it drives the groups' line, Quality check's groups and Find
   changed genes' first comparison, the others going into the model with
@@ -763,7 +764,8 @@ differs, this wins.
   ("Sample 5 of 12 · counting · 1h 12m so far", the time left only once a
   sample is done), the reference's line and a row per sample, and under
   the top line a thin bar of the samples done, 4 points high in the
-  accent like the compress card's (4 of 12 while sample 5 is counted;
+  accent like the compress card's [green, the colour of work, since
+  2026-12-18 (Juanjose, Q1499 A), moving in 0.2 s] (4 of 12 while sample 5 is counted;
   Juanjose, 2026-12-07, Q927, `docs/design/done/running-indicator-plan.md`,
   replacing "no bar", which stood when Q221 went unanswered);
   Stop is asked in the footer's row; picking up again is "Continue

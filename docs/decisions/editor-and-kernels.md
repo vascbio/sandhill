@@ -723,7 +723,7 @@ by sentence); where an older plan differs, this wins.
       cells…" and Cancel in the footer.
     - More than 1,000,000 cells copies nothing and points to Save as CSV….
   - **The look.** The block takes the 2026-11-14 tint, with a 1-point
-    accent outline. The footer shows its size at the left and the counts at
+    accent outline (both ink since 2026-12-18, Q1500 A). The footer shows its size at the left and the counts at
     the right.
 - **The tables in the Guides.** Juanjose asked on 2026-12-16 that they can be
   selected and copied ("向导分析里的表格可以选择和复制"). How it is done below
@@ -803,7 +803,7 @@ by sentence); where an older plan differs, this wins.
     (Juanjose, 2026-12-07, question 847). The map itself is not saved as a picture (Q620 A).
   - **The look.** The data explorer's row, panel and footer; the
     floating surface for the tooltip; the accent only for what is
-    picked.
+    picked (ink since 2026-12-18, Q1501 A).
 
 ## Signal
 - Sandhill has a genome browser of its own for a Bulk ATAC-seq analysis,
@@ -844,7 +844,7 @@ by sentence); where an older plan differs, this wins.
     them, biggest change first (Q943) or most certain first, All | Opened
     | Closed. A click on a row, ↑ or ↓ goes to the region, in the middle
     at twenty times its width (never less than 10 kb), marked with a band
-    in the accent down every row; "3 of 24,316" says where in the list.
+    in the accent (ink since 2026-12-18, Q1501 A) down every row; "3 of 24,316" says where in the list.
     The list is the data explorer's table, its rows sent by the daemon in
     pages; its top edge drags. Before the step has run the list's place
     says so; after it runs again, the list follows by itself. The footer
@@ -909,6 +909,7 @@ by sentence); where an older plan differs, this wins.
     its row while the others draw.
   - **The look.** The middle column's surface; names and numbers at the
     label and small sizes; the floating surface for the pointer's label;
-    the accent only for what is picked; the tab's mark is the bigWig wave
+    the accent only for what is picked (ink since 2026-12-18, Q1501 A);
+    the tab's mark is the bigWig wave
     drawn as a line. Motion only for going to a place: 0.2 s, no bounce,
     none under Reduce Motion.

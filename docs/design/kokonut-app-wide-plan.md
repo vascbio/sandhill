@@ -1,7 +1,10 @@
 # Controls and motion after KokonutUI, across the app
 
-2026-12-18 · A plan with drawings, not yet answered (Q1490–Q1509).
-Nothing is built. Drawn against `main` at `20373f12`.
+2026-12-18 · Answered by Juanjose the same day: A to every question
+(Q1490–Q1509) except Q1496 (B, the dark pill on every tab strip), Q1498
+(B, KokonutUI's text fields) and Q1508 (B, the shimmer while an agent
+works). Built in phases on the same day (section 13). Drawn against
+`main` at `20373f12`.
 
 Juanjose asked, the same day the AI pane took KokonutUI's look:
 "能否增加动态效果。另外，其它地方的按钮开关等都用KodonutUI风格，不需要用天蓝或者海军蓝颜色"
@@ -506,3 +509,40 @@ and measured the same way as then.
 | Q1507 | Numbers | A, they change at once |
 | Q1508 | A looping shimmer | A, no loop |
 | Q1509 | Links | A, the text colour, underlined |
+
+## 13. Answered and built
+
+Juanjose's answers (2026-12-18), as the coordinator passed them on:
+every recommendation except three.
+
+| Tag | Answer |
+|---|---|
+| Q1490 | A, ink, green for work |
+| Q1491 | A, KokonutUI's pills with today's edge strength |
+| Q1492 | A, a shade darker only |
+| Q1493 | A, ink, KokonutUI's slide |
+| Q1494 | A, KokonutUI's box at the text's size, today's edge strength |
+| Q1495 | A, KokonutUI's ring, one shade darker |
+| Q1496 | **B**, KokonutUI's dark pill on every tab strip (panes, title bar, both side columns) |
+| Q1497 | A, the AI pane's popup for every menu and popup |
+| Q1498 | **B**, KokonutUI's text fields (the light edge, 1.3:1; a darker edge and a faint halo when focused) |
+| Q1499 | A, the thin bars of work green |
+| Q1500 | A, ink tints at today's strengths |
+| Q1501 | A, ink |
+| Q1502 | A, the Mac's own highlight colour |
+| Q1503 | A, keep the blue that is content |
+| Q1504 | A, all the one-shot motions |
+| Q1505 | A, KokonutUI's curve and springs |
+| Q1506 | A, closing fades in 0.1 s |
+| Q1507 | A, numbers change at once |
+| Q1508 | **B**, the shimmer while an agent works, knowing its cost (about 2.5 times the CPU, 60 drawings a second); still under Reduce Motion and the check aid's still mode, and only while the agent is working |
+| Q1509 | A, links in the text colour, underlined |
+
+The settled decisions they change are written into `docs/decisions/`
+with the date and tag: `look.md` (the accent, selected text, fields,
+tabs, menus and popups, buttons and pressing, the checkbox and radio,
+the focus ring, the switch and thin bars, motion, closing, the one loop),
+`window.md` (the column edge's line, the factor drop line, the counting
+bar), `editor-and-kernels.md` (the data grid's block, the cell map's and
+the Signal tab's picks, the Signal list's band) and `agents.md` (the
+working line's shimmer).

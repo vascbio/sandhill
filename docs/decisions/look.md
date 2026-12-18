@@ -70,13 +70,31 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   #0A0A0A in the Dark theme's text colours in both, as KokonutUI's
   terminal (Juanjose, 2026-12-18, Q1479). Fields' and plain buttons' edges keep the line of
   2026-12-08, grey at 29% and 60%, as a colour of their own, so a field
-  still reads as a place to type (`look::CONTROL_EDGE`). Every edge of a pane,
+  still reads as a place to type (`look::CONTROL_EDGE`). [Fields replaced
+  on 2026-12-18 (Juanjose, Q1498 B): a text field is KokonutUI's, with
+  12-point corners and its light edge, zinc-200 `#E4E4E7` (about 1.3:1
+  on white; white at 10% in Dark); focused, the edge darkens (`#9F9FA9`,
+  `#52525C` in Dark) with a faint 4-point halo (ink at 5%, white at 5%
+  in Dark) in place of the focus ring. Plain buttons keep the control
+  edge (Q1491 A).] Every edge of a pane,
   a list's rows, a bar and a box is the line (the Mac's separator) at
   half a point: the 40
   drawn in Kit's old `glass_edge` (#E5E5E5 at 10%, #262626 at 55%,
   unseen in Light and a groove in Dark, 20 of them 1 point wide) took it
   (Juanjose, 2026-12-16, C). Interactive accents use the crane icon's
   navy `#142844`, with a lighter blue counterpart in dark mode (Juanjose, 2026-11-08).
+  [Replaced on 2026-12-18 (Juanjose, Q1490 A, `docs/design/kokonut-app-wide-plan.md`, after
+  "其它地方的按钮开关等都用KodonutUI风格，不需要用天蓝或者海军蓝颜色" — elsewhere the
+  buttons and switches take KokonutUI's style, without sky or navy
+  blue): the accent is ink, `#171717` in Light and white in Dark, the
+  AI pane's and KokonutUI's main button (Q1469); what is on, ticked,
+  picked or selected takes it too (Q1500 A: selection tints keep their
+  strengths; Q1501 A: lines, frames, dots and marks), and green stays
+  the colour of work only. The crane and the app icon stay navy, the
+  brand's art.] Selected text takes the Mac's own highlight colour
+  everywhere (System Settings → Appearance), as fields and the editor
+  did; replies, rendered documents and Help no longer select in nsh's
+  iOS blue (Juanjose, 2026-12-18, Q1502 A).
   Glass can be turned off on Settings → General (Juanjose, 2026-11-16; on by
   default, this Mac's choice): the window is then solid and the
   translucent panes opaque. Sandhill's glass stays as it was at the switch (Juanjose,
@@ -120,6 +138,13 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Juanjose, 2026-11-26, the Text design); their text is the label size. Tracks and capsules
   are a faint neutral wash with no edge, and only the picked tab is raised
   (white in light mode, text colour at 20% in dark, soft shadow, no edge).
+  [Replaced on 2026-12-18 (Juanjose, Q1496 B): the picked tab in every
+  strip (the panes', the Console's header and its terminals, the title
+  bar's file tabs, the side columns' icon tabs) is KokonutUI's dark
+  pill, ink with white words or icon (white with ink in Dark), sliding
+  on KokonutUI's spring; each strip draws its labels twice, the pill a
+  clip over the second copy, so a label keeps its right colour all
+  through the slide.]
   Since Juanjose's design for the window (2026-11-28) the Console's header
   keeps these text tabs, and the side columns have icon tabs instead.
   The terminals' tabs are the one set outside a track (Juanjose,
@@ -184,7 +209,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   colours: Juanjose, 2026-12-08, Q960), a hairline edge, 12-point
   corners (6 for one-line tooltips) and one soft shadow (Juanjose, 2026-11-26;
   `docs/design/look-refresh-plan.md`, the shared rules; `look::menu()`,
-  `look::float_surface()`). It stays solid: the Apple theme's
+  `look::float_surface()`). [Menus and popups replaced on 2026-12-18
+  (Juanjose, Q1497 A): every menu, dropdown and popup Sandhill draws
+  takes the AI pane's KokonutUI popup (Q1470): 16-point corners, an edge
+  at 10%, a soft wide shadow, the rows as before. Cards, dialogs,
+  notices and tooltips keep the floating surface.] It stays solid: the Apple theme's
   glass menus and popovers were turned down (Juanjose, 2026-12-16, D;
   `docs/design/done/look-shadcn-compare-2-plan.md`), their muted text failing
   4.5:1 over the blur. The AI conversation's cards (an approval, a
@@ -232,7 +261,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   and white in Dark, as KokonutUI's (Juanjose, 2026-12-18, Q1469): Send
   and Stop, Allow once, Answer, Add to Notes, Compact, Review, and Run on
   the Guide's Run card in the conversation; the same card in the Guide
-  keeps the accent, and so do focus, links and the rest of Sandhill. Menus the Mac draws stay as
+  keeps the accent, and so do focus, links and the rest of Sandhill.
+  [Since 2026-12-18 the accent is that ink everywhere (Q1490 A), so the
+  Guide's Run card matches the AI pane's; focus is the grey ring
+  (Q1495 A), and a link is the text colour, underlined, as rendered
+  documents' links were (Q1509 A).] Menus the Mac draws stay as
   macOS draws them. The Console's, a notebook's and project settings'
   kernel lists are one picker (`panes::kernels::picker`, 2026-11-26):
   groups named with their language's mark ("New R kernel" in the
@@ -266,7 +299,16 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   8% over their fill pointed at and 14% pressed, the main button 90% and
   80%, red ones darkening by black at 8% and 16% so their white label
   keeps 5.6:1 and 6.4:1 (they faded to 90%, 4.3:1 on a white card).
-  Nothing shrinks when pressed. The side panes' text actions (Clear
+  Nothing shrinks when pressed. [Replaced on 2026-12-18 (Juanjose,
+  Q1491 A, Q1492 A): every labelled button is a KokonutUI pill, its
+  height still General's. The main button is ink (pointed at `#262626`,
+  pressed `#404040`; in Dark white, `#E5E5E5`, `#D4D4D4`) with the AI
+  pane's top highlight and contact shadow; the plain button is white
+  (white at 6% in Dark) with the control edge and a hair of shadow,
+  `#FAFAFA` pointed at and `#F4F4F5` pressed (white at 10% and 14% in
+  Dark); the red one is a `#DC2626` pill darkening as before. A press
+  changes only the colour, in 0.15 s on KokonutUI's curve; still nothing
+  shrinks.] The side panes' text actions (Clear
   Filters, Export, Apply, Source) stay plain text with the hover wash
   (Juanjose, 2026-12-08, Q1000). Popups over the editor float too: the completion list and
   its documentation joined in one box, the hover box, the signature hint,
@@ -322,11 +364,20 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   points. The title bar's file tabs keep their own close (today's 16-point
   circle and behaviour, answering in 20 points like the rest; Juanjose,
   2026-11-26), and the project capsules theirs. Checkbox boxes are the text's size, their tick
-  `icon_tick()`; Variables' chevrons sit in a leaf-wide slot, so names
+  `icon_tick()` [since 2026-12-18 (Juanjose, Q1494 A) KokonutUI's box at
+  that size: corners a third of the box, the edge ink at 40%, ink when
+  ticked with a white tick uncovered left to right in 0.2 s (0.1 s
+  back); one radio for the app, a ring the text's size whose ink dot,
+  half as wide, grows in 0.2 s, in place of six drawn apart; the plot
+  window's ☑ and ☐ became the checkbox]; Variables' chevrons sit in a leaf-wide slot, so names
   line up. One focus ring shows where the keyboard is (Juanjose,
   2026-12-08, Q961; it was a 2-point solid accent ring on icon buttons
   only, 2026-11-26): 3 points just outside the edge, following its
   corners, the accent at 50% in Light and 70% in Dark (`look::focus_ring`).
+  [Replaced on 2026-12-18 (Juanjose, Q1495 A): KokonutUI's ring, 2
+  points wide with a 2-point gap, grey: `#71717B` in Light, one shade
+  darker than KokonutUI's so it keeps 4.4:1 or more on every surface,
+  and `#9F9FA9` in Dark.]
   A field shows it while it edits; a button, a tab, an icon button, a
   switch and a checkbox (Q1001, the same day; a checkbox's on its box)
   when Tab brings the keyboard there, not after a click. The message box,
@@ -351,7 +402,13 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   slider's rail is the same track (Juanjose, 2026-12-16, B;
   `docs/design/done/look-shadcn-compare-2-plan.md`; it was #E5E5E5 / #262626
   at 80%), so the slider, the off switch and the thin bars draw one
-  track. One icon, one meaning
+  track. [Replaced on 2026-12-18 (Juanjose, Q1493 A): the same switch is
+  ink when on with a white knob (white with a near-black knob in Dark)
+  and KokonutUI's grey when off, `#D4D4D8` (`#52525C` in Dark), its knob
+  sliding in 0.2 s on KokonutUI's curve; the See-through slider's rail
+  is that off track and its knob has an ink edge. The thin bars keep
+  their track. The thin bars of counted work are green, the colour of
+  work (Q1499 A); amount meters (Storage, usage) are ink.] One icon, one meaning
   (2026-11-26, step 27 of the plan): stop is a filled square; the Data
   Explorer opens a new window with `window.pop-out` and shows columns with
   `column.select`, and its statistics chevron turns down when open;
@@ -547,7 +604,14 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   conversations from removed agents use a generic mark (Juanjose,
   2026-11-27, [agent removal](agents.md#the-agents)).
 - Motion (Juanjose, 2026-11-26, question 5; `look::motion`, one helper):
-  small and quick, about 0.2 s on one soft spring with no bounce. One
+  small and quick, about 0.2 s on one soft spring with no bounce
+  [since 2026-12-18 (Juanjose, Q1505 A) on KokonutUI's timing: small
+  controls 0.15–0.3 s on its curve, cubic-bezier(0.23, 1, 0.32, 1), and
+  what slides on its springs, none with a visible bounce; and with more
+  one-shot motions (Q1504 A): a press's colour in 0.15 s, a switch's
+  knob, a box's tick, a radio's dot, a chevron turning as its section
+  opens, a thin bar moving, and a to-do ticked off with its disc, its
+  check, one ring bursting out once and a line through its words]. One
   raised pill behind a strip's tabs slides to the picked tab (the pane
   strips and the title bar's file tabs; the side columns' inner capsule in
   their track since 2026-11-29, a raised square from 2026-11-28); Sandhill's menus and popups
@@ -561,10 +625,18 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Older models unfold smoothly; the pill's words fade across and its
   chevron turns up while it is open (the levels' 0.12 s fade across is
   gone). Closing doesn't fade yet (the plan's 0.12 s fade out
-  is not built). Numbers don't count up, nothing loops [Juanjose,
+  is not built) [since 2026-12-18 (Juanjose, Q1506 A) menus and popups
+  fade and shrink to 96% in 0.1 s as they close]. Numbers don't count up
+  (still so, Q1507 A), nothing loops [Juanjose,
   2026-12-13, Q1292–Q1295, `docs/design/static-running-mark-plan.md`:
   until then a working spinner and the metro map's travelling dot did,
-  and while either showed the window drew 60 or 30 times a second],
+  and while either showed the window drew 60 or 30 times a second; one
+  loop allowed on 2026-12-18 (Juanjose, Q1508 B): while an agent works, a
+  light band sweeps across the AI pane's "Working for …" words every
+  1.8 s, chosen knowing that it took Sandhill from 2.3% to about 6% of a
+  core and drew the window 60 times a second for the whole turn; it
+  stops when the agent stops working, and stands still under Reduce
+  Motion and the check aid's still mode],
   menus the Mac draws itself are left alone, and with the Mac's Reduce
   Motion on everything lands at once.
   The running mark (Juanjose, 2026-12-18, with a picture of Count the

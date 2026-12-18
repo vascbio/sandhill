@@ -499,8 +499,11 @@ like PR and CI.
   navy), each control after KokonutUI with its contrast, what nsh 0.10.0
   can animate, the one-shot motions recorded as short videos, and a
   looping shimmer measured (2.3% to about 6% of a core, the window drawing
-  60 times a second); written on 2026-12-18 and asked as Q1490–Q1509, not
-  yet answered; nothing built. Pictures, videos and the questions page in
+  60 times a second); written on 2026-12-18 and asked as Q1490–Q1509,
+  answered the same day (A to every one except Q1496 B, the dark pill on
+  every tab strip; Q1498 B, KokonutUI's text fields; Q1508 B, the shimmer
+  while an agent works) and built in phases the same day (section 13).
+  Pictures, videos, the questions page and the proof page in
   `docs/design/ui/kokonut-app-wide/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
