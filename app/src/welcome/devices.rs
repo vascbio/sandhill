@@ -179,7 +179,14 @@ pub fn device_tabs(w: &Welcome, held: bool) -> View {
         let mut tab = look::tab_with_icon(
             &label,
             picked,
-            Some(icon(device_icon(&host), look::icon, p.text).into_element()),
+            Some(
+                icon(
+                    device_icon(&host),
+                    look::icon,
+                    if picked { look::on_pill() } else { p.text },
+                )
+                .into_element(),
+            ),
         )
         .role(AccessibilityRole::Button)
         .label(label)

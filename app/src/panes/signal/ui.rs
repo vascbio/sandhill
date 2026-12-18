@@ -40,7 +40,16 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
         }
         let p = palette();
         let on = s.shown.get();
-        let lead = icon("signal", look::icon, if on { p.text } else { p.muted }).into_element();
+        // On the dark pill while in front (Q1496 B).
+        let pill = picked && on;
+        let mark = if pill {
+            look::on_pill()
+        } else if on {
+            p.text
+        } else {
+            p.muted
+        };
+        let lead = icon("signal", look::icon, mark).into_element();
         let (show, close) = (wb.clone(), wb.clone());
         let t = if picked {
             look::tab_with_icon("Signal", on, Some(lead))
@@ -53,12 +62,12 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
                         .items_center()
                         .justify_center()
                         .rounded_full()
-                        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                        .hover(move |s| s.bg(look::tab_x_hover(pill)))
                         .focus_visible(|s| look::focus_ring(s).rounded_full())
                         .test_id("signal-close")
                         .tooltip(look::tip("Close the Signal"))
                         .on_press(move || close.close_signal())
-                        .child(icon("close", look::icon_small, p.muted)),
+                        .child(icon("close", look::icon_small, look::tab_x(pill))),
                 )
         } else {
             view().flex_row().items_center().px(px(5.0)).child(lead)

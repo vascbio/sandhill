@@ -10,6 +10,7 @@
 pub mod controls;
 pub mod data;
 pub mod motion;
+use motion::Eases as _;
 use motion::Moves as _;
 
 use std::cell::RefCell;
@@ -2052,8 +2053,53 @@ pub fn selected_when(v: View, on: impl Fn() -> bool + 'static) -> View {
     v.style_when(on, move |s| raise(s.bg(raised)))
 }
 
+/// The words and marks on the picked tab's dark pill (Juanjose,
+/// 2026-12-18, Q1496 B): white on the ink, the ink on white in Dark.
+pub fn on_pill() -> AdaptiveColor {
+    palette().ai.on_ink
+}
+
+/// A mark on the dark pill that answers the pointer (a tab's ×): the
+/// pill's words at 70% (9.2:1 on the ink, 6.7:1 in Dark).
+pub fn on_pill_faint() -> AdaptiveColor {
+    both_a(0xFFFFFF, 0.7, 0x171717, 0.7)
+}
+
+/// The wash under the pointer on the dark pill, as `BUTTON_HOVER` is
+/// elsewhere.
+pub fn on_pill_hover() -> AdaptiveColor {
+    both_a(0xFFFFFF, 0.16, 0x171717, 0.12)
+}
+
+/// A tab's × (the Signal's, the Pipeline map's, a diff's) or folded mark:
+/// faint on the dark pill while `pill`, else muted.
+pub fn tab_x(pill: bool) -> AdaptiveColor {
+    if pill {
+        on_pill_faint()
+    } else {
+        palette().muted
+    }
+}
+
+/// The wash under the pointer on a tab's ×: [`on_pill_hover`] on the dark
+/// pill while `pill`, else the hover wash.
+pub fn tab_x_hover(pill: bool) -> AdaptiveColor {
+    if pill {
+        on_pill_hover()
+    } else {
+        palette().ink(BUTTON_HOVER)
+    }
+}
+
+/// A mark beside a tab's words (its icon): on the dark pill while
+/// `picked`, else muted.
+pub fn tab_mark(picked: bool) -> AdaptiveColor {
+    if picked { on_pill() } else { palette().muted }
+}
+
 /// A pane's tab: height 20, `px 8`, round, 14 px text; the picked one is
-/// raised on `cap_on`.
+/// KokonutUI's dark pill (Juanjose, 2026-12-18, Q1496 B; raised on
+/// `cap_on` until then), its colours changing in 0.15 s.
 pub fn tab(label: &str, picked: bool) -> View {
     tab_with_icon(label, picked, None)
 }
@@ -2142,6 +2188,13 @@ fn tab_as(
     raised: bool,
 ) -> View {
     let p = palette();
+    // A tab in a strip with a sliding pill keeps the text colour while
+    // picked: the pill's own copy of its words lies over it.
+    let words = match (picked, raised) {
+        (true, true) => on_pill(),
+        (true, false) => p.text,
+        _ => p.muted,
+    };
     let mut t = view()
         .flex_row()
         .items_center()
@@ -2153,7 +2206,7 @@ fn tab_as(
         .child(
             text(label.to_string())
                 .text_size(move || px(self::label()))
-                .text_color(if picked { p.text } else { p.muted })
+                .text_color(words)
                 .number_of_lines(1)
                 // A tab that gives way (the title bar's file tabs) cuts its
                 // name short; the others never shrink.
@@ -2164,12 +2217,12 @@ fn tab_as(
         .focus_visible(focus_ring);
     if picked {
         if raised {
-            t = raise(t.bg(p.cap_on));
+            t = t.bg(p.ai.ink);
         }
     } else {
         t = t.hover(move |s| s.bg(p.ink(BUTTON_HOVER)));
     }
-    t
+    t.eases_colors(motion::PRESS_MS)
 }
 
 /// A small coloured dot (connection state, kernel state).
@@ -2434,7 +2487,6 @@ pub enum ButtonKind {
 /// Every kind is a pill whose colours change in 0.15 s while things move
 /// (Q1491 A); its height stays General's.
 pub fn button_look(b: View, kind: ButtonKind) -> View {
-    use motion::Eases as _;
     let p = palette();
     let b = b.rounded_full().eases_colors(motion::PRESS_MS);
     match kind {
