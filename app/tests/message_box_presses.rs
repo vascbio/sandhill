@@ -101,8 +101,10 @@ fn presses_land_while_reports_stream_in() {
     app.wait_for_within("label:Stop", wait).unwrap();
     app.wait_for_within("id:agent-context", wait).unwrap();
 
-    // The row keeps its parts while the reports move the ring: each pill
-    // is the same view, showing what changed.
+    // The box keeps its parts while the reports move the ring: each pill
+    // is the same view, showing what changed. How full the conversation is
+    // reads "46% of context" on the tray's line (Juanjose, 2026-12-18,
+    // Q1468).
     let pills = [
         "id:agent-add",
         "id:agent-mode",
@@ -114,8 +116,11 @@ fn presses_land_while_reports_stream_in() {
     let views = |app: &Headless| pills.map(|pill| app.screen().id(pill).unwrap());
     let before = views(&app);
     for tens in ["2", "3"] {
-        app.wait_for_within(&format!("id:agent-context >> text:/^{tens}[0-9]%$/"), wait)
-            .unwrap();
+        app.wait_for_within(
+            &format!("id:agent-context >> text:/^{tens}[0-9]% of context$/"),
+            wait,
+        )
+        .unwrap();
         assert_eq!(
             views(&app),
             before,

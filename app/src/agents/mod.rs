@@ -18,6 +18,7 @@ mod picker;
 pub mod quick;
 mod rewind;
 mod suggestions;
+pub(crate) mod surfaces;
 mod take_out;
 mod terminal;
 pub mod title_usage;

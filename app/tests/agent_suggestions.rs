@@ -192,9 +192,11 @@ fn picked_suggestions_add_up_in_the_message_box() {
         .size
         .height
         .0;
+    // One line of a message, the first one sent: a reply's lines are
+    // further apart since 2026-12-18 (Q1477).
     let one = app
         .screen()
-        .layout("text:Local agent reply.")
+        .layout("id:agent-sent >> text:Compare treated and control")
         .unwrap()
         .unwrap()
         .bounds

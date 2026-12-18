@@ -201,21 +201,22 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Q1466–Q1479, A to every one, `docs/design/ai-pane-kokonut-plan.md`):
   it draws KokonutUI's surfaces (its free AI parts, MIT; nothing of its
   paid Pro set). Its cards (an approval, a question, Claude's plan
-  question, the Guide's Run card in the conversation, the notes card, a
-  turn's changed files, the to-do list, an error, Claude's folder trust)
-  are a tray, the page darkened 3.5% with 22-point corners, around a
-  raised card, white in Light and #171717 in Dark, with 18-point
-  corners, a ring at 6% (8% in Dark) and a long soft shadow; a step's
-  details, opened from its line, are the raised card alone (Q1470). Its
-  popups (the model popup, the context panel, the mode menu, the @, #
-  and / lists) have 16-point corners, an edge at 10% and a soft shadow,
-  and Latest is a white pill with a ring. Menus elsewhere keep the
-  floating surface. Its message box is KokonutUI's (Q1468): a tray with
-  22-point corners around a raised card with 18, whose ring darkens
-  while typing; the @, # and / hint (while the box is empty) and the
-  context ring, as "46% of context", stand on the tray's line over the
-  card; the pills are words until pointed at, with no wash; + is a
-  circle, and Send and Stop are circles in ink (Q1469).] A text field's placeholder is the panes' muted
+  question, the Guide's Run card in the conversation, the notes card,
+  the to-do list, an error, Claude's folder trust) are a tray, the page
+  darkened 3.5% with 22-point corners, around a raised card, white in
+  Light and #171717 in Dark, with 18-point corners, a ring at 6% (8% in
+  Dark) and a long soft shadow; a turn's changed files and a step's
+  details, opened from its line, are the raised card alone, as drawn
+  (Q1470). Its popups (the model popup, the context panel, the mode
+  menu, the @, # and / lists) have 16-point corners, an edge at 10% and
+  a soft shadow, and Latest is a white pill with a ring. Menus elsewhere
+  keep the floating surface. Its message box is KokonutUI's (Q1468): a
+  tray with 22-point corners around a raised card with 18, whose ring
+  darkens while typing; the @, # and / hint (while the box is empty)
+  and the context ring, as "46% of context", stand on the tray's line
+  over the card; the pills are words until pointed at, with no wash; +
+  is a circle, and Send and Stop are circles in ink (Q1469).] A text
+  field's placeholder is the panes' muted
   colour in both appearances (#737373, #A3A3A3), never Welcome's brighter
   muted, which in Dark made it look typed (2026-12-13, Q1298). Menus have
   6 points inside their edge, rows

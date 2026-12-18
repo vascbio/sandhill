@@ -19,10 +19,12 @@ use serde_json::json;
 mod common;
 mod support;
 
-/// The AI pane's width where the row of pills is `NARROW_ROW` (372)
-/// wide: the box 20 points in on each side, its edge half a point, a
-/// field's (Juanjose, 2026-12-16, A and C).
-const SWITCH: f32 = 372.0 + 2.0 * 20.0 + 2.0 * sandhill::look::HAIRLINE;
+/// The AI pane's width where the row of pills is `NARROW_ROW` (363)
+/// wide: the box 20 points in on each side (Juanjose, 2026-12-16, A and
+/// C), then KokonutUI's tray, 4 points, and the card's 1-point ring
+/// (2026-12-18, Q1468): 413, the same width of the pane as before.
+const SWITCH: f32 =
+    363.0 + 2.0 * 20.0 + 2.0 * (sandhill::look::AI_TRAY_PAD + sandhill::look::AI_RING);
 
 fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
     app.screen()

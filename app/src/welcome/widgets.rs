@@ -28,12 +28,15 @@ pub fn control_welcome() -> f32 {
     look::control_card() + 4.0
 }
 
-/// The three heights of a labelled button (`look::ButtonSize`).
+/// The heights of a labelled button (`look::ButtonSize`).
 #[derive(Clone, Copy, PartialEq)]
 pub enum Size {
     Row,
     Card,
     Welcome,
+    /// The AI pane's round buttons, after KokonutUI (`look::ai_button`;
+    /// Juanjose, 2026-12-18, Q1469, Q1471).
+    Pill,
 }
 
 /// Kit's variants as Welcome uses them.
@@ -43,6 +46,11 @@ pub enum Kind {
     Plain,
     Primary,
     Danger,
+    /// The AI pane's main button, in ink (`look::ButtonKind::Ink`).
+    Ink,
+    /// The AI pane's other choices on a card, as words
+    /// (`look::ButtonKind::Ghost`).
+    Ghost,
 }
 
 /// A labelled button (`look::button`): round 6, the label at the small
@@ -53,11 +61,14 @@ pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> V
         Size::Row => (look::control_row(), look::GAP_8),
         Size::Card => (look::control_card(), 12.0),
         Size::Welcome => (control_welcome(), 14.0),
+        Size::Pill => (look::ai_button(), look::AI_BUTTON_PAD),
     };
     let kind = match kind {
         Kind::Plain => look::ButtonKind::Plain,
         Kind::Primary => look::ButtonKind::Primary,
         Kind::Danger => look::ButtonKind::Danger,
+        Kind::Ink => look::ButtonKind::Ink,
+        Kind::Ghost => look::ButtonKind::Ghost,
     };
     let fg = look::button_label(kind);
     let mut b = view()

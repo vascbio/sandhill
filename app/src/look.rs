@@ -147,8 +147,11 @@ pub fn line_height(s: f32) -> f32 {
 /// design): set once on each window's root, so every text inside takes it
 /// with its own size (19 for body, 18 for labels, 16 for small text).
 pub fn interface_line() -> LineHeight {
-    LineHeight::Multiple(1.35)
+    LineHeight::Multiple(INTERFACE_LINE)
 }
+
+/// [`interface_line`]'s multiple.
+pub const INTERFACE_LINE: f32 = 1.35;
 
 /// Titles' line spacing (22 at 17).
 pub fn title_line() -> LineHeight {
@@ -1161,8 +1164,121 @@ pub struct Palette {
     pub control_edge: AdaptiveColor,
     /// The faint dim behind a card that stops the window.
     pub scrim: AdaptiveColor,
+    /// The AI pane's own colours, after KokonutUI's AI parts.
+    pub ai: AiColours,
     /// `ink(n)`: the text colour at n% opacity.
     text_rgb: (Hsla, Hsla),
+}
+
+/// The AI pane's colours, after KokonutUI's free AI parts (MIT,
+/// kokonut-labs/kokonutui `0a991d4f`; Juanjose, 2026-12-18, Q1466–Q1479,
+/// A to every one; `docs/design/ai-pane-kokonut-plan.md`). KokonutUI's
+/// zinc greys are Sandhill's neutral greys of the same step. Drawn by
+/// `agents::surfaces`.
+#[derive(Clone, Copy, Debug)]
+pub struct AiColours {
+    /// The plain page under the pane's tabs, Glass on or off (Q1467).
+    pub page: AdaptiveColor,
+    /// A tray: the page darkened 3.5% (lightened 3.5% in Dark), around a
+    /// raised card (Q1470) or the message box (Q1468).
+    pub tray: AdaptiveColor,
+    /// A tray's faint ring.
+    pub tray_ring: AdaptiveColor,
+    /// The raised card in a tray, a step's details and a popup.
+    pub card: AdaptiveColor,
+    /// A raised card's ring, outside its edge.
+    pub card_ring: AdaptiveColor,
+    /// The message box's ring while typing in it (Q1468).
+    pub card_ring_typing: AdaptiveColor,
+    /// A popup's edge (Q1470).
+    pub popup_edge: AdaptiveColor,
+    /// Card titles and the verb of a step in hand.
+    pub strong: AdaptiveColor,
+    /// A finished step's verb, "Worked for …" and a ghost button's words.
+    pub mid: AdaptiveColor,
+    /// What a step acts on, and its time.
+    pub quiet: AdaptiveColor,
+    /// The thread through the steps' marks (Q1473), fading downward.
+    pub thread: AdaptiveColor,
+    /// The one main button (Q1469): black in Light, white in Dark.
+    pub ink: AdaptiveColor,
+    pub ink_hover: AdaptiveColor,
+    pub ink_pressed: AdaptiveColor,
+    /// Words and marks on ink.
+    pub on_ink: AdaptiveColor,
+    /// Send while there is nothing to send, and its arrow.
+    pub ink_off: AdaptiveColor,
+    pub on_ink_off: AdaptiveColor,
+    /// A ghost button pointed at, and pressed.
+    pub ghost_hover: AdaptiveColor,
+    pub ghost_pressed: AdaptiveColor,
+    /// Your message's bubble.
+    pub bubble: AdaptiveColor,
+    /// A command in a card (what an approval would run).
+    pub field: AdaptiveColor,
+    pub field_ring: AdaptiveColor,
+    /// A to-do not started: its dashed ring (Q1472).
+    pub dashed: AdaptiveColor,
+    /// The panel under a failed command, its words and its line numbers,
+    /// the Dark theme's in Light too (Q1479).
+    pub panel: AdaptiveColor,
+    pub panel_text: AdaptiveColor,
+    pub panel_number: AdaptiveColor,
+    pub panel_rule: AdaptiveColor,
+    /// The kinds of work's tints (Q1478): a pale wash and its mark.
+    pub read: Tint,
+    pub run: Tint,
+    pub web: Tint,
+    pub edit: Tint,
+}
+
+/// One kind of work's tint: its circle's wash and its mark.
+#[derive(Clone, Copy, Debug)]
+pub struct Tint {
+    pub wash: AdaptiveColor,
+    pub mark: AdaptiveColor,
+}
+
+impl AiColours {
+    fn new() -> Self {
+        let tint = |wash: (u32, u32), mark: (u32, u32)| Tint {
+            wash: both(wash.0, wash.1),
+            mark: both(mark.0, mark.1),
+        };
+        AiColours {
+            page: both(0xFFFFFF, 0x0A0A0A),
+            tray: both_a(0x0A0A0A, 0.035, 0xFFFFFF, 0.035),
+            tray_ring: both_a(0x000000, 0.03, 0xFFFFFF, 0.04),
+            card: both(0xFFFFFF, 0x171717),
+            card_ring: both_a(0x000000, 0.06, 0xFFFFFF, 0.08),
+            card_ring_typing: both_a(0x000000, 0.20, 0xFFFFFF, 0.25),
+            popup_edge: both_a(0x000000, 0.10, 0xFFFFFF, 0.10),
+            strong: both(0x171717, 0xF5F5F5),
+            mid: both(0x525252, 0xA3A3A3),
+            quiet: both(0xA3A3A3, 0x737373),
+            thread: both(0xE5E5E5, 0x404040),
+            ink: both(0x171717, 0xFFFFFF),
+            ink_hover: both(0x262626, 0xE5E5E5),
+            ink_pressed: both(0x404040, 0xD4D4D4),
+            on_ink: both(0xFFFFFF, 0x171717),
+            ink_off: both_a(0x000000, 0.05, 0xFFFFFF, 0.10),
+            on_ink_off: both_a(0x000000, 0.30, 0xFFFFFF, 0.30),
+            ghost_hover: both(0xF5F5F5, 0x262626),
+            ghost_pressed: both(0xE5E5E5, 0x404040),
+            bubble: both(0xF5F5F5, 0x262626),
+            field: both(0xFAFAFA, 0x222222),
+            field_ring: both_a(0x000000, 0.05, 0xFFFFFF, 0.10),
+            dashed: both(0xD4D4D4, 0x525252),
+            panel: both(0x0A0A0A, 0x0A0A0A),
+            panel_text: both(0xD4D4D4, 0xD4D4D4),
+            panel_number: both(0x737373, 0x737373),
+            panel_rule: both_a(0xFFFFFF, 0.08, 0xFFFFFF, 0.08),
+            read: tint((0xF5F3FF, 0x2E1065), (0x7C3AED, 0xC4B5FD)),
+            run: tint((0xECFDF5, 0x022C22), (0x059669, 0x6EE7B7)),
+            web: tint((0xF0F9FF, 0x082F49), (0x0284C7, 0x7DD3FC)),
+            edit: tint((0xFFF7ED, 0x431407), (0xEA580C, 0xFDBA74)),
+        }
+    }
 }
 
 /// The `wall` colour's alpha over the blur with Glass on, at Finder's
@@ -1268,6 +1384,7 @@ impl Palette {
                 CONTROL_EDGE_A.1,
             ),
             scrim: both_a(0x0A0A0A, 0.16, 0x0A0A0A, 0.45),
+            ai: AiColours::new(),
             text_rgb: (hex(0x0A0A0A), hex(0xFAFAFA)),
         }
     }
@@ -1472,6 +1589,207 @@ pub fn on_escape(cancel: impl Fn() + 'static) {
 /// The floating surface, 12-point corners.
 pub fn float_surface() -> View {
     float_on(view(), RADIUS)
+}
+
+// ---- The AI pane, after KokonutUI ------------------------------------------
+//
+// KokonutUI's free AI parts (MIT, kokonut-labs/kokonutui `0a991d4f`;
+// `notices/kokonutui-MIT.txt`), redrawn on nsh: their values read from its
+// sources, none of its code (Juanjose, 2026-12-18, Q1466–Q1479, A to every
+// one; `docs/design/ai-pane-kokonut-plan.md`). Its colours are
+// [`AiColours`]; `agents::surfaces` draws them. Elsewhere the floating
+// surface above stays.
+
+/// A tray's corners, around a raised card or the message box (Q1468,
+/// Q1470).
+pub const AI_TRAY_RADIUS: f32 = 22.0;
+/// The room between a tray's edge and its card.
+pub const AI_TRAY_PAD: f32 = 4.0;
+/// A raised card's corners: the tray's, less its room.
+pub const AI_CARD_RADIUS: f32 = AI_TRAY_RADIUS - AI_TRAY_PAD;
+/// A raised card's room inside.
+pub const AI_CARD_PAD: f32 = 14.0;
+/// A popup's corners.
+pub const AI_POPUP_RADIUS: f32 = 16.0;
+/// The corners of what lies inside a card or under a step: a step's
+/// details, the failed command's panel, a turn's files.
+pub const AI_INNER_RADIUS: f32 = 12.0;
+/// A command's field on a card.
+pub const AI_FIELD_RADIUS: f32 = 8.0;
+/// The ring of a card, a popup and a pill: one point, outside the shape
+/// as KokonutUI's.
+pub const AI_RING: f32 = 1.0;
+/// Your message's bubble: its corners, the one at the pane's edge
+/// smaller, its room inside and how far across the pane it reaches.
+pub const AI_BUBBLE_RADIUS: f32 = 18.0;
+pub const AI_BUBBLE_TAIL: f32 = 6.0;
+pub const AI_BUBBLE_PAD_X: f32 = 14.0;
+pub const AI_BUBBLE_PAD_Y: f32 = 8.0;
+pub const AI_BUBBLE_MOST: f32 = 0.85;
+/// AI replies' line spacing: KokonutUI's 28 points on 15 (Q1477), at the
+/// interface size; messages, Help and the editor keep 1.5.
+pub const AI_REPLY_SPACING: f32 = 1.85;
+/// The AI pane's labelled buttons, ink and ghost, and Send and Stop: 30
+/// at the default size (KokonutUI's 32 beside its 14-point text).
+pub fn ai_button() -> f32 {
+    sized(31.0)
+}
+/// The room at a labelled button's sides.
+pub const AI_BUTTON_PAD: f32 = 12.0;
+/// The message box's pills (the mode, Code File, the model): 28.
+pub fn ai_pill() -> f32 {
+    sized(29.0)
+}
+/// The room at a pill's sides.
+pub const AI_PILL_PAD: f32 = 9.0;
+/// The message box's line over its card, the hint and "46% of context"
+/// on it (Q1468): 34.
+pub fn ai_box_line() -> f32 {
+    sized(35.0)
+}
+/// The room at that line's sides.
+pub const AI_BOX_LINE_PAD: f32 = 12.0;
+/// The message text's room above it and at its sides (Q1468).
+pub const AI_BOX_TEXT_TOP: f32 = 14.0;
+pub const AI_BOX_TEXT_SIDE: f32 = 16.0;
+/// A step's row: 24 at the default size, its mark centred in a column a
+/// little wider than the mark, the thread (Q1473) down that column's
+/// middle.
+pub fn ai_step_row() -> f32 {
+    sized(25.0)
+}
+pub fn ai_mark_column() -> f32 {
+    icon() + 6.0
+}
+/// The room over a step's words that puts their first line's middle at
+/// its mark's.
+pub fn ai_step_words_top() -> f32 {
+    ((ai_step_row() - label() * INTERFACE_LINE) / 2.0).max(0.0)
+}
+/// The room at a next-step pill's sides.
+pub const AI_CHIP_PAD: f32 = 10.0;
+/// The room between a turn's steps.
+pub const AI_STEPS_GAP: f32 = 2.0;
+/// The thread: one point wide, from under a step's mark to the next one's.
+pub const AI_THREAD: f32 = 1.0;
+/// The thread's gap under a mark and the step it reaches.
+pub const AI_THREAD_GAP: f32 = 2.0;
+/// The thread's colour at its foot, as a share of its colour at its top.
+pub const AI_THREAD_FADE: f32 = 0.4;
+/// A finished thought's mark: a small dot (Q1472).
+pub const AI_THOUGHT_DOT: f32 = 7.0;
+/// The kinds of work before "Worked for …" (Q1478): circles 8 wider
+/// than their marks, each over the last by 6, edged in the page's colour,
+/// three at most.
+pub fn ai_kind_circle() -> f32 {
+    icon_small() + 8.0
+}
+pub const AI_KIND_OVERLAP: f32 = 6.0;
+pub const AI_KIND_EDGE: f32 = 1.5;
+pub const AI_KINDS_SHOWN: usize = 3;
+/// The to-do card (Q1475): its head 44 and its rows at least 36 at the
+/// default size; a row's corners and room.
+pub fn ai_todo_head() -> f32 {
+    sized(45.0)
+}
+pub fn ai_todo_row() -> f32 {
+    sized(37.0)
+}
+pub const AI_TODO_RADIUS: f32 = 12.0;
+pub const AI_TODO_ROW_PAD_X: f32 = 10.0;
+pub const AI_TODO_ROW_PAD_Y: f32 = 8.0;
+/// A to-do not started: its dashed ring's line (Q1472).
+pub const AI_TODO_DASH: f32 = 1.5;
+/// The item in hand's wash: the running green at these opacities from
+/// its left to its middle, none at its right, and its ring.
+pub const AI_TODO_WASH: (f32, f32) = (0.10, 0.03);
+pub const AI_TODO_WASH_RING: f32 = 0.14;
+/// The line under the to-do card's head: the line colour at these
+/// opacities, fading out at both ends.
+pub const AI_TODO_RULE: (f32, f32) = (0.07, 0.08);
+/// A failed command's last lines shown on its panel (Q1476), and its
+/// foot's height: 36.
+pub const AI_FAILED_LINES: usize = 3;
+pub fn ai_failed_foot() -> f32 {
+    sized(37.0)
+}
+/// The width of the panel's line numbers.
+pub const AI_LINE_NUMBERS: f32 = 28.0;
+
+/// A raised card's long soft shadow, KokonutUI's `0 1px 2px /4%, 0 12px
+/// 32px -16px /18%`; in Dark a highlight along its top and the shadow at
+/// 70%. Its ring is its edge ([`AiColours::card_ring`]).
+pub fn ai_card_shadows(dark: bool) -> Vec<BoxShadow> {
+    if dark {
+        vec![
+            layer(hex(0xFFFFFF).alpha(0.06), 1.0, 0.0, 0.0, true),
+            layer(hex(0x000000).alpha(0.70), 12.0, 32.0, -16.0, false),
+        ]
+    } else {
+        vec![
+            layer(hex(0x000000).alpha(0.04), 1.0, 2.0, 0.0, false),
+            layer(hex(0x000000).alpha(0.18), 12.0, 32.0, -16.0, false),
+        ]
+    }
+}
+
+/// A tray's ring, outside its edge, so the card in it stays concentric.
+pub fn ai_tray_shadows(dark: bool) -> Vec<BoxShadow> {
+    let ring = palette().ai.tray_ring;
+    vec![layer(
+        if dark { ring.dark } else { ring.light },
+        0.0,
+        0.0,
+        AI_RING,
+        false,
+    )]
+}
+
+/// A popup's soft shadow, KokonutUI's `0 8px 24px -8px /18%` (60% in
+/// Dark).
+pub fn ai_popup_shadows(dark: bool) -> Vec<BoxShadow> {
+    vec![layer(
+        hex(0x000000).alpha(if dark { 0.60 } else { 0.18 }),
+        8.0,
+        24.0,
+        -8.0,
+        false,
+    )]
+}
+
+/// A white pill over the conversation (Latest): a hair of shadow and a
+/// soft drop, KokonutUI's `0 1px 2px /6%, 0 6px 16px -6px /18%`.
+pub fn ai_lifted_shadows(dark: bool) -> Vec<BoxShadow> {
+    if dark {
+        vec![
+            layer(hex(0xFFFFFF).alpha(0.06), 1.0, 0.0, 0.0, true),
+            layer(hex(0x000000).alpha(0.60), 6.0, 16.0, -6.0, false),
+        ]
+    } else {
+        vec![
+            layer(hex(0x000000).alpha(0.06), 1.0, 2.0, 0.0, false),
+            layer(hex(0x000000).alpha(0.18), 6.0, 16.0, -6.0, false),
+        ]
+    }
+}
+
+/// A white pill in the conversation (the next-step chips): a hair of
+/// shadow, KokonutUI's `0 1px 2px /5%`; in Dark a highlight along its top.
+pub fn ai_chip_shadows(dark: bool) -> Vec<BoxShadow> {
+    if dark {
+        vec![layer(hex(0xFFFFFF).alpha(0.05), 1.0, 0.0, 0.0, true)]
+    } else {
+        vec![layer(hex(0x000000).alpha(0.05), 1.0, 2.0, 0.0, false)]
+    }
+}
+
+/// An ink button's highlight along its top and its contact shadow,
+/// KokonutUI's `inset 0 1px 0 rgb(255 255 255/0.14), 0 1px 2px /16%`.
+pub fn ai_ink_shadows() -> Vec<BoxShadow> {
+    vec![
+        layer(hex(0xFFFFFF).alpha(0.14), 1.0, 0.0, 0.0, true),
+        layer(hex(0x000000).alpha(0.16), 1.0, 2.0, 0.0, false),
+    ]
 }
 
 /// A menu or dropdown on the floating surface: 6 inside its edge, rows 2
@@ -1865,7 +2183,7 @@ pub fn danger_fill_at(percent: f32) -> AdaptiveColor {
     AdaptiveColor::new(over(black, fill.light), over(black, fill.dark))
 }
 
-/// The three kinds of labelled button.
+/// The kinds of labelled button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonKind {
     /// Filled with Kit's secondary and an edge.
@@ -1874,6 +2192,13 @@ pub enum ButtonKind {
     Primary,
     /// Removes or stops something: white on the buttons' deeper red.
     Danger,
+    /// The AI pane's one main action (Juanjose, 2026-12-18, Q1469): ink,
+    /// black in Light and white in Dark, round, a highlight along its top,
+    /// as KokonutUI's. Nowhere else.
+    Ink,
+    /// The AI pane's other choices on a card (Q1471): their words, round,
+    /// a wash only when pointed at, as KokonutUI's.
+    Ghost,
 }
 
 /// Gives `b` a labelled button's fill, edge and the looks it answers the
@@ -1903,6 +2228,20 @@ pub fn button_look(b: View, kind: ButtonKind) -> View {
                 .hover(move |s| s.bg(hover).border_color(hover))
                 .active(move |s| s.bg(pressed).border_color(pressed))
         }
+        ButtonKind::Ink => {
+            let ai = p.ai;
+            b.bg(ai.ink)
+                .rounded_full()
+                .shadow(ai_ink_shadows())
+                .hover(move |s| s.bg(ai.ink_hover))
+                .active(move |s| s.bg(ai.ink_pressed))
+        }
+        ButtonKind::Ghost => {
+            let ai = p.ai;
+            b.rounded_full()
+                .hover(move |s| s.bg(ai.ghost_hover))
+                .active(move |s| s.bg(ai.ghost_pressed))
+        }
     }
 }
 
@@ -1912,6 +2251,8 @@ pub fn button_label(kind: ButtonKind) -> AdaptiveColor {
         ButtonKind::Plain => palette().text,
         ButtonKind::Primary => primary_text(),
         ButtonKind::Danger => danger_text(),
+        ButtonKind::Ink => palette().ai.on_ink,
+        ButtonKind::Ghost => palette().ai.mid,
     }
 }
 

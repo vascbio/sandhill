@@ -217,39 +217,40 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     app.press("id:device-capsule").unwrap();
     app.wait_for_gone("id:device-menu", wait).unwrap();
 
-    // Studio choice C: 16-point corners and 12 points above and beside
-    // the text. The hint still sits 2 points below the placeholder.
+    // KokonutUI's card in its tray (Juanjose, 2026-12-18, Q1468; Studio
+    // choice C's 16-point corners and 12 points before): the card's corners
+    // the tray's 22 less its 4 of room, 14 points above the text and 16
+    // beside it, and the hint on the tray's line over the card.
     let style = app.screen().view_style("id:agent-box").unwrap().unwrap();
-    assert_eq!(style.corner_radii, [px(16.0); 4]);
-    let (text, composer, hint, pills) = (
+    assert_eq!(style.corner_radii, [px(18.0); 4]);
+    let tray = app
+        .screen()
+        .view_style("id:agent-box-tray")
+        .unwrap()
+        .unwrap();
+    assert_eq!(tray.corner_radii, [px(22.0); 4]);
+    let (text, composer, hint, card) = (
         bounds(&app, "id:agent-box-text"),
         bounds(&app, "id:agent-composer"),
         bounds(&app, "id:agent-box-hint"),
-        bounds(&app, "id:agent-model"),
+        bounds(&app, "id:agent-box"),
     );
     assert!(
-        near(composer.origin.y.0, text.origin.y.0 + 12.0)
-            && near(composer.origin.x.0, text.origin.x.0 + 12.0),
+        near(composer.origin.y.0, text.origin.y.0 + 14.0)
+            && near(composer.origin.x.0, text.origin.x.0 + 16.0),
         "{composer:?} {text:?}"
     );
     assert!(
-        near(
-            hint.origin.y.0,
-            composer.origin.y.0 + composer.size.height.0 + 2.0
-        ),
-        "{hint:?} {composer:?}"
-    );
-    assert!(
-        hint.origin.y.0 + hint.size.height.0 <= pills.origin.y.0,
-        "{hint:?} {pills:?}"
+        hint.origin.y.0 + hint.size.height.0 <= card.origin.y.0,
+        "{hint:?} over {card:?}"
     );
     // Compact: no taller than its contents (at least 44 points).
     assert!(
         near(
             text.size.height.0,
-            (hint.origin.y.0 + hint.size.height.0 - text.origin.y.0).max(44.0)
+            (composer.origin.y.0 + composer.size.height.0 - text.origin.y.0).max(44.0)
         ),
-        "{text:?} {hint:?}"
+        "{text:?} {composer:?}"
     );
     // Two lines grow it by their own height, and a long message stops at
     // the box's most.
@@ -260,7 +261,7 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     app.wait(Duration::from_millis(200)).unwrap();
     let two = bounds(&app, "id:agent-box-text");
     assert!(
-        two.size.height.0 >= 12.0 + 2.0 * composer.size.height.0 - 1.0,
+        two.size.height.0 >= 14.0 + 2.0 * composer.size.height.0 - 1.0,
         "{two:?} {composer:?}"
     );
     app.paste("id:agent-composer", &PasteEvent::new("\nmore".repeat(20)))

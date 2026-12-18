@@ -162,6 +162,98 @@ pub fn runs_code(step: &Step) -> bool {
             })
 }
 
+/// What kind of work a step did, for its mark and the turn's circles
+/// (Juanjose, 2026-12-18, Q1472, Q1478, after KokonutUI): reading, running
+/// code, the web, editing, a thought, or anything else (a question, a
+/// plan, the to-do list, a tool the app can't word), which keeps the done
+/// tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Read,
+    Run,
+    Web,
+    Edit,
+    Thought,
+    Other,
+}
+
+/// The kind of work `step` did.
+pub fn kind(step: &Step) -> Kind {
+    tool_kind(&step.tool, &step.input)
+}
+
+/// The kind of work a call of `tool` with `input` does (a step, or what an
+/// approval asks to do).
+pub fn tool_kind(tool: &str, input: &Value) -> Kind {
+    match tool {
+        "reasoning" => Kind::Thought,
+        "WebSearch" | "WebFetch" => Kind::Web,
+        "apply_patch" | "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => Kind::Edit,
+        "Read" | "Grep" | "Glob" | "LS" | "view_image" => Kind::Read,
+        "Bash" if looks_up(input) => Kind::Read,
+        "Bash" => Kind::Run,
+        tool => match tool.strip_prefix("mcp__sandhill__") {
+            Some("add_cell" | "edit_cell") => Kind::Edit,
+            Some("run_code" | "run_cell" | "run_file") => Kind::Run,
+            _ => Kind::Other,
+        },
+    }
+}
+
+/// A command that only reads, lists or searches, as its description says
+/// (Codex's own actions, "Read app.R, List files in data"; Claude Code's
+/// words).
+fn looks_up(input: &Value) -> bool {
+    input["description"].as_str().is_some_and(|said| {
+        !said.is_empty()
+            && said.split(", ").all(|part| {
+                ["Read ", "List files", "Search"]
+                    .iter()
+                    .any(|verb| part.starts_with(verb))
+            })
+    })
+}
+
+/// The kinds of work in `parts`, in the order the turn first did each.
+pub fn kinds(parts: &[WorkPart]) -> Vec<Kind> {
+    let mut seen = Vec::new();
+    for part in parts {
+        if let WorkPart::Step { step, .. } = part {
+            let kind = kind(step);
+            if !seen.contains(&kind) {
+                seen.push(kind);
+            }
+        }
+    }
+    seen
+}
+
+/// A step's words parted after its verb, for their colours (Juanjose,
+/// 2026-12-18, Q1472: the verb darker, the rest lighter): "Ran" and
+/// " Rscript fit.R"; "Searched the web" and " for “GSE52778”". Together
+/// they are the words as they were.
+pub fn verb_and_rest(words: &str) -> (&str, &str) {
+    const PHRASES: &[&str] = &[
+        "Searched the web",
+        "Searching the web",
+        "Listed files",
+        "Listing files",
+        "Looked for",
+        "Looking for",
+    ];
+    let at = PHRASES
+        .iter()
+        .find(|phrase| {
+            words
+                .strip_prefix(**phrase)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        })
+        .map(|phrase| phrase.len())
+        .or_else(|| words.find(' '))
+        .unwrap_or(words.len());
+    words.split_at(at)
+}
+
 /// The step's line in words.
 fn words(step: &Step, mark: Mark) -> String {
     if mark == Mark::Waiting {
@@ -1469,6 +1561,63 @@ mod tests {
         );
     }
 
+    #[test]
+    fn steps_have_their_kind_of_work() {
+        let kind_of = |tool: &str, input: Value| kind(&step(tool, input, StepStatus::Done));
+        assert_eq!(kind_of("Read", json!({"file_path": "a.R"})), Kind::Read);
+        assert_eq!(
+            kind_of(
+                "Bash",
+                json!({"command": "cat a.R", "description": "Read a.R, List files in data"})
+            ),
+            Kind::Read
+        );
+        assert_eq!(
+            kind_of(
+                "Bash",
+                json!({"command": "Rscript fit.R", "description": "Run fit.R"})
+            ),
+            Kind::Run
+        );
+        assert_eq!(kind_of("Bash", json!({"command": "ls"})), Kind::Run);
+        assert_eq!(
+            kind_of("WebSearch", json!({"query": "GSE52778"})),
+            Kind::Web
+        );
+        assert_eq!(kind_of("apply_patch", json!({"changes": {}})), Kind::Edit);
+        assert_eq!(kind_of("mcp__sandhill__edit_cell", json!({})), Kind::Edit);
+        assert_eq!(kind_of("mcp__sandhill__run_code", json!({})), Kind::Run);
+        assert_eq!(
+            kind_of("reasoning", json!({"text": "**Plan**"})),
+            Kind::Thought
+        );
+        assert_eq!(kind_of("TodoWrite", json!({"todos": []})), Kind::Other);
+        assert_eq!(
+            kind_of("mcp__sandhill__guide_state", json!({})),
+            Kind::Other
+        );
+    }
+
+    #[test]
+    fn a_steps_verb_parts_from_its_words() {
+        assert_eq!(
+            verb_and_rest("Ran Rscript fit.R"),
+            ("Ran", " Rscript fit.R")
+        );
+        assert_eq!(
+            verb_and_rest("Searched the web for “GSE52778 airway”"),
+            ("Searched the web", " for “GSE52778 airway”")
+        );
+        assert_eq!(verb_and_rest("Read samples.csv"), ("Read", " samples.csv"));
+        assert_eq!(verb_and_rest("Thinking"), ("Thinking", ""));
+        assert_eq!(verb_and_rest(""), ("", ""));
+        // A phrase only as whole words.
+        assert_eq!(
+            verb_and_rest("Searched the webpage"),
+            ("Searched", " the webpage")
+        );
+    }
+
     proptest::proptest! {
         /// Whatever the agent runs, its line is one short line: no new
         /// line, at most the command's first words and "…" (the long ones
@@ -1482,6 +1631,17 @@ mod tests {
                 words.chars().count() <= "Run ".len() + COMMAND_WORDS + " …".len(),
                 "{} chars: {words:?}", words.chars().count()
             );
+        }
+
+        /// A step's words part after the verb for their colours (Q1472)
+        /// and stay the step's words: the two parts are the words, the
+        /// rest empty or starting at a space (it never panics inside a
+        /// letter of any script).
+        #[test]
+        fn a_steps_words_stay_whole_when_parted(words in "(?s).{0,80}") {
+            let (verb, rest) = verb_and_rest(&words);
+            proptest::prop_assert_eq!(format!("{verb}{rest}"), words.clone());
+            proptest::prop_assert!(rest.is_empty() || rest.starts_with(' '), "{rest:?}");
         }
     }
 }

@@ -224,10 +224,11 @@ pub(crate) fn card(wb: &Workbench, step: String, section: NotesSection) -> AnyEl
                 let (dismiss, add) = (wb.clone(), wb.clone());
                 let (dismiss_key, add_key) = (key.clone(), key.clone());
                 let added = (section.clone(), who.to_string(), name.clone());
-                look::float_surface()
-                    .p(px(look::GAP_12))
+                // On KokonutUI's tray and card, Add to Notes in ink
+                // (Juanjose, 2026-12-18, Q1469, Q1470).
+                let body = view()
+                    .w_full()
                     .gap(px(look::GAP_8))
-                    .test_id("agent-notes-card")
                     .child(
                         row()
                             .gap(px(look::GAP_6))
@@ -251,20 +252,22 @@ pub(crate) fn card(wb: &Workbench, step: String, section: NotesSection) -> AnyEl
                     .child(
                         row()
                             .justify_end()
-                            .gap(px(look::GAP_6))
+                            .gap(px(look::GAP_4))
                             .child(
-                                widgets::button("Dismiss", None, Kind::Plain, Size::Row)
+                                super::surfaces::ghost_button("Dismiss")
                                     .test_id("agent-notes-dismiss")
                                     .on_press(move || decide(&dismiss, dismiss_key.clone(), None)),
                             )
                             .child(
-                                widgets::button("Add to Notes", None, Kind::Primary, Size::Row)
+                                super::surfaces::ink_button("Add to Notes")
                                     .test_id("agent-notes-add")
                                     .on_press(move || {
                                         decide(&add, add_key.clone(), Some(added.clone()))
                                     }),
                             ),
-                    )
+                    );
+                super::surfaces::tray_card(body)
+                    .test_id("agent-notes-card")
                     .into_element()
             }
         }

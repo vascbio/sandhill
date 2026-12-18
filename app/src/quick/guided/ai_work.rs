@@ -738,11 +738,12 @@ pub(crate) fn card(
     let p = gp();
     let name = req.step.label();
     let agent = &run.card.author.agent;
-    let mut body = look::float_surface()
+    // In the conversation it is KokonutUI's card, Run in ink (Juanjose,
+    // 2026-12-18, Q1469, Q1470); the Guide's keeps its look and accent.
+    let in_chat = conversation.is_some();
+    let mut body = view()
         .w_full()
         .gap(px(look::GAP_8))
-        .p(px(look::GAP_12))
-        .test_id("guide-run-card")
         .child(t(format!("{agent} wants to run {name}")).font_weight(FontWeight::SEMIBOLD));
     for row in &run.rows {
         let from = row.from.as_deref().unwrap_or("Not set");
@@ -818,32 +819,50 @@ pub(crate) fn card(
     let no = wb.clone();
     let yes = wb.clone();
     let id = run.id;
-    let mut actions = view()
-        .flex_row()
-        .flex_wrap()
-        .gap(px(look::GAP_8))
+    let (plain, main, size) = if in_chat {
+        (Kind::Ghost, Kind::Ink, Size::Pill)
+    } else {
+        (Kind::Plain, Kind::Primary, Size::Card)
+    };
+    let mut actions =
+        view()
+            .flex_row()
+            .flex_wrap()
+            .gap(px(if in_chat { look::GAP_4 } else { look::GAP_8 }));
+    if in_chat {
+        let show = wb.clone();
+        let step = req.step;
+        actions = actions
+            .child(
+                widgets::button("Show in Guide", None, plain, size).on_press(move || {
+                    show.select_guide();
+                    show.guided_open(step);
+                }),
+            )
+            .child(view().flex_1());
+    }
+    actions = actions
         .child(
-            widgets::button("Don’t Run", None, Kind::Plain, Size::Card)
+            widgets::button("Don’t Run", None, plain, size)
                 .test_id("guide-run-no")
                 .on_press(move || decide(&no, id, false)),
         )
         .child(widgets::enabled(
-            widgets::button("Run", None, Kind::Primary, Size::Card)
+            widgets::button("Run", None, main, size)
                 .test_id("guide-run-yes")
                 .on_press(move || decide(&yes, id, true)),
             ready && !stale,
         ));
-    if conversation.is_some() {
-        let show = wb.clone();
-        let step = req.step;
-        actions = actions.child(
-            widgets::button("Show in Guide", None, Kind::Plain, Size::Card).on_press(move || {
-                show.select_guide();
-                show.guided_open(step);
-            }),
-        );
-    }
-    Some(body.child(actions))
+    let body = body.child(actions);
+    Some(if in_chat {
+        crate::agents::surfaces::tray_card(body).test_id("guide-run-card")
+    } else {
+        look::float_surface()
+            .w_full()
+            .p(px(look::GAP_12))
+            .test_id("guide-run-card")
+            .child(body)
+    })
 }
 
 pub(super) fn history(step: &sandhill_proto::GuidedStep, wb: &Workbench) -> Option<View> {

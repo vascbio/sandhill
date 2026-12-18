@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use super::{
     Agents, Conversation, GuideChip, Menu,
     chat::{self, Ask, Item},
-    composer, kind_of, turned_off,
+    composer, kind_of, surfaces, turned_off,
 };
 use crate::look::Off as _;
 use crate::look::motion::Moves as _;
@@ -35,7 +35,9 @@ pub fn pane(wb: &Workbench) -> AnyElement {
     let body = wb.clone();
     let box_wb = wb.clone();
     let trust_wb = wb.clone();
-    view()
+    // Everything the pane shows sits on a plain page, Glass on or off
+    // (Juanjose, 2026-12-18, Q1467, after KokonutUI).
+    surfaces::page(view())
         .flex_1()
         .min_h(px(0.0))
         .test_id("agents-pane")
@@ -473,8 +475,9 @@ fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> 
 
 /// Latest, centred over the conversation's bottom edge while the reader
 /// has scrolled up from its end: back to the end, following it again
-/// (Juanjose, 2026-12-15). A labelled button on the floating surface, so
-/// it stands out from the text it lies over in Light and Dark.
+/// (Juanjose, 2026-12-15). KokonutUI's white pill with a ring and a soft
+/// drop (Juanjose, 2026-12-18, Q1470), so it stands out from the text it
+/// lies over in Light and Dark.
 fn latest(wb: &Workbench) -> AnyElement {
     let follow = wb.agents.follow;
     let wb = wb.clone();
@@ -482,6 +485,8 @@ fn latest(wb: &Workbench) -> AnyElement {
         move || !follow.following.get(),
         move || {
             let wb = wb.clone();
+            let p = palette();
+            let ai = p.ai;
             view()
                 .absolute()
                 .left(px(0.0))
@@ -491,13 +496,24 @@ fn latest(wb: &Workbench) -> AnyElement {
                 .z_index(2)
                 .pointer_events(nsh_core::PointerEvents::BoxNone)
                 .child(
-                    look::float_on(
-                        crate::window::button_with(
-                            Some(icon("arrow.down", look::icon, palette().text).into_element()),
-                            "Latest",
-                            false,
-                        ),
-                        look::CONTROL_RADIUS,
+                    surfaces::white_pill(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(look::GAP_6))
+                            .h(move || px(look::ai_pill()))
+                            .px(px(look::AI_BUTTON_PAD))
+                            .role(AccessibilityRole::Button)
+                            .label("Latest".to_owned())
+                            .focus_visible(look::focus_ring)
+                            .hover(move |s| s.border_color(ai.card_ring_typing))
+                            .child(icon("arrow.down", look::icon, ai.mid))
+                            .child(
+                                text("Latest")
+                                    .text_size(move || px(look::label()))
+                                    .text_color(p.text),
+                            ),
+                        true,
                     )
                     .test_id("agent-latest")
                     // Latest disappears as soon as following resumes.
@@ -648,19 +664,30 @@ fn trust_card(wb: &Workbench) -> Option<View> {
     let no = wb.clone();
     let yes = wb.clone();
     let decline = c.clone();
+    // On KokonutUI's tray and card (Juanjose, 2026-12-18, Q1470); its two
+    // choices as words, as alike as they were.
     Some(
-        popup()
-            .child(heading("Trust this folder in Claude Code?"))
-            .child(small("Claude Code asks once for each account and folder."))
-            .child(
-                row()
-                    .child(button("Cancel", move || {
-                        no.agents.answer_trust(&no, &decline, false)
-                    }))
-                    .child(button("Trust folder", move || {
-                        yes.agents.answer_trust(&yes, &c, true)
-                    })),
-            ),
+        surfaces::tray_card(
+            view()
+                .w_full()
+                .gap(px(look::GAP_8))
+                .child(card_title("Trust this folder in Claude Code?"))
+                .child(small("Claude Code asks once for each account and folder."))
+                .child(
+                    row()
+                        .justify_end()
+                        .gap(px(look::GAP_4))
+                        .child(
+                            surfaces::ghost_button("Cancel")
+                                .on_press(move || no.agents.answer_trust(&no, &decline, false)),
+                        )
+                        .child(
+                            surfaces::ghost_button("Trust folder")
+                                .on_press(move || yes.agents.answer_trust(&yes, &c, true)),
+                        ),
+                ),
+        )
+        .test_id("agent-trust"),
     )
 }
 
@@ -1057,11 +1084,9 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
             // Its turn, for Edit (Juanjose, 2026-12-16, E2 A): `u<turn>`.
             let turn = key.strip_prefix('u').unwrap_or(&key).to_string();
             let fading = super::take_out::fading(&a, &turn);
-            let bubble = view()
-                .max_w(relative(0.88))
-                .p(px(look::GAP_8))
-                .rounded(px(look::RADIUS))
-                .bg(palette().ink(8.0))
+            // KokonutUI's bubble (Juanjose, 2026-12-18, Q1466).
+            let bubble = surfaces::bubble()
+                .test_id("agent-sent")
                 .opacity(if fading { 0.45 } else { 1.0 })
                 .child(sent_text(wb, text));
             let refs = place["refs"]
@@ -1110,7 +1135,7 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
             let mut lines = view();
             let now = signal(crate::workbench::now_ms());
             for line in chat::story::lines(&[part], crate::workbench::now_ms()) {
-                lines = lines.child(story_line(wb, line, now));
+                lines = lines.child(story_line(wb, line, now, false));
             }
             lines.into_element()
         }
@@ -1227,18 +1252,19 @@ fn error_note(
         .as_ref()
         .and_then(|c| kind_of(&c.info.kind).map(|k| k.name))
         .unwrap_or("The agent");
-    let mut actions = row().flex_wrap().gap(px(look::GAP_6));
+    let mut actions = row().flex_wrap().gap(px(look::GAP_4));
     if let Some(message) = retry {
         let a = a.clone();
         actions = actions.child(
-            button("Try again", move || {
-                // Back in the box, the caret in it; nothing is sent.
-                a.update_draft(|draft| draft.text = message.clone());
-                if let Some(api) = a.composer.api::<RichEditorApi>() {
-                    api.focus();
-                }
-            })
-            .test_id("agent-try-again"),
+            surfaces::ghost_button("Try again")
+                .on_press(move || {
+                    // Back in the box, the caret in it; nothing is sent.
+                    a.update_draft(|draft| draft.text = message.clone());
+                    if let Some(api) = a.composer.api::<RichEditorApi>() {
+                        api.focus();
+                    }
+                })
+                .test_id("agent-try-again"),
         );
     }
     if let Some(c) = current.filter(|c| chat::latest_usage_limit(&c.chart())) {
@@ -1249,9 +1275,10 @@ fn error_note(
         }) {
             let label = format!("Continue with {}", account.name);
             let wb = wb.clone();
-            actions = actions.child(button(&label, move || {
-                wb.agents.switch_account(&wb, account.clone())
-            }));
+            actions = actions.child(
+                surfaces::ghost_button(&label)
+                    .on_press(move || wb.agents.switch_account(&wb, account.clone())),
+            );
         }
     }
     // Details: the agent's own words, as it said them.
@@ -1296,20 +1323,26 @@ fn error_note(
                 }
             })
         });
-    view()
-        .gap(px(look::GAP_6))
-        .test_id("agent-error")
-        .child(widgets::small(chat::plain_error(agent, &said), p.err).test_id("agent-error-plain"))
-        .child(actions.child(details))
-        .child(when(
-            move || shown.get(),
-            move || {
-                detail_card()
-                    .fades_in()
-                    .child(widgets::small(said.clone(), p.muted).select_text())
-            },
-        ))
-        .into_element()
+    // On KokonutUI's tray and card (Juanjose, 2026-12-18, Q1470).
+    surfaces::tray_card(
+        view()
+            .w_full()
+            .gap(px(look::GAP_6))
+            .child(
+                widgets::small(chat::plain_error(agent, &said), p.err).test_id("agent-error-plain"),
+            )
+            .child(actions.child(details.ml(px(look::GAP_6))))
+            .child(when(
+                move || shown.get(),
+                move || {
+                    view()
+                        .fades_in()
+                        .child(widgets::small(said.clone(), p.muted).select_text())
+                },
+            )),
+    )
+    .test_id("agent-error")
+    .into_element()
 }
 
 /// What a finished turn made, in one card (Juanjose, 2026-11-26; idea A):
@@ -1362,19 +1395,19 @@ fn made_card(
     if !files.is_empty() {
         let (w, agent, files) = (wb.clone(), agent.clone(), files.clone());
         head = head.child(
-            button("Review", move || {
-                let review = super::earlier::review(&w, &files);
-                crate::panes::git::diff::open_review(&w, agent.clone(), review, 0)
-            })
-            .test_id("agent-made-review"),
+            surfaces::ink_button("Review")
+                .on_press(move || {
+                    let review = super::earlier::review(&w, &files);
+                    crate::panes::git::diff::open_review(&w, agent.clone(), review, 0)
+                })
+                .test_id("agent-made-review"),
         );
     }
-    let mut card = view()
+    // KokonutUI's raised card, Review in ink (Juanjose, 2026-12-18, Q1469,
+    // Q1470).
+    let mut card = surfaces::raised(view(), look::AI_INNER_RADIUS)
         .w_full()
         .test_id("agent-made")
-        .border(px(look::HAIRLINE))
-        .border_color(p.line)
-        .rounded(px(look::RADIUS))
         .overflow_hidden()
         .child(head);
     if !plots.is_empty() {
@@ -1540,16 +1573,22 @@ fn work(
     let label = move || work_label(state, start_ms, end_ms, waiting_ms, now.get());
     // Nothing to open: a turn stopped or failed before its first step.
     let empty = parts.is_empty();
+    let kinds = chat::story::kinds(&parts);
     let header = row()
         .test_id("agent-work")
+        .gap(px(look::GAP_6))
+        .min_h(move || px(look::ai_step_row()))
+        // The kinds of work it did, as KokonutUI's tinted circles
+        // (Juanjose, 2026-12-18, Q1478).
+        .child(surfaces::kind_circles(&kinds))
         .child(
             text(label)
                 .tabular_nums()
-                .text_size(move || px(look::small()))
+                .text_size(move || px(look::label()))
                 .text_color(if state == WorkState::Failed {
                     p.err
                 } else {
-                    p.muted
+                    p.ai.mid
                 }),
         )
         .child((!empty).then(|| {
@@ -1598,29 +1637,18 @@ fn work(
                 // follow the clock, so an opened step keeps its selection
                 // and scroll while the agent works.
                 let lines = chat::story::lines(&parts, untracked(|| now.get()));
-                let joined = lines
-                    .iter()
-                    .filter(|line| matches!(line, chat::story::Line::Step { .. }))
-                    .nth(1)
-                    .is_some();
+                // A thread runs from each step's mark to the next step's
+                // (Juanjose, 2026-12-18, Q1473): it stood beside the steps
+                // as a half-point line.
+                let threads: Vec<bool> = (0..lines.len())
+                    .map(|at| matches!(lines.get(at + 1), Some(chat::story::Line::Step { .. })))
+                    .collect();
                 let mut list = view()
                     .test_id("agent-steps")
-                    .relative()
-                    .gap(px(look::GAP_4 + 1.0))
-                    .pl(px(look::GAP_8))
-                    .child(joined.then(|| {
-                        view()
-                            .test_id("agent-step-rail")
-                            .absolute()
-                            .left(px(look::GAP_2))
-                            .top(px(look::GAP_4))
-                            .bottom(px(look::GAP_4))
-                            .w(px(look::HAIRLINE))
-                            .bg(p.line)
-                    }))
+                    .gap(px(look::AI_STEPS_GAP))
                     .fades_in();
-                for line in lines {
-                    list = list.child(story_line(&workbench, line, now));
+                for (line, thread) in lines.into_iter().zip(threads) {
+                    list = list.child(story_line(&workbench, line, now, thread));
                 }
                 list
             },
@@ -1673,10 +1701,12 @@ fn work_label(
 }
 
 /// One line of a turn's story: its mark, its words, the lines it added and
-/// removed and how long it ran; a click shows its code and output.
-fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View {
-    use chat::story::{Line, Mark};
+/// removed and how long it ran; a click shows its code and output. A
+/// `thread` runs from its mark down to the next step's (Q1473).
+fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>, thread: bool) -> View {
+    use chat::story::{Kind as Work, Line, Mark};
     let p = palette();
+    let ai = p.ai;
     let (keys, steps, mark, words, changes, ms) = match line {
         Line::Reply { text, .. } => {
             return view().child(reply_text(wb, move || text.clone()));
@@ -1696,24 +1726,36 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
         let key = key.clone();
         computed(move || open_steps.with(|o| o.contains(&key)))
     };
+    let kind = steps.first().map_or(Work::Other, chat::story::kind);
     let mark_view = match mark {
-        Mark::Done => icon("step.done", look::icon, p.faint).into_element(),
+        // Its kind's grey mark (Juanjose, 2026-12-18, Q1472, after
+        // KokonutUI): it was the faint tick.
+        Mark::Done => surfaces::done_mark(kind),
         Mark::Failed => icon("step.failed", look::icon, p.err).into_element(),
         // The running mark (look.md, Q925–Q927; Juanjose, 2026-12-13,
         // Q1298: it had a grey ring of its own), the done mark's size
         // (Juanjose, 2026-12-18).
-        Mark::Running => view()
-            .size(move || px(look::icon()))
-            .items_center()
-            .justify_center()
-            .child(look::motion::spinner(look::icon))
-            .into_element(),
+        Mark::Running => look::motion::spinner(look::icon).into_element(),
         Mark::Waiting => view()
             .size(px(look::GAP_8))
-            .m(px(3.0))
             .rounded_full()
             .bg(p.warn)
             .into_element(),
+    };
+    // The verb darker than the rest, which keeps its words (Juanjose,
+    // 2026-12-18, Q1472); a thought and "Waiting for you" in one colour.
+    let thought = kind == Work::Thought;
+    let verb = if thought {
+        p.muted
+    } else if mark == Mark::Done {
+        ai.mid
+    } else {
+        ai.strong
+    };
+    let words_text = if thought || mark == Mark::Waiting {
+        text(words).text_color(verb)
+    } else {
+        surfaces::step_words(&words, verb, ai.quiet)
     };
     let mut words_row = view()
         .flex_row()
@@ -1722,15 +1764,15 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
         .gap(px(look::GAP_4))
         .flex_1()
         .min_w(px(0.0))
+        .pt(move || px(look::ai_step_words_top()))
         // It wraps, never running past the column (Juanjose, 2026-12-13,
         // Q1298: a long command's line ran off the right edge).
         .child(
-            text(words)
+            words_text
                 .min_w(px(0.0))
                 .flex_shrink(1.0)
                 .test_id("agent-step-words")
-                .text_size(move || px(look::small()))
-                .text_color(p.text),
+                .text_size(move || px(look::label())),
         );
     if let Some(counts) = change_counts(wb, &changes, look::GAP_4, false) {
         words_row = words_row.child(counts);
@@ -1764,8 +1806,9 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
                 .and_then(|s| s.at_ms)
         })
         .flatten();
+    // Its time at the right (Juanjose, 2026-12-18, Q1472).
     if let Some(since) = running_since {
-        words_row = words_row.child(
+        words_row = words_row.child(view().flex_1()).child(
             text(move || {
                 let took = now.get() - since;
                 if took >= chat::story::SHOWN_FROM_MS {
@@ -1776,19 +1819,20 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
             })
             .tabular_nums()
             .text_size(move || px(look::small()))
-            .text_color(p.muted),
+            .text_color(ai.quiet),
         );
     } else if let Some(ms) = ms {
-        words_row = words_row.child(
+        words_row = words_row.child(view().flex_1()).child(
             text(crate::units::duration(ms))
                 .tabular_nums()
                 .text_size(move || px(look::small()))
-                .text_color(p.muted),
+                .text_color(ai.quiet),
         );
     }
     let workbench = wb.clone();
     view()
         .w_full()
+        .relative()
         .gap(px(look::GAP_4))
         .child(
             view()
@@ -1804,13 +1848,26 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
                         }
                     })
                 })
-                .child(view().mt(px(look::GAP_2)).flex_none().child(mark_view))
+                .child(
+                    view()
+                        .w(move || px(look::ai_mark_column()))
+                        .h(move || px(look::ai_step_row()))
+                        .items_center()
+                        .justify_center()
+                        .flex_none()
+                        .child(mark_view),
+                )
                 .child(words_row),
         )
+        .child(thread.then(surfaces::thread))
         .child(when(
             move || shown.get(),
             move || {
-                let mut details = view().gap(px(look::GAP_4)).fades_in();
+                // In from the marks, the thread beside them.
+                let mut details = view()
+                    .gap(px(look::GAP_4))
+                    .pl(move || px(look::ai_mark_column() + look::GAP_8))
+                    .fades_in();
                 for step in &steps {
                     details = details.child(step_detail(&workbench, step));
                 }
@@ -1991,6 +2048,8 @@ fn reply_text(wb: &Workbench, body: impl Fn() -> String + Clone + 'static) -> An
         .child(with_reply_actions(
             wb,
             look::document_text()
+                // KokonutUI's 28 points on 15 (Juanjose, 2026-12-18, Q1477).
+                .line_spacing(|| Some(look::AI_REPLY_SPACING))
                 .test_id("agent-reply")
                 .markdown(move || Some(SharedString::from(body())))
                 .options(move || MarkdownOptions {
@@ -2065,16 +2124,39 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
     let caption = chat::ask_view(ask, None, agent);
     let can_answer = c.info.running && !turned_off(&c.info.kind) && wb.trusted();
     let plan = caption.plan.is_some();
-    let mut contents = popup().test_id("agent-ask").child(heading(&caption.title));
+    // KokonutUI's approval (Juanjose, 2026-12-18, Q1470, Q1471, Q1478): the
+    // kind's mark in its tint (green for a command), the sentence, the
+    // reason, the command after a faint `$`, on a tray and raised card.
+    let kind = chat::story::tool_kind(&ask.tool, &ask.input);
+    let mark = surfaces::tint(kind)
+        .filter(|_| caption.questions.is_empty() && !plan)
+        .map(|tint| {
+            view()
+                .flex_none()
+                .h(move || px(look::body() * look::INTERFACE_LINE))
+                .justify_center()
+                .child(icon(surfaces::kind_icon(kind), look::icon, tint.mark))
+        });
+    let mut contents = view().w_full().gap(px(look::GAP_8)).child(
+        row()
+            .items_start()
+            .gap(px(look::GAP_8))
+            .child(mark)
+            .child(card_title(&caption.title).flex_1().min_w(px(0.0))),
+    );
     if let Some(detail) = caption.detail {
         contents = contents.child(small(detail).select_text());
     }
-    // What it would run, in code type.
+    // What it would run: a command after its `$`, other code as code.
     if caption.plan.is_none()
         && caption.questions.is_empty()
         && let Some(code) = caption.view.code.clone().filter(|c| !c.trim().is_empty())
     {
-        contents = contents.child(step_code(caption.view.language.clone(), code));
+        contents = contents.child(if kind == chat::story::Kind::Run {
+            command_field(code)
+        } else {
+            view().child(step_code(caption.view.language.clone(), code))
+        });
     }
     if let Some(plan) = caption.plan {
         contents = contents.child(reply_text(wb, move || plan.clone()));
@@ -2094,9 +2176,10 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
             );
         }
     };
-    // Ordinary buttons, one size, with room between them and what it would
-    // run (Juanjose, 2026-12-13, Q1300).
-    let mut controls = row().flex_wrap().gap(px(look::GAP_6));
+    // The choices at the right, the main one last, in ink (Juanjose,
+    // 2026-12-18, Q1469, Q1471): it was a row of ordinary buttons
+    // (Q1300).
+    let mut controls = row().flex_wrap().gap(px(look::GAP_4)).justify_end();
     let mut answers = Vec::new();
     let state = wb.agents.clone();
     for question in caption.questions {
@@ -2155,25 +2238,26 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
                 .collect::<std::collections::BTreeMap<_, _>>();
             let ready = responses.values().all(|text| !text.is_empty());
             let submit = submit.clone();
-            // Skip's size (it was the larger card size).
-            let action = widgets::button("Answer", None, Kind::Primary, Size::Row)
+            let action = surfaces::ink_button("Answer")
                 .test_id("agent-answer-question")
                 .on_press(move || submit(json!({"behavior":"allow", "answers":responses})));
             widgets::enabled(action, can_answer && ready)
         });
-        let skip = button("Skip", move || {
+        let skip = surfaces::ghost_button("Skip").on_press(move || {
             send(json!({
                 "behavior":"deny",
                 "message":"The user skipped your questions in Sandhill. Ask them in the chat instead."
             }));
         });
-        return contents
-            .child(
+        return surfaces::tray_card(
+            contents.child(
                 controls
-                    .child(answer)
-                    .child(widgets::enabled(skip, can_answer)),
-            )
-            .into_element();
+                    .child(widgets::enabled(skip, can_answer))
+                    .child(answer),
+            ),
+        )
+        .test_id("agent-ask")
+        .into_element();
     }
     let mut choices = vec![(
         if plan {
@@ -2209,14 +2293,82 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
     } else {
         ("Deny", json!({"behavior":"deny"}))
     });
-    for (label, answer) in choices {
+    // The choices that remember at the left, then the rest at the right,
+    // Deny (Keep planning) before the main one: told apart by what they
+    // answer, not their words.
+    let (main, rest): (Vec<_>, Vec<_>) = choices
+        .into_iter()
+        .partition(|(_, answer)| answer["behavior"] == "allow" && answer["scope"] == "once");
+    let (deny, remember): (Vec<_>, Vec<_>) = rest
+        .into_iter()
+        .partition(|(_, answer)| answer["behavior"] == "deny");
+    controls = controls.justify_start();
+    for (label, answer) in remember {
         let send = send.clone();
         controls = controls.child(widgets::enabled(
-            button(label, move || send(answer.clone())),
+            surfaces::ghost_button(label).on_press(move || send(answer.clone())),
             can_answer,
         ));
     }
-    contents.child(controls).into_element()
+    controls = controls.child(view().flex_1());
+    for (label, answer) in deny {
+        let send = send.clone();
+        controls = controls.child(widgets::enabled(
+            surfaces::ghost_button(label).on_press(move || send(answer.clone())),
+            can_answer,
+        ));
+    }
+    for (label, answer) in main {
+        let send = send.clone();
+        controls = controls.child(widgets::enabled(
+            surfaces::ink_button(label)
+                .test_id("agent-ask-main")
+                .on_press(move || send(answer.clone())),
+            can_answer,
+        ));
+    }
+    surfaces::tray_card(contents.child(controls))
+        .test_id("agent-ask")
+        .into_element()
+}
+
+/// A card's title: semibold (Sandhill's weight, where KokonutUI's is
+/// medium), in the strong text colour.
+fn card_title(words: &str) -> Text {
+    text(words.to_owned())
+        .text_size(move || px(look::body()))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(palette().ai.strong)
+}
+
+/// A command an approval would run, after a faint `$`, in General's code
+/// font and size, on KokonutUI's field (Juanjose, 2026-12-18, Q1470).
+fn command_field(code: String) -> View {
+    let ai = palette().ai;
+    surfaces::field()
+        .px(px(look::GAP_12))
+        .py(px(look::GAP_8 + look::GAP_2))
+        .test_id("agent-ask-command")
+        .child(
+            row()
+                .items_start()
+                .gap(px(look::GAP_8))
+                .child(
+                    text("$")
+                        .font_family(look::mono_family)
+                        .text_size(move || px(look::code()))
+                        .text_color(ai.quiet),
+                )
+                .child(
+                    text(code)
+                        .font_family(look::mono_family)
+                        .text_size(move || px(look::code()))
+                        .text_color(ai.strong)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .select_text(),
+                ),
+        )
 }
 
 /// Where a question's picks are kept: its request and its words.
@@ -2413,30 +2565,78 @@ fn composer_box(wb: &Workbench) -> View {
                     }
                 }),
         );
-    view()
-        .element_ref(&anchor)
-        .on_layout(move |frame: &Bounds<Points>| box_frame.set(*frame))
+    // The pills' state, made once for the box: its row and its line.
+    let shown = {
+        let wb = wb.clone();
+        computed(move || pills(&wb))
+    };
+    let p = palette();
+    let ai = p.ai;
+    let context_menu = a.clone();
+    // The tray's line over the card (Juanjose, 2026-12-18, Q1468, after
+    // KokonutUI): while the box is empty, what @, # and / do (Juanjose,
+    // 2026-11-26; idea B), and how full the conversation is, as "46% of
+    // context", which opens the context panel as the ring did. The line
+    // keeps its height while typing, so the box doesn't move.
+    let line = row()
+        .h(move || px(look::ai_box_line()))
+        .px(px(look::AI_BOX_LINE_PAD))
+        .gap(px(look::GAP_6))
+        .test_id("agent-box-line")
+        .child(when(
+            move || hint.draft().text.is_empty(),
+            move || {
+                text("@ files and variables · # cells · / commands")
+                    .test_id("agent-box-hint")
+                    .number_of_lines(1)
+                    .min_w(px(0.0))
+                    .flex_shrink(1.0)
+                    .text_size(move || px(look::small()))
+                    .text_color(ai.quiet)
+            },
+        ))
+        .child(view().flex_1())
+        .child(when(
+            move || shown.with(|s| s.percent.is_some()),
+            move || {
+                let percent = move || shown.with(|s| s.percent.unwrap_or_default());
+                row()
+                    .h(move || px(look::control_row()))
+                    .px(px(look::GAP_6))
+                    .gap(px(look::GAP_4))
+                    .flex_none()
+                    .rounded_full()
+                    .role(AccessibilityRole::Button)
+                    .label("Context")
+                    .test_id("agent-context")
+                    .hover(move |s| s.bg(ai.ghost_hover))
+                    .child(super::context_panel::ring_following(percent))
+                    .child(
+                        text(move || SharedString::from(format!("{:.0}% of context", percent())))
+                            .text_size(move || px(look::small()))
+                            .tabular_nums()
+                            .text_color(p.muted),
+                    )
+                    .on_press(toggle(&context_menu, Menu::Context))
+            },
+        ));
+    // KokonutUI's raised card, its ring darker while typing in it (Q1468):
+    // it was a field's edge, the accent while typing.
+    let card = surfaces::raised(view(), look::AI_CARD_RADIUS)
         .relative()
         .flex_none()
         .test_id("agent-box")
-        .mx(px(look::AI_PAD_X))
-        .mb(px(look::GAP_6))
-        // A field's edge, half a point (Juanjose, 2026-12-16, A and C of
-        // docs/design/done/look-shadcn-compare-2-plan.md), the accent while
-        // typing in it (docs/decisions/editor-and-kernels.md, Juanjose,
-        // 2026-11-16).
-        .border(px(look::HAIRLINE))
-        .border_color(palette().control_edge)
-        .focus_within(|s| s.border_color(palette().accent_a(0.6)))
-        .rounded(px(look::AI_COMPOSER_RADIUS))
-        .child(grip)
+        .focus_within(move |s| s.border_color(ai.card_ring_typing))
         .child(dynamic(move || {
             let refs = chips.draft().refs;
             let guide = guide_chip.get();
             if refs.is_empty() && guide.is_none() {
                 return None;
             }
-            let mut refs_row = row().flex_wrap().px(px(look::GAP_12)).pt(px(look::GAP_8));
+            let mut refs_row = row()
+                .flex_wrap()
+                .px(px(look::AI_BOX_TEXT_SIDE))
+                .pt(px(look::GAP_8));
             // The Guide chip first: which step the message is about. It
             // is the one chip the user didn't add, so it is always shown
             // (`docs/design/ai-guide-plan.md`, Q1318).
@@ -2480,16 +2680,17 @@ fn composer_box(wb: &Workbench) -> View {
             Some(refs_row.test_id("agent-refs"))
         }))
         .child(
-            // Room above the text and at both sides (2026-12-16, Studio C).
+            // Room above the text and at both sides (Juanjose, 2026-12-18,
+            // Q1468, KokonutUI's: 12 and 12 since 2026-12-16, Studio C).
             view()
                 .relative()
                 .flex_col()
-                .pt(px(look::GAP_12))
-                .px(px(look::GAP_12))
+                .pt(px(look::AI_BOX_TEXT_TOP))
+                .px(px(look::AI_BOX_TEXT_SIDE))
                 .test_id("agent-box-text")
                 .on_layout(move |frame: &Bounds<Points>| text_frame.set(frame.size.height.0))
-                // A click under the text (the hint, or the room of a box
-                // dragged taller) is a click in it.
+                // A click under the text (the room of a box dragged
+                // taller) is a click in it.
                 .on_press(move || {
                     if let Some(api) = reference.api::<RichEditorApi>() {
                         api.focus();
@@ -2508,7 +2709,7 @@ fn composer_box(wb: &Workbench) -> View {
                             SharedString::from("history"),
                         ]))
                         .placeholder(move || {
-                            kind_of(&hint.provider())
+                            kind_of(&empty_box.provider())
                                 .map(|kind| SharedString::from(kind.placeholder))
                         })
                         .accessibility_label(Some(SharedString::from("Message Box")))
@@ -2527,23 +2728,23 @@ fn composer_box(wb: &Workbench) -> View {
                         }),
                     reference,
                     editable,
-                ))
-                // While the box is empty, what @, # and / do, directly
-                // under the placeholder (Juanjose, 2026-11-26; idea B): one
-                // place for the hints.
-                .child(when(
-                    move || empty_box.draft().text.is_empty(),
-                    move || {
-                        text("@ files and variables · # cells · / commands")
-                            .test_id("agent-box-hint")
-                            .mt(px(look::GAP_2))
-                            .number_of_lines(1)
-                            .text_size(move || px(look::small()))
-                            .text_color(palette().faint)
-                    },
                 )),
         )
-        .child(composer_actions(&actions_wb, reference))
+        .child(composer_actions(&actions_wb, reference, shown));
+    // KokonutUI's tray around the line and the card (Q1468). The popups
+    // open over the whole box, and its top edge drags it taller.
+    surfaces::tray()
+        .element_ref(&anchor)
+        .on_layout(move |frame: &Bounds<Points>| box_frame.set(*frame))
+        .relative()
+        .flex_none()
+        .test_id("agent-box-tray")
+        .mx(px(look::AI_PAD_X))
+        .mb(px(look::GAP_8))
+        .pt(px(0.0))
+        .child(grip)
+        .child(line)
+        .child(card)
         .child(dynamic(move || {
             composer_popup(&menu_wb, reference, anchor, box_frame)
         }))
@@ -2901,11 +3102,11 @@ fn box_offers_agents(a: &Agents) -> bool {
     takes_messages(a, &kind) && missing_agent(a, &kind).is_some()
 }
 
-fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View {
-    let shown = {
-        let wb = wb.clone();
-        computed(move || pills(&wb))
-    };
+fn composer_actions(
+    wb: &Workbench,
+    reference: ComponentRef<RichEditor>,
+    shown: Memo<Pills>,
+) -> View {
     let a = &wb.agents;
     let p = palette();
     let on = move || shown.with(|s| s.on);
@@ -2987,32 +3188,8 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
             )
         },
     ));
-    // How full the conversation is, once the agent has said: a ring drawn
-    // to the amount and the percentage (Juanjose, 2026-11-16), with the pills
-    // at the left (Juanjose, 2026-11-26).
-    let context_menu = a.clone();
-    actions = actions.child(when(
-        move || shown.with(|s| s.percent.is_some()),
-        move || {
-            let percent = move || shown.with(|s| s.percent.unwrap_or_default());
-            look::capsule(look::control_row())
-                .px(px(look::GAP_6))
-                .gap(px(look::GAP_4))
-                .flex_shrink_0()
-                .role(AccessibilityRole::Button)
-                .label("Context")
-                .test_id("agent-context")
-                .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
-                .child(super::context_panel::ring_following(percent))
-                .child(
-                    text(move || SharedString::from(format!("{:.0}%", percent())))
-                        .text_size(move || px(look::small()))
-                        .tabular_nums()
-                        .text_color(p.muted),
-                )
-                .on_press(toggle(&context_menu, Menu::Context))
-        },
-    ));
+    // How full the conversation is stands on the tray's line over the card
+    // since 2026-12-18 (Q1468; it was a ring here, Juanjose, 2026-11-16).
     actions = actions.child(view().flex_1().min_w(px(0.0)));
     // The model: the agent's mark, its name, its level in grey and a
     // chevron that turns up while the popup is open (Juanjose, 2026-11-27,
@@ -3022,8 +3199,7 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
     // message box for its keys.
     let model_wb = wb.clone();
     let open_menu = a.menu;
-    let model_pill = look::capsule(look::control_row())
-        .px(px(look::GAP_6))
+    let model_pill = surfaces::ghost_pill()
         .gap(px(look::GAP_4))
         .role(AccessibilityRole::Button)
         .label("Model and effort")
@@ -3033,7 +3209,6 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
         // before, and such a pill pushed Send past the box's edge.
         .min_w(px(0.0))
         .flex_shrink(1.0)
-        .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
         .child(each(
             move || vec![shown.with(|s| s.kind.clone())],
             |kind: &String| kind.clone(),
@@ -3165,16 +3340,20 @@ const PILLS_GAP: f32 = 3.0;
 /// a laptop's opening sizes (294 to 346 points, Juanjose's design for the
 /// window, 2026-11-28), where the full model pill would push Send out of
 /// the row. It was 400 with the box 6 points from the pane's sides; the
-/// box's wider margins (Q1382) come off it, so the pill changes at the
-/// same widths of the pane as before.
-const NARROW_ROW: f32 = 400.0 - 2.0 * (look::AI_PAD_X - look::GAP_6);
+/// box's wider margins (Q1382) come off it, and so do KokonutUI's tray
+/// round the card and the card's ring where a field had a hairline (Q1468),
+/// so the pill changes at the same widths of the pane as before.
+const NARROW_ROW: f32 = 400.0
+    - 2.0 * (look::AI_PAD_X - look::GAP_6)
+    - 2.0 * (look::AI_TRAY_PAD + look::AI_RING - look::HAIRLINE);
 
-/// The round send button (Juanjose, 2026-11-26; idea B): filled with the
-/// accent once there is something to send, faint while the box is empty,
-/// a round stop while the agent works; one view throughout, its looks
+/// The round send button (Juanjose, 2026-11-26; idea B): in ink once there
+/// is something to send, as KokonutUI's (Juanjose, 2026-12-18, Q1468,
+/// Q1469; it was the accent), faint while the box is empty, a round stop
+/// in the same ink while the agent works; one view throughout, its looks
 /// following `shown`, so a press on it is never lost to a new one.
 fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
-    let p = palette();
+    let ai = palette().ai;
     let active = move || shown.with(|s| s.active);
     let ready = move || shown.with(|s| s.ready);
     let size = move || {
@@ -3189,7 +3368,7 @@ fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
         .items_center()
         .justify_center()
         .flex_none()
-        .size(move || px(look::control_card()))
+        .size(move || px(look::ai_button()))
         .rounded_full()
         .ml(px(look::GAP_2))
         .test_id("agent-send")
@@ -3197,14 +3376,17 @@ fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
         .label(move || SharedString::from(if active() { "Stop" } else { "Send" }))
         .tooltip(tip_of(move || if active() { "Stop" } else { "Send" }))
         .bg(move || {
-            if active() {
-                p.text
-            } else if ready() {
-                p.accent
+            if active() || ready() {
+                ai.ink
             } else {
-                p.cap_bg
+                ai.ink_off
             }
         })
+        .style_when(
+            move || active() || ready(),
+            |s| s.shadow(look::ai_ink_shadows()),
+        )
+        .hover(move |s| if ready() { s.bg(ai.ink_hover) } else { s })
         // Faint, not faded, while there is nothing to send: it takes no
         // presses.
         .disabled(move || !ready())
@@ -3214,12 +3396,10 @@ fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
                 size,
             )
             .text_color(move || {
-                if active() {
-                    p.bg
-                } else if ready() {
-                    look::primary_text()
+                if active() || ready() {
+                    ai.on_ink
                 } else {
-                    p.faint
+                    ai.on_ink_off
                 }
             }),
         )
@@ -3304,8 +3484,9 @@ fn composer_popup(
                 }
             })
             .child(
-                // The shared floating surface (Juanjose, 2026-11-26).
-                look::float_surface()
+                // KokonutUI's popup (Juanjose, 2026-12-18, Q1470, Q1474): it
+                // was the shared floating surface (Juanjose, 2026-11-26).
+                surfaces::popup()
                     .p(px(look::GAP_6))
                     .gap(px(look::GAP_4))
                     .when_some(width, |v, width| v.w(px(width)))
@@ -3464,21 +3645,10 @@ pub(super) fn small(label: impl Into<String>) -> Text {
 fn heading(label: &str) -> Text {
     widgets::small(label, palette().text).style_with(|s| s.font_weight(FontWeight::SEMIBOLD))
 }
-/// A card in the conversation (an approval, a question, Claude's folder
-/// trust) on the one floating surface: it drew on the window's darkest
-/// colour, a hole in Dark (look.md; Juanjose, 2026-12-13, Q1298).
-fn popup() -> View {
-    look::float_surface()
-        .p(px(look::GAP_12))
-        .gap(px(look::GAP_8))
-}
-
-/// A step's code, diff and output under its line, on the same surface,
-/// closer in.
+/// A step's code, diff and output under its line: KokonutUI's raised card
+/// alone, closer in (Juanjose, 2026-12-18, Q1470).
 fn detail_card() -> View {
-    look::float_surface()
-        .p(px(look::GAP_8))
-        .gap(px(look::GAP_6))
+    surfaces::inner_card()
 }
 fn row() -> View {
     view().flex_row().items_center().gap(px(look::GAP_4))
@@ -3511,37 +3681,38 @@ fn icon_button(symbol: &str, label: &str, id: &str, press: impl Fn() + 'static) 
         .tooltip(look::tip(label))
         .on_press(press)
 }
-/// [`pill`] whose words follow `label`, made once.
+/// A message box pill whose words follow `label`, made once: KokonutUI's
+/// ghost pill, words until pointed at (Juanjose, 2026-12-18, Q1468).
 fn pill_of(
     label: impl Fn() -> &'static str + Copy + 'static,
     id: &str,
     press: impl Fn() + 'static,
 ) -> View {
-    look::capsule(look::control_row())
-        .px(px(look::GAP_6))
+    surfaces::ghost_pill()
         .child(
             text(move || SharedString::from(label()))
                 .text_size(move || px(look::small()))
-                .text_color(palette().muted),
+                .text_color(palette().ai.mid),
         )
         .test_id(id)
         .label(move || SharedString::from(label()))
         .role(AccessibilityRole::Button)
-        .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
         .on_press(press)
 }
-/// A reply's suggestion as a chip: a press, or Space or Return while it
-/// has the keyboard, picks it ([`pick_next`]). While its line is in the
-/// box it shows as picked: raised as the picked tab, with a check, in the
-/// text colour; screen readers hear a toggle that is on.
+/// A reply's suggestion as a chip, KokonutUI's white pill with a ring
+/// (Juanjose, 2026-12-18, Q1466): a press, or Space or Return while it has
+/// the keyboard, picks it ([`pick_next`]). While its line is in the box it
+/// shows as picked: its ring darker, with a check, in the text colour;
+/// screen readers hear a toggle that is on.
 fn suggestion_chip(a: &Agents, suggestion: &str, id: &str) -> View {
     let p = palette();
+    let ai = p.ai;
     let shown = a.clone();
     let line = suggestion.to_owned();
     let on = computed(move || super::suggestions::picked(&shown.draft().text, &line));
     let pick = (a.clone(), suggestion.to_owned());
-    look::capsule(look::control_row())
-        .px(px(look::GAP_6))
+    surfaces::white_pill(look::capsule(look::control_row()), false)
+        .px(px(look::AI_CHIP_PAD))
         .gap(px(look::GAP_4))
         .child(when(
             move || on.get(),
@@ -3559,8 +3730,11 @@ fn suggestion_chip(a: &Agents, suggestion: &str, id: &str) -> View {
             }),
             ..Default::default()
         })
-        .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
-        .style_when(move || on.get(), move |s| look::raise(s.bg(p.cap_on)))
+        .hover(move |s| s.bg(ai.ghost_hover))
+        .style_when(
+            move || on.get(),
+            move |s| s.border_color(ai.card_ring_typing),
+        )
         .focus_visible(look::focus_ring)
         .on_press(move || pick_next(&pick.0, &pick.1))
 }

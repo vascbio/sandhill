@@ -448,7 +448,8 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
     scroll().max_h(px(560.0)).child(body).into_element()
 }
 
-/// What can be done with the conversation.
+/// What can be done with the conversation; Compact, the main one, in ink
+/// (Juanjose, 2026-12-18, Q1469).
 fn actions(wb: &Workbench, c: &Conversation) -> View {
     let a = &wb.agents;
     let ready =
@@ -518,7 +519,7 @@ fn actions(wb: &Workbench, c: &Conversation) -> View {
             Box::new(move || wb.agents.fork(&wb, &c)) as Box<dyn Fn()>
         };
         col = col
-            .child(button("Compact", Kind::Primary, "ctx-compact", compact))
+            .child(button("Compact", Kind::Ink, "ctx-compact", compact))
             .child(
                 view()
                     .flex_row()
@@ -560,7 +561,7 @@ fn actions(wb: &Workbench, c: &Conversation) -> View {
                             .min_w(px(0.))
                             .child(widgets::field(a.compact_note, "Keep in mind (optional)")),
                     )
-                    .child(button("Compact", Kind::Primary, "ctx-compact", compact)),
+                    .child(button("Compact", Kind::Ink, "ctx-compact", compact)),
             )
             .child(note(
                 "Compact replaces the conversation with a summary, to make room.",

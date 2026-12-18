@@ -193,25 +193,26 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.clear("id:agent-composer").unwrap();
     app.press("id:close-sample.ipynb").unwrap();
     app.wait_for_gone("id:agent-starters", wait).unwrap();
-    // The empty box says what @, # and / do; the separate hint line over a
-    // new conversation's box is gone, and Send waits for words (Juanjose,
-    // 2026-11-26).
+    // The empty box says what @, # and / do, and Send waits for words
+    // (Juanjose, 2026-11-26).
     app.wait_for_within("id:agent-box-hint", wait).unwrap();
     let bounds =
         |app: &Headless, selector: &str| app.screen().layout(selector).unwrap().unwrap().bounds;
-    let (hint, composer, pills) = (
+    let (hint, line, card) = (
         bounds(&app, "id:agent-box-hint"),
-        bounds(&app, "id:agent-composer"),
-        bounds(&app, "id:agent-model"),
+        bounds(&app, "id:agent-box-line"),
+        bounds(&app, "id:agent-box"),
     );
-    // Under "Ask Codex…" and clear of the row of pills.
+    // On the tray's line over the card, as KokonutUI's (Juanjose,
+    // 2026-12-18, Q1468; it was under "Ask Codex…").
     assert!(
-        hint.origin.y.0 >= composer.origin.y.0 + 14.0,
-        "{hint:?} {composer:?}"
+        hint.origin.y.0 >= line.origin.y.0
+            && hint.origin.y.0 + hint.size.height.0 <= line.origin.y.0 + line.size.height.0,
+        "{hint:?} in {line:?}"
     );
     assert!(
-        hint.origin.y.0 + hint.size.height.0 <= pills.origin.y.0,
-        "{hint:?} {pills:?}"
+        hint.origin.y.0 + hint.size.height.0 <= card.origin.y.0,
+        "{hint:?} over {card:?}"
     );
     assert!(
         !app.screen()
@@ -232,6 +233,8 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.type_text("id:agent-composer", "x").unwrap();
     app.wait_for_gone("id:agent-box-hint", wait).unwrap();
     assert!(app.screen().enabled("id:agent-send").unwrap());
+    // The line keeps its height while typing: the card doesn't move.
+    assert_eq!(bounds(&app, "id:agent-box").origin.y, card.origin.y);
     app.press_key("backspace").unwrap();
     app.wait_for_within("id:agent-box-hint", wait).unwrap();
     // The model popup: a click on a dot picks the model at that level and
@@ -344,9 +347,11 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         0
     );
     assert!(!app.screen().matches("text:/^Ran printf/").unwrap());
-    assert!(!app.screen().matches("id:agent-step-rail").unwrap());
+    // The thread through the steps' marks (Juanjose, 2026-12-18, Q1473,
+    // after KokonutUI; it was a rail beside them) shows with them.
+    assert!(!app.screen().matches("id:agent-step-thread").unwrap());
     app.press("id:agent-work").unwrap();
-    app.wait_for_within("id:agent-steps >> id:agent-step-rail", wait)
+    app.wait_for_within("id:agent-steps >> id:agent-step-thread", wait)
         .unwrap();
     app.press("text:/^Ran printf/").unwrap();
     app.press("text:Edited analysis.R").unwrap();

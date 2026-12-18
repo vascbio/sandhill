@@ -171,11 +171,12 @@ fn the_conversation_follows_its_end_only_while_the_reader_is_there() {
     app.wait_for_within("id:agent-reply", wait).unwrap();
 
     // The conversation and the message box keep 20 points from the pane's
-    // sides (Juanjose, 2026-12-15, Q1382; other panes keep 12).
+    // sides (Juanjose, 2026-12-15, Q1382; other panes keep 12): the box's
+    // tray, its outer edge since KokonutUI's (2026-12-18, Q1468).
     let (pane, reply, message_box) = (
         bounds(&app, VIEW),
         bounds(&app, "id:agent-reply"),
-        bounds(&app, "id:agent-box"),
+        bounds(&app, "id:agent-box-tray"),
     );
     let right = |b: Bounds<Points>| b.origin.x.0 + b.size.width.0;
     assert_eq!(
