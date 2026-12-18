@@ -460,9 +460,15 @@ like PR and CI.
   into its own analysis beside the run; B: an Experiments step after Read
   quality; C: one analysis with the experiments as tabs; D: today's way);
   written on 2026-12-17 and answered the same day (Q1448–Q1455, A to every
-  one); phases 1 and 2 built in this round, phase 3 (Into the Plan…, the
-  "how alike" figure) later. Drawings, the questions page and the proof
-  page in `docs/design/ui/experiment-groups/`.
+  one); phases 1 and 2 built the same day (section 13) and checked on the
+  lab server with GSE52778's airway and GSE147507's NHBE counted as one
+  run: each experiment's table equal to tximport on its own samples, and
+  the made airway analysis's changed genes 98 of 99 the same as airway
+  counted alone; the experiments' analyses from the full pipeline's counts
+  built too, tested on its file layout, not on a real nf-core run; phase 3
+  (Into the Plan…, the "how alike" figure) later.
+  Drawings, the questions page and the proof page (`built/`) in
+  `docs/design/ui/experiment-groups/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

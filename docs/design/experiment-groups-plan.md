@@ -13,11 +13,15 @@ split into each experiment's own analysis.
 
 **Status:** written 2026-12-17 and approved by Juanjose the same day
 (Q1448–Q1455: A to every question, every recommendation; section 11).
-Phases 1 and 2 are built in this round; phase 3 (Into the Plan…, the "how
-alike" figure) comes later. The drawings, light and dark, come from a test
-app (section 10) and are in `docs/design/ui/experiment-groups/`; the
-questions page, in Chinese, is
-`docs/design/ui/experiment-groups/questions.html`.
+Phases 1 and 2 were built the same day and checked on the lab server with
+two human studies counted as one run (section 13); the experiments'
+analyses from the full pipeline's counts are built and tested on the
+pipeline's file layout, not on a real nf-core run. Phase 3 (Into the
+Plan…, the "how alike" figure) comes later. The drawings, light and dark,
+come from a test app (section 10) and are in
+`docs/design/ui/experiment-groups/`; the questions page, in Chinese, is
+`docs/design/ui/experiment-groups/questions.html`, and the proof page is
+`docs/design/ui/experiment-groups/built/proof.html`.
 
 Words used below, once:
 - **The run:** one delivery from the facility: one folder of FASTQ files,
@@ -596,3 +600,119 @@ Tagged on the page; each has a recommended answer. **Answered on
   between a cut table and a per-experiment adding up on real data (not
   measured: no test was asked for); nothing was counted, and no real
   reads, R or agents were used for the drawings.
+
+## 13. Built (2026-12-17)
+
+Phases 1 and 2 were built on 2026-12-17, as section 9 says, in the commits
+after the answers. Phase 3 (Into the Plan…, the "how alike" figure) is
+left for later.
+
+**Phase 1.** Your reads' Experiment column, with its guess (the
+sub-folders, a sample sheet's column, or the names) and its menu; the
+run counted once; each experiment added up from its own samples' Salmon
+results into `results/experiments/<experiment>/` (`gene_counts.tsv`, the
+list of `quant.sf` files it used, `add-up-counts.sh`, and a stamp of those
+files' sizes and times, so counting again adds up again only the
+experiments whose samples changed); the quick check's library type
+within each experiment; Read quality grouped by experiment.
+
+**Phase 2.** The run's Experiments step: its two lines (each sample most
+like its own experiment's; every counted sample in one), a row per
+experiment with Open, Make Again or Make Analysis, an "In no experiment"
+row, Rename… and Move to… in each experiment's menu, and Make the N
+Analyses. Each made analysis holds only its samples: its FASTQ links point
+at the original files, it has its own copies of its samples' Salmon
+results and fastp reports, its own table and `add-up-counts.sh`, its
+`count-reads.sh`, and a Read quality of its own samples with MultiQC's page
+of the whole run. "Counted in Run …", with Open the Run while the run is
+where it was, heads Your reads, Count the reads, Read quality and Your
+samples; counting is refused there ("These samples were counted in Run …;
+this analysis keeps the counts it was made with. Count again there.").
+Recent says "From Run …" for a made analysis and "Counts ready · 2
+experiments" for the run, its menu has Open the Run, and the run's delete
+question says "The 2 experiments' analyses keep their counts.". The
+Methods say where the samples were counted and that the gene counts were
+added up from the experiment's samples only, and name `count-reads.sh` and
+`add-up-counts.sh`. Counting again (Continue Counting, Use These Counts)
+adds up each experiment again and brings its analysis up to date, its
+steps after Read quality out of date and the change in its History.
+
+**The full pipeline's counts.** A run whose counts in use are the full
+pipeline's makes its experiments' analyses from them, as from the quick
+count's. Each made analysis copies, for each of its samples, the
+pipeline's Salmon folder (`star_salmon/<sample>/`) and the small files its
+Read quality reads (STAR's log, Picard's, RSeQC's and Qualimap's
+measurements, Trim Galore's report), MultiQC's page of the run and
+`pipeline_info`; the alignments (BAM) and coverage tracks (bigWig) stay in
+the run, as nothing after Count the reads reads them. Its table is
+`results/pipeline/gene_counts.tsv`, added up from its own samples, so its
+later steps, Methods ("Reads were processed with nf-core/rnaseq …", then
+where it was counted and "The adding up is in add-up-counts.sh.") and Read
+quality (measured on its own copies) are those of an analysis that ran the
+pipeline. Its Count the reads table says Aligned (STAR's share aligned to
+one place) where the quick count's says Counted, and Read quality shows
+only the way it was made from. Use These Counts in the run, either way,
+switches every made analysis with it: its table and Read quality become
+the other way's, its later steps go out of date, and History says "Counts:
+the quick count's counts → the full pipeline's counts, as Run … uses
+now". The pipeline continued in the run brings them up to date as
+counting again does.
+
+**Found while checking on real data and fixed:** a made analysis's step
+list said "Counted 4 of 4 samples in 0.0s" (it now says "Counted in Run
+2026-12-17: …"), and an analysis open in another tab didn't show a Move
+to… or Rename… made in the run until it was opened again (it now reads
+its record again, unless it is running a step).
+
+**Checked with real data (human only),** on the lab server, with a test
+daemon whose home was a temporary folder on the data disk:
+- One run of two human studies in two sub-folders of one folder: GEO's
+  GSE52778 (airway: 4 samples, paired-end, the first million read pairs of
+  each) and GSE147507's series 1 (NHBE: 6 samples, single-end, a million
+  reads each). The guess came from the sub-folders; the quick check passed
+  with the two layouts side by side; the 10 samples were counted in 10 min
+  3 s with GENCODE 50's smaller index.
+- Each experiment's table equals tximport run by hand (lines written apart
+  from Sandhill's `quick.R`, the same choices) on that experiment's own
+  `quant.sf` files: airway's 82,323 genes × 4 samples and NHBE's × 6,
+  identical.
+- The airway analysis made from the run against airway counted as an
+  analysis of its own (Salmon run again): Salmon mapped the same reads both
+  times (929,958 and 930,340 for two samples) but shared them among
+  transcripts a little differently, so 4,032 of 82,323 genes differ, by at
+  most 99 reads. The Guide's Find changed genes in each (untreated against
+  dex): 99 and 98 genes, 98 of them the same; the other gene's FDR is
+  0.0498 against 0.066; the log2 fold changes correlate at 0.99944 over
+  23,805 genes.
+- What a shared table would have given: the run's table of all ten
+  samples cut to airway's four differs from the made table in 15,354
+  genes, by up to 4,218 reads, though both come from the same Salmon
+  results; with DESeq2 (`~ cell + dex`), 36 genes change sides of padj <
+  0.05, against 5 between the two Salmon runs.
+- Standing alone: with the run's folder moved away, the airway analysis
+  dropped Open the Run and its Find changed genes, run again, gave the
+  same table byte for byte; its `add-up-counts.sh`, run by hand in a copy
+  of its folder, gave its table byte for byte.
+- From the app: Make the 2 Analyses; N61311_dex moved out of airway and
+  back (airway's later steps went out of date and its table came back
+  identical to tximport's); NHBE renamed "NHBE SARS-CoV-2" (its analysis's
+  record followed).
+- After the full pipeline's route was added, airway's analysis was set
+  aside and made again from the same run with the new build (Make Again,
+  3 seconds): its tables, Salmon copies, scripts, sample sheet, MultiQC
+  copy and Read quality were the same as the first one's, byte for byte.
+- The full pipeline's route in a daemon test: a run of three experiments
+  with nf-core/rnaseq's files for each sample (and a BAM, its index and a
+  bigWig that must stay behind) and real R with tximport: the made
+  analysis's table equals tximport on its samples' pipeline results, its
+  Read quality's numbers come from its own copies, its Methods and
+  Count the reads say the pipeline's words, its script makes the same
+  table with the run moved away, and Use These Counts switches the made
+  analyses to the pipeline's counts and back.
+
+**Not checked:** a made analysis's Report (not rendered); the run deleted,
+only in the daemon tests; Rename… and Move to… through their menu (a
+native menu: the check aid's commands did what its items do); Recent's
+Open the Run pressed; the full pipeline's route on a real nf-core/rnaseq
+run (the run here was counted by the quick count only; its route was
+checked on the pipeline's file layout in the daemon test).

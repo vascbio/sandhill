@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>按实验分组：第 1、2 阶段做好了</title>
+<style>
+  .pics { --gx-grid-min: 600px; }
+  .pics img.small { max-width: 360px; }
+  .pics figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 8px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  td code, li code, p code, figcaption code { overflow-wrap: anywhere; }
+  table { font-size: 13px; }
+  td { vertical-align: top; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Bulk RNA-seq Guide · 一个文件夹里几个实验 · 证明页</span>
+    <h1>按实验分组：第 1、2 阶段做好了</h1>
+    <p class="gx-lede">按你 2026-12-17 的回答（Q1448–Q1455 都选 A）做好了两部分。第 1 阶段：Your reads 多了 Experiment 列，只数一次，每个实验只用自己的样本相加。第 2 阶段：最后一步 Experiments 把每个实验做成一个自己的分析，放在这次测序的分析旁边。检查用的是真的人类数据，在实验室服务器上跑：GSE52778（airway，4 个样本，双端）和 GSE147507（NHBE，6 个样本，单端）放进一个文件夹，当作一次测序，每个样本取前 100 万条读段。图是测试 app 的真实画面（深色）。路径里的 <code>/mnt/data/eg-check…</code> 是这次检查的临时文件夹，查完已经删掉。第 3 阶段（Into the Plan…、“像不像”的图）以后做。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">第 1、2 阶段 <b>做好了</b></span>
+      <span class="gx-chip">真实人类数据 <b>数字对上了</b></span>
+      <span class="gx-chip">完整流程的计数 <b>也能做</b></span>
+      <span class="gx-chip">第 3 阶段 <b>以后</b></span>
+    </div>
+  </header>
+
+  <h2>1. 一次测序，两个实验</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img src="step-before.jpg" alt="Experiments 这一步，做之前"><figcaption>Your reads 按子文件夹猜出两个实验：airway 4 个样本，NHBE 6 个。10 个样本只数一次，用了 10 分 03 秒。最后一步 Experiments 列出每个实验和它的样本。上面两行是检查：每个样本的计数最像自己实验里的样本；每个数过的样本都属于一个实验。这是按 Make the 2 Analyses 之前。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="step-after.jpg" alt="Experiments 这一步，做之后"><figcaption>按了以后：两个分析做在这次测序的旁边（Analyses/airway 和 Analyses/NHBE），每一行有 Open。这一步打了勾，写着 “2 analyses made, beside this one.”。</figcaption></figure></div>
+  </div>
+
+  <h2>2. 做出来的是普通的 Bulk RNA-seq 分析</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img src="made-count.jpg" alt="做出来的分析的 Count the reads"><figcaption>Count the reads 写着 “Counted in Run 2026-12-17, with 6 samples of 1 other experiment; these 4 samples’ counts were added up on their own.”，右边有 Open the Run。表里是这 4 个样本在那次测序里数的结果。History 记着 “Made from Run 2026-12-17”。这张图是把 N61311_dex 移出 airway 又移回来以后照的，所以 History 里还有一行移动的记录。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="made-samples.jpg" alt="做出来的分析的 Your samples"><figcaption>Your samples：在测序的分析里设好的分组带了过来（treatment 分 dex 和 untreated，还有 cell）。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="made-quality.jpg" alt="Read quality 和 Find changed genes"><figcaption>Read quality 只看这 4 个样本；MultiQC 的报告是整次测序的（10 个样本），页面上写明了这一点。下面的 Find changed genes 是在服务器上真的跑出来的。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="made-changed.jpg" alt="Find changed genes 的结果"><figcaption>untreated 对 dex：34 个基因升高，65 个降低，一共 99 个。FKBP5、GLUL、CRISPLD2 这几个地塞米松的已知基因都在里面。</figcaption></figure></div>
+  </div>
+
+  <h2>3. 数字对不对</h2>
+  <table>
+    <thead><tr><th>比的是什么</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>每个实验的计数表，对比我另外用 tximport 只把这个实验的样本加起来</td><td>airway（82,323 个基因 × 4 个样本）和 NHBE（× 6）都一个数不差。</td></tr>
+      <tr><td>做出来的 airway，对比 airway 单独开一个分析再数一次（Salmon 重新跑）</td><td>4,032 个基因有差别，最多差 99 条读段。Guide 的 Find changed genes：一个 99 个，一个 98 个，其中 98 个相同；多出来的那个基因 FDR 是 0.0498 对 0.066，正好卡在 0.05 两边。23,805 个基因的倍数变化相关系数是 0.99944。</td></tr>
+      <tr><td>地塞米松的已知基因（DESeq2，<code>~ cell + dex</code>，log2 倍数）</td><td>DUSP1 3.17 / 3.17，TSC22D3 3.39 / 3.39，FKBP5 3.69 / 3.69，ZBTB16 6.59 / 6.59，两边一样。</td></tr>
+    </tbody>
+  </table>
+  <p>两次 Salmon 比对上的读段数完全一样（比如 N61311_dex 两次都是 929,958），只是把读段分给各个转录本时有一点随机的差别。所以上面这点小差别来自 Salmon 自己，不是因为一起数。</p>
+  <p>为什么每个实验只能用自己的样本相加：如果把 10 个样本加成一张表，再切出 airway 的 4 列（用的是同一批 Salmon 结果），有 15,354 个基因不一样，最多差 4,218 条读段；DESeq2 里有 36 个基因从“显著”变成“不显著”或者反过来。两次 Salmon 之间只有 5 个。</p>
+
+  <h2>4. 测序的分析挪走以后，做出来的照样能用</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img src="moved-count.jpg" alt="测序的分析挪走以后"><figcaption>把这次测序的文件夹挪到别处以后，airway 还写着 “Counted in Run 2026-12-17”，但 Open the Run 没有了。Find changed genes 再跑一次，结果表和之前一个字节都不差。分析里自己的 <code>add-up-counts.sh</code> 在一个复制出来的文件夹里手动跑，也得到一模一样的表。</figcaption></figure></div>
+  </div>
+  <p>加了完整流程那条路以后，我用新版本把 airway 的分析再做了一次（先把原来的挪开，按 Make Again，用了 3 秒）。表、Salmon 结果、脚本、样本表、MultiQC 和质量数字都和第一次一样，一个字节都不差。</p>
+
+  <h2>5. 移动样本、改名</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img src="run-moved.jpg" alt="改名和移出样本以后"><figcaption>NHBE 改名为 “NHBE SARS-CoV-2”。它的分析记下了新的实验名，分析本身和文件夹的名字不变。N61311_dex 移出 airway 以后，多了一行 “In no experiment”，上面有一句提醒：它在这次测序里数过，但不进任何分析。airway 剩 3 个样本，它的 Quality check 和 Find changed genes 标成过时。移回去以后，airway 的表又和只加这 4 个样本的结果一模一样。</figcaption></figure></div>
+  </div>
+
+  <h2>6. Recent</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img src="recent.jpg" alt="Recent"><figcaption>测序的分析写 “Counts ready · 2 experiments”，做出来的写 “From Run 2026-12-17”。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="small" src="recent-menu.jpg" alt="做出来的分析的菜单"><figcaption>做出来的分析的菜单里有 Open the Run。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="recent-delete.jpg" alt="删除测序的分析时问的话"><figcaption>删测序的分析时，在这一行里问：“Delete Run 2026-12-17? … The 2 experiments’ analyses keep their counts.”。我按的是 Cancel。</figcaption></figure></div>
+  </div>
+
+  <h2>7. 用完整流程（nf-core）的计数也能做</h2>
+  <p>测序的分析用的是完整流程的计数时，Make 也能做。每个做出来的分析复制每个样本的 Salmon 结果，以及 Read quality 要读的小文件（STAR、Picard、RSeQC、Qualimap、Trim Galore 的记录），还有 MultiQC 和 <code>pipeline_info</code>。比对文件（BAM，每个样本几 GB）和覆盖度文件（bigWig）留在测序的分析里，因为数完以后的步骤都不读它们。这样的分析在 Count the reads 的表头写 Aligned（STAR 比对到唯一位置的比例），Read quality 只显示做它时用的那种方法，Methods 写的是 nf-core/rnaseq 的那一段，后面加上它在哪里数的。在测序里按 Use These Counts 换一种方法，做出来的分析也跟着换，后面的步骤标成过时，History 写清楚从哪种换成了哪种。</p>
+  <div class="gx-callout" data-tone="warn">这部分只用 daemon 的测试检查过：按 nf-core/rnaseq 的文件格式造了样本文件，用真的 R 和 tximport 相加。没有在真的 nf-core 流程上跑过，因为这次的测序只用了快速计数。</div>
+
+  <h2>8. 检查时发现并修好的两个问题</h2>
+  <ul>
+    <li>做出来的分析在左边的步骤列表里写 “Counted 4 of 4 samples in 0.0s”，因为它自己没数，时间是 0。现在写 “Counted in Run 2026-12-17: …”。上面的图都是修好以后照的。</li>
+    <li>做出来的分析如果在另一个标签里开着，在测序里移动样本或改名以后它不会马上变，要关掉再开才看得到。现在它会自己重新读一遍（正在跑某一步的时候除外）。在 app 里真的试过：从测序的标签把 N61311_dex 移回 airway，开着的 airway 标签马上变成 4 个样本，History 多了一行，后面的步骤标成过时。</li>
+  </ul>
+
+  <h2>9. 测试</h2>
+  <table>
+    <thead><tr><th>检查</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td><code>cargo fmt</code>、<code>cargo clippy -D warnings</code>（工作区和 <code>app/</code>）</td><td>都通过</td></tr>
+      <tr><td>工作区的全部测试</td><td>1,618 个通过，14 个本来就跳过。2 个没通过，都和这次的改动无关：一个要用到 Codex（测试时故意不让它找到任何 AI 助手），一个要 PubOmixR 0.3.9，这台 Mac 上给测试用的 PubOmixR 不是这个版本。</td></tr>
+      <tr><td><code>app/</code> 的全部测试</td><td>1,476 个通过，1 个本来就跳过。1 个没通过：Console 里写了没写完的 R 代码以后，提示符应该变成 “+” 让你接着写（<code>the_console_prompt_continues_unfinished_r</code>）。我用 main 的代码和 main 自己的 daemon 跑了同一个测试，也是一样没通过，错误一字不差，所以不是这次的改动引起的。</td></tr>
+      <tr><td>这次新加的：猜实验的两个属性测试，每个实验单独相加，做出来的分析独立、移动样本、重新数、测序里为避免重名而改过的样本名在做出来的分析里变回原名、完整流程的计数，以及 app 里 Your reads、Read quality、Experiments、Count the reads、Recent 的画面测试</td><td>都通过</td></tr>
+    </tbody>
+  </table>
+
+  <h2>10. 没检查的</h2>
+  <ul>
+    <li>做出来的分析的报告（Report）没有生成。</li>
+    <li>删掉测序的分析：只在 daemon 测试里试过；在真的服务器上只是挪走又挪回来。</li>
+    <li>Rename… 和 Move to… 在菜单里按：那是系统自己的菜单，测试工具按不了，我用检查工具的命令做了同样的事。</li>
+    <li>Recent 菜单里的 Open the Run 没有按。</li>
+    <li>完整流程的计数没有在真的 nf-core 流程上跑（见第 7 节）。</li>
+    <li>NHBE 的分析没有在 app 里打开看；它的计数表已经和 tximport 对过。</li>
+  </ul>
+
+  <h2>11. 第 3 阶段还剩什么</h2>
+  <ul>
+    <li>Into the Plan…：测序之前在 Experiment design 里计划好的实验，把计划带进做出来的分析。</li>
+    <li>Experiments 这一步上 “像不像” 的图（每个样本最像哪个实验），如果需要的话。</li>
+  </ul>
+  <p>完整的设计和做了什么在 <code>docs/design/experiment-groups-plan.md</code>（英文）的第 13 节。</p>
+</gx-page>
+</body>
+</html>
