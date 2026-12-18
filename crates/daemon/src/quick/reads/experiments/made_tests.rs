@@ -434,6 +434,89 @@ fn moving_a_sample_changes_only_its_two_experiments_analyses() {
 }
 
 #[test]
+fn counting_again_changes_only_the_analyses_whose_counts_changed() {
+    let Some(rscript) = r_with_tximport() else {
+        eprintln!("skipping counting again: R with tximport is needed");
+        return;
+    };
+    let run = counted_run(&rscript);
+    let made = analyses::make(&run.run, &[LNCAP.into(), MCF7.into(), HUVEC.into()]).unwrap();
+    for project in &made {
+        let _record = guided::record_lock(project).unwrap();
+        let mut analysis = guided::read(project).unwrap();
+        for step in &mut analysis.steps {
+            if matches!(step.id, GuidedStepId::Samples | GuidedStepId::Changed) {
+                step.status = GuidedStatus::Done;
+            }
+        }
+        guided::save_record(project, &analysis).unwrap();
+    }
+    let records = || -> Vec<Vec<u8>> {
+        made.iter()
+            .map(|project| fs::read(project.join(".sandhill/analysis.json")).unwrap())
+            .collect()
+    };
+    let before = records();
+    // The run counted again with the same counts: nothing changes.
+    adding::add_up(&run.run, ReadsRoute::Quick, None).unwrap();
+    analyses::refresh_made(&run.run).unwrap();
+    assert_eq!(records(), before);
+
+    // siNT_1 counted again (Continue Counting after it failed): its
+    // counts differ, so MCF7 siTP53's analysis takes them.
+    let again = [30., 55., 95., 210., 390., 820.];
+    fs::write(
+        run.run.join("results/reads/samples/siNT_1/salmon/quant.sf"),
+        salmon(&again),
+    )
+    .unwrap();
+    let all: Vec<&str> = RUN.iter().map(|(name, _, _)| *name).collect();
+    alone(
+        &rscript,
+        &run.run,
+        &run.annotation,
+        &all,
+        &run.run.join("results/reads"),
+    );
+    adding::add_up(&run.run, ReadsRoute::Quick, None).unwrap();
+    analyses::refresh_made(&run.run).unwrap();
+    let after = records();
+    assert_eq!(after[0], before[0]);
+    assert_eq!(after[2], before[2]);
+    let samples = ["siNT_1", "siTP53_1"];
+    assert_eq!(
+        fs::read_to_string(made[1].join(READS_COUNTS)).unwrap(),
+        run.alone(&samples, "again")
+    );
+    assert_eq!(
+        fs::read_to_string(made[1].join("results/reads/samples/siNT_1/salmon/quant.sf")).unwrap(),
+        salmon(&again)
+    );
+    for id in [GuidedStepId::Samples, GuidedStepId::Changed] {
+        assert_eq!(status(&made[1], id), GuidedStatus::OutOfDate, "{id:?}");
+    }
+    let analysis = guided::read(&made[1]).unwrap();
+    let count = analysis
+        .steps
+        .iter()
+        .find(|step| step.id == GuidedStepId::CountReads)
+        .unwrap();
+    let change = &count.history.last().unwrap().changes[0];
+    assert_eq!(
+        (
+            change.label.as_str(),
+            change.from.as_deref(),
+            change.to.as_str()
+        ),
+        (
+            "Counts",
+            None,
+            "added up again after Run 2026-12-15 counted again"
+        )
+    );
+}
+
+#[test]
 fn a_name_the_run_made_unique_is_plain_in_its_experiments_analysis() {
     let sample = |name: &str, experiment: &str| ReadsSample {
         name: name.into(),

@@ -26,6 +26,10 @@ const SETTINGS: &str = "results/experiments/adding-up.json";
 pub(crate) const SCRIPT: &str = "add-up-counts.sh";
 /// The samples an experiment is added up from, with their Salmon results.
 pub(crate) const LIST: &str = "quant.tsv";
+/// Each listed Salmon results file's size and time when the table was
+/// added up: a sample counted again makes the table out of date though the
+/// list is the same.
+const STAMP: &str = "quant.stamp";
 const LOG: &str = "add-up.log";
 
 /// The R and the annotation a way of counting added up with: each
@@ -235,12 +239,36 @@ pub(crate) fn planned(
     })
 }
 
-/// An experiment's table was added up from these samples, this way.
+/// An experiment's table was added up from these samples' results as
+/// they are now, this way.
 pub(crate) fn is_current(project: &Path, experiment: &str, planned: &Planned) -> bool {
     let at = folder(project, experiment);
     fs::read_to_string(at.join(LIST)).is_ok_and(|done| done == planned.list)
         && fs::read_to_string(at.join(SCRIPT)).is_ok_and(|done| done == planned.script)
+        && fs::read_to_string(at.join(STAMP))
+            .is_ok_and(|done| done == stamp(project, &planned.list))
         && at.join("gene_counts.tsv").is_file()
+}
+
+/// The size and time of each Salmon results file a list names.
+fn stamp(project: &Path, list: &str) -> String {
+    let mut text = String::new();
+    for file in list
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split('\t').nth(1))
+    {
+        let seen = fs::metadata(project.join(file)).ok().and_then(|meta| {
+            let at = meta
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?;
+            Some(format!("{}\t{}", meta.len(), at.as_nanos()))
+        });
+        text.push_str(&format!("{file}\t{}\n", seen.as_deref().unwrap_or("-")));
+    }
+    text
 }
 
 /// Whether every experiment with a counted sample has its table, added up
@@ -297,6 +325,8 @@ pub(crate) fn add_up(project: &Path, route: ReadsRoute, only: Option<&[&str]>) -
         fs::create_dir_all(&at)?;
         // An older table must not pass for this list's.
         let _ = fs::remove_file(at.join("gene_counts.tsv"));
+        let _ = fs::remove_file(at.join(STAMP));
+        let stamped = stamp(project, &planned.list);
         crate::files::write_atomic(&at.join(LIST), planned.list.as_bytes())?;
         crate::files::write_atomic(&at.join(SCRIPT), planned.script.as_bytes())?;
         run_script(project, &at, &at.join(SCRIPT))
@@ -304,6 +334,7 @@ pub(crate) fn add_up(project: &Path, route: ReadsRoute, only: Option<&[&str]>) -
         if !at.join("gene_counts.tsv").is_file() {
             bail!("{experiment}’s counts weren’t added up: R wrote no table.");
         }
+        crate::files::write_atomic(&at.join(STAMP), stamped.as_bytes())?;
     }
     Ok(())
 }

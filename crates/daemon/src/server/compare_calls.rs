@@ -2,7 +2,7 @@
 //! comparison at the end of Read quality with its changed-genes job.
 
 use super::*;
-use crate::quick::reads::{compare, counts, pipeline, run};
+use crate::quick::reads::{compare, counts, experiments, pipeline, run};
 use sandhill_proto::{ReadsRoute, TerminalInfo};
 
 pub(super) fn compare_job(job: &TerminalInfo) -> bool {
@@ -46,9 +46,19 @@ impl Daemon {
             .context("These counts aren't ready yet.")?;
             // The quick count's measurements outlive Read quality's step.
             run::keep_quality(&project)?;
-            Ok(serde_json::to_value(counts::use_counts(
-                &project, &handed,
-            )?)?)
+            let analysis = counts::use_counts(&project, &handed)?;
+            // A run of several experiments: each added up again from the
+            // counts now in use, and the analyses made from the quick
+            // count's brought up to date when those are back in use.
+            if analysis.splits_experiments() {
+                let added = experiments::adding::add_up(&project, route, None)
+                    .and_then(|()| experiments::analyses::refresh_made(&project));
+                if let Err(error) = added {
+                    eprintln!("Each experiment's counts couldn't be added up: {error:#}");
+                }
+                return Ok(serde_json::to_value(crate::quick::guided::read(&project)?)?);
+            }
+            Ok(serde_json::to_value(analysis)?)
         })
         .await
     }

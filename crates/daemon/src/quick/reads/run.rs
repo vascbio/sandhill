@@ -1413,7 +1413,9 @@ fn add_up_experiments(project: &Path, work: &Work) {
             return Ok(());
         }
         println!("Adding up each experiment's counts from its own samples.");
-        super::experiments::adding::add_up(project, sandhill_proto::ReadsRoute::Quick, None)
+        super::experiments::adding::add_up(project, sandhill_proto::ReadsRoute::Quick, None)?;
+        // The experiments' analyses made before it counted again.
+        super::experiments::analyses::refresh_made(project)
     })();
     if let Err(error) = result {
         eprintln!("Each experiment's counts couldn't be added up: {error:#}");

@@ -2459,20 +2459,8 @@ fn bulk_samples_while_counting(s: &Shown) -> View {
 fn bulk_samples(s: &Shown, mut body: View) -> View {
     // An experiment's analysis says where it was counted (drawn in
     // `docs/design/ui/experiment-groups/a-made-*.jpg`).
-    if let Some(counted_in) = reads::made_from(&s.analysis) {
-        let samples = s.analysis.reads.as_ref().map_or(0, |reads| {
-            reads
-                .selection
-                .samples
-                .iter()
-                .filter(|r| r.included)
-                .count()
-        });
-        body = body.child(reads::experiments::counted_line(
-            counted_in,
-            samples,
-            open_the_run(s),
-        ));
+    if let Some(line) = made_line(s) {
+        body = body.child(line);
     }
     let checks =
         s.wb.with_quick_untracked(super::quick_sample_checks)
@@ -4999,12 +4987,14 @@ fn reads_page_parts(
                         issue.kind == sandhill_proto::ReadsFailureKind::ReferenceInput
                     })))
     });
-    // Either way's start fixes the samples.
-    let fixed = !can_edit
-        && (r.reference.is_some()
-            || r.pipeline.is_some()
-            || guide.started()
-            || guide.pipeline.started());
+    // Either way's start fixes the samples, as does being made from a run
+    // of several experiments (counted there).
+    let fixed = reads::made_from(&s.analysis).is_some()
+        || !can_edit
+            && (r.reference.is_some()
+                || r.pipeline.is_some()
+                || guide.started()
+                || guide.pipeline.started());
     Some((guide, r.selection.clone(), fixed))
 }
 
@@ -5223,6 +5213,13 @@ fn reads_page_body(s: &Shown) -> View {
         planned_missing: planned_missing(s),
         experiments: splits_experiments_allowed(s),
     };
+    // An experiment's analysis says where it was counted.
+    if let Some(line) = made_line(s) {
+        return column()
+            .gap(px(look::GAP_8))
+            .child(line)
+            .child(reads::view::reads_body(&page, &reads_actions(&s.wb)));
+    }
     // The plan's lines on how the reads differ come first (section 6).
     match super::design::view::from_plan(s) {
         Some(lines) => column()
@@ -5231,6 +5228,26 @@ fn reads_page_body(s: &Shown) -> View {
             .child(reads::view::reads_body(&page, &reads_actions(&s.wb))),
         None => reads::view::reads_body(&page, &reads_actions(&s.wb)),
     }
+}
+
+/// "Counted in Run …", with Open the Run, in an experiment's analysis made
+/// from a run of several (`docs/design/experiment-groups-plan.md`,
+/// section 3.4).
+fn made_line(s: &Shown) -> Option<View> {
+    let counted_in = reads::made_from(&s.analysis)?;
+    let samples = s.analysis.reads.as_ref().map_or(0, |reads| {
+        reads
+            .selection
+            .samples
+            .iter()
+            .filter(|r| r.included)
+            .count()
+    });
+    Some(reads::experiments::counted_line(
+        counted_in,
+        samples,
+        open_the_run(s),
+    ))
 }
 
 fn reads_page_footer(s: &Shown) -> View {
@@ -5793,6 +5810,9 @@ fn quality_page_body(s: &Shown, step: &GuidedStep) -> View {
         .as_ref()
         .and_then(|(quality, _)| super::design::view::quality_notes(s, quality));
     let body = reads::quality::body(page, &quality_actions(&s.wb, report));
+    if let Some(line) = made_line(s) {
+        return column().gap(px(look::GAP_8)).child(line).child(body);
+    }
     match notes {
         Some(notes) => column().gap(px(look::GAP_8)).child(notes).child(body),
         None => body,

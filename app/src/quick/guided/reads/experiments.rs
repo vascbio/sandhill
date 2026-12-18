@@ -548,13 +548,16 @@ impl Workbench {
             r.experiments_error = None;
         });
         let sent = daemon.call::<ReadsExperiments>(call);
-        let read = daemon.call::<sandhill_proto::GuidedAnalysis>(Call::GuidedRead {
-            project: project.clone(),
-        });
         let wb = self.clone();
         self.task(async move {
             let sent = sent.await;
-            let read = read.await;
+            // The record is read once the change is saved: a call is sent
+            // as soon as it is made.
+            let read = daemon
+                .call::<sandhill_proto::GuidedAnalysis>(Call::GuidedRead {
+                    project: project.clone(),
+                })
+                .await;
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }

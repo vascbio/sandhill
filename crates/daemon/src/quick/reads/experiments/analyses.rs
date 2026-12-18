@@ -632,6 +632,12 @@ fn copy_sample(from: &Path, to: &Path, run_name: &str, own: &str) -> Result<()> 
 
 /// A table with its samples' columns under their own names.
 fn copy_table(from: &Path, to: &Path, own: &BTreeMap<String, String>) -> Result<()> {
+    crate::files::write_atomic(to, renamed_table(from, own)?.as_bytes())
+}
+
+/// A table of the run's with its samples' columns under their names in
+/// the experiment's analysis.
+fn renamed_table(from: &Path, own: &BTreeMap<String, String>) -> Result<String> {
     let text =
         fs::read_to_string(from).with_context(|| format!("{} can't be read.", from.display()))?;
     let (header, rest) = text.split_once('\n').unwrap_or((&text, ""));
@@ -640,7 +646,7 @@ fn copy_table(from: &Path, to: &Path, own: &BTreeMap<String, String>) -> Result<
         .map(|column| own.get(column).map_or(column, String::as_str))
         .collect::<Vec<_>>()
         .join("\t");
-    crate::files::write_atomic(to, format!("{header}\n{rest}").as_bytes())
+    Ok(format!("{header}\n{rest}"))
 }
 
 /// The analysis's copies of the run's results: its samples' counted
@@ -979,6 +985,52 @@ fn after_change(run: &Path, change: GuideChangeRow, changed: &[String]) -> Resul
                 guided::save_record(project, &mine)?;
             }
         }
+    }
+    let _record = guided::record_lock(run)?;
+    let mut analysis = guided::read(run)?;
+    experiments_step(&mut analysis, &counted);
+    guided::save_record(run, &analysis)
+}
+
+/// After the run counted again (Continue Counting, a sample counted after
+/// it failed), with each experiment added up again: each made analysis
+/// whose experiment's counts changed is brought up to date and its later
+/// steps go out of date; the others are left as they are (section 5).
+pub(crate) fn refresh_made(run: &Path) -> Result<()> {
+    let analysis = guided::read(run)?;
+    if counts::in_use(&analysis) != Some(ReadsRoute::Quick) {
+        return Ok(());
+    }
+    let reads = run_reads(&analysis)?;
+    let made: Vec<&MadeExperiment> = reads.made.iter().filter(|m| present(m)).collect();
+    if made.is_empty() {
+        return Ok(());
+    }
+    let counted = counted_names(run, &analysis);
+    let settings = adding::settings(run, ReadsRoute::Quick)?;
+    let run_name = analysis.name.clone();
+    for made in made {
+        let project = Path::new(&made.project);
+        let plan = plan(run, &analysis, &counted, &made.experiment)?;
+        let theirs = adding::folder(run, &made.experiment).join("gene_counts.tsv");
+        let unchanged = renamed_table(&theirs, &plan.own)
+            .ok()
+            .zip(fs::read_to_string(project.join(READS_COUNTS)).ok())
+            .is_some_and(|(theirs, mine)| theirs == mine);
+        if unchanged {
+            continue;
+        }
+        refresh(
+            run,
+            &settings,
+            &plan,
+            project,
+            GuideChangeRow {
+                label: "Counts".into(),
+                from: None,
+                to: format!("added up again after {run_name} counted again"),
+            },
+        )?;
     }
     let _record = guided::record_lock(run)?;
     let mut analysis = guided::read(run)?;
