@@ -30,7 +30,7 @@ are redrawn in Sandhill's own code, and none of its code is used.
 - **The controls take KokonutUI's shapes.** Buttons become pills (an ink
   main button, a white outline button, a red one); switches, checkboxes,
   radio buttons, option cards, popups and the focus ring take KokonutUI's
-  sizes and values. Where KokonutUI's light greys make a control hard to
+  looks and values, at the sizes General sets today. Where KokonutUI's light greys make a control hard to
   see (an empty box's edge at 1.5:1, a button's edge at 1.3:1, its focus
   ring at 2.6:1), the recommended answer keeps KokonutUI's shape with
   today's stronger edge, and each question gives the numbers.
@@ -128,7 +128,8 @@ replaces it under the recommended answers:
 | Main button | every main action outside the AI pane, the Guide's Run card | navy, white words | ink pill (Q1490, Q1491) |
 | Focus ring | about 40 places: buttons, switches, boxes, fields, tabs, capsules, icon buttons | navy at 50% / 70%, 3 points | KokonutUI's 2-point ring with a 2-point gap, grey (Q1495) |
 | Checkbox ticked | Welcome's rows, image tick boxes, Your samples, Your reads, GEO's list | navy box | ink box (Q1494) |
-| Radio | Your samples, measure layouts, the design rows, images, import | hand-drawn in 5 files, navy | one radio, ink (Q1494) |
+| Radio | Your samples, measure layouts, the design rows, images, import, the plot window's widths | hand-drawn in 5 files, navy | one radio, ink (Q1494) |
+| The plot window | its Save button, its width radios, its ticks (the characters ☑ and ☐ in the accent), its focus ring | navy | Q1491, Q1494, Q1495 |
 | Switch on | the one switch in Settings and the Guides | navy track | ink track (Q1493) |
 | Slider fill | See-through, the image z-section | navy | ink, knob with an ink edge (Q1493) |
 | Thin bars of counted work | the counting pages (Q927), compressing | navy | the work green (Q1499) |
@@ -225,13 +226,17 @@ track the text at 12%).
 - B: green when on, as KokonutUI's small switch (palette B's switch).
 - C: today's.
 
-**Q1494, checkboxes and radio buttons** (look.md: checkbox boxes are the
-text's size; Q1001: a box takes the focus ring).
-- A: KokonutUI's box, 16 points with 5-point corners, ink when ticked,
-  its tick uncovered left to right in 200 ms (100 ms when unticked), with
-  today's edge strength (ink at 40%, 2.7:1) so an empty box shows. One
-  shared radio in place of the five hand-drawn ones: a 16-point ring with
-  an 8-point ink dot that grows in 200 ms.
+**Q1494, checkboxes and radio buttons** (no settled decision changes:
+look.md's "checkbox boxes are the text's size" and Q1001's focus ring on
+the box stay).
+- A: KokonutUI's box at today's size, the text's size so it still grows
+  with General (KokonutUI's is 16 points, as drawn): corners about a third
+  of the box, ink when ticked, its tick uncovered left to right in 200 ms
+  (100 ms when unticked), with today's edge strength (ink at 40%, 2.7:1)
+  so an empty box shows. One shared checkbox in place of the plot
+  window's ☑ and ☐ characters. One shared radio in place of the six
+  hand-drawn ones: a ring the text's size with an ink dot half as wide
+  that grows in 200 ms.
 - B: the same with KokonutUI's zinc-300 edge (1.5:1).
 - C: today's box in the new colour.
 
@@ -379,7 +384,9 @@ recorded from the test app at 60 frames a second).
   with no bounce). A: KokonutUI's: 150–300 ms on its house curve for
   small controls, its springs for what slides, none with a visible
   bounce (its springs settle within about 1% of their end; Sandhill keeps
-  no bounce). B: everything on today's one soft spring.
+  no bounce); the videos of the switch, tick, radio, press, chevron,
+  to-do and the tabs' right strip show it. B: everything on today's one
+  soft spring.
 - **Q1506, closing** (look.md: "Closing doesn't fade yet"). A: menus,
   popups and cards fade and shrink to 96% in 0.1 s as they close. B: they
   go at once.
@@ -440,7 +447,10 @@ and measured the same way as then.
   working line (`still-working.jpg`).
 - The shimmer's timing used the same trial, built for release.
 - Not drawn: B and C's real screens beyond Settings → General; the
-  button whose words change; a thin bar moving.
+  button whose words change; a thin bar moving; the recommended pair of
+  Q1496 A and Q1505 A (the white plate on KokonutUI's spring: the tabs
+  video has the white plate on today's spring and the dark pill on
+  KokonutUI's); the videos in Dark.
 
 ## 10. How it would be built (with the recommended answers)
 
@@ -451,7 +461,8 @@ and measured the same way as then.
    new values. Every one of the 145 uses is visited, not only the shared
    value.
 2. **Controls**: the button pills; the switch; one checkbox and one radio
-   for the app, replacing the five hand-drawn radios; KokonutUI's option
+   for the app, replacing the six hand-drawn radios and the plot
+   window's ☑ and ☐ characters; KokonutUI's option
    cards; the AI pane's popup for every menu and popup.
 3. **Motion**: the house curve and KokonutUI's springs in `look::motion`;
    press, switch, box, radio, chevron, closing fades and the to-do card,

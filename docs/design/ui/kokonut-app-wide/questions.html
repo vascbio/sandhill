@@ -49,7 +49,7 @@
 
   <div class="gx-callout" data-tone="good">
     <p><b>海军蓝今天用在哪里？</b>50 个文件里 145 处：主按钮、焦点环、勾、单选、开关、滑块、细进度条、选中的卡片和行、拖动时的线、链接、几个小圆点和图上的标记。推荐的答案里它们都换成黑（深色里是白），只有“计数时的细进度条”换成表示工作的绿色。</p>
-    <p><b>KokonutUI 自己是什么颜色？</b>它的控件就是黑、白、灰，再加绿色（成功）、红色（危险）、橙色（提醒）。它也有几处蓝（一个蓝按钮、天蓝的水位滑块、“正在保存”的天蓝），这些不拿。KokonutUI 是 MIT 许可（<a href="../ai-pane-kokonut/kokonutui/LICENSE">许可证</a>），样子可以照搬，用 Sandhill 自己的代码重画，不用它的代码。</p>
+    <p><b>KokonutUI 自己是什么颜色？</b>它的控件就是黑、白、灰，再加绿色（成功）、红色（危险）、橙色（提醒）。它也有几处蓝（一个蓝按钮、天蓝的水位滑块、“正在保存”的天蓝），这些不拿。KokonutUI 是 MIT 许可（<a href="../ai-pane-kokonut/kokonutui/LICENSE">许可证</a>，也在 <code>notices/kokonutui-MIT.txt</code>），样子可以照搬，用 Sandhill 自己的代码重画，不用它的代码。</p>
     <p><b>KokonutUI 有几处灰太浅。</b>空勾选框的边对白底只有 1.5:1，按钮的边 1.3:1，焦点环 2.6:1（焦点环要 3:1 才算看得清）。推荐的答案用 KokonutUI 的形状、今天的深浅；每个问题下面都写了数字。</p>
   </div>
 
@@ -57,9 +57,9 @@
   <table>
     <thead><tr><th>东西</th><th>在哪里</th><th>今天</th><th>推荐</th></tr></thead>
     <tbody>
-      <tr><td>主按钮</td><td>AI 面板以外的每个主操作，Guide 里的 Run 卡片</td><td>海军蓝，白字</td><td>黑色胶囊（Q1490、Q1491）</td></tr>
+      <tr><td>主按钮</td><td>AI 面板以外的每个主操作，Guide 里的 Run 卡片，图的窗口的 Save</td><td>海军蓝，白字</td><td>黑色胶囊（Q1490、Q1491）</td></tr>
       <tr><td>焦点环</td><td>按钮、开关、勾选框、输入框、标签、胶囊、图标按钮，约 40 处</td><td>海军蓝 50%/70%，3 点</td><td>KokonutUI 的样子：2 点灰环，空 2 点（Q1495）</td></tr>
-      <tr><td>勾上的框、选中的单选</td><td>Welcome、Your samples、Your reads、GEO 列表、图像、导入</td><td>海军蓝</td><td>黑（Q1494）</td></tr>
+      <tr><td>勾上的框、选中的单选</td><td>Welcome、Your samples、Your reads、GEO 列表、图像、导入、图的窗口</td><td>海军蓝</td><td>黑（Q1494）</td></tr>
       <tr><td>开着的开关、滑块</td><td>Settings、Guide；See-through 滑块</td><td>海军蓝</td><td>黑（Q1493）</td></tr>
       <tr><td>计数时的细进度条</td><td>Count the reads 这类页面（Q927）、压缩</td><td>海军蓝</td><td>工作的绿色（Q1499）</td></tr>
       <tr><td>表示多少的条</td><td>存储、用量、GEO 下载</td><td>海军蓝（太多时红）</td><td>黑（太多时还是红）</td></tr>
@@ -236,9 +236,10 @@
       <h3>A. KokonutUI 的勾选框，边用今天的深浅</h3>
       <div class="gx-frame"><img class="dk" src="tog-strong-dark.jpg" alt="A：勾选框和单选，深色"><img class="lt" src="tog-strong-light.jpg" alt="A：勾选框和单选，浅色"></div>
       <ul>
-        <li>16 点，圆角 5，勾上是黑；勾从左往右露出来 0.2 秒（取消 0.1 秒）。</li>
+        <li>KokonutUI 的样子：圆角约是框的三分之一，勾上是黑；勾从左往右露出来 0.2 秒（取消 0.1 秒）。</li>
+        <li>大小照今天：和字一样大，跟着 General 的字号变（KokonutUI 是 16 点，图里也画成 16 点）。</li>
         <li>空框的边是今天的深浅（对白底 2.7:1），空框看得清。</li>
-        <li>单选：今天五个地方各画各的，改成一个：16 点的圈，选中时中间 8 点的黑点 0.2 秒长出来。</li>
+        <li>单选：今天六个地方各画各的（含图的窗口），改成一个：和字一样大的圈，选中时中间半个圈大的黑点 0.2 秒长出来。</li>
       </ul>
       <div class="gx-stats"><div class="gx-stat"><small>空框的边</small><b>2.7:1</b></div></div>
       <div class="gx-grid more">
@@ -256,12 +257,12 @@
     <section class="opt" data-question="Q1494" data-choice="C">
       <h3>C. 今天的框</h3>
       <div class="gx-frame"><img class="dk" src="tog-n-dark.jpg" alt="今天的勾选框，深色"><img class="lt" src="tog-n-light.jpg" alt="今天的勾选框，浅色"></div>
-      <ul><li>框和字一样大，跟着 Q1490 换颜色，一下子跳过去。</li></ul>
+      <ul><li>今天的样子，跟着 Q1490 换颜色，一下子跳过去。图的窗口里的勾今天是字符 ☑ / ☐，A、B 会换成同一个勾选框。</li></ul>
       <div class="gx-stats"><div class="gx-stat"><small>空框的边</small><b>2.7:1</b></div></div>
     </section>
   </div></gx-wide>
   <gx-question tag="Q1494" title="勾选框和单选用哪种？">
-    <p>改 look.md 的“勾选框和字一样大”。勾选框获得焦点时显示焦点环（Q1001）不变。只能选一个：勾选框和单选各只有一种。</p>
+    <p>大小不改（look.md：“勾选框和字一样大”），获得焦点时显示焦点环（Q1001）也不改；改的是样子、边和动效。只能选一个：勾选框和单选各只有一种。</p>
     <gx-choice value="A" recommended>A. KokonutUI 的框，边用今天的深浅<small>空框 2.7:1。</small></gx-choice>
     <gx-choice value="B">B. KokonutUI 的框和浅灰边<small>空框 1.5:1。</small></gx-choice>
     <gx-choice value="C">C. 今天的框</gx-choice>
@@ -508,7 +509,7 @@
   </gx-question>
   <gx-question tag="Q1505" title="动效的节奏用哪种？">
     <p>改 2026-11-26 定的“约 0.2 秒，用同一个软弹簧，不回弹”里的“同一个软弹簧”；时长和“不回弹”不变。只能选一个：一套节奏。</p>
-    <gx-choice value="A" recommended>A. KokonutUI 的节奏<small>小控件 0.15–0.3 秒，用它那条“开头快、结尾慢”的曲线；会滑的东西用它的弹簧，最多超出终点约 1%，看不出回弹。上面的视频都是这样。</small></gx-choice>
+    <gx-choice value="A" recommended>A. KokonutUI 的节奏<small>小控件 0.15–0.3 秒，用它那条“开头快、结尾慢”的曲线；会滑的东西用它的弹簧，最多超出终点约 1%，看不出回弹。开关、勾、单选、按下、箭头、待办和标签右边那条视频是这样。</small></gx-choice>
     <gx-choice value="B">B. 全用今天那一个软弹簧<small>标签视频左边那条就是。</small></gx-choice>
   </gx-question>
   <gx-question tag="Q1506" title="菜单、弹出框、卡片关的时候要不要淡出？">
@@ -564,7 +565,7 @@
     <li><b>临时代码</b>：为了画图加了一些开关（颜色方案、焦点环、边的深浅、按下缩小、流光）和一个专门画控件的窗口，一次开一种，画完已经拿掉，没有提交。“控件”图都是那个窗口；Settings → General、Count the reads、Explore a Table 的图是真 app 的页面换了颜色。</li>
     <li><b>视频</b>：在主显示器上录控件窗口那块地方，转成 VP9 WebM。</li>
     <li><b>KokonutUI 的图</b>：kokonutui.com 上组件的预览，用一个临时的无头浏览器截的（不碰你的钥匙串）。</li>
-    <li><b>没画的</b>：B、C 方案只画了控件窗口和 Settings → General；按钮换字、细进度条前进没有录。</li>
+    <li><b>没画的</b>：B、C 方案只画了控件窗口和 Settings → General；按钮换字、细进度条前进没有录；推荐的组合（白色小板 Q1496 A 用 KokonutUI 的弹簧 Q1505 A）也没有录，标签视频左边是白色小板用今天的软弹簧，右边是黑色胶囊用 KokonutUI 的弹簧。视频只录了浅色。</li>
   </ul>
   <p>完整的设计在 <code>docs/design/kokonut-app-wide-plan.md</code>（英文）。</p>
 </gx-questions>
