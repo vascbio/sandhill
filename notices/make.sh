@@ -51,6 +51,10 @@ for notices in sandhilld.txt sandhill-app.txt; do
         cat "$repo/notices/$map" >> "$out/$notices"
     done
 done
+# The AI pane's look is redrawn after KokonutUI's free AI components (MIT;
+# docs/design/ai-pane-kokonut-plan.md): only the app carries it.
+printf '\n--------------------------------------------------------------------------------\n' >> "$out/sandhill-app.txt"
+cat "$repo/notices/kokonutui-MIT.txt" >> "$out/sandhill-app.txt"
 # The single-cell caller includes code ported from these sources.
 for licence in STAR-MIT.txt SimpleGoodTuring-BSD.txt; do
     printf '\n--------------------------------------------------------------------------------\n' >> "$out/sandhilld.txt"

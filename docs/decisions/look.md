@@ -33,7 +33,13 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   `NSColor.controlBackgroundColor` (white in Light, #1E1E1E in Dark). With
   Glass off the side columns are AppKit's opaque sidebar, as Finder shows
   it with Reduce Transparency (#F6F6F6 in Light, #383838 in Dark; #ECECEC
-  and #141414 while the window is behind others). The title bar matches
+  and #141414 while the window is behind others). The AI pane is the one
+  exception (Juanjose, 2026-12-18, Q1467, after KokonutUI's AI parts;
+  `docs/design/ai-pane-kokonut-plan.md`): under the right column's icon
+  tabs, which keep the column's colour, everything the pane shows (a
+  conversation and its title row, a new conversation's page, History,
+  the message box) sits on a plain page, white in Light and #0A0A0A in
+  Dark, with Glass on or off. The title bar matches
   the columns below it, colour only (Juanjose, 2026-11-29: "Match what's
   below"; window.md, Title bar), and the columns stay flat (Juanjose,
   2026-11-29: "Keep them flat"). Welcome keeps its look (the main
@@ -59,7 +65,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   `docs/design/done/look-shadcn-compare-2-plan.md`; they were grey at 29% and
   60%, UIKit's separator, from 2026-12-08, Q964, and Kit's opaque
   #E5E5E5 / #262626 before, a groove in Dark; `look::LINE`,
-  `look::HAIRLINE`). Fields' and plain buttons' edges keep the line of
+  `look::HAIRLINE`). The one surface that keeps its Dark colour in Light
+  is the panel under a failed command in the AI pane, its last lines on
+  #0A0A0A in the Dark theme's text colours in both, as KokonutUI's
+  terminal (Juanjose, 2026-12-18, Q1479). Fields' and plain buttons' edges keep the line of
   2026-12-08, grey at 29% and 60%, as a colour of their own, so a field
   still reads as a place to type (`look::CONTROL_EDGE`). Every edge of a pane,
   a list's rows, a bar and a box is the line (the Mac's separator) at
@@ -188,7 +197,25 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   a field's, the control edge at half a point (Juanjose, 2026-12-16, A
   and C of `docs/design/done/look-shadcn-compare-2-plan.md`), and
   takes the accent while typing. The add-context button, Send and Stop
-  are circles. A text field's placeholder is the panes' muted
+  are circles. [Replaced in the AI pane on 2026-12-18 (Juanjose,
+  Q1466–Q1479, A to every one, `docs/design/ai-pane-kokonut-plan.md`):
+  it draws KokonutUI's surfaces (its free AI parts, MIT; nothing of its
+  paid Pro set). Its cards (an approval, a question, Claude's plan
+  question, the Guide's Run card in the conversation, the notes card, a
+  turn's changed files, the to-do list, an error, Claude's folder trust)
+  are a tray, the page darkened 3.5% with 22-point corners, around a
+  raised card, white in Light and #171717 in Dark, with 18-point
+  corners, a ring at 6% (8% in Dark) and a long soft shadow; a step's
+  details, opened from its line, are the raised card alone (Q1470). Its
+  popups (the model popup, the context panel, the mode menu, the @, #
+  and / lists) have 16-point corners, an edge at 10% and a soft shadow,
+  and Latest is a white pill with a ring. Menus elsewhere keep the
+  floating surface. Its message box is KokonutUI's (Q1468): a tray with
+  22-point corners around a raised card with 18, whose ring darkens
+  while typing; the @, # and / hint (while the box is empty) and the
+  context ring, as "46% of context", stand on the tray's line over the
+  card; the pills are words until pointed at, with no wash; + is a
+  circle, and Send and Stop are circles in ink (Q1469).] A text field's placeholder is the panes' muted
   colour in both appearances (#737373, #A3A3A3), never Welcome's brighter
   muted, which in Dark made it look typed (2026-12-13, Q1298). Menus have
   6 points inside their edge, rows
@@ -200,7 +227,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   marks the chosen model with its family's colour alone, filled to its
   level, as the file icons' colours say their family; Juanjose,
   2026-11-27, `agents.md`); the accent is for the one main button, focus
-  and links. Menus the Mac draws stay as
+  and links. In the AI pane the one main button is ink, black in Light
+  and white in Dark, as KokonutUI's (Juanjose, 2026-12-18, Q1469): Send
+  and Stop, Allow once, Answer, Add to Notes, Compact, Review, and Run on
+  the Guide's Run card in the conversation; the same card in the Guide
+  keeps the accent, and so do focus, links and the rest of Sandhill. Menus the Mac draws stay as
   macOS draws them. The Console's, a notebook's and project settings'
   kernel lists are one picker (`panes::kernels::picker`, 2026-11-26):
   groups named with their language's mark ("New R kernel" in the
@@ -275,6 +306,12 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   disabled faint, with no wash and no presses (`look::Off::off_when`; it
   was four opacities, and some still took presses). The accent is never
   an icon's colour (Wrap and the picture's hand tool were accent).
+  Two places in the AI pane tint their marks, as KokonutUI's (Juanjose,
+  2026-12-18, Q1478): the kinds of work a turn did, small circles each
+  over the last before its "Worked for …" (reads violet, runs green, the
+  web sky blue, edits orange, each on its own pale wash), and an
+  approval card's mark (green for a command); the steps' own marks stay
+  grey, so a failed step's red ✕ stands out.
   One icon button: a `tab_track()` square with 6-point corners in bars
   and rows, a `control_card()` circle in the title bar; nothing to press
   under 20. One close button (`look::close_button`) for cards, notices,
@@ -484,7 +521,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   size in side panes (replies, messages, Help; headings n + 3, n + 1, n
   and n), one point more in the editor (notebook text cells, rendered
   Markdown; headings n + 8, n + 3, n + 1 and n + 1, levels 4 to 6 muted),
-  and the label size in the completion and hover popups. In the editor
+  and the label size in the completion and hover popups. AI replies are
+  spaced 1.85, KokonutUI's 28 points on 15 (Juanjose, 2026-12-18,
+  Q1477), at the interface size; messages, Help and the editor keep 1.5. In the editor
   (Juanjose, 2026-11-29, "Fill the column, GitHub's cap"; before, lines
   stopped at about 72 characters, 32 times the size), reading lines fill
   the column at every normal size (about 100 characters in the middle
@@ -547,7 +586,13 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   in the busy colour turning once a second. Running, waiting, done and
   failed stay apart by shape (Q1293): ✓ in green, the dashed hollow circle
   in the same green, ✕ in red, the triangle in yellow, ↻ in grey, an empty
-  grey ring, "Waiting" in grey. It stands wherever something is working
+  grey ring, "Waiting" in grey. In the AI pane (Juanjose, 2026-12-18,
+  Q1472, after KokonutUI) a finished step shows its kind's grey mark in
+  place of the faint tick (a document for a read, a terminal for a run,
+  a globe for the web, a pencil for an edit, a small dot for a thought),
+  and the to-do card marks a done item with an ink disc holding a white
+  check and one not started with a dashed grey ring; running keeps the
+  running mark, and failed the red ✕. It stands wherever something is working
   now, where the spinner turned and the still busy dot stood before it:
   the Guide's step list and footer, the Console's prompt and its tab, a
   notebook cell's or chunk's run line before "running 12s", the reads

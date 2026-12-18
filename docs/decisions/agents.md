@@ -251,10 +251,13 @@ differs, this wins.
   model pill changes to its short form at the same widths of the pane as
   before. A finished step keeps its faint grey tick (Q1383 "A 保持淡灰",
   the same day): a turn often has a dozen steps, and a failed one's red
-  should stand out among them.
+  should stand out among them. [Since 2026-12-18 (Q1472) its kind's grey
+  mark, as faint, for the same reason.]
 
 ## Model and effort pickers
-- The model and effort popup (Juanjose, 2026-11-27: built as drawn on
+- The model and effort popup [its surface KokonutUI's popup since
+  2026-12-18, the picker inside unchanged: Juanjose, Q1474,
+  `docs/design/ai-pane-kokonut-plan.md`] (Juanjose, 2026-11-27: built as drawn on
   `docs/design/ui/model-picker-2/picker-page.html`, after the video he
   liked, Q-A no stars, Q-B as drawn; it replaced direction B of
   `docs/design/ui/model-picker/picker-page.html`, the one list of every
@@ -388,6 +391,13 @@ differs, this wins.
   `docs/design/look-refresh-plan.md`), in faint small text directly under
   the placeholder. The text has 12 points above and to either side
   inside the rounded box (Juanjose, 2026-12-16, Studio choice C).
+  [Since 2026-12-18 (Juanjose, Q1468, `docs/design/ai-pane-kokonut-plan.md`)
+  the box is KokonutUI's tray around a raised card (`look.md`): the hint
+  stands on the tray's line over the card while the box is empty, the
+  context ring at that line's right as "46% of context", opening the
+  context panel as the ring did; the pills are words until pointed at;
+  the text has 14 points above it and 16 to either side; everything in
+  the box and every key works as before.]
   The box grows with the text up to 196 points and
   then scrolls, and one dragged taller keeps its height until a double
   click on its top edge (fixed 2026-11-26: the placeholder sat on the
@@ -454,7 +464,14 @@ differs, this wins.
   …"), which opens them again. A half-point neutral line sits to the
   left of a turn's open work list when it has two or more tool rows
   (Juanjose, 2026-12-16, Studio choice C). Finished ticks stay faint
-  grey. A turn that made plots or changed files
+  grey. [Since 2026-12-18 (Juanjose, Q1472, Q1473, Q1478,
+  `docs/design/ai-pane-kokonut-plan.md`): each finished step shows its
+  kind's grey mark; a thread runs through the marks, fading downward, in
+  place of the half-point line; a step's verb is darker than the rest of
+  its words, which stay the words they were, and its time stands at the
+  right; the turn's line has the kinds of work it did as small tinted
+  circles before "Worked for …". Your message is KokonutUI's bubble, the
+  next-step chips its white pills with a ring.] A turn that made plots or changed files
   ends with one card: the plots as small pictures, each file with lines
   added and removed, and Review. Under the reply: Copy, Send to Message
   Box and the time, then the next-step chips. Approvals say in a sentence
@@ -482,6 +499,18 @@ differs, this wins.
   hunks. Under a cell an agent changed, the note reads as the story tells
   an edit, "Codex changed this cell · +2 −1", with Keep and Undo (Juanjose,
   2026-11-26; it said "Changed by Codex").
+- The to-do list and a failed command's last lines (Juanjose, 2026-12-18,
+  Q1475, Q1476, `docs/design/ai-pane-kokonut-plan.md`): the agent's to-do
+  list (Claude Code's TodoWrite, Codex's plan) is a card at the top of
+  the turn's work, KokonutUI's To-dos: a ring and "1 of 4", each item with
+  its mark (Q1472), the one in hand washed in the running green with the
+  running mark, done ones struck through and kept in the agent's order.
+  It shows the latest list, changes in place, folds with the steps, and
+  the "Updated the to-do list" lines go. Under a failed command's line its
+  last three lines show on a dark panel with their numbers (Q1479),
+  "Failed after 1.3s" and Show all, which opens the step's details as a
+  click on the line does; the lines are in General's code font and size
+  and select as text outputs do.
 - The conversation, put right (Juanjose, 2026-12-13, Q1298–Q1301, after
   the review on `docs/design/ui/chat-review/chat-review.html`): a step's
   line wraps and never runs past the column, and a command the agent runs
@@ -498,11 +527,15 @@ differs, this wins.
   shows once the turn has a step (an answer whose end hasn't arrived yet
   never reads as stopped). The approval card's buttons stay ordinary
   buttons, all one size, with room between what it would run and them
-  (Q1300). A question's options are rows holding their own description,
+  (Q1300). [Replaced on 2026-12-18 (Q1471): Allow once in ink at the
+  right, Deny beside it as words, and the choices that remember (For this
+  chat, For this project) as words at the left; the same choices, each
+  one click.] A question's options are rows holding their own description,
   the picked one tinted with its check, its picks kept while another
   conversation is open, and Answer and Skip are one size. The cards in
   the conversation (approvals, questions, a step's details, Claude's
-  folder trust) stand on the floating surface (`look.md`). A failed turn
+  folder trust) stand on the floating surface (`look.md`) [on
+  KokonutUI's tray and card since 2026-12-18, Q1470]. A failed turn
   says in a plain sentence what went wrong ("Codex lost its connection
   and couldn't finish."), the agent's own words under Details, with Try
   again, which only puts that turn's message back in the box and never

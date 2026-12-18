@@ -481,8 +481,9 @@ like PR and CI.
   GEO's GSE52778 (A, KokonutUI throughout, recommended; B, KokonutUI where
   no settled decision changes; C, only the new pieces), ten settled look
   decisions A changes each asked, the to-do list as a card and a failed
-  command's last lines; questions Q1466–Q1479, not yet answered. Pictures,
-  KokonutUI's own (with its licence) and the questions page in
+  command's last lines; answered the same day (Q1466–Q1479, A to every
+  one) and built in phases (section 16). Pictures, KokonutUI's own (with
+  its licence), the questions page and the proof page in
   `docs/design/ui/ai-pane-kokonut/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.

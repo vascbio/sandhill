@@ -55,6 +55,15 @@ are in `look.md`.
 - Agent marks (Juanjose, 2026-11-27, [agent removal](agents.md#the-agents)):
   the removed integrations' artwork and its notices were dropped.
   The notices for Claude Code, Codex and the other icon sources still ship.
+- The AI pane's look (Juanjose, 2026-12-18, Q1466–Q1479,
+  `docs/design/ai-pane-kokonut-plan.md`) is redrawn after KokonutUI's free
+  AI parts (kokonut-labs/kokonutui at commit 0a991d4f, MIT, "Copyright (c)
+  2025 kokonutUI"): their sizes, corners, rings, shadows and colours are
+  written into Sandhill's own nsh code (`app/src/agents/surfaces.rs` and
+  `look.rs`), and none of their React code is used. `notices/kokonutui-MIT.txt`
+  carries the notice, and `notices/make.sh` adds it to the app's notices.
+  Kokonut UI Pro, a separate paid product whose terms forbid its use in
+  open-source projects, is not used, not even its look.
 - ComBat-ref (Juanjose, 2026-11-19): the Explore a Table R templates include
   Xiaoyu Zhang's MIT-licensed ComBat-ref code. Keep its copyright and
   permission notice with the code, including in the copy used by `steps.R`.

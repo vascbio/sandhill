@@ -1,7 +1,13 @@
 # The AI pane after KokonutUI
 
-2026-12-18 · Design study. Nothing in Sandhill is built until Juanjose
-answers. Drawn against `main` at `333594f8`.
+2026-12-18 · Answered by Juanjose the same day: A to every question
+(Q1466–Q1479, every recommendation). Built in phases on `main` after
+`75aa6232` (section 16). Drawn against `main` at `333594f8`.
+
+Since `75aa6232` (2026-12-18, the same morning) the running mark is a
+green dashed hollow circle, the done mark's green and size, and nothing
+that works now is cyan. Where this plan says the half circle in the busy
+colour, the build uses that mark and that green (section 16).
 
 Juanjose asked: "ai控件能否做成这个网站里的 https://kokonutui.com/docs/ai"
 (can the AI controls be made like the ones on this site?). He then asked
@@ -628,3 +634,18 @@ Checks:
 | Q1477 | Line spacing in replies | 1.85, KokonutUI's |
 | Q1478 | Colour for the kinds of work | KokonutUI's tints |
 | Q1479 | The failed command's panel in Light | KokonutUI's dark panel |
+
+## 16. Answered and built
+
+Juanjose answered on 2026-12-18: A to every question, Q1466–Q1479, each
+the recommendation. The changed rules are written into
+`docs/decisions/look.md` and `agents.md` with the date and their
+questions, and KokonutUI's notice into `docs/decisions/licences.md`.
+
+What the build changes from the plan, and why:
+- **The running mark.** It is today's green dashed hollow circle
+  (`75aa6232`), in the to-do card too, and the item in hand is washed in
+  the same green, not cyan.
+- **The exit code.** No screen in A shows it ("Failed after 1.3s" stands
+  where KokonutUI says "exit 1"), so the background program is not
+  changed for it, and the build stays inside `app/`.
