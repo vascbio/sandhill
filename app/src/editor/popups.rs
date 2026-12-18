@@ -219,6 +219,7 @@ fn panel(docs: &Docs) -> AnyElement {
                     look::popup_document_text()
                         .markdown(text_sig.get().map(SharedString::from))
                         .selectable(true)
+                        .selection_color(look::text_highlight)
                 })),
             ))
             // The right and bottom edges drag to resize it for the window.
@@ -318,6 +319,7 @@ pub fn hover_box(wb: &Workbench) -> AnyElement {
                             look::popup_document_text()
                                 .markdown(shown.get().map(|(t, _)| SharedString::from(t)))
                                 .selectable(true)
+                                .selection_color(look::text_highlight)
                         }))),
                 )
                 .child(

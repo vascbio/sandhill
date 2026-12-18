@@ -546,3 +546,26 @@ the focus ring, the switch and thin bars, motion, closing, the one loop),
 bar), `editor-and-kernels.md` (the data grid's block, the cell map's and
 the Signal tab's picks, the Signal list's band) and `agents.md` (the
 working line's shimmer).
+
+Built in phases on 2026-12-18, each its own commit:
+
+1. **Colours.** `look::ACCENT` is the ink (`#171717`, white in Dark),
+   with `look::primary_text()` the white or ink on it, so every one of
+   the accent's uses (the main button, ticked boxes, picked cards,
+   selection tints, frames, lines, dots and marks) became ink; each was
+   read. The focus ring is KokonutUI's (2 points, a 2-point gap,
+   `#71717B`, `#9F9FA9` in Dark), and the AI model picker's keyboard
+   rings take its grey too. `look::progress_bar` (the counting pages and
+   compressing) fills in the work green; the amount meters (Storage,
+   the device's usage, GEO's download) draw their own fill and are ink.
+   Words one clicks take `look::link` (the text colour, underlined, the
+   line at 40%): the quit card's Show details, import's links, a
+   package's "update", Git's Older commits and Show all lines,
+   Experiment design's sources and its Work It Out toggle. Words that
+   only mark something (Git's head and short names, the branch's
+   counts, "Sandhill now suggests") are ink with no line, so they don't
+   look clickable. Selected text in replies, rendered documents, Help,
+   outputs and the other selectable texts takes the Mac's own highlight
+   colour (`look::text_highlight`, read from AppKit in both
+   appearances), set on those texts rather than on the window, so text
+   fields keep AppKit's own. The switch's knob lost its hard-coded navy.

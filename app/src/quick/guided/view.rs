@@ -2118,7 +2118,8 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 body = body.child(
                     line(error.clone(), p.muted)
                         .max_w(|| px(look::reading_measure()))
-                        .selectable(true),
+                        .selectable(true)
+                        .selection_color(look::text_highlight),
                 );
             }
         } else {

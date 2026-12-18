@@ -418,7 +418,8 @@ fn text_cell(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
                         )))
                     }
                 })
-                .selectable(true),
+                .selectable(true)
+                .selection_color(look::text_highlight),
         )
 }
 

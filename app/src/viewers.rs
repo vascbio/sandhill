@@ -206,7 +206,8 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
                                         )))
                                     }
                                 })
-                                .selectable(true),
+                                .selectable(true)
+                                .selection_color(look::text_highlight),
                         ))
                         .test_id("markdown-rendered"),
                 )

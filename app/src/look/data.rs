@@ -149,9 +149,10 @@ pub fn colour_of(levels: &[String], value: &str) -> Option<AdaptiveColor> {
 }
 
 /// What is selected in the table takes the accent (Juanjose, 2026-11-14;
-/// the accent stays for selection and focus): a cell or a block of cells
-/// at 15% in light and 25% in dark, a whole row a little lighter, a whole
-/// column lighter still. Shares of the accent, light and dark.
+/// the ink since 2026-12-18, Q1500 A, at the same strengths): a cell or a
+/// block of cells at 15% in light and 25% in dark, a whole row a little
+/// lighter, a whole column lighter still. Shares of the accent, light and
+/// dark.
 pub const SELECTED: (f32, f32) = (0.15, 0.25);
 pub const ROW_SELECTED: (f32, f32) = (0.12, 0.20);
 pub const COLUMN_SELECTED: (f32, f32) = (0.08, 0.15);
@@ -269,22 +270,24 @@ mod tests {
         assert_eq!(value_colour(0).unwrap().dark, hex(0xE64B35));
     }
 
-    /// The selection's tints are 2026-11-14's (`#14284426` and `#8dacd540`
-    /// for a cell), and the outline is a point of the accent.
+    /// The selection's tints keep 2026-11-14's strengths in the ink
+    /// (Juanjose, 2026-12-18, Q1500 A: `#17171726` and `#ffffff40` for a
+    /// cell, navy's `#14284426` and `#8dacd540` until then), and the
+    /// outline is a point of the ink.
     #[test]
     fn selection_tints_keep_their_values() {
-        assert_eq!(accent_fill(SELECTED), "bg-[#14284426] dark:bg-[#8dacd540]");
+        assert_eq!(accent_fill(SELECTED), "bg-[#17171726] dark:bg-[#ffffff40]");
         assert_eq!(
             accent_fill(ROW_SELECTED),
-            "bg-[#1428441f] dark:bg-[#8dacd533]"
+            "bg-[#1717171f] dark:bg-[#ffffff33]"
         );
         assert_eq!(
             accent_fill(COLUMN_SELECTED),
-            "bg-[#14284414] dark:bg-[#8dacd526]"
+            "bg-[#17171714] dark:bg-[#ffffff26]"
         );
         assert_eq!(
             accent_outline(),
-            "border-[1px] border-[#142844] dark:border-[#8dacd5]"
+            "border-[1px] border-[#171717] dark:border-[#ffffff]"
         );
     }
 

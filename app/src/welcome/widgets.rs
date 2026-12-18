@@ -117,7 +117,7 @@ pub fn switch(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 'stat
     let p = wp();
     let track = if on { p.accent } else { p.ink(look::BAR_TRACK) };
     let thumb = if on {
-        AdaptiveColor::new(hex(0xFFFFFF), hex(0x142844))
+        look::primary_text()
     } else {
         AdaptiveColor::new(hex(0xFFFFFF), hex(0xFAFAFA))
     };

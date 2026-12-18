@@ -739,11 +739,10 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
     if !tab.all && tab.lines.len() > SHOWN_LINES {
         let all = wb.git.diff;
         body = body.child(
-            text(format!("Show all {} lines", tab.lines.len()))
+            look::link(text(format!("Show all {} lines", tab.lines.len())))
                 .px(px(14.0))
                 .py(px(6.0))
-                .text_color(p.accent)
-                // A link (accent text): the pointing hand (Q962).
+                // A link (underlined, Q1509): the pointing hand (Q962).
                 .cursor_pointer()
                 .test_id("diff-all")
                 .on_press(move || {

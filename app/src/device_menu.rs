@@ -1424,7 +1424,8 @@ fn log_card(wb: &Workbench) -> View {
                                     text(body)
                                         .font_family(look::mono_family)
                                         .text_size(move || px(look::small()))
-                                        .selectable(true),
+                                        .selectable(true)
+                                        .selection_color(look::text_highlight),
                                 ),
                         )
                 }))

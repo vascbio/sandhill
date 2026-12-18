@@ -330,6 +330,7 @@ fn reading_text(
     let n = std::rc::Rc::new(body);
     let sizes = n.clone();
     nsh_base::text_view()
+        .selection_color(text_highlight)
         .font_family(UI_FONT)
         .body_size(move || Some(n()))
         .line_spacing(|| Some(READING_LINE))
@@ -766,26 +767,33 @@ mod line_tests {
 #[cfg(test)]
 mod focus_ring_tests {
     use super::contrast::contrast;
-    use super::{FOCUS_RING, Palette, focus_ring_color, over};
+    use super::{FOCUS_RING, FOCUS_RING_GAP, Palette, focus_ring_color, over};
 
-    /// The one focus ring reads at 3:1 or more against every surface it
-    /// sits on: white in Light, the editor and the side columns in Dark
-    /// (Juanjose, 2026-12-08, Q961: 3.1, 4.2 and 3.3:1), 3 points wide.
+    /// The one focus ring reads at 4.4:1 or more against every surface it
+    /// sits on, in Light and Dark, with and without Glass (Juanjose,
+    /// 2026-12-18, Q1495 A: KokonutUI's 2-point ring with a 2-point gap,
+    /// grey; 4.4 to 4.8:1 in Light, 4.5 to 7.6:1 in Dark as measured for
+    /// the plan); a focus ring needs 3:1.
     #[test]
     fn the_focus_ring_shows_on_every_surface() {
-        let p = Palette::new(false);
         let ring = focus_ring_color();
-        for (name, ring, surface) in [
-            ("light on white", ring.light, p.content.light),
-            ("light on the side columns", ring.light, p.sidebar.light),
-            ("dark on the editor", ring.dark, p.content.dark),
-            ("dark on the side columns", ring.dark, p.sidebar.dark),
-            ("dark on what floats", ring.dark, p.float.dark),
-        ] {
-            let ratio = contrast(over(ring, surface), surface);
-            assert!(ratio >= 3.0, "{name}: {ratio:.2}:1");
+        for glass in [false, true] {
+            let p = Palette::new(glass);
+            for (name, ring, surface) in [
+                ("light on white", ring.light, p.content.light),
+                ("light on the side columns", ring.light, p.sidebar.light),
+                ("light on a panel", ring.light, p.panel.light),
+                ("light on a chunk", ring.light, p.chunk.light),
+                ("dark on the editor", ring.dark, p.content.dark),
+                ("dark on the side columns", ring.dark, p.sidebar.dark),
+                ("dark on what floats", ring.dark, p.float.dark),
+                ("dark on a chunk", ring.dark, p.chunk.dark),
+            ] {
+                let ratio = contrast(over(ring, surface), surface);
+                assert!(ratio >= 4.4, "{glass} {name}: {ratio:.2}:1");
+            }
         }
-        assert_eq!(FOCUS_RING, 3.0);
+        assert_eq!((FOCUS_RING, FOCUS_RING_GAP), (2.0, 2.0));
     }
 }
 
@@ -1029,9 +1037,12 @@ mod text_role_tests {
 
 // ---- Colours -----------------------------------------------------------
 
-/// The accent, light and dark (navy, and its light blue in dark): for
-/// selection and focus only (`docs/decisions/look.md`).
-pub const ACCENT: (u32, u32) = (0x142844, 0x8DACD5);
+/// The accent, light and dark: KokonutUI's ink, near-black in Light and
+/// white in Dark, for what is on, ticked, picked or selected, the main
+/// button, lines, frames and marks (Juanjose, 2026-12-18, Q1490 A, Q1500 A,
+/// Q1501 A; navy until then). Work is green (`Palette::running`); the
+/// focus ring is grey ([`focus_ring_color`]); `docs/decisions/look.md`.
+pub const ACCENT: (u32, u32) = (0x171717, 0xFFFFFF);
 
 /// `0xRRGGBB`, opaque.
 pub(crate) fn hex(c: u32) -> Hsla {
@@ -2113,8 +2124,10 @@ pub fn dot(color: AdaptiveColor) -> View {
 }
 
 /// A thin bar of `done` of `total` (Juanjose, 2026-12-07, Q927): 4 points
-/// high, the share done in the accent on a faint track, as the compress
-/// and extract card's. Empty while nothing is counted yet.
+/// high, the share done in the work green on a faint track (Juanjose,
+/// 2026-12-18, Q1499 A; the accent until then), as the compress and extract
+/// card's. Empty while nothing is counted yet. Amount meters (Storage,
+/// usage) draw their own fill in the ink.
 pub fn progress_bar(done: u64, total: u64) -> View {
     let p = palette();
     view()
@@ -2128,7 +2141,7 @@ pub fn progress_bar(done: u64, total: u64) -> View {
                 .h_full()
                 .w(relative(share))
                 .rounded_full()
-                .bg(p.accent)
+                .bg(p.running)
         }))
 }
 
@@ -2141,9 +2154,88 @@ pub fn bar_share(done: u64, total: u64) -> Option<f32> {
     (total > 0 && done > 0).then(|| (done.min(total) as f64 / total as f64) as f32)
 }
 
-/// Text on the accent (a primary button).
+/// The Mac's own colour for selected text (System Settings → Appearance →
+/// Highlight colour), as fields and the editor show it, for the texts nsh
+/// draws itself: replies, rendered documents, Help, outputs (Juanjose,
+/// 2026-12-18, Q1502 A; iOS's blue at 30% until then). Set on each
+/// selectable text, not on the window, so fields keep AppKit's own. Read
+/// once a run in both appearances; nsh draws an opaque selection colour at
+/// 30%, so the shades carry an alpha just under 1, drawn as written.
+pub fn text_highlight() -> Hsla {
+    thread_local! {
+        static SHADES: std::cell::OnceCell<(Hsla, Hsla)> =
+            const { std::cell::OnceCell::new() };
+    }
+    let (light, dark) = SHADES.with(|s| *s.get_or_init(read_text_highlight));
+    if nsh_core::element::dark() {
+        dark
+    } else {
+        light
+    }
+}
+
+/// [`text_highlight`]'s two shades, from AppKit: `selectedTextBackgroundColor`
+/// resolved in the light and the dark appearance (the Mac's default blue
+/// when one can't be read).
+fn read_text_highlight() -> (Hsla, Hsla) {
+    use nsh_platform_macos::objc2_app_kit::{
+        NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSColor, NSColorSpace,
+    };
+    let shade = |name: &nsh_platform_macos::objc2_foundation::NSString, fallback: u32| {
+        let read = NSAppearance::appearanceNamed(name).and_then(|appearance| {
+            // A dynamic colour resolves in the current appearance; the
+            // block-free way to set it for one read, then put it back.
+            #[allow(deprecated)]
+            let before = NSAppearance::currentAppearance();
+            // SAFETY: AppKit's current appearance, set on the main thread
+            // and restored at once; `None` is what it is outside drawing.
+            #[allow(deprecated)]
+            unsafe {
+                NSAppearance::setCurrentAppearance(Some(&appearance))
+            };
+            let color = NSColor::selectedTextBackgroundColor()
+                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace());
+            // SAFETY: as above.
+            #[allow(deprecated)]
+            unsafe {
+                NSAppearance::setCurrentAppearance(before.as_deref())
+            };
+            color
+        });
+        read.map_or_else(
+            || hex(fallback),
+            |c| {
+                Rgba {
+                    r: c.redComponent() as f32,
+                    g: c.greenComponent() as f32,
+                    b: c.blueComponent() as f32,
+                    a: 1.0,
+                }
+                .to_hsla()
+            },
+        )
+        .alpha(0.99)
+    };
+    // SAFETY: immutable AppKit constants.
+    let (aqua, dark_aqua) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+    (shade(aqua, 0xB3D7FF), shade(dark_aqua, 0x3F638B))
+}
+
+/// Words one can click, a link: the text colour, underlined, the line at
+/// 40% of it, as rendered documents' links (Juanjose, 2026-12-18, Q1509 A;
+/// the accent with no line until then). Words that only mark something
+/// (Git's head, a commit's short name) stay ink with no line (Q1501 A).
+pub fn link<S: Styled>(s: S) -> S {
+    let p = palette();
+    s.text_color(p.text)
+        .underline()
+        .text_decoration_color(p.ink(40.0))
+}
+
+/// Text on the accent (a main button, a ticked box): white on the ink in
+/// Light, the ink on white in Dark (Juanjose, 2026-12-18, Q1490 A).
 pub fn primary_text() -> AdaptiveColor {
-    both(0xFFFFFF, 0x142844)
+    both(0xFFFFFF, ACCENT.0)
 }
 
 /// A red button's fill (it removes or stops something): one deeper red in
@@ -2445,15 +2537,21 @@ pub fn close_button() -> View {
         .focus_visible(move |s| focus_ring(s).rounded_full())
 }
 
-/// The focus ring's width: 3 points just outside the edge, following its
-/// corners, drawn the Mac's way (Juanjose, 2026-12-08, Q961).
-pub const FOCUS_RING: f32 = 3.0;
+/// The focus ring's width: KokonutUI's 2 points, following the control's
+/// corners (Juanjose, 2026-12-18, Q1495 A; 3 points at the edge from
+/// Q961 until then).
+pub const FOCUS_RING: f32 = 2.0;
 
-/// The focus ring's colour: the accent at 50% in Light and 70% in Dark, at
-/// least 3:1 against every surface it sits on (the plan's pick 2).
+/// The gap between a control's edge and its focus ring: KokonutUI's
+/// 2 points, so the ring reaches 4 points outside (Q1495 A).
+pub const FOCUS_RING_GAP: f32 = 2.0;
+
+/// The focus ring's colour: a grey one shade darker than KokonutUI's in
+/// Light, zinc-500 `#71717B`, and zinc-400 `#9F9FA9` in Dark, at least
+/// 4.4:1 against every surface it sits on (Juanjose, 2026-12-18, Q1495 A;
+/// the accent at 50% and 70% until then).
 pub fn focus_ring_color() -> AdaptiveColor {
-    let accent = palette().accent;
-    AdaptiveColor::new(accent.light.alpha(0.5), accent.dark.alpha(0.7))
+    both(0x71717B, 0x9F9FA9)
 }
 
 /// The one ring that shows where the keyboard is (Juanjose, 2026-12-08,
@@ -2461,12 +2559,13 @@ pub fn focus_ring_color() -> AdaptiveColor {
 /// shows it while it edits; a button, a tab and an icon button when Tab
 /// brings the keyboard there, not after a click (`focus_visible`). The
 /// message box, the Console's prompt and the editor don't take it: they
-/// are where one types all the time. The accent's only use on icons.
-/// Drawn as an outline right at the edge, whose corners follow the
-/// view's outwards: it takes no room and needs no shadow.
+/// are where one types all the time. A text field shows its own focus
+/// instead, a darker edge and a faint halo (Q1498 B). Drawn as an outline
+/// 2 points outside the edge, whose corners follow the view's outwards:
+/// it takes no room and needs no shadow (KokonutUI's ring, Q1495 A).
 pub fn focus_ring(s: nsh_core::element::StyleRefinement) -> nsh_core::element::StyleRefinement {
     s.outline(px(FOCUS_RING))
-        .outline_offset(px(0.0))
+        .outline_offset(px(FOCUS_RING_GAP))
         .outline_color(focus_ring_color())
 }
 

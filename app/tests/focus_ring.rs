@@ -1,6 +1,7 @@
 //! One focus ring (Juanjose, 2026-12-08, Q961;
-//! `docs/design/done/look-shadcn-compare-plan.md`, pick 2): 3 points just
-//! outside the edge, the accent at 50% in Light. A field shows it while it
+//! `docs/design/done/look-shadcn-compare-plan.md`, pick 2), KokonutUI's
+//! since 2026-12-18 (Q1495 A): 2 points with a 2-point gap, `#71717B` in
+//! Light. A field shows it while it
 //! edits; a labelled button, a tab, an icon button, a switch and a
 //! checkbox (Q1001) when Tab brings the keyboard there, not after a click.
 //! A checkbox's ring sits on its box, not around its words. On nsh's headless driver, in a home
@@ -48,8 +49,8 @@ fn Controls() -> impl IntoElement {
         .child(text(move || format!("pressed {}", pressed.get())))
 }
 
-/// The ring a view was last sent with: its outline right at its edge, as
-/// `(width, colour)`.
+/// The ring a view was last sent with: its outline the ring's gap outside
+/// its edge, as `(width, colour)`.
 type Rings = Arc<Mutex<HashMap<NodeId, Option<(f32, u32)>>>>;
 
 fn ring(rings: &Rings, id: NodeId) -> Option<(f32, u32)> {
@@ -74,7 +75,8 @@ fn the_keyboard_shows_one_ring() {
         for item in &batch.items {
             if let MountItem::ViewStyle { id, style } = item {
                 let o = style.outline;
-                let ring = (o.width.0 > 0.0 && o.offset.0 == 0.0).then_some((o.width.0, o.color.0));
+                let ring = (o.width.0 > 0.0 && o.offset.0 == look::FOCUS_RING_GAP)
+                    .then_some((o.width.0, o.color.0));
                 record.lock().unwrap().insert(*id, ring);
             }
         }
@@ -91,12 +93,11 @@ fn the_keyboard_shows_one_ring() {
         id(&app, "id:checkbox"),
     );
 
-    // The accent (navy in Light) at 50%: 3 points wide.
-    let accent = look::ACCENT.0;
+    // KokonutUI's grey, one shade darker in Light, opaque: 2 points wide.
+    let grey = 0x71717B;
     let is_ring = |r: Option<(f32, u32)>| {
         r.is_some_and(|(spread, rgba)| {
-            let alpha = rgba & 0xff;
-            spread == look::FOCUS_RING && rgba >> 8 == accent && (127..=128).contains(&alpha)
+            spread == look::FOCUS_RING && rgba >> 8 == grey && rgba & 0xff == 0xff
         })
     };
 

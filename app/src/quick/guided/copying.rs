@@ -102,6 +102,7 @@ pub(crate) fn copies(table: View) -> View {
     table
         .element_ref(&area)
         .selectable(true)
+        .selection_color(look::text_highlight)
         .on_text_selection_change(move |event: &TextSelectionEvent| {
             selected.set(event.text.clone());
             if whole.get_untracked() && !event.text.is_empty() {

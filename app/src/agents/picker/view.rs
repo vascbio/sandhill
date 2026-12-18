@@ -306,12 +306,13 @@ fn tabs(wb: &Workbench, shown: Memo<Now>) -> View {
         }))
 }
 
-/// The keyboard's ring, inside the edge, on the hover's wash.
+/// The keyboard's ring, inside the edge, on the hover's wash: the focus
+/// ring's grey (Juanjose, 2026-12-18, Q1495 A).
 fn ringed(v: View) -> View {
     let p = palette();
     v.bg(p.ink(look::MENU_TINT))
         .outline(px(1.0))
-        .outline_color(p.accent_a(0.6))
+        .outline_color(look::focus_ring_color())
         .outline_offset(px(-1.0))
 }
 
@@ -577,9 +578,8 @@ fn track(
             .style_when(
                 move || picker.with(|s| s.ring == Some(Ring::Row(ring_id.clone()))),
                 |s| {
-                    let p = palette();
                     s.outline(px(1.0))
-                        .outline_color(p.accent_a(0.6))
+                        .outline_color(look::focus_ring_color())
                         .outline_offset(px(-1.0))
                 },
             )
@@ -695,7 +695,7 @@ fn track(
                     .size(px(17.0))
                     .rounded_full()
                     .outline(px(1.5))
-                    .outline_color(p.accent_a(0.6))
+                    .outline_color(look::focus_ring_color())
                     // Faded rather than hidden: a hidden view's outline
                     // still drew as a speck at the cell's corner.
                     .opacity(move || if ring() { 1.0_f32 } else { 0.0 }),
@@ -794,7 +794,7 @@ fn older_row(wb: &Workbench, count: usize, open: bool) -> View {
                 let p = palette();
                 s.bg(p.ink(look::MENU_TINT))
                     .outline(px(1.0))
-                    .outline_color(p.accent_a(0.6))
+                    .outline_color(look::focus_ring_color())
                     .outline_offset(px(-1.0))
             },
         )
@@ -878,7 +878,7 @@ fn account_foot(wb: &Workbench, shown: Memo<Now>) -> View {
                                 let p = palette();
                                 s.bg(p.ink(look::MENU_TINT))
                                     .outline(px(1.0))
-                                    .outline_color(p.accent_a(0.6))
+                                    .outline_color(look::focus_ring_color())
                                     .outline_offset(px(-1.0))
                             },
                         )

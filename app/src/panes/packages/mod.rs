@@ -1423,11 +1423,10 @@ fn package_row(
                     .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                     .test_id(&format!("pkg-update-{}", pkg.name))
                     .on_press(move || update_packages(&w, vec![name.clone()], Some(name.clone())))
-                    .child(
+                    .child(look::link(
                         text(format!("update {}", u.available))
-                            .text_size(move || px(look::small()))
-                            .text_color(p.accent),
-                    ),
+                            .text_size(move || px(look::small())),
+                    )),
             )
         }
         None => row.child(

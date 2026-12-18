@@ -86,6 +86,7 @@ pub fn shown(pieces: Pieces, color: AdaptiveColor) -> AnyElement {
     cleanup(move || nsh_platform_macos::long_text::forget(copies));
     view()
         .selectable(true)
+        .selection_color(look::text_highlight)
         .child(
             list(count, move |at| {
                 let pieces = pieces.clone();

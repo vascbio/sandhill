@@ -667,7 +667,7 @@ fn source_link(wb: &Workbench, source: &DesignSource) -> View {
                 let _ = open_url(&url).await;
             });
         })
-        .child(line(source.short.clone(), p.accent))
+        .child(look::link(line(source.short.clone(), p.text)))
 }
 
 fn rule_of_thumb() -> View {
@@ -913,14 +913,15 @@ fn work_it_out(s: &Shown, d: &DesignGuide, a: &DesignAnswers, advice: &DesignAdv
         .role(AccessibilityRole::Button)
         .test_id("design-work-it-out")
         .on_press(move || wb.guide.design.update(|d| d.work_it_out = !d.work_it_out))
-        .child(line(
+        // Words one clicks: a link's look (Q1509 A).
+        .child(look::link(line(
             if d.work_it_out {
                 "Hide the Working"
             } else {
                 "Work It Out…"
             },
-            p.accent,
-        ));
+            p.text,
+        )));
     if !d.work_it_out {
         return view().child(toggle);
     }

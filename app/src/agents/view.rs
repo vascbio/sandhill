@@ -631,7 +631,8 @@ fn saved_message(item: Item) -> View {
                 ..Default::default()
             })
             .text_color(palette().text)
-            .selectable(true),
+            .selectable(true)
+            .selection_color(look::text_highlight),
     )
 }
 
@@ -2099,6 +2100,7 @@ fn step_code(language: Option<String>, code: String) -> TextViewElement {
         ))])))
         .text_color(palette().text)
         .selectable(true)
+        .selection_color(look::text_highlight)
 }
 
 /// A reply's suggestion, picked: it is added to the box on a line of its
@@ -2159,6 +2161,7 @@ fn selectable_message(wb: &Workbench, text: impl Fn() -> String + 'static) -> Vi
     // TextView blocks open the system menu before a parent hears the click.
     view()
         .selectable(true)
+        .selection_color(look::text_highlight)
         .on_text_selection_change(move |event: &TextSelectionEvent| {
             selected.set(event.text.clone())
         })

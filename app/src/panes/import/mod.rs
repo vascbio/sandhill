@@ -642,11 +642,12 @@ fn backdrop<T: Clone + 'static>(open: Signal<Option<T>>, card: View) -> View {
 
 fn link(label: &str, enabled: bool) -> View {
     let p = palette();
-    view().child(
-        text(label.to_string())
-            .text_size(move || px(look::small()))
-            .text_color(if enabled { p.accent } else { p.faint }),
-    )
+    let words = text(label.to_string()).text_size(move || px(look::small()));
+    view().child(if enabled {
+        look::link(words)
+    } else {
+        words.text_color(p.faint)
+    })
 }
 
 /// One choice of the question: a radio mark, a title, one line.

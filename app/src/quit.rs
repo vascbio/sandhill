@@ -482,13 +482,14 @@ fn card_view(s: &State) -> View {
                 let mut block = view().gap(px(look::GAP_4)).child(text(e).text_color(p.err));
                 if let Some(d) = details.get() {
                     block = block.child(
-                        text(if shown {
-                            "Hide details"
-                        } else {
-                            "Show details"
-                        })
-                        .text_size(move || px(look::small()))
-                        .text_color(p.accent)
+                        look::link(
+                            text(if shown {
+                                "Hide details"
+                            } else {
+                                "Show details"
+                            })
+                            .text_size(move || px(look::small())),
+                        )
                         .test_id("quit-details")
                         .on_press(move || show_details.update(|v| *v = !*v)),
                     );

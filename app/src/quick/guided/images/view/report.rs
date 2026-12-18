@@ -95,6 +95,7 @@ fn methods_box(page: &Page) -> Option<View> {
     (!text.is_empty()).then(|| {
         table_frame()
             .selectable(true)
+            .selection_color(look::text_highlight)
             .p(px(look::GAP_8))
             .gap(px(look::GAP_4))
             .max_w(px(WIDE))

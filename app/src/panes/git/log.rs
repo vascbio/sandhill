@@ -301,11 +301,9 @@ pub(super) fn history(wb: &Workbench, notices: View) -> View {
                                         let refs = wb.git.log.refs.borrow().clone();
                                         read(&wb, refs, true)
                                     })
-                                    .child(
-                                        text("Older commits")
-                                            .text_size(move || px(look::small()))
-                                            .text_color(p.accent),
-                                    )
+                                    .child(look::link(
+                                        text("Older commits").text_size(move || px(look::small())),
+                                    ))
                             },
                         )),
                 ),
