@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全 App 换成 KokonutUI 的样子和动效：做好以后</title>
+<style>
+  :root { color-scheme: light dark; --bg: #ffffff; --fg: #171717; --muted: #71717b; --line: #e4e4e7; --chip: #f4f4f5; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --fg: #fafafa; --muted: #9f9fa9; --line: #27272a; --chip: #18181b; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 28px; line-height: 1.25; margin: 0 0 8px; }
+  h2 { font-size: 20px; margin: 40px 0 10px; padding-top: 12px; border-top: 0.5px solid var(--line); }
+  h3 { font-size: 16px; margin: 28px 0 6px; }
+  p, li { max-width: 72ch; }
+  .lede { color: var(--muted); }
+  .chips span { display: inline-block; font-size: 12px; padding: 2px 10px; margin: 0 6px 6px 0; border-radius: 999px; background: var(--chip); border: 0.5px solid var(--line); }
+  code { font: 13px ui-monospace, "SF Mono", Menlo, monospace; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+  figure { margin: 0; min-width: 0; }
+  figure img, figure video { display: block; max-width: 100%; height: auto; border-radius: 6px; border: 0.5px solid rgba(127, 127, 127, 0.35); }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 7px; margin-right: 6px; border-radius: 999px; border: 0.5px solid currentColor; }
+  .clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+  table { border-collapse: collapse; font-size: 14px; }
+  td, th { padding: 4px 12px 4px 0; text-align: left; vertical-align: top; border-bottom: 0.5px solid var(--line); }
+  @media (max-width: 700px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>全 App 换成 KokonutUI 的样子和动效：做好以后</h1>
+  <p class="lede">按你的回答做好了：Q1490 到 Q1509 都按推荐（A），只有三条按你选的 B：Q1496 每一排标签都用 KokonutUI 的黑色胶囊，Q1498 文字框用 KokonutUI 的，Q1508 智能体工作的时候 “Working for …” 上有一道光扫过。每一组图左边是改之前，右边是改之后，上面一行浅色，下面一行深色。动的地方在后面的录像里。</p>
+  <p class="chips"><span>分支 ghostex/kokonut-app-wide-plan</span><span>分了 5 步，每步一次提交</span><span>替身 Codex</span><span>浅色 + 深色</span><span>没打包 App，没推送</span></p>
+
+  <h2>改了什么</h2>
+  <ul>
+    <li><b>颜色</b>（Q1490、Q1499、Q1501、Q1502、Q1509）：原来的海军蓝全部换成墨色（浅色是 #171717，深色是白色）。数到哪一步的细条是表示“在工作”的绿色。能点的字是文字本身的颜色加下划线。选中的文字用 Mac 自己的选中颜色。焦点圈是 KokonutUI 的灰色。</li>
+    <li><b>控件</b>（Q1491–Q1495、Q1497、Q1498）：所有带字的按钮都变成胶囊，主按钮是墨色。开关是 KokonutUI 的小开关，圆点 0.2 秒滑过去。勾选框、单选是同一套。文字框是 12 点圆角、很淡的边，点进去边变深，外面一圈很淡的光晕。菜单和弹出框是 16 点圆角，深色里还比编辑器亮一档（按 Q960）。</li>
+    <li><b>标签</b>（Q1496 B）：选中的标签都是黑色胶囊（深色里是白色）。Console 那一排、标题栏的文件标签、左右两栏的图标标签、模型弹出框里的智能体，胶囊会滑到点的那个标签下。字在胶囊上是白的，离开胶囊是灰的，滑的过程中也一样。</li>
+    <li><b>一次性的动效</b>（Q1504–Q1506）：折叠的小箭头会转；细条的长度 0.2 秒内长过去；保存按钮的字换成 “Saving…” 时，新字从下面升上来，旧字往上淡出。智能体工作时，待办勾掉的那一项有圆点、对勾、一圈往外散的环和一条划线。菜单、弹出框和卡片关上时 0.1 秒淡出。</li>
+    <li><b>唯一一个一直动的</b>（Q1508 B）：智能体工作的时候，“Working for …” 上每 1.8 秒扫过一道光。只在工作时有，等你、做完、停下、出错时都没有。开了“减少动态效果”或者检查工具的静止模式时也没有。</li>
+    <li>这些都写进了 <code>docs/decisions/</code>（日期 2026-12-18 和对应的 Q 号），做法写在计划 <code>docs/design/kokonut-app-wide-plan.md</code> 的第 13 节。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>用测试用的 Sandhill 拍，它有自己的临时家目录和自己的后台程序。Codex 是替身：一个小 Python 程序，说的话都是事先写好的，没有连 OpenAI 或 Anthropic。</li>
+    <li>数据都是人的。引导页和计数页是检查工具编出来的 bulk RNA-seq（肺成纤维细胞，对照和 TGF-β），什么都没跑。Explore 里是编出来的人类计数表。</li>
+    <li>改之前用的程序和 main 的 <code>8c74565a</code> 代码一样（是这个分支第一处代码改动之前编的）。改之后的图用第 5 步（<code>f4115575</code>）的程序拍，之后只改了按钮换字时的宽度，不影响静止的图。窗口 1650×1000 点，Glass 关，字号 14。</li>
+    <li>没碰 <code>~/.sandhill</code>、你的 Sandhill、钥匙串、剪贴板，也没碰你的 R 和 Python。测试窗口只开在主显示器上。</li>
+  </ul>
+
+  <h2>前后对比</h2>
+
+  <h3>1. 按钮（Explore a Table 的左栏）</h3>
+  <div class="grid">
+    <figure><img src="buttons-before-light.jpg" alt="改之前，浅色" loading="lazy"><figcaption><span class="tag">改之前</span>圆角方块按钮；选中的表是白色凸起的。</figcaption></figure>
+    <figure><img src="buttons-after-light.jpg" alt="改之后，浅色" loading="lazy"><figcaption><span class="tag">改之后</span>按钮都是胶囊；选中的表是墨色胶囊；Add Gene Symbols 这个主按钮是墨色。</figcaption></figure>
+    <figure><img src="buttons-before-dark.jpg" alt="改之前，深色" loading="lazy"><figcaption><span class="tag">改之前</span>深色</figcaption></figure>
+    <figure><img src="buttons-after-dark.jpg" alt="改之后，深色" loading="lazy"><figcaption><span class="tag">改之后</span>深色：主按钮和选中的表是白色。</figcaption></figure>
+  </div>
+
+  <h3>2. 开关和其他控件（设置 → General 的右边）</h3>
+  <div class="grid">
+    <figure><img src="controls-before-light.jpg" alt="改之前，浅色" loading="lazy"><figcaption><span class="tag">改之前</span>开关和滑杆是海军蓝。</figcaption></figure>
+    <figure><img src="controls-after-light.jpg" alt="改之后，浅色" loading="lazy"><figcaption><span class="tag">改之后</span>开着的开关是墨色，关着的是浅灰；滑杆的轨道是墨色，圆点有墨色边；System 是黑色胶囊。</figcaption></figure>
+    <figure><img src="controls-before-dark.jpg" alt="改之前，深色" loading="lazy"><figcaption><span class="tag">改之前</span>深色：蓝色。</figcaption></figure>
+    <figure><img src="controls-after-dark.jpg" alt="改之后，深色" loading="lazy"><figcaption><span class="tag">改之后</span>深色：白色。</figcaption></figure>
+  </div>
+
+  <h3>3. 标签（标题栏、左右两栏、Console 那一排）</h3>
+  <div class="grid">
+    <figure><img src="tabs-before-light.jpg" alt="改之前，浅色" loading="lazy"><figcaption><span class="tag">改之前</span>选中的是白色凸起的标签。</figcaption></figure>
+    <figure><img src="tabs-after-light.jpg" alt="改之后，浅色" loading="lazy"><figcaption><span class="tag">改之后</span>每一排选中的都是黑色胶囊（Q1496 B）。</figcaption></figure>
+    <figure><img src="tabs-before-dark.jpg" alt="改之前，深色" loading="lazy"><figcaption><span class="tag">改之前</span>深色：灰色凸起。</figcaption></figure>
+    <figure><img src="tabs-after-dark.jpg" alt="改之后，深色" loading="lazy"><figcaption><span class="tag">改之后</span>深色：白色胶囊。</figcaption></figure>
+  </div>
+
+  <h3>4. 文字框（Start an Analysis 里找 GEO 研究）</h3>
+  <div class="grid">
+    <figure><img src="fields-before-light.jpg" alt="改之前，浅色" loading="lazy"><figcaption><span class="tag">改之前</span>小圆角的框。</figcaption></figure>
+    <figure><img src="fields-after-light.jpg" alt="改之后，浅色" loading="lazy"><figcaption><span class="tag">改之后</span>KokonutUI 的框（Q1498 B）：这一行不高，所以两头是圆的，边很淡；Look Up 还没填东西时是灰的。</figcaption></figure>
+    <figure><img src="fields-before-dark.jpg" alt="改之前，深色" loading="lazy"><figcaption><span class="tag">改之前</span>深色：Look Up 是蓝色。</figcaption></figure>
+    <figure><img src="fields-after-dark.jpg" alt="改之后，深色" loading="lazy"><figcaption><span class="tag">改之后</span>深色：灰色，没有蓝。</figcaption></figure>
+  </div>
+
+  <h3>5. 菜单（右上角 ☰）</h3>
+  <div class="grid">
+    <figure><img src="menus-before-light.jpg" alt="改之前，浅色" loading="lazy"><figcaption><span class="tag">改之前</span>浅色</figcaption></figure>
+    <figure><img src="menus-after-light.jpg" alt="改之后，浅色" loading="lazy"><figcaption><span class="tag">改之后</span>样子几乎一样：圆角大一点，边淡一点，底色按 Q960 留着浮起来的那种。主要变的是打开、关上的动效，看后面的录像。</figcaption></figure>
+    <figure><img src="menus-before-dark.jpg" alt="改之前，深色" loading="lazy"><figcaption><span class="tag">改之前</span>深色</figcaption></figure>
+    <figure><img src="menus-after-dark.jpg" alt="改之后，深色" loading="lazy"><figcaption><span class="tag">改之后</span>深色：还是比编辑器亮一档。</figcaption></figure>
+  </div>
+
+  <h3>6. 计数页（Count the reads，第 5 个样本）</h3>
+  <div class="grid">
+    <figure><img src="count-before-light.jpg" alt="改之前，浅色" loading="lazy"><figcaption><span class="tag">改之前</span>细条是蓝色。</figcaption></figure>
+    <figure><img src="count-after-light.jpg" alt="改之后，浅色" loading="lazy"><figcaption><span class="tag">改之后</span>细条是表示“在工作”的绿色（Q1499）。</figcaption></figure>
+    <figure><img src="count-before-dark.jpg" alt="改之前，深色" loading="lazy"><figcaption><span class="tag">改之前</span>深色</figcaption></figure>
+    <figure><img src="count-after-dark.jpg" alt="改之后，深色" loading="lazy"><figcaption><span class="tag">改之后</span>深色</figcaption></figure>
+  </div>
+
+  <h3>7. 设置 → General</h3>
+  <div class="grid">
+    <figure><img src="general-before-light.jpg" alt="改之前，浅色" loading="lazy"><figcaption><span class="tag">改之前</span>浅色</figcaption></figure>
+    <figure><img src="general-after-light.jpg" alt="改之后，浅色" loading="lazy"><figcaption><span class="tag">改之后</span>主题是黑色胶囊；Glass 开关是墨色；滑杆、加减按钮和 Restore 都换成 KokonutUI 的样子。</figcaption></figure>
+    <figure><img src="general-before-dark.jpg" alt="改之前，深色" loading="lazy"><figcaption><span class="tag">改之前</span>深色</figcaption></figure>
+    <figure><img src="general-after-dark.jpg" alt="改之后，深色" loading="lazy"><figcaption><span class="tag">改之后</span>深色</figcaption></figure>
+  </div>
+
+  <h3>8. AI 面板，智能体正在工作</h3>
+  <div class="grid">
+    <figure><img src="ai-before-light.jpg" alt="改之前，浅色" loading="lazy"><figcaption><span class="tag">改之前</span>上面的标签是白色凸起的。</figcaption></figure>
+    <figure><img src="ai-after-light.jpg" alt="改之后，浅色" loading="lazy"><figcaption><span class="tag">改之后</span>标签是黑色胶囊。“Working for …” 上的光在静止的图里看不到，看下面的录像。</figcaption></figure>
+    <figure><img src="ai-before-dark.jpg" alt="改之前，深色" loading="lazy"><figcaption><span class="tag">改之前</span>深色</figcaption></figure>
+    <figure><img src="ai-after-dark.jpg" alt="改之后，深色" loading="lazy"><figcaption><span class="tag">改之后</span>深色</figcaption></figure>
+  </div>
+
+  <h2>动效（录像，每秒 60 帧，从测试窗口本身录的）</h2>
+  <div class="clips">
+    <figure><video src="shimmer-light.webm" width="494" autoplay loop muted playsinline controls></video><figcaption>智能体工作时，“Working for …” 上扫过的光（浅色，字在光下面变浅）。</figcaption></figure>
+    <figure><video src="shimmer-dark.webm" width="494" autoplay loop muted playsinline controls></video><figcaption>深色：字在光下面变暗。从录像量出来，光带走字的深浅大约浅色 31%、深色 28%，差不多一样明显。</figcaption></figure>
+    <figure><video src="tabs-console-light.webm" autoplay loop muted playsinline controls></video><figcaption>Console、Terminal、Jobs：黑色胶囊滑过去。</figcaption></figure>
+    <figure><video src="tabs-files-light.webm" autoplay loop muted playsinline controls></video><figcaption>标题栏的文件标签。</figcaption></figure>
+    <figure><video src="tabs-left-light.webm" autoplay loop muted playsinline controls></video><figcaption>左栏的图标标签。</figcaption></figure>
+    <figure><video src="tabs-right-dark.webm" autoplay loop muted playsinline controls></video><figcaption>深色：右栏的标签，胶囊是白色。</figcaption></figure>
+    <figure><video src="switch-light.webm" autoplay loop muted playsinline controls></video><figcaption>开关打开再关上：底色 0.2 秒变墨色，圆点滑过去。</figcaption></figure>
+    <figure><video src="switch-dark.webm" autoplay loop muted playsinline controls></video><figcaption>深色的开关。</figcaption></figure>
+    <figure><video src="menu-close-light.webm" width="500" autoplay loop muted playsinline controls></video><figcaption>菜单打开和关上，关上时 0.1 秒淡出。</figcaption></figure>
+    <figure><video src="menu-appearance-light.webm" autoplay loop muted playsinline controls></video><figcaption>菜单里 Appearance 展开再收起，小箭头转过去再转回来。</figcaption></figure>
+    <figure><video src="fold-map-light.webm" autoplay loop muted playsinline controls></video><figcaption>计数页的 Map 收起再展开，小箭头转。</figcaption></figure>
+    <figure><video src="fold-about-light.webm" autoplay loop muted playsinline controls></video><figcaption>引导页的 About this step 展开再收起。</figcaption></figure>
+    <figure><video src="bar-light.webm" autoplay loop muted playsinline controls></video><figcaption>第 5 个样本数完：细条 0.15 秒左右从一半长到八分之五，先快后慢。</figcaption></figure>
+    <figure><video src="bar-dark.webm" autoplay loop muted playsinline controls></video><figcaption>深色的细条。</figcaption></figure>
+    <figure><video src="save-held-light.webm" autoplay loop muted playsinline controls></video><figcaption>关文件时点 Save and Close：“Saving…” 升上来，旧字完整地往上淡出，然后按钮慢慢变窄。这段是用一个临时改动让保存停 3 秒拍的（没有提交），因为本机保存只要几百分之一秒。</figcaption></figure>
+    <figure><video src="save-words-light.webm" autoplay loop muted playsinline controls></video><figcaption>真实的本机保存：太快了，卡片关上时按钮还是完整的 “Save and Close”。</figcaption></figure>
+    <figure><video src="todo-tick-light.webm" width="494" autoplay loop muted playsinline controls></video><figcaption>替身智能体做完第一项：圆点变大，对勾从左往右画出来，一圈环往外散开，字上划一条线。</figcaption></figure>
+  </div>
+
+  <h2>检查</h2>
+  <ul>
+    <li><b>一直动的光的代价</b>：用测试窗口和 nsh 自己的帧数计量，替身智能体做 8 秒的一步。工作前每秒画 0 次，工作时 60 次，结束的那一秒又回到 0。工作时把右栏换到 Viewer，AI 面板看不到，也是 0。CPU 是问题页量的：从大约 2.3% 到 6%（一个核）。</li>
+    <li><b>录像里发现并改好的</b>：按钮的字从 “Save and Close” 换成 “Saving…” 时，按钮一下子变窄，旧字被截成 “Sa…”。本机保存太快，卡片就在那一刻关上，所以会淡出成 “Sa…”。现在旧字走的时候按钮先保持原来的宽度，字走完再慢慢变窄。加了一个画面测试；改之前它失败（一下子从 108 点变成 54 点），改之后通过。</li>
+    <li><b>代码检查</b>：<code>cargo fmt</code>、<code>cargo clippy --all-targets -- -D warnings</code> 都通过。单元测试 1401 个通过，1 个本来就跳过。整套测试（92 组，1495 个，用替身智能体，PATH 里没有真的 claude 和 codex）：1494 个通过，1 个失败。失败的是一个数 “second.ipynb” 在屏幕上出现几次的测试：第 3 步让标题栏标签的字在胶囊颜色里多画了一遍，它就多数了一次。改成把那一层单独数，它想查的“编辑器那一栏不写文件名”照旧检查，现在通过。</li>
+    <li>每一步都用替身智能体跑过 AI 面板的 10 组画面测试，标签、菜单、保存卡片、引导页的画面测试也都跑过。</li>
+  </ul>
+
+  <h2>要注意的</h2>
+  <ul>
+    <li><b>关上时只淡出，没有缩到 96%</b>（Q1506）：nsh 0.10.0 让一个消失的东西要么淡出、要么缩到没有，不能停在 96%。同一次变化里别的东西消失也会一起淡出；同一次变化里折叠的弹簧动画会让给它。</li>
+    <li><b>停下（Stop）</b>：Codex 要回应了才算停下。回应之前那一行还写 “Working for …”，光也还在扫。只有替身睡在一个 300 秒的步骤里时没回应；真的 Codex 会马上回应。</li>
+    <li><b>打开模型弹出框时对话会闪一下白</b>（大约 0.15 秒）：改之前的程序也一样，不是这次改出来的，原因没查（可能是对话里的步骤被重新做了一遍又淡入）。</li>
+    <li><b>滑动的标签</b>：每个标签的字画了两遍（灰色一层，胶囊颜色一层盖在上面），所以字的边缘可能比以前稍微粗一点点。</li>
+    <li>菜单和弹出框按 Q960 保留浮起来的底色，所以样子和以前差不多。</li>
+    <li>没打包 Mac App，也没推送。</li>
+  </ul>
+</main>
+</body>
+</html>

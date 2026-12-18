@@ -639,8 +639,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   until then a working spinner and the metro map's travelling dot did,
   and while either showed the window drew 60 or 30 times a second; one
   loop allowed on 2026-12-18 (Juanjose, Q1508 B): while an agent works, a
-  light band sweeps across the AI pane's "Working for …" words every
-  1.8 s, chosen knowing that it took Sandhill from 2.3% to about 6% of a
+  band of the AI page's own colour sweeps across the "Working for …"
+  words every 1.8 s (they lighten under it in Light and dim in Dark),
+  chosen knowing that it took Sandhill from 2.3% to about 6% of a
   core and drew the window 60 times a second for the whole turn; it
   stops when the agent stops working, and stands still under Reduce
   Motion and the check aid's still mode],
