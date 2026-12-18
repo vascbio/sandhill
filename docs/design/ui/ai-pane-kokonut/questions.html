@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 面板参考 KokonutUI：几种做法</title>
+<style>
+  .pics { --gx-grid-min: 300px; }
+  .pics figure, .gx-options figure { margin: 0; min-width: 0; }
+  figure.gx-figure img, .gx-frame img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .opt ul { margin: 6px 0 0; padding-left: 18px; }
+  .opt li { margin-bottom: 3px; }
+  .opt .more { --gx-grid-min: 300px; margin-top: 8px; }
+  .opt .more figcaption { font-size: 12px; }
+  .opt figcaption { font-size: 13px; margin-top: 4px; }
+  li code, td code, p code { overflow-wrap: anywhere; }
+  td, th { overflow-wrap: anywhere; }
+  td + td, th + th { word-break: keep-all; overflow-wrap: normal; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">AI 面板 · 参考 KokonutUI</span>
+    <h1>AI 面板参考 KokonutUI：几种做法</h1>
+    <p class="gx-lede">回答你的“ai控件能否做成这个网站里的 kokonutui.com/docs/ai”和“希望外观尽量使用kokonutui，之前的UI不好看”。能做：KokonutUI 免费的 AI 组件是 MIT 许可，样子可以整个照搬，用 Sandhill 自己的代码重画。我在测试 app 里画了三种做法，推荐 <b>A：从头到尾用 KokonutUI 的样子</b>。下面 13 个问题（Q1466–Q1478）请你选，选完再做；现在什么都没做。图的浅色、深色跟着右上角的开关换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>3</b> 种做法</span>
+      <span class="gx-chip"><b>13</b> 个问题</span>
+      <span class="gx-chip">只设计，没改代码</span>
+      <span class="gx-chip">MIT 许可</span>
+      <span class="gx-chip">测试 app，假 Codex</span>
+      <span class="gx-chip">人类数据 GSE52778</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good">
+    <p><b>会继承之前设计的 AI 面板吗？会。</b>三种做法都从今天已经做好的 AI 面板开始，你选过的功能和用法一个不丢：Studio 那一轮（C）、外观更新、Stop 和 Edit and Resend、Guide 的 Run 卡片、项目笔记卡片、模型和力度的弹出框、标题栏的用量圆环。变的只是样子。下面的表说清楚每样东西在每种做法里是“不动”、“换样子”（用法不变），还是要改一条已经定下的规则；每条这样的规则下面单独一个问题。</p>
+  </div>
+
+  <h2>你选过的，在每种做法里</h2>
+  <table>
+    <thead><tr><th>你选过的</th><th>A</th><th>B</th><th>C</th></tr></thead>
+    <tbody>
+      <tr><td>Stop、Edit and Resend、Remove、消息下面的 Edit</td><td>换样子</td><td>换样子</td><td>不动</td></tr>
+      <tr><td>Guide 的 Run 卡片（Run、Don't Run、Show in Guide）</td><td>换样子</td><td>换样子</td><td>不动</td></tr>
+      <tr><td>项目笔记卡片（Add to Notes、Dismiss）</td><td>换样子</td><td>换样子</td><td>不动</td></tr>
+      <tr><td>“Working for …”、“Waiting for you · 7m 05s”，回合结束步骤收起</td><td>换样子</td><td>换样子</td><td>不动</td></tr>
+      <tr><td>失败的回合：一句话、Details、只有最后一个回合有 Try again</td><td>换样子</td><td>换样子</td><td>不动</td></tr>
+      <tr><td>回答下面的 Copy、Send to Message Box、时间，下一步的 chip（只填进消息框，不发送）</td><td>换样子</td><td>换样子</td><td>不动</td></tr>
+      <tr><td>模型和力度的弹出框（点一下同时选模型和力度）</td><td>换样子，Q1474</td><td>不动</td><td>不动</td></tr>
+      <tr><td>上下文圆环和它的面板（Compact 等）</td><td>Q1468、Q1469</td><td>不动</td><td>不动</td></tr>
+      <tr><td>回合改过的文件那张卡片和 Review</td><td>Q1470、Q1469</td><td>不动</td><td>不动</td></tr>
+      <tr><td>两边的栏是 Finder 侧栏的颜色</td><td>Q1467</td><td>不动</td><td>不动</td></tr>
+      <tr><td>消息框（Studio C）</td><td>Q1468</td><td>不动</td><td>不动</td></tr>
+      <tr><td>主按钮用强调色（深蓝）</td><td>Q1469</td><td>不动</td><td>不动</td></tr>
+      <tr><td>卡片和弹出框用同一种浮层</td><td>Q1470</td><td>不动</td><td>不动</td></tr>
+      <tr><td>确认卡片的按钮一样大（Q1300）</td><td>Q1471</td><td>不动</td><td>不动</td></tr>
+      <tr><td>做完的步骤是淡灰的勾（Q1383）</td><td>Q1472</td><td>不动</td><td>不动</td></tr>
+      <tr><td>步骤左边一条细线（Studio C）</td><td>Q1473</td><td>不动</td><td>不动</td></tr>
+      <tr><td>阅读的文字行距 1.5</td><td>Q1477</td><td>不动</td><td>不动</td></tr>
+      <tr><td>Sandhill 自己的图标是灰的，没有自己的颜色</td><td>Q1478</td><td>不动</td><td>不动</td></tr>
+    </tbody>
+  </table>
+  <p>三种做法都原样不动：标题栏的用量圆环；静止的运行标记和一秒走一次的钟，没有东西一直转；对话两边 20 点；系统字体、General 的字号、字的粗细规则和时间的写法；通知、History、账号、信任、模式和代理自己的设置。三种做法都新加两样，用各自的样子：待办清单卡片（Q1475）和失败命令的最后几行（Q1476）。</p>
+
+  <h2>Q1466：走哪个方向</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1466" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 从头到尾用 KokonutUI</h3>
+      <div class="gx-frame"><img class="dk" src="a-dark.jpg" alt="A：KokonutUI 的样子，深色"><img class="lt" src="a-light.jpg" alt="A：KokonutUI 的样子，浅色"></div>
+      <ul>
+        <li>对话放在白底上（深色里是近黑），KokonutUI 的消息气泡，回答的行更松。</li>
+        <li>回合那一行前面，几种工作各一个小彩色圆；每一步有自己种类的灰图标，一根细线串起来，时间在右边。</li>
+        <li>待办清单是一张卡片；失败的命令下面显示最后三行。</li>
+        <li>确认卡片：“Allow once” 是黑色按钮（深色里是白色），别的是字。消息框是 KokonutUI 的托盘和卡片，Send 是黑色的圆。</li>
+        <li>要改 9 条定下的规则，每条下面单独问（Q1467–Q1473、Q1477、Q1478）。字的粗细、时间的字体这种看不太出来的地方，照 Sandhill 的规则，不问。</li>
+        <li><b>为什么推荐</b>：你要的就是 KokonutUI 的样子，你选过的功能一个不少。</li>
+      </ul>
+      <div class="gx-chips"><span class="gx-chip">改 <b>9</b> 条规则</span><span class="gx-chip">工作量最大</span></div>
+    </section>
+    <section class="opt" data-question="Q1466" data-choice="B">
+      <h3>B. KokonutUI 的里面，Sandhill 的外壳</h3>
+      <div class="gx-frame"><img class="dk" src="b-dark.jpg" alt="B：KokonutUI 的里面，深色"><img class="lt" src="b-light.jpg" alt="B：KokonutUI 的里面，浅色"></div>
+      <ul>
+        <li>用 KokonutUI 的：消息气泡、步骤的写法（动作、对象、右边的时间）、灰色的小圆、待办卡片、失败的最后几行、确认卡片里面的样子。</li>
+        <li>不动：侧栏颜色、浮层、Studio C 的消息框、深蓝的 Send、淡灰的勾和细线、一样大的按钮、回答行距 1.5、灰色的图标。</li>
+        <li>比今天安静，但看起来不像 KokonutUI。</li>
+      </ul>
+      <div class="gx-chips"><span class="gx-chip">改 <b>0</b> 条规则</span></div>
+    </section>
+    <section class="opt" data-question="Q1466" data-choice="C">
+      <h3>C. 只加两样新东西</h3>
+      <div class="gx-frame"><img class="dk" src="c-dark.jpg" alt="C：只加新东西，深色"><img class="lt" src="c-light.jpg" alt="C：只加新东西，浅色"></div>
+      <ul>
+        <li>待办清单卡片和失败命令的最后三行，用今天的样子；别的都不变。</li>
+        <li>不回答“之前的UI不好看”。</li>
+      </ul>
+      <div class="gx-chips"><span class="gx-chip">改 <b>0</b> 条规则</span><span class="gx-chip">工作量最小</span></div>
+    </section>
+    <section class="opt" data-question="Q1466" data-choice="D">
+      <h3>D. 都不做</h3>
+      <div class="gx-frame"><img class="dk" src="now-dark.jpg" alt="今天的 AI 面板，深色"><img class="lt" src="now-light.jpg" alt="今天的 AI 面板，浅色"></div>
+      <ul>
+        <li>保持今天的样子（这张是真 app）。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1466" title="AI 面板走哪个方向？">
+    <p>选 A，下面 Q1467–Q1474、Q1477、Q1478 才用；选 B、C 或 D，它们都按“今天的”算。Q1475、Q1476 在 A、B、C 里都用。</p>
+    <gx-choice value="A" recommended>A. 从头到尾用 KokonutUI<small>改 9 条规则，每条下面问。</small></gx-choice>
+    <gx-choice value="B">B. KokonutUI 的里面，Sandhill 的外壳<small>不改规则。</small></gx-choice>
+    <gx-choice value="C">C. 只加两样新东西<small>样子不变。</small></gx-choice>
+    <gx-choice value="D">D. 都不做</gx-choice>
+  </gx-question>
+
+  <h2>Q1467：对话后面的底色（A 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1467" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. KokonutUI 的白底</h3>
+      <div class="gx-frame"><img class="dk" src="a-turn-dark.jpg" alt="A 的一个回合，近黑的底"><img class="lt" src="a-turn-light.jpg" alt="A 的一个回合，白底"></div>
+      <ul>
+        <li>对话放在白底上，深色里是近黑（#0A0A0A）。KokonutUI 的托盘（比底色深 3.5%）、细边（6–8%）和软阴影就是照这种底色调的。</li>
+        <li>上面一排图标标签还是侧栏的颜色。</li>
+        <li>要改 look.md：两边的栏是 Finder 侧栏的颜色。玻璃打开时，对话这一块不透。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="kokonutui/chat-dark.jpg" alt="KokonutUI 的 Chat"><img class="lt" src="kokonutui/chat-light.jpg" alt="KokonutUI 的 Chat"><figcaption>KokonutUI 自己的 Chat。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="Q1467" data-choice="B">
+      <h3>B. 今天的侧栏颜色</h3>
+      <div class="gx-frame"><img class="dk" src="now-turn-dark.jpg" alt="今天的一个回合，深色"><img class="lt" src="now-turn-light.jpg" alt="今天的一个回合，浅色"></div>
+      <ul>
+        <li>左右两栏一样，Finder 侧栏的颜色；玻璃打开时透（这张是真 app）。</li>
+        <li>KokonutUI 的卡片放在灰底上也行，B 方向的图就是这样。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1467" title="AI 面板对话后面的底色？">
+    <gx-choice value="A" recommended>A. KokonutUI 的白底<small>深色里是近黑。</small></gx-choice>
+    <gx-choice value="B">B. 今天的侧栏颜色</gx-choice>
+  </gx-question>
+
+  <h2>Q1468：消息框（A 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1468" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. KokonutUI 的托盘和卡片，圆的 Send</h3>
+      <div class="gx-frame"><img class="dk" src="a-box-dark.jpg" alt="A 的消息框，深色"><img class="lt" src="a-box-light.jpg" alt="A 的消息框，浅色"></div>
+      <ul>
+        <li>外面一层浅灰的托盘（22 点圆角），里面一张白卡片，一圈细边，长长的软阴影。</li>
+        <li>三样东西换位置：@ # / 的提示移到卡片上面一行；上下文圆环也移过去，写成 “46% of context”；下面一排按钮平时只有字，鼠标指上去才有底色。</li>
+        <li>Send 还是圆的，颜色看 Q1469。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1468" data-choice="B">
+      <h3>B. KokonutUI 的托盘，带字的 “Send ↵”</h3>
+      <div class="gx-frame"><img class="dk" src="kokonutui/composer-dark.jpg" alt="KokonutUI 的 Composer，深色"><img class="lt" src="kokonutui/composer-light.jpg" alt="KokonutUI 的 Composer，浅色"></div>
+      <ul>
+        <li>和 A 一样，只是 Send 是一个写着 “Send ↵” 的长按钮。图是 KokonutUI 自己的 Composer，没在 Sandhill 里画。</li>
+        <li>还要改 look.md 的“+、Send 和 Stop 是圆的”。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1468" data-choice="C">
+      <h3>C. 今天的（Studio C）</h3>
+      <div class="gx-frame"><img class="dk" src="now-box-dark.jpg" alt="今天的消息框，深色"><img class="lt" src="now-box-light.jpg" alt="今天的消息框，浅色"></div>
+      <ul>
+        <li>一个 16 点圆角的框，半点的边，打字时边变成强调色，字四周 12 点（这张是真 app）。</li>
+        <li>提示在 “Ask Codex…” 下面；圆环在下面那排按钮里。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1468" title="消息框用哪个？">
+    <gx-choice value="A" recommended>A. KokonutUI 的托盘和卡片，圆的 Send<small>提示和圆环移到上面一行。</small></gx-choice>
+    <gx-choice value="B">B. KokonutUI 的托盘，带字的 “Send ↵”<small>Send 不再是圆的。</small></gx-choice>
+    <gx-choice value="C">C. 今天的（Studio C）</gx-choice>
+  </gx-question>
+
+  <h2>Q1469：主按钮的颜色（A 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1469" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 墨色：浅色里黑，深色里白</h3>
+      <div class="gx-frame"><img class="dk" src="a-context-dark.jpg" alt="A 的上下文面板，Compact 是白色按钮"><img class="lt" src="a-context-light.jpg" alt="A 的上下文面板，Compact 是黑色按钮"></div>
+      <ul>
+        <li>KokonutUI 的主按钮都是这样：Allow、Accept all、Compact now。</li>
+        <li>AI 面板里的主按钮：Send、Allow once、Compact（上图）、Review，还有对话里 Run 卡片的 Run。</li>
+        <li>焦点和链接还是强调色。Sandhill 别的地方（Guide、Welcome、对话框）不变，所以 Guide 里同一张 Run 卡片的 Run 还是深蓝。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="kokonutui/context-meter-dark.jpg" alt="KokonutUI 的 Context meter"><img class="lt" src="kokonutui/context-meter-light.jpg" alt="KokonutUI 的 Context meter"><figcaption>KokonutUI 自己的 Context meter。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="Q1469" data-choice="B">
+      <h3>B. 今天的深蓝</h3>
+      <div class="gx-frame"><img class="dk" src="now-context-dark.jpg" alt="今天的上下文面板，深色"><img class="lt" src="now-context-light.jpg" alt="今天的上下文面板，浅色"></div>
+      <ul>
+        <li>look.md：强调色给唯一的主按钮、焦点和链接（这张是真 app）。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1469" title="AI 面板里主按钮的颜色？">
+    <gx-choice value="A" recommended>A. 墨色<small>只在 AI 面板里。</small></gx-choice>
+    <gx-choice value="B">B. 今天的深蓝</gx-choice>
+  </gx-question>
+
+  <h2>Q1470：卡片和弹出框（A 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1470" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. KokonutUI 的卡片和弹出框</h3>
+      <div class="gx-frame"><img class="dk" src="a-models-dark.jpg" alt="A 的模型弹出框，深色"><img class="lt" src="a-models-light.jpg" alt="A 的模型弹出框，浅色"></div>
+      <ul>
+        <li>弹出框：16 点圆角，10% 的边，KokonutUI 的阴影。上图是模型的弹出框，里面还是今天的样子（Q1474）。</li>
+        <li>卡片：外面一层托盘，里面一张卡片（18 和 12 点圆角），一圈细边，长长的软阴影；确认卡片和待办卡片见 Q1471、Q1475 的图。</li>
+        <li>Latest 按钮也变成 KokonutUI 的白色小胶囊。</li>
+        <li>只在 AI 面板里；别处的菜单不变。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1470" data-choice="B">
+      <h3>B. 今天的浮层</h3>
+      <div class="gx-frame"><img class="dk" src="now-models-dark.jpg" alt="今天的模型弹出框，深色"><img class="lt" src="now-models-light.jpg" alt="今天的模型弹出框，浅色"></div>
+      <ul>
+        <li>look.md：所有菜单、弹出框和卡片用同一种浮层（白色或 #2C2C2C，细边，12 点圆角，一层阴影）；对话里的卡片从 Q1298 起也是（这张是真 app）。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1470" title="AI 面板里的卡片和弹出框？">
+    <gx-choice value="A" recommended>A. KokonutUI 的<small>只在 AI 面板里。</small></gx-choice>
+    <gx-choice value="B">B. 今天的浮层</gx-choice>
+  </gx-question>
+
+  <h2>Q1471：确认卡片的按钮（A 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1471" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 一个黑色的 Allow once，别的是字</h3>
+      <div class="gx-frame"><img class="dk" src="a-approval-dark.jpg" alt="A 的确认卡片，深色"><img class="lt" src="a-approval-light.jpg" alt="A 的确认卡片，浅色"></div>
+      <ul>
+        <li>“Allow once” 是墨色按钮，在右边；“Deny” 在它旁边，是字；“For this chat”（有时还有 “For this project”）在左边，是字。</li>
+        <li>还是每个点一下，选项一样多。</li>
+        <li>要改 agents.md 的 Q1300：确认卡片的按钮都是普通按钮，一样大。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="kokonutui/tool-approval-dark.jpg" alt="KokonutUI 的 Tool approval"><img class="lt" src="kokonutui/tool-approval-light.jpg" alt="KokonutUI 的 Tool approval"><figcaption>KokonutUI 自己的 Tool approval。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="Q1471" data-choice="B">
+      <h3>B. 今天的：一样大的按钮</h3>
+      <div class="gx-frame"><img class="dk" src="now-approval-dark.jpg" alt="今天的确认卡片，深色"><img class="lt" src="now-approval-light.jpg" alt="今天的确认卡片，浅色"></div>
+      <ul>
+        <li>Allow once、For this chat、Deny 一样大，一排（这张是真 app）。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="b-approval-dark.jpg" alt="B 方向的确认卡片"><img class="lt" src="b-approval-light.jpg" alt="B 方向的确认卡片"><figcaption>B 方向：KokonutUI 的里面，按钮和今天一样。</figcaption></figure></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1471" title="确认卡片的按钮？">
+    <gx-choice value="A" recommended>A. 一个黑色的 Allow once，别的是字<small>每个还是点一下。</small></gx-choice>
+    <gx-choice value="B">B. 今天的：一样大的按钮</gx-choice>
+  </gx-question>
+
+  <h2>Q1472：做完的步骤的标记（A 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1472" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 每种工作自己的灰图标</h3>
+      <div class="gx-frame"><img class="dk" src="a-steps-dark.jpg" alt="A 的步骤，深色"><img class="lt" src="a-steps-light.jpg" alt="A 的步骤，浅色"></div>
+      <ul>
+        <li>读文件是文件图标，跑命令是终端，上网是地球，改文件是笔，想事情是一个小点；做完都是灰的。</li>
+        <li>和勾一样淡，失败的红 ✕ 还是一眼看得到。</li>
+        <li>要改 agents.md 的 Q1383：做完的步骤保持淡灰的勾。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="kokonutui/reasoning-dark.jpg" alt="KokonutUI 的 Reasoning"><img class="lt" src="kokonutui/reasoning-light.jpg" alt="KokonutUI 的 Reasoning"><figcaption>KokonutUI 自己的 Reasoning。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="Q1472" data-choice="B">
+      <h3>B. 今天的淡灰的勾</h3>
+      <div class="gx-frame"><img class="dk" src="now-steps-dark.jpg" alt="今天的步骤，深色"><img class="lt" src="now-steps-light.jpg" alt="今天的步骤，浅色"></div>
+      <ul>
+        <li>每一步一个淡灰的勾。你定的时候说：一个回合常有十几步，失败的红色要显得出来（这张是真 app）。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1472" title="做完的步骤用什么标记？">
+    <gx-choice value="A" recommended>A. 每种工作自己的灰图标</gx-choice>
+    <gx-choice value="B">B. 今天的淡灰的勾</gx-choice>
+  </gx-question>
+
+  <h2>Q1473：步骤旁边的线（A 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1473" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. KokonutUI 的线，穿过每个标记</h3>
+      <div class="gx-frame"><img class="dk" src="a-thread-dark.jpg" alt="A：线连着每个标记，深色"><img class="lt" src="a-thread-light.jpg" alt="A：线连着每个标记，浅色"></div>
+      <ul>
+        <li>一根细线从上一个标记连到下一个，往下慢慢变淡（放大的图）。</li>
+        <li>要改 Studio C 那条：回合有两步以上时，步骤左边一条半点的线。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1473" data-choice="B">
+      <h3>B. 今天的：左边一条线</h3>
+      <div class="gx-frame"><img class="dk" src="now-rail-dark.jpg" alt="今天：步骤左边一条线，深色"><img class="lt" src="now-rail-light.jpg" alt="今天：步骤左边一条线，浅色"></div>
+      <ul>
+        <li>半点的线在步骤左边，不碰标记（放大的图，真 app）。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1473" title="步骤旁边的线？">
+    <gx-choice value="A" recommended>A. KokonutUI 的线，穿过每个标记</gx-choice>
+    <gx-choice value="B">B. 今天的：左边一条线</gx-choice>
+  </gx-question>
+
+  <h2>Q1474：模型的弹出框（A 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1474" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 今天的选法，放进 KokonutUI 的弹出框</h3>
+      <div class="gx-frame"><img class="dk" src="a-models-dark.jpg" alt="今天的选法在 KokonutUI 的弹出框里，深色"><img class="lt" src="a-models-light.jpg" alt="今天的选法在 KokonutUI 的弹出框里，浅色"></div>
+      <ul>
+        <li>点一下同时选模型和力度：每个模型一行点，家族的颜色（2026-11-27 定的）。</li>
+        <li>只换外壳（Q1470）。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1474" data-choice="B">
+      <h3>B. KokonutUI 的模型列表和 Effort</h3>
+      <div class="gx-frame"><img class="dk" src="kokonutui/model-selector-dark.jpg" alt="KokonutUI 的 Model selector，深色"><img class="lt" src="kokonutui/model-selector-light.jpg" alt="KokonutUI 的 Model selector，浅色"></div>
+      <ul>
+        <li>模型一行一个，下面是 Low、Medium、High、Max；要点两下。图是 KokonutUI 自己的。</li>
+        <li>你说过要保留选择器；这个改了用法。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1474" title="模型的弹出框怎么选？">
+    <gx-choice value="A" recommended>A. 今天的选法，KokonutUI 的外壳<small>还是点一下。</small></gx-choice>
+    <gx-choice value="B">B. KokonutUI 的列表和 Effort<small>要点两下。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1475：待办清单做成卡片</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1475" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 要</h3>
+      <div class="gx-frame"><img class="dk" src="a-todo-dark.jpg" alt="A 的待办卡片，深色"><img class="lt" src="a-todo-light.jpg" alt="A 的待办卡片，浅色"></div>
+      <ul>
+        <li>Claude Code 和 Codex 本来就会把待办清单发过来，今天只显示成一行一行的 “Updated the to-do list”。</li>
+        <li>卡片放在这个回合的工作最上面，代理改清单时原地更新，回合结束跟步骤一起收起；那些 “Updated the to-do list” 行就不要了。</li>
+        <li>正在做的那条用今天静止的运行标记（半个圆），不转。</li>
+        <li>做完的保持原来的顺序（KokonutUI 的演示会收进 “Done”，那样就看不到了）。</li>
+      </ul>
+      <div class="gx-grid more">
+        <figure class="gx-figure"><img class="dk" src="b-todo-dark.jpg" alt="B 的待办卡片"><img class="lt" src="b-todo-light.jpg" alt="B 的待办卡片"><figcaption>B 的样子（浮层上）。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk" src="c-todo-dark.jpg" alt="C 的待办卡片"><img class="lt" src="c-todo-light.jpg" alt="C 的待办卡片"><figcaption>C 的样子（今天的）。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk" src="kokonutui/todo-dark.jpg" alt="KokonutUI 的 To-dos"><img class="lt" src="kokonutui/todo-light.jpg" alt="KokonutUI 的 To-dos"><figcaption>KokonutUI 自己的 To-dos。</figcaption></figure>
+      </div>
+    </section>
+    <section class="opt" data-question="Q1475" data-choice="B">
+      <h3>B. 不要</h3>
+      <div class="gx-frame"><img class="dk" src="now-work-dark.jpg" alt="今天：Updated the to-do list 行，深色"><img class="lt" src="now-work-light.jpg" alt="今天：Updated the to-do list 行，浅色"></div>
+      <ul>
+        <li>保持今天：“Updated the to-do list” 一行一行，清单要点开才看得到（这张是真 app）。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1475" title="代理的待办清单做成一张卡片吗？">
+    <gx-choice value="A" recommended>A. 要<small>用选的方向的样子。</small></gx-choice>
+    <gx-choice value="B">B. 不要</gx-choice>
+  </gx-question>
+
+  <h2>Q1476：失败的命令显示最后几行</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1476" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 要</h3>
+      <div class="gx-frame"><img class="dk" src="a-failed-dark.jpg" alt="A：失败命令的最后三行，深色"><img class="lt" src="a-failed-light.jpg" alt="A：失败命令的最后三行，浅色"></div>
+      <ul>
+        <li>失败的命令下面，显示它最后三行和 “Show all 6 lines”；点了和今天点那一行一样，打开细节。</li>
+        <li>A、B 是 KokonutUI 的深色面板：浅色里也是深色，和 Sandhill 的终端不一样（终端跟着浅色、深色变）。C 是今天的代码块。字是 General 的代码字体和字号。</li>
+        <li>写 “Failed after 1.3s”，和失败的回合一样的说法。KokonutUI 写 “exit 1”：Sandhill 今天拿不到退出码（有输出时后台程序把它丢了），要的话后台程序小改一下。</li>
+      </ul>
+      <div class="gx-grid more">
+        <figure class="gx-figure"><img class="dk" src="b-failed-dark.jpg" alt="B 的样子"><img class="lt" src="b-failed-light.jpg" alt="B 的样子"><figcaption>B 的样子（浮层上）。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk" src="c-failed-dark.jpg" alt="C 的样子"><img class="lt" src="c-failed-light.jpg" alt="C 的样子"><figcaption>C 的样子（今天的代码块）。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk" src="kokonutui/terminal-dark.jpg" alt="KokonutUI 的 Terminal"><img class="lt" src="kokonutui/terminal-light.jpg" alt="KokonutUI 的 Terminal"><figcaption>KokonutUI 自己的 Terminal。</figcaption></figure>
+      </div>
+    </section>
+    <section class="opt" data-question="Q1476" data-choice="B">
+      <h3>B. 不要</h3>
+      <div class="gx-frame"><img class="dk" src="now-work-dark.jpg" alt="今天：只有一行和红色的叉，深色"><img class="lt" src="now-work-light.jpg" alt="今天：只有一行和红色的叉，浅色"></div>
+      <ul>
+        <li>保持今天：只有一行 “Ran Rscript shrink.R 1.3s” 和红 ✕，输出要点开看（这张是真 app）。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1476" title="失败的命令下面显示它最后几行吗？">
+    <gx-choice value="A" recommended>A. 要<small>最后三行和 Show all。</small></gx-choice>
+    <gx-choice value="B">B. 不要</gx-choice>
+  </gx-question>
+
+  <h2>Q1477：回答的行距（A 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1477" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 1.85，KokonutUI 的</h3>
+      <div class="gx-frame"><img class="dk" src="a-reply-dark.jpg" alt="行距 1.85 的回答，深色"><img class="lt" src="a-reply-light.jpg" alt="行距 1.85 的回答，浅色"></div>
+      <ul>
+        <li>KokonutUI 的回答是 15 点的字、28 点的行，大约 1.85。字号还是 General 设的。</li>
+        <li>只改回答；你的消息、Help 和编辑器还是 1.5。</li>
+        <li>要改 look.md（2026-11-26）：阅读的文字行距 1.5。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1477" data-choice="B">
+      <h3>B. 今天的 1.5</h3>
+      <div class="gx-frame"><img class="dk" src="now-reply-dark.jpg" alt="行距 1.5 的回答，深色"><img class="lt" src="now-reply-light.jpg" alt="行距 1.5 的回答，浅色"></div>
+      <ul>
+        <li>这张是真 app。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1477" title="代理回答的行距？">
+    <gx-choice value="A" recommended>A. 1.85，KokonutUI 的<small>只改回答。</small></gx-choice>
+    <gx-choice value="B">B. 今天的 1.5</gx-choice>
+  </gx-question>
+
+  <h2>Q1478：几种工作的颜色（A 才用）</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1478" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. KokonutUI 的颜色</h3>
+      <div class="gx-frame"><img class="dk" src="a-steps-dark.jpg" alt="回合那一行前面的彩色小圆，深色"><img class="lt" src="a-steps-light.jpg" alt="回合那一行前面的彩色小圆，浅色"></div>
+      <ul>
+        <li>回合那一行前面的小圆：读文件紫，上网天蓝，改文件橙，跑命令绿，一个压着一个；确认卡片的终端图标是绿的（Q1471 的图）。</li>
+        <li>只在这两处。步骤自己的标记还是灰的（Q1472），红 ✕ 还是显眼。</li>
+        <li>要改 look.md：Sandhill 自己的图标没有自己的颜色（灰的），强调色不给图标。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="kokonutui/tool-calls-dark.jpg" alt="KokonutUI 的 Tool calls"><img class="lt" src="kokonutui/tool-calls-light.jpg" alt="KokonutUI 的 Tool calls"><figcaption>KokonutUI 自己的 Tool calls。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="Q1478" data-choice="B">
+      <h3>B. 灰色</h3>
+      <div class="gx-frame"><img class="dk" src="b-steps-dark.jpg" alt="灰色的小圆，深色"><img class="lt" src="b-steps-light.jpg" alt="灰色的小圆，浅色"></div>
+      <ul>
+        <li>小圆和图标都是灰的，照 Sandhill 的规则（图是 B 方向的）。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1478" title="几种工作的小圆和确认卡片的图标，用颜色吗？">
+    <gx-choice value="A" recommended>A. KokonutUI 的颜色<small>只在这两处。</small></gx-choice>
+    <gx-choice value="B">B. 灰色</gx-choice>
+  </gx-question>
+
+  <h2>许可：能借什么</h2>
+  <ul>
+    <li>KokonutUI 免费的 AI 组件是 MIT 许可（Copyright (c) 2025 kokonutUI，看的是 GitHub 上 kokonut-labs/kokonutui 的 <code>0a991d4f</code>），和 Sandhill 的 GPL-3.0 兼容（licences.md）。样子可以整个照搬：布局、间距、圆角、细边、阴影、颜色。</li>
+    <li>它的代码是给网页用的 React，Sandhill 用不了，所以用 nsh 按它公开的数值重画。照抄的数值在代码里写明出处，它的 MIT 声明放进 <code>notices/kokonutui-MIT.txt</code>，和别的一起放进 app 的 <code>Resources/licenses</code>。</li>
+    <li>收费的 Kokonut UI Pro 是另一个产品，条款不许用在开源项目里，也不许转发：一样都没拿，连样子也没借。</li>
+    <li>这里 KokonutUI 的图是它网站上的演示（酒店、机票这些是它的演示内容），旁边放了它的 MIT 许可。</li>
+  </ul>
+
+  <h2>没拿来的</h2>
+  <ul>
+    <li><b>一直动的东西</b>：闪光的 “Thinking”、转圈的球和弧、跳动的点、每 0.1 秒变一次的数字。Sandhill 定过“没有东西一直转”（Q1292–Q1295）：以前转圈时窗口每秒画 60 次，现在只在有变化时画。KokonutUI 静止的样子都拿了：它正在做的待办标记不转时就是半个圆，正好是 Sandhill 的运行标记。</li>
+    <li><b>往上滚的数字、一个字一个字模糊淡入</b>：数字不往上数（look.md）；回答照今天，代理写多少显示多少。</li>
+    <li><b>按住才 Deny、按下去缩小的按钮</b>：look.md 定了按下去不缩小（Q963）；按住看不出会发生什么。</li>
+    <li><b>点赞点踩</b>：没有人收。<b>每个回答下面的 Retry</b>：Try again 只在最后一个失败的回合（Q1301）。<b>版本之间的箭头</b>：Sandhill 不留被拿掉的回合（E3 A）。</li>
+    <li><b>购物、发帖、语音、几个代理并排</b>这些：做分析用不上。</li>
+    <li><b>这一轮先不做</b>：回答下面 “2 sources” 的小胶囊（Codex 打开的网页地址后台程序有，搜到的结果两个代理都不给；先定样子再问）；排队发消息（今天代理在干活时不能发，排队会改用法，要先拿真的 Claude Code 和 Codex 试）。</li>
+  </ul>
+
+  <h2>怎么画的</h2>
+  <ul>
+    <li><b>测试 app</b>：这个分支的 Sandhill 真代码（debug 版），用临时的 home 和临时的后台程序。AI 是测试用的假 Codex，两段编好的对话；没有启动真的 AI，没有登录。</li>
+    <li><b>数据</b>：GEO 的 GSE52778（人的气道平滑肌细胞，4 个供体，每个一个未处理、一个地塞米松处理）。先问样本怎么分组；再让它跑 DESeq2、收缩倍数变化：它列了 4 条待办，<code>fit.R</code> 跑完，<code>shrink.R</code> 因为没装 apeglm 失败，然后请求安装 apeglm。报错是 R 对缺包的原话，没有真跑 R。</li>
+    <li><b>哪些是真 app</b>：写着“这张是真 app”的图（今天的样子）是这个分支没改过的 app。<b>A、B、C 的图</b>是为了画图临时加的代码画的，一次开一种，画完已经拿掉，没有提交。它们只画了图里要的部分：模型弹出框和上下文面板里面还是今天的样子，下一步的 chip 没画（最后一个回合在等你，chip 只在做完的回合下面出现）。</li>
+    <li>窗口 1,650 × 1,380 点，是 app 自己画的，只截右边一栏。</li>
+  </ul>
+  <p>完整的设计在 <code>docs/design/ai-pane-kokonut-plan.md</code>（英文）。</p>
+</gx-questions>
+</body>
+</html>
