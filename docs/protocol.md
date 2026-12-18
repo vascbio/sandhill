@@ -48,6 +48,7 @@ Responses can arrive out of order; match them by `id`.
 | `table_rows` | `session`, `path`, `offset?`, `limit?`, `sort?`, `filters?`, `search?`, `columns?`, `column_offset?`, `column_limit?`, `cells_only?` | `TableRows`: a page of a data frame or matrix, for the Data Explorer |
 | `table_summary` | `session`, `path`, `filters?`, `search?`, `column_offset?`, `column_limit?` | `TableSummary`: each column's counts, range and commonest values |
 | `table_export` | `session`, `path`, `sort?`, `filters?`, `search?`, `file` | `{path, mtime_ms}` once the CSV is written |
+| `table_export_file` | `session`, `path`, `sort`, `filters`, `search`, `file`, `replace_mtime_ms?` | `{path, mtime_ms}` once the chosen CSV is written |
 | `table_copy` | `session`, `path`, `sort?`, `filters?`, `search?`, `offset`, `limit`, `columns`, `titles`, `labels` | `{text, rows, columns}` for the clipboard |
 | `cellmap_describe` | `session`, `path` | `{kind, cells, too_large, embeddings, columns, has_genes}` |
 | `cellmap_points` | `session`, `path`, `embedding`, `components` | `{cells, missing, transfer}` |
@@ -406,6 +407,10 @@ at most 10).
 `table_export` writes the rows that pass the filters and search, sorted, to a CSV `file`
 (made with its folders if need be; R's `write.csv`, pandas' `to_csv`), with
 the row names or index first when the table has them, and returns the file's `{path, mtime_ms}`.
+`table_export_file` uses the same export for a destination chosen on a
+server. Its containing folder must exist. A new destination is published
+only when the name is free (`exists:` otherwise). To replace a file, send
+the modification time from the chooser (`conflict:` if it has changed).
 
 `table_copy` reads one rectangle with a quiet kernel call. The `offset` is zero
 based and `limit` is the maximum number of data rows, both after applying the

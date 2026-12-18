@@ -364,6 +364,10 @@ differs, this wins.
   the same way (Juanjose, 2026-11-18): Variables' Import asks for its dataset
   in the system's window on this Mac and in Sandhill's chooser, in its file
   mode, on servers, instead of a file list of its own.
+  Save as CSV… in a server project opens the same chooser at the project's
+  folder, with the table's usual file name. An existing file asks for
+  Replace in its row. This Mac uses the system save panel (Juanjose,
+  2026-12-18).
 - Settings (Juanjose, 2026-11-15): Welcome's Settings group (called
   Manage until 2026-11-27, when Juanjose named it as Sandhill → Settings…
   and ⌘, which open it, question 190; a window of its own from 2026-12-01

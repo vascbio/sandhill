@@ -38,6 +38,7 @@ pub fn project_view(wb: &Workbench) -> View {
         .child(crate::editor::popups::hover_box(wb))
         .child(crate::editor::language::signature::hint_box(wb))
         .child(crate::panes::import::cards(wb))
+        .child(crate::welcome::folder_dialog::render_open(wb.csv_chooser))
         .child(crate::quick::view::cards(wb))
         .child(trust_card(wb))
         .child(crate::guide::start_again::card(wb))

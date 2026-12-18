@@ -2,6 +2,14 @@
 
 use super::*;
 
+pub(super) enum ExportFile {
+    Direct(String),
+    Chosen {
+        file: String,
+        replace_mtime_ms: Option<i64>,
+    },
+}
+
 /// A variable list being read: its answer once the read ends, an error as
 /// its message.
 pub(super) type VariableRead = tokio::sync::watch::Receiver<Option<Result<Value, String>>>;
@@ -286,9 +294,22 @@ impl Daemon {
         sort: Vec<sandhill_proto::TableSort>,
         filters: Vec<sandhill_proto::TableFilter>,
         search: String,
-        file: String,
+        destination: ExportFile,
     ) -> Result<Value> {
-        let resolved = files::resolve(&file)?.to_string_lossy().into_owned();
+        let (file, staged) = match &destination {
+            ExportFile::Direct(file) => (file, None),
+            ExportFile::Chosen { file, .. } => {
+                let path = files::resolve(file)?;
+                let dir = path.parent().context("the CSV needs a containing folder")?;
+                let staged = files::temporary_file(dir)
+                    .with_context(|| format!("cannot write a CSV in {}", dir.display()))?;
+                (file, Some(staged))
+            }
+        };
+        let resolved = files::resolve(file)?;
+        let output = staged
+            .as_ref()
+            .map_or(resolved.as_path(), |temp| temp.path());
         let ask = tables::Ask {
             mode: tables::Mode::Export,
             path: &path,
@@ -301,7 +322,7 @@ impl Daemon {
             column_limit: 0,
             columns: None,
             headers: false,
-            file: &resolved,
+            file: output.to_str().context("the CSV path is not UTF-8")?,
         };
         let printed = self
             .quietly(&session, "export the table", |language| {
@@ -311,10 +332,44 @@ impl Daemon {
         if tables::parse_written(&printed.stdout).is_none() {
             bail!("could not export the table: nothing was written");
         }
+        if let (
+            ExportFile::Chosen {
+                file,
+                replace_mtime_ms,
+            },
+            Some(staged),
+        ) = (&destination, staged)
+        {
+            let (file, replace_mtime_ms) = (file.clone(), *replace_mtime_ms);
+            return blocking(move || {
+                let written = if let Some(mtime) = replace_mtime_ms {
+                    files::write_with(&file, Some(mtime), |output| {
+                        std::io::copy(&mut staged.reopen()?, output)?;
+                        Ok(())
+                    })?
+                } else {
+                    staged.as_file().sync_all()?;
+                    staged.persist_noclobber(&resolved).map_err(|err| {
+                        if err.error.kind() == std::io::ErrorKind::AlreadyExists {
+                            anyhow!(
+                                "{} {} already exists",
+                                sandhill_proto::EXISTS_ERROR,
+                                resolved.display()
+                            )
+                        } else {
+                            err.error.into()
+                        }
+                    })?;
+                    fileops::written(&resolved)?
+                };
+                Ok(serde_json::to_value(written)?)
+            })
+            .await;
+        }
         let meta = std::fs::metadata(&resolved)
             .with_context(|| format!("could not export the table to {file}"))?;
         Ok(serde_json::to_value(FileWritten {
-            path: file,
+            path: file.clone(),
             mtime_ms: files::mtime_ms(&meta),
         })?)
     }

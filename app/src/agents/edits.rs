@@ -549,6 +549,7 @@ pub(super) fn table_actions(wb: &Workbench, table: &Table) -> View {
         .collect::<Vec<_>>()
         .join("\n");
     let save = csv.clone();
+    let save_wb = wb.clone();
     let explore = wb.clone();
     view()
         .flex_row()
@@ -562,6 +563,22 @@ pub(super) fn table_actions(wb: &Workbench, table: &Table) -> View {
         )
         .child(
             widgets::button("Save as CSV…", None, Kind::Plain, Size::Row).on_press(move || {
+                if save_wb.host != sandhill_link::LOCAL {
+                    let csv = save.clone();
+                    crate::welcome::folder_dialog::save_csv(
+                        &save_wb,
+                        save_wb.csv_chooser,
+                        "ai-table.csv".into(),
+                        move |path, expected_mtime_ms| Call::WriteFile {
+                            path,
+                            text: csv.clone(),
+                            expected_mtime_ms,
+                            base64: false,
+                            create: expected_mtime_ms.is_none(),
+                        },
+                    );
+                    return;
+                }
                 let result = pick_save_path(
                     nsh_core::file_dialog::SaveDialog::new().file_name("ai-table.csv"),
                 );

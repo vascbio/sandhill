@@ -566,6 +566,17 @@ pub enum Call {
         /// The file to write.
         file: String,
     },
+    /// Saves the table to a file chosen in the server's save window. With
+    /// no replacement time, the destination must be new. Returns [`FileWritten`].
+    TableExportFile {
+        session: String,
+        path: Vec<String>,
+        sort: Vec<TableSort>,
+        filters: Vec<TableFilter>,
+        search: String,
+        file: String,
+        replace_mtime_ms: Option<i64>,
+    },
     /// Searches a session's help topics: in R, every installed package's;
     /// in Python, the public functions, classes and modules of the modules
     /// already imported. `package` narrows it to one package (or those its

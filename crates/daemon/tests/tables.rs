@@ -504,6 +504,39 @@ async fn check_search(client: &mut Client, session: &str, language: &str) {
         lines[2].starts_with("\"R4\"") || lines[2].starts_with("R4,"),
         "{csv}"
     );
+    let export = |replace_mtime_ms| Call::TableExportFile {
+        session: session.into(),
+        path: path.clone(),
+        sort: sort.clone(),
+        filters: filters.clone(),
+        search: "alpha".into(),
+        file: file.to_str().unwrap().into(),
+        replace_mtime_ms,
+    };
+    let blocked = client
+        .call::<sandhill_proto::FileWritten>(export(None))
+        .await
+        .unwrap_err();
+    assert!(blocked.to_string().contains(sandhill_proto::EXISTS_ERROR));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), csv);
+    let times: Vec<sandhill_proto::FileStat> = client
+        .call(Call::StatFiles {
+            paths: vec![file.to_str().unwrap().into()],
+        })
+        .await
+        .unwrap();
+    let mtime = times[0].mtime_ms.unwrap();
+    let blocked = client
+        .call::<sandhill_proto::FileWritten>(export(Some(mtime - 1)))
+        .await
+        .unwrap_err();
+    assert!(blocked.to_string().contains(sandhill_proto::CONFLICT_ERROR));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), csv);
+    client
+        .call::<sandhill_proto::FileWritten>(export(Some(mtime)))
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), csv);
     client
         .table_export(session, &path, &[], &[], file.to_str().unwrap(), keyword)
         .await

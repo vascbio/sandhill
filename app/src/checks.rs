@@ -103,6 +103,8 @@
 //! - `appearance`: log the theme used to draw and each visible window's
 //!   AppKit appearance alongside the application's inherited appearance;
 //! - `data-pop-out`: open the active Data Explorer table in its own window;
+//! - `data-open SESSION NAME`, `data-save-csv`: show a table and use its
+//!   Export → Save as CSV… action; `data-csv-save`: press Save in its chooser;
 //! - `data-select R0 C0 R1 C1`: select the active table's cells from row R0,
 //!   column C0 to row R1, column C1, as a drag does (rows as shown, columns
 //!   counted from the `#` column, 0); `data-copy`: copy the block, as ⌘C
@@ -361,6 +363,9 @@ async fn run(dir: &std::path::Path, line: &str) {
         cmd,
         "folder"
             | "open"
+            | "data-open"
+            | "data-save-csv"
+            | "data-csv-save"
             | "show-tab"
             | "close-tab"
             | "close-current"
@@ -434,6 +439,18 @@ async fn run(dir: &std::path::Path, line: &str) {
         }),
         "folder" => wb().open_project(arg.clone()),
         "open" => wb().open_file(arg.clone()),
+        "data-open" => {
+            if let Some((session, name)) = arg.split_once(' ') {
+                let wb = wb();
+                wb.side.data.open(&wb, session.into(), vec![name.into()]);
+            }
+        }
+        "data-save-csv" => crate::panes::side::data::check_save_csv(&wb()),
+        "data-csv-save" => {
+            if let Some(dialog) = wb().csv_chooser.get_untracked() {
+                dialog.choose();
+            }
+        }
         "show-tab" => wb().open_file(arg.clone()),
         "close-tab" => wb().close_tab(arg.clone()),
         "close-current" => wb().close_file(),

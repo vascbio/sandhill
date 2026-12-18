@@ -1338,8 +1338,37 @@ impl Daemon {
                 search,
                 file,
             } => {
-                self.table_export(session, path, sort, filters, search, file)
-                    .await?
+                self.table_export(
+                    session,
+                    path,
+                    sort,
+                    filters,
+                    search,
+                    table_calls::ExportFile::Direct(file),
+                )
+                .await?
+            }
+            Call::TableExportFile {
+                session,
+                path,
+                sort,
+                filters,
+                search,
+                file,
+                replace_mtime_ms,
+            } => {
+                self.table_export(
+                    session,
+                    path,
+                    sort,
+                    filters,
+                    search,
+                    table_calls::ExportFile::Chosen {
+                        file,
+                        replace_mtime_ms,
+                    },
+                )
+                .await?
             }
             Call::Interrupt { session } => {
                 self.live(&session)?.interrupt().await?;

@@ -30,12 +30,22 @@ pub struct Place {
 struct Entry {
     name: String,
     dir: bool,
+    regular: bool,
+    mtime_ms: i64,
     git: bool,
     sandhill: bool,
 }
 
 /// Which file names a file chooser takes (today's `Accepts`).
 type Accepts = Rc<dyn Fn(&str) -> bool>;
+
+#[derive(Clone)]
+struct SaveFile {
+    name: Signal<String>,
+    replace: Signal<Option<Entry>>,
+    writing: Signal<bool>,
+    call: Rc<dyn Fn(String, Option<i64>) -> Call>,
+}
 
 /// An open chooser. Cheap to copy: its state is signals.
 #[derive(Clone)]
@@ -63,6 +73,7 @@ pub struct FolderDialog {
     /// Choosing a file: the names it takes (today's `files`); none
     /// chooses a folder.
     files: Option<Accepts>,
+    save: Option<SaveFile>,
     /// A folder can still be the answer (always when choosing folders).
     folders: bool,
 }
@@ -113,6 +124,7 @@ impl FolderDialog {
             generation: Rc::new(Cell::new(0)),
             done,
             files: None,
+            save: None,
             folders: true,
         });
         let ping = dialog.daemon.call::<PingReply>(Call::Ping);
@@ -141,6 +153,26 @@ impl FolderDialog {
         self
     }
 
+    pub(crate) fn save_file(
+        mut self,
+        name: String,
+        call: impl Fn(String, Option<i64>) -> Call + 'static,
+    ) -> Self {
+        self.save = Some(Owner::detached().run(|| SaveFile {
+            name: signal(name),
+            replace: signal(None),
+            writing: signal(false),
+            call: Rc::new(call),
+        }));
+        self
+    }
+
+    fn saving(&self) -> bool {
+        self.save
+            .as_ref()
+            .is_some_and(|save| save.writing.get_untracked())
+    }
+
     fn pickable_file(&self, entry: &Entry) -> bool {
         !entry.dir
             && self
@@ -162,13 +194,15 @@ impl FolderDialog {
         };
         let filter = self.filter();
         let hidden = self.hidden.get();
+        let replace = self.save.as_ref().and_then(|save| save.replace.get());
         entries
             .into_iter()
-            .filter(|e| hidden || !e.name.starts_with('.'))
             .filter(|e| {
-                filter
-                    .as_ref()
-                    .is_none_or(|f| e.name.to_lowercase().contains(f))
+                replace.as_ref() == Some(e)
+                    || (hidden || !e.name.starts_with('.'))
+                        && filter
+                            .as_ref()
+                            .is_none_or(|f| e.name.to_lowercase().contains(f))
             })
             .collect()
     }
@@ -195,6 +229,11 @@ impl FolderDialog {
         if !matches!(self.entries.get(), Some(Ok(_))) {
             return None;
         }
+        if let Some(save) = &self.save {
+            let name = save.name.get();
+            let name = name.trim();
+            return (!name.is_empty()).then(|| join_path(&path, name));
+        }
         match self.picked() {
             Some(entry) if self.pickable_file(&entry) => Some(join_path(&path, &entry.name)),
             Some(entry) if entry.dir && self.folders => Some(join_path(&path, &entry.name)),
@@ -203,6 +242,9 @@ impl FolderDialog {
     }
 
     fn go_to_folder(&self, typed: String, climb: bool, select: Option<String>) {
+        if self.saving() {
+            return;
+        }
         let typed = typed.trim();
         let path = if let Some(rest) = typed.strip_prefix('~')
             && (rest.is_empty() || rest.starts_with('/'))
@@ -233,6 +275,9 @@ impl FolderDialog {
             self.entered.set(None);
             self.naming.set(false);
             self.field.set(String::new());
+            if let Some(save) = &self.save {
+                save.replace.set(None);
+            }
         });
         let listed = self.daemon.call::<Vec<DirEntry>>(Call::ListDir {
             path,
@@ -259,6 +304,8 @@ impl FolderDialog {
                             .into_iter()
                             .map(|e| Entry {
                                 dir: e.kind == EntryKind::Dir,
+                                regular: e.kind == EntryKind::File,
+                                mtime_ms: e.mtime_ms,
                                 name: e.name,
                                 git: e.git,
                                 sandhill: e.sandhill,
@@ -302,7 +349,8 @@ impl FolderDialog {
     }
 
     fn start_naming(&self) {
-        if self.path.get_untracked().is_none()
+        if self.saving()
+            || self.path.get_untracked().is_none()
             || !matches!(self.entries.get_untracked(), Some(Ok(_)))
         {
             return;
@@ -390,13 +438,104 @@ impl FolderDialog {
 
     /// Open (or ⌘Return): hands back the target.
     pub fn choose(&self) {
+        if let Some(save) = &self.save {
+            self.confirm_save(save);
+            return;
+        }
         if let Some(target) = untracked(|| self.target()) {
             (self.done)(Some(target));
         }
     }
 
     pub fn cancel(&self) {
-        (self.done)(None);
+        if !self.saving() {
+            (self.done)(None);
+        }
+    }
+
+    fn confirm_save(&self, save: &SaveFile) {
+        if self.saving() || self.naming.get_untracked() || save.replace.get_untracked().is_some() {
+            return;
+        }
+        let name = save.name.get_untracked();
+        let name = name.trim();
+        if let Some(problem) = crate::panes::files::names::name_problem(name, false) {
+            self.problem.set(Some(problem.into()));
+            return;
+        }
+        let (Some(path), Some(Ok(entries))) =
+            (self.path.get_untracked(), self.entries.get_untracked())
+        else {
+            return;
+        };
+        match entries.into_iter().find(|entry| entry.name == name) {
+            Some(entry) if entry.dir => self.problem.set(Some(format!("{name} is a folder."))),
+            Some(entry) if !entry.regular => self
+                .problem
+                .set(Some(format!("{name} is not a regular file."))),
+            Some(entry) => batch(|| {
+                self.problem.set(None);
+                self.field.set(String::new());
+                if entry.name.starts_with('.') {
+                    self.hidden.set(true);
+                }
+                save.replace.set(Some(entry));
+            }),
+            None => self.write_file(save, path, name, None),
+        }
+    }
+
+    fn replace_file(&self, save: &SaveFile, entry: &Entry) {
+        if save.replace.get_untracked().as_ref() == Some(entry)
+            && let Some(path) = self.path.get_untracked()
+        {
+            self.write_file(save, path, &entry.name, Some(entry.mtime_ms));
+        }
+    }
+
+    fn write_file(&self, save: &SaveFile, path: String, name: &str, replace: Option<i64>) {
+        if self.saving() {
+            return;
+        }
+        save.writing.set(true);
+        self.problem.set(None);
+        let target = join_path(&path, name);
+        let written = self
+            .daemon
+            .call::<FileWritten>((save.call)(target.clone(), replace));
+        let d = self.clone();
+        let save = save.clone();
+        crate::tasks::lasting(async move {
+            let result = written.await;
+            save.writing.set(false);
+            match result {
+                Ok(_) => (d.done)(Some(target)),
+                Err(err) => {
+                    if let Some(sandhill_proto::client::ClientError::Remote(message)) =
+                        err.downcast_ref::<sandhill_proto::client::ClientError>()
+                        && [sandhill_proto::EXISTS_ERROR, sandhill_proto::CONFLICT_ERROR]
+                            .iter()
+                            .any(|prefix| message.starts_with(prefix))
+                    {
+                        d.go_to_folder(path, false, None);
+                    }
+                    d.problem
+                        .set(Some(format!("Could not save the CSV: {err:#}")));
+                }
+            }
+        });
+    }
+
+    fn dismiss(&self) {
+        if let Some(save) = &self.save
+            && save.replace.get_untracked().is_some()
+        {
+            if !self.saving() {
+                save.replace.set(None);
+            }
+        } else {
+            self.cancel();
+        }
     }
 
     pub fn toggle_hidden(&self) {
@@ -422,8 +561,13 @@ impl FolderDialog {
 
     /// Escape: clears a filter or typed path, else cancels.
     fn escape(&self) {
-        if self.field.get_untracked().is_empty() {
-            self.cancel();
+        if self
+            .save
+            .as_ref()
+            .is_some_and(|s| s.replace.get_untracked().is_some())
+            || self.field.get_untracked().is_empty()
+        {
+            self.dismiss();
         } else {
             batch(|| {
                 self.field.set(String::new());
@@ -436,7 +580,7 @@ impl FolderDialog {
         let naming = self.naming.get_untracked();
         match e.key.as_ref() {
             "Escape" if naming => self.cancel_naming(),
-            "Escape" => self.escape(),
+            "Escape" if self.save.is_none() => self.escape(),
             "ArrowUp" if e.modifiers.cmd && !naming => self.go_up(),
             "ArrowDown" if e.modifiers.cmd && !naming => {
                 if let Some(entry) = untracked(|| self.picked()).filter(|e| e.dir) {
@@ -499,8 +643,94 @@ fn tilde(path: &str, home: Option<&str>) -> String {
 
 /// Welcome's chooser, when one is open.
 pub fn render(w: &Welcome) -> AnyElement {
-    let folder = w.folder;
+    render_open(w.folder)
+}
+
+pub(crate) fn render_open(folder: Signal<Option<FolderDialog>>) -> AnyElement {
     dynamic(move || folder.get().map(|d| card(&d)))
+}
+
+/// The server save window opens in the project. Refresh its Files pane
+/// once the daemon confirms the write.
+pub(crate) fn save_csv(
+    wb: &crate::workbench::Workbench,
+    chooser: Signal<Option<FolderDialog>>,
+    name: String,
+    write: impl Fn(String, Option<i64>) -> Call + 'static,
+) {
+    let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+        return;
+    };
+    let places = vec![Place {
+        label: project
+            .rsplit('/')
+            .next()
+            .filter(|name| !name.is_empty())
+            .unwrap_or("Project Folder")
+            .into(),
+        path: project.clone(),
+    }];
+    let wb = wb.clone();
+    let done_daemon = daemon.clone();
+    let start = project.clone();
+    let done = Rc::new(move |file: Option<String>| {
+        if !wb.is_current_daemon(&done_daemon) || wb.project_path().as_ref() != Some(&project) {
+            return;
+        }
+        chooser.set(None);
+        if let Some(file) = file {
+            if let Some(rel) = file.strip_prefix(&join_path(&project, "")) {
+                let dir = rel.rsplit_once('/').map_or("", |(dir, _)| dir);
+                crate::panes::files::open_to(&wb, dir);
+                wb.read_folder(dir.into());
+                wb.layout.pick(crate::layout::LeftTab::Files);
+            }
+            wb.notice.notice(format!("Saved {file}"));
+        }
+    });
+    chooser.set(Some(
+        FolderDialog::new(
+            daemon,
+            "Save as CSV".into(),
+            "Save".into(),
+            Some(start),
+            places,
+            done,
+        )
+        .save_file(name, write),
+    ));
+}
+
+fn replace_row(d: &FolderDialog, save: &SaveFile, entry: Entry) -> View {
+    let replace = (d.clone(), save.clone());
+    let cancel = d.clone();
+    let writing = save.writing;
+    view()
+        .test_id("chooser-replace-row")
+        .flex_row()
+        .items_center()
+        .h(move || px(look::row()))
+        .px(px(look::GAP_8))
+        .gap(px(look::GAP_4))
+        .child(
+            widgets::line(format!("Replace {}?", entry.name))
+                .flex_1()
+                .min_w(px(0.0)),
+        )
+        .child(
+            widgets::button("Cancel", None, Kind::Plain, Size::Row)
+                .test_id("chooser-replace-cancel")
+                .on_press(move || cancel.dismiss()),
+        )
+        .child(dynamic(move || {
+            let (d, save, entry) = (replace.0.clone(), replace.1.clone(), entry.clone());
+            widgets::enabled(
+                widgets::button("Replace", None, Kind::Danger, Size::Row),
+                !writing.get(),
+            )
+            .test_id("chooser-replace")
+            .on_press(move || d.replace_file(&save, &entry))
+        }))
 }
 
 pub fn card(d: &FolderDialog) -> AnyElement {
@@ -519,6 +749,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
         d.clone(),
     );
     let hidden = d.hidden;
+    let directory_list = element_ref();
     let tools = view()
         .flex_row()
         .items_center()
@@ -593,7 +824,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                 esc_d.escape();
             }
         })
-        .auto_focus(true)
+        .auto_focus(d.save.is_none())
         .test_id("chooser-field")
         .submit_behavior(SubmitBehavior::Submit)
         .on_submit(move |t: &str| field_d.go_typed(t));
@@ -705,7 +936,16 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                     }
                 }
                 let selected = d.selected.get();
-                for entry in shown {
+                for (index, entry) in shown.into_iter().enumerate() {
+                    if let Some(save) = &d.save
+                        && save.replace.get().as_ref() == Some(&entry)
+                    {
+                        request_animation_frame(move |_| {
+                            directory_list.scroll_to_offset(px(index as f32 * look::row()), false);
+                        });
+                        rows = rows.child(replace_row(&d, save, entry));
+                        continue;
+                    }
                     let mark = if entry.sandhill {
                         "folders/project".to_string()
                     } else if entry.dir {
@@ -782,6 +1022,10 @@ pub fn card(d: &FolderDialog) -> AnyElement {
     let foot = dynamic(move || {
         let d = foot_d.clone();
         let target = d.target();
+        let ready = target.is_some()
+            && d.save
+                .as_ref()
+                .is_none_or(|s| !s.writing.get() && s.replace.get().is_none() && !d.naming.get());
         let home = d.home.get();
         let (cancel, choose) = (d.clone(), d.clone());
         let mut shown = view()
@@ -792,7 +1036,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
             .gap(px(look::GAP_4));
         if let Some(target) = &target {
             let name = target.rsplit('/').next().unwrap_or("");
-            let is_file = d.picked().is_some_and(|e| d.pickable_file(&e));
+            let is_file = d.save.is_some() || d.picked().is_some_and(|e| d.pickable_file(&e));
             let mark = if is_file {
                 file_icon(name)
             } else {
@@ -817,16 +1061,37 @@ pub fn card(d: &FolderDialog) -> AnyElement {
             .child(
                 widgets::enabled(
                     widgets::button(&d.confirm, None, Kind::Primary, Size::Card),
-                    target.is_some(),
+                    ready,
                 )
                 .tip("⌘↩")
                 .test_id("chooser-open")
                 .on_press(move || choose.choose()),
             )
     });
+    let filename = d.save.as_ref().map(|save| {
+        let submit = d.clone();
+        let escape = d.clone();
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(text("File name").flex_none())
+            .child(
+                widgets::on_escape(widgets::field(save.name, "File name"), move || {
+                    escape.dismiss()
+                })
+                .flex_1()
+                .min_w(px(0.0))
+                .auto_focus(true)
+                .test_id("chooser-save-name")
+                .submit_behavior(SubmitBehavior::Submit)
+                .on_submit(move |_: &str| submit.choose()),
+            )
+    });
     let body = view()
         .on_key_down(move |e: &KeyEvent| key_d.key_down(e))
         .child(widgets::dialog_title(d.title.clone()))
+        .child(filename)
         .child(tools)
         .child(field)
         .child(
@@ -837,6 +1102,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                 .child(sidebar)
                 .child(
                     scroll()
+                        .element_ref(&directory_list)
                         .flex_1()
                         .min_w(px(0.0))
                         .h(px(300.0))
@@ -852,7 +1118,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
         }))
         .child(foot);
     let close = d.clone();
-    widgets::dialog_of_width(body, 720.0, move || close.cancel())
+    widgets::dialog_of_width(body, 720.0, move || close.dismiss())
 }
 
 #[cfg(test)]

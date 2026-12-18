@@ -11,6 +11,7 @@ use crate::{
     look::data::{self, DataType},
     panes::side::{action, field, icon_action, note, tool_row},
     settings,
+    welcome::folder_dialog::{self, FolderDialog},
 };
 
 pub fn editor(wb: &Workbench, document: View) -> View {
@@ -92,7 +93,10 @@ pub fn editor(wb: &Workbench, document: View) -> View {
                 view()
                     .flex_1()
                     .min_h(px(0.0))
-                    .child(when(move || !detached.get(), move || pane(&inline, &table)))
+                    .child(when(
+                        move || !detached.get(),
+                        move || pane(&inline, &table, inline.csv_chooser),
+                    ))
                     .child(when(
                         move || detached.get(),
                         move || {
@@ -114,7 +118,7 @@ pub fn editor(wb: &Workbench, document: View) -> View {
         }))
 }
 
-fn pane(wb: &Workbench, table: &Table) -> View {
+fn pane(wb: &Workbench, table: &Table, chooser: Signal<Option<FolderDialog>>) -> View {
     let p = look::palette();
     let s = &table.0;
     let shape = s.shape;
@@ -148,7 +152,7 @@ fn pane(wb: &Workbench, table: &Table) -> View {
         .min_h(px(0.0))
         .min_w(px(0.0))
         .test_id("data-explorer")
-        .child(toolbar(wb, table))
+        .child(toolbar(wb, table, chooser))
         .child(chips(wb, table))
         .child(filter_editor(wb, table))
         .child(dynamic(move || {
@@ -185,7 +189,7 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                         crate::window::button("Save as CSV…", false)
                             .flex_none()
                             .test_id("data-copy-save")
-                            .on_press(move || export_csv(&save.0, &save.1))
+                            .on_press(move || export_csv(&save.0, &save.1, chooser))
                     })),
             )
         }))
@@ -581,7 +585,7 @@ fn grid_classes() -> DataTableClasses {
     style
 }
 
-fn toolbar(wb: &Workbench, table: &Table) -> View {
+fn toolbar(wb: &Workbench, table: &Table, chooser: Signal<Option<FolderDialog>>) -> View {
     let p = look::palette();
     // The buttons whose menus open under them.
     let (filter_ref, export_ref, gear_ref) = (element_ref(), element_ref(), element_ref());
@@ -677,7 +681,7 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
             action("Export")
                 .test_id("data-export")
                 .element_ref(&export_ref)
-                .on_press(move || export_menu(&export.0, &export.1, export_ref)),
+                .on_press(move || export_menu(&export.0, &export.1, export_ref, chooser)),
         )
         .child(
             icon_action("refresh", "Read again")
@@ -746,6 +750,7 @@ pub(super) fn pop_out(wb: &Workbench, table: &Table) {
             crate::screens::follow(&desktop::current_window());
             let root = element_ref();
             super::follow_window_focus(root);
+            let chooser = signal(None);
             view()
                 .element_ref(&root)
                 .size_full()
@@ -753,7 +758,8 @@ pub(super) fn pop_out(wb: &Workbench, table: &Table) {
                 .text_color(p.text)
                 .font_family(look::UI_FONT)
                 .line_height(look::interface_line())
-                .child(pane(&wb, &table))
+                .child(pane(&wb, &table, chooser))
+                .child(folder_dialog::render_open(chooser))
         });
     let handle = desktop::open_window(window);
     if handle.is_none() {
@@ -1546,7 +1552,12 @@ fn menu_under(anchor: ElementRef, items: Vec<MenuItem>) {
     });
 }
 
-fn export_menu(wb: &Workbench, table: &Table, anchor: ElementRef) {
+fn export_menu(
+    wb: &Workbench,
+    table: &Table,
+    anchor: ElementRef,
+    chooser: Signal<Option<FolderDialog>>,
+) {
     let code = table.0.code.get_untracked();
     let state = table.0.view.get_untracked();
     let upload = (wb.clone(), table.clone());
@@ -1564,7 +1575,8 @@ fn export_menu(wb: &Workbench, table: &Table, anchor: ElementRef) {
                         drop(set_clipboard_text(code));
                     }
                 }),
-            MenuItem::new("Save as CSV…").on_select(move || export_csv(&upload.0, &upload.1)),
+            MenuItem::new("Save as CSV…")
+                .on_select(move || export_csv(&upload.0, &upload.1, chooser)),
         ],
     );
 }
@@ -1580,19 +1592,35 @@ fn filter_code(table: &Table) -> Option<String> {
     )
 }
 
-fn export_csv(wb: &Workbench, table: &Table) {
+pub(super) fn export_csv(wb: &Workbench, table: &Table, chooser: Signal<Option<FolderDialog>>) {
     let Some(daemon) = wb.daemon() else { return };
     let s = &table.0;
     let name = s.path.last().cloned().unwrap_or_else(|| "table".into());
+    let name = format!("{name}.csv");
     let project = s.project.clone();
-    let answer = pick_save_path(
-        nsh_core::file_dialog::SaveDialog::new()
-            .file_name(format!("{name}.csv"))
-            .directory(project.clone().unwrap_or_default()),
-    );
     let state = s.view.get_untracked();
     let (session, path, search) = (s.session.clone(), s.path.clone(), s.search.get_untracked());
-    let notice = wb.notice;
+    if wb.host != sandhill_link::LOCAL {
+        folder_dialog::save_csv(wb, chooser, name, move |file, replace_mtime_ms| {
+            Call::TableExportFile {
+                session: session.clone(),
+                path: path.clone(),
+                sort: state.sort.clone(),
+                filters: state.filters.clone(),
+                search: search.clone(),
+                file,
+                replace_mtime_ms,
+            }
+        });
+        return;
+    }
+    let answer = pick_save_path(
+        nsh_core::file_dialog::SaveDialog::new()
+            .file_name(name)
+            .directory(project.clone().unwrap_or_default()),
+    );
+    let wb = wb.clone();
+    let done = wb.clone();
     wb.task(async move {
         let Ok(Some(file)) = answer.await else { return };
         match daemon
@@ -1606,8 +1634,13 @@ fn export_csv(wb: &Workbench, table: &Table) {
             })
             .await
         {
-            Ok(_) => notice.notice(format!("Saved {}", file.display())),
-            Err(e) => notice.problem(format!("Could not save the CSV: {e:#}")),
+            Ok(_) => {
+                crate::panes::files::refresh(&done);
+                done.notice.notice(format!("Saved {}", file.display()));
+            }
+            Err(e) => done
+                .notice
+                .problem(format!("Could not save the CSV: {e:#}")),
         }
     });
 }
