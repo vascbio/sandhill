@@ -31,8 +31,8 @@
 
   <h2>1. 一次测序，两个实验</h2>
   <div class="gx-grid pics">
-    <div class="gx-card"><figure class="gx-figure"><img src="step-before.jpg" alt="Experiments 这一步，做之前"><figcaption>Your reads 按子文件夹猜出两个实验：airway 4 个样本，NHBE 6 个。10 个样本只数一次，用了 10 分 03 秒。最后一步 Experiments 列出每个实验和它的样本。上面两行是检查：每个样本的计数最像自己实验里的样本；每个数过的样本都属于一个实验。这是按 Make the 2 Analyses 之前。</figcaption></figure></div>
-    <div class="gx-card"><figure class="gx-figure"><img src="step-after.jpg" alt="Experiments 这一步，做之后"><figcaption>按了以后：两个分析做在这次测序的旁边（Analyses/airway 和 Analyses/NHBE），每一行有 Open。这一步打了勾，写着 “2 analyses made, beside this one.”。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="step-before.jpg" alt="Experiments 这一步，做之前"><figcaption>Your reads 按子文件夹猜出两个实验：airway 4 个样本，NHBE 6 个。10 个样本只数一次，用了 10 分 03 秒。最后一步 Experiments 列出每个实验和它的样本。上面两行是检查：每个样本的计数最像自己实验里的样本；每个数过的样本都属于一个实验。这是做分析之前。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="step-after.jpg" alt="Experiments 这一步，做之后"><figcaption>做了以后（用检查工具的命令，它和 Make the 2 Analyses 按钮调用同一个函数）：两个分析做在这次测序的旁边（Analyses/airway 和 Analyses/NHBE），每一行有 Open。这一步打了勾，写着 “2 analyses made, beside this one.”。</figcaption></figure></div>
   </div>
 
   <h2>2. 做出来的是普通的 Bulk RNA-seq 分析</h2>
@@ -59,7 +59,7 @@
   <div class="gx-grid pics">
     <div class="gx-card"><figure class="gx-figure"><img src="moved-count.jpg" alt="测序的分析挪走以后"><figcaption>把这次测序的文件夹挪到别处以后，airway 还写着 “Counted in Run 2026-12-17”，但 Open the Run 没有了。Find changed genes 再跑一次，结果表和之前一个字节都不差。分析里自己的 <code>add-up-counts.sh</code> 在一个复制出来的文件夹里手动跑，也得到一模一样的表。</figcaption></figure></div>
   </div>
-  <p>加了完整流程那条路以后，我用新版本把 airway 的分析再做了一次（先把原来的挪开，按 Make Again，用了 3 秒）。表、Salmon 结果、脚本、样本表、MultiQC 和质量数字都和第一次一样，一个字节都不差。</p>
+  <p>加了完整流程那条路以后，我用新版本把 airway 的分析再做了一次（先把原来的挪开，再直接向 daemon 发出 Make Again 按钮会发的同一个请求，用了 3 秒；没有在 app 里按这个按钮）。表、Salmon 结果、脚本、样本表、MultiQC 和质量数字都和第一次一样，一个字节都不差。</p>
 
   <h2>5. 移动样本、改名</h2>
   <div class="gx-grid pics">
@@ -80,7 +80,7 @@
   <h2>8. 检查时发现并修好的两个问题</h2>
   <ul>
     <li>做出来的分析在左边的步骤列表里写 “Counted 4 of 4 samples in 0.0s”，因为它自己没数，时间是 0。现在写 “Counted in Run 2026-12-17: …”。上面的图都是修好以后照的。</li>
-    <li>做出来的分析如果在另一个标签里开着，在测序里移动样本或改名以后它不会马上变，要关掉再开才看得到。现在它会自己重新读一遍（正在跑某一步的时候除外）。在 app 里真的试过：从测序的标签把 N61311_dex 移回 airway，开着的 airway 标签马上变成 4 个样本，History 多了一行，后面的步骤标成过时。</li>
+    <li>做出来的分析如果在另一个标签里开着，在测序里移动样本或改名以后它不会马上变，要关掉再开才看得到。现在它会自己重新读一遍（正在跑某一步的时候除外）。在测试 app 里试过（用检查工具的命令）：从测序的标签把 N61311_dex 移回 airway，开着的 airway 标签马上变成 4 个样本，History 多了一行，后面的步骤标成过时。</li>
   </ul>
 
   <h2>9. 测试</h2>
@@ -100,6 +100,7 @@
     <li>删掉测序的分析：只在 daemon 测试里试过；在真的服务器上只是挪走又挪回来。</li>
     <li>Rename… 和 Move to… 在菜单里按：那是系统自己的菜单，测试工具按不了，我用检查工具的命令做了同样的事。</li>
     <li>Recent 菜单里的 Open the Run 没有按。</li>
+    <li>Make the 2 Analyses 和 Make Again 两个按钮没有真的点过：做分析用的是检查工具的命令，它和 Make the 2 Analyses 按钮调用同一个函数；Make Again 发的请求是我直接发给 daemon 的（第 4 节）。画面测试只查了按钮在不在。</li>
     <li>完整流程的计数没有在真的 nf-core 流程上跑（见第 7 节）。</li>
     <li>NHBE 的分析没有在 app 里打开看；它的计数表已经和 tximport 对过。</li>
   </ul>

@@ -693,14 +693,16 @@ daemon whose home was a temporary folder on the data disk:
   dropped Open the Run and its Find changed genes, run again, gave the
   same table byte for byte; its `add-up-counts.sh`, run by hand in a copy
   of its folder, gave its table byte for byte.
-- From the app: Make the 2 Analyses; N61311_dex moved out of airway and
-  back (airway's later steps went out of date and its table came back
-  identical to tximport's); NHBE renamed "NHBE SARS-CoV-2" (its analysis's
-  record followed).
+- In the test app, through the check aid's commands, which call what the
+  buttons and menu items call: Make the 2 Analyses; N61311_dex moved out of
+  airway and back (airway's later steps went out of date and its table
+  came back identical to tximport's); NHBE renamed "NHBE SARS-CoV-2" (its
+  analysis's record followed).
 - After the full pipeline's route was added, airway's analysis was set
-  aside and made again from the same run with the new build (Make Again,
-  3 seconds): its tables, Salmon copies, scripts, sample sheet, MultiQC
-  copy and Read quality were the same as the first one's, byte for byte.
+  aside and made again from the same run with the new build (Make
+  Again's call, sent to the daemon directly; 3 seconds): its tables,
+  Salmon copies, scripts, sample sheet, MultiQC copy and Read quality
+  were the same as the first one's, byte for byte.
 - The full pipeline's route in a daemon test: a run of three experiments
   with nf-core/rnaseq's files for each sample (and a BAM, its index and a
   bigWig that must stay behind) and real R with tximport: the made
@@ -711,7 +713,10 @@ daemon whose home was a temporary folder on the data disk:
   analyses to the pipeline's counts and back.
 
 **Not checked:** a made analysis's Report (not rendered); the run deleted,
-only in the daemon tests; Rename… and Move to… through their menu (a
+only in the daemon tests; Make the Analyses and Make Again pressed in the
+app (the check aid's command calls what Make the Analyses calls; Make
+Again's call was sent to the daemon directly; the screen tests only check
+that the buttons are there); Rename… and Move to… through their menu (a
 native menu: the check aid's commands did what its items do); Recent's
 Open the Run pressed; the full pipeline's route on a real nf-core/rnaseq
 run (the run here was counted by the quick count only; its route was
