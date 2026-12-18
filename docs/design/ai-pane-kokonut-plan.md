@@ -10,7 +10,7 @@ controls build on the AI pane designed before?). He also said
 "希望外观尽量使用kokonutui，之前的UI不好看" (I want the look to follow
 KokonutUI as far as possible; the old UI doesn't look good).
 
-This plan answers those three. The questions are Q1466–Q1476. Pictures,
+This plan answers those three. The questions are Q1466–Q1478. Pictures,
 the questions page and KokonutUI's own pictures (with its licence) are in
 `docs/design/ui/ai-pane-kokonut/`.
 
@@ -35,11 +35,16 @@ the questions page and KokonutUI's own pictures (with its licence) are in
   - its step list with a mark for each kind of step and a thread through
     the marks
   - ink (black in Light, white in Dark) for the one main button
+  - airier lines in replies, and a colour for each kind of work in the
+    turn's line
   - two new parts: the agent's to-do list as a card, and the last lines
     of a failed command
 
-  It changes seven look decisions settled before (Q1467–Q1473). Each is
-  its own question, and the KokonutUI answer is recommended in each.
+  It changes nine look decisions settled before (Q1467–Q1473, Q1477,
+  Q1478). Each is its own question, and the KokonutUI answer is
+  recommended in each. Where KokonutUI differs from Sandhill only in a
+  detail that is hard to see (a weight, a grey's faint blue, the font of a
+  time), A keeps Sandhill's rule and asks nothing (section 13).
 - What isn't taken is whatever loops, counts up or shimmers. Sandhill's
   rule is that nothing moves for ever (Q1292–Q1295): a turning spinner
   made the window draw 60 times a second. KokonutUI's still shapes are
@@ -114,8 +119,9 @@ the questions page and KokonutUI's own pictures (with its licence) are in
     copied from the MIT sources are credited:
     - a comment at the top of the new drawing code naming KokonutUI, its
       MIT licence and the commit
-    - KokonutUI's notice added to the notices Sandhill.app ships
-      (`notices/`)
+    - KokonutUI's MIT notice as `notices/kokonutui-MIT.txt`, beside
+      nf-core's, so that Sandhill.app carries it in `Resources/licenses`
+      with every other component's (licences.md)
 
     The Studio round took the same care with DesignMe's MIT parts.
   - **Code.** None. It is React, Tailwind and Motion for web pages.
@@ -143,26 +149,33 @@ he chose:
 | The project notes card (Add to Notes, Dismiss) | `rho-ideas-plan.md` | look | look | stays |
 | The model and effort popup (one click picks a model and its level; dots per level; family colours) | agents.md, 2026-11-27 | look (Q1474 asks whether to keep it) | stays | stays |
 | The usage ring in the title bar | `title-bar-usage-plan.md`, U1–U8 | stays | stays | stays |
-| The context ring and its panel (Compact, Undo last exchange, Continue as new) | agents.md | look (the ring moves to the box's top line; Compact in ink, Q1469) | stays | stays |
-| The message box: the @, # and / hint, the chips, +, mode, Console or Code File, the model pill, a round Send and Stop | look.md, agents.md, Studio C | Q1468 | stays | stays |
-| The 16-point box, a field's half-point edge, the accent while typing | look.md, Studio C | Q1468 | stays | stays |
+| The context ring and its panel (Compact, Undo last exchange, Continue as new) | agents.md | Q1468 (the ring moves to a line over the box, as "46% of context"); Q1469 (Compact in ink) | stays | stays |
+| The message box: the @, # and / hint directly under the placeholder, the chips, then one row of pills on a wash (+, mode, Console or Code File, the context ring, the model, a round Send and Stop) | agents.md, 2026-11-16 and 2026-11-26 | Q1468 (the hint and the ring move to a line over the box; the pills are words until pointed at) | stays | stays |
+| The 16-point box, a field's half-point edge, the accent while typing, 12 points around the text | look.md, Studio C | Q1468 | stays | stays |
 | The side columns are Finder's sidebar (glass) | look.md | Q1467 | stays | stays |
 | Every card and popup on the one floating surface (white or #2C2C2C, hairline, 12-point corners, one shadow) | look.md, Q1298 | Q1470 | stays | stays |
 | The accent (crane navy) for the one main button | look.md | Q1469 | stays | stays |
 | Approval buttons: ordinary, all one size | agents.md, Q1300 | Q1471 | stays | stays |
 | Finished steps keep a faint grey tick | agents.md, Q1383 | Q1472 | stays | stays |
 | The half-point line left of a turn's steps | agents.md, Studio C | Q1473 | stays | stays |
-| "Working for …", "Waiting for you · 7m 05s", "Worked for 1m 56s"; steps fold when the turn ends | agents.md, Q1299 | look (the turn's kinds as small circles before the words) | look | stays |
+| Reading text spaced 1.5 in side panes (replies, messages, Help) | look.md, 2026-11-26 | Q1477 (replies only) | stays | stays |
+| Icons in their own colours: Sandhill's own icons are grey, and the accent is never an icon's | look.md | Q1478 (tinted circles for the kinds, a green mark on the approval) | stays | stays |
+| One weight rule (regular to read, semibold for titles); the system font and SF Mono; fixed-width digits; one duration format and the settled words ("Failed after …") | look.md, agents.md | stays | stays | stays |
+| "Working for …", "Waiting for you · 7m 05s", "Worked for 1m 56s"; steps fold when the turn ends | agents.md, Q1299 | look (the turn's kinds as small circles before the words, tinted: Q1478) | look (the circles grey) | stays |
 | A failed turn: a plain sentence, Details, Try again on the latest turn only | agents.md, Q1301 | look | look | stays |
 | The still running mark, the one clock ticking once a second, nothing loops | look.md, Q1292–Q1295 | stays | stays | stays |
 | The 20-point sides of the conversation and box | agents.md, Q1382, Q1385 | stays | stays | stays |
 | Copy, Send to Message Box and the time under a reply; the next-step chips that add to the box and send nothing | agents.md | look | look | stays |
-| A turn's changed files and plots in one card with Review | agents.md | look (Review in ink, Q1469) | stays | stays |
+| A turn's changed files and plots in one card with Review | agents.md | Q1470 (KokonutUI's card); Q1469 (Review in ink) | stays | stays |
 | The system font, and General's text sizes | look.md | stays | stays | stays |
 | Notifications, History, accounts, trust, modes, the agents' own settings | agents.md | stays | stays | stays |
 
 New in every option: the agent's to-do list as a card (Q1475), and the
 last lines of a failed command under its line (Q1476).
+
+The next-step chips are chips, not the tabs and title-bar capsules that
+look.md keeps as a wash with no edge, so KokonutUI's ring around them is
+a look change, not a settled one.
 
 ## 4. KokonutUI's AI parts beside Sandhill's
 
@@ -171,17 +184,17 @@ drawn (`app/src/agents/view.rs` unless named), and what option A takes.
 
 | KokonutUI | Sandhill today | A takes |
 |---|---|---|
-| Chat: the user's bubble (zinc-100, 18-point corners, the lower right 6), the reply on the page at 15/28, Copy and the rest as small round icon buttons | `message` (1049): grey 8% bubble, 12-point corners; `reply_text` (1983) at line spacing 1.5 | The bubble's shape and colour; replies at line spacing 1.85 (the text size stays General's) |
+| Chat: the user's bubble (zinc-100, 18-point corners, the lower right 6), the reply on the page at 15/28, Copy and the rest as small round icon buttons | `message` (1049): grey 8% bubble, 12-point corners; `reply_text` (1983) at line spacing 1.5 | The bubble's shape and colour; replies at line spacing 1.85 (Q1477; the text size stays General's) |
 | Composer and Chat's box: a tray (the page darkened 3.5%, 22-point corners, 4 inside) around a white card (18-point corners, a ring at 6–8%, a long soft shadow); attached items and the token count on the tray's top line; ghost buttons; an ink Send | `message_box` (2304), `composer_box` (2324), `composer_actions` (2899), `send_button` (3171), `pills` (2833) | All of it (Q1468, Q1469); the @, # and / hint and the context ring move to the tray's top line; Send stays a circle (Chat's own), filled with ink |
 | Reasoning: a thread through the marks, a 7-point dot for a thought, Search and File icons for steps, the verb dark and its object light, grey once done | `work` (1515), `story_line` (1673): a faint tick for every finished step, the half-point rail at the left | The kinds' grey icons (Q1472), the thread (Q1473), the verb and object, times at the right |
-| Tool calls: "Used 3 tools 3.6s" after small overlapping tinted circles, one per kind | `work`'s header: "Worked for 1.6s" | The circles before Sandhill's own words |
+| Tool calls: "Used 3 tools 3.6s" after small overlapping tinted circles, one per kind | `work`'s header: "Worked for 1.6s" | The circles before Sandhill's own words, tinted (Q1478) |
 | To-dos: a card with a progress ring, "1 of 4", a dashed circle for a waiting item, a half-filled circle for the one in hand on a tinted row, a filled disc with a check and a struck-through line for a done one | Only lines, "Updated the to-do list"; the list itself only in the step's details (`chat/step_details.rs` 451) | The card (Q1475) at the top of the turn's work; the half-filled circle is Sandhill's own still running mark in the busy colour |
-| Terminal and Stack trace: the command's last lines on a dark panel, line numbers, "exit 0 · 6.9s", Show all | Only "Ran Rscript shrink.R 1.3s" with a red ✕; the output in the step's details | The last three lines under the failed step, with Show all (Q1476) |
-| Tool approval: a card with the kind's icon and title, the command in a field after a faint `$`, the reason, Deny as words and Allow in ink | `ask_card` (2055): the floating surface, Allow once, For this chat, For this project and Deny, all one size | The card and field; Allow once in ink, the rest as words (Q1471) |
+| Terminal and Stack trace: the command's last lines on a dark panel, line numbers, "exit 0 · 6.9s", Show all | Only "Ran Rscript shrink.R 1.3s" with a red ✕; the output in the step's details | The last three lines under the failed step, with "Failed after 1.3s" in Sandhill's words and Show all (Q1476) |
+| Tool approval: a card with the kind's icon and title, the command in a field after a faint `$`, the reason, Deny as words and Allow in ink | `ask_card` (2055): the floating surface, Allow once, For this chat, For this project and Deny, all one size | The card and field, the kind's mark in green (Q1478); Allow once in ink, the rest as words (Q1471) |
 | Model selector: a popup of models with a line each and a check, Effort as Low/Medium/High/Max below | `picker/view.rs` (`popup`, 162): tabs per agent, levels across the top, a well of dots per model, one click picks both | KokonutUI's popup surface around today's picker (Q1474) |
 | Context meter: a coloured bar, rows with dots, Compact now in ink | `context_panel.rs` (`panel`, 195), Compact in the accent | The popup surface, Compact in ink |
 | Diff review: "3 files changed +12 −3", Accept all in ink | `made_card` (1315), Review as a plain button | The card's ring and shadow, Review in ink |
-| Suggestions: white pills with a ring | `suggestion_chip` (3532): grey capsules | The ring pills |
+| Suggestions: white pills with a ring | `suggestion_chip` (3532): grey capsules | The ring pills (not drawn) |
 | Chat's "Jump to latest" pill: white, a ring, a soft shadow | `latest` (478): the floating surface | The pill |
 | Plan: a numbered rail that fills, a segmented bar | Claude Code's plan question (`ask_card`, "Yes, carry it out") | Its card as the approval's (Q1470); the segmented bar isn't taken, because Sandhill's plan has no steps to count |
 
@@ -248,9 +261,9 @@ What changes:
   near-black (#0A0A0A) in Dark, as KokonutUI's parts do. The pane's tabs
   above keep the column's colour.
 - **Your message** is KokonutUI's bubble.
-- **Replies** get its airier lines.
+- **Replies** get its airier lines (Q1477).
 - **The turn's line.** The kinds of work it did (read, ran, searched,
-  edited) show as small tinted circles before "Worked for 1.6s".
+  edited) show as small tinted circles before "Worked for 1.6s" (Q1478).
 - **Steps.** Each has its kind's grey mark, a thread through the marks,
   the verb dark and its object light, and the time at the right. A thought
   is a small dot with its words in grey.
@@ -258,8 +271,8 @@ What changes:
   tray and card. The item in hand is tinted in the busy colour with the
   still running mark.
 - **A failed command** shows its last three lines on a dark panel, with
-  "failed · 1.3s" and Show all.
-- **The approval card** is KokonutUI's: a green terminal mark, the
+  "Failed after 1.3s" and Show all.
+- **The approval card** is KokonutUI's: a green terminal mark (Q1478), the
   sentence, the reason, the command after a faint `$`. "For this chat"
   and "Deny" are words, and "Allow once" is the ink button.
 - **The message box** is KokonutUI's tray and raised card. The hint and
@@ -270,13 +283,15 @@ What changes:
   shadow. The main button inside is ink.
 - **The changed-files card** takes the ring and shadow, with Review in
   ink.
-- **Suggestions** are ring pills. **Latest** is KokonutUI's pill.
+- **Suggestions** are ring pills. They weren't drawn: the last turn drawn
+  waits for you, and chips show only under a finished turn's reply.
+  **Latest** is KokonutUI's pill.
 
 What stays exactly: everything in section 3 marked "stays". This includes
-the words, the sizes General sets, the 20-point sides, the running mark,
-the one clock, and the usage ring.
+the words, the sizes General sets, Sandhill's weights and fonts, the
+20-point sides, the running mark, the one clock, and the usage ring.
 
-Settled decisions it changes: Q1467–Q1473 (section 8). The model popup's
+Settled decisions it changes: Q1467–Q1473, Q1477 and Q1478 (section 8). The model popup's
 layout is kept unless Q1474 says otherwise.
 
 Risks:
@@ -293,11 +308,11 @@ Risks:
 ### B. KokonutUI where nothing settled changes
 
 What changes is what A changes where no settled decision says otherwise:
-- your bubble, the airier replies and the turn's circles
+- your bubble, and the turn's kinds as small grey circles
 - the steps' verb and object, and times at the right
 - the to-do card and the failed run's panel, on the floating surface
-- the approval card's inside (the mark, the field with `$`) with today's
-  buttons
+- the approval card's inside (its grey mark, the field with `$`) with
+  today's buttons
 - the ring pills
 
 What stays: everything else. That means:
@@ -307,6 +322,7 @@ What stays: everything else. That means:
 - the accent Send
 - the faint ticks and the rail
 - buttons all one size
+- replies spaced 1.5, and icons in their own grey
 
 Settled decisions it changes: none.
 
@@ -340,25 +356,32 @@ Each question's KokonutUI answer is recommended, as he asked.
   white, near-black in Dark. Its trays (3.5% darker) and rings (6–8%) are
   made for that. Recommended: the plain page. The pane's tabs above keep
   the column.
-- **Q1468 The message box.** Today it is Studio C's (2026-12-16): one box
-  with 16-point corners, a field's half-point edge and the accent while
-  typing. KokonutUI's is a tray (22-point corners) around a raised white
-  card (18) with a ring and a long soft shadow. The hint and how full the
-  context is sit on the tray's top line, and the pills are ghost buttons.
-  Recommended: KokonutUI's. The other choice inside KokonutUI is the
+- **Q1468 The message box.** Today it is Studio C's (2026-12-16) and the
+  composer plan's (2026-11-16, 2026-11-26): one box with 16-point corners,
+  a field's half-point edge, the accent while typing and 12 points around
+  the text; the @, # and / hint directly under the placeholder; one row
+  of pills on a wash, the context ring among them. KokonutUI's is a tray
+  (22-point corners) around a raised white card (18) with a ring and a
+  long soft shadow. Three things move in A: the hint goes to a line over
+  the card, the context ring joins it there as "46% of context", and the
+  pills are words until pointed at, with no wash. Recommended:
+  KokonutUI's. The other choice inside KokonutUI is the
   Composer's labelled "Send ↵". It would end Send being a circle
   (look.md), so the circle (Chat's own) is recommended.
 - **Q1469 The main button in ink.** Today the accent is "for the one main
   button, focus and links" (look.md). KokonutUI's main buttons are ink:
   Send, Allow, Accept all, Compact now. Recommended: ink in the AI pane
-  (Send, Allow once, Run on the Run card, Compact, Review). Focus and
-  links keep the accent, and so does the rest of Sandhill.
+  (Send, Allow once, Compact, Review, and Run on the Run card in the
+  conversation; the same card in the Guide keeps the accent, as the
+  Guide's other buttons). Focus and links keep the accent, and so does
+  the rest of Sandhill.
 - **Q1470 Cards and popups in the AI pane.** Today every card and popup is
   on the one floating surface (look.md; the conversation's cards since
   Q1298). KokonutUI's cards are a tray around a card (18 and 12-point
   corners, a ring, a long soft shadow), and its popups have 16-point
   corners, an edge at 10% and a shadow. Recommended: KokonutUI's, in the
-  AI pane only. Menus elsewhere stay as they are.
+  AI pane only, with Latest as its white pill. Menus elsewhere stay as
+  they are.
 - **Q1471 The approval card's buttons.** Today they are ordinary buttons,
   all one size (Q1300). KokonutUI has one ink button (Allow) and the
   others as words. Recommended: "Allow once" in ink at the right, "Deny"
@@ -373,6 +396,19 @@ Each question's KokonutUI answer is recommended, as he asked.
 - **Q1473 The line beside the steps.** Today Studio C has a half-point
   line to the left of a turn's steps. KokonutUI runs a thread through the
   marks, fading downward. Recommended: KokonutUI's thread.
+- **Q1477 Line spacing in replies.** Today reading text is spaced 1.5 in
+  side panes, replies included (look.md, 2026-11-26). KokonutUI sets
+  replies 15 points on a 28-point line, about 1.85. Recommended: 1.85
+  for replies, at General's size. Your messages, Help and the editor
+  stay 1.5.
+- **Q1478 Colour for the kinds of work.** Today Sandhill's own icons
+  have no colour of their own: they are grey, file icons take their
+  family's colour, and the accent is never an icon's (look.md).
+  KokonutUI tints each kind in the turn's line (the web sky blue, reads
+  violet, edits orange, runs green), each a small circle over the last,
+  and the approval card's mark green. Recommended: the tints, in those
+  two places only. The steps' own marks stay grey (Q1472), so the red ✕
+  still stands out.
 
 ## 9. The new pieces (one question each)
 
@@ -383,16 +419,21 @@ Each question's KokonutUI answer is recommended, as he asked.
   - The card shows the latest list at the top of the turn's work, changed
     in place as the agent updates it, and folds with the steps when the
     turn ends. Those lines go, since the card says it.
-  - A's card is KokonutUI's (the progress ring, "1 of 4", a dashed circle,
-    the running mark on a tinted row, the ink disc, struck-through words).
+  - A's and B's card is KokonutUI's (the progress ring, "1 of 4", a
+    dashed circle, the running mark on a tinted row, the ink disc,
+    struck-through words), on its tray in A and on the floating surface
+    in B. C's is a plain card in today's look.
   - Unlike KokonutUI's demo, done items stay in the agent's order: a
     "Done" fold would hide them.
   - Recommended: yes, in the option's look.
 - **Q1476 A failed command's last lines.**
   - Under a failed command's line, its last three lines and Show all,
     which opens the step's details as a click on the line does today.
-  - A's is KokonutUI's dark panel with line numbers and "failed · 1.3s".
-    C's is today's code block.
+  - A's and B's is KokonutUI's dark panel with line numbers, "Failed
+    after 1.3s" (Sandhill's words) and Show all. It stays dark in Light,
+    as KokonutUI's terminal does, where Sandhill's Terminal and code
+    blocks follow Light and Dark. C's is today's code block. The lines
+    are in General's code font and size.
   - KokonutUI shows "exit 1". Sandhill doesn't know the exit code today:
     the background program keeps a failed command's output and drops its
     code when there is output (`crates/daemon/src/terminal/codex/items.rs`,
@@ -435,10 +476,15 @@ one click, with a dot for each level and the family's colour.
 - **`a-*`, `b-*` and `c-*` come from temporary code.** It was added to the
   same build for the pictures and switched on one launch at a time
   (`SANDHILL_KK=a|b|c`), as the Rho round did. It was then taken out
-  again, and none of it is committed. It was about 500 changed lines in
+  again, and none of it is committed. It was about 430 changed lines in
   `app/src/agents/view.rs`, `look.rs` (the main button's colour) and
   `mod.rs`, and a new `kk.rs` of about 600 lines.
   - It drew only what was needed for the pictures.
+  - B keeps every settled rule: replies at 1.5, grey kind circles and
+    a grey mark on the approval card. A keeps the small rules listed in
+    section 13.
+  - The next-step chips weren't drawn: the last turn drawn waits for you,
+    and chips show only under a finished turn's reply.
   - The model popup's and context panel's insides are today's, inside
     KokonutUI's surface.
   - Light and Dark used the same code.
@@ -448,14 +494,18 @@ one click, with a dot for each level and the family's colour.
 - **Real behaviour, from the stand-in:** the R error comes in the
   command's output, and the approval asks to install apeglm.
 - **Not exactly KokonutUI's:**
-  - **Colours.** KokonutUI gives each demo its own accent (violet, indigo,
+  - **Accents.** KokonutUI gives each demo its own accent (violet, indigo,
     teal, orange, sky). The drawings use one set: Sandhill's busy colour
     for what works now (close to KokonutUI's teal), ink for done to-dos,
-    and KokonutUI's tints for the kinds' circles.
+    and KokonutUI's tints for the kinds' circles in A.
+  - **Greys.** KokonutUI's are Tailwind's zinc, with a faint blue; the
+    drawings use Sandhill's neutral greys at the same steps.
   - **Rings.** KokonutUI's rings are drawn as a one-point shadow outside
     the edge, as in its CSS.
-  - **Hex values.** Tailwind 4 defines its colours in oklch; the drawings
+  - **Hex values.** Tailwind 4 defines its colours in oklch; the tints
     use the nearest hex.
+  - **Sandhill's small rules** (section 13): weights, the font of times,
+    the duration words and the code size.
 - **KokonutUI's pictures** (`kokonutui/*`) are its own demos, pictured in
   Light and Dark from kokonutui.com.
 
@@ -466,8 +516,8 @@ stand-in agents:
 
 1. **The surfaces.** One module (`app/src/agents/surfaces.rs`) holding
    the tray, the card, the ring, the popup, the ink and ghost buttons and
-   the bubble. Its values are named in `look.rs`, with KokonutUI's credit
-   and the notice in `notices/`.
+   the bubble. Its values are named in `look.rs`, with KokonutUI's
+   credit, and its MIT notice in `notices/kokonutui-MIT.txt`.
 2. **The conversation.** The bubble, replies, the turn's circles, the
    steps (kind marks, thread, verb and object, times), Latest and the
    suggestion pills.
@@ -486,6 +536,20 @@ stand-in agents:
    checked for its code too.
 8. **The decisions.** Update `docs/decisions/look.md` and `agents.md` with
    his answers and the date.
+
+Where A keeps Sandhill's rule though KokonutUI differs (asked nowhere,
+because the difference is hard to see; drawn this way):
+- **Weights.** KokonutUI's card titles and buttons are medium. Sandhill's
+  titles stay semibold, its buttons and "Worked for …" regular, and no
+  row gets heavier while it runs (look.md's one weight rule).
+- **Times.** KokonutUI writes them in a monospaced font. Sandhill keeps
+  the system font with fixed-width digits.
+- **Words.** KokonutUI's terminal says "exit 1 · 1.3s". Sandhill says
+  "Failed after 1.3s", as a failed turn does.
+- **Code size.** KokonutUI's terminal is 11.5 points. Sandhill uses
+  General's code font and size.
+- **Greys.** KokonutUI's zinc becomes Sandhill's neutral grey of the same
+  step.
 
 Checks:
 - `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and
@@ -527,3 +591,5 @@ Checks:
 | Q1474 | The model popup | Today's picker in KokonutUI's surface |
 | Q1475 | The to-do list as a card | Yes |
 | Q1476 | A failed command's last lines | Yes |
+| Q1477 | Line spacing in replies | 1.85, KokonutUI's |
+| Q1478 | Colour for the kinds of work | KokonutUI's tints |
