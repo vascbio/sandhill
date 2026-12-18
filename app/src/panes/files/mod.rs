@@ -13,8 +13,13 @@ pub mod archive;
 pub mod download;
 pub mod menus;
 pub mod names;
+mod updates;
 
-use std::collections::HashSet;
+pub(crate) use updates::watch;
+
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{Call, Deleted, DirEntry, FileWritten};
@@ -65,6 +70,33 @@ pub struct Files {
     /// The strip's sort and + buttons, which their menus open under.
     pub sort_button: ElementRef,
     pub new_button: ElementRef,
+    pub(crate) reads: Rc<FolderReads>,
+}
+
+/// The most recent request for each folder. A late reply must not replace
+/// the listing for another project or the result of a newer request.
+#[derive(Default)]
+pub(crate) struct FolderReads {
+    serial: Cell<u64>,
+    pending: RefCell<HashMap<String, u64>>,
+}
+
+impl FolderReads {
+    pub(crate) fn begin(&self, rel: &str) -> u64 {
+        let serial = self.serial.get() + 1;
+        self.serial.set(serial);
+        self.pending.borrow_mut().insert(rel.to_owned(), serial);
+        serial
+    }
+
+    pub(crate) fn finish(&self, rel: &str, serial: u64) -> bool {
+        let mut pending = self.pending.borrow_mut();
+        if pending.get(rel) != Some(&serial) {
+            return false;
+        }
+        pending.remove(rel);
+        true
+    }
 }
 
 impl Files {
@@ -82,6 +114,7 @@ impl Files {
             asking_delete: signal(None),
             sort_button: element_ref(),
             new_button: element_ref(),
+            reads: Rc::default(),
         }
     }
 
@@ -96,6 +129,7 @@ impl Files {
 
     /// A new project: nothing selected, named or asked.
     pub fn reset(&self) {
+        self.reads.pending.borrow_mut().clear();
         batch(|| {
             self.close_menus();
             self.selected.set(None);

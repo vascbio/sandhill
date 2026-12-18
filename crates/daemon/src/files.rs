@@ -295,7 +295,20 @@ pub fn stat(paths: &[String]) -> Vec<FileStat> {
             FileStat {
                 path: path.clone(),
                 mtime_ms: meta.as_ref().map(mtime_ms),
-                size: meta.map_or(0, |m| m.len()),
+                size: meta.as_ref().map_or(0, |m| m.len()),
+                directory_revision: meta.as_ref().filter(|m| m.is_dir()).map(|m| {
+                    // A replacement can have the same size and modification
+                    // time. Keep the identity and the full timestamps.
+                    format!(
+                        "{}:{}:{}:{}:{}:{}",
+                        m.dev(),
+                        m.ino(),
+                        m.mtime(),
+                        m.mtime_nsec(),
+                        m.ctime(),
+                        m.ctime_nsec()
+                    )
+                }),
             }
         })
         .collect()

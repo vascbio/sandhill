@@ -1013,36 +1013,53 @@ impl Workbench {
 
     /// Lists a folder of the project (`Call::ListDir`), `""` for its root.
     pub fn read_folder(&self, rel: String) {
+        let wb = self.clone();
+        self.task(async move {
+            wb.load_folder(rel).await;
+        });
+    }
+
+    /// Also used by the Files pane's background check, which waits for
+    /// each listing before requesting another one.
+    pub(crate) async fn load_folder(&self, rel: String) {
         let (Some(daemon), Some(path)) = (self.daemon(), self.join(&rel)) else {
             return;
         };
         // A folder read again keeps its rows until the new list comes.
-        self.folders.update(|f| {
-            f.entry(rel.clone()).or_insert(Folder::Loading);
-        });
+        if !self.folders.with_untracked(|f| f.contains_key(&rel)) {
+            self.folders.update(|f| {
+                f.insert(rel.clone(), Folder::Loading);
+            });
+        }
+        let serial = self.files.reads.begin(&rel);
         let sized = self.files.sort.get_untracked() == crate::tree::SortBy::Size;
-        let wb = self.clone();
-        self.task(async move {
-            let listed = daemon
-                .call::<Vec<DirEntry>>(Call::ListDir {
-                    path,
-                    // Folder sizes are only worked out when sorting by size.
-                    sizes: sized,
-                    marks: false,
-                })
-                .await;
-            let folder = match listed {
-                Ok(mut entries) => {
-                    entries.retain(|e| !HIDDEN.contains(&e.name.as_str()));
-                    sort_entries(&mut entries);
-                    Folder::Ready(entries)
-                }
-                Err(err) => Folder::Failed(format!("{err:#}")),
-            };
-            wb.folders.update(|f| {
+        let listed = daemon
+            .call::<Vec<DirEntry>>(Call::ListDir {
+                path,
+                // Folder sizes are only worked out when sorting by size.
+                sizes: sized,
+                marks: false,
+            })
+            .await;
+        if !self.files.reads.finish(&rel, serial) || !self.is_current_daemon(&daemon) {
+            return;
+        }
+        let folder = match listed {
+            Ok(mut entries) => {
+                entries.retain(|e| !HIDDEN.contains(&e.name.as_str()));
+                sort_entries(&mut entries);
+                Folder::Ready(entries)
+            }
+            Err(err) => Folder::Failed(format!("{err:#}")),
+        };
+        if self
+            .folders
+            .with_untracked(|f| f.get(&rel) != Some(&folder))
+        {
+            self.folders.update(|f| {
                 f.insert(rel, folder);
             });
-        });
+        }
     }
 
     pub fn toggle_folder(&self, rel: &str) {
@@ -1054,7 +1071,7 @@ impl Workbench {
                 o.remove(rel);
             }
         });
-        if opening && !self.folders.with_untracked(|f| f.contains_key(rel)) {
+        if opening {
             self.read_folder(rel.to_string());
         }
     }

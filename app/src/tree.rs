@@ -6,6 +6,7 @@
 //! name field and the right-click menu of `panes/files`.
 
 use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
 
 use nsh_core::prelude::*;
 use sandhill_proto::{DirEntry, EntryKind};
@@ -241,22 +242,36 @@ fn lines(wb: &Workbench) -> Vec<Row> {
     out
 }
 
-/// The folders to read again on Refresh: those read and still shown.
+/// The folders to check on disk: those read and still shown.
 pub fn loaded(wb: &Workbench) -> Vec<String> {
     let open = wb.open_folders.get_untracked();
-    let shown = |dir: &str| {
-        let mut path = String::new();
-        dir.split('/').all(|part| {
-            path = join(&path, part);
-            open.contains(&path)
-        })
-    };
-    let mut dirs: Vec<String> = wb.folders.with_untracked(|f| {
-        f.keys()
-            .filter(|d| d.is_empty() || shown(d))
-            .cloned()
-            .collect()
-    });
+    wb.folders
+        .with_untracked(|folders| loaded_dirs(folders, &open))
+}
+
+fn loaded_dirs(folders: &HashMap<String, Folder>, open: &HashSet<String>) -> Vec<String> {
+    fn walk(
+        rel: String,
+        folders: &HashMap<String, Folder>,
+        open: &HashSet<String>,
+        dirs: &mut Vec<String>,
+    ) {
+        if let Some(folder) = folders.get(&rel) {
+            if let Folder::Ready(entries) = folder
+                && !open.is_empty()
+            {
+                for entry in entries.iter().filter(|e| e.kind == EntryKind::Dir) {
+                    let child = join(&rel, &entry.name);
+                    if open.contains(&child) {
+                        walk(child, folders, open, dirs);
+                    }
+                }
+            }
+            dirs.push(rel);
+        }
+    }
+    let mut dirs = Vec::new();
+    walk(String::new(), folders, open, &mut dirs);
     dirs.sort();
     dirs
 }
@@ -281,13 +296,15 @@ pub fn press_row(wb: &Workbench, rel: &str, dir: bool) {
 }
 
 pub fn files_pane(wb: &Workbench) -> View {
+    files::watch(wb);
     let p = palette();
     let list_wb = wb.clone();
     let rows_wb = wb.clone();
+    let rows = computed(move || lines(&rows_wb));
     let root = wb.folders;
     let error = wb.files.error;
     view().flex_1().relative().child(
-        scroll().flex_1().child(
+        scroll().test_id("files-scroll").flex_1().child(
             view()
                 .px(px(look::GAP_4))
                 .pt(px(bar_over() + look::PANE_PAD_Y))
@@ -311,19 +328,40 @@ pub fn files_pane(wb: &Workbench) -> View {
                             )
                     },
                 ))
-                .child(each(
-                    move || lines(&rows_wb),
-                    |r: &Row| r.rel.clone(),
-                    move |row, _| {
-                        if row.with_untracked(|r| r.field) {
-                            name_field(&list_wb, row)
-                        } else if row.with_untracked(|r| r.note.is_some()) {
-                            note_row(row)
-                        } else {
-                            tree_row(&list_wb, row)
-                        }
-                    },
-                ))
+                .child(
+                    list(
+                        move || rows.with(Vec::len),
+                        move |at| {
+                            let wb = list_wb.clone();
+                            let item = computed(move || rows.with(|r| r.get(at.index()).cloned()));
+                            let key = computed(move || {
+                                item.with(|r| r.as_ref().map(|r| (r.rel.clone(), r.dir)))
+                            });
+                            dynamic(move || {
+                                key.get()?;
+                                let initial = item.get_untracked()?;
+                                let row =
+                                    computed(move || item.get().unwrap_or_else(|| initial.clone()));
+                                Some(if row.with_untracked(|r| r.field) {
+                                    name_field(&wb, row)
+                                } else if row.with_untracked(|r| r.note.is_some()) {
+                                    note_row(row)
+                                } else {
+                                    tree_row(&wb, row)
+                                })
+                            })
+                        },
+                    )
+                    .keys(move || {
+                        rows.with(|rs| {
+                            rs.iter()
+                                .map(|r| (r.rel.clone(), r.dir))
+                                .collect::<Vec<_>>()
+                        })
+                    })
+                    .viewport(ListViewport::Parent)
+                    .estimated_item_size(move || px(look::row())),
+                )
                 .child(dynamic(move || {
                     let message = root.with(|f| match f.get("") {
                         Some(Folder::Loading) => Some("Loading…".to_string()),
@@ -378,7 +416,7 @@ fn line_box(depth: usize) -> View {
 }
 
 /// "Reading…", or why a folder couldn't be read, in place of its files.
-fn note_row(row: ReadSignal<Row>) -> View {
+fn note_row(row: Memo<Row>) -> View {
     let r = row.get_untracked();
     line_box(r.depth)
         .pl({
@@ -386,7 +424,7 @@ fn note_row(row: ReadSignal<Row>) -> View {
             move || px(indent(depth) + look::icon() + look::icon_gap())
         })
         .child(
-            text(r.note.unwrap_or_default())
+            text(move || row.with(|r| r.note.clone().unwrap_or_default()))
                 .flex_1()
                 .number_of_lines(1)
                 .text_color(palette().faint),
@@ -395,7 +433,7 @@ fn note_row(row: ReadSignal<Row>) -> View {
 
 /// The name field's line: the icon of what is being named, and the field.
 /// Return makes it, Escape (or a click away) leaves things as they were.
-fn name_field(wb: &Workbench, row: ReadSignal<Row>) -> View {
+fn name_field(wb: &Workbench, row: Memo<Row>) -> View {
     let p = palette();
     let depth = row.get_untracked().depth;
     let files_state = wb.files.clone();
@@ -502,7 +540,7 @@ fn delete_ask(wb: &Workbench, r: &Row) -> View {
         )
 }
 
-fn tree_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
+fn tree_row(wb: &Workbench, row: Memo<Row>) -> View {
     let r = row.get_untracked();
     let asking = wb.files.asking_delete;
     let rel = r.rel.clone();
@@ -516,7 +554,7 @@ fn tree_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
     }))
 }
 
-fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
+fn plain_row(wb: &Workbench, row: Memo<Row>) -> View {
     let p = palette();
     let r = row.get_untracked();
     let (press, menu) = (wb.clone(), wb.clone());
@@ -718,7 +756,8 @@ fn bar_over() -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{SortBy, modified_ago, sorted};
+    use super::{Folder, SortBy, join, loaded_dirs, modified_ago, sorted};
+    use proptest::prelude::*;
     use sandhill_proto::{DirEntry, EntryKind};
 
     fn entry(name: &str, dir: bool, size: u64, mtime_ms: i64) -> DirEntry {
@@ -760,5 +799,39 @@ mod tests {
         assert_eq!(modified_ago(now - 3 * 3_600_000, now), "3 h ago");
         assert_eq!(modified_ago(now - 30 * 3_600_000, now), "yesterday");
         assert_eq!(modified_ago(now - 5 * 86_400_000, now), "5 days ago");
+    }
+
+    proptest! {
+        #[test]
+        fn only_reachable_open_folders_are_checked(
+            levels in prop::collection::vec(("[a-z é0-9]{1,10}", any::<bool>(), any::<bool>()), 1..12),
+        ) {
+            let mut folders = std::collections::HashMap::new();
+            let mut open = std::collections::HashSet::new();
+            let mut expected = vec![String::new()];
+            let mut parent = String::new();
+            let mut reachable = true;
+            for (name, present, expanded) in levels {
+                let child = join(&parent, &name);
+                let sibling = format!("{name}-other");
+                let mut entries = vec![entry(&sibling, true, 0, 0)];
+                if present {
+                    entries.push(entry(&name, true, 0, 0));
+                }
+                // Closed siblings and missing folders can still have a cache.
+                folders.insert(join(&parent, &sibling), Folder::Ready(Vec::new()));
+                folders.insert(parent, Folder::Ready(entries));
+                if expanded {
+                    open.insert(child.clone());
+                }
+                reachable &= present && expanded;
+                if reachable {
+                    expected.push(child.clone());
+                }
+                parent = child;
+            }
+            folders.insert(parent, Folder::Ready(Vec::new()));
+            prop_assert_eq!(loaded_dirs(&folders, &open), expected);
+        }
     }
 }

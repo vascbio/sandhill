@@ -280,4 +280,8 @@ pub struct FileStat {
     pub mtime_ms: Option<i64>,
     #[serde(default)]
     pub size: u64,
+    /// Opaque change stamp when the path points to a directory. Older
+    /// daemons report only its modification time and size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory_revision: Option<String>,
 }
