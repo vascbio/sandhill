@@ -490,6 +490,18 @@ like PR and CI.
   `tools/perf/ai_pane_marks.sh` kept. Pictures, KokonutUI's own (with its
   licence), the questions page and the proof page in
   `docs/design/ui/ai-pane-kokonut/`.
+- `docs/design/kokonut-app-wide-plan.md`: KokonutUI's controls and motion
+  across the rest of the app, after Juanjose's
+  "能否增加动态效果。另外，其它地方的按钮开关等都用KodonutUI风格，不需要用天蓝或者海军蓝颜色"
+  (2026-12-18): every place the navy accent shows (145 in 50 files) and
+  what replaces it, four palettes drawn in a test app (A, ink with green
+  for work, recommended; B, ink and green; C, ink and violet; D, today's
+  navy), each control after KokonutUI with its contrast, what nsh 0.10.0
+  can animate, the one-shot motions recorded as short videos, and a
+  looping shimmer measured (2.3% to about 6% of a core, the window drawing
+  60 times a second); written on 2026-12-18 and asked as Q1490–Q1509, not
+  yet answered; nothing built. Pictures, videos and the questions page in
+  `docs/design/ui/kokonut-app-wide/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

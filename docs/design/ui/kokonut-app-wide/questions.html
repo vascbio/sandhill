@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>全 app 用 KokonutUI 风格和动效：几种做法</title>
+<style>
+  .pics { --gx-grid-min: 300px; }
+  .pics figure, .gx-options figure { margin: 0; min-width: 0; }
+  figure.gx-figure img, .gx-frame img { border-radius: 6px; display: block; width: auto; max-width: 100%; height: auto; box-sizing: border-box; }
+  video.clip { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  video.clip { background: #fff; border: 1px solid rgba(127,127,127,.25); }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .opt ul { margin: 6px 0 0; padding-left: 18px; }
+  .opt li { margin-bottom: 3px; }
+  .opt .more, .vids { --gx-grid-min: 260px; margin-top: 8px; }
+  .opt .more figcaption { font-size: 12px; }
+  figcaption { font-size: 13px; margin-top: 4px; }
+  li code, td code, p code { overflow-wrap: anywhere; }
+  td, th { overflow-wrap: anywhere; }
+  .sw { display: inline-block; padding: 1px 4px; border-radius: 2px; }
+  .sw.ios { background: rgba(0,122,255,.30); }
+  .sw.mac { background: #3F638B; }
+  .sw.graphite { background: #5A5A5A; }
+  .sw.ink { background: rgba(250,250,250,.25); }
+  [data-gx-theme=light] .sw.mac { background: #B3D7FF; }
+  [data-gx-theme=light] .sw.graphite { background: #D4D4D4; }
+  [data-gx-theme=light] .sw.ink { background: rgba(10,10,10,.15); }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">全 app · 参考 KokonutUI</span>
+    <h1>全 app 用 KokonutUI 风格和动效：几种做法</h1>
+    <p class="gx-lede">回答你的“能否增加动态效果。另外，其它地方的按钮开关等都用KodonutUI风格，不需要用天蓝或者海军蓝颜色”。能做。AI 面板已经是 KokonutUI 的样子（Q1466–Q1479）；这一页说 AI 面板以外的所有地方：按钮、开关、勾选框、单选、标签、菜单、输入框、焦点环、选中的行、进度条，还有动效。我在测试 app 里画了几种颜色方案，录了动效的小视频，还量了一直循环的动效要花多少电脑资源。推荐：<b>用 KokonutUI 的黑（深色里是白）代替海军蓝，绿色还是只表示“在工作”；控件用 KokonutUI 的形状；只加一次性的动效，不加一直循环的。</b>下面 20 个问题（Q1490–Q1509）请你选，选完再做；现在什么都没做。图的浅色、深色跟着右上角的开关换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>4</b> 种颜色方案</span>
+      <span class="gx-chip"><b>20</b> 个问题</span>
+      <span class="gx-chip"><b>10</b> 段动效视频</span>
+      <span class="gx-chip">只设计，没改代码</span>
+      <span class="gx-chip">MIT 许可</span>
+      <span class="gx-chip">测试 app，假 Codex</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good">
+    <p><b>海军蓝今天用在哪里？</b>50 个文件里 145 处：主按钮、焦点环、勾、单选、开关、滑块、细进度条、选中的卡片和行、拖动时的线、链接、几个小圆点和图上的标记。推荐的答案里它们都换成黑（深色里是白），只有“计数时的细进度条”换成表示工作的绿色。</p>
+    <p><b>KokonutUI 自己是什么颜色？</b>它的控件就是黑、白、灰，再加绿色（成功）、红色（危险）、橙色（提醒）。它也有几处蓝（一个蓝按钮、天蓝的水位滑块、“正在保存”的天蓝），这些不拿。KokonutUI 是 MIT 许可（<a href="../ai-pane-kokonut/kokonutui/LICENSE">许可证</a>），样子可以照搬，用 Sandhill 自己的代码重画，不用它的代码。</p>
+    <p><b>KokonutUI 有几处灰太浅。</b>空勾选框的边对白底只有 1.5:1，按钮的边 1.3:1，焦点环 2.6:1（焦点环要 3:1 才算看得清）。推荐的答案用 KokonutUI 的形状、今天的深浅；每个问题下面都写了数字。</p>
+  </div>
+
+  <h2>今天的蓝色在哪里，推荐换成什么</h2>
+  <table>
+    <thead><tr><th>东西</th><th>在哪里</th><th>今天</th><th>推荐</th></tr></thead>
+    <tbody>
+      <tr><td>主按钮</td><td>AI 面板以外的每个主操作，Guide 里的 Run 卡片</td><td>海军蓝，白字</td><td>黑色胶囊（Q1490、Q1491）</td></tr>
+      <tr><td>焦点环</td><td>按钮、开关、勾选框、输入框、标签、胶囊、图标按钮，约 40 处</td><td>海军蓝 50%/70%，3 点</td><td>KokonutUI 的样子：2 点灰环，空 2 点（Q1495）</td></tr>
+      <tr><td>勾上的框、选中的单选</td><td>Welcome、Your samples、Your reads、GEO 列表、图像、导入</td><td>海军蓝</td><td>黑（Q1494）</td></tr>
+      <tr><td>开着的开关、滑块</td><td>Settings、Guide；See-through 滑块</td><td>海军蓝</td><td>黑（Q1493）</td></tr>
+      <tr><td>计数时的细进度条</td><td>Count the reads 这类页面（Q927）、压缩</td><td>海军蓝</td><td>工作的绿色（Q1499）</td></tr>
+      <tr><td>表示多少的条</td><td>存储、用量、GEO 下载</td><td>海军蓝（太多时红）</td><td>黑（太多时还是红）</td></tr>
+      <tr><td>选中的选项卡片</td><td>导入、测量的布局、新表格、图标</td><td>海军蓝 2 点边</td><td>KokonutUI 的卡片：1 点黑边，一点点底色（Q1490）</td></tr>
+      <tr><td>选中的行和块</td><td>Files、数据表格（含选中块的边框）、Your samples、History、Git</td><td>海军蓝淡色</td><td>黑的淡色，深浅不变（Q1500）</td></tr>
+      <tr><td>线、框、选中的标记</td><td>拖动栏边的线、拖动列的线、选中的笔记本格子、细胞图和 Signal 里选中的东西、几个小圆点和圆环</td><td>海军蓝</td><td>黑（Q1501）</td></tr>
+      <tr><td>链接</td><td>Show details、导入页、Git、实验设计的来源</td><td>海军蓝的字</td><td>正文颜色加下划线（Q1509）</td></tr>
+      <tr><td>选中的字</td><td>回答、渲染的文档、Help</td><td>iOS 的天蓝 30%</td><td>Mac 自己的高亮颜色（Q1502）</td></tr>
+      <tr><td>内容里的蓝</td><td>AI 的“上网”标记、Git 提交图、PubOmixR 的下调、语法颜色、文件图标</td><td>蓝</td><td>保留，它们不是控件（Q1503）</td></tr>
+    </tbody>
+  </table>
+  <p>鹤的图标和 app 图标还是海军蓝：那是品牌的画，不是控件。macOS 自己画的菜单用 Mac 自己的颜色，不归 Sandhill 管。</p>
+
+  <h2>Q1490：颜色方案</h2>
+  <p>四种方案的主按钮都是 KokonutUI 的黑（深色里白），绿色都还是表示工作；不同的是“开着、勾上、选中”用什么颜色。每种方案画了一张控件图（测试 app 里专门画控件的窗口）。这几张图里按钮和框的边是 KokonutUI 的浅灰；边的深浅在 Q1491、Q1494 问。选中的卡片画的是 KokonutUI 的卡片（1 点边，一点点底色），今天是 2 点的边。</p>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1490" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 黑白，绿色只表示工作</h3>
+      <div class="gx-frame"><img class="dk" src="pal-a-dark.jpg" alt="A：黑白，深色"><img class="lt" src="pal-a-light.jpg" alt="A：黑白，浅色"></div>
+      <ul>
+        <li>主按钮、开着的开关、勾、选中的卡片都是黑（深色里白），和 AI 面板的主按钮一样；Guide 里的 Run 卡片也和 AI 面板的一样了。</li>
+        <li>绿色只表示“在工作、做完了”：运行标记、做完的勾、计数的细进度条。</li>
+        <li><b>为什么推荐</b>：最接近 KokonutUI（它的控件全是黑白灰），最安静，颜色不会让人误会。</li>
+      </ul>
+      <div class="gx-stats"><div class="gx-stat"><small>浅色：颜色对底</small><b>19.8:1</b></div><div class="gx-stat"><small>深色：颜色对底</small><b>16.0:1</b></div></div>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="gen-a-dark.jpg" alt="A 的 Settings → General，深色"><img class="lt" src="gen-a-light.jpg" alt="A 的 Settings → General，浅色"><figcaption>真 app 的 Settings → General 换成 A。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="Q1490" data-choice="B">
+      <h3>B. 黑白加绿</h3>
+      <div class="gx-frame"><img class="dk" src="pal-b-dark.jpg" alt="B：黑白加绿，深色"><img class="lt" src="pal-b-light.jpg" alt="B：黑白加绿，浅色"></div>
+      <ul>
+        <li>开着的开关、勾、选中的卡片是绿色：#16A34A（深色 #22C55E）。今天的 #22C55E 在白底上太淡（2.3:1），所以浅色里用深一档。</li>
+        <li>像 KokonutUI 的小开关。</li>
+        <li>问题：绿色的勾挨着绿色的“做完”标记，看起来像“做完了”；绿色的开关像“在运行”。看图最下面一行。</li>
+      </ul>
+      <div class="gx-stats"><div class="gx-stat"><small>浅色：颜色对底</small><b>3.3:1</b></div><div class="gx-stat"><small>深色：颜色对底</small><b>7.3:1</b></div></div>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="gen-b-dark.jpg" alt="B 的 Settings → General，深色"><img class="lt" src="gen-b-light.jpg" alt="B 的 Settings → General，浅色"><figcaption>Settings → General 换成 B。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="Q1490" data-choice="C">
+      <h3>C. 黑白加紫</h3>
+      <div class="gx-frame"><img class="dk" src="pal-c-dark.jpg" alt="C：黑白加紫，深色"><img class="lt" src="pal-c-light.jpg" alt="C：黑白加紫，浅色"></div>
+      <ul>
+        <li>开着、勾上、选中是紫色：#7C3AED（深色 #A78BFA）。</li>
+        <li>清楚，但紫色是 AI 面板“读文件”标记的颜色，而且离你不要的蓝色很近。</li>
+      </ul>
+      <div class="gx-stats"><div class="gx-stat"><small>浅色：颜色对底</small><b>5.7:1</b></div><div class="gx-stat"><small>深色：颜色对底</small><b>6.1:1</b></div></div>
+    </section>
+    <section class="opt" data-question="Q1490" data-choice="D">
+      <h3>D. 今天的海军蓝</h3>
+      <div class="gx-frame"><img class="dk" src="pal-n-dark.jpg" alt="今天的海军蓝，深色"><img class="lt" src="pal-n-light.jpg" alt="今天的海军蓝，浅色"></div>
+      <ul><li>对照用。“Pressing”那排的黑胶囊和“Tabs”右边的黑色胶囊是演示用的，四张图都一样，不是今天的样子。</li></ul>
+      <div class="gx-stats"><div class="gx-stat"><small>浅色：颜色对底</small><b>14.8:1</b></div><div class="gx-stat"><small>深色：颜色对底</small><b>7.1:1</b></div></div>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="gen-n-dark.jpg" alt="今天的 Settings → General，深色"><img class="lt" src="gen-n-light.jpg" alt="今天的 Settings → General，浅色"><figcaption>今天的 Settings → General。</figcaption></figure></div>
+    </section>
+  </div></gx-wide>
+  <table>
+    <thead><tr><th>方案</th><th>浅色：颜色对白底</th><th>浅色：上面的字</th><th>深色：颜色对底</th><th>深色：上面的字</th></tr></thead>
+    <tbody>
+      <tr><td>A 黑 #171717 / 白</td><td>19.8:1</td><td>19.8:1</td><td>16.0:1</td><td>19.0:1</td></tr>
+      <tr><td>B 绿 #16A34A / #22C55E</td><td>3.3:1</td><td>3.3:1</td><td>7.3:1</td><td>8.7:1</td></tr>
+      <tr><td>C 紫 #7C3AED / #A78BFA</td><td>5.7:1</td><td>5.7:1</td><td>6.1:1</td><td>7.3:1</td></tr>
+      <tr><td>D 海军蓝 #142844 / #8DACD5</td><td>14.8:1</td><td>14.8:1</td><td>7.1:1</td><td>6.4:1</td></tr>
+    </tbody>
+  </table>
+  <div class="gx-grid pics">
+    <figure class="gx-figure"><img class="dk" src="kk-tip-selector-dark.jpg" alt="KokonutUI 的 Tip selector"><img class="lt" src="kk-tip-selector-light.jpg" alt="KokonutUI 的 Tip selector"><figcaption>KokonutUI 自己的：黑色主按钮、黑色选中的小胶囊。</figcaption></figure>
+    <figure class="gx-figure"><img class="dk" src="kk-inline-alert-dark.jpg" alt="KokonutUI 的 Inline alert"><img class="lt" src="kk-inline-alert-light.jpg" alt="KokonutUI 的 Inline alert"><figcaption>KokonutUI 自己的：黑色胶囊按钮和浅色胶囊按钮。</figcaption></figure>
+  </div>
+  <gx-question tag="Q1490" title="颜色方案用哪个？">
+    <p>改 2026-11-08 定的“控件用鹤的海军蓝 #142844，深色里浅蓝”，和 Q1469 的“Guide 里的同一张卡片、焦点、链接和 Sandhill 其它地方保留强调色”。只能选一个：一个 app 一套颜色。</p>
+    <gx-choice value="A" recommended>A. 黑白，绿色只表示工作<small>最接近 KokonutUI。</small></gx-choice>
+    <gx-choice value="B">B. 黑白加绿<small>勾和开关会像“做完、在运行”。</small></gx-choice>
+    <gx-choice value="C">C. 黑白加紫<small>紫色离蓝很近。</small></gx-choice>
+    <gx-choice value="D">D. 保持海军蓝</gx-choice>
+  </gx-question>
+
+  <h2>Q1491：按钮</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1491" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. KokonutUI 的胶囊，边用今天的深浅</h3>
+      <div class="gx-frame"><img class="dk" src="btn-strong-dark.jpg" alt="A：胶囊按钮，今天的边，深色"><img class="lt" src="btn-strong-light.jpg" alt="A：胶囊按钮，今天的边，浅色"></div>
+      <ul>
+        <li>主按钮黑色（指着 #262626，按下 #404040；深色里白），带 AI 面板主按钮那种顶边高光和小阴影。</li>
+        <li>普通按钮白底，边是今天的深浅（对白底 1.7:1），一点点阴影；红按钮是红色胶囊（#DC2626，白字 4.8:1）。</li>
+        <li>颜色变化 0.15 秒。高度还是 General 的字号决定；KokonutUI 那种 44 点高的大按钮不用。</li>
+      </ul>
+      <div class="gx-stats"><div class="gx-stat"><small>普通按钮的边</small><b>1.7:1</b></div></div>
+    </section>
+    <section class="opt" data-question="Q1491" data-choice="B">
+      <h3>B. KokonutUI 的胶囊，边也用它的浅灰</h3>
+      <div class="gx-frame"><img class="dk" src="btn-a-dark.jpg" alt="B：胶囊按钮，KokonutUI 的边，深色"><img class="lt" src="btn-a-light.jpg" alt="B：胶囊按钮，KokonutUI 的边，浅色"></div>
+      <ul><li>和 A 一样，只是普通按钮的边用 zinc-200，对白底 1.3:1，白卡片上的 Cancel 不太看得出是按钮。</li></ul>
+      <div class="gx-stats"><div class="gx-stat"><small>普通按钮的边</small><b>1.3:1</b></div></div>
+    </section>
+    <section class="opt" data-question="Q1491" data-choice="C">
+      <h3>C. 今天的形状</h3>
+      <div class="gx-frame"><img class="dk" src="btn-n-dark.jpg" alt="今天的按钮，深色"><img class="lt" src="btn-n-light.jpg" alt="今天的按钮，浅色"></div>
+      <ul><li>形状和普通按钮不变（#F5F5F5 / #3A3A3A 加边），只有主按钮跟着 Q1490 换颜色。</li></ul>
+      <div class="gx-stats"><div class="gx-stat"><small>普通按钮的边</small><b>1.7:1</b></div></div>
+    </section>
+  </div></gx-wide>
+  <div class="gx-grid pics">
+    <figure class="gx-figure"><img class="dk" src="explore-a-dark.jpg" alt="Explore a Table 换成 A，深色"><img class="lt" src="explore-a-light.jpg" alt="Explore a Table 换成 A，浅色"><figcaption>真 app 的 Explore a Table，A 的颜色、KokonutUI 的边（B）。</figcaption></figure>
+    <figure class="gx-figure"><img class="dk" src="explore-n-dark.jpg" alt="今天的 Explore a Table，深色"><img class="lt" src="explore-n-light.jpg" alt="今天的 Explore a Table，浅色"><figcaption>今天的 Explore a Table。</figcaption></figure>
+    <figure class="gx-figure"><img class="dk" src="kk-empty-state-dark.jpg" alt="KokonutUI 的 Empty state"><img class="lt" src="kk-empty-state-light.jpg" alt="KokonutUI 的 Empty state"><figcaption>KokonutUI 自己的：黑色胶囊主按钮，旁边是浅色胶囊。</figcaption></figure>
+    <figure class="gx-figure"><img class="dk" src="kk-hold-button-dark.jpg" alt="KokonutUI 的 Hold button"><img class="lt" src="kk-hold-button-light.jpg" alt="KokonutUI 的 Hold button"><figcaption>KokonutUI 自己的：按住才算的按钮，平时是浅色，按住填满后删除才是实红。Sandhill 的删除先在行里问一次，红按钮只在那时出现，所以直接用实红。</figcaption></figure>
+  </div>
+  <gx-question tag="Q1491" title="按钮用哪种样子？">
+    <p>改 Q963、Q999 定的“一种带字的按钮”（普通按钮 #F5F5F5 / #3A3A3A 加边，主按钮指着 90%、按下 80%）。只能选一个：app 里只有一种按钮。</p>
+    <gx-choice value="A" recommended>A. KokonutUI 的胶囊，边用今天的深浅</gx-choice>
+    <gx-choice value="B">B. KokonutUI 的胶囊和浅灰边<small>边 1.3:1。</small></gx-choice>
+    <gx-choice value="C">C. 今天的形状，只换主按钮颜色</gx-choice>
+  </gx-question>
+
+  <h2>Q1492：按下按钮</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1492" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 只变深一点</h3>
+      <video class="clip" src="v-press-colour.webm" poster="v-press-colour.jpg" controls loop muted playsinline preload="none" style="max-width:200px"></video>
+      <ul><li>0.15 秒变深一档（指着 #262626，按下 #404040）。今天就是这样，KokonutUI 的按钮几乎都这样。</li></ul>
+    </section>
+    <section class="opt" data-question="Q1492" data-choice="B">
+      <h3>B. 也缩到 97%</h3>
+      <video class="clip" src="v-press-shrink.webm" poster="v-press-shrink.jpg" controls loop muted playsinline preload="none" style="max-width:200px"></video>
+      <ul><li>KokonutUI 只有 5 个控件这样，有一个文件里写着“永远不缩放”。视频里缩小用了 0.12 秒，KokonutUI 是 0.15 秒。差别很小。</li></ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1492" title="按下按钮时怎么动？">
+    <p>A 不改规则：今天就是这样，KokonutUI 的按钮几乎都这样（只有 5 个控件会缩小，有一个文件里写着“永远不缩放”）。B 改 Q963 的“按下不缩小”。只能选一个。</p>
+    <gx-choice value="A" recommended>A. 只变深一点</gx-choice>
+    <gx-choice value="B">B. 也缩到 97%</gx-choice>
+  </gx-question>
+
+  <h2>Q1493：开关</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1493" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 黑色，KokonutUI 的滑动</h3>
+      <div class="gx-frame"><img class="dk" src="tog-strong-dark.jpg" alt="A：黑色开关，深色"><img class="lt" src="tog-strong-light.jpg" alt="A：黑色开关，浅色"></div>
+      <ul>
+        <li>大小不变：KokonutUI 的小开关正好也是 28 × 16，圆钮 12 点。</li>
+        <li>开着是黑（深色里白，圆钮近黑）；关着是 KokonutUI 的 zinc-300（对白底 1.5:1，深色 2.2:1；今天是 1.3:1）。</li>
+        <li>圆钮 0.2 秒滑过去（视频）。See-through 滑块的轨道还是和关着的开关一样（2026-12-16 B），圆钮加一圈黑边，像 shadcn 的滑块。</li>
+      </ul>
+      <div class="gx-stats"><div class="gx-stat"><small>关着的轨道</small><b>1.5:1</b></div><div class="gx-stat"><small>深色</small><b>2.2:1</b></div></div>
+      <video class="clip" src="v-switch.webm" poster="v-switch.jpg" controls loop muted playsinline preload="none" style="max-width:190px"></video>
+    </section>
+    <section class="opt" data-question="Q1493" data-choice="B">
+      <h3>B. 开着是绿色</h3>
+      <div class="gx-frame"><img class="dk" src="kk-ai-memory-dark.jpg" alt="KokonutUI 的绿色小开关"><img class="lt" src="kk-ai-memory-light.jpg" alt="KokonutUI 的绿色小开关"></div>
+      <ul><li>KokonutUI 小开关本来的样子（右上角的 On）。Sandhill 里的样子看 Q1490 B 的 Settings 图。</li></ul>
+    </section>
+    <section class="opt" data-question="Q1493" data-choice="C">
+      <h3>C. 今天的开关</h3>
+      <div class="gx-frame"><img class="dk" src="tog-n-dark.jpg" alt="今天的开关，深色"><img class="lt" src="tog-n-light.jpg" alt="今天的开关，浅色"></div>
+      <ul><li>海军蓝（深色里浅蓝，圆钮海军蓝），一下子跳过去。</li></ul>
+      <div class="gx-stats"><div class="gx-stat"><small>关着的轨道</small><b>1.3:1</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1493" title="开关用哪种？">
+    <p>改 Q965 定的“开着是强调色，深色里圆钮是海军蓝，关着的轨道是字的 12%”。只能选一个：app 里只有一种开关。</p>
+    <gx-choice value="A" recommended>A. 黑色，KokonutUI 的滑动和关着的颜色</gx-choice>
+    <gx-choice value="B">B. 开着是绿色</gx-choice>
+    <gx-choice value="C">C. 今天的</gx-choice>
+  </gx-question>
+
+  <h2>Q1494：勾选框和单选</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1494" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. KokonutUI 的勾选框，边用今天的深浅</h3>
+      <div class="gx-frame"><img class="dk" src="tog-strong-dark.jpg" alt="A：勾选框和单选，深色"><img class="lt" src="tog-strong-light.jpg" alt="A：勾选框和单选，浅色"></div>
+      <ul>
+        <li>16 点，圆角 5，勾上是黑；勾从左往右露出来 0.2 秒（取消 0.1 秒）。</li>
+        <li>空框的边是今天的深浅（对白底 2.7:1），空框看得清。</li>
+        <li>单选：今天五个地方各画各的，改成一个：16 点的圈，选中时中间 8 点的黑点 0.2 秒长出来。</li>
+      </ul>
+      <div class="gx-stats"><div class="gx-stat"><small>空框的边</small><b>2.7:1</b></div></div>
+      <div class="gx-grid more">
+        <figure class="gx-figure"><video class="clip" src="v-tick.webm" poster="v-tick.jpg" controls loop muted playsinline preload="none" style="max-width:195px"></video><figcaption>勾</figcaption></figure>
+        <figure class="gx-figure"><video class="clip" src="v-radio.webm" poster="v-radio.jpg" controls loop muted playsinline preload="none" style="max-width:200px"></video><figcaption>单选</figcaption></figure>
+      </div>
+    </section>
+    <section class="opt" data-question="Q1494" data-choice="B">
+      <h3>B. 边也用 KokonutUI 的浅灰</h3>
+      <div class="gx-frame"><img class="dk" src="tog-a-dark.jpg" alt="B：KokonutUI 的浅边，深色"><img class="lt" src="tog-a-light.jpg" alt="B：KokonutUI 的浅边，浅色"></div>
+      <ul><li>空框和空圈的边是 zinc-300，对白底 1.5:1。</li></ul>
+      <div class="gx-stats"><div class="gx-stat"><small>空框的边</small><b>1.5:1</b></div></div>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="kk-ai-tool-approval-dark.jpg" alt="KokonutUI 的勾选框"><img class="lt" src="kk-ai-tool-approval-light.jpg" alt="KokonutUI 的勾选框"><figcaption>KokonutUI 自己的勾选框（“Don't ask again for bash” 前面）。</figcaption></figure></div>
+    </section>
+    <section class="opt" data-question="Q1494" data-choice="C">
+      <h3>C. 今天的框</h3>
+      <div class="gx-frame"><img class="dk" src="tog-n-dark.jpg" alt="今天的勾选框，深色"><img class="lt" src="tog-n-light.jpg" alt="今天的勾选框，浅色"></div>
+      <ul><li>框和字一样大，跟着 Q1490 换颜色，一下子跳过去。</li></ul>
+      <div class="gx-stats"><div class="gx-stat"><small>空框的边</small><b>2.7:1</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1494" title="勾选框和单选用哪种？">
+    <p>改 look.md 的“勾选框和字一样大”。勾选框获得焦点时显示焦点环（Q1001）不变。只能选一个：勾选框和单选各只有一种。</p>
+    <gx-choice value="A" recommended>A. KokonutUI 的框，边用今天的深浅<small>空框 2.7:1。</small></gx-choice>
+    <gx-choice value="B">B. KokonutUI 的框和浅灰边<small>空框 1.5:1。</small></gx-choice>
+    <gx-choice value="C">C. 今天的框</gx-choice>
+  </gx-question>
+
+  <h2>Q1495：焦点环</h2>
+  <p>按 Tab 时，告诉你键盘在哪个控件上的那一圈。图里第一个输入框带着它。</p>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1495" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. KokonutUI 的样子，灰再深一档</h3>
+      <div class="gx-frame"><img class="dk" src="ring-kk2-dark.jpg" alt="A：2 点灰环，深色"><img class="lt" src="ring-kk2-light.jpg" alt="A：2 点灰环，浅色"></div>
+      <ul>
+        <li>2 点的环，和控件之间空 2 点；浅色 zinc-500 #71717B，深色 zinc-400 #9F9FA9。</li>
+        <li>在它会出现的每种底色上：浅色 4.4–4.8:1，深色 4.5–7.6:1。</li>
+      </ul>
+      <div class="gx-stats"><div class="gx-stat"><small>浅色</small><b>4.4–4.8:1</b></div><div class="gx-stat"><small>深色</small><b>4.5–7.6:1</b></div></div>
+    </section>
+    <section class="opt" data-question="Q1495" data-choice="B">
+      <h3>B. KokonutUI 原样</h3>
+      <div class="gx-frame"><img class="dk" src="ring-kk-dark.jpg" alt="B：KokonutUI 的 zinc-400 环，深色"><img class="lt" src="ring-kk-light.jpg" alt="B：KokonutUI 的 zinc-400 环，浅色"></div>
+      <ul><li>两边都是 zinc-400：浅色只有 2.4–2.6:1，不到焦点环要的 3:1。</li></ul>
+      <div class="gx-stats"><div class="gx-stat"><small>浅色</small><b>2.4–2.6:1</b></div><div class="gx-stat"><small>深色</small><b>4.5–7.6:1</b></div></div>
+    </section>
+    <section class="opt" data-question="Q1495" data-choice="C">
+      <h3>C. 今天的形状，黑色</h3>
+      <div class="gx-frame"><img class="dk" src="ring-a-dark.jpg" alt="C：3 点黑环，深色"><img class="lt" src="ring-a-light.jpg" alt="C：3 点黑环，浅色"></div>
+      <ul><li>3 点、不留空，黑 50%（深色白 60%）：浅色 3.6–3.7:1，深色 5.2–7.0:1。</li></ul>
+      <div class="gx-stats"><div class="gx-stat"><small>浅色</small><b>3.6–3.7:1</b></div><div class="gx-stat"><small>深色</small><b>5.2–7.0:1</b></div></div>
+    </section>
+  </div></gx-wide>
+  <div class="gx-grid pics"><figure class="gx-figure"><img class="dk" src="ring-n-dark.jpg" alt="今天的海军蓝焦点环，深色"><img class="lt" src="ring-n-light.jpg" alt="今天的海军蓝焦点环，浅色"><figcaption>今天的：海军蓝 50%（深色浅蓝 70%），3 点。</figcaption></figure></div>
+  <p>带空隙的环伸出控件 4 点，比今天多 1 点；有些地方外面一层会把它裁掉（标签的轨道、胶囊），做的时候 40 个地方一个个看。</p>
+  <gx-question tag="Q1495" title="焦点环用哪种？">
+    <p>改 Q961 定的“控件外面 3 点，强调色 50%，深色 70%”。只能选一个：app 里只有一种焦点环。</p>
+    <gx-choice value="A" recommended>A. KokonutUI 的样子，灰再深一档<small>4.4:1 以上。</small></gx-choice>
+    <gx-choice value="B">B. KokonutUI 原样<small>浅色 2.4–2.6:1，不够。</small></gx-choice>
+    <gx-choice value="C">C. 今天的形状，黑色</gx-choice>
+  </gx-question>
+
+  <h2>Q1496：标签</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1496" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 不变，白色小板</h3>
+      <div class="gx-frame"><img class="dk" src="tabs-plate-dark.jpg" alt="A：灰轨道里的白色小板，深色"><img class="lt" src="tabs-plate-light.jpg" alt="A：灰轨道里的白色小板，浅色"></div>
+      <ul><li>今天的样子：灰轨道里一块凸起的小板，滑到选中的标签。它本来就是 KokonutUI 的“分段控件”。</li></ul>
+    </section>
+    <section class="opt" data-question="Q1496" data-choice="B">
+      <h3>B. KokonutUI 的黑色胶囊</h3>
+      <div class="gx-frame"><img class="dk" src="tabs-pill-dark.jpg" alt="B：黑色胶囊，深色"><img class="lt" src="tabs-pill-light.jpg" alt="B：黑色胶囊，浅色"></div>
+      <ul>
+        <li>选中的标签是黑色胶囊、白字（深色里白胶囊、黑字），所有标签条都换：窗格、标题栏的胶囊、两边的栏。</li>
+        <li>测试 app 里只是把字的颜色在 0.15 秒里换掉，滑的时候字和胶囊不完全对齐；KokonutUI 用两层字（胶囊里一层白字，外面一层灰字），滑的时候每个字都是对的颜色。选 B 就照它做。</li>
+      </ul>
+      <div class="gx-grid more"><figure class="gx-figure"><img class="dk" src="kk-smooth-tab-dark.jpg" alt="KokonutUI 的 Smooth tab"><img class="lt" src="kk-smooth-tab-light.jpg" alt="KokonutUI 的 Smooth tab"><figcaption>KokonutUI 自己的 smooth tab。</figcaption></figure></div>
+    </section>
+  </div></gx-wide>
+  <figure class="gx-figure"><video class="clip" src="v-tabs.webm" poster="v-tabs.jpg" controls loop muted playsinline preload="none" style="max-width:580px"></video><figcaption>换标签：左边 A，今天的软弹簧；右边 B，KokonutUI 的弹簧。</figcaption></figure>
+  <gx-question tag="Q1496" title="标签用哪种？">
+    <p>A 不改规则。B 改 look.md 定的标签：灰轨道里一块凸起的小板，滑到选中的标签（2026-11-26、2026-11-29）。只能选一个：所有标签条一个样子。</p>
+    <gx-choice value="A" recommended>A. 不变，白色小板</gx-choice>
+    <gx-choice value="B">B. KokonutUI 的黑色胶囊<small>所有标签条：窗格、标题栏、两边的栏。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1497：菜单和弹出框</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1497" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 全 app 用 AI 面板的弹出框</h3>
+      <div class="gx-frame"><img class="dk" src="menu-popup-dark.jpg" alt="A：AI 面板的弹出框，深色"><img class="lt" src="menu-popup-light.jpg" alt="A：AI 面板的弹出框，浅色"></div>
+      <ul><li>16 点圆角、10% 的边、又宽又淡的阴影，深色里更黑。菜单的行不变。</li></ul>
+    </section>
+    <section class="opt" data-question="Q1497" data-choice="B">
+      <h3>B. AI 面板以外保持今天的浮层</h3>
+      <div class="gx-frame"><img class="dk" src="menu-float-dark.jpg" alt="B：今天的浮层，深色"><img class="lt" src="menu-float-light.jpg" alt="B：今天的浮层，浅色"></div>
+      <ul><li>12 点圆角、细边，深色 #2C2C2C。AI 面板里的和外面的不一样。</li></ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1497" title="AI 面板以外的菜单和弹出框用哪种？">
+    <p>改 Q960 定的“所有菜单、弹出框、卡片用同一种浮层”（AI 面板里已经换了，Q1470、Q1474）。只能选一个。</p>
+    <gx-choice value="A" recommended>A. 全 app 都用 AI 面板的弹出框<small>行不变。</small></gx-choice>
+    <gx-choice value="B">B. AI 面板以外保持今天的浮层</gx-choice>
+  </gx-question>
+
+  <h2>Q1498：输入框</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1498" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 保持今天的输入框</h3>
+      <div class="gx-frame"><img class="dk" src="ring-kk2-dark.jpg" alt="A：今天的输入框加 Q1495 A 的环，深色"><img class="lt" src="ring-kk2-light.jpg" alt="A：今天的输入框加 Q1495 A 的环，浅色"></div>
+      <ul><li>边对白底 1.7:1，看得出是能打字的地方；焦点环用 Q1495 选的（图里是 A）。</li></ul>
+      <div class="gx-stats"><div class="gx-stat"><small>边</small><b>1.7:1</b></div></div>
+    </section>
+    <section class="opt" data-question="Q1498" data-choice="B">
+      <h3>B. KokonutUI 的输入框</h3>
+      <div class="gx-frame"><img class="dk" src="kk-action-search-bar-dark.jpg" alt="B：KokonutUI 的搜索框，深色"><img class="lt" src="kk-action-search-bar-light.jpg" alt="B：KokonutUI 的搜索框，浅色"></div>
+      <ul><li>12 点圆角，边 1.3:1，很淡；获得焦点时边变深，加一圈很淡的光晕，不显示焦点环。图是 KokonutUI 自己的搜索框。</li></ul>
+      <div class="gx-stats"><div class="gx-stat"><small>边</small><b>1.3:1</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1498" title="输入框用哪种？">
+    <p>A 不改规则：2026-12-08、2026-12-16 A 定的“输入框的边是 29%、60% 的灰，看得出是能打字的地方”（对白底 1.7:1）。B 改它。只能选一个：app 里只有一种输入框。</p>
+    <gx-choice value="A" recommended>A. 保持今天的输入框，焦点环用 Q1495 的</gx-choice>
+    <gx-choice value="B">B. KokonutUI 的输入框<small>边 1.3:1。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1499：计数时的细进度条</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1499" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 工作的绿色</h3>
+      <div class="gx-frame"><img class="dk" src="count-a-dark.jpg" alt="A：Count the reads，绿色细进度条，深色"><img class="lt" src="count-a-light.jpg" alt="A：Count the reads，绿色细进度条，浅色"></div>
+      <ul><li>和运行标记、地铁图做完的站一样的绿，一看就是“在做”。</li></ul>
+    </section>
+    <section class="opt" data-question="Q1499" data-choice="B">
+      <h3>B. 黑色</h3>
+      <div class="gx-frame"><img class="dk" src="count-n-dark.jpg" alt="今天的海军蓝细进度条，深色"><img class="lt" src="count-n-light.jpg" alt="今天的海军蓝细进度条，浅色"></div>
+      <ul><li>KokonutUI 上传进度条的颜色。没有单独画：图是今天的海军蓝，B 就是把这条换成黑（深色里白），像 Q1490 A 控件图里的“Storage”那条。</li></ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1499" title="计数时的细进度条用什么颜色？">
+    <p>改 Q927 定的“细进度条用强调色”。存储、用量这种“表示多少”的条跟着 Q1490（A 里是黑，太多时还是红）。只能选一个。</p>
+    <gx-choice value="A" recommended>A. 工作的绿色</gx-choice>
+    <gx-choice value="B">B. 黑色<small>KokonutUI 上传进度条的颜色。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1500：选中的行</h2>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1500" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 黑的淡色，深浅和今天一样</h3>
+      <div class="gx-frame"><img class="dk" src="sel-a-dark.jpg" alt="A：黑的淡色，深色"><img class="lt" src="sel-a-light.jpg" alt="A：黑的淡色，浅色"></div>
+      <ul>
+        <li>第二行选中，第三行被指着。选中的行是黑 12%（深色白 20%），指着的行 6%，和今天一样；表格里选中一块时它的边框也用黑。</li>
+        <li>选中和指着之间：浅色 1.14:1，深色 1.60:1；选中和底色：1.30:1、1.88:1（今天海军蓝的是 1.26:1、1.45:1）。</li>
+      </ul>
+      <div class="gx-stats"><div class="gx-stat"><small>选中/指着 浅色</small><b>1.14:1</b></div><div class="gx-stat"><small>深色</small><b>1.60:1</b></div></div>
+    </section>
+    <section class="opt" data-question="Q1500" data-choice="B">
+      <h3>B. 方案自己的颜色</h3>
+      <div class="gx-frame"><img class="dk" src="sel-c-dark.jpg" alt="B：方案的颜色（紫），深色"><img class="lt" src="sel-c-light.jpg" alt="B：方案的颜色（紫），浅色"></div>
+      <ul><li>图里是 C 方案的紫。选了 Q1490 A 的话，B 和 A 一样。</li></ul>
+    </section>
+    <section class="opt" data-question="Q1500" data-choice="C">
+      <h3>C. KokonutUI 原样</h3>
+      <ul><li>选中的行和被指着的行一样灰（KokonutUI 的菜单和列表就是这样），鼠标放在别的行上时分不出哪行选中了。没有画。</li></ul>
+    </section>
+  </div></gx-wide>
+  <figure class="gx-figure"><img class="dk" src="sel-n-dark.jpg" alt="今天的海军蓝淡色，深色"><img class="lt" src="sel-n-light.jpg" alt="今天的海军蓝淡色，浅色"><figcaption>今天：海军蓝的淡色。</figcaption></figure>
+  <gx-question tag="Q1500" title="选中的行用什么颜色？">
+    <p>改 2026-11-14 定的选中淡色和选中块的强调色边框（数据表格），还有 Files、History、Git 里的强调色淡色。只能选一个。</p>
+    <gx-choice value="A" recommended>A. 黑的淡色，深浅和今天一样</gx-choice>
+    <gx-choice value="B">B. 方案自己的颜色<small>Q1490 选 A 的话和 A 一样。</small></gx-choice>
+    <gx-choice value="C">C. KokonutUI 原样<small>选中和指着一样灰，分不出来。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1501：线和选中的标记</h2>
+  <p>指着或拖动栏边时的线、拖动 Signal 列表边的线、拖动样本表的列时落下位置的线、笔记本格子打开时的细线；笔记本格子选中时的框、图片缩略图选中时的框；细胞图和 Signal 里选中的东西、Signal 列表里的色带、Western 的轮廓线、qPCR 表格的行、Git 的 head 和改名标记；设备菜单的小圆点；AI 面板的上下文圆环和待办圆环。规则都写着“用强调色”，强调色变了它们跟着变；这里问的是 Q1490 选 B 或 C 时它们跟方案的颜色还是用黑。选 Q1490 A 的话两个答案一样。</p>
+  <gx-question tag="Q1501" title="线和选中的标记用什么颜色？">
+    <p>A 不改规则的意思，只是强调色换了：window.md 的“栏边的强调色线”“因子列落下位置的强调色线”（Q1362），editor-and-kernels.md 的“细胞图和 Signal 只有选中的东西用强调色”“Signal 列表的强调色色带”。只能选一个。</p>
+    <gx-choice value="A" recommended>A. 黑（深色里白）<small>绿色、紫色留给“开着、勾上”。</small></gx-choice>
+    <gx-choice value="B">B. 方案自己的颜色</gx-choice>
+  </gx-question>
+
+  <h2>Q1509：链接</h2>
+  <p>退出卡片的 Show details、导入页的链接、包那一行、Git 的日志和提交详情、实验设计的来源链接和 “Sandhill now suggests”。今天是海军蓝的字。渲染的文档里的链接今天已经是正文颜色加下划线。</p>
+  <gx-question tag="Q1509" title="链接用什么样子？">
+    <p>改 look.md 的“强调色用于唯一的主按钮、焦点和链接”里的“链接”。只能选一个。</p>
+    <gx-choice value="A" recommended>A. 正文颜色加下划线<small>和渲染的文档一样；黑字不加线就分不出是链接。</small></gx-choice>
+    <gx-choice value="B">B. 方案自己的颜色，不加下划线<small>方案 A 里是黑字，看不出能点。</small></gx-choice>
+  </gx-question>
+
+  <h2>Q1502：选中的字</h2>
+  <p>今天在回答、渲染的文档、Help 里选中字，底色是 <span class="sw ios">iOS 的天蓝</span>（nsh 默认的）；输入框和编辑器里是 Mac 自己的 <span class="sw mac">高亮颜色</span>。Mac 的高亮颜色在系统设置 → 外观 → 高亮颜色里改，选“石墨色”就是 <span class="sw graphite">灰</span>，所有 app 一起变。Sandhill 自己的灰是 <span class="sw ink">这样</span>。（色块是大概的样子。）</p>
+  <gx-question tag="Q1502" title="选中的字用什么颜色？">
+    <p>没有定过的规则。只能选一个。</p>
+    <gx-choice value="A" recommended>A. 全用 Mac 自己的高亮颜色<small>和输入框、编辑器一样；Mac 默认是浅蓝，想要灰就在系统设置里选石墨色。</small></gx-choice>
+    <gx-choice value="B">B. Sandhill 自己的灰<small>Mac 上灰色的选中字表示“这个窗口不在最前面”，会误会。</small></gx-choice>
+    <gx-choice value="C">C. 今天的</gx-choice>
+  </gx-question>
+
+  <h2>Q1503：内容里的蓝色</h2>
+  <p>AI 面板的“上网”标记（你在 Q1478 选的天蓝）、Git 提交图的蓝线和头像、PubOmixR 下调基因的蓝、编辑器的蓝色语法颜色和终端颜色、地铁图的第二条线、R 和 Python 文件图标。它们说的是“这是什么”，不是“控件开着”。“上网”标记在 AI 面板里，不在你说的“其它地方”。</p>
+  <gx-question tag="Q1503" title="内容里的蓝色要不要换？">
+    <p>A 不改规则。B 改 Q1478 的“上网标记用天蓝”。只能选一个。</p>
+    <gx-choice value="A" recommended>A. 保留</gx-choice>
+    <gx-choice value="B">B. 把“上网”标记和 Git 的线改成别的颜色</gx-choice>
+  </gx-question>
+
+  <h2>动效</h2>
+  <p>每个动效都是一次性的：点一下或者状态变了才动，0.1–0.55 秒就停，不重复。打开 Mac 的“减弱动态效果”时，全部一下子到位。KokonutUI 自己的开关、勾、箭头是 CSS 做的，不管“减弱动态效果”；Sandhill 的会管。nsh 在 Mac 上做不了模糊，所以 KokonutUI 换字时那 2 点的模糊没有，只有淡入和上移；勾也不能一笔一笔“画出来”，改成从左往右露出来，这么小看起来一样。视频都是测试 app 里录的，浅色，60 帧/秒，点 Play 播放；开关、勾、单选、按下、箭头、待办和标签右边那条用的是 Q1505 A 的节奏，菜单打开、消息出现和标签左边那条是今天的软弹簧。</p>
+  <div class="gx-grid vids">
+    <figure class="gx-figure"><video class="clip" src="v-switch.webm" poster="v-switch.jpg" controls loop muted playsinline preload="none" style="max-width:190px"></video><figcaption>开关：圆钮 0.2 秒滑过去</figcaption></figure>
+    <figure class="gx-figure"><video class="clip" src="v-tick.webm" poster="v-tick.jpg" controls loop muted playsinline preload="none" style="max-width:195px"></video><figcaption>勾：0.15 秒变黑，勾 0.2 秒露出来</figcaption></figure>
+    <figure class="gx-figure"><video class="clip" src="v-radio.webm" poster="v-radio.jpg" controls loop muted playsinline preload="none" style="max-width:200px"></video><figcaption>单选：点 0.2 秒长出来</figcaption></figure>
+    <figure class="gx-figure"><video class="clip" src="v-press-colour.webm" poster="v-press-colour.jpg" controls loop muted playsinline preload="none" style="max-width:200px"></video><figcaption>按下：0.15 秒变深</figcaption></figure>
+    <figure class="gx-figure"><video class="clip" src="v-tabs.webm" poster="v-tabs.jpg" controls loop muted playsinline preload="none" style="max-width:580px"></video><figcaption>标签：小板滑过去</figcaption></figure>
+    <figure class="gx-figure"><video class="clip" src="v-menu.webm" poster="v-menu.jpg" controls loop muted playsinline preload="none" style="max-width:250px"></video><figcaption>菜单：打开 0.15 秒，关上 0.1 秒淡出</figcaption></figure>
+    <figure class="gx-figure"><video class="clip" src="v-fold.webm" poster="v-fold.jpg" controls loop muted playsinline preload="none" style="max-width:235px"></video><figcaption>展开：箭头 0.2 秒转，文字淡入</figcaption></figure>
+    <figure class="gx-figure"><video class="clip" src="v-message.webm" poster="v-message.jpg" controls loop muted playsinline preload="none" style="max-width:210px"></video><figcaption>消息出现：淡入上移 4 点（今天就有）</figcaption></figure>
+    <figure class="gx-figure"><video class="clip" src="v-todo.webm" poster="v-todo.jpg" controls loop muted playsinline preload="none" style="max-width:265px"></video><figcaption>待办做完：圆点长出来、勾露出来、一圈散开、字上划一条线</figcaption></figure>
+  </div>
+  <table>
+    <thead><tr><th>动效</th><th>KokonutUI</th><th>Sandhill 今天</th><th>建议</th></tr></thead>
+    <tbody>
+      <tr><td>按下按钮</td><td>变深，0.15 秒</td><td>一下子变</td><td>0.15 秒</td></tr>
+      <tr><td>开关</td><td>圆钮滑 12 点，0.2 秒</td><td>跳过去</td><td>0.2 秒</td></tr>
+      <tr><td>勾选框</td><td>变色 0.15 秒，勾画出来 0.2 秒</td><td>跳</td><td>变色 0.15 秒，勾露出来 0.2 秒</td></tr>
+      <tr><td>单选</td><td>没有</td><td>跳</td><td>点长出来 0.2 秒</td></tr>
+      <tr><td>标签</td><td>小板滑过去（弹簧 0.25 秒）</td><td>小板滑过去（软弹簧）</td><td>看 Q1505</td></tr>
+      <tr><td>菜单打开</td><td>淡入、从 96% 变大，0.15 秒</td><td>一样，用软弹簧</td><td>不变</td></tr>
+      <tr><td>菜单关上</td><td>淡出、缩到 96%，0.1 秒</td><td>一下子没了</td><td>0.1 秒（Q1506）</td></tr>
+      <tr><td>展开一段</td><td>高度 0.25–0.3 秒，字晚 0.08 秒淡入；箭头 0.2 秒转</td><td>用软弹簧展开，字淡入</td><td>箭头也 0.2 秒转</td></tr>
+      <tr><td>消息、卡片出现</td><td>淡入、上移 6 点、从 98% 变大，0.25 秒</td><td>淡入、上移 4 点，0.2 秒</td><td>不变</td></tr>
+      <tr><td>待办做完</td><td>圆点从 90% 长出来 0.2 秒；勾 0.25 秒（晚 0.08 秒）；一圈散开 0.55 秒；字上划线 0.3 秒</td><td>圆点和勾直接出现</td><td>照 KokonutUI，四样都要</td></tr>
+      <tr><td>通知出现</td><td>从下面弹上来</td><td>上移 8 点</td><td>不变</td></tr>
+      <tr><td>按钮换字（Run → Running → Done）</td><td>旧字往上走，新字升上来，0.2 秒，带模糊</td><td>一下子换</td><td>升上来、淡入，不模糊（没录）</td></tr>
+      <tr><td>细进度条前进</td><td>0.2 秒</td><td>跳</td><td>0.2 秒（没录）</td></tr>
+    </tbody>
+  </table>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1504" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 表里全部</h3>
+      <video class="clip" src="v-todo.webm" poster="v-todo.jpg" controls loop muted playsinline preload="none" style="max-width:265px"></video>
+      <ul><li>控件的，再加菜单关上时淡出、箭头转、待办做完的那一圈、按钮换字、细进度条前进。每个都是一次，0.1–0.55 秒。</li></ul>
+    </section>
+    <section class="opt" data-question="Q1504" data-choice="B">
+      <h3>B. 只要控件的</h3>
+      <video class="clip" src="v-switch.webm" poster="v-switch.jpg" controls loop muted playsinline preload="none" style="max-width:190px"></video>
+      <ul><li>按下、开关、勾、单选、标签。别的保持今天的样子。</li></ul>
+    </section>
+    <section class="opt" data-question="Q1504" data-choice="C">
+      <h3>C. 不加新的</h3>
+      <ul><li>今天已有的动效（菜单打开、卡片出现、通知、展开、标签小板）照旧，别的都一下子变。</li></ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1504" title="加哪些一次性的动效？">
+    <p>没有定过的规则（Q1505–Q1507 各管一条定过的）。只能选一个：A 包括 B。</p>
+    <gx-choice value="A" recommended>A. 表里全部</gx-choice>
+    <gx-choice value="B">B. 只要控件的<small>按下、开关、勾、单选、标签。</small></gx-choice>
+    <gx-choice value="C">C. 不加新的</gx-choice>
+  </gx-question>
+  <gx-question tag="Q1505" title="动效的节奏用哪种？">
+    <p>改 2026-11-26 定的“约 0.2 秒，用同一个软弹簧，不回弹”里的“同一个软弹簧”；时长和“不回弹”不变。只能选一个：一套节奏。</p>
+    <gx-choice value="A" recommended>A. KokonutUI 的节奏<small>小控件 0.15–0.3 秒，用它那条“开头快、结尾慢”的曲线；会滑的东西用它的弹簧，最多超出终点约 1%，看不出回弹。上面的视频都是这样。</small></gx-choice>
+    <gx-choice value="B">B. 全用今天那一个软弹簧<small>标签视频左边那条就是。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q1506" title="菜单、弹出框、卡片关的时候要不要淡出？">
+    <p>改 look.md 的“关的时候还不淡出”。看菜单的视频。只能选一个。</p>
+    <gx-choice value="A" recommended>A. 0.1 秒淡出，缩到 96%</gx-choice>
+    <gx-choice value="B">B. 一下子消失（今天）</gx-choice>
+  </gx-question>
+  <gx-question tag="Q1507" title="数字变的时候要不要滚动？">
+    <p>A 不改规则（look.md：“数字不往上数”）。运行时间每秒变一次，要是滚动，窗口每秒都要画 0.2 秒。只能选一个。</p>
+    <gx-choice value="A" recommended>A. 数字一下子变</gx-choice>
+    <gx-choice value="B">B. KokonutUI 的数字滚动，每次 0.2 秒</gx-choice>
+  </gx-question>
+
+  <h2>Q1508：一直循环的流光</h2>
+  <p>KokonutUI 的待办清单里，正在做的那一项的字上有一道光一直扫过去，1.8 秒一次（KokonutUI 用的是靛蓝，我用的是不带蓝的浅色）。我把它加到测试 app 里 AI 面板的 “Working for …” 上，照上次量转圈（Q1292–Q1295）的方法量了。</p>
+  <table>
+    <thead><tr><th>Sandhill 用一个 CPU 核的多少</th><th>第 1 轮</th><th>第 2 轮</th></tr></thead>
+    <tbody>
+      <tr><td>什么都没做</td><td>2.23%</td><td>2.03%</td></tr>
+      <tr><td>代理在工作，不动</td><td>2.37%</td><td>2.27%</td></tr>
+      <tr><td>代理在工作，有流光</td><td>6.20%</td><td>5.80%</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><b>画面</b>：不动的时候，窗口只在时钟每秒跳一下时画一次；有流光时每秒画 60 次，代理工作多久就画多久，可能好几分钟。</li>
+    <li><b>没写 WindowServer 的数</b>：量的时候 Mac 上别的窗口也在画，Sandhill 什么都没动时它也在 19.8% 到 45.2% 之间跳，量不出流光的份。</li>
+    <li>怎么量的：同一份临时代码的 release 版，Glass 关，窗口 1,650 × 962 点在主显示器最前面，屏幕没锁；假 Codex 的一个步骤跑 5 分钟；每次一个新的 home；CPU 量 30 秒，量两轮；帧数用 nsh 自己的计数，单独一次。</li>
+  </ul>
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q1508" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 不要，什么都不一直动</h3>
+      <img src="still-working.jpg" alt="不动的 Working for 12s" style="width:200px;max-width:100%;border-radius:6px">
+      <ul><li>今天的样子：时间每秒跳一次，别的不动。</li></ul>
+      <div class="gx-stats"><div class="gx-stat"><small>CPU（一个核）</small><b>2.3%</b></div><div class="gx-stat"><small>窗口每秒画</small><b>1 次</b></div></div>
+    </section>
+    <section class="opt" data-question="Q1508" data-choice="B">
+      <h3>B. 代理工作时加流光</h3>
+      <video class="clip" src="v-shimmer.webm" poster="v-shimmer.jpg" controls loop muted playsinline preload="none" style="max-width:200px"></video>
+      <ul><li>一道光每 1.8 秒扫过一次，代理工作多久就扫多久。</li></ul>
+      <div class="gx-stats"><div class="gx-stat"><small>CPU（一个核）</small><b>5.8–6.2%</b></div><div class="gx-stat"><small>窗口每秒画</small><b>60 次</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1508" title="要不要一直循环的流光？">
+    <p>A 不改规则：2026-12-13 定的“什么都不一直动”（Q1292–Q1295）。B 改它。只能选一个。</p>
+    <gx-choice value="A" recommended>A. 不要，什么都不一直动</gx-choice>
+    <gx-choice value="B">B. 代理工作时加流光<small>代价如上：约 2.5 倍 CPU，窗口每秒画 60 次。</small></gx-choice>
+  </gx-question>
+
+  <h2>怎么画的</h2>
+  <ul>
+    <li><b>测试 app</b>：这个分支的 Sandhill 真代码（debug 版），用临时的 home 和临时的后台程序。AI 是测试用的假 Codex；没有启动真的 AI，没有登录。数据是 GEO 的 GSE52778（人的气道平滑肌细胞）。</li>
+    <li><b>临时代码</b>：为了画图加了一些开关（颜色方案、焦点环、边的深浅、按下缩小、流光）和一个专门画控件的窗口，一次开一种，画完已经拿掉，没有提交。“控件”图都是那个窗口；Settings → General、Count the reads、Explore a Table 的图是真 app 的页面换了颜色。</li>
+    <li><b>视频</b>：在主显示器上录控件窗口那块地方，转成 VP9 WebM。</li>
+    <li><b>KokonutUI 的图</b>：kokonutui.com 上组件的预览，用一个临时的无头浏览器截的（不碰你的钥匙串）。</li>
+    <li><b>没画的</b>：B、C 方案只画了控件窗口和 Settings → General；按钮换字、细进度条前进没有录。</li>
+  </ul>
+  <p>完整的设计在 <code>docs/design/kokonut-app-wide-plan.md</code>（英文）。</p>
+</gx-questions>
+</body>
+</html>
