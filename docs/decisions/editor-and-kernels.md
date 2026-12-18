@@ -227,6 +227,16 @@ by sentence); where an older plan differs, this wins.
   included, goes to the prompt (or to the answer the kernel waits for)
   and brings it into view, while Cmd+C and the keys that move or extend
   a selection still act on the old output, as in RStudio (2026-12-03).
+- Code holding a NUL character (pasted, or in a file) never reaches R
+  or Python, so it can't end the session (Juanjose, 2026-12-18): Ark
+  0.1.252 ends its session on one, and ipykernel never finishes a run
+  holding one. Enter takes such a draft as finished without asking R,
+  and running it, from the Console, a script, a notebook or an agent,
+  fails at once with one error in the language's own form, the NUL's
+  line given as it can't be seen: "Error: ! Syntax error: unexpected
+  nul character on line 2" in R, "SyntaxError: source code string
+  cannot contain null bytes (line 2)" in Python. An answer to
+  `readline()` reaches R without its NUL characters.
 - The Terminal (Juanjose, 2026-12-14, Q1354–Q1358,
   `docs/design/terminal-redesign-plan.md`, after his "第一行上面有大量
   空白区域，另外需不需要多标签？"; until then it had a row of its own

@@ -432,8 +432,9 @@ async fn drafts_are_checked_while_busy(case: BusyCase<'_>) {
             "{draft:?}"
         );
     }
-    // A NUL in a draft is that draft's error, not the checker's end (Ark
-    // 0.1.252 itself ends on one, so the kernel isn't asked).
+    // A draft holding a NUL is "invalid" before either R is asked (the
+    // daemon says so, as Ark 0.1.252 ends its session on one), and the
+    // checker goes on answering.
     assert_eq!(
         ask(&client, &session, "a\u{0}b", true).await,
         IsCompleteReply::Invalid
