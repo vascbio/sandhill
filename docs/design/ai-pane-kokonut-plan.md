@@ -669,14 +669,14 @@ Built on 2026-12-18, in three commits after the answers' (`1054b024`):
 Checked beyond the drawings: Glass on, General's text sizes 12 and 18, a
 pane about 350 points wide, Reduce Motion, Light and Dark (pictures on
 the proof page). Asked after building, on the proof page:
-- **Q1480.** Since this morning the running mark is a dashed circle too,
+- **Q1482.** Since this morning the running mark is a dashed circle too,
   so in the to-do card the item in hand (green, dashed) and one not
   started (grey, dashed, Q1472) differ by colour only, where Q1293 keeps
   states apart by shape with an empty grey ring for not started.
-  Recommended: A, a solid grey ring.
-- **Q1481.** When to measure: the timing script needs the Mac unused for
-  about 15 minutes with the window in front; the before and after
-  programs are built and its steps tried.
+  A: a solid grey ring (recommended); B: the dashed grey ring.
+- **Q1481.** When to time it: Juanjose chose to skip it (2026-12-18), so
+  the before and after speed measurement was not run. The script
+  (`tools/perf/ai_pane_marks.sh`) is kept, its steps tried.
 
 Decided while building, each the drawing's or the nearest settled rule:
 - **Two buttons of equal weight stay equal.** Claude's folder trust

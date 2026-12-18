@@ -128,7 +128,8 @@ Run the Python ones with `/usr/bin/python3 -I` (never a personal Python).
   About 7 minutes a build with the screen unlocked; it refuses a locked
   screen, and `try` only tries the steps (the window never in front, so
   the Mac can be in use; nothing measured). No real agent: the app's PATH
-  holds only the stand-in.
+  holds only the stand-in. Not run: Juanjose chose to skip the timing
+  (Q1481, 2026-12-18).
 
 ## Sandhill's own meters
 

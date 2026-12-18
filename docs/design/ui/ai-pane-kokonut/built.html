@@ -27,7 +27,7 @@
   <header>
     <span class="gx-eyebrow">AI 面板 · KokonutUI · 2026-12-18</span>
     <h1>AI 面板改成 KokonutUI：做好以后的样子</h1>
-    <p class="gx-lede">按你的回答做好了：Q1466 到 Q1479 都是 A，每一条都按推荐。图是测试用的 Sandhill 拍的，Codex 是替身，没有用真的 Claude Code 或 Codex；对话用的是 GEO 的 GSE52778（人的气道平滑肌细胞，dexamethasone）。每一对图左边是改之前（main 的 <code>75aa6232</code>，已经有今天的绿色虚线运行图标），右边是改之后。浅色、深色跟着页面的开关换。最后有两个问题要你定：待办里“没开始”用什么圆，和什么时候量快慢。</p>
+    <p class="gx-lede">按你的回答做好了：Q1466 到 Q1479 都是 A，每一条都按推荐。图是测试用的 Sandhill 拍的，Codex 是替身，没有用真的 Claude Code 或 Codex；对话用的是 GEO 的 GSE52778（人的气道平滑肌细胞，dexamethasone）。每一对图左边是改之前（main 的 <code>75aa6232</code>，已经有今天的绿色虚线运行图标），右边是改之后。浅色、深色跟着页面的开关换。最后有一个问题要你定（Q1482）：待办里“没开始”用什么圆。快慢你选了不量（Q1481）。</p>
     <div class="gx-chips">
       <span class="gx-chip">改法 A</span>
       <span class="gx-chip">Q1466–Q1479 都按 A</span>
@@ -43,7 +43,7 @@
     <li><b>白色的页面</b>（Q1467）：对话放在白色的页面上，深色是 #0A0A0A。上面的标签行还是右栏原来的颜色。</li>
     <li><b>你的消息</b>是 KokonutUI 的气泡；<b>回答</b>的行距松一些（Q1477）。</li>
     <li><b>一轮做了什么</b>：标题前面是几种工作的小彩色圆（读、跑、搜、改，Q1478）。每一步前面是它那一种的灰色小图标，图标之间一条细线连着（Q1472、Q1473）；动词深色、后面的东西浅色，时间在右边。</li>
-    <li><b>待办</b>是一张卡片，放在这一轮工作的最上面（Q1475）：做完的是黑色圆里一个白钩，正在做的是绿色虚线圆加淡绿色的底，没开始的是灰色虚线圆（Q1472；见最后的问题 Q1480）。</li>
+    <li><b>待办</b>是一张卡片，放在这一轮工作的最上面（Q1475）：做完的是黑色圆里一个白钩，正在做的是绿色虚线圆加淡绿色的底，没开始的是灰色虚线圆（Q1472；见最后的问题 Q1482）。</li>
     <li><b>失败的命令</b>：下面直接显示最后三行，深色的底，浅色里也是深色（Q1476、Q1479），下面写 “Failed after 1.3s” 和 Show all。</li>
     <li><b>要批准的命令</b>：KokonutUI 的卡片，绿色的终端图标，命令前面一个淡淡的 <code>$</code>；“For this chat” 和 “Deny” 是只有字的按钮，“Allow once” 是黑色的主按钮（Q1471、Q1469）。</li>
     <li><b>输入框</b>：KokonutUI 的托盘里放一张浮起来的卡片（Q1468）。提示和 “46% of context” 在托盘的第一行；下面的按钮平时只有字，指上去才有底；发送是黑色的圆。</li>
@@ -189,33 +189,30 @@
     <li>读待办和读失败几行的代码有自己的测试；失败几行还有一个 property test：不管命令输出什么，显示的都是它自己的最后几行，行号也对。</li>
   </ul>
 
-  <h2>会不会让窗口变慢：还没量</h2>
+  <h2>会不会让窗口变慢：没有量，是你选的（Q1481）</h2>
   <ul>
-    <li>量法和以前一样（性能计划、静止运行图标那次）：用 release 编的程序（不是 Sandhill.app），改之前一个、改之后一个；窗口在主显示器的最前面，Glass 关，1650×962；Codex 替身做一轮（待办、失败的命令），然后什么都不做（idle），再让一段回答一点一点出来（每 50 毫秒几个字），浅色、深色各一次；记 Sandhill 和 WindowServer 用了多少 CPU、每秒画几帧，每种状态拍一张窗口的图。</li>
-    <li>脚本写好了：<code>tools/perf/ai_pane_marks.sh</code>；两个程序都编好了。</li>
+    <li>12 月 18 日你选了不量（Q1481），所以改之前和改之后的快慢没有量。脚本留着，以后想量的时候还能用。</li>
+    <li>要量的话，量法和以前一样（性能计划、静止运行图标那次）：用 release 编的程序（不是 Sandhill.app），改之前一个、改之后一个；窗口在主显示器的最前面，Glass 关，1650×962；Codex 替身做一轮（待办、失败的命令），然后什么都不做（idle），再让一段回答一点一点出来（每 50 毫秒几个字），浅色、深色各一次；记 Sandhill 和 WindowServer 用了多少 CPU、每秒画几帧，每种状态拍一张窗口的图。</li>
+    <li>脚本在 <code>tools/perf/ai_pane_marks.sh</code>。</li>
     <li>用 <code>try</code> 把每一步走了一遍（窗口不放到最前面，所以数字不算数）：都走通了，什么都不做时每秒 0 帧，回答出来时每秒大约 20 帧，和应该的一样。这一遍找到两个小毛病：结束以后对话的进程还留着；WindowServer 的读数只精确到整秒。都改好了，又走了一遍，都对了。</li>
-    <li>正式量的时候窗口要在最前面，大约 15 分钟，这期间 Mac 最好没人用。你今天上午一直在用 Mac，所以还没量。见下面的 Q1481。</li>
-  </ul>
+      </ul>
 
   <h2>现在的状态</h2>
   <ul>
     <li>做好了，提交在分支 <code>ghostex/ai-pane-kokonutui-plan</code> 上，没推送。</li>
     <li id="final-tests">最后一遍全套测试（<code>98fcaefd</code>）：1486 个通过，0 个失败，1 个本来就跳过；<code>cargo fmt</code> 和 <code>clippy -D warnings</code> 也通过。</li>
-    <li>还没做的：量快慢（Q1481），和你选了 Q1480 以后改那一行。</li>
+    <li>快慢没有量，是你选的（Q1481，12 月 18 日）；脚本留着。</li>
+    <li>还没做的：你选了 Q1482 以后改那一行。</li>
   </ul>
 
   <h2>要你定的</h2>
   <section class="p">
-    <h3>Q1480 · 待办里“没开始”的那一项用什么圆？</h3>
+    <h3>Q1482 · 待办里“没开始”的那一项用什么圆？</h3>
     <p>今天上午运行图标改成了绿色虚线圆，比 Q1472 画图的时候晚。所以现在待办里“正在做”（绿色虚线圆）和“没开始”（灰色虚线圆）只差颜色；Q1293 定的是这些状态要用形状分开，“没开始”是空的灰色圆。</p>
     <div class="gx-grid pair">
       <figure class="gx-figure"><img class="dk" src="built/ring-a-dark.jpg" alt="A"><img class="lt" src="built/ring-a-light.jpg" alt="A"><figcaption><b>A（推荐）</b>：灰色实线的空心圆，Q1293 的“空的灰色圆”。做完、正在做、没开始，看形状就分得开，色弱也分得开。改一行。</figcaption></figure>
       <figure class="gx-figure"><img class="dk" src="built/ring-now-dark.jpg" alt="B"><img class="lt" src="built/ring-now-light.jpg" alt="B"><figcaption><b>B</b>：保持现在这样，KokonutUI 的灰色虚线圆（Q1472 画的）。和绿色的运行图标只差颜色和那一行的淡绿色底。</figcaption></figure>
     </div>
-  </section>
-  <section class="p">
-    <h3>Q1481 · 什么时候量快慢？</h3>
-    <p>要 Mac 大约 15 分钟没人用、屏幕不锁；主显示器上会有一个测试窗口在最前面（它不抢键盘）。你说一个时间（比如“今天中午 12 点”或“今晚 9 点”），到时我自己跑完，把结果加到这一页和计划里，你不用做什么。</p>
   </section>
 </gx-page>
 </body>
