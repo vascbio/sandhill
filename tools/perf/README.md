@@ -126,7 +126,9 @@ Run the Python ones with `/usr/bin/python3 -I` (never a personal Python).
   as `running_marks.sh`. Run it once with `APP_BIN` naming a build from
   before the change and once after, both with the same `DAEMON_BIN`.
   About 7 minutes a build with the screen unlocked; it refuses a locked
-  screen. No real agent: the app's PATH holds only the stand-in.
+  screen, and `try` only tries the steps (the window never in front, so
+  the Mac can be in use; nothing measured). No real agent: the app's PATH
+  holds only the stand-in.
 
 ## Sandhill's own meters
 

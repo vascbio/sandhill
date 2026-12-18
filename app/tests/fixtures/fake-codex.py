@@ -348,7 +348,7 @@ elif "app-server" in sys.argv:
                 written = ""
                 n = 0
                 while time.time() < end:
-                    for word in f"{markers[n % len(markers)]} in human blood. ".split(" "):
+                    for word in f"{markers[n % len(markers)]} in human blood.".split():
                         piece = word + " "
                         written += piece
                         send({"method": "item/agentMessage/delta", "params": {

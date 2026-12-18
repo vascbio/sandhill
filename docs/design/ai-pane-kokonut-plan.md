@@ -662,9 +662,21 @@ Built on 2026-12-18, in three commits after the answers' (`1054b024`):
   property test), the tests' Codex stand-in's turn with both, and a
   screen test of the new parts in Light and Dark
   (`app/tests/agent_kokonut.rs`).
-- A third commit: what the checks below found, the timing script
-  (`tools/perf/ai_pane_marks.sh`) and the proof page
-  (`docs/design/ui/ai-pane-kokonut/built.html`).
+- `63b4018e`: what the checks below found and the timing script
+  (`tools/perf/ai_pane_marks.sh`); then the proof page
+  (`docs/design/ui/ai-pane-kokonut/built.html`), with the script's `try`.
+
+Checked beyond the drawings: Glass on, General's text sizes 12 and 18, a
+pane about 350 points wide, Reduce Motion, Light and Dark (pictures on
+the proof page). Asked after building, on the proof page:
+- **Q1480.** Since this morning the running mark is a dashed circle too,
+  so in the to-do card the item in hand (green, dashed) and one not
+  started (grey, dashed, Q1472) differ by colour only, where Q1293 keeps
+  states apart by shape with an empty grey ring for not started.
+  Recommended: A, a solid grey ring.
+- **Q1481.** When to measure: the timing script needs the Mac unused for
+  about 15 minutes with the window in front; the before and after
+  programs are built and its steps tried.
 
 Decided while building, each the drawing's or the nearest settled rule:
 - **Two buttons of equal weight stay equal.** Claude's folder trust

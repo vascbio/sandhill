@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 面板改成 KokonutUI：做好以后的样子</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 300px; align-items: start; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; border: 0.5px solid rgba(127, 127, 127, 0.35); }
+  figure.pop img { max-width: 440px; }
+  figure.tall img { max-width: 260px; }
+  figure.narrow img { max-width: 300px; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-right: 6px; border: 0.5px solid currentColor; opacity: 0.8; }
+  li code, td code, p code, figcaption code { overflow-wrap: anywhere; }
+  table.nums td, table.nums th { padding: 4px 10px; text-align: left; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">AI 面板 · KokonutUI · 2026-12-18</span>
+    <h1>AI 面板改成 KokonutUI：做好以后的样子</h1>
+    <p class="gx-lede">按你的回答做好了：Q1466 到 Q1479 都是 A，每一条都按推荐。图是测试用的 Sandhill 拍的，Codex 是替身，没有用真的 Claude Code 或 Codex；对话用的是 GEO 的 GSE52778（人的气道平滑肌细胞，dexamethasone）。每一对图左边是改之前（main 的 <code>75aa6232</code>，已经有今天的绿色虚线运行图标），右边是改之后。浅色、深色跟着页面的开关换。最后有两个问题要你定：待办里“没开始”用什么圆，和什么时候量快慢。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">改法 A</span>
+      <span class="gx-chip">Q1466–Q1479 都按 A</span>
+      <span class="gx-chip">替身 Codex</span>
+      <span class="gx-chip">浅色 + 深色</span>
+      <span class="gx-chip">Glass、字号、窄面板、减少动态效果都看过</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>改了什么</h2>
+  <ul>
+    <li><b>白色的页面</b>（Q1467）：对话放在白色的页面上，深色是 #0A0A0A。上面的标签行还是右栏原来的颜色。</li>
+    <li><b>你的消息</b>是 KokonutUI 的气泡；<b>回答</b>的行距松一些（Q1477）。</li>
+    <li><b>一轮做了什么</b>：标题前面是几种工作的小彩色圆（读、跑、搜、改，Q1478）。每一步前面是它那一种的灰色小图标，图标之间一条细线连着（Q1472、Q1473）；动词深色、后面的东西浅色，时间在右边。</li>
+    <li><b>待办</b>是一张卡片，放在这一轮工作的最上面（Q1475）：做完的是黑色圆里一个白钩，正在做的是绿色虚线圆加淡绿色的底，没开始的是灰色虚线圆（Q1472；见最后的问题 Q1480）。</li>
+    <li><b>失败的命令</b>：下面直接显示最后三行，深色的底，浅色里也是深色（Q1476、Q1479），下面写 “Failed after 1.3s” 和 Show all。</li>
+    <li><b>要批准的命令</b>：KokonutUI 的卡片，绿色的终端图标，命令前面一个淡淡的 <code>$</code>；“For this chat” 和 “Deny” 是只有字的按钮，“Allow once” 是黑色的主按钮（Q1471、Q1469）。</li>
+    <li><b>输入框</b>：KokonutUI 的托盘里放一张浮起来的卡片（Q1468）。提示和 “46% of context” 在托盘的第一行；下面的按钮平时只有字，指上去才有底；发送是黑色的圆。</li>
+    <li><b>弹出框</b>（模型、Context、模式、@ 列表、⚙ 菜单）：KokonutUI 的样子，16 点圆角、淡淡的边和阴影，里面的主按钮是黑色（Q1470、Q1469）。模型弹出框的排法没变（Q1474）。</li>
+    <li><b>改动文件的卡片、下一步建议、Latest</b>：KokonutUI 的边和阴影，建议是白色的小胶囊。</li>
+    <li><b>没变的</b>：所有的字，General 里设的字号，字体和粗细，两边 20 点，绿色虚线的运行图标，一个钟，用量的圆环。以前定下的功能都还在：Stop、Edit and Resend、Remove、Guide 的 Run 卡片、笔记卡片、提问卡片、新对话页、选择器、下一步建议。</li>
+    <li>KokonutUI 的 MIT 许可已经加进 App 的说明（<code>notices/</code>）和 <code>docs/decisions/licences.md</code>。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>测试用的 Sandhill，有自己的临时家目录、后台程序和设置；Codex 是替身：一个小 Python 程序，照着 App 测试里的替身写的，说的话是事先写好的，没有连 OpenAI 或 Anthropic。</li>
+    <li>改之前是 <code>75aa6232</code> 编的程序，改之后是这个分支最后的程序。窗口 1650×1380 点，Glass 关，字号 14。</li>
+    <li>没碰 <code>~/.sandhill</code>、你的 Sandhill、钥匙串、<code>~/.claude</code>、剪贴板和你的 R、Python。</li>
+  </ul>
+
+  <section class="p">
+    <h3>1. 第一轮：你的消息、做了什么、回答</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/turn1-before-dark.jpg" alt="改之前"><img class="lt" src="built/turn1-before-light.jpg" alt="改之前"><figcaption><span class="tag">改之前</span>灰色的页面，每一步前面是淡淡的钩。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/turn1-after-dark.jpg" alt="改之后"><img class="lt" src="built/turn1-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>白色的页面和气泡；标题前面三个小彩色圆；每一步是它那一种的图标，一条线连着；回答的行距松一些。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>2. 一轮结束以后：折起来的工作、改动的文件、下一步建议</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/done-before-dark.jpg" alt="改之前"><img class="lt" src="built/done-before-light.jpg" alt="改之前"><figcaption><span class="tag">改之前</span></figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/done-after-dark.jpg" alt="改之后"><img class="lt" src="built/done-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>改动文件的卡片有边和阴影，Review 是黑色；建议是白色的小胶囊。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. 第二轮：待办、失败的命令、要批准的命令</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/turn2-before-dark.jpg" alt="改之前"><img class="lt" src="built/turn2-before-light.jpg" alt="改之前"><figcaption><span class="tag">改之前</span>待办只是 “Updated the to-do list” 一行；失败只有红色的 ✕，要点开才看得到错在哪。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/turn2-after-dark.jpg" alt="改之后"><img class="lt" src="built/turn2-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>待办卡片在最上面，写着 “1 of 4”；失败的命令直接显示最后三行（R 说没有装 apeglm）；批准卡片里命令前面一个 <code>$</code>，Allow once 是黑色。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>4. 输入框</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/box-before-dark.jpg" alt="改之前"><img class="lt" src="built/box-before-light.jpg" alt="改之前"><figcaption><span class="tag">改之前</span></figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/box-after-dark.jpg" alt="改之后"><img class="lt" src="built/box-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>托盘的第一行是提示和 “46% of context”，点它打开 Context；里面一张浮起来的卡片，打字的时候边会深一点。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>5. 模型的弹出框</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure pop"><img class="dk" src="built/models-before-dark.jpg" alt="改之前"><img class="lt" src="built/models-before-light.jpg" alt="改之前"><figcaption><span class="tag">改之前</span></figcaption></figure>
+      <figure class="gx-figure pop"><img class="dk" src="built/models-after-dark.jpg" alt="改之后"><img class="lt" src="built/models-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>排法没变（Q1474），只换了外框：圆角、淡淡的边和阴影。Claude Code 外面的圈是键盘焦点的圈，见下面 Context 的说明。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>6. Context 面板</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure pop"><img class="dk" src="built/context-before-dark.jpg" alt="改之前"><img class="lt" src="built/context-before-light.jpg" alt="改之前"><figcaption><span class="tag">改之前</span>Compact 是蓝色。</figcaption></figure>
+      <figure class="gx-figure pop"><img class="dk" src="built/context-after-dark.jpg" alt="改之后"><img class="lt" src="built/context-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>Compact 是黑色的主按钮（深色里是白色）。深色图里 Compact 外面的浅蓝圈是键盘焦点的圈：测试程序没有用过鼠标，就当是键盘打开的，所以显示；你用鼠标点开时不显示。以前也有这个圈，只是和以前浅蓝色的按钮同色，看不出来。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>7. 对话的 ⚙ 菜单</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/actions-before-dark.jpg" alt="改之前"><img class="lt" src="built/actions-before-light.jpg" alt="改之前"><figcaption><span class="tag">改之前</span></figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/actions-after-dark.jpg" alt="改之后"><img class="lt" src="built/actions-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>和别的弹出框一样的外框。图里的对话是“没做完的一轮”，见第 11 节。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>8. 新对话</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure tall"><img class="dk" src="built/new-before-dark.jpg" alt="改之前"><img class="lt" src="built/new-before-light.jpg" alt="改之前"><figcaption><span class="tag">改之前</span></figcaption></figure>
+      <figure class="gx-figure tall"><img class="dk" src="built/new-after-dark.jpg" alt="改之后"><img class="lt" src="built/new-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>只换了页面的颜色和下面的输入框；中间的字没变。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>9. 项目笔记的建议</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/notes-before-dark.jpg" alt="改之前"><img class="lt" src="built/notes-before-light.jpg" alt="改之前"><figcaption><span class="tag">改之前</span></figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/notes-after-dark.jpg" alt="改之后"><img class="lt" src="built/notes-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>托盘里的卡片，Add to Notes 是黑色，Dismiss 只有字。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>10. Codex 问你问题</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/question-before-dark.jpg" alt="改之前"><img class="lt" src="built/question-before-light.jpg" alt="改之前"><figcaption><span class="tag">改之前</span></figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/question-after-dark.jpg" alt="改之后"><img class="lt" src="built/question-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>选了一项以后 Answer 才能按，和以前一样。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>11. 没做完的一轮</h3>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/failed-before-dark.jpg" alt="改之前"><img class="lt" src="built/failed-before-light.jpg" alt="改之前"><figcaption><span class="tag">改之前</span></figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/failed-after-dark.jpg" alt="改之后"><img class="lt" src="built/failed-after-light.jpg" alt="改之后"><figcaption><span class="tag">改之后</span>放进托盘里的卡片；Try again 和 Details 一样轻，因为两个一样重要。</figcaption></figure>
+    </div>
+  </section>
+
+  <h2>图上没画到的，也看过了</h2>
+  <p>下面都是改之后的样子，第二轮的下半部分。</p>
+  <section class="p">
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/glass-dark.jpg" alt="Glass 开"><img class="lt" src="built/glass-light.jpg" alt="Glass 开"><figcaption><b>Glass 开</b>：对话的页面还是白色（深色里是黑色），不透出后面，和 Q1467 说的一样。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/motion-dark.jpg" alt="减少动态效果"><img class="lt" src="built/motion-light.jpg" alt="减少动态效果"><figcaption><b>减少动态效果开</b>：和平常一样。这些东西本来就不动，运行图标也是静止的，所以什么都不少。</figcaption></figure>
+    </div>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/size12-dark.jpg" alt="字号 12"><img class="lt" src="built/size12-light.jpg" alt="字号 12"><figcaption><b>字号 12</b>：字、图标、圆角、行高都跟着变小。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/size18-dark.jpg" alt="字号 18"><img class="lt" src="built/size18-light.jpg" alt="字号 18"><figcaption><b>字号 18</b>：都跟着变大。提示太长，后面变成 “…”；模型按钮缩成 “Test Mo…”。</figcaption></figure>
+    </div>
+    <div class="gx-grid pair">
+      <figure class="gx-figure narrow"><img class="dk" src="built/narrow-dark.jpg" alt="窄的面板"><img class="lt" src="built/narrow-light.jpg" alt="窄的面板"><figcaption><b>窄的面板</b>（右栏拖到大约 350 点宽）：失败的几行自己折行；Deny 和 Allow once 一起换到下一行的右边；模型按钮只剩图标。第一次看的时候 Allow once 单独掉到了左边，行号那一栏也是固定宽，都修好了。Guide 在对话里的 Run 卡片按同样的办法改了，它的测试通过，但窄的时候没拍图。</figcaption></figure>
+    </div>
+  </section>
+
+  <h2>做的时候定下的</h2>
+  <p>都按图或者最近的已定规则，写进了计划的第 16 节。</p>
+  <ul>
+    <li>两个一样重的按钮还是一样：Claude 的文件夹信任（Cancel、Trust folder）和没做完那一轮的 Try again、Continue with … 都是只有字的按钮，Q1469 的黑色按钮单子里没有它们。</li>
+    <li>Sandhill 叫不出名字的工具（待办、计划、别的工具）还是打钩；只有读、跑、搜、改四种有灰色图标和彩色圆。</li>
+    <li>改动文件的卡片和一步的详细内容只用浮起来的卡片，不加托盘，和图一样。</li>
+    <li>新对话页只换了页面，开头的建议没变。</li>
+    <li>Guide 的 Run 卡片：在对话里用托盘、轻按钮和黑色的 Run；在 Guide 里还是原来的蓝色。</li>
+    <li>待办里正在做的那一项：Claude Code 给了 “-ing” 的说法时用它；Codex 只给这一项本来的字。</li>
+    <li>待办的圆环一直是主色；Context 圆环的橙色、红色（快用完了）不用在待办上。</li>
+    <li>失败那几行的行号一栏跟着代码字号和位数变宽，至少 28 点。</li>
+    <li>窄的面板里，批准卡片的 Deny 和主按钮、Run 卡片的 Don’t Run 和 Run 一起换到下一行的右边，黑色按钮不会自己掉到左边。</li>
+    <li>模型按钮变窄的时机不变：面板 413 点宽的时候。</li>
+    <li>退出码（exit 1）不显示：A 的图里写的是 “Failed after 1.3s”，所以后台程序没改，改动都在 <code>app/</code> 里。</li>
+  </ul>
+
+  <h2>测过什么</h2>
+  <ul>
+    <li><code>app/</code> 里 <code>cargo fmt</code> 和 <code>cargo clippy --all-targets -- -D warnings</code> 都通过。</li>
+    <li>App 的全套测试：前三次提交以后跑的一遍，1486 个通过，0 个失败（1 个本来就跳过）。最后这些小改动以后又跑了一遍，结果见下面“现在的状态”。</li>
+    <li>新的界面测试 <code>agent_kokonut</code>，浅色和深色各查一遍：页面、托盘、卡片的颜色；几种工作的小圆；待办卡片（“1 of 4”、三种状态、做完的划掉、正在做的有运行图标）；失败的最后三行和 Show all；Context 里黑色的 Compact；批准卡片的命令和黑色主按钮，按下以后 “Installed apeglm.”。</li>
+    <li>碰到的界面测试都重跑过，都通过：agents、agent_scroll、agent_suggestions、agent_notes、agent_stop、agent_take_out、edit_menu、edit_menu_chat、guide_ai、input_boxes、message_box_presses、model_picker、model_pill_width。</li>
+    <li>读待办和读失败几行的代码有自己的测试；失败几行还有一个 property test：不管命令输出什么，显示的都是它自己的最后几行，行号也对。</li>
+  </ul>
+
+  <h2>会不会让窗口变慢：还没量</h2>
+  <ul>
+    <li>量法和以前一样（性能计划、静止运行图标那次）：用 release 编的程序（不是 Sandhill.app），改之前一个、改之后一个；窗口在主显示器的最前面，Glass 关，1650×962；Codex 替身做一轮（待办、失败的命令），然后什么都不做（idle），再让一段回答一点一点出来（每 50 毫秒几个字），浅色、深色各一次；记 Sandhill 和 WindowServer 用了多少 CPU、每秒画几帧，每种状态拍一张窗口的图。</li>
+    <li>脚本写好了：<code>tools/perf/ai_pane_marks.sh</code>；两个程序都编好了。</li>
+    <li>用 <code>try</code> 把每一步走了一遍（窗口不放到最前面，所以数字不算数）：都走通了，什么都不做时每秒 0 帧，回答出来时每秒大约 20 帧，和应该的一样。</li>
+    <li>正式量的时候窗口要在最前面，大约 15 分钟，这期间 Mac 最好没人用。你今天上午一直在用 Mac，所以还没量。见下面的 Q1481。</li>
+  </ul>
+
+  <h2>现在的状态</h2>
+  <ul>
+    <li>做好了，提交在分支 <code>ghostex/ai-pane-kokonutui-plan</code> 上，没推送。</li>
+    <li id="final-tests">最后一遍全套测试：见下一次更新。</li>
+  </ul>
+
+  <h2>要你定的</h2>
+  <section class="p">
+    <h3>Q1480 · 待办里“没开始”的那一项用什么圆？</h3>
+    <p>今天上午运行图标改成了绿色虚线圆，比 Q1472 画图的时候晚。所以现在待办里“正在做”（绿色虚线圆）和“没开始”（灰色虚线圆）只差颜色；Q1293 定的是这些状态要用形状分开，“没开始”是空的灰色圆。</p>
+    <div class="gx-grid pair">
+      <figure class="gx-figure"><img class="dk" src="built/ring-a-dark.jpg" alt="A"><img class="lt" src="built/ring-a-light.jpg" alt="A"><figcaption><b>A（推荐）</b>：灰色实线的空心圆，Q1293 的“空的灰色圆”。做完、正在做、没开始，看形状就分得开，色弱也分得开。改一行。</figcaption></figure>
+      <figure class="gx-figure"><img class="dk" src="built/ring-now-dark.jpg" alt="B"><img class="lt" src="built/ring-now-light.jpg" alt="B"><figcaption><b>B</b>：保持现在这样，KokonutUI 的灰色虚线圆（Q1472 画的）。和绿色的运行图标只差颜色和那一行的淡绿色底。</figcaption></figure>
+    </div>
+  </section>
+  <section class="p">
+    <h3>Q1481 · 什么时候量快慢？</h3>
+    <p>要 Mac 大约 15 分钟没人用、屏幕不锁；主显示器上会有一个测试窗口在最前面（它不抢键盘）。你说一个时间（比如“今天中午 12 点”或“今晚 9 点”），到时我自己跑完，把结果加到这一页和计划里，你不用做什么。</p>
+  </section>
+</gx-page>
+</body>
+</html>

@@ -20,8 +20,13 @@
 #            check (the screen unlocked; about 7 minutes)
 #        APP_BIN=PROGRAM tools/perf/ai_pane_marks.sh FOLDER quick    15-second
 #            readings
+#        APP_BIN=PROGRAM tools/perf/ai_pane_marks.sh FOLDER try      a try of
+#            the steps only: the window is never brought in front, so the Mac
+#            can be in use meanwhile, and none of its numbers measures anything
 # FOLDER must be new. A window shows in front on the main display for the
-# whole check, Glass off, 1650 x 962 points, the AI pane in the right column.
+# whole check (not in `try`), Glass off, 1650 x 962 points, the AI pane in
+# the right column. It never takes the keyboard, but the Mac should not be
+# in use meanwhile: other windows drawing change the window server's share.
 # DAEMON_BIN names the test daemon (app/target/release/sandhilld by default:
 # build it as tools/perf/README.md says); use the same one for both builds.
 set -eu
@@ -34,14 +39,17 @@ STAND_IN="$R/app/tests/fixtures/fake-codex.py"
 [ -e "$S" ] && { echo "$S exists: give a new folder" >&2; exit 1; }
 [ -x "$APP_BIN" ] || { echo "no program at $APP_BIN" >&2; exit 1; }
 [ -x "$DAEMON_BIN" ] || { echo "no daemon at $DAEMON_BIN" >&2; exit 1; }
-if ioreg -n Root -d1 -a | grep -A1 IOConsoleLocked | grep -q true; then
-    echo "the screen is locked: macOS then draws the window no frames, so nothing would be measured; stopping" >&2
+if [ "$MODE" != try ] && ioreg -n Root -d1 -a | grep -A1 IOConsoleLocked | grep -q true; then
+    echo "the screen is locked: macOS then draws the window no frames, so nothing would be measured; stopping (use 'try' to try the steps)" >&2
     exit 1
 fi
 case "$MODE" in
     quick) READ=15 SETTLE=4 FRAMES=6 ;;
+    try) READ=5 SETTLE=2 FRAMES=3 ;;
     *) READ=40 SETTLE=6 FRAMES=6 ;;
 esac
+FRONT=front
+if [ "$MODE" = try ]; then FRONT="wait 1"; fi
 STATES="light-idle light-stream dark-idle dark-stream light-idle"
 
 mkdir -p "$S"
@@ -55,7 +63,7 @@ cleanup() { stop "$APP"; stop "$DAEMON"; if [ -n "$CAFF" ]; then kill "$CAFF" 2>
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 # The display stays awake for the whole check; it stops by itself.
-caffeinate -d -t 1200 & CAFF=$!
+if [ "$MODE" != try ]; then caffeinate -d -t 1200 & CAFF=$!; fi
 
 seconds() { # ps's cumulative CPU time in seconds
     ps -o time= -p "$1" | awk -F: '{ if (NF == 3) print $1*3600 + $2*60 + $3; else print $1*60 + $2 }'
@@ -91,21 +99,25 @@ var mine = all.filter(function (w) { return w.kCGWindowOwnerPID == $1 && w.kCGWi
 mine.sort(function (a, b) { return b.kCGWindowBounds.Width * b.kCGWindowBounds.Height - a.kCGWindowBounds.Width * a.kCGWindowBounds.Height; });
 mine.length ? String(mine[0].kCGWindowNumber) : '';"
 }
-start() { # RUN EXTRA-ENV: a new home, its daemon and the app, the project open
+start() { # RUN EXTRA-ENV REPLY: a new home, its daemon and the app, the project open
     H="$S/$1"
     P="$H/home/airway"
     mkdir -p "$H/home/.sandhill/app" "$P/.sandhill" "$H/state" "$H/checks" "$H/pictures" "$H/bin"
     printf 'sample,cell,dex\nSRR1039508,N61311,untrt\nSRR1039509,N61311,trt\n' > "$P/samples.csv"
     printf 'library(DESeq2)\ndds <- DESeq(dds)\n' > "$P/fit.R"
     printf '# Dexamethasone against untreated\ndds <- DESeqDataSet(se, design = ~ dex)\n' > "$P/analysis.qmd"
-    printf '{"environmentSetupDeferred":true,"settingsAsked":["%s"]}' "$P" > "$H/home/.sandhill/app/gpui.json"
+    # The project's settings asked already, by its path as given and as
+    # macOS resolves it (/tmp is /private/tmp).
+    REAL=$(cd "$P" && pwd -P)
+    printf '{"environmentSetupDeferred":true,"settingsAsked":["%s","%s"]}' "$P" "$REAL" > "$H/home/.sandhill/app/gpui.json"
     cp "$STAND_IN" "$H/bin/codex.py"
     printf '#!/bin/sh\nexec /usr/bin/python3 -IB "%s" "$@"\n' "$H/bin/codex.py" > "$H/bin/codex"
     printf '#!/bin/sh\nprintf "1.0.0 (test CLI)\\n"\n' > "$H/bin/claude"
     chmod 700 "$H/bin/codex" "$H/bin/claude"
     : > "$H/checks/commands"
     ln -s "$DAEMON_BIN" "$H/.app-sandhilld"
-    ENV="PATH=$H/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME=$H/home CODEX_HOME=$H/home/codex CLAUDE_CONFIG_DIR=$H/home/claude SANDHILL_TEST_KERNEL_ROOT=$H SANDHILL_TEST_DEFAULT_KERNEL=0 SANDHILL_TEST_PYTHON= PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1"
+    # The streaming reply lasts a little longer than a reading ($3 seconds).
+    ENV="PATH=$H/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME=$H/home CODEX_HOME=$H/home/codex CLAUDE_CONFIG_DIR=$H/home/claude SANDHILL_TEST_KERNEL_ROOT=$H SANDHILL_TEST_DEFAULT_KERNEL=0 SANDHILL_TEST_PYTHON= PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 FAKE_CODEX_REPLY_SECONDS=$3"
     # shellcheck disable=SC2086
     env -i $ENV "$H/.app-sandhilld" --state-dir "$H/state" serve > "$H/daemon.log" 2>&1 &
     DAEMON=$!
@@ -122,7 +134,7 @@ start() { # RUN EXTRA-ENV: a new home, its daemon and the app, the project open
     say "agent draft Fit DESeq2 and shrink the fold changes"; say "agent send"; say "wait 3000"
     said
     quiet
-    say "agent work open"; say "agent scroll-to 5000"; say "wait 500"; say "front"; say "wait 500"
+    say "agent work open"; say "agent scroll-to 5000"; say "wait 500"; say "$FRONT"; say "wait 500"
     said
     WID=$(window_id "$APP")
 }
@@ -138,13 +150,14 @@ show() {
         *-idle) quiet; say "theme ${1%-idle}"; say "agent scroll-to 5000" ;;
         *-stream) quiet; say "theme ${1%-stream}"; say "agent draft Stream a long reply"; say "agent send" ;;
     esac
-    say "wait 300"; say "front"
+    say "wait 300"; say "$FRONT"
     said
     sleep "$SETTLE"
 }
 
 echo "== run 1: CPU, Glass off, 1650 x 962 on the main display ($MODE; $READ s each; $APP_BIN)"
-start run1 ""
+[ "$MODE" = try ] && echo "   A TRY OF THE STEPS: the window is not in front; none of these numbers measures anything"
+start run1 "" $((SETTLE + READ + 8))
 echo "   window $WID"
 sleep 5
 n=0
@@ -154,14 +167,14 @@ for st in $STATES; do
     a=$(seconds "$APP"); w=$(seconds "$WS"); sleep "$READ"; b=$(seconds "$APP"); x=$(seconds "$WS")
     app=$(awk -v a="$a" -v b="$b" -v t="$READ" 'BEGIN { printf "%.2f", (b - a) / t * 100 }')
     ws=$(awk -v a="$w" -v b="$x" -v t="$READ" 'BEGIN { printf "%.1f", (b - a) / t * 100 }')
-    if [ -n "$WID" ]; then screencapture -x -o -l "$WID" "$H/pictures/$n-$st.png"; fi
+    if [ -n "$WID" ] && [ "$MODE" != try ]; then screencapture -x -o -l "$WID" "$H/pictures/$n-$st.png"; fi
     say "shot-views $n-$st"
     printf "%-13s app %6s%%   window server %6s%%\n" "$st" "$app" "$ws" | tee -a "$S/cpu.txt"
 done
 finish
 
 echo "== run 2: frames shown a second (NSH_FPS=hidden), a new home"
-start run2 "NSH_FPS=hidden RUST_LOG=warn,nsh::fps=info"
+start run2 "NSH_FPS=hidden RUST_LOG=warn,nsh::fps=info" $((SETTLE + FRAMES + 6))
 now() { date -u +%Y-%m-%dT%H:%M:%S; }  # nsh logs in UTC
 n=0
 for st in $STATES; do
