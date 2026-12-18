@@ -13,7 +13,10 @@ use sandhill_daemon::kernel;
 use sandhill_daemon::session::{SessionHandle, Start};
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, EVENT_RUN_FINISHED, IsCompleteReply, RunFinished, SessionInfo};
+use sandhill_proto::{
+    Call, EVENT_RUN_FINISHED, EVENT_RUN_STARTED, IsCompleteReply, RunFinished, SessionInfo,
+    SessionStatus,
+};
 use serde_json::json;
 use tokio::net::UnixListener;
 
@@ -617,6 +620,122 @@ async fn ark_s_checker_ends_when_its_kernel_dies() {
 async fn ipykernel_s_checker_ends_when_its_kernel_dies() {
     the_checker_ends_when_its_kernel_dies("python3", "import time\ntime.sleep(30)", "x = (1,")
         .await;
+}
+
+/// Runs `code` through the daemon and gives the run's events, to its end.
+async fn run_events(
+    client: &mut Client,
+    session: &str,
+    code: &str,
+) -> Vec<(String, serde_json::Value)> {
+    client.subscribe(session, None).await.unwrap();
+    let run = client.execute(session, code, None).await.unwrap().run;
+    let mut events = Vec::new();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let event = client.next_event().await.expect("connection closed");
+            if event.run.as_deref() != Some(run.as_str()) {
+                continue;
+            }
+            let end = event.msg_type == EVENT_RUN_FINISHED;
+            events.push((event.msg_type, event.content));
+            if end {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the run of {code:?} never ended: {events:?}"));
+    client.unsubscribe(session).await.unwrap();
+    events
+}
+
+/// A NUL character, pasted or in a file, never reaches the kernel, which it
+/// would end (Ark 0.1.252) or leave without an answer (ipykernel): a draft
+/// holding one is "invalid", and its run fails at once with the language's
+/// own error and the NUL's line, the session going on (Juanjose,
+/// 2026-12-18).
+async fn a_nul_leaves_the_session_running(
+    kernel: &str,
+    assign: &str,
+    error: fn(usize) -> String,
+    works: &str,
+) {
+    let Some((mut client, session, _dir)) = draft_session(kernel).await else {
+        return;
+    };
+    check_idle_draft(&client, &session, "1").await;
+    for checked in [false, true] {
+        assert_eq!(
+            ask(&client, &session, "a\u{0}b", checked).await,
+            IsCompleteReply::Invalid
+        );
+    }
+    for (code, line) in [(assign, 1), ("1 + 1\n\u{0}", 2)] {
+        let events = run_events(&mut client, &session, code).await;
+        let kinds: Vec<&str> = events.iter().map(|(kind, _)| kind.as_str()).collect();
+        // Nothing from the kernel: not even its echo of the code.
+        assert_eq!(
+            kinds,
+            [EVENT_RUN_STARTED, "error", EVENT_RUN_FINISHED],
+            "{events:?}"
+        );
+        let said = error(line);
+        assert_eq!(events[1].1["evalue"], json!(said), "{events:?}");
+        assert_eq!(events[2].1["status"], json!("error"));
+    }
+    // The session goes on: it answers (asked again while the kernel is
+    // slower than its second, as under a full test run), and runs code. An
+    // ended session would fail the question.
+    assert_eq!(
+        check_idle_draft(&client, &session, "1").await,
+        IsCompleteReply::Complete
+    );
+    let events = run_events(&mut client, &session, works).await;
+    assert!(
+        events
+            .iter()
+            .any(|(_, content)| content.to_string().contains("still here")),
+        "{events:?}"
+    );
+    assert_eq!(
+        events.last().unwrap().1["status"],
+        json!("ok"),
+        "{events:?}"
+    );
+    let info = client
+        .list_sessions()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|info| info.id == session)
+        .unwrap();
+    assert_eq!(info.status, SessionStatus::Running);
+}
+
+#[tokio::test]
+async fn a_nul_leaves_ark_running() {
+    let Some(name) = ark_kernel().await else {
+        return;
+    };
+    a_nul_leaves_the_session_running(
+        &name,
+        "x <- \"a\u{0}b\"",
+        |line| format!("Error:\n! Syntax error: unexpected nul character on line {line}"),
+        "paste(\"still\", \"here\")",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_nul_leaves_ipykernel_running() {
+    a_nul_leaves_the_session_running(
+        "python3",
+        "x = 'a\u{0}b'",
+        |line| format!("source code string cannot contain null bytes (line {line})"),
+        "'still ' + 'here'",
+    )
+    .await;
 }
 
 async fn completion_uses_runtime_without_execution(name: &str, setup: &str, prefix: &str) {

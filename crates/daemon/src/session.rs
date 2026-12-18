@@ -680,6 +680,45 @@ struct RunState {
     quiet: bool,
 }
 
+/// The error of code holding a NUL character (pasted, or in a file), for an R
+/// or Python session; `None` for other code or other languages. Such code
+/// never reaches the kernel: Ark 0.1.252 ends its session on a NUL ("embedded
+/// nul in string"), in a run or an is-complete question, and ipykernel never
+/// answers a run holding one. It fails at once instead, with the error R (as
+/// Ark shows a syntax error) or Python gives such code, and the line the NUL
+/// is on, as it can't be seen (Juanjose, 2026-12-18).
+fn nul_error(language: &str, code: &str) -> Option<serde_json::Value> {
+    let at = code.find('\0')?;
+    let line = code[..at].matches('\n').count() + 1;
+    match crate::cells::normalize_language(language).as_str() {
+        "r" => {
+            let said = format!("Error:\n! Syntax error: unexpected nul character on line {line}");
+            Some(json!({ "ename": "", "evalue": said, "traceback": [said] }))
+        }
+        "python" => {
+            let said = format!("source code string cannot contain null bytes (line {line})");
+            Some(json!({
+                "ename": "SyntaxError",
+                "evalue": said,
+                "traceback": [format!("SyntaxError: {said}")],
+            }))
+        }
+        _ => None,
+    }
+}
+
+/// An answer to a question the code asked, as the kernel gets it: in R
+/// without NUL characters, which an R string can't hold and on which Ark
+/// 0.1.252 ends its session; they can't be seen, so R gets what was shown
+/// (Juanjose, 2026-12-18). Python takes them as they are.
+fn answer_for(language: &str, value: String) -> String {
+    if value.contains('\0') && crate::cells::normalize_language(language) == "r" {
+        value.replace('\0', "")
+    } else {
+        value
+    }
+}
+
 /// How a run ends, once it has (`None` until then): with its reply's status
 /// and count when its idle status came too; or, for a run started before a
 /// daemon restart, as "unknown" once it is idle, since its reply went to
@@ -940,6 +979,11 @@ impl Actor {
                 if reply.is_closed() || deadline <= tokio::time::Instant::now() {
                     return;
                 }
+                // Never asked: Ark ends its session on a NUL.
+                if nul_error(&self.record.language, &code).is_some() {
+                    let _ = reply.send(IsCompleteReply::Invalid);
+                    return;
+                }
                 // Started at the Console's first Enter, it is ready by the
                 // time code runs and Enter is typed ahead.
                 if let Some(checker) = &self.checker {
@@ -1156,7 +1200,18 @@ impl Actor {
             started["by"] = json!(by);
         }
         self.publish(Some(&run_id), EVENT_RUN_STARTED, started);
-        self.conn.shell.send(msg).await?;
+        if let Some(error) = nul_error(&self.record.language, &code) {
+            // Never sent: the run fails at once, with the language's own
+            // error, and the session goes on.
+            self.publish(Some(&run_id), "error", error);
+            if let Some(run) = self.runs.get_mut(&msg_id) {
+                run.reply = Some(("error".into(), None));
+                run.idle = true;
+            }
+            self.maybe_finish_run(&msg_id);
+        } else {
+            self.conn.shell.send(msg).await?;
+        }
         Ok(RunStarted {
             run: run_id,
             msg_id,
@@ -1194,6 +1249,7 @@ impl Actor {
             .asking
             .take()
             .context("nothing is being asked: the code isn't waiting for input")?;
+        let value = answer_for(&self.record.language, value);
         let shown = if asking.password { "" } else { value.as_str() };
         self.publish(
             Some(&asking.run_id),
@@ -1839,7 +1895,56 @@ fn not_stopped(response: &str, busy: bool, seconds: f32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{not_stopped, version_number};
+    use super::{answer_for, not_stopped, nul_error, version_number};
+    use proptest::prelude::*;
+
+    /// Code holding a NUL is refused in R and Python with the language's
+    /// own error and the NUL's line (Juanjose, 2026-12-18); other code, and
+    /// other languages, go to the kernel.
+    #[test]
+    fn a_nul_is_refused_in_r_and_python() {
+        let r = nul_error("R", "x <- 1\ny <- \"a\0b\"").unwrap();
+        assert_eq!(r["ename"], "");
+        assert_eq!(
+            r["evalue"],
+            "Error:\n! Syntax error: unexpected nul character on line 2"
+        );
+        assert_eq!(r["traceback"][0], r["evalue"]);
+        let python = nul_error("python3", "a\0b").unwrap();
+        assert_eq!(python["ename"], "SyntaxError");
+        assert_eq!(
+            python["traceback"][0],
+            "SyntaxError: source code string cannot contain null bytes (line 1)"
+        );
+        assert!(nul_error("r", "x <- 1").is_none());
+        assert!(nul_error("julia", "a\0b").is_none());
+    }
+
+    /// R gets an answer without its NULs; Python as it was typed.
+    #[test]
+    fn an_answer_reaches_r_without_a_nul() {
+        assert_eq!(answer_for("R", "a\0b\0".into()), "ab");
+        assert_eq!(answer_for("python", "a\0b".into()), "a\0b");
+        assert_eq!(answer_for("r", "sample 1".into()), "sample 1");
+    }
+
+    proptest! {
+        /// Any R or Python code holding a NUL is refused, at its first
+        /// NUL's line; code without one never is.
+        #[test]
+        fn any_code_with_a_nul_is_refused(
+            before in any::<String>(),
+            after in any::<String>(),
+            language in prop::sample::select(vec!["r", "R", "python", "Python", "python3"]),
+        ) {
+            let clean = before.replace('\0', "");
+            prop_assert!(nul_error(language, &clean).is_none());
+            let error = nul_error(language, &format!("{clean}\0{after}")).unwrap();
+            let line = clean.matches('\n').count() + 1;
+            let said = error["evalue"].as_str().unwrap();
+            prop_assert!(said.ends_with(&format!("line {line}")) || said.ends_with(&format!("line {line})")), "{}", said);
+        }
+    }
 
     /// A stop that fails says what happened (f69f0f39): whether the
     /// request got there, whether a run was interrupted, and how long the

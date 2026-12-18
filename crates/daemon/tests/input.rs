@@ -273,6 +273,43 @@ async fn r_browser_steps_through_a_function() {
     client.shutdown(&session).await.unwrap();
 }
 
+/// An answer holding a NUL (pasted) reaches R without it, which R can't
+/// hold and Ark 0.1.252 ends its session on, and the session goes on
+/// (Juanjose, 2026-12-18).
+#[tokio::test]
+async fn an_answer_with_a_nul_leaves_r_running() {
+    if !have_kernel("ark").await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let mut client = daemon.client().await;
+    let session = client.start_session("ark", None).await.unwrap().id;
+    client.subscribe(&session, None).await.unwrap();
+
+    let code = "s <- readline(\"Sample? \"); s";
+    let run = client.execute(&session, code, None).await.unwrap().run;
+    asked(&mut client, &run).await;
+    client.input(&session, "a\u{0}b").await.unwrap();
+    let (status, events) = finished(&mut client, &run).await;
+    assert_eq!(status, "ok", "{events:#?}");
+    assert_eq!(result_text(&events).as_deref(), Some("[1] \"ab\""));
+    let printed = printed_by(&client, &session, &run).await;
+    assert!(printed.contains("Sample? ab\n"), "{printed:?}");
+
+    // The session goes on.
+    let run = client
+        .execute(&session, "nchar(s)", None)
+        .await
+        .unwrap()
+        .run;
+    let (status, events) = finished(&mut client, &run).await;
+    assert_eq!(status, "ok");
+    assert_eq!(result_text(&events).as_deref(), Some("[1] 2"));
+
+    client.shutdown(&session).await.unwrap();
+}
+
 /// Interrupt still stops code that waits for an answer, and the session
 /// goes on.
 #[tokio::test]
