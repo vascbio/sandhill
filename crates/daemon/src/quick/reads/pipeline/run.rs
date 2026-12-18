@@ -1575,9 +1575,45 @@ pub(super) fn rnaseq_finish(
     if let Err(error) = quality::measure(project, work, annotation.as_deref(), rscript) {
         eprintln!("Read quality couldn't be measured: {error:#}");
     }
+    add_up_experiments(project, annotation.as_deref());
     handover::take_over(project, work)?;
     event(project, "handed_over", sandhill_proto::PIPELINE_COUNTS, "")?;
     stage(project, PipelineStage::Done, "")
+}
+
+/// Each experiment's own table, added up from its own samples' Salmon
+/// results in `star_salmon/`, when the reads folder holds several
+/// (`experiments::adding`), with an R that has tximport; nf-core's table of
+/// all samples stays for the run's Read quality. Beside the quick count's
+/// counts in use, only the way to add them up is kept, for Use These
+/// Counts.
+fn add_up_experiments(project: &Path, annotation: Option<&Path>) {
+    use crate::quick::reads::experiments::adding;
+    let result = (|| -> Result<()> {
+        let analysis = guided::read(project)?;
+        if !analysis.splits_experiments() {
+            return Ok(());
+        }
+        let settings = adding::Settings {
+            rscript: adding::rscript_with_tximport(project)
+                .context("No R with tximport was found to add up each experiment.")?,
+            annotation: annotation
+                .context("The pipeline's annotation wasn't found.")?
+                .to_path_buf(),
+        };
+        adding::save_settings(project, sandhill_proto::ReadsRoute::Pipeline, settings)?;
+        if crate::quick::reads::counts::waits_beside(
+            &analysis,
+            sandhill_proto::ReadsRoute::Pipeline,
+        ) {
+            return Ok(());
+        }
+        println!("Adding up each experiment's counts from its own samples.");
+        adding::add_up(project, sandhill_proto::ReadsRoute::Pipeline, None)
+    })();
+    if let Err(error) = result {
+        eprintln!("Each experiment's counts couldn't be added up: {error:#}");
+    }
 }
 
 /// Writes the notice for Recent and the macOS notification.

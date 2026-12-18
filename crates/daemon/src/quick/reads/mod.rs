@@ -7,6 +7,7 @@ mod check;
 pub(crate) mod chip_samples;
 pub mod compare;
 pub(crate) mod counts;
+pub(crate) mod experiments;
 mod failure;
 pub(crate) mod find;
 pub mod pipeline;
@@ -124,6 +125,7 @@ fn create_with_groups(
     };
     let organism = reference::selection_name(&selection, single_cell)?;
     find::validate(&mut selection, single_cell)?;
+    experiments::normalise(&mut selection, kind == GuidedKind::BulkRnaseq)?;
     let atac = groups
         .as_ref()
         .map(|(groups, needs_confirmation, _)| {
@@ -159,6 +161,8 @@ fn create_with_groups(
                             .unwrap_or_default();
                         record_groups(rows, pending, chip)
                     }),
+                    counted_in: None,
+                    made: Vec::new(),
                 }),
             ))
         },
@@ -193,6 +197,9 @@ pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Resu
     let atac = analysis.kind == GuidedKind::BulkAtacseq;
     let organism = reference::selection_name(&selection, false)?;
     find::validate(&mut selection, false)?;
+    // A plan is one experiment's: its reads have none (Into the Plan… is
+    // phase 3 of `docs/design/experiment-groups-plan.md`).
+    experiments::normalise(&mut selection, false)?;
     let chip = if analysis.kind == GuidedKind::ChipCut {
         Some(plan_chip(&answers, &mut selection)?)
     } else {
@@ -234,6 +241,8 @@ pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Resu
         compare_in_report: false,
         fastq_checksum_issues: Default::default(),
         atac: rows.map(|rows| record_groups(rows, confirm, choice)),
+        counted_in: None,
+        made: Vec::new(),
     });
     if let Some(step) = analysis
         .steps
@@ -439,6 +448,15 @@ fn save_selection_with_groups(
     );
     let organism = reference::selection_name(&selection, single_cell)?;
     find::validate(&mut selection, single_cell)?;
+    // Only a Bulk RNA-seq analysis made from data splits into experiments.
+    let planned = analysis
+        .design
+        .as_ref()
+        .is_some_and(|design| design.start == sandhill_proto::DesignStart::Planned);
+    experiments::normalise(
+        &mut selection,
+        analysis.kind == GuidedKind::BulkRnaseq && !planned,
+    )?;
     let atac = groups
         .as_deref()
         .map(|groups| atac_samples::assign(&selection.samples, groups, true))

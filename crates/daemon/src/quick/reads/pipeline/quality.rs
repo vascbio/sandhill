@@ -346,7 +346,7 @@ fn whole_percent(n: f64) -> String {
 
 /// The full pipeline's quality review: the share of the kept reads aligned
 /// to one place, in whole percents, with RSeQC's word on the library type
-/// and the reads between genes (`summary::review` writes it).
+/// and the reads between genes (`summary::review_within` writes it).
 const FULL: summary::Measure = summary::Measure {
     route: ReadsRoute::Pipeline,
     kind: Kind::Aligned,
@@ -367,11 +367,12 @@ const FULL: summary::Measure = summary::Measure {
 /// aligned usually at least 70%, a warning under 50%, the organism asked under
 /// 30%; a warning when more than one read in five lands between genes; the
 /// others as the quick count's.
+#[cfg(test)]
 pub(crate) fn make_quality(
     samples: Vec<ReadsQualitySample>,
     report: Option<String>,
 ) -> ReadsQuality {
-    summary::review(samples, report, &FULL)
+    summary::review_within(samples, report, &FULL, &HashMap::new())
 }
 
 /// Measures every sample in the handed-over table and writes the table file.
@@ -395,7 +396,8 @@ pub(crate) fn measure(
         .join(PIPELINE_MULTIQC)
         .is_file()
         .then(|| PIPELINE_MULTIQC.to_owned());
-    let mut quality = make_quality(rows, report);
+    let experiments = crate::quick::reads::experiments::of_project(project);
+    let mut quality = summary::review_within(rows, report, &FULL, &experiments);
     let card = crate::quick::folder::card(project)?;
     let labels: HashMap<String, String> = card
         .factors

@@ -54,6 +54,7 @@ fn unmapped_sample(folder: &Path) -> ReadsSample {
         sample_name: None,
         kit: None,
         expected_cells: None,
+        experiment: None,
         name: UNMAPPED_SAMPLE.into(),
         included: true,
         lanes: vec![ReadsLane {

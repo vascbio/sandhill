@@ -282,7 +282,8 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             GuidedStepId::Reads
             | GuidedStepId::CountReads
             | GuidedStepId::FindPeaks
-            | GuidedStepId::ReadQuality => {
+            | GuidedStepId::ReadQuality
+            | GuidedStepId::Experiments => {
                 return Err("Use the FASTQ daemon requests for this step.".into());
             }
             GuidedStepId::Design => {
@@ -323,7 +324,8 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                     GuidedStepId::Reads
                     | GuidedStepId::CountReads
                     | GuidedStepId::FindPeaks
-                    | GuidedStepId::ReadQuality,
+                    | GuidedStepId::ReadQuality
+                    | GuidedStepId::Experiments,
                     _,
                 ) => {
                     return Err("Use the FASTQ daemon requests for this step.".into());

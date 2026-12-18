@@ -71,6 +71,10 @@ pub struct QualityPage<'a> {
     pub library_samples: std::collections::HashMap<String, String>,
     /// Results beside their notes.
     pub wide: bool,
+    /// A run of several experiments: each experiment with its samples, in
+    /// order, the table's rows grouped under them
+    /// (`docs/design/experiment-groups-plan.md`, section 4); empty for one.
+    pub experiments: Vec<(String, Vec<String>)>,
 }
 
 /// What Read quality's buttons do.
@@ -353,8 +357,44 @@ fn cell_number(
         .unwrap_or_default()
 }
 
+/// The rows in the order shown, each with the name of the experiment it
+/// begins: grouped by experiment in a run of several, samples in no
+/// experiment last.
+fn grouped<'a>(
+    quality: &'a ReadsQuality,
+    experiments: &[(String, Vec<String>)],
+) -> Vec<(Option<String>, &'a ReadsQualitySample)> {
+    if experiments.is_empty() {
+        return quality.samples.iter().map(|s| (None, s)).collect();
+    }
+    let mut rows = Vec::with_capacity(quality.samples.len());
+    let mut placed = std::collections::HashSet::new();
+    for (name, samples) in experiments {
+        let mut first = true;
+        for sample in quality
+            .samples
+            .iter()
+            .filter(|s| samples.contains(&s.sample))
+        {
+            rows.push((first.then(|| name.clone()), sample));
+            placed.insert(sample.sample.as_str());
+            first = false;
+        }
+    }
+    let mut first = true;
+    for sample in quality
+        .samples
+        .iter()
+        .filter(|s| !placed.contains(s.sample.as_str()))
+    {
+        rows.push((first.then(|| "In no experiment".to_owned()), sample));
+        first = false;
+    }
+    rows
+}
+
 /// The per-sample table, scrolled sideways when the pane is narrow.
-fn table(quality: &ReadsQuality, route: ReadsRoute) -> View {
+fn table(quality: &ReadsQuality, route: ReadsRoute, experiments: &[(String, Vec<String>)]) -> View {
     let p = gp();
     let row_h = look::row();
     let paired = quality.samples.iter().all(|s| s.paired);
@@ -376,7 +416,15 @@ fn table(quality: &ReadsQuality, route: ReadsRoute) -> View {
         header = header.child(x.child(bold_cell(c.title)));
     }
     let mut boxed = table_box().test_id("quality-table").child(header);
-    for (ix, s) in quality.samples.iter().enumerate() {
+    let whole_w = name_w + cols.iter().map(|c| row_h * c.width).sum::<f32>();
+    for (ix, (begins, s)) in grouped(quality, experiments).into_iter().enumerate() {
+        if let Some(name) = begins {
+            boxed = boxed.child(
+                table_row(false, false)
+                    .test_id(&format!("quality-experiment-{ix}"))
+                    .child(cell(whole_w).child(bold_cell(&name))),
+            );
+        }
         let mut r = table_row(false, ix % 2 == 1)
             .test_id(&format!("quality-row-{ix}"))
             .child(cell(name_w).child(cell_text(s.sample.clone())));
@@ -511,6 +559,7 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
         left_out,
         library_samples,
         wide,
+        experiments,
     } = page;
     let full = pipeline(route);
     let single_cell = route == ReadsRoute::SingleCell;
@@ -568,7 +617,7 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
             LOOK_QUICK
         }));
     body = beside_notes(wide, body, results, notes);
-    body = body.child(table(quality, route));
+    body = body.child(table(quality, route, &experiments));
     if quality.multiqc_report.is_some() {
         body = body.child(
             row()

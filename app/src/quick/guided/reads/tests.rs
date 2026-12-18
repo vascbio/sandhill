@@ -59,6 +59,7 @@ fn sample(name: &str, paired: bool) -> ReadsSample {
             read1: file(1),
             read2: paired.then(|| file(2)),
         }],
+        experiment: None,
     }
 }
 
@@ -88,6 +89,10 @@ pub(super) fn reads_actions() -> ReadsActions {
         next: Rc::new(|| {}),
         fix: Rc::new(|_| {}),
         two_samples: Rc::new(|| {}),
+        experiment: Rc::new(|_| {}),
+        experiments: Rc::new(|_| {}),
+        experiment_named: Rc::new(|| {}),
+        experiment_cancel: Rc::new(|| {}),
     }
 }
 
@@ -145,6 +150,7 @@ fn reads_page<'a>(
         rename,
         reference_name: signal(String::new()),
         planned_missing: Vec::new(),
+        experiments: true,
     }
 }
 
@@ -947,6 +953,8 @@ fn counted_analysis(counts: Option<&str>, input: &str) -> sandhill_proto::Guided
             compare_in_report: false,
             fastq_checksum_issues: Default::default(),
             atac: None,
+            counted_in: None,
+            made: Vec::new(),
         }),
         imaging: None,
         qpcr: None,
@@ -1165,6 +1173,10 @@ mod phase2;
 
 /// FASTQ phase 3: other organisms, your own files, sending a reference.
 mod phase3;
+
+/// Several experiments in one reads folder, phase 1: the Experiment
+/// column, its words and Read quality's groups.
+mod experiments;
 
 /// Files named `_1` and `_2` whose ends differ, in Bulk RNA-seq's Your
 /// reads (Q1172): said, with Read as Two Samples.

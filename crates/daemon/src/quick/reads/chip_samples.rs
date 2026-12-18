@@ -628,6 +628,7 @@ mod tests {
             sample_name: None,
             kit: None,
             expected_cells: None,
+            experiment: None,
         }
     }
 

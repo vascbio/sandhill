@@ -241,6 +241,19 @@ pub struct ReadsPage<'a> {
     /// A plan's samples that didn't come: the plan's line says so, so the
     /// sheet doesn't warn about them too (question 902).
     pub planned_missing: Vec<String>,
+    /// A Bulk RNA-seq analysis made from data: its reads may hold several
+    /// experiments (`docs/design/experiment-groups-plan.md`).
+    pub experiments: bool,
+}
+
+impl ReadsPage<'_> {
+    /// The Experiment column shows: the samples are in two or more
+    /// experiments, or Several Experiments… opened it.
+    pub fn experiment_column(&self) -> bool {
+        self.experiments
+            && !self.reads.single_cell
+            && (self.selection.has_experiments() || self.reads.experiments_open)
+    }
 }
 
 /// What Your reads' buttons do.
@@ -261,6 +274,13 @@ pub struct ReadsActions {
     pub(crate) fix: Rc<dyn Fn(cells::Fix)>,
     /// Read the flagged `_1` and `_2` files as two samples each (Q1172).
     pub two_samples: Act,
+    /// A row's Experiment menu.
+    pub experiment: Rc<dyn Fn(usize)>,
+    /// Several Experiments… (true) or One Experiment (false).
+    pub experiments: Rc<dyn Fn(bool)>,
+    /// New Experiment…'s name typed, or Escape.
+    pub experiment_named: Act,
+    pub experiment_cancel: Act,
 }
 
 /// Samples whose files named `_1` and `_2` may be two samples: each
@@ -374,6 +394,8 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
         row_h * 2.8,
         row_h * 1.2,
     );
+    let experiments = page.experiment_column();
+    let experiment_w = row_h * 5.2;
     let ticked = samples.iter().filter(|s| s.included).count();
     let all = if ticked == samples.len() && ticked > 0 {
         Some(true)
@@ -400,6 +422,7 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
         )
         .child(cell(name_w).child(bold_cell(if single_cell { "Library" } else { "Sample" })))
         .children(single_cell.then(|| cell(name_w).child(bold_cell("Sample"))))
+        .children(experiments.then(|| cell(experiment_w).child(bold_cell("Experiment"))))
         .child(
             cell(if single_cell { row_h * 5.0 } else { reads_w }).child(bold_cell(
                 if single_cell {
@@ -511,12 +534,42 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
                 widgets::enabled(b, false)
             }
         };
+        let experiment_cell = || {
+            let contents = if page.reads.naming_experiment == Some(ix) {
+                let (done, cancel) = (a.experiment_named.clone(), a.experiment_cancel.clone());
+                view()
+                    .child(widgets::on_escape(
+                        field(page.rename, "")
+                            .w(px(experiment_w - look::GAP_6))
+                            .label(format!("New experiment for {}", sample.name))
+                            .test_id("reads-experiment-field")
+                            .on_submit(move |_: &str| done()),
+                        move || cancel(),
+                    ))
+                    .child(typed(page.rename))
+            } else {
+                let open = a.experiment.clone();
+                let label = sample
+                    .experiment
+                    .as_deref()
+                    .unwrap_or("Not in an experiment");
+                crate::quick::samples::view::caret_button(
+                    label,
+                    usable && sample.included,
+                    experiment_w - look::GAP_8,
+                    &format!("reads-experiment-{ix}"),
+                    move || open(ix),
+                )
+            };
+            cell(experiment_w).child(contents)
+        };
         table = table.child(
             table_row(false, ix % 2 == 1)
                 .test_id(&format!("reads-row-{ix}"))
                 .child(cell(tick_w).child(toggle).child(yes_no(counted)))
                 .child(name_cell(false, &sample.name))
                 .children(single_cell.then(|| name_cell(true, sample.sample_name())))
+                .children(experiments.then(experiment_cell))
                 .child(
                     cell(if single_cell { row_h * 5.0 } else { reads_w })
                         .child(cell_text(layout).text_color(colour)),
@@ -550,6 +603,33 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
     } else {
         table
     }
+}
+
+/// The quiet button under the table: Several Experiments… adds the
+/// Experiment column; One Experiment takes it away, every sample back in
+/// the one experiment (`docs/design/experiment-groups-plan.md`, section
+/// 3.1). Neither once counting has started.
+fn experiments_button(page: &ReadsPage, a: &ReadsActions) -> Option<View> {
+    if !page.experiments || page.reads.single_cell || page.fixed {
+        return None;
+    }
+    let shown = page.experiment_column();
+    let flip = a.experiments.clone();
+    Some(
+        row().child(
+            small_button(
+                if shown {
+                    "One Experiment"
+                } else {
+                    "Several Experiments…"
+                },
+                Kind::Plain,
+                !page.reads.saving,
+                move || flip(!shown),
+            )
+            .test_id("reads-experiments-button"),
+        ),
+    )
 }
 
 fn sheet_card(page: &ReadsPage, a: &ReadsActions, matching: Option<&Matching>) -> View {
@@ -901,6 +981,15 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
             })
             .test_id("reads-summary"),
         )
+        .children(
+            words::experiments_line(samples, page.reads.experiments_from)
+                .filter(|_| page.experiments && !page.reads.single_cell)
+                .map(|said| {
+                    view()
+                        .test_id("reads-experiments-line")
+                        .child(line(said, p.muted).max_w(|| px(look::reading_measure())))
+                }),
+        )
         .child(organism)
         .children(
             page.selection
@@ -910,6 +999,7 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
         )
         .children(references::picker(page, a))
         .child(lay)
+        .children(experiments_button(page, a))
         .children(matching.as_ref().and_then(|m| matching_box(page, a, m)))
         .children(set_aside(page));
     if let Some(Err(err)) = &page.reads.found {

@@ -171,6 +171,8 @@ pub(crate) mod tests {
                 compare_in_report: false,
                 fastq_checksum_issues: Default::default(),
                 atac: None,
+                counted_in: None,
+                made: Vec::new(),
             }),
             imaging: None,
             qpcr: None,

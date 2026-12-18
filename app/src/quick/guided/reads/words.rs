@@ -156,17 +156,73 @@ pub fn sample_bytes(sample: &ReadsSample) -> u64 {
         .sum()
 }
 
-/// "12 samples, paired-end, 57.6 GB, in /data/run42".
+/// "12 samples, paired-end, 57.6 GB, in /data/run42"; with several
+/// experiments, "16 samples in 3 experiments, paired-end, 74 GB, in …".
 pub fn summary(samples: &[ReadsSample], folder: &str) -> String {
     let kept: Vec<&ReadsSample> = samples.iter().filter(|s| s.included).collect();
     let n = kept.len();
     let bytes: u64 = kept.iter().map(|s| sample_bytes(s)).sum();
+    let experiments = sandhill_proto::experiments_in(samples).len();
     format!(
-        "{n} {}, {}, {}, in {folder}",
+        "{n} {}{}, {}, {}, in {folder}",
         if n == 1 { "sample" } else { "samples" },
+        match experiments {
+            0 => String::new(),
+            1 => " in 1 experiment".into(),
+            m => format!(" in {m} experiments"),
+        },
         layout_words(layout_of(kept.iter().copied())),
         decimal_size(bytes)
     )
+}
+
+/// The line under the summary when the reads hold several experiments
+/// (`docs/design/experiment-groups-plan.md`, section 3.1): "Experiments
+/// from the sub-folders: LNCaP DHT (6 samples), MCF7 siTP53 (6), HUVEC
+/// hypoxia (4). They are counted together here, and each is analysed on
+/// its own afterwards."
+pub fn experiments_line(
+    samples: &[ReadsSample],
+    from: Option<sandhill_proto::ExperimentsFrom>,
+) -> Option<String> {
+    use sandhill_proto::ExperimentsFrom;
+    let experiments = sandhill_proto::experiments_in(samples);
+    if experiments.is_empty() {
+        return None;
+    }
+    let counted = |name: Option<&str>| {
+        samples
+            .iter()
+            .filter(|s| s.included && s.experiment.as_deref() == name)
+            .count()
+    };
+    let listed: Vec<String> = experiments
+        .iter()
+        .enumerate()
+        .map(|(at, name)| {
+            let n = counted(Some(name));
+            match (at, n) {
+                (0, 1) => format!("{name} (1 sample)"),
+                (0, n) => format!("{name} ({n} samples)"),
+                (_, n) => format!("{name} ({n})"),
+            }
+        })
+        .collect();
+    let outside = counted(None);
+    let from = match from {
+        Some(ExperimentsFrom::Folders) => "Experiments from the sub-folders",
+        Some(ExperimentsFrom::Sheet) => "Experiments from the sample sheet",
+        Some(ExperimentsFrom::Names) => "Experiments from the names",
+        None => "Experiments",
+    };
+    let mut line = format!("{from}: {}", listed.join(", "));
+    match outside {
+        0 => {}
+        1 => line.push_str("; 1 sample in none"),
+        n => line.push_str(&format!("; {n} samples in none")),
+    }
+    line.push_str(". They are counted together here, and each is analysed on its own afterwards.");
+    Some(line)
 }
 
 pub fn cell_summary(samples: &[ReadsSample], folder: &str) -> String {

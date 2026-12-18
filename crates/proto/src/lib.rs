@@ -1620,6 +1620,15 @@ pub enum Call {
         samples: Vec<ReadsSample>,
         sample_sheet: Option<String>,
     },
+    /// Bulk RNA-seq: each sample's experiment, guessed when one reads
+    /// folder holds several (sub-folders, a sheet's Experiment column, the
+    /// names' first part). Returns [ExperimentsGuess], empty for one
+    /// experiment.
+    SuggestExperiments {
+        samples: Vec<ReadsSample>,
+        #[serde(default)]
+        sample_sheet: Option<String>,
+    },
     /// Reads an ATAC or conditions sheet; nf-core's sample column is a group.
     ReadAtacSheet {
         path: String,

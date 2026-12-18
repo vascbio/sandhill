@@ -437,6 +437,8 @@ fn your_samples_counts_the_samples_alone() {
             needs_confirmation: false,
             chip: None,
         })),
+        counted_in: None,
+        made: Vec::new(),
     });
     assert_eq!(
         crate::quick::guided::view::without_controls(

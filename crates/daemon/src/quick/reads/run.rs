@@ -826,6 +826,7 @@ fn run_prepared(project: &Path, work: &Work, salmon: &Path) -> Result<()> {
         if let Err(error) = measure_quality(project, Some(&work)) {
             eprintln!("Read quality could not be recorded: {error:#}");
         }
+        add_up_experiments(project, &work);
         hand_over(project)?;
     }
     check_stop()?;
@@ -1037,7 +1038,7 @@ fn quick_check(
                 summary::salmon_info(&destination(project, &sample.name).join("salmon"))
                     .library_type()
             {
-                completed_libraries.push(code);
+                completed_libraries.push((sample.name.clone(), code));
             }
             continue;
         }
@@ -1124,9 +1125,17 @@ fn quick_check(
         }
         problems.extend(cells::kit::mixed(&qualified));
     } else {
-        problems.extend(check::warnings(
+        // Each sample against its own experiment's samples, when the
+        // folder holds several.
+        let experiments = analysis
+            .reads
+            .as_ref()
+            .map(|reads| super::experiments::of_samples(&reads.selection))
+            .unwrap_or_default();
+        problems.extend(check::warnings_within(
             &checked,
             &completed_libraries,
+            &experiments,
             &work.plan.reference.reference,
         ));
     }
@@ -1378,6 +1387,37 @@ pub(crate) fn hand_over(project: &Path) -> Result<()> {
     }
     super::counts::apply(project, &mut analysis, &handed)?;
     guided::save_record(project, &analysis)
+}
+
+/// Each experiment's own table, added up from its own samples, when the
+/// reads folder holds several (`experiments::adding`); the run's table of
+/// all samples stays for its Read quality. Beside the full pipeline's
+/// counts in use, only the way to add them up is kept, for Use These
+/// Counts.
+fn add_up_experiments(project: &Path, work: &Work) {
+    let result = (|| -> Result<()> {
+        let analysis = guided::read(project)?;
+        if !analysis.splits_experiments() {
+            return Ok(());
+        }
+        let settings = super::experiments::adding::Settings {
+            rscript: Path::new(&work.plan.tools.folder).join("bin/Rscript"),
+            annotation: reference::analysis_annotation(&work.plan.reference)?,
+        };
+        super::experiments::adding::save_settings(
+            project,
+            sandhill_proto::ReadsRoute::Quick,
+            settings,
+        )?;
+        if super::counts::waits_beside(&analysis, sandhill_proto::ReadsRoute::Quick) {
+            return Ok(());
+        }
+        println!("Adding up each experiment's counts from its own samples.");
+        super::experiments::adding::add_up(project, sandhill_proto::ReadsRoute::Quick, None)
+    })();
+    if let Err(error) = result {
+        eprintln!("Each experiment's counts couldn't be added up: {error:#}");
+    }
 }
 
 /// Measures Read quality and saves it beside the record.

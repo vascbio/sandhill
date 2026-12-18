@@ -161,6 +161,7 @@ fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
         | GuidedStepId::Bands => "",
         GuidedStepId::NearbyGenes => "the gene nearest each region",
         GuidedStepId::Motifs => "the DNA words in the changed regions",
+        GuidedStepId::Experiments => "one analysis for each experiment",
         GuidedStepId::ReadQuality if single_cell => "how the cells were found",
         GuidedStepId::ReadQuality => reads::quality::PURPOSE,
         GuidedStepId::Samples if single_cell => "cells, genes and conditions",
@@ -203,7 +204,8 @@ pub(crate) fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
         | GuidedStepId::ReferenceGenes
         | GuidedStepId::Blots
         | GuidedStepId::Lanes
-        | GuidedStepId::Bands => "",
+        | GuidedStepId::Bands
+        | GuidedStepId::Experiments => "",
         GuidedStepId::Samples if single_cell => {
             "Check the cells and genes in each Cell Ranger sample. A sample sheet can fill in the conditions."
         }
@@ -3656,7 +3658,8 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
         | Step::ReferenceGenes
         | Step::Blots
         | Step::Lanes
-        | Step::Bands => (&[], &[]),
+        | Step::Bands
+        | Step::Experiments => (&[], &[]),
     }
 }
 
@@ -4535,7 +4538,8 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
         | Step::ReferenceGenes
         | Step::Blots
         | Step::Lanes
-        | Step::Bands => return None,
+        | Step::Bands
+        | Step::Experiments => return None,
         Step::NearbyGenes => ("Find Nearby Genes", Workbench::guided_run_nearby, false),
         Step::Motifs => ("Find Motifs", Workbench::guided_run_motifs, false),
         // Python's runs: Run is off while Change… is open or a choice
@@ -4892,6 +4896,8 @@ fn reads_page_parts(
 
 fn reads_actions(wb: &Workbench) -> reads::view::ReadsActions {
     let two = wb.clone();
+    let (experiment, experiments, named, unnamed) =
+        (wb.clone(), wb.clone(), wb.clone(), wb.clone());
     let (organism, reference, tick, menu, done, cancel, sheet, confirm, next, fix) = (
         wb.clone(),
         wb.clone(),
@@ -4916,6 +4922,12 @@ fn reads_actions(wb: &Workbench) -> reads::view::ReadsActions {
         next: std::rc::Rc::new(move || next.reads_continue_from_reads()),
         fix: std::rc::Rc::new(move |action| fix.reads_fix(action)),
         two_samples: std::rc::Rc::new(move || two.reads_read_as_two()),
+        experiment: std::rc::Rc::new(move |ix| experiment.reads_experiment_menu(ix)),
+        experiments: std::rc::Rc::new(move |several| {
+            experiments.reads_several_experiments(several)
+        }),
+        experiment_named: std::rc::Rc::new(move || named.reads_experiment_named()),
+        experiment_cancel: std::rc::Rc::new(move || unnamed.reads_experiment_name_cancel()),
     }
 }
 
@@ -5067,6 +5079,16 @@ fn planned_missing(s: &Shown) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// A Bulk RNA-seq analysis made from data may hold several experiments
+/// (`docs/design/experiment-groups-plan.md`); a plan is one experiment's.
+fn splits_experiments_allowed(s: &Shown) -> bool {
+    s.analysis.kind == sandhill_proto::GuidedKind::BulkRnaseq
+        && s.analysis
+            .design
+            .as_ref()
+            .is_none_or(|design| design.start != sandhill_proto::DesignStart::Planned)
+}
+
 fn reads_page_body(s: &Shown) -> View {
     let Some((guide, selection, fixed)) = reads_page_parts(s) else {
         return view();
@@ -5085,6 +5107,7 @@ fn reads_page_body(s: &Shown) -> View {
         rename: s.wb.guide.reads_text,
         reference_name: s.wb.guide.reads_reference_name,
         planned_missing: planned_missing(s),
+        experiments: splits_experiments_allowed(s),
     };
     // The plan's lines on how the reads differ come first (section 6).
     match super::design::view::from_plan(s) {
@@ -5114,6 +5137,7 @@ fn reads_page_footer(s: &Shown) -> View {
         rename: s.wb.guide.reads_text,
         reference_name: s.wb.guide.reads_reference_name,
         planned_missing: planned_missing(s),
+        experiments: splits_experiments_allowed(s),
     };
     reads::view::reads_footer(&page, &reads_actions(&s.wb))
 }
@@ -5612,6 +5636,26 @@ fn quality_page_body(s: &Shown, step: &GuidedStep) -> View {
             .filter_map(|row| Some((row.name.clone(), row.sample_name.clone()?)))
             .collect(),
         wide: s.notes_beside(),
+        experiments: s
+            .analysis
+            .reads
+            .as_ref()
+            .map(|reads| {
+                let selection = &reads.selection;
+                selection
+                    .experiments()
+                    .into_iter()
+                    .map(|name| {
+                        let samples = selection
+                            .samples_of(name)
+                            .into_iter()
+                            .map(str::to_owned)
+                            .collect();
+                        (name.to_owned(), samples)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     };
     // The plan's notes (stranded, the reads' median) come first; today's
     // checks still decide warnings (section 6).

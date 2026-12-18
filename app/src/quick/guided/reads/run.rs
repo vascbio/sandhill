@@ -783,6 +783,132 @@ impl Workbench {
         drop(popup_menu(menu));
     }
 
+    /// A row's Experiment menu: the experiments so far, New Experiment…
+    /// and Not in an Experiment (`docs/design/experiment-groups-plan.md`,
+    /// section 3.1).
+    pub fn reads_experiment_menu(&self, ix: usize) {
+        use nsh_core::element::desktop::{MenuItem, popup_menu};
+        let Some(selection) = self.reads_selection() else {
+            return;
+        };
+        let Some(current) = selection.samples.get(ix).map(|s| s.experiment.clone()) else {
+            return;
+        };
+        let mut menu = Vec::new();
+        let mut named: Vec<&str> = Vec::new();
+        for name in selection
+            .samples
+            .iter()
+            .filter_map(|s| s.experiment.as_deref())
+        {
+            if !named.contains(&name) {
+                named.push(name);
+            }
+        }
+        for name in &named {
+            let (wb, name) = (self.clone(), (*name).to_owned());
+            menu.push(
+                MenuItem::new(name.as_str())
+                    .checked(current.as_deref() == Some(name.as_str()))
+                    .on_select(move || wb.reads_set_experiment(ix, Some(name.clone()))),
+            );
+        }
+        if !named.is_empty() {
+            menu.push(MenuItem::separator());
+        }
+        let new = self.clone();
+        menu.push(
+            MenuItem::new("New Experiment…").on_select(move || new.reads_experiment_name_start(ix)),
+        );
+        let none = self.clone();
+        menu.push(
+            MenuItem::new("Not in an Experiment")
+                .checked(current.is_none())
+                .on_select(move || none.reads_set_experiment(ix, None)),
+        );
+        drop(popup_menu(menu));
+    }
+
+    /// One sample's experiment, saved at once as every Your reads change.
+    pub fn reads_set_experiment(&self, ix: usize, experiment: Option<String>) {
+        self.reads_update(|r| {
+            r.experiments_open = true;
+            r.naming_experiment = None;
+        });
+        self.reads_edit(|s| {
+            if let Some(sample) = s.samples.get_mut(ix) {
+                sample.experiment = experiment;
+            }
+        });
+    }
+
+    pub fn reads_experiment_name_start(&self, ix: usize) {
+        self.guide.reads_text.set(String::new());
+        self.reads_update(|r| {
+            r.renaming = None;
+            r.naming_experiment = Some(ix);
+        });
+    }
+
+    pub fn reads_experiment_name_cancel(&self) {
+        self.reads_update(|r| r.naming_experiment = None);
+    }
+
+    pub fn reads_experiment_named(&self) {
+        let Some(ix) = self.guide.reads.with_untracked(|r| r.naming_experiment) else {
+            return;
+        };
+        let name = self.guide.reads_text.get_untracked().trim().to_string();
+        if name.is_empty() {
+            return self.reads_experiment_name_cancel();
+        }
+        self.reads_set_experiment(ix, Some(name));
+    }
+
+    /// Several Experiments… opens the Experiment column and fills it from
+    /// the guess, when there is one (folders, the sheet's column, the
+    /// names); One Experiment puts every sample back in the one
+    /// experiment.
+    pub fn reads_several_experiments(&self, several: bool) {
+        let Some(selection) = self.reads_selection() else {
+            return;
+        };
+        if !several {
+            self.reads_update(|r| {
+                r.experiments_open = false;
+                r.experiments_from = None;
+                r.naming_experiment = None;
+            });
+            if selection.samples.iter().any(|s| s.experiment.is_some()) {
+                self.reads_edit(|s| s.samples.iter_mut().for_each(|x| x.experiment = None));
+            }
+            return;
+        }
+        self.reads_update(|r| r.experiments_open = true);
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let guess = daemon.call::<sandhill_proto::ExperimentsGuess>(Call::SuggestExperiments {
+            samples: selection.samples.clone(),
+            sample_sheet: selection.sample_sheet.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let Ok(guess) = guess.await else {
+                return;
+            };
+            if wb.project_path().as_deref() != Some(&project) || guess.samples.is_empty() {
+                return;
+            }
+            wb.reads_update(|r| r.experiments_from = guess.from);
+            wb.reads_edit(|s| {
+                for sample in &mut s.samples {
+                    sample.experiment = guess.samples.get(&sample.name).cloned();
+                }
+            });
+        });
+    }
+
     pub(crate) fn reads_fix(&self, action: super::cells::Fix) {
         use super::cells::Fix;
         match action {
@@ -1434,9 +1560,19 @@ impl Workbench {
                     .find(|(n, _)| n == name)
                     .map(|(_, s)| s.clone())
             };
+            // A sheet's Experiment, Project or Sample_Project column names
+            // the experiments, not a condition to compare
+            // (`docs/design/experiment-groups-plan.md`, section 3.1).
+            let experiment_column = |name: &str| {
+                matches!(
+                    name.trim().to_ascii_lowercase().as_str(),
+                    "experiment" | "project" | "sample_project"
+                )
+            };
             let factors: Vec<QuickFactor> = columns
                 .iter()
                 .enumerate()
+                .filter(|(_, column)| !experiment_column(column))
                 .map(|(col, column)| {
                     QuickFactor::from_pairs(
                         column.clone(),

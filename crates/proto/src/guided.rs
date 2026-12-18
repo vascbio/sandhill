@@ -78,6 +78,17 @@ const BULK_READS_DESIGN: [GuidedStepId; 9] = [
     GuidedStepId::Report,
 ];
 
+/// A run of several experiments from one reads folder: counted once, then
+/// Experiments makes an analysis for each; no Experiment design of its own,
+/// since a plan is about one experiment (Juanjose, 2026-12-17, Q1448–Q1455;
+/// `docs/design/experiment-groups-plan.md`).
+const BULK_READS_EXPERIMENTS: [GuidedStepId; 4] = [
+    GuidedStepId::Reads,
+    GuidedStepId::CountReads,
+    GuidedStepId::ReadQuality,
+    GuidedStepId::Experiments,
+];
+
 /// Bulk ATAC-seq, Experiment design first (Juanjose, 2026-12-07, question
 /// 845); without the step, the order from `[1..]`.
 const ATAC_DESIGN: [GuidedStepId; 11] = [
@@ -150,16 +161,29 @@ const BULK_COUNTS_DESIGN: [GuidedStepId; 6] = [
 pub const FEW_CHANGED: u64 = 10;
 
 impl GuidedAnalysis {
-    /// Whether the analysis has the Experiment design step.
+    /// Whether the analysis has the Experiment design step: a run of
+    /// several experiments has none.
     pub fn has_design(&self) -> bool {
-        matches!(
-            self.kind,
-            GuidedKind::BulkRnaseq
-                | GuidedKind::BulkAtacseq
-                | GuidedKind::ChipCut
-                | GuidedKind::WesternBlot
-                | GuidedKind::Rtqpcr
-        ) && self.design.is_some()
+        !self.splits_experiments()
+            && matches!(
+                self.kind,
+                GuidedKind::BulkRnaseq
+                    | GuidedKind::BulkAtacseq
+                    | GuidedKind::ChipCut
+                    | GuidedKind::WesternBlot
+                    | GuidedKind::Rtqpcr
+            )
+            && self.design.is_some()
+    }
+
+    /// A Bulk RNA-seq run whose reads hold several experiments: it ends at
+    /// Experiments (`docs/design/experiment-groups-plan.md`).
+    pub fn splits_experiments(&self) -> bool {
+        self.kind == GuidedKind::BulkRnaseq
+            && self
+                .reads
+                .as_ref()
+                .is_some_and(|reads| reads.selection.has_experiments())
     }
 
     /// Made from a plan and still waiting for the reads: no reads chosen
@@ -194,6 +218,9 @@ impl GuidedAnalysis {
         use GuidedStepId::*;
         let design = usize::from(!self.has_design());
         match (self.kind, self.language, self.from_reads()) {
+            (GuidedKind::BulkRnaseq, _, true) if self.splits_experiments() => {
+                &BULK_READS_EXPERIMENTS
+            }
             (GuidedKind::BulkRnaseq, _, true) => &BULK_READS_DESIGN[design..],
             (GuidedKind::BulkRnaseq, _, false) => &BULK_COUNTS_DESIGN[design..],
             (GuidedKind::BulkAtacseq, _, _) => &ATAC_DESIGN[design..],
@@ -805,6 +832,9 @@ pub enum GuidedStepId {
     Lanes,
     /// Western blot: each band's number after its background.
     Bands,
+    /// A run of several experiments: one analysis made for each
+    /// (`docs/design/experiment-groups-plan.md`).
+    Experiments,
 }
 
 impl GuidedStepId {
@@ -842,6 +872,7 @@ impl GuidedStepId {
             Self::Blots => "Your blots",
             Self::Lanes => "Lanes",
             Self::Bands => "Bands",
+            Self::Experiments => "Experiments",
         }
     }
 

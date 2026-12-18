@@ -51,6 +51,9 @@ pub struct ReadsStart {
     pub atac_guesses: Vec<AtacAssignment>,
     /// ChIP-seq's guesses from the names or the sheet.
     pub chip: Option<ChipSuggestion>,
+    /// Bulk RNA-seq: each sample's experiment, guessed when the folder
+    /// holds several (`docs/design/experiment-groups-plan.md`, section 3.1).
+    pub experiments: sandhill_proto::ExperimentsGuess,
     /// Answers for an earlier folder or device are dropped.
     pub generation: u64,
 }
@@ -67,6 +70,7 @@ impl Default for ReadsStart {
             atac_sheet_groups: Vec::new(),
             atac_guesses: Vec::new(),
             chip: None,
+            experiments: Default::default(),
             generation: 0,
         }
     }
@@ -74,15 +78,25 @@ impl Default for ReadsStart {
 
 impl ReadsStart {
     /// The samples to count: an nf-core sheet's, as written, else those
-    /// found in the folder.
+    /// found in the folder; each in its guessed experiment.
     pub fn samples(&self) -> Option<Vec<ReadsSample>> {
-        if let Some(Ok(ReadsSheet::NfCore { samples })) = &self.sheet_read {
-            return Some(samples.clone());
+        let mut samples = if let Some(Ok(ReadsSheet::NfCore { samples })) = &self.sheet_read {
+            samples.clone()
+        } else {
+            match &self.found {
+                Some(Ok(found)) if !found.samples.is_empty() => found.samples.clone(),
+                _ => return None,
+            }
+        };
+        for sample in &mut samples {
+            sample.experiment = self.experiments.samples.get(&sample.name).cloned();
         }
-        match &self.found {
-            Some(Ok(found)) if !found.samples.is_empty() => Some(found.samples.clone()),
-            _ => None,
-        }
+        Some(samples)
+    }
+
+    /// The experiments' line under what was found.
+    fn experiments_line(&self) -> Option<String> {
+        words::experiments_line(&self.samples()?, self.experiments.from)
     }
 
     /// What Create sends: human at first (Your reads can change it).
@@ -122,7 +136,7 @@ impl ReadsStart {
                 } else {
                     words::sheet_summary(samples, sheet)
                 },
-                None,
+                self.experiments_line(),
             ));
         }
         let folder = self.folder.as_deref()?;
@@ -156,9 +170,12 @@ impl ReadsStart {
                 if single_cell {
                     words::cell_summary(&found.samples, &found.folder)
                 } else {
-                    words::summary(&found.samples, &found.folder)
+                    words::summary(&self.samples().unwrap_or_default(), &found.folder)
                 },
-                Some(words::found_detail(found)),
+                Some(match self.experiments_line() {
+                    Some(experiments) => format!("{} {experiments}", words::found_detail(found)),
+                    None => words::found_detail(found),
+                }),
             )),
             Err(err) => Some((false, err.clone(), None)),
         }
@@ -418,6 +435,12 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
                                 r.atac_sheet_groups.clear();
                             });
                             setup().problem.set(None);
+                            if !setup().atac() && !setup().single_cell() {
+                                let host = setup().reads.with_untracked(|r| r.host.clone());
+                                if let Some(daemon) = sheet_w.daemon(&host) {
+                                    guess_experiments(&sheet_w, daemon);
+                                }
+                            }
                         } else {
                             choose_sheet(&sheet_w);
                         }
@@ -564,6 +587,8 @@ pub fn take_folder(w: &Welcome, folder: String) {
     });
     let atac = untracked(|| s.atac());
     let chip = untracked(|| s.chip().then(|| s.method.get()));
+    let bulk_rna = !atac && !untracked(|| s.single_cell());
+    let sheet = s.reads.with_untracked(|r| r.sheet.clone());
     w.task(async move {
         let found = found.await.map_err(|err| format!("{err:#}"));
         let suggestion = match (chip, &found) {
@@ -592,12 +617,58 @@ pub fn take_folder(w: &Welcome, folder: String) {
         } else {
             Vec::new()
         };
+        let experiments = match &found {
+            Ok(found) if bulk_rna => daemon
+                .call::<sandhill_proto::ExperimentsGuess>(Call::SuggestExperiments {
+                    samples: found.samples.clone(),
+                    sample_sheet: sheet,
+                })
+                .await
+                .unwrap_or_default(),
+            _ => Default::default(),
+        };
         setup().reads.update(|r| {
             if r.generation == generation {
                 r.looking = false;
                 r.found = Some(found);
                 r.atac_guesses = guesses;
                 r.chip = suggestion;
+                r.experiments = experiments;
+            }
+        });
+    });
+}
+
+/// Bulk RNA-seq's experiments guessed again once a sheet is read: its
+/// Experiment, Project or Sample_Project column can name them.
+fn guess_experiments(w: &Welcome, daemon: Rc<crate::daemon::Daemon>) {
+    let (samples, sheet, generation) = setup().reads.with_untracked(|r| {
+        (
+            r.samples().map(|samples| {
+                samples
+                    .into_iter()
+                    .map(|sample| ReadsSample {
+                        experiment: None,
+                        ..sample
+                    })
+                    .collect::<Vec<_>>()
+            }),
+            r.sheet.clone(),
+            r.generation,
+        )
+    });
+    let Some(samples) = samples else {
+        return;
+    };
+    let guess = daemon.call::<sandhill_proto::ExperimentsGuess>(Call::SuggestExperiments {
+        samples,
+        sample_sheet: sheet.clone(),
+    });
+    w.task(async move {
+        let guess = guess.await.unwrap_or_default();
+        setup().reads.update(|r| {
+            if r.generation == generation && r.sheet == sheet {
+                r.experiments = guess;
             }
         });
     });
@@ -672,6 +743,7 @@ pub fn take_sheet(w: &Welcome, path: String) {
     s.problem.set(None);
     let single_cell = untracked(|| s.single_cell());
     let atac = untracked(|| s.atac());
+    let sheet_w = w.clone();
     w.task(async move {
         let read = if atac {
             daemon
@@ -705,6 +777,8 @@ pub fn take_sheet(w: &Welcome, path: String) {
         });
         if let Some(err) = failed {
             setup().problem.set(Some(err));
+        } else if !atac && !single_cell {
+            guess_experiments(&sheet_w, daemon);
         }
     });
 }

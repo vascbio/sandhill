@@ -349,15 +349,39 @@ const QUICK: Measure = Measure {
     table: TABLE,
 };
 
+/// The quick count's review of a folder of one experiment.
+#[cfg(test)]
 fn make_quality(samples: Vec<ReadsQualitySample>, multiqc_report: Option<String>) -> ReadsQuality {
-    review(samples, multiqc_report, &QUICK)
+    review_within(samples, multiqc_report, &QUICK, &HashMap::new())
 }
 
-/// The summary sentence and the checks of a quality review.
-pub(super) fn review(
+/// The quick count's review with each sample's experiment.
+#[cfg(test)]
+pub(crate) fn make_quality_for_tests(
+    samples: Vec<ReadsQualitySample>,
+    experiments: &HashMap<String, String>,
+) -> ReadsQuality {
+    review_within(samples, None, &QUICK, experiments)
+}
+
+/// One experiment's samples in a review: their median reads and their
+/// library types.
+struct Within<'a> {
+    median_reads: Option<f64>,
+    libraries: BTreeMap<&'a str, usize>,
+    usual: Option<&'a str>,
+}
+
+/// The summary sentence and the checks of a quality review, its reads and
+/// library types compared within each sample's experiment (`docs/design/experiment-groups-plan.md`,
+/// section 3.2), so an experiment sequenced shallower on purpose, or made
+/// with another kit, isn't flagged. `experiments` holds each sample's
+/// experiment, `""` for none; with one experiment it is today's review.
+pub(super) fn review_within(
     samples: Vec<ReadsQualitySample>,
     multiqc_report: Option<String>,
     m: &Measure,
+    experiments: &HashMap<String, String>,
 ) -> ReadsQuality {
     let read_depth = || samples.iter().filter_map(|s| s.reads.map(|n| n as f64));
     let measure = || samples.iter().filter_map(m.of);
@@ -369,13 +393,46 @@ pub(super) fn review(
         .next()
         .filter(|_| libraries.len() == 1)
         .copied();
+    let of = |row: &ReadsQualitySample| -> String {
+        experiments.get(&row.sample).cloned().unwrap_or_default()
+    };
+    let mut members = BTreeMap::<String, Vec<ReadsQualitySample>>::new();
+    for row in &samples {
+        members.entry(of(row)).or_default().push(row.clone());
+    }
+    let several = members.len() > 1;
+    let named = members.keys().filter(|name| !name.is_empty()).count();
+    let within: HashMap<&str, Within<'_>> = members
+        .iter()
+        .map(|(name, rows)| {
+            let libraries = types(rows);
+            let max = libraries.values().copied().max().unwrap_or(0);
+            let mut modes = libraries.iter().filter(|&(_, &n)| n == max);
+            let usual = modes
+                .next()
+                .filter(|_| modes.next().is_none())
+                .map(|(&code, _)| code);
+            let group = Within {
+                median_reads: median(rows.iter().filter_map(|s| s.reads.map(|n| n as f64))),
+                libraries,
+                usual,
+            };
+            (name.as_str(), group)
+        })
+        .collect();
+    let group = |row: &ReadsQualitySample| &within[of(row).as_str()];
     let mut parts = vec![format!(
-        "{} {}",
+        "{} {}{}",
         samples.len(),
         if samples.len() == 1 {
             "sample"
         } else {
             "samples"
+        },
+        if several && named > 1 {
+            format!(" in {named} experiments")
+        } else {
+            String::new()
         }
     )];
     if let Some(reads) = range(read_depth()).filter(|_| read_depth().count() == samples.len()) {
@@ -406,12 +463,6 @@ pub(super) fn review(
             text,
         });
     };
-    let max = libraries.values().copied().max().unwrap_or(0);
-    let mut modes = libraries.iter().filter(|&(_, &n)| n == max);
-    let usual = modes
-        .next()
-        .filter(|_| modes.next().is_none())
-        .map(|(&code, _)| code);
     if let Some(r) = measured.filter(|(lo, _)| *lo >= 50.) {
         let line = if r.0 >= 70. { 70 } else { 50 };
         let (label, over) = m.pass;
@@ -424,7 +475,20 @@ pub(super) fn review(
             ),
         );
     }
-    if let Some(median) = median_reads.filter(|median| {
+    let deep_enough = |row: &ReadsQualitySample| {
+        row.reads
+            .zip(group(row).median_reads)
+            .is_some_and(|(reads, median)| reads as f64 >= median / 3.)
+    };
+    if several {
+        if read_depth().count() == samples.len() && samples.iter().all(deep_enough) {
+            add(
+                Kind::ReadDepth,
+                None,
+                "Reads per sample: none under a third of its experiment’s median.".into(),
+            );
+        }
+    } else if let Some(median) = median_reads.filter(|median| {
         read_depth().count() == samples.len() && read_depth().all(|n| n >= median / 3.)
     }) {
         add(
@@ -434,6 +498,17 @@ pub(super) fn review(
                 "Reads per sample: none under a third of the median ({}).",
                 read_number(median)
             ),
+        );
+    }
+    let each_alike = several
+        && common.is_none()
+        && samples.iter().all(|s| s.library_type.is_some())
+        && within.values().all(|group| group.libraries.len() == 1);
+    if each_alike {
+        add(
+            Kind::LibraryType,
+            None,
+            "Library type: the same within each experiment.".into(),
         );
     }
     if let Some(code) = common.filter(|_| samples.iter().all(|s| s.library_type.is_some())) {
@@ -482,19 +557,25 @@ pub(super) fn review(
                 format!("{}: only {} {}.{advice}", row.sample, percent(pct), m.low),
             );
         }
+        let own = group(row);
         if let Some((reads, median)) = row
             .reads
-            .zip(median_reads)
+            .zip(own.median_reads)
             .filter(|(reads, median)| (*reads as f64) < median / 3.)
         {
             add(
                 Kind::ReadDepth,
                 sample,
                 format!(
-                    "{}: {} {}, under a third of the median ({}).",
+                    "{}: {} {}, under a third of {} ({}).",
                     row.sample,
                     read_number(reads as f64),
                     if row.paired { "read pairs" } else { "reads" },
+                    if several {
+                        "its experiment’s median"
+                    } else {
+                        "the median"
+                    },
                     read_number(median)
                 ),
             );
@@ -502,15 +583,20 @@ pub(super) fn review(
         if let Some(code) = row
             .library_type
             .as_deref()
-            .filter(|code| libraries.len() > 1 && Some(*code) != usual)
+            .filter(|code| own.libraries.len() > 1 && Some(*code) != own.usual)
         {
             add(
                 Kind::LibraryType,
                 sample,
                 format!(
-                    "{}: {}, a different library type from other samples.",
+                    "{}: {}, a different library type from {}.",
                     row.sample,
-                    library_label(code)
+                    library_label(code),
+                    if several {
+                        "the other samples of its experiment"
+                    } else {
+                        "other samples"
+                    }
                 ),
             );
         } else if m.pipeline && row.library_type_confirmed == Some(false) {
@@ -596,7 +682,8 @@ pub(super) fn measure(
         .map(|sample| sample_quality(project, sample, markers.as_ref()))
         .collect();
     let report = project.join(MULTIQC).is_file().then(|| MULTIQC.to_owned());
-    let mut quality = make_quality(rows, report);
+    let experiments = super::experiments::of_project(project);
+    let mut quality = review_within(rows, report, &QUICK, &experiments);
     let card = crate::quick::folder::card(project)?;
     let factor = card
         .factors

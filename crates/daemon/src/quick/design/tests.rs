@@ -636,6 +636,7 @@ fn arrived(names: &[(&str, bool)]) -> Vec<sandhill_proto::ReadsSample> {
             sample_name: None,
             kit: None,
             expected_cells: None,
+            experiment: None,
         })
         .collect()
 }

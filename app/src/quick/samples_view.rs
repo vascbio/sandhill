@@ -226,7 +226,13 @@ fn cell_text(s: impl Into<String>) -> Text {
 /// A value, a factor's name or + Factor with a small arrow that opens its
 /// menu: plain text, a wash under the pointer (Juanjose, 2026-12-14, Q1339;
 /// a button's capsule round each until then).
-fn caret_button(label: &str, on: bool, max_w: f32, id: &str, open: impl Fn() + 'static) -> View {
+pub(crate) fn caret_button(
+    label: &str,
+    on: bool,
+    max_w: f32,
+    id: &str,
+    open: impl Fn() + 'static,
+) -> View {
     let p = gp();
     let b = view()
         .flex_row()

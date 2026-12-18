@@ -412,6 +412,7 @@ fn the_samples_list_reads_back_in_your_reads_as_planned() {
                 sample_name: None,
                 kit: None,
                 expected_cells: None,
+                experiment: None,
             })
             .collect();
         let antibody = answers.chip.as_ref().unwrap().antibody.clone();
@@ -468,6 +469,7 @@ fn the_reads_that_came_are_compared_as_libraries() {
             sample_name: None,
             kit: None,
             expected_cells: None,
+            experiment: None,
         })
         .collect();
     let lines = compare_reads(

@@ -57,6 +57,7 @@ fn sample(name: &str, lanes: usize) -> ReadsSample {
         sample_name: None,
         kit: None,
         expected_cells: None,
+        experiment: None,
     }
 }
 
@@ -547,6 +548,7 @@ fn chip_page_kinds(
             sample_name: None,
             kit: None,
             expected_cells: None,
+            experiment: None,
         })
         .collect();
     let choice = ChipChoice {
@@ -915,6 +917,7 @@ fn files_named_1_and_2_are_read_as_two_samples_named_after_them() {
         sample_name: None,
         kit: None,
         expected_cells: None,
+        experiment: None,
     };
     let selection = ReadsSelection {
         organism: ReadsOrganism::Human,

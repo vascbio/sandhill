@@ -319,6 +319,7 @@ pub(crate) fn find(root: &Path, single_cell: bool) -> Result<ReadsFound> {
             lanes: kept,
             kit: None,
             expected_cells: None,
+            experiment: None,
         });
     }
     let mut single = false;
@@ -462,9 +463,9 @@ pub(crate) fn read_atac_sheet(path: &str) -> Result<AtacReadsSheet> {
     read_sheet_for(path, false, true)
 }
 
-fn read_sheet_for(path: &str, single_cell: bool, atac: bool) -> Result<AtacReadsSheet> {
-    let path = folder::table_path(path)?;
-    let input = fs::File::open(&path)?;
+/// A sample sheet's rows, its header first: CSV, TSV, text or Excel.
+pub(super) fn sheet_rows(path: &Path) -> Result<Vec<Vec<String>>> {
+    let input = fs::File::open(path)?;
     ensure!(
         input.metadata()?.len() <= 5_000_000,
         "The sample sheet is larger than 5 MB."
@@ -486,6 +487,12 @@ fn read_sheet_for(path: &str, single_cell: bool, atac: bool) -> Result<AtacReads
         geo::counts::sample_sheet(&text_path.to_ascii_lowercase(), input)?
     };
     ensure!(rows.len() <= 10_000, "The sample sheet has too many rows.");
+    Ok(rows)
+}
+
+fn read_sheet_for(path: &str, single_cell: bool, atac: bool) -> Result<AtacReadsSheet> {
+    let path = folder::table_path(path)?;
+    let rows = sheet_rows(&path)?;
     let mut rows = rows.into_iter();
     let headers = rows.next().context("The sample sheet is empty.")?;
     let keys: Vec<_> = headers
@@ -588,6 +595,7 @@ fn read_sheet_for(path: &str, single_cell: bool, atac: bool) -> Result<AtacReads
                     lanes: Vec::new(),
                     kit: None,
                     expected_cells: None,
+                    experiment: None,
                 });
                 samples.len() - 1
             });

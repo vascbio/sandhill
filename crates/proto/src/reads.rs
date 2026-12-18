@@ -63,6 +63,12 @@ pub struct ReadsSample {
     pub kit: Option<ReadsKit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_cells: Option<u32>,
+    /// Bulk RNA-seq: the experiment the sample is in, when one reads folder
+    /// holds several (`docs/design/experiment-groups-plan.md`). None in a
+    /// folder of one experiment, and for a sample in no experiment when
+    /// others have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub experiment: Option<String>,
 }
 
 impl ReadsSample {
@@ -207,6 +213,78 @@ pub struct ReadsSelection {
     pub reference: Option<ReadsReferenceInput>,
 }
 
+/// The experiments of the counted samples among `samples`, in the order
+/// first met; empty when they are one experiment.
+pub fn experiments_in(samples: &[ReadsSample]) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    if !has_experiments_in(samples) {
+        return out;
+    }
+    for name in samples
+        .iter()
+        .filter(|s| s.included)
+        .filter_map(|s| s.experiment.as_deref())
+    {
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// The counted samples among `samples` have at least two different
+/// experiments, "in no experiment" counting as one.
+pub fn has_experiments_in(samples: &[ReadsSample]) -> bool {
+    let mut counted = samples.iter().filter(|s| s.included);
+    let Some(first) = counted.next() else {
+        return false;
+    };
+    let mut named = first.experiment.is_some();
+    let mut differ = false;
+    for sample in counted {
+        named |= sample.experiment.is_some();
+        differ |= sample.experiment != first.experiment;
+    }
+    named && differ
+}
+
+impl ReadsSelection {
+    /// The experiments of the counted samples, in the order first met
+    /// (`docs/design/experiment-groups-plan.md`); empty in a folder of one
+    /// experiment.
+    pub fn experiments(&self) -> Vec<&str> {
+        experiments_in(&self.samples)
+    }
+
+    /// The reads hold several experiments: the counted samples have at
+    /// least two different experiments, "in no experiment" counting as one.
+    /// The run then ends at Experiments, which makes an analysis for each.
+    pub fn has_experiments(&self) -> bool {
+        has_experiments_in(&self.samples)
+    }
+
+    /// The experiment a counted sample is in, in a run of several.
+    pub fn experiment_of(&self, sample: &str) -> Option<&str> {
+        if !self.has_experiments() {
+            return None;
+        }
+        self.samples
+            .iter()
+            .find(|s| s.included && s.name == sample)?
+            .experiment
+            .as_deref()
+    }
+
+    /// The counted samples of one experiment, by name, in order.
+    pub fn samples_of(&self, experiment: &str) -> Vec<&str> {
+        self.samples
+            .iter()
+            .filter(|s| s.included && s.experiment.as_deref() == Some(experiment))
+            .map(|s| s.name.as_str())
+            .collect()
+    }
+}
+
 /// Paths in a file choice are on the device that will count the reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -257,6 +335,113 @@ pub struct GuidedReads {
     /// An empty map means the pipeline's checksum job found no issues.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fastq_checksum_issues: Option<std::collections::BTreeMap<String, FastqChecksumIssue>>,
+    /// An experiment's analysis made from a run of several: where its
+    /// samples were counted (`docs/design/experiment-groups-plan.md`,
+    /// section 3.4). Its reads steps are done and read-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counted_in: Option<Box<CountedIn>>,
+    /// A run of several experiments: the analyses its Experiments step made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made: Vec<MadeExperiment>,
+}
+
+/// Where an experiment's analysis was counted: the run's folder and name,
+/// and what else the run counted, for "Counted in Run 2026-12-15, with 10
+/// samples of 2 other experiments.".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CountedIn {
+    /// The run's folder on the device that counted, as it was when the
+    /// analysis was made.
+    pub run: String,
+    pub run_name: String,
+    pub experiment: String,
+    /// The run's counted samples in other experiments, and those experiments.
+    pub other_samples: usize,
+    pub other_experiments: usize,
+    /// A sample's name here and in the run, where the run had to make it
+    /// unique (`ctrl_1` here, `ctrl_1.2` in the run).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub run_names: std::collections::BTreeMap<String, String>,
+}
+
+/// An analysis the Experiments step made, and its folder as made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MadeExperiment {
+    pub experiment: String,
+    pub project: String,
+}
+
+/// Where a guess of the experiments came from (`docs/design/experiment-groups-plan.md`,
+/// section 3.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExperimentsFrom {
+    /// Sub-folders that each hold several samples.
+    Folders,
+    /// The sample sheet's Experiment, Project or Sample_Project column.
+    Sheet,
+    /// The first part of the names.
+    Names,
+}
+
+/// Each sample's guessed experiment; empty when the reads look like one
+/// experiment.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExperimentsGuess {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<ExperimentsFrom>,
+    /// Sample name to experiment; a sample left out is in no experiment.
+    #[serde(default)]
+    pub samples: std::collections::BTreeMap<String, String>,
+}
+
+/// The Experiments step of a run of several: each experiment, what the
+/// counts say of them, and the analyses made.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReadsExperiments {
+    pub experiments: Vec<ReadsExperiment>,
+    /// Counted samples in no experiment.
+    #[serde(default)]
+    pub outside: Vec<String>,
+    /// Whether the counts were compared (the run's table is there).
+    #[serde(default)]
+    pub compared: bool,
+    /// Samples whose counts are most like another experiment's.
+    #[serde(default)]
+    pub unlike: Vec<ExperimentUnlike>,
+    /// Where the analyses are made: the run's own parent folder.
+    pub parent: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReadsExperiment {
+    pub name: String,
+    /// Its counted samples, by the run's names.
+    pub samples: Vec<String>,
+    /// Its counts were added up from its own samples.
+    #[serde(default)]
+    pub added_up: bool,
+    /// The analysis made for it, if any, and whether its folder is still there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analysis: Option<String>,
+    #[serde(default)]
+    pub analysis_missing: bool,
+    /// The folder name its analysis gets.
+    #[serde(default)]
+    pub folder_name: String,
+    /// Groups among its samples in the first factor, when the run knows them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups: Option<usize>,
+}
+
+/// A sample whose counts are most like another experiment's samples.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExperimentUnlike {
+    pub sample: String,
+    /// Its experiment, or none.
+    pub experiment: Option<String>,
+    /// The experiment its counts are most like.
+    pub like: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

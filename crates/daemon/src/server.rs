@@ -574,6 +574,20 @@ impl Daemon {
                 })
                 .await?
             }
+            Call::SuggestExperiments {
+                samples,
+                sample_sheet,
+            } => {
+                blocking(move || {
+                    Ok(serde_json::to_value(
+                        crate::quick::reads::experiments::suggest(
+                            &samples,
+                            sample_sheet.as_deref(),
+                        ),
+                    )?)
+                })
+                .await?
+            }
             Call::ReadAtacSheet { path } => {
                 blocking(move || {
                     Ok(serde_json::to_value(

@@ -1106,6 +1106,8 @@ fn which_way_count_the_reads_shows() {
             compare_in_report: false,
             fastq_checksum_issues: Default::default(),
             atac: None,
+            counted_in: None,
+            made: Vec::new(),
         }),
         imaging: None,
         qpcr: None,

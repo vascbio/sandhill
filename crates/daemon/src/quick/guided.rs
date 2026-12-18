@@ -2617,7 +2617,8 @@ pub(super) fn explanation(
         | GuidedStepId::ReferenceGenes
         | GuidedStepId::Blots
         | GuidedStepId::Lanes
-        | GuidedStepId::Bands => "",
+        | GuidedStepId::Bands
+        | GuidedStepId::Experiments => "",
     }
 }
 

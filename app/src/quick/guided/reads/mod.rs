@@ -331,6 +331,14 @@ pub struct ReadsGuide {
     pub choose_error: Option<String>,
     /// The way chosen with Use These Counts in this window.
     pub chosen: Option<pipeline::Way>,
+    /// Several Experiments… opened the Experiment column in this window,
+    /// before the samples are in two experiments
+    /// (`docs/design/experiment-groups-plan.md`, section 3.1).
+    pub experiments_open: bool,
+    /// Where the experiments were guessed from, in this window.
+    pub experiments_from: Option<sandhill_proto::ExperimentsFrom>,
+    /// The row whose New Experiment… name is being typed.
+    pub naming_experiment: Option<usize>,
 }
 
 impl ReadsGuide {

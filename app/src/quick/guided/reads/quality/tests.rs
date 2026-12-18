@@ -152,6 +152,7 @@ fn page<'a>(route: ReadsRoute, quality: Option<&'a ReadsQuality>) -> QualityPage
         leave_out: None,
         left_out: Vec::new(),
         wide: false,
+        experiments: Vec::new(),
     }
 }
 

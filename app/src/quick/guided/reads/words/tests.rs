@@ -33,6 +33,7 @@ fn paired(name: &str, folder: &str, bytes: u64) -> ReadsSample {
             read1: file(&format!("{folder}/{name}_R1_001.fastq.gz"), bytes / 2),
             read2: Some(file(&format!("{folder}/{name}_R2_001.fastq.gz"), bytes / 2)),
         }],
+        experiment: None,
     }
 }
 
@@ -49,6 +50,7 @@ fn single(name: &str, folder: &str, bytes: u64) -> ReadsSample {
             read1: file(&format!("{folder}/{name}.fastq.gz"), bytes),
             read2: None,
         }],
+        experiment: None,
     }
 }
 

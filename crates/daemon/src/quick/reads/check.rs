@@ -405,6 +405,46 @@ pub(super) fn warnings(
         .collect()
 }
 
+/// The quick check's warnings when one reads folder holds several
+/// experiments (`docs/design/experiment-groups-plan.md`, section 3.2):
+/// each sample's library type is compared with its own experiment's usual
+/// type, so an experiment made with another kit doesn't stop the run.
+/// `completed` holds the samples already counted, with their library type;
+/// `experiments` each sample's experiment (`""` for none, and for every
+/// sample of a folder of one experiment). The warnings keep the samples'
+/// order.
+pub(super) fn warnings_within(
+    probes: &[ReadsCheckedSample],
+    completed: &[(String, String)],
+    experiments: &HashMap<String, String>,
+    reference: &ReadsReferenceUsed,
+) -> Vec<ReadsFailure> {
+    let of = |sample: &str| experiments.get(sample).map(String::as_str).unwrap_or("");
+    let groups: BTreeSet<&str> = probes.iter().map(|probe| of(&probe.sample)).collect();
+    let mut found = Vec::new();
+    for group in groups {
+        let inside: Vec<ReadsCheckedSample> = probes
+            .iter()
+            .filter(|probe| of(&probe.sample) == group)
+            .cloned()
+            .collect();
+        let types: Vec<String> = completed
+            .iter()
+            .filter(|(sample, _)| of(sample) == group)
+            .map(|(_, library)| library.clone())
+            .collect();
+        found.extend(warnings(&inside, &types, reference));
+    }
+    let place = |issue: &ReadsFailure| {
+        probes
+            .iter()
+            .position(|probe| Some(&probe.sample) == issue.sample.as_ref())
+            .unwrap_or(usize::MAX)
+    };
+    found.sort_by_key(place);
+    found
+}
+
 /// A checksum list is local to the reads folder (or one of its two
 /// ancestor folders, when files were found in sample/lane folders).
 pub(super) fn checksum_lists(sources: &HashMap<&str, &str>) -> Vec<ReadsChecksumList> {
