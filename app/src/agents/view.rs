@@ -1,6 +1,6 @@
 use nsh_base::rich_editor::view::{
-    RichEditor, RichEditorApi, RichEditorChange, RichEditorPastedFiles, RichEditorSelection,
-    RichEditorShortcuts, rich_editor,
+    EditorSession, NodeViews, RichEditor, RichEditorApi, RichEditorChange, RichEditorPastedFiles,
+    RichEditorSelection, RichEditorShortcuts, rich_editor,
 };
 use nsh_base::{
     TextViewCodeAction, TextViewCodeActionEvent, TextViewElement, TextViewLinks,
@@ -2846,11 +2846,7 @@ fn composer_box(wb: &Workbench) -> View {
                     rich_editor()
                         .component_ref(&reference)
                         .test_id("agent-composer")
-                        .content(Some(document(&draft.text)))
-                        .plugins(Some(vec![
-                            SharedString::from("baseKeymap"),
-                            SharedString::from("history"),
-                        ]))
+                        .editor(Some(composer_session(&draft.text)))
                         .placeholder(move || {
                             kind_of(&empty_box.provider())
                                 .map(|kind| SharedString::from(kind.placeholder))
@@ -2891,6 +2887,48 @@ fn composer_box(wb: &Workbench) -> View {
         .child(dynamic(move || {
             composer_popup(&menu_wb, reference, anchor, box_frame)
         }))
+}
+
+/// The message box's editor: what the box had by name (nsh's base keymap
+/// and history, over the starter's schema), and Shift+Return and Option+
+/// Return starting a new line where the caret is, in place of a selection
+/// (Juanjose, 2026-12-18: "Shift + Return不管用"; no keymap of nsh's binds
+/// them, as none of ProseMirror's does, so they did nothing). A new line is
+/// a new paragraph, as `document` and `plain` keep one a line, and the
+/// caret is scrolled into view, as Return does in nsh's own editor. Return
+/// itself sends (`handle_keys`), before any keymap sees it.
+fn composer_session(text: &str) -> EditorSession {
+    use nsh_base::rich_editor::{
+        commands::{base_keymap, command, split_block},
+        extensions::{HistoryOptions, history, keymap, starter},
+        state::{EditorState, EditorStateConfig, Transaction},
+    };
+    let new_line = command(|state, dispatch| match dispatch {
+        None => split_block(state, None),
+        Some(dispatch) => {
+            let mut scrolled = |mut tr: Transaction| {
+                tr.scroll_into_view();
+                dispatch(tr);
+            };
+            split_block(state, Some(&mut scrolled))
+        }
+    });
+    let schema = starter::schema();
+    let mut config = EditorStateConfig::new(schema.clone()).plugins(vec![
+        keymap(vec![
+            ("Shift-Enter".into(), new_line.clone()),
+            ("Alt-Enter".into(), new_line),
+        ]),
+        history(HistoryOptions::default()),
+        keymap(base_keymap()),
+    ]);
+    if let Ok(doc) = schema.node_from_json(&document(text)) {
+        config = config.doc(doc);
+    }
+    let state = EditorState::create(config).unwrap_or_else(|_| {
+        EditorState::create(EditorStateConfig::new(schema)).expect("an empty message box")
+    });
+    EditorSession::new(state, NodeViews::new())
 }
 
 fn document(text: &str) -> Value {
@@ -3043,7 +3081,13 @@ fn handle_keys(
         return true;
     }
     if event.shift || event.alt || event.ctrl || event.meta {
-        return false;
+        // Shift+Return and Option+Return start a new line
+        // (`composer_session`), except while the model popup is open: it
+        // keeps the keys then, and they do nothing.
+        return key == "Enter"
+            && (event.shift || event.alt)
+            && !(event.ctrl || event.meta)
+            && menu == Some(Menu::Models);
     }
     // The model popup takes the arrows and Return while it is open (Tab
     // does nothing there); the caret stays in the box.

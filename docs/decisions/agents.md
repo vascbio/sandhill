@@ -401,7 +401,14 @@ differs, this wins.
   The box grows with the text up to 196 points and
   then scrolls, and one dragged taller keeps its height until a double
   click on its top edge (fixed 2026-11-26: the placeholder sat on the
-  box's edge with the hint far under it). Modes are each agent's own, in its
+  box's edge with the hint far under it). Return sends; Shift+Return and
+  Option+Return start a new line where the caret is, in place of a
+  selection, the box growing as for long text, and the message keeps its
+  line breaks for Claude Code and Codex alike (Juanjose, 2026-12-18:
+  "Shift + Return不管用": they did nothing before); ⌘Return does what it
+  did. The model popup keeps Return while it is open, and Shift+Return and
+  Option+Return then do nothing; the @ and / lists keep Return for their
+  pick. Modes are each agent's own, in its
   own words, starting in its own default (Claude Code: Manual, Accept
   edits, Plan mode, Auto mode, Bypass permissions; Codex: Read Only,
   Default, Approve for me, Full Access, Plan mode). The mode pill's menu
