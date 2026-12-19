@@ -328,7 +328,7 @@ fn folded_tab(wb: &Workbench, anchor: ElementRef) -> AnyElement {
             .or_else(|| all.first())
             .cloned()?;
         let front = shown.front;
-        let lead = lead(&shown, look::tab_mark(front));
+        let lead = lead(&shown, front);
         let tab = look::tab_with_icon(&shown.label, front, Some(lead))
             .h(move || px(look::title_tab_h()))
             .max_w(px(look::TITLE_TAB_MAX))
@@ -346,20 +346,21 @@ fn folded_tab(wb: &Workbench, anchor: ElementRef) -> AnyElement {
             .child(
                 shown
                     .dirty
-                    .then(|| look::dot(look::tab_x(front)).size(px(6.0)).flex_none()),
+                    .then(|| look::dot(p.muted).size(px(6.0)).flex_none()),
             )
-            .child(icon("chevron.down", look::icon_small, look::tab_x(front)).flex_shrink_0());
+            .child(icon("chevron.down", look::icon_small, p.muted).flex_shrink_0());
         Some(tab)
     })
     .into_element()
 }
 
-/// A tab's icon: a file's picture, else its icon in `mark` (on the dark
-/// pill while in front, the text colour in the list).
-fn lead(entry: &Entry, mark: AdaptiveColor) -> AnyElement {
+/// A tab's icon: a file's picture, else its icon, in the text colour while
+/// in front.
+fn lead(entry: &Entry, on: bool) -> AnyElement {
+    let p = palette();
     match &entry.picture {
         Some(key) => picture(key, look::icon).into_element(),
-        None => icon(entry.icon, look::icon, mark).into_element(),
+        None => icon(entry.icon, look::icon, if on { p.text } else { p.muted }).into_element(),
     }
 }
 
@@ -443,7 +444,7 @@ fn list_row(wb: &Workbench, entry: &Entry) -> View {
                         .flex_none()
                         .items_center()
                         .justify_center()
-                        .child(lead(entry, p.text)),
+                        .child(lead(entry, true)),
                 )
                 .child(
                     text(entry.label.clone())

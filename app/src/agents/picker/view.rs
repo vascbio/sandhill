@@ -223,9 +223,9 @@ fn note(words: &str) -> View {
         )
 }
 
-/// The agents' tabs: a track with the picked one raised, the pill sliding
-/// to the next on the soft spring. When their names don't all fit, the
-/// tabs not shown name only their marks (their names on hover).
+/// The agents' tabs: a track with the picked one raised, the white plate
+/// sliding to the next on KokonutUI's spring. When their names don't all
+/// fit, the tabs not shown name only their marks (their names on hover).
 fn tabs(wb: &Workbench, shown: Memo<Now>) -> View {
     // One ref per agent, kept by this lasting scope, so the pill outside
     // the rebuilt tabs finds the picked one (refs made anew at each
@@ -241,8 +241,6 @@ fn tabs(wb: &Workbench, shown: Memo<Now>) -> View {
     };
     let pill_ref = ref_of.clone();
     let wb = wb.clone();
-    // Where each tab is, for the dark pill's copy of their words (Q1496 B).
-    let spots: look::TabSpots<String> = look::TabSpots::new();
     look::capsule(look::tab_track())
         .relative()
         .self_start()
@@ -266,44 +264,17 @@ fn tabs(wb: &Workbench, shown: Memo<Now>) -> View {
                 })
                 .sum();
             let named_all = need <= room;
-            let mut row = view().relative().flex_row().items_center().gap(px(2.0));
-            // The tabs' words again in the dark pill's colours, over them.
-            let copies = tabs.clone();
-            let words = spots.words(
-                move || copies.iter().map(|(kind, _)| kind.clone()).collect(),
-                {
-                    let (copies, page) = (tabs.clone(), page.clone());
-                    move |kind: &String| {
-                        let name = copies
-                            .iter()
-                            .find(|(k, _)| k == kind)
-                            .map(|(_, n)| n.clone())
-                            .unwrap_or_default();
-                        let mark =
-                            agent_mark(kind, look::icon_small, look::on_pill()).into_element();
-                        if named_all || *kind == page {
-                            look::pill_tab_copy(&name, Some(mark), None)
-                        } else {
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .h(px(look::tab_h()))
-                                .px(px(look::GAP_6))
-                                .child(mark)
-                        }
-                    }
-                },
-                {
-                    let page = page.clone();
-                    move || Some(page.clone())
-                },
-            );
+            let mut row = view().flex_row().items_center().gap(px(2.0));
             for (kind, name) in tabs {
                 let picked = kind == page;
                 let r = ref_of(&kind);
                 let p = palette();
-                // Grey, picked too: the dark pill's copy lies over it.
-                let mark = agent_mark(&kind, look::icon_small, p.muted).into_element();
+                let mark = agent_mark(
+                    &kind,
+                    look::icon_small,
+                    if picked { p.text } else { p.muted },
+                )
+                .into_element();
                 let mut tab = if named_all || picked {
                     look::pill_tab_with_icon(&name, picked, Some(mark))
                 } else {
@@ -331,9 +302,9 @@ fn tabs(wb: &Workbench, shown: Memo<Now>) -> View {
                 if picked && on_tabs {
                     tab = ringed(tab).rounded_full();
                 }
-                row = row.child(spots.mark(kind.clone(), tab));
+                row = row.child(tab);
             }
-            Some(row.child(words))
+            Some(row)
         }))
 }
 

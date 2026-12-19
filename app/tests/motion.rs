@@ -1,13 +1,13 @@
-//! Motion (look refresh steps 8 and 17): one pill behind a strip's tabs
-//! follows the picked tab, sliding to the next one on its spring, and the
-//! tabs' words' copy for the dark pill lies on the tabs (Juanjose,
-//! 2026-12-18, Q1496 B); with the Mac's Reduce Motion the pill is on the
-//! new tab at once; what opens faded or small is at rest by the
-//! failsafe's deadline even when its animation never runs; a button's
-//! words changing to shorter ones keep its width while the old go, then
-//! give it up (Q1504 A); and the one loop, the shimmer over "Working for …"
-//! (Juanjose, 2026-12-18, Q1508 B), shows only while the work goes on and
-//! things move. On nsh's headless driver, in a home of its own.
+//! Motion (look refresh steps 8 and 17): one raised white plate behind a
+//! strip's tabs follows the picked tab, sliding to the next one on
+//! KokonutUI's spring (Juanjose, 2026-12-19, Q1496 A with Q1505 A); with
+//! the Mac's Reduce Motion it is on the new tab at once; what opens faded
+//! or small is at rest by the failsafe's deadline even when its animation
+//! never runs; a button's words changing to shorter ones keep its width
+//! while the old go, then give it up (Q1504 A); and the one loop, the
+//! shimmer over "Working for …" (Juanjose, 2026-12-18, Q1508 B), shows only
+//! while the work goes on and things move. On nsh's headless driver, in a
+//! home of its own.
 
 #![cfg(target_os = "macos")]
 
@@ -26,7 +26,6 @@ fn Strip() -> impl IntoElement {
     let picked = signal(0usize);
     let refs: Vec<ElementRef> = TABS.iter().map(|_| element_ref()).collect();
     let pill_refs = refs.clone();
-    let spots: look::TabSpots<usize> = look::TabSpots::new();
     let mut track = look::capsule(look::tab_track())
         .relative()
         .test_id("track")
@@ -37,21 +36,13 @@ fn Strip() -> impl IntoElement {
         ));
     for (i, (label, r)) in TABS.iter().zip(refs).enumerate() {
         track = track.child(
-            spots.mark(
-                i,
-                view()
-                    .test_id(&format!("tab-{i}"))
-                    .element_ref(&r)
-                    .on_press(move || picked.set(i))
-                    .child(dynamic(move || look::pill_tab(label, picked.get() == i))),
-            ),
+            view()
+                .test_id(&format!("tab-{i}"))
+                .element_ref(&r)
+                .on_press(move || picked.set(i))
+                .child(dynamic(move || look::pill_tab(label, picked.get() == i))),
         );
     }
-    track = track.child(spots.words(
-        || (0..TABS.len()).collect(),
-        |i| look::pill_tab_copy(TABS[*i], None, None).test_id(&format!("copy-{i}")),
-        move || Some(picked.get()),
-    ));
     view().p(px(20.0)).child(track)
 }
 
@@ -73,7 +64,6 @@ fn Rebuilt() -> impl IntoElement {
         }
     };
     let pill_ref = ref_of.clone();
-    let spots: look::TabSpots<usize> = look::TabSpots::new();
     view().p(px(20.0)).child(
         view()
             .relative()
@@ -89,22 +79,14 @@ fn Rebuilt() -> impl IntoElement {
                     .child(look::capsule_divider());
                 for (i, label) in TABS.iter().enumerate() {
                     row = row.child(
-                        spots.mark(
-                            i,
-                            look::pill_tab(label, now == i)
-                                .test_id(&format!("tab-{i}"))
-                                .element_ref(&ref_of(i))
-                                .on_press(move || picked.set(i)),
-                        ),
+                        look::pill_tab(label, now == i)
+                            .test_id(&format!("tab-{i}"))
+                            .element_ref(&ref_of(i))
+                            .on_press(move || picked.set(i)),
                     );
                 }
                 row
-            }))
-            .child(spots.words(
-                || (0..TABS.len()).collect(),
-                |i| look::pill_tab_copy(TABS[*i], None, None).test_id(&format!("copy-{i}")),
-                move || Some(picked.get()),
-            )),
+            })),
     )
 }
 
@@ -435,29 +417,6 @@ fn on(app: &Headless, i: usize) -> bool {
     (px_ - tx).abs() < 0.5 && (pw - tw).abs() < 0.5
 }
 
-/// Every tab's copy for the dark pill lies on its tab (so the clip, made
-/// from the same frames, is on the picked one), and the copy layer shows.
-fn copies_on_tabs(s: &nsh_testing::Screen) -> bool {
-    let shown = s
-        .layout("id:tab-words")
-        .ok()
-        .flatten()
-        .is_some_and(|l| !l.hidden);
-    shown
-        && (0..TABS.len()).all(|i| {
-            let at = |sel: String| s.layout(&sel).ok().flatten().map(|l| l.bounds);
-            match (at(format!("id:tab-{i}")), at(format!("id:copy-{i}"))) {
-                (Some(t), Some(c)) => {
-                    (t.origin.x.0 - c.origin.x.0).abs() < 0.5
-                        && (t.origin.y.0 - c.origin.y.0).abs() < 0.5
-                        && (t.size.width.0 - c.size.width.0).abs() < 0.5
-                        && (t.size.height.0 - c.size.height.0).abs() < 0.5
-                }
-                _ => false,
-            }
-        })
-}
-
 fn home() -> tempfile::TempDir {
     let home = tempfile::tempdir().unwrap();
     // SAFETY: each test file is its own process, and these run one at a
@@ -480,8 +439,6 @@ fn the_pill_follows_the_picked_tab() {
     app.wait_until("the pill on the first tab", wait, |_| true)
         .unwrap();
     assert!(on(&app, 0), "{:?}", spans(&app, 0));
-    app.wait_until("the copies on their tabs", wait, copies_on_tabs)
-        .unwrap();
     app.press("id:tab-2").unwrap();
     app.wait_until("the pill on Help", wait, |s| {
         let b = |sel: &str| s.layout(sel).unwrap().unwrap().bounds;
@@ -496,7 +453,6 @@ fn the_pill_follows_the_picked_tab() {
     })
     .unwrap();
     assert!(on(&app, 1), "{:?}", spans(&app, 1));
-    assert!(copies_on_tabs(app.screen()));
     drop(app);
 
     // Reduce Motion: the pill is on the new tab at once, in the same frame
@@ -506,8 +462,6 @@ fn the_pill_follows_the_picked_tab() {
     app.press("id:tab-2").unwrap();
     app.wait_for_within("id:tab-2", wait).unwrap();
     assert!(on(&app, 2), "at once: {:?}", spans(&app, 2));
-    app.wait_until("the copies on their tabs", wait, copies_on_tabs)
-        .unwrap();
     drop(app);
 
     // Tabs rebuilt on each pick, nested in a row of their own: the pill
@@ -521,7 +475,4 @@ fn the_pill_follows_the_picked_tab() {
     })
     .unwrap();
     assert!(on(&app, 2), "{:?}", spans(&app, 2));
-    // Rebuilt tabs still say where they are: their copies lie on them.
-    app.wait_until("the copies on the rebuilt tabs", wait, copies_on_tabs)
-        .unwrap();
 }

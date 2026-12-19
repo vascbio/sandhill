@@ -17,7 +17,6 @@ use std::cell::RefCell;
 
 use nsh_core::ClipInset;
 use nsh_core::LineHeight;
-use nsh_core::geometry::Percentage;
 use nsh_core::prelude::*;
 
 // ---- Sizes -------------------------------------------------------------
@@ -2057,73 +2056,26 @@ pub fn selected_when(v: View, on: impl Fn() -> bool + 'static) -> View {
     v.style_when(on, move |s| raise(s.bg(raised)))
 }
 
-/// The words and marks on the picked tab's dark pill (Juanjose,
-/// 2026-12-18, Q1496 B): white on the ink, the ink on white in Dark.
-pub fn on_pill() -> AdaptiveColor {
-    palette().ai.on_ink
-}
-
-/// A mark on the dark pill that answers the pointer (a tab's ×): the
-/// pill's words at 70% (9.2:1 on the ink, 6.7:1 in Dark).
-pub fn on_pill_faint() -> AdaptiveColor {
-    both_a(0xFFFFFF, 0.7, 0x171717, 0.7)
-}
-
-/// The wash under the pointer on the dark pill, as `BUTTON_HOVER` is
-/// elsewhere.
-pub fn on_pill_hover() -> AdaptiveColor {
-    both_a(0xFFFFFF, 0.16, 0x171717, 0.12)
-}
-
-/// A tab's × (the Signal's, the Pipeline map's, a diff's) or folded mark:
-/// faint on the dark pill while `pill`, else muted.
-pub fn tab_x(pill: bool) -> AdaptiveColor {
-    if pill {
-        on_pill_faint()
-    } else {
-        palette().muted
-    }
-}
-
-/// The wash under the pointer on a tab's ×: [`on_pill_hover`] on the dark
-/// pill while `pill`, else the hover wash.
-pub fn tab_x_hover(pill: bool) -> AdaptiveColor {
-    if pill {
-        on_pill_hover()
-    } else {
-        palette().ink(BUTTON_HOVER)
-    }
-}
-
-/// A mark beside a tab's words (its icon): on the dark pill while
-/// `picked`, else muted.
-pub fn tab_mark(picked: bool) -> AdaptiveColor {
-    if picked { on_pill() } else { palette().muted }
-}
-
 /// A pane's tab: height 20, `px 8`, round, 14 px text; the picked one is
-/// KokonutUI's dark pill (Juanjose, 2026-12-18, Q1496 B; raised on
-/// `cap_on` until then), its colours changing in 0.15 s.
+/// raised on `cap_on`.
 pub fn tab(label: &str, picked: bool) -> View {
     tab_with_icon(label, picked, None)
 }
 
 /// A tab led by an icon (a document's, in the title bar).
 pub fn tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> View {
-    tab_as(label, picked, lead, None, Face::Raised)
+    tab_as(label, picked, lead, None, true)
 }
 
-/// A tab in a strip with a sliding pill ([`tab_pill`]): the pill under it
-/// and its words' copy over it ([`pill_words`]) show it is picked, so its
-/// words stay grey, as KokonutUI's do, and a tab just picked doesn't turn
-/// dark before the pill reaches it.
+/// A tab in a strip with a sliding pill ([`tab_pill`]): the pill behind it
+/// shows it is picked, so only its text colour changes.
 pub fn pill_tab(label: &str, picked: bool) -> View {
-    tab_as(label, picked, None, None, Face::Base)
+    tab_as(label, picked, None, None, false)
 }
 
 /// [`pill_tab`] led by an icon.
 pub fn pill_tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> View {
-    tab_as(label, picked, lead, None, Face::Base)
+    tab_as(label, picked, lead, None, false)
 }
 
 /// [`pill_tab`] with something before and after its name (the Console
@@ -2135,47 +2087,27 @@ pub fn pill_tab_around(
     lead: Option<AnyElement>,
     trail: Option<AnyElement>,
 ) -> View {
-    tab_as(label, picked, lead, trail, Face::Base)
+    tab_as(label, picked, lead, trail, false)
 }
 
-/// The copy of a [`pill_tab`]'s words for the dark pill ([`pill_words`]):
-/// the same size, its words in the pill's colour, `lead` and `trail` as
-/// the tab's (a mark in the pill's colour, or a stand-in the same size).
-/// It answers nothing.
-pub fn pill_tab_copy(label: &str, lead: Option<AnyElement>, trail: Option<AnyElement>) -> View {
-    tab_as(label, true, lead, trail, Face::Copy)
-}
-
-/// The picked tab's dark pill, drawn once under a strip's tabs (Juanjose,
-/// 2026-12-18, Q1496 B; raised on `cap_on` until then): it follows the
-/// picked tab (`target`) and slides to the next on KokonutUI's spring
-/// ([`motion::tab_slide`]; at once with Reduce Motion), `inset` from the
-/// strip's top and bottom, its words' copy over the tabs
-/// ([`pill_words`]) moving with it. Hidden while nothing is picked.
+/// The picked tab's raised pill, drawn once behind a strip's tabs: it
+/// follows the picked tab (`target`) and slides to the next on KokonutUI's
+/// spring ([`motion::tab_slide`]; at once with Reduce Motion), `inset` from
+/// the strip's top and bottom. Hidden while nothing is picked (Juanjose,
+/// 2026-11-26: the picked tab slides; on KokonutUI's spring since
+/// 2026-12-18, Q1505 A, the white plate kept, 2026-12-19, Q1496 A).
 pub fn tab_pill(
     target: impl Fn() -> Option<ElementRef> + 'static,
     inset: impl Fn() -> f32 + Copy + 'static,
 ) -> View {
-    let p = palette();
-    let target = std::rc::Rc::new(target);
-    let (follow, none) = (target.clone(), target);
-    view()
-        .rounded_full()
-        .absolute()
-        .top(move || px(inset()))
-        .bottom(move || px(inset()))
-        .bg(p.ai.ink)
-        .test_id("tab-pill")
-        .follow(move || follow())
-        .follow_transition(motion::tab_slide)
-        .style_when(move || none().is_none(), |s| s.hidden())
+    raised_behind(target, inset, view().rounded_full())
 }
 
 /// A side column's icon tabs, as Xcode's (Juanjose, 2026-11-29): one
-/// track across the column ([`capsule`], [`icon_tab_h`] high), each tab an
-/// even share of it, the picked tab's dark pill ([`tab_pill`])
-/// [`ICON_TAB_INSET`] inside it and sliding to the next, the icons' copy
-/// over them ([`icon_tab_words`]). `pill_target` is the picked tab's ref.
+/// track across the column ([`capsule`], [`icon_tab_h`] high), the picked
+/// tab's inner capsule ([`tab_pill`], raised on `cap_on`, so lighter than
+/// the track in both appearances) [`ICON_TAB_INSET`] inside it and sliding
+/// to the next. `pill_target` is the picked tab's ref; the tabs follow.
 pub fn icon_tab_track(pill_target: impl Fn() -> Option<ElementRef> + 'static) -> View {
     capsule(icon_tab_h())
         .relative()
@@ -2186,232 +2118,25 @@ pub fn icon_tab_track(pill_target: impl Fn() -> Option<ElementRef> + 'static) ->
         .child(tab_pill(pill_target, || ICON_TAB_INSET))
 }
 
-/// The copy of an [`icon_tab_track`]'s icons for the dark pill: `icons`,
-/// one per tab in order, each drawn in the pill's colour, laid out as the
-/// tabs are (an even share each), clipped to tab `picked` of them by
-/// shares of the track, so the clip keeps to it as the column is dragged.
-pub fn icon_tab_words(icons: Vec<View>, picked: impl Fn() -> Option<usize> + 'static) -> View {
-    let n = icons.len().max(1) as f32;
-    let mut row = view().flex_row().items_center().px(px(ICON_TAB_INSET));
-    for icon in icons {
-        row = row.child(
-            icon.flex_1()
-                .min_w(move || px(icon_tab_w()))
-                .h(move || px(icon_tab_h() - 2.0 * ICON_TAB_INSET))
-                .items_center()
-                .justify_center(),
-        );
-    }
-    pill_words(row, move || {
-        Some(share_clip(
-            picked()?,
-            n,
-            ICON_TAB_INSET,
-            icon_tab_h() - 2.0 * ICON_TAB_INSET,
-        ))
-    })
-}
-
-/// The clip to tab `i` of `n` even shares of a track `inset` in from its
-/// sides (and from its top and bottom), round for a tab `high` tall: by
-/// shares of the track, so it keeps to the tab at every width.
-fn share_clip(i: usize, n: f32, inset: f32, high: f32) -> ClipInset {
-    let (i, e) = (i as f32, inset);
-    // Tab i of n spans e + i/n of (width - 2e) to e + (i + 1)/n of it.
-    let mut c = ClipInset::new()
-        .top(px(e))
-        .bottom(px(e))
-        .rounded(px(high / 2.0));
-    c.offsets.left = Points(e * (1.0 - 2.0 * i / n));
-    c.fractions.left = Percentage(i / n);
-    c.offsets.right = Points(e * (2.0 * (i + 1.0) / n - 1.0));
-    c.fractions.right = Percentage(1.0 - (i + 1.0) / n);
-    c
-}
-
-/// The clip to a box `b` (in the box clipped), as round as it is high.
-fn clip_to(b: Bounds<Points>) -> ClipInset {
-    let (x, y) = (b.origin.x.0, b.origin.y.0);
-    let (w, h) = (b.size.width.0, b.size.height.0);
-    let mut c = ClipInset::new().left(px(x)).top(px(y)).rounded(px(h / 2.0));
-    c.offsets.right = Points(-(x + w));
-    c.fractions.right = Percentage(1.0);
-    c.offsets.bottom = Points(-(y + h));
-    c.fractions.bottom = Percentage(1.0);
-    c
-}
-
-#[cfg(test)]
-mod pill_clip_tests {
-    use super::*;
-    use nsh_core::geometry::{Bounds, point, size};
-
-    fn rect(c: &ClipInset, w: f32, h: f32) -> (f32, f32, f32, f32) {
-        let (r, _) = c.resolve(size(Points(w), Points(h)));
-        (r.origin.x.0, r.origin.y.0, r.size.width.0, r.size.height.0)
-    }
-
-    /// The dark pill's words are clipped to the picked tab's own box,
-    /// wherever it is in the row and however wide the row is.
-    #[test]
-    fn the_clip_is_the_tabs_box() {
-        let tab = Bounds::new(
-            point(Points(57.5), Points(2.0)),
-            size(Points(64.0), Points(20.0)),
-        );
-        let c = clip_to(tab);
-        for w in [130.0, 300.0, 900.0] {
-            assert_eq!(rect(&c, w, 24.0), (57.5, 2.0, 64.0, 20.0), "{w}");
-        }
-    }
-
-    /// An icon tab's clip is its even share of the track, inside its
-    /// inset, at every width the column is dragged to.
-    #[test]
-    fn an_icon_tabs_clip_is_its_share() {
-        let (e, n) = (3.0, 4.0);
-        for w in [154.0, 260.0, 433.0] {
-            let share = (w - 2.0 * e) / n;
-            for i in 0..4 {
-                let (x, y, cw, ch) = rect(&share_clip(i, n, e, 22.0), w, 28.0);
-                assert!((x - (e + i as f32 * share)).abs() < 1e-3, "{w} {i} {x}");
-                assert!((cw - share).abs() < 1e-3, "{w} {i} {cw}");
-                assert_eq!((y, ch), (3.0, 22.0), "{w} {i}");
-            }
-        }
-    }
-}
-
-/// Where a strip's tabs are (each its frame in the row it is in, as its
-/// `on_layout` says), for its dark pill's copy of their words
-/// ([`pill_words`]), by key (a tab, a file, an agent).
-pub struct TabSpots<K: 'static>(Signal<Vec<(K, Bounds<Points>)>>);
-
-impl<K: 'static> Clone for TabSpots<K> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<K: 'static> Copy for TabSpots<K> {}
-
-impl<K: Clone + PartialEq + 'static> TabSpots<K> {
-    pub fn new() -> Self {
-        Self(signal(Vec::new()))
-    }
-
-    /// `tab`, the strip's tab `key`, noting where it is.
-    pub fn mark(self, key: K, tab: View) -> View {
-        let spots = self.0;
-        tab.on_layout(move |b: &Bounds<Points>| {
-            let b = *b;
-            let same = spots.with_untracked(|all| all.iter().any(|(k, at)| *k == key && at == &b));
-            if !same {
-                let key = key.clone();
-                spots.update(|all| match all.iter_mut().find(|(k, _)| *k == key) {
-                    Some(at) => at.1 = b,
-                    None => all.push((key, b)),
-                });
-            }
-        })
-    }
-
-    /// Where tab `key` is, once laid out.
-    pub fn of(self, key: &K) -> Option<Bounds<Points>> {
-        self.0
-            .with(|all| all.iter().find(|(k, _)| k == key).map(|(_, b)| *b))
-    }
-
-    /// `copy`, tab `key`'s copy for the dark pill's words, placed where
-    /// the tab is (nothing until it has been laid out).
-    pub fn place(self, key: &K, copy: View) -> Option<View> {
-        let b = self.of(key)?;
-        Some(
-            copy.absolute()
-                .left(px(b.origin.x.0))
-                .top(px(b.origin.y.0))
-                .w(px(b.size.width.0))
-                .h(px(b.size.height.0)),
-        )
-    }
-
-    /// The dark pill's words for a strip of these tabs ([`pill_words`]):
-    /// the copy (`copy`) of each of `keys`' tabs where the tab is, clipped
-    /// to tab `picked`. Put it in the box the tabs are laid out in (or one
-    /// at the same place), after them.
-    pub fn words(
-        self,
-        keys: impl Fn() -> Vec<K> + 'static,
-        copy: impl Fn(&K) -> View + 'static,
-        picked: impl Fn() -> Option<K> + 'static,
-    ) -> View {
-        pill_words(
-            view().child(dynamic(move || {
-                let mut all = view()
-                    .absolute()
-                    .top(px(0.0))
-                    .left(px(0.0))
-                    .right(px(0.0))
-                    .bottom(px(0.0));
-                for key in keys() {
-                    all = all.child(self.place(&key, copy(&key)));
-                }
-                all
-            })),
-            move || self.clip(picked()),
-        )
-    }
-
-    /// The clip to tab `key`'s box, as round as it is high.
-    pub fn clip(self, key: Option<K>) -> Option<ClipInset> {
-        Some(clip_to(self.of(&key?)?))
-    }
-}
-
-impl<K: Clone + PartialEq + 'static> Default for TabSpots<K> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// KokonutUI's smooth tab (Juanjose, 2026-12-18, Q1496 B): a strip's
-/// words drawn again over its tabs in the dark pill's colours (`words`,
-/// each tab's copy where the tab is), clipped to the picked tab (`clip`)
-/// and sliding to the next on the pill's spring, so a tab's words are
-/// white on the pill and grey off it all through a slide. A layer over
-/// the whole row the tabs are in; it takes no pointer and VoiceOver
-/// passes it by. Hidden while nothing is picked.
-pub fn pill_words(words: View, clip: impl Fn() -> Option<ClipInset> + 'static) -> View {
-    let clip = std::rc::Rc::new(clip);
-    let none = clip.clone();
-    let layer = words
-        .absolute()
-        .top(px(0.0))
-        .left(px(0.0))
-        .right(px(0.0))
-        .bottom(px(0.0))
-        .pointer_events(nsh_core::PointerEvents::None)
-        .accessibility_elements_hidden(true)
-        .test_id("tab-words")
-        .clip_path(move || clip().unwrap_or_else(|| ClipInset::new().inset(relative(0.5))))
-        .style_when(move || none().is_none(), |s| s.hidden());
-    if motion::moves() {
-        layer
-            .transition_clip_path()
-            .ease_spring(motion::tab_spring())
-    } else {
-        layer
-    }
-}
-
-/// How a tab is drawn: picked, it raises itself as the dark pill
-/// (`Raised`), or stays grey under a strip's sliding pill and its words'
-/// copy (`Base`); `Copy` is that copy, in the pill's colours.
-#[derive(Clone, Copy, PartialEq)]
-enum Face {
-    Raised,
-    Base,
-    Copy,
+fn raised_behind(
+    target: impl Fn() -> Option<ElementRef> + 'static,
+    inset: impl Fn() -> f32 + Copy + 'static,
+    shape: View,
+) -> View {
+    let p = palette();
+    let target = std::rc::Rc::new(target);
+    let (follow, none) = (target.clone(), target);
+    raise(
+        shape
+            .absolute()
+            .top(move || px(inset()))
+            .bottom(move || px(inset()))
+            .bg(p.cap_on),
+    )
+    .test_id("tab-pill")
+    .follow(move || follow())
+    .follow_transition(motion::tab_slide)
+    .style_when(move || none().is_none(), |s| s.hidden())
 }
 
 fn tab_as(
@@ -2419,13 +2144,9 @@ fn tab_as(
     picked: bool,
     lead: Option<AnyElement>,
     trail: Option<AnyElement>,
-    face: Face,
+    raised: bool,
 ) -> View {
     let p = palette();
-    let words = match (picked, face) {
-        (_, Face::Copy) | (true, Face::Raised) => on_pill(),
-        _ => p.muted,
-    };
     let mut t = view()
         .flex_row()
         .items_center()
@@ -2437,26 +2158,23 @@ fn tab_as(
         .child(
             text(label.to_string())
                 .text_size(move || px(self::label()))
-                .text_color(words)
+                .text_color(if picked { p.text } else { p.muted })
                 .number_of_lines(1)
                 // A tab that gives way (the title bar's file tabs) cuts its
                 // name short; the others never shrink.
                 .flex_shrink(1.0)
                 .text_overflow(nsh_core::EllipsizeMode::Tail),
         )
-        .child(trail);
-    if face == Face::Copy {
-        return t;
-    }
-    t = t.focus_visible(focus_ring);
+        .child(trail)
+        .focus_visible(focus_ring);
     if picked {
-        if face == Face::Raised {
-            t = t.bg(p.ai.ink);
+        if raised {
+            t = raise(t.bg(p.cap_on));
         }
     } else {
         t = t.hover(move |s| s.bg(p.ink(BUTTON_HOVER)));
     }
-    t.eases_colors(motion::PRESS_MS)
+    t
 }
 
 /// A small coloured dot (connection state, kernel state).
@@ -3205,22 +2923,11 @@ pub fn tip(label: &str) -> AnyElement {
 /// pointer (Juanjose, 2026-11-14). Its button is the nearest `group()` around
 /// it; one vector cross takes the colour (it was two pictures).
 pub fn close_cross() -> View {
-    close_cross_on(false)
-}
-
-/// [`close_cross`] on the dark pill while `pill` (the picked file tab's):
-/// faint, its words' colour under the pointer.
-pub fn close_cross_on(pill: bool) -> View {
     let p = palette();
-    let (rest, pointed) = if pill {
-        (on_pill_faint(), on_pill())
-    } else {
-        (p.muted, p.text)
-    };
     view()
         .size(move || px(icon_small()))
         .flex_none()
-        .text_color(rest)
-        .group_hover(move |s| s.text_color(pointed))
+        .text_color(p.muted)
+        .group_hover(move |s| s.text_color(p.text))
         .child(crate::icons::glyph("close", icon_small))
 }

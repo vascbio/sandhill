@@ -4,7 +4,8 @@
 (Q1490–Q1509) except Q1496 (B, the dark pill on every tab strip), Q1498
 (B, KokonutUI's text fields) and Q1508 (B, the shimmer while an agent
 works). Built in phases on the same day (section 13). Drawn against
-`main` at `20373f12`.
+`main` at `20373f12`. On 2026-12-19, after trying it, Juanjose put
+Q1496 back to A, the white plate (section 13, item 3).
 
 Juanjose asked, the same day the AI pane took KokonutUI's look:
 "能否增加动态效果。另外，其它地方的按钮开关等都用KodonutUI风格，不需要用天蓝或者海军蓝颜色"
@@ -523,7 +524,7 @@ every recommendation except three.
 | Q1493 | A, ink, KokonutUI's slide |
 | Q1494 | A, KokonutUI's box at the text's size, today's edge strength |
 | Q1495 | A, KokonutUI's ring, one shade darker |
-| Q1496 | **B**, KokonutUI's dark pill on every tab strip (panes, title bar, both side columns) |
+| Q1496 | **B**, KokonutUI's dark pill on every tab strip (panes, title bar, both side columns); back to A on 2026-12-19 |
 | Q1497 | A, the AI pane's popup for every menu and popup |
 | Q1498 | **B**, KokonutUI's text fields (the light edge, 1.3:1; a darker edge and a faint halo when focused) |
 | Q1499 | A, the thin bars of work green |
@@ -614,6 +615,21 @@ Built in phases on 2026-12-18, each its own commit:
    keeps to its tab as a column is dragged. The model popup's pill never
    showed (it followed refs made anew at each redraw); each agent now
    keeps one, with a test.
+
+   Put back on 2026-12-19 (Q1496 A). Juanjose tried the dark pill in his
+   rebuilt app and wrote "标签改成kokonutUI很奇怪，能否换到之前的风格" (the
+   KokonutUI tabs look odd; can they go back to the earlier style). Every
+   strip and every tab that raises itself is again the raised white plate
+   in its grey track (`cap_on` under `look::raise`), as before this
+   phase, in Light and Dark, with its words and icon in the text colour
+   and its ×'s as before; the plate still slides to the picked tab, now on
+   KokonutUI's spring (`motion::tab_slide`, Q1505 A): the recommended pair
+   that section 9 says was not drawn. Taken out with the dark pill: the
+   second copy of the words and its clip (`look::pill_words`,
+   `look::TabSpots`), the pill's own colours for words, marks and ×'s,
+   and a raised tab's colours changing in 0.15 s. Kept: each agent's one
+   ref in the model popup, so its white plate shows there too, where it
+   never did before.
 4. **One-shot motions** (Q1504 A, Q1506 A). Fold chevrons turn where
    they swapped icons: a section's a quarter turn in 0.2 s on the house
    curve (`look::fold_chevron`, `look::turning`), the model pill's, Older

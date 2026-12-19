@@ -144,7 +144,12 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   pill, ink with white words or icon (white with ink in Dark), sliding
   on KokonutUI's spring; each strip draws its labels twice, the pill a
   clip over the second copy, so a label keeps its right colour all
-  through the slide.]
+  through the slide.] [Back on 2026-12-19 (Juanjose, Q1496 A), after he
+  tried it: "标签改成kokonutUI很奇怪，能否换到之前的风格" (the KokonutUI tabs
+  look odd; can they go back to the earlier style). Every strip and every
+  tab that raises itself is the raised white plate in its grey track
+  again, as above, in Light and Dark, each label drawn once; the plate
+  still slides to the picked tab, on KokonutUI's spring (Q1505 A).]
   Since Juanjose's design for the window (2026-11-28) the Console's header
   keeps these text tabs, and the side columns have icon tabs instead.
   The terminals' tabs are the one set outside a track (Juanjose,

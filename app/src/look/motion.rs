@@ -90,7 +90,8 @@ pub fn house() -> Easing {
 
 /// KokonutUI's smooth tab's spring, stiffness 420 and damping 38: a damping
 /// ratio of 0.93, so it settles within about 0.05% of its end, with no
-/// bounce one can see (Q1496 B, Q1505 A).
+/// bounce one can see (Q1505 A): the picked tab's white plate slides on it
+/// ([`tab_slide`]).
 pub fn tab_spring() -> Spring {
     Spring::from_stiffness(420.0).damping_ratio(38.0 / (2.0 * 420.0_f32.sqrt()))
 }
@@ -154,9 +155,9 @@ pub fn slide() -> Option<LayoutTransition> {
     slide_when(moves())
 }
 
-/// How the picked tab's dark pill moves to the new tab: on KokonutUI's
-/// spring (Q1496 B, Q1505 A), or at once with Reduce Motion or the check
-/// aid's still mode.
+/// How the picked tab's raised white plate moves to the new tab: on
+/// KokonutUI's spring (Q1505 A; the white plate again since 2026-12-19,
+/// Q1496 A), or at once with Reduce Motion or the check aid's still mode.
 pub fn tab_slide() -> Option<LayoutTransition> {
     moves().then(|| LayoutTransition::spring(tab_spring()))
 }

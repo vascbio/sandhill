@@ -326,16 +326,12 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
         }
         let p = palette();
         let on = t.shown.get();
-        // On the dark pill while in front (Q1496 B).
-        let pill = picked && on;
-        let mark = if pill {
-            look::on_pill()
-        } else if on {
-            p.text
-        } else {
-            p.muted
-        };
-        let lead = icon("pipeline.map", look::icon, mark).into_element();
+        let lead = icon(
+            "pipeline.map",
+            look::icon,
+            if on { p.text } else { p.muted },
+        )
+        .into_element();
         let (show, close) = (wb.clone(), wb.clone());
         let tab = if picked {
             look::tab_with_icon("Pipeline map", on, Some(lead))
@@ -348,12 +344,12 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
                         .items_center()
                         .justify_center()
                         .rounded_full()
-                        .hover(move |s| s.bg(look::tab_x_hover(pill)))
+                        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                         .focus_visible(|s| look::focus_ring(s).rounded_full())
                         .test_id("pipeline-map-close")
                         .tooltip(look::tip("Close the Pipeline map"))
                         .on_press(move || close.close_pipeline_map())
-                        .child(icon("close", look::icon_small, look::tab_x(pill))),
+                        .child(icon("close", look::icon_small, p.muted)),
                 )
         } else {
             view().flex_row().items_center().px(px(5.0)).child(lead)

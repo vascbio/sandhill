@@ -502,9 +502,10 @@ like PR and CI.
   60 times a second); written on 2026-12-18 and asked as Q1490–Q1509,
   answered the same day (A to every one except Q1496 B, the dark pill on
   every tab strip; Q1498 B, KokonutUI's text fields; Q1508 B, the shimmer
-  while an agent works) and built in phases the same day (section 13).
-  Pictures, videos, the questions page and the proof page in
-  `docs/design/ui/kokonut-app-wide/`.
+  while an agent works) and built in phases the same day (section 13);
+  Q1496 put back to A on 2026-12-19 after he tried it (the white plate,
+  sliding on KokonutUI's spring). Pictures, videos, the questions page
+  and the proof pages in `docs/design/ui/kokonut-app-wide/`.
 - `docs/design/ai-branches-plan.md`: conversation branches in the AI
   pane after KokonutUI's "AI Conversation Branches", after Juanjose's
   "加入kokonutUI里面的AI Conversation Branches功能" (2026-12-18): an edited

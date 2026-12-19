@@ -523,36 +523,6 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
         }
         open.get().filter(|rel| tabs.with(|t| t.contains(rel)))
     });
-    // Where each tab is, and its words' copy for the dark pill (Q1496 B):
-    // its icon and name, and room for its × where it has one.
-    let spots: look::TabSpots<String> = look::TabSpots::new();
-    let copy_wb = wb.clone();
-    let copy_of = move |rel: &String| -> View {
-        let label = hidden
-            .with(|h| {
-                h.as_ref()
-                    .and_then(|names| copy_wb.images.hidden_tab_name(rel, names))
-            })
-            .unwrap_or_else(|| rel.rsplit('/').next().unwrap_or(rel).to_string());
-        let in_front = front.with(|f| f.as_deref() == Some(rel.as_str()));
-        let unsaved = if shown_is(open, rel) {
-            dirty.get()
-        } else {
-            parked_dirty.with(|d| d.contains(rel))
-        };
-        let lead = view()
-            .size(move || px(look::icon()))
-            .items_center()
-            .justify_center()
-            .child(picture(&crate::icons::file_icon(rel), look::icon));
-        let copy = look::pill_tab_copy(&label, Some(lead.into_element()), None);
-        if in_front || unsaved {
-            copy.pr(px(3.0))
-                .child(view().size(px(TAB_CLOSE_CIRCLE)).flex_none())
-        } else {
-            copy
-        }
-    };
     let tabs_row = dynamic(move || {
         let list = tabs.get();
         if list.is_empty() {
@@ -594,8 +564,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                 let (show, close) = (wb.clone(), wb.clone());
                 let (show_rel, close_rel) = (rel.clone(), rel.clone());
                 let unsaved_signal = signal(unsaved);
-                // On the dark pill while in front (Q1496 B).
-                let close_button = tab_close(unsaved_signal, front)
+                let close_button = tab_close(unsaved_signal)
                     .test_id(&format!("close-{rel}"))
                     .on_press(move || {
                         close.close_tab(close_rel.clone());
@@ -639,7 +608,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                 if trailing {
                     tab = tab.pr(px(3.0)).child(close_button);
                 }
-                row = row.child(spots.mark(rel.clone(), tab));
+                row = row.child(tab);
             }
         } else {
             // One icon per kind, as today's `collapsed_file_groups`.
@@ -686,7 +655,6 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
             || 0.0,
         ))
         .child(tabs_row)
-        .child(spots.words(move || tabs.get(), copy_of, move || front.get()))
         .into_element()
 }
 
@@ -707,7 +675,8 @@ const TAB_CLOSE_AREA: f32 = 20.0;
 /// that turns into the cross under the pointer), answering presses in a
 /// 20-point area around it; its margins give the extra room back, so the
 /// tab keeps its width and look.
-pub(crate) fn tab_close(dirty: Signal<bool>, pill: bool) -> View {
+pub(crate) fn tab_close(dirty: Signal<bool>) -> View {
+    let p = palette();
     view()
         .group()
         .size(px(TAB_CLOSE_AREA))
@@ -725,9 +694,9 @@ pub(crate) fn tab_close(dirty: Signal<bool>, pill: bool) -> View {
                 .items_center()
                 .justify_center()
                 .rounded_full()
-                .group_hover(move |s| s.bg(look::tab_x_hover(pill)))
+                .group_hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                 .child(
-                    look::dot(look::tab_x(pill))
+                    look::dot(p.muted)
                         .absolute()
                         .size(px(6.0))
                         .style_when(move || !dirty.get(), |s| s.hidden())
@@ -738,7 +707,7 @@ pub(crate) fn tab_close(dirty: Signal<bool>, pill: bool) -> View {
                         .opacity(0.0)
                         .style_when(move || !dirty.get(), |s| s.opacity(1.0))
                         .group_hover(|s| s.opacity(1.0))
-                        .child(look::close_cross_on(pill)),
+                        .child(look::close_cross()),
                 ),
         )
 }
@@ -1631,18 +1600,6 @@ fn icon_frame(
                 })),
         );
     }
-    // The icons again in the dark pill's colour, clipped to the picked
-    // one (Q1496 B).
-    let order: Vec<Tab> = tabs.iter().map(|t| t.2).collect();
-    track = track.child(look::icon_tab_words(
-        tabs.iter()
-            .map(|(symbol, _, _)| view().child(icon(symbol, look::icon_large, look::on_pill())))
-            .collect(),
-        move || {
-            let now = picked.get();
-            order.iter().position(|t| *t == now)
-        },
-    ));
     let row_id = match tabs.first().map(|t| t.2) {
         Some(Tab::Right(_)) => "right-tabs",
         _ => "left-tabs",
@@ -1739,11 +1696,10 @@ fn ai_dot(doing: Memo<AgentDoing>) -> View {
 }
 
 /// An icon tab: its share of the track, the inner capsule's height, its
-/// icon at the title bar's size in the middle, muted, picked too (the dark
-/// pill under it and the icons' copy over it show that, Q1496 B); in the
-/// text colour while pointed at, on the hover wash, as round as the inner
-/// capsule (the shared rules). `badge` sits at the icon's corner (the AI
-/// tab's dot).
+/// icon at the title bar's size in the middle, muted; in the text colour
+/// while picked (the inner capsule behind it shows that) or pointed at, on
+/// the hover wash, as round as the inner capsule (the shared rules).
+/// `badge` sits at the icon's corner (the AI tab's dot).
 fn icon_tab(symbol: &'static str, picked: bool, badge: Option<View>) -> View {
     let p = palette();
     let tab = view()
@@ -1755,7 +1711,7 @@ fn icon_tab(symbol: &'static str, picked: bool, badge: Option<View>) -> View {
         .group();
     let mark = view().relative().items_center().justify_center();
     let mark = if picked {
-        mark.child(icon(symbol, look::icon_large, p.muted))
+        mark.child(icon(symbol, look::icon_large, p.text))
     } else {
         mark.child(view().group_hover(|s| s.opacity(0.0)).child(icon(
             symbol,
@@ -1777,10 +1733,6 @@ fn icon_tab(symbol: &'static str, picked: bool, badge: Option<View>) -> View {
     };
     tab.child(mark.child(badge))
 }
-
-/// A Console header tab's look: the tab, or (`true`) its words' copy for
-/// the dark pill.
-type TabFace = std::rc::Rc<dyn Fn(bool) -> View>;
 
 /// The Console panel (Juanjose's design, 2026-11-28, question 323): its
 /// header holds the Console, Terminal and Jobs as tabs, the picked one's
@@ -1813,79 +1765,45 @@ fn console_frame(
             },
             || (look::tab_track() - look::tab_h()) / 2.0,
         ));
-    // Where each tab is, for the dark pill's copy of their words (Q1496 B).
-    let spots: look::TabSpots<Tab> = look::TabSpots::new();
-    let mut faces: Vec<(Tab, TabFace)> = Vec::new();
     for ((label, id, tab), (_, r)) in tabs.iter().copied().zip(refs) {
         let console = wb.bottom.console.clone();
         // A memo, so the output streaming in doesn't draw the tab again.
         let console_running = computed(move || console.running());
-        // The tab, or (`copy`) its words' copy for the dark pill.
-        let face = std::rc::Rc::new(move |copy: bool| {
-            let shown = picked.get() == tab;
-            // The Console tab carries the running mark and the time while
-            // the Terminal or Jobs is in front (Juanjose, 2026-12-07,
-            // Q926 B); in front, the prompt has them.
-            let running = (tab == Tab::Console(ConsoleTab::Console) && !shown)
-                .then(|| console_running.get())
-                .filter(|running| running.busy());
-            let Some(running) = running else {
-                return if copy {
-                    look::pill_tab_copy(label, None, None)
-                } else {
-                    look::pill_tab(label, shown)
-                };
-            };
-            let mark = look::motion::spinner(look::icon_small);
-            let time = running.since().map(|since| {
-                look::motion::time_since(move || Some(since), |t| t)
-                    .text_size(move || px(look::label()))
-                    .text_color(palette().running)
-            });
-            if copy {
-                // The same size, unseen: the copy shows only on the pill,
-                // which is never on a running Console tab.
-                look::pill_tab_copy(
-                    label,
-                    Some(mark.opacity(0.0).into_element()),
-                    time.map(|t| t.opacity(0.0).into_element()),
-                )
-            } else {
-                look::pill_tab_around(
-                    label,
-                    shown,
-                    Some(mark.into_element()),
-                    time.map(|t| t.test_id("console-tab-time").into_element()),
-                )
-            }
-        });
-        faces.push((tab, face.clone()));
         track = track.child(
-            spots.mark(
-                tab,
-                view()
-                    .test_id(id)
-                    .element_ref(&r)
-                    .on_press(move |e: &PressEvent| {
-                        picked.set(tab);
-                        l.reveal(Panel::Console);
-                        fills_on_double_click(l, Panel::Console)(e);
-                    })
-                    .child(dynamic(move || face(false))),
-            ),
+            view()
+                .test_id(id)
+                .element_ref(&r)
+                .on_press(move |e: &PressEvent| {
+                    picked.set(tab);
+                    l.reveal(Panel::Console);
+                    fills_on_double_click(l, Panel::Console)(e);
+                })
+                .child(dynamic(move || {
+                    let shown = picked.get() == tab;
+                    // The Console tab carries the running mark and the time while
+                    // the Terminal or Jobs is in front (Juanjose, 2026-12-07,
+                    // Q926 B); in front, the prompt has them.
+                    let running = (tab == Tab::Console(ConsoleTab::Console) && !shown)
+                        .then(|| console_running.get())
+                        .filter(|running| running.busy());
+                    match running {
+                        Some(running) => look::pill_tab_around(
+                            label,
+                            shown,
+                            Some(look::motion::spinner(look::icon_small).into_element()),
+                            running.since().map(|since| {
+                                look::motion::time_since(move || Some(since), |t| t)
+                                    .text_size(move || px(look::label()))
+                                    .text_color(palette().running)
+                                    .test_id("console-tab-time")
+                                    .into_element()
+                            }),
+                        ),
+                        None => look::pill_tab(label, shown),
+                    }
+                })),
         );
     }
-    let keys: Vec<Tab> = faces.iter().map(|(t, _)| *t).collect();
-    track = track.child(spots.words(
-        move || keys.clone(),
-        move |tab| {
-            faces
-                .iter()
-                .find(|(t, _)| t == tab)
-                .map_or_else(view, |(_, face)| face(true))
-        },
-        move || Some(picked.get()),
-    ));
     let fold = look::icon_button("chevron.down", false, || false)
         .test_id("console-fold")
         .tooltip(dynamic(move || {
@@ -2334,7 +2252,7 @@ mod tab_close_tests {
                     .items_center()
                     .child(view().test_id("before").size(px(10.0)))
                     .child(
-                        tab_close(signal(true), false)
+                        tab_close(signal(true))
                             .test_id("close")
                             .on_press(move || closed.update(|n| *n += 1)),
                     )

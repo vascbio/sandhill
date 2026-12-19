@@ -261,19 +261,11 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .iter()
         .filter(|t| **t == "second.ipynb")
         .count();
-    // The title bar's tab is drawn once more in the sliding pill's
-    // colours, over the strip (`tab-words`, Juanjose, 2026-12-18, Q1496 B).
-    let copies = app
-        .screen()
-        .count("id:tab-words >> text:second.ipynb")
-        .unwrap();
-    assert_eq!(copies, 1, "the title bar's words in the pill's colours");
     // The tree's row, the title bar's tab and the AI pane's "Look over
     // second.ipynb for problems" starter; the editor's bar names no file
     // (Juanjose, 2026-11-29).
     assert_eq!(
-        tabs - copies,
-        3,
+        tabs, 3,
         "the tree's row, the title bar's tab and the AI pane's starter"
     );
 

@@ -779,10 +779,9 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
     let shown = wb.git.diff_shown;
     dynamic(move || {
         let title = diff.with(|d| d.as_ref().map(DiffTab::title))?;
+        let p = palette();
+        let lead = icon("git", look::icon, p.muted).into_element();
         let on = shown.get();
-        // On the dark pill while in front (Q1496 B).
-        let pill = picked && on;
-        let lead = icon("git", look::icon, look::tab_mark(pill)).into_element();
         let (show, close) = (wb.clone(), wb.clone());
         let t = if picked {
             look::tab_with_icon(&title, on, Some(lead))
@@ -797,10 +796,10 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
                         .items_center()
                         .justify_center()
                         .rounded_full()
-                        .hover(move |s| s.bg(look::tab_x_hover(pill)))
+                        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                         .test_id("diff-close")
                         .on_press(move || close_from(&close))
-                        .child(icon("close", look::icon_small, look::tab_x(pill))),
+                        .child(icon("close", look::icon_small, p.muted)),
                 )
         } else {
             view().flex_row().items_center().px(px(5.0)).child(lead)
