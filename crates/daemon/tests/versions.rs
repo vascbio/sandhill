@@ -335,6 +335,65 @@ async fn a_codex_version_forks_through_the_turn_before_the_message_it_changes() 
     wait_for_project_copy(&s.project, &v.id, &asked[1]).await;
 }
 
+/// Removing a version of a Codex conversation, then the conversation,
+/// archives each one's own thread in Codex too, so neither stays in Codex's
+/// lists (Juanjose, 2026-12-19, Q1526).
+#[tokio::test]
+async fn removing_a_codex_conversation_or_version_archives_its_thread() {
+    let Some(s) = setup().await else {
+        return;
+    };
+    let source = s
+        .start("codex", AgentOptions::default(), Some(FIRST))
+        .await
+        .unwrap();
+    let asked = turns(&s.until(&source.id, done(1)).await);
+    let v = s
+        .start("codex", version(&source.id, &asked[0]), Some(NEW_FIRST))
+        .await
+        .unwrap();
+    s.until(&v.id, done(1)).await;
+    let thread = |id: &str| -> String {
+        let path = s.state.join("terminals").join(id).join("agent.json");
+        let report: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        report["thread"].as_str().unwrap().to_string()
+    };
+    let (mine, first) = (thread(&v.id), thread(&source.id));
+    assert_ne!(mine, first);
+    let archived = |want: usize| {
+        let s = &s;
+        async move {
+            tokio::time::timeout(TIMEOUT, async {
+                loop {
+                    let lines = s.lines("archives.jsonl");
+                    if lines.len() >= want {
+                        break lines;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("not archived: {:?}", s.lines("archives.jsonl")))
+        }
+    };
+    for (id, want) in [(&v.id, 1), (&source.id, 2)] {
+        let _: Value = s
+            .client
+            .call(Call::CloseTerminal {
+                terminal: id.clone(),
+            })
+            .await
+            .unwrap();
+        archived(want).await;
+    }
+    let threads: Vec<String> = s
+        .lines("archives.jsonl")
+        .iter()
+        .map(|line| line["threadId"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(threads, [mine, first]);
+}
+
 /// Sandhill keeps a copy of each conversation in the project, within a
 /// few seconds, with where a version came from.
 async fn wait_for_project_copy(project: &Path, id: &str, turn: &str) {

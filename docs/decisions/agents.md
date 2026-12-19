@@ -688,7 +688,10 @@ differs, this wins.
   and in a pane narrower than 400 points the map is a popup from it (Q1514).
   History has one row per conversation (Q1515). Remove Version… in the
   conversation's actions asks in the row, with Cancel before a red Remove;
-  the last version can't be removed this way (Q1516). While a turn runs or
+  the last version can't be removed this way (Q1516). [Since 2026-12-19
+  (Q1526, both): removing a conversation, or one of its versions, also
+  archives its Codex thread, so it leaves Codex's own lists and stays among
+  Codex's archived threads; Claude Code has no archive.] While a turn runs or
   waits for you, the arrows, the map, Edit and Ask Again are faded. Each
   version is its own agent conversation (Codex's fork through a turn, Claude
   Code's fork of its session), so the agent knows only the version shown,

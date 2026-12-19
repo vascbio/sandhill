@@ -1889,10 +1889,28 @@ impl Daemon {
                 Value::Null
             }
             Call::CloseTerminal { terminal } => {
-                let project = self.terminals.info(&terminal)?.project;
+                let info = self.terminals.info(&terminal)?;
+                // A removed Codex conversation, or a version of one, leaves
+                // Codex's lists too (Q1526): its thread, read before the
+                // conversation's folder goes, is archived after.
+                let thread = (info.kind == crate::agents::CODEX)
+                    .then(|| self.terminals.agent_report(&terminal))
+                    .flatten()
+                    .and_then(|report| {
+                        report["thread"]
+                            .as_str()
+                            .filter(|thread| !thread.is_empty())
+                            .map(str::to_owned)
+                    });
                 self.terminals.close(&terminal).await?;
-                if let Some(project) = project {
-                    chats::forget(Path::new(&project), &terminal, &self.machine)?;
+                if let Some(project) = &info.project {
+                    chats::forget(Path::new(project), &terminal, &self.machine)?;
+                }
+                if let Some(thread) = thread {
+                    tokio::spawn(crate::terminal::codex::archive_removed(
+                        thread,
+                        info.options.account.clone(),
+                    ));
                 }
                 Value::Null
             }

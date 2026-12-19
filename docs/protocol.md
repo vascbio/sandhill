@@ -1299,7 +1299,11 @@ to read
 `conversation.json` says another machine runs the conversation.
 `close_terminal` removes the folder's copy too, all but a
 `conversation.json` with `removed_ms` and the machine that removed it (no
-title or chat). The other machines then remove theirs at their next copy, and
+title or chat). For a Codex conversation it then archives the
+conversation's thread in Codex (`thread/archive` from an app-server started
+for it, as the conversation's account), so a conversation or a version
+removed in Sandhill leaves Codex's lists too (Q1526); a failure is logged
+and changes nothing else. The other machines then remove theirs at their next copy, and
 `open_project` doesn't bring it back; `restart_terminal` fails with "This
 conversation was removed on ...". One still running on another machine stays
 there and goes back to the folder, so nothing in use is lost. Logins never

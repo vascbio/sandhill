@@ -262,6 +262,94 @@ pub(crate) fn configure_account(command: &mut tokio::process::Command, home: Opt
     }
 }
 
+/// Archives a removed conversation's thread in Codex's own history
+/// (`thread/archive`), so a conversation or a version removed in Sandhill
+/// leaves Codex's lists too (Juanjose, 2026-12-19, Q1526). Codex keeps it
+/// among its archived threads. Run as the conversation's account; a
+/// failure only leaves the thread in Codex's list, as before.
+pub async fn archive_removed(thread: String, account: Option<String>) {
+    let Some(codex) = crate::agents::find(crate::agents::CODEX) else {
+        return;
+    };
+    let home = crate::accounts::Registry::from_env()
+        .environment(crate::agents::CODEX, account.as_deref())
+        .ok()
+        .and_then(|env| {
+            env.into_iter()
+                .find(|(name, _)| name == "CODEX_HOME")
+                .map(|(_, home)| PathBuf::from(home))
+        });
+    if let Err(err) = one_call(
+        &codex,
+        home.as_deref(),
+        "thread/archive",
+        json!({"threadId": thread}),
+    )
+    .await
+    {
+        tracing::warn!("cannot archive Codex thread {thread}: {err:#}");
+    }
+}
+
+/// One request to a `codex app-server` started only for it, as the account
+/// in `home` (else the inherited one): its result.
+async fn one_call(codex: &Path, home: Option<&Path>, method: &str, params: Value) -> Result<Value> {
+    let mut command = tokio::process::Command::new(codex);
+    configure_account(&mut command, home);
+    command
+        .arg("app-server")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    if let Some(path) = crate::agents::path_for(codex)? {
+        command.env("PATH", path);
+    }
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("cannot start {}", codex.display()))?;
+    let mut stdin = child.stdin.take().context("no stdin")?;
+    let mut lines = BufReader::new(child.stdout.take().context("no stdout")?).lines();
+    let ask = async {
+        let mut send = async |message: Value| -> Result<()> {
+            let mut line = serde_json::to_vec(&message)?;
+            line.push(b'\n');
+            stdin.write_all(&line).await?;
+            Ok(stdin.flush().await?)
+        };
+        let client =
+            json!({"name": "sandhill", "title": "Sandhill", "version": env!("CARGO_PKG_VERSION")});
+        send(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": client}})).await?;
+        while let Some(line) = lines.next_line().await? {
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            if let Some(error) = message.get("error") {
+                anyhow::bail!(
+                    "Codex said: {}",
+                    error["message"].as_str().unwrap_or("an error")
+                );
+            }
+            match message["id"].as_i64() {
+                Some(1) => {
+                    send(json!({"jsonrpc": "2.0", "method": "initialized"})).await?;
+                    send(json!({"jsonrpc": "2.0", "id": 2, "method": method, "params": params}))
+                        .await?;
+                }
+                Some(2) => return Ok(message["result"].clone()),
+                _ => {}
+            }
+        }
+        anyhow::bail!("Codex stopped before answering {method}")
+    };
+    let result = tokio::time::timeout(LIST_TIMEOUT, ask)
+        .await
+        .with_context(|| format!("Codex took too long to answer {method}"));
+    let _ = child.start_kill();
+    let _ = child.wait().await;
+    result?
+}
+
 /// Time for a fresh Codex app-server to start and answer a metadata request.
 pub(crate) const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 

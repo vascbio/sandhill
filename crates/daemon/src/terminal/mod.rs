@@ -678,6 +678,13 @@ impl Terminals {
         list
     }
 
+    /// What the agent of conversation `id` last reported (`agent.json`):
+    /// its session or thread, if it has started one.
+    pub fn agent_report(&self, id: &str) -> Option<Value> {
+        let paths = self.paths(id).ok()?;
+        serde_json::from_slice(&std::fs::read(paths.agent()).ok()?).ok()
+    }
+
     pub fn info(&self, id: &str) -> Result<TerminalInfo> {
         let paths = self.paths(id)?;
         let meta: Meta = serde_json::from_slice(&std::fs::read(paths.meta())?)?;

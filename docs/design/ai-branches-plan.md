@@ -704,11 +704,12 @@ Found while building, and fixed:
 - A message's right-click menu closed as a turn ended: its row was made
   again. The row's version controls are now drawn on their own.
 
-Different from section 8: Remove Version… doesn't archive the version's
-Codex thread. Sandhill stops listing it, as removing a conversation does
-today, and Codex keeps the thread in its own history. Whether both
-removals archive, only a version's, or neither is asked as Q1526
-(recommended: both); the trial found `thread/archive` works.
+Remove Version… archives the version's Codex thread, as section 8 says,
+and so does removing a conversation (Q1526, both; built on 2026-12-19):
+the daemon reads the thread before the conversation's folder goes and
+archives it after, from a Codex app-server started for it as the
+conversation's account. The trial found `thread/archive` works; tested
+with the stand-in in `crates/daemon/tests/versions.rs`.
 
 Not changed: an open script doesn't read its file again when an agent or
 a switch changes it on disk (as before); reopen it to see the change.
