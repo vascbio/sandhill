@@ -647,7 +647,8 @@ Built in phases on 2026-12-18, each its own commit:
    (its refs too), so the popup's picked agent is named by its words and
    mark in the text colour, as then; the original's faint grey line at
    the track's left end in Light (most likely its plate drawn with no
-   width) does not come back. With Glass on the tabs match too. Two
+   width) does not come back. With Glass on the tabs match too, within 2
+   of 255 colour levels (what shows through the glass). Two
    things still differ, each another answer of his, so they stay: the
    plate's slide, on KokonutUI's spring (Q1505 A), takes about twice as
    long as the soft spring it had (filmed: 90% of the way in about

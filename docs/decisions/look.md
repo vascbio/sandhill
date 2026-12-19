@@ -153,7 +153,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   [Checked the same day against the app before the restyle (`9ec05056`),
   after he asked "回滚后的标签为什么看起来跟原来的不一样" (why the tabs after
   the change back look different from the original): at rest every strip
-  is as it was, pixel for pixel, in Light and Dark, with Glass off and on.
+  is as it was, pixel for pixel, in Light and Dark with Glass off; with
+  Glass on, within 2 of 255 colour levels (what shows through the glass).
   The model popup's agents have no plate again, as then: the picked one is
   named by its words and mark in the text colour (the plate the restyle
   made show there was taken out). Two things still differ, each another
