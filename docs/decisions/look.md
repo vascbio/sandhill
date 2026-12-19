@@ -150,6 +150,17 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   tab that raises itself is the raised white plate in its grey track
   again, as above, in Light and Dark, each label drawn once; the plate
   still slides to the picked tab, on KokonutUI's spring (Q1505 A).]
+  [Checked the same day against the app before the restyle (`9ec05056`),
+  after he asked "回滚后的标签为什么看起来跟原来的不一样" (why the tabs after
+  the change back look different from the original): at rest every strip
+  is as it was, pixel for pixel, in Light and Dark, with Glass off and on.
+  The model popup's agents have no plate again, as then: the picked one is
+  named by its words and mark in the text colour (the plate the restyle
+  made show there was taken out). Two things still differ, each another
+  answer of his: the plate's slide on KokonutUI's spring (Q1505 A) takes
+  about twice as long as the soft spring it had (90% of the way in about
+  0.17 s where it took 0.09, at rest by about 0.36 s where it was 0.21),
+  and a tab's keyboard ring is KokonutUI's grey one (Q1495 A).]
   Since Juanjose's design for the window (2026-11-28) the Console's header
   keeps these text tabs, and the side columns have icon tabs instead.
   The terminals' tabs are the one set outside a track (Juanjose,

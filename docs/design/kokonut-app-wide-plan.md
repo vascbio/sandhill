@@ -5,7 +5,9 @@
 (B, KokonutUI's text fields) and Q1508 (B, the shimmer while an agent
 works). Built in phases on the same day (section 13). Drawn against
 `main` at `20373f12`. On 2026-12-19, after trying it, Juanjose put
-Q1496 back to A, the white plate (section 13, item 3).
+Q1496 back to A, the white plate (section 13, item 3); the same day the
+tabs were checked against the app before this work and the model popup's
+plate taken out again.
 
 Juanjose asked, the same day the AI pane took KokonutUI's look:
 "能否增加动态效果。另外，其它地方的按钮开关等都用KodonutUI风格，不需要用天蓝或者海军蓝颜色"
@@ -627,10 +629,36 @@ Built in phases on 2026-12-18, each its own commit:
    that section 9 says was not drawn. Taken out with the dark pill: the
    second copy of the words and its clip (`look::pill_words`,
    `look::TabSpots`), the pill's own colours for words, marks and ×'s,
-   and a raised tab's colours changing in 0.15 s. Kept: each agent's one
-   ref in the model popup, so its white plate shows there too, where it
-   never did before. Its before-and-after page, in Light and Dark with a
-   clip of the plate sliding, is `docs/design/ui/kokonut-app-wide/white-plate/`.
+   and a raised tab's colours changing in 0.15 s. Its before-and-after
+   page, in Light and Dark with a clip of the plate sliding, is
+   `docs/design/ui/kokonut-app-wide/white-plate/`.
+
+   Checked against the original the same day. Juanjose asked
+   "回滚后的标签为什么看起来跟原来的不一样" (why the tabs after the change back
+   look different from the original), and the page above had compared
+   them with the dark pill, not with the app before this work. So the
+   app at `9ec05056` (the code before phase 1) and today's were
+   photographed in the same places, in Light and Dark: the title bar's
+   tabs and project capsules, the Console's header with two terminals,
+   both side columns, the model popup, General's System, Light and Dark,
+   and the Guide's tab in the title bar. Every one was the same pixel for
+   pixel except the model popup, where the fix that made the white plate
+   show had given it a plate it never had. That plate is taken out again
+   (its refs too), so the popup's picked agent is named by its words and
+   mark in the text colour, as then; the original's faint grey line at
+   the track's left end in Light (most likely its plate drawn with no
+   width) does not come back. With Glass on the tabs match too. Two
+   things still differ, each another answer of his, so they stay: the
+   plate's slide, on KokonutUI's spring (Q1505 A), takes about twice as
+   long as the soft spring it had (filmed: 90% of the way in about
+   0.17 s where it took 0.10, and 99% in about 0.26 s where it took
+   0.15; nsh's own formula gives 0.17 and 0.09 s for 90%, and 0.36 and
+   0.21 s to stay within a thousandth), and a tab's keyboard ring is
+   KokonutUI's grey ring (Q1495 A). Outside the tabs, the Files list's picked row is a neutral
+   grey where it was tinted navy (Q1490 A), and the buttons are
+   KokonutUI's (Q1491 A, Q1492 A). The page with the original, today's
+   and the fixed app side by side, and a clip of each slide, is
+   `docs/design/ui/kokonut-app-wide/tabs-as-before/`.
 4. **One-shot motions** (Q1504 A, Q1506 A). Fold chevrons turn where
    they swapped icons: a section's a quarter turn in 0.2 s on the house
    curve (`look::fold_chevron`, `look::turning`), the model pill's, Older

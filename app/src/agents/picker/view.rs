@@ -223,32 +223,17 @@ fn note(words: &str) -> View {
         )
 }
 
-/// The agents' tabs: a track with the picked one raised, the white plate
-/// sliding to the next on KokonutUI's spring. When their names don't all
-/// fit, the tabs not shown name only their marks (their names on hover).
+/// The agents' tabs: a track with no plate, the picked one's name and mark
+/// in the text colour, the others' in the muted grey, as before KokonutUI's
+/// restyle (Juanjose, 2026-12-19; the plate drawn for it then followed refs
+/// made anew at each rebuild, so it never showed). When their names don't
+/// all fit, the tabs not shown name only their marks (their names on
+/// hover).
 fn tabs(wb: &Workbench, shown: Memo<Now>) -> View {
-    // One ref per agent, kept by this lasting scope, so the pill outside
-    // the rebuilt tabs finds the picked one (refs made anew at each
-    // rebuild left it following none, so it never showed).
-    let owner = Owner::current();
-    let refs: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, ElementRef>>> =
-        Default::default();
-    let ref_of = move |kind: &str| -> ElementRef {
-        *refs
-            .borrow_mut()
-            .entry(kind.to_string())
-            .or_insert_with(|| owner.run(element_ref))
-    };
-    let pill_ref = ref_of.clone();
     let wb = wb.clone();
     look::capsule(look::tab_track())
-        .relative()
         .self_start()
         .test_id("model-picker-tabs")
-        .child(look::tab_pill(
-            move || Some(pill_ref(&shown.with(|n| n.page.kind.clone()))),
-            || 2.0,
-        ))
         .child(dynamic(move || {
             let (tabs, page) = shown.with(|n| (n.tabs.clone(), n.page.kind.clone()));
             let on_tabs = wb.agents.picker.with(|s| s.ring == Some(Ring::Tabs));
@@ -267,7 +252,6 @@ fn tabs(wb: &Workbench, shown: Memo<Now>) -> View {
             let mut row = view().flex_row().items_center().gap(px(2.0));
             for (kind, name) in tabs {
                 let picked = kind == page;
-                let r = ref_of(&kind);
                 let p = palette();
                 let mark = agent_mark(
                     &kind,
@@ -290,7 +274,6 @@ fn tabs(wb: &Workbench, shown: Memo<Now>) -> View {
                 let wb = wb.clone();
                 let go = kind.clone();
                 tab = tab
-                    .element_ref(&r)
                     .role(AccessibilityRole::Tab)
                     .label(name.clone())
                     .accessibility_state(AccessibilityState {

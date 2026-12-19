@@ -188,12 +188,13 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
             "{words}"
         );
     }
-    // The dark pill lies under the picked tab, Codex's, as the popup opens
-    // (it followed refs made anew at each rebuild, so it never showed).
-    app.wait_until("the pill under Codex's tab", wait, |s| {
-        pill_under(s, "model-picker-tab-codex")
-    })
-    .unwrap();
+    // No plate under the picked tab: its words and mark say it, as before
+    // KokonutUI's restyle (Juanjose, 2026-12-19).
+    assert!(
+        !app.screen()
+            .matches("id:model-picker-tabs >> id:tab-pill")
+            .unwrap()
+    );
     for words in ["Sol 6.2", "Astra 6.2", "Terra 6.1", "Luna 5.6", "Mini 5.6"] {
         assert!(
             app.screen().matches(&format!("label:{words}")).unwrap(),
@@ -335,10 +336,6 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     app.wait_for_within("id:model-picker", wait).unwrap();
     app.press("id:model-picker-tab-claude").unwrap();
     app.wait_for_within("label:Fable 5.2", wait).unwrap();
-    app.wait_until("the pill under Claude Code's tab", wait, |s| {
-        pill_under(s, "model-picker-tab-claude")
-    })
-    .unwrap();
     assert!(app.screen().matches("label:Older models · 9").unwrap());
     assert!(!app.screen().matches("label:Fable 5.1").unwrap());
     // Its own account row (Juanjose, 2026-11-27: "every"): choosing an
@@ -428,23 +425,6 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     drop(app);
     let _ = serve.kill();
     let _ = serve.wait();
-}
-
-/// Whether the picker's dark pill is shown under tab `id`, its width.
-fn pill_under(s: &nsh_testing::Screen, id: &str) -> bool {
-    let pill = s
-        .layout("id:model-picker-tabs >> id:tab-pill")
-        .ok()
-        .flatten();
-    let tab = s.layout(&format!("id:{id}")).ok().flatten();
-    match (pill, tab) {
-        (Some(p), Some(t)) => {
-            !p.hidden
-                && (p.bounds.origin.x.0 - t.bounds.origin.x.0).abs() < 0.5
-                && (p.bounds.size.width.0 - t.bounds.size.width.0).abs() < 0.5
-        }
-        _ => false,
-    }
 }
 
 fn write_json(path: &Path, value: serde_json::Value) {

@@ -504,7 +504,9 @@ like PR and CI.
   every tab strip; Q1498 B, KokonutUI's text fields; Q1508 B, the shimmer
   while an agent works) and built in phases the same day (section 13);
   Q1496 put back to A on 2026-12-19 after he tried it (the white plate,
-  sliding on KokonutUI's spring). Pictures, videos, the questions page
+  sliding on KokonutUI's spring), and checked the same day against the
+  app before the restyle: the tabs the same at rest, the model popup with
+  no plate again. Pictures, videos, the questions page
   and the proof pages in `docs/design/ui/kokonut-app-wide/`.
 - `docs/design/ai-branches-plan.md`: conversation branches in the AI
   pane after KokonutUI's "AI Conversation Branches", after Juanjose's
