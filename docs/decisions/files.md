@@ -175,3 +175,9 @@ wins.
   line naming what was left out. Nothing is unpacked outside the copy, no
   link is made from a file, and only the session's own kinds of files
   are taken from one. Prism's files stay unread.
+- The Files pane follows changes made outside Sandhill (agents, the
+  Console, the Terminal, Finder) by checking the listed folders once a
+  second while it shows, on This Mac and on servers. System change notices
+  (FSEvents, inotify) were planned and not adopted: the check measured
+  0.10% of one core for the app and 0.05% for the daemon at rest
+  (Juanjose, 2026-12-18, Q1519; `docs/design/files-pane-notices-plan.md`).

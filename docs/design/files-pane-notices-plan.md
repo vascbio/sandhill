@@ -2,6 +2,8 @@
 
 Plan for Juanjose's 2026-12-18 request to replace the Files pane's once-a-second folder check with system change notices.
 
+**Not built.** The idle baseline below showed the once-a-second check already costs almost nothing (0.10% of one core for the app, 0.05% for the daemon), so Juanjose chose to keep it (Q1519, 2026-12-18). The plan and the measurement are kept as a record.
+
 - Keep the existing listings and tree state. Send the project root and currently expanded, listed folders to the daemon over the project's existing connection. Keep a non-recursive watch for each of those folders until it leaves that set or the connection closes.
 - Use notify with FSEvents on macOS and inotify on Linux. Check the actual dependency versions for both targets and generate the existing licence notices. On macOS, filter the stream to the watched directory and its immediate entries.
 - Coalesce notices by folder after a short quiet interval. Send invalidated directories over the connection and reload their listings in the app. Install a new watch before reconciling the directory listing, handle lost events by reconciling the affected directories, and keep the existing protection against stale listing replies.
