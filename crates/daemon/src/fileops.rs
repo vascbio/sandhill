@@ -252,7 +252,7 @@ fn refuse_existing(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn exists(path: &Path) -> anyhow::Error {
+pub(crate) fn exists(path: &Path) -> anyhow::Error {
     anyhow::anyhow!("{EXISTS_ERROR} {} already exists", path.display())
 }
 

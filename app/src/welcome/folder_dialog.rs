@@ -38,6 +38,7 @@ struct Entry {
 
 /// Which file names a file chooser takes (today's `Accepts`).
 type Accepts = Rc<dyn Fn(&str) -> bool>;
+type FileName = fn(&str) -> Result<String, String>;
 
 #[derive(Clone)]
 struct SaveFile {
@@ -45,6 +46,16 @@ struct SaveFile {
     replace: Signal<Option<Entry>>,
     writing: Signal<bool>,
     call: Rc<dyn Fn(String, Option<i64>) -> Call>,
+    file_name: FileName,
+}
+
+fn file_name(typed: &str) -> Result<String, String> {
+    let name = typed.trim();
+    match crate::panes::files::names::name_problem(name, false) {
+        Some(problem) => Err(problem.into()),
+        None if name.contains('\0') => Err("The file name contains a NUL character.".into()),
+        None => Ok(name.into()),
+    }
 }
 
 /// An open chooser. Cheap to copy: its state is signals.
@@ -156,6 +167,7 @@ impl FolderDialog {
     pub(crate) fn save_file(
         mut self,
         name: String,
+        normalize: Option<FileName>,
         call: impl Fn(String, Option<i64>) -> Call + 'static,
     ) -> Self {
         self.save = Some(Owner::detached().run(|| SaveFile {
@@ -163,6 +175,7 @@ impl FolderDialog {
             replace: signal(None),
             writing: signal(false),
             call: Rc::new(call),
+            file_name: normalize.unwrap_or(file_name),
         }));
         self
     }
@@ -232,7 +245,10 @@ impl FolderDialog {
         if let Some(save) = &self.save {
             let name = save.name.get();
             let name = name.trim();
-            return (!name.is_empty()).then(|| join_path(&path, name));
+            return (!name.is_empty()).then(|| {
+                let file = (save.file_name)(name).unwrap_or_else(|_| name.into());
+                join_path(&path, &file)
+            });
         }
         match self.picked() {
             Some(entry) if self.pickable_file(&entry) => Some(join_path(&path, &entry.name)),
@@ -453,16 +469,34 @@ impl FolderDialog {
         }
     }
 
+    /// Save or confirm a replacement from the check aid, using the same
+    /// name field as the window.
+    pub(crate) fn check_save(&self, action: &str) {
+        if let Some(save) = &self.save {
+            if action == "replace" {
+                if let Some(entry) = save.replace.get_untracked() {
+                    self.replace_file(save, &entry);
+                }
+                return;
+            }
+            if !action.is_empty() {
+                save.name.set(action.into());
+            }
+        }
+        self.choose();
+    }
+
     fn confirm_save(&self, save: &SaveFile) {
         if self.saving() || self.naming.get_untracked() || save.replace.get_untracked().is_some() {
             return;
         }
-        let name = save.name.get_untracked();
-        let name = name.trim();
-        if let Some(problem) = crate::panes::files::names::name_problem(name, false) {
-            self.problem.set(Some(problem.into()));
-            return;
-        }
+        let name = match (save.file_name)(&save.name.get_untracked()) {
+            Ok(name) => name,
+            Err(problem) => {
+                self.problem.set(Some(problem));
+                return;
+            }
+        };
         let (Some(path), Some(Ok(entries))) =
             (self.path.get_untracked(), self.entries.get_untracked())
         else {
@@ -481,7 +515,7 @@ impl FolderDialog {
                 }
                 save.replace.set(Some(entry));
             }),
-            None => self.write_file(save, path, name, None),
+            None => self.write_file(save, path, &name, None),
         }
     }
 
@@ -520,7 +554,7 @@ impl FolderDialog {
                         d.go_to_folder(path, false, None);
                     }
                     d.problem
-                        .set(Some(format!("Could not save the CSV: {err:#}")));
+                        .set(Some(format!("Could not save the file: {err:#}")));
                 }
             }
         });
@@ -650,17 +684,16 @@ pub(crate) fn render_open(folder: Signal<Option<FolderDialog>>) -> AnyElement {
     dynamic(move || folder.get().map(|d| card(&d)))
 }
 
-/// The server save window opens in the project. Refresh its Files pane
-/// once the daemon confirms the write.
-pub(crate) fn save_csv(
+/// A server chooser tied to the workbench's project and connection.
+fn project_dialog(
     wb: &crate::workbench::Workbench,
     chooser: Signal<Option<FolderDialog>>,
-    name: String,
-    write: impl Fn(String, Option<i64>) -> Call + 'static,
-) {
-    let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
-        return;
-    };
+    title: &str,
+    confirm: &str,
+    start: Option<String>,
+    picked: impl Fn(&crate::workbench::Workbench, String) + 'static,
+) -> Option<FolderDialog> {
+    let (daemon, project) = (wb.daemon()?, wb.project_path()?);
     let places = vec![Place {
         label: project
             .rsplit('/')
@@ -672,33 +705,77 @@ pub(crate) fn save_csv(
     }];
     let wb = wb.clone();
     let done_daemon = daemon.clone();
-    let start = project.clone();
     let done = Rc::new(move |file: Option<String>| {
         if !wb.is_current_daemon(&done_daemon) || wb.project_path().as_ref() != Some(&project) {
             return;
         }
         chooser.set(None);
         if let Some(file) = file {
-            if let Some(rel) = file.strip_prefix(&join_path(&project, "")) {
+            picked(&wb, file);
+        }
+    });
+    Some(FolderDialog::new(
+        daemon,
+        title.into(),
+        confirm.into(),
+        start,
+        places,
+        done,
+    ))
+}
+
+pub(crate) fn choose_project_folder(
+    wb: &crate::workbench::Workbench,
+    title: &str,
+    confirm: &str,
+    start: Option<String>,
+    picked: impl Fn(&crate::workbench::Workbench, String) + 'static,
+) {
+    let chooser = wb.project_chooser;
+    chooser.set(project_dialog(wb, chooser, title, confirm, start, picked));
+}
+
+/// The server save window refreshes Files after the daemon confirms the write.
+pub(crate) fn save_project_file(
+    wb: &crate::workbench::Workbench,
+    chooser: Signal<Option<FolderDialog>>,
+    title: &str,
+    start: Option<String>,
+    name: String,
+    normalize: Option<FileName>,
+    write: impl Fn(String, Option<i64>) -> Call + 'static,
+) {
+    chooser.set(
+        project_dialog(wb, chooser, title, "Save", start, |wb, file| {
+            if let Some(project) = wb.project_path()
+                && let Some(rel) = file.strip_prefix(&join_path(&project, ""))
+            {
                 let dir = rel.rsplit_once('/').map_or("", |(dir, _)| dir);
-                crate::panes::files::open_to(&wb, dir);
+                crate::panes::files::open_to(wb, dir);
                 wb.read_folder(dir.into());
                 wb.layout.pick(crate::layout::LeftTab::Files);
             }
             wb.notice.notice(format!("Saved {file}"));
-        }
-    });
-    chooser.set(Some(
-        FolderDialog::new(
-            daemon,
-            "Save as CSV".into(),
-            "Save".into(),
-            Some(start),
-            places,
-            done,
-        )
-        .save_file(name, write),
-    ));
+        })
+        .map(|d| d.save_file(name, normalize, write)),
+    );
+}
+
+pub(crate) fn save_csv(
+    wb: &crate::workbench::Workbench,
+    chooser: Signal<Option<FolderDialog>>,
+    name: String,
+    write: impl Fn(String, Option<i64>) -> Call + 'static,
+) {
+    save_project_file(
+        wb,
+        chooser,
+        "Save as CSV",
+        wb.project_path(),
+        name,
+        None,
+        write,
+    );
 }
 
 fn replace_row(d: &FolderDialog, save: &SaveFile, entry: Entry) -> View {

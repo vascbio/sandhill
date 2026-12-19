@@ -533,7 +533,7 @@ pub fn cards(wb: &Workbench) -> AnyElement {
             )
         });
         match asking {
-            Some((true, ..)) => keep_card(&wb),
+            Some((true, ..)) if wb.project_chooser.with(Option::is_none) => keep_card(&wb),
             Some((false, true, ..)) => over_window(archive_card(&wb).w(px(look::CARD_FORM_WIDTH))),
             Some((false, false, true, _)) => one_file::save_card(&wb),
             Some((false, false, false, true)) => one_file::again_card(&wb),
@@ -577,6 +577,7 @@ fn keep_card(wb: &Workbench) -> AnyElement {
             Kind::Primary,
             Size::Card,
         )
+        .test_id("quick-keep-confirm")
         .on_press(move || keep.quick_keep()),
         !busy,
     )));
@@ -623,9 +624,12 @@ fn keep_card(wb: &Workbench) -> AnyElement {
                                 .min_w(px(0.0))
                                 .number_of_lines(1),
                         )
-                        .child(small_button("Change…", Kind::Plain, !busy, move || {
-                            change.quick_keep_change_folder()
-                        })),
+                        .child(
+                            small_button("Change…", Kind::Plain, !busy, move || {
+                                change.quick_keep_change_folder()
+                            })
+                            .test_id("quick-keep-change"),
+                        ),
                 ),
         );
     if let Some(error) = keeping.error {

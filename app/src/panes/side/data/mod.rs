@@ -1006,7 +1006,7 @@ pub use ui::editor;
 
 pub(crate) fn check_save_csv(wb: &Workbench) {
     if let Some(table) = wb.side.data.active_table() {
-        ui::export_csv(wb, &table, wb.csv_chooser);
+        ui::export_csv(wb, &table, wb.project_chooser);
     }
 }
 

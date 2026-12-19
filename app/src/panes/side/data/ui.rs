@@ -95,7 +95,7 @@ pub fn editor(wb: &Workbench, document: View) -> View {
                     .min_h(px(0.0))
                     .child(when(
                         move || !detached.get(),
-                        move || pane(&inline, &table, inline.csv_chooser),
+                        move || pane(&inline, &table, inline.project_chooser),
                     ))
                     .child(when(
                         move || detached.get(),

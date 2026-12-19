@@ -862,6 +862,13 @@ pub enum Call {
         from: String,
         to: String,
     },
+    /// Copies a regular file to a chosen destination. Without a
+    /// replacement time the name must be free. Returns [`FileWritten`].
+    SaveFileCopy {
+        from: String,
+        to: String,
+        replace_mtime_ms: Option<i64>,
+    },
     /// Removes a file or a folder and everything in it. With `trash`, moves
     /// it to the machine's Trash instead (`~/.Trash` on macOS, the
     /// freedesktop.org trash on Linux). Returns [`Deleted`].
@@ -1485,6 +1492,14 @@ pub enum Call {
     QuickPack {
         project: String,
         path: String,
+    },
+    /// Packs an Explore session at the destination chosen on a server,
+    /// replacing it only with a matching modification time. Returns
+    /// [`FileWritten`].
+    QuickSaveFile {
+        project: String,
+        path: String,
+        replace_mtime_ms: Option<i64>,
     },
     /// Opens the session file at `path` (Q1222-Q1224): the copy opened
     /// before, found in Sandhill's own storage or among `kept` (the kept

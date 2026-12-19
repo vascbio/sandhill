@@ -105,6 +105,8 @@
 //! - `data-pop-out`: open the active Data Explorer table in its own window;
 //! - `data-open SESSION NAME`, `data-save-csv`: show a table and use its
 //!   Export → Save as CSV… action; `data-csv-save`: press Save in its chooser;
+//! - `project-choose [NAME|replace]`: confirm the server project chooser;
+//!   `project-choose-folder NAME`: enter a folder in it;
 //! - `data-select R0 C0 R1 C1`: select the active table's cells from row R0,
 //!   column C0 to row R1, column C1, as a drag does (rows as shown, columns
 //!   counted from the `#` column, 0); `data-copy`: copy the block, as ⌘C
@@ -366,6 +368,8 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "data-open"
             | "data-save-csv"
             | "data-csv-save"
+            | "project-choose"
+            | "project-choose-folder"
             | "show-tab"
             | "close-tab"
             | "close-current"
@@ -447,8 +451,17 @@ async fn run(dir: &std::path::Path, line: &str) {
         }
         "data-save-csv" => crate::panes::side::data::check_save_csv(&wb()),
         "data-csv-save" => {
-            if let Some(dialog) = wb().csv_chooser.get_untracked() {
+            if let Some(dialog) = wb().project_chooser.get_untracked() {
                 dialog.choose();
+            }
+        }
+        "project-choose" | "project-choose-folder" => {
+            if let Some(dialog) = wb().project_chooser.get_untracked() {
+                if cmd == "project-choose-folder" {
+                    dialog.click(&arg);
+                } else {
+                    dialog.check_save(&arg);
+                }
             }
         }
         "show-tab" => wb().open_file(arg.clone()),

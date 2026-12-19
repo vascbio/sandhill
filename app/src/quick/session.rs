@@ -1845,11 +1845,53 @@ impl Workbench {
         .flatten()
     }
 
+    /// The visible folder for a server Explore session. An unkept session's
+    /// working folder is temporary, so start by its source instead.
+    pub(crate) fn quick_server_save_start(&self) -> Option<String> {
+        let project = self.project_path();
+        self.with_quick_untracked(|quick| {
+            if !quick.card.scratch {
+                return project.clone();
+            }
+            quick.card.kept.clone().or_else(|| {
+                quick
+                    .card
+                    .opened_from
+                    .as_ref()
+                    .map(|from| &from.file)
+                    .or_else(|| quick.card.sources.first())
+                    .and_then(|file| std::path::Path::new(file).parent())
+                    .map(|parent| parent.to_string_lossy().into_owned())
+                    .filter(|parent| {
+                        project
+                            .as_ref()
+                            .is_none_or(|root| !crate::panes::files::names::within(parent, root))
+                    })
+            })
+        })
+        .flatten()
+    }
+
     /// Asks where to keep the session, and under which name.
     pub fn quick_ask_keep(&self, reason: KeepReason) {
         let name = format!("{} (Sandhill)", self.quick_name());
         if let Some(Some(inputs)) = self.with_quick_untracked(|q| q.inputs) {
             inputs.keep_name.set(name);
+        }
+        if self.host != sandhill_link::LOCAL {
+            let parent = self
+                .quick_server_save_start()
+                .or_else(|| self.device.about.get_untracked().map(|device| device.home))
+                .unwrap_or_default();
+            self.update_quick(|quick| {
+                quick.keeping = Some(Keeping {
+                    reason,
+                    parent,
+                    busy: false,
+                    error: None,
+                });
+            });
+            return;
         }
         self.update_quick(|quick| {
             // A table from a Guide's Explore This Table is kept in the
@@ -1901,6 +1943,31 @@ impl Workbench {
 
     /// Change… beside the folder the kept session goes in.
     pub fn quick_keep_change_folder(&self) {
+        if self.host != sandhill_link::LOCAL {
+            let start = self
+                .with_quick_untracked(|q| {
+                    q.keeping
+                        .as_ref()
+                        .map(|k| k.parent.clone())
+                        .filter(|p| !p.is_empty())
+                })
+                .flatten();
+            crate::welcome::folder_dialog::choose_project_folder(
+                self,
+                "Choose a Folder for the Session",
+                "Keep It Here",
+                start,
+                |wb, folder| {
+                    wb.update_quick(|quick| {
+                        if let Some(keeping) = &mut quick.keeping {
+                            keeping.parent = folder;
+                            keeping.error = None;
+                        }
+                    });
+                },
+            );
+            return;
+        }
         let wb = self.clone();
         self.task(async move {
             let dialog = nsh_core::file_dialog::OpenDialog::folders().button_label("Keep It Here");
@@ -1950,7 +2017,9 @@ impl Workbench {
             let mut done = false;
             match kept {
                 Ok(folder) => {
-                    crate::settings::remember_quick_session(&folder);
+                    if wb.host == sandhill_link::LOCAL {
+                        crate::settings::remember_quick_session(&folder);
+                    }
                     wb.update_quick(|quick| {
                         quick.card.kept = Some(folder);
                         quick.keeping = None;

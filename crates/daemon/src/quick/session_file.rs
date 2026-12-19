@@ -107,7 +107,9 @@ fn files(folder: &Path, card: &QuickCard, strict: bool) -> Result<BTreeMap<Strin
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        if !carried(&name) {
+        // A server export can live in the project. Don't pack earlier
+        // exports into it, including the file being replaced.
+        if !carried(&name) || sandhill_proto::is_session_file(&name) {
             continue;
         }
         let kind = entry.file_type()?;
@@ -131,11 +133,11 @@ fn walk(root: &Path, rel: &str, out: &mut BTreeMap<String, PathBuf>) -> Result<(
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        if name.starts_with('.') {
+        let inner = format!("{rel}/{name}");
+        if name.starts_with('.') || sandhill_proto::is_session_file(&name) {
             continue;
         }
         let kind = entry.file_type()?;
-        let inner = format!("{rel}/{name}");
         if kind.is_dir() {
             walk(root, &inner, out)?;
         } else if kind.is_file() {
@@ -239,6 +241,29 @@ fn write(folder: &Path, name: &str, out: impl Write + io::Seek) -> Result<QuickP
 pub fn size(folder: &Path) -> Result<QuickPackSize> {
     let temp = tempfile::tempfile().context("cannot measure the file")?;
     write(folder, "session", BufWriter::new(temp))
+}
+
+/// Save as One File in the server chooser, with its replacement decision.
+pub(crate) fn save(
+    folder: &Path,
+    path: &Path,
+    replace_mtime_ms: Option<i64>,
+) -> Result<sandhill_proto::FileWritten> {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(stem)
+        .context("A session file's name ends .sandhill-session.")?;
+    let parent = path
+        .parent()
+        .context("the session file needs a containing folder")?;
+    if read_card(folder)?.scratch {
+        super::folder::refuse_destination_inside_scratch(folder, parent)?;
+    }
+    crate::files::save_chosen(path, replace_mtime_ms, |out| {
+        write(folder, name, BufWriter::new(out))?;
+        Ok(())
+    })
 }
 
 /// Packs `folder`'s session into the file `path` (Q1221), which must end

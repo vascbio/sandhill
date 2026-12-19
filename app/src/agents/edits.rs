@@ -567,7 +567,7 @@ pub(super) fn table_actions(wb: &Workbench, table: &Table) -> View {
                     let csv = save.clone();
                     crate::welcome::folder_dialog::save_csv(
                         &save_wb,
-                        save_wb.csv_chooser,
+                        save_wb.project_chooser,
                         "ai-table.csv".into(),
                         move |path, expected_mtime_ms| Call::WriteFile {
                             path,

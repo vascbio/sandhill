@@ -286,6 +286,77 @@ pub(crate) fn temporary_file(dir: &Path) -> io::Result<tempfile::NamedTempFile> 
         .tempfile_in(dir)
 }
 
+/// Publishes the contents of a file after the chooser's Save or Replace.
+/// The folder must already exist. A failed write leaves the target intact.
+pub(crate) fn save_chosen(
+    path: &Path,
+    replace_mtime_ms: Option<i64>,
+    write: impl FnOnce(&mut File) -> Result<()>,
+) -> Result<FileWritten> {
+    let parent = path
+        .parent()
+        .context("the file needs a containing folder")?;
+    let target = SaveTarget {
+        path: path.to_str().context("the save path is not UTF-8")?,
+        expected_mtime_ms: replace_mtime_ms,
+        original: None,
+    };
+    let existing = if replace_mtime_ms.is_some() {
+        let (_, entry) = target.destination(path)?;
+        Some(
+            entry
+                .filter(Metadata::is_file)
+                .ok_or_else(|| changed_on_disk(path))?,
+        )
+    } else {
+        if save_metadata(path)?.is_some() {
+            return Err(crate::fileops::exists(path));
+        }
+        None
+    };
+    let mut temp =
+        temporary_file(parent).with_context(|| format!("cannot write in {}", parent.display()))?;
+    write(temp.as_file_mut())?;
+    if let Some(existing) = existing {
+        temp.as_file().set_permissions(existing.permissions())?;
+        temp.as_file().sync_all()?;
+        let (_, latest) = target.destination(path)?;
+        if !same_file(Some(&existing), latest.as_ref()) {
+            return Err(changed_on_disk(path));
+        }
+        temp.persist(path)?;
+    } else {
+        temp.as_file().sync_all()?;
+        temp.persist_noclobber(path).map_err(|err| {
+            if err.error.kind() == io::ErrorKind::AlreadyExists {
+                crate::fileops::exists(path)
+            } else {
+                err.error.into()
+            }
+        })?;
+    }
+    crate::fileops::written(path)
+}
+
+pub(crate) fn save_file_copy(
+    from: &str,
+    to: &str,
+    replace_mtime_ms: Option<i64>,
+) -> Result<FileWritten> {
+    let from = resolve(from)?;
+    let to = resolve(to)?;
+    anyhow::ensure!(
+        fs::metadata(&from)?.is_file(),
+        "{} isn't a regular file",
+        from.display()
+    );
+    let mut source = File::open(&from)?;
+    save_chosen(&to, replace_mtime_ms, |output| {
+        io::copy(&mut source, output)?;
+        Ok(())
+    })
+}
+
 /// Modification times, for noticing changes made outside the app.
 pub fn stat(paths: &[String]) -> Vec<FileStat> {
     paths

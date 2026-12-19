@@ -84,6 +84,8 @@ Responses can arrive out of order; match them by `id`.
 | `make_dir` | `path` | `{path, mtime_ms}` once the folder and any above it exist |
 | `move_path` | `from`, `to` | `{path, mtime_ms}` of `to`: a rename or move |
 | `copy_path` | `from`, `to` | `{path, mtime_ms}` of `to`, a folder copied with everything in it |
+| `save_file_copy` | `from`, `to`, `replace_mtime_ms?` | `{path, mtime_ms}` of the saved copy |
+| `quick_save_file` | `project`, `path`, `replace_mtime_ms?` | `{path, mtime_ms}` of the saved Explore session archive |
 | `delete_path` | `path`, `trash?` | `{path, trashed_to?}` |
 | `read_bytes` | `path`, `offset?`, `limit?` | `{path, offset, data, size, mtime_ms}`: up to 4 MiB of the file, `data` in base64; `limit: 0` returns metadata without content |
 | `signal_read` | `tracks`, `chromosome`, `start`, `end`, `columns` | `{chromosome, start, end, columns, tracks: [{path, size, mtime_ms, level, mean, max, error?}]}`: bigWig tracks' signal over a window, one mean and one highest value a column (see below) |
@@ -3580,6 +3582,12 @@ the app edits files the same way locally and on a server.
   `move_path` and `copy_path` fail the same way rather than replace
   anything, and make the folders `path` or `to` need. `move_path` may change
   only the case of a name. Links are copied as links.
+- `save_file_copy` and `quick_save_file` save into an existing folder.
+  They publish the completed file in one operation. If the name is taken,
+  they return `exists:` unless a replacement was confirmed with the
+  existing file's modification time. A changed destination returns
+  `conflict:`. An Explore archive must survive closing its session, so
+  `quick_save_file` refuses a destination inside a temporary session folder.
 - `delete_path` removes a file, or a folder and everything in it. With
   `trash: true` it moves it to the machine's Trash instead: `~/.Trash` on
   macOS, the freedesktop.org trash (`$XDG_DATA_HOME/Trash`, with an `info/`

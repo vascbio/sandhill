@@ -844,6 +844,10 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             wb.quick_cancel_keep();
             Ok(String::new())
         }
+        "keep-folder" => {
+            wb.quick_keep_change_folder();
+            Ok(String::new())
+        }
         "one-file" => {
             match rest {
                 "save" => wb.one_file_save(),

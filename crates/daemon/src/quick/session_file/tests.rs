@@ -90,6 +90,36 @@ fn opened_card(folder: &str) -> QuickCard {
 }
 
 #[test]
+fn a_chosen_session_file_checks_replacements_and_does_not_pack_itself() {
+    let dir = common::tempdir().unwrap();
+    let folder = session(dir.path());
+    let file = folder.join("PSA.sandhill-session");
+    assert!(save(&folder, &file, None).is_err());
+    assert!(!file.exists());
+    let mut card = super::super::folder::card(&folder).unwrap();
+    card.scratch = false;
+    super::super::folder::save_card(&folder, &card).unwrap();
+    let saved = save(&folder, &file, None).unwrap();
+    let original = fs::read(&file).unwrap();
+    for (stamp, prefix) in [
+        (None, sandhill_proto::EXISTS_ERROR),
+        (Some(saved.mtime_ms - 1), sandhill_proto::CONFLICT_ERROR),
+    ] {
+        assert!(
+            save(&folder, &file, stamp)
+                .unwrap_err()
+                .to_string()
+                .starts_with(prefix)
+        );
+        assert_eq!(fs::read(&file).unwrap(), original);
+    }
+    save(&folder, &file, Some(saved.mtime_ms)).unwrap();
+    let contents = entries(&file);
+    assert!(!contents.contains_key("PSA.sandhill-session"));
+    assert_eq!(contents["psa.csv"], b"Vehicle,Docetaxel\n12.1,8.4\n");
+}
+
+#[test]
 fn a_session_packs_its_own_files_with_no_path_of_this_mac_and_opens_as_it_was() {
     let dir = common::tempdir().unwrap();
     let folder = session(dir.path());

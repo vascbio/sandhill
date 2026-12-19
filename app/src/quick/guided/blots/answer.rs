@@ -636,14 +636,7 @@ impl Workbench {
         else {
             return;
         };
-        let answer =
-            pick_save_path(nsh_core::file_dialog::SaveDialog::new().file_name("blot-figure.tif"));
-        let notice = self.notice;
-        self.task(async move {
-            let Ok(Some(to)) = answer.await else {
-                return;
-            };
-            let to = to.display().to_string();
+        let source = move |to: &str| {
             let lower = to.to_lowercase();
             let from = if lower.ends_with(".png") {
                 &figure.png
@@ -652,7 +645,33 @@ impl Workbench {
             } else {
                 &figure.tiff
             };
-            let from = format!("{}/{from}", project.trim_end_matches('/'));
+            format!("{}/{from}", project.trim_end_matches('/'))
+        };
+        if self.host != sandhill_link::LOCAL {
+            crate::welcome::folder_dialog::save_project_file(
+                self,
+                self.project_chooser,
+                "Save the Blot Figure",
+                self.project_path(),
+                "blot-figure.tif".into(),
+                None,
+                move |to, replace_mtime_ms| Call::SaveFileCopy {
+                    from: source(&to),
+                    to,
+                    replace_mtime_ms,
+                },
+            );
+            return;
+        }
+        let answer =
+            pick_save_path(nsh_core::file_dialog::SaveDialog::new().file_name("blot-figure.tif"));
+        let notice = self.notice;
+        self.task(async move {
+            let Ok(Some(to)) = answer.await else {
+                return;
+            };
+            let to = to.display().to_string();
+            let from = source(&to);
             // The save panel asked before replacing a file already there.
             let _ = daemon
                 .call::<serde_json::Value>(Call::DeletePath {

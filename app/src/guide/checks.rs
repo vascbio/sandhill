@@ -556,6 +556,7 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
         }
         "blots-figure-keep" => wb.blots_figure_keep(),
         "blots-figure-cancel" => wb.blots_figure_options(false),
+        "blots-save-figure" => wb.blots_save_figure(),
         "continue" => {
             let id = open()?;
             let single_cell = wb

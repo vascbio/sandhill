@@ -68,10 +68,10 @@ pub fn suggested_name(session: &str) -> String {
 pub fn file_name(typed: &str) -> Result<String, String> {
     let name = typed.trim();
     let name = name
-        .strip_suffix(&format!(".{SESSION_FILE_EXTENSION}"))
-        .unwrap_or(name)
-        .trim();
-    if name.is_empty() || name.starts_with('.') || name.contains('/') || name.contains(':') {
+        .rsplit_once('.')
+        .filter(|(_, ext)| ext.eq_ignore_ascii_case(SESSION_FILE_EXTENSION))
+        .map_or(name, |(stem, _)| stem.trim());
+    if name.is_empty() || name.starts_with('.') || name.contains(['/', ':', '\0']) {
         return Err("Choose a name without / or : that doesn't start with a dot.".into());
     }
     Ok(format!("{name}.{SESSION_FILE_EXTENSION}"))
@@ -105,6 +105,25 @@ impl Workbench {
     /// in once measured.
     pub fn one_file_ask(&self) {
         let name = suggested_name(&self.quick_name());
+        if self.host != LOCAL {
+            let Some(project) = self.project_path() else {
+                return;
+            };
+            crate::welcome::folder_dialog::save_project_file(
+                self,
+                self.project_chooser,
+                "Save as One File",
+                self.quick_server_save_start(),
+                format!("{name}.{SESSION_FILE_EXTENSION}"),
+                Some(file_name),
+                move |path, replace_mtime_ms| Call::QuickSaveFile {
+                    project: project.clone(),
+                    path,
+                    replace_mtime_ms,
+                },
+            );
+            return;
+        }
         if let Some(Some(inputs)) = self.with_quick_untracked(|q| q.inputs) {
             inputs.one_file_name.set(name);
         }

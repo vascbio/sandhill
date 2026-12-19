@@ -444,6 +444,20 @@ impl Daemon {
             }
             Call::QuickPackSize { project } => self.quick_pack_size(project).await?,
             Call::QuickPack { project, path } => self.quick_pack(project, path).await?,
+            Call::QuickSaveFile {
+                project,
+                path,
+                replace_mtime_ms,
+            } => {
+                let root = PathBuf::from(projects::normalize(&project)?);
+                let path = files::resolve(&path)?;
+                serde_json::to_value(
+                    blocking(move || {
+                        crate::quick::session_file::save(&root, &path, replace_mtime_ms)
+                    })
+                    .await?,
+                )?
+            }
             Call::QuickUnpack { path, fresh, kept } => self.quick_unpack(path, fresh, kept).await?,
             Call::QuickCard { project } => self.quick_card(project).await?,
             Call::QuickReadCells { path } => {
@@ -1487,6 +1501,13 @@ impl Daemon {
             Call::CopyPath { from, to } => {
                 serde_json::to_value(blocking(move || fileops::copy_path(&from, &to)).await?)?
             }
+            Call::SaveFileCopy {
+                from,
+                to,
+                replace_mtime_ms,
+            } => serde_json::to_value(
+                blocking(move || files::save_file_copy(&from, &to, replace_mtime_ms)).await?,
+            )?,
             Call::DeletePath { path, trash } => {
                 serde_json::to_value(blocking(move || fileops::delete_path(&path, trash)).await?)?
             }

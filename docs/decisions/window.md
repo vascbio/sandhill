@@ -368,6 +368,10 @@ differs, this wins.
   folder, with the table's usual file name. An existing file asks for
   Replace in its row. This Mac uses the system save panel (Juanjose,
   2026-12-18).
+  The server chooser also saves a Western blot figure or an Explore a Table
+  session file, with the same Replace question. Save Session… → Change…
+  chooses a server folder (Juanjose, 2026-12-18). An unkept Explore session
+  starts by its source table, since the working folder is temporary.
 - Settings (Juanjose, 2026-11-15): Welcome's Settings group (called
   Manage until 2026-11-27, when Juanjose named it as Sandhill → Settings…
   and ⌘, which open it, question 190; a window of its own from 2026-12-01

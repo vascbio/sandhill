@@ -246,6 +246,7 @@ pub fn keep(scratch: &Path, parent: &str, name: &str) -> Result<PathBuf> {
     if !card.scratch {
         bail!("this session is already a folder of its own");
     }
+    refuse_destination_inside_scratch(scratch, Path::new(parent))?;
     let dest = make_named(parent, name)?;
     card.scratch = false;
     card.kept = None;
@@ -258,6 +259,17 @@ pub fn keep(scratch: &Path, parent: &str, name: &str) -> Result<PathBuf> {
     card.kept = Some(dest.to_string_lossy().into_owned());
     save_card(scratch, &card)?;
     Ok(dest)
+}
+
+/// Saving inside the working folder would put the copy inside the
+/// temporary session, which is removed when that session closes.
+pub(super) fn refuse_destination_inside_scratch(scratch: &Path, parent: &Path) -> Result<()> {
+    if fs::canonicalize(parent).is_ok_and(|parent| {
+        fs::canonicalize(scratch).is_ok_and(|scratch| parent.starts_with(scratch))
+    }) {
+        bail!("Choose a folder outside the temporary Explore session.");
+    }
+    Ok(())
 }
 
 /// Makes the folder `parent/name` that the user named: a plain name, in a
@@ -578,6 +590,8 @@ mod tests {
         let parent = downloads.to_string_lossy().into_owned();
 
         assert!(keep(&session, &parent, "../x").is_err());
+        assert!(keep(&session, session.to_str().unwrap(), "My results").is_err());
+        assert!(!session.join("My results").exists());
         let kept = keep(&session, &parent, "My results").unwrap();
         assert_eq!(kept, downloads.join("My results"));
         assert_eq!(

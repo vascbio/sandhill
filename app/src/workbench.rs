@@ -248,7 +248,7 @@ pub struct Workbench {
     pub missing: crate::missing_packages::Missing,
     /// The CSV question and the import card (`panes/import`).
     pub imports: crate::panes::import::Imports,
-    pub(crate) csv_chooser: Signal<Option<crate::welcome::folder_dialog::FolderDialog>>,
+    pub(crate) project_chooser: Signal<Option<crate::welcome::folder_dialog::FolderDialog>>,
     /// The device's running kernels (the device menu's Kernels) and the
     /// document's kernel list (`panes/kernels`).
     pub kernels_pane: crate::panes::kernels::Kernels,
@@ -456,7 +456,7 @@ impl Workbench {
             packages: crate::panes::packages::Packages::new(),
             missing: crate::missing_packages::Missing::new(),
             imports: crate::panes::import::Imports::new(),
-            csv_chooser: signal(None),
+            project_chooser: signal(None),
             kernels_pane: crate::panes::kernels::Kernels::new(),
             device: crate::device_menu::Device::new(),
             setup: signal(None),
@@ -852,7 +852,7 @@ impl Workbench {
 
     pub(crate) fn drop_connection(&self) {
         self.inner.generation.set(self.inner.generation.get() + 1);
-        self.csv_chooser.set(None);
+        self.project_chooser.set(None);
         if let Some(daemon) = self.inner.daemon.borrow_mut().take() {
             daemon.close();
         }
