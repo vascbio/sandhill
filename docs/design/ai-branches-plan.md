@@ -556,3 +556,44 @@ What they settle, beyond the drawings:
 
 Next, as Q1517 A says: the trial with the real agents (Codex first), its
 results here, then C built in phases if the trial agrees with section 4.
+
+## 15. The trial with the real agents (Q1517 A)
+
+Written before it ran, so the results are judged by rules set in advance.
+
+**How.** Each agent in a test copy of its own in a scratch folder: its own
+home, Codex's login kept as a file there, Claude Code's in a keychain file
+of its own that is the default only in that home (Juanjose's keychain list
+and default checked unchanged before and after). Signed in by Juanjose,
+once each. GEO's GSE52778 sample table only (8 samples, 4 donors), short
+messages at low effort, nothing written:
+- **Codex 0.179.0:** its app-server, started as Sandhill starts it, a fresh
+  one for each step as Sandhill gives each conversation its own. Version
+  1: turns A and B. Version 2: `thread/fork` with `lastTurnId` A, the
+  edited second message, then "list every message I sent". Back to version
+  1: `thread/resume` and the same question. Also: `beforeTurnId` B, version
+  2 resumed after visiting version 1, and `thread/archive`.
+- **Claude Code 2.1.353:** in a terminal at 100 × 30 as Sandhill runs it.
+  Version 1: turns A and B. Version 2: `--resume --fork-session`, then
+  Sandhill's own rewind steps (from `rewind.rs`) take B out of the copy,
+  then the edited message and the same question. Back to version 1:
+  `--resume`, its rewind list, the same question. Version 2 again: its
+  rewind list.
+
+**Stop and report before building, if any of these:**
+- the original conversation isn't kept as it was;
+- a version's answer to "list every message I sent" includes the other
+  version's message;
+- Sandhill's rewind keys fail in a Claude Code copy;
+- B comes back when version 2 is resumed;
+- Codex refuses `lastTurnId`.
+
+**Changes only how it's built (go on):**
+- Codex's fork gives the copied turns new ids: Sandhill maps them.
+- Claude Code reports the old session id after a fork: Sandhill takes the
+  new one from the record's file name.
+
+**Cost.** The switches come minutes apart, so only a warm cache can be
+measured: for the first message after each switch, what was read from the
+cache and what was written to it. The cost after the cache has lapsed
+stays the agents' own documentation (section 4).
