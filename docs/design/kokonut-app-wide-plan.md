@@ -629,7 +629,8 @@ Built in phases on 2026-12-18, each its own commit:
    `look::TabSpots`), the pill's own colours for words, marks and ×'s,
    and a raised tab's colours changing in 0.15 s. Kept: each agent's one
    ref in the model popup, so its white plate shows there too, where it
-   never did before.
+   never did before. Its before-and-after page, in Light and Dark with a
+   clip of the plate sliding, is `docs/design/ui/kokonut-app-wide/white-plate/`.
 4. **One-shot motions** (Q1504 A, Q1506 A). Fold chevrons turn where
    they swapped icons: a section's a quarter turn in 0.2 s on the house
    curve (`look::fold_chevron`, `look::turning`), the model pill's, Older
