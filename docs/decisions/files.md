@@ -190,7 +190,8 @@ wins.
   changed: the caret stays on its line, the scroll stays, and ⌘Z takes the
   change back. With unsaved edits it is not overwritten: one quiet line
   over the editor says "changed on disk", with Reload (⌘Z brings the edits
-  back) and Keep Mine (the next save writes them over the change). A file
+  back) and Keep Mine (the edits are unsaved against the disk's text, and the
+  next save writes them over the change). A file
   gone at two checks in a row (git and editors delete and write again) says
   so the same way, with Close and Keep (kept, it is unsaved until a save
   writes it again). A save asked for over a change asks in the same line,

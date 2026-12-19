@@ -2274,6 +2274,14 @@ impl Workbench {
         });
     }
 
+    /// The open script or text file's file on disk holds `text` (Keep
+    /// Mine, `crate::on_disk`): its edits are unsaved against that.
+    pub(crate) fn saved_as(&self, text: String) {
+        *self.inner.saved.borrow_mut() = vec![text];
+        let dirty = self.current_sources() != *self.inner.saved.borrow();
+        self.dirty.set(dirty);
+    }
+
     /// The open document's file is gone from disk and its text is kept
     /// (Keep, `crate::on_disk`): nothing on disk holds it, so it is
     /// unsaved until a save writes it again.

@@ -42,8 +42,8 @@ const GONE_AFTER: u8 = 2;
 pub enum OnDisk {
     /// It changed on disk while the document held unsaved edits: Reload
     /// or Keep Mine. `mtime_ms` is the change's, so each change is said
-    /// once.
-    Changed { mtime_ms: i64 },
+    /// once; `text` is what the file holds now (`None` over 5 MB).
+    Changed { mtime_ms: i64, text: Option<String> },
     /// It is gone from disk: Close or Keep.
     Deleted,
     /// A save asked for found it changed on disk: Cancel or Save Over.
@@ -109,7 +109,7 @@ pub(crate) fn watch(wb: &Workbench, path: String) {
                 // Back again (Keep was not pressed): compared as any change.
                 wb.on_disk.set(None);
             }
-            let told = matches!(said, Some(OnDisk::Changed { mtime_ms }) if mtime_ms == mtime);
+            let told = matches!(said, Some(OnDisk::Changed { mtime_ms, .. }) if mtime_ms == mtime);
             if mtime == base || told || said == Some(OnDisk::SaveOver) {
                 continue;
             }
@@ -163,34 +163,40 @@ async fn follow(wb: &Workbench, daemon: &Rc<Daemon>, path: &str, load: u64, base
     if !still(wb, path, load, base) {
         return;
     }
-    let changed = Some((
-        load,
-        OnDisk::Changed {
-            mtime_ms: read.mtime_ms,
-        },
-    ));
+    let changed = |text| {
+        let mtime_ms = read.mtime_ms;
+        Some((load, OnDisk::Changed { mtime_ms, text }))
+    };
     // Now over 5 MB: the editor can't hold it whole, so it is said.
     if truncated {
-        return wb.on_disk.set(changed);
+        return wb.on_disk.set(changed(None));
     }
     let Some(again) = parsed(wb, path, &read.text) else {
         return;
     };
     let new = again.cells[0].source.clone();
-    if wb.saved_text().as_deref() == Some(new.as_str()) {
+    if wb.saved_text().as_deref().map(lines) == Some(new.clone()) {
         // Written again as it was (touched): later saves expect it.
         return wb.set_disk_mtime(read.mtime_ms);
     }
     let current = wb.source_text(&again.cells[0].id);
-    if current.as_deref() == Some(new.as_str()) {
+    if current.as_deref().map(lines) == Some(new.clone()) {
         // The unsaved edits are what is on disk now.
         wb.took_up(again, read.mtime_ms);
         return wb.on_disk.set(None);
     }
     if wb.dirty.get_untracked() {
-        return wb.on_disk.set(changed);
+        return wb.on_disk.set(changed(Some(new)));
     }
+    // Not yet in its editor (a tab just shown): the next check tries again.
     take_up(wb, again, read.mtime_ms);
+}
+
+/// `text` with its line ends as the editor holds them (`\r\n` as `\n`),
+/// so a file saved with Windows line ends compares as the editor reports
+/// it and is not unsaved once taken up.
+fn lines(text: &str) -> String {
+    text.replace("\r\n", "\n")
 }
 
 /// `text`, read from `path`, as the open document: of its kind (as it was
@@ -203,17 +209,28 @@ fn parsed(wb: &Workbench, path: &str, text: &str) -> Option<Notebook> {
     }
     again.language = nb.language.clone();
     again.cells[0].id = nb.cells[0].id.clone();
+    again.cells[0].source = lines(&again.cells[0].source);
     Some(again)
 }
 
-/// Puts `again`, read at `mtime_ms`, in the open document and its editor.
-fn take_up(wb: &Workbench, again: Notebook, mtime_ms: i64) {
+/// Puts `again`, read at `mtime_ms`, in the open document and its editor;
+/// whether it could. Only when the editor shown holds the document's text:
+/// a tab just shown may not have its editor yet (or still the last tab's),
+/// and taking it up then would leave the old text on screen counted as the
+/// new, for the next save to write over the change.
+fn take_up(wb: &Workbench, again: Notebook, mtime_ms: i64) -> bool {
+    let Some((api, _)) = wb.find.editor(0) else {
+        return false;
+    };
+    let holds = wb.source_text(&again.cells[0].id).as_deref().map(lines);
+    if holds.as_deref() != Some(api.value().as_str()) {
+        return false;
+    }
     let text = again.cells[0].source.clone();
     // What saves compare with first, so the editor's change is not unsaved.
     wb.took_up(again, mtime_ms);
-    if let Some((api, _)) = wb.find.editor(0) {
-        replace_keeping_place(&api, &text);
-    }
+    replace_keeping_place(&api, &text);
+    true
 }
 
 /// Makes the editor's text `text` by one edit of the part that differs:
@@ -278,8 +295,9 @@ fn reload(wb: &Workbench, path: String) {
                 "{name} is now over 5 MB: close it and open it again to see it."
             )),
             Ok((read, false)) => {
-                if let Some(again) = parsed(&wb, &path, &read.text) {
-                    take_up(&wb, again, read.mtime_ms);
+                if let Some(again) = parsed(&wb, &path, &read.text)
+                    && take_up(&wb, again, read.mtime_ms)
+                {
                     wb.on_disk.set(None);
                 }
             }
@@ -345,7 +363,7 @@ fn bar(wb: &Workbench, path: &str, said: OnDisk) -> View {
             .on_press(act)
     };
     let (words, buttons) = match said {
-        OnDisk::Changed { mtime_ms } => {
+        OnDisk::Changed { mtime_ms, text } => {
             let (reload_wb, keep_wb) = (wb.clone(), wb.clone());
             let reload_path = path.to_string();
             (
@@ -360,8 +378,12 @@ fn bar(wb: &Workbench, path: &str, said: OnDisk) -> View {
                         "Keep Mine",
                         "on-disk-keep",
                         Box::new(move || {
-                            // The next save writes the edits over the change.
+                            // The next save writes the edits over the
+                            // change, and they are unsaved against it.
                             keep_wb.set_disk_mtime(mtime_ms);
+                            if let Some(text) = text.clone() {
+                                keep_wb.saved_as(text);
+                            }
                             keep_wb.on_disk.set(None);
                         }),
                     ),

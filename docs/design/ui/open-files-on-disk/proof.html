@@ -34,7 +34,7 @@
 <ul>
   <li>An open script or text file (R, Python, shell, plain text, Markdown, CSV and TSV) is checked once a second through the daemon while it shows, on This Mac and on servers, the same way the Files pane checks its folders (Q1519). Only the tab in front is checked; a tab brought back to the front is checked at once.</li>
   <li><b>No unsaved edits:</b> it reloads by itself. Only the part that changed is replaced, so the caret stays on its line and the scroll stays where it was. ⌘Z takes the change back (the file then shows as unsaved), and ⇧⌘Z puts it back again.</li>
-  <li><b>Unsaved edits:</b> your text is not overwritten. One quiet line over the editor says the file changed on disk, with <b>Reload</b> (⌘Z brings your edits back) and <b>Keep Mine</b> (your next save writes over the change). A later change on disk shows the line again.</li>
+  <li><b>Unsaved edits:</b> your text is not overwritten. One quiet line over the editor says the file changed on disk, with <b>Reload</b> (⌘Z brings your edits back) and <b>Keep Mine</b> (your edits count as unsaved against the disk's text, and your next save writes over the change). A later change on disk shows the line again.</li>
   <li><b>Deleted on disk:</b> the same line says so, with <b>Close</b> and <b>Keep</b>. The file has to be missing at two checks in a row, because git and some editors delete a file and write it again. If you keep it, the text stays and counts as unsaved until a save writes the file again.</li>
   <li><b>Saving over a change:</b> ⌘S asks in the same line: Cancel, then the red Save Over (Escape is Cancel). A save Sandhill makes by itself, such as an agent's edit, still refuses, as before.</li>
 </ul>
@@ -60,17 +60,19 @@
 <p class="muted">The pictures come from a debug test copy of Sandhill on a throwaway home, with no AI agents on its PATH. The unsaved edit was made through the test aid's <code>agent-edit</code>, and the other changes were made by writing and deleting the files directly.</p>
 
 <h2>The screen test</h2>
-<p><code>app/tests/open_file_on_disk.rs</code> opens a project with an 80-line script of GSE52778 genes and a notes file, and then:</p>
+<p><code>app/tests/open_file_on_disk.rs</code> opens a project with an 80-line script of GSE52778 genes, a notes file and a CSV saved with Windows line endings, and then:</p>
 <ol>
   <li>Scrolls the script and puts the caret on row 30. A line is then written above the view on disk. The editor takes it up by itself: the caret moves with its line (row 30 is now line 31, same column), the scroll stays, and nothing shows as unsaved. ⌘Z gives back the old text (unsaved), and ⇧⌘Z puts the new text back.</li>
   <li>Types an edit, then changes the file on disk. The line appears, and the edit stays while the disk's change is not shown. Keep Mine hides the line, and the next change shows it again. Reload shows the disk's text, not unsaved, and ⌘Z brings the edit back.</li>
   <li>Changes the file on disk, then saves. "Save over de.R?" asks. Cancel leaves the disk untouched and the line comes back. Saving again, then Save Over, writes the edit. For 2.5 seconds after Sandhill's own save, no line appears.</li>
+  <li>Shows <code>notes.txt</code> and changes <code>de.R</code> on disk while it is behind. Shown again, <code>de.R</code> holds the change in its editor and is not unsaved. Typing and saving keeps both the change and the typing. A tab just shown is only taken up once its own editor holds its text. Otherwise the old text would stay on screen counted as the new, and the next save would write over the change.</li>
   <li>Opens <code>notes.txt</code> and deletes it on disk. "notes.txt was deleted on disk." shows. Keep leaves it unsaved, and a save writes it again with the same text.</li>
+  <li>Opens <code>table.csv</code>, written with Windows line endings (<code>\r\n</code>), and changes it on disk twice. Each time it takes up the change by itself and is not left unsaved, and no line shows.</li>
 </ol>
 <table>
   <tr><th>Code</th><th>Result</th></tr>
   <tr><td>Today's code (main at <code>f88664bf</code>, with only the test aid's <code>document</code> report added)</td><td>Fails at step 1: “a change on disk: the editor holds "counts[\"EGFR\", ] # row 1\n…"”. The old text stays.</td></tr>
-  <tr><td>With this change</td><td><span class="ok">Passes</span> (1 passed, 18 s).</td></tr>
+  <tr><td>With this change</td><td><span class="ok">Passes</span> (1 passed, 23 s), with the two later steps added after a review. The whole app suite passes too.</td></tr>
 </table>
 <p><code>differing</code>, the function that finds the part to replace, has an example test and a property test: the edit it gives always turns the old text into the new one, on character boundaries, including Chinese text.</p>
 

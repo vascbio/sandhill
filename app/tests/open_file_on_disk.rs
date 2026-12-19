@@ -9,8 +9,12 @@
 //!   and Reload's change is taken back by ⌘Z, the edits returning.
 //! - Saving over a change asks in the same line: Cancel, then Save Over,
 //!   which writes the edits; Sandhill's own save says nothing.
+//! - A tab shown again takes up a change made while another showed, in
+//!   its editor, so the next save keeps the change.
 //! - A text file deleted on disk says so; Keep leaves it unsaved, and a
 //!   save writes it again.
+//! - A CSV saved with Windows line ends takes up changes by itself and is
+//!   not left unsaved.
 //!
 //! Skips (with a message) when sandhilld isn't built. A file of its own,
 //! so its `HOME` is its own process's.
@@ -148,6 +152,8 @@ fn an_open_script_follows_its_file_on_disk() {
         .collect();
     let script = project.join("de.R");
     fs::write(&script, &rows).unwrap();
+    let table = project.join("table.csv");
+    fs::write(&table, "gene,log2fc\r\nTP53,1.2\r\nEGFR,-0.4\r\n").unwrap();
     let notes = project.join("notes.txt");
     let note = "GSE52778 airway: dexamethasone against untreated\n";
     fs::write(&notes, note).unwrap();
@@ -292,7 +298,30 @@ fn an_open_script_follows_its_file_on_disk() {
         assert!(!app.screen().matches("id:on-disk").unwrap());
     }
 
-    // 4. A text file deleted on disk says so; Keep leaves it unsaved, and a
+    // 4. A change made while another tab shows is taken up when de.R shows
+    // again, in its editor: the next save keeps it.
+    check(&checks, &mut sent, "open notes.txt", "did: open notes.txt");
+    app.wait_for_within("id:document >> text:/dexamethasone/", long)
+        .unwrap();
+    let behind = format!("{mine}# checked while notes.txt showed\n");
+    write_later(&script, &behind, &mut at);
+    check(&checks, &mut sent, "open de.R", "did: open de.R");
+    let shown = document_until(&checks, &mut sent, "de.R shown again", |d| d.text == behind);
+    assert!(!shown.dirty);
+    assert!(!unsaved(&checks, &mut sent, "de.R"));
+    app.type_text("id:document", "MDM2 <- 2").unwrap();
+    check(&checks, &mut sent, "save", "did: save");
+    let end = Instant::now() + soon;
+    loop {
+        let on_disk = fs::read_to_string(&script).unwrap();
+        if on_disk.contains("# checked while notes.txt showed") && on_disk.contains("MDM2 <- 2") {
+            break;
+        }
+        assert!(Instant::now() < end, "the save lost the change: {on_disk}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // 5. A text file deleted on disk says so; Keep leaves it unsaved, and a
     // save writes it again.
     check(&checks, &mut sent, "open notes.txt", "did: open notes.txt");
     app.wait_for_within("id:document >> text:/dexamethasone/", long)
@@ -308,6 +337,29 @@ fn an_open_script_follows_its_file_on_disk() {
     while fs::read_to_string(&notes).ok().as_deref() != Some(note) {
         assert!(Instant::now() < end, "the save never wrote notes.txt again");
         std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // 6. A CSV with Windows line ends takes up changes by itself, and is not
+    // left unsaved by the line ends the editor holds as \n.
+    check(&checks, &mut sent, "open table.csv", "did: open table.csv");
+    app.wait_for_within("id:csv-question", long).unwrap();
+    app.press("id:csv-open").unwrap();
+    app.wait_for_gone("id:csv-question", long).unwrap();
+    app.wait_for_within("id:document >> text:/TP53/", long)
+        .unwrap();
+    for (gene, rows) in [
+        ("MYC", "gene,log2fc\r\nTP53,1.2\r\nEGFR,-0.4\r\nMYC,2.1\r\n"),
+        (
+            "KRAS",
+            "gene,log2fc\r\nTP53,1.2\r\nEGFR,-0.4\r\nMYC,2.1\r\nKRAS,0.3\r\n",
+        ),
+    ] {
+        write_later(&table, rows, &mut at);
+        let taken = document_until(&checks, &mut sent, gene, |d| d.text.contains(gene));
+        assert_eq!(taken.text, rows.replace("\r\n", "\n"));
+        assert!(!taken.dirty, "{gene}: unsaved after taking it up");
+        assert!(!unsaved(&checks, &mut sent, "table.csv"));
+        assert!(!app.screen().matches("id:on-disk").unwrap());
     }
 
     drop(app);
