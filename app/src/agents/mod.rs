@@ -169,6 +169,8 @@ enum Menu {
     Context,
     History,
     Actions,
+    /// The map of the conversation's versions, in a narrow pane (Q1514).
+    Versions,
     Mention {
         sign: char,
         query: String,

@@ -12,7 +12,12 @@
 //! - `remove`, `remove confirm`, `remove cancel`: Remove Version… in the
 //!   conversation's actions, its red Remove and its Cancel;
 //! - `show N`: version N of the group (from 1, oldest first) opened, as
-//!   History opens a conversation.
+//!   History opens a conversation;
+//! - `map`: what the map draws; `hover N`, `hover`: the pointer over its
+//!   dot N (from 1, in the order drawn), and off it; `dot N`: a press on
+//!   dot N; `popup`: "2 versions" pressed in a narrow pane;
+//! - `hold P`: the next switch's slide held still, P of the way (0 to 1),
+//!   for a clip's pictures; `hold` lets it go.
 
 use super::super::Agents;
 use super::view;
@@ -94,6 +99,39 @@ pub(crate) fn run(wb: &Workbench, value: &str) -> Result<Option<String>, String>
             "cancel" => v.removing.set(false),
             other => return Err(format!("remove [confirm|cancel], not {other:?}")),
         },
+        "map" => return Ok(Some(super::map::state(a))),
+        "hold" => {
+            if rest.is_empty() || rest == "off" {
+                v.held.set(None);
+            } else {
+                let p: f32 = rest.trim().parse().map_err(|_| "hold P, from 0 to 1")?;
+                v.held.set(Some(p.clamp(0.0, 1.0)));
+            }
+        }
+        "hover" => {
+            if rest.is_empty() {
+                v.hover.set(None);
+            } else {
+                v.hover.set(Some(number(rest)? - 1));
+            }
+        }
+        "dot" => {
+            let m = super::map::model(a).ok_or("no map")?;
+            let dot = number(rest)? - 1;
+            if dot >= m.map.dots.len() {
+                return Err("no such dot".into());
+            }
+            super::map::press(wb, &m, dot);
+        }
+        "popup" => {
+            if !v.narrow.get_untracked() {
+                return Err("the pane is wide: the map is its column".into());
+            }
+            a.menu.update(|menu| {
+                *menu = (*menu != Some(super::super::Menu::Versions))
+                    .then_some(super::super::Menu::Versions)
+            });
+        }
         "show" => {
             let id = a.selected.get_untracked().ok_or("no conversation")?;
             let s = a

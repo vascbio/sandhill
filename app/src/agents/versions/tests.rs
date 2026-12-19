@@ -113,6 +113,61 @@ fn a_side_opens_on_the_version_shown_last_else_the_newest() {
     );
 }
 
+/// GSE52778: the design asked again with the donor as its own baseline.
+/// The first message and its reply are drawn once; each version's second
+/// message has a lane, version 2's hanging from the first reply.
+#[test]
+fn the_map_draws_what_versions_share_once() {
+    let members = [member("o", 1, &["a", "b"]), member("v", 2, &["a", "b2"])];
+    let m = map(&members);
+    assert_eq!((m.lanes, m.rows, m.dots.len()), (2, 4, 6));
+    assert_eq!(m.dots[0].versions, vec![0, 1]);
+    assert_eq!(m.dots[1].versions, vec![0, 1]);
+    assert!(m.dots[0].asked && !m.dots[1].asked);
+    assert_eq!((m.dots[2].lane, m.dots[2].row), (0, 2));
+    assert_eq!((m.dots[4].lane, m.dots[4].row), (1, 2));
+    assert!(m.lines.contains(&(1, 2)));
+    assert!(m.lines.contains(&(1, 4)));
+    assert_eq!((m.lane_of(0), m.lane_of(1)), (Some(0), Some(1)));
+    assert_eq!(counted(&members), 2);
+}
+
+/// An edited first message is a second start, joined to nothing (the
+/// plan's section 7, as KokonutUI draws it).
+#[test]
+fn an_edited_first_message_is_a_second_start() {
+    let members = [member("o", 1, &["a", "b"]), member("v", 2, &["c"])];
+    let m = map(&members);
+    assert_eq!(m.lanes, 2);
+    let c = m
+        .dots
+        .iter()
+        .position(|d| d.turn == "c" && d.asked)
+        .unwrap();
+    assert_eq!((m.dots[c].lane, m.dots[c].row), (1, 0));
+    assert!(!m.lines.iter().any(|(_, to)| *to == c));
+}
+
+/// A version whose own message was taken out repeats the start of
+/// another: it adds no lane, and isn't counted.
+#[test]
+fn a_version_with_no_message_of_its_own_adds_no_lane() {
+    let members = [member("o", 1, &["a", "b"]), member("v", 2, &["a"])];
+    let m = map(&members);
+    assert_eq!((m.lanes, m.dots.len()), (1, 4));
+    assert_eq!(counted(&members), 1);
+    // And one that goes on from the end of a lane goes on in it.
+    let members = [member("o", 1, &["a"]), member("v", 2, &["a", "b"])];
+    assert_eq!(map(&members).lanes, 1);
+    // Unless the lane goes on already: then it has its own.
+    let members = [
+        member("o", 1, &["a"]),
+        member("v", 2, &["a", "b"]),
+        member("w", 3, &["a", "c"]),
+    ];
+    assert_eq!(map(&members).lanes, 2);
+}
+
 /// Versions as Sandhill makes them: a first conversation, then versions
 /// each made from one already there, changing one of its messages: it
 /// keeps the messages before that one and adds its own.
@@ -196,6 +251,49 @@ proptest! {
                 prop_assert!(parts(&members, shown).iter().all(|(k, _)| *k <= at));
             }
         }
+    }
+
+    /// The map draws every version whole: its messages in order, each above
+    /// its reply, every one joined to the one before; no two dots in one
+    /// place; and a lane for each different end.
+    #[test]
+    fn the_map_draws_every_version_whole(members in versions()) {
+        let m = map(&members);
+        let mut places = std::collections::HashSet::new();
+        for d in &m.dots {
+            prop_assert!(places.insert((d.lane, d.row)));
+            prop_assert!(d.lane < m.lanes && d.row < m.rows);
+        }
+        for (i, member) in members.iter().enumerate() {
+            let mine: Vec<usize> = (0..m.dots.len())
+                .filter(|&k| m.dots[k].versions.contains(&i))
+                .collect();
+            prop_assert_eq!(mine.len(), 2 * member.turns.len());
+            for (d, turn) in member.turns.iter().enumerate() {
+                let (asked, reply) = (mine[2 * d], mine[2 * d + 1]);
+                prop_assert_eq!(&m.dots[asked].turn, turn);
+                prop_assert!(m.dots[asked].asked && !m.dots[reply].asked);
+                prop_assert_eq!(m.dots[asked].row, 2 * d);
+                prop_assert_eq!(m.dots[reply].row, 2 * d + 1);
+                prop_assert!(m.lines.contains(&(asked, reply)));
+                if d > 0 {
+                    prop_assert!(m.lines.contains(&(mine[2 * d - 1], asked)));
+                }
+            }
+        }
+        let mut ends: Vec<&[String]> = members
+            .iter()
+            .map(|x| x.turns.as_slice())
+            .filter(|t| {
+                !members
+                    .iter()
+                    .any(|o| o.turns.len() > t.len() && o.turns.starts_with(t))
+            })
+            .collect();
+        ends.sort();
+        ends.dedup();
+        prop_assert_eq!(m.lanes, ends.len());
+        prop_assert_eq!(counted(&members), ends.len());
     }
 
     /// The arrows count the same from every side: switching to another

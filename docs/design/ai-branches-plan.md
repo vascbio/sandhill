@@ -597,3 +597,118 @@ messages at low effort, nothing written:
 measured: for the first message after each switch, what was read from the
 cache and what was written to it. The cost after the cache has lapsed
 stays the agents' own documentation (section 4).
+
+**Results, 2026-12-19.** Juanjose signed in both test copies (Q1522,
+Q1523); his keychain list and default were the same before and after.
+
+Codex 0.179.0 passed every rule above:
+- `thread/turns/list` from a fresh app-server, where the thread isn't
+  loaded, lists its turns, as the daemon asks for the turn before.
+- `thread/fork` with `lastTurnId` A is accepted. The copy has turn A
+  with its own id kept, so there is nothing to map, and the original's
+  record is byte for byte the same after the fork. `beforeTurnId` B gives
+  the same turns.
+- Version 2's answer to "list every message I sent": A, the edited
+  message, the question; not B.
+- Version 1 resumed in a fresh app-server: A, B, the question; not the
+  edited message.
+- Version 2 resumed after visiting version 1 has A, the edited message
+  and the question; B didn't come back.
+- `thread/archive` of version 2 is accepted, and `thread/list` then lists
+  version 1 only.
+- Cost, warm cache, the first message after each switch: version 2's
+  (made by the fork) 16,228 tokens in, 9,472 of them read from the cache
+  (58%); back on version 1, 17,365 in, 17,119 from the cache (99%). Codex
+  reports no cache writes.
+- Not about versions: in the trial's read-only sandbox with approvals
+  "never", Codex couldn't read `samples.csv` for the first message and
+  said so.
+
+Claude Code 2.1.353 didn't run. The account signed in to its test copy
+had already reached its weekly limit: the first message was answered
+"You've hit your weekly limit · resets 7am" and nothing was sent. Claude
+Code offered to send it by itself at 7am; the trial was stopped first.
+(Its first start had found the test terminal splitting a character
+between two reads, the trial's own fault; fixed.) Claude Code's part
+waits for the limit to reset.
+
+## 16. What was built
+
+Built in four phases on 2026-12-18 and 2026-12-19, while the trial of
+section 15 waited for his sign-in to the test copies (Q1522, Q1523), so
+before the trial, not after it as Q1517 A put it; checked with the
+stand-in agents on GEO's GSE52778. The trial's results are in section
+15: Codex passed; Claude Code's part waits for its account's limit.
+
+1. **The daemon.** `start_terminal` with `options.fork` and
+   `options.fork_before` makes a version (`docs/protocol.md`): the chat
+   before the changed message is copied with its times, the version
+   keeps the conversation's name, and `TerminalInfo.version` says where
+   it came from (`{group, source, turn}`). Codex forks the source's
+   thread through the turn before the message (`thread/fork` with
+   `lastTurnId`, the turn found with `thread/turns/list`), or starts a
+   new thread for a new first message. Claude Code resumes a copy
+   (`--resume <session> --fork-session`); one without `--fork-session` is
+   refused. Tests: `crates/daemon/tests/versions.rs` with a real daemon,
+   and a property test of the chat copied before a message.
+2. **The pane.**
+   - Edit opens the message in place (Q1512 A), with the tick for the
+     files the later turns changed and "Sending makes version 2. Version
+     1 stays.".
+   - ‹ 2/2 › under each message where versions part.
+   - Ask Again under the latest finished reply (Q1511 A); Try again
+     under a failed turn is unchanged (Q1301).
+   - History shows a group as one row with "2 versions" (Q1515 A) and
+     opens the version last shown; Rename and removing the conversation
+     act on the whole group.
+   - Remove Version… in the conversation's actions asks in the row
+     (Q1516 A), with Cancel before the red Remove.
+   - Claude Code's version takes the turns from the message out of its
+     copy by its rewind menu's keys before the new message is sent.
+3. **Files that follow the version (Q1513 A).** A switch works out, file
+   by file and in memory, what undoing the shown version's recorded
+   changes and making the other version's would give, and writes only
+   when both work. It asks in the row only when a file moves ("Show
+   version 1 of this message?", "Also put fit.R back as version 1 left
+   it (+1 −1)", the line on the R or Python session, Cancel, Show
+   Version 1); with nothing to move it switches at once. A file changed
+   since stays and the pane names it ("fit.R changed since, so it stays
+   as it is."). Each version notes the files it didn't put back, so a
+   later switch knows what each version left. An open notebook's cells
+   change in the window and are saved, as E4 A does.
+4. **The map (Q1514 A).** A column at the conversation's right, 52 points
+   for two lanes and at most 88, then scrolling sideways: a hollow dot
+   for each message, a filled one for each reply, the shown version's
+   line lit. The pointer over a dot shows "You asked" or "Reply" with
+   its first words; a click switches as ‹ › do. "2 versions" in the title
+   row. In a pane narrower than 400 points the column hides and "2
+   versions" is a button with a popup of the map and the versions'
+   names.
+
+Checked in Light and Dark, at text sizes 12 and 18, with Glass, with
+Reduce Motion (the switch shows at once) and in a narrow pane; pictures,
+the switch's clips and the checks on the proof page,
+`docs/design/ui/ai-branches/built/proof.html`. The pictures were drawn by
+the check aid with the screen locked, so the desktop behind Glass isn't
+in them.
+
+Found while building, and fixed:
+- The Codex stand-in kept no record of its threads where Codex keeps
+  them, and the Claude Code stand-in kept its record elsewhere, so a
+  version made some seconds into a test failed with "The agent no longer
+  has this conversation here". Both now write where the real agents do,
+  in the test's own homes only.
+- After a switch, Latest showed under a conversation that fitted the
+  pane. A switch now reads back only where there is room to scroll, as
+  the reader's own scrolling does.
+- A message's right-click menu closed as a turn ended: its row was made
+  again. The row's version controls are now drawn on their own.
+
+Different from section 8: Remove Version… doesn't archive the version's
+Codex thread. Sandhill stops listing it, as removing a conversation does
+today, and Codex keeps the thread in its own history. Whether both
+removals archive, only a version's, or neither is asked as Q1526
+(recommended: both); the trial found `thread/archive` works.
+
+Not changed: an open script doesn't read its file again when an agent or
+a switch changes it on disk (as before); reopen it to see the change.

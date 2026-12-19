@@ -188,6 +188,56 @@ fn versions_of_a_conversation_are_made_shown_found_and_removed() {
     app.wait_for_within("id:agent-versions >> text:2/2", wait)
         .unwrap();
 
+    // The map (Q1510 C): a column at the conversation's right, "2
+    // versions" in the title row, the message both share drawn once and
+    // each version's own: six dots.
+    app.wait_for_within("id:agent-versions-map", wait).unwrap();
+    assert!(
+        app.screen()
+            .matches("id:agent-versions-title-count >> text:2 versions")
+            .unwrap()
+    );
+    assert_eq!(app.screen().count("id:agent-versions-map-dot").unwrap(), 6);
+    // Pointing at a dot shows its words (KokonutUI's card).
+    app.hover(&format!("label:You asked: {HELLO}")).unwrap();
+    app.wait_for_within(&format!("id:agent-versions-map-card >> text:{HELLO}"), wait)
+        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    // A press on version 1's own message shows it, as ‹ does; on version
+    // 2's, it comes back.
+    app.press(&format!("label:You asked: {ASK} >> nth=0"))
+        .unwrap();
+    app.wait_for_within("id:agent-versions >> text:1/2", wait)
+        .unwrap();
+    app.press(&format!("label:You asked: {ASK} >> nth=1"))
+        .unwrap();
+    app.wait_for_within("id:agent-versions >> text:2/2", wait)
+        .unwrap();
+    // In a pane under 400 points the map leaves the conversation its
+    // width: "2 versions" opens it in a popup, with each version's own
+    // message beside it.
+    app.set_viewport(size(px(1200.0), px(962.0))).unwrap();
+    app.wait_for_gone("id:agent-versions-map", wait).unwrap();
+    app.press("id:agent-versions-title-count").unwrap();
+    app.wait_for_within("id:agent-versions-map-popup", wait)
+        .unwrap();
+    assert_eq!(
+        app.screen().count("id:agent-versions-map-version").unwrap(),
+        2
+    );
+    app.press(&format!(
+        "id:agent-versions-map-version >> text:Version 1: {ASK}"
+    ))
+    .unwrap();
+    app.wait_for_within("id:agent-versions >> text:1/2", wait)
+        .unwrap();
+    app.wait_for_gone("id:agent-versions-map-popup", wait)
+        .unwrap();
+    app.press("id:agent-versions-next").unwrap();
+    app.wait_for_within("id:agent-versions >> text:2/2", wait)
+        .unwrap();
+    app.set_viewport(size(px(1470.0), px(956.0))).unwrap();
+    app.wait_for_within("id:agent-versions-map", wait).unwrap();
+
     // While a turn runs, the arrows are faded and do nothing, and Ask
     // Again waits for the reply: a switch never leaves a version working
     // out of sight.

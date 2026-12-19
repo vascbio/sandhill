@@ -183,6 +183,8 @@ fn header(wb: &Workbench) -> AnyElement {
                     .test_id("agent-title")
                     .flex_1(),
             )
+            // "2 versions" (Q1514): a pill opening the map in a narrow pane.
+            .child((!history_open).then(|| super::versions::map::title_count(&workbench)))
             .child(
                 c.as_ref()
                     .is_some_and(|c| c.active)
@@ -226,16 +228,23 @@ fn header(wb: &Workbench) -> AnyElement {
                 toggle(&this, Menu::Actions),
             ));
         }
-        view().relative().flex_none().z_index(2).child(strip).child(
-            (open == Some(Menu::Actions)).then(|| {
+        view()
+            .relative()
+            .flex_none()
+            .z_index(2)
+            .child(strip)
+            .child((open == Some(Menu::Actions)).then(|| {
                 // Its own scope: Remove… asking in it doesn't open it again.
                 let workbench = workbench.clone();
                 header_popup(
                     dynamic(move || chat_actions(&workbench, workbench.agents.current_untracked()))
                         .into_element(),
                 )
-            }),
-        )
+            }))
+            .child(
+                (open == Some(Menu::Versions) && this.versions.narrow.get())
+                    .then(|| header_popup(super::versions::map::popup(&workbench))),
+            )
     })
     .into_element()
 }
@@ -699,13 +708,14 @@ fn transcript(wb: &Workbench) -> AnyElement {
                         },
                     )),
             );
-        view()
+        // The versions' map at its right (`versions::map`, Q1514).
+        let body = view()
             .flex_1()
             .min_h(px(0.0))
             .relative()
             .child(conversation)
-            .child(latest(wb))
-            .into_element()
+            .child(latest(wb));
+        super::versions::map::with_rail(wb, body).into_element()
     } else {
         start(wb)
     }
@@ -3771,7 +3781,7 @@ fn composer_popup(
             typed,
             active,
         } => mentions_popup(wb, reference, sign, &query, typed, active),
-        Menu::History | Menu::Actions => return None,
+        Menu::History | Menu::Actions | Menu::Versions => return None,
     };
     let state = a.clone();
     Some(

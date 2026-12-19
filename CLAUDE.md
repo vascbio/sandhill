@@ -517,9 +517,14 @@ like PR and CI.
   version; C, B with KokonutUI's map, recommended); written on 2026-12-18
   and answered the same day (Q1510 C, A to Q1511–Q1517, every
   recommendation), a trial with the real Claude Code and Codex first
-  (Q1517 A). Pictures, two clips,
-  KokonutUI's own (with its licence) and the questions page in
-  `docs/design/ui/ai-branches/`.
+  (Q1517 A); C built in four phases on 2026-12-18 and 2026-12-19
+  (section 16: the daemon's versions, the pane, the files that follow
+  the version, the map) and checked with the stand-ins, before the
+  trial; in the trial on 2026-12-19 Codex passed every rule (section 15),
+  and Claude Code's part waits for its account's weekly limit. Pictures,
+  two clips,
+  KokonutUI's own (with its licence), the questions page and the proof
+  page (`built/`) in `docs/design/ui/ai-branches/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

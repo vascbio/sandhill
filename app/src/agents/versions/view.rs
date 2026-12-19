@@ -32,6 +32,8 @@ pub(crate) const BUSY: &str = "Stop the turn first, or let it finish";
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Turns {
     pub ids: Vec<String>,
+    /// Each message's words.
+    pub texts: Vec<String>,
     pub last_done: bool,
 }
 
@@ -62,6 +64,7 @@ pub(crate) fn turns_of(c: &Conversation) -> Rc<Turns> {
                 .turns
                 .last()
                 .is_some_and(|t| t.state == super::super::chat::WorkState::Done),
+            texts: chart.turns.iter().map(|t| t.text.clone()).collect(),
             ids: chart.turns.into_iter().map(|t| t.id).collect(),
         });
         cache.insert(c.info.id.clone(), (last, count, turns.clone()));
@@ -211,7 +214,7 @@ pub(crate) fn busy(a: &Agents, c: &Conversation) -> bool {
     c.going() || a.pending.get_untracked()
 }
 
-fn now(colour: AdaptiveColor) -> Hsla {
+pub(crate) fn now(colour: AdaptiveColor) -> Hsla {
     if nsh_core::element::dark() {
         colour.dark
     } else {
@@ -903,6 +906,18 @@ pub(crate) fn sliding(a: &Agents, key: &str, el: AnyElement) -> AnyElement {
     let Some(side) = side else {
         return el;
     };
+    // Held still for a clip's pictures (the check aid's `hold P`).
+    let held = a.versions.held;
+    if held.get_untracked().is_some() {
+        let m = motion();
+        effect(move || {
+            let p = held.get().unwrap_or(1.0);
+            m.value(MotionChannel::TranslateX)
+                .set(side * SLIDE * (1.0 - p));
+            m.value(MotionChannel::Opacity).set(p);
+        });
+        return view().w_full().bind_motion(&m).child(el).into_element();
+    }
     if !look::motion::moves() {
         return el;
     }
@@ -1023,14 +1038,8 @@ pub(crate) fn one_row_each(a: &Agents, ids: &[String]) -> Vec<String> {
 
 /// "2 versions" for History's row of `id`, when it has others.
 pub(crate) fn count_words(a: &Agents, id: &str) -> Option<String> {
-    let n = a.conversations.with(|all| {
-        let c = all.iter().find(|c| c.info.id == id)?;
-        let key = group_key(&c.info);
-        Some(
-            all.iter()
-                .filter(|o| o.in_history() && group_key(&o.info) == key)
-                .count(),
-        )
-    })?;
+    let n = a
+        .conversations
+        .with(|all| versions_of(all, id).map(|(_, members, _)| super::counted(&members)))?;
     (n > 1).then(|| format!("{n} versions"))
 }

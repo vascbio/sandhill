@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>对话的版本：做好了，等真 agent 的试验</title>
+<style>
+  .pics { --gx-grid-min: 280px; }
+  .pics figure { margin: 0; min-width: 0; }
+  figure.gx-figure img, figure.gx-figure video { border-radius: 8px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  img.lt, .vid.lt { display: none !important; }
+  [data-gx-theme=light] img.lt, [data-gx-theme=light] .vid.lt { display: block !important; }
+  [data-gx-theme=light] img.dk, [data-gx-theme=light] .vid.dk { display: none !important; }
+  .pics figcaption { font-size: 13px; margin-top: 4px; }
+  td code, li code, p code { overflow-wrap: anywhere; }
+  td, th { overflow-wrap: anywhere; }
+  table { font-size: 13px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">AI 面板 · 对话的版本 · 证明页</span>
+    <h1>对话的版本：做好了，等真 agent 的试验</h1>
+    <p class="gx-lede">按你 2026-12-18 的回答做的：Q1510 选 C（版本、文件跟着版本走、KokonutUI 的小地图），Q1511–Q1517 都选 A。C 分四步做完了：daemon 能复制对话、面板里的版本、切换时文件跟着走、右边的小地图。下面的图都是测试 app 里的真实样子，用测试自带的 Codex 替身（不连 OpenAI，没登录任何账号），数据是人类的 GSE52778（四个捐献者的气道平滑肌细胞，地塞米松处理），替身真的改写 <code>fit.R</code>。浅色、深色跟着右上角的开关换。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">C 的四步 <b>做好了，还没提交</b></span>
+      <span class="gx-chip">真 Claude Code 和 Codex 的试验 <b>等你登录</b></span>
+      <span class="gx-chip">app 的全部测试 <b>1,520 个通过</b></span>
+      <span class="gx-chip">Codex 替身 · GSE52778</span>
+    </div>
+  </header>
+
+  <div class="gx-card">
+    <p><b>真 agent 试验（Q1517 A），12 月 19 日：</b>Codex 全部通过：复制到某条消息为止，原来的对话一个字节都没变；切换后下一条消息，agent 只看到这个版本自己的消息；删除版本时的归档也能用。切换后第一条消息，版本 2 有 58% 从缓存读，切回版本 1 有 99%。Claude Code 那一半没跑成：测试副本登录的那个账号这周的额度已经用完（7 点恢复），第一条消息就被挡住，什么都没发出去。这些代码是在试验之前做的，不是按 Q1517 A 的顺序。</p>
+  </div>
+
+  <h2>1. 改一条发过的消息：在原处编辑</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="edit-dark.jpg" alt="编辑框"><img class="lt" src="edit-light.jpg" alt="编辑框"><figcaption>点第二条消息下面的 Edit，消息在原处变成编辑框。下面一个勾 “Also put back fit.R as it was before this message (+1 −1)”，一行 “Sending makes version 2. Version 1 stays.”，然后 Cancel 和 Send。勾上时，发送前先把这条消息之后 agent 改过的文件放回去，新版本从同样的文件开始。</figcaption></figure></div>
+  </div>
+
+  <h2>2. 发出去：版本 2</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="version2-dark.jpg" alt="版本 2"><img class="lt" src="version2-light.jpg" alt="版本 2"><figcaption>消息下面出现 ‹ 2/2 ›，标题行写 “2 versions”，右边是 52 点宽的小地图：空心点是你的消息，实心点是回答，亮的那条线是现在显示的版本。版本 1 原样留着，没有删任何回合。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="fit-v2-dark.jpg" alt="fit.R 版本 2"><img class="lt" src="fit-v2-light.jpg" alt="fit.R 版本 2"><figcaption>替身在版本 2 里把 <code>fit.R</code> 改成 <code>design = ~ cell + dex</code>（每个捐献者自己做对照）。</figcaption></figure></div>
+  </div>
+
+  <h2>3. 指着地图上的点</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="hover-dark.jpg" alt="小卡片"><img class="lt" src="hover-light.jpg" alt="小卡片"><figcaption>指针放在版本 1 的消息点上，左边出现小卡片 “You asked / Fit DESeq2 with ~ dex”；回答的点写 “Reply” 和回答的开头。点一下就切到那个版本（和按 ‹ › 一样，需要挪文件时先问）。agent 正在回答时这些点不能按。</figcaption></figure></div>
+  </div>
+
+  <h2>4. 切回版本 1：要挪文件时先问</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="question-dark.jpg" alt="切换前的提问"><img class="lt" src="question-light.jpg" alt="切换前的提问"><figcaption>按 ‹：消息下面问 “Show version 1 of this message?”，一个勾 “Also put fit.R back as version 1 left it (+1 −1)”，一行灰字 “Code either version ran in your R or Python session stays: its variables, plots and the files that code wrote.”，然后 Cancel 和 Show Version 1。Escape 等于 Cancel。</figcaption></figure></div>
+  </div>
+  <ul>
+    <li>只有真的有文件要挪时才问；没有文件要挪，按 ‹ › 立刻切换。</li>
+    <li>不勾：只换显示的对话，文件不动。</li>
+    <li>某个文件在那之后被你或别的东西改过，它就不动，面板下面写 “fit.R changed since, so it stays as it is.”；写不进去的写 “fit.R couldn't be moved, so it stays as it is.”。</li>
+    <li>R 或 Python 里跑过的代码（变量、图、代码自己写的文件）不会撤回，问题里就写着这一点。</li>
+  </ul>
+
+  <h2>5. 切换之后</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="version1-dark.jpg" alt="版本 1"><img class="lt" src="version1-light.jpg" alt="版本 1"><figcaption>显示版本 1，‹ 1/2 ›，地图上亮的线换到左边那条。整段对话一屏放得下，所以底部没有 Latest。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="fit-v1-dark.jpg" alt="fit.R 版本 1"><img class="lt" src="fit-v1-light.jpg" alt="fit.R 版本 1"><figcaption><code>fit.R</code> 回到版本 1 留下的 <code>design = ~ dex</code>（磁盘上的文件也核对过）。编辑器不会自己重读磁盘上被改过的文件（main 上本来就这样，不是这次改的），所以拍图前我关掉又打开了 <code>fit.R</code>。</figcaption></figure></div>
+  </div>
+
+  <h2>6. 切换的动画</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><div class="vid dk"><video src="switch-dark.webm" controls playsinline preload="none"></video></div><div class="vid lt"><video src="switch-light.webm" controls playsinline preload="none"></video></div><figcaption>版本 2 → 按 ‹ → 提问 → Show Version 1：从这条消息开始的内容从按的那一边滑进来、淡入，0.2 秒。中间几帧是让动画停在 0、15%、30%…处拍的，再接起来。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><div class="vid dk"><video src="switch-reduce-motion-dark.webm" controls playsinline preload="none"></video></div><div class="vid lt"><video src="switch-reduce-motion-light.webm" controls playsinline preload="none"></video></div><figcaption>打开“减少动态效果”：没有滑动，切换后 30 毫秒拍的图已经完整显示。</figcaption></figure></div>
+  </div>
+
+  <h2>7. 重新问（Ask Again）</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="again-dark.jpg" alt="重新问"><img class="lt" src="again-light.jpg" alt="重新问"><figcaption>最新回答下面的 Ask Again：同一条消息再问一次，成为版本 2（‹ 2/2）；之前的回答是版本 1，还在。</figcaption></figure></div>
+  </div>
+
+  <h2>8. History：一组版本是一行</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="history-dark.jpg" alt="History"><img class="lt" src="history-light.jpg" alt="History"><figcaption>History 里每组版本只占一行，写 “2 versions”。打开它显示你上次看的那个版本。改名和删除对话作用于整组。</figcaption></figure></div>
+  </div>
+
+  <h2>9. 删除一个版本</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="remove-dark.jpg" alt="删除版本"><img class="lt" src="remove-light.jpg" alt="删除版本"><figcaption>齿轮菜单里的 Remove Version…：在这条消息下面问 “Remove version 2 of this message?”，“This message, its reply and the turns after it leave the conversation, which shows version 1 again. Files stay as they are.”，Cancel 在前，红色的 Remove 在后。最后一个版本不能这样删，删整个对话还是在 History 里。删掉的版本 Codex 那边还没归档，见待办 Q1526。</figcaption></figure></div>
+  </div>
+
+  <h2>10. 窄面板</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img class="dk" src="narrow-dark.jpg" alt="窄面板"><img class="lt" src="narrow-light.jpg" alt="窄面板"><figcaption>面板窄于 400 点时，右边的地图收起来，标题行的 “2 versions” 变成一个带分支图标的按钮。按它弹出 “Versions of this conversation”：地图和 “Version 1: …”、“Version 2: …”，点名字就切换。</figcaption></figure></div>
+  </div>
+
+  <h2>11. 字号 12、18 和 Glass</h2>
+  <div class="gx-grid pics">
+    <div class="gx-card"><figure class="gx-figure"><img src="size12-light.jpg" alt="字号 12"><figcaption>字号 12（浅色），指着一个点。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="size18-dark.jpg" alt="字号 18"><figcaption>字号 18（深色）：提问换行，按钮不挤。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="size18-narrow-dark.jpg" alt="字号 18 窄面板"><figcaption>字号 18 的窄面板弹出框。地图是画出来的，点和行距不跟字号变。</figcaption></figure></div>
+    <div class="gx-card"><figure class="gx-figure"><img src="glass-dark.jpg" alt="Glass"><figcaption>Glass 打开（深色）。这些图是测试工具自己画的（屏幕锁着，拍不了真窗口），画不出窗口后面桌面透过来的样子，所以只说明 Glass 打开时版本的各部分照样显示。</figcaption></figure></div>
+  </div>
+
+  <h2>12. 做的过程中发现、已经修好的</h2>
+  <ul>
+    <li><b>测试用的 Codex 替身</b>不像真 Codex 那样在自己的文件夹里留对话记录，所以对话开始几秒后再做版本，会报 “The agent no longer has this conversation here”。真 Codex 会留这个记录，产品没问题；替身补上了，测试现在走和真 Codex 一样的路。Claude Code 的替身也一样修了（它的记录原来写在别处）。两个替身都只写测试自己的文件夹，绝不写进真的 <code>~/.claude</code> 或 <code>~/.codex</code>。</li>
+    <li><b>切换后底部多出 Latest：</b>整段对话一屏放得下时也出现。改成和已有的规则一样：放得下就继续跟着到底，不显示 Latest。</li>
+    <li><b>消息的右键菜单在回合结束时自己关掉：</b>我第二步的改动让消息那一行在回合结束时重画。已有的测试 <code>project_chat_and_welcome_use_an_isolated_daemon</code> 抓到了，已修，现在通过。</li>
+  </ul>
+
+  <h2>13. 测试和检查</h2>
+  <table>
+    <thead><tr><th>检查</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td><code>cargo fmt</code>、<code>cargo clippy -D warnings</code>（工作区和 <code>app/</code>，连 Ghostty 的库）</td><td>通过</td></tr>
+      <tr><td>app 的全部测试</td><td>1,520 个通过，0 个失败，1 个标了平时不跑</td></tr>
+      <tr><td>工作区的全部测试</td><td>1,638 个通过，14 个标了平时不跑，3 个失败，都和这次无关：测试特意用不含 agent 的 PATH，所以找不到 Codex（<code>codex_lists_its_models_before_a_conversation</code>）；你 R 里的 PubOmixR 不是 0.3.9（<code>pubomixr_styles_a_grouped_plot_in_a_real_r_session</code>）；量本机 CPU 的测试在测试 app 同时跑时太忙（<code>measures_this_machine</code>），单独重跑通过。</td></tr>
+      <tr><td>新的四个属性测试，各跑 10,000 次（版本只复制消息之前的回合；切换文件时撤回一个版本的改动、做出另一个版本的改动；重做一处改动；地图把每个版本完整画出来）</td><td>通过</td></tr>
+      <tr><td><code>crates/daemon/tests/versions.rs</code>：真的 daemon，Codex 按消息之前那个回合复制线程；Claude Code 用 <code>--resume --fork-session</code> 复制会话，原来的不变</td><td>通过</td></tr>
+      <tr><td><code>app/tests/agent_versions.rs</code>：编辑、‹ ›、重新问、History、删除版本、地图、小卡片、窄面板（Codex 替身）</td><td>通过</td></tr>
+      <tr><td><code>app/tests/agent_take_out.rs</code>：切换时笔记本单元格跟着版本走，问、不勾、再编辑出第三个版本</td><td>通过</td></tr>
+      <tr><td><code>app/tests/agent_take_out_claude.rs</code>：Claude Code 替身的版本（复制会话，再用它的 rewind 菜单按键把后面的回合拿掉）</td><td>通过</td></tr>
+    </tbody>
+  </table>
+  <p>测试和这些图只用替身，没有启动真的 Claude Code 或 Codex。</p>
+</gx-page>
+</body>
+</html>
