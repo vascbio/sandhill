@@ -9,6 +9,10 @@ import threading
 import time
 
 THREAD = "019546a0-0000-7000-8000-000000000001"
+# The thread this app-server has open: THREAD for the first conversation in
+# the test's folder, then one of its own for each other start and each fork
+# (docs/design/ai-branches-plan.md).
+CURRENT = [THREAD]
 # A 4 × 4 PNG, standing in for a plot.
 PIXEL = ("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAFUlEQVR4nGP8z8DAwMDAxMDAwMAAAB8AAQX0"
          "M7cAAAAASUVORK5CYII=")
@@ -83,9 +87,65 @@ def stream_reports(stop):
         tokens = {"inputTokens": used, "cachedInputTokens": 0, "outputTokens": 0,
                   "reasoningOutputTokens": 0, "totalTokens": used}
         send({"method": "thread/tokenUsage/updated", "params": {
-            "threadId": THREAD, "turnId": "stream",
+            "threadId": CURRENT[0], "turnId": "stream",
             "tokenUsage": {"modelContextWindow": 8000, "last": tokens, "total": tokens}}})
         time.sleep(0.004)
+
+
+def counted(name):
+    """The next number of a count kept beside the stand-in, so every
+    stand-in in the test's folder numbers its turns and threads on from
+    the others, as Codex's own ids never repeat."""
+    path = Path(__file__).parent / name
+    number = int(path.read_text()) + 1 if path.is_file() else 1
+    path.write_text(str(number))
+    return number
+
+
+def new_thread():
+    """A thread of its own: THREAD for the first in the test's folder."""
+    return f"019546a0-0000-7000-8000-{counted('threads.count'):012d}"
+
+
+def made_turns(thread):
+    """The turns each thread was given here, oldest first: its own and
+    those a fork copied into it, with their ids."""
+    path = Path(__file__).parent / "turns.jsonl"
+    lines = path.read_text().splitlines() if path.is_file() else []
+    return [t for t in map(json.loads, lines) if t["thread"] == thread]
+
+
+def note_turn(thread, turn, text):
+    with (Path(__file__).parent / "turns.jsonl").open("a") as out:
+        out.write(json.dumps({"thread": thread, "turn": turn, "text": text}) + "\n")
+    record(thread, {"type": "turn", "id": turn, "text": text})
+
+
+def record(thread, line=None):
+    """Codex's own record of a thread, where Codex keeps it:
+    CODEX_HOME/sessions/<year>/<month>/<day>/rollout-<time>-<thread>.jsonl,
+    which the daemon finds before it makes a version or resumes. Only in
+    the test's own CODEX_HOME, never in a real one."""
+    home = os.environ.get("CODEX_HOME")
+    if not home:
+        return
+    sessions = Path(home) / "sessions"
+    found = next(sessions.glob(f"*/*/*/rollout-*-{thread}.jsonl"), None)
+    if found is None:
+        now = time.gmtime()
+        found = sessions / time.strftime("%Y/%m/%d", now) / (
+            f"rollout-{time.strftime('%Y-%m-%dT%H-%M-%S', now)}-{thread}.jsonl")
+        found.parent.mkdir(parents=True, exist_ok=True)
+        with found.open("a") as out:
+            out.write(json.dumps({"type": "session_meta",
+                                  "payload": {"id": thread, "cwd": os.getcwd()}}) + "\n")
+    if line is not None:
+        with found.open("a") as out:
+            out.write(json.dumps(line) + "\n")
+
+
+def as_turns(made):
+    return [{"id": t["turn"], "status": "completed", "items": []} for t in made]
 
 
 def finish(turn, answer):
@@ -94,7 +154,7 @@ def finish(turn, answer):
     tokens = {"inputTokens": 3200, "cachedInputTokens": 1250,
               "outputTokens": 450, "reasoningOutputTokens": 100, "totalTokens": 3650}
     send({"method": "thread/tokenUsage/updated", "params": {
-        "threadId": THREAD, "turnId": turn["id"],
+        "threadId": CURRENT[0], "turnId": turn["id"],
         "tokenUsage": {"modelContextWindow": 8000, "last": tokens, "total": tokens}}})
     turn["status"] = "completed"
     send({"method": "turn/completed", "params": {"turn": turn}})
@@ -128,7 +188,6 @@ if "--version" in sys.argv:
 elif "--help" in sys.argv:
     print("codex app-server")
 elif "app-server" in sys.argv:
-    number = 0
     waiting = None
     # "Stream reports": its turn runs until Stop, while reports stream in.
     streaming = None
@@ -171,10 +230,48 @@ elif "app-server" in sys.argv:
             # Sandhill asked for, for the tests; Codex answers with the thread.
             with (directory / "reverts.jsonl").open("a") as out:
                 out.write(json.dumps(params) + "\n")
-            send({"id": request["id"], "result": {"thread": {"id": THREAD, "turns": []}}})
+            send({"id": request["id"], "result": {"thread": {"id": CURRENT[0], "turns": []}}})
             continue
-        if method in ("thread/start", "thread/resume"):
-            result = {"thread": {"id": THREAD, "turns": []}, "model": params.get("model") or MODEL,
+        if method == "thread/fork":
+            # A version (docs/design/ai-branches-plan.md): a new thread with
+            # the source's turns through lastTurnId, their ids kept, and
+            # what Sandhill asked for, for the tests. A turn the source
+            # doesn't have is refused, as Codex refuses it.
+            with (directory / "forks.jsonl").open("a") as out:
+                out.write(json.dumps(params) + "\n")
+            made = made_turns(params.get("threadId"))
+            through = params.get("lastTurnId")
+            ids = [t["turn"] for t in made]
+            if through is not None and through not in ids:
+                send({"id": request["id"], "error": {"code": -32600,
+                                                     "message": f"turn {through} not found"}})
+                continue
+            if through is not None:
+                made = made[:ids.index(through) + 1]
+            CURRENT[0] = new_thread()
+            record(CURRENT[0])
+            for t in made:
+                note_turn(CURRENT[0], t["turn"], t["text"])
+            result = {"thread": {"id": CURRENT[0], "turns": as_turns(made)},
+                      "model": params.get("model") or MODEL,
+                      "reasoningEffort": params.get("effort") or "medium"}
+        elif method == "thread/turns/list":
+            # One page, in the order asked for (newest first unless asked).
+            listed = as_turns(made_turns(params.get("threadId")))
+            if params.get("sortDirection", "desc") == "desc":
+                listed.reverse()
+            result = {"data": listed, "nextCursor": None}
+        elif method == "thread/archive":
+            with (directory / "archives.jsonl").open("a") as out:
+                out.write(json.dumps(params) + "\n")
+        elif method in ("thread/start", "thread/resume"):
+            if method == "thread/resume":
+                CURRENT[0] = params.get("threadId") or THREAD
+            else:
+                CURRENT[0] = new_thread()
+            record(CURRENT[0])
+            result = {"thread": {"id": CURRENT[0], "turns": as_turns(made_turns(CURRENT[0]))},
+                      "model": params.get("model") or MODEL,
                       "reasoningEffort": params.get("effort") or "medium"}
         elif method == "model/list":
             # A test can give its own list, as Codex's `data` (the model
@@ -195,11 +292,12 @@ elif "app-server" in sys.argv:
         elif method == "account/read":
             result = {"account": None, "requiresOpenaiAuth": False}
         elif method == "turn/start":
-            number += 1
+            number = counted("turns.count")
             text = params["input"][0]["text"]
             with (directory / "messages.jsonl").open("a") as out:
                 out.write(json.dumps(params["input"]) + "\n")
             turn = {"id": f"test-turn-{number}", "status": "inProgress", "items": []}
+            note_turn(CURRENT[0], turn["id"], text)
             send({"id": request["id"], "result": {"turn": turn}})
             send({"method": "turn/started", "params": {"turn": turn}})
             if text == "Stream reports":
@@ -262,7 +360,7 @@ elif "app-server" in sys.argv:
             if text == "Ask me a question":
                 waiting = turn
                 send({"id": "test-question", "method": "item/tool/requestUserInput", "params": {
-                    "threadId": THREAD, "turnId": turn["id"], "itemId": "test-question-item",
+                    "threadId": CURRENT[0], "turnId": turn["id"], "itemId": "test-question-item",
                     "questions": [{"id": "chart", "header": "Chart", "question": "Which chart?",
                                    "options": [{"label": "Bar", "description": "Counts"}]}]}})
                 continue
@@ -333,7 +431,7 @@ elif "app-server" in sys.argv:
                         "command": "Rscript -e 'BiocManager::install(\"apeglm\")'", "aggregatedOutput": ""}
                 send({"method": "item/started", "params": {"turnId": turn["id"], "item": item}})
                 send({"id": "test-approval", "method": "item/commandExecution/requestApproval", "params": {
-                    "threadId": THREAD, "turnId": turn["id"], "itemId": "install",
+                    "threadId": CURRENT[0], "turnId": turn["id"], "itemId": "install",
                     "command": item["command"], "availableDecisions": ["accept", "acceptForSession", "decline"]}})
                 waiting = turn
                 continue
@@ -363,7 +461,7 @@ elif "app-server" in sys.argv:
             elif text == TODO_TURN:
                 def plan(*states):
                     send({"method": "turn/plan/updated", "params": {
-                        "threadId": THREAD, "turnId": turn["id"],
+                        "threadId": CURRENT[0], "turnId": turn["id"],
                         "plan": [{"step": s, "status": t} for s, t in zip(TODO_STEPS, states)]}})
 
                 def run(item):

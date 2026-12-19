@@ -86,6 +86,34 @@ pub fn read(dir: &Path, from: u64) -> Vec<ChatEntry> {
         .collect()
 }
 
+/// The part of a conversation a version of it starts with
+/// (`docs/design/ai-branches-plan.md`): what came before the message of
+/// `turn`, which the version changes. An entry of a turn goes with its
+/// turn, wherever it was written: an agent's step or stop can be written
+/// just before its turn's message. Entries of no turn go by where they
+/// are. `None` when no message has that turn.
+pub fn before_turn(entries: &[ChatEntry], turn: &str) -> Option<Vec<Value>> {
+    let at = entries
+        .iter()
+        .position(|e| e.event["kind"] == "prompt" && e.event["turn"] == turn)?;
+    let earlier: std::collections::HashSet<&str> = entries[..at]
+        .iter()
+        .filter(|e| e.event["kind"] == "prompt")
+        .filter_map(|e| e.event["turn"].as_str())
+        .collect();
+    Some(
+        entries
+            .iter()
+            .enumerate()
+            .filter(|(i, e)| match e.event["turn"].as_str() {
+                Some(t) => earlier.contains(t),
+                None => *i < at,
+            })
+            .map(|(_, e)| e.event.clone())
+            .collect(),
+    )
+}
+
 /// What a Claude Code hook's input adds to the conversation, if anything.
 /// `place` is where the user was, for a prompt.
 pub fn from_claude(input: &Value, at_ms: i64, place: Option<Value>) -> Option<Value> {
@@ -300,6 +328,93 @@ fn shorten_text(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry(seq: u64, event: Value) -> ChatEntry {
+        ChatEntry { seq, event }
+    }
+
+    /// GSE52778's second message edited, its step written just before it:
+    /// the step stays with its turn, out of the version.
+    #[test]
+    fn a_version_starts_before_the_message_it_changes() {
+        let chat = [
+            json!({"kind": "session"}),
+            json!({"kind": "prompt", "turn": "t1", "text": "How many donors?"}),
+            json!({"kind": "text", "turn": "t1", "text": "Four."}),
+            json!({"kind": "step", "turn": "t2", "id": "s"}),
+            json!({"kind": "prompt", "turn": "t2", "text": "Which design?"}),
+            json!({"kind": "stop", "turn": "t1"}),
+            json!({"kind": "stop", "turn": "t2"}),
+        ];
+        let entries: Vec<ChatEntry> = chat
+            .iter()
+            .enumerate()
+            .map(|(i, e)| entry(i as u64, e.clone()))
+            .collect();
+        assert_eq!(
+            before_turn(&entries, "t2").unwrap(),
+            [&chat[0], &chat[1], &chat[2], &chat[5]]
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(before_turn(&entries, "t1").unwrap(), [chat[0].clone()]);
+        assert_eq!(before_turn(&entries, "t3"), None);
+    }
+
+    proptest::proptest! {
+        /// Whatever order a conversation's entries were written in, a
+        /// version keeps every entry of the turns before the message it
+        /// changes and none of that turn or later ones.
+        #[test]
+        fn a_version_keeps_the_turns_before_its_message(
+            turns in 1usize..6,
+            per in proptest::collection::vec(0usize..4, 6),
+            early in proptest::collection::vec(proptest::bool::ANY, 6),
+            edited in 0usize..6,
+        ) {
+            let edited = edited % turns;
+            let mut chat: Vec<Value> = vec![json!({"kind": "session"})];
+            for t in 0..turns {
+                let id = format!("t{t}");
+                let steps: Vec<Value> = (0..per[t])
+                    .map(|i| json!({"kind": "step", "turn": id, "id": format!("{id}-{i}")}))
+                    .collect();
+                let prompt = json!({"kind": "prompt", "turn": id, "text": id});
+                // A step can come just before its turn's message.
+                if early[t] && !steps.is_empty() {
+                    chat.push(steps[0].clone());
+                    chat.push(prompt);
+                    chat.extend(steps[1..].iter().cloned());
+                } else {
+                    chat.push(prompt);
+                    chat.extend(steps);
+                }
+                chat.push(json!({"kind": "stop", "turn": id}));
+            }
+            let entries: Vec<ChatEntry> = chat
+                .iter()
+                .enumerate()
+                .map(|(i, e)| entry(i as u64, e.clone()))
+                .collect();
+            let kept = before_turn(&entries, &format!("t{edited}")).unwrap();
+            let number = |e: &Value| {
+                e["turn"].as_str().map(|t| t[1..].parse::<usize>().unwrap())
+            };
+            for e in &kept {
+                proptest::prop_assert!(number(e).is_none_or(|n| n < edited), "{e}");
+            }
+            let wanted = chat
+                .iter()
+                .filter(|e| number(e).is_some_and(|n| n < edited))
+                .count();
+            proptest::prop_assert_eq!(
+                kept.iter().filter(|e| number(e).is_some()).count(),
+                wanted
+            );
+            proptest::prop_assert_eq!(&kept[0], &chat[0]);
+        }
+    }
 
     /// Hook inputs Claude Code 2.1 sent for one turn: a prompt, a command
     /// that needed permission, and the reply.

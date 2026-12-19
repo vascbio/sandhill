@@ -775,6 +775,40 @@ impl Bridge {
         Ok(json!(older))
     }
 
+    /// The turn before `turn` in `thread`, in Codex's own history, which
+    /// can hold turns the chat doesn't show (a plan's carry-out); `None`
+    /// when `turn` is the first.
+    async fn turn_before(&self, thread: &str, turn: &str) -> Result<Option<String>> {
+        let mut cursor: Option<String> = None;
+        let mut last: Option<String> = None;
+        loop {
+            let mut params = json!({
+                "threadId": thread,
+                "sortDirection": "asc",
+                "limit": 100,
+            });
+            if let Some(cursor) = &cursor {
+                params["cursor"] = json!(cursor);
+            }
+            let page = self.rpc.call("thread/turns/list", params).await?;
+            for id in page["data"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| t["id"].as_str())
+            {
+                if id == turn {
+                    return Ok(last);
+                }
+                last = Some(id.to_string());
+            }
+            cursor = page["nextCursor"].as_str().map(str::to_owned);
+            if cursor.is_none() {
+                anyhow::bail!("Codex no longer has that message, so no version was made");
+            }
+        }
+    }
+
     /// Import only new durable turns, through Codex's history API, never its
     /// screen. Reuse live item translation so tools and replies have one shape.
     async fn import_history(self: &Arc<Self>, turns: &Value) {
@@ -875,15 +909,35 @@ impl Bridge {
                     .as_str()
                     .filter(|id| !id.is_empty())
                     .context("The source conversation has no Codex thread")?;
-                // The host already owns the destination log. Append through it so
-                // replay, live subscribers and subsequent sequence numbers agree.
-                // Keep revert entries: clients apply them just as in the source.
-                for entry in super::chat::read(&source, 0) {
-                    self.host.send(&ToHost::Chat { event: entry.event }).await?;
+                match options.options.fork_before.as_deref() {
+                    // A version (`docs/design/ai-branches-plan.md`): the
+                    // daemon copied the chat before the message it changes.
+                    // Codex copies its thread through the turn before that
+                    // message, or starts a new one for a new first message.
+                    Some(before) => match self.turn_before(thread, before).await? {
+                        Some(last) => {
+                            params["threadId"] = json!(thread);
+                            params["lastTurnId"] = json!(last);
+                            params["excludeTurns"] = json!(false);
+                            self.rpc.call("thread/fork", params).await?
+                        }
+                        None => {
+                            params["serviceName"] = json!("sandhill");
+                            self.rpc.call("thread/start", params).await?
+                        }
+                    },
+                    None => {
+                        // The host already owns the destination log. Append through it so
+                        // replay, live subscribers and subsequent sequence numbers agree.
+                        // Keep revert entries: clients apply them just as in the source.
+                        for entry in super::chat::read(&source, 0) {
+                            self.host.send(&ToHost::Chat { event: entry.event }).await?;
+                        }
+                        params["threadId"] = json!(thread);
+                        params["excludeTurns"] = json!(false);
+                        self.rpc.call("thread/fork", params).await?
+                    }
                 }
-                params["threadId"] = json!(thread);
-                params["excludeTurns"] = json!(false);
-                self.rpc.call("thread/fork", params).await?
             }
             None => {
                 params["serviceName"] = json!("sandhill");

@@ -821,9 +821,9 @@ others.
 
 `TerminalInfo` is `{id, kind, title, cwd, project?, created_ms, started_ms,
 running, exit?: {code?, signal?, ended_ms, idle?}, end, options?, agent?,
-outdated?, name?, job?, output_paths?}`. `started_ms` is when its program last started. `end`
+outdated?, name?, job?, output_paths?, version?}`. `started_ms` is when its program last started. `end`
 is the number of output bytes so far. `options` is what the agent was started
-with: `{model?, effort?, permission?, documents?, code?, pin?, web?, refs?, account?, fork?}`,
+with: `{model?, effort?, permission?, documents?, code?, pin?, web?, refs?, account?, fork?, fork_before?}`,
 where `permission` is `supervised`, `edits`, `auto`, `full`, `plan`,
 `restricted` or `ask`, `code: "console"` sends the agent's code to the
 Console (below), and the rest are the message box's choices (below).
@@ -840,6 +840,28 @@ terminal host (preserving timestamps and `revert` markers, assigning sequential
 entry numbers), then calls `thread/fork`. The new conversation gets its own
 thread; restarting it resumes that thread rather than forking again. A source
 without a thread produces a visible chat error.
+
+`options.fork_before`, with `options.fork`, makes a version of a Codex or
+Claude Code conversation (`docs/design/ai-branches-plan.md`): a new
+conversation that changes the source's message of turn `fork_before`. Its
+chat starts with the source's entries of the turns before that message,
+wherever they were written, and the notes before it, with their timestamps.
+Its `version` is `{group, source, turn}`: `group` the first conversation of
+its versions (every version names it), `source` the conversation it was made
+from, and `turn` the message it changes. It keeps the source's `name`.
+Codex's bridge forks the source's thread through the turn before
+(`thread/fork` with `lastTurnId`, the turn found with `thread/turns/list`),
+or starts a new thread when the first message changes. Claude Code starts
+with `--resume <session> --fork-session`, which copies the session and leaves
+the original as it was; a Claude Code without `--fork-session` is refused.
+The version's agent then has the whole conversation in its memory: the app
+takes the turns from the changed message out by Claude Code's rewind menu
+before it sends the new message. The app sends the version's message once
+the agent says its conversation started (`session`); `prompt` isn't used.
+An unknown `turn` fails with "That message is no longer in the
+conversation."; an agent that no longer has the source's conversation fails
+with "The agent no longer has this conversation here, so no version was
+made."
 
 
 `restart_terminal` starts a terminal's program again in the same terminal,

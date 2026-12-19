@@ -2,6 +2,16 @@
 
 use super::*;
 
+/// What a version of a conversation starts from (see `Daemon::version_of`).
+struct NewVersion {
+    of: sandhill_proto::VersionOf,
+    chat: Vec<Value>,
+    /// The name the conversation was given, which the version keeps.
+    name: Option<String>,
+    /// Claude Code's session to copy.
+    resume: Option<String>,
+}
+
 impl Daemon {
     pub(super) async fn sign_in_agent_account(
         &self,
@@ -42,18 +52,77 @@ impl Daemon {
         if !cwd.is_dir() {
             anyhow::bail!("{} is not a directory", cwd.display());
         }
+        let version = match options.fork_before.as_deref() {
+            Some(turn) => Some(self.version_of(&kind, project.as_deref(), &options, turn)?),
+            None => None,
+        };
         let context = crate::agents::Context {
             executable: &self.options.executable,
             socket: &self.options.socket,
             project: project.as_deref(),
             cwd: &cwd,
             prompt: prompt.as_deref(),
-            resume: None,
+            resume: version.as_ref().and_then(|v| v.resume.as_deref()),
         };
         let mut launch = crate::agents::launch(&kind, &options, &context).await?;
         launch.size = cols.zip(rows);
         self.name_trust(&mut launch).await?;
-        Ok(serde_json::to_value(self.terminals.start(launch).await?)?)
+        let started = match version {
+            Some(version) => {
+                // Used as it starts: the version keeps where it came from
+                // in its own note, not in its options.
+                launch.options.fork = None;
+                launch.options.fork_before = None;
+                self.terminals
+                    .start_version(launch, version.of, version.chat, version.name)
+                    .await?
+            }
+            None => self.terminals.start(launch).await?,
+        };
+        Ok(serde_json::to_value(started)?)
+    }
+
+    /// What a version of a conversation starts from
+    /// (`docs/design/ai-branches-plan.md`): the `fork` conversation's chat
+    /// before the message of `turn`, which the version changes, and the
+    /// agent's own conversation, put back here if it ran elsewhere.
+    fn version_of(
+        &self,
+        kind: &str,
+        project: Option<&str>,
+        options: &sandhill_proto::AgentOptions,
+        turn: &str,
+    ) -> Result<NewVersion> {
+        let source = options
+            .fork
+            .as_deref()
+            .context("A version needs the conversation it comes from.")?;
+        let info = self.terminals.info(source)?;
+        anyhow::ensure!(
+            info.kind == kind && crate::agents::resume_key(kind).is_some(),
+            "A version is made with the conversation's own agent."
+        );
+        anyhow::ensure!(
+            info.project.as_deref() == project,
+            "A version stays in its conversation's project."
+        );
+        let chat = crate::terminal::chat::before_turn(&self.terminals.chat(source)?, turn)
+            .context("That message is no longer in the conversation.")?;
+        let resume = chats::prepare(&info, &self.homes, &self.machine)?
+            .id
+            .context("The agent no longer has this conversation here, so no version was made.")?;
+        Ok(NewVersion {
+            of: sandhill_proto::VersionOf {
+                group: info.version.map_or_else(|| info.id.clone(), |v| v.group),
+                source: info.id,
+                turn: turn.to_string(),
+            },
+            chat,
+            name: info.name.clone(),
+            // Claude Code copies the session it resumes (`--fork-session`);
+            // Codex's bridge reads the thread from the source itself.
+            resume: (kind == crate::agents::CLAUDE).then_some(resume),
+        })
     }
 
     pub(super) async fn start_job(

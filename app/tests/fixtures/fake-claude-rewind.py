@@ -7,8 +7,16 @@ hook, as 2.1.351 does. It only uses the test daemon's own tools.
 Beside it: claude.json (the daemon and its socket), and what it writes for
 the test: starts.jsonl (each start's arguments), pid, keys.jsonl (the keys
 it read), state.json (what it has in mind and its input line),
-memory.json (its conversation file), record.jsonl (its record). An `odd`
-file makes its confirmation quote another message."""
+memory.json (its conversation file). Its record of each session is where
+Claude Code keeps it, in its home's projects folder (the test's
+CLAUDE_CONFIG_DIR; without one a folder here, never a real ~/.claude), so
+the daemon finds it as soon as it is written. An `odd` file makes its confirmation quote
+another message.
+
+`--resume S --fork-session` copies session S into a new one, "fork-1",
+"fork-2"..., as Claude Code does for a version of a conversation
+(docs/design/ai-branches-plan.md): its own memory-fork-1.json and
+record, and its hooks name the new session."""
 import json
 import os
 from pathlib import Path
@@ -20,8 +28,6 @@ import uuid
 
 HERE = Path(__file__).resolve().parent
 CONFIG = json.loads((HERE / "claude.json").read_text())
-MEMORY = HERE / "memory.json"
-RECORD = HERE / "record.jsonl"
 SESSION = "rewind-test"
 RULE = "─" * 100
 LABELS = ["Restore conversation", "Summarize from here", "Summarize up to here", "Never mind"]
@@ -32,7 +38,7 @@ if args[:1] == ["--version"]:
     sys.exit(0)
 if args[:1] == ["--help"]:
     print("Usage: claude [options] [prompt]\n  --mcp-config --settings --append-system-prompt"
-          " --model --effort --permission-mode --resume")
+          " --model --effort --permission-mode --resume --fork-session")
     sys.exit(0)
 if args[:1] == ["auth"]:
     print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "email": "stand-in@example.org",
@@ -48,7 +54,31 @@ with open(HERE / "starts.jsonl", "a") as f:
 
 resumed = "--resume" in args
 prompt = args[args.index("--") + 1] if "--" in args[:-1] else None
-messages = json.loads(MEMORY.read_text()) if resumed and MEMORY.exists() else []
+
+
+def memory_of(session):
+    return HERE / ("memory.json" if session == SESSION else f"memory-{session}.json")
+
+
+source = args[args.index("--resume") + 1] if "--resume" in args[:-1] else None
+if source and "--fork-session" in args:
+    count = HERE / "sessions.count"
+    number = int(count.read_text()) + 1 if count.is_file() else 1
+    count.write_text(str(number))
+    session = f"fork-{number}"
+elif source:
+    session = source
+else:
+    session = SESSION
+MEMORY = memory_of(session)
+# Where Claude Code keeps a session started in this folder: every character
+# of the folder's path but letters and digits made a dash.
+# Only in the test's own CLAUDE_CONFIG_DIR, never in a real ~/.claude.
+CLAUDE_HOME = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HERE / "claude-home")
+FOLDER = "".join(c if c.isascii() and c.isalnum() else "-" for c in os.getcwd())
+RECORD = CLAUDE_HOME / "projects" / FOLDER / f"{session}.jsonl"
+RECORD.parent.mkdir(parents=True, exist_ok=True)
+messages = json.loads(memory_of(source).read_text()) if source and memory_of(source).exists() else []
 state = {"mode": "prompt", "input": "", "cursor": 0, "confirm": None, "turn": None,
          "interrupted": False, "chose": [], "escapes_at_prompt": 0}
 
@@ -59,7 +89,7 @@ def write(line):
 
 
 def hook(event, **extra):
-    payload = {"hook_event_name": event, "session_id": SESSION, "transcript_path": str(RECORD),
+    payload = {"hook_event_name": event, "session_id": session, "transcript_path": str(RECORD),
                "permission_mode": "default", **extra}
     subprocess.run([CONFIG["daemon"], "--socket", CONFIG["socket"], "terminal-event", "hook"],
                    input=json.dumps(payload).encode(), stdout=subprocess.DEVNULL,

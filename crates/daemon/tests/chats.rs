@@ -102,6 +102,7 @@ fn conversation_on(a: &Machine, project: &Path, dir: &Path) {
                 created_ms: 1,
                 ended_ms: 2,
                 report,
+                version: None,
             },
             &chat,
         )

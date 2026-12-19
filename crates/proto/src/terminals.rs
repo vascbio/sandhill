@@ -198,6 +198,27 @@ pub struct AgentOptions {
     /// Codex only: start a new thread from this source terminal's conversation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork: Option<String>,
+    /// With `fork`, Codex or Claude Code: a version of that conversation
+    /// that changes the message of this turn of it
+    /// (`docs/design/ai-branches-plan.md`). The chat before the message is
+    /// copied; Codex forks its thread through the turn before (or starts a
+    /// new one when the first message changes), and Claude Code resumes
+    /// its session with `--fork-session`. Used as it starts: the version
+    /// keeps where it came from in [`TerminalInfo::version`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_before: Option<String>,
+}
+
+/// Where a version of a conversation came from
+/// (`docs/design/ai-branches-plan.md`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct VersionOf {
+    /// The first conversation of the versions: every version of it names it.
+    pub group: String,
+    /// The conversation it was made from.
+    pub source: String,
+    /// The source's turn whose message it changed.
+    pub turn: String,
 }
 
 impl AgentOptions {
@@ -248,6 +269,9 @@ pub struct TerminalInfo {
     /// Successful Quarto render outputs, absolute paths, retained on reconnect.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub output_paths: Vec<String>,
+    /// A version of a conversation: where it came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<VersionOf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

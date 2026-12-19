@@ -85,6 +85,10 @@ pub struct Conversation {
     /// When it was removed on `machine`, so the others remove it too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed_ms: Option<i64>,
+    /// A version of a conversation: where it came from, so it joins its
+    /// conversation on every machine (`docs/design/ai-branches-plan.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<sandhill_proto::VersionOf>,
 }
 
 /// Where the agents keep their own conversations on this machine.
@@ -252,6 +256,7 @@ fn sync_one(
         machine: machine.to_string(),
         running_ms: info.running.then_some(now),
         removed_ms: None,
+        version: info.version.clone(),
     };
     // While it runs, say so once a heartbeat, not every time.
     if let Some(theirs) = &theirs
@@ -321,6 +326,7 @@ pub fn adopt(terminals: &Terminals, root: &Path) {
             created_ms: conversation.created_ms,
             ended_ms: conversation.updated_ms,
             report,
+            version: conversation.version,
         };
         if let Err(err) = terminals.adopt(adopted, &chat) {
             tracing::warn!("conversation in {}: {err:#}", dir.display());

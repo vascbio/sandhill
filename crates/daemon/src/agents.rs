@@ -299,6 +299,14 @@ pub async fn launch(kind: &str, options: &AgentOptions, context: &Context<'_>) -
     launch.title = agent.name.into();
     match kind {
         CLAUDE => {
+            // A version resumed without a copy would write into the
+            // conversation it comes from.
+            if options.fork_before.is_some() && !help.contains("--fork-session") {
+                bail!(
+                    "This Claude Code can't copy a conversation; update it with `{}`",
+                    agent.install_command()
+                );
+            }
             launch.args = claude_args(options, context, &help);
             launch.program = program.clone();
             if crate::mcp::quick::is_explore(context.project)
@@ -435,6 +443,12 @@ fn claude_args(options: &AgentOptions, context: &Context<'_>, help: &str) -> Vec
         && help.contains("--resume")
     {
         args.extend(["--resume".into(), session.into()]);
+        // A version (`docs/design/ai-branches-plan.md`): a copy of the
+        // session, which leaves the original as it was (`launch` checked
+        // that this Claude Code can).
+        if options.fork_before.is_some() {
+            args.push("--fork-session".into());
+        }
     }
     push_prompt(&mut args, context);
     args

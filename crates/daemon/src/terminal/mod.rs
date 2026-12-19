@@ -36,7 +36,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use sandhill_proto::{
     AgentOptions, ChatEntry, JobSpec, ServerMessage, TerminalEvent, TerminalExit, TerminalInfo,
-    TerminalSubscribed,
+    TerminalSubscribed, VersionOf,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -223,6 +223,9 @@ struct Meta {
     /// For a job, what it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     job: Option<JobSpec>,
+    /// A version of a conversation: where it came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    version: Option<VersionOf>,
 }
 
 /// What to run in a new terminal.
@@ -242,6 +245,14 @@ pub struct Launch {
     pub job: Option<JobSpec>,
 }
 
+/// What a version of a conversation starts with.
+struct Seed {
+    version: VersionOf,
+    chat: Vec<Value>,
+    /// The name its conversation was given, which a version keeps.
+    name: Option<String>,
+}
+
 /// A conversation from another machine, to make an ended terminal of (see
 /// [`Terminals::adopt`]).
 #[derive(Debug, Clone)]
@@ -257,6 +268,8 @@ pub struct Adopted {
     pub ended_ms: i64,
     /// What finds the agent's conversation again ([`crate::agents::RESUME_KEYS`]).
     pub report: serde_json::Map<String, Value>,
+    /// A version of a conversation: where it came from.
+    pub version: Option<VersionOf>,
 }
 
 /// Every terminal under `<state>/terminals`.
@@ -290,19 +303,45 @@ impl Terminals {
 
     /// Starts `launch` in a new terminal.
     pub async fn start(&self, launch: Launch) -> Result<TerminalInfo> {
-        self.start_with(launch, self.own_folder(), true).await
+        self.start_with(launch, self.own_folder(), true, None).await
+    }
+
+    /// Starts a version of a conversation (`docs/design/ai-branches-plan.md`):
+    /// a new terminal that notes where it came from, with `chat` (the
+    /// source's chat before the message it changes) as its conversation so
+    /// far.
+    pub async fn start_version(
+        &self,
+        launch: Launch,
+        version: VersionOf,
+        chat: Vec<Value>,
+        name: Option<String>,
+    ) -> Result<TerminalInfo> {
+        let seed = Seed {
+            version,
+            chat,
+            name,
+        };
+        self.start_with(launch, self.own_folder(), true, Some(seed))
+            .await
+    }
+
+    /// The chat of a terminal's conversation, oldest first.
+    pub fn chat(&self, id: &str) -> Result<Vec<ChatEntry>> {
+        Ok(chat::read(self.paths(id)?.dir(), 0))
     }
 
     /// An explicit install may target a different environment, and AI
     /// agent installers shouldn't change anyone's computing environment.
     pub(crate) async fn start_unmanaged(&self, launch: Launch) -> Result<TerminalInfo> {
-        self.start_with(launch, None, false).await
+        self.start_with(launch, None, false, None).await
     }
 
     /// Nextflow's Apptainer tasks need the host namespace and get their
     /// own isolation. Sandhill's environment still applies to its worker.
     pub(crate) async fn start_apptainer(&self, launch: Launch) -> Result<TerminalInfo> {
-        self.start_with(launch, self.own_folder(), false).await
+        self.start_with(launch, self.own_folder(), false, None)
+            .await
     }
 
     fn own_folder(&self) -> Option<PathBuf> {
@@ -324,6 +363,7 @@ impl Terminals {
         launch: Launch,
         own: Option<PathBuf>,
         use_lock: bool,
+        seed: Option<Seed>,
     ) -> Result<TerminalInfo> {
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let paths = Paths::new(self.root.join(&id));
@@ -345,9 +385,18 @@ impl Terminals {
             options: launch.options.clone(),
             command: command_of(&launch),
             build: crate::build_id().to_string(),
-            name: None,
+            name: seed.as_ref().and_then(|s| s.name.clone()),
             job: launch.job.clone(),
+            version: seed.as_ref().map(|s| s.version.clone()),
         };
+        if let Some(seed) = &seed {
+            // A version's chat before the message it changes, which its
+            // host goes on from.
+            let mut log = chat::ChatLog::open(paths.dir())?;
+            for event in &seed.chat {
+                log.append(event.clone())?;
+            }
+        }
         std::fs::write(paths.meta(), serde_json::to_vec_pretty(&meta)?)?;
         write_report(&paths, serde_json::Map::new(), &launch.options)?;
         if let Err(err) = self
@@ -484,6 +533,7 @@ impl Terminals {
             build: crate::build_id().to_string(),
             name: adopted.name,
             job: None,
+            version: adopted.version,
         };
         crate::files::write_atomic(&paths.meta(), &serde_json::to_vec_pretty(&meta)?)
     }
@@ -658,6 +708,7 @@ impl Terminals {
             name: meta.name,
             job: meta.job,
             output_paths,
+            version: meta.version,
         })
     }
 
@@ -1409,6 +1460,7 @@ mod tests {
             build: build.into(),
             name: None,
             job: None,
+            version: None,
         };
         let ours = crate::build_id();
         assert!(!ours.is_empty());
