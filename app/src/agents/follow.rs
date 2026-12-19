@@ -100,8 +100,9 @@ impl Follow {
 
     /// The reader scrolls toward the top: with room to scroll, it stops
     /// following at once, before the platform reports the new offset. A
-    /// conversation that still fits the view goes on following.
-    fn read_back(&self) {
+    /// conversation that still fits the view goes on following. Also a
+    /// switch to another version of a message, which keeps the place read.
+    pub(crate) fn read_back(&self) {
         let room = self
             .scrolled_to
             .get_untracked()

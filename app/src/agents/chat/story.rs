@@ -14,7 +14,7 @@
 use std::borrow::Cow;
 
 use sandhill_daemon::{mcp::IMAGE_SIZE_META_KEY, outputs::ImageDisplaySize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use similar::{ChangeTag, TextDiff};
 
 use super::step_details::{base_name, display_name, s, step_view};
@@ -678,6 +678,54 @@ pub struct MadeFile {
     /// As the agent gave it (absolute, or from the project).
     pub path: String,
     pub changes: Vec<Change>,
+}
+
+/// Files and their changes as a note keeps them (`put_back`'s `carried`):
+/// only changes whose lines are known, which can be made again.
+pub fn files_json(files: &[MadeFile]) -> Value {
+    Value::Array(
+        files
+            .iter()
+            .map(|f| {
+                json!({
+                    "path": f.path,
+                    "changes": f.changes.iter().map(|c| json!({
+                        "diff": c.diff,
+                        "added": c.added,
+                        "removed": c.removed,
+                        "made": c.made,
+                    })).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// Files and their changes, read back from [`files_json`].
+pub fn files_of(value: &Value) -> Vec<MadeFile> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| {
+            Some(MadeFile {
+                path: f["path"].as_str()?.to_string(),
+                changes: f["changes"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(|c| {
+                        Some(Change {
+                            diff: c["diff"].as_str()?.to_string(),
+                            added: c["added"].as_u64().map(|n| n as usize),
+                            removed: c["removed"].as_u64().map(|n| n as usize),
+                            earlier: None,
+                            made: c["made"].as_bool().unwrap_or_default(),
+                        })
+                    })
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 /// Changes' hunks, one step's after another.

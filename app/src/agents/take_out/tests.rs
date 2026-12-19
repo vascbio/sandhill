@@ -199,6 +199,128 @@ fn a_notebook_cells_change_is_undone_in_that_cell() {
     );
 }
 
+/// A switch to another version makes its recorded changes again (Q1513).
+#[test]
+fn a_change_is_made_again() {
+    let before = "# Treated vs control\nres <- results(dds)\nplot(res)\n";
+    let after = "# Treated vs control\nres <- results(dds, name = \"t\")\ntop <- subset(res, padj < 0.05)\nplot(res)\n";
+    assert_eq!(
+        redo(P, Some(before), &[change(before, after)]),
+        Ok(after.into())
+    );
+    // Changed since: its lines aren't there, so it isn't made.
+    assert_eq!(
+        redo(P, Some("# Something else\n"), &[change(before, after)]),
+        Err(Why::Changed)
+    );
+    // Codex's own hunk, with no file header.
+    let diff = "@@ -1,3 +1,4 @@\n # Treated vs control\n-res <- results(dds)\n+res <- results(dds, name = \"t\")\n+top <- subset(res, padj < 0.05)\n plot(res)";
+    let codex = Change {
+        added: Some(2),
+        removed: Some(1),
+        diff: diff.into(),
+        earlier: None,
+        made: false,
+    };
+    assert_eq!(redo(P, Some(before), &[codex]), Ok(after.into()));
+}
+
+#[test]
+fn a_file_a_version_made_comes_back_where_nothing_is() {
+    assert_eq!(
+        redo(P, None, &[made("one\ntwo\n")]),
+        Ok("one\ntwo\n".into())
+    );
+    let edited = "one\nTWO\n";
+    assert_eq!(
+        redo(P, None, &[made("one\ntwo\n"), change("one\ntwo\n", edited)]),
+        Ok(edited.into())
+    );
+    // Something is there already: it isn't written over.
+    assert_eq!(
+        redo(P, Some("mine\n"), &[made("one\ntwo\n")]),
+        Err(Why::Changed)
+    );
+}
+
+/// GSE52778's design line, changed one way in the version shown and
+/// another in the version asked for: the switch gives the other's.
+#[test]
+fn a_switch_takes_one_versions_changes_back_and_makes_the_others() {
+    let parting =
+        "library(DESeq2)\ndds <- DESeqDataSet(airway, design = ~ dex)\ndds <- DESeq(dds)\n";
+    let shown =
+        "library(DESeq2)\ndds <- DESeqDataSet(airway, design = ~ cell + dex)\ndds <- DESeq(dds)\n";
+    let other = "library(DESeq2)\ndds <- DESeqDataSet(airway, design = ~ dex)\ndds <- DESeq(dds, test = \"LRT\", reduced = ~ 1)\n";
+    let mine = [change(parting, shown)];
+    let theirs = [change(parting, other)];
+    assert_eq!(
+        switch_text(P, Some(shown), &mine, &theirs),
+        Ok(Some(other.into()))
+    );
+    assert_eq!(
+        switch_text(P, Some(other), &theirs, &mine),
+        Ok(Some(shown.into()))
+    );
+    // Left as the other version had it by a switch that didn't move it:
+    // it stays.
+    assert_eq!(
+        switch_text(P, Some(other), &mine, &theirs),
+        Ok(Some(other.into()))
+    );
+    // Changed by hand since: named, not written.
+    assert_eq!(
+        switch_text(P, Some("library(limma)\n"), &mine, &theirs),
+        Err(Why::Changed)
+    );
+    // A file only the shown version made goes; one only the other made
+    // comes back.
+    assert_eq!(
+        switch_text(P, Some("one\n"), &[made("one\n")], &[]),
+        Ok(None)
+    );
+    assert_eq!(
+        switch_text(P, None, &[], &[made("one\n")]),
+        Ok(Some("one\n".into()))
+    );
+}
+
+/// Sandhill's own `edit_cell` made again in that cell.
+#[test]
+fn a_notebook_cells_change_is_made_again_in_that_cell() {
+    let notebook = |code: &str| {
+        let mut text = serde_json::to_string_pretty(&serde_json::json!({
+            "cells": [
+                {"cell_type": "code", "execution_count": null, "id": "first", "metadata": {},
+                 "outputs": [], "source": code},
+                {"cell_type": "markdown", "id": "note", "metadata": {}, "source": "x = 1"}
+            ],
+            "metadata": {}, "nbformat": 4, "nbformat_minor": 5
+        }))
+        .unwrap();
+        text.push('\n');
+        text
+    };
+    let mut cell = change("x = 1\n", "x = 2\ny = x * 3\n");
+    cell.diff = cell
+        .diff
+        .lines()
+        .map(|l| {
+            if l.starts_with("@@") {
+                format!("{l} cell first\n")
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect();
+    let now = notebook("x = 1\n");
+    let again = redo("/p/a.ipynb", Some(&now), std::slice::from_ref(&cell)).unwrap();
+    let nb = crate::notebook::parse("/p/a.ipynb", &again).unwrap();
+    assert_eq!(nb.cells[0].source, "x = 2\ny = x * 3\n");
+    // The markdown cell with the same words is untouched.
+    assert_eq!(nb.cells[1].source, "x = 1");
+}
+
 /// A cell the agent added can't be taken back out by Sandhill: the tick
 /// doesn't name its notebook.
 #[test]
@@ -273,6 +395,41 @@ fn text() -> impl Strategy<Value = String> {
 }
 
 proptest! {
+    /// Making a recorded change again gives exactly the text after it, and
+    /// the two ways undo each other.
+    #[test]
+    fn making_a_recorded_change_again_gives_the_text_after(old in text(), mid in text(), new in text()) {
+        prop_assert_eq!(redo(P, Some(&old), &[change(&old, &mid)]), Ok(mid.clone()));
+        prop_assert_eq!(
+            redo(P, Some(&old), &[change(&old, &mid), change(&mid, &new)]),
+            Ok(new.clone())
+        );
+        // redo(undo(y)) == y and undo(redo(x)) == x.
+        let Ok(Back::Text(undone)) = undo(P, &mid, &[change(&old, &mid)]) else {
+            panic!("not undone");
+        };
+        prop_assert_eq!(redo(P, Some(&undone), &[change(&old, &mid)]), Ok(mid.clone()));
+        let made = redo(P, Some(&old), &[change(&old, &mid)]).unwrap();
+        prop_assert_eq!(undo(P, &made, &[change(&old, &mid)]), Ok(Back::Text(old)));
+    }
+
+    /// From where two versions part, each changed the file its own way:
+    /// switching from one gives exactly the other's text, both ways, over
+    /// several changes each.
+    #[test]
+    fn a_switch_gives_the_other_versions_text(
+        parting in text(),
+        s1 in text(),
+        s2 in text(),
+        t1 in text(),
+        t2 in text(),
+    ) {
+        let mine = [change(&parting, &s1), change(&s1, &s2)];
+        let theirs = [change(&parting, &t1), change(&t1, &t2)];
+        prop_assert_eq!(switch_text(P, Some(&s2), &mine, &theirs), Ok(Some(t2.clone())));
+        prop_assert_eq!(switch_text(P, Some(&t2), &theirs, &mine), Ok(Some(s2)));
+    }
+
     /// Undoing a recorded change gives back exactly the text before it,
     /// and two changes in a row undo to the first text.
     #[test]

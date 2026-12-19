@@ -1010,3 +1010,27 @@ fn the_latest_turn_and_its_questions_are_kept_for_the_notifications() {
         (WorkState::Done, true, Some(3_100))
     );
 }
+
+/// A version's note of what it carried goes with its first message of its
+/// own; with two notes before it (a version made from a version's first
+/// message has its source's copied), the last.
+#[test]
+fn what_a_version_carried_goes_with_its_first_own_message() {
+    let carried = |path: &str| serde_json::json!([{"path": path, "changes": [{"diff": "@@ -1 +1 @@\n-a\n+b\n", "added": 1, "removed": 1, "made": false}]}]);
+    let chat = build(
+        &entries(vec![
+            json!({"kind": "prompt", "turn": "t1", "text": "Fit DESeq2", "at_ms": 1}),
+            json!({"kind": "stop", "turn": "t1", "status": "completed", "at_ms": 2}),
+            json!({"kind": "session", "source": "fork", "at_ms": 3}),
+            json!({"kind": "put_back", "op": "version-1", "files": [], "carried": carried("old.R"), "at_ms": 4}),
+            json!({"kind": "put_back", "op": "version-2", "files": [], "carried": carried("fit.R"), "at_ms": 5}),
+            json!({"kind": "prompt", "turn": "t2", "text": "Use cell + dex", "at_ms": 6}),
+            json!({"kind": "stop", "turn": "t2", "status": "completed", "at_ms": 7}),
+        ]),
+        false,
+    );
+    assert!(chat.turns[0].carried.is_empty());
+    assert_eq!(chat.turns[1].carried.len(), 1);
+    assert_eq!(chat.turns[1].carried[0].path, "fit.R");
+    assert_eq!(chat.turns[1].carried[0].changes[0].added, Some(1));
+}

@@ -12,8 +12,9 @@ use nsh_core::animation::{Easing, KeyframeTiming, MotionChannel, MotionSpec};
 use nsh_core::canvas::{LineCap, LineJoin};
 use nsh_core::prelude::*;
 
+use super::super::take_out::{self, How, Planned, Shift};
 use super::super::{Agents, Conversation, surfaces};
-use super::{Member, Sides, group_key, own_part, parts, pick, sides};
+use super::{Asking, Member, Sides, group_key, own_part, parts, pick, sides};
 use crate::{
     agents::chat::story::MadeFile,
     look::{self, motion::Eases as _, palette},
@@ -91,14 +92,14 @@ pub(crate) fn marks(a: &Agents) -> Marks {
         let Some(c) = all.iter().find(|c| c.info.id == id) else {
             return Marks::default();
         };
-        let usable = !c.read_only() && super::super::take_out::available(&c.info.kind);
+        let usable = !c.read_only() && take_out::available(&c.info.kind);
         let busy = c.going() || a.pending.get();
-        let group = group_of(all, &id);
-        let pagers = group.as_ref().map_or_else(Vec::new, |s| {
-            s.parts()
+        let group = versions_of(all, &id).map(|(_, members, shown)| (members, shown));
+        let pagers = group.as_ref().map_or_else(Vec::new, |(members, shown)| {
+            parts(members, *shown)
                 .into_iter()
                 .filter_map(|(at, sides)| {
-                    let turn = s.members[s.shown].turns.get(at)?.clone();
+                    let turn = members[*shown].turns.get(at)?.clone();
                     Some((turn, sides.mine, sides.sides.len()))
                 })
                 .collect()
@@ -107,7 +108,7 @@ pub(crate) fn marks(a: &Agents) -> Marks {
         let again = turns.ids.last().filter(|_| turns.last_done).map(|last| {
             let n = group
                 .as_ref()
-                .and_then(|s| s.sides(turns.ids.len() - 1))
+                .and_then(|(members, shown)| sides(members, *shown, turns.ids.len() - 1))
                 .map_or(1, |sides| sides.sides.len());
             (last.clone(), n)
         });
@@ -159,12 +160,26 @@ impl Shown {
 
 /// The versions of conversation `id` among `all`, when it has others.
 pub(crate) fn group_of(all: &[Conversation], id: &str) -> Option<Shown> {
+    let (convs, members, shown) = versions_of(all, id)?;
+    Some(Shown {
+        convs: convs.into_iter().cloned().collect(),
+        members,
+        shown,
+    })
+}
+
+/// The versions of conversation `id` among `all`, oldest first, when it
+/// has others: their conversations, as members, and which is `id`. Nothing
+/// is copied, as what is drawn from them is worked out on each update.
+pub(crate) fn versions_of<'a>(
+    all: &'a [Conversation],
+    id: &str,
+) -> Option<(Vec<&'a Conversation>, Vec<Member>, usize)> {
     let me = all.iter().find(|c| c.info.id == id)?;
-    let key = group_key(&me.info).to_string();
-    let mut convs: Vec<Conversation> = all
+    let key = group_key(&me.info);
+    let mut convs: Vec<&Conversation> = all
         .iter()
         .filter(|c| c.in_history() && group_key(&c.info) == key)
-        .cloned()
         .collect();
     if convs.len() < 2 {
         return None;
@@ -179,11 +194,7 @@ pub(crate) fn group_of(all: &[Conversation], id: &str) -> Option<Shown> {
         })
         .collect();
     let shown = convs.iter().position(|c| c.info.id == id)?;
-    Some(Shown {
-        convs,
-        members,
-        shown,
-    })
+    Some((convs, members, shown))
 }
 
 /// The open conversation's versions.
@@ -216,6 +227,12 @@ pub(crate) fn under_message(wb: &Workbench, turn: &str, marks: &Marks) -> Option
     let a = &wb.agents;
     let v = a.versions;
     let at = marks.pagers.iter().position(|(t, ..)| t == turn)?;
+    // A switch asked about takes the place of its arrows (Q1513).
+    if let Some(ask) = v.asking.get()
+        && ask.turn == turn
+    {
+        return Some(switch_question(wb, &ask).mt(px(look::GAP_4)).into_element());
+    }
     // Remove Version… asks under the version's own message: the last
     // where it parts from another.
     if at + 1 == marks.pagers.len() && v.removing.get() {
@@ -332,10 +349,247 @@ pub(crate) fn go(wb: &Workbench, turn: &str, to: usize, side: f32) {
     };
     let seen = a.versions.shown.get_untracked();
     let target = pick(&s.members, side_members, &|id| seen.get(id).copied());
-    if target == s.shown {
+    switch_to(wb, &s, target, side);
+}
+
+/// Shows version `target` of the open conversation's versions `s`, what
+/// changes sliding in from `side` (-1 left, 1 right). It asks first, under
+/// the message where the two part, when files the agent changed would
+/// move (Q1513); else it switches at once.
+pub(crate) fn switch_to(wb: &Workbench, s: &Shown, target: usize, side: f32) {
+    let a = &wb.agents;
+    if target == s.shown || target >= s.members.len() || busy(a, s.current()) {
         return;
     }
-    a.show_version(&s.members[target].id, side, at);
+    let at = super::shared(&s.members[s.shown].turns, &s.members[target].turns);
+    let id = s.members[target].id.clone();
+    let shifts = shifts_between(wb, s, target);
+    // The message the question goes under, and the other version's number
+    // there.
+    let place = s.members[s.shown].turns.get(at).cloned().zip(
+        s.sides(at)
+            .and_then(|sides| sides.sides.iter().position(|side| side.contains(&target))),
+    );
+    let Some((turn, to)) = place.filter(|_| !shifts.is_empty()) else {
+        a.show_version(&id, side, at);
+        return;
+    };
+    // What would move is worked out first: with nothing to move, no
+    // question (Q1513).
+    let shown = s.current().info.id.clone();
+    let workbench = wb.clone();
+    a.versions.asking.set(None);
+    wb.task(async move {
+        let files = take_out::plan(&workbench, &shifts).await;
+        let a = &workbench.agents;
+        if a.selected.get_untracked().as_deref() != Some(shown.as_str())
+            || a.versions.asking.get_untracked().is_some()
+        {
+            return;
+        }
+        if !files.iter().any(|f| f.how == How::Moves) {
+            a.show_version(&id, side, at);
+            say_left(a, &files);
+            return;
+        }
+        batch(|| {
+            a.versions.move_files.set(true);
+            a.versions.removing.set(false);
+            a.versions.editing.set(None);
+            a.versions.asking.set(Some(Asking {
+                turn,
+                at,
+                to: id,
+                side,
+                n: to + 1,
+                files,
+                shifts,
+                working: false,
+            }));
+        });
+        a.versions.reveal_asked();
+    });
+}
+
+/// The files the agent changed that a switch from the version shown to
+/// `target` moves: each one's changes in the shown version from where
+/// the two part, to take back, and the target's, to make.
+fn shifts_between(wb: &Workbench, s: &Shown, target: usize) -> Vec<Shift> {
+    let mine = &s.members[s.shown];
+    let theirs = &s.members[target];
+    let at = super::shared(&mine.turns, &theirs.turns);
+    let own = |c: &Conversation, member: &Member| {
+        member
+            .turns
+            .get(at)
+            .map(|turn| files_from(wb, c, turn))
+            .unwrap_or_default()
+    };
+    let mut shifts: Vec<Shift> = Vec::new();
+    for (file, again) in own(s.current(), mine)
+        .into_iter()
+        .map(|f| (f, false))
+        .chain(own(&s.convs[target], theirs).into_iter().map(|f| (f, true)))
+    {
+        let at = match shifts.iter().position(|x| x.path == file.path) {
+            Some(at) => at,
+            None => {
+                shifts.push(Shift {
+                    path: file.path.clone(),
+                    back: Vec::new(),
+                    again: Vec::new(),
+                });
+                shifts.len() - 1
+            }
+        };
+        if again {
+            shifts[at].again.extend(file.changes);
+        } else {
+            shifts[at].back.extend(file.changes);
+        }
+    }
+    shifts
+}
+
+/// Shows the asked switch's version, its files moved first when ticked.
+pub(crate) fn confirm_switch(wb: &Workbench) {
+    let a = &wb.agents;
+    let Some(ask) = a.versions.asking.get_untracked() else {
+        return;
+    };
+    if ask.working {
+        return;
+    }
+    if !a.versions.move_files.get_untracked() {
+        a.show_version(&ask.to, ask.side, ask.at);
+        return;
+    }
+    a.versions.asking.set(Some(Asking {
+        working: true,
+        ..ask.clone()
+    }));
+    let workbench = wb.clone();
+    wb.task(async move {
+        let moved = take_out::shift(&workbench, &ask.shifts).await;
+        let a = &workbench.agents;
+        a.show_version(&ask.to, ask.side, ask.at);
+        let mut left: Vec<Planned> = Vec::new();
+        for (paths, how) in [(&moved.changed, How::Changed), (&moved.unable, How::Unable)] {
+            for path in paths {
+                left.push(Planned {
+                    path: path.clone(),
+                    added: 0,
+                    removed: 0,
+                    how,
+                });
+            }
+        }
+        say_left(a, &left);
+    });
+}
+
+/// Names the files a switch left as they were, in the pane's problem line.
+fn say_left(a: &Agents, files: &[Planned]) {
+    let names = |how: How| -> Vec<String> {
+        files
+            .iter()
+            .filter(|f| f.how == how)
+            .map(|f| super::super::chat::step_details::base_name(&f.path))
+            .collect()
+    };
+    let mut text = String::new();
+    for (names, why) in [
+        (names(How::Changed), "changed since"),
+        (names(How::Unable), "couldn't be moved"),
+    ] {
+        match names.as_slice() {
+            [] => {}
+            [one] => text.push_str(&format!("{one} {why}, so it stays as it is. ")),
+            many => text.push_str(&format!(
+                "{} files {why}, so they stay as they are: {}. ",
+                many.len(),
+                many.join(", ")
+            )),
+        }
+    }
+    if !text.is_empty() {
+        a.problem.set(Some(text.trim_end().to_string()));
+    }
+}
+
+/// The switch's tick: "Also put fit.R back as version 1 left it (+1 −1)".
+pub(crate) fn switch_words(files: &[Planned], n: usize) -> String {
+    let moving: Vec<&Planned> = files.iter().filter(|f| f.how == How::Moves).collect();
+    match moving.as_slice() {
+        [one] => format!(
+            "Also put {} back as version {n} left it (+{} −{})",
+            super::super::chat::step_details::base_name(&one.path),
+            one.added,
+            one.removed
+        ),
+        many => format!(
+            "Also put {} files back as version {n} left them: {}",
+            many.len(),
+            many.iter()
+                .map(|f| super::super::chat::step_details::base_name(&f.path))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
+/// "Show version 1 of this message?": what moves, what stays, then
+/// Cancel and Show Version 1 in ink. Nothing is lost, so nothing is red.
+fn switch_question(wb: &Workbench, ask: &Asking) -> View {
+    let v = wb.agents.versions;
+    let p = palette();
+    let working = ask.working;
+    look::on_escape(move || {
+        if !working {
+            v.asking.set(None)
+        }
+    });
+    let workbench = wb.clone();
+    let show = widgets::button(
+        &format!("Show Version {}", ask.n),
+        None,
+        Kind::Ink,
+        Size::Row,
+    )
+    .test_id("agent-versions-switch-confirm");
+    let cancel = widgets::button("Cancel", None, Kind::Plain, Size::Row)
+        .test_id("agent-versions-switch-cancel");
+    let (show, cancel) = if working {
+        (show.opacity(0.4), cancel.opacity(0.4))
+    } else {
+        (
+            show.on_press(move || confirm_switch(&workbench)),
+            cancel.on_press(move || v.asking.set(None)),
+        )
+    };
+    question_card(format!("Show version {} of this message?", ask.n))
+        .element_ref(&v.asked_at)
+        .test_id("agent-versions-switch")
+        .child(
+            widgets::wrapping_checkbox(
+                v.move_files.get(),
+                &switch_words(&ask.files, ask.n),
+                move |on| v.move_files.set(on),
+            )
+            .test_id("agent-versions-switch-files"),
+        )
+        .child(widgets::small(
+            "Code either version ran in your R or Python session stays: its variables, plots and the files that code wrote.",
+            p.muted,
+        ))
+        .child(
+            view()
+                .flex_row()
+                .justify_end()
+                .gap(px(look::GAP_6))
+                .child(cancel)
+                .child(show),
+        )
 }
 
 // ---- Edit in place --------------------------------------------------------
@@ -349,16 +603,17 @@ pub(crate) fn files_from(wb: &Workbench, c: &Conversation, turn: &str) -> Vec<Ma
     };
     let mut files: Vec<MadeFile> = Vec::new();
     for t in &chart.turns[at..] {
-        for file in &t.files {
+        // What a version carried from its source comes before its first
+        // message of its own.
+        for file in t.carried.iter().chain(&t.files) {
             match files.iter_mut().find(|f| f.path == file.path) {
                 Some(kept) => kept.changes.extend(file.changes.iter().cloned()),
                 None => files.push(file.clone()),
             }
         }
     }
-    files.retain(|f| {
-        super::super::take_out::undoable(&f.path, &super::super::earlier::known_now(wb, &f.changes))
-    });
+    files
+        .retain(|f| take_out::undoable(&f.path, &super::super::earlier::known_now(wb, &f.changes)));
     files
 }
 
@@ -539,11 +794,7 @@ pub(crate) fn send_editing(wb: &Workbench) -> Result<(), String> {
         return Err("the box is empty".into());
     }
     let turn = editing.turn;
-    let files = if a.versions.put_back.get_untracked() {
-        files_from(wb, &c, &turn)
-    } else {
-        Vec::new()
-    };
+    let put_back = a.versions.put_back.get_untracked();
     let chips = c
         .chart()
         .turns
@@ -551,7 +802,7 @@ pub(crate) fn send_editing(wb: &Workbench) -> Result<(), String> {
         .find(|t| t.id == turn)
         .map(|t| t.chips.clone())
         .unwrap_or_default();
-    a.make_version(wb, &c, &turn, words, chips, files);
+    a.make_version(wb, &c, &turn, words, chips, put_back);
     Ok(())
 }
 
@@ -634,8 +885,7 @@ pub(crate) fn again(wb: &Workbench, turn: &str) {
     let Some(t) = c.chart().turns.into_iter().find(|t| t.id == turn) else {
         return;
     };
-    let files = files_from(wb, &c, turn);
-    a.make_version(wb, &c, turn, t.text, t.chips, files);
+    a.make_version(wb, &c, turn, t.text, t.chips, true);
 }
 
 // ---- The switch's slide -----------------------------------------------------------

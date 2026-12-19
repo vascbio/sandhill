@@ -101,13 +101,21 @@ pub(crate) struct Making {
     pub words: String,
 }
 
-/// A switch asked about in the row: the message's turn in the version
-/// shown, the version to show, and the side it comes from.
+/// A switch asked about in the row (Q1513): the message's turn in the
+/// version shown and where it is, the version to show, the side it comes
+/// from and its number at that message, what would happen to each file
+/// the agent changed, and the files' moves. `working` once Show Version is
+/// pressed, until the files have moved.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Asking {
     pub turn: String,
+    pub at: usize,
     pub to: String,
     pub side: f32,
+    pub n: usize,
+    pub files: Vec<super::take_out::Planned>,
+    pub shifts: Vec<super::take_out::Shift>,
+    pub working: bool,
 }
 
 /// The conversation a conversation's versions are grouped by: the first

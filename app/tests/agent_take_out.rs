@@ -25,6 +25,7 @@ const ANALYSIS: &str = "# Dexamethasone vs untreated\nres <- results(dds)\nplot(
 const TIDY: &str = "Tidy the first cell";
 const STOPPED: &str = "Plot the genes that change, with the top 20 labelled";
 const KEEP: &str = "Leave the first cell as it was";
+const NAMES: &str = "Name the samples by donor";
 
 fn config<C: nsh_core::element::Component>() -> EngineConfig
 where
@@ -66,6 +67,24 @@ fn first_cell(path: &std::path::Path) -> String {
         Value::Array(lines) => lines.iter().filter_map(Value::as_str).collect(),
         other => other.as_str().unwrap_or_default().to_owned(),
     }
+}
+
+/// Waits for a condition on files, looking every 100 ms: the harness's
+/// own waits look again only when the screen changes.
+fn poll(
+    app: &mut Headless,
+    what: &str,
+    wait: Duration,
+    mut done: impl FnMut() -> bool,
+) -> Result<(), String> {
+    let start = std::time::Instant::now();
+    while start.elapsed() < wait {
+        if done() {
+            return Ok(());
+        }
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+    Err(format!("{what} never happened in {} ms", wait.as_millis()))
 }
 
 fn lines(bin: &std::path::Path, name: &str) -> Vec<Value> {
@@ -315,14 +334,116 @@ fn a_stopped_turn_is_taken_out_and_an_earlier_message_edited_as_a_version() {
             .matches(&format!("id:agent-transcript >> text:{TIDY}"))
             .unwrap()
     );
-    // Version 1 is kept: ‹ shows it again, with its reply.
+    // Version 1 is kept. ‹ asks first, in the row, as its cell would move
+    // (Q1513): Escape is Cancel. The arrows wait for version 2's reply.
+    app.wait_until("the arrows to wake", wait, |s| {
+        s.press_target("id:agent-versions-previous")
+            .ok()
+            .flatten()
+            .is_some()
+    })
+    .unwrap();
     app.press("id:agent-versions-previous").unwrap();
+    app.wait_for_within(
+        "id:agent-versions-switch >> text:Show version 1 of this message?",
+        wait,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.wait_for_within(
+        "id:agent-versions-switch-files >> text:Also put sample.ipynb back as version 1 left it (+3 −1)",
+        wait,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:agent-versions-switch", wait).unwrap();
+    app.wait_for_within("id:agent-versions >> text:2/2", wait)
+        .unwrap();
+    assert_eq!(first_cell(&ipynb), "x = 1");
+    // Show Version 1: the cell as version 1 left it, then its messages.
+    app.press("id:agent-versions-previous").unwrap();
+    app.wait_for_within("id:agent-versions-switch-confirm", wait)
+        .unwrap();
+    app.press("id:agent-versions-switch-confirm").unwrap();
     app.wait_for_within(&format!("id:agent-sent >> text:{TIDY}"), wait)
         .unwrap();
     app.wait_for_within("text:Tidied the first cell.", wait)
         .unwrap();
     app.wait_for_within("id:agent-versions >> text:1/2", wait)
         .unwrap();
+    poll(&mut app, "version 1's cell", wait, || {
+        first_cell(&ipynb) == "x = 2\ny = x * 3\nz = y - 1"
+    })
+    .unwrap();
+    // And back: unticked, the cell stays as it is.
+    app.press("id:agent-versions-next").unwrap();
+    app.wait_for_within(
+        "id:agent-versions-switch-files >> text:Also put sample.ipynb back as version 2 left it (+1 −3)",
+        wait,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.press("id:agent-versions-switch-files").unwrap();
+    app.press("id:agent-versions-switch-confirm").unwrap();
+    app.wait_for_within(&format!("id:agent-sent >> text:{KEEP}"), wait)
+        .unwrap();
+    assert_eq!(first_cell(&ipynb), "x = 2\ny = x * 3\nz = y - 1");
+    // Left as version 1 had it, so going back has nothing to move: no
+    // question.
+    app.press("id:agent-versions-previous").unwrap();
+    app.wait_for_within(&format!("id:agent-sent >> text:{TIDY}"), wait)
+        .unwrap();
+    assert!(!app.screen().matches("id:agent-versions-switch").unwrap());
+    assert_eq!(first_cell(&ipynb), "x = 2\ny = x * 3\nz = y - 1");
+
+    // A version made with the tick off keeps the cell as it is, and
+    // carries version 1's change with it: switching between the two moves
+    // nothing, and from it to version 2 puts the cell back.
+    app.hover("id:agent-composer").unwrap();
+    app.hover(&format!("id:agent-transcript >> text:{TIDY}"))
+        .unwrap();
+    app.press("id:agent-message-edit").unwrap();
+    app.wait_for_within(
+        "id:agent-versions-edit >> text:Sending makes version 3. Versions 1 and 2 stay.",
+        wait,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.press("id:agent-versions-edit-files").unwrap();
+    app.clear("id:agent-versions-edit-text").unwrap();
+    app.type_text("id:agent-versions-edit-text", NAMES).unwrap();
+    app.press("id:agent-versions-edit-send").unwrap();
+    app.wait_for_within(&format!("id:agent-sent >> text:{NAMES}"), wait)
+        .unwrap();
+    app.wait_for_within("id:agent-versions >> text:3/3", wait)
+        .unwrap_or_else(|err| panic!("{err}\n{}", chats(&state)));
+    assert_eq!(first_cell(&ipynb), "x = 2\ny = x * 3\nz = y - 1");
+    // ‹ from version 3 opens version 2 (the side before), whose cell is
+    // put back: asked.
+    app.press("id:agent-versions-previous").unwrap();
+    app.wait_for_within(
+        "id:agent-versions-switch-files >> text:Also put sample.ipynb back as version 2 left it (+1 −3)",
+        wait,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.press("id:agent-versions-switch-confirm").unwrap();
+    app.wait_for_within(&format!("id:agent-sent >> text:{KEEP}"), wait)
+        .unwrap();
+    poll(&mut app, "version 2's cell", wait, || {
+        first_cell(&ipynb) == "x = 1"
+    })
+    .unwrap();
+    // › back to version 3: its carried change comes back with it.
+    app.press("id:agent-versions-next").unwrap();
+    app.wait_for_within(
+        "id:agent-versions-switch-files >> text:Also put sample.ipynb back as version 3 left it (+3 −1)",
+        wait,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.press("id:agent-versions-switch-confirm").unwrap();
+    app.wait_for_within(&format!("id:agent-sent >> text:{NAMES}"), wait)
+        .unwrap();
+    poll(&mut app, "version 3's cell", wait, || {
+        first_cell(&ipynb) == "x = 2\ny = x * 3\nz = y - 1"
+    })
+    .unwrap();
     drop(app);
     let _ = serve.kill();
     let _ = serve.wait();

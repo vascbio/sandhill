@@ -121,8 +121,9 @@ impl Agents {
             self.switching_view.set(false);
             self.recall.set(None);
             // The place read stays: the rows before the message are the
-            // same in every version.
-            self.follow.following.set(false);
+            // same in every version. A conversation that fits the view
+            // goes on following, with no Latest.
+            self.follow.read_back();
         });
         self.note_shown(id);
         // The slide is for the rows made by this switch only.
@@ -141,7 +142,7 @@ impl Agents {
         turn: &str,
         words: String,
         chips: Vec<Value>,
-        files: Vec<MadeFile>,
+        put_back: bool,
     ) {
         if !wb.trusted()
             || self.pending.get_untracked()
@@ -173,6 +174,9 @@ impl Agents {
             .position(|t| t.id == turn)
             .map_or(1, |i| chart.turns.len() - i);
         let back = shown + rewind::owed(&entries).map_or(0, |o| o.back);
+        // What the turns from this message on changed: put back if ticked;
+        // what stays goes with the version (`carried`).
+        let files = super::view::files_from(wb, c, turn);
         let mut options = self.options(Some(c));
         options.fork = Some(c.info.id.clone());
         options.fork_before = Some(turn.to_string());
@@ -225,6 +229,7 @@ impl Agents {
                                 words,
                                 chips,
                                 files: &files,
+                                put_back,
                             },
                         )
                         .await;
@@ -274,10 +279,33 @@ impl Agents {
                 .await
                 .map_err(|why| rewind_words(why).to_string())?;
         }
-        if !sending.files.is_empty() {
-            let op = format!("version-{}", crate::workbench::now_ms());
-            take_out::put_back_and_say(wb, id, &op, sending.files).await;
-        }
+        // The files go back first, so the agent finds them as they were.
+        // What stays is noted with the version: a switch to it later puts
+        // those changes in as well, as its files had them.
+        let moved = if sending.put_back && !sending.files.is_empty() {
+            take_out::put_back(wb, sending.files).await
+        } else {
+            take_out::Moved::default()
+        };
+        let carried: Vec<MadeFile> = sending
+            .files
+            .iter()
+            .filter(|f| !moved.put.contains(&f.path) && !moved.already.contains(&f.path))
+            .map(|f| MadeFile {
+                path: f.path.clone(),
+                changes: super::super::earlier::known_now(wb, &f.changes),
+            })
+            .collect();
+        let op = format!("version-{}", crate::workbench::now_ms());
+        let _: anyhow::Result<Value> = daemon
+            .call_in_order(Call::TellTerminal {
+                terminal: id.to_string(),
+                command: serde_json::json!({"kind": "chat_note", "event": {
+                    "kind": "put_back", "op": op, "files": moved.put,
+                    "left": moved.changed, "unable": moved.unable,
+                    "carried": super::super::chat::story::files_json(&carried)}}),
+            })
+            .await;
         let refs: Vec<Value> = sending.chips;
         send_existing(&daemon, sending.kind, id.to_string(), sending.words, refs)
             .await
@@ -402,5 +430,8 @@ struct Sending<'a> {
     message: &'a str,
     words: String,
     chips: Vec<Value>,
+    /// What the turns from the message on changed, each file once.
     files: &'a [MadeFile],
+    /// The tick: put them back.
+    put_back: bool,
 }

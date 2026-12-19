@@ -7,6 +7,8 @@
 //!   words; `send`, `cancel`: its Send and Cancel; `tick`: its files' tick;
 //! - `again`: Ask Again under the latest reply;
 //! - `previous N`, `next N`: ‹ or › under message N (from 1);
+//! - `switch`, `switch cancel`, `switch tick`: the switch's question,
+//!   its Show Version, its Cancel and its files' tick;
 //! - `remove`, `remove confirm`, `remove cancel`: Remove Version… in the
 //!   conversation's actions, its red Remove and its Cancel;
 //! - `show N`: version N of the group (from 1, oldest first) opened, as
@@ -77,6 +79,12 @@ pub(crate) fn run(wb: &Workbench, value: &str) -> Result<Option<String>, String>
             };
             view::go(wb, &turn, to, side);
         }
+        "switch" => match rest {
+            "" => view::confirm_switch(wb),
+            "cancel" => v.asking.set(None),
+            "tick" => v.move_files.update(|on| *on = !*on),
+            other => return Err(format!("switch [cancel|tick], not {other:?}")),
+        },
         "remove" => match rest {
             "" => view::ask_remove(a)?,
             "confirm" => {

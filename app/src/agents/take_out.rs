@@ -249,7 +249,7 @@ pub(crate) async fn put_back_and_say(
     conversation: &str,
     op: &str,
     files: &[MadeFile],
-) {
+) -> Moved {
     let back = put_back(wb, files).await;
     if !(back.put.is_empty() && back.changed.is_empty() && back.unable.is_empty())
         && let Some(daemon) = wb.daemon()
@@ -263,129 +263,335 @@ pub(crate) async fn put_back_and_say(
             })
             .await;
     }
+    back
 }
 
-/// What putting the files back did: the paths put back, those that had
-/// changed since (left as they are), and those it couldn't.
-#[derive(Default)]
-struct PutBack {
-    put: Vec<String>,
-    changed: Vec<String>,
-    unable: Vec<String>,
+/// What moving the files did: the paths moved, those already as they
+/// should be, those changed since (left as they are), and those it
+/// couldn't move.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Moved {
+    pub put: Vec<String>,
+    pub already: Vec<String>,
+    pub changed: Vec<String>,
+    pub unable: Vec<String>,
+}
+
+/// A file's recorded changes to take back, the last first, then to make
+/// again, the first first. A take-out only takes back; a switch to another
+/// version of the conversation takes back the shown version's own changes
+/// and makes the other's (`super::versions`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Shift {
+    pub path: String,
+    pub back: Vec<Change>,
+    pub again: Vec<Change>,
 }
 
 /// Puts back each file as it was before the turns, from their recorded
-/// changes, only where the file is still as they left it: the open
-/// document in the window when it holds the newest text (an agent's cell
-/// edits go through it), else the file on disk.
-async fn put_back(wb: &Workbench, files: &[MadeFile]) -> PutBack {
-    let mut back = PutBack::default();
+/// changes, only where the file is still as they left it.
+pub(crate) async fn put_back(wb: &Workbench, files: &[MadeFile]) -> Moved {
+    let shifts: Vec<Shift> = files
+        .iter()
+        .map(|f| Shift {
+            path: f.path.clone(),
+            back: f.changes.clone(),
+            again: Vec::new(),
+        })
+        .collect();
+    shift(wb, &shifts).await
+}
+
+/// A file a shift would move, as worked out before asking: how many lines
+/// it adds and removes, and how it would go.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Planned {
+    pub path: String,
+    pub added: usize,
+    pub removed: usize,
+    pub how: How,
+}
+
+/// How a file would go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum How {
+    Moves,
+    Already,
+    Changed,
+    Unable,
+}
+
+/// What `shifts` would do to each file, read now and written nowhere.
+pub(crate) async fn plan(wb: &Workbench, shifts: &[Shift]) -> Vec<Planned> {
     let Some(daemon) = wb.daemon() else {
-        back.unable = files.iter().map(|f| f.path.clone()).collect();
-        return back;
+        return Vec::new();
     };
-    for file in files {
-        let path = if file.path.starts_with('/') {
-            Some(file.path.clone())
-        } else {
-            wb.join(&file.path)
+    let mut all = Vec::new();
+    for one in shifts {
+        let (how, (added, removed)) = match work_out(wb, &daemon, one).await {
+            Ok(worked) => match &worked.becomes {
+                Becomes::Same => (How::Already, (0, 0)),
+                _ => (How::Moves, worked.counts()),
+            },
+            Err(Why::Changed) => (How::Changed, (0, 0)),
+            Err(Why::Unable) => (How::Unable, (0, 0)),
         };
-        let changes = super::earlier::known_now(wb, &file.changes);
-        let done: Result<(), Why> = async {
-            let path = path.ok_or(Why::Unable)?;
-            let ipynb = crate::notebook::format_of(&path) == Some(crate::notebook::Format::Ipynb);
-            let read = if ipynb {
-                Call::ReadNotebook { path: path.clone() }
-            } else {
-                Call::ReadFile { path: path.clone() }
-            };
-            let now: FileText = daemon.call(read).await.map_err(|_| Why::Unable)?;
-            // The open document holds the agent's cell edits: they go back
-            // there, and it is saved as the agent's edit was.
-            if wb.open_and_current(&path, now.mtime_ms)
-                && changes.iter().all(|c| cell_of(&c.diff).is_some())
-            {
-                let mut cells: Vec<(String, String)> = Vec::new();
-                for change in changes.iter().rev() {
-                    let cell = cell_of(&change.diff).ok_or(Why::Unable)?;
-                    let at = cells.iter().position(|(id, _)| *id == cell);
-                    let source = match at {
-                        Some(at) => cells[at].1.clone(),
-                        None => wb
-                            .source_text(&cell)
-                            .or_else(|| {
-                                wb.notebook.with_untracked(|nb| {
-                                    nb.as_ref()?
-                                        .cells
-                                        .iter()
-                                        .find(|c| c.id == cell)
-                                        .map(|c| c.source.clone())
-                                })
-                            })
-                            .ok_or(Why::Unable)?,
-                    };
-                    let undone = undo_cell_text(&source, change)?;
-                    match at {
-                        Some(at) => cells[at].1 = undone,
-                        None => cells.push((cell, undone)),
-                    }
-                }
-                if !wb.set_cells(&path, &cells) {
-                    return Err(Why::Unable);
-                }
-                let (sent, saved) = tokio::sync::oneshot::channel();
-                wb.autosave_then(move |ok| {
-                    let _ = sent.send(ok);
-                });
-                return if saved.await.unwrap_or(false) {
-                    Ok(())
-                } else {
-                    Err(Why::Unable)
-                };
-            }
-            match undo(&path, &now.text, &changes)? {
-                Back::Text(text) => {
-                    let write = if ipynb {
-                        Call::WriteNotebook {
-                            path: path.clone(),
-                            text: text.clone(),
-                            expected_mtime_ms: Some(now.mtime_ms),
-                        }
-                    } else {
-                        Call::WriteFile {
-                            path: path.clone(),
-                            text: text.clone(),
-                            expected_mtime_ms: Some(now.mtime_ms),
-                            base64: false,
-                            create: false,
-                        }
-                    };
-                    let written: FileWritten = daemon.call(write).await.map_err(|_| Why::Unable)?;
-                    // An open document that already shows this text (it
-                    // never saw the agent's change) saves from here on.
-                    wb.caught_up(&path, &text, written.mtime_ms);
-                }
-                // A file the turns made goes to the Trash.
-                Back::Remove => {
-                    let _: Deleted = daemon
-                        .call(Call::DeletePath {
-                            path: path.clone(),
-                            trash: true,
-                        })
-                        .await
-                        .map_err(|_| Why::Unable)?;
-                }
-            }
-            Ok(())
-        }
-        .await;
+        all.push(Planned {
+            path: one.path.clone(),
+            added,
+            removed,
+            how,
+        });
+    }
+    all
+}
+
+/// Moves each file by its shift, only where the file is as the shift
+/// expects: the open document in the window when it holds the newest text
+/// (an agent's cell edits go through it), else the file on disk. A file
+/// worked out in full is written; one that isn't is left as it is.
+pub(crate) async fn shift(wb: &Workbench, shifts: &[Shift]) -> Moved {
+    let mut moved = Moved::default();
+    let Some(daemon) = wb.daemon() else {
+        moved.unable = shifts.iter().map(|f| f.path.clone()).collect();
+        return moved;
+    };
+    for one in shifts {
+        let done = match work_out(wb, &daemon, one).await {
+            Ok(worked) => write(wb, &daemon, worked).await,
+            Err(why) => Err(why),
+        };
         match done {
-            Ok(()) => back.put.push(file.path.clone()),
-            Err(Why::Changed) => back.changed.push(file.path.clone()),
-            Err(Why::Unable) => back.unable.push(file.path.clone()),
+            Ok(true) => moved.put.push(one.path.clone()),
+            Ok(false) => moved.already.push(one.path.clone()),
+            Err(Why::Changed) => moved.changed.push(one.path.clone()),
+            Err(Why::Unable) => moved.unable.push(one.path.clone()),
         }
     }
-    back
+    moved
+}
+
+/// A file as read now, and what it becomes.
+struct Worked {
+    path: String,
+    ipynb: bool,
+    now: Option<FileText>,
+    becomes: Becomes,
+}
+
+enum Becomes {
+    /// It is as it should be already.
+    Same,
+    Text(String),
+    /// It goes to the Trash.
+    Remove,
+    /// The open notebook's cells, changed there and saved: each cell's
+    /// text before and after.
+    Cells(Vec<(String, String, String)>),
+}
+
+impl Worked {
+    /// The lines it adds and removes.
+    fn counts(&self) -> (usize, usize) {
+        let now = self.now.as_ref().map_or("", |n| n.text.as_str());
+        match &self.becomes {
+            Becomes::Same => (0, 0),
+            Becomes::Text(text) => chat::story::line_changes(now, text),
+            Becomes::Remove => chat::story::line_changes(now, ""),
+            Becomes::Cells(cells) => cells.iter().fold((0, 0), |(a, r), (_, old, new)| {
+                let (x, y) = chat::story::line_changes(old, new);
+                (a + x, r + y)
+            }),
+        }
+    }
+}
+
+/// Reads the file `one` is for and works out what it becomes: its text
+/// now with the shift's changes taken back and made, or the open
+/// notebook's cells.
+async fn work_out(
+    wb: &Workbench,
+    daemon: &crate::daemon::Daemon,
+    one: &Shift,
+) -> Result<Worked, Why> {
+    let path = if one.path.starts_with('/') {
+        Some(one.path.clone())
+    } else {
+        wb.join(&one.path)
+    }
+    .ok_or(Why::Unable)?;
+    let back = super::earlier::known_now(wb, &one.back);
+    let again = super::earlier::known_now(wb, &one.again);
+    let ipynb = crate::notebook::format_of(&path) == Some(crate::notebook::Format::Ipynb);
+    let stat: Vec<sandhill_proto::FileStat> = daemon
+        .call(Call::StatFiles {
+            paths: vec![path.clone()],
+        })
+        .await
+        .map_err(|_| Why::Unable)?;
+    let there = stat.first().is_some_and(|s| s.mtime_ms.is_some());
+    let now: Option<FileText> = if there {
+        let read = if ipynb {
+            Call::ReadNotebook { path: path.clone() }
+        } else {
+            Call::ReadFile { path: path.clone() }
+        };
+        Some(daemon.call(read).await.map_err(|_| Why::Unable)?)
+    } else {
+        None
+    };
+    // The open document holds the agent's cell edits: they move there,
+    // and it is saved as the agent's edit was.
+    if let Some(read) = &now
+        && wb.open_and_current(&path, read.mtime_ms)
+        && back
+            .iter()
+            .chain(&again)
+            .all(|c| cell_of(&c.diff).is_some())
+    {
+        let source = |cell: &str| {
+            wb.source_text(cell).or_else(|| {
+                wb.notebook.with_untracked(|nb| {
+                    nb.as_ref()?
+                        .cells
+                        .iter()
+                        .find(|c| c.id == cell)
+                        .map(|c| c.source.clone())
+                })
+            })
+        };
+        let becomes = match shift_cells(&source, &back, &again) {
+            Ok(cells) if cells.iter().all(|(_, old, new)| old == new) => Becomes::Same,
+            Ok(cells) => Becomes::Cells(cells),
+            Err(why) => {
+                if !again.is_empty() && shift_cells(&source, &again, &[]).is_ok() {
+                    Becomes::Same
+                } else {
+                    return Err(why);
+                }
+            }
+        };
+        return Ok(Worked {
+            path,
+            ipynb,
+            now,
+            becomes,
+        });
+    }
+    let text = now.as_ref().map(|n| n.text.as_str());
+    let becomes = match switch_text(&path, text, &back, &again)? {
+        None if text.is_none() => Becomes::Same,
+        None => Becomes::Remove,
+        Some(new) if Some(new.as_str()) == text => Becomes::Same,
+        Some(new) => Becomes::Text(new),
+    };
+    Ok(Worked {
+        path,
+        ipynb,
+        now,
+        becomes,
+    })
+}
+
+/// Writes what a file becomes; `false` when it was as it should be.
+async fn write(
+    wb: &Workbench,
+    daemon: &crate::daemon::Daemon,
+    worked: Worked,
+) -> Result<bool, Why> {
+    let Worked {
+        path,
+        ipynb,
+        now,
+        becomes,
+    } = worked;
+    match becomes {
+        Becomes::Same => Ok(false),
+        Becomes::Cells(cells) => {
+            let cells: Vec<(String, String)> =
+                cells.into_iter().map(|(id, _, new)| (id, new)).collect();
+            if !wb.set_cells(&path, &cells) {
+                return Err(Why::Unable);
+            }
+            let (sent, saved) = tokio::sync::oneshot::channel();
+            wb.autosave_then(move |ok| {
+                let _ = sent.send(ok);
+            });
+            if saved.await.unwrap_or(false) {
+                Ok(true)
+            } else {
+                Err(Why::Unable)
+            }
+        }
+        Becomes::Text(text) => {
+            let mtime = now.as_ref().map(|n| n.mtime_ms);
+            let call = if ipynb && now.is_some() {
+                Call::WriteNotebook {
+                    path: path.clone(),
+                    text: text.clone(),
+                    expected_mtime_ms: mtime,
+                }
+            } else {
+                Call::WriteFile {
+                    path: path.clone(),
+                    text: text.clone(),
+                    expected_mtime_ms: mtime,
+                    base64: false,
+                    // A file a version made comes back only where nothing is.
+                    create: now.is_none(),
+                }
+            };
+            let written: FileWritten = daemon.call(call).await.map_err(|_| Why::Unable)?;
+            // An open document that already shows this text (it never saw
+            // the agent's change) saves from here on.
+            wb.caught_up(&path, &text, written.mtime_ms);
+            Ok(true)
+        }
+        // A file the turns made goes to the Trash.
+        Becomes::Remove => {
+            let _: Deleted = daemon
+                .call(Call::DeletePath {
+                    path: path.clone(),
+                    trash: true,
+                })
+                .await
+                .map_err(|_| Why::Unable)?;
+            Ok(true)
+        }
+    }
+}
+
+/// The open notebook's cells with `back` taken back, the last first, then
+/// `again` made, the first first: each changed cell's text before and
+/// after.
+fn shift_cells(
+    source: &dyn Fn(&str) -> Option<String>,
+    back: &[Change],
+    again: &[Change],
+) -> Result<Vec<(String, String, String)>, Why> {
+    let mut cells: Vec<(String, String, String)> = Vec::new();
+    let steps = back
+        .iter()
+        .rev()
+        .map(|c| (c, false))
+        .chain(again.iter().map(|c| (c, true)));
+    for (change, forward) in steps {
+        let cell = cell_of(&change.diff).ok_or(Why::Unable)?;
+        let at = match cells.iter().position(|(id, ..)| *id == cell) {
+            Some(at) => at,
+            None => {
+                let text = source(&cell).ok_or(Why::Unable)?;
+                cells.push((cell, text.clone(), text));
+                cells.len() - 1
+            }
+        };
+        cells[at].2 = if forward {
+            redo_cell_text(&cells[at].2, change)?
+        } else {
+            undo_cell_text(&cells[at].2, change)?
+        };
+    }
+    Ok(cells)
 }
 
 /// A file as it was before some changes.
@@ -485,7 +691,115 @@ pub(crate) fn undo(path: &str, now: &str, changes: &[Change]) -> Result<Back, Wh
     Ok(Back::Text(text))
 }
 
+/// What a file becomes when one version of a conversation gives way to
+/// another (`super::versions`): `back`, the shown version's own changes,
+/// taken back, the last first, then `again`, the other's, made, the first
+/// first. A file that already holds the other's changes (left there by a
+/// switch that didn't move it) stays as it is. `None` for a file that
+/// isn't there, or goes.
+pub(crate) fn switch_text(
+    path: &str,
+    now: Option<&str>,
+    back: &[Change],
+    again: &[Change],
+) -> Result<Option<String>, Why> {
+    let base = match taken_back(path, now, back) {
+        Ok(base) => base,
+        Err(_) if holds(path, now, again) => return Ok(now.map(str::to_string)),
+        Err(why) => return Err(why),
+    };
+    if again.is_empty() {
+        return Ok(base);
+    }
+    match redo(path, base.as_deref(), again) {
+        Ok(text) => Ok(Some(text)),
+        Err(_) if holds(path, base.as_deref(), again) => Ok(base),
+        Err(why) => Err(why),
+    }
+}
+
+/// `now` with `back` taken back: `None` when the changes made the file.
+fn taken_back(path: &str, now: Option<&str>, back: &[Change]) -> Result<Option<String>, Why> {
+    if back.is_empty() {
+        return Ok(now.map(str::to_string));
+    }
+    let now = now.ok_or(Why::Changed)?;
+    Ok(match undo(path, now, back)? {
+        Back::Text(text) => Some(text),
+        Back::Remove => None,
+    })
+}
+
+/// Whether the file holds `changes` already: they can be taken back from
+/// it.
+fn holds(path: &str, now: Option<&str>, changes: &[Change]) -> bool {
+    !changes.is_empty() && now.is_some_and(|now| undo(path, now, changes).is_ok())
+}
+
+/// `now` with `changes` made again, the first first: the text they left.
+/// `None` for a file that isn't there, which only a first change that made
+/// the file can fill. A cell's own change is made in that cell of the
+/// notebook, the rest in the text.
+pub(crate) fn redo(path: &str, now: Option<&str>, changes: &[Change]) -> Result<String, Why> {
+    if !undoable(path, changes) {
+        return Err(Why::Unable);
+    }
+    let mut text = now.map(str::to_string);
+    for (at, change) in changes.iter().enumerate() {
+        if change.diff.trim().is_empty() {
+            continue;
+        }
+        let hunks = hunks(&change.diff).ok_or(Why::Unable)?;
+        // The first change made the file: it comes back, where nothing is.
+        if at == 0 && change.made {
+            if text.is_some() {
+                return Err(Why::Changed);
+            }
+            text = Some(made_text(&change.diff, &hunks));
+            continue;
+        }
+        let before = text.as_deref().ok_or(Why::Changed)?;
+        text = Some(match cell_of(&change.diff) {
+            Some(cell) => {
+                let nb = crate::notebook::parse(path, before).map_err(|_| Why::Unable)?;
+                let ix = nb
+                    .cells
+                    .iter()
+                    .position(|c| c.id == cell)
+                    .ok_or(Why::Changed)?;
+                let mut sources: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
+                sources[ix] = redo_cell_text(&sources[ix], change)?;
+                nb.render(&sources).map_err(|_| Why::Unable)?
+            }
+            None => redo_hunks(before, &hunks).ok_or(Why::Changed)?,
+        });
+    }
+    text.ok_or(Why::Changed)
+}
+
+/// The text a change that made a file wrote: its lines, each ended but the
+/// last when the diff says it has no new line.
+fn made_text(diff: &str, hunks: &[Hunk]) -> String {
+    let mut text: String = hunks
+        .iter()
+        .flat_map(|h| h.new.iter())
+        .map(|line| format!("{line}\n"))
+        .collect();
+    if diff.lines().last().is_some_and(|l| l.starts_with('\\')) {
+        text.pop();
+    }
+    text
+}
+
+/// A cell's text with one change to it made again.
+fn redo_cell_text(source: &str, change: &Change) -> Result<String, Why> {
+    let hunks = hunks(&change.diff).ok_or(Why::Unable)?;
+    redo_hunks(source, &hunks).ok_or(Why::Changed)
+}
+
 struct Hunk {
+    /// Where its old lines start (from 1), when its header says.
+    old_start: Option<usize>,
     /// Where its new lines start (from 1), when its header says.
     new_start: Option<usize>,
     old: Vec<String>,
@@ -497,13 +811,16 @@ fn hunks(diff: &str) -> Option<Vec<Hunk>> {
     for line in diff.lines() {
         if let Some(header) = line.strip_prefix("@@") {
             let numbers = header.split("@@").next().unwrap_or_default();
-            let new_start = numbers
-                .split_whitespace()
-                .find_map(|w| w.strip_prefix('+'))
-                .and_then(|p| p.split(',').next())
-                .and_then(|n| n.parse().ok());
+            let start = |sign: char| {
+                numbers
+                    .split_whitespace()
+                    .find_map(|w| w.strip_prefix(sign))
+                    .and_then(|p| p.split(',').next())
+                    .and_then(|n| n.parse().ok())
+            };
             all.push(Hunk {
-                new_start,
+                old_start: start('-'),
+                new_start: start('+'),
                 old: Vec::new(),
                 new: Vec::new(),
             });
@@ -538,15 +855,7 @@ fn hunks(diff: &str) -> Option<Vec<Hunk>> {
 /// hunk first. A hunk's new lines must be found where its header says, or
 /// once in the file.
 fn undo_hunks(text: &str, hunks: &[Hunk]) -> Option<String> {
-    // Each line ends with a new line, but perhaps the last: "" has no
-    // lines and "\n" one empty line.
-    let unended = !text.is_empty() && !text.ends_with('\n');
-    let mut lines: Vec<String> = if text.is_empty() {
-        Vec::new()
-    } else {
-        let body = text.strip_suffix('\n').unwrap_or(text);
-        body.split('\n').map(str::to_string).collect()
-    };
+    let (mut lines, unended) = lines_of(text);
     for hunk in hunks.iter().rev() {
         let at = if hunk.new.is_empty() {
             // Only lines removed, with no context: they go back where the
@@ -558,6 +867,43 @@ fn undo_hunks(text: &str, hunks: &[Hunk]) -> Option<String> {
         };
         lines.splice(at..at + hunk.new.len(), hunk.old.iter().cloned());
     }
+    Some(joined_lines(&lines, unended))
+}
+
+/// `text` with each hunk's old lines made its new ones again, the last
+/// hunk first. A hunk's old lines must be found where its header says, or
+/// once in the file.
+fn redo_hunks(text: &str, hunks: &[Hunk]) -> Option<String> {
+    let (mut lines, unended) = lines_of(text);
+    for hunk in hunks.iter().rev() {
+        let at = if hunk.old.is_empty() {
+            // Only lines added, with no context: they go where the header
+            // says.
+            let at = hunk.old_start?;
+            (at <= lines.len()).then_some(at)?
+        } else {
+            find(&lines, &hunk.old, hunk.old_start)?
+        };
+        lines.splice(at..at + hunk.old.len(), hunk.new.iter().cloned());
+    }
+    Some(joined_lines(&lines, unended))
+}
+
+/// A text's lines, and whether its last line has no new line: "" has no
+/// lines and "\n" one empty line.
+fn lines_of(text: &str) -> (Vec<String>, bool) {
+    let unended = !text.is_empty() && !text.ends_with('\n');
+    let lines = if text.is_empty() {
+        Vec::new()
+    } else {
+        let body = text.strip_suffix('\n').unwrap_or(text);
+        body.split('\n').map(str::to_string).collect()
+    };
+    (lines, unended)
+}
+
+/// Lines put back together, each ended but perhaps the last.
+fn joined_lines(lines: &[String], unended: bool) -> String {
     let mut out = String::new();
     for (at, line) in lines.iter().enumerate() {
         out.push_str(line);
@@ -565,7 +911,7 @@ fn undo_hunks(text: &str, hunks: &[Hunk]) -> Option<String> {
             out.push('\n');
         }
     }
-    Some(out)
+    out
 }
 
 fn find(lines: &[String], block: &[String], hint: Option<usize>) -> Option<usize> {

@@ -206,6 +206,11 @@ pub struct TurnSummary {
     /// short): only then does Edit and Resend show under it.
     pub stop_said: bool,
     pub files: Vec<story::MadeFile>,
+    /// The files a version kept from the conversation it was made from,
+    /// changed by that conversation's turns from the message the version
+    /// changed on and not put back then: on its first message of its own
+    /// (`super::versions`). Its files followed those changes.
+    pub carried: Vec<story::MadeFile>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -288,6 +293,22 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
             _ => {}
         }
     }
+    // What each version carried when it was made, by when it was noted:
+    // the last noted before a message goes with it (a version made from
+    // a version's first message has its source's note copied too).
+    let mut carried: Vec<(i64, Vec<story::MadeFile>)> = entries
+        .iter()
+        .filter(|e| str_of(&e.event, "kind") == Some("put_back"))
+        .filter(|e| e.event.get("carried").is_some())
+        .map(|e| {
+            (
+                e.event["at_ms"].as_i64().unwrap_or_default(),
+                story::files_of(&e.event["carried"]),
+            )
+        })
+        .collect();
+    carried.sort_by_key(|(at, _)| *at);
+    let mut next_carried = 0;
     // Turns in the order they started, with the notes between them.
     let mut order: Vec<Part> = Vec::new();
     let mut turns: Vec<Turn> = Vec::new();
@@ -650,6 +671,14 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                     _ => None,
                 })
                 .unwrap_or_default();
+            let asked_at = prompt["at_ms"].as_i64().unwrap_or(i64::MAX);
+            let mut kept = Vec::new();
+            while let Some((noted, files)) = carried.get_mut(next_carried)
+                && *noted <= asked_at
+            {
+                kept = std::mem::take(files);
+                next_carried += 1;
+            }
             chat.turns.push(TurnSummary {
                 id: turn.id.clone(),
                 stop_said,
@@ -660,6 +689,7 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                     .unwrap_or_default(),
                 state,
                 files,
+                carried: kept,
             });
         }
         if let Some(text) = footer_text {
