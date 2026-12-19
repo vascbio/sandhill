@@ -40,8 +40,9 @@
 //!   it gives it;
 //! - `take-out resend|remove`: the stopped turn's Edit and Resend or
 //!   Remove; `edit N`: Edit under the user's message N (from 1);
-//!   `take-out confirm|cancel|tick|state`: the question's red verb, its
-//!   Cancel, its files' tick, and what it holds;
+//!   `take-out confirm|cancel|tick|state`: Remove's question's red verb,
+//!   its Cancel, its files' tick, and what it holds;
+//! - `versions …`: the conversation's versions (`versions::checks`);
 //! - `screen`: Claude Code's own screen as text, as Sandhill reads it;
 //!   `keys TEXT`: TEXT typed into it (`\e` Escape, `\r` Return, `\t`
 //!   Tab, `\xHH` any byte);
@@ -61,6 +62,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
     let a = &wb.agents;
     let (cmd, value) = arg.split_once(' ').unwrap_or((arg, ""));
     match cmd {
+        "versions" => return super::versions::checks::run(wb, value),
         "new" => a.select(None),
         "history" => a.menu.set(Some(Menu::History)),
         "models" => a.open_models(wb, false),
@@ -408,12 +410,11 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                             _ => None,
                         })
                         .ok_or("no stopped turn offers it")?;
-                    let what = if value == "resend" {
-                        take_out::What::Resend
+                    if value == "resend" {
+                        super::versions::view::start_editing(wb, &turn);
                     } else {
-                        take_out::What::Remove
-                    };
-                    take_out::ask(wb, &c, &turn, what);
+                        take_out::ask(wb, &c, &turn);
+                    }
                 }
                 // Edit under the Nth message shown (from 1).
                 edit if edit.starts_with("edit ") => {
@@ -424,7 +425,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                         .get(n.checked_sub(1).ok_or("edit N, from 1")?)
                         .map(|t| t.id.clone())
                         .ok_or("no such message")?;
-                    take_out::ask(wb, &c, &turn, take_out::What::Edit);
+                    super::versions::view::start_editing(wb, &turn);
                 }
                 "confirm" => take_out::confirm(wb),
                 "cancel" => a.take_out.set(None),
@@ -452,7 +453,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                 .get(number(value)? - 1)
                 .map(|t| t.id.clone())
                 .ok_or("no such message")?;
-            take_out::ask(wb, &c, &turn, take_out::What::Edit);
+            super::versions::view::start_editing(wb, &turn);
         }
         // Claude Code's own screen, as Sandhill reads it, and keys typed
         // into it (`\e` Escape, `\r` Return, `\t` Tab, `\xHH` any byte).

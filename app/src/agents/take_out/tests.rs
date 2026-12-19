@@ -211,20 +211,20 @@ fn an_added_cell_is_not_offered() {
     assert!(undoable("/p/notes.txt", &[added]));
 }
 
-fn asked(what: What, turns: usize, files: Vec<MadeFile>) -> TakeOut {
+fn asked(turns: usize, files: Vec<MadeFile>) -> TakeOut {
     TakeOut {
         conversation: "c".into(),
         turn: "t1".into(),
         turns: (1..=turns).map(|n| format!("t{n}")).collect(),
-        what,
         text: "Plot the genes that change".into(),
-        chips: Vec::new(),
         put_back: !files.is_empty(),
         files,
         op: None,
     }
 }
 
+/// Remove under a stopped turn; Edit and Resend make a version since
+/// 2026-12-18 (Q1512) and ask nothing.
 #[test]
 fn the_question_says_what_goes_and_what_stays() {
     let qmd = MadeFile {
@@ -237,37 +237,24 @@ fn the_question_says_what_goes_and_what_stays() {
             made: false,
         }],
     };
-    let (title, tick, stays, verb) = words(&asked(What::Resend, 1, vec![qmd.clone()]));
-    assert_eq!(
-        title,
-        "Take this turn out and put your message back in the box?"
-    );
+    let (title, tick, stays, verb) = words(&asked(1, vec![qmd.clone()]));
+    assert_eq!(title, "Take this turn out of the conversation?");
     assert_eq!(
         tick.as_deref(),
         Some("Also put back analysis.qmd as it was before (+2 −1)")
     );
     assert!(stays.starts_with("Code it ran in your R or Python session stays"));
-    assert_eq!(verb, "Take Out");
-    let (title, tick, stays, verb) = words(&asked(What::Edit, 2, vec![qmd.clone(), qmd]));
-    assert_eq!(
-        title,
-        "Edit this message? It and the turn after it leave the conversation."
-    );
+    assert_eq!(verb, "Remove");
+    let (_, tick, stays, _) = words(&asked(2, vec![qmd.clone(), qmd]));
     assert_eq!(
         tick.as_deref(),
         Some("Also put back 2 files as they were before: analysis.qmd, analysis.qmd")
     );
     assert!(stays.starts_with("Code they ran"));
-    assert_eq!(verb, "Edit");
-    let (title, tick, _, verb) = words(&asked(What::Remove, 1, Vec::new()));
+    let (title, tick, _, verb) = words(&asked(1, Vec::new()));
     assert_eq!(title, "Take this turn out of the conversation?");
     assert_eq!(tick, None);
     assert_eq!(verb, "Remove");
-    let (title, ..) = words(&asked(What::Edit, 4, Vec::new()));
-    assert_eq!(
-        title,
-        "Edit this message? It and the 3 turns after it leave the conversation."
-    );
 }
 
 #[test]

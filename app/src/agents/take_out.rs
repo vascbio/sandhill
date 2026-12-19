@@ -1,19 +1,20 @@
-//! Taking a turn back out after Stop, and editing an earlier message
-//! (Juanjose, 2026-12-16, E1 B, E2 A, E3 A, E4 A;
-//! `docs/design/agent-stop-edit-plan.md`).
+//! Taking a stopped turn back out (Juanjose, 2026-12-16, E1 B, E3 A, E4 A;
+//! `docs/design/agent-stop-edit-plan.md`), and putting back the files turns
+//! changed.
 //!
-//! Under a stopped turn, Edit and Resend and Remove; under each of the
-//! user's messages, Edit while the pointer is over it. Each asks once in
-//! place, naming the files the turns taken out changed (ticked: they are
-//! put back), and saying that code run in the R or Python session stays.
-//! Then the agent takes the turns out of its conversation (Codex:
+//! Under a stopped turn, Edit and Resend and Remove. Edit and Resend, and
+//! Edit under each of the user's messages, make a version of the
+//! conversation since 2026-12-18 (Q1512; `super::versions`). Remove asks
+//! once in place, naming the files the turn changed (ticked: they are put
+//! back), and saying that code run in the R or Python session stays. Then
+//! the agent takes the turn out of its conversation (Codex:
 //! `thread/revert` before the turn; Claude Code: its rewind menu, driven by
-//! keys, `super::rewind`), Sandhill puts the files back from the changes it
-//! recorded for the turns' file cards, only where a file is still as the
-//! turns left it, and the message goes back in the box with its chips (not
-//! after Remove). Claude Code forgets a take-out when it starts again unless
-//! a message was sent after it, so Sandhill takes the same turns out again
-//! first whenever it starts Claude Code again (Juanjose, 2026-12-16, Q1415).
+//! keys, `super::rewind`), and Sandhill puts the files back from the
+//! changes it recorded for the turn's file cards, only where a file is
+//! still as the turn left it. Claude Code forgets a take-out when it starts
+//! again unless a message was sent after it, so Sandhill takes the same
+//! turns out again first whenever it starts Claude Code again (Juanjose,
+//! 2026-12-16, Q1415).
 
 use std::time::Duration;
 
@@ -21,26 +22,13 @@ use nsh_core::prelude::*;
 use sandhill_proto::{Call, Deleted, FileText, FileWritten};
 use serde_json::{Value, json};
 
+use super::Conversation;
 use super::chat::{self, story::Change, story::MadeFile};
-use super::{Conversation, GuideChip};
 use crate::{
     look::{self, palette},
     welcome::widgets::{self, Kind, Size},
     workbench::Workbench,
 };
-
-/// Which press asked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum What {
-    /// Edit and Resend, under the stopped turn: the message goes back in
-    /// the box.
-    Resend,
-    /// Remove, under the stopped turn: nothing goes in the box.
-    Remove,
-    /// Edit, under one of the user's messages: it and the turns after it
-    /// go, and it goes back in the box.
-    Edit,
-}
 
 /// A take-out being asked about, or under way once `op` is set.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,10 +38,8 @@ pub(crate) struct TakeOut {
     pub turn: String,
     /// It and the turns after it.
     pub turns: Vec<String>,
-    pub what: What,
-    /// The message and its chips, for the box.
+    /// The first turn's message, as Claude Code's rewind menu shows it.
     pub text: String,
-    pub chips: Vec<Value>,
     /// What the turns changed, each file once, in the order they changed it.
     pub files: Vec<MadeFile>,
     /// The tick: put the files back.
@@ -69,7 +55,7 @@ pub(crate) fn available(kind: &str) -> bool {
 
 /// The question, for `turn` of `c` and the turns after it. Only files
 /// Sandhill can put back are named and ticked.
-pub(crate) fn ask(wb: &Workbench, c: &Conversation, turn: &str, what: What) {
+pub(crate) fn ask(wb: &Workbench, c: &Conversation, turn: &str) {
     let a = &wb.agents;
     // Not while Sandhill starts the agent again (it may be taking turns
     // out of Claude Code by keys).
@@ -95,23 +81,19 @@ pub(crate) fn ask(wb: &Workbench, c: &Conversation, turn: &str, what: What) {
         conversation: c.info.id.clone(),
         turn: turn.to_string(),
         turns: taken.iter().map(|t| t.id.clone()).collect(),
-        what,
         text: taken[0].text.clone(),
-        chips: taken[0].chips.clone(),
         put_back: !files.is_empty(),
         files,
         op: None,
     }));
     // Under the stopped turn, the question takes the row's place at the
     // end and is taller: it stays in view while the conversation follows
-    // its end (an Edit far up asks where its message is).
-    if what != What::Edit {
-        a.follow.scroll_to_end();
-    }
+    // its end.
+    a.follow.scroll_to_end();
 }
 
 /// The question's verb: the agent takes the turns out, then Sandhill puts
-/// the files back and the message in the box.
+/// the files back.
 pub(crate) fn confirm(wb: &Workbench) {
     let a = wb.agents.clone();
     let Some(mut asked) = a.take_out.get_untracked().filter(|t| t.op.is_none()) else {
@@ -121,11 +103,7 @@ pub(crate) fn confirm(wb: &Workbench) {
     let op = format!("take-out-{}", crate::workbench::now_ms());
     asked.op = Some(op.clone());
     a.take_out.set(Some(asked.clone()));
-    let what = if asked.what == What::Edit {
-        "edit"
-    } else {
-        "stopped"
-    };
+    let what = "stopped";
     let claude = a.conversations.with_untracked(|all| {
         all.iter()
             .find(|c| c.info.id == asked.conversation && c.info.kind == "claude")
@@ -255,53 +233,36 @@ fn take_out_of_claude(wb: &Workbench, c: Conversation, asked: TakeOut, op: Strin
     });
 }
 
-/// After the agent took the turns out: the files, the line saying so,
-/// the message in the box.
+/// After the agent took the turns out: the files, and the line saying so.
 async fn finish(wb: &Workbench, asked: &TakeOut, op: &str) {
-    let a = &wb.agents;
-    let back = if asked.put_back {
-        put_back(wb, &asked.files).await
-    } else {
-        PutBack::default()
-    };
+    if asked.put_back {
+        put_back_and_say(wb, &asked.conversation, op, &asked.files).await;
+    }
+    wb.agents.take_out.set(None);
+}
+
+/// Puts `files` back as they were before their changes, and says so in
+/// `conversation` (the line `op` names): which went back, which had
+/// changed since and were left, and which couldn't.
+pub(crate) async fn put_back_and_say(
+    wb: &Workbench,
+    conversation: &str,
+    op: &str,
+    files: &[MadeFile],
+) {
+    let back = put_back(wb, files).await;
     if !(back.put.is_empty() && back.changed.is_empty() && back.unable.is_empty())
         && let Some(daemon) = wb.daemon()
     {
         let _: anyhow::Result<Value> = daemon
             .call_in_order(Call::TellTerminal {
-                terminal: asked.conversation.clone(),
+                terminal: conversation.to_string(),
                 command: json!({"kind": "chat_note", "event": {
                     "kind": "put_back", "op": op, "files": back.put,
                     "left": back.changed, "unable": back.unable}}),
             })
             .await;
     }
-    a.take_out.set(None);
-    if asked.what != What::Remove
-        && a.selected.get_untracked().as_deref() == Some(&asked.conversation)
-    {
-        refill(a, &asked.text, &asked.chips);
-    }
-}
-
-/// The message back in the box with its chips; a Guide chip goes back as
-/// the box's own Guide chip.
-fn refill(a: &super::Agents, text: &str, chips: &[Value]) {
-    let guide = chips.iter().find(|c| c["kind"] == "guide").cloned();
-    let refs: Vec<Value> = chips
-        .iter()
-        .filter(|c| c["kind"] != "guide")
-        .cloned()
-        .collect();
-    a.recall.set(None);
-    a.update_draft(|draft| {
-        draft.text = text.to_string();
-        draft.refs = refs;
-        if let Some(chip) = guide {
-            draft.guide = GuideChip::About(chip);
-        }
-    });
-    super::view::fill_box(a, text);
 }
 
 /// What putting the files back did: the paths put back, those that had
@@ -621,18 +582,7 @@ fn find(lines: &[String], block: &[String], hint: Option<usize>) -> Option<usize
 
 /// The question's words: its title, the tick's label, what stays.
 pub(crate) fn words(asked: &TakeOut) -> (String, Option<String>, &'static str, &'static str) {
-    let after = asked.turns.len().saturating_sub(1);
-    let title = match asked.what {
-        What::Resend => "Take this turn out and put your message back in the box?".to_string(),
-        What::Remove => "Take this turn out of the conversation?".to_string(),
-        What::Edit => match after {
-            0 => "Edit this message? It and its reply leave the conversation.".to_string(),
-            1 => "Edit this message? It and the turn after it leave the conversation.".to_string(),
-            n => {
-                format!("Edit this message? It and the {n} turns after it leave the conversation.")
-            }
-        },
-    };
+    let title = "Take this turn out of the conversation?".to_string();
     let changes: usize = asked.files.iter().map(|f| f.changes.len()).sum();
     let tick = match asked.files.as_slice() {
         [] => None,
@@ -664,12 +614,7 @@ pub(crate) fn words(asked: &TakeOut) -> (String, Option<String>, &'static str, &
     } else {
         "Code it ran in your R or Python session stays: its variables, plots and the files that code wrote."
     };
-    let verb = match asked.what {
-        What::Resend => "Take Out",
-        What::Remove => "Remove",
-        What::Edit => "Edit",
-    };
-    (title, tick, stays, verb)
+    (title, tick, stays, "Remove")
 }
 
 /// The question in place: its title, the files' tick, what stays, then
@@ -737,7 +682,7 @@ pub(crate) fn row(wb: &Workbench, turn: String) -> View {
     if let Some(asked) = a
         .take_out
         .get()
-        .filter(|t| t.turn == turn && t.conversation == c.info.id && t.what != What::Edit)
+        .filter(|t| t.turn == turn && t.conversation == c.info.id)
     {
         return question(wb, asked);
     }
@@ -746,7 +691,7 @@ pub(crate) fn row(wb: &Workbench, turn: String) -> View {
     }
     let usable = !c.going();
     let (resend, remove) = (wb.clone(), wb.clone());
-    let (resend_c, remove_c) = (c.clone(), c.clone());
+    let remove_c = c.clone();
     let (resend_turn, remove_turn) = (turn.clone(), turn);
     view()
         .gap(px(look::GAP_4))
@@ -763,13 +708,15 @@ pub(crate) fn row(wb: &Workbench, turn: String) -> View {
                         Size::Row,
                     )
                     .test_id("agent-take-out-resend")
-                    .on_press(move || ask(&resend, &resend_c, &resend_turn, What::Resend)),
+                    // The stopped turn stays as version 1; its message is
+                    // edited in place and sent as version 2 (Q1512).
+                    .on_press(move || super::versions::view::start_editing(&resend, &resend_turn)),
                     usable,
                 ))
                 .child(widgets::enabled(
                     widgets::button("Remove", None, Kind::Plain, Size::Row)
                         .test_id("agent-take-out-remove")
-                        .on_press(move || ask(&remove, &remove_c, &remove_turn, What::Remove)),
+                        .on_press(move || ask(&remove, &remove_c, &remove_turn)),
                     usable,
                 )),
         )
@@ -779,29 +726,30 @@ pub(crate) fn row(wb: &Workbench, turn: String) -> View {
         )
 }
 
-/// Edit, under one of the user's messages while the pointer is over it.
+/// Edit, under one of the user's messages while the pointer is over it:
+/// the message is edited in place and sent as a version (Q1512). Faded
+/// while a turn runs or waits for the user.
 pub(crate) fn edit_button(wb: &Workbench, turn: String) -> Option<View> {
     let a = wb.agents.clone();
     let c = a.current()?;
-    if c.read_only() || c.going() || !available(&c.info.kind) {
+    if c.read_only() || !available(&c.info.kind) {
         return None;
+    }
+    let button = widgets::button("Edit", Some("edit.rename"), Kind::Plain, Size::Row)
+        .test_id("agent-message-edit");
+    if c.going() {
+        return Some(
+            button
+                .opacity(0.4)
+                .tooltip(look::tip(super::versions::view::BUSY)),
+        );
     }
     let edit_wb = wb.clone();
     Some(
-        widgets::button("Edit", Some("edit.rename"), Kind::Plain, Size::Row)
-            .test_id("agent-message-edit")
-            .tooltip(look::tip("Edit this message and send it again"))
-            .on_press(move || ask(&edit_wb, &c, &turn, What::Edit)),
+        button
+            .tooltip(look::tip("Edit this message and send it as a new version"))
+            .on_press(move || super::versions::view::start_editing(&edit_wb, &turn)),
     )
-}
-
-/// Whether `turn`'s message is among those an Edit question would take
-/// out (they show faded while it asks).
-pub(crate) fn fading(a: &super::Agents, turn: &str) -> bool {
-    a.take_out.with(|t| {
-        t.as_ref()
-            .is_some_and(|t| t.what == What::Edit && t.turns.iter().any(|id| id == turn))
-    })
 }
 
 #[cfg(test)]

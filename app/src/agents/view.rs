@@ -126,18 +126,44 @@ pub fn pane(wb: &Workbench) -> AnyElement {
 /// The AI's tab of the right column: its own header stacks over its body.
 const AI_TAB: crate::panes::Tab = crate::panes::Tab::Right(crate::layout::RightTab::Ai);
 
+/// What the header draws of the open conversation.
+#[derive(Clone, PartialEq)]
+struct Head {
+    id: String,
+    name: String,
+    active: bool,
+    read_only: bool,
+    screen: bool,
+}
+
 fn header(wb: &Workbench) -> AnyElement {
     let this = wb.agents.clone();
     let workbench = wb.clone();
+    // Rebuilt when what it draws changes, not on each update of the
+    // conversation (a reply's words, its context): a press in the ⚙ menu
+    // is lost when the menu is rebuilt between the button going down and
+    // up.
+    let head = computed({
+        let this = this.clone();
+        move || {
+            this.current().map(|c| Head {
+                id: c.info.id.clone(),
+                name: c.name(),
+                active: c.active(),
+                read_only: c.read_only(),
+                screen: c.screen.is_some(),
+            })
+        }
+    });
     dynamic(move || {
-        let c = this.current();
+        let c = head.get();
         let open = this.menu.get();
         let history_open = open == Some(Menu::History);
         let title = if history_open {
             "History".into()
         } else {
             c.as_ref()
-                .map_or_else(|| "New conversation".into(), Conversation::name)
+                .map_or_else(|| "New conversation".into(), |c| c.name.clone())
         };
         let terminal = this.command_line.get();
         let busy = this.switching_view.get();
@@ -159,7 +185,7 @@ fn header(wb: &Workbench) -> AnyElement {
             )
             .child(
                 c.as_ref()
-                    .is_some_and(Conversation::active)
+                    .is_some_and(|c| c.active)
                     .then(|| look::motion::spinner(look::icon_small)),
             )
             .child(icon_button("add", "New conversation", "agent-new", {
@@ -175,9 +201,9 @@ fn header(wb: &Workbench) -> AnyElement {
                     .on_press(toggle(&this, Menu::History)),
             );
         if let Some(c) = &c
-            && !c.read_only()
+            && !c.read_only
         {
-            if c.screen.is_some() {
+            if c.screen {
                 let wb = workbench.clone();
                 strip = strip.child(
                     icon_button(
@@ -203,8 +229,11 @@ fn header(wb: &Workbench) -> AnyElement {
         view().relative().flex_none().z_index(2).child(strip).child(
             (open == Some(Menu::Actions)).then(|| {
                 // Its own scope: Remove… asking in it doesn't open it again.
-                let (workbench, c) = (workbench.clone(), c.clone());
-                header_popup(dynamic(move || chat_actions(&workbench, c.clone())).into_element())
+                let workbench = workbench.clone();
+                header_popup(
+                    dynamic(move || chat_actions(&workbench, workbench.agents.current_untracked()))
+                        .into_element(),
+                )
             }),
         )
     })
@@ -237,7 +266,15 @@ fn chat_actions(wb: &Workbench, c: Option<Conversation>) -> AnyElement {
     let a = wb.agents.clone();
     let body = view().gap(px(look::GAP_4));
     if a.confirm_remove.get() {
-        let label = format!("Remove {}?", c.name());
+        let versions = a
+            .conversations
+            .with_untracked(|all| super::versions::view::group_of(all, &c.info.id))
+            .map_or(1, |s| s.convs.len());
+        let label = if versions > 1 {
+            format!("Remove {}? All {versions} versions go.", c.name())
+        } else {
+            format!("Remove {}?", c.name())
+        };
         let workbench = wb.clone();
         let info = c.info.clone();
         let confirm = a.confirm_remove;
@@ -272,55 +309,102 @@ fn chat_actions(wb: &Workbench, c: Option<Conversation>) -> AnyElement {
     }
     let name = c.name();
     let rename = a.rename;
+    // Only a version with a message of its own can go this way: it is
+    // asked under that message.
+    let versions = a
+        .conversations
+        .with_untracked(|all| super::versions::view::group_of(all, &c.info.id))
+        .and_then(|s| s.own_part())
+        .is_some();
+    let remover = a.clone();
     body.child(menu_row("Rename…", move || {
         rename.set(Some(name.clone()))
+    }))
+    // Asked under the message where the version shown parts (Q1516);
+    // the last version goes only with the conversation.
+    .child(versions.then(|| {
+        menu_row("Remove Version…", move || {
+            if let Err(why) = super::versions::view::ask_remove(&remover) {
+                remover.problem.set(Some(why));
+            }
+        })
+        .test_id("agent-versions-remove-menu")
     }))
     .child(menu_row("Remove…", move || a.confirm_remove.set(true)))
     .into_element()
 }
 
+/// Renames or removes a conversation, with every version of it: a
+/// conversation has one name, and removing it removes its versions
+/// (`docs/design/ai-branches-plan.md`, section 6).
 fn change_conversation(wb: &Workbench, info: &TerminalInfo, name: Option<String>, remove: bool) {
     let Some(daemon) = wb.daemon() else { return };
-    let id = info.id.clone();
-    let call = if remove {
-        Call::CloseTerminal {
-            terminal: id.clone(),
-        }
-    } else {
-        Call::RenameTerminal {
-            terminal: id.clone(),
-            name,
-        }
-    };
-    let result = daemon.call_in_order::<Value>(call);
     let a = wb.agents.clone();
+    let ids: Vec<String> = a
+        .conversations
+        .with_untracked(|all| super::versions::view::group_of(all, &info.id))
+        .map_or_else(
+            || vec![info.id.clone()],
+            |s| s.convs.iter().map(|c| c.info.id.clone()).collect(),
+        );
+    let calls: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            daemon.call_in_order::<Value>(if remove {
+                Call::CloseTerminal {
+                    terminal: id.clone(),
+                }
+            } else {
+                Call::RenameTerminal {
+                    terminal: id.clone(),
+                    name: name.clone(),
+                }
+            })
+        })
+        .collect();
     let generation = a.generation.get_untracked();
     wb.task(async move {
-        let result = result.await;
+        let mut done: Vec<(String, Value)> = Vec::new();
+        let mut failed = None;
+        for (id, call) in ids.into_iter().zip(calls) {
+            match call.await {
+                Ok(value) => done.push((id, value)),
+                Err(err) => failed = Some(format!("{err:#}")),
+            }
+        }
         if a.generation.get_untracked() != generation {
             return;
         }
-        match result {
-            Ok(_) if remove => {
-                a.conversations
-                    .update(|all| all.retain(|c| c.info.id != id));
-                a.drafts.update(|drafts| {
+        if remove {
+            let gone: Vec<String> = done.into_iter().map(|(id, _)| id).collect();
+            a.conversations
+                .update(|all| all.retain(|c| !gone.contains(&c.info.id)));
+            a.drafts.update(|drafts| {
+                for id in &gone {
                     drafts.remove(&Some(id.clone()));
-                });
-                if a.selected.get_untracked().as_deref() == Some(id.as_str()) {
-                    a.select(None);
                 }
+            });
+            if a.selected
+                .get_untracked()
+                .is_some_and(|id| gone.contains(&id))
+            {
+                a.select(None);
             }
-            Ok(value) => {
-                a.conversations.update(|all| {
-                    if let Some(c) = all.iter_mut().find(|c| c.info.id == id) {
+        } else {
+            a.conversations.update(|all| {
+                for (id, value) in &done {
+                    if let Some(c) = all.iter_mut().find(|c| &c.info.id == id) {
                         c.info.name = value["name"].as_str().map(str::to_owned);
                     }
-                });
+                }
+            });
+            if failed.is_none() {
                 a.rename.set(None);
                 a.menu.set(None);
             }
-            Err(err) => a.problem.set(Some(format!("{err:#}"))),
+        }
+        if let Some(err) = failed {
+            a.problem.set(Some(err));
         }
     });
 }
@@ -364,7 +448,16 @@ fn history_list(wb: &Workbench) -> AnyElement {
         let now = crate::workbench::now_ms();
         let all = summaries.get();
         let empty = all.is_empty();
-        let groups = super::history::groups(&all, &search.get(), now);
+        let search = search.get();
+        // One row per conversation (Q1515): of the versions found, the one
+        // shown last; a search finds words in any version.
+        let found: Vec<String> = super::history::groups(&all, &search, now)
+            .into_iter()
+            .flat_map(|(_, rows)| rows.into_iter().map(|row| row.id))
+            .collect();
+        let kept = super::versions::view::one_row_each(&a, &found);
+        let all: Vec<_> = all.into_iter().filter(|c| kept.contains(&c.id)).collect();
+        let groups = super::history::groups(&all, &search, now);
         let mut body = view().w_full();
         if empty {
             return body.child(small("No conversations yet."));
@@ -398,6 +491,7 @@ fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> 
     let p = palette();
     let open = selected == Some(row.id.as_str());
     let waiting = matches!(row.state, super::history::State::Waiting(_));
+    let versions = super::versions::view::count_words(a, &row.id);
     let a = a.clone();
     let id = row.id.clone();
     // The open conversation is raised as a selected row is, never the grey
@@ -462,6 +556,7 @@ fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> 
                         .flex_none()
                         .test_id("agent-history-state")
                         .child(waiting.then(|| look::dot(p.warn)))
+                        .child(versions.map(|w| small(format!("{w} ·")).text_color(p.muted)))
                         .child(
                             small(if kind_of(&row.kind).is_some() {
                                 row.state.word()
@@ -538,16 +633,26 @@ fn transcript(wb: &Workbench) -> AnyElement {
     if state.switching_view.get() {
         return crate::panes::empty_note("Switching conversation view…", AI_TAB);
     }
-    let selected = state.selected.get();
+    // Made again when a conversation of another group opens: a switch
+    // between versions keeps the view, and the place read in it, since
+    // the rows before the message where they part are the same
+    // (`versions`, Q1513).
+    let group = state.versions.group.get();
     let terminal = state.command_line.get();
-    if let Some(id) = selected {
+    if group.is_some() {
         if terminal {
             return state.current().and_then(|c| c.screen).map_or_else(
                 || crate::panes::empty_note("No terminal output.", AI_TAB),
                 |screen| screen.view("agent-terminal").into_element(),
             );
         }
-        let read_only = state.current_read_only();
+        let read_only = untracked(|| state.current_read_only());
+        // What the rows show of the versions, made again only when it
+        // changes, not as a reply comes in.
+        let marks = {
+            let a = state.clone();
+            computed(move || super::versions::view::marks(&a))
+        };
         let data = state.clone();
         let row_wb = wb.clone();
         // What the agent writes is followed only at the end; the reader's
@@ -566,9 +671,10 @@ fn transcript(wb: &Workbench) -> AnyElement {
                     .test_id("agent-transcript-items")
                     .child(each(
                         move || {
+                            let id = data.selected.get();
                             data.conversations.with(|all| {
                                 all.iter()
-                                    .find(|c| c.info.id == id)
+                                    .find(|c| Some(&c.info.id) == id.as_ref())
                                     .map(|c| {
                                         let mut items = c.chart().items;
                                         if read_only {
@@ -586,19 +692,10 @@ fn transcript(wb: &Workbench) -> AnyElement {
                         },
                         item_key,
                         move |item, _| {
-                            if read_only {
-                                return dynamic(move || saved_message(item.get())).into_element();
-                            }
-                            let wb = row_wb.clone();
-                            if matches!(item.get_untracked(), Item::Reply { .. }) {
-                                return reply_text(&wb, move || {
-                                    item.with(|item| match item {
-                                        Item::Reply { text, .. } => text.clone(),
-                                        _ => String::new(),
-                                    })
-                                });
-                            }
-                            dynamic(move || message(&wb, item.get())).into_element()
+                            let key = item_key(&item.get_untracked());
+                            let el = transcript_row(&row_wb, item, read_only, marks);
+                            // A switch's rows slide in (`versions`).
+                            super::versions::view::sliding(&row_wb.agents, &key, el)
                         },
                     )),
             );
@@ -636,7 +733,29 @@ fn saved_message(item: Item) -> View {
     )
 }
 
-fn item_key(item: &Item) -> String {
+/// A row of the open conversation.
+fn transcript_row(
+    wb: &Workbench,
+    item: ReadSignal<Item>,
+    read_only: bool,
+    marks: Memo<super::versions::view::Marks>,
+) -> AnyElement {
+    if read_only {
+        return dynamic(move || saved_message(item.get())).into_element();
+    }
+    let wb = wb.clone();
+    if matches!(item.get_untracked(), Item::Reply { .. }) {
+        return reply_text(&wb, move || {
+            item.with(|item| match item {
+                Item::Reply { text, .. } => text.clone(),
+                _ => String::new(),
+            })
+        });
+    }
+    dynamic(move || message(&wb, item.get(), marks)).into_element()
+}
+
+pub(super) fn item_key(item: &Item) -> String {
     match item {
         Item::User { key, .. }
         | Item::Reply { key, .. }
@@ -1079,54 +1198,64 @@ fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
     )
 }
 
-fn message(wb: &Workbench, item: Item) -> AnyElement {
+fn message(wb: &Workbench, item: Item, marks: Memo<super::versions::view::Marks>) -> AnyElement {
     let a = wb.agents.clone();
     match item {
         Item::User { key, text, place } => {
             // Its turn, for Edit (Juanjose, 2026-12-16, E2 A): `u<turn>`.
             let turn = key.strip_prefix('u').unwrap_or(&key).to_string();
-            let fading = super::take_out::fading(&a, &turn);
-            // KokonutUI's bubble (Juanjose, 2026-12-18, Q1466).
-            let bubble = surfaces::bubble()
-                .test_id("agent-sent")
-                .opacity(if fading { 0.45 } else { 1.0 })
-                .child(sent_text(wb, text));
+            // A version being made of it: its new words, faded, until
+            // they are sent (`versions`).
+            if let Some(making) = super::versions::view::making(wb, &turn) {
+                return making.into_element();
+            }
             let refs = place["refs"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(|reference| reference.as_str().or_else(|| reference["name"].as_str()))
+                .map(str::to_owned)
                 .collect::<Vec<_>>();
-            let asked = a.take_out.get().filter(|t| {
-                t.turn == turn
-                    && t.what == super::take_out::What::Edit
-                    && a.selected.get_untracked().as_deref() == Some(t.conversation.as_str())
+            // Edited in place: a box with its words, Cancel and Send
+            // (Juanjose, 2026-12-18, Q1512).
+            let editing = a.versions.editing.get().is_some_and(|e| {
+                e.turn == turn
+                    && a.selected.get_untracked().as_deref() == Some(e.conversation.as_str())
             });
-            // Edit shows under the message only while the pointer is over
-            // it (the drawing `c-hover`), and its question in its place.
-            let hovered = signal(false);
-            let under = match asked {
-                Some(asked) => super::take_out::question(wb, asked)
-                    .mt(px(look::GAP_4))
-                    .into_element(),
-                None => {
-                    let edit_wb = wb.clone();
-                    dynamic(move || {
-                        hovered
-                            .get()
-                            .then(|| super::take_out::edit_button(&edit_wb, turn.clone()))
-                            .flatten()
-                            .map(|b| b.mt(px(look::GAP_4)))
-                    })
+            if editing && let Some(c) = a.current_untracked() {
+                return super::versions::view::edit_box(wb, &c, &turn, &refs).into_element();
+            }
+            // KokonutUI's bubble (Juanjose, 2026-12-18, Q1466).
+            let bubble = surfaces::bubble()
+                .test_id("agent-sent")
+                .child(sent_text(wb, text));
+            // ‹ 1/2 › where versions part (Q1510 C): its own scope, so the
+            // row (its text's selection, a menu open on it) isn't made again
+            // as a turn ends.
+            let versions = {
+                let (wb, turn) = (wb.clone(), turn.clone());
+                dynamic(move || marks.with(|m| super::versions::view::under_message(&wb, &turn, m)))
                     .into_element()
-                }
             };
+            // Edit shows under the message only while the pointer is over
+            // it (the drawing `c-hover`).
+            let hovered = signal(false);
+            let edit_wb = wb.clone();
+            let under = dynamic(move || {
+                hovered
+                    .get()
+                    .then(|| super::take_out::edit_button(&edit_wb, turn.clone()))
+                    .flatten()
+                    .map(|b| b.mt(px(look::GAP_4)))
+            })
+            .into_element();
             view()
                 .items_end()
                 .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
                 .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
                 .child(bubble)
                 .child((!refs.is_empty()).then(|| small(refs.join(" · ")).mt(px(look::GAP_4))))
+                .child(versions)
                 .child(under)
                 .into_element()
         }
@@ -1143,8 +1272,19 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
         }
         Item::Ask { ask, .. } if ask.answer.is_none() => ask_card(wb, &ask),
         Item::Footer {
-            at_ms, text, next, ..
+            key,
+            at_ms,
+            text,
+            next,
+            ..
         } => {
+            // Ask Again under the latest finished reply (Q1511), in its own
+            // scope as the arrows.
+            let again = {
+                let (wb, key) = (wb.clone(), key.clone());
+                dynamic(move || marks.with(|m| super::versions::view::ask_again(&wb, &key, m)))
+                    .into_element()
+            };
             // Under the reply, a quiet row (Juanjose, 2026-11-26; idea A):
             // Copy, Send to Message Box and the time; how long the turn
             // took is on its "Worked for …".
@@ -1172,6 +1312,7 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
                         move || send_to_box(&compose, &text),
                     ));
             }
+            actions = actions.child(again);
             let mut box_ = view()
                 .gap(px(look::GAP_4))
                 .child(actions.child(time.map(|time| small(time).pl(px(look::GAP_4)))));
@@ -2102,18 +2243,6 @@ fn step_code(language: Option<String>, code: String) -> TextViewElement {
 /// (`suggestions`); nothing is sent.
 pub(super) fn pick_next(a: &Agents, suggestion: &str) {
     a.update_draft(|draft| draft.text = super::suggestions::toggle(&draft.text, suggestion));
-}
-
-/// A message put back in the box (Edit and Resend, Edit): the box holds
-/// it, the caret at its end, and takes the keyboard.
-pub(super) fn fill_box(a: &Agents, text: &str) {
-    if let Some(api) = a.composer.api::<RichEditorApi>()
-        && api.set_doc_json(document(text)).is_ok()
-    {
-        let position = editor_position(text);
-        api.set_selection(position, position);
-        api.focus();
-    }
 }
 
 /// Send to Message Box inserts the text at the caret and focuses the box.

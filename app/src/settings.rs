@@ -372,6 +372,37 @@ pub fn save_project_signal(host: &str, path: &str, signal: Value) {
     write("projectSignal", all);
 }
 
+/// When each version of a conversation was last shown on this Mac
+/// (`docs/design/ai-branches-plan.md`), by conversation: a conversation
+/// opens on its version shown last.
+pub fn versions_shown() -> BTreeMap<String, i64> {
+    read()["versionsShown"]
+        .as_object()
+        .map(|all| {
+            all.iter()
+                .filter_map(|(id, ms)| Some((id.clone(), ms.as_i64()?)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Notes that the version `id` was shown at `ms`, keeping the latest 500.
+pub fn save_version_shown(id: &str, ms: i64) {
+    let mut all = versions_shown();
+    all.insert(id.to_string(), ms);
+    while all.len() > 500 {
+        let Some(oldest) = all
+            .iter()
+            .min_by_key(|(_, ms)| **ms)
+            .map(|(id, _)| id.clone())
+        else {
+            break;
+        };
+        all.remove(&oldest);
+    }
+    write("versionsShown", json!(all));
+}
+
 /// Whether a project's settings were asked about on opening (once each).
 pub fn settings_asked(project: &str) -> bool {
     read()["settingsAsked"]

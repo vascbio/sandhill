@@ -1,9 +1,11 @@
 //! After Stop in a Claude Code conversation, the turn taken out through
 //! Claude Code's rewind menu by keys, and taken out again whenever
 //! Sandhill starts Claude Code again (Juanjose, 2026-12-16, Q1415 B;
-//! `docs/design/agent-stop-edit-plan.md`, section 17). Against a fresh
-//! home, an isolated daemon and a stand-in Claude Code that draws
-//! 2.1.351's menu and, like it, forgets a rewind when it starts again
+//! `docs/design/agent-stop-edit-plan.md`, section 17); and an edited
+//! message, or one sent again after Stop, made a version from a copy of
+//! the session (2026-12-18, Q1512; `docs/design/ai-branches-plan.md`).
+//! Against a fresh home, an isolated daemon and a stand-in Claude Code that
+//! draws 2.1.351's menu and, like it, forgets a rewind when it starts again
 //! unless a message was sent after it. It never contacts a provider.
 
 #![cfg(target_os = "macos")]
@@ -28,6 +30,8 @@ const TIDY: &str = "Tidy the notes, then wait";
 const BRIEF: &str = "Tidy the notes briefly";
 const COUNT: &str = "Count the genes, then wait";
 const BYE: &str = "Say bye";
+const SHORT: &str = "Tidy the notes in one line";
+const COUNTED: &str = "Count the genes";
 const BROUGHT_BACK: &str =
     "Claude Code brought back the turn you took out; take it out again from its row.";
 
@@ -57,6 +61,14 @@ fn messages(bin: &Path) -> Vec<String> {
         .filter_map(Value::as_str)
         .map(str::to_owned)
         .collect()
+}
+
+/// What a session's conversation file holds.
+fn remembered(bin: &Path, file: &str) -> Vec<String> {
+    std::fs::read_to_string(bin.join(file))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 fn starts(bin: &Path) -> Vec<Vec<String>> {
@@ -270,11 +282,11 @@ fn claude_code_takes_turns_out_by_keys_and_again_when_it_starts_again() {
     })
     .unwrap();
 
-    // Stop, then Edit and Resend: Sandhill opens Claude Code's rewind
-    // menu, goes up to the stopped message, restores the conversation and
-    // clears Claude Code's input line; the message is back in the box.
+    // Stop, then Remove: Sandhill opens Claude Code's rewind menu, goes up
+    // to the stopped message, restores the conversation and clears Claude
+    // Code's input line; nothing goes in the box.
     send_and_stop(&mut app, TIDY, wait);
-    app.press("id:agent-take-out-resend").unwrap();
+    app.press("id:agent-take-out-remove").unwrap();
     app.wait_for_within("id:agent-take-out-confirm", wait)
         .unwrap();
     app.press("id:agent-take-out-confirm").unwrap();
@@ -304,16 +316,16 @@ fn claude_code_takes_turns_out_by_keys_and_again_when_it_starts_again() {
         ["/rewind", "enter", "up", "enter", "enter"]
     );
     assert_eq!(pressed.last().map(String::as_str), Some("clear"));
-    assert_eq!(box_text(&mut app), TIDY);
+    assert_eq!(box_text(&mut app), "");
 
     // Claude Code ends with nothing sent since: it would have the turn
-    // back. The edited message starts it again without the message, the
+    // back. The next message starts it again without the message, the
     // turn is taken out again first, then the message goes.
     end_claude(&mut app, &bin, &terminals, wait);
     send(&mut app, BRIEF, wait);
     poll(
         &mut app,
-        "the edited message to reach Claude Code",
+        "the next message to reach Claude Code",
         wait,
         || messages(&bin) == [HELLO, BRIEF],
     )
@@ -327,7 +339,7 @@ fn claude_code_takes_turns_out_by_keys_and_again_when_it_starts_again() {
         serde_json::json!(["Restore conversation"])
     );
 
-    // Stop and Remove: nothing goes in the box.
+    // Stop and Remove again: nothing goes in the box.
     send_and_stop(&mut app, COUNT, wait);
     app.press("id:agent-take-out-remove").unwrap();
     app.wait_for_within("id:agent-take-out-confirm", wait)
@@ -366,9 +378,11 @@ fn claude_code_takes_turns_out_by_keys_and_again_when_it_starts_again() {
     assert!(app.screen().matches("id:agent-take-out-remove").unwrap());
     assert_eq!(box_text(&mut app), BYE);
 
-    // Its menu as expected again, and Claude Code ended: Edit on an
-    // earlier message starts it again without a message, then takes the
-    // message and the turn after it out.
+    // Edit on an earlier message makes a version (2026-12-18, Q1512):
+    // Claude Code resumes a copy of the session (`--fork-session`),
+    // Sandhill takes the message and the turns after it out of the copy by
+    // its rewind menu's keys, then sends the new words. The conversation
+    // it came from keeps them.
     std::fs::remove_file(bin.join("odd")).unwrap();
     end_claude(&mut app, &bin, &terminals, wait);
     let before = starts(&bin).len();
@@ -376,12 +390,19 @@ fn claude_code_takes_turns_out_by_keys_and_again_when_it_starts_again() {
     app.hover(&format!("id:agent-transcript >> text:{BRIEF}"))
         .unwrap();
     app.press("id:agent-message-edit").unwrap();
-    app.wait_for_within("id:agent-take-out-confirm", wait)
-        .unwrap();
-    app.press("id:agent-take-out-confirm").unwrap();
     app.wait_for_within(
-        "id:agent-taken-out >> text:Took out your message, its reply and the turn after it.",
+        "id:agent-versions-edit >> text:Sending makes version 2. Version 1 stays.",
         wait,
+    )
+    .unwrap();
+    app.clear("id:agent-versions-edit-text").unwrap();
+    app.type_text("id:agent-versions-edit-text", SHORT).unwrap();
+    app.press("id:agent-versions-edit-send").unwrap();
+    poll(
+        &mut app,
+        "the version's message to reach Claude Code",
+        wait,
+        || messages(&bin) == [HELLO, SHORT],
     )
     .unwrap_or_else(|err| {
         panic!(
@@ -390,13 +411,57 @@ fn claude_code_takes_turns_out_by_keys_and_again_when_it_starts_again() {
             told(&bin, &terminals)
         )
     });
-    assert_eq!(messages(&bin), [HELLO]);
-    assert_eq!(box_text(&mut app), BRIEF);
     let started = starts(&bin);
     assert_eq!(started.len(), before + 1);
     let last = started.last().unwrap();
     assert!(last.iter().any(|a| a == "--resume"));
-    assert!(!last.iter().any(|a| a == BRIEF || a == BYE));
+    assert!(last.iter().any(|a| a == "--fork-session"));
+    assert!(!last.iter().any(|a| a == SHORT));
+    assert_eq!(remembered(&bin, "memory.json"), [HELLO, BRIEF, COUNT]);
+    assert_eq!(remembered(&bin, "memory-fork-1.json"), [HELLO, SHORT]);
+    app.wait_for_within("id:agent-versions >> text:2/2", wait)
+        .unwrap();
+    assert_eq!(box_text(&mut app), "");
+
+    // Stop, then Edit and Resend, in the version: the stopped turn stays
+    // as version 1 of its message, and the words sent again are version 2.
+    send_and_stop(&mut app, COUNT, wait);
+    app.press("id:agent-take-out-resend").unwrap();
+    app.wait_for_within("id:agent-versions-edit-text", wait)
+        .unwrap();
+    app.clear("id:agent-versions-edit-text").unwrap();
+    app.type_text("id:agent-versions-edit-text", COUNTED)
+        .unwrap();
+    app.press("id:agent-versions-edit-send").unwrap();
+    poll(
+        &mut app,
+        "the message sent again to reach Claude Code",
+        wait,
+        || messages(&bin) == [HELLO, SHORT, COUNTED],
+    )
+    .unwrap_or_else(|err| {
+        panic!(
+            "{err}\n{:?}\n{}",
+            app.screen().texts(),
+            told(&bin, &terminals)
+        )
+    });
+    assert_eq!(
+        remembered(&bin, "memory-fork-1.json"),
+        [HELLO, SHORT, COUNT]
+    );
+    assert_eq!(
+        remembered(&bin, "memory-fork-2.json"),
+        [HELLO, SHORT, COUNTED]
+    );
+    app.wait_for_within(&format!("id:agent-sent >> text:{COUNTED}"), wait)
+        .unwrap();
+    // Both messages where it parts have their arrows: the edited one and
+    // the one sent again.
+    app.wait_until("two messages with versions", wait, |s| {
+        s.count("id:agent-versions-count-here").unwrap_or(0) == 2
+    })
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
 
     drop(app);
     let _ = serve.kill();

@@ -23,6 +23,7 @@ mod take_out;
 mod terminal;
 pub mod title_usage;
 pub(crate) mod todos;
+mod versions;
 mod view;
 
 use nsh_core::prelude::*;
@@ -342,6 +343,8 @@ pub struct Agents {
     /// Claude Code's last Stop (`docs/design/agent-stop-edit-plan.md`,
     /// section 16).
     stopping: Signal<Option<Stopping>>,
+    /// Versions of the conversations (`versions`).
+    pub(crate) versions: versions::State,
 }
 
 /// Claude Code stops without a word to Sandhill; its terminal host ends
@@ -445,6 +448,7 @@ impl Default for Agents {
             notify: notify::Follow::default(),
             take_out: signal(None),
             stopping: signal(None),
+            versions: versions::State::new(),
         }
     }
 }
@@ -799,8 +803,13 @@ impl Agents {
     }
 
     fn select(&self, id: Option<String>) {
+        let group = id.as_deref().map(|id| self.group_of_id(id));
         batch(|| {
-            self.selected.set(id);
+            self.selected.set(id.clone());
+            if self.versions.group.get_untracked() != group {
+                self.versions.group.set(group);
+            }
+            self.versions.clear();
             self.menu.set(None);
             self.problem.set(None);
             self.rename.set(None);
@@ -825,6 +834,9 @@ impl Agents {
             self.recall.set(None);
             self.follow.following.set(true);
         });
+        if let Some(id) = &id {
+            self.note_shown(id);
+        }
         self.follow.scroll_to_end();
     }
 
