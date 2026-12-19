@@ -395,6 +395,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "page"
             | "hand"
             | "save"
+            | "document"
             | "autosave"
             | "agent-edit"
             | "run"
@@ -574,6 +575,31 @@ async fn run(dir: &std::path::Path, line: &str) {
             .set(arg.parse::<usize>().unwrap_or(1).saturating_sub(1)),
         "hand" => wb().preview.hand.update(|h| *h = !*h),
         "save" => wb().save(),
+        // The shown script's editor: its caret, scroll, whether ⌘Z has
+        // something to take back, whether it is unsaved, and its text
+        // (`crate::on_disk`).
+        "document" => {
+            let wb = wb();
+            let said = match wb.find.editor(0) {
+                Some((api, _)) => {
+                    let caret = api
+                        .selections()
+                        .last()
+                        .map(|s| format!("{}:{}", s.head.line, s.head.column))
+                        .unwrap_or_default();
+                    format!(
+                        "document: caret={caret} scroll={:.0} undo={} dirty={} text={:?}",
+                        api.scroll_offset().y.0,
+                        api.can_undo(),
+                        wb.dirty.get_untracked(),
+                        api.value(),
+                    )
+                }
+                None => "document: none".to_string(),
+            };
+            log(dir, &said);
+            return;
+        }
         "autosave" => {
             let (tx, rx) = tokio::sync::oneshot::channel();
             wb().autosave_then(move |written| {

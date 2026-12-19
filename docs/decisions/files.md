@@ -181,3 +181,20 @@ wins.
   (FSEvents, inotify) were planned and not adopted: the check measured
   0.10% of one core for the app and 0.05% for the daemon at rest
   (Juanjose, 2026-12-18, Q1519; `docs/design/files-pane-notices-plan.md`).
+- An open script or text file (R, Python, shell, plain text, Markdown, CSV
+  and TSV) follows changes made to it on disk (agents, a version switch,
+  the Console, the Terminal, git), checked once a second through the daemon
+  while it shows, on This Mac and on servers, as the Files pane is
+  (Juanjose, 2026-12-19: "让已经打开的脚本在 AI 或切换版本改了文件后自动重新读取").
+  With no unsaved edits it reloads by itself as one edit of the part that
+  changed: the caret stays on its line, the scroll stays, and ⌘Z takes the
+  change back. With unsaved edits it is not overwritten: one quiet line
+  over the editor says "changed on disk", with Reload (⌘Z brings the edits
+  back) and Keep Mine (the next save writes them over the change). A file
+  gone at two checks in a row (git and editors delete and write again) says
+  so the same way, with Close and Keep (kept, it is unsaved until a save
+  writes it again). A save asked for over a change asks in the same line,
+  Cancel then the red Save Over; a save Sandhill makes by itself (an
+  agent's edit) still refuses. Notebooks (`.ipynb`) and Quarto pages are
+  left as they were: their outputs, runs and "edited since run" belong to
+  their cells, and an AI's chunk edits stay unsaved on purpose (Q622).

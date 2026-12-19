@@ -36,6 +36,7 @@ pub mod missing_packages;
 )]
 pub mod notebook;
 pub mod notices;
+pub mod on_disk;
 pub mod panes;
 mod plot_image;
 pub mod plot_window;

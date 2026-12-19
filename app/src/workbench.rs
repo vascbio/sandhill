@@ -282,6 +282,10 @@ pub struct Workbench {
     pub asking_save: Signal<Option<String>>,
     /// A save is under way.
     pub saving: Signal<bool>,
+    /// What the line over an open script or text file says about the file
+    /// on disk, for the document shown when it was said (its
+    /// `document_load`): `crate::on_disk`.
+    pub on_disk: Signal<Option<(u64, crate::on_disk::OnDisk)>>,
     /// The question before an edit to a linked data file is saved to its
     /// original (`crate::linked_save`).
     pub linked: crate::linked_save::LinkedSave,
@@ -473,6 +477,7 @@ impl Workbench {
             dirty: signal(false),
             asking_save: signal(None),
             saving: signal(false),
+            on_disk: signal(None),
             linked: crate::linked_save::LinkedSave::new(),
             media: signal(None),
             preview: Preview::default(),
@@ -2226,6 +2231,57 @@ impl Workbench {
         }
     }
 
+    /// Counts the documents shown: it changes when another (or the same
+    /// one again) is shown, so work started for one stops touching the next.
+    pub(crate) fn document_load(&self) -> u64 {
+        self.inner.document_load.get()
+    }
+
+    /// The open document's modification time as last read or saved: what
+    /// a save expects to find on disk.
+    pub(crate) fn disk_mtime(&self) -> i64 {
+        self.inner.mtime_ms.get()
+    }
+
+    /// Later saves expect the file on disk to have been modified at
+    /// `mtime_ms` (Keep Mine and Save Over, `crate::on_disk`).
+    pub(crate) fn set_disk_mtime(&self, mtime_ms: i64) {
+        self.inner.mtime_ms.set(mtime_ms);
+    }
+
+    /// The open document's text as last read or saved, its first cell's
+    /// (a script or text file has one).
+    pub(crate) fn saved_text(&self) -> Option<String> {
+        self.inner.saved.borrow().first().cloned()
+    }
+
+    /// The open script or text file now holds `nb`, read from disk at
+    /// `mtime_ms`: what later saves start from and compare with, so it is
+    /// not unsaved. The caller puts its text in the editor.
+    pub(crate) fn took_up(&self, nb: Notebook, mtime_ms: i64) {
+        let texts: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
+        {
+            let mut sources = self.inner.sources.borrow_mut();
+            for cell in &nb.cells {
+                sources.insert(cell.id.clone(), cell.source.clone());
+            }
+        }
+        *self.inner.saved.borrow_mut() = texts;
+        self.inner.mtime_ms.set(mtime_ms);
+        batch(|| {
+            self.notebook.set(Some(nb));
+            self.dirty.set(false);
+        });
+    }
+
+    /// The open document's file is gone from disk and its text is kept
+    /// (Keep, `crate::on_disk`): nothing on disk holds it, so it is
+    /// unsaved until a save writes it again.
+    pub(crate) fn kept_without_file(&self) {
+        self.inner.saved.borrow_mut().clear();
+        self.dirty.set(true);
+    }
+
     /// A cell's editor changed its text.
     pub fn edited(&self, cell: &str, text: &str) {
         self.inner
@@ -2536,8 +2592,16 @@ impl Workbench {
                     _ => done(Saved::Failed),
                 }
             } else if format!("{err:#}").contains(sandhill_proto::CONFLICT_ERROR) {
-                wb.notice
-                    .problem("Not saved: the file changed on disk. Reopen it to see the change.");
+                // A script or text file asks in the line over it; a save
+                // Sandhill makes by itself and a notebook say so as before.
+                if asks && still_open && crate::on_disk::follows(&edit.nb) {
+                    wb.on_disk
+                        .set(Some((wb.document_load(), crate::on_disk::OnDisk::SaveOver)));
+                } else {
+                    wb.notice.problem(
+                        "Not saved: the file changed on disk. Reopen it to see the change.",
+                    );
+                }
                 done(Saved::Failed);
             } else {
                 wb.notice.problem(format!("Saving failed: {err:#}"));

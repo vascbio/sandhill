@@ -170,10 +170,16 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
     let rendered = wb.markdown_rendered;
     let (images_wb, folder) = (wb.clone(), nb.folder().to_string());
     let truncated = nb.truncated.then(|| truncated_note(wb, nb.path.clone()));
+    // A script or text file follows its file on disk (`crate::on_disk`).
+    let on_disk = crate::on_disk::follows(&nb).then(|| {
+        crate::on_disk::watch(wb, nb.path.clone());
+        crate::on_disk::line(wb, nb.path.clone())
+    });
     view()
         .flex_1()
         .min_h(px(0.0))
         .child(truncated)
+        .child(on_disk)
         .child(
             view()
                 .flex_1()

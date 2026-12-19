@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open files follow changes on disk: proof</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fff; --card: #f5f5f7; --line: #d2d2d7; --ok: #1f7a3a; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --bg: #1c1c1e; --card: #2c2c2e; --line: #3a3a3c; --ok: #4cc26b; } }
+  body { font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; color: var(--fg); background: var(--bg); margin: 0; }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 36px 0 8px; }
+  p, li { max-width: 74ch; }
+  .muted { color: var(--muted); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 12px 0; }
+  figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { font-size: 13px; color: var(--muted); padding: 6px 10px; }
+  code { font: 13px ui-monospace, "SF Mono", Menlo, monospace; }
+  pre { font: 12.5px/1.45 ui-monospace, "SF Mono", Menlo, monospace; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; }
+  .ok { color: var(--ok); font-weight: 600; }
+  table { border-collapse: collapse; margin: 8px 0; }
+  td, th { border-bottom: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+  @media (max-width: 760px) { .pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Open files follow changes on disk</h1>
+<p class="muted">Built 2026-12-19, after Juanjose's "让已经打开的脚本在 AI 或切换版本改了文件后自动重新读取". The rule is written in <code>docs/decisions/files.md</code>; the code is <code>app/src/on_disk.rs</code>.</p>
+
+<h2>What it does</h2>
+<ul>
+  <li>An open script or text file (R, Python, shell, plain text, Markdown, CSV and TSV) is checked once a second through the daemon while it shows, on This Mac and on servers, the same way the Files pane checks its folders (Q1519). Only the tab in front is checked; a tab brought back to the front is checked at once.</li>
+  <li><b>No unsaved edits:</b> it reloads by itself. Only the part that changed is replaced, so the caret stays on its line and the scroll stays where it was. ⌘Z takes the change back (the file then shows as unsaved), and ⇧⌘Z puts it back again.</li>
+  <li><b>Unsaved edits:</b> your text is not overwritten. One quiet line over the editor says the file changed on disk, with <b>Reload</b> (⌘Z brings your edits back) and <b>Keep Mine</b> (your next save writes over the change). A later change on disk shows the line again.</li>
+  <li><b>Deleted on disk:</b> the same line says so, with <b>Close</b> and <b>Keep</b>. The file has to be missing at two checks in a row, because git and some editors delete a file and write it again. If you keep it, the text stays and counts as unsaved until a save writes the file again.</li>
+  <li><b>Saving over a change:</b> ⌘S asks in the same line: Cancel, then the red Save Over (Escape is Cancel). A save Sandhill makes by itself, such as an agent's edit, still refuses, as before.</li>
+</ul>
+
+<h2>Changed on disk while you have unsaved edits</h2>
+<p>The edit (<code>plotMA(…)</code>, line 20) stays in the editor. On disk, line 8 gained <code>alpha = 0.05</code>.</p>
+<div class="pair">
+  <figure><img src="changed-light.jpg" alt="The line 'de.R changed on disk.' with Reload and Keep Mine, Light"><figcaption>Light</figcaption></figure>
+  <figure><img src="changed-dark.jpg" alt="The same line in Dark"><figcaption>Dark</figcaption></figure>
+</div>
+
+<h2>⌘S over the change asks in the same line</h2>
+<div class="pair">
+  <figure><img src="save-over-light.jpg" alt="'Save over de.R?' with Cancel and the red Save Over, Light"><figcaption>Light</figcaption></figure>
+  <figure><img src="save-over-dark.jpg" alt="The same question in Dark"><figcaption>Dark</figcaption></figure>
+</div>
+
+<h2>A text file deleted on disk</h2>
+<div class="pair">
+  <figure><img src="deleted-light.jpg" alt="'notes.txt was deleted on disk.' with Close and Keep, Light"><figcaption>Light</figcaption></figure>
+  <figure><img src="deleted-dark.jpg" alt="The same line in Dark"><figcaption>Dark</figcaption></figure>
+</div>
+<p class="muted">The pictures come from a debug test copy of Sandhill on a throwaway home, with no AI agents on its PATH. The unsaved edit was made through the test aid's <code>agent-edit</code>, and the other changes were made by writing and deleting the files directly.</p>
+
+<h2>The screen test</h2>
+<p><code>app/tests/open_file_on_disk.rs</code> opens a project with an 80-line script of GSE52778 genes and a notes file, and then:</p>
+<ol>
+  <li>Scrolls the script and puts the caret on row 30. A line is then written above the view on disk. The editor takes it up by itself: the caret moves with its line (row 30 is now line 31, same column), the scroll stays, and nothing shows as unsaved. ⌘Z gives back the old text (unsaved), and ⇧⌘Z puts the new text back.</li>
+  <li>Types an edit, then changes the file on disk. The line appears, and the edit stays while the disk's change is not shown. Keep Mine hides the line, and the next change shows it again. Reload shows the disk's text, not unsaved, and ⌘Z brings the edit back.</li>
+  <li>Changes the file on disk, then saves. "Save over de.R?" asks. Cancel leaves the disk untouched and the line comes back. Saving again, then Save Over, writes the edit. For 2.5 seconds after Sandhill's own save, no line appears.</li>
+  <li>Opens <code>notes.txt</code> and deletes it on disk. "notes.txt was deleted on disk." shows. Keep leaves it unsaved, and a save writes it again with the same text.</li>
+</ol>
+<table>
+  <tr><th>Code</th><th>Result</th></tr>
+  <tr><td>Today's code (main at <code>f88664bf</code>, with only the test aid's <code>document</code> report added)</td><td>Fails at step 1: “a change on disk: the editor holds "counts[\"EGFR\", ] # row 1\n…"”. The old text stays.</td></tr>
+  <tr><td>With this change</td><td><span class="ok">Passes</span> (1 passed, 18 s).</td></tr>
+</table>
+<p><code>differing</code>, the function that finds the part to replace, has an example test and a property test: the edit it gives always turns the old text into the new one, on character boundaries, including Chinese text.</p>
+
+<h2>Notebooks and Quarto pages: left as they were</h2>
+<p>Taking up a change in a notebook is not small or clearly safe, so <code>.ipynb</code> files and Quarto pages (<code>.qmd</code>, <code>.Rmd</code>) are left as they were. Saving one over a change still refuses with today's notice.</p>
+<ul>
+  <li><b>.ipynb:</b> outputs belong to cells, and some may not be saved yet. A cell may be running, and the kernel's results arrive by cell. Reloading would mean deciding which outputs survive and which cells' "edited since run" marks still hold, and what to do with a cell that is running.</li>
+  <li><b>Quarto pages:</b> results are matched to their chunks only when the file is opened again (Juanjose, 2026-12-05). An AI's chunk edits are left unsaved on purpose so you can look before saving (Q622). A reload would have to rematch every result while the page is open.</li>
+</ul>
+</main>
+</body>
+</html>
