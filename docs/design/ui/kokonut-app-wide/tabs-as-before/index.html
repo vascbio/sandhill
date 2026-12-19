@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>标签：和改版前的原样逐个比较</title>
+<style>
+  body { margin: 0; background: #f5f5f6; color: #1d1d1f; font: 15px/1.65 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
+  main { max-width: 1480px; margin: 0 auto; padding: 28px 24px 64px; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0 0 10px; }
+  h2 { font-size: 19px; margin: 36px 0 10px; }
+  h3 { font-size: 16px; margin: 28px 0 2px; }
+  p, li { max-width: 78ch; }
+  .note { margin: 0 0 8px; color: #555; font-size: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 18px; padding: 0; }
+  .chips span { background: #e6e6e9; border-radius: 999px; padding: 2px 10px; font-size: 13px; max-width: 100%; overflow-wrap: anywhere; }
+  .answer { background: #fff; border-radius: 12px; padding: 6px 20px 10px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .answer li { margin: 8px 0; }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; align-items: start; }
+  .clips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+  .head { font-size: 13px; font-weight: 600; color: #444; }
+  figure { margin: 0; min-width: 0; }
+  figure a { display: block; }
+  figure img, figure video { display: block; max-width: 100%; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
+  figcaption { margin-top: 4px; font-size: 12.5px; line-height: 1.5; color: #555; overflow-wrap: anywhere; }
+  b.same { color: #1a7f37; font-weight: 600; }
+  b.diff { color: #b3261e; font-weight: 600; }
+  code { font: 12.5px ui-monospace, "SF Mono", Menlo, monospace; }
+  ul { padding-left: 20px; }
+  @media (max-width: 640px) {
+    main { padding: 20px 14px 48px; }
+    .grid, .clips { grid-template-columns: minmax(0, 1fr); }
+    .head { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>标签：和改版前的原样逐个比较</h1>
+  <p>你问：“回滚后的标签为什么看起来跟原来的不一样”。上一页拿来比的是黑色胶囊那一版，不是改版前的原样。这一页把三个 App 放在一起比：改版前的原样（<code>9ec05056</code>，第一阶段之前的代码）、你现在的（<code>cad3722a</code>）、和这次修好后的（<code>bfb5fef4</code>）。同样的窗口、同样的地方，浅色和深色各拍一张，再一个像素一个像素地比。</p>
+  <p class="chips"><span>原样：9ec05056</span><span>现在：cad3722a</span><span>修好后：bfb5fef4</span><span>浅色 + 深色</span><span>替身智能体</span><span>没打包 App，没推送</span></p>
+
+  <h2>结论</h2>
+  <div class="answer">
+  <ul>
+    <li><b>停着不动的时候，标签和原样一个像素都不差。</b>标题栏的项目胶囊和文件标签、Console 那一排和两个终端的标签、左右两栏、General 的 System / Light / Dark、标题栏里自己凸起来的 Guide 标签，浅色深色都一样。Glass 开着也一样：标签那几排最多只差 2/255 的颜色，是玻璃后面透过来的东西，眼睛看不出来。</li>
+    <li><b>不一样的只有模型弹出框。</b>原样里，选中的智能体下面没有白色小板：当时的程序有个错误，那块小板一直没显示出来。改版时这个错误被修好了，小板就第一次出现了，所以看起来和以前不一样。这次把它去掉了，选中的那个和以前一样，只靠字和图标的颜色深一点来区分。原样在浅色时，槽的最左边还有一条很淡的灰线（应该就是那块没显示出来的小板，宽度是 0）；这条线没有带回来，所以浅色还差 80 个像素。</li>
+    <li><b>动起来的时候不一样：小板滑得比原来慢一倍。</b>录像量出来，原来大约 0.10 秒滑到 90%、0.15 秒到 99%；现在要 0.17 秒和 0.26 秒。按程序里弹簧的公式算，原来 0.21 秒停稳，现在 0.36 秒。这是你选的 KokonutUI 的弹簧（Q1505 A），这次按要求保留了。下面有两段录像，也有慢放 4 倍的。如果你说的“不一样”主要是这个，换回原来的弹簧只要改一行。</li>
+    <li><b>用键盘切换标签时，外面的焦点圈是灰色的</b>，比原来细一点，和边离开 2 点；原来是半透明的海军蓝。这是你选的 Q1495 A，保留。</li>
+    <li><b>标签以外还有两处和原样不同</b>，也是改版的其它答案，这次没动：Files 列表里选中的那一行，原来带一点海军蓝（浅色 #C7CBD0，深色 #404850），现在是纯灰（#C8C8C8，深色 #5A5A5A，深色里亮一些）（Q1490 A）；按钮是 KokonutUI 的样子（Q1491 A、Q1492 A）。</li>
+  </ul>
+  </div>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>三个 App 用同一套步骤打开：两个项目（lung 和 airway），airway 里开着 fit.R、shrink.R、analysis.qmd，前面是 fit.R；开两个终端，Console 那一排选在 Terminal。窗口 1650×1000，Glass 关，字号 14。智能体是替身（PATH 里没有真的 claude 和 codex）。</li>
+    <li>拍之前都在空白的编辑区点过一次鼠标，这样弹出框打开时不会出现键盘焦点圈。鼠标停在编辑区，不在任何标签上。</li>
+    <li>图是按窗口编号直接截的窗口本身，阴影也在。三个 App 截同一块地方，每张都是两倍像素。</li>
+    <li>“相差几个像素”是在压缩成 JPEG 之前的原图上数的：颜色有一点点变化就算。</li>
+    <li>点一张图可以看它的原大小（两倍像素）。</li>
+  </ul>
+
+  <h2>七个地方，原样 / 现在 / 修好后</h2>
+  <h3>1. 标题栏：项目胶囊和文件标签</h3>
+  <p class="note">lung 和 airway 是项目胶囊，fit.R 是选中的文件标签。</p>
+  <div class="grid">
+    <div class="head">原样 <code>9ec05056</code></div>
+    <div class="head">现在 <code>cad3722a</code></div>
+    <div class="head">修好后 <code>bfb5fef4</code></div>
+    <figure><a href="title-orig-light.jpg"><img src="title-orig-light.jpg" width="650" height="38" alt="1. 标题栏：项目胶囊和文件标签，原样，浅色"></a><figcaption>原样，浅色</figcaption></figure>
+    <figure><a href="title-now-light.jpg"><img src="title-now-light.jpg" width="650" height="38" alt="1. 标题栏：项目胶囊和文件标签，现在，浅色"></a><figcaption>现在，浅色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="title-fix-light.jpg"><img src="title-fix-light.jpg" width="650" height="38" alt="1. 标题栏：项目胶囊和文件标签，修好后，浅色"></a><figcaption>修好后，浅色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="title-orig-dark.jpg"><img src="title-orig-dark.jpg" width="650" height="38" alt="1. 标题栏：项目胶囊和文件标签，原样，深色"></a><figcaption>原样，深色</figcaption></figure>
+    <figure><a href="title-now-dark.jpg"><img src="title-now-dark.jpg" width="650" height="38" alt="1. 标题栏：项目胶囊和文件标签，现在，深色"></a><figcaption>现在，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="title-fix-dark.jpg"><img src="title-fix-dark.jpg" width="650" height="38" alt="1. 标题栏：项目胶囊和文件标签，修好后，深色"></a><figcaption>修好后，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+  </div>
+  <h3>2. Console 那一排，开着两个终端</h3>
+  <p class="note">灰槽里选中的是 Terminal；后面是两个终端自己的标签，选中的是 Terminal 2。</p>
+  <div class="grid">
+    <div class="head">原样 <code>9ec05056</code></div>
+    <div class="head">现在 <code>cad3722a</code></div>
+    <div class="head">修好后 <code>bfb5fef4</code></div>
+    <figure><a href="console-orig-light.jpg"><img src="console-orig-light.jpg" width="380" height="35" alt="2. Console 那一排，开着两个终端，原样，浅色"></a><figcaption>原样，浅色</figcaption></figure>
+    <figure><a href="console-now-light.jpg"><img src="console-now-light.jpg" width="380" height="35" alt="2. Console 那一排，开着两个终端，现在，浅色"></a><figcaption>现在，浅色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="console-fix-light.jpg"><img src="console-fix-light.jpg" width="380" height="35" alt="2. Console 那一排，开着两个终端，修好后，浅色"></a><figcaption>修好后，浅色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="console-orig-dark.jpg"><img src="console-orig-dark.jpg" width="380" height="35" alt="2. Console 那一排，开着两个终端，原样，深色"></a><figcaption>原样，深色</figcaption></figure>
+    <figure><a href="console-now-dark.jpg"><img src="console-now-dark.jpg" width="380" height="35" alt="2. Console 那一排，开着两个终端，现在，深色"></a><figcaption>现在，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="console-fix-dark.jpg"><img src="console-fix-dark.jpg" width="380" height="35" alt="2. Console 那一排，开着两个终端，修好后，深色"></a><figcaption>修好后，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+  </div>
+  <h3>3. 左栏的图标标签</h3>
+  <p class="note">选中的是 Files。</p>
+  <div class="grid">
+    <div class="head">原样 <code>9ec05056</code></div>
+    <div class="head">现在 <code>cad3722a</code></div>
+    <div class="head">修好后 <code>bfb5fef4</code></div>
+    <figure><a href="left-orig-light.jpg"><img src="left-orig-light.jpg" width="330" height="35" alt="3. 左栏的图标标签，原样，浅色"></a><figcaption>原样，浅色</figcaption></figure>
+    <figure><a href="left-now-light.jpg"><img src="left-now-light.jpg" width="330" height="35" alt="3. 左栏的图标标签，现在，浅色"></a><figcaption>现在，浅色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="left-fix-light.jpg"><img src="left-fix-light.jpg" width="330" height="35" alt="3. 左栏的图标标签，修好后，浅色"></a><figcaption>修好后，浅色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="left-orig-dark.jpg"><img src="left-orig-dark.jpg" width="330" height="35" alt="3. 左栏的图标标签，原样，深色"></a><figcaption>原样，深色</figcaption></figure>
+    <figure><a href="left-now-dark.jpg"><img src="left-now-dark.jpg" width="330" height="35" alt="3. 左栏的图标标签，现在，深色"></a><figcaption>现在，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="left-fix-dark.jpg"><img src="left-fix-dark.jpg" width="330" height="35" alt="3. 左栏的图标标签，修好后，深色"></a><figcaption>修好后，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+  </div>
+  <h3>4. 右栏的图标标签</h3>
+  <p class="note">选中的是 AI。</p>
+  <div class="grid">
+    <div class="head">原样 <code>9ec05056</code></div>
+    <div class="head">现在 <code>cad3722a</code></div>
+    <div class="head">修好后 <code>bfb5fef4</code></div>
+    <figure><a href="right-orig-light.jpg"><img src="right-orig-light.jpg" width="495" height="35" alt="4. 右栏的图标标签，原样，浅色"></a><figcaption>原样，浅色</figcaption></figure>
+    <figure><a href="right-now-light.jpg"><img src="right-now-light.jpg" width="495" height="35" alt="4. 右栏的图标标签，现在，浅色"></a><figcaption>现在，浅色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="right-fix-light.jpg"><img src="right-fix-light.jpg" width="495" height="35" alt="4. 右栏的图标标签，修好后，浅色"></a><figcaption>修好后，浅色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="right-orig-dark.jpg"><img src="right-orig-dark.jpg" width="495" height="35" alt="4. 右栏的图标标签，原样，深色"></a><figcaption>原样，深色</figcaption></figure>
+    <figure><a href="right-now-dark.jpg"><img src="right-now-dark.jpg" width="495" height="35" alt="4. 右栏的图标标签，现在，深色"></a><figcaption>现在，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="right-fix-dark.jpg"><img src="right-fix-dark.jpg" width="495" height="35" alt="4. 右栏的图标标签，修好后，深色"></a><figcaption>修好后，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+  </div>
+  <h3>5. 模型弹出框（选中的是 Codex）</h3>
+  <p class="note">这是唯一不一样的地方。</p>
+  <div class="grid">
+    <div class="head">原样 <code>9ec05056</code></div>
+    <div class="head">现在 <code>cad3722a</code></div>
+    <div class="head">修好后 <code>bfb5fef4</code></div>
+    <figure><a href="pop-orig-light.jpg"><img src="pop-orig-light.jpg" width="430" height="55" alt="5. 模型弹出框（选中的是 Codex），原样，浅色"></a><figcaption>原样，浅色</figcaption></figure>
+    <figure><a href="pop-now-light.jpg"><img src="pop-now-light.jpg" width="430" height="55" alt="5. 模型弹出框（选中的是 Codex），现在，浅色"></a><figcaption>现在，浅色：和原样相差 <b class="diff">7,190 个像素</b> Codex 下面多了一块白色小板。</figcaption></figure>
+    <figure><a href="pop-fix-light.jpg"><img src="pop-fix-light.jpg" width="430" height="55" alt="5. 模型弹出框（选中的是 Codex），修好后，浅色"></a><figcaption>修好后，浅色：和原样相差 <b class="diff">80 个像素</b> 小板去掉了。剩下的 80 个像素是原样里槽最左边那条很淡的灰线，见上面的说明。</figcaption></figure>
+    <figure><a href="pop-orig-dark.jpg"><img src="pop-orig-dark.jpg" width="430" height="55" alt="5. 模型弹出框（选中的是 Codex），原样，深色"></a><figcaption>原样，深色</figcaption></figure>
+    <figure><a href="pop-now-dark.jpg"><img src="pop-now-dark.jpg" width="430" height="55" alt="5. 模型弹出框（选中的是 Codex），现在，深色"></a><figcaption>现在，深色：和原样相差 <b class="diff">5,964 个像素</b> Codex 下面多了一块浅灰的小板。</figcaption></figure>
+    <figure><a href="pop-fix-dark.jpg"><img src="pop-fix-dark.jpg" width="430" height="55" alt="5. 模型弹出框（选中的是 Codex），修好后，深色"></a><figcaption>修好后，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+  </div>
+  <h3>6. 自己凸起来的标签：标题栏里的 Guide</h3>
+  <p class="note">Guide 打开并选中时，它的标签自己凸起来。</p>
+  <div class="grid">
+    <div class="head">原样 <code>9ec05056</code></div>
+    <div class="head">现在 <code>cad3722a</code></div>
+    <div class="head">修好后 <code>bfb5fef4</code></div>
+    <figure><a href="guide-orig-light.jpg"><img src="guide-orig-light.jpg" width="650" height="38" alt="6. 自己凸起来的标签：标题栏里的 Guide，原样，浅色"></a><figcaption>原样，浅色</figcaption></figure>
+    <figure><a href="guide-now-light.jpg"><img src="guide-now-light.jpg" width="650" height="38" alt="6. 自己凸起来的标签：标题栏里的 Guide，现在，浅色"></a><figcaption>现在，浅色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="guide-fix-light.jpg"><img src="guide-fix-light.jpg" width="650" height="38" alt="6. 自己凸起来的标签：标题栏里的 Guide，修好后，浅色"></a><figcaption>修好后，浅色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="guide-orig-dark.jpg"><img src="guide-orig-dark.jpg" width="650" height="38" alt="6. 自己凸起来的标签：标题栏里的 Guide，原样，深色"></a><figcaption>原样，深色</figcaption></figure>
+    <figure><a href="guide-now-dark.jpg"><img src="guide-now-dark.jpg" width="650" height="38" alt="6. 自己凸起来的标签：标题栏里的 Guide，现在，深色"></a><figcaption>现在，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="guide-fix-dark.jpg"><img src="guide-fix-dark.jpg" width="650" height="38" alt="6. 自己凸起来的标签：标题栏里的 Guide，修好后，深色"></a><figcaption>修好后，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+  </div>
+  <h3>7. General 里的 System / Light / Dark</h3>
+  <p class="note">Welcome 的设置页，Theme 这一行。</p>
+  <div class="grid">
+    <div class="head">原样 <code>9ec05056</code></div>
+    <div class="head">现在 <code>cad3722a</code></div>
+    <div class="head">修好后 <code>bfb5fef4</code></div>
+    <figure><a href="general-orig-light.jpg"><img src="general-orig-light.jpg" width="220" height="40" alt="7. General 里的 System / Light / Dark，原样，浅色"></a><figcaption>原样，浅色</figcaption></figure>
+    <figure><a href="general-now-light.jpg"><img src="general-now-light.jpg" width="220" height="40" alt="7. General 里的 System / Light / Dark，现在，浅色"></a><figcaption>现在，浅色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="general-fix-light.jpg"><img src="general-fix-light.jpg" width="220" height="40" alt="7. General 里的 System / Light / Dark，修好后，浅色"></a><figcaption>修好后，浅色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="general-orig-dark.jpg"><img src="general-orig-dark.jpg" width="220" height="40" alt="7. General 里的 System / Light / Dark，原样，深色"></a><figcaption>原样，深色</figcaption></figure>
+    <figure><a href="general-now-dark.jpg"><img src="general-now-dark.jpg" width="220" height="40" alt="7. General 里的 System / Light / Dark，现在，深色"></a><figcaption>现在，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+    <figure><a href="general-fix-dark.jpg"><img src="general-fix-dark.jpg" width="220" height="40" alt="7. General 里的 System / Light / Dark，修好后，深色"></a><figcaption>修好后，深色：和原样相差 <b class="same">0 个像素</b></figcaption></figure>
+  </div>
+
+  <h2>小板滑动（录像）</h2>
+  <p>Console 那一排，浅色，从 Console 点到 Terminal，再到 Jobs，再回到 Console。直接录的测试窗口。上面两段是正常速度，下面两段只放第一下（Console → Terminal），慢 4 倍，两段的起点对齐了：同一时刻原样已经到了，现在的还在半路。</p>
+  <div class="clips">
+    <figure><video src="slide-orig.webm" width="380" height="35" autoplay loop muted playsinline controls></video><figcaption>原样 <code>9ec05056</code>：原来的软弹簧，大约 0.10 秒到 90%，0.15 秒到 99%。</figcaption></figure>
+    <figure><video src="slide-now.webm" width="380" height="35" autoplay loop muted playsinline controls></video><figcaption>现在和修好后一样：KokonutUI 的弹簧（Q1505 A），大约 0.17 秒到 90%，0.26 秒到 99%。</figcaption></figure>
+    <figure><video src="slide-orig-slow.webm" width="380" height="35" autoplay loop muted playsinline controls></video><figcaption>原样，慢放 4 倍。</figcaption></figure>
+    <figure><video src="slide-now-slow.webm" width="380" height="35" autoplay loop muted playsinline controls></video><figcaption>现在，慢放 4 倍。</figcaption></figure>
+  </div>
+
+  <h2>检查</h2>
+  <ul>
+    <li><code>cargo fmt</code> 和 <code>clippy</code>（警告也算错）都通过。单元测试 1423 个通过，1 个本来就跳过。</li>
+    <li>和标签有关的 9 组画面测试都通过：模型弹出框、动效、headless（文件名在屏幕上数到 3 次）、标题栏标签、终端那一排、标签带回来、窗口框架、Welcome、焦点圈。模型弹出框的测试现在检查那里没有画小板。</li>
+    <li>没跑整套测试；没开真的智能体；没试 Mac 自己的“减少动态效果”；只用了字号 14。</li>
+    <li>没拍的、自己凸起来的标签（Signal、Pipeline map、diff 的标签，终端、设备、智能体页面、侧栏、绘图窗口的标签）：画它们的代码和原样逐行相同，所以没有单独拍。</li>
+  </ul>
+</main>
+</body>
+</html>
