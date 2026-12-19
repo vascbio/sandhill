@@ -624,13 +624,31 @@ Codex 0.179.0 passed every rule above:
   "never", Codex couldn't read `samples.csv` for the first message and
   said so.
 
-Claude Code 2.1.353 didn't run. The account signed in to its test copy
-had already reached its weekly limit: the first message was answered
-"You've hit your weekly limit · resets 7am" and nothing was sent. Claude
-Code offered to send it by itself at 7am; the trial was stopped first.
-(Its first start had found the test terminal splitting a character
-between two reads, the trial's own fault; fixed.) Claude Code's part
-waits for the limit to reset.
+Claude Code 2.1.353 passed every rule above, on its second account. The
+first account signed in to its test copy had already reached its weekly
+limit, so its first message was answered "You've hit your weekly limit"
+and nothing was sent; the trial was stopped before Claude Code sent it by
+itself later, the test copy signed out, and Juanjose signed it in with
+another account. (A first start had also found the test terminal
+splitting a character between two reads, the trial's own fault; fixed.)
+- `--resume S --fork-session` starts a new session (its own id, reported
+  by the SessionStart hook with source "fork"); the original's record is
+  byte for byte the same after the version was made and answered.
+- Sandhill's rewind keys (from `rewind.rs`) took B out of the copy:
+  `/rewind`, Return, ↑, Return, Return, then the box cleared.
+- Version 2's answer to "list every message I sent": A, the edited
+  message, the question; not B.
+- Version 1 resumed: its rewind list holds A and B; its answer lists A,
+  B and the question; not the edited message.
+- Version 2 resumed after visiting version 1: its rewind list holds A,
+  the edited message and the question; B didn't come back.
+- Cost, warm cache, the first message after each switch: version 2's
+  (after the fork and the rewind) read 38,436 tokens from the cache and
+  wrote 463; back on version 1, it read 38,476 and wrote 194. Its
+  SessionStart hook put a cache written afresh at about $0.15 for this
+  short conversation.
+
+So the plan stands as written; nothing changes in how it's built.
 
 ## 16. What was built
 
@@ -638,7 +656,7 @@ Built in four phases on 2026-12-18 and 2026-12-19, while the trial of
 section 15 waited for his sign-in to the test copies (Q1522, Q1523), so
 before the trial, not after it as Q1517 A put it; checked with the
 stand-in agents on GEO's GSE52778. The trial's results are in section
-15: Codex passed; Claude Code's part waits for its account's limit.
+15: Codex and Claude Code passed every rule.
 
 1. **The daemon.** `start_terminal` with `options.fork` and
    `options.fork_before` makes a version (`docs/protocol.md`): the chat

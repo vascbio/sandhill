@@ -520,8 +520,9 @@ like PR and CI.
   (Q1517 A); C built in four phases on 2026-12-18 and 2026-12-19
   (section 16: the daemon's versions, the pane, the files that follow
   the version, the map) and checked with the stand-ins, before the
-  trial; in the trial on 2026-12-19 Codex passed every rule (section 15),
-  and Claude Code's part waits for its account's weekly limit. Pictures,
+  trial; in the trial on 2026-12-19 Codex and Claude Code passed every
+  rule (section 15); removing a conversation or a version also archives
+  its Codex thread (Q1526, built the same day). Pictures,
   two clips,
   KokonutUI's own (with its licence), the questions page and the proof
   page (`built/`) in `docs/design/ui/ai-branches/`.
