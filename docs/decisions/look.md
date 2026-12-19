@@ -324,6 +324,14 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   first page and Codex's sign-in a form's, its finish a question card's;
   Juanjose, 2026-12-16, Q1420 B; the sign-in card was 650); the daemon log
   card keeps its own style.
+- The versions of a conversation (Juanjose, 2026-12-18, Q1510 C,
+  `docs/design/ai-branches-plan.md`, after KokonutUI's "AI Conversation
+  Branches"): ‹ 1/2 › under the message is small, its count in the code
+  font, its arrows faded at either end. The map's lit path, the version
+  shown, is ink (black in Light, white in Dark), never KokonutUI's violet,
+  since colour is for meaning; the other versions are faint grey. A switch
+  slides the changed messages about 14 points with a fade over about 0.2 s
+  on the soft spring, once; nothing loops, and Reduce Motion lands at once.
 
 ## Icons, crane and fonts
 - Icons (Juanjose, 2026-11-06): use Gruvbox Material Icons for files/folders,

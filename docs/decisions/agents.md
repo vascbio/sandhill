@@ -220,7 +220,10 @@ differs, this wins.
   trusted; others read how their last turn ended. The open conversation's
   row is raised as a selected row is (`look::selected`), so it never looks
   like a row under the pointer (Juanjose, 2026-12-13, Q1298; both were the
-  same grey).
+  same grey). [Since 2026-12-18 (Q1515): a conversation with versions is
+  one row, the version shown last, with "2 versions" before its state; a
+  search finds words in any version and opens the version they are in;
+  removing the conversation removes every version.]
 - New conversation has no separate agent buttons. Agent/model selection stays
   in the composer picker.
 - Following the newest output (Juanjose, 2026-12-15: "AI面板输出时会一直跳到
@@ -247,7 +250,11 @@ differs, this wins.
   and the title row over the conversation: its name, and its last
   button's icon on the right (Q1385 "A 也改成 20 点", the same day; the
   row says History over History too). History's list and every other
-  pane, their title rows included, keep 12 (`look::PANE_PAD_X`). The
+  pane, their title rows included, keep 12 (`look::PANE_PAD_X`). [Since
+  2026-12-18 (Q1514): while a conversation has versions, their map takes
+  its right side (52 points, wider for three versions or more, at most
+  88); in a pane narrower than 400 points the map is a popup from "2
+  versions" in the title row, and the 20 points stay.] The
   model pill changes to its short form at the same widths of the pane as
   before. A finished step keeps its faint grey tick (Q1383 "A 保持淡灰",
   the same day): a turn often has a dozen steps, and a failed one's red
@@ -551,7 +558,9 @@ differs, this wins.
   and couldn't finish."), the agent's own words under Details, with Try
   again, which only puts that turn's message back in the box and never
   sends it, offered on the latest turn only (Q1301; built the same day,
-  after the batch was checked). The conversation's own errors ("Codex
+  after the batch was checked). [Since 2026-12-18 (Q1511): a finished
+  latest reply has Ask Again (↻) beside Copy, which asks the same message
+  again as a new version; Try again on a failed turn is unchanged.] The conversation's own errors ("Codex
   couldn't compact") keep their words.
   The words follow the settled ones: "Settings → Agents" (never "Welcome
   → Agents"), "Asked 3 questions", a notebook edit asked as one ("Claude
@@ -595,8 +604,14 @@ differs, this wins.
   and naming them, and the line "Code it ran in your R or Python session
   stays: its variables, plots and the files that code wrote."; then
   Cancel before the red Take Out, Remove or Edit, and Escape is Cancel.
+  [Since 2026-12-18 (Q1510, Q1512): Edit, and Edit and Resend, open the
+  message in place and keep the turns as an earlier version instead of
+  taking them out; only Remove takes a turn out. See Versions of a
+  conversation below.]
   The turn and every turn after it leave the agent's memory too (Codex:
-  `thread/revert` before the turn); no copy is kept (no Edit in a Copy).
+  `thread/revert` before the turn); no copy is kept (no Edit in a Copy)
+  [replaced on 2026-12-18 by versions (Q1510): an edited message keeps the
+  old turns as a version].
   Sandhill puts each file back from the changes it recorded for the
   turns' file cards, only where the file is still as they left it: a
   notebook cell changed through Sandhill goes back in that cell, through
@@ -644,6 +659,42 @@ differs, this wins.
   Under a Claude Code turn stopped this way, Edit and Resend and Remove
   showed greyed with "Not available for Claude Code yet." until section
   15's B was built (S2 A, Q1418); they work since 2026-12-16 (section 17).
+- Versions of a conversation (Juanjose, 2026-12-18, Q1510 C and Q1511–Q1517
+  A, every recommendation; `docs/design/ai-branches-plan.md`, after
+  KokonutUI's "AI Conversation Branches"): an edited message, or a finished
+  reply asked again, is kept as a version instead of taken out. Edit under
+  one of your messages turns its bubble into a box in place holding your
+  words and chips, "Sending makes version 2. Version 1 stays.", then Cancel
+  and Send in ink; Return sends and Escape cancels; nothing is asked first
+  and nothing is red (Q1512). When the turns after it changed files Sandhill
+  recorded, the box names them with a tick to put them back as they were
+  before the message, ticked (E4 A kept). Stop, then Edit and Resend, does
+  the same for the stopped turn, which stays as version 1; Remove still
+  takes it out. Ask Again (↻) sits beside Copy under the latest finished
+  reply only (Q1511). ‹ 1/2 › under the message where versions part switches
+  between them; the messages that change slide in from the arrow's side over
+  about 0.2 s on the soft spring, and land at once with Reduce Motion. A
+  switch asks in the row first, "Show version 1 of this message?", with a
+  tick naming the files the agent changed, ticked, to put them as that
+  version left them, the line on what stays (the R or Python session, files
+  written by code), then Cancel and Show Version 1 in ink; Escape is Cancel;
+  with no recorded file it switches at once (Q1513). Only files the agent
+  changed with its own edits follow a version, and only where each is still
+  as the shown version left it; one changed since is named and left. The map
+  is a column at the conversation's right while it has versions: hollow dots
+  for your messages and filled ones for replies, the version shown in ink,
+  the others faint; pointing at a dot shows the message's first lines and
+  clicking it asks as the arrows do; "2 versions" shows in the title row,
+  and in a pane narrower than 400 points the map is a popup from it (Q1514).
+  History has one row per conversation (Q1515). Remove Version… in the
+  conversation's actions asks in the row, with Cancel before a red Remove;
+  the last version can't be removed this way (Q1516). While a turn runs or
+  waits for you, the arrows, the map, Edit and Ask Again are faded. Each
+  version is its own agent conversation (Codex's fork through a turn, Claude
+  Code's fork of its session), so the agent knows only the version shown,
+  and the first message after a switch may cost more while the agent reads
+  that version again. Built only after a trial with the real Claude Code and
+  Codex, signed in by Juanjose in a test copy (Q1517).
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,

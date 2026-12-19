@@ -1,6 +1,7 @@
 # Conversation branches in the AI pane, after KokonutUI
 
-2026-12-18 · A plan, not yet answered. Drawn against `main` at
+2026-12-18 · A plan, answered the same day: C, and A to every other
+question, every recommendation (section 14). Drawn against `main` at
 `8c74565a`. The questions are Q1510–Q1517. Pictures, two short clips,
 KokonutUI's own pictures (with its licence) and the questions page are
 in `docs/design/ui/ai-branches/`.
@@ -517,3 +518,41 @@ Made up for the pictures:
 | Q1515 | History: one row per conversation with "2 versions", or a row for each version | One row |
 | Q1516 | Removing a version: Remove Version… asked in the row, or versions stay until the conversation is removed | Remove Version… |
 | Q1517 | A trial with the real agents, signed in by him, before building | Yes, first |
+
+## 14. The answers (2026-12-18)
+
+Juanjose answered on the questions page the same day, every
+recommendation:
+
+| Tag | Answer |
+|---|---|
+| Q1510 | C: versions, files that follow the version, and KokonutUI's map |
+| Q1511 | A: Ask Again under the latest finished reply only |
+| Q1512 | A: Edit in the bubble, as KokonutUI does |
+| Q1513 | A: on a switch, the agent's files asked in the row, ticked |
+| Q1514 | A: the map as a column at the conversation's right, in a popup from "2 versions" when the pane is narrower than 400 points |
+| Q1515 | A: one History row per conversation, "2 versions" before its state |
+| Q1516 | A: Remove Version… in the conversation's actions, asked in the row |
+| Q1517 | A: a short trial with the real Claude Code and Codex, signed in by him in a test copy, before anything is built |
+
+What they settle, beyond the drawings:
+- **Edit in C puts files back as E4 A did.** Option C keeps files with
+  the version shown. A new version starts from the conversation before
+  the edited message, so the edit box names the files the shown
+  version's later turns changed, with a tick to put them back, ticked
+  ("Also put back fit.R as it was before this message (+1 −1)"), and the
+  line on what stays. Sending makes the version; switching back later
+  puts that version's changes in again (section 5). With no recorded
+  file, the box has no tick, as drawn (`c-edit-*.jpg`).
+- **Stop, then Edit and Resend** opens the stopped turn's message in
+  place too: the stopped turn stays as version 1. **Remove** still takes
+  a stopped turn out, as E1 B built it, and can't be undone.
+- **Try again** under a failed latest turn is unchanged (Q1301): it puts
+  the message back in the box and sends nothing. Ask Again is for a
+  finished reply.
+- The settled decisions they change are written into
+  `docs/decisions/agents.md` and `docs/decisions/look.md` with the date
+  and their tags (section 9's table).
+
+Next, as Q1517 A says: the trial with the real agents (Codex first), its
+results here, then C built in phases if the trial agrees with section 4.

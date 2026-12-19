@@ -515,7 +515,9 @@ like PR and CI.
   code), and three options drawn in a test app with the Codex stand-in on
   GEO's GSE52778 (A, versions; B, the files the agent changed follow the
   version; C, B with KokonutUI's map, recommended); written on 2026-12-18
-  and asked as Q1510–Q1517, not yet answered. Pictures, two clips,
+  and answered the same day (Q1510 C, A to Q1511–Q1517, every
+  recommendation), a trial with the real Claude Code and Codex first
+  (Q1517 A). Pictures, two clips,
   KokonutUI's own (with its licence) and the questions page in
   `docs/design/ui/ai-branches/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
