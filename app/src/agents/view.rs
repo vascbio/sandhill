@@ -1731,21 +1731,30 @@ fn work(
         // (Juanjose, 2026-12-18, Q1478).
         .child(surfaces::kind_circles(&kinds))
         .child({
-            let words = text(label)
-                .tabular_nums()
-                .text_size(move || px(look::label()))
-                .text_color(if state == WorkState::Failed {
-                    p.err
-                } else {
-                    p.ai.mid
-                });
-            // The one loop (Juanjose, 2026-12-18, Q1508 B): a light band
-            // sweeps across the words while the agent works, and only
-            // then; this is made again when it stops.
-            if state == WorkState::Working {
-                look::motion::shimmering(words, p.sidebar).into_element()
+            let words = move |colour: AdaptiveColor| {
+                text(label)
+                    .tabular_nums()
+                    .text_size(move || px(look::label()))
+                    .text_color(colour)
+            };
+            let colour = if state == WorkState::Failed {
+                p.err
             } else {
-                words.into_element()
+                p.ai.mid
+            };
+            // The one loop (Juanjose, 2026-12-18, Q1508 B): a band sweeps
+            // across the words while the agent works, and only then, the
+            // letters fading under it toward the column's colour; this is
+            // made again when it stops.
+            if state == WorkState::Working {
+                look::motion::shimmering(
+                    words(colour),
+                    move |under| words(under).into_element(),
+                    p.sidebar,
+                )
+                .into_element()
+            } else {
+                words(colour).into_element()
             }
         })
         .child((!empty).then(|| look::fold_chevron(move || open.get(), look::icon_small, p.muted)));

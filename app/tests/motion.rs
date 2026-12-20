@@ -206,9 +206,13 @@ fn Working() -> impl IntoElement {
         .child(view().flex_row().child(dynamic(move || {
             let words = text("Working for 12s").test_id("words");
             if working.get() {
-                look::motion::shimmering(words, look::palette().sidebar)
-                    .test_id("line")
-                    .into_element()
+                look::motion::shimmering(
+                    words,
+                    |under| text("Working for 12s").text_color(under).into_element(),
+                    look::palette().sidebar,
+                )
+                .test_id("line")
+                .into_element()
             } else {
                 words.into_element()
             }
@@ -229,6 +233,9 @@ fn start_working(reduce_motion: bool) -> Headless {
 /// The one loop (Q1508 B): while the work goes on, a band sweeps over the
 /// words, inside their own box (the line is the words' size and clips
 /// it); it goes when the work stops, and with Reduce Motion there is none.
+/// The band is the words again in slices, each laid where the words are,
+/// so only the letters change (Juanjose, 2026-12-19, the AI pane on the
+/// column's glass).
 #[test]
 fn the_shimmer_shows_only_while_working_and_moving() {
     let _home = home();
@@ -244,6 +251,24 @@ fn the_shimmer_shows_only_while_working_and_moving() {
                 && (line.size.height.0 - words.size.height.0).abs() < 0.5,
             "{line:?} {words:?}"
         );
+        assert_eq!(
+            s.count("id:shimmer >> id:shimmer-words").unwrap(),
+            look::motion::SHIMMER_SLICES
+        );
+        // Each slice's words start where the words do, before the band's
+        // and their own moves, which cancel.
+        for at in 0..look::motion::SHIMMER_SLICES {
+            let copy = s
+                .layout(&format!("id:shimmer >> id:shimmer-words >> nth={at}"))
+                .unwrap()
+                .unwrap()
+                .bounds;
+            assert!(
+                (copy.origin.x.0 - words.origin.x.0).abs() < 0.5
+                    && (copy.origin.y.0 - words.origin.y.0).abs() < 0.5,
+                "{at}: {copy:?} {words:?}"
+            );
+        }
     }
     app.press("id:stop").unwrap();
     app.wait_for_gone("id:shimmer", wait).unwrap();

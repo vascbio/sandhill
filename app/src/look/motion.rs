@@ -249,8 +249,20 @@ pub const SHIMMER_BAND: f32 = 70.0 / 13.0;
 /// comes in and goes out whole and rests out of sight between sweeps.
 pub const SHIMMER_FROM: f32 = -90.0 / 13.0;
 pub const SHIMMER_TO: f32 = 260.0 / 13.0;
-/// The band's middle: the page's colour at 75%, none at its ends.
+/// How far the letters fade toward what they lie on in the band's middle:
+/// 75%, and none at its ends.
 pub const SHIMMER_PEAK: f32 = 0.75;
+/// The band's upright slices, each a little more or less faded: 5 points
+/// each at 13.
+pub const SHIMMER_SLICES: usize = 14;
+
+/// How far slice `at` (from the band's left) fades the letters: the
+/// band's even rise to [`SHIMMER_PEAK`] in its middle and fall to none,
+/// at the slice's middle.
+pub fn shimmer_fade(at: usize) -> f32 {
+    let t = (at as f32 + 0.5) / SHIMMER_SLICES as f32;
+    SHIMMER_PEAK * (1.0 - (2.0 * t - 1.0).abs())
+}
 
 /// One sweep's keyframes for the band's left edge, `from` to `to`, starting
 /// at wall-clock time `now_ms`: where the band is is a function of the
@@ -274,21 +286,36 @@ pub fn shimmer_frames(now_ms: i64, from: f32, to: f32) -> Vec<Keyframe> {
     ]
 }
 
-/// `words` with the shimmer over them ([`SHIMMER_MS`]): a band of `under`
-/// (the page's colour) clipped to the words, sweeping across them for as
-/// long as the view lasts; its loop ends with it. None while things don't
-/// move: Reduce Motion is read live, so turning it on takes the band away
-/// at once, and the check aid's still mode applies to what is made after
-/// it. The band takes no pointer and VoiceOver passes it by.
-pub fn shimmering(words: impl IntoElement, under: AdaptiveColor) -> View {
+/// `words` with the shimmer over them ([`SHIMMER_MS`]): a band sweeping
+/// across them for as long as the view lasts, its loop ending with it, in
+/// which the letters fade toward `under`, the colour of what they lie on,
+/// most in its middle ([`SHIMMER_PEAK`]). The band is the words again in
+/// `under` (`again(under)`, made as `words` are), cut into
+/// [`SHIMMER_SLICES`] upright slices each faded a little more or less
+/// ([`shimmer_fade`]), and each slice's words moved back as far as the
+/// band moves on, so they lie on the letters exactly: only the letters
+/// change and nothing is painted between them, as KokonutUI's shimmering
+/// words (its gradient clipped to the text). A band of one colour over the
+/// words, as it was on the AI pane's plain page, would show on the side
+/// column's glass, which has no one colour (Juanjose, 2026-12-19). None
+/// while things don't move: Reduce Motion is read live, so turning it on
+/// takes the band away at once, and the check aid's still mode applies to
+/// what is made after it. The band takes no pointer and VoiceOver passes
+/// it by.
+pub fn shimmering(
+    words: impl IntoElement,
+    again: impl Fn(AdaptiveColor) -> AnyElement + 'static,
+    under: AdaptiveColor,
+) -> View {
+    let again: std::rc::Rc<dyn Fn(AdaptiveColor) -> AnyElement> = std::rc::Rc::new(again);
     view()
         .relative()
         .overflow_hidden()
         .child(words)
-        .child(when(moves, move || shimmer_band(under)))
+        .child(when(moves, move || shimmer_band(&*again, under)))
 }
 
-fn shimmer_band(under: AdaptiveColor) -> View {
+fn shimmer_band(again: &dyn Fn(AdaptiveColor) -> AnyElement, under: AdaptiveColor) -> View {
     let size = super::label();
     let frames = shimmer_frames(
         crate::workbench::now_ms(),
@@ -307,20 +334,44 @@ fn shimmer_band(under: AdaptiveColor) -> View {
             .track(MotionChannel::TranslateX, frames),
         ),
     );
-    view()
+    // Each slice's words go back as far as the band goes on.
+    let back = m.value(MotionChannel::TranslateX).mul(-1.0);
+    let slice = SHIMMER_BAND * size / SHIMMER_SLICES as f32;
+    let mut band = view()
         .absolute()
         .top(px(0.0))
         .bottom(px(0.0))
         .left(px(0.0))
         .w(px(SHIMMER_BAND * size))
-        .bg_linear_to_r()
-        .gradient_from(under.opacity(0.0))
-        .gradient_via(under.opacity(SHIMMER_PEAK))
-        .gradient_to(under.opacity(0.0))
         .pointer_events(nsh_core::PointerEvents::None)
         .accessibility_elements_hidden(true)
         .test_id("shimmer")
-        .bind_motion(&m)
+        .bind_motion(&m);
+    for at in 0..SHIMMER_SLICES {
+        let left = at as f32 * slice;
+        band = band.child(
+            view()
+                .absolute()
+                .top(px(0.0))
+                .bottom(px(0.0))
+                .left(px(left))
+                .w(px(slice))
+                .overflow_hidden()
+                .child(
+                    // The words in one line, where the words are.
+                    view()
+                        .absolute()
+                        .top(px(0.0))
+                        .left(px(-left))
+                        .w(px(SHIMMER_TO * size))
+                        .opacity(shimmer_fade(at))
+                        .bind_translate_x(&back)
+                        .test_id("shimmer-words")
+                        .child(again(under)),
+                ),
+        );
+    }
+    band
 }
 
 // ---- The running mark and its time ----------------------------------------------
@@ -964,6 +1015,28 @@ pub(crate) mod tests {
                 assert_eq!(first.value, last.value, "{now}");
             }
         }
+    }
+
+    /// The band's slices fade the letters as its gradient did (Juanjose,
+    /// 2026-12-19): an even rise to the middle and fall, the same on both
+    /// sides, nearly none at the ends, never past the peak, and no step
+    /// between slices more than a seventh of the peak's fade.
+    #[test]
+    fn the_shimmer_slices_rise_and_fall_evenly() {
+        let fades: Vec<f32> = (0..SHIMMER_SLICES).map(shimmer_fade).collect();
+        for (at, &fade) in fades.iter().enumerate() {
+            assert!((fade - fades[SHIMMER_SLICES - 1 - at]).abs() < 1e-6, "{at}");
+            assert!((0.0..=SHIMMER_PEAK).contains(&fade), "{at}: {fade}");
+        }
+        assert!(fades[0] < 0.1 * SHIMMER_PEAK, "{}", fades[0]);
+        assert!(fades[SHIMMER_SLICES / 2] > 0.9 * SHIMMER_PEAK);
+        for pair in fades.windows(2) {
+            assert!(
+                (pair[1] - pair[0]).abs() <= SHIMMER_PEAK / 7.0 + 1e-6,
+                "{pair:?}"
+            );
+        }
+        assert!((SHIMMER_BAND * 13.0 / SHIMMER_SLICES as f32 - 5.0).abs() < 1e-4);
     }
 
     /// With Reduce Motion nothing moves: no slide, no layout animation.
