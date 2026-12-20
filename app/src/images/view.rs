@@ -1238,7 +1238,7 @@ fn z_section(doc: &Doc) -> Option<View> {
                 .accessibility_label("Slice".to_string())
                 .track_style(|s| s.w_full().h(px(22.0)).px(px(8.0)).justify_center())
                 .indicator_style(move |s| s.h(px(4.0)).rounded_full().bg(p.ink(18.0)))
-                .range_style(move |s| s.rounded_full().bg(p.accent))
+                .range_style(move |s| s.rounded_full().bg(look::accent))
                 .thumb_style(move |s| {
                     look::raise(s.size(px(16.0)).rounded_full().bg(AdaptiveColor::new(
                         rgb(0xFFFFFF).to_hsla(),

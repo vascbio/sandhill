@@ -424,7 +424,7 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
         "Save takes the width of its label plus the shared button padding: {label:?} in {button:?}"
     );
     let style = screen.view_style("id:plot-save-file").unwrap().unwrap();
-    let accent = look::palette().accent;
+    let accent = look::accent();
     assert!(
         [accent.light, accent.dark]
             .map(|color| Some(u32::from(Rgba::from(color))))

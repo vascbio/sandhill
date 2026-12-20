@@ -26,10 +26,7 @@ use nsh_core::prelude::*;
 use serde_json::Value;
 
 use super::chat::{Step, WorkPart};
-use crate::{
-    icons::icon,
-    look::{self, palette},
-};
+use crate::look::{self, palette};
 
 /// Where an item stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +104,7 @@ pub(crate) fn card(turn: &str, items: &[Todo], working: bool) -> View {
         .child(super::context_panel::ring(
             look::ai_todo_mark(),
             move || share,
-            move || p.accent,
+            crate::look::accent,
         ))
         .child(
             text("To-dos")
@@ -184,7 +181,6 @@ fn wipe(hidden: bool, from_left: bool) -> ClipInset {
 /// once the row is in the window), it grows from 90% as it fades in, its
 /// check is uncovered from the left, and one ring bursts out behind it.
 fn done_disc(ticking: Option<Signal<bool>>) -> View {
-    let ai = palette().ai;
     let (x1, y1, x2, y2) = look::motion::HOUSE;
     let size = move || px(look::ai_todo_mark());
     let Some(live) = ticking else {
@@ -193,8 +189,8 @@ fn done_disc(ticking: Option<Signal<bool>>) -> View {
             .rounded_full()
             .items_center()
             .justify_center()
-            .bg(ai.ink)
-            .child(icon("check", look::icon_tick, ai.on_ink));
+            .bg(look::accent)
+            .child(crate::icons::glyph("check", look::icon_tick).text_color(look::on_accent));
     };
     let timing = |ms: f32| KeyframeTiming::new(ms).easing(look::motion::house());
     let grows = motion();
@@ -225,7 +221,7 @@ fn done_disc(ticking: Option<Signal<bool>>) -> View {
                 .inset_0()
                 .rounded_full()
                 .border(px(look::AI_TODO_BURST))
-                .border_color(ai.ink)
+                .border_color(look::accent)
                 .pointer_events(nsh_core::PointerEvents::None)
                 .bind_motion(&bursts),
         )
@@ -236,7 +232,7 @@ fn done_disc(ticking: Option<Signal<bool>>) -> View {
                 .rounded_full()
                 .items_center()
                 .justify_center()
-                .bg(ai.ink)
+                .bg(look::accent)
                 .bind_motion(&grows)
                 .child(
                     view()
@@ -245,7 +241,10 @@ fn done_disc(ticking: Option<Signal<bool>>) -> View {
                         .duration(look::motion::CHECK_MS)
                         .delay(look::motion::CHECK_DELAY_MS)
                         .ease_bezier(x1, y1, x2, y2)
-                        .child(icon("check", look::icon_tick, ai.on_ink)),
+                        .child(
+                            crate::icons::glyph("check", look::icon_tick)
+                                .text_color(look::on_accent),
+                        ),
                 ),
         )
 }

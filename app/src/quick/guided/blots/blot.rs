@@ -1527,7 +1527,7 @@ fn profile_view(page: &Page, d: &Do, m: &BlotMembrane, p: &BlotPicture) -> Optio
     let (values, base) = (profile.profile.clone(), profile.background.clone());
     let boxes: Vec<(u32, f64, f64)> = bands.iter().map(|b| (b.band, b.top, b.bottom)).collect();
     let base_boxes = boxes.clone();
-    let (ink, muted_c, accent) = (pal.ink(80.0), pal.muted, pal.accent);
+    let (ink, muted_c) = (pal.ink(80.0), pal.muted);
     let chart = canvas(move || {
         let drag = live().get();
         let drawn_boxes: Vec<(u32, f64, f64)> = base_boxes
@@ -1560,7 +1560,7 @@ fn profile_view(page: &Page, d: &Do, m: &BlotMembrane, p: &BlotPicture) -> Optio
                 continue;
             }
             paint = paint
-                .fill_color(colour_now(accent).alpha(0.25))
+                .fill_color(colour_now(crate::look::accent()).alpha(0.25))
                 .begin_path()
                 .move_to(x_of(a as f64 * step), y_of(base[a]));
             for (i, v) in values.iter().enumerate().take(z + 1).skip(a) {
@@ -1588,7 +1588,7 @@ fn profile_view(page: &Page, d: &Do, m: &BlotMembrane, p: &BlotPicture) -> Optio
         for &(_, t0, b0) in &drawn_boxes {
             for r in [t0, b0] {
                 paint = paint
-                    .stroke_color(colour_now(accent))
+                    .stroke_color(colour_now(crate::look::accent()))
                     .line_width(1.0)
                     .begin_path()
                     .move_to(x_of(r), 4.0)

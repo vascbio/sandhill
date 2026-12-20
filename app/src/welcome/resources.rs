@@ -912,12 +912,12 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
         let protected = total.saturating_sub(removable).saturating_sub(active);
         let protected_color = p.ink(28.0);
         let share = |part: u64| (part as f32 / total.max(1) as f32).clamp(0.0, 1.0);
-        let legend = |color: AdaptiveColor, label: String| {
+        let legend = |dot: View, label: String| {
             view()
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_4))
-                .child(look::dot(color))
+                .child(dot)
                 .child(widgets::small(label, p.muted))
         };
         let mut list = view()
@@ -932,7 +932,12 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                     .rounded_full()
                     .overflow_hidden()
                     .bg(p.ink(8.0))
-                    .child(view().h_full().w(percentage(share(removable))).bg(p.accent))
+                    .child(
+                        view()
+                            .h_full()
+                            .w(percentage(share(removable)))
+                            .bg(look::accent),
+                    )
                     .child(view().h_full().w(percentage(share(active))).bg(p.busy))
                     .child(
                         view()
@@ -948,15 +953,15 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                 .flex_wrap()
                 .gap(px(look::GAP_12))
                 .child(legend(
-                    p.accent,
+                    look::dot(look::accent),
                     format!("{} removable", crate::units::file_size(removable)),
                 ))
                 .child(legend(
-                    p.busy,
+                    look::dot(p.busy),
                     format!("{} in use", crate::units::file_size(active)),
                 ))
                 .child(legend(
-                    protected_color,
+                    look::dot(protected_color),
                     format!("{} protected", crate::units::file_size(protected)),
                 )),
         );

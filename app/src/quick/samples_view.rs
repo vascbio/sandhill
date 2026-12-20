@@ -630,10 +630,13 @@ fn sample_table(
             });
         });
     }
-    let picked_tint = AdaptiveColor::new(
-        look::hex(look::ACCENT.0).alpha(look::data::ROW_SELECTED.0),
-        look::hex(look::ACCENT.1).alpha(look::data::ROW_SELECTED.1),
-    );
+    let picked_tint = || {
+        let a = look::accent();
+        AdaptiveColor::new(
+            a.light.alpha(look::data::ROW_SELECTED.0),
+            a.dark.alpha(look::data::ROW_SELECTED.1),
+        )
+    };
     let bold = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
     let mut header = line_row().bg(p.ink(look::ROW_HOVER));
     if show_keep {
@@ -950,7 +953,6 @@ fn move_factor(wb: &Workbench, from: usize, to: usize) {
 /// column's left edge (moving left) or right edge (moving right), drawn by
 /// bindings so a drag doesn't draw the page again.
 fn landing_bars(drag: Signal<Option<super::ColumnDrag>>, index: usize, header: bool) -> [View; 2] {
-    let accent = gp().accent;
     let bar = |left: bool| {
         let edge = view()
             .absolute()
@@ -963,7 +965,7 @@ fn landing_bars(drag: Signal<Option<super::ColumnDrag>>, index: usize, header: b
                         d.to == index && if left { d.to < d.from } else { d.to > d.from }
                     })
                 },
-                move |st| st.bg(accent),
+                move |st| st.bg(look::accent),
             );
         let edge = if header {
             edge.test_id(&format!(

@@ -779,7 +779,7 @@ pub(super) fn suggestions(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View
                 old.clone(),
                 Some(
                     view().child(
-                        line(format!("Sandhill now suggests: {}", item.suggest), p.accent)
+                        line(format!("Sandhill now suggests: {}", item.suggest), p.text)
                             .test_id(&format!("design-now-{}", item.setting)),
                     ),
                 ),

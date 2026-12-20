@@ -504,7 +504,7 @@ fn version_list(wb: &Workbench) -> View {
                                     .gap(px(2.0))
                                     .bg(move || {
                                         if selected.get() == Some(id) {
-                                            p.accent_a(0.16)
+                                            crate::look::accent_a(0.16)
                                         } else {
                                             p.ink(0.0)
                                         }
@@ -686,7 +686,7 @@ fn comparison_view(wb: &Workbench) -> View {
                         .px(px(4.0))
                         .bg(move || {
                             if is_picked() {
-                                p.accent_a(0.28)
+                                crate::look::accent_a(0.28)
                             } else {
                                 bg.unwrap_or(p.ink(0.0))
                             }

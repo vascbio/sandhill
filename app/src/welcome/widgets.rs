@@ -47,7 +47,7 @@ pub enum Kind {
     Plain,
     Primary,
     Danger,
-    /// The AI pane's main button, in ink (`look::ButtonKind::Ink`).
+    /// The AI pane's main button, in the accent (`look::ButtonKind::Ink`).
     Ink,
     /// The AI pane's other choices on a card, as words
     /// (`look::ButtonKind::Ghost`).
@@ -71,7 +71,7 @@ pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> V
         Kind::Ink => look::ButtonKind::Ink,
         Kind::Ghost => look::ButtonKind::Ghost,
     };
-    let fg = look::button_label(kind);
+    let fg = move || look::button_label(kind);
     let mut b = view()
         .flex_row()
         .items_center()
@@ -87,7 +87,7 @@ pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> V
     // The one labelled button's look (Juanjose, 2026-12-08, Q963).
     b = look::button_look(b, kind);
     if let Some(name) = icon_name {
-        b = b.child(icon(name, look::icon, fg));
+        b = b.child(crate::icons::glyph(name, look::icon).text_color(fg));
     }
     b.child(
         text(label.to_string())
@@ -119,18 +119,21 @@ pub fn switch_off() -> AdaptiveColor {
 /// The one switch, KokonutUI's small switch (Juanjose, 2026-12-18, Q1493 A;
 /// Kit's from Q965 until then): a 28 × 16 track and a 12-point knob with
 /// the raised shadow, which slides 12 points in 0.2 s on KokonutUI's curve
-/// as the track's colour changes (at once with Reduce Motion); on, the ink
-/// with a white knob (white with an ink knob in Dark); off,
+/// as the track's colour changes (at once with Reduce Motion); on, the
+/// accent with a white knob, as the Mac's (`look::on_switch_knob`: where
+/// the Mac gives no theme colour, the ink with a white knob, white with an
+/// ink knob in Dark); off,
 /// [`switch_off`] with a white knob. The immunofluorescence Guide's
 /// switches are this one too.
 pub fn switch(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
     use look::motion::{CONTROL_MS, Eases as _};
-    let p = wp();
-    let track = if on { p.accent } else { switch_off() };
-    let thumb = if on {
-        look::primary_text()
-    } else {
-        AdaptiveColor::new(hex(0xFFFFFF), hex(0xFAFAFA))
+    let track = move || if on { look::accent() } else { switch_off() };
+    let thumb = move || {
+        if on {
+            look::on_switch_knob()
+        } else {
+            AdaptiveColor::new(hex(0xFFFFFF), hex(0xFAFAFA))
+        }
     };
     let knob = look::raise(
         view()
@@ -171,8 +174,8 @@ const SLIDER_H: f32 = 22.0;
 
 /// A slider beside the small switch: a 4-point rail, the off switch's track
 /// (Juanjose, 2026-12-16, B; KokonutUI's zinc-300 since 2026-12-18,
-/// Q1493 A), the ink from its start to the thumb, a raised 16-point thumb
-/// with an ink edge, as shadcn's slider (Q1493 A), and a short mark under
+/// Q1493 A), the accent from its start to the thumb, a raised 16-point
+/// thumb with an accent edge, as shadcn's slider (Q1493 A), and a short mark under
 /// the rail at `mark` (a default).
 /// It keeps its own value while dragged and tells `change` each step
 /// (`false`), then where the change ended (`true`: the pointer lifted, a
@@ -211,11 +214,11 @@ pub fn slider(
                 .justify_center()
         })
         .indicator_style(move |s| s.h(px(SLIDER_RAIL)).rounded_full().bg(rail))
-        .range_style(move |s| s.rounded_full().bg(p.accent))
+        .range_style(move |s| s.rounded_full().bg(look::accent))
         .thumb_style(move |s| {
             look::raise(s.size(px(SLIDER_THUMB)).rounded_full().bg(thumb))
                 .border_1()
-                .border_color(p.accent)
+                .border_color(look::accent)
         })
         .on_change(move |v: &nsh_base::SliderValue| change(v.start() as f32, false))
         .on_change_end(move |v: &nsh_base::SliderValue| ended(v.start() as f32, true));

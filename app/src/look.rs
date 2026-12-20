@@ -718,9 +718,8 @@ mod see_through_tests {
     }
 }
 
-/// WCAG's relative luminance and contrast, for the tests that check a
-/// colour reads on another.
-#[cfg(test)]
+/// WCAG's relative luminance and contrast: the tests that check a colour
+/// reads on another, and the words on the Mac's accent ([`on_accent`]).
 pub(crate) mod contrast {
     use nsh_core::prelude::Hsla;
 
@@ -1037,22 +1036,78 @@ mod button_tests {
     }
 
     /// The main button's words read on the ink at rest, pointed at and
-    /// pressed, in both appearances (Q1491 A).
+    /// pressed, in both appearances (Q1491 A): what shows where the Mac
+    /// gives no theme colour.
     #[test]
     fn the_main_buttons_words_read_on_the_ink() {
         use super::contrast::contrast;
         let p = Palette::new(false);
-        let words = super::primary_text();
+        let words = super::on_accent();
+        let ink = super::accent();
         for (name, fill, label) in [
-            ("light", p.accent.light, words.light),
+            ("light", ink.light, words.light),
             ("light pointed at", p.ai.ink_hover.light, words.light),
             ("light pressed", p.ai.ink_pressed.light, words.light),
-            ("dark", p.accent.dark, words.dark),
+            ("dark", ink.dark, words.dark),
             ("dark pointed at", p.ai.ink_hover.dark, words.dark),
             ("dark pressed", p.ai.ink_pressed.dark, words.dark),
         ] {
             let ratio = contrast(label, fill);
             assert!(ratio >= 4.5, "{name}: {ratio:.2}:1");
+        }
+    }
+
+    /// Every theme colour of System Settings → Appearance, as AppKit gives
+    /// it in Light and Dark (`MAC_ACCENTS`), with its words at
+    /// `WORDS_CONTRAST` or more at rest, pointed at and pressed; a colour
+    /// only deepened where white would read below it, and only as far as
+    /// it must. `--nocapture` prints the table the report gives.
+    #[test]
+    fn words_read_on_every_mac_theme_colour() {
+        use super::contrast::contrast;
+        use super::{
+            WHITE_WORDS_FROM, WORDS_CONTRAST, away_from_words, hex, readable, rgb_hex, words_on,
+        };
+        let p = Palette::new(false);
+        let white = hex(0xFFFFFF);
+        println!(
+            "colour | look | Mac | drawn | words | rest | pointed | pressed | white knob | on page"
+        );
+        for (name, light, dark) in super::MAC_ACCENTS {
+            for (look, mac, page) in [
+                ("Light", hex(light), p.content.light),
+                ("Dark", hex(dark), p.content.dark),
+            ] {
+                let drawn = readable(mac);
+                let words = words_on(drawn);
+                let [rest, pointed, pressed] = [
+                    drawn,
+                    away_from_words(drawn, false),
+                    away_from_words(drawn, true),
+                ]
+                .map(|fill| contrast(words, fill));
+                for (state, ratio) in [("rest", rest), ("pointed", pointed), ("pressed", pressed)] {
+                    assert!(
+                        ratio >= WORDS_CONTRAST,
+                        "{name} {look} {state}: {ratio:.2}:1"
+                    );
+                }
+                let w = contrast(white, mac);
+                if w >= WORDS_CONTRAST || w < WHITE_WORDS_FROM {
+                    assert_eq!(drawn, mac, "{name} {look} changed");
+                } else {
+                    let just = contrast(white, drawn);
+                    assert!(just < WORDS_CONTRAST + 0.15, "{name} {look}: {just:.2}");
+                }
+                println!(
+                    "{name} | {look} | #{:06X} | #{:06X} | {} | {rest:.2} | {pointed:.2} | {pressed:.2} | {:.2} | {:.2}",
+                    rgb_hex(mac),
+                    rgb_hex(drawn),
+                    if words == white { "white" } else { "ink" },
+                    contrast(white, drawn),
+                    contrast(drawn, page),
+                );
+            }
         }
     }
 }
@@ -1172,16 +1227,185 @@ mod text_role_tests {
 
 // ---- Colours -----------------------------------------------------------
 
-/// The accent, light and dark: KokonutUI's ink, near-black in Light and
-/// white in Dark, for what is on, ticked, picked or selected, the main
-/// button, lines, frames and marks (Juanjose, 2026-12-18, Q1490 A, Q1500 A,
-/// Q1501 A; navy until then). Work is green (`Palette::running`); the
-/// focus ring is grey ([`focus_ring_color`]); `docs/decisions/look.md`.
+/// KokonutUI's ink, light and dark: near-black in Light and white in Dark,
+/// the accent where the Mac gives none ([`accent`]; it was the accent
+/// everywhere from 2026-12-18, Q1490 A, Q1500 A, Q1501 A; navy until
+/// then). Work is green (`Palette::running`); `docs/decisions/look.md`.
 pub const ACCENT: (u32, u32) = (0x171717, 0xFFFFFF);
+
+/// The theme colours one can pick in System Settings → Appearance, as
+/// AppKit gives them to Sandhill: `NSColor.controlAccentColor` drawn in
+/// Aqua and in DarkAqua, read on macOS 27.2.1 with each picked for that
+/// one program by the `-AppleAccentColor` launch argument (no setting
+/// changed; 2026-12-20). Multicolor gives Blue's, as Sandhill names no
+/// colour of its own. For the check aid's `accent` and the contrast tests.
+pub const MAC_ACCENTS: [(&str, u32, u32); 9] = [
+    ("multicolor", 0x007AFF, 0x007AFF),
+    ("blue", 0x007AFF, 0x007AFF),
+    ("purple", 0x953D96, 0xA550A7),
+    ("pink", 0xF74F9E, 0xF74F9E),
+    ("red", 0xE0383E, 0xFF5257),
+    ("orange", 0xF7821B, 0xF7821B),
+    ("yellow", 0xFFC726, 0xFFC600),
+    ("green", 0x62BA46, 0x62BA46),
+    ("graphite", 0x989898, 0x8C8C8C),
+];
+
+#[cfg(not(test))]
+thread_local! {
+    /// The check aid's theme colour in place of the Mac's (`accent NAME`):
+    /// `Some(None)` draws as if the Mac gave none (the ink).
+    static SHOWN_ACCENT: Signal<Option<Option<AdaptiveColor>>> =
+        Owner::detached().run(|| signal(None));
+}
+
+/// The check aid's theme colour in place of the Mac's ([`SHOWN_ACCENT`]);
+/// `None` puts the Mac's back.
+#[cfg(not(test))]
+pub fn show_accent(shown: Option<Option<AdaptiveColor>>) {
+    SHOWN_ACCENT.with(|s| s.set(shown));
+}
+
+/// Unit tests have no reactive store and never run the check aid.
+#[cfg(test)]
+pub fn show_accent(_shown: Option<Option<AdaptiveColor>>) {}
+
+/// The theme colour picked in System Settings → Appearance, in its light
+/// and dark shade (or the check aid's in its place); `None` where there is
+/// none (a unit test, a test's surface that gives none). Read in a
+/// closure, what reads it follows a change at once.
+pub fn system_accent() -> Option<AdaptiveColor> {
+    #[cfg(not(test))]
+    if let Some(shown) = SHOWN_ACCENT.with(|s| s.get()) {
+        return shown;
+    }
+    try_os().and_then(|_| accent_color())
+}
+
+/// White's contrast at or above which words on a shade of the Mac's
+/// accent are white (the shade deepened until they read at
+/// [`WORDS_CONTRAST`]); below it they are the ink, which reads at 7:1 or
+/// more there. 3:1 is what large words need, so white goes on the
+/// colours the Mac itself puts white words on (blue, purple, pink, red)
+/// and the ink on the light ones (orange, yellow, green, graphite in
+/// Light).
+pub const WHITE_WORDS_FROM: f64 = 3.0;
+
+/// The contrast words on the accent keep, at rest, pointed at and pressed
+/// (the main button's words, a ticked box's tick).
+pub const WORDS_CONTRAST: f64 = 4.5;
+
+/// The accent (Juanjose, 2026-12-20: "改成跟着这个设置变", the theme colour
+/// of System Settings → Appearance): the Mac's, each shade as
+/// [`readable`] makes it, or the ink where the Mac gives none; what is
+/// on, ticked, picked or selected, the main button, lines, frames, marks
+/// and the focus ring take it. Read it in a closure (`.bg(look::accent)`)
+/// so a colour picked while Sandhill is open reaches what shows at once.
+pub fn accent() -> AdaptiveColor {
+    match system_accent() {
+        Some(a) => AdaptiveColor::new(readable(a.light), readable(a.dark)),
+        None => both(ACCENT.0, ACCENT.1),
+    }
+}
+
+/// [`accent`] at `alpha` (selection tints).
+pub fn accent_a(alpha: f32) -> AdaptiveColor {
+    accent().opacity(alpha)
+}
+
+/// One shade of the Mac's accent as Sandhill draws it: as it is, unless
+/// white words would read on it only between [`WHITE_WORDS_FROM`] and
+/// [`WORDS_CONTRAST`]; then deepened toward black, a step at a time, until
+/// they read at [`WORDS_CONTRAST`] (Blue's `#007AFF` becomes `#0072EE`), as
+/// the red button's fill is ([`danger_fill`]).
+pub fn readable(shade: Hsla) -> Hsla {
+    use contrast::contrast;
+    let white = hex(0xFFFFFF);
+    let w = contrast(white, shade);
+    if w >= WORDS_CONTRAST || w < WHITE_WORDS_FROM {
+        return shade;
+    }
+    let black = hex(0x000000);
+    (1..=100)
+        .map(|step| over(black.alpha(step as f32 / 200.0), shade))
+        .find(|deeper| contrast(white, *deeper) >= WORDS_CONTRAST)
+        .unwrap_or(black)
+}
+
+/// The words for a fill of the accent's: white where white reads at
+/// [`WORDS_CONTRAST`], else the ink.
+pub fn words_on(fill: Hsla) -> Hsla {
+    let white = hex(0xFFFFFF);
+    if contrast::contrast(white, fill) >= WORDS_CONTRAST {
+        white
+    } else {
+        hex(ACCENT.0)
+    }
+}
+
+/// Words and marks on the accent (the main button's label, a ticked box's
+/// tick and dash): white or the ink, whichever reads, in each appearance;
+/// white on the ink in Light and the ink on white in Dark where the Mac
+/// gives no colour, as before (Q1490 A).
+pub fn on_accent() -> AdaptiveColor {
+    let a = accent();
+    AdaptiveColor::new(words_on(a.light), words_on(a.dark))
+}
+
+/// The main button's fill pointed at (`pressed`: pressed): the ink's own
+/// where the Mac gives no colour (`#262626` and `#404040`, white's
+/// `#E5E5E5` and `#D4D4D4` in Dark; Q1491 A); otherwise the accent 8%
+/// (16%) further from its words, darker under white and lighter under the
+/// ink, so they keep [`WORDS_CONTRAST`].
+pub fn accent_state(pressed: bool) -> AdaptiveColor {
+    if system_accent().is_none() {
+        let ai = palette().ai;
+        return if pressed {
+            ai.ink_pressed
+        } else {
+            ai.ink_hover
+        };
+    }
+    let a = accent();
+    AdaptiveColor::new(
+        away_from_words(a.light, pressed),
+        away_from_words(a.dark, pressed),
+    )
+}
+
+/// `fill` 8% (16% `pressed`) further from its words ([`words_on`]):
+/// toward black under white, toward white under the ink.
+pub fn away_from_words(fill: Hsla, pressed: bool) -> Hsla {
+    let share = if pressed { 0.16 } else { 0.08 };
+    let toward = if words_on(fill) == hex(0xFFFFFF) {
+        hex(0x000000)
+    } else {
+        hex(0xFFFFFF)
+    };
+    over(toward.alpha(share), fill)
+}
+
+/// An on switch's knob: white on the Mac's colour, as the Mac's switches;
+/// where it gives none, white on the ink in Light and the ink on white in
+/// Dark, as before (Q1493 A).
+pub fn on_switch_knob() -> AdaptiveColor {
+    if system_accent().is_some() {
+        both(0xFFFFFF, 0xFFFFFF)
+    } else {
+        on_accent()
+    }
+}
 
 /// `0xRRGGBB`, opaque.
 pub(crate) fn hex(c: u32) -> Hsla {
     rgb(c).to_hsla()
+}
+
+/// `c` as `0xRRGGBB` (its alpha left out).
+pub fn rgb_hex(c: Hsla) -> u32 {
+    let c = c.to_rgb();
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    (byte(c.r) << 16) | (byte(c.g) << 8) | byte(c.b)
 }
 
 /// `top` (with its alpha) laid on the opaque `under`: the one colour the
@@ -1248,7 +1472,6 @@ pub struct Palette {
     pub text: AdaptiveColor,
     pub muted: AdaptiveColor,
     pub faint: AdaptiveColor,
-    pub accent: AdaptiveColor,
     pub chunk: AdaptiveColor,
     /// Cyan: Git's changed files and tags, and Storage's "in use". Nothing
     /// that works now takes it since Juanjose, 2026-12-18 ("青色和整体不搭配",
@@ -1349,12 +1572,11 @@ pub struct AiColours {
     /// The thread through the steps' marks (Q1473), fading downward, and
     /// a finished thought's dot: two steps off what lies under it.
     pub thread: AdaptiveColor,
-    /// The one main button (Q1469): black in Light, white in Dark.
-    pub ink: AdaptiveColor,
+    /// The one main button's fill pointed at and pressed where the Mac
+    /// gives no theme colour (Q1469; [`accent_state`]); at rest it is
+    /// [`accent`], the ink, with [`on_accent`] on it.
     pub ink_hover: AdaptiveColor,
     pub ink_pressed: AdaptiveColor,
-    /// Words and marks on ink.
-    pub on_ink: AdaptiveColor,
     /// Send while there is nothing to send, and its arrow.
     pub ink_off: AdaptiveColor,
     pub on_ink_off: AdaptiveColor,
@@ -1407,10 +1629,8 @@ impl AiColours {
             mid: both(0x525252, 0xA3A3A3),
             quiet: both(0xA3A3A3, 0x737373),
             thread: step_of(0xE5E5E5, 0x404040),
-            ink: both(0x171717, 0xFFFFFF),
             ink_hover: both(0x262626, 0xE5E5E5),
             ink_pressed: both(0x404040, 0xD4D4D4),
-            on_ink: both(0xFFFFFF, 0x171717),
             ink_off: both_a(0x000000, 0.05, 0xFFFFFF, 0.10),
             on_ink_off: both_a(0x000000, 0.30, 0xFFFFFF, 0.30),
             ghost_hover: step_of(0xF5F5F5, 0x262626),
@@ -1523,7 +1743,6 @@ impl Palette {
             text: both(0x0A0A0A, 0xFAFAFA),
             muted: both(0x737373, 0xA3A3A3),
             faint: both_a(0xA3A3A3, 0.9, 0x525252, 0.9),
-            accent: both(ACCENT.0, ACCENT.1),
             chunk: both(0xF5F5F5, 0x262626),
             busy: both(0x06B6D4, 0x22D3EE),
             ok,
@@ -1562,11 +1781,6 @@ impl Palette {
             self.text_rgb.0.alpha(percent / 100.0),
             self.text_rgb.1.alpha(percent / 100.0),
         )
-    }
-
-    /// The accent at `alpha`.
-    pub fn accent_a(&self, alpha: f32) -> AdaptiveColor {
-        self.accent.opacity(alpha)
     }
 }
 
@@ -1917,7 +2131,7 @@ pub fn ai_todo_mark_top() -> f32 {
 /// A to-do not started: its ring's line, solid, so it stays apart by shape
 /// from the dashed running mark (Juanjose, 2026-12-18, Q1482).
 pub const AI_TODO_RING: f32 = 1.5;
-/// The ring that bursts from a to-do ticked off live, in the ink.
+/// The ring that bursts from a to-do ticked off live, in the accent.
 pub const AI_TODO_BURST: f32 = 1.5;
 /// The item in hand's wash: the running green at these opacities from
 /// its left to its middle, none at its right, and its ring.
@@ -2310,8 +2524,9 @@ fn tab_as(
     t
 }
 
-/// A small coloured dot (connection state, kernel state).
-pub fn dot(color: AdaptiveColor) -> View {
+/// A small coloured dot (connection state, kernel state); `color` may be
+/// a closure ([`accent`], followed live).
+pub fn dot(color: impl IntoReactive<AdaptiveColor>) -> View {
     view().size(px(BUSY_DOT)).rounded_full().bg(color)
 }
 
@@ -2319,7 +2534,7 @@ pub fn dot(color: AdaptiveColor) -> View {
 /// high, the share done in the work green on a faint track (Juanjose,
 /// 2026-12-18, Q1499 A; the accent until then), as the compress and extract
 /// card's. Empty while nothing is counted yet. Amount meters (Storage,
-/// usage) draw their own fill in the ink. Its share moves in 0.2 s on the
+/// usage) draw their own fill in the accent. Its share moves in 0.2 s on the
 /// house curve (Q1504 A), at once with Reduce Motion: the fill is the
 /// whole track, its clip moving.
 pub fn progress_bar_of(share: impl Fn() -> Option<f32> + 'static) -> View {
@@ -2518,12 +2733,6 @@ pub fn link<S: Styled>(s: S) -> S {
         .text_decoration_color(p.ink(40.0))
 }
 
-/// Text on the accent (a main button, a ticked box): white on the ink in
-/// Light, the ink on white in Dark (Juanjose, 2026-12-18, Q1490 A).
-pub fn primary_text() -> AdaptiveColor {
-    both(0xFFFFFF, ACCENT.0)
-}
-
 /// A red button's fill (it removes or stops something): one deeper red in
 /// both appearances, so its white label reaches about 4.8:1; the error
 /// colour of text stays as it is (Juanjose, 2026-12-05,
@@ -2591,9 +2800,10 @@ pub enum ButtonKind {
     Primary,
     /// Removes or stops something: white on the buttons' deeper red.
     Danger,
-    /// The AI pane's one main action (Juanjose, 2026-12-18, Q1469): ink,
-    /// black in Light and white in Dark, round, a highlight along its top,
-    /// as KokonutUI's. Nowhere else.
+    /// The AI pane's one main action (Juanjose, 2026-12-18, Q1469): the
+    /// accent as [`ButtonKind::Primary`] (the ink, black in Light and white
+    /// in Dark, until the accent followed the Mac, 2026-12-20), round, a
+    /// highlight along its top, as KokonutUI's. Nowhere else.
     Ink,
     /// The AI pane's other choices on a card (Q1471): their words, round,
     /// a wash only when pointed at, as KokonutUI's.
@@ -2617,28 +2827,19 @@ pub fn button_look(b: View, kind: ButtonKind) -> View {
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))
         }
-        // The ink, as the AI pane's main button: `#262626` pointed at and
-        // `#404040` pressed (white, `#E5E5E5` and `#D4D4D4` in Dark).
-        ButtonKind::Primary => {
-            let ai = p.ai;
-            b.bg(p.accent)
-                .shadow(ai_ink_shadows())
-                .hover(move |s| s.bg(ai.ink_hover))
-                .active(move |s| s.bg(ai.ink_pressed))
-        }
+        // The accent, as the AI pane's main button: a little further from
+        // its words pointed at and pressed (`accent_state`).
+        ButtonKind::Primary | ButtonKind::Ink => b
+            .bg(accent)
+            .shadow(ai_ink_shadows())
+            .hover(move |s| s.bg(|| accent_state(false)))
+            .active(move |s| s.bg(|| accent_state(true))),
         ButtonKind::Danger => {
             let (hover, pressed) = (danger_fill_at(DANGER_HOVER), danger_fill_at(DANGER_PRESSED));
             b.bg(danger_fill())
                 .shadow(ai_ink_shadows())
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))
-        }
-        ButtonKind::Ink => {
-            let ai = p.ai;
-            b.bg(ai.ink)
-                .shadow(ai_ink_shadows())
-                .hover(move |s| s.bg(ai.ink_hover))
-                .active(move |s| s.bg(ai.ink_pressed))
         }
         ButtonKind::Ghost => {
             let ai = p.ai;
@@ -2652,9 +2853,8 @@ pub fn button_look(b: View, kind: ButtonKind) -> View {
 pub fn button_label(kind: ButtonKind) -> AdaptiveColor {
     match kind {
         ButtonKind::Plain => palette().text,
-        ButtonKind::Primary => primary_text(),
+        ButtonKind::Primary | ButtonKind::Ink => on_accent(),
         ButtonKind::Danger => danger_text(),
-        ButtonKind::Ink => palette().ai.on_ink,
         ButtonKind::Ghost => palette().ai.mid,
     }
 }
@@ -2976,12 +3176,17 @@ pub const FOCUS_RING: f32 = 2.0;
 /// 2 points, so the ring reaches 4 points outside (Q1495 A).
 pub const FOCUS_RING_GAP: f32 = 2.0;
 
-/// The focus ring's colour: a grey one shade darker than KokonutUI's in
-/// Light, zinc-500 `#71717B`, and zinc-400 `#9F9FA9` in Dark, at least
-/// 4.4:1 against every surface it sits on (Juanjose, 2026-12-18, Q1495 A;
-/// the accent at 50% and 70% until then).
+/// The focus ring's colour: the Mac's theme colour ([`accent`], Juanjose,
+/// 2026-12-20); where the Mac gives none, a grey one shade darker than
+/// KokonutUI's in Light, zinc-500 `#71717B`, and zinc-400 `#9F9FA9` in
+/// Dark, at least 4.4:1 against every surface it sits on (Juanjose,
+/// 2026-12-18, Q1495 A; the accent at 50% and 70% until then).
 pub fn focus_ring_color() -> AdaptiveColor {
-    both(0x71717B, 0x9F9FA9)
+    if system_accent().is_some() {
+        accent()
+    } else {
+        both(0x71717B, 0x9F9FA9)
+    }
 }
 
 /// The one ring that shows where the keyboard is (Juanjose, 2026-12-08,
@@ -2996,7 +3201,7 @@ pub fn focus_ring_color() -> AdaptiveColor {
 pub fn focus_ring(s: nsh_core::element::StyleRefinement) -> nsh_core::element::StyleRefinement {
     s.outline(px(FOCUS_RING))
         .outline_offset(px(FOCUS_RING_GAP))
-        .outline_color(focus_ring_color())
+        .outline_color(focus_ring_color)
 }
 
 /// What an empty pane says, centred (Juanjose, 2026-11-26;

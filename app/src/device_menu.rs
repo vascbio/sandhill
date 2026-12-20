@@ -500,12 +500,11 @@ fn projects(shell: &Shell) -> Vec<(String, bool)> {
 /// The device capsule's dot: a project on another device needs
 /// attention.
 pub fn attention_dot(shell: &Shell, host: &str) -> AnyElement {
-    let p = palette();
     let (shell, host) = (shell.clone(), host.to_string());
     when(
         move || hidden_attention(&projects(&shell), &host),
         move || {
-            look::dot(p.accent)
+            look::dot(look::accent)
                 .absolute()
                 .top(px(look::GAP_2))
                 .right(px(look::GAP_4))
@@ -788,14 +787,14 @@ pub fn ring_svg(value: Option<f32>, color: Hsla, track: Hsla, size: f32) -> Stri
 /// A ring in the current appearance.
 pub(crate) fn ring(
     value: Option<f32>,
-    color: AdaptiveColor,
+    color: impl Fn() -> AdaptiveColor + 'static,
     track: AdaptiveColor,
     size: f32,
 ) -> View {
     let markup = move || {
         let dark = nsh_core::element::dark();
         let pick = |c: AdaptiveColor| if dark { c.dark } else { c.light };
-        ImageSrc::svg_markup(&ring_svg(value, pick(color), pick(track), size))
+        ImageSrc::svg_markup(&ring_svg(value, pick(color()), pick(track), size))
     };
     view()
         .size(px(size))
@@ -965,7 +964,7 @@ fn device_rows(shell: &Shell, wb: &Workbench) -> AnyElement {
                 row = row.bg(p.ink(look::ROW_HOVER));
             }
             if device.attention {
-                row = row.child(look::dot(p.accent));
+                row = row.child(look::dot(look::accent));
             }
             if current {
                 row = row.child(icon("check", look::icon, p.text));
@@ -1044,7 +1043,7 @@ fn usage(shell: &Shell, wb: &Workbench) -> AnyElement {
                             .tooltip(look::tip(&r.main))
                             .child(ring(
                                 r.percent.map(|v| v as f32 / 100.),
-                                if high { p.err } else { p.accent },
+                                move || if high { p.err } else { look::accent() },
                                 p.ink(18.),
                                 26.,
                             ))
@@ -1344,7 +1343,7 @@ fn details_card(wb: &Workbench) -> View {
                                 )
                                 .child(ring(
                                     r.percent.map(|v| v as f32 / 100.),
-                                    if high { p.err } else { p.accent },
+                                    move || if high { p.err } else { look::accent() },
                                     p.ink(24.),
                                     14.,
                                 )),

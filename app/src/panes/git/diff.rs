@@ -583,7 +583,6 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
     };
     let add_bg = p.ok.opacity(0.12);
     let del_bg = p.err.opacity(0.12);
-    let pick_bg = p.accent.opacity(0.28);
     let code_h = 19.0;
     for line in &tab.lines[..shown] {
         if line.kind == DiffKind::Hunk {
@@ -705,13 +704,13 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
             .child(number(line.old))
             .child(number(line.new));
         if is_picked {
-            numbers = numbers.bg(pick_bg);
+            numbers = numbers.bg(|| look::accent_a(0.28));
         }
         if can_pick {
             let w = wb.clone();
             numbers = numbers
                 .test_id(&format!("diff-n-{at}"))
-                .hover(move |s| s.bg(p.accent.opacity(0.18)))
+                .hover(move |s| s.bg(|| look::accent_a(0.18)))
                 .on_press(move |e: &PressEvent| pick(&w, at, e.modifiers.shift));
         }
         let mut row = view()

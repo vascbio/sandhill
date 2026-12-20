@@ -248,7 +248,7 @@ fn pane(wb: &Workbench, table: &Table, chooser: Signal<Option<FolderDialog>>) ->
                                 .on_focus_change(move |focused: &bool| keys.set(*focused))
                                 .row_header(Some(false))
                                 .stripe(true)
-                                .classes(grid_classes())
+                                .classes(grid_classes)
                                 .movable_columns(false)
                                 .render_header_cell(move |item: &DataTableHeaderCell| {
                                     let id = item.key.parse::<u32>().ok();

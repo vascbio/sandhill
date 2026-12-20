@@ -169,7 +169,9 @@ pub(super) fn pick(wb: &Workbench, sha: String) {
 /// whichever reads better across its two colours, in each appearance.
 fn avatar_text(colors: (AdaptiveColor, AdaptiveColor)) -> AdaptiveColor {
     let p = palette();
-    let primary = look::primary_text();
+    // White, or the ink in Dark: the words the accent had until it
+    // followed the Mac (2026-12-20); avatars keep them.
+    let primary = look::both(0xFFFFFF, look::ACCENT.0);
     let luminance = |c: Hsla| {
         let c = c.to_rgb();
         let linear = |v: f32| {
@@ -416,7 +418,7 @@ fn rows(wb: &Workbench) -> View {
             let extra = all.len().saturating_sub(1);
             if let Some(b) = all.into_iter().next() {
                 let (color, name) = match b.kind.as_str() {
-                    "head" => (p.accent, "check"),
+                    "head" => (p.text, "check"),
                     "tag" => (p.busy, "git.tag"),
                     "remote" => (p.muted, "globe"),
                     _ => (p.ok, "git.branch"),
@@ -644,7 +646,7 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                                 .w(move || px(look::icon_small()))
                                 .text_size(move || px(look::small()))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(super::stage::mark_color(kind)),
+                                .text_color(move || super::stage::mark_color(kind)),
                         )
                         .child(picture(&file_icon(&change.path), look::icon))
                         .child(text(name).flex_none().number_of_lines(1))
@@ -712,7 +714,7 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                             text(info.sha[..7.min(info.sha.len())].to_string())
                                 .font_family(look::mono_family)
                                 .text_size(move || px(look::small()))
-                                .text_color(p.accent),
+                                .text_color(p.text),
                         )
                         .child(
                             text(face.who)

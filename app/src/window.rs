@@ -2035,11 +2035,10 @@ pub fn editor_bar_row() -> View {
 /// 2026-11-29 ("remove the grey vertical grey lines between column
 /// panes"), or the Console's top, which keeps its line.
 fn splitter(l: Layout, split: Split, shown: impl Fn() -> bool + 'static) -> View {
-    let p = palette();
     let across = split == Split::Console;
     let line = view()
         .rounded(px(1.0))
-        .bg(p.accent)
+        .bg(look::accent)
         .opacity(0.0)
         .group_hover(|s| s.opacity(0.8))
         .group_active(|s| s.opacity(0.8));
@@ -2284,7 +2283,7 @@ fn labelled(lead: Option<AnyElement>, label: &str, kind: look::ButtonKind) -> Vi
         lead,
         text(label.to_string())
             .text_size(move || px(look::label()))
-            .text_color(look::button_label(kind)),
+            .text_color(move || look::button_label(kind)),
         kind,
     )
 }
@@ -2302,7 +2301,7 @@ pub fn button_saying(words: impl Fn() -> String + 'static, primary: bool) -> Vie
         None,
         look::changing_words(words, move |t| {
             t.text_size(move || px(look::label()))
-                .text_color(look::button_label(kind))
+                .text_color(move || look::button_label(kind))
         }),
         kind,
     )

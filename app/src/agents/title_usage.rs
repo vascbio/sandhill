@@ -114,7 +114,10 @@ fn usage(wb: &Workbench, room: Option<Signal<f32>>) -> AnyElement {
                 .on_press(move || welcome::show_page_on(welcome::Page::Usage, &host))
                 .child(crate::device_menu::ring(
                     Some(closest.left / 100.0),
-                    ring_color(&closest),
+                    {
+                        let color = ring_color(&closest);
+                        move || color
+                    },
                     p.ink(look::BAR_TRACK),
                     look::icon(),
                 ))

@@ -445,7 +445,7 @@ fn drop_area(w: &Welcome) -> AnyElement {
             .border_color(widgets::box_line())
             .bg(move || {
                 if hovered.get() {
-                    p.accent_a(0.12)
+                    look::accent_a(0.12)
                 } else {
                     AdaptiveColor::new(transparent_black(), transparent_black())
                 }

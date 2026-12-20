@@ -546,17 +546,16 @@ pub fn mark(kind: Mark) -> View {
 
 /// A ring, filled with a dot when picked (radio choices and the rail).
 pub fn ring(on: bool, edge: AdaptiveColor) -> View {
-    let p = gp();
     let r = view()
         .size(move || px(look::icon_small()))
         .flex_none()
         .rounded_full()
         .border_1()
-        .border_color(if on { p.accent } else { edge })
+        .border_color(move || if on { look::accent() } else { edge })
         .items_center()
         .justify_center();
     if on {
-        r.child(view().size(px(6.0)).rounded_full().bg(p.accent))
+        r.child(view().size(px(6.0)).rounded_full().bg(look::accent))
     } else {
         r
     }

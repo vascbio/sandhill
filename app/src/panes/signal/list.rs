@@ -134,8 +134,7 @@ pub(super) fn band(tab: &SignalTab) -> impl IntoElement + use<> {
             return None;
         }
         let (x0, x1) = (x0.max(0.0), x1.min(width));
-        let accent = palette().accent;
-        let tint = |a: f32| AdaptiveColor::new(accent.light.alpha(a), accent.dark.alpha(a));
+        let tint = |a: f32| move || look::accent_a(a);
         Some(
             view()
                 .absolute()
@@ -235,14 +234,13 @@ fn note(said: &str, colour: AdaptiveColor) -> View {
 
 /// The list's top edge: dragged up and down, as a pane's edge is.
 fn edge(tab: &SignalTab) -> View {
-    let p = palette();
     let changes = &tab.inner().changes;
     let (height, area) = (changes.height, tab.inner().area);
     let from = std::rc::Rc::new(std::cell::Cell::new(0.0f64));
     let (start, moving) = (from.clone(), from);
     let line = view()
         .rounded(px(1.0))
-        .bg(p.accent)
+        .bg(look::accent)
         .opacity(0.0)
         .group_hover(|s| s.opacity(0.8))
         .group_active(|s| s.opacity(0.8))
@@ -515,7 +513,7 @@ fn table(wb: &Workbench, tab: &SignalTab) -> View {
         .row_header(Some(false))
         .movable_columns(false)
         .stripe(true)
-        .classes(classes())
+        .classes(classes)
         .selection(move || {
             picked.get().map(|row| {
                 let mut s = DataTableSelection::default();

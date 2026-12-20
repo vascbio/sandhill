@@ -161,9 +161,12 @@ pub const COLUMN_SELECTED: (f32, f32) = (0.08, 0.15);
 /// `docs/design/explorer-copy-plan.md`).
 pub const OUTLINE: f32 = 1.0;
 
-/// The table's classes for a fill of the accent at `share` (light, dark).
+/// The table's classes for a fill of the accent at `share` (light, dark),
+/// as it is now: the table takes them in a closure, so a new theme colour
+/// reaches it.
 pub fn accent_fill(share: (f32, f32)) -> String {
-    let (light, dark) = super::ACCENT;
+    let a = super::accent();
+    let (light, dark) = (super::rgb_hex(a.light), super::rgb_hex(a.dark));
     let alpha = |s: f32| (s * 255.0).round() as u8;
     format!(
         "bg-[#{light:06x}{:02x}] dark:bg-[#{dark:06x}{:02x}]",
@@ -174,7 +177,8 @@ pub fn accent_fill(share: (f32, f32)) -> String {
 
 /// The table's classes for a block's outline.
 pub fn accent_outline() -> String {
-    let (light, dark) = super::ACCENT;
+    let a = super::accent();
+    let (light, dark) = (super::rgb_hex(a.light), super::rgb_hex(a.dark));
     format!("border-[{OUTLINE}px] border-[#{light:06x}] dark:border-[#{dark:06x}]")
 }
 

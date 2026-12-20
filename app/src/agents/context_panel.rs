@@ -85,7 +85,7 @@ pub(super) fn ring_following(percent: impl Fn() -> f64 + Copy + 'static) -> View
         } else if percent >= 70. {
             p.warn
         } else {
-            p.accent
+            crate::look::accent()
         }
     };
     ring(14., percent, color)
@@ -160,7 +160,7 @@ fn note(label: &str) -> Text {
         .text_color(palette().muted)
 }
 
-fn dot(color: AdaptiveColor, filled: bool) -> View {
+fn dot(color: impl Fn() -> AdaptiveColor + 'static, filled: bool) -> View {
     let d = view().size(px(8.)).rounded_full();
     if filled {
         d.bg(color)
@@ -236,9 +236,8 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
 
     // How full: one large number, then the bar made of the last request's
     // parts.
-    let read = p.accent;
-    let written = p.accent_a(0.55);
-    let fresh = p.accent_a(0.35);
+    // The accent at these strengths, followed live.
+    let (read, written, fresh) = (1.0, 0.55, 0.35);
     let mut bar = view()
         .flex_row()
         .h(px(8.))
@@ -246,7 +245,7 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
         .rounded_full()
         .overflow_hidden()
         .bg(p.ink(10.));
-    let measured: Vec<(f32, AdaptiveColor)> = size
+    let measured: Vec<(f32, f32)> = size
         .map(|s| {
             [
                 ("cache_read", read),
@@ -267,11 +266,16 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
             view()
                 .h_full()
                 .w(relative((percent / 100.) as f32))
-                .bg(read),
+                .bg(move || crate::look::accent_a(read)),
         );
     } else {
-        for (share, color) in measured {
-            bar = bar.child(view().h_full().w(relative(share)).bg(color));
+        for (share, alpha) in measured {
+            bar = bar.child(
+                view()
+                    .h_full()
+                    .w(relative(share))
+                    .bg(move || crate::look::accent_a(alpha)),
+            );
         }
     }
     let free = size
@@ -322,11 +326,23 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
 
     // The last request, part by part; what wasn't reported isn't shown.
     let rows: Vec<View> = [
-        ("cache_read", "Read from cache", dot(read, true)),
-        ("cache_write", "Written to cache", dot(written, true)),
-        ("input", "New input", dot(fresh, true)),
-        ("output", "Reply", dot(p.muted, false)),
-        ("reasoning", "Reasoning", dot(p.faint, false)),
+        (
+            "cache_read",
+            "Read from cache",
+            dot(move || crate::look::accent_a(read), true),
+        ),
+        (
+            "cache_write",
+            "Written to cache",
+            dot(move || crate::look::accent_a(written), true),
+        ),
+        (
+            "input",
+            "New input",
+            dot(move || crate::look::accent_a(fresh), true),
+        ),
+        ("output", "Reply", dot(move || p.muted, false)),
+        ("reasoning", "Reasoning", dot(move || p.faint, false)),
     ]
     .into_iter()
     .filter_map(|(key, label, dot)| {
@@ -431,11 +447,7 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
                 }))
                 .gap(px(look::GAP_8))
                 .rounded(px(look::CONTROL_RADIUS))
-                .child(
-                    widgets::line(file)
-                        .flex_1()
-                        .text_color(if inside.is_some() { p.accent } else { p.text }),
-                )
+                .child(widgets::line(file).flex_1().text_color(p.text))
                 .child(
                     text(place)
                         .text_size(move || px(look::small()))

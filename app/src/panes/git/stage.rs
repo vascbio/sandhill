@@ -247,8 +247,8 @@ fn commit_box(wb: &Workbench) -> View {
                 ));
             if amend {
                 amend_button = amend_button
-                    .bg(p.accent_a(0.15))
-                    .border_color(p.accent);
+                    .bg(|| look::accent_a(0.15))
+                    .border_color(look::accent);
             }
             view()
                 .flex_row()
@@ -301,7 +301,7 @@ pub(super) fn mark_color(kind: MarkKind) -> AdaptiveColor {
     match kind {
         MarkKind::Added => p.ok,
         MarkKind::Deleted | MarkKind::Conflict => p.err,
-        MarkKind::Renamed => p.accent,
+        MarkKind::Renamed => look::accent(),
         MarkKind::Modified => p.busy,
     }
 }
@@ -408,7 +408,7 @@ fn file_row(wb: &Workbench, ix: usize, file: &GitFile, staged: bool, resolving: 
                 .flex_none()
                 .text_size(move || px(look::small()))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(mark_color(kind)),
+                .text_color(move || mark_color(kind)),
         )
         .child(picture(&picture_name, look::icon))
         .child(text(name).flex_none().text_color(p.text).number_of_lines(1))

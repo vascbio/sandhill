@@ -13,20 +13,21 @@ use nsh_core::ClipInset;
 use nsh_core::prelude::*;
 
 use super::motion::{CONTROL_MS, Eases, PRESS_MS, UNTICK_MS};
-use super::{clear, icon, icon_tick, palette, primary_text};
+use super::{accent, clear, icon, icon_tick, on_accent, palette};
 
 /// An empty box's or ring's edge: the text at 40% (2.7:1, today's
 /// strength, Q1494 A).
 pub const OFF_EDGE: f32 = 40.0;
 
-/// A picked option card's tint: the text at this percent under its ink
+/// A picked option card's tint: the text at this percent under its accent
 /// edge (KokonutUI's picked card, drawn under Q1490).
 pub const PICKED_TINT: f32 = 4.0;
 
 /// One checkbox's box: `Some(true)` ticked, `Some(false)` empty, `None`
 /// partly (a dash, when only some of a list are ticked). The text's size,
-/// corners a third of it; filled with the ink when ticked or partly, the
-/// tick in white (ink in Dark). Callers name it, ring it (`focus_visible`
+/// corners a third of it; filled with the accent when ticked or partly,
+/// the tick in its words' colour (`look::on_accent`: white, or the ink on
+/// a light theme colour). Callers name it, ring it (`focus_visible`
 /// or the row's `group_focus_visible_named`) and press it.
 pub fn check_box(state: Option<bool>) -> View {
     let p = palette();
@@ -36,8 +37,8 @@ pub fn check_box(state: Option<bool>) -> View {
         .flex_none()
         .rounded(move || px(icon() / 3.0))
         .border_1()
-        .border_color(if filled { p.accent } else { p.ink(OFF_EDGE) })
-        .bg(if filled { p.accent } else { clear() })
+        .border_color(move || if filled { accent() } else { p.ink(OFF_EDGE) })
+        .bg(move || if filled { accent() } else { clear() })
         .items_center()
         .justify_center()
         .eases_colors(PRESS_MS);
@@ -48,7 +49,7 @@ pub fn check_box(state: Option<bool>) -> View {
                 .w(move || px(icon() / 2.0))
                 .h(px(2.0))
                 .rounded_full()
-                .bg(primary_text()),
+                .bg(on_accent),
         ),
         // The tick is always there, uncovered from the left as it ticks,
         // so its view stays and the uncovering can move.
@@ -60,14 +61,15 @@ pub fn check_box(state: Option<bool>) -> View {
                     ClipInset::new().right(relative(1.0))
                 })
                 .eases_clip(if on { CONTROL_MS } else { UNTICK_MS })
-                .child(crate::icons::icon("check", icon_tick, primary_text())),
+                .child(crate::icons::glyph("check", icon_tick).text_color(on_accent)),
         ),
     }
 }
 
 /// One radio's ring, `size` across (the text's size, `look::icon`, or
 /// `look::icon_small` beside small words): its edge the text at 40%, the
-/// ink when picked, with an ink dot half as wide that grows from nothing.
+/// accent when picked, with an accent dot half as wide that grows from
+/// nothing.
 /// Callers name it and press it.
 pub fn radio(on: bool, size: impl Fn() -> f32 + Copy + 'static) -> View {
     let p = palette();
@@ -76,7 +78,7 @@ pub fn radio(on: bool, size: impl Fn() -> f32 + Copy + 'static) -> View {
         .flex_none()
         .rounded_full()
         .border_1()
-        .border_color(if on { p.accent } else { p.ink(OFF_EDGE) })
+        .border_color(move || if on { accent() } else { p.ink(OFF_EDGE) })
         .items_center()
         .justify_center()
         .eases_colors(PRESS_MS)
@@ -84,20 +86,20 @@ pub fn radio(on: bool, size: impl Fn() -> f32 + Copy + 'static) -> View {
             view()
                 .size(move || px((size() / 2.0).round()))
                 .rounded_full()
-                .bg(p.accent)
+                .bg(accent)
                 .scale(if on { 1.0 } else { 0.0 })
                 .eases(CONTROL_MS),
         )
 }
 
 /// A choice drawn as a card (import's options, the measure layouts, New
-/// Table's layouts, the project icons): picked, a point of ink for its edge
+/// Table's layouts, the project icons): picked, a point of accent for its edge
 /// and a faint tint; otherwise the line at a hairline. The change of
 /// colour takes 0.15 s.
 pub fn option_card(card: View, picked: bool) -> View {
     let p = palette();
     card.border(px(if picked { 1.0 } else { super::HAIRLINE }))
-        .border_color(if picked { p.accent } else { p.line })
+        .border_color(move || if picked { accent() } else { p.line })
         .bg(if picked { p.ink(PICKED_TINT) } else { clear() })
         .eases_colors(PRESS_MS)
 }

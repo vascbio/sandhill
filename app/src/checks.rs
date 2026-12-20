@@ -63,7 +63,11 @@
 //!   locked screen included), without their shadows; `shot-layers NAME`:
 //!   drawn from their layers (no shadows either);
 //! - `wait MS`: wait before the next command; `theme light|dark`: the
-//!   windows in Light or Dark at once (not saved); `reduce-motion on|off`:
+//!   windows in Light or Dark at once (not saved); `accent NAME`: a theme
+//!   colour of System Settings → Appearance (`multicolor`, `blue`,
+//!   `purple`, `pink`, `red`, `orange`, `yellow`, `green`, `graphite`) in
+//!   place of the Mac's, `accent ink` as if the Mac gave none, `accent mac`
+//!   the Mac's again, `accent state` logs it; `reduce-motion on|off`:
 //!   what Reduce Motion stills stands still, for pictures (views drawn
 //!   after it);
 //! - `pick PATH|PATH…`: the next file or folder chooser answers with
@@ -437,6 +441,39 @@ async fn run(dir: &std::path::Path, line: &str) {
         // Light or Dark at once, not saved: each state pictured in both.
         "reduce-motion" => crate::look::motion::CHECK_STILL
             .store(arg == "on", std::sync::atomic::Ordering::Relaxed),
+        // A theme colour of System Settings → Appearance in place of the
+        // Mac's, as AppKit gives it (`look::MAC_ACCENTS`); `ink` as if the
+        // Mac gave none; `mac` the Mac's again; `state` logs what shows.
+        "accent" => {
+            use crate::look::{self, rgb_hex};
+            let shown = match arg.as_str() {
+                "state" => {
+                    let shade = |c: AdaptiveColor| {
+                        format!("#{:06X}/#{:06X}", rgb_hex(c.light), rgb_hex(c.dark))
+                    };
+                    let mac = look::system_accent().map_or("none".to_owned(), shade);
+                    log(
+                        dir,
+                        &format!(
+                            "accent: mac {mac} drawn {} words {}",
+                            shade(look::accent()),
+                            shade(look::on_accent())
+                        ),
+                    );
+                    return;
+                }
+                "mac" => None,
+                "ink" => Some(None),
+                name => match look::MAC_ACCENTS.iter().find(|(n, ..)| *n == name) {
+                    Some((_, light, dark)) => Some(Some(look::both(*light, *dark))),
+                    None => {
+                        log(dir, &format!("{line}: no theme colour {name}"));
+                        return;
+                    }
+                },
+            };
+            look::show_accent(shown);
+        }
         "theme" => set_color_scheme(match arg.as_str() {
             "dark" => Appearance::Dark,
             "light" => Appearance::Light,

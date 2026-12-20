@@ -646,7 +646,7 @@ fn plain_row(wb: &Workbench, row: Memo<Row>) -> View {
     .text_color(if openable { p.text } else { p.muted })
     .bg(move || {
         if is_open.get() {
-            p.accent_a(0.2)
+            look::accent_a(0.2)
         } else if is_selected.get() {
             p.ink(9.0)
         } else {

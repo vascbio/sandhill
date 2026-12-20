@@ -3724,7 +3724,7 @@ fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
         .tooltip(tip_of(move || if active() { "Stop" } else { "Send" }))
         .bg(move || {
             if active() || ready() {
-                ai.ink
+                look::accent()
             } else {
                 ai.ink_off
             }
@@ -3733,7 +3733,13 @@ fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
             move || active() || ready(),
             |s| s.shadow(look::ai_ink_shadows()),
         )
-        .hover(move |s| if ready() { s.bg(ai.ink_hover) } else { s })
+        .hover(move |s| {
+            if ready() {
+                s.bg(|| look::accent_state(false))
+            } else {
+                s
+            }
+        })
         // Faint, not faded, while there is nothing to send: it takes no
         // presses.
         .disabled(move || !ready())
@@ -3744,7 +3750,7 @@ fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
             )
             .text_color(move || {
                 if active() || ready() {
-                    ai.on_ink
+                    look::on_accent()
                 } else {
                     ai.on_ink_off
                 }

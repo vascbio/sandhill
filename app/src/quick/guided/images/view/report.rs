@@ -406,7 +406,6 @@ fn paper_picture_size(columns: usize) -> f32 {
 
 /// Choose Other Fields…: one field a group, by eye.
 fn choose(page: &Page, a: &Actions) -> View {
-    let p = gp();
     let picked = page.g.cells.choose.clone().unwrap_or_default();
     let mut groups: Vec<(String, Vec<String>)> = Vec::new();
     for f in page
@@ -447,10 +446,12 @@ fn choose(page: &Page, a: &Actions) -> View {
                     .p(px(2.0))
                     .rounded(px(look::CONTROL_RADIUS))
                     .border_2()
-                    .border_color(if on {
-                        p.accent
-                    } else {
-                        look::both_a(0, 0.0, 0, 0.0)
+                    .border_color(move || {
+                        if on {
+                            look::accent()
+                        } else {
+                            look::both_a(0, 0.0, 0, 0.0)
+                        }
                     })
                     .on_press(move || toggle())
                     .child(a.cells.outlined(id.clone(), 84.0, None, None)),

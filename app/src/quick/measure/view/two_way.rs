@@ -672,7 +672,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             .p(px(look::GAP_8))
             .rounded(px(look::RADIUS))
             .border(px(1.0))
-            .border_color(p.accent)
+            .border_color(look::accent)
             .max_w(px(780.0))
             .child(
                 view()

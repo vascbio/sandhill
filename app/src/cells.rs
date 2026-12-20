@@ -157,7 +157,7 @@ fn opening(_wb: &Workbench) -> View {
                 .mt(move || px(look::side_bar()))
                 .h(px(2.0))
                 .w_full()
-                .bg(p.accent)
+                .bg(look::accent)
                 .test_id("opening-bar"),
         )
         .child(empty("Opening…", p.faint))
@@ -517,7 +517,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 || focused.get()
                 || lit.with(|l| l.as_deref() == Some(lit_id.as_str())) =>
             {
-                p.accent
+                look::accent()
             }
             Some(r) if !r.finished => p.running,
             Some(r) if matches!(r.status.as_deref(), Some(s) if s != "ok") => p.err,
@@ -535,7 +535,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 .border_1()
                 .border_color(move || {
                     if selected.get() || focused.get() {
-                        p.accent
+                        look::accent()
                     } else {
                         p.line
                     }

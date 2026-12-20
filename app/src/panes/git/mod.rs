@@ -645,7 +645,7 @@ pub(crate) fn busy_soft() -> AdaptiveColor {
 
 /// The selection colour: a picked row.
 pub(crate) fn sel() -> AdaptiveColor {
-    let a = palette().accent;
+    let a = look::accent();
     AdaptiveColor::new(a.light.alpha(0.18), a.dark.alpha(0.26))
 }
 
@@ -1066,7 +1066,7 @@ fn head(wb: &Workbench) -> View {
                 .child((!counts.is_empty()).then(|| {
                     text(counts)
                         .text_size(move || px(look::small()))
-                        .text_color(p.accent)
+                        .text_color(p.text)
                 }))
         }))
         .child(view().flex_1())

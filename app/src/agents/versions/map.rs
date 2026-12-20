@@ -164,7 +164,7 @@ fn reply_words(a: &Agents, id: &str, turn: &str) -> Option<String> {
 /// what the map lies on.
 fn draw(m: &Model, hover: Option<usize>, under: AdaptiveColor) -> Painter {
     let p = palette();
-    let lit = now(p.ai.ink);
+    let lit = now(crate::look::accent());
     let faint = now(p.muted).alpha(0.38);
     let under = now(under);
     let mut paint = Painter::new()

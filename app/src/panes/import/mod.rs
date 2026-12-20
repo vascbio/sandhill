@@ -806,10 +806,12 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
                     .px(px(look::GAP_8))
                     .gap(px(look::GAP_4))
                     .rounded(px(look::CONTROL_RADIUS))
-                    .bg(if selected {
-                        p.accent_a(0.15)
-                    } else {
-                        AdaptiveColor::new(transparent_black(), transparent_black())
+                    .bg(move || {
+                        if selected {
+                            look::accent_a(0.15)
+                        } else {
+                            AdaptiveColor::new(transparent_black(), transparent_black())
+                        }
                     })
                     .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                     .on_press(move || {
