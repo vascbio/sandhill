@@ -418,10 +418,12 @@ fn read_quality_compares_reads_and_types_within_each_experiment() {
     );
 }
 
-fn guess_case() -> impl Strategy<Value = (Vec<(String, Vec<usize>)>, usize)> {
+fn guess_case(
+    minimum_experiments: usize,
+) -> impl Strategy<Value = (Vec<(String, Vec<usize>)>, usize)> {
     // Experiments of samples, each sample with 1 to 3 lanes; folders hold
     // their experiment's files, sometimes one folder per sample inside.
-    (1usize..4, prop::bool::ANY).prop_flat_map(|(experiments, nested)| {
+    (minimum_experiments..4, prop::bool::ANY).prop_flat_map(|(experiments, nested)| {
         (
             prop::collection::vec(prop::collection::vec(1usize..4, 1..5), experiments),
             Just(usize::from(nested)),
@@ -444,7 +446,7 @@ proptest! {
     /// in their own folders are found as they are.
     #[test]
     fn the_guess_gives_each_sample_one_experiment_or_none(
-        (experiments, nested) in guess_case(),
+        (experiments, nested) in guess_case(1),
     ) {
         let mut samples = Vec::new();
         let mut truth = BTreeMap::new();
@@ -489,7 +491,7 @@ proptest! {
     /// between them, nor put in one of them.
     #[test]
     fn a_guess_never_splits_a_samples_lanes(
-        (experiments, _) in guess_case(),
+        (experiments, _) in guess_case(2),
         moved in 0usize..20,
     ) {
         let mut samples = Vec::new();
@@ -501,7 +503,6 @@ proptest! {
                 samples.push(sample(&format!("S{number}"), &vec![folder.as_str(); *lane_count]));
             }
         }
-        prop_assume!(experiments.len() >= 2);
         let at = moved % samples.len();
         let other = experiments
             .iter()
