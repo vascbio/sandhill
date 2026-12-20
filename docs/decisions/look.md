@@ -236,6 +236,14 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   unsaved tabs keep their dot after the label. The close button on file
   tabs keeps today's behaviour and answers in a 20-point area (Juanjose,
   2026-11-26).
+  In Light the picked tab stays the raised white plate, lighter than the
+  track as in Dark (Juanjose, 2026-12-20, Q1533 C, Q1534 all: "保持现在的样
+  子，先不改了", keep it as it is, no change for now). He had asked why it
+  isn't darker in Light, the opposite of Dark, and a darker grey plate was
+  drawn over every strip in two kinds, A (the text colour at 20%, no
+  shadow, Dark's rule mirrored) and B (12%, the soft shadow), beside
+  today's; he kept the white plate. Drawings in
+  `docs/design/ui/tabs-light/`.
   Consistency (Juanjose, 2026-11-15; `docs/design/ui-consistency-plan.md`,
   approved, done pane by pane): every pane's bar has the same backdrop
   (none floats since 2026-11-29, question 380), tabs share one padding
