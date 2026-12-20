@@ -153,6 +153,65 @@ fn device_hidden_with_the_left_column(app: &mut Headless) {
     no_column_lines(app);
 }
 
+/// How wide the name after `tab`'s icon is drawn: none while it shows its
+/// icon alone.
+fn name_width(app: &Headless, tab: &str) -> f32 {
+    app.screen()
+        .layout(&format!("id:{tab} >> id:tab-name"))
+        .unwrap()
+        .map_or(0.0, |n| n.bounds.size.width.0)
+}
+
+/// Of a side column's icon tabs `tabs`, `picked` names its pane after its
+/// icon and is at least its even `share`; the others show their icons
+/// alone and are as wide as each other; the plate spans `picked`
+/// (Juanjose, 2026-12-20).
+fn even_but_the_picked(app: &mut Headless, tabs: &[&str], picked: &str, share: f32) {
+    let long = Duration::from_secs(60);
+    app.wait_until(&format!("{picked} named"), long, |s| {
+        s.layout(&format!("id:{picked} >> id:tab-name"))
+            .ok()
+            .flatten()
+            .is_some_and(|n| n.bounds.size.width.0 > 0.0)
+    })
+    .unwrap();
+    let mine = bounds(app, &format!("id:{picked}"));
+    assert!(mine.size.width.0 >= share - 1.0, "{picked} {mine:?}");
+    let others: Vec<f32> = tabs
+        .iter()
+        .filter(|id| **id != picked)
+        .map(|id| {
+            assert_eq!(name_width(app, id), 0.0, "{id} shows its icon alone");
+            bounds(app, &format!("id:{id}")).size.width.0
+        })
+        .collect();
+    assert!(
+        others.windows(2).all(|w| (w[0] - w[1]).abs() <= 1.0),
+        "{others:?}"
+    );
+    assert!(
+        others.iter().all(|w| *w <= mine.size.width.0 + 1.0),
+        "{others:?} {mine:?}"
+    );
+    let pill = app
+        .screen()
+        .layout_nodes()
+        .iter()
+        .filter(|n| n.test_id.as_deref() == Some("tab-pill"))
+        .map(|n| n.bounds)
+        .find(|b| {
+            (b.origin.y.0 - mine.origin.y.0).abs() <= 0.5
+                && b.origin.x.0 < mine.origin.x.0 + mine.size.width.0
+                && b.origin.x.0 + b.size.width.0 > mine.origin.x.0
+        })
+        .expect("the plate behind the picked tab");
+    assert_eq!(
+        (pill.origin.x.0, pill.size.width.0),
+        (mine.origin.x.0, mine.size.width.0),
+        "{pill:?} {mine:?}"
+    );
+}
+
 /// The left edge of each of `ids`, in order.
 fn lefts(app: &Headless, ids: &[&str]) -> Vec<f32> {
     ids.iter()
@@ -345,11 +404,14 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         assert_eq!(track.size.height.0, 26.0, "{track:?}");
         let order = lefts(&app, tabs);
         assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
-        // Even shares, each on whole points.
+        // Even shares, each on whole points, but for the picked tab (the
+        // first here), which names its pane after its icon and takes the
+        // room that needs (Juanjose, 2026-12-20): the others show their
+        // icons alone and share the rest evenly.
         let share = (track.size.width.0 - 4.0) / tabs.len() as f32;
+        even_but_the_picked(&mut app, tabs, tabs[0], share);
         for id in tabs {
             let tab = bounds(&app, &format!("id:{id}"));
-            assert!((tab.size.width.0 - share).abs() <= 1.0, "{id} {tab:?}");
             assert_eq!(tab.size.height.0, 22.0, "{id} {tab:?}");
         }
         // The first tab 2 inside the track's start, the last 2 inside its
@@ -395,6 +457,19 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.wait_for_gone("id:device-capsule", long).unwrap();
     let narrow = bounds(&app, "id:left-column");
     no_divider(&app);
+    // Too narrow for the picked tab's name: Files shows its icon alone,
+    // the four sharing the track evenly, and still names its pane to the
+    // screen reader.
+    let track = bounds(&app, "id:left-track");
+    let names = ["tab-files", "tab-variables", "tab-git", "tab-packages"];
+    for id in names {
+        assert_eq!(name_width(&app, id), 0.0, "{id}");
+        let tab = bounds(&app, &format!("id:{id}"));
+        let share = (track.size.width.0 - 4.0) / 4.0;
+        assert!((tab.size.width.0 - share).abs() <= 1.0, "{id} {tab:?}");
+    }
+    assert!(app.screen().matches("id:tab-files").unwrap());
+    assert!(app.screen().matches("label:Files").unwrap());
     assert_eq!(
         bounds(&app, "id:title-projects").origin.x.0,
         right_of(narrow)
@@ -411,6 +486,24 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.press("id:tab-variables").unwrap();
     app.wait_for_within("text:No kernel running", long).unwrap();
     app.wait_for_gone("text:README.md", long).unwrap();
+    // The name goes with the pick: Variables names its pane, Files is an
+    // icon again, and the plate spans Variables.
+    let left_tabs = ["tab-files", "tab-variables", "tab-git", "tab-packages"];
+    let track = bounds(&app, "id:left-track");
+    let share = (track.size.width.0 - 4.0) / 4.0;
+    even_but_the_picked(&mut app, &left_tabs, "tab-variables", share);
+    app.press("id:tab-help").unwrap();
+    app.wait_for_gone("id:agents-pane", long).unwrap();
+    let track = bounds(&app, "id:right-track");
+    let share = (track.size.width.0 - 4.0) / 3.0;
+    even_but_the_picked(
+        &mut app,
+        &["tab-ai", "tab-viewer", "tab-help"],
+        "tab-help",
+        share,
+    );
+    app.press("id:tab-ai").unwrap();
+    app.wait_for_within("id:agents-pane", long).unwrap();
     app.press("id:tab-files").unwrap();
     app.wait_for_within("text:README.md", long).unwrap();
     // Files keeps its tools in the row naming it, under the icon tabs.

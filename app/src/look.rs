@@ -452,10 +452,54 @@ pub fn icon_tab_h() -> f32 {
 /// wash, stand inside the track: the track's own padding, so the inner
 /// capsule is as far from the track's ends as from its top and bottom.
 pub const ICON_TAB_INSET: f32 = 2.0;
-/// The narrowest an icon tab gets in its track: its icon with 8 on each
-/// side.
+/// The narrowest an icon tab gets in its track: its icon with
+/// [`TAB_PAD`] (8) on each side.
 pub fn icon_tab_w() -> f32 {
-    icon_large() + 16.0
+    icon_large() + 2.0 * TAB_PAD
+}
+/// How wide the picked icon tab is drawn with its pane's name after its
+/// icon (Juanjose, 2026-12-20: "在左右边栏，如果标签被激活，标签显示题目文字"),
+/// in a track whose tabs have `inner` points between its insets, `count`
+/// tabs in all: the least width that holds its icon, [`icon_gap`] and
+/// the name (`name_w` points wide), or, when the other tabs at
+/// [`icon_tab_w`] leave less, all they leave, the name cut short with an
+/// ellipsis. `short_w` is the narrowest the name may be cut to (its first
+/// three letters and "…", [`icon_tab_name_widths`]); with no more room
+/// than that the tab shows its icon alone: `None` (more, not as much:
+/// the tabs are laid out on whole points, and at just its measured width
+/// the text engine cuts a letter more). The tab still takes its even
+/// share when that is wider, and the others share the rest.
+pub fn icon_tab_named_w(inner: f32, count: usize, name_w: f32, short_w: f32) -> Option<f32> {
+    named_tab_w(inner, count, icon_tab_w(), icon_gap(), name_w, short_w)
+}
+
+/// [`icon_tab_named_w`] for an icon tab `bare` points wide at its
+/// narrowest and `gap` from icon to name.
+fn named_tab_w(
+    inner: f32,
+    count: usize,
+    bare: f32,
+    gap: f32,
+    name_w: f32,
+    short_w: f32,
+) -> Option<f32> {
+    let most = (inner - count.saturating_sub(1) as f32 * bare).floor();
+    let named = bare + gap + name_w;
+    (most > bare + gap + short_w).then(|| named.ceil().min(most))
+}
+/// An icon tab's name at the label size, as drawn: its whole width and the
+/// width of the shortest it may be cut to, its first three letters and
+/// "…" (a name of three letters or fewer is never cut).
+pub fn icon_tab_name_widths(name: &str) -> (f32, f32) {
+    let font = format!("{}px {}", label(), UI_FONT);
+    let width = |words: &str| nsh_core::element::measure_text(&font, words).0.ceil();
+    let whole = width(name);
+    let short = if name.chars().count() <= 3 {
+        whole
+    } else {
+        width(&format!("{}…", name.chars().take(3).collect::<String>()))
+    };
+    (whole, short.min(whole))
 }
 /// The row under a side column's icon tabs that names its pane and holds
 /// the pane's tools, for the panes that have some: 30 at the default size,
@@ -2194,7 +2238,9 @@ pub fn tab_pill(
 /// track across the column ([`capsule`], [`icon_tab_h`] high), the picked
 /// tab's inner capsule ([`tab_pill`], raised on `cap_on`, so lighter than
 /// the track in both appearances) [`ICON_TAB_INSET`] inside it and sliding
-/// to the next. `pill_target` is the picked tab's ref; the tabs follow.
+/// to the next. `pill_target` is the picked tab's ref; the tabs follow,
+/// sharing it evenly but for the picked one, which takes the room its
+/// name needs ([`icon_tab_named_w`]; Juanjose, 2026-12-20).
 pub fn icon_tab_track(pill_target: impl Fn() -> Option<ElementRef> + 'static) -> View {
     capsule(icon_tab_h())
         .relative()
@@ -3017,4 +3063,64 @@ pub fn close_cross() -> View {
         .text_color(p.muted)
         .group_hover(move |s| s.text_color(p.text))
         .child(crate::icons::glyph("close", icon_small))
+}
+
+#[cfg(test)]
+mod icon_tab_name_tests {
+    use super::named_tab_w;
+    use proptest::prelude::*;
+
+    /// Four tabs at Interface 14 (32 at their narrowest, 6 from icon to
+    /// name), with the names' widths measured in the app: Variables 56
+    /// ("Var…" 30), Files 28 ("Fil…" 25).
+    #[test]
+    fn the_name_shows_whole_then_cut_then_not_at_all() {
+        let w = |inner, name, short| named_tab_w(inner, 4, 32.0, 6.0, name, short);
+        // The left column at its default 294: room for the whole name.
+        assert_eq!(w(278.0, 56.0, 30.0), Some(94.0));
+        // Less room: all the other tabs leave, the name cut short.
+        assert_eq!(w(180.0, 56.0, 30.0), Some(84.0));
+        assert_eq!(w(165.0, 56.0, 30.0), Some(69.0));
+        // Room for exactly "Var…" isn't enough (the text engine cuts a
+        // letter more there): the icon alone, at the column's narrowest.
+        assert_eq!(w(164.0, 56.0, 30.0), None);
+        // A short name still shows whole at the narrowest.
+        assert_eq!(w(164.0, 28.0, 25.0), Some(66.0));
+        // The window at its narrowest: the left column 154.
+        assert_eq!(w(138.0, 28.0, 25.0), None);
+        // One tab alone takes the whole track.
+        assert_eq!(named_tab_w(50.0, 1, 32.0, 6.0, 56.0, 30.0), None);
+        assert_eq!(named_tab_w(80.0, 1, 32.0, 6.0, 56.0, 30.0), Some(80.0));
+    }
+
+    proptest! {
+        /// Whatever the room, the other tabs keep their narrowest width,
+        /// a shown name has more than its shortest cut, the tab is never
+        /// wider than its whole name needs, and more room never hides it
+        /// or narrows it.
+        #[test]
+        fn the_named_tab_leaves_the_others_their_room(
+            inner in 0.0f32..800.0,
+            more in 0.0f32..200.0,
+            count in 1usize..6,
+            bare in 20.0f32..40.0,
+            gap in 4.0f32..9.0,
+            name in 1.0f32..120.0,
+            cut in 0.1f32..1.0,
+        ) {
+            let short = (name * cut).ceil().min(name);
+            let now = named_tab_w(inner, count, bare, gap, name, short);
+            if let Some(w) = now {
+                prop_assert!(inner - w >= (count - 1) as f32 * bare - 0.001);
+                prop_assert!(w > bare + gap + short);
+                prop_assert!(w <= (bare + gap + name).ceil());
+            }
+            let wider = named_tab_w(inner + more, count, bare, gap, name, short);
+            match (now, wider) {
+                (Some(_), None) => prop_assert!(false, "more room hid the name"),
+                (Some(a), Some(b)) => prop_assert!(b >= a),
+                _ => {}
+            }
+        }
+    }
 }

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<meta name="generator" content="ghostex visual build">
+<title>边栏选中的标签显示名字：改前和改后</title>
+<style>
+  /* Built by `ghostex visual build`: an option's numbers sit at the bottom of its card. */
+  .gx-options > section { display: flex; flex-direction: column; gap: 10px; }
+  .gx-options > section > .gx-stats { margin-top: auto; }
+  .gx-options > section > ul:not(.gx-pc) { margin: 0; padding-left: 18px; font-size: 13.5px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">标签</span>
+    <h1>边栏选中的标签显示名字：改前和改后</h1>
+    <p class="gx-lede">你说：“在左右边栏，如果标签被激活，标签显示题目文字。”现在左栏和右栏顶上选中的那个标签，图标后面跟着它的名字；没选中的仍然只有图标。下面是在测试 App 里拍的改前和改后。</p>
+    <div class="gx-chips"><span class="gx-chip">已做好，已提交</span><span class="gx-chip">浅色、深色、Glass 关和开</span><span class="gx-chip">文字大小 12、14、18</span><span class="gx-chip">白色小板照旧（Q1533 还没回答）</span></div>
+  </header>
+
+  <h2>改了什么</h2>
+  <ul><li>选中的标签显示名字：左栏 Files、Variables、Git、Packages，右栏 AI、Viewer、Help。用的就是鼠标提示里的那个名字，没有新起名字。</li><li>名字用标签的字号（和标题栏、Console 一行的标签一样），颜色和选中的图标一样，离图标的距离和别处图标与文字的距离一样。</li><li>选中的标签平分的那一份放得下图标和名字时，宽度不变（右栏一直是这样）；放不下时它变宽到刚好够，其它标签平分剩下的地方。</li><li>白色小板照旧滑到选中的标签，宽度跟着变。名字从图标旁边展开并淡入，其它图标跟着平滑移动，不跳。系统里开了“减少动态效果”时一下就到位。</li><li>鼠标提示和读屏读出的名字都保留。</li></ul>
+
+  <h2>浅色：改前和改后</h2>
+  <figure class="gx-figure"><img src="light.jpg" alt=""><figcaption>每行左边是左栏、右边是右栏。从上到下：改前（Glass 关）；改后（Glass 关）；改后，换到 Variables 和 Viewer；改前（Glass 开）；改后（Glass 开）；改后，换了标签（Glass 开）。</figcaption></figure>
+
+  <h2>深色：改前和改后</h2>
+  <figure class="gx-figure"><img src="dark.jpg" alt=""><figcaption>和浅色一样排：改前、改后、换了标签，Glass 关三行，Glass 开三行。</figcaption></figure>
+
+  <h2>切换时怎么动</h2>
+  <figure class="gx-figure"><img src="motion.jpg" alt=""><figcaption>从 Files 换到 Variables 时录下的几帧：第一行是换之前，往下大约每 1/30 秒一帧，最后一行是停稳以后。Files 的名字马上收起，小板滑过去，Variables 的名字从图标旁边展开，其它图标跟着慢慢移过去。</figcaption></figure>
+
+  <h2>栏很窄时</h2>
+  <figure class="gx-figure"><img src="narrow.jpg" alt=""><figcaption>左栏，三行分别是文字大小 12、14、18。每行从左到右：平常宽度（330）选中 Variables；拖窄到 195；拖到最窄 180；最窄时选中 Files。</figcaption></figure>
+  <ul><li>规则：名字放得下就全显示。放不下时，选中的标签占掉其它标签留下的地方（其它标签缩到只够放图标），名字用“…”缩短。</li><li>缩到连前三个字母加“…”都放不下时，就只显示图标。三个字母以内的名字（AI、Git）不缩，要么全显示，要么只显示图标。</li><li>文字大小 14 时：Variables 在左栏 206 以上全显示，181 到 205 缩短（比如 195 时是“Varia…”），拖到最窄 180 时只显示图标；Files 和 Git 到 180 都还是全名；窗口最窄（左栏 154）时都只显示图标。</li><li>文字大小 12 时多放得下一些：180 时还是“Varia…”。文字大小 18 时少一些：195 和 180 都只显示图标，Files 在 180 也只显示图标。</li><li>右栏的名字短：窗口最窄时右栏约 205，AI、Viewer、Help 也都放得下全名。</li></ul>
+
+  <h2>文字大小 18</h2>
+  <figure class="gx-figure"><img src="size-18.jpg" alt=""><figcaption>平常宽度下，浅色两行、深色两行：Files 和 AI 选中，再换到 Variables 和 Viewer。</figcaption></figure>
+
+  <h2>整个窗口（改后）</h2>
+  <figure class="gx-figure"><img src="window-light.jpg" alt=""><figcaption>浅色，Glass 关，选中 Variables 和 Viewer。</figcaption></figure>
+
+  <h2>整个窗口（改后，深色）</h2>
+  <figure class="gx-figure"><img src="window-dark.jpg" alt=""><figcaption>深色，Glass 关，选中 Variables 和 Viewer。</figcaption></figure>
+
+  <h2>请看</h2>
+  <ul><li>Files、Git、Packages 下面本来就有一行写着面板名字和工具（问题 354 定的），现在名字会上下出现两次。这一行没动；如果你觉得重复，可以说一声，再商量要不要去掉那一行里的名字。</li><li>这次按现在的白色小板做的。你在 Q1533 选了别的颜色以后，这些标签会跟着一起变。</li><li>图都是在测试 App 里拍的：打开 airway 练习文件夹（GEO 的 GSE52778），Codex 是替身。拍照时不抢你的键盘，窗口不是当前活动的窗口，所以两边栏是“窗口在后面”的颜色。</li></ul>
+
+  <h2>测试</h2>
+  <ul><li>屏幕测试：选中的标签显示名字，没选中的不显示；切换后名字跟着走，小板盖住选中的标签；窗口最窄时只显示图标，读屏的名字还在。</li><li>文字大小 18 的屏幕测试：把左栏每次拖窄 2 点一直到最窄，名字先全显示，再缩短（这时其它标签都一样宽），最后只显示图标，不会倒回去。</li><li>规则本身的单元测试和随机测试：其它标签永远留够放图标的地方，地方越多名字越不会被藏起来。</li></ul>
+</gx-page>
+</body>
+</html>

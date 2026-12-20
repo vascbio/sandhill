@@ -191,14 +191,30 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   behind the picked one, 2026-11-28): each column's row is one track, the
   faint neutral wash in a capsule `look::icon_tab_h()` high (26 at the
   default size), across the column inside 6-point side margins; the
-  icons share it evenly; the picked one has a lighter inner capsule
+  icons share it evenly (but for the picked one since 2026-12-20, below);
+  the picked one has a lighter inner capsule
   behind it, raised as the picked tab is (`cap_on`), 2 points inside the
   track, sliding to the next; an icon is muted, in the text colour while
   picked or pointed at, the hover wash as round as the inner capsule (the
   accent is never an icon's colour; his first picture's blue icon isn't
   followed). The same in Light and Dark, with Glass on or off: the track
   is a wash over the column's sidebar. The tooltips, the AI tab's dot (at
-  its icon's corner) and a double-click filling the window stay. The title
+  its icon's corner) and a double-click filling the window stay.
+  The picked icon tab names its pane after its icon (Juanjose, 2026-12-20:
+  "在左右边栏，如果标签被激活，标签显示题目文字", in the side columns the picked
+  tab shows its title): the name its tooltip gives (Files, Variables, Git,
+  Packages; AI, Viewer, Help), at the label size (`look::label()`),
+  `look::icon_gap()` after the icon, in the text colour; the other tabs
+  show their icons alone. The picked tab takes the room its icon and name
+  need when its even share is less, the others sharing the rest evenly,
+  never narrower than `look::icon_tab_w()`; the plate slides to it and
+  the tabs' widths change on the same spring, the name opening out from
+  the icon and fading in (at once with Reduce Motion). When the column
+  can't give it the whole name, the name is cut with "…" while more than
+  its first three letters and "…" fit (a name of three letters or fewer
+  is never cut); narrower than that the tab shows its icon alone
+  (`look::icon_tab_named_w()`). Its tooltip and its name for the screen
+  reader stay. The title
   bar's capsules and file tabs are a fifth taller than a control less 2
   points, 28 at the default size (`look::title_capsule()`; 30 from
   Juanjose after stage 2, 2026-11-28, and question 388, until 2026-11-29:

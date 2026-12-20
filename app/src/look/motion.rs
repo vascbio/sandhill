@@ -229,6 +229,31 @@ pub fn entrance(spec: MotionSpec) -> Motion {
     m
 }
 
+/// A fade-in ([`fade`]) played each time `shown` turns true, for a view
+/// kept in place and only hidden in between, which an [`entrance`] would
+/// play for once (a picked side tab's name, Juanjose, 2026-12-20: it
+/// comes as the plate slides under it). At rest by [`SHOWN_BY_MS`] each
+/// time; nothing with Reduce Motion.
+pub fn fades_in_when(shown: impl Fn() -> bool + 'static) -> Motion {
+    let m = motion();
+    let was = Cell::new(untracked(&shown));
+    effect(move || {
+        let now = shown();
+        if now && !was.replace(now) && moves() {
+            let spec = fade();
+            for (channel, start) in spec.start_values() {
+                m.value(channel).set(start);
+            }
+            drop(m.play(spec));
+            drop(set_timeout(Duration::from_millis(SHOWN_BY_MS), move || {
+                m.stop();
+                m.reset();
+            }));
+        }
+    });
+    m
+}
+
 fn timing(ms: f32) -> KeyframeTiming {
     KeyframeTiming::new(ms).easing(Easing::EaseOut)
 }

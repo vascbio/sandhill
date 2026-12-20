@@ -8,7 +8,7 @@
 //! is `panes.rs`'s, and the editor's `cells.rs`'s.
 
 use nsh_core::element::{StyleRefinement, desktop};
-use nsh_core::geometry::{Axis, Points};
+use nsh_core::geometry::{Axis, Bounds, Points};
 use nsh_core::prelude::*;
 
 use crate::icons::{icon, picture};
@@ -1566,6 +1566,11 @@ fn icon_frame(
     let floating = computed(move || panes::floats(picked.get()));
     let refs: Vec<(Tab, ElementRef)> = tabs.iter().map(|t| (t.2, element_ref())).collect();
     let pill_refs = refs.clone();
+    // The room between the track's insets, as laid out (a filled column
+    // too): it decides whether the picked tab's name shows.
+    let inner = signal(0.0_f32);
+    let count = tabs.len();
+    let track_ref = element_ref();
     let mut track = look::icon_tab_track(move || {
         let now = picked.get();
         pill_refs.iter().find(|(t, _)| *t == now).map(|(_, r)| *r)
@@ -1573,16 +1578,46 @@ fn icon_frame(
     .test_id(match column {
         Panel::Right => "right-track",
         _ => "left-track",
+    })
+    .element_ref(&track_ref)
+    .on_layout(move |b: &Bounds<Points>| {
+        let room = b.size.width.0 - 2.0 * look::ICON_TAB_INSET;
+        if (room - inner.get_untracked()).abs() > 0.25 {
+            inner.set(room);
+        }
+    });
+    // A new pick, by a press or from elsewhere (a menu, a shortcut, Ask
+    // AI): the tabs' widths change on the plate's spring with it, so the
+    // other icons move along instead of jumping (none with Reduce Motion).
+    let was = std::cell::Cell::new(untracked(|| picked.get()));
+    effect(move || {
+        let now = picked.get();
+        if was.replace(now) != now
+            && let Some(slide) = look::motion::tab_slide()
+        {
+            track_ref.animate_layout(slide);
+        }
     });
     for ((symbol, id, tab), (_, r)) in tabs.iter().copied().zip(refs) {
         let name = panes::name(tab);
         let doing = (tab == Tab::Right(RightTab::Ai)).then(|| ai_doing(wb, picked));
-        // Each tab an even share of the track, its icon in the middle.
+        let on = computed(move || picked.get() == tab);
+        // The picked tab's width with its name, while the track has room
+        // for at least the name's first letters.
+        let named = computed(move || {
+            if !on.get() {
+                return None;
+            }
+            let (whole, short) = look::icon_tab_name_widths(name);
+            look::icon_tab_named_w(inner.get(), count, whole, short)
+        });
+        // Each tab an even share of the track, its icon in the middle; the
+        // picked one at least as wide as its name needs.
         track = track.child(
             view()
                 .relative()
                 .flex_1()
-                .min_w(move || px(look::icon_tab_w()))
+                .min_w(move || px(named.get().unwrap_or_else(look::icon_tab_w)))
                 .test_id(id)
                 .element_ref(&r)
                 .role(AccessibilityRole::Tab)
@@ -1594,10 +1629,13 @@ fn icon_frame(
                     picked.set(tab);
                     fills_on_double_click(l, column)(e);
                 })
-                .child(dynamic(move || {
-                    let badge = doing.map(ai_dot);
-                    icon_tab(symbol, picked.get() == tab, badge)
-                })),
+                .child(icon_tab(
+                    symbol,
+                    name,
+                    on,
+                    computed(move || named.get().is_some()),
+                    doing.map(ai_dot),
+                )),
         );
     }
     let row_id = match tabs.first().map(|t| t.2) {
@@ -1699,39 +1737,88 @@ fn ai_dot(doing: Memo<AgentDoing>) -> View {
 /// icon at the title bar's size in the middle, muted; in the text colour
 /// while picked (the inner capsule behind it shows that) or pointed at, on
 /// the hover wash, as round as the inner capsule (the shared rules).
-/// `badge` sits at the icon's corner (the AI tab's dot).
-fn icon_tab(symbol: &'static str, picked: bool, badge: Option<View>) -> View {
+/// While picked and `named`, its pane's `name` follows the icon at the
+/// label size (Juanjose, 2026-12-20), cut short with an ellipsis when the
+/// tab is narrower ([`look::icon_tab_named_w`]). Built once and restyled
+/// as the pick changes, so a switch moves its icon and name smoothly with
+/// the tab's width. `badge` sits at the icon's corner (the AI tab's dot).
+fn icon_tab(
+    symbol: &'static str,
+    name: &'static str,
+    on: Memo<bool>,
+    named: Memo<bool>,
+    badge: Option<View>,
+) -> View {
     let p = palette();
-    let tab = view()
-        .flex_row()
+    // The hover wash, only on a tab that isn't picked.
+    let wash = view()
+        .absolute()
+        .top(px(0.0))
+        .bottom(px(0.0))
+        .left(px(0.0))
+        .right(px(0.0))
+        .rounded_full()
+        .group_hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .style_when(move || on.get(), |s| s.hidden());
+    // Muted, in the text colour under the pointer or while picked.
+    let mark = view()
+        .relative()
+        .flex_none()
         .items_center()
         .justify_center()
-        .h(move || px(look::icon_tab_h() - 2.0 * look::ICON_TAB_INSET))
-        .rounded_full()
-        .group();
-    let mark = view().relative().items_center().justify_center();
-    let mark = if picked {
-        mark.child(icon(symbol, look::icon_large, p.text))
-    } else {
-        mark.child(view().group_hover(|s| s.opacity(0.0)).child(icon(
-            symbol,
-            look::icon_large,
-            p.muted,
-        )))
+        .child(
+            view()
+                .group_hover(|s| s.opacity(0.0))
+                .style_when(move || on.get(), |s| s.opacity(0.0))
+                .child(icon(symbol, look::icon_large, p.muted)),
+        )
         .child(
             view()
                 .absolute()
                 .opacity(0.0)
                 .group_hover(|s| s.opacity(1.0))
+                .style_when(move || on.get(), |s| s.opacity(1.0))
                 .child(icon(symbol, look::icon_large, p.text)),
         )
-    };
-    let tab = if picked {
-        tab
-    } else {
-        tab.hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-    };
-    tab.child(mark.child(badge))
+        .child(badge);
+    // The name opens out from the icon's side: kept in the row, no room
+    // and no gap before it while the tab isn't named, so a switch moves
+    // the icon over as the name's room grows, on the tab's spring, and the
+    // name fades in as the plate comes. The tab itself names it for the
+    // screen reader and in its tooltip.
+    let words = view()
+        .test_id("tab-name")
+        .flex_shrink(1.0)
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .ml(move || px(if named.get() { look::icon_gap() } else { 0.0 }))
+        .style_when(move || !named.get(), |s| s.max_w(px(0.0)))
+        .bind_motion(&look::motion::fades_in_when(move || named.get()))
+        .child(
+            text(name)
+                .text_size(move || px(look::label()))
+                .text_color(p.text)
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .accessibility_elements_hidden(true)
+                // The tab losing its name drops it at once, so no letter
+                // stays behind while its room closes.
+                .style_when(move || !named.get(), |s| s.opacity(0.0)),
+        );
+    view()
+        .relative()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .px(px(look::TAB_PAD))
+        .h(move || px(look::icon_tab_h() - 2.0 * look::ICON_TAB_INSET))
+        .rounded_full()
+        // A tab growing for its name shows it as the room comes.
+        .overflow_hidden()
+        .group()
+        .child(wash)
+        .child(mark)
+        .child(words)
 }
 
 /// The Console panel (Juanjose's design, 2026-11-28, question 323): its
