@@ -22,6 +22,12 @@ pub(crate) struct Follow {
     pub(crate) scrolled_to: Signal<Option<(f32, f32)>>,
     /// The reader drags it (its scroll bar).
     dragging: Signal<bool>,
+    /// A scroll to the end was sent and has not been reported yet.
+    end_asked: Signal<bool>,
+    /// The reader read back while it followed with a scroll to the end on
+    /// its way (`end_asked`): when it lands it must not take them back
+    /// down. Until then, or until they go toward the end themselves.
+    held: Signal<bool>,
 }
 
 impl Default for Follow {
@@ -31,6 +37,8 @@ impl Default for Follow {
             following: signal(true),
             scrolled_to: signal(None),
             dragging: signal(false),
+            end_asked: signal(false),
+            held: signal(false),
         }
     }
 }
@@ -55,10 +63,11 @@ impl Follow {
     /// follows its end. Before, every piece of a reply did, and a reader
     /// who had scrolled up was taken back down (Juanjose, 2026-12-15).
     pub(crate) fn scroll_to_end(&self) {
-        let (scroll, following) = (self.scroll, self.following);
+        let (scroll, following, asked) = (self.scroll, self.following, self.end_asked);
         request_animation_frame(move |_| {
             if following.get_untracked() {
                 scroll.scroll_to_end(false);
+                asked.set(true);
             }
         });
     }
@@ -66,6 +75,7 @@ impl Follow {
     /// The open conversation goes to its end and follows it again: Latest,
     /// the user's own message, opening a conversation.
     pub(crate) fn follow_end(&self) {
+        self.held.set(false);
         self.following.set(true);
         self.scroll_to_end();
     }
@@ -79,6 +89,8 @@ impl Follow {
         let d = e.delta.points(px(1.0));
         if d.y.0 < 0.0 && d.y.0.abs() >= d.x.0.abs() {
             self.read_back();
+        } else if d.y.0 > 0.0 {
+            self.held.set(false);
         }
     }
 
@@ -94,7 +106,7 @@ impl Follow {
         match scroll_key(&e.key, e.modifiers) {
             Some(KeyScroll::Back) => self.read_back(),
             Some(KeyScroll::End) => self.follow_end(),
-            None => {}
+            None => self.held.set(false),
         }
     }
 
@@ -108,6 +120,9 @@ impl Follow {
             .get_untracked()
             .is_some_and(|(_, end)| end > AT_END);
         if room {
+            if self.following.get_untracked() && self.end_asked.get_untracked() {
+                self.held.set(true);
+            }
             self.following.set(false);
         }
     }
@@ -121,8 +136,30 @@ impl Follow {
         let last = self.scrolled_to.get_untracked().map(|(y, _)| y);
         self.scrolled_to.set(Some((y, end)));
         let dragged = self.dragging.get_untracked();
-        let follow = follows(self.following.get_untracked(), last, y, end, dragged);
+        let was = self.following.get_untracked();
+        let held = self.held.get_untracked();
+        // A scroll to the end asked for while it followed, landing after
+        // the reader read back (a piece of the reply came just before
+        // their key or wheel): they keep reading back, and the view goes
+        // back to where they were (Juanjose, 2026-12-15: "滚动到上面的内容时，
+        // 自动跳到最底部").
+        let late = landed_late(held, was, last, y, end);
+        if end - y <= AT_END {
+            self.end_asked.set(false);
+        }
+        if let (true, Some(last)) = (late, last) {
+            self.held.set(false);
+            self.following.set(false);
+            if y > last + 0.5 {
+                self.scroll.scroll_to(point(e.offset.x, px(last)), false);
+            }
+            return;
+        }
+        let follow = follows(was, last, y, end, dragged);
         self.following.set(follow);
+        if held && (follow || last.is_some_and(|last| y > last + 0.5)) {
+            self.held.set(false);
+        }
         // Taken up by what went from under it, while following: back to
         // the end.
         if follow && end - y > AT_END && last.is_some_and(|last| y < last - 0.5) {
@@ -131,6 +168,8 @@ impl Follow {
     }
 
     /// The reader started or stopped dragging the open conversation.
+    /// Not a way toward the end that lets go of `held`: a trackpad's
+    /// gesture starts as a drag after its first turn has read back.
     fn dragged(&self, dragging: bool) {
         self.dragging.set(dragging);
     }
@@ -139,7 +178,22 @@ impl Follow {
     fn scroll_view_made(&self) {
         self.scrolled_to.set(None);
         self.dragging.set(false);
+        self.end_asked.set(false);
+        self.held.set(false);
     }
+}
+
+/// Whether the open conversation is at its end (`y` of `end`, from
+/// `last`) by a scroll to the end asked for before the reader read back:
+/// `held` while that scroll is on its way and they have gone nowhere toward
+/// the end since, not following now (`was`), and at the end without coming
+/// up (down to it in one go, or staying there when the line it was asked
+/// for was not laid out yet). The reader's own ways toward the end let go
+/// of `held` first: the wheel or trackpad down, a key other than those
+/// toward the top, End, Command+Down, Latest, and a move down short of the
+/// end (the scroll bar dragged).
+fn landed_late(held: bool, was: bool, last: Option<f32>, y: f32, end: f32) -> bool {
+    held && !was && end - y <= AT_END && last.is_some_and(|last| y >= last - 0.5)
 }
 
 /// Within this many points of its end, the open conversation is at its
@@ -201,8 +255,26 @@ fn follows(was: bool, last: Option<f32>, y: f32, end: f32, dragged: bool) -> boo
 
 #[cfg(test)]
 mod follow_tests {
-    use super::{KeyScroll, follows, scroll_key};
+    use super::{KeyScroll, follows, landed_late, scroll_key};
     use nsh_core::keymap::Modifiers;
+
+    #[test]
+    fn a_scroll_to_the_end_landing_after_reading_back_is_not_the_reader() {
+        // A line came and the scroll to its end was asked for; the reader's
+        // Command+Up came before it landed (GitHub's run 50669858789).
+        assert!(landed_late(true, false, Some(740.0), 760.0, 760.0));
+        // Or it landed before its line was laid out, where the reader was.
+        assert!(landed_late(true, false, Some(700.0), 700.0, 700.0));
+        // The reader's own way down to the end follows again: nothing held
+        // (they scrolled toward the end), or following already.
+        assert!(!landed_late(false, false, Some(740.0), 760.0, 760.0));
+        assert!(!landed_late(true, true, Some(740.0), 760.0, 760.0));
+        // Not at the end, or come up to it (what was under the reader
+        // went), or a view just made: not a scroll to the end.
+        assert!(!landed_late(true, false, Some(740.0), 700.0, 760.0));
+        assert!(!landed_late(true, false, Some(780.0), 760.0, 760.0));
+        assert!(!landed_late(true, false, None, 760.0, 760.0));
+    }
 
     #[test]
     fn keys_toward_the_top_read_back_and_end_follows() {
@@ -371,13 +443,22 @@ mod screen_tests {
             app.press_key(key).unwrap();
             app.wait_for_within("text:reading back", wait)
                 .unwrap_or_else(|err| panic!("{key}: {err}"));
-            // Lines go on arriving: what is read stays.
-            let (at, lines) = (top(&app), bottom(app.screen(), "id:items"));
-            app.wait_until(&format!("{key}: a line more"), wait, |s| {
-                bottom(s, "id:items") > lines
-            })
-            .unwrap();
+            // Lines go on arriving: what is read stays. A scroll to the end
+            // asked for as a line came just before the key can land after
+            // it and is put back, before the line after next.
+            let more = |app: &mut Headless, what: &str| {
+                let lines = bottom(app.screen(), "id:items");
+                app.wait_until(&format!("{key}: {what}"), wait, |s| {
+                    bottom(s, "id:items") > lines
+                })
+                .unwrap();
+            };
+            more(&mut app, "a line more");
+            more(&mut app, "another line");
+            let at = top(&app);
+            more(&mut app, "a third line");
             assert_eq!(top(&app), at, "{key}: the lines moved");
+            assert!(app.screen().shows("reading back"), "{key}");
             app.press_key(back).unwrap();
             app.wait_for_within("text:following", wait)
                 .unwrap_or_else(|err| panic!("{back} after {key}: {err}"));
