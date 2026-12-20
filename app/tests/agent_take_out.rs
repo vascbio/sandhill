@@ -416,7 +416,15 @@ fn a_stopped_turn_is_taken_out_and_an_earlier_message_edited_as_a_version() {
         .unwrap_or_else(|err| panic!("{err}\n{}", chats(&state)));
     assert_eq!(first_cell(&ipynb), "x = 2\ny = x * 3\nz = y - 1");
     // ‹ from version 3 opens version 2 (the side before), whose cell is
-    // put back: asked.
+    // put back: asked. The arrows wait for version 3's reply, as for
+    // version 2's above (under a full test run it can still be working).
+    app.wait_until("the arrows to wake again", wait, |s| {
+        s.press_target("id:agent-versions-previous")
+            .ok()
+            .flatten()
+            .is_some()
+    })
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     app.press("id:agent-versions-previous").unwrap();
     app.wait_for_within(
         "id:agent-versions-switch-files >> text:Also put sample.ipynb back as version 2 left it (+1 −3)",
