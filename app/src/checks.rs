@@ -66,7 +66,8 @@
 //!   windows in Light or Dark at once (not saved); `accent NAME`: a theme
 //!   colour of System Settings → Appearance (`multicolor`, `blue`,
 //!   `purple`, `pink`, `red`, `orange`, `yellow`, `green`, `graphite`) in
-//!   place of the Mac's, `accent ink` as if the Mac gave none, `accent mac`
+//!   place of the Mac's, or any `#RRGGBB/#RRGGBB` (Light/Dark), `accent
+//!   ink` as if the Mac gave none, `accent mac`
 //!   the Mac's again, `accent state` logs it; `reduce-motion on|off`:
 //!   what Reduce Motion stills stands still, for pictures (views drawn
 //!   after it);
@@ -464,13 +465,25 @@ async fn run(dir: &std::path::Path, line: &str) {
                 }
                 "mac" => None,
                 "ink" => Some(None),
-                name => match look::MAC_ACCENTS.iter().find(|(n, ..)| *n == name) {
-                    Some((_, light, dark)) => Some(Some(look::both(*light, *dark))),
-                    None => {
-                        log(dir, &format!("{line}: no theme colour {name}"));
-                        return;
+                name => {
+                    // A pair of shades, `#RRGGBB/#RRGGBB` (Light/Dark), or
+                    // a theme colour's name.
+                    let pair = name.split_once('/').and_then(|(l, d)| {
+                        let shade = |s: &str| u32::from_str_radix(s.strip_prefix('#')?, 16).ok();
+                        Some((shade(l)?, shade(d)?))
+                    });
+                    let named = look::MAC_ACCENTS
+                        .iter()
+                        .find(|(n, ..)| *n == name)
+                        .map(|(_, light, dark)| (*light, *dark));
+                    match pair.or(named) {
+                        Some((light, dark)) => Some(Some(look::both(light, dark))),
+                        None => {
+                            log(dir, &format!("{line}: no theme colour {name}"));
+                            return;
+                        }
                     }
-                },
+                }
             };
             look::show_accent(shown);
         }

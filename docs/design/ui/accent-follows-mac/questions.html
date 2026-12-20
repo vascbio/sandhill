@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>强调色跟着 Mac 的主题颜色：效果和两个问题（Q1535、Q1536）</title>
+<style>
+  .picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .pick { flex: none; white-space: nowrap; }
+  .pick[aria-pressed="true"] { outline: 2px solid var(--gx-fg); outline-offset: 1px; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px;
+        vertical-align: -1px; border: 1px solid var(--gx-line-strong); flex: none; }
+  .shots img, .opt img { box-sizing: border-box; }
+  .shots img { display: block; max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--gx-line); }
+  .shots img[hidden], .cap[hidden] { display: none !important; }
+  .cap { font-weight: 600; }
+  .opt img { display: block; max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--gx-line); }
+  td, th { vertical-align: top; }
+</style>
+</head>
+<body>
+<gx-questions>
+  <header>
+    <span class="gx-eyebrow">外观 · 强调色</span>
+    <h1>强调色跟着 Mac 的主题颜色</h1>
+    <p class="gx-lede">在「系统设置 → 外观 → 主题颜色」选什么，Sandhill 的主按钮、开着的开关、勾上的框、选中的东西和焦点框就是什么颜色；开着的 Sandhill 马上跟着变，不用重开。先看效果，再回答两个问题。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>9</b> 种 Mac 颜色都量过</span>
+      <span class="gx-chip">字都 ≥ 4.5:1</span>
+      <span class="gx-chip">改了马上变</span>
+      <span class="gx-chip">在分支上，还没合并</span>
+    </div>
+  </header>
+
+  <h2>看效果</h2>
+  <p>选一种颜色，再选浅色或深色截图，下面三张图一起换。「墨黑（现在）」就是今天的样子。截图在测试 app 里拍，用的是 Mac 自己给的颜色值，没动你 Mac 的设置。</p>
+  <div class="picks" role="group" aria-label="颜色">
+<button type="button" class="gx-button pick" data-c="ink" aria-pressed="false"><span class="sw" style="background:#171717"></span>墨黑（现在）</button>
+<button type="button" class="gx-button pick" data-c="multicolor" aria-pressed="true"><span class="sw" style="background:#007AFF"></span>多色</button>
+<button type="button" class="gx-button pick" data-c="blue" aria-pressed="false"><span class="sw" style="background:#007AFF"></span>蓝</button>
+<button type="button" class="gx-button pick" data-c="purple" aria-pressed="false"><span class="sw" style="background:#953D96"></span>紫</button>
+<button type="button" class="gx-button pick" data-c="pink" aria-pressed="false"><span class="sw" style="background:#F74F9E"></span>粉</button>
+<button type="button" class="gx-button pick" data-c="red" aria-pressed="false"><span class="sw" style="background:#E0383E"></span>红</button>
+<button type="button" class="gx-button pick" data-c="orange" aria-pressed="false"><span class="sw" style="background:#F7821B"></span>橙</button>
+<button type="button" class="gx-button pick" data-c="yellow" aria-pressed="false"><span class="sw" style="background:#FFC726"></span>黄</button>
+<button type="button" class="gx-button pick" data-c="green" aria-pressed="false"><span class="sw" style="background:#62BA46"></span>绿</button>
+<button type="button" class="gx-button pick" data-c="graphite" aria-pressed="false"><span class="sw" style="background:#989898"></span>石墨灰</button>
+<button type="button" class="gx-button pick" data-c="navy" aria-pressed="false"><span class="sw" style="background:#142844"></span>海军蓝</button>
+  </div>
+  <span class="gx-seg" role="group" aria-label="截图的外观"><button type="button" class="look" data-l="light" aria-pressed="true">浅色截图</button><button type="button" class="look" data-l="dark" aria-pressed="false">深色截图</button></span>
+<p class="cap" data-c="ink" data-l="light" hidden>墨黑（现在）：#171717，白字 17.93:1。Mac 不给颜色时就是这样。</p>
+<p class="cap" data-c="ink" data-l="dark" hidden>墨黑（现在）：#FFFFFF，深色字 17.93:1。Mac 不给颜色时就是这样。</p>
+<p class="cap" data-c="multicolor" data-l="light">多色：Mac 给 #007AFF，Sandhill 画成 #0072EE（白字要到 4.5:1），白字 4.52:1。 多色时 Mac 给的和蓝色一样，所以截图就是蓝色那张。</p>
+<p class="cap" data-c="multicolor" data-l="dark" hidden>多色：Mac 给 #007AFF，Sandhill 画成 #0072EE（白字要到 4.5:1），白字 4.52:1。 多色时 Mac 给的和蓝色一样，所以截图就是蓝色那张。</p>
+<p class="cap" data-c="blue" data-l="light" hidden>蓝：Mac 给 #007AFF，Sandhill 画成 #0072EE（白字要到 4.5:1），白字 4.52:1。</p>
+<p class="cap" data-c="blue" data-l="dark" hidden>蓝：Mac 给 #007AFF，Sandhill 画成 #0072EE（白字要到 4.5:1），白字 4.52:1。</p>
+<p class="cap" data-c="purple" data-l="light" hidden>紫：Mac 给 #953D96，原样画，白字 6.20:1。</p>
+<p class="cap" data-c="purple" data-l="dark" hidden>紫：Mac 给 #A550A7，原样画，白字 4.88:1。</p>
+<p class="cap" data-c="pink" data-l="light" hidden>粉：Mac 给 #F74F9E，Sandhill 画成 #CC4182（白字要到 4.5:1），白字 4.52:1。</p>
+<p class="cap" data-c="pink" data-l="dark" hidden>粉：Mac 给 #F74F9E，Sandhill 画成 #CC4182（白字要到 4.5:1），白字 4.52:1。</p>
+<p class="cap" data-c="red" data-l="light" hidden>红：Mac 给 #E0383E，Sandhill 画成 #DC373D（白字要到 4.5:1），白字 4.51:1。</p>
+<p class="cap" data-c="red" data-l="dark" hidden>红：Mac 给 #FF5257，Sandhill 画成 #D24448（白字要到 4.5:1），白字 4.51:1。</p>
+<p class="cap" data-c="orange" data-l="light" hidden>橙：Mac 给 #F7821B，原样画，深色字 6.97:1。</p>
+<p class="cap" data-c="orange" data-l="dark" hidden>橙：Mac 给 #F7821B，原样画，深色字 6.97:1。</p>
+<p class="cap" data-c="yellow" data-l="light" hidden>黄：Mac 给 #FFC726，原样画，深色字 11.48:1。</p>
+<p class="cap" data-c="yellow" data-l="dark" hidden>黄：Mac 给 #FFC600，原样画，深色字 11.38:1。</p>
+<p class="cap" data-c="green" data-l="light" hidden>绿：Mac 给 #62BA46，原样画，深色字 7.37:1。</p>
+<p class="cap" data-c="green" data-l="dark" hidden>绿：Mac 给 #62BA46，原样画，深色字 7.37:1。</p>
+<p class="cap" data-c="graphite" data-l="light" hidden>石墨灰：Mac 给 #989898，原样画，深色字 6.21:1。</p>
+<p class="cap" data-c="graphite" data-l="dark" hidden>石墨灰：Mac 给 #8C8C8C，Sandhill 画成 #767676（白字要到 4.5:1），白字 4.54:1。</p>
+<p class="cap" data-c="navy" data-l="light" hidden>海军蓝（Sandhill 图标的颜色，Q1536 的一个选项）：#142844，白字 14.82:1。</p>
+<p class="cap" data-c="navy" data-l="dark" hidden>海军蓝（Sandhill 图标的颜色，Q1536 的一个选项）：#8DACD5，深色字 7.68:1。</p>
+<figure class="gx-figure shots">
+<img src="img/de-ink-light.png" data-c="ink" data-l="light" alt="墨黑（现在），浅色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-ink-dark.png" data-c="ink" data-l="dark" alt="墨黑（现在），深色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-blue-light.png" data-c="multicolor" data-l="light" alt="多色，浅色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框">
+<img src="img/de-blue-dark.png" data-c="multicolor" data-l="dark" alt="多色，深色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-blue-light.png" data-c="blue" data-l="light" alt="蓝，浅色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-blue-dark.png" data-c="blue" data-l="dark" alt="蓝，深色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-purple-light.png" data-c="purple" data-l="light" alt="紫，浅色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-purple-dark.png" data-c="purple" data-l="dark" alt="紫，深色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-pink-light.png" data-c="pink" data-l="light" alt="粉，浅色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-pink-dark.png" data-c="pink" data-l="dark" alt="粉，深色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-red-light.png" data-c="red" data-l="light" alt="红，浅色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-red-dark.png" data-c="red" data-l="dark" alt="红，深色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-orange-light.png" data-c="orange" data-l="light" alt="橙，浅色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-orange-dark.png" data-c="orange" data-l="dark" alt="橙，深色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-yellow-light.png" data-c="yellow" data-l="light" alt="黄，浅色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-yellow-dark.png" data-c="yellow" data-l="dark" alt="黄，深色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-green-light.png" data-c="green" data-l="light" alt="绿，浅色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-green-dark.png" data-c="green" data-l="dark" alt="绿，深色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-graphite-light.png" data-c="graphite" data-l="light" alt="石墨灰，浅色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-graphite-dark.png" data-c="graphite" data-l="dark" alt="石墨灰，深色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-navy-light.png" data-c="navy" data-l="light" alt="海军蓝，浅色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<img src="img/de-navy-dark.png" data-c="navy" data-l="dark" alt="海军蓝，深色：Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框" hidden>
+<figcaption>Explore a Table → Set Up a Comparison：主按钮、选中的选项、单选、勾选框</figcaption>
+</figure>
+<figure class="gx-figure shots">
+<img src="img/reads-ink-light.png" data-c="ink" data-l="light" alt="墨黑（现在），浅色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-ink-dark.png" data-c="ink" data-l="dark" alt="墨黑（现在），深色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-blue-light.png" data-c="multicolor" data-l="light" alt="多色，浅色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈">
+<img src="img/reads-blue-dark.png" data-c="multicolor" data-l="dark" alt="多色，深色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-blue-light.png" data-c="blue" data-l="light" alt="蓝，浅色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-blue-dark.png" data-c="blue" data-l="dark" alt="蓝，深色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-purple-light.png" data-c="purple" data-l="light" alt="紫，浅色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-purple-dark.png" data-c="purple" data-l="dark" alt="紫，深色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-pink-light.png" data-c="pink" data-l="light" alt="粉，浅色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-pink-dark.png" data-c="pink" data-l="dark" alt="粉，深色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-red-light.png" data-c="red" data-l="light" alt="红，浅色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-red-dark.png" data-c="red" data-l="dark" alt="红，深色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-orange-light.png" data-c="orange" data-l="light" alt="橙，浅色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-orange-dark.png" data-c="orange" data-l="dark" alt="橙，深色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-yellow-light.png" data-c="yellow" data-l="light" alt="黄，浅色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-yellow-dark.png" data-c="yellow" data-l="dark" alt="黄，深色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-green-light.png" data-c="green" data-l="light" alt="绿，浅色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-green-dark.png" data-c="green" data-l="dark" alt="绿，深色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-graphite-light.png" data-c="graphite" data-l="light" alt="石墨灰，浅色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-graphite-dark.png" data-c="graphite" data-l="dark" alt="石墨灰，深色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-navy-light.png" data-c="navy" data-l="light" alt="海军蓝，浅色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<img src="img/reads-navy-dark.png" data-c="navy" data-l="dark" alt="海军蓝，深色：Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈" hidden>
+<figcaption>Bulk RNA-seq 向导 → Your reads（第 2 步正在数 reads）：Continue、勾选框、做完的 ✓ 和正在工作的虚线圈</figcaption>
+</figure>
+<figure class="gx-figure shots">
+<img src="img/general-ink-light.png" data-c="ink" data-l="light" alt="墨黑（现在），浅色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-ink-dark.png" data-c="ink" data-l="dark" alt="墨黑（现在），深色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-blue-light.png" data-c="multicolor" data-l="light" alt="多色，浅色：Settings → General：开着的 Glass 开关和 See-through 滑块">
+<img src="img/general-blue-dark.png" data-c="multicolor" data-l="dark" alt="多色，深色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-blue-light.png" data-c="blue" data-l="light" alt="蓝，浅色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-blue-dark.png" data-c="blue" data-l="dark" alt="蓝，深色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-purple-light.png" data-c="purple" data-l="light" alt="紫，浅色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-purple-dark.png" data-c="purple" data-l="dark" alt="紫，深色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-pink-light.png" data-c="pink" data-l="light" alt="粉，浅色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-pink-dark.png" data-c="pink" data-l="dark" alt="粉，深色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-red-light.png" data-c="red" data-l="light" alt="红，浅色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-red-dark.png" data-c="red" data-l="dark" alt="红，深色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-orange-light.png" data-c="orange" data-l="light" alt="橙，浅色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-orange-dark.png" data-c="orange" data-l="dark" alt="橙，深色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-yellow-light.png" data-c="yellow" data-l="light" alt="黄，浅色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-yellow-dark.png" data-c="yellow" data-l="dark" alt="黄，深色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-green-light.png" data-c="green" data-l="light" alt="绿，浅色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-green-dark.png" data-c="green" data-l="dark" alt="绿，深色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-graphite-light.png" data-c="graphite" data-l="light" alt="石墨灰，浅色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-graphite-dark.png" data-c="graphite" data-l="dark" alt="石墨灰，深色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-navy-light.png" data-c="navy" data-l="light" alt="海军蓝，浅色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<img src="img/general-navy-dark.png" data-c="navy" data-l="dark" alt="海军蓝，深色：Settings → General：开着的 Glass 开关和 See-through 滑块" hidden>
+<figcaption>Settings → General：开着的 Glass 开关和 See-through 滑块</figcaption>
+</figure>
+
+  <h2>每种颜色上的字</h2>
+  <p>对比度是字和底色差多少，4.5:1 以上小字才看得清（网页无障碍标准 WCAG 的线）。规则：白字够 4.5:1 就用白字；白字在 3:1 到 4.5:1 之间，就把颜色压深一点，深到白字够 4.5:1 为止（只深到刚好）；再浅的颜色用深色字 #171717。鼠标指着和按下时，底色往离字更远的方向变，对比度只升不降（测试里每种颜色、每种状态都量了）。</p>
+  <table>
+    <thead><tr><th>颜色</th><th>浅色：画的颜色 · 字 · 对比度</th><th>深色：画的颜色 · 字 · 对比度</th></tr></thead>
+    <tbody>
+<tr><th>墨黑（现在）</th><td><span class="sw" style="background:#171717"></span>#171717<br>白字 17.93</td><td><span class="sw" style="background:#FFFFFF"></span>#FFFFFF<br>深色字 17.93</td></tr>
+<tr><th>蓝</th><td><span class="sw" style="background:#0072EE"></span>#0072EE（Mac #007AFF）<br>白字 4.52</td><td><span class="sw" style="background:#0072EE"></span>#0072EE（Mac #007AFF）<br>白字 4.52</td></tr>
+<tr><th>紫</th><td><span class="sw" style="background:#953D96"></span>#953D96<br>白字 6.20</td><td><span class="sw" style="background:#A550A7"></span>#A550A7<br>白字 4.88</td></tr>
+<tr><th>粉</th><td><span class="sw" style="background:#CC4182"></span>#CC4182（Mac #F74F9E）<br>白字 4.52</td><td><span class="sw" style="background:#CC4182"></span>#CC4182（Mac #F74F9E）<br>白字 4.52</td></tr>
+<tr><th>红</th><td><span class="sw" style="background:#DC373D"></span>#DC373D（Mac #E0383E）<br>白字 4.51</td><td><span class="sw" style="background:#D24448"></span>#D24448（Mac #FF5257）<br>白字 4.51</td></tr>
+<tr><th>橙</th><td><span class="sw" style="background:#F7821B"></span>#F7821B<br>深色字 6.97</td><td><span class="sw" style="background:#F7821B"></span>#F7821B<br>深色字 6.97</td></tr>
+<tr><th>黄</th><td><span class="sw" style="background:#FFC726"></span>#FFC726<br>深色字 11.48</td><td><span class="sw" style="background:#FFC600"></span>#FFC600<br>深色字 11.38</td></tr>
+<tr><th>绿</th><td><span class="sw" style="background:#62BA46"></span>#62BA46<br>深色字 7.37</td><td><span class="sw" style="background:#62BA46"></span>#62BA46<br>深色字 7.37</td></tr>
+<tr><th>石墨灰</th><td><span class="sw" style="background:#989898"></span>#989898<br>深色字 6.21</td><td><span class="sw" style="background:#767676"></span>#767676（Mac #8C8C8C）<br>白字 4.54</td></tr>
+<tr><th>海军蓝</th><td><span class="sw" style="background:#142844"></span>#142844<br>白字 14.82</td><td><span class="sw" style="background:#8DACD5"></span>#8DACD5<br>深色字 7.68</td></tr>
+    </tbody>
+  </table>
+
+  <h2>焦点框和边框，对页面</h2>
+  <p>焦点框（按 Tab 时框住的那圈）、选中的边框和小圆点画在页面上，要和页面差 3:1 才看得清。浅色下几种浅颜色不够；深色下都够。</p>
+  <table>
+    <thead><tr><th>颜色</th><th>浅色（白页面）</th><th>深色（#1E1E1E 页面）</th></tr></thead>
+    <tbody>
+<tr><th>墨黑（现在）</th><td>4.8（灰色焦点框，今天的）</td><td>6.4（灰色焦点框，今天的）</td></tr>
+<tr><th>蓝</th><td>4.52</td><td>3.68</td></tr>
+<tr><th>紫</th><td>6.20</td><td>3.42</td></tr>
+<tr><th>粉</th><td>4.52</td><td>3.69</td></tr>
+<tr><th>红</th><td>4.51</td><td>3.70</td></tr>
+<tr><th>橙</th><td>2.57 ⚠ 不到 3:1</td><td>6.48</td></tr>
+<tr><th>黄</th><td>1.56 ⚠ 不到 3:1</td><td>10.58</td></tr>
+<tr><th>绿</th><td>2.43 ⚠ 不到 3:1</td><td>6.85</td></tr>
+<tr><th>石墨灰</th><td>2.88 ⚠ 不到 3:1</td><td>3.67</td></tr>
+<tr><th>海军蓝</th><td>14.82</td><td>7.14</td></tr>
+    </tbody>
+  </table>
+
+  <h2>绿色和「正在工作」的绿</h2>
+  <div class="gx-grid">
+    <figure class="gx-figure opt"><img src="img/reads-green-light.png" alt="选绿色时的 Your reads"><figcaption>选绿色：Continue、勾选框、做完的 ✓、正在数的虚线圈都是绿的。</figcaption></figure>
+    <figure class="gx-figure opt"><img src="img/reads-blue-light.png" alt="选蓝色时的 Your reads"><figcaption>对比：蓝色时，能按的是蓝，在工作和做完的是绿。</figcaption></figure>
+  </div>
+  <div class="gx-callout" data-tone="warn">按你的要求，这次没改工作的绿。Mac 的绿 #62BA46 偏黄，工作的绿 #22C55E（深色下 #4ADE80）偏蓝，两种绿的深浅几乎一样（1.07:1），只能靠色调分。并排时分得出，但一眼看过去，「能按的」和「在工作或做完了的」不太分得开。</div>
+
+  <h2>其它要知道的</h2>
+  <ul>
+    <li>蓝色画得比 Mac 的深一点（#007AFF → #0072EE），粉深得最多（#F74F9E → #CC4182），深色下的红 #FF5257 → #D24448、深色下的石墨灰 #8C8C8C → #767676：都是为了白字到 4.5:1。紫色原样。</li>
+    <li>橙、黄、绿和浅色下的石墨灰上用深色字（6.2 到 11.5:1），像 Mac 自己的黄色按钮。</li>
+    <li>开关开着时圆点是白的，和 Mac 自己的开关一样。浅颜色上白圆点不显眼：橙 2.57、黄 1.56、绿 2.43、浅色石墨灰 2.88（对比度）。深色下的石墨灰，开着的开关 #767676 和关着的 #52525C 很像，主要靠圆点在左还是在右分。</li>
+    <li>AI 面板的 Send、Allow once、Run 这些按钮和用量条原来就是强调色（墨黑），现在也跟着变。</li>
+    <li>只是标记东西的字（Git 的 HEAD 和提交短名、上下文面板里读过的文件、实验设计步骤的「Sandhill now suggests」）改用正文颜色：跟着 Mac 变成彩色字的话，会像链接（Q1501）。</li>
+    <li>没动的：文字框打字时的淡光晕还是墨黑 5%（Q1498 B）；标签条（Q1496）；选中文字的底色已经是 Mac 的突出显示颜色（Q1502 A）。</li>
+    <li>颜色值的出处：AppKit 的 <code>NSColor.controlAccentColor</code>，在这台 Mac（macOS 27.2.1）上用一个小程序以 <code>-AppleAccentColor</code> 分别启动读出，浅色和深色各读一次；这个参数只对那个小程序有效，系统设置没改。Apple 设计规范的网页要 JavaScript，读不到。</li>
+  </ul>
+  <figure class="gx-figure opt">
+    <img src="img/de-realpurple-light.png" alt="测试 app 以 -AppleAccentColor 5 启动，拿到 Mac 给的紫色">
+    <figcaption>真的 Mac 路径也通：测试 app 以 <code>-AppleAccentColor 5</code> 启动（只对它选紫色），Sandhill 读到 Mac 给的 #953D96 / #A550A7。上面其它截图是在测试 app 里直接把颜色喂进去拍的。另有一个屏幕测试：开着的窗口里把颜色换成紫、黄、再去掉，同一个开关马上跟着变，页面没有重建。</figcaption>
+  </figure>
+
+  <h2>Q1535：跟着 Mac，还是回到墨黑？</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1535" data-choice="跟着 Mac 的主题颜色">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. 跟着 Mac 的主题颜色</h3>
+      <div class="opt"><img src="img/de-purple-light.png" alt="跟着 Mac：选紫色时"></div>
+      <p class="how">在系统设置里换颜色，Sandhill 马上跟着变（图是紫色）。</p>
+      <ul class="gx-pc">
+        <li class="gx-pro">和 Mac 自己的 app 一样</li>
+        <li class="gx-pro">每种颜色上的字都看得清</li>
+        <li class="gx-con">选绿色时和「正在工作」的绿混</li>
+        <li class="gx-con">黄、橙、绿在白页面上焦点框偏淡</li>
+      </ul>
+    </section>
+    <section data-question="Q1535" data-choice="回到墨黑">
+      <h3>B. 回到墨黑</h3>
+      <div class="opt"><img src="img/de-ink-light.png" alt="墨黑：今天的样子"></div>
+      <p class="how">不管 Mac 选什么都是 KokonutUI 的墨黑（12 月 18 日 Q1490 A），分支不合并。</p>
+      <ul class="gx-pc">
+        <li class="gx-pro">不会和工作的绿混</li>
+        <li class="gx-pro">每台 Mac 看起来一样</li>
+        <li class="gx-con">不跟系统设置</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1535" title="Sandhill 的强调色跟着 Mac 的主题颜色，还是回到墨黑？">
+    <p>推荐 A：这是你要的「跟着这个设置变」，Mac 自己的 app 都这样，每种颜色上的字都量过、看得清。缺点只在选绿、黄、橙时出现（上面写了）。Q1536 若选墨黑，你现在的 Mac（多色）上 Sandhill 和今天一样，只有你在系统设置里选了某种颜色才变。</p>
+    <gx-choice value="跟着 Mac 的主题颜色" recommended>A. 跟着 Mac 的主题颜色</gx-choice>
+    <gx-choice value="回到墨黑">B. 回到墨黑</gx-choice>
+  </gx-question>
+
+  <h2>Q1536：Mac 设成「多色」时用什么颜色？</h2>
+  <p>「多色」时，Mac 让每个 app 用自己定的颜色。Sandhill 现在没定，所以拿到的是蓝色，和你选「蓝」一模一样。要用墨黑或海军蓝，Sandhill 得自己分出「多色」和「蓝」：读 Mac 的这项设置（没设就是多色），约半天的活，改了也马上跟着变。Apple 还有一种办法是在 app 包里写自己的颜色，但它只对打包好的 Sandhill 有效，开发时跑的程序没有包，所以不推荐。</p>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1536" data-choice="墨黑">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. 墨黑（现在的）</h3>
+      <div class="opt"><img src="img/de-ink-light.png" alt="多色时用墨黑"></div>
+      <p class="how">多色时用 Sandhill 自己的墨黑；选了别的颜色才变成那种颜色。</p>
+      <div class="gx-stats"><div class="gx-stat"><small>还要做</small><b>约半天</b></div></div>
+      <ul class="gx-pc">
+        <li class="gx-pro">多色本来就是「app 用自己的颜色」</li>
+        <li class="gx-pro">和 12 月 18 日「不要天蓝、海军蓝」一致</li>
+        <li class="gx-con">要分出多色和蓝</li>
+      </ul>
+    </section>
+    <section data-question="Q1536" data-choice="海军蓝">
+      <h3>B. 海军蓝（Sandhill 图标的颜色）</h3>
+      <div class="opt"><img src="img/de-navy-light.png" alt="多色时用海军蓝"></div>
+      <p class="how">多色时用图标的 #142844，深色下 #8DACD5（12 月 18 日之前的强调色）。</p>
+      <div class="gx-stats"><div class="gx-stat"><small>还要做</small><b>约半天</b></div></div>
+      <ul class="gx-pc">
+        <li class="gx-pro">和图标一个颜色</li>
+        <li class="gx-con">12 月 18 日刚换掉</li>
+        <li class="gx-con">要分出多色和蓝</li>
+      </ul>
+    </section>
+    <section data-question="Q1536" data-choice="系统的蓝">
+      <h3>C. 系统的蓝</h3>
+      <div class="opt"><img src="img/de-blue-light.png" alt="多色时用系统的蓝"></div>
+      <p class="how">多色时就用 Mac 给的蓝 #007AFF（画成 #0072EE），分支上现在就是这样。</p>
+      <div class="gx-stats"><div class="gx-stat"><small>还要做</small><b>不用</b></div></div>
+      <ul class="gx-pc">
+        <li class="gx-pro">不用再做</li>
+        <li class="gx-con">多数 Mac 默认是多色，大家都会看到蓝色</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1536" title="Mac 设成「多色」时，Sandhill 用什么颜色：墨黑（现在的）、海军蓝（Sandhill 图标的颜色），还是系统的蓝？">
+    <p>推荐 A 墨黑：「多色」的意思就是每个 app 用自己的颜色，而 Sandhill 自己的颜色从 12 月 18 日起是墨黑（你说过「不需要用天蓝或者海军蓝颜色」）。这样没选颜色的 Mac 上 Sandhill 和今天一样，选了颜色才跟着变。多做的约半天，只是分出「多色」和「蓝」。</p>
+    <gx-choice value="墨黑" recommended>A. 墨黑（现在的）</gx-choice>
+    <gx-choice value="海军蓝">B. 海军蓝（Sandhill 图标的颜色）</gx-choice>
+    <gx-choice value="系统的蓝">C. 系统的蓝</gx-choice>
+  </gx-question>
+</gx-questions>
+<script>
+(function () {
+  var state = { c: "multicolor", l: "light" };
+  function draw() {
+    document.querySelectorAll(".shots img[data-c], p.cap[data-c]").forEach(function (el) {
+      el.hidden = !(el.getAttribute("data-c") === state.c && el.getAttribute("data-l") === state.l);
+    });
+    document.querySelectorAll("button.pick").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-c") === state.c ? "true" : "false");
+    });
+    document.querySelectorAll("button.look").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-l") === state.l ? "true" : "false");
+    });
+  }
+  document.querySelectorAll("button.pick").forEach(function (b) {
+    b.addEventListener("click", function () { state.c = b.getAttribute("data-c"); draw(); });
+  });
+  document.querySelectorAll("button.look").forEach(function (b) {
+    b.addEventListener("click", function () { state.l = b.getAttribute("data-l"); draw(); });
+  });
+  draw();
+})();
+</script>
+</body>
+</html>
