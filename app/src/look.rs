@@ -1275,11 +1275,14 @@ pub fn show_accent(_shown: Option<Option<AdaptiveColor>>) {}
 /// none (a unit test, a test's surface that gives none). Read in a
 /// closure, what reads it follows a change at once.
 pub fn system_accent() -> Option<AdaptiveColor> {
+    // Outside the app's engine (a test's own thread, before the window)
+    // there is no Mac colour and no reactive store to read: the ink.
+    try_os()?;
     #[cfg(not(test))]
     if let Some(shown) = SHOWN_ACCENT.with(|s| s.get()) {
         return shown;
     }
-    try_os().and_then(|_| accent_color())
+    accent_color()
 }
 
 /// White's contrast at or above which words on a shade of the Mac's
