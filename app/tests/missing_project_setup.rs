@@ -98,6 +98,13 @@ fn a_project_package_file_is_offered_in_the_bar() {
     app.wait_for_gone(offer, long).unwrap();
     app.wait_for_within("id:document-missing-packages", long)
         .unwrap();
+    // The review shows "Working out the setup…" with a Cancel of its own
+    // until the daemon's plan comes, then is drawn again with the plan, a
+    // new Cancel and Set Up. A press on the first Cancel as the plan comes
+    // reaches a button that is gone and does nothing (19 of 40 in a trial
+    // that held the daemon back), so Cancel is pressed once the plan shows.
+    app.wait_for_within("id:project-packages-run", long)
+        .unwrap();
     app.press("text:Cancel").unwrap();
     app.wait_for_within(offer, long).unwrap();
 
