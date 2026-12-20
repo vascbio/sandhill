@@ -1606,35 +1606,77 @@ async fn reopening_mid_run_shows_output_so_far_then_the_rest() {
     }
     let dir = common::tempdir().unwrap();
     let doc = dir.path().join("long.ipynb");
+    // Each step after the first waits for the test to make its file, so the
+    // run is where the test needs it however slow the machine. Fixed pauses
+    // failed on loaded machines (GitHub's, 2026-12-19): the kernel started
+    // late and slept long, printed nothing between the snapshot and the
+    // subscription, and so nothing came from the journal.
+    let go = |step: u32| std::fs::write(dir.path().join(format!("go{step}")), "").unwrap();
     let daemon = TestDaemon::start(&dir.path().join("state")).await;
     let session = {
         let client = daemon.client().await;
         let session = client.start_session("python3", None).await.unwrap().id;
-        let code = "import time\nfor i in range(4):\n    print('step', i, flush=True)\n    time.sleep(0.5)";
+        let folder = serde_json::to_string(&dir.path().to_string_lossy()).unwrap();
+        let code = format!(
+            "import os, time\nfor i in range(4):\n    while i and not os.path.exists(os.path.join({folder}, f'go{{i}}')):\n        time.sleep(0.01)\n    print('step', i, flush=True)"
+        );
         client
-            .execute(&session, code, cell(&doc, "c1"))
+            .execute(&session, &code, cell(&doc, "c1"))
             .await
             .unwrap();
         session
         // The app closes here.
     };
-    tokio::time::sleep(Duration::from_millis(1200)).await;
 
+    // Reopened once the first step is out, whole (a print can go out in
+    // pieces): the rest waits for the test.
     let mut client = daemon.client().await;
-    let snapshot = client.file_outputs(&doc.to_string_lossy()).await.unwrap();
+    let snapshot = tokio::time::timeout(TIMEOUT, async {
+        loop {
+            let snapshot = client.file_outputs(&doc.to_string_lossy()).await.unwrap();
+            if snapshot
+                .cells
+                .first()
+                .and_then(|c| c.outputs.first())
+                .is_some_and(|output| output["text"] == "step 0\n")
+            {
+                return snapshot;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the first step was never printed");
     let cell = &snapshot.cells[0];
     assert_eq!(cell.finished_ms, None, "the run should still be going");
     let mut text = cell.outputs[0]["text"].as_str().unwrap().to_string();
-    assert!(text.starts_with("step 0\n"), "{text:?}");
 
     // A step printed between the snapshot and the subscription comes from
     // the journal, the rest live: each once, by the runtime check.
     let (after_snapshot, given) = (checked(AFTER_THE_SNAPSHOT), checked(GIVEN_OUT));
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    go(1);
+    tokio::time::timeout(TIMEOUT, async {
+        loop {
+            let after = client.history(&session, snapshot.seq, None).await.unwrap();
+            let printed: String = after
+                .events
+                .iter()
+                .filter(|e| e.run.as_deref() == Some(cell.run.as_str()) && e.msg_type == "stream")
+                .map(|e| e.content["text"].as_str().unwrap())
+                .collect();
+            if printed == "step 1\n" {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("step 1 never reached the journal");
     client
         .subscribe(&session, Some(snapshot.seq))
         .await
         .unwrap();
+    let mut live = false;
     loop {
         let event = tokio::time::timeout(TIMEOUT, client.next_event())
             .await
@@ -1644,11 +1686,24 @@ async fn reopening_mid_run_shows_output_so_far_then_the_rest() {
             continue;
         }
         match event.msg_type.as_str() {
-            "stream" => text.push_str(event.content["text"].as_str().unwrap()),
+            "stream" => {
+                text.push_str(event.content["text"].as_str().unwrap());
+                if !live {
+                    // Step 1, from the journal; the rest is printed only
+                    // now, so it comes live.
+                    assert!("step 0\nstep 1\n".starts_with(&text), "{text:?}");
+                    if text == "step 0\nstep 1\n" {
+                        go(2);
+                        go(3);
+                        live = true;
+                    }
+                }
+            }
             EVENT_RUN_FINISHED => break,
             _ => {}
         }
     }
+    assert!(live);
     assert_eq!(text, "step 0\nstep 1\nstep 2\nstep 3\n");
     assert!(checked(AFTER_THE_SNAPSHOT) > after_snapshot);
     // Its position was one this journal gave out, by the runtime check.
