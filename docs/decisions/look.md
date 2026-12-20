@@ -685,7 +685,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   then the words again in the column's colour, in 14 slices of 5 points,
   so only the letters change and nothing shows on the column's glass),
   chosen knowing that it took Sandhill from 2.3% to about 6% of a
-  core and drew the window 60 times a second for the whole turn; it
+  core and drew the window 60 times a second for the whole turn (the
+  band of 2026-12-18; the letters' band costs about a third more while
+  it sweeps, measured on debug builds on 2026-12-19: 24% of a core where
+  the old band took 20%); it
   stops when the agent stops working, and stands still under Reduce
   Motion and the check aid's still mode],
   menus the Mac draws itself are left alone, and with the Mac's Reduce

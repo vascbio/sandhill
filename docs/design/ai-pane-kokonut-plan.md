@@ -736,9 +736,9 @@ Built the same day:
   now the text colour see-through, exactly KokonutUI's greys over its
   page and the same step off the glass, the opaque sidebar or a card
   (`look::step_of`), as the left column's rows show hover. Ghost buttons
-  elsewhere use the same colours: on white nothing changes; in Dark their
-  hover is now a step lighter than what is under it, where it was always
-  #262626.
+  are only in the AI pane (with the Guide's Run card in a conversation):
+  on white nothing changes; in Dark their hover is now a step lighter
+  than what is under it, where it was always #262626.
 - **The kinds of work's circles** were separated by a ring of the page's
   colour. They are drawn on a canvas, each cut out of the one before, so
   the gap shows the column.
@@ -746,7 +746,12 @@ Built the same day:
   on glass, which has no one colour. The band is now the words again in
   the column's colour, in 14 upright slices of 5 points faded as the
   gradient was and moved back as the band moves on, so only the letters
-  fade (KokonutUI's own shimmer clips its gradient to the text).
+  fade (KokonutUI's own shimmer clips its gradient to the text). It
+  costs about a third more while it sweeps: measured twice for 20 s each
+  on debug builds, the app took 24.2% and 24.6% of a core where the old
+  band took 19.5% and 19.6% (4.7% to 5.6% with nothing working, both);
+  the release figure of section 8 of `kokonut-app-wide-plan.md` (2.3% to
+  6%) was the old band's, and the new band's was not measured there.
 - **Kept:** the cards and trays, the popups, the greys, the ink, the
   failed command's dark panel (Q1479), the to-do card and the versions
   map. In Dark the cards (#171717) and the message box are now a step
