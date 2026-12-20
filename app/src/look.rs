@@ -1066,12 +1066,13 @@ mod button_tests {
     fn words_read_on_every_mac_theme_colour() {
         use super::contrast::contrast;
         use super::{
-            WHITE_WORDS_FROM, WORDS_CONTRAST, away_from_words, hex, readable, rgb_hex, words_on,
+            MARK_CONTRAST, WHITE_WORDS_FROM, WORDS_CONTRAST, away_from_words, hex, on_page,
+            readable, rgb_hex, words_on,
         };
         let p = Palette::new(false);
         let white = hex(0xFFFFFF);
         println!(
-            "colour | look | Mac | drawn | words | rest | pointed | pressed | white knob | on page"
+            "colour | look | Mac | drawn | words | rest | pointed | pressed | white knob | on page | mark | mark on page"
         );
         for (name, light, dark) in super::MAC_ACCENTS {
             for (look, mac, page) in [
@@ -1099,13 +1100,25 @@ mod button_tests {
                     let just = contrast(white, drawn);
                     assert!(just < WORDS_CONTRAST + 0.15, "{name} {look}: {just:.2}");
                 }
+                // A mark keeps 3:1 on the page, deepened only as far as it
+                // must, and only in Light: Dark's all reach it as they are.
+                let mark = on_page(drawn, page);
+                let on = contrast(mark, page);
+                assert!(on >= MARK_CONTRAST, "{name} {look} mark: {on:.2}:1");
+                if contrast(drawn, page) >= MARK_CONTRAST {
+                    assert_eq!(mark, drawn, "{name} {look} mark changed");
+                } else {
+                    assert_eq!(look, "Light", "{name}: Dark's mark changed");
+                    assert!(on < MARK_CONTRAST + 0.15, "{name} {look} mark: {on:.2}");
+                }
                 println!(
-                    "{name} | {look} | #{:06X} | #{:06X} | {} | {rest:.2} | {pointed:.2} | {pressed:.2} | {:.2} | {:.2}",
+                    "{name} | {look} | #{:06X} | #{:06X} | {} | {rest:.2} | {pointed:.2} | {pressed:.2} | {:.2} | {:.2} | #{:06X} | {on:.2}",
                     rgb_hex(mac),
                     rgb_hex(drawn),
                     if words == white { "white" } else { "ink" },
                     contrast(white, drawn),
                     contrast(drawn, page),
+                    rgb_hex(mark),
                 );
             }
         }
@@ -1233,14 +1246,21 @@ mod text_role_tests {
 /// then). Work is green (`Palette::running`); `docs/decisions/look.md`.
 pub const ACCENT: (u32, u32) = (0x171717, 0xFFFFFF);
 
-/// The theme colours one can pick in System Settings → Appearance, as
-/// AppKit gives them to Sandhill: `NSColor.controlAccentColor` drawn in
-/// Aqua and in DarkAqua, read on macOS 27.2.1 with each picked for that
-/// one program by the `-AppleAccentColor` launch argument (no setting
-/// changed; 2026-12-20). Multicolor gives Blue's, as Sandhill names no
-/// colour of its own. For the check aid's `accent` and the contrast tests.
+/// Sandhill's own theme colour, given while the Mac's is Multicolor: the
+/// crane icon's navy, with its lighter blue in Dark, the accent until
+/// 2026-12-18 (Juanjose, 2026-12-20, Q1536). AppKit would give Blue's to
+/// an app that names none; the Mac host gives this one instead
+/// (`nsh_platform_macos::set_app_accent_color`).
+pub const MULTICOLOR_ACCENT: (u32, u32) = (0x142844, 0x8DACD5);
+
+/// The theme colours one can pick in System Settings → Appearance, as the
+/// Mac gives them to Sandhill: `NSColor.controlAccentColor` drawn in Aqua
+/// and in DarkAqua, read on macOS 27.2.1 with each picked for that one
+/// program by the `-AppleAccentColor` launch argument (no setting changed;
+/// 2026-12-20); Multicolor, Sandhill's own ([`MULTICOLOR_ACCENT`]). For the
+/// check aid's `accent` and the contrast tests.
 pub const MAC_ACCENTS: [(&str, u32, u32); 9] = [
-    ("multicolor", 0x007AFF, 0x007AFF),
+    ("multicolor", MULTICOLOR_ACCENT.0, MULTICOLOR_ACCENT.1),
     ("blue", 0x007AFF, 0x007AFF),
     ("purple", 0x953D96, 0xA550A7),
     ("pink", 0xF74F9E, 0xF74F9E),
@@ -1314,6 +1334,48 @@ pub fn accent() -> AdaptiveColor {
 /// [`accent`] at `alpha` (selection tints).
 pub fn accent_a(alpha: f32) -> AdaptiveColor {
     accent().opacity(alpha)
+}
+
+/// The contrast a mark in the accent keeps against the page: a line, an
+/// edge, a dot, a ring, the focus ring (3:1, what shapes need).
+pub const MARK_CONTRAST: f64 = 3.0;
+
+/// The accent drawn as a mark on the page (the focus ring, a picked
+/// edge, a dot, a ring's arc, a line; Juanjose, 2026-12-20): [`accent`]'s
+/// hue, each shade deepened toward black on the light page (lightened on
+/// the dark one) a step at a time until it reaches [`MARK_CONTRAST`]
+/// against it, as words on it are ([`readable`]). Yellow's `#FFC726`
+/// becomes `#B88F1B` in Light; Dark's shades all reach it as they are.
+/// Fills that carry words (buttons, a ticked box, an on switch) stay
+/// [`accent`].
+pub fn accent_mark() -> AdaptiveColor {
+    let a = accent();
+    let page = Palette::new(false).content;
+    AdaptiveColor::new(on_page(a.light, page.light), on_page(a.dark, page.dark))
+}
+
+/// [`accent_mark`] at `alpha`.
+pub fn accent_mark_a(alpha: f32) -> AdaptiveColor {
+    accent_mark().opacity(alpha)
+}
+
+/// `shade` as it is where it reaches [`MARK_CONTRAST`] against `page`;
+/// otherwise moved away from the page (toward black on a light one,
+/// white on a dark one) in steps of half a percent until it does.
+pub fn on_page(shade: Hsla, page: Hsla) -> Hsla {
+    use contrast::contrast;
+    if contrast(shade, page) >= MARK_CONTRAST {
+        return shade;
+    }
+    let toward = if contrast::luminance(page) > 0.5 {
+        hex(0x000000)
+    } else {
+        hex(0xFFFFFF)
+    };
+    (1..=200)
+        .map(|step| over(toward.alpha(step as f32 / 200.0), shade))
+        .find(|moved| contrast(*moved, page) >= MARK_CONTRAST)
+        .unwrap_or(toward)
 }
 
 /// One shade of the Mac's accent as Sandhill draws it: as it is, unless
@@ -3179,14 +3241,16 @@ pub const FOCUS_RING: f32 = 2.0;
 /// 2 points, so the ring reaches 4 points outside (Q1495 A).
 pub const FOCUS_RING_GAP: f32 = 2.0;
 
-/// The focus ring's colour: the Mac's theme colour ([`accent`], Juanjose,
-/// 2026-12-20); where the Mac gives none, a grey one shade darker than
-/// KokonutUI's in Light, zinc-500 `#71717B`, and zinc-400 `#9F9FA9` in
-/// Dark, at least 4.4:1 against every surface it sits on (Juanjose,
-/// 2026-12-18, Q1495 A; the accent at 50% and 70% until then).
+/// The focus ring's colour: the Mac's theme colour as a mark
+/// ([`accent_mark`], 3:1 or more on the page; Juanjose, 2026-12-20,
+/// Q1535, replacing Q1495 A's grey); where the Mac gives none (a test's
+/// window), that grey, one shade darker than KokonutUI's in Light,
+/// zinc-500 `#71717B`, and zinc-400 `#9F9FA9` in Dark, at least 4.4:1
+/// against every surface it sits on (the accent at 50% and 70% until
+/// 2026-12-18).
 pub fn focus_ring_color() -> AdaptiveColor {
     if system_accent().is_some() {
-        accent()
+        accent_mark()
     } else {
         both(0x71717B, 0x9F9FA9)
     }

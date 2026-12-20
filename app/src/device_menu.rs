@@ -504,7 +504,7 @@ pub fn attention_dot(shell: &Shell, host: &str) -> AnyElement {
     when(
         move || hidden_attention(&projects(&shell), &host),
         move || {
-            look::dot(look::accent)
+            look::dot(look::accent_mark)
                 .absolute()
                 .top(px(look::GAP_2))
                 .right(px(look::GAP_4))
@@ -964,7 +964,7 @@ fn device_rows(shell: &Shell, wb: &Workbench) -> AnyElement {
                 row = row.bg(p.ink(look::ROW_HOVER));
             }
             if device.attention {
-                row = row.child(look::dot(look::accent));
+                row = row.child(look::dot(look::accent_mark));
             }
             if current {
                 row = row.child(icon("check", look::icon, p.text));
@@ -1043,7 +1043,7 @@ fn usage(shell: &Shell, wb: &Workbench) -> AnyElement {
                             .tooltip(look::tip(&r.main))
                             .child(ring(
                                 r.percent.map(|v| v as f32 / 100.),
-                                move || if high { p.err } else { look::accent() },
+                                move || if high { p.err } else { look::accent_mark() },
                                 p.ink(18.),
                                 26.,
                             ))
@@ -1343,7 +1343,7 @@ fn details_card(wb: &Workbench) -> View {
                                 )
                                 .child(ring(
                                     r.percent.map(|v| v as f32 / 100.),
-                                    move || if high { p.err } else { look::accent() },
+                                    move || if high { p.err } else { look::accent_mark() },
                                     p.ink(24.),
                                     14.,
                                 )),

@@ -448,7 +448,7 @@ fn choose(page: &Page, a: &Actions) -> View {
                     .border_2()
                     .border_color(move || {
                         if on {
-                            look::accent()
+                            look::accent_mark()
                         } else {
                             look::both_a(0, 0.0, 0, 0.0)
                         }

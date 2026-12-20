@@ -965,7 +965,7 @@ fn landing_bars(drag: Signal<Option<super::ColumnDrag>>, index: usize, header: b
                         d.to == index && if left { d.to < d.from } else { d.to > d.from }
                     })
                 },
-                move |st| st.bg(look::accent),
+                move |st| st.bg(look::accent_mark),
             );
         let edge = if header {
             edge.test_id(&format!(

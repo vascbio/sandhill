@@ -1736,11 +1736,16 @@ fn step_row(
                 .m(px(look::GAP_2 / 2.0))
                 .rounded_full()
                 .border_1()
-                .border_color(move || if shown { look::accent() } else { p.faint })
+                .border_color(move || if shown { look::accent_mark() } else { p.faint })
                 .items_center()
                 .justify_center();
             if shown {
-                ring = ring.child(view().size(px(look::GAP_6)).rounded_full().bg(look::accent));
+                ring = ring.child(
+                    view()
+                        .size(px(look::GAP_6))
+                        .rounded_full()
+                        .bg(look::accent_mark),
+                );
             }
             ring
         }

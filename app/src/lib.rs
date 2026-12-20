@@ -183,6 +183,13 @@ pub fn run() -> std::process::ExitCode {
     media::native::register(&options.components);
     screens::register(&options.components);
     sandhill_terminal::register_native_terminal(&options.components);
+    // With the theme colour Multicolor the Mac gives each app the colour it
+    // names: Sandhill's is the crane's navy (Juanjose, 2026-12-20, Q1536),
+    // given before the first window so none shows blue.
+    nsh_platform_macos::set_app_accent_color(Some(look::both(
+        look::MULTICOLOR_ACCENT.0,
+        look::MULTICOLOR_ACCENT.1,
+    )));
     // The files of the types the bundle declares (`.sandhill-session`)
     // come as `file:` links (`next_open_files`).
     run_app(

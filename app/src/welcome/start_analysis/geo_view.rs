@@ -1038,6 +1038,6 @@ fn bar(share: f32, p: &Palette) -> View {
                 .h_full()
                 .w(relative(share))
                 .rounded_full()
-                .bg(look::accent),
+                .bg(look::accent_mark),
         )
 }

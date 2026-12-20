@@ -240,7 +240,7 @@ fn edge(tab: &SignalTab) -> View {
     let (start, moving) = (from.clone(), from);
     let line = view()
         .rounded(px(1.0))
-        .bg(look::accent)
+        .bg(look::accent_mark)
         .opacity(0.0)
         .group_hover(|s| s.opacity(0.8))
         .group_active(|s| s.opacity(0.8))

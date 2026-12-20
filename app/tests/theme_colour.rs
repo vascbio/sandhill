@@ -1,11 +1,14 @@
 //! The accent follows the theme colour of System Settings → Appearance
-//! while Sandhill is open (Juanjose, 2026-12-20: "改成跟着这个设置变"): a
-//! colour picked there reaches what already shows at once, on the same
-//! views, nothing made again; with none, the ink. The Mac's colour comes
-//! in through the window's environment, as the Mac host writes it when
-//! AppKit posts `NSSystemColorsDidChangeNotification`; here the test
-//! writes it, with AppKit's own shades (`look::MAC_ACCENTS`). On nsh's
-//! headless driver, against a test-owned sandhilld and a temporary home.
+//! while Sandhill is open (Juanjose, 2026-12-20: "改成跟着这个设置变", Q1535,
+//! Q1536): a colour picked there reaches what already shows at once, on the
+//! same views, nothing made again; Multicolor gives Sandhill's navy, and a
+//! switch from it to Blue shows too; with none, the ink. A fill keeps the
+//! colour, and a mark on the page (here the slider's edge) is deepened to
+//! 3:1 in Light. The Mac's colour comes in through the window's
+//! environment, as the Mac host writes it when the theme colour changes;
+//! here the test writes it, with AppKit's own shades (`look::MAC_ACCENTS`).
+//! On nsh's headless driver, against a test-owned sandhilld and a
+//! temporary home.
 //!
 //! Skips when sandhilld is missing. A file of its own, so its `HOME` is its
 //! own process's.
@@ -36,14 +39,26 @@ fn opaque(c: u32) -> u32 {
     (c << 8) | 0xFF
 }
 
-/// A theme colour of `look::MAC_ACCENTS`, its Light shade as drawn.
-fn drawn(name: &str) -> (AdaptiveColor, u32) {
+/// The view's top edge, `0xRRGGBBAA`.
+fn edge(app: &Headless, selector: &str) -> u32 {
+    app.screen()
+        .view_style(selector)
+        .unwrap()
+        .unwrap_or_else(|| panic!("no {selector}"))
+        .border_colors[0]
+}
+
+/// A theme colour of `look::MAC_ACCENTS`: what the Mac gives, and its
+/// Light shade drawn as a fill and as a mark on the white page.
+fn drawn(name: &str) -> (AdaptiveColor, u32, u32) {
     let (_, light, dark) = look::MAC_ACCENTS
         .into_iter()
         .find(|(n, ..)| *n == name)
         .unwrap();
     let mac = look::both(light, dark);
-    (mac, look::rgb_hex(look::readable(mac.light)))
+    let fill = look::readable(mac.light);
+    let mark = look::on_page(fill, look::both(0xFFFFFF, 0xFFFFFF).light);
+    (mac, look::rgb_hex(fill), look::rgb_hex(mark))
 }
 
 #[test]
@@ -93,34 +108,50 @@ fn the_accent_follows_the_macs_theme_colour_at_once() {
     app.wait_for_within(glass, long)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     let switch = app.screen().id(glass).unwrap();
+    // See-through's thumb, edged with the accent as a mark.
+    let thumb = "role:adjustable[See-through]";
     assert_eq!(
         background(&app, glass),
         Some(opaque(look::ACCENT.0)),
         "with no theme colour, the ink"
     );
+    assert_eq!(edge(&app, thumb), opaque(look::ACCENT.0), "the ink's edge");
 
-    // Purple, then yellow, then none again: each reaches the same switch.
+    // Yellow's mark, deepened to 3:1 on the page and no further.
+    let (_, yellow, yellow_mark) = drawn("yellow");
+    assert_eq!((yellow, yellow_mark), (0xFFC726, 0xB88F1B));
+
+    // Multicolor (Sandhill's navy), then Blue, which the Mac gives with the
+    // same blue AppKit gives for Multicolor to an app naming none, then
+    // purple, yellow and none again: each reaches the same switch and
+    // thumb.
     for (name, picked) in [
+        ("multicolor", Some(drawn("multicolor"))),
+        ("blue", Some(drawn("blue"))),
         ("purple", Some(drawn("purple"))),
         ("yellow", Some(drawn("yellow"))),
         ("none", None),
     ] {
-        app.set_environment(name, |e| e.accent_color = picked.map(|(mac, _)| mac))
+        app.set_environment(name, |e| e.accent_color = picked.map(|(mac, ..)| mac))
             .unwrap();
-        let want = opaque(picked.map_or(look::ACCENT.0, |(_, shade)| shade));
+        let fill = opaque(picked.map_or(look::ACCENT.0, |(_, fill, _)| fill));
+        let mark = opaque(picked.map_or(look::ACCENT.0, |(.., mark)| mark));
         app.wait_until(&format!("the switch turns {name}"), long, |s| {
             s.view_style(glass)
                 .ok()
                 .flatten()
-                .is_some_and(|style| style.background_color == Some(want))
+                .is_some_and(|style| style.background_color == Some(fill))
         })
-        .unwrap_or_else(|err| panic!("{err}: {:08X?} for {want:08X}", background(&app, glass)));
+        .unwrap_or_else(|err| panic!("{err}: {:08X?} for {fill:08X}", background(&app, glass)));
+        assert_eq!(edge(&app, thumb), mark, "{name}'s thumb edge");
         assert_eq!(
             app.screen().id(glass).unwrap(),
             switch,
             "the page was made again for {name}"
         );
     }
+    let navy = opaque(look::MULTICOLOR_ACCENT.0);
+    assert_ne!(navy, opaque(drawn("blue").1), "Multicolor and Blue differ");
 
     drop(app);
     let _ = serve.kill();

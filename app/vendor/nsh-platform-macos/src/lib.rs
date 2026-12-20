@@ -99,5 +99,6 @@ pub use crate::{
     image::AssetBase,
     native::{ComponentContext, ComponentFactory, Components, NativeComponent},
     presenting::{native_view, presenting_view},
+    system::set_app_accent_color,
     text::{CODE_LIGATURES_OFF, CoreTextEngine, without_ligatures},
 };

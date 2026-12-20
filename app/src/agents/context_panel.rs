@@ -85,7 +85,7 @@ pub(super) fn ring_following(percent: impl Fn() -> f64 + Copy + 'static) -> View
         } else if percent >= 70. {
             p.warn
         } else {
-            crate::look::accent()
+            crate::look::accent_mark()
         }
     };
     ring(14., percent, color)
@@ -266,7 +266,7 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
             view()
                 .h_full()
                 .w(relative((percent / 100.) as f32))
-                .bg(move || crate::look::accent_a(read)),
+                .bg(move || crate::look::accent_mark_a(read)),
         );
     } else {
         for (share, alpha) in measured {
@@ -274,7 +274,7 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
                 view()
                     .h_full()
                     .w(relative(share))
-                    .bg(move || crate::look::accent_a(alpha)),
+                    .bg(move || crate::look::accent_mark_a(alpha)),
             );
         }
     }
@@ -329,17 +329,17 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
         (
             "cache_read",
             "Read from cache",
-            dot(move || crate::look::accent_a(read), true),
+            dot(move || crate::look::accent_mark_a(read), true),
         ),
         (
             "cache_write",
             "Written to cache",
-            dot(move || crate::look::accent_a(written), true),
+            dot(move || crate::look::accent_mark_a(written), true),
         ),
         (
             "input",
             "New input",
-            dot(move || crate::look::accent_a(fresh), true),
+            dot(move || crate::look::accent_mark_a(fresh), true),
         ),
         ("output", "Reply", dot(move || p.muted, false)),
         ("reasoning", "Reasoning", dot(move || p.faint, false)),

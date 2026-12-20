@@ -248,7 +248,7 @@ fn commit_box(wb: &Workbench) -> View {
             if amend {
                 amend_button = amend_button
                     .bg(|| look::accent_a(0.15))
-                    .border_color(look::accent);
+                    .border_color(look::accent_mark);
             }
             view()
                 .flex_row()
@@ -301,7 +301,7 @@ pub(super) fn mark_color(kind: MarkKind) -> AdaptiveColor {
     match kind {
         MarkKind::Added => p.ok,
         MarkKind::Deleted | MarkKind::Conflict => p.err,
-        MarkKind::Renamed => look::accent(),
+        MarkKind::Renamed => look::accent_mark(),
         MarkKind::Modified => p.busy,
     }
 }

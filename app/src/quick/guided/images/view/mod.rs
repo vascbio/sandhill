@@ -551,11 +551,11 @@ pub fn ring(on: bool, edge: AdaptiveColor) -> View {
         .flex_none()
         .rounded_full()
         .border_1()
-        .border_color(move || if on { look::accent() } else { edge })
+        .border_color(move || if on { look::accent_mark() } else { edge })
         .items_center()
         .justify_center();
     if on {
-        r.child(view().size(px(6.0)).rounded_full().bg(look::accent))
+        r.child(view().size(px(6.0)).rounded_full().bg(look::accent_mark))
     } else {
         r
     }

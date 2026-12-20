@@ -30,6 +30,25 @@ again when the copy is made from a newer release.
   AppKit's application appearance so System keeps following macOS when the
   host window is hidden. The release still derives the scheme from the
   root view and watches the root's appearance changes.
+- `src/system.rs` and `src/lib.rs`: the app's own accent colour while the
+  theme colour of System Settings → Appearance is Multicolor (2026-12-20,
+  Juanjose's Q1536: Sandhill's navy there; `app/src/lib.rs`). With
+  Multicolor the Mac lets each app use the colour it names, but AppKit
+  reads that name (`NSAccentColorName` in `Info.plist`) from a colour in
+  the bundle's compiled asset catalogue: Sandhill's `Assets.car` holds
+  only the icon (`app/assets/icon/make.mjs`, with Xcode's actool), and the
+  program also runs outside a bundle (its checks and test windows), where
+  nothing is read; there Multicolor and Blue both give
+  `controlAccentColor` the same blue. So `set_app_accent_color` keeps the app's colour, and
+  `accent_color()` gives it while `AppleAccentColor` is absent from the
+  user's defaults, as System Settings leaves it for Multicolor (a
+  `-AppleAccentColor N` launch argument names a colour for one program).
+  Because a switch between Multicolor and Blue changes no colour AppKit
+  gives, the release's `NSSystemColorsDidChangeNotification` need not
+  come; the host also hears System Settings'
+  `AppleColorPreferencesChangedNotification` on the distributed centre,
+  and reads the colour again when the app comes to the front, since
+  AppKit holds distributed notifications back while another app is.
 
 - `src/text.rs` and `src/lib.rs`: ligatures can be turned off in code
   (2026-11-29, General's Ligatures switch). nsh 0.7.1 has no ligature

@@ -320,7 +320,7 @@ fn thumbnail(wb: &Workbench, doc: &Doc, strip: &Strip, i: usize) -> View {
                     .size_full()
                     .rounded(px(3.0))
                     .border(px(2.0))
-                    .border_color(crate::look::accent)
+                    .border_color(crate::look::accent_mark)
             },
         ));
     if field.flagged {

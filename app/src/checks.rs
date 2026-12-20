@@ -456,9 +456,10 @@ async fn run(dir: &std::path::Path, line: &str) {
                     log(
                         dir,
                         &format!(
-                            "accent: mac {mac} drawn {} words {}",
+                            "accent: mac {mac} drawn {} words {} mark {}",
                             shade(look::accent()),
-                            shade(look::on_accent())
+                            shade(look::on_accent()),
+                            shade(look::accent_mark())
                         ),
                     );
                     return;

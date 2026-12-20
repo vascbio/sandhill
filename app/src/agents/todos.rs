@@ -104,7 +104,7 @@ pub(crate) fn card(turn: &str, items: &[Todo], working: bool) -> View {
         .child(super::context_panel::ring(
             look::ai_todo_mark(),
             move || share,
-            crate::look::accent,
+            crate::look::accent_mark,
         ))
         .child(
             text("To-dos")

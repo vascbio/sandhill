@@ -177,7 +177,7 @@ pub fn accent_fill(share: (f32, f32)) -> String {
 
 /// The table's classes for a block's outline.
 pub fn accent_outline() -> String {
-    let a = super::accent();
+    let a = super::accent_mark();
     let (light, dark) = (super::rgb_hex(a.light), super::rgb_hex(a.dark));
     format!("border-[{OUTLINE}px] border-[#{light:06x}] dark:border-[#{dark:06x}]")
 }

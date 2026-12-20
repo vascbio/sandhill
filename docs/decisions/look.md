@@ -105,7 +105,30 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   picked or selected takes it too (Q1500 A: selection tints keep their
   strengths; Q1501 A: lines, frames, dots and marks), and green stays
   the colour of work only. The crane and the app icon stay navy, the
-  brand's art.] Selected text takes the Mac's own highlight colour
+  brand's art.] [Replaced on 2026-12-20 (Juanjose, Q1535, Q1536,
+  `docs/design/ui/accent-follows-mac/`, after "改成跟着这个设置变" — make
+  it follow this setting): the accent follows the theme colour of System
+  Settings → Appearance, and an open Sandhill changes at once when it is
+  changed there. With Multicolor, where the Mac lets each app use its
+  own colour, it is the crane's navy, `#142844` in Light and `#8DACD5` in
+  Dark (Q1536; the Mac would give an app that names none its blue).
+  Where the Mac gives no colour (a test's window), it is the ink of
+  Q1490 A. Words and ticks on the accent are white where white reads at
+  4.5:1 or more; where white reads at 3:1 to 4.5:1 (blue, pink, red,
+  Dark's graphite) the colour is deepened toward black just until it
+  does; on a lighter colour (orange, yellow, green, Light's graphite)
+  they are the ink, `#171717`; pointed at and pressed, the colour moves
+  8% and 16% further from its words. Fills that carry words, a tick or
+  a knob keep the colour (the main button, a ticked box, an on switch,
+  whose knob is white on the Mac's colours, as the Mac's); marks drawn
+  in it on the page (the focus ring, a picked edge, a radio's dot, a
+  ring, a bar, a line) are deepened in Light toward black until they
+  reach 3:1 against the page (orange `#E37819`, yellow `#B88F1B`, green
+  `#58A63F`, graphite `#949494`); Dark's colours reach it as they are.
+  Selection tints keep their strengths (Q1500 A). Green stays the
+  colour of work and does not change: with the theme colour green the
+  main button, ticks and the running mark are both green, alike in
+  lightness (1.07:1) and told apart by their hue.] Selected text takes the Mac's own highlight colour
   everywhere (System Settings → Appearance), as fields and the editor
   did; replies, rendered documents and Help no longer select in nsh's
   iOS blue (Juanjose, 2026-12-18, Q1502 A).
@@ -323,7 +346,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   [Since 2026-12-18 the accent is that ink everywhere (Q1490 A), so the
   Guide's Run card matches the AI pane's; focus is the grey ring
   (Q1495 A), and a link is the text colour, underlined, as rendered
-  documents' links were (Q1509 A).] Menus the Mac draws stay as
+  documents' links were (Q1509 A).] [Since 2026-12-20 the accent, and
+  so the AI pane's main button and focus, is the Mac's theme colour
+  (Q1535); links stay the text colour.] Menus the Mac draws stay as
   macOS draws them. The Console's, a notebook's and project settings'
   kernel lists are one picker (`panes::kernels::picker`, 2026-11-26):
   groups named with their language's mark ("New R kernel" in the
@@ -447,7 +472,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   [Replaced on 2026-12-18 (Juanjose, Q1495 A): KokonutUI's ring, 2
   points wide with a 2-point gap, grey: `#71717B` in Light, one shade
   darker than KokonutUI's so it keeps 4.4:1 or more on every surface,
-  and `#9F9FA9` in Dark.]
+  and `#9F9FA9` in Dark.] [Replaced on 2026-12-20 (Juanjose, Q1535): the
+  same ring in the accent drawn as a mark, the Mac's theme colour
+  deepened in Light until it reaches 3:1 against the page (`look::accent_mark`);
+  the grey stays where the Mac gives no colour.]
   A field shows it while it edits; a button, a tab, an icon button, a
   switch and a checkbox (Q1001, the same day; a checkbox's on its box)
   when Tab brings the keyboard there, not after a click. The message box,
@@ -478,7 +506,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   sliding in 0.2 s on KokonutUI's curve; the See-through slider's rail
   is that off track and its knob has an ink edge. The thin bars keep
   their track. The thin bars of counted work are green, the colour of
-  work (Q1499 A); amount meters (Storage, usage) are ink.] One icon, one meaning
+  work (Q1499 A); amount meters (Storage, usage) are ink.] [Since
+  2026-12-20 (Q1535) the on track is the Mac's theme colour with a white
+  knob, the slider's knob edge and range and the amount meters the
+  accent as a mark; where the Mac gives no colour, as on 2026-12-18.] One icon, one meaning
   (2026-11-26, step 27 of the plan): stop is a filled square; the Data
   Explorer opens a new window with `window.pop-out` and shows columns with
   `column.select`, and its statistics chevron turns down when open;

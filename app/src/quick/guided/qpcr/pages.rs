@@ -777,7 +777,7 @@ fn grid_rows(
                 })
                 .border_color(move || {
                     if shown() {
-                        look::accent()
+                        look::accent_mark()
                     } else if differs {
                         p.warn
                     } else {
@@ -2273,7 +2273,7 @@ fn spread_figure(q: &GuidedQpcr) -> View {
                 .top(px(y(s.sd) - 3.5))
                 .size(px(7.0))
                 .rounded_full()
-                .bg(move || if high { p.warn } else { look::accent() })
+                .bg(move || if high { p.warn } else { look::accent_mark() })
                 .tooltip(look::tip(&format!(
                     "{} · {}: {} (SD)",
                     s.sample,

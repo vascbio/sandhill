@@ -214,11 +214,11 @@ pub fn slider(
                 .justify_center()
         })
         .indicator_style(move |s| s.h(px(SLIDER_RAIL)).rounded_full().bg(rail))
-        .range_style(move |s| s.rounded_full().bg(look::accent))
+        .range_style(move |s| s.rounded_full().bg(look::accent_mark))
         .thumb_style(move |s| {
             look::raise(s.size(px(SLIDER_THUMB)).rounded_full().bg(thumb))
                 .border_1()
-                .border_color(look::accent)
+                .border_color(look::accent_mark)
         })
         .on_change(move |v: &nsh_base::SliderValue| change(v.start() as f32, false))
         .on_change_end(move |v: &nsh_base::SliderValue| ended(v.start() as f32, true));

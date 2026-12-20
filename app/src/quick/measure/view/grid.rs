@@ -420,7 +420,7 @@ fn cell_view(
         cell = cell.border_1().border_color(p.warn);
     }
     if active {
-        cell = cell.border_2().border_color(look::accent);
+        cell = cell.border_2().border_color(look::accent_mark);
         if editable {
             cell = cell.child(waiting_box(ui, a));
         }
@@ -665,7 +665,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                         .justify_center()
                         .child(icon("add", look::icon_small, p.muted));
                     if active {
-                        add = add.border_2().border_color(look::accent);
+                        add = add.border_2().border_color(look::accent_mark);
                         if editable {
                             add = add.child(waiting_box(head_moves.ui, &head_moves.a));
                         }
@@ -772,7 +772,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                                 .flex_shrink(1.0),
                         );
                     if active {
-                        h = h.border_2().border_color(look::accent);
+                        h = h.border_2().border_color(look::accent_mark);
                         if editable {
                             h = h.child(waiting_box(head_moves.ui, &head_moves.a));
                         }

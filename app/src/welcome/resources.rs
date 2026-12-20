@@ -936,7 +936,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                         view()
                             .h_full()
                             .w(percentage(share(removable)))
-                            .bg(look::accent),
+                            .bg(look::accent_mark),
                     )
                     .child(view().h_full().w(percentage(share(active))).bg(p.busy))
                     .child(
@@ -953,7 +953,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                 .flex_wrap()
                 .gap(px(look::GAP_12))
                 .child(legend(
-                    look::dot(look::accent),
+                    look::dot(look::accent_mark),
                     format!("{} removable", crate::units::file_size(removable)),
                 ))
                 .child(legend(

@@ -1216,7 +1216,7 @@ pub fn icon_dialog(w: &Welcome, host: String, path: String) -> AnyElement {
             .justify_center()
             .rounded(px(look::CONTROL_RADIUS))
             .border_1()
-            .border_color(move || if on { look::accent() } else { p.line })
+            .border_color(move || if on { look::accent_mark() } else { p.line })
             .tip(tip)
             .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
             .eases_colors(look::motion::PRESS_MS)

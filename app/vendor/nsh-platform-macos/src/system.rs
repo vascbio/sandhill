@@ -126,7 +126,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSArray, NSAttributedString, NSCalendar, NSCurrentLocaleDidChangeNotification, NSData,
-    NSDefaultRunLoopMode, NSDictionary, NSKeyValueObservingOptions, NSLocale,
+    NSDefaultRunLoopMode, NSDictionary, NSDistributedNotificationCenter, NSKeyValueObservingOptions, NSLocale,
     NSLocaleLanguageDirection, NSLocaleMeasurementSystem, NSNotification, NSNotificationCenter,
     NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSOperationQueue, NSPoint,
     NSProcessInfo, NSPropertyListReadOptions, NSPropertyListSerialization, NSRange, NSRunLoop,
@@ -225,8 +225,12 @@ struct System {
     /// lifecycle updates do not re-query Foundation/ICU.
     locale_cache: Option<(Locale, LocaleSettings, bool)>,
     /// The accent color's shades, read once until
-    /// `NSSystemColorsDidChangeNotification` clears them.
+    /// `NSSystemColorsDidChangeNotification` or
+    /// `AppleColorPreferencesChangedNotification` clears them.
     accent_cache: Option<Option<AdaptiveColor>>,
+    /// The app's own accent color, given while the user's theme color is
+    /// Multicolor ([`set_app_accent_color`]; Sandhill's change).
+    app_accent: Option<AdaptiveColor>,
 }
 
 thread_local! {
@@ -341,6 +345,10 @@ fn install(mtm: MainThreadMarker) {
         SYSTEM.with(|s| s.borrow_mut().accent_cache = None);
         system_changed();
     });
+    // System Settings' theme color changed, Multicolor included (Sandhill's
+    // change): AppKit's own notification need not come when the color it
+    // gives stays the same, and Multicolor and Blue both give blue.
+    let theme_color = ns_string!("AppleColorPreferencesChangedNotification");
     // SAFETY: immutable constants; the block is called on the main queue,
     // and the observers are kept (and never removed) while the thread runs.
     let observers = unsafe {
@@ -370,6 +378,13 @@ fn install(mtm: MainThreadMarker) {
                 Some(&queue),
                 &colors_changed,
             ),
+            NSDistributedNotificationCenter::defaultCenter()
+                .addObserverForName_object_queue_usingBlock(
+                    Some(theme_color),
+                    None,
+                    Some(&queue),
+                    &colors_changed,
+                ),
             NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
                 Some(NSCurrentLocaleDidChangeNotification),
                 None,
@@ -401,8 +416,23 @@ fn install(mtm: MainThreadMarker) {
             &zone_changed,
         )
     };
-    // Whether the app is in use (`lifecycle`).
-    let lifecycle_block = RcBlock::new(|_: NonNull<NSNotification>| lifecycle_changed());
+    // Whether the app is in use (`lifecycle`). Coming to the front reads
+    // the theme color again (Sandhill's change): AppKit holds distributed
+    // notifications back while another app is in front, as System Settings
+    // is while the color is changed.
+    let lifecycle_block = RcBlock::new(|note: NonNull<NSNotification>| {
+        // SAFETY: AppKit passes a live notification, and the name is a
+        // constant string.
+        let activated = unsafe {
+            note.as_ref()
+                .name()
+                .isEqualToString(NSApplicationDidBecomeActiveNotification)
+        };
+        if activated {
+            SYSTEM.with(|s| s.borrow_mut().accent_cache = None);
+        }
+        lifecycle_changed()
+    });
     // SAFETY: as above.
     let observers = observers.into_iter().chain([zone_observer]).chain(
         unsafe {
@@ -637,11 +667,40 @@ fn cached_locale() -> (Locale, LocaleSettings, bool) {
     cached
 }
 
+/// The app's own accent color (Sandhill's change): given in place of the
+/// system's while the user's theme color in System Settings → Appearance
+/// is Multicolor, as AppKit gives an app that names one in its bundle
+/// (`NSAccentColorName`), but for a program run outside a bundle too.
+/// `None` gives AppKit's, blue. Call it on the main thread.
+pub fn set_app_accent_color(color: Option<AdaptiveColor>) {
+    SYSTEM.with(|s| {
+        let mut s = s.borrow_mut();
+        s.app_accent = color;
+        s.accent_cache = None;
+    });
+    system_changed();
+}
+
+/// Whether the user picked a theme color: System Settings removes
+/// `AppleAccentColor` for Multicolor, and a `-AppleAccentColor N` launch
+/// argument sets it for one program (Sandhill's change).
+fn theme_color_picked() -> bool {
+    NSUserDefaults::standardUserDefaults()
+        .objectForKey(ns_string!("AppleAccentColor"))
+        .is_some()
+}
+
 /// The user's accent color, in the shade AppKit draws it in the light and
-/// in the dark appearance (cached until the system's colors change).
+/// in the dark appearance (cached until the system's colors change); the
+/// app's own while the theme color is Multicolor ([`set_app_accent_color`]).
 fn accent_color() -> Option<AdaptiveColor> {
     if let Some(cached) = SYSTEM.with(|s| s.borrow().accent_cache) {
         return cached;
+    }
+    let own = SYSTEM.with(|s| s.borrow().app_accent);
+    if let Some(own) = own.filter(|_| !theme_color_picked()) {
+        SYSTEM.with(|s| s.borrow_mut().accent_cache = Some(Some(own)));
+        return Some(own);
     }
     let accent = NSColor::controlAccentColor();
     let shade = |name: &NSAppearanceName| -> Option<Hsla> {

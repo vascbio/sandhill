@@ -2038,7 +2038,7 @@ fn splitter(l: Layout, split: Split, shown: impl Fn() -> bool + 'static) -> View
     let across = split == Split::Console;
     let line = view()
         .rounded(px(1.0))
-        .bg(look::accent)
+        .bg(look::accent_mark)
         .opacity(0.0)
         .group_hover(|s| s.opacity(0.8))
         .group_active(|s| s.opacity(0.8));

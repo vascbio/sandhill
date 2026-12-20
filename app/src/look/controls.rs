@@ -13,7 +13,7 @@ use nsh_core::ClipInset;
 use nsh_core::prelude::*;
 
 use super::motion::{CONTROL_MS, Eases, PRESS_MS, UNTICK_MS};
-use super::{accent, clear, icon, icon_tick, on_accent, palette};
+use super::{accent, accent_mark, clear, icon, icon_tick, on_accent, palette};
 
 /// An empty box's or ring's edge: the text at 40% (2.7:1, today's
 /// strength, Q1494 A).
@@ -68,8 +68,8 @@ pub fn check_box(state: Option<bool>) -> View {
 
 /// One radio's ring, `size` across (the text's size, `look::icon`, or
 /// `look::icon_small` beside small words): its edge the text at 40%, the
-/// accent when picked, with an accent dot half as wide that grows from
-/// nothing.
+/// accent as a mark when picked (`look::accent_mark`, 3:1 on the page),
+/// with a dot of it half as wide that grows from nothing.
 /// Callers name it and press it.
 pub fn radio(on: bool, size: impl Fn() -> f32 + Copy + 'static) -> View {
     let p = palette();
@@ -78,7 +78,7 @@ pub fn radio(on: bool, size: impl Fn() -> f32 + Copy + 'static) -> View {
         .flex_none()
         .rounded_full()
         .border_1()
-        .border_color(move || if on { accent() } else { p.ink(OFF_EDGE) })
+        .border_color(move || if on { accent_mark() } else { p.ink(OFF_EDGE) })
         .items_center()
         .justify_center()
         .eases_colors(PRESS_MS)
@@ -86,20 +86,20 @@ pub fn radio(on: bool, size: impl Fn() -> f32 + Copy + 'static) -> View {
             view()
                 .size(move || px((size() / 2.0).round()))
                 .rounded_full()
-                .bg(accent)
+                .bg(accent_mark)
                 .scale(if on { 1.0 } else { 0.0 })
                 .eases(CONTROL_MS),
         )
 }
 
 /// A choice drawn as a card (import's options, the measure layouts, New
-/// Table's layouts, the project icons): picked, a point of accent for its edge
-/// and a faint tint; otherwise the line at a hairline. The change of
+/// Table's layouts, the project icons): picked, a point of the accent as a
+/// mark for its edge (`look::accent_mark`) and a faint tint; otherwise the line at a hairline. The change of
 /// colour takes 0.15 s.
 pub fn option_card(card: View, picked: bool) -> View {
     let p = palette();
     card.border(px(if picked { 1.0 } else { super::HAIRLINE }))
-        .border_color(move || if picked { accent() } else { p.line })
+        .border_color(move || if picked { accent_mark() } else { p.line })
         .bg(if picked { p.ink(PICKED_TINT) } else { clear() })
         .eases_colors(PRESS_MS)
 }

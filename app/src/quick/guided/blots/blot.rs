@@ -1588,7 +1588,7 @@ fn profile_view(page: &Page, d: &Do, m: &BlotMembrane, p: &BlotPicture) -> Optio
         for &(_, t0, b0) in &drawn_boxes {
             for r in [t0, b0] {
                 paint = paint
-                    .stroke_color(colour_now(crate::look::accent()))
+                    .stroke_color(colour_now(crate::look::accent_mark()))
                     .line_width(1.0)
                     .begin_path()
                     .move_to(x_of(r), 4.0)
