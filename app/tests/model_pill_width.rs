@@ -9,7 +9,7 @@
 
 #![cfg(target_os = "macos")]
 
-use std::{process::Stdio, time::Duration};
+use std::{os::unix::fs::PermissionsExt as _, path::Path, process::Stdio, time::Duration};
 
 use nsh_core::geometry::{Bounds, Points, point, px};
 use nsh_testing::Headless;
@@ -94,10 +94,11 @@ fn send_stays_in_the_box_where_the_model_pill_shortens() {
         std::fs::create_dir_all(folder).unwrap();
     }
     support::fake_codex(&bin.join("codex"), &python);
-    let search = std::env::join_paths([bin.clone()].into_iter().chain(std::env::split_paths(
-        &std::env::var_os("PATH").unwrap_or_default(),
-    )))
-    .unwrap();
+    let claude = bin.join("claude");
+    std::fs::write(&claude, "#!/bin/sh\nprintf '1.0.0 (test CLI)\\n'\n").unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let search =
+        std::env::join_paths([bin.as_path(), Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
     std::fs::write(
         project.join(".sandhill/project.toml"),
         "[kernels]\npython = \"python3\"\n",

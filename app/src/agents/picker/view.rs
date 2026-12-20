@@ -838,7 +838,6 @@ fn account_foot(wb: &Workbench, shown: Memo<Now>) -> View {
         let p = palette();
         Some(
             view()
-                .pointer_events(PointerEvents::BoxNone)
                 .gap(px(look::GAP_6))
                 .child(
                     view()
@@ -851,7 +850,6 @@ fn account_foot(wb: &Workbench, shown: Memo<Now>) -> View {
                     view()
                         .flex_row()
                         .items_center()
-                        .self_start()
                         .min_h(move || px(look::menu_row_h()))
                         .px(px(look::GAP_6))
                         .gap(move || px(look::icon_gap()))

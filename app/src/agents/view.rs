@@ -2768,11 +2768,23 @@ fn message_box(wb: &Workbench) -> AnyElement {
 const BOX_LEAST: f32 = 44.0;
 const BOX_MOST: f32 = 196.0;
 
+#[derive(Clone, Copy)]
+struct ComposerPopupAnchors {
+    tray: ElementRef,
+    model: ElementRef,
+    mode: ElementRef,
+    context: ElementRef,
+}
+
 fn composer_box(wb: &Workbench) -> View {
     let a = wb.agents.clone();
     let reference = a.composer;
-    let anchor = element_ref();
-    let model_anchor = element_ref();
+    let anchors = ComposerPopupAnchors {
+        tray: element_ref(),
+        model: element_ref(),
+        mode: element_ref(),
+        context: element_ref(),
+    };
     let box_frame = signal(Bounds::<Points>::default());
     let draft = a.draft();
     let style_wb = wb.clone();
@@ -2900,6 +2912,7 @@ fn composer_box(wb: &Workbench) -> View {
                     .role(AccessibilityRole::Button)
                     .label("Context")
                     .test_id("agent-context")
+                    .element_ref(&anchors.context)
                     .hover(move |s| s.bg(ai.ghost_hover))
                     .child(super::context_panel::ring_following(percent))
                     .child(
@@ -2983,9 +2996,6 @@ fn composer_box(wb: &Workbench) -> View {
                 // A click under the text (the room of a box dragged
                 // taller) is a click in it.
                 .on_press(move || {
-                    if a.menu.get_untracked() == Some(Menu::Models) {
-                        a.menu.set(None);
-                    }
                     if let Some(api) = reference.api::<RichEditorApi>() {
                         api.focus();
                     }
@@ -3020,16 +3030,12 @@ fn composer_box(wb: &Workbench) -> View {
                     editable,
                 )),
         )
-        .child(composer_actions(
-            &actions_wb,
-            reference,
-            shown,
-            model_anchor,
-        ));
-    // KokonutUI's tray around the line and the card (Q1468). The popups
-    // open over the whole box, and its top edge drags it taller.
+        .child(composer_actions(&actions_wb, reference, shown, anchors));
+    // KokonutUI's tray around the line and the card (Q1468). Popups keep
+    // the whole box as their anchor, except the model popup, which follows
+    // its own pill. The tray's top edge drags it taller.
     surfaces::tray()
-        .element_ref(&anchor)
+        .element_ref(&anchors.tray)
         .on_layout(move |frame: &Bounds<Points>| box_frame.set(*frame))
         .relative()
         .flex_none()
@@ -3041,7 +3047,7 @@ fn composer_box(wb: &Workbench) -> View {
         .child(line)
         .child(card)
         .child(dynamic(move || {
-            composer_popup(&menu_wb, reference, model_anchor, box_frame)
+            composer_popup(&menu_wb, reference, anchors, box_frame)
         }))
 }
 
@@ -3449,7 +3455,7 @@ fn composer_actions(
     wb: &Workbench,
     reference: ComponentRef<RichEditor>,
     shown: Memo<Pills>,
-    model_anchor: ElementRef,
+    anchors: ComposerPopupAnchors,
 ) -> View {
     let a = &wb.agents;
     let p = palette();
@@ -3498,6 +3504,7 @@ fn composer_actions(
                 "agent-mode",
                 toggle(&mode_menu, Menu::Mode),
             )
+            .element_ref(&anchors.mode)
         },
     ));
     // Explore has no editor. The Guide's companion notebook does.
@@ -3548,7 +3555,7 @@ fn composer_actions(
         .role(AccessibilityRole::Button)
         .label("Model and effort")
         .test_id("agent-model")
-        .element_ref(&model_anchor)
+        .element_ref(&anchors.model)
         // It gives way, its name shortening ("Codex Max Pre…"), so Send
         // stays in the box with a long name at Extra high: nothing shrank
         // before, and such a pill pushed Send past the box's edge.
@@ -3764,7 +3771,7 @@ fn tip_of(label: impl Fn() -> &'static str + 'static) -> AnyElement {
 fn composer_popup(
     wb: &Workbench,
     reference: ComponentRef<RichEditor>,
-    anchor: ElementRef,
+    anchors: ComposerPopupAnchors,
     frame: Signal<Bounds<Points>>,
 ) -> Option<Overlay> {
     let a = &wb.agents;
@@ -3791,6 +3798,22 @@ fn composer_popup(
         dynamic(move || make(&wb)).into_element()
     };
     let models = menu == Menu::Models;
+    // Mode and Context keep their tray placement, but only their own
+    // buttons count as inside for outside presses. This lets the button
+    // toggle the popup and a click on the rest of the tray dismiss it.
+    let tray_target: Option<nsh_core::element::ElementTarget> = anchors.tray.into();
+    let popup = match menu {
+        Menu::Models => overlay().anchor(&anchors.model),
+        Menu::Mode => overlay().anchor_or_trigger(move || tray_target.clone(), &anchors.mode),
+        Menu::Context => overlay().anchor_or_trigger(move || tray_target.clone(), &anchors.context),
+        _ => overlay().anchor(&anchors.tray),
+    };
+    let test_id = match menu {
+        Menu::Models => "agent-model-popup",
+        Menu::Mode => "agent-mode-popup",
+        Menu::Context => "agent-context-popup",
+        _ => "agent-mention-popup",
+    };
     let contents = match menu {
         // Made once as it opens: picking a model keeps it open, and its
         // list keeps its place.
@@ -3807,12 +3830,11 @@ fn composer_popup(
     };
     let state = a.clone();
     Some(
-        overlay()
-            .anchor(&anchor)
+        popup
             .placement(Placement::Top)
             .align(align)
             .on_press_outside(move |at: &Point<Points>| {
-                if !frame.get_untracked().contains(at) {
+                if !follows_typing || !frame.get_untracked().contains(at) {
                     close_mention(
                         &state,
                         reference,
@@ -3829,13 +3851,7 @@ fn composer_popup(
                 surfaces::popup()
                     .p(px(look::GAP_6))
                     .gap(px(look::GAP_4))
-                    .when(models, |v| {
-                        // The model popup's empty area stays transparent to
-                        // presses. This lets the message editor receive a
-                        // click when its tall menu overlaps the card above.
-                        v.test_id("agent-model-popup")
-                            .pointer_events(PointerEvents::BoxNone)
-                    })
+                    .test_id(test_id)
                     .when_some(width, |v, width| v.w(px(width)))
                     // The model popup grows from the message box's right
                     // end, where its pill is.

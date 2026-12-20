@@ -10,11 +10,11 @@ use std::{os::unix::fs::PermissionsExt as _, path::Path, process::Stdio, time::D
 
 use nsh_core::{
     element::Root,
-    geometry::{Bounds, Points, px, size},
+    geometry::{Bounds, Points, point, px, size},
     platform::Os,
 };
 use nsh_engine::EngineConfig;
-use nsh_testing::Headless;
+use nsh_testing::{Headless, TouchAction, TouchPointer};
 use serde_json::json;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -90,6 +90,22 @@ fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
         .bounds
 }
 
+// Send a pointer down and up on a passive view, which has no press action
+// of its own. The popup's outside-press listener still sees the pointer.
+fn tap(app: &mut Headless, target: &str, x: f32, y: f32) {
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: target.into(),
+                position: Some(point(px(x), px(y))),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+}
+
 #[test]
 fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
@@ -111,10 +127,8 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     let claude = bin.join("claude");
     std::fs::write(&claude, "#!/bin/sh\nprintf '1.0.0 (test CLI)\\n'\n").unwrap();
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let search = std::env::join_paths([bin.clone()].into_iter().chain(std::env::split_paths(
-        &std::env::var_os("PATH").unwrap_or_default(),
-    )))
-    .unwrap();
+    let search =
+        std::env::join_paths([bin.as_path(), Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
     // A second Codex account, and a third signed out; a second Claude
     // Code account.
     let accounts = home.join(sandhill_proto::ACCOUNTS_PATH);
@@ -194,6 +208,11 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
         (popup_bottom - model.origin.y.0).abs() <= 1.0,
         "model popup must touch its button: popup {popup:?}, model {model:?}"
     );
+    // The model trigger still toggles the popup itself.
+    app.press("id:agent-model").unwrap();
+    app.wait_for_gone("id:model-picker", wait).unwrap();
+    app.press("id:agent-model").unwrap();
+    app.wait_for_within("id:model-picker", wait).unwrap();
     app.wait_for_within("label:Astra 6.2", wait).unwrap();
     for (kind, words) in [("codex", "Codex"), ("claude", "Claude Code")] {
         assert!(
@@ -256,21 +275,35 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     // Sol 6.2 starts at its own level, Medium.
     assert!(pill(&app, "Sol 6.2") && pill(&app, "Medium"));
 
-    // Pressing the message editor closes the popup and leaves the editor
-    // focused, so the next key is written there.
-    // Use the upper part of the editor's 19-point text area. The popup's
-    // account row ends below it, so this is the same clear click a user can
-    // make on the message text while the menu is open.
-    app.press_at(
-        "id:agent-composer",
-        nsh_core::geometry::point(px(179.0), px(9.0)),
-    )
-    .unwrap();
+    // The editor extends to the right of the popup. Click there, then
+    // type without asking the test driver to focus the editor.
+    let editor = bounds(&app, "id:agent-composer");
+    let popup = bounds(&app, "id:agent-model-popup");
+    let exposed = editor.origin + point(editor.size.width - px(8.0), editor.size.height * 0.5);
+    assert!(!popup.contains(&exposed), "{exposed:?} is under {popup:?}");
+    app.press_at("id:agent-composer", exposed - editor.origin)
+        .unwrap();
     app.wait_for_gone("id:model-picker", wait).unwrap();
     app.press_key("a").unwrap();
-    app.wait_until("the editor kept focus", wait, |s| s.texts().contains(&"a"))
-        .unwrap();
+    app.wait_until("the editor took the next key", wait, |s| {
+        s.input_text("id:agent-composer") == Ok(Some("a"))
+    })
+    .unwrap();
     app.press_key("backspace").unwrap();
+    for target in ["id:agent-box-line", "id:agent-box-tray"] {
+        app.press("id:agent-model").unwrap();
+        app.wait_for_within("id:model-picker", wait).unwrap();
+        // The hint's far right and the tray's right margin are exposed.
+        let view = bounds(&app, target);
+        let offset = point(view.size.width - px(2.0), px(4.0));
+        let popup = bounds(&app, "id:agent-model-popup");
+        assert!(
+            !popup.contains(&(view.origin + offset)),
+            "{target} is covered"
+        );
+        tap(&mut app, target, offset.x.0, offset.y.0);
+        app.wait_for_gone("id:model-picker", wait).unwrap();
+    }
     app.press("id:agent-model").unwrap();
     app.wait_for_within("id:model-picker", wait).unwrap();
     // Six levels, three, none: a dot only where a model has the level.
@@ -363,6 +396,45 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     app.press_key("escape").unwrap();
     app.wait_for_gone("id:model-picker", wait).unwrap();
 
+    // Mode and @ keep the message-box anchor used before the model-specific
+    // anchor was added. Their popup edges stay aligned with the tray.
+    let tray = bounds(&app, "id:agent-box-tray");
+    app.press("id:agent-mode").unwrap();
+    app.wait_for_within("id:agent-mode-popup", wait).unwrap();
+    let mode_popup = bounds(&app, "id:agent-mode-popup");
+    assert!(
+        (mode_popup.origin.x.0 - tray.origin.x.0).abs() <= 1.0,
+        "mode popup moved horizontally: tray {tray:?}, popup {mode_popup:?}"
+    );
+    assert!(
+        (mode_popup.origin.y.0 + mode_popup.size.height.0 - tray.origin.y.0).abs() <= 1.0,
+        "mode popup moved vertically: tray {tray:?}, popup {mode_popup:?}"
+    );
+    app.press("id:agent-mode").unwrap();
+    app.wait_for_gone("id:agent-mode-popup", wait).unwrap();
+    app.press("id:agent-mode").unwrap();
+    app.wait_for_within("id:agent-mode-popup", wait).unwrap();
+    app.press("id:agent-composer").unwrap();
+    app.wait_for_gone("id:agent-mode-popup", wait).unwrap();
+    app.type_text("id:agent-composer", "@").unwrap();
+    app.wait_for_within("id:agent-mention-popup", wait).unwrap();
+    let mention_popup = bounds(&app, "id:agent-mention-popup");
+    assert!(
+        (mention_popup.origin.x.0 + mention_popup.size.width.0
+            - (tray.origin.x.0 + tray.size.width.0))
+            .abs()
+            <= 1.0,
+        "mention popup moved horizontally: tray {tray:?}, popup {mention_popup:?}"
+    );
+    assert!(
+        (mention_popup.origin.y.0 + mention_popup.size.height.0 - tray.origin.y.0).abs() <= 1.0,
+        "mention popup moved vertically: tray {tray:?}, popup {mention_popup:?}"
+    );
+    tap(&mut app, "id:agent-box-tray", 2.0, 4.0);
+    assert!(app.screen().matches("id:agent-mention-popup").unwrap());
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:agent-mention-popup", wait).unwrap();
+
     // Claude Code's page: Fable 5.2 leads, nine older; another agent's
     // model starts a new conversation with it.
     app.press("id:agent-model").unwrap();
@@ -433,6 +505,15 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     app.press_key("enter").unwrap();
     app.wait_for_within("text:Local agent reply.", wait)
         .unwrap();
+    app.wait_for_within("id:agent-context", wait).unwrap();
+    app.press("id:agent-context").unwrap();
+    app.wait_for_within("id:agent-context-popup", wait).unwrap();
+    app.press("id:agent-context").unwrap();
+    app.wait_for_gone("id:agent-context-popup", wait).unwrap();
+    app.press("id:agent-context").unwrap();
+    app.wait_for_within("id:agent-context-popup", wait).unwrap();
+    tap(&mut app, "id:agent-box-tray", 2.0, 4.0);
+    app.wait_for_gone("id:agent-context-popup", wait).unwrap();
     app.press("id:agent-model").unwrap();
     app.wait_for_within("id:model-picker", wait).unwrap();
     app.press("id:model-picker-tab-claude").unwrap();

@@ -279,7 +279,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   is a circle, and Send and Stop are circles in ink (Q1469).] A text
   field's placeholder is the panes' muted
   colour in both appearances (#737373, #A3A3A3), never Welcome's brighter
-  muted, which in Dark made it look typed (2026-12-13, Q1298). Menus have
+  muted, which in Dark made it look typed (2026-12-13, Q1298). The model
+  popup opens against its model pill. Mode, context, @, # and / popups keep
+  the message-box tray as their anchor (Juanjose, 2026-12-20). Menus have
   6 points inside their edge, rows
   24 high at the default size (growing with General's size), 14-point
   muted icons, shortcuts faint at the right, a half-point line between
