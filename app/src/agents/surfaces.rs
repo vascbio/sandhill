@@ -4,10 +4,13 @@
 //! with nsh, none of its code (Juanjose, 2026-12-18, Q1466–Q1479, A to
 //! every one; `docs/design/ai-pane-kokonut-plan.md`). The values are named
 //! in `look.rs` (its AI pane section and `AiColours`); this module puts
-//! them together: the plain page, the tray and its raised card, the popup,
-//! the white pills, the bubble, the ink and ghost buttons, and the step
-//! marks with their thread.
+//! them together: the tray and its raised card, the popup, the white
+//! pills, the bubble, the ink and ghost buttons, and the step marks with
+//! their thread. They lie on the right column's own background, Finder's
+//! sidebar as the left column's (Juanjose, 2026-12-19, withdrawing
+//! Q1467's plain page).
 
+use nsh_core::canvas::Composite;
 use nsh_core::prelude::*;
 
 use super::chat::story::Kind;
@@ -17,14 +20,9 @@ use crate::{
     welcome::widgets::{self, Kind as ButtonKind, Size},
 };
 
-/// The plain page under the AI pane's tabs, Glass on or off (Q1467).
-pub(crate) fn page(v: View) -> View {
-    v.bg(palette().ai.page)
-}
-
-/// A tray: the page darkened 3.5%, 22-point corners, its faint ring
-/// outside its edge, holding a raised card ([`card`]) 4 points in (Q1468,
-/// Q1470).
+/// A tray: what lies under it darkened 3.5%, 22-point corners, its faint
+/// ring outside its edge, holding a raised card ([`card`]) 4 points in
+/// (Q1468, Q1470).
 pub(crate) fn tray() -> View {
     view()
         .bg(palette().ai.tray)
@@ -193,7 +191,7 @@ pub(crate) fn tint(kind: Kind) -> Option<look::Tint> {
 /// The kinds of work a turn did, before its "Worked for …" (Q1478): small
 /// circles, each over the last, each its kind's mark on its pale wash, in
 /// the order the turn first did them, three at most. None when it did
-/// none of them.
+/// none of them. The washes are drawn under the marks ([`cut_circles`]).
 pub(crate) fn kind_circles(kinds: &[Kind]) -> Option<View> {
     let shown: Vec<(Kind, look::Tint)> = kinds
         .iter()
@@ -203,29 +201,65 @@ pub(crate) fn kind_circles(kinds: &[Kind]) -> Option<View> {
     if shown.is_empty() {
         return None;
     }
-    let page = palette().ai.page;
+    let washes: Vec<AdaptiveColor> = shown.iter().map(|(_, tint)| tint.wash).collect();
     let mut circles = view()
+        .relative()
         .flex_row()
         .items_center()
         .flex_none()
-        .test_id("agent-work-kinds");
+        .test_id("agent-work-kinds")
+        .child(
+            canvas(move || cut_circles(&washes))
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .pointer_events(PointerEvents::None)
+                .test_id("agent-work-kind-washes"),
+        );
     for (at, (kind, tint)) in shown.into_iter().enumerate() {
         circles = circles.child(
             view()
                 .size(move || px(look::ai_kind_circle()))
-                .rounded_full()
                 .items_center()
                 .justify_center()
                 .flex_none()
-                .bg(tint.wash)
-                .border(px(look::AI_KIND_EDGE))
-                .border_color(page)
                 .ml(px(if at == 0 { 0.0 } else { -look::AI_KIND_OVERLAP }))
                 .test_id("agent-work-kind")
                 .child(icon(kind_icon(kind), look::icon_small, tint.mark)),
         );
     }
     Some(circles)
+}
+
+/// The circles' washes, left to right, each [`look::AI_KIND_EDGE`] inside
+/// its circle, and each circle cut out of the washes before it: where one
+/// lies over the last, the gap shows what is under them, the column's
+/// glass or its opaque sidebar, as KokonutUI's ring of its page's own
+/// colour does on its page (Juanjose, 2026-12-19, the pane back on the
+/// column; until then a ring of the page's white or #0A0A0A).
+fn cut_circles(washes: &[AdaptiveColor]) -> Painter {
+    let across = look::ai_kind_circle();
+    let r = across / 2.0;
+    let mut paint = Painter::new();
+    for (at, &wash) in washes.iter().enumerate() {
+        let x = r + at as f32 * (across - look::AI_KIND_OVERLAP);
+        if at > 0 {
+            paint = paint
+                .composite(Composite::DestinationOut)
+                .begin_path()
+                .arc(x, r, r, 0.0, std::f32::consts::TAU)
+                .fill_color(look::hex(0x000000))
+                .fill()
+                .composite(Composite::SourceOver);
+        }
+        paint = paint
+            .begin_path()
+            .arc(x, r, r - look::AI_KIND_EDGE, 0.0, std::f32::consts::TAU)
+            .fill_color(super::versions::view::now(wash))
+            .fill();
+    }
+    paint
 }
 
 /// The thread from under a step's mark down to the next step's (Q1473):

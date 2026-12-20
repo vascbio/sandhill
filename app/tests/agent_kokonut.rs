@@ -118,9 +118,15 @@ fn the_ai_pane_draws_kokonutuis_parts() {
     app.press("id:trust-folder").unwrap();
     app.wait_for_within("id:agent-composer", wait).unwrap();
 
-    // The plain page under the tabs, Glass on (Q1467), and the message
-    // box's tray, its card white (Q1468).
-    assert_eq!(background(&app, "id:agents-pane"), Some(0xFFFFFFFF));
+    // No page of its own: the right column's sidebar shows through, as
+    // the left column's (Juanjose, 2026-12-19, withdrawing Q1467's plain
+    // page); the message box's tray, its card white (Q1468).
+    assert_eq!(background(&app, "id:agents-pane"), None);
+    assert!(
+        app.screen()
+            .matches("id:right-column >> id:agents-pane")
+            .unwrap()
+    );
     assert_eq!(background(&app, "id:agent-box"), Some(0xFFFFFFFF));
     assert_eq!(
         background(&app, "id:agent-box-tray"),
@@ -246,7 +252,7 @@ fn the_ai_pane_draws_kokonutuis_parts() {
     );
 
     // Dark: the card #171717, the ink white, the panel still dark, the
-    // tray the page lightened.
+    // tray what lies under it lightened, and still no page.
     check(&checks, &mut sent, "theme dark", "theme dark");
     app.wait_until("the ink turns white", wait, |s| {
         s.view_style("id:agent-ask-main")
@@ -255,7 +261,7 @@ fn the_ai_pane_draws_kokonutuis_parts() {
             .is_some_and(|style| style.background_color == Some(0xFFFFFFFF))
     })
     .unwrap();
-    assert_eq!(background(&app, "id:agents-pane"), Some(0x0A0A0AFF));
+    assert_eq!(background(&app, "id:agents-pane"), None);
     assert_eq!(background(&app, "id:agent-box"), Some(0x171717FF));
     assert_eq!(
         background(&app, "id:agent-ask"),

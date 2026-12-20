@@ -35,9 +35,11 @@ pub fn pane(wb: &Workbench) -> AnyElement {
     let body = wb.clone();
     let box_wb = wb.clone();
     let trust_wb = wb.clone();
-    // Everything the pane shows sits on a plain page, Glass on or off
-    // (Juanjose, 2026-12-18, Q1467, after KokonutUI).
-    surfaces::page(view())
+    // No page of its own: the right column's background shows, Finder's
+    // sidebar as the left column's, glass or opaque as General says
+    // (Juanjose, 2026-12-19: "希望和左边栏背景差不多，带透明玻璃效果",
+    // withdrawing Q1467's plain page of 2026-12-18).
+    view()
         .flex_1()
         .min_h(px(0.0))
         .test_id("agents-pane")
@@ -1741,7 +1743,7 @@ fn work(
             // sweeps across the words while the agent works, and only
             // then; this is made again when it stops.
             if state == WorkState::Working {
-                look::motion::shimmering(words, p.ai.page).into_element()
+                look::motion::shimmering(words, p.sidebar).into_element()
             } else {
                 words.into_element()
             }

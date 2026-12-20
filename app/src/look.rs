@@ -801,6 +801,73 @@ mod focus_ring_tests {
 }
 
 #[cfg(test)]
+mod ai_column_tests {
+    use super::contrast::{contrast, luminance};
+    use super::{Palette, hex, over};
+    use nsh_core::prelude::Hsla;
+
+    fn grey(c: Hsla) -> u32 {
+        let v = (c.to_rgb().r * 255.0).round() as u32;
+        v << 16 | v << 8 | v
+    }
+
+    /// The AI pane lies on the right column's own background (Juanjose,
+    /// 2026-12-19, withdrawing Q1467's plain page): AppKit's opaque
+    /// sidebar with Glass off, in front and behind, and Finder's sidebar
+    /// material with Glass on, measured over the desktop the same day
+    /// (#E6E6E6 in Light, #434343 in Dark). What KokonutUI draws a step
+    /// off its page (your bubble, a ghost button pointed at and pressed,
+    /// the steps' thread) is that step over its page exactly, and shows
+    /// the same step off each of these; the words read on each at least as
+    /// well as the left column's own grey words, and the quiet ones (what
+    /// a step acts on) above 2:1, as macOS's own tertiary labels.
+    #[test]
+    fn the_ai_pane_reads_on_the_side_columns() {
+        let p = Palette::new(false);
+        let ai = p.ai;
+        for (name, step, light, dark) in [
+            ("bubble", ai.bubble, 0xF5F5F5, 0x262626),
+            ("ghost pointed at", ai.ghost_hover, 0xF5F5F5, 0x262626),
+            ("ghost pressed", ai.ghost_pressed, 0xE5E5E5, 0x404040),
+            ("thread", ai.thread, 0xE5E5E5, 0x404040),
+        ] {
+            assert_eq!(grey(over(step.light, hex(0xFFFFFF))), light, "{name}");
+            assert_eq!(grey(over(step.dark, hex(0x0A0A0A))), dark, "{name}");
+        }
+        let column = [
+            ("light, in front", p.sidebar.light, false),
+            ("light, behind", p.sidebar_behind.light, false),
+            ("light, glass", hex(0xE6E6E6), false),
+            ("dark, in front", p.sidebar.dark, true),
+            ("dark, behind", p.sidebar_behind.dark, true),
+            ("dark, glass", hex(0x434343), true),
+        ];
+        for (name, under, dark) in column {
+            let pick = |c: super::AdaptiveColor| if dark { c.dark } else { c.light };
+            let off = |c| contrast(over(pick(c), under), under);
+            let (one, two) = if dark { (1.3, 1.8) } else { (1.08, 1.2) };
+            for (part, step, least) in [
+                ("bubble", ai.bubble, one),
+                ("ghost pointed at", ai.ghost_hover, one),
+                ("ghost pressed", ai.ghost_pressed, two),
+                ("thread", ai.thread, two),
+            ] {
+                let ratio = off(step);
+                assert!(ratio >= least, "{part}, {name}: {ratio:.2}:1");
+                if dark {
+                    let shown = over(pick(step), under);
+                    assert!(luminance(shown) > luminance(under), "{part}, {name}");
+                }
+            }
+            let words = |c| contrast(pick(c), under);
+            assert!(words(ai.strong) >= 9.0, "strong, {name}");
+            assert!(words(ai.mid) >= words(p.muted), "mid, {name}");
+            assert!(words(ai.quiet) >= 2.0, "quiet, {name}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod float_tests {
     use super::Palette;
     use super::contrast::{contrast, luminance};
@@ -1209,13 +1276,15 @@ pub struct Palette {
 /// kokonut-labs/kokonutui `0a991d4f`; Juanjose, 2026-12-18, Q1466–Q1479,
 /// A to every one; `docs/design/ai-pane-kokonut-plan.md`). KokonutUI's
 /// zinc greys are Sandhill's neutral greys of the same step. Drawn by
-/// `agents::surfaces`.
+/// `agents::surfaces`. The pane lies on the right column's own
+/// background, Finder's sidebar as the left column's (Juanjose,
+/// 2026-12-19, withdrawing Q1467's plain page): what KokonutUI draws a
+/// step off its page is see-through, so it is that step off the glass,
+/// the opaque sidebar or a card alike ([`step_of`]).
 #[derive(Clone, Copy, Debug)]
 pub struct AiColours {
-    /// The plain page under the pane's tabs, Glass on or off (Q1467).
-    pub page: AdaptiveColor,
-    /// A tray: the page darkened 3.5% (lightened 3.5% in Dark), around a
-    /// raised card (Q1470) or the message box (Q1468).
+    /// A tray: what lies under it darkened 3.5% (lightened 3.5% in Dark),
+    /// around a raised card (Q1470) or the message box (Q1468).
     pub tray: AdaptiveColor,
     /// A tray's faint ring.
     pub tray_ring: AdaptiveColor,
@@ -1233,7 +1302,8 @@ pub struct AiColours {
     pub mid: AdaptiveColor,
     /// What a step acts on, and its time.
     pub quiet: AdaptiveColor,
-    /// The thread through the steps' marks (Q1473), fading downward.
+    /// The thread through the steps' marks (Q1473), fading downward, and
+    /// a finished thought's dot: two steps off what lies under it.
     pub thread: AdaptiveColor,
     /// The one main button (Q1469): black in Light, white in Dark.
     pub ink: AdaptiveColor,
@@ -1244,10 +1314,11 @@ pub struct AiColours {
     /// Send while there is nothing to send, and its arrow.
     pub ink_off: AdaptiveColor,
     pub on_ink_off: AdaptiveColor,
-    /// A ghost button pointed at, and pressed.
+    /// A ghost button pointed at (one step off what lies under it), and
+    /// pressed (two).
     pub ghost_hover: AdaptiveColor,
     pub ghost_pressed: AdaptiveColor,
-    /// Your message's bubble.
+    /// Your message's bubble: one step off what lies under it.
     pub bubble: AdaptiveColor,
     /// A command in a card (what an approval would run).
     pub field: AdaptiveColor,
@@ -1282,7 +1353,6 @@ impl AiColours {
             mark: both(mark.0, mark.1),
         };
         AiColours {
-            page: both(0xFFFFFF, 0x0A0A0A),
             tray: both_a(0x0A0A0A, 0.035, 0xFFFFFF, 0.035),
             tray_ring: both_a(0x000000, 0.03, 0xFFFFFF, 0.04),
             card: both(0xFFFFFF, 0x171717),
@@ -1292,16 +1362,16 @@ impl AiColours {
             strong: both(0x171717, 0xF5F5F5),
             mid: both(0x525252, 0xA3A3A3),
             quiet: both(0xA3A3A3, 0x737373),
-            thread: both(0xE5E5E5, 0x404040),
+            thread: step_of(0xE5E5E5, 0x404040),
             ink: both(0x171717, 0xFFFFFF),
             ink_hover: both(0x262626, 0xE5E5E5),
             ink_pressed: both(0x404040, 0xD4D4D4),
             on_ink: both(0xFFFFFF, 0x171717),
             ink_off: both_a(0x000000, 0.05, 0xFFFFFF, 0.10),
             on_ink_off: both_a(0x000000, 0.30, 0xFFFFFF, 0.30),
-            ghost_hover: both(0xF5F5F5, 0x262626),
-            ghost_pressed: both(0xE5E5E5, 0x404040),
-            bubble: both(0xF5F5F5, 0x262626),
+            ghost_hover: step_of(0xF5F5F5, 0x262626),
+            ghost_pressed: step_of(0xE5E5E5, 0x404040),
+            bubble: step_of(0xF5F5F5, 0x262626),
             field: both(0xFAFAFA, 0x222222),
             field_ring: both_a(0x000000, 0.05, 0xFFFFFF, 0.10),
             todo_ring: both(0xD4D4D4, 0x525252),
@@ -1315,6 +1385,23 @@ impl AiColours {
             edit: tint((0xFFF7ED, 0x431407), (0xEA580C, 0xFDBA74)),
         }
     }
+}
+
+/// KokonutUI's grey `light` on its white page and `dark` on its #0A0A0A
+/// one, as the text colour see-through: exactly those greys over those
+/// pages, and the same step off anything else, as the left column's rows
+/// show hover and selection with the text colour see-through
+/// ([`Palette::ink`]). What the AI pane draws a step off its page uses
+/// it, now that the pane lies on the side column's glass or opaque
+/// sidebar, which has no one colour (Juanjose, 2026-12-19).
+fn step_of(light: u32, dark: u32) -> AdaptiveColor {
+    let grey = |c: u32| (c & 0xFF) as f32;
+    both_a(
+        0x0A0A0A,
+        (255.0 - grey(light)) / (255.0 - 10.0),
+        0xFAFAFA,
+        (grey(dark) - 10.0) / (250.0 - 10.0),
+    )
 }
 
 /// The `wall` colour's alpha over the blur with Glass on, at Finder's

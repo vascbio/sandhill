@@ -206,7 +206,7 @@ fn Working() -> impl IntoElement {
         .child(view().flex_row().child(dynamic(move || {
             let words = text("Working for 12s").test_id("words");
             if working.get() {
-                look::motion::shimmering(words, look::palette().ai.page)
+                look::motion::shimmering(words, look::palette().sidebar)
                     .test_id("line")
                     .into_element()
             } else {
