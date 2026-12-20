@@ -350,6 +350,21 @@ fn review_buttons(a: &ProjectActions, run: Option<&str>) -> View {
     widgets::dialog_buttons(row)
 }
 
+/// Cancel, then Set Up: shown from "Working out the setup…" on, greyed and
+/// taking no presses until there is a plan it can run, so the row keeps
+/// its buttons and Cancel its place when the plan comes (Juanjose,
+/// 2026-12-20).
+fn setup_buttons(a: &ProjectActions, can_run: bool) -> View {
+    widgets::dialog_buttons(vec![
+        small_button("Cancel", Kind::Plain, a.cancel.clone()),
+        widgets::enabled(
+            small_button("Set Up", Kind::Primary, a.run.clone()),
+            can_run,
+        )
+        .test_id("project-packages-run"),
+    ])
+}
+
 fn pinned_package(name: &str, version: Option<&str>, source: &str) -> Text {
     let mut s = name.to_owned();
     if let Some(version) = version.filter(|v| !v.is_empty()) {
@@ -439,12 +454,22 @@ pub fn project_file(review: &Review<ProjectFilePlan>, expanded: bool, a: &Projec
 }
 
 /// Setting the project up from a package file: what it does and where,
-/// the download, notes, the packages, then each step's command.
+/// the download, notes, the packages, then each step's command. Set Up
+/// shows greyed while the plan is worked out, when it couldn't be, and
+/// when it can't run.
 pub fn project_setup(review: &Review<ProjectSetupPlan>, a: &ProjectActions) -> View {
     let p = wp();
     let plan = match review {
-        Review::Planning => return status_row(line("Working out the setup…", p.muted), a),
-        Review::Error(error) => return status_row(line(error.clone(), p.err), a),
+        Review::Planning => {
+            return body()
+                .child(line("Working out the setup…", p.muted))
+                .child(setup_buttons(a, false));
+        }
+        Review::Error(error) => {
+            return body()
+                .child(line(error.clone(), p.err))
+                .child(setup_buttons(a, false));
+        }
         Review::Ready(plan) => plan,
     };
     let mut b = body().child(line(plan.what.clone(), p.text).font_weight(FontWeight::MEDIUM));
@@ -490,9 +515,9 @@ pub fn project_setup(review: &Review<ProjectSetupPlan>, a: &ProjectActions) -> V
         }
         b = b.child(s);
     }
-    b.child(review_buttons(
+    b.child(setup_buttons(
         a,
-        (plan.refused.is_none() && !plan.steps.is_empty()).then_some("Set Up"),
+        plan.refused.is_none() && !plan.steps.is_empty(),
     ))
 }
 

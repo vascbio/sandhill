@@ -342,7 +342,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   `#FAFAFA` pointed at and `#F4F4F5` pressed (white at 10% and 14% in
   Dark); the red one is a `#DC2626` pill darkening as before. A press
   changes only the colour, in 0.15 s on KokonutUI's curve; still nothing
-  shrinks.] The side panes' text actions (Clear
+  shrinks.] A button that waits for a result shows from the start, greyed
+  and taking no presses (`welcome::widgets::enabled`), so the buttons
+  don't move when the result comes: the project setup's review shows
+  Cancel and a greyed Set Up while it works out the setup (Juanjose,
+  2026-12-20). The side panes' text actions (Clear
   Filters, Export, Apply, Source) stay plain text with the hover wash
   (Juanjose, 2026-12-08, Q1000). Popups over the editor float too: the completion list and
   its documentation joined in one box, the hover box, the signature hint,
