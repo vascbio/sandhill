@@ -2772,6 +2772,7 @@ fn composer_box(wb: &Workbench) -> View {
     let a = wb.agents.clone();
     let reference = a.composer;
     let anchor = element_ref();
+    let model_anchor = element_ref();
     let box_frame = signal(Bounds::<Points>::default());
     let draft = a.draft();
     let style_wb = wb.clone();
@@ -2982,6 +2983,9 @@ fn composer_box(wb: &Workbench) -> View {
                 // A click under the text (the room of a box dragged
                 // taller) is a click in it.
                 .on_press(move || {
+                    if a.menu.get_untracked() == Some(Menu::Models) {
+                        a.menu.set(None);
+                    }
                     if let Some(api) = reference.api::<RichEditorApi>() {
                         api.focus();
                     }
@@ -3016,7 +3020,12 @@ fn composer_box(wb: &Workbench) -> View {
                     editable,
                 )),
         )
-        .child(composer_actions(&actions_wb, reference, shown));
+        .child(composer_actions(
+            &actions_wb,
+            reference,
+            shown,
+            model_anchor,
+        ));
     // KokonutUI's tray around the line and the card (Q1468). The popups
     // open over the whole box, and its top edge drags it taller.
     surfaces::tray()
@@ -3032,7 +3041,7 @@ fn composer_box(wb: &Workbench) -> View {
         .child(line)
         .child(card)
         .child(dynamic(move || {
-            composer_popup(&menu_wb, reference, anchor, box_frame)
+            composer_popup(&menu_wb, reference, model_anchor, box_frame)
         }))
 }
 
@@ -3440,6 +3449,7 @@ fn composer_actions(
     wb: &Workbench,
     reference: ComponentRef<RichEditor>,
     shown: Memo<Pills>,
+    model_anchor: ElementRef,
 ) -> View {
     let a = &wb.agents;
     let p = palette();
@@ -3538,6 +3548,7 @@ fn composer_actions(
         .role(AccessibilityRole::Button)
         .label("Model and effort")
         .test_id("agent-model")
+        .element_ref(&model_anchor)
         // It gives way, its name shortening ("Codex Max Pre…"), so Send
         // stays in the box with a long name at Extra high: nothing shrank
         // before, and such a pill pushed Send past the box's edge.
@@ -3818,6 +3829,13 @@ fn composer_popup(
                 surfaces::popup()
                     .p(px(look::GAP_6))
                     .gap(px(look::GAP_4))
+                    .when(models, |v| {
+                        // The model popup's empty area stays transparent to
+                        // presses. This lets the message editor receive a
+                        // click when its tall menu overlaps the card above.
+                        v.test_id("agent-model-popup")
+                            .pointer_events(PointerEvents::BoxNone)
+                    })
                     .when_some(width, |v, width| v.w(px(width)))
                     // The model popup grows from the message box's right
                     // end, where its pill is.

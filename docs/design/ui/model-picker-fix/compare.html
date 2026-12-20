@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="ghostex-page" content="v2">
+  <title>Model picker placement fix</title>
+  <style>
+    .gx-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }
+    .gx-grid > * { min-width: 0; }
+    figure { margin: 0; }
+    figcaption { margin: 0 0 8px; font-weight: 600; }
+    img { display: block; width: 100%; max-width: 100%; height: auto; border-radius: 12px; box-sizing: border-box; }
+  </style>
+</head>
+<body>
+  <gx-page>
+    <header>
+      <span class="gx-eyebrow">AI pane · Model picker</span>
+      <h1>Model picker placement fix</h1>
+      <p class="gx-lede">The popup now follows the model button and the message editor can take focus after the menu closes.</p>
+    </header>
+    <h2>Light</h2>
+    <div class="gx-grid">
+      <figure class="gx-figure"><figcaption>Before</figcaption><img src="before-light.jpg" alt="Light theme before the model picker fix"></figure>
+      <figure class="gx-figure"><figcaption>After</figcaption><img src="after-light.jpg" alt="Light theme after the model picker fix"></figure>
+    </div>
+    <h2>Dark</h2>
+    <div class="gx-grid">
+      <figure class="gx-figure"><figcaption>Before</figcaption><img src="before-dark.jpg" alt="Dark theme before the model picker fix"></figure>
+      <figure class="gx-figure"><figcaption>After</figcaption><img src="after-dark.jpg" alt="Dark theme after the model picker fix"></figure>
+    </div>
+  </gx-page>
+</body>
+</html>

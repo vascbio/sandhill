@@ -10,7 +10,7 @@ use std::{os::unix::fs::PermissionsExt as _, path::Path, process::Stdio, time::D
 
 use nsh_core::{
     element::Root,
-    geometry::{px, size},
+    geometry::{Bounds, Points, px, size},
     platform::Os,
 };
 use nsh_engine::EngineConfig;
@@ -80,6 +80,14 @@ where
     // shows the model's name and level.
     config.viewport = size(px(2560.0), px(1440.0));
     config
+}
+
+fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
+    app.screen()
+        .layout(selector)
+        .unwrap()
+        .unwrap_or_else(|| panic!("no {selector}"))
+        .bounds
 }
 
 #[test]
@@ -179,6 +187,13 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     // levels' names across the top, the newest of each family.
     app.press("id:agent-model").unwrap();
     app.wait_for_within("id:model-picker", wait).unwrap();
+    let popup = bounds(&app, "id:agent-model-popup");
+    let model = bounds(&app, "id:agent-model");
+    let popup_bottom = popup.origin.y.0 + popup.size.height.0;
+    assert!(
+        (popup_bottom - model.origin.y.0).abs() <= 1.0,
+        "model popup must touch its button: popup {popup:?}, model {model:?}"
+    );
     app.wait_for_within("label:Astra 6.2", wait).unwrap();
     for (kind, words) in [("codex", "Codex"), ("claude", "Claude Code")] {
         assert!(
@@ -240,6 +255,24 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     assert!(!app.screen().shows("Hidden Model"));
     // Sol 6.2 starts at its own level, Medium.
     assert!(pill(&app, "Sol 6.2") && pill(&app, "Medium"));
+
+    // Pressing the message editor closes the popup and leaves the editor
+    // focused, so the next key is written there.
+    // Use the upper part of the editor's 19-point text area. The popup's
+    // account row ends below it, so this is the same clear click a user can
+    // make on the message text while the menu is open.
+    app.press_at(
+        "id:agent-composer",
+        nsh_core::geometry::point(px(179.0), px(9.0)),
+    )
+    .unwrap();
+    app.wait_for_gone("id:model-picker", wait).unwrap();
+    app.press_key("a").unwrap();
+    app.wait_until("the editor kept focus", wait, |s| s.texts().contains(&"a"))
+        .unwrap();
+    app.press_key("backspace").unwrap();
+    app.press("id:agent-model").unwrap();
+    app.wait_for_within("id:model-picker", wait).unwrap();
     // Six levels, three, none: a dot only where a model has the level.
     assert!(app.screen().matches("label:Astra 6.2 Minimal").unwrap());
     assert!(app.screen().matches("label:Luna 5.6 High").unwrap());
