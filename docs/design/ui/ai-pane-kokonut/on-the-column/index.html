@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>右栏回到和左栏一样的背景：前后对比</title>
+<style>
+  :root { color-scheme: light dark; --bg: #ffffff; --fg: #171717; --muted: #71717b; --line: #e4e4e7; --chip: #f4f4f5; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --fg: #fafafa; --muted: #9f9fa9; --line: #27272a; --chip: #18181b; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 28px; line-height: 1.25; margin: 0 0 8px; }
+  h2 { font-size: 20px; margin: 36px 0 10px; padding-top: 12px; border-top: 0.5px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p, li { max-width: 72ch; }
+  .lede { color: var(--muted); }
+  .chips span { display: inline-block; font-size: 12px; padding: 2px 10px; margin: 0 6px 6px 0; border-radius: 999px; background: var(--chip); border: 0.5px solid var(--line); max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+  code { font: 13px ui-monospace, "SF Mono", Menlo, monospace; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; align-items: start; }
+  .grid.small { grid-template-columns: repeat(4, minmax(0, max-content)); }
+  .head { font-size: 13px; font-weight: 600; color: var(--muted); }
+  figure { margin: 0; min-width: 0; max-width: 100%; }
+  figure img, figure video { display: block; box-sizing: border-box; max-width: 100%; height: auto; border-radius: 6px; border: 0.5px solid rgba(127, 127, 127, 0.35); }
+  figure.pixels img { image-rendering: pixelated; }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .scroll { overflow-x: auto; max-width: 100%; }
+  table { border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 14px 6px 0; border-bottom: 0.5px solid var(--line); white-space: nowrap; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 0.5px solid rgba(127, 127, 127, 0.5); vertical-align: -1px; margin-right: 6px; }
+  .same { font-weight: 600; }
+  @media (max-width: 760px) { .grid, .grid.small { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>右栏回到和左栏一样的背景：前后对比</h1>
+  <p class="lede">你说：“右边栏背景和左边栏很不一样，尤其在白色主题的时候和中间栏区分不开，怎么解决？希望和左边栏背景差不多，带透明玻璃效果。”原因是 2026-12-18 把 AI 面板改成 KokonutUI 的样子时（Q1467），面板里的东西都放在它自己的一张纸上：浅色是白的，深色是 #0A0A0A。浅色时这张纸和中间栏一样白，玻璃也透不出来。</p>
+  <p class="lede">现在这张纸去掉了。对话和它的标题行、新对话的页面、History、输入框，都直接放在右栏自己的背景上，和左栏一样：Glass 开时是 Finder 侧边栏的玻璃（跟着 General 的 See-through），Glass 关时是 AppKit 不透明的侧边栏颜色。KokonutUI 的其它部分（卡片、托盘、菜单、灰色的字、黑色的出错框、待办卡片、版本图）都没变。</p>
+  <p class="chips"><span>Q1467 撤回</span><span>改之前：main d3e58c57</span><span>改之后：6ea1ebc8、3b50aae9</span><span>浅色 + 深色</span><span>Glass 开 + 关</span><span>没打包 App，没推送</span></p>
+
+  <h2>三栏的颜色（从下面的图上量的）</h2>
+  <p>每张图在三栏的空白处各取一个点。加粗的是改之后右栏和左栏一样的地方。</p>
+  <div class="scroll">
+  <table>
+    <tr><th>情况</th><th>左栏</th><th>右栏 · 改之前</th><th>右栏 · 改之后</th><th>中间栏</th></tr>
+    <tr><td>Glass 开 · 浅色</td><td><span class="sw" style="background:#EEEEEE"></span>#EEEEEE</td><td><span class="sw" style="background:#FFFFFF"></span>#FFFFFF</td><td class="same"><span class="sw" style="background:#EEEEEE"></span>#EEEEEE</td><td><span class="sw" style="background:#FFFFFF"></span>#FFFFFF</td></tr>
+    <tr><td>Glass 开 · 深色</td><td><span class="sw" style="background:#242424"></span>#242424</td><td><span class="sw" style="background:#0C0C0C"></span>#0C0C0C</td><td class="same"><span class="sw" style="background:#242424"></span>#242424</td><td><span class="sw" style="background:#1C1C1C"></span>#1C1C1C</td></tr>
+    <tr><td>Glass 关 · 浅色</td><td><span class="sw" style="background:#E9E9E9"></span>#E9E9E9</td><td><span class="sw" style="background:#FFFFFF"></span>#FFFFFF</td><td class="same"><span class="sw" style="background:#E9E9E9"></span>#E9E9E9</td><td><span class="sw" style="background:#FFFFFF"></span>#FFFFFF</td></tr>
+    <tr><td>Glass 关 · 深色</td><td><span class="sw" style="background:#141414"></span>#141414</td><td><span class="sw" style="background:#0C0C0C"></span>#0C0C0C</td><td class="same"><span class="sw" style="background:#141414"></span>#141414</td><td><span class="sw" style="background:#1C1C1C"></span>#1C1C1C</td></tr>
+  </table>
+  </div>
+  <p>Glass 开时的颜色取决于窗口后面的桌面，四次拍照用的是同一张桌面、同一个窗口位置。版本图那一竖条是 KokonutUI 的托盘，比底下深 3.5%（深色里浅一点），改之前和改之后一样。</p>
+
+  <h2>整个窗口</h2>
+  <p>点图可以看原大小（1650×962）。</p>
+
+  <h3>1. Glass 开 · 浅色</h3>
+  <div class="grid">
+    <div class="head">改之前（main）</div><div class="head">改之后</div>
+    <figure><a href="window-before-glass-light.jpg"><img src="window-before-glass-light.jpg" width="1650" height="962" alt="整个窗口，改之前，Glass 开，浅色"></a><figcaption>右栏的对话是白的，和中间栏连成一片；左栏是玻璃。</figcaption></figure>
+    <figure><a href="window-after-glass-light.jpg"><img src="window-after-glass-light.jpg" width="1650" height="962" alt="整个窗口，改之后，Glass 开，浅色"></a><figcaption>右栏和左栏是同一块玻璃，中间栏是白的，三栏分得开。</figcaption></figure>
+  </div>
+
+  <h3>2. Glass 开 · 深色</h3>
+  <div class="grid">
+    <div class="head">改之前（main）</div><div class="head">改之后</div>
+    <figure><a href="window-before-glass-dark.jpg"><img src="window-before-glass-dark.jpg" width="1650" height="962" alt="整个窗口，改之前，Glass 开，深色"></a><figcaption>右栏的对话是近黑的 #0A0A0A，比中间栏还暗。</figcaption></figure>
+    <figure><a href="window-after-glass-dark.jpg"><img src="window-after-glass-dark.jpg" width="1650" height="962" alt="整个窗口，改之后，Glass 开，深色"></a><figcaption>右栏和左栏一样的玻璃。</figcaption></figure>
+  </div>
+
+  <h3>3. Glass 关 · 浅色</h3>
+  <div class="grid">
+    <div class="head">改之前（main）</div><div class="head">改之后</div>
+    <figure><a href="window-before-plain-light.jpg"><img src="window-before-plain-light.jpg" width="1650" height="962" alt="整个窗口，改之前，Glass 关，浅色"></a><figcaption>Glass 关也一样：右栏的对话是白的。</figcaption></figure>
+    <figure><a href="window-after-plain-light.jpg"><img src="window-after-plain-light.jpg" width="1650" height="962" alt="整个窗口，改之后，Glass 关，浅色"></a><figcaption>右栏和左栏一样，是 AppKit 不透明的侧边栏灰。</figcaption></figure>
+  </div>
+
+  <h3>4. Glass 关 · 深色</h3>
+  <div class="grid">
+    <div class="head">改之前（main）</div><div class="head">改之后</div>
+    <figure><a href="window-before-plain-dark.jpg"><img src="window-before-plain-dark.jpg" width="1650" height="962" alt="整个窗口，改之前，Glass 关，深色"></a><figcaption>右栏的对话 #0A0A0A，左栏 #141414。</figcaption></figure>
+    <figure><a href="window-after-plain-dark.jpg"><img src="window-after-plain-dark.jpg" width="1650" height="962" alt="整个窗口，改之后，Glass 关，深色"></a><figcaption>左右两栏都是 #141414。</figcaption></figure>
+  </div>
+
+  <h2>右栏放大（Glass 开）</h2>
+  <div class="grid">
+    <div class="head">改之前（main）</div><div class="head">改之后</div>
+    <figure><a href="pane-before-glass-light.jpg"><img src="pane-before-glass-light.jpg" width="693" height="1249" alt="右栏放大，改之前，浅色"></a><figcaption>浅色</figcaption></figure>
+    <figure><a href="pane-after-glass-light.jpg"><img src="pane-after-glass-light.jpg" width="693" height="1249" alt="右栏放大，改之后，浅色"></a><figcaption>浅色：待办卡片和输入框还是白色的卡片，浮在玻璃上；你的消息气泡、步骤旁边的竖线是半透明的灰。</figcaption></figure>
+    <figure><a href="pane-before-glass-dark.jpg"><img src="pane-before-glass-dark.jpg" width="693" height="1249" alt="右栏放大，改之前，深色"></a><figcaption>深色</figcaption></figure>
+    <figure><a href="pane-after-glass-dark.jpg"><img src="pane-after-glass-dark.jpg" width="693" height="1249" alt="右栏放大，改之后，深色"></a><figcaption>深色：卡片 #171717 和输入框现在比玻璃暗一点（以前比那张纸亮一点）。</figcaption></figure>
+  </div>
+
+  <h2>放在玻璃上还看得清吗</h2>
+  <ul>
+    <li><b>文字</b>：主要的字（卡片标题、正在做的那一步）在玻璃上和不透明的侧边栏上对比度至少 14:1（深色至少 9:1）；“Worked for …”、做完的步骤这种中灰至少 6.3:1（深色 3.9:1，和 Sandhill 自己的次要文字一样）。</li>
+    <li><b>以前比纸深一档的东西</b>（你的消息气泡、鼠标指着和按下的透明按钮、步骤旁边的竖线）原来是给白纸挑的实色灰。放到浅色的侧边栏上，气泡和底色的对比只剩 1.01:1，等于看不见。现在它们是文字颜色的半透明版：在原来的白纸上和 KokonutUI 的灰一模一样，放在玻璃、不透明侧边栏或卡片上也都差同样的一档（气泡浅色 1.09:1、深色 1.3–1.4:1；竖线浅色 1.25:1、深色 1.9–2.0:1）。左栏的行被鼠标指着时也是这样变深的。</li>
+    <li><b>待办卡片、输入框、版本图、黑色出错框</b>：不变，它们本来就有自己的底。</li>
+    <li><b>两种工作的小圆圈</b>：以前两个圆之间隔着一圈纸的颜色，放到玻璃上会变成一道白边（深色是一道黑边）。现在后一个圆把前一个圆挖掉一块，中间露出来的就是栏本身。下面是放大 4 倍：</li>
+  </ul>
+  <div class="grid small">
+    <figure class="pixels"><img src="circles-before-glass-light.png" width="152" height="88" alt="小圆圈，改之前，浅色"><figcaption>改之前 · 浅色</figcaption></figure>
+    <figure class="pixels"><img src="circles-after-glass-light.png" width="152" height="88" alt="小圆圈，改之后，浅色"><figcaption>改之后 · 浅色</figcaption></figure>
+    <figure class="pixels"><img src="circles-before-glass-dark.png" width="152" height="88" alt="小圆圈，改之前，深色"><figcaption>改之前 · 深色：每个圆外面一圈纸的颜色。</figcaption></figure>
+    <figure class="pixels"><img src="circles-after-glass-dark.png" width="152" height="88" alt="小圆圈，改之后，深色"><figcaption>改之后 · 深色</figcaption></figure>
+  </div>
+
+  <h2>智能体工作时的那道光</h2>
+  <p>以前那道光是一条“纸的颜色”的带子从字上扫过。玻璃没有固定的颜色，这条带子在玻璃上会变成一块看得见的色块。现在扫过去的是字本身：在光经过的地方，字的颜色往栏的颜色淡下去，旁边的玻璃一点不变。每 1.8 秒扫一次，只在智能体工作时扫，开了“减少动态效果”时不动，这些都和以前一样。</p>
+  <p>每张图是同一段录像里每隔 4 帧取一帧，从上往下排。</p>
+  <div class="grid small">
+    <figure><img src="sweep-before-glass-light.jpg" width="240" height="256" alt="那道光，改之前，浅色"><figcaption>改之前 · 浅色</figcaption></figure>
+    <figure><img src="sweep-after-glass-light.jpg" width="240" height="256" alt="那道光，改之后，浅色"><figcaption>改之后 · 浅色（玻璃上）</figcaption></figure>
+    <figure><img src="sweep-before-glass-dark.jpg" width="240" height="256" alt="那道光，改之前，深色"><figcaption>改之前 · 深色</figcaption></figure>
+    <figure><img src="sweep-after-glass-dark.jpg" width="240" height="256" alt="那道光，改之后，深色"><figcaption>改之后 · 深色（玻璃上）</figcaption></figure>
+  </div>
+  <h3>录像（每段 3 秒，循环播放）</h3>
+  <div class="grid">
+    <div class="head">改之前（main）</div><div class="head">改之后</div>
+    <figure><video src="shimmer-before-glass-light.webm" poster="shimmer-before-glass-light.jpg" width="310" height="75" autoplay loop muted playsinline></video><figcaption>浅色</figcaption></figure>
+    <figure><video src="shimmer-after-glass-light.webm" poster="shimmer-after-glass-light.jpg" width="310" height="75" autoplay loop muted playsinline></video><figcaption>浅色（玻璃上）</figcaption></figure>
+    <figure><video src="shimmer-before-glass-dark.webm" poster="shimmer-before-glass-dark.jpg" width="310" height="75" autoplay loop muted playsinline></video><figcaption>深色</figcaption></figure>
+    <figure><video src="shimmer-after-glass-dark.webm" poster="shimmer-after-glass-dark.jpg" width="310" height="75" autoplay loop muted playsinline></video><figcaption>深色（玻璃上）</figcaption></figure>
+  </div>
+
+  <h2>有变化、要你知道的</h2>
+  <ul>
+    <li><b>别处的透明按钮</b>（没有边框、鼠标指上去才出底色的那种）用的是同一组颜色。浅色里和以前一样；深色里它们被指着时现在是比底下亮一档，以前总是 #262626。</li>
+    <li><b>深色里的卡片</b>（#171717）和输入框现在比栏暗一点，以前比那张纸亮一点。这是 KokonutUI 卡片本来的颜色，没改。</li>
+    <li><b>最淡的那种灰字</b>（步骤作用在什么上，比如 “Read samples.csv” 里的 samples.csv，还有步骤用的时间）在栏上的对比度：浅色约 2.0–2.3:1，深色约 2.1–3.9:1，看底下是玻璃还是哪种侧边栏（今天拍的玻璃上是 3.3:1）。以前在白纸上是 2.5:1，在深色的纸上是 4.2:1。它和左栏里最淡的字（文件大小，比如 “92 B”）一样淡：浅色里两者几乎一样，深色里左栏的文件大小还更淡。所以没改。</li>
+  </ul>
+
+  <h2>怎么拍的</h2>
+  <ul>
+    <li>用两个测试用的 Sandhill 拍的：改之前是上一轮拍照用的测试 App（它的 App 代码和现在的 main d3e58c57 一字不差），改之后是这次的代码。每个都有自己的临时家目录和后台程序，Codex 和 Claude Code 都是替身，没有连 OpenAI 或 Anthropic。</li>
+    <li>打开的是一个叫 airway 的练习文件夹：只有 GEO 的 GSE52778（人的样本）的样本表和三个很短的脚本，没有测序数据。替身 Codex 回答了一次 “Fit DESeq2 and shrink the fold changes”（待办清单、几个步骤、一个出错的 shrink.R），再问了一次（所以有两个版本和版本图），然后把步骤展开。那道光是另一条消息让替身一直在工作时录的。</li>
+    <li>屏幕没锁，所以 Glass 拍得出后面的桌面。图是按窗口编号截的窗口本身，在主显示器上，窗口 1650×962，同一个位置。每张原图是两倍像素，这里缩成一倍存成 JPEG。</li>
+    <li>所有图里窗口都不是当前的活动窗口（没有键盘焦点）：要让它变成活动窗口就得把键盘抢过来，会打断你正在用的程序，所以没这么做。所以两边栏用的是“窗口在后面”的颜色。窗口在前面时，左右两栏是同一段代码画的，会一起变；屏幕测试也确认了 AI 面板自己不画背景。</li>
+    <li>没碰 <code>~/.sandhill</code>、你的 Sandhill、钥匙串和剪贴板，也没改系统设置（See-through、减少透明度、浅色深色都没动；浅色深色是测试 App 自己切的）。</li>
+  </ul>
+
+  <h2>检查</h2>
+  <ul>
+    <li><code>cargo fmt</code>、<code>cargo clippy --all-targets -- -D warnings</code>：都通过。</li>
+    <li>App 的全部测试：1,523 个通过，1 个跳过，1 个没过。没过的是 <code>agent_take_out</code>：它在版本 3 的回复还没结束时就按了 ‹，而智能体工作时箭头本来就不能按，和背景无关。给它加了和版本 2 一样的等待（先等箭头能按），单独跑了 3 次都通过。</li>
+    <li>新加的测试：AI 面板的每种颜色在侧边栏（前面、后面）和玻璃上都读得出来；屏幕测试确认 AI 面板没有自己的背景，而且就在右栏里面；那道光的 14 条切片在字的正上方，淡入淡出是对称的。</li>
+  </ul>
+</main>
+</body>
+</html>

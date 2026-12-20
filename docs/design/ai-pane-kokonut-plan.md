@@ -758,11 +758,15 @@ right columns #EEEEEE and #EEEEEE in Light, #242424 and #242424 in Dark,
 where the AI pane was #FFFFFF (the middle's white) and #0C0C0C; with
 Glass off #E9E9E9 and #141414 in both. In front the two columns change
 together: both are the same `look::side_pane`, and the screen test finds
-no background of the pane's own (`tests/agent_kokonut.rs`). A unit test reads each part on the sidebar in front and behind
-and on the glass as measured (`look::ai_column_tests`): the words of
-what a step acts on (KokonutUI's quiet grey) are about 2.0 to 2.5:1
-there, where they were 2.5:1 on the white page and 4.2:1 on the
-#0A0A0A one, as macOS's tertiary labels on its sidebar.
+no background of the pane's own (`tests/agent_kokonut.rs`).
+
+A unit test reads each part on the sidebar in front and behind and on
+the glass as measured (`look::ai_column_tests`). The words of what a
+step acts on (KokonutUI's quiet grey) are about 2.0 to 2.3:1 there in
+Light and 2.1 to 3.9:1 in Dark (3.3:1 on the glass pictured), where
+they were 2.5:1 on the white page and 4.2:1 on the #0A0A0A one: as
+faint as the left column's file sizes in Light, and brighter than them
+in Dark, so they were kept.
 
 The before-and-after page, with the whole window in Light and Dark,
 Glass on and off, and the shimmer filmed, is
