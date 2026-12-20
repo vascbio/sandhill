@@ -33,13 +33,27 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   `NSColor.controlBackgroundColor` (white in Light, #1E1E1E in Dark). With
   Glass off the side columns are AppKit's opaque sidebar, as Finder shows
   it with Reduce Transparency (#F6F6F6 in Light, #383838 in Dark; #ECECEC
-  and #141414 while the window is behind others). The AI pane is the one
-  exception (Juanjose, 2026-12-18, Q1467, after KokonutUI's AI parts;
-  `docs/design/ai-pane-kokonut-plan.md`): under the right column's icon
-  tabs, which keep the column's colour, everything the pane shows (a
-  conversation and its title row, a new conversation's page, History,
-  the message box) sits on a plain page, white in Light and #0A0A0A in
-  Dark, with Glass on or off. The title bar matches
+  and #141414 while the window is behind others). The AI pane is no
+  exception: everything it shows (a conversation and its title row, a
+  new conversation's page, History, the message box) lies on the right
+  column's own background, as the left column's parts do, with Glass on
+  or off, in Light and Dark, in front and behind (Juanjose, 2026-12-19:
+  "右边栏背景和左边栏很不一样，尤其在白色主题的时候和中间栏区分不开，怎么解决？
+  希望和左边栏背景差不多，带透明玻璃效果。回到改成kokountUI之前的背景效果也行"
+  — the right column's background is very unlike the left's, and in Light
+  can't be told apart from the middle; he wants it like the left
+  column's, with the see-through glass, or as before KokonutUI). [From
+  2026-12-18 to 2026-12-19 it was the one exception (Q1467, after
+  KokonutUI's AI parts; `docs/design/ai-pane-kokonut-plan.md`): under the
+  column's icon tabs it all sat on a plain page, white in Light and
+  #0A0A0A in Dark, with Glass on or off.] What KokonutUI draws a step off
+  its page (your bubble, a ghost button pointed at and pressed, the
+  steps' thread) is the text colour see-through, exactly KokonutUI's grey
+  over its page and the same step off the glass, the opaque sidebar or a
+  card, as the left column's rows show hover; the kinds of work's
+  circles are cut out of each other, so the gap between them shows the
+  column; KokonutUI's cards, trays, popups, greys and the failed
+  command's dark panel stay as they are (2026-12-19). The title bar matches
   the columns below it, colour only (Juanjose, 2026-11-29: "Match what's
   below"; window.md, Title bar), and the columns stay flat (Juanjose,
   2026-11-29: "Keep them flat"). Welcome keeps its look (the main
@@ -248,8 +262,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   it draws KokonutUI's surfaces (its free AI parts, MIT; nothing of its
   paid Pro set). Its cards (an approval, a question, Claude's plan
   question, the Guide's Run card in the conversation, the notes card,
-  the to-do list, an error, Claude's folder trust) are a tray, the page
-  darkened 3.5% with 22-point corners, around a raised card, white in
+  the to-do list, an error, Claude's folder trust) are a tray, what lies
+  under it darkened 3.5% (the page until 2026-12-19, the column since)
+  with 22-point corners, around a raised card, white in
   Light and #171717 in Dark, with 18-point corners, a ring at 6% (8% in
   Dark) and a long soft shadow; a turn's changed files and a step's
   details, opened from its line, are the raised card alone, as drawn
@@ -664,8 +679,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   until then a working spinner and the metro map's travelling dot did,
   and while either showed the window drew 60 or 30 times a second; one
   loop allowed on 2026-12-18 (Juanjose, Q1508 B): while an agent works, a
-  band of the AI page's own colour sweeps across the "Working for …"
-  words every 1.8 s (they lighten under it in Light and dim in Dark),
+  band sweeps across the "Working for …" words every 1.8 s, the letters
+  fading under it toward what they lie on (they lighten in Light and dim
+  in Dark; a band of the AI page's own colour until 2026-12-19, since
+  then the words again in the column's colour, in 14 slices of 5 points,
+  so only the letters change and nothing shows on the column's glass),
   chosen knowing that it took Sandhill from 2.3% to about 6% of a
   core and drew the window 60 times a second for the whole turn; it
   stops when the agent stops working, and stands still under Reduce

@@ -487,8 +487,10 @@ like PR and CI.
   building: the to-do card's not-started ring, made a solid grey ring
   beside the dashed running mark (Q1482, A); the timing before and after
   not run, by his choice (Q1481), its script
-  `tools/perf/ai_pane_marks.sh` kept. Pictures, KokonutUI's own (with its
-  licence), the questions page and the proof page in
+  `tools/perf/ai_pane_marks.sh` kept; Q1467's plain page withdrawn on
+  2026-12-19 (the pane back on the right column's own background, glass
+  as the left column's; section 17). Pictures, KokonutUI's own (with its
+  licence), the questions page and the proof pages in
   `docs/design/ui/ai-pane-kokonut/`.
 - `docs/design/kokonut-app-wide-plan.md`: KokonutUI's controls and motion
   across the rest of the app, after Juanjose's

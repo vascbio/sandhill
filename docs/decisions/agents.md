@@ -474,8 +474,10 @@ differs, this wins.
 - The agent's work (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`):
   while an agent works, its steps show in plain words, one line each with
   an icon and how long it took, under "Working for …" (across whose words
-  a band of the page's own colour sweeps every 1.8 s while the agent
-  works, KokonutUI's shimmer: Juanjose, 2026-12-18, Q1508 B, the one loop allowed; still
+  a band sweeps every 1.8 s while the agent works, the letters fading
+  under it toward the column's colour, KokonutUI's shimmer: Juanjose,
+  2026-12-18, Q1508 B, the one loop allowed; since 2026-12-19 only the
+  letters change, as the pane lies on the column's glass; still
   under Reduce Motion and the check aid's still mode). When the turn ends
   they fold into "Worked for 1m 56s" ("Stopped after …", "Failed after
   …"), which opens them again. A half-point neutral line sits to the

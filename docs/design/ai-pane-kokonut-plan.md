@@ -4,6 +4,9 @@
 (Q1466–Q1479, every recommendation). Built in phases on `main` after
 `75aa6232` (section 16). Drawn against `main` at `333594f8`.
 
+Since 2026-12-19 the pane is back on the right column's own background,
+as the left column's (Juanjose withdrew Q1467's plain page; section 17).
+
 Since `75aa6232` (2026-12-18, the same morning) the running mark is a
 green dashed hollow circle, the done mark's green and size, and nothing
 that works now is cyan. Where this plan says the half circle in the busy
@@ -369,7 +372,7 @@ Each question's KokonutUI answer is recommended, as he asked.
   sidebar, glass (look.md, 2026-11-29). KokonutUI draws on a plain page:
   white, near-black in Dark. Its trays (3.5% darker) and rings (6–8%) are
   made for that. Recommended: the plain page. The pane's tabs above keep
-  the column.
+  the column. [Withdrawn on 2026-12-19: section 17.]
 - **Q1468 The message box.** Today it is Studio C's (2026-12-16) and the
   composer plan's (2026-11-16, 2026-11-26): one box with 16-point corners,
   a field's half-point edge, the accent while typing and 12 points around
@@ -709,3 +712,58 @@ Decided while building, each the drawing's or the nearest settled rule:
   button alone at the left.
 - **The model pill's narrow switch** stays at the same width of the pane
   (`NARROW_ROW` less the tray's 4 points and the card's ring).
+
+## 17. Back on the column's background (2026-12-19)
+
+Juanjose, 2026-12-19: "右边栏背景和左边栏很不一样，尤其在白色主题的时候和中间栏
+区分不开，怎么解决？希望和左边栏背景差不多，带透明玻璃效果。回到改成kokountUI之前的
+背景效果也行" (the right column's background is very unlike the left's, and
+in Light can't be told apart from the middle; he wants it like the left
+column's, with the see-through glass; the background from before KokonutUI
+would do too). It is what section 7 named as A's risk: on a white page the
+right column no longer matched the left, and Glass no longer showed
+through the conversation. Q1467 is withdrawn (`docs/decisions/look.md`,
+Glass, colours and tabs); every other answer stands.
+
+Built the same day:
+- **The page.** The pane paints nothing of its own, so the right column's
+  Finder sidebar shows, as in the left column: the material with Glass on
+  (following General's See-through), AppKit's opaque sidebar with Glass
+  off, in Light and Dark, in front and behind.
+- **What was a step off the page.** Your bubble, a ghost button pointed
+  at and pressed and the steps' thread were opaque greys picked for the
+  white page (on the Light sidebar the bubble was 1.01:1, gone). They are
+  now the text colour see-through, exactly KokonutUI's greys over its
+  page and the same step off the glass, the opaque sidebar or a card
+  (`look::step_of`), as the left column's rows show hover. Ghost buttons
+  elsewhere use the same colours: on white nothing changes; in Dark their
+  hover is now a step lighter than what is under it, where it was always
+  #262626.
+- **The kinds of work's circles** were separated by a ring of the page's
+  colour. They are drawn on a canvas, each cut out of the one before, so
+  the gap shows the column.
+- **The shimmer.** A band of the page's colour over the words would show
+  on glass, which has no one colour. The band is now the words again in
+  the column's colour, in 14 upright slices of 5 points faded as the
+  gradient was and moved back as the band moves on, so only the letters
+  fade (KokonutUI's own shimmer clips its gradient to the text).
+- **Kept:** the cards and trays, the popups, the greys, the ink, the
+  failed command's dark panel (Q1479), the to-do card and the versions
+  map. In Dark the cards (#171717) and the message box are now a step
+  darker than the column, where they were a step lighter than the page.
+
+Measured on the pictures, of a window behind others (taking them never
+takes the keyboard): with Glass on, over the same desktop, the left and
+right columns #EEEEEE and #EEEEEE in Light, #242424 and #242424 in Dark,
+where the AI pane was #FFFFFF (the middle's white) and #0C0C0C; with
+Glass off #E9E9E9 and #141414 in both. In front the two columns change
+together: both are the same `look::side_pane`, and the screen test finds
+no background of the pane's own (`tests/agent_kokonut.rs`). A unit test reads each part on the sidebar in front and behind
+and on the glass as measured (`look::ai_column_tests`): the words of
+what a step acts on (KokonutUI's quiet grey) are about 2.0 to 2.5:1
+there, where they were 2.5:1 on the white page and 4.2:1 on the
+#0A0A0A one, as macOS's tertiary labels on its sidebar.
+
+The before-and-after page, with the whole window in Light and Dark,
+Glass on and off, and the shimmer filmed, is
+`docs/design/ui/ai-pane-kokonut/on-the-column/`.
