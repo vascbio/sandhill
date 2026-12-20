@@ -38,7 +38,12 @@ differs, this wins.
   the Viewer and Help as icon tabs (question 324; Plots was the second
   until Juanjose removed it, 2026-12-07, question 847). A pane with
   tools (Files, Git, Packages) keeps them in a row under the icon
-  tabs that names the pane (question 354). There is no status bar
+  tabs that names the pane (question 354). The pane's name shows only on
+  its picked tab, and the row no longer repeats it: the row holds the
+  tools alone, at its right as before, and keeps its height when it has
+  none (Git outside a repository); it names the pane again only while
+  the column is too narrow for the tab to show the name, and the screen
+  reader hears it as the pane's toolbar (Juanjose, 2026-12-20). There is no status bar
   (Juanjose, 2026-11-23; `docs/design/no-status-bar-plan.md`): the panes reach
   the bottom of the window. A small popup stack over the bottom right
   shows problems until dismissed with ×, notices for a few seconds, and

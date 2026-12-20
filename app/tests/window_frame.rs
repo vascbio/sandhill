@@ -162,6 +162,15 @@ fn name_width(app: &Headless, tab: &str) -> f32 {
         .map_or(0.0, |n| n.bounds.size.width.0)
 }
 
+/// How wide the name in the row of the picked pane's tools is drawn: none
+/// while its tab names it.
+fn row_name_width(app: &Headless) -> f32 {
+    app.screen()
+        .layout("id:pane-head >> id:pane-head-name")
+        .unwrap()
+        .map_or(0.0, |n| n.bounds.size.width.0)
+}
+
 /// Of a side column's icon tabs `tabs`, `picked` names its pane after its
 /// icon and is at least its even `share`; the others show their icons
 /// alone and are as wide as each other; the plate spans `picked`
@@ -470,6 +479,9 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     }
     assert!(app.screen().matches("id:tab-files").unwrap());
     assert!(app.screen().matches("label:Files").unwrap());
+    // With the tab too narrow to name Files, the row of its tools does
+    // (Juanjose, 2026-12-20).
+    assert!(row_name_width(&app) > 0.0, "the row names Files");
     assert_eq!(
         bounds(&app, "id:title-projects").origin.x.0,
         right_of(narrow)
@@ -506,11 +518,21 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.wait_for_within("id:agents-pane", long).unwrap();
     app.press("id:tab-files").unwrap();
     app.wait_for_within("text:README.md", long).unwrap();
-    // Files keeps its tools in the row naming it, under the icon tabs.
-    app.wait_for_within("id:pane-head >> text:Files", long)
-        .unwrap();
+    // Files keeps its tools in the row under the icon tabs, at its right
+    // as before; the row doesn't repeat the name its tab shows (Juanjose,
+    // 2026-12-20), but still names the pane to the screen reader.
     app.wait_for_within("id:pane-head >> id:new-item", long)
         .unwrap();
+    assert!(name_width(&app, "tab-files") > 0.0);
+    assert_eq!(row_name_width(&app), 0.0, "the row repeats Files");
+    let row = bounds(&app, "id:pane-head");
+    assert_eq!(row.size.height.0, 30.0, "{row:?}");
+    let refresh = bounds(&app, "id:pane-head >> id:refresh-files");
+    assert!(
+        right_of(row) - right_of(refresh) <= 8.0,
+        "{row:?} {refresh:?}"
+    );
+    assert!(app.screen().matches("role:toolbar[Files]").unwrap());
     app.press("id:tab-help").unwrap();
     app.wait_for_gone("id:agents-pane", long).unwrap();
     app.press("id:tab-ai").unwrap();

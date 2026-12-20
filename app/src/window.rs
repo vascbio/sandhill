@@ -1547,9 +1547,10 @@ fn tab_bodies(wb: &Workbench, tabs: &[Tab], picked: Signal<Tab>) -> View {
 /// A side column's frame: its icon tabs at the top in one track across the
 /// column, as Xcode's (Juanjose, 2026-11-29: "use xcode's style of tabs in
 /// left and right columns"; they were grouped tightly in the middle,
-/// 2026-11-28), the picked one's inner capsule sliding to it; under them,
-/// for a pane with tools, a row naming it with its tools; then the picked
-/// pane. The bar stands above the pane's body (Juanjose after stage 3,
+/// 2026-11-28), the picked one's inner capsule sliding to it, the picked
+/// one naming its pane; under them, for a pane with tools, a row with its
+/// tools, naming the pane only when the tab is too narrow to (Juanjose,
+/// 2026-12-20); then the picked pane. The bar stands above the pane's body (Juanjose after stage 3,
 /// question 380; [`panes::floats`]) and has no colour of its own, so the
 /// column's sidebar shows (2026-11-29).
 fn icon_frame(
@@ -1589,6 +1590,12 @@ fn icon_frame(
     // A new pick, by a press or from elsewhere (a menu, a shortcut, Ask
     // AI): the tabs' widths change on the plate's spring with it, so the
     // other icons move along instead of jumping (none with Reduce Motion).
+    // The width of `tab` picked and named, or none when the track has too
+    // little room for its name.
+    let named_w = move |tab: Tab| {
+        let (whole, short) = look::icon_tab_name_widths(panes::name(tab));
+        look::icon_tab_named_w(inner.get(), count, whole, short)
+    };
     let was = std::cell::Cell::new(untracked(|| picked.get()));
     effect(move || {
         let now = picked.get();
@@ -1604,13 +1611,7 @@ fn icon_frame(
         let on = computed(move || picked.get() == tab);
         // The picked tab's width with its name, while the track has room
         // for at least the name's first letters.
-        let named = computed(move || {
-            if !on.get() {
-                return None;
-            }
-            let (whole, short) = look::icon_tab_name_widths(name);
-            look::icon_tab_named_w(inner.get(), count, whole, short)
-        });
+        let named = computed(move || on.get().then(|| named_w(tab)).flatten());
         // Each tab an even share of the track, its icon in the middle; the
         // picked one at least as wide as its name needs.
         track = track.child(
@@ -1654,6 +1655,11 @@ fn icon_frame(
         .border_b(px(look::HAIRLINE))
         .border_b_color(p.line)
         .child(track);
+    // The pane's name shows once: on its picked tab, not again in the row
+    // of its tools, unless the column is too narrow for the tab to show it,
+    // when the row names the pane (Juanjose, 2026-12-20). Before the track
+    // is laid out neither shows it.
+    let row_names = computed(move || inner.get() > 0.0 && named_w(picked.get()).is_none());
     let head = {
         let wb = wb.clone();
         dynamic(move || {
@@ -1661,10 +1667,15 @@ fn icon_frame(
             panes::has_head(tab).then(|| {
                 pane_head_row()
                     .test_id("pane-head")
+                    // The screen reader still hears whose tools these are.
+                    .role(AccessibilityRole::Toolbar)
+                    .label(panes::name(tab).to_string())
                     .child(
                         text(panes::name(tab))
+                            .test_id("pane-head-name")
                             .text_size(move || px(look::label()))
-                            .number_of_lines(1),
+                            .number_of_lines(1)
+                            .style_when(move || !row_names.get(), |s| s.hidden()),
                     )
                     .child(panes::tools(&wb, tab))
             })
@@ -1981,8 +1992,9 @@ pub fn strip_row() -> View {
         .bg(look::clear())
 }
 
-/// The row under a side column's icon tabs that names its pane and holds
-/// its tools (Files, Git, Packages), and the AI's conversation row
+/// The row under a side column's icon tabs that holds its pane's tools
+/// (Files, Git, Packages; naming the pane only while its tab is too narrow
+/// to, Juanjose, 2026-12-20), and the AI's conversation row
 /// (Juanjose's design for the window, 2026-11-28): 30 high at the default
 /// size, a line under it.
 pub fn pane_head_row() -> View {

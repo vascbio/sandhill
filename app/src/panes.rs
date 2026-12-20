@@ -39,9 +39,11 @@ pub fn floats(_tab: Tab) -> bool {
     false
 }
 
-/// Whether a side pane has tools, shown in a row under the icon tabs that
-/// names the pane (today's strip tools: Files', Git's and Packages'; no
-/// right tab has any since Plots went, 2026-12-07).
+/// Whether a side pane has tools, shown in a row under the icon tabs
+/// (today's strip tools: Files', Git's and Packages'; no right tab has any
+/// since Plots went, 2026-12-07). The picked tab names the pane, so the
+/// row names it only while the tab is too narrow to (Juanjose,
+/// 2026-12-20).
 pub fn has_head(tab: Tab) -> bool {
     matches!(
         tab,

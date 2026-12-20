@@ -3,7 +3,8 @@
 //! at General's largest Interface size, 18: the name follows the pick, and
 //! as the left column is dragged narrower it shows whole, then cut short
 //! with the other tabs at their narrowest, then not at all, the tab its
-//! icon alone, never coming back on the way down. On nsh's headless
+//! icon alone, never coming back on the way down; the row of a pane's
+//! tools names the pane only while its tab can't. On nsh's headless
 //! driver, with a test-owned sandhilld and a home of its own.
 //!
 //! Skips (with a message) when sandhilld isn't built.
@@ -40,6 +41,15 @@ fn width(app: &Headless, id: &str) -> f32 {
 fn name_width(app: &Headless, tab: &str) -> f32 {
     app.screen()
         .layout(&format!("id:{tab} >> id:tab-name"))
+        .unwrap()
+        .map_or(0.0, |n| n.bounds.size.width.0)
+}
+
+/// How wide the name in the row of the picked pane's tools is drawn: none
+/// while its tab names it.
+fn row_name_width(app: &Headless) -> f32 {
+    app.screen()
+        .layout("id:pane-head >> id:pane-head-name")
         .unwrap()
         .map_or(0.0, |n| n.bounds.size.width.0)
 }
@@ -149,6 +159,10 @@ fn the_picked_side_tab_names_its_pane_and_gives_way_when_narrow() {
     .unwrap();
     named_alone(&app, &LEFT, "tab-files");
     named_alone(&app, &RIGHT, "tab-ai");
+    // The row of Files' tools doesn't repeat the name (2026-12-20).
+    app.wait_for_within("id:pane-head >> id:new-item", long)
+        .unwrap();
+    assert_eq!(row_name_width(&app), 0.0, "the row repeats Files");
     app.press("id:tab-variables").unwrap();
     app.wait_until("Variables named", long, |s| {
         s.layout("id:tab-variables >> id:tab-name")
@@ -243,6 +257,24 @@ fn the_picked_side_tab_names_its_pane_and_gives_way_when_narrow() {
     );
     // The right column keeps the Viewer's name throughout.
     named_alone(&app, &RIGHT, "tab-viewer");
+    // At the narrowest, a pane with tools whose tab shows its icon alone is
+    // named by the row of its tools instead, and the tab and the row say
+    // it together never.
+    for (tab, name) in [("tab-files", "Files"), ("tab-packages", "Packages")] {
+        app.press(&format!("id:{tab}")).unwrap();
+        app.wait_for_within(&format!("role:toolbar[{name}]"), long)
+            .unwrap();
+        app.wait_until(&format!("the row names {name}"), long, |s| {
+            s.layout("id:pane-head >> id:pane-head-name")
+                .ok()
+                .flatten()
+                .is_some_and(|n| n.bounds.size.width.0 > 0.0)
+        })
+        .unwrap();
+        assert_eq!(name_width(&app, tab), 0.0, "{tab} shows its icon alone");
+        app.wait_for_within(&format!("id:pane-head >> text:{name}"), long)
+            .unwrap();
+    }
 
     drop(app);
     let _ = serve.kill();
