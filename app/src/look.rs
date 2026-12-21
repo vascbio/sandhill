@@ -2161,6 +2161,24 @@ pub fn ai_pill() -> f32 {
 }
 /// The room at a pill's sides.
 pub const AI_PILL_PAD: f32 = 9.0;
+/// The new conversation page's group (Start with, the project notes,
+/// Continue and the notice) is at most 30 times the interface size wide:
+/// 360 at 12, 420 at 14, 540 at 18, so a line of small text keeps about
+/// 60 to 70 letters; in a narrower pane, the pane less its sides
+/// (Juanjose, 2026-12-21, Q1538 A, `docs/design/ai-pane-start-plan.md`).
+pub fn ai_start_measure() -> f32 {
+    (ui_size() * 30.0).round()
+}
+/// The room between the agent (its mark, model and sessions) and that
+/// group, and between the group's parts.
+pub const AI_START_GAP: f32 = 28.0;
+pub const AI_START_PARTS_GAP: f32 = GAP_16;
+/// An open item's ring on the page's notes card: 8 points, its line the
+/// pill's ring, its middle at the first line's.
+pub const AI_NOTE_RING: f32 = 8.0;
+pub fn ai_note_ring_top() -> f32 {
+    ((body() * INTERFACE_LINE - AI_NOTE_RING) / 2.0).max(0.0)
+}
 /// The message box's line over its card, the hint and "46% of context"
 /// on it (Q1468): 34.
 pub fn ai_box_line() -> f32 {

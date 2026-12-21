@@ -907,50 +907,125 @@ fn guide_starters(wb: &Workbench) -> Option<Vec<Starter>> {
     })
 }
 
-fn starter_rows(a: &Agents, starters: Vec<Starter>) -> Option<View> {
+/// Start with (Juanjose, 2026-12-21, Q1538 A): its heading, then each
+/// starter a white pill as wide as its words, side by side and wrapping.
+fn starter_pills(a: &Agents, starters: Vec<Starter>) -> Option<View> {
     if starters.is_empty() {
+        return None;
+    }
+    let mut pills = row().w_full().flex_wrap().gap(px(look::GAP_6));
+    for starter in starters {
+        pills = pills.child(starter_pill(a, starter));
+    }
+    Some(
+        view()
+            .w_full()
+            .gap(px(look::GAP_6))
+            .test_id("agent-starters")
+            .child(start_heading("Start with"))
+            .child(pills),
+    )
+}
+
+/// A starter: KokonutUI's white pill (as Latest), its icon (the file's, a
+/// table, the Guide's), the verb, then the name in the muted colour. In a
+/// narrow pane its words wrap to a second line; only a very long name is
+/// cut, with "…". A press fills the box and sends nothing.
+fn starter_pill(a: &Agents, starter: Starter) -> View {
+    let p = palette();
+    let ai = p.ai;
+    let Starter {
+        before,
+        after,
+        text: words,
+        reference,
+    } = starter;
+    let glyph = match composer::ref_kind(&reference) {
+        GUIDE_REF => icon("skill", look::icon_small, p.muted).into_element(),
+        "file" => crate::icons::picture(
+            &crate::icons::file_icon(composer::ref_name(&reference)),
+            look::icon_small,
+        )
+        .into_element(),
+        _ => icon("table", look::icon_small, p.muted).into_element(),
+    };
+    let label = row()
+        .flex_wrap()
+        .flex_shrink(1.0)
+        .min_w(px(0.0))
+        .gap_x(px(look::GAP_4))
+        .gap_y(px(0.0))
+        .child(text(before).text_color(p.text))
+        .child(widgets::line(composer::ref_name(&reference)).text_color(p.muted))
+        .child((!after.is_empty()).then(|| text(after).text_color(p.text)));
+    let a = a.clone();
+    surfaces::white_pill(
+        row()
+            .min_h(move || px(look::ai_pill()))
+            .max_w(relative(1.0))
+            .min_w(px(0.0))
+            .px(px(look::GAP_12))
+            .py(px(look::GAP_4))
+            .gap(px(look::GAP_6))
+            .hover(move |s| s.bg(ai.field))
+            .test_id("agent-starter")
+            .child(glyph)
+            .child(label),
+        false,
+    )
+    .on_press(move || {
+        a.update_draft(|draft| {
+            draft.text = words.clone();
+            if composer::ref_kind(&reference) == GUIDE_REF {
+                draft.refs.clear();
+                draft.guide = GuideChip::About(reference.clone());
+            } else {
+                draft.refs = vec![reference.clone()];
+            }
+        });
+    })
+}
+
+/// Continue: the three latest conversations, one line each (Q1541 A).
+fn continue_rows(a: &Agents, past: &[Conversation]) -> Option<View> {
+    if past.is_empty() {
         return None;
     }
     let p = palette();
     let mut rows = view()
-        .gap(px(look::GAP_4))
-        .test_id("agent-starters")
-        .child(heading("Start with"));
-    for starter in starters {
+        .w_full()
+        .gap(px(look::GAP_2))
+        .child(start_heading("Continue"));
+    for c in past.iter().take(3) {
         let a = a.clone();
-        let Starter {
-            before,
-            after,
-            text: words,
-            reference,
-        } = starter;
-        let row = row()
-            .flex_wrap()
-            .min_h(move || px(look::row()))
-            .gap(px(look::GAP_4))
-            .px(px(look::GAP_12))
-            .py(px(look::GAP_4))
-            .rounded(px(look::CONTROL_RADIUS))
-            .bg(p.ink(4.0))
-            .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
-            .test_id("agent-starter")
-            .child(text(before).text_color(p.text))
-            .child(chip(composer::ref_name(&reference)))
-            .child((!after.is_empty()).then(|| text(after).text_color(p.text)))
-            .on_press(move || {
-                a.update_draft(|draft| {
-                    draft.text = words.clone();
-                    if composer::ref_kind(&reference) == GUIDE_REF {
-                        draft.refs.clear();
-                        draft.guide = GuideChip::About(reference.clone());
-                    } else {
-                        draft.refs = vec![reference.clone()];
-                    }
-                });
-            });
-        rows = rows.child(row);
+        let id = c.info.id.clone();
+        rows = rows.child(
+            row()
+                .w_full()
+                .min_h(move || px(look::row()))
+                .gap(px(look::GAP_8))
+                .mx(px(-look::GAP_8))
+                .px(px(look::GAP_8))
+                .rounded(px(look::CONTROL_RADIUS))
+                .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
+                .test_id("agent-continue")
+                .child(agent_mark(&c.info.kind, look::icon_small, p.muted))
+                .child(widgets::line(c.name()).flex_1().text_color(p.text))
+                .child(
+                    text(time_label(last_active(c)))
+                        .text_size(move || px(look::small()))
+                        .text_color(p.faint),
+                )
+                .on_press(move || a.select(Some(id.clone()))),
+        );
     }
     Some(rows)
+}
+
+/// The page's group's headings: small, semibold, in the muted colour, so
+/// they stand apart from what they head.
+pub(super) fn start_heading(label: &str) -> Text {
+    widgets::small(label, palette().muted).style_with(|s| s.font_weight(FontWeight::SEMIBOLD))
 }
 
 /// "14:05" today, else "Nov 24".
@@ -1028,10 +1103,8 @@ fn start(wb: &Workbench) -> AnyElement {
                 format!("Works on all of {project_name} and its live sessions.")
             };
             let mut center = view()
-                .flex_1()
-                .min_h(px(130.0))
+                .w_full()
                 .items_center()
-                .justify_center()
                 .gap(px(look::GAP_6))
                 .child(agent_mark(&kind, look::icon_empty, p.text))
                 .child(
@@ -1073,47 +1146,60 @@ fn start(wb: &Workbench) -> AnyElement {
             let tables = a.starter_tables.get();
             let mut suggestions = starters(open.as_deref(), tables.first());
             suggestions.extend(guide_rows.get().into_iter().flatten());
-            let start_with = starter_rows(a, suggestions);
+            let start_with = starter_pills(a, suggestions);
             // The project notes, over Continue (`docs/design/rho-ideas-plan.md`).
             let notes = super::notes::block(&wb);
             // The latest active first, as today's app (`start.rs`).
             let mut past = a.conversations.get();
             past.retain(|c| !c.read_only());
             past.sort_by_key(|c| std::cmp::Reverse(last_active(c)));
-            let has_rows = start_with.is_some() || notes.is_some() || !past.is_empty();
-            let mut rows = view().gap(px(look::GAP_4)).child(start_with).child(notes);
-            if !past.is_empty() {
-                rows = rows.child(heading("Continue"));
-                for c in past.iter().take(3) {
-                    let a = a.clone();
-                    let id = c.info.id.clone();
-                    rows = rows.child(
-                        row()
-                            .h(move || px(look::row()))
-                            .gap(px(look::GAP_4))
-                            .px(px(look::GAP_12))
-                            .rounded(px(look::CONTROL_RADIUS))
-                            .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
-                            .test_id("agent-continue")
-                            .child(agent_mark(&c.info.kind, look::icon, p.text))
-                            .child(widgets::line(c.name()).flex_1().text_color(p.text))
-                            .child(
-                                text(time_label(last_active(c)))
-                                    .text_size(move || px(look::small()))
-                                    .text_color(p.faint),
-                            )
-                            .on_press(move || a.select(Some(id.clone()))),
-                    );
-                }
-            }
-            view()
+            let continue_with = continue_rows(a, &past);
+            let notice = explore_notice(&wb, &kind);
+            // One group under the agent, the notice last (Juanjose,
+            // 2026-12-21, Q1538 A, Q1539 A): at most the page's measure
+            // wide, so nothing in it stretches across a wide pane.
+            let group = (start_with.is_some()
+                || notes.is_some()
+                || continue_with.is_some()
+                || notice.is_some())
+            .then(|| {
+                view()
+                    .w_full()
+                    .max_w(move || px(look::ai_start_measure()))
+                    .gap(px(look::AI_START_PARTS_GAP))
+                    .test_id("agent-start-group")
+                    .child(start_with)
+                    .child(notes)
+                    .child(continue_with)
+                    .child(notice)
+            });
+            // The agent and its group centred together when they fit;
+            // taller than the pane, the page scrolls from its top, so
+            // nothing slides under the header or the message box.
+            let height = signal(0.0f32);
+            scroll()
                 .flex_1()
-                .gap(px(look::GAP_8))
-                .px(px(look::AI_PAD_X))
-                .py(px(look::PANE_PAD_X))
-                .child(center)
-                .child(has_rows.then_some(rows))
-                .child(explore_notice(&wb, &kind))
+                .min_h(px(0.0))
+                .w_full()
+                .test_id("agent-start-scroll")
+                .on_layout(move |bounds: &Bounds<Points>| {
+                    let h = bounds.size.height.0;
+                    if (h - height.get_untracked()).abs() > 0.5 {
+                        height.set(h);
+                    }
+                })
+                .child(
+                    view()
+                        .w_full()
+                        .min_h(move || px(height.get()))
+                        .items_center()
+                        .justify_center()
+                        .gap(px(look::AI_START_GAP))
+                        .px(px(look::AI_PAD_X))
+                        .py(px(look::GAP_16))
+                        .child(center)
+                        .child(group),
+                )
         }))
         .into_element()
 }
@@ -1191,13 +1277,34 @@ fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
             "Your messages, any part of your tables the AI reads, and the project notes are sent to {provider}."
         ),
     };
+    let p = palette();
     Some(
         view()
+            .w_full()
             .gap(px(look::GAP_4))
             .items_start()
-            .child(small(notice).test_id("agent-provider-notice"))
             .child(
-                widgets::button("Continue Without AI", None, Kind::Plain, Size::Row)
+                row()
+                    .w_full()
+                    .items_start()
+                    .gap(px(look::GAP_6))
+                    .child(
+                        icon("lock", look::icon_small, p.faint)
+                            .flex_shrink(0.0)
+                            .mt(px(look::GAP_2)),
+                    )
+                    .child(
+                        small(notice)
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .test_id("agent-provider-notice"),
+                    ),
+            )
+            .child(
+                // As words, KokonutUI's ghost button, as a card's other
+                // choices (Juanjose, 2026-12-21, Q1538 A; Q1471).
+                surfaces::ghost_button("Continue Without AI")
+                    .ml(px(-look::GAP_8))
                     .test_id("explore-without-ai")
                     .on_press(move || {
                         // As the title bar's button and ⌘I hide it.

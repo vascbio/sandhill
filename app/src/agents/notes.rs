@@ -16,8 +16,10 @@ use crate::{
     workbench::Workbench,
 };
 
-/// The open items the page shows; the rest are in the notes.
-const OPEN_SHOWN: usize = 3;
+/// The open items the page shows, and each one's most lines; the rest are
+/// in the notes (Juanjose, 2026-12-21, Q1540 A).
+const OPEN_SHOWN: usize = 2;
+const OPEN_LINES: u32 = 2;
 
 /// The notes as the daemon last told them.
 #[derive(Clone, Copy, PartialEq)]
@@ -331,8 +333,13 @@ pub(crate) fn stale_line(stale: &[NotesStale]) -> Option<String> {
     })
 }
 
-/// The notes on the new conversation page, over Continue (drawings
-/// `a-start` and `a-stale`): none until the project has some.
+/// The notes on the new conversation page, a raised card in its group
+/// (Juanjose, 2026-12-21, Q1538 A, Q1540): "Project notes" and Open, how
+/// many sections and who added the latest, the sections that may be out of
+/// date (Q1440), then at most two open items, each a ring and at most two
+/// lines ending in "…", and how many more. None until the project has
+/// some. Every line wraps inside the card: nsh never shrinks a text that
+/// isn't told it may, and the items ran out of the pane before.
 pub(crate) fn block(wb: &Workbench) -> Option<View> {
     let summary = wb
         .agents
@@ -342,69 +349,85 @@ pub(crate) fn block(wb: &Workbench) -> Option<View> {
         .filter(|s| !s.titles.is_empty())?;
     let p = palette();
     let opener = wb.clone();
-    let mut block = view()
+    let mut card = super::surfaces::raised(view(), look::AI_INNER_RADIUS)
+        .w_full()
+        .px(px(look::GAP_12))
+        .py(px(look::GAP_8))
         .gap(px(look::GAP_4))
-        .pt(px(look::GAP_4))
         .test_id("agent-notes")
         .child(
-            row().child(heading("Project notes").flex_1()).child(
-                widgets::button("Open", None, Kind::Plain, Size::Row)
-                    .test_id("agent-notes-open")
-                    .on_press(move || open(&opener)),
-            ),
+            row()
+                .w_full()
+                .gap(px(look::GAP_6))
+                .child(super::view::start_heading("Project notes").flex_1())
+                .child(
+                    super::surfaces::ghost_button("Open")
+                        .mr(px(-look::GAP_6))
+                        .test_id("agent-notes-open")
+                        .on_press(move || open(&opener)),
+                ),
         )
         .child(
-            row()
-                .gap(px(look::GAP_6))
-                .px(px(look::GAP_12))
+            view()
+                .w_full()
                 .test_id("agent-notes-sections")
-                .child(icon("plan", look::icon_small, p.muted))
                 .child(small(sections_line(&summary))),
         );
     if let Some(line) = stale_line(&summary.stale) {
-        block = block.child(
+        card = card.child(
             row()
+                .w_full()
                 .items_start()
                 .gap(px(look::GAP_6))
-                .px(px(look::GAP_12))
                 .test_id("agent-notes-stale")
-                .child(icon("warning", look::icon_small, p.warn))
-                .child(small(line).flex_1()),
+                .child(
+                    icon("warning", look::icon_small, p.warn)
+                        .flex_shrink(0.0)
+                        .mt(px(look::GAP_2)),
+                )
+                .child(small(line).flex_1().min_w(px(0.0))),
         );
     }
-    if summary.open.is_empty() {
-        return Some(block);
-    }
-    block = block.child(small("Still open").px(px(look::GAP_12)).pt(px(look::GAP_4)));
     for item in summary.open.iter().take(OPEN_SHOWN) {
         let a = wb.agents.clone();
         let words = item.clone();
-        block = block.child(
+        card = card.child(
             row()
-                .flex_wrap()
-                .min_h(move || px(look::row()))
-                .gap(px(look::GAP_4))
-                .px(px(look::GAP_12))
+                .w_full()
+                .items_start()
+                .gap(px(look::GAP_8))
+                .mx(px(-look::GAP_6))
+                .px(px(look::GAP_6))
                 .py(px(look::GAP_4))
                 .rounded(px(look::CONTROL_RADIUS))
-                .bg(p.ink(4.0))
                 .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
                 .test_id("agent-notes-item")
-                .child(text(item.clone()).text_color(p.text))
-                // As Start with's rows: the box gets the words, and
+                .child(
+                    view()
+                        .size(px(look::AI_NOTE_RING))
+                        .mt(move || px(look::ai_note_ring_top()))
+                        .rounded_full()
+                        .border(px(look::AI_RING))
+                        .border_color(p.muted)
+                        .flex_shrink(0.0),
+                )
+                .child(
+                    text(item.clone())
+                        .text_color(p.text)
+                        .number_of_lines(OPEN_LINES)
+                        .flex_1()
+                        .min_w(px(0.0)),
+                )
+                // As Start with's pills: the box gets the words, and
                 // nothing is sent.
                 .on_press(move || a.update_draft(|draft| draft.text = words.clone())),
         );
     }
     let more = summary.open.len().saturating_sub(OPEN_SHOWN);
     if more > 0 {
-        block = block.child(
-            small(format!("{more} more in the notes"))
-                .px(px(look::GAP_12))
-                .test_id("agent-notes-more"),
-        );
+        card = card.child(small(format!("{more} more in the notes")).test_id("agent-notes-more"));
     }
-    Some(block)
+    Some(card)
 }
 
 /// The check aid's `agent notes …` (`checks.rs`): `add` and `dismiss` on
