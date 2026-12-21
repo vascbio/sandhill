@@ -179,6 +179,11 @@ differs, this wins.
   into one tab naming the one in front, raised as the picked tab, with a
   chevron, whose list has every tab with its ×, and come back as soon as
   they fit: the Terminal's rule (Q1356, `terminal-redesign-plan.md`).
+  Folded, they come back only with room left over, where nothing has
+  given way: a few points later than the open tabs alone need when the
+  folded tab is the wider (Juanjose, 2026-12-21, Q1547: counted with the
+  room the other projects' names gave up, the tabs opened and folded
+  again every frame, taking a core and a half and about 30 MB a second).
   Short of room even then, the other projects' names give way, then the
   folded tab's and the project's own; the + and Restricted never do.
   Before, the tabs cut their names short and ran on over the right
