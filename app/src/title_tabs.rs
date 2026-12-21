@@ -7,7 +7,9 @@
 //! Signal, the Pipeline map, the open files and a Git diff) show at their
 //! own width while they all fit there; when they don't, they fold into one
 //! tab that names the one in front, with a chevron, whose list has every
-//! tab with its ×. They come back as soon as they fit. This is the
+//! tab with its ×. They come back as soon as they fit with room left over
+//! (Q1547, `folds`): where the folded tab is the wider, a few points
+//! later than the open tabs alone would need. This is the
 //! Terminal's rule (Juanjose, 2026-12-14, Q1356,
 //! `docs/design/terminal-redesign-plan.md`): names don't shorten step by
 //! step, and a name is at most [`look::TITLE_TAB_MAX`] wide. Short of room
@@ -238,18 +240,31 @@ fn row_width(widths: &[f32]) -> f32 {
     widths.iter().sum::<f32>() + gaps
 }
 
-/// Whether tabs that need `need` points are folded where they have
-/// `room` (what they take now and what is left over after the `+`), being
-/// `folded` now. Half a point is given either way, so a rounding in the
-/// layout changes nothing.
-fn folds(folded: bool, need: f32, room: f32) -> bool {
+/// Half a point given either way, so a rounding in the layout changes
+/// nothing.
+const SLACK: f32 = 0.5;
+
+/// Whether tabs that need `need` points are folded, being `folded` now,
+/// where they take `width` and `free` is left over after the `+`.
+///
+/// Open, the tabs give way before anything else, so what they take and
+/// what is left over is all the room they have. Folded, the tab gives way
+/// after the other projects' names: with nothing left over, what it takes
+/// may be room their names gave up, which the open tabs would not get, and
+/// the folded tab can be wider than one open tab (its chevron against a
+/// ×). Counted as room, it opened the tabs where they did not fit, and
+/// they folded again, every frame (2026-12-21, Q1547: a 1650-point window
+/// at text size 18, one file open, another project, the right column
+/// dragged to 910 points). So folded, the tabs come back only with room
+/// left over, where nothing has given way.
+fn folds(folded: bool, need: f32, width: f32, free: f32) -> bool {
     if need <= 0.0 {
         // No tab left: nothing to fold.
         false
     } else if folded {
-        need > room - 0.5
+        free < SLACK || need > width + free - SLACK
     } else {
-        need > room + 0.5
+        need > width + free + SLACK
     }
 }
 
@@ -268,7 +283,7 @@ pub fn strip(wb: &Workbench) -> AnyElement {
     let wanted = computed(move || need(&entries(&need_wb)));
     effect(move || {
         let now = t.folded.get_untracked();
-        let next = folds(now, wanted.get(), t.width.get() + t.free.get());
+        let next = folds(now, wanted.get(), t.width.get(), t.free.get());
         if next != now {
             t.folded.set(next);
         }
@@ -497,23 +512,108 @@ fn close_tab(wb: &Workbench, kind: &Kind) {
 
 #[cfg(test)]
 mod tests {
-    use super::{folds, row_width, tab_width};
+    use super::{SLACK, folds, row_width, tab_width};
     use crate::look;
 
     /// The tabs fold as soon as they don't all fit and come back as soon
-    /// as they do (Q1356's rule); a rounding of the layout changes
-    /// nothing either way.
+    /// as they do (Q1356's rule), folded only with room left over; a
+    /// rounding of the layout changes nothing either way.
     #[test]
     fn tabs_fold_when_they_do_not_fit_and_come_back_when_they_do() {
-        assert!(!folds(false, 400.0, 400.0));
-        assert!(!folds(false, 400.4, 400.0));
-        assert!(folds(false, 401.0, 400.0));
+        assert!(!folds(false, 400.0, 400.0, 0.0));
+        assert!(!folds(false, 400.4, 400.0, 0.0));
+        assert!(!folds(false, 400.0, 300.0, 100.0));
+        assert!(folds(false, 401.0, 400.0, 0.0));
         // Folded, they stay so until there is room for them all.
-        assert!(folds(true, 400.0, 399.0));
-        assert!(!folds(true, 400.0, 400.6));
-        assert!(!folds(true, 0.0, 0.0));
+        assert!(folds(true, 400.0, 300.0, 99.0));
+        assert!(!folds(true, 400.0, 300.0, 100.6));
+        assert!(!folds(true, 0.0, 0.0, 0.0));
         // Nothing to show never folds.
-        assert!(!folds(false, 0.0, 0.0));
+        assert!(!folds(false, 0.0, 0.0, 0.0));
+    }
+
+    /// Q1547's measure, on a 1650-point window at text size 18 with one
+    /// file open, another project and the right column at 910 points: the
+    /// open tab got 160 of the 161 points it needs and folded; the folded
+    /// tab, 165.5 wide, took 5.5 from the other project's name, nothing
+    /// left over, and opened the tab again, every frame. It stays folded;
+    /// with the right column at 895, 9.5 left over, it comes back.
+    #[test]
+    fn a_folded_tab_never_counts_room_the_other_names_gave_up() {
+        assert!(folds(false, 161.0, 160.0, 0.0));
+        assert!(folds(true, 161.0, 165.5, 0.0));
+        assert!(!folds(true, 161.0, 165.5, 9.5));
+        // The property's counterexample on the old rule, shrunk: no room at
+        // all, the folded tab at its least still 264.5 wide, past the bar,
+        // and the open tabs needing 30.9 (proptest-regressions).
+        assert!(folds(false, 30.896_01, 0.0, 0.0));
+        assert!(folds(true, 30.896_01, 264.509_03, 0.0));
+    }
+
+    /// The bar as its flex layout gives it, for the property below: the
+    /// strip's width and what is left over after the `+`, `folded` or
+    /// open, where the other projects' capsules and the strip have `room`
+    /// together. The other capsules take `others`, `others_least` at the
+    /// least; the open tabs `need`, giving way first, to nothing; the
+    /// folded tab `tab`, giving way after the other names, to `tab_least`.
+    fn laid_out(
+        folded: bool,
+        room: f32,
+        (others, others_least): (f32, f32),
+        need: f32,
+        (tab, tab_least): (f32, f32),
+    ) -> (f32, f32) {
+        if !folded {
+            (
+                need.min((room - others).max(0.0)),
+                (room - others - need).max(0.0),
+            )
+        } else if others + tab <= room {
+            (tab, room - others - tab)
+        } else if others_least + tab <= room {
+            (tab, 0.0)
+        } else {
+            (tab_least.max(room - others_least), 0.0)
+        }
+    }
+
+    mod properties {
+        use super::{SLACK, folds, laid_out};
+        use proptest::prelude::*;
+
+        proptest! {
+            /// For any room and widths, the tabs decided once stay as
+            /// decided: folding or opening never undoes itself on the
+            /// next layout (Q1547). They are open wherever the tabs and
+            /// the folded tab fit with room left over, and folded wherever
+            /// the open tabs don't fit: Q1356's rule.
+            #[test]
+            fn decided_once_the_tabs_stay_as_decided(
+                room in 0.0f32..2_000.0,
+                others in 0.0f32..1_000.0,
+                others_give in 0.0f32..=1.0,
+                need in prop_oneof![Just(0.0f32), 0.0f32..2_000.0],
+                tab in 20.0f32..300.0,
+                tab_give in 0.0f32..=1.0,
+            ) {
+                let others = (others, others * (1.0 - others_give));
+                let tabs = (tab, tab * (1.0 - tab_give));
+                let next = |folded: bool| {
+                    let (width, free) = laid_out(folded, room, others, need, tabs);
+                    folds(folded, need, width, free)
+                };
+                for start in [false, true] {
+                    let decided = next(start);
+                    prop_assert_eq!(next(decided), decided, "from folded {}", start);
+                    if need > 0.0 && need > room - others.0 + SLACK {
+                        prop_assert!(decided, "the open tabs don't fit, from folded {}", start);
+                    }
+                    if others.0 + need.max(tab) + SLACK <= room {
+                        prop_assert!(!decided, "they fit, from folded {}", start);
+                    }
+                }
+            }
+        }
     }
 
     /// A tab is its padding, icon and name, then its padding or its close
