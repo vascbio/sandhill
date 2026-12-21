@@ -442,6 +442,27 @@ struct Parked {
     waiting: Vec<String>,
 }
 
+impl Parked {
+    /// Each cell's text as its tab holds it, in the notebook's order (the
+    /// shown document's [`Workbench::current_sources`]).
+    fn current_sources(&self) -> Vec<String> {
+        self.notebook
+            .as_ref()
+            .map(|nb| {
+                nb.cells
+                    .iter()
+                    .map(|c| {
+                        self.sources
+                            .get(&c.id)
+                            .cloned()
+                            .unwrap_or_else(|| c.source.clone())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
 impl Workbench {
     pub fn new(host: String) -> Self {
         let layout = crate::layout::Layout::new();
@@ -2587,6 +2608,8 @@ impl Workbench {
                 Ok(written) => {
                     if still_open {
                         wb.saved(written, edit);
+                    } else {
+                        wb.saved_in_tab(written, edit);
                     }
                     return done(Saved::Written);
                 }
@@ -2621,6 +2644,55 @@ impl Workbench {
     /// `edit` was written: what is on disk now is what later saves start
     /// from, and the document is unsaved only if it changed since.
     fn saved(&self, written: sandhill_proto::FileWritten, edit: Edit) {
+        self.inner.mtime_ms.set(written.mtime_ms);
+        let (sources, read) = self.read_as_written(edit);
+        *self.inner.saved.borrow_mut() = sources;
+        if let Some(again) = read {
+            self.notebook.set(Some(again));
+        }
+        let dirty = self.current_sources() != *self.inner.saved.borrow();
+        self.dirty.set(dirty);
+    }
+
+    /// `edit` was written after its document went back into its tab,
+    /// another shown (⌘S, then another tab before the answer came), as
+    /// [`Self::saved`] for the shown one: its tab is unsaved only if it
+    /// changed since, and its next save starts from what is on disk now.
+    /// Before, the answer was dropped: the tab stayed marked unsaved though
+    /// written, and closing the project or quitting asked to save it again
+    /// (2026-12-21).
+    fn saved_in_tab(&self, written: sandhill_proto::FileWritten, edit: Edit) {
+        let path = edit.path.clone();
+        let in_tab = |p: &Parked| p.notebook.as_ref().is_some_and(|n| n.path == path);
+        if !self.inner.parked.borrow().values().any(in_tab) {
+            // Closed meanwhile: nothing keeps it.
+            return;
+        }
+        let (sources, read) = self.read_as_written(edit);
+        let mut parked = self.inner.parked.borrow_mut();
+        let Some((rel, doc)) = parked.iter_mut().find(|(_, p)| in_tab(p)) else {
+            return;
+        };
+        doc.mtime_ms = written.mtime_ms;
+        doc.saved = sources;
+        if let Some(again) = read {
+            doc.notebook = Some(again);
+        }
+        doc.dirty = doc.current_sources() != doc.saved;
+        let (rel, dirty) = (rel.clone(), doc.dirty);
+        drop(parked);
+        if !dirty {
+            self.parked_dirty.update(|d| {
+                d.remove(&rel);
+            });
+        }
+    }
+
+    /// What a written `edit` leaves: its cells' text as saved, and the
+    /// document read back from what was written when later saves start
+    /// from that (a notebook's cells, a Quarto document's chunks moved with
+    /// the text around them); `None` where the document as it is stays.
+    fn read_as_written(&self, edit: Edit) -> (Vec<String>, Option<Notebook>) {
         let Edit {
             path,
             text,
@@ -2628,29 +2700,26 @@ impl Workbench {
             nb,
             ..
         } = edit;
-        self.inner.mtime_ms.set(written.mtime_ms);
-        *self.inner.saved.borrow_mut() = sources;
-        // Later saves start from what is on disk now (a Quarto
-        // document's chunks moved with the text around them).
         let ids = |n: &notebook::Notebook| n.cells.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
-        match notebook::parse_as(&path, &text, nb.format) {
+        let read = match notebook::parse_as(&path, &text, nb.format) {
             // A Quarto page is its text, written as it is: it
             // stays as it is.
-            _ if nb.quarto_source() => {}
+            _ if nb.quarto_source() => None,
             Ok(mut again) if ids(&again) == ids(&nb) => {
                 again.language = nb.language.clone();
-                self.notebook.set(Some(again));
+                Some(again)
             }
             // Quarto prose is named by where it starts, which
             // moves as the code above it grows: the notebook as
             // read still renders the right text, so it stays.
-            Ok(_) if nb.can_add_cells() => {}
-            _ => self
-                .notice
-                .problem("Saved. The cells changed shape; reopen the file to edit further."),
-        }
-        let dirty = self.current_sources() != *self.inner.saved.borrow();
-        self.dirty.set(dirty);
+            Ok(_) if nb.can_add_cells() => None,
+            _ => {
+                self.notice
+                    .problem("Saved. The cells changed shape; reopen the file to edit further.");
+                None
+            }
+        };
+        (sources, read)
     }
 
     /// The project's running kernels on its device (today's
