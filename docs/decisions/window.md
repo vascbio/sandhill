@@ -145,7 +145,8 @@ differs, this wins.
   height by 2px."; "remove the home button in the title bar. User can
   open it from the three-line button in the most upper right corner of
   the window. Do not use the capsule style for the buttons above the
-  right column."; then his note: "this mac capsule is next to the
+  right column." [the buttons stay plain; since 2026-12-21 the Guided |
+  Full capsule stands before them, Q1542 A, below]; then his note: "this mac capsule is next to the
   splitter instead of the traffic lights. do not show space splitter
   between this mac and the project capsules."). Over the left column:
   the Mac's traffic lights and the sidebar button at its start, the
@@ -171,7 +172,8 @@ differs, this wins.
   never go past the line between the middle and right columns (Juanjose,
   2026-12-16: "中间栏的标题栏如果打开胶囊过多不能超过中间栏和右边栏的分界线，
   所有胶囊保持在中间栏内"): over the right column the bar holds only its
-  buttons, and the + stops 6 points short of the line, as the projects
+  buttons [and, since 2026-12-21, the layout capsule and the usage at the
+  start of its part, below], and the + stops 6 points short of the line, as the projects
   start 6 after the left one; with the right column hidden the buttons
   end their room. The project in front's tabs (the Guide, the Signal,
   the Pipeline map, the files, a Git diff) show at their own width while
@@ -191,7 +193,19 @@ differs, this wins.
   `docs/design/ui/title-quota/title-bar.html`). Over the right column, at
   the start of its part, the AI usage: a ring, what is left and when it
   resets (Juanjose, 2026-12-16, U1–U8, `agents.md`'s Accounts and quota),
-  going with the right column. The right end has plain
+  going with the right column. [Replaced on 2026-12-21 (Juanjose, Q1542
+  A, Q1543, `docs/design/ai-pane-start-plan.md`, after "右边栏顶部工具栏添加
+  一个布局切换胶囊，向导模式和完整模式。放在额度显示的左边"): in a project with a
+  Guide (a guided analysis or an explored table) the part starts with a
+  Guided | Full capsule, the Console's tab track with its white plate,
+  its edge in line with the conversation's text, and the usage follows
+  it. A press does what View → Guided Layout and Full Layout do. With
+  less room its words give way to icons (the Guide's wand, a pane), then
+  the usage's reset goes to its tooltip, then the capsule gives way and
+  the menus still switch; its room is worked out from the right column's
+  width, so it never pushes the bar over the middle column's part. While
+  the right column is hidden it stays, just before the buttons, and the
+  usage goes. An ordinary project has no capsule.] The right end has plain
   icon buttons, no capsule around any: the Console's and the right
   column's, then search and menu, two groups set apart by space (10
   points, 2 between the buttons of a group). This replaces his design
@@ -712,7 +726,11 @@ differs, this wins.
   Guide uses the same frame.
   The View menu switches a project between
   Guided Layout and Full Layout, which opens or collapses panes and never
-  changes widths; a guided project keeps its Guide tab in both. Close
+  changes widths; a guided project keeps its Guide tab in both. [Since
+  2026-12-21 the title bar's Guided | Full capsule switches them too, and
+  the layout also decides whether the AI pane adds the Guide chip by
+  itself and shows Start with's row for the step: only in the guided
+  layout (Juanjose, Q1542–Q1544; `agents.md`, "The Guide chip").] Close
   Guide and Show Guide in the project's menu hide and bring back the tab.
   Only that menu's choice to hide the Guide is remembered. Older saved
   settings that say it was closed are ignored, since Close Tab and the

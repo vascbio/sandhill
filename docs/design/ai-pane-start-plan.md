@@ -1,7 +1,8 @@
 # The AI pane's new conversation page, redesigned, and a layout capsule
 
-Status: **asked, not answered** (Q1538–Q1544). Two things he asked for on
-the same day, on one page: the new conversation page (part one, sections
+Status: **approved and built** (Q1538–Q1544, every recommendation, answered
+and built on 2026-12-21; section 20). Two things he asked for on the same
+day, on one page: the new conversation page (part one, sections
 1–10, Q1538–Q1541) and a Guided | Full capsule in the title bar with the
 AI pane following the layout (part two, sections 11–19, Q1542–Q1544).
 
@@ -434,3 +435,57 @@ usage's rules (U2, U5), the tab look (Q1496 A, Q1533 C).
 - Not checked: Glass with the window in front; the plate's slide; the
   capsule with the right column hidden; an explored table; Claude Code and
   the real agents (no agent was asked anything in Full).
+
+## 20. Built (2026-12-21)
+
+Juanjose's answers, the same day, every recommendation: Q1538 A (one group
+of cards under the agent), Q1539 A (the notice always shown, at the group's
+end), Q1540 A (at most two open items, two lines each), Q1541 A (Continue's
+three latest), Q1542 A (words), Q1543 (only in projects with a Guide,
+staying before the buttons while the right column is hidden), Q1544 the
+first six rows (not hiding Ask AI). Built in two commits, as sections 8 and
+18 said; the decisions are in `docs/decisions/agents.md` ("A new
+conversation", "Project notes", "The Guide chip"), `window.md` (the title
+bar, the layouts) and `look.md` (tabs and capsules, labelled buttons).
+
+- **The page** (fb49c7e7): `app/src/agents/view.rs` `start()` puts the agent
+  and the group in a scroll view, centred together while they fit, else
+  from the top; `starter_pills`, `continue_rows`, `start_heading` and the
+  notice with its lock and ghost Continue Without AI. `notes.rs` `block()`
+  is the card; the items' text may shrink and stops at two lines.
+  `look.rs`: `ai_start_measure()`, `AI_START_GAP`, `AI_START_PARTS_GAP`,
+  `AI_NOTE_RING`. Screen test `app/tests/agent_start_page.rs`: at size 18
+  in the narrowest right column (240 points, reached in the guided layout)
+  nothing in the group is wider than the pane, each open item is at most
+  two lines, the page starts under the header, ends over the message box
+  and scrolls until Continue Without AI shows whole; at 700 points each
+  pill is narrower than the group, the group at most its measure, two
+  items and "2 more in the notes", three Continue rows.
+- **The capsule and the full layout** (b606e23a): `title_usage.rs` builds
+  the capsule (only in a project with a Guide) before the usage and picks
+  words, icons or none from the room `window.rs` `title_room()` works out
+  from the right column's width; the usage takes what is left, and no
+  longer measures its own drawn width. `mod.rs` `guide_chip_of` adds the
+  step's chip only in the guided layout; `view.rs` `guide_starters` gives
+  no step row in the full layout. Unit test of the give-way order; screen
+  test `app/tests/layout_capsule.rs` (the press switches the layout, the
+  step's chip and row go in Full and come back in Guided, Ask AI's chip in
+  Full stays across switches, nothing reaches over the middle or the
+  buttons at 240 points and size 18, the Guide chip stays inside the box);
+  `agent_start.rs` checks an ordinary project has no capsule.
+- **The Guide chip past the box** (section 9): a chip in the message box
+  now ends in "…", its whole name in its tooltip, rather than wrapping to a
+  second line: the chip is a label of one line like every chip in
+  Sandhill, and the box keeps its height as the pane narrows.
+- **The title-tab runaway** (section 9) is not fixed, by his choice. The
+  capsule adds no new loop: its form comes from the column's width and the
+  usage, never from its own drawn size. Measured on a test app at size 18
+  with the right column at 880 points: with the guided analysis in front
+  (the capsule showing), in either layout, the app idled at 4% of a core;
+  with the plain project in front (no capsule there), a document tab, two
+  projects and the left column shown, the runaway came at 75% and the app
+  stopped answering, as on main before.
+- **Not checked**: the screen was locked while checking, so the pictures
+  were drawn by the check aid (no shadows; Glass without the desktop behind
+  it); the plate's slide was not watched; no real Claude Code or Codex was
+  run (the tests' Codex stand-in only).

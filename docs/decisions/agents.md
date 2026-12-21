@@ -71,11 +71,27 @@ differs, this wins.
   box and sends nothing. The whole "Start with" block is hidden when no
   row applies (Juanjose, 2026-12-14, Q1344). "Continue" shows the three
   latest conversations. The @ / # / / hints are in the empty box itself
-  (Juanjose, 2026-11-26).
+  (Juanjose, 2026-11-26). [Replaced on 2026-12-21 (Juanjose, Q1538 A,
+  Q1539 A, Q1541 A, `docs/design/ai-pane-start-plan.md`, after "AI面板消息
+  输入框上面的内容放到中间的内容下面…整体看起来很乱"): Start with, the project
+  notes, Continue and the notice are one group under the agent, the two
+  centred together in the pane while they fit, the group at most 30 times
+  the interface size wide (`look::ai_start_measure`); taller than the
+  pane, the page scrolls from its top, so nothing slides under the header
+  or the message box. Its headings are small, semibold and muted. Start
+  with's rows are white pills as wide as their words (KokonutUI's, as
+  Latest): the file's, a table's or the Guide's icon, the verb, the name
+  muted; their words wrap in a narrow pane and only a long name is cut. A
+  press still fills the box and sends nothing. Continue keeps the three
+  latest, one line each. The notice comes last, with a small lock, and
+  Continue Without AI under it as words (KokonutUI's ghost button).]
+  [Since 2026-12-21 Start with's row for the step shows only in the
+  guided layout (Q1544; "The Guide chip" below).]
   Explore a Table conversations (Juanjose, 2026-11-19) start with the session's
   tables as visible, removable @ chips; elsewhere messages still carry
   only what the user adds. Guided analyses start with the Guide chip
-  (Juanjose, 2026-12-13, Q1318), which took the place of the analysis's
+  (Juanjose, 2026-12-13, Q1318; in the guided layout only since
+  2026-12-21, Q1544), which took the place of the analysis's
   tables as @ chips (2026-11-21, `docs/design/guided-analysis-plan.md`;
   in the app they had started with nothing, Q1330); a change the AI
   suggests to a step takes effect only when the user presses Apply on its
@@ -126,7 +142,14 @@ differs, this wins.
     with Open (the file in the Rendered view), a line such as "2 sections
     · Codex added the latest today", then "Still open" with each open
     item as a row like Start with's: a press fills the box and sends
-    nothing.
+    nothing. [Replaced on 2026-12-21 (Juanjose, Q1538 A, Q1540 A): the
+    notes are one raised card in the page's group, "Project notes" and
+    Open on its top line, then the sections line and the out-of-date
+    line, then at most two open items, each a small ring and at most two
+    lines ending in "…", then "2 more in the notes"; "Still open" is not
+    written, the rings say it. A press on an item still fills the box.
+    Every line wraps inside the card: the items ran out of the pane
+    before.]
   - *Out of date (Q1440).* Add to Notes keeps a SHA-256 fingerprint of
     each file inside the project that the section names. When one changes
     or goes, the page says "1 section may be out of date: analysis.qmd
@@ -150,6 +173,16 @@ differs, this wins.
     chip, "Guide · Quality check", for the step open in the Guide when
     the message is sent, while an agent is signed in. It is always
     shown; its × takes it off that message, and it is back for the next.
+    [Replaced on 2026-12-21 (Juanjose, Q1544, every recommended row,
+    after "完整模式时，不自动加图中的GUIDE"): the chip is added by itself
+    only in the guided layout. In the full layout the box adds none and
+    Start with has no row for the step; a switch of layout takes the
+    step's chip off or brings it back at once. A chip Ask AI brought
+    (below) stays in either layout until sent or taken off, and a sent
+    message keeps its Guide line. The agent's Guide tools, its
+    instructions and the notice are the same in both layouts: they are
+    the analysis's. A chip in the box ends in "…" in a narrow pane, whole
+    in its tooltip.]
     With a message it adds one line naming the analysis, the step and
     its state (and the figure or check Ask AI was pressed on), never the
     step's contents. The chip alone sends nothing.

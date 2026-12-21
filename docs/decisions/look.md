@@ -193,6 +193,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   tab that raises itself is the raised white plate in its grey track
   again, as above, in Light and Dark, each label drawn once; the plate
   still slides to the picked tab, on KokonutUI's spring (Q1505 A).]
+  [The title bar's Guided | Full capsule, since 2026-12-21, is such a
+  strip, the one capsule over the right column (Juanjose, Q1542 A;
+  `window.md`).]
   [Checked the same day against the app before the restyle (`9ec05056`),
   after he asked "回滚后的标签为什么看起来跟原来的不一样" (why the tabs after
   the change back look different from the original): at rest every strip
@@ -397,7 +400,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   `#FAFAFA` pointed at and `#F4F4F5` pressed (white at 10% and 14% in
   Dark); the red one is a `#DC2626` pill darkening as before. A press
   changes only the colour, in 0.15 s on KokonutUI's curve; still nothing
-  shrinks.] A button that waits for a result shows from the start, greyed
+  shrinks.] [Continue Without AI on the AI pane's new conversation page is
+  words since 2026-12-21, KokonutUI's ghost button, as a card's other
+  choices are (Juanjose, Q1538 A; Q1471).] A button that waits for a result shows from the start, greyed
   and taking no presses (`welcome::widgets::enabled`), so the buttons
   don't move when the result comes: the project setup's review shows
   Cancel and a greyed Set Up while it works out the setup (Juanjose,

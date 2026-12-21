@@ -545,8 +545,11 @@ like PR and CI.
   drawn in three looks (A, words, recommended), when it shows, and what
   the AI pane does in the full layout (no automatic Guide chip, no Start
   with row for the step, Ask AI and the agent's Guide tools kept); asked
-  as Q1542–Q1544. Pictures and the questions page in
-  `docs/design/ui/ai-pane-start/`.
+  as Q1542–Q1544. Answered the same day (every recommendation) and built
+  the same day in two steps (section 20): the page as one group under
+  the agent that scrolls, and the capsule with the full layout adding no
+  Guide chip by itself. Pictures, the questions page and the proof page
+  (`built/`) in `docs/design/ui/ai-pane-start/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
