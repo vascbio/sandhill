@@ -11,7 +11,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
-use sandhill_proto::{ExperimentUnlike, ReadsSelection};
+use sandhill_proto::{ExperimentUnlike, ReadsSelection, ReadsSimilarity};
 
 /// Genes with at least this many counts per million on average are
 /// compared; the others are mostly noise.
@@ -78,6 +78,43 @@ pub(crate) fn correlation(a: &[f64], b: &[f64]) -> f64 {
         0.
     } else {
         ab / (aa * bb).sqrt()
+    }
+}
+
+pub(super) fn similarity(
+    samples: &[String],
+    values: &[Vec<f64>],
+    selection: &ReadsSelection,
+) -> ReadsSimilarity {
+    let mut ordered: Vec<usize> = (0..samples.len()).collect();
+    let order: BTreeMap<_, _> = selection.experiments().into_iter().zip(0..).collect();
+    ordered.sort_by_key(|&i| {
+        selection
+            .experiment_of(&samples[i])
+            .and_then(|name| order.get(name))
+            .copied()
+            .unwrap_or(order.len())
+    });
+    let mut correlations = vec![vec![0.; ordered.len()]; ordered.len()];
+    for (row, &i) in ordered.iter().enumerate() {
+        for (col, &j) in ordered.iter().enumerate().take(row + 1) {
+            let r = correlation(&values[i], &values[j]).clamp(-1., 1.) as f32;
+            correlations[row][col] = r;
+            correlations[col][row] = r;
+        }
+    }
+    ReadsSimilarity {
+        samples: ordered
+            .into_iter()
+            .map(|i| {
+                let sample = &samples[i];
+                (
+                    sample.clone(),
+                    selection.experiment_of(sample).map(str::to_owned),
+                )
+            })
+            .collect(),
+        correlations,
     }
 }
 

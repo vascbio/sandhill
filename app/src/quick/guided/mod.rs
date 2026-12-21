@@ -263,6 +263,19 @@ pub fn open_step(analysis: &GuidedAnalysis, asked: Option<GuidedStepId>) -> Opti
     asked
         .filter(|id| applies(*id) && step(analysis, *id).is_some())
         .or_else(|| {
+            let adopted = analysis
+                .design
+                .as_ref()
+                .is_some_and(|d| d.start == sandhill_proto::DesignStart::Planned)
+                && analysis
+                    .reads
+                    .as_ref()
+                    .is_some_and(|r| r.counted_in.is_some());
+            step(analysis, GuidedStepId::Samples)
+                .filter(|samples| adopted && !finished(samples.status))
+                .map(|samples| samples.id)
+        })
+        .or_else(|| {
             analysis
                 .steps
                 .iter()

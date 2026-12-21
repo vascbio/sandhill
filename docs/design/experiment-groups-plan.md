@@ -793,11 +793,36 @@ counts and a staged Guide state, with sample mismatch and prior work
 shown as examples. The FASTQ files were not counted again for this
 design review.
 
-After the answers, the acceptance run starts from the ten human
-samples counted in an isolated run and an existing Experiment design
-plan. It exercises the real Into the Plan… flow through Your samples
-and the downstream Guide. Compare its table and results with an
-independent analysis that adds up only that experiment from the same
-per-sample Salmon results, using the same design and settings. This
-isolates the handover from variation between separate Salmon runs, as
-seen in section 13.
+### Built and checked (2026-12-21)
+
+The run’s Sample similarity panel starts folded. Opening it computes
+the correlations from the count table in use. Larger figures show
+groups of rows and columns at a time and identify each sample by its
+number and name. The test window showed the combined airway and NHBE
+GEO gene counts as a 10 × 10 figure in Light and Dark.
+
+The handoff used the [published human airway Salmon
+outputs](https://github.com/mikelove/airway2) and their [GENCODE 29
+annotation](https://www.gencodegenes.org/human/release_29.html). The
+temporary phase 2 results were gone. Two sets of four airway samples
+formed the handoff run. One set was the same four airway samples as in
+phase 2. Sandhill added them up from their Salmon outputs in an isolated
+test and Into the Plan… opened the existing analysis on Your samples.
+The plan's sheet, including its groups, people and batches, stayed in
+place. All 58,294 gene rows for the four samples matched a separate
+tximport run on those samples byte for byte. The Guide's Find changed
+genes code ran separately on both copies with the same paired design
+(DESeq2, `~person + group`). Both normalised and differential tables
+matched byte for byte, with 564 changed genes.
+
+The daemon refused mismatched sample IDs, a changed sheet after review,
+and a plan with counts. Failure while installing files leaves the
+plan's existing files in place. Two isolated daemons exercised Continue
+on…, its link to the copied plan, and a repeated request. Make the
+Analyses skipped both plans. An adopted plan keeps its received counts
+if the counting run is edited or counted again.
+
+The screen test used the quick-count layout with published Salmon
+outputs. The two-device check used two daemon connections. A new full
+nf-core run and a fresh FASTQ count were outside this check. See the
+[finished screens](ui/experiment-groups/phase-3/built/index.html).

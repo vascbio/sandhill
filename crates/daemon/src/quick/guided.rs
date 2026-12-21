@@ -272,11 +272,18 @@ pub fn plan_continued(
         analysis.waits_for_reads(),
         "This analysis already has its reads or a count table."
     );
-    analysis
+    let design = analysis
         .design
         .as_mut()
-        .context("This analysis has no Experiment design step.")?
-        .continued = Some(continued);
+        .context("This analysis has no Experiment design step.")?;
+    if let Some(previous) = &design.continued {
+        anyhow::ensure!(
+            *previous == continued,
+            "This plan already continued on another device."
+        );
+        return Ok(analysis);
+    }
+    design.continued = Some(continued);
     save_record(project, &analysis)?;
     Ok(analysis)
 }

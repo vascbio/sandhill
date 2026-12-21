@@ -80,7 +80,7 @@
 //! - `size W H`: make the app's windows W × H points (pictures for
 //!   reports are at least 1650 × 962); `frames`: log each visible window's
 //!   title, frame and content size in points, as AppKit has them;
-//! - `place-main W H`: put the visible check windows on the U28H75x;
+//! - `place-main W H [left]`: put the visible check windows on the main display;
 //!   `fullscreen`: the project window in or out of full screen;
 //! - `copy`: the Edit menu's Copy, sent to the view with the keyboard
 //!   (a posted Cmd+C reaches no menu while the screen is locked), and
@@ -845,7 +845,8 @@ async fn run(dir: &std::path::Path, line: &str) {
         "place-main" => {
             let mut wh = arg.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
             let (w, h) = (wh.next().unwrap_or(1650.0), wh.next().unwrap_or(962.0));
-            let moved = run_on_main_thread(move || place_on_main(w, h)).await;
+            let left = arg.split_whitespace().last() == Some("left");
+            let moved = run_on_main_thread(move || place_on_main(w, h, left)).await;
             match moved {
                 Ok(Ok(())) => {}
                 Ok(Err(err)) => {
@@ -1129,7 +1130,7 @@ fn native_appearance() -> String {
 }
 
 /// Places only this check process’s visible windows on the first display.
-fn place_on_main(width: f64, height: f64) -> Result<(), String> {
+fn place_on_main(width: f64, height: f64, left: bool) -> Result<(), String> {
     use nsh_platform_macos::objc2::MainThreadMarker;
     use nsh_platform_macos::objc2_app_kit::{NSApplication, NSScreen};
     use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -1151,8 +1152,13 @@ fn place_on_main(width: f64, height: f64) -> Result<(), String> {
     let area = screen.visibleFrame();
     let width = width.clamp(800.0, area.size.width);
     let height = height.clamp(600.0, area.size.height);
+    let horizontal_space = if left {
+        0.0
+    } else {
+        (area.size.width - width) / 2.0
+    };
     let origin = NSPoint::new(
-        area.origin.x + (area.size.width - width) / 2.0,
+        area.origin.x + horizontal_space,
         area.origin.y + (area.size.height - height) / 2.0,
     );
     let frame = NSRect::new(origin, NSSize::new(width, height));

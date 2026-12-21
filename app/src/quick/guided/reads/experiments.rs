@@ -14,6 +14,9 @@ use sandhill_proto::{
     Call, CountedIn, GuidedOutcome, ReadsExperiments, ReadsRunState, ReadsSampleProgress,
 };
 
+mod phase_three;
+pub use phase_three::{PlanPanel, SimilarityPanel};
+
 use super::view::{
     Act, act, cell, cell_text, footer_bar, mark_line, muted, table_box, table_row, title,
 };
@@ -41,6 +44,8 @@ pub struct ExperimentsPage<'a> {
     /// The sample whose new experiment's name is typed.
     pub naming_for: Option<&'a str>,
     pub text: Signal<String>,
+    pub plan: Option<&'a PlanPanel>,
+    pub similarity: Option<&'a SimilarityPanel>,
 }
 
 pub struct ExperimentsActions {
@@ -52,6 +57,12 @@ pub struct ExperimentsActions {
     /// The typed name, with Return.
     pub named: Act,
     pub cancel: Act,
+    pub into_plan: Rc<dyn Fn(String)>,
+    pub choose_plan: Rc<dyn Fn(usize)>,
+    pub confirm_plan: Act,
+    pub close_plan: Act,
+    pub toggle_similarity: Act,
+    pub similarity_page: Rc<dyn Fn(usize, usize)>,
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -223,7 +234,7 @@ fn table(page: &ExperimentsPage, state: &ReadsExperiments, a: &ExperimentsAction
             .child(header_cell(made_w, "Analysis")),
     );
     for (ix, experiment) in state.experiments.iter().enumerate() {
-        let analysis = match (&experiment.analysis, experiment.analysis_missing) {
+        let mut analysis = match (&experiment.analysis, experiment.analysis_missing) {
             (Some(folder), false) => {
                 let (open, folder) = (a.open.clone(), folder.clone());
                 view()
@@ -262,11 +273,26 @@ fn table(page: &ExperimentsPage, state: &ReadsExperiments, a: &ExperimentsAction
                     .test_id(&format!("experiments-make-{ix}")),
                 )
             }
-            (None, _) if page.counted && !experiment.samples.is_empty() => view().child(
-                cell_text(format!("{} · not made yet", experiment.folder_name)).text_color(p.muted),
-            ),
+            (None, _) if page.counted && !experiment.samples.is_empty() => view(),
             (None, _) => view().child(cell_text("After counting").text_color(p.muted)),
         };
+        if page.counted
+            && !experiment.samples.is_empty()
+            && (experiment.analysis.is_none() || experiment.analysis_missing)
+        {
+            let (choose, name) = (a.into_plan.clone(), experiment.name.clone());
+            analysis = view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(analysis)
+                .child(
+                    small_button("Into the Plan…", Kind::Plain, !page.sending, move || {
+                        choose(name.clone())
+                    })
+                    .test_id(&format!("experiment-into-plan-{ix}")),
+                );
+        }
         table = table.child(
             table_row(false, ix % 2 == 1)
                 .test_id(&format!("experiments-row-{ix}"))
@@ -343,23 +369,15 @@ pub fn body(page: &ExperimentsPage, a: &ExperimentsActions) -> View {
             mark_line(GuidedOutcome::Fail, error.to_string(), true).test_id("experiments-error"),
         );
     }
-    let made = state
-        .experiments
-        .iter()
-        .any(|e| e.analysis.is_some() && !e.analysis_missing);
+    page_view = page_view.child(table(page, state, a));
+    if let Some(panel) = page.plan {
+        page_view = page_view.child(phase_three::plan_panel(panel, a));
+    }
+    if page.counted {
+        page_view = page_view.child(phase_three::similarity_panel(page.similarity, a));
+    }
     page_view
-        .child(table(page, state, a))
-        .child(muted(if made {
-            format!(
-                "Made in {}, beside this one. Each opens on Your samples; this run keeps the reads, the counting and Read quality.",
-                state.parent
-            )
-        } else {
-            format!(
-                "Made in {}, beside this one. An experiment’s arrow renames it, or moves one of its samples to another experiment; experiments that share their controls belong together.",
-                state.parent
-            )
-        }))
+        .child(muted("An experiment’s arrow renames it or moves one of its samples. Experiments that share their controls belong together."))
 }
 
 /// The step's footer: Make the 3 Analyses, then how many were made.
@@ -398,10 +416,7 @@ pub fn footer(page: &ExperimentsPage, a: &ExperimentsActions) -> View {
         let made = with_samples;
         return footer_bar(
             Some(("step.done", p.ok)),
-            format!(
-                "{} made, beside this one.",
-                plural(made, "analysis", "analyses")
-            ),
+            format!("{} ready.", plural(made, "analysis", "analyses")),
             Vec::new(),
         );
     }
@@ -602,7 +617,11 @@ impl Workbench {
             wb.guide.reads.update(|r| {
                 r.experiments_sending = false;
                 match sent {
-                    Ok(state) => r.experiments = Some(Ok(state)),
+                    Ok(state) => {
+                        r.experiments = Some(Ok(state));
+                        r.experiment_plan = None;
+                        r.similarity = Default::default();
+                    }
                     Err(error) => r.experiments_error = Some(format!("{error:#}")),
                 }
             });

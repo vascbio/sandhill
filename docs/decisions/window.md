@@ -1008,6 +1008,9 @@ differs, this wins.
   Open It link from the original. The continued Guide opens on Your samples
   with the planned groups, pairs and batches and that experiment's own
   count table. Make the Analyses skips an experiment already handed over.
+  Edits to the run leave the received table in the plan intact. The
+  [finished screens and human-data check](../design/experiment-groups-plan.md#built-and-checked-2026-12-21)
+  were completed on 2026-12-21.
   Bulk ATAC-seq starts from FASTQ on the connected server holding the
   reads (Juanjose, 2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)),
   or from a plan made before sequencing, which continues on a server

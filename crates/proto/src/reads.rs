@@ -418,6 +418,9 @@ pub struct ReadsExperiment {
     pub name: String,
     /// Its counted samples, by the run's names.
     pub samples: Vec<String>,
+    /// IDs in its own analysis, when any run-wide suffix can be dropped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan_samples: Vec<String>,
     /// Its counts were added up from its own samples.
     #[serde(default)]
     pub added_up: bool,
@@ -442,6 +445,49 @@ pub struct ExperimentUnlike {
     pub experiment: Option<String>,
     /// The experiment its counts are most like.
     pub like: String,
+}
+
+/// Pearson correlations in experiment order. The rows and columns have the
+/// same sample order; samples without an experiment come last.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadsSimilarity {
+    pub samples: Vec<(String, Option<String>)>,
+    pub correlations: Vec<Vec<f32>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExperimentPlanChoice {
+    pub project: String,
+    pub name: String,
+    /// An existing plan with counts stays visible but cannot receive them.
+    pub unavailable: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExperimentPlanReview {
+    pub planned_samples: Vec<String>,
+    pub missing: Vec<String>,
+    pub unexpected: Vec<String>,
+    pub unavailable: Option<String>,
+    /// The exact sheet reviewed, checked again on confirmation.
+    pub sheet_sha256: Option<String>,
+}
+
+/// The design and its sheet for Continue on… to the counting device.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExperimentPlanCopy {
+    pub source: crate::DesignContinued,
+    pub name: String,
+    pub design: Box<crate::GuidedDesign>,
+    pub step: Option<crate::GuidedStep>,
+    pub files: Vec<crate::DesignFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ExperimentPlanDestination {
+    Here { project: String },
+    Continue { plan: Box<ExperimentPlanCopy> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

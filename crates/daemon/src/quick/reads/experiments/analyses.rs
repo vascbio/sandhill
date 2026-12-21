@@ -12,11 +12,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use sandhill_proto::{
-    CountedIn, GuideChangeRow, GuideHistory, GuidedAnalysis, GuidedInput, GuidedInputRole,
-    GuidedKind, GuidedLanguage, GuidedPipeline, GuidedReads, GuidedStatus, GuidedStepId,
-    MadeExperiment, PIPELINE_COUNTS, PIPELINE_MULTIQC, PIPELINE_RESULTS, QuickCard, QuickFactor,
-    READS_SCRIPT, READS_SHEET, ReadsExperiment, ReadsExperiments, ReadsQuality, ReadsRoute,
-    ReadsRunState, ReadsSampleProgress, ReadsSampleStage, ReadsSelection, ReadsStage,
+    CountedIn, DESIGN_SAMPLES, DesignStart, ExperimentPlanChoice, ExperimentPlanCopy,
+    ExperimentPlanDestination, ExperimentPlanReview, GuideChangeRow, GuideHistory, GuidedAnalysis,
+    GuidedInput, GuidedInputRole, GuidedKind, GuidedLanguage, GuidedPipeline, GuidedReads,
+    GuidedStatus, GuidedStepId, MadeExperiment, PIPELINE_COUNTS, PIPELINE_MULTIQC,
+    PIPELINE_RESULTS, QuickCard, QuickFactor, READS_SCRIPT, READS_SHEET, ReadsExperiment,
+    ReadsExperiments, ReadsQuality, ReadsRoute, ReadsRunState, ReadsSampleProgress,
+    ReadsSampleStage, ReadsSelection, ReadsSimilarity, ReadsStage,
 };
 
 use super::{adding, alike};
@@ -273,6 +275,15 @@ pub(crate) fn state(run: &Path) -> Result<ReadsExperiments> {
                 (levels.len() == samples.len() && !samples.is_empty())
                     .then(|| levels.iter().collect::<HashSet<_>>().len())
             });
+            let own = own_names(selection, &samples);
+            let plan_samples = if own.is_empty() {
+                Vec::new()
+            } else {
+                samples
+                    .iter()
+                    .map(|s| own.get(s).unwrap_or(s).clone())
+                    .collect()
+            };
             ReadsExperiment {
                 name: name.to_owned(),
                 added_up: current.get(name).copied().unwrap_or(false),
@@ -286,6 +297,7 @@ pub(crate) fn state(run: &Path) -> Result<ReadsExperiments> {
                     })
                     .unwrap_or_else(|| folder_name(parent, name)),
                 groups,
+                plan_samples,
                 samples,
             }
         })
@@ -306,6 +318,197 @@ pub(crate) fn state(run: &Path) -> Result<ReadsExperiments> {
         compared: compared.is_some(),
         unlike: compared.unwrap_or_default(),
         parent: parent.to_string_lossy().into_owned(),
+    })
+}
+
+pub(crate) fn similarity(run: &Path) -> Result<ReadsSimilarity> {
+    let analysis = guided::read(run)?;
+    let reads = run_reads(&analysis)?;
+    let route =
+        counts::in_use(&analysis).context("Sample similarity is available after counting.")?;
+    let (samples, values) = alike::log_cpm(&run.join(adding::run_table(route)))?;
+    Ok(alike::similarity(&samples, &values, &reads.selection))
+}
+
+fn is_plan(analysis: &GuidedAnalysis) -> bool {
+    analysis.kind == GuidedKind::BulkRnaseq
+        && analysis
+            .design
+            .as_ref()
+            .is_some_and(|d| d.start == DesignStart::Planned)
+}
+
+fn unavailable(analysis: &GuidedAnalysis) -> Option<String> {
+    if !is_plan(analysis) {
+        return Some("Choose a Bulk RNA-seq analysis made in Experiment design.".into());
+    }
+    if analysis
+        .design
+        .as_ref()
+        .is_some_and(|d| d.continued.is_some())
+    {
+        return Some("This plan already continued on another device.".into());
+    }
+    if analysis
+        .design
+        .as_ref()
+        .and_then(|d| d.answers.as_ref())
+        .is_some_and(|a| a.rna == Some(sandhill_proto::DesignRna::Small))
+    {
+        return Some("This plan is for small RNA. Sandhill keeps its design and sheet.".into());
+    }
+    if !analysis.waits_for_reads()
+        || analysis.report_file.is_some()
+        || analysis.steps.iter().any(|step| {
+            step.id != GuidedStepId::Design
+                && (step.status != GuidedStatus::NotRun
+                    || !step.outputs.is_empty()
+                    || !step.history.is_empty())
+        })
+    {
+        return Some("This plan already has reads, counts or analysis results.".into());
+    }
+    None
+}
+
+pub(crate) fn plan_choice(project: &Path) -> Option<ExperimentPlanChoice> {
+    let analysis = guided::read(project).ok()?;
+    is_plan(&analysis).then(|| ExperimentPlanChoice {
+        project: project.to_string_lossy().into_owned(),
+        name: analysis.name.clone(),
+        unavailable: unavailable(&analysis),
+    })
+}
+
+pub(crate) fn review_plan(project: &Path, samples: &[String]) -> Result<ExperimentPlanReview> {
+    let analysis = guided::read(project)?;
+    review(project, &analysis, samples)
+}
+
+fn review(
+    project: &Path,
+    analysis: &GuidedAnalysis,
+    samples: &[String],
+) -> Result<ExperimentPlanReview> {
+    let mut result = ExperimentPlanReview {
+        planned_samples: Vec::new(),
+        missing: Vec::new(),
+        unexpected: Vec::new(),
+        unavailable: unavailable(analysis),
+        sheet_sha256: None,
+    };
+    if result.unavailable.is_some() {
+        return Ok(result);
+    }
+    let sheet = project.join(DESIGN_SAMPLES);
+    if !sheet.is_file() {
+        result.unavailable = Some("Make the sample sheet in Experiment design first.".into());
+        return Ok(result);
+    }
+    let checksum = guided::file_sha256(&sheet)?;
+    let rows = find::sheet_rows(&sheet)?;
+    ensure!(
+        guided::file_sha256(&sheet)? == checksum,
+        "The plan’s sheet changed. Review it again."
+    );
+    let mut rows = rows.into_iter();
+    let column = rows
+        .next()
+        .and_then(|header| {
+            header
+                .iter()
+                .position(|name| name.eq_ignore_ascii_case("sample"))
+        })
+        .context("The plan’s sheet needs a sample column.")?;
+    let mut unique = HashSet::new();
+    for row in rows {
+        let id = row
+            .get(column)
+            .filter(|id| !id.is_empty())
+            .context("Every row in the plan’s sheet needs a sample ID.")?;
+        ensure!(
+            unique.insert(id.clone()),
+            "The plan’s sheet repeats the sample ID {id}."
+        );
+        result.planned_samples.push(id.clone());
+    }
+    if result.planned_samples.is_empty() {
+        result.unavailable = Some("Add sample IDs to the sheet in Experiment design first.".into());
+        return Ok(result);
+    }
+    let counted: HashSet<_> = samples.iter().map(String::as_str).collect();
+    result.missing = result
+        .planned_samples
+        .iter()
+        .filter(|id| !counted.contains(id.as_str()))
+        .cloned()
+        .collect();
+    result.unexpected = samples
+        .iter()
+        .filter(|id| !unique.contains(*id))
+        .cloned()
+        .collect();
+    result.sheet_sha256 = Some(checksum);
+    Ok(result)
+}
+
+pub(crate) fn copy_plan(
+    project: &Path,
+    host: String,
+    sheet_sha256: &str,
+) -> Result<ExperimentPlanCopy> {
+    let _lock = guided::record_lock(project)?;
+    let analysis = guided::read(project)?;
+    if let Some(reason) = unavailable(&analysis) {
+        bail!("{reason}");
+    }
+    let design = analysis
+        .design
+        .context("This analysis has no Experiment design.")?;
+    let mut paths: Vec<_> = design
+        .sheet
+        .iter()
+        .flat_map(|sheet| sheet.files.iter().chain(&sheet.pdf))
+        .cloned()
+        .collect();
+    paths.push(DESIGN_SAMPLES.into());
+    paths.sort();
+    paths.dedup();
+    use base64::Engine as _;
+    let mut files = Vec::new();
+    for path in paths {
+        ensure!(
+            Path::new(&path).parent() == Some(Path::new(sandhill_proto::DESIGN_FOLDER)),
+            "Only the plan’s design files can continue on another device."
+        );
+        let at = project.join(&path);
+        ensure!(
+            at.symlink_metadata()?.is_file(),
+            "The plan’s {path} must be a file."
+        );
+        ensure!(
+            fs::metadata(&at)?.len() <= 5_000_000,
+            "The plan’s {path} is larger than 5 MB."
+        );
+        let base64 = base64::engine::general_purpose::STANDARD.encode(fs::read(at)?);
+        files.push(sandhill_proto::DesignFile { path, base64 });
+    }
+    ensure!(
+        guided::file_sha256(&project.join(DESIGN_SAMPLES))? == sheet_sha256,
+        "The plan’s sheet changed. Review it again."
+    );
+    Ok(ExperimentPlanCopy {
+        source: sandhill_proto::DesignContinued {
+            host,
+            path: project.to_string_lossy().into_owned(),
+        },
+        name: analysis.name,
+        design,
+        step: analysis
+            .steps
+            .into_iter()
+            .find(|step| step.id == GuidedStepId::Design),
+        files,
     })
 }
 
@@ -485,6 +688,347 @@ pub(crate) fn make(run: &Path, names: &[String]) -> Result<Vec<PathBuf>> {
     experiments_step(&mut analysis, &counted);
     guided::save_record(run, &analysis)?;
     Ok(made.into_iter().map(|(_, at)| at).collect())
+}
+
+const CONTINUED_FROM: &str = ".sandhill/experiment-plan-source.json";
+
+/// Give the counted experiment to a waiting plan. An already completed
+/// handoff to this destination can be reopened after a lost reply.
+pub(crate) fn into_plan(
+    run: &Path,
+    name: &str,
+    destination: ExperimentPlanDestination,
+    sheet_sha256: &str,
+) -> Result<PathBuf> {
+    let _lease = run::try_project_lock(run)
+        .map_err(|_| anyhow!("The run is counting. Wait until it ends."))?;
+    let analysis = guided::read(run)?;
+    let reads = run_reads(&analysis)?;
+    let route = counts::in_use(&analysis).context("Wait until the reads have been counted.")?;
+    let counted = counted_names(run, &analysis);
+    let plan = plan(run, &analysis, &counted, name)?;
+    if let Some(made) = reads
+        .made
+        .iter()
+        .find(|m| m.experiment == name && present(m))
+    {
+        let at = PathBuf::from(&made.project);
+        let same = match &destination {
+            ExperimentPlanDestination::Here { project } => Path::new(project) == at,
+            ExperimentPlanDestination::Continue { plan } => fs::read(at.join(CONTINUED_FROM))
+                .ok()
+                .and_then(|bytes| {
+                    serde_json::from_slice::<sandhill_proto::DesignContinued>(&bytes).ok()
+                })
+                .is_some_and(|source| source == plan.source),
+        };
+        ensure!(
+            same && guided::read(&at).is_ok_and(|a| is_plan(&a)),
+            "An analysis already has this experiment’s counts. Open it from the experiment’s row."
+        );
+        return Ok(at);
+    }
+
+    let (project, copied) = match destination {
+        ExperimentPlanDestination::Here { project } => (PathBuf::from(project), false),
+        ExperimentPlanDestination::Continue { plan } => {
+            ensure!(
+                plan.design.start == DesignStart::Planned && plan.design.continued.is_none(),
+                "Choose a plan that is still waiting for reads."
+            );
+            let parent = run
+                .parent()
+                .and_then(Path::to_str)
+                .context("The run needs a parent folder.")?;
+            let path = guided::create_plan_with(
+                GuidedKind::BulkRnaseq,
+                parent,
+                &folder_name(Path::new(parent), &plan.name),
+                Some((*plan.design, plan.step)),
+                &plan.files,
+            )?;
+            if let Err(error) = crate::files::write_atomic(
+                &path.join(CONTINUED_FROM),
+                &serde_json::to_vec(&plan.source)?,
+            ) {
+                let _ = fs::remove_dir_all(&path);
+                return Err(error);
+            }
+            (path, true)
+        }
+    };
+    let adopted = (|| {
+        let _project_lock = guided::record_lock(&project)?;
+        let mut target = guided::read(&project)?;
+        let samples: Vec<_> = plan.pairs().map(|(_, id)| id.to_owned()).collect();
+        let reviewed = review(&project, &target, &samples)?;
+        if let Some(reason) = reviewed.unavailable {
+            bail!("{reason}");
+        }
+        ensure!(
+            reviewed.missing.is_empty() && reviewed.unexpected.is_empty(),
+            "Sample IDs differ. Missing from the counts: {}. Unexpected in the counts: {}.",
+            reviewed.missing.join(", "),
+            reviewed.unexpected.join(", ")
+        );
+        ensure!(
+            reviewed.sheet_sha256.as_deref() == Some(sheet_sha256),
+            "The plan’s sheet changed. Review it again."
+        );
+
+        adding::add_up(run, route, None)?;
+        let settings = adding::settings(run, route)?;
+        let staging = tempfile::tempdir_in(project.join(".sandhill"))?;
+        let at = staging.path();
+        let names = plan.pairs().map(|(_, own)| own).collect();
+        let inputs = link_reads(&at.join("data"), run, &plan, &names)?;
+        write_sheet(at, &plan.selection, &inputs)?;
+        target.inputs.extend(inputs);
+        if !target
+            .inputs
+            .iter()
+            .any(|input| input.role == GuidedInputRole::SampleSheet)
+        {
+            let sheet_link = "data/reads/plan-samples.csv";
+            symlink("../../design/samples.csv", at.join(sheet_link))?;
+            target.inputs.push(GuidedInput {
+                role: GuidedInputRole::SampleSheet,
+                file: sheet_link.into(),
+                source: project.join(DESIGN_SAMPLES).to_string_lossy().into_owned(),
+                bytes: Some(fs::metadata(project.join(DESIGN_SAMPLES))?.len()),
+                sha256: sheet_sha256.into(),
+                downloaded: None,
+                sample: None,
+            });
+        }
+        target.reads = Some(GuidedReads {
+            selection: plan.selection.clone(),
+            reference: reads.reference.clone(),
+            tools: reads.tools.clone(),
+            counts: None,
+            pipeline: (route == ReadsRoute::Pipeline)
+                .then(|| pipeline_record(&analysis, &plan))
+                .flatten(),
+            atac: None,
+            compare_in_report: false,
+            fastq_checksum_issues: Default::default(),
+            counted_in: Some(Box::new(plan.counted_in.clone())),
+            made: Vec::new(),
+        });
+        target.add_missing_steps();
+        let quality = fill_results(run, at, &target, &settings, &plan, route)?;
+        counts::set_input(at, &mut target, counts::file(route))?;
+        reads_steps(&mut target, &plan, &quality, None, route)?;
+        if let Some(step) = target
+            .steps
+            .iter_mut()
+            .find(|s| s.id == GuidedStepId::Reads)
+        {
+            step.outputs = vec![READS_SHEET.into()];
+        }
+        if let Some(design) = target.design.as_mut()
+            && let Some(answers) = &design.answers
+        {
+            let mut measured =
+                crate::quick::design::sequenced(answers, &plan.selection.samples, None);
+            measured.planned = reviewed.planned_samples.len() as u32;
+            measured.missing.clear();
+            measured.extra.clear();
+            design.compared =
+                crate::quick::design::compare_reads(answers, &design.suggestions, &measured);
+            design.sequenced = Some(measured);
+        }
+
+        // Register before publishing the plan's record. Until that record
+        // is saved, the row treats this entry as missing.
+        let _run_lock = guided::record_lock(run)?;
+        let mut latest = guided::read(run)?;
+        let before = latest.clone();
+        let entries = &mut latest.reads.as_mut().context("No read selection.")?.made;
+        entries.retain(|m| m.experiment != name);
+        entries.push(MadeExperiment {
+            experiment: name.into(),
+            project: project.to_string_lossy().into_owned(),
+        });
+        guided::save_record(run, &latest)?;
+        let installed = install_plan_results(at, &project, route, || {
+            ensure!(
+                guided::file_sha256(&project.join(DESIGN_SAMPLES))? == sheet_sha256,
+                "The plan’s sheet changed. Review it again."
+            );
+            guided::save_record(&project, &target)
+        });
+        if let Err(error) = installed {
+            let _ = guided::save_record(run, &before);
+            return Err(error);
+        }
+        experiments_step(&mut latest, &counted);
+        // The completed handoff is already recorded in both analyses.
+        if let Err(error) = guided::save_record(run, &latest) {
+            tracing::warn!(%error, "could not update the Experiments step's completion mark");
+        }
+        Ok(())
+    })();
+    if copied && adopted.is_err() {
+        let _ = fs::remove_dir_all(&project);
+    }
+    adopted?;
+    Ok(project)
+}
+
+/// The plan already owns its design and may have other files. Move only
+/// the freshly staged reads results into unused locations.
+fn install_plan_results(
+    staged: &Path,
+    project: &Path,
+    route: ReadsRoute,
+    save: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let record = if route == ReadsRoute::Pipeline {
+        ".sandhill/pipeline"
+    } else {
+        ".sandhill/reads"
+    };
+    let mut paths: Vec<PathBuf> = [
+        "data/reads",
+        READS_SHEET,
+        tables_folder(route),
+        record,
+        adding::SCRIPT,
+        READS_SCRIPT,
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .collect();
+    if project
+        .join(".sandhill/quick.R")
+        .symlink_metadata()
+        .is_err()
+    {
+        paths.push(".sandhill/quick.R".into());
+    }
+    for dir in ["data", "results"] {
+        ensure!(
+            project.join(dir).symlink_metadata()?.is_dir(),
+            "The plan’s {dir} folder has moved."
+        );
+    }
+    let figures = Path::new("results/figures");
+    if staged.join(figures).is_dir() {
+        match project.join(figures).symlink_metadata() {
+            Ok(metadata) => {
+                ensure!(metadata.is_dir(), "The plan’s figures folder has moved.");
+                for entry in fs::read_dir(staged.join(figures))? {
+                    paths.push(figures.join(entry?.file_name()));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                paths.push(figures.into())
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    paths.retain(|path| staged.join(path).symlink_metadata().is_ok());
+    for path in &paths {
+        ensure!(
+            project.join(path).symlink_metadata().is_err(),
+            "The plan already has {}.",
+            path.display()
+        );
+    }
+    let mut installed = Vec::new();
+    let result = (|| {
+        for path in paths {
+            fs::rename(staged.join(&path), project.join(&path))?;
+            installed.push(path);
+        }
+        save()
+    })();
+    if result.is_err() {
+        for path in installed.into_iter().rev() {
+            let _ = fs::rename(project.join(&path), staged.join(&path));
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+
+    #[test]
+    fn phase_three_plan_review_is_case_sensitive_and_keeps_sheet_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = guided::create_plan(
+            GuidedKind::BulkRnaseq,
+            dir.path().to_str().unwrap(),
+            "airway",
+        )
+        .unwrap();
+        let ids = ["SRR1039509".into(), "SRR1039508".into()];
+        assert!(review_plan(&project, &ids).unwrap().unavailable.is_some());
+        let sheet = project.join(DESIGN_SAMPLES);
+        fs::write(
+            &sheet,
+            "sample,group,person\nSRR1039508,Untreated,N61311\nSRR1039509,Dexamethasone,N61311\n",
+        )
+        .unwrap();
+        let ok = review_plan(&project, &ids).unwrap();
+        assert_eq!(ok.planned_samples, ["SRR1039508", "SRR1039509"]);
+        assert!(ok.missing.is_empty() && ok.unexpected.is_empty());
+        let mismatch = review_plan(&project, &["srr1039508".into(), ids[0].clone()]).unwrap();
+        assert_eq!(mismatch.missing, ["SRR1039508"]);
+        assert_eq!(mismatch.unexpected, ["srr1039508"]);
+        assert_eq!(mismatch.sheet_sha256, ok.sheet_sha256);
+        fs::write(
+            &sheet,
+            "sample,group\nSRR1039508,Untreated\nSRR1039508,Untreated\n",
+        )
+        .unwrap();
+        assert!(review_plan(&project, &ids).is_err());
+    }
+
+    #[test]
+    fn phase_three_installation_preserves_plan_files_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = guided::create_plan(
+            GuidedKind::BulkRnaseq,
+            dir.path().to_str().unwrap(),
+            "airway",
+        )
+        .unwrap();
+        let staged = tempfile::tempdir_in(project.join(".sandhill")).unwrap();
+        let sheet = project.join(DESIGN_SAMPLES);
+        fs::write(&sheet, "sample,group\nSRR1039508,Untreated\n").unwrap();
+        fs::create_dir_all(staged.path().join("data/reads")).unwrap();
+        fs::write(staged.path().join(READS_SHEET), b"reads").unwrap();
+        fs::create_dir_all(project.join("results/figures")).unwrap();
+        fs::write(project.join("results/figures/notes.txt"), b"notes").unwrap();
+        fs::create_dir_all(staged.path().join("results/figures")).unwrap();
+        fs::write(
+            staged.path().join("results/figures/read-depth.png"),
+            b"figure",
+        )
+        .unwrap();
+        let bad = install_plan_results(staged.path(), &project, ReadsRoute::Quick, || {
+            bail!("disk error")
+        });
+        assert!(bad.is_err());
+        assert!(!project.join(READS_SHEET).exists());
+        assert!(!project.join("results/figures/read-depth.png").exists());
+        assert!(staged.path().join(READS_SHEET).is_file());
+        assert_eq!(
+            fs::read(project.join("results/figures/notes.txt")).unwrap(),
+            b"notes"
+        );
+        assert!(sheet.is_file());
+
+        fs::write(project.join(READS_SHEET), b"existing").unwrap();
+        assert!(
+            install_plan_results(staged.path(), &project, ReadsRoute::Quick, || Ok(())).is_err()
+        );
+        assert_eq!(fs::read(project.join(READS_SHEET)).unwrap(), b"existing");
+    }
 }
 
 /// The run's Experiments step: done once every experiment with a counted
@@ -1162,6 +1706,9 @@ fn after_change(run: &Path, change: GuideChangeRow, changed: &[String]) -> Resul
     let settings = adding::settings(run, route)?;
     for made in reads.made.iter().filter(|m| present(m)) {
         let project = Path::new(&made.project);
+        if guided::read(project).is_ok_and(|mine| is_plan(&mine)) {
+            continue;
+        }
         if changed.contains(&made.experiment) {
             let plan = plan(run, &analysis, &counted, &made.experiment)?;
             refresh(
@@ -1202,7 +1749,14 @@ pub(crate) fn refresh_made(run: &Path) -> Result<()> {
         return Ok(());
     };
     let reads = run_reads(&analysis)?;
-    let made: Vec<&MadeExperiment> = reads.made.iter().filter(|m| present(m)).collect();
+    let made: Vec<&MadeExperiment> = reads
+        .made
+        .iter()
+        .filter(|m| {
+            guided::read(Path::new(&m.project))
+                .is_ok_and(|a| !is_plan(&a) && a.reads.is_some_and(|r| r.counted_in.is_some()))
+        })
+        .collect();
     if made.is_empty() {
         return Ok(());
     }

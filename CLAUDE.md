@@ -471,11 +471,15 @@ like PR and CI.
   counted alone; the experiments' analyses from the full pipeline's counts
   built too, tested on its file layout, not on a real nf-core run; phase 3
   (Into the Plan…, the "how alike" figure) drawn and approved on
-  2026-12-21 (Q1551–Q1555, all A, section 14): fold the figure below the
-  experiment table, choose an existing waiting plan with exact sample
-  IDs, and continue it on the counting device when the devices differ.
+  2026-12-21 (Q1551–Q1555, all A, section 14) and built the same day:
+  the folded similarity figure, a choice of waiting plans and exact
+  sample IDs, and Continue on… to the counting device. Checked on
+  human airway counts: the existing plan opened on Your samples, and
+  the counts and paired differential results matched the standalone
+  experiment byte for byte.
   Drawings, questions and proof in `docs/design/ui/experiment-groups/`,
-  with phase 3's drawings and questions in `phase-3/`.
+  with phase 3's drawings and questions in `phase-3/` and its finished
+  screens in `phase-3/built/`.
 - `docs/design/ai-pane-kokonut-plan.md`: the AI pane after KokonutUI's
   AI components (MIT; its paid Pro set not used), after Juanjose's
   "ai控件能否做成这个网站里的 https://kokonutui.com/docs/ai" and

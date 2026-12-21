@@ -1668,6 +1668,25 @@ pub enum Call {
     ReadsExperiments {
         project: String,
     },
+    ReadsSimilarity {
+        project: String,
+    },
+    ExperimentPlans,
+    ExperimentPlanSamples {
+        project: String,
+        samples: Vec<String>,
+    },
+    ExperimentPlanCopy {
+        project: String,
+        host: String,
+        sheet_sha256: String,
+    },
+    IntoExperimentPlan {
+        project: String,
+        experiment: String,
+        destination: ExperimentPlanDestination,
+        sheet_sha256: String,
+    },
     /// Make the Analyses: one Bulk RNA-seq analysis for each experiment
     /// named, beside the run, from its own samples' counted results,
     /// standing alone (`docs/design/experiment-groups-plan.md`, section

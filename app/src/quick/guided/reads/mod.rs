@@ -354,6 +354,8 @@ pub struct ReadsGuide {
     /// Make, Move or Rename is on its way, and what went wrong.
     pub experiments_sending: bool,
     pub experiments_error: Option<String>,
+    pub experiment_plan: Option<experiments::PlanPanel>,
+    pub similarity: experiments::SimilarityPanel,
     /// The experiment whose new name is typed in the Experiments step.
     pub renaming_experiment: Option<String>,
     /// The sample whose New Experiment… name is typed there.

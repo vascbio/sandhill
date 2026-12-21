@@ -607,6 +607,28 @@ impl Daemon {
                 .await?
             }
             Call::ReadsExperiments { project } => self.reads_experiments(project).await?,
+            Call::ReadsSimilarity { project } => self.reads_similarity(project).await?,
+            Call::ExperimentPlans => self.experiment_plans().await?,
+            Call::ExperimentPlanSamples { project, samples } => {
+                self.experiment_plan_samples(project, samples).await?
+            }
+            Call::ExperimentPlanCopy {
+                project,
+                host,
+                sheet_sha256,
+            } => {
+                self.experiment_plan_copy(project, host, sheet_sha256)
+                    .await?
+            }
+            Call::IntoExperimentPlan {
+                project,
+                experiment,
+                destination,
+                sheet_sha256,
+            } => {
+                self.into_experiment_plan(project, experiment, destination, sheet_sha256)
+                    .await?
+            }
             Call::MakeExperimentAnalyses {
                 project,
                 experiments,

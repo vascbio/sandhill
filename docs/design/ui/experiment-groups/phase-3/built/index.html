@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>按实验分组第三阶段已完成</title>
+<style>
+  .proof figure { margin: 0 0 1.5rem; min-width: 0; }
+  .proof img { display: block; box-sizing: border-box; width: 100%; height: auto; max-width: 100%; border-radius: 6px; }
+  .proof .light { display: none; }
+  [data-gx-theme=light] .proof .light { display: block; }
+  [data-gx-theme=light] .proof .dark { display: none; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <h1>按实验分组第三阶段已完成</h1>
+    <p class="gx-lede">计数完成后，可以把一个实验交给原有的规划。实验自己的计数、规划里的分组和配对一起进入 Your samples。Q1551–Q1555 均按 A 完成。</p>
+  </header>
+  <section class="proof">
+    <h2>看样本有多像</h2>
+    <p>计数结束后，Sample similarity 收在 Experiments 表下面。</p>
+    <figure>
+      <img class="dark" src="before-dark.jpg" alt="深色 Experiments 界面，样本相似度收起">
+      <img class="light" src="before-light.jpg" alt="浅色 Experiments 界面，样本相似度收起">
+    </figure>
+    <p>在 Experiments 表下展开 Sample similarity。这里把 airway 的 4 个样本和 NHBE 的 6 个样本放在一张图里。相关系数越高，样本越像。</p>
+    <figure>
+      <img class="dark" src="similarity-dark.jpg" alt="深色 Experiments 界面，展开了 airway 和 NHBE 的十个样本相似度图">
+      <img class="light" src="similarity-light.jpg" alt="浅色 Experiments 界面，展开了 airway 和 NHBE 的十个样本相似度图">
+    </figure>
+  </section>
+  <section class="proof">
+    <h2>选原规划并核对样本</h2>
+    <p>从实验行选 Into the Plan…。同名的待用规划排在前面。确认前会列出样本 ID。规划已有计数时，保留原计数和结果。</p>
+    <figure>
+      <img class="dark" src="picker-dark.jpg" alt="深色规划列表，待用的规划可选，已经有计数的规划不可选">
+      <img class="light" src="picker-light.jpg" alt="浅色规划列表，待用的规划可选，已经有计数的规划不可选">
+    </figure>
+    <figure>
+      <img class="dark" src="review-dark.jpg" alt="深色核对界面，四个样本 ID 全部匹配，可使用这些计数">
+      <img class="light" src="review-light.jpg" alt="浅色核对界面，四个样本 ID 全部匹配，可使用这些计数">
+    </figure>
+    <p>有缺少或多出的 ID 时，页面逐项列出，确认按钮不可用。</p>
+    <figure>
+      <img class="dark" src="mismatch-dark.jpg" alt="深色核对界面，显示一个缺少的 ID 和一个多出的 ID">
+      <img class="light" src="mismatch-light.jpg" alt="浅色核对界面，显示一个缺少的 ID 和一个多出的 ID">
+    </figure>
+  </section>
+  <section class="proof">
+    <h2>回到原规划</h2>
+    <p>交接后原规划从 Your samples 继续。跨设备时，Continue on… 把规划继续到计数所在设备，原来的规划会留下 Open It 入口。</p>
+    <figure>
+      <img class="dark" src="received-dark.jpg" alt="原 airway 规划在深色界面打开 Your samples，显示计数来自哪次运行">
+      <img class="light" src="received-light.jpg" alt="原 airway 规划在浅色界面打开 Your samples，显示计数来自哪次运行">
+    </figure>
+  </section>
+  <section>
+    <h2>真实人类数据验证</h2>
+    <ul>
+      <li>相似度图使用 GEO 的 airway 和 NHBE 人类基因计数。<a href="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE52778">GSE52778</a>、<a href="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE147507">GSE147507</a></li>
+      <li>实际交接从一批 8 个 airway 样本的公开 Salmon 结果开始。把其中 4 个样本交给原规划后，58,294 行基因计数与这 4 个样本单独汇总逐字节一致。<a href="https://github.com/mikelove/airway2">公开 Salmon 结果</a>、<a href="https://www.gencodegenes.org/human/release_29.html">人类 GENCODE 29 注释</a></li>
+      <li>测试版打开到 Your samples。两份计数在隔离环境中分别用向导的代码运行配对 DESeq2。归一化表和差异结果表逐字节一致，两边均有 564 个变化基因。</li>
+      <li>两个隔离的后台程序验证了跨设备复制、原规划入口和重复请求。实际交接从公开的每样本计数开始。</li>
+    </ul>
+  </section>
+</gx-page>
+</body>
+</html>

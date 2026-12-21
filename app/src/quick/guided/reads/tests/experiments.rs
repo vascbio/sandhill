@@ -293,6 +293,7 @@ fn counted_run() -> ReadsExperiments {
     let experiment = |name: &str, samples: &[&str]| ReadsExperiment {
         name: name.into(),
         samples: samples.iter().map(|s| s.to_string()).collect(),
+        plan_samples: Vec::new(),
         added_up: true,
         analysis: None,
         analysis_missing: false,
@@ -327,6 +328,12 @@ fn experiments_actions() -> ExperimentsActions {
         menu: Rc::new(|_| {}),
         named: Rc::new(|| {}),
         cancel: Rc::new(|| {}),
+        into_plan: Rc::new(|_| {}),
+        choose_plan: Rc::new(|_| {}),
+        confirm_plan: Rc::new(|| {}),
+        close_plan: Rc::new(|| {}),
+        toggle_similarity: Rc::new(|| {}),
+        similarity_page: Rc::new(|_, _| {}),
     }
 }
 
@@ -347,6 +354,8 @@ fn step_drawing(
         renaming: None,
         naming_for: None,
         text: signal(String::new()),
+        plan: None,
+        similarity: None,
     };
     change(&mut page);
     drawn(
@@ -425,14 +434,17 @@ fn the_experiments_step_lists_each_experiment_and_makes_their_analyses() {
         "Each sample’s counts are most like the other samples of its experiment.",
         "Every counted sample is in an experiment.",
         "veh_1, veh_2, DHT_1, DHT_2",
-        "LNCaP DHT · not made yet",
-        "Made in /data/Analyses, beside this one.",
-        "experiments that share their controls belong together.",
+        "Into the Plan…",
+        "Experiments that share their controls belong together.",
         "10 samples counted, in 3 experiments.",
         "Make the 3 Analyses",
     ] {
         assert!(says(&app, "ready", words), "{words}");
     }
+    assert!(has(&app, "id:ready >> id:experiment-into-plan-0"));
+    assert!(has(&app, "id:ready >> id:experiment-similarity-toggle"));
+    assert!(!has(&app, "id:ready >> id:experiment-similarity-grid"));
+    assert!(!has(&app, "id:before >> id:experiment-into-plan-0"));
     // A sample like another experiment's, samples in none, one group.
     for words in [
         "DHT_2’s counts are most like MCF7 siTP53’s samples, not LNCaP DHT’s: it may be in the wrong experiment. LNCaP DHT’s arrow moves it.",
@@ -448,8 +460,8 @@ fn the_experiments_step_lists_each_experiment_and_makes_their_analyses() {
     // Made: each row opens its analysis; the footer says so.
     assert!(has(&app, "id:made >> id:experiments-open-0"));
     assert!(has(&app, "id:made >> id:experiments-open-2"));
-    assert!(says(&app, "made", "3 analyses made, beside this one."));
-    assert!(says(&app, "made", "Each opens on Your samples"));
+    assert!(says(&app, "made", "3 analyses ready."));
+    assert!(!has(&app, "id:made >> id:experiment-into-plan-0"));
     assert!(!has(&app, "id:made >> id:experiments-make"));
     // One deleted: Make Again in its row, and in the footer.
     assert!(says(&app, "deleted", "Deleted"));

@@ -2395,6 +2395,8 @@ fn experiments_page<'a>(
         renaming: guide.renaming_experiment.as_deref(),
         naming_for: guide.experiment_for.as_deref(),
         text: s.wb.guide.reads_text,
+        plan: guide.experiment_plan.as_ref(),
+        similarity: Some(&guide.similarity),
     }
 }
 
@@ -2407,6 +2409,30 @@ fn experiments_actions(wb: &Workbench) -> reads::experiments::ExperimentsActions
         menu: std::rc::Rc::new(move |experiment| menu.experiments_menu(experiment)),
         named: std::rc::Rc::new(move || named.experiments_named()),
         cancel: std::rc::Rc::new(move || cancel.experiments_cancel()),
+        into_plan: {
+            let wb = wb.clone();
+            std::rc::Rc::new(move |name| wb.experiment_plan_open(name))
+        },
+        choose_plan: {
+            let wb = wb.clone();
+            std::rc::Rc::new(move |index| wb.experiment_plan_choose(index))
+        },
+        confirm_plan: {
+            let wb = wb.clone();
+            std::rc::Rc::new(move || wb.experiment_plan_confirm())
+        },
+        close_plan: {
+            let wb = wb.clone();
+            std::rc::Rc::new(move || wb.experiment_plan_close())
+        },
+        toggle_similarity: {
+            let wb = wb.clone();
+            std::rc::Rc::new(move || wb.experiment_similarity_toggle())
+        },
+        similarity_page: {
+            let wb = wb.clone();
+            std::rc::Rc::new(move |row, col| wb.experiment_similarity_page(row, col))
+        },
     }
 }
 

@@ -126,7 +126,9 @@
 //!   Analyses, every one left), `experiments move SAMPLE [TO]` (Move to…;
 //!   no TO: Not in an Experiment), `experiments rename FROM => TO`
 //!   (Rename…), `experiments state` (logs the step's experiments, their
-//!   samples and analyses, and its lines);
+//!   samples and analyses, and its lines), `experiments similarity`
+//!   (the figure), and `experiments into NAME`, `experiments choose N`,
+//!   `experiments confirm`, `experiments cancel` (the plan handoff);
 //! - a step stopped on "Missing R packages" (`missing_packages`):
 //!   `install-packages` (Install beside the line), `install-review` (the
 //!   review's Install), `install-done` (Done) and `install-state` (logs
@@ -1890,6 +1892,16 @@ fn experiments(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
         .ok_or("the Experiments step isn't read yet")?
         .map_err(|error| format!("the Experiments step: {error}"))?;
     match verb {
+        "into" => wb.experiment_plan_open(rest.to_owned()),
+        "choose" => wb.experiment_plan_choose(
+            rest.parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .ok_or("experiments choose NUMBER")?,
+        ),
+        "confirm" => wb.experiment_plan_confirm(),
+        "cancel" => wb.experiment_plan_close(),
+        "similarity" => wb.experiment_similarity_toggle(),
         "make" => {
             let left = crate::quick::guided::reads::experiments::to_make(&state);
             if left.is_empty() {

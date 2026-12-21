@@ -814,6 +814,89 @@ impl Daemon {
         Ok(serde_json::to_value(state)?)
     }
 
+    pub(super) async fn reads_similarity(&self, project: String) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "compare the run’s samples")
+            .await?;
+        let figure = blocking(move || reads::experiments::analyses::similarity(&project)).await?;
+        Ok(serde_json::to_value(figure)?)
+    }
+
+    pub(super) async fn experiment_plans(&self) -> Result<Value> {
+        let journal = self.journal.clone();
+        blocking(move || {
+            let projects = known_projects(&journal, &Default::default())?;
+            let plans: Vec<_> = projects
+                .iter()
+                .filter_map(|path| reads::experiments::analyses::plan_choice(path))
+                .collect();
+            Ok(serde_json::to_value(plans)?)
+        })
+        .await
+    }
+
+    pub(super) async fn experiment_plan_samples(
+        &self,
+        project: String,
+        samples: Vec<String>,
+    ) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "check the plan’s sample IDs")
+            .await?;
+        let review =
+            blocking(move || reads::experiments::analyses::review_plan(&project, &samples)).await?;
+        Ok(serde_json::to_value(review)?)
+    }
+
+    pub(super) async fn experiment_plan_copy(
+        &self,
+        project: String,
+        host: String,
+        sheet_sha256: String,
+    ) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "continue this plan on the counting device")
+            .await?;
+        let copy = blocking(move || {
+            reads::experiments::analyses::copy_plan(&project, host, &sheet_sha256)
+        })
+        .await?;
+        Ok(serde_json::to_value(copy)?)
+    }
+
+    pub(super) async fn into_experiment_plan(
+        &self,
+        project: String,
+        experiment: String,
+        mut destination: sandhill_proto::ExperimentPlanDestination,
+        sheet_sha256: String,
+    ) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "use the experiment’s counts in a plan")
+            .await?;
+        if let sandhill_proto::ExperimentPlanDestination::Here { project } = &mut destination {
+            *project = self
+                .reads_project(project, "use the counts in this plan")
+                .await?
+                .to_string_lossy()
+                .into_owned();
+        }
+        let _gate = self.reads_gate.lock().await;
+        let journal = self.journal.clone();
+        blocking(move || {
+            let path = reads::experiments::analyses::into_plan(
+                &project,
+                &experiment,
+                destination,
+                &sheet_sha256,
+            )?;
+            let path = path.to_string_lossy().into_owned();
+            projects::trust::trust(&journal, &path)?;
+            Ok(Value::String(path))
+        })
+        .await
+    }
+
     /// Make the Analyses (and Make Again): each made analysis is trusted,
     /// as Start an Analysis trusts the one it makes.
     pub(super) async fn make_experiment_analyses(
