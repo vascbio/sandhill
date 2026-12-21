@@ -1954,6 +1954,18 @@ pub fn clear() -> AdaptiveColor {
     palette().glass.map(|c| c.alpha(0.0))
 }
 
+/// Under a web page in the Viewer: in Dark, white, the canvas a browser
+/// puts under a page, so one that sets no background reads (its text is
+/// black, which disappeared on the dark column); a page that sets its own
+/// background paints over it, and one that declares a dark colour scheme
+/// gets WebKit's dark canvas, as in a browser. In Light, nothing: the
+/// column shows through, as before (Juanjose, 2026-12-21, "Do it"). An
+/// opaque colour here lets the web view draw its own canvas
+/// (`WebHost::sync_background` in nsh-platform-macos).
+pub fn web_page_backing() -> AdaptiveColor {
+    both_a(0xFFFFFF, 0.0, 0xFFFFFF, 1.0)
+}
+
 /// A side column's surface, flat, as Finder's sidebar (Juanjose,
 /// 2026-11-29: "left and right column of sandhill the same left background
 /// pane settings of finder", replacing Welcome's sidebar and page of

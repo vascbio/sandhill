@@ -570,11 +570,13 @@ fn body(wb: &Workbench, item: Option<Item>) -> AnyElement {
             Some(Err(e)) => say(format!("The page could not be shown: {e}")),
             Some(Ok(v)) if by_address => web_view(move || v.clone())
                 .size_full()
+                .bg(look::web_page_backing())
                 .test_id("viewer-page")
                 .on_error(|e: &str| tracing::warn!("the Viewer's page: {e}"))
                 .into_element(),
             Some(Ok(v)) => web_view_html(move || v.clone(), None)
                 .size_full()
+                .bg(look::web_page_backing())
                 .test_id("viewer-page")
                 .on_error(|e: &str| tracing::warn!("the Viewer's page: {e}"))
                 .into_element(),
