@@ -998,6 +998,16 @@ differs, this wins.
   run, and an experiment's ⋯ menu has Open the Run. One organism per
   run; Bulk ATAC-seq, ChIP-seq, CUT&RUN and CUT&Tag are left for a plan
   of their own.
+  Phase 3 (Juanjose, 2026-12-21, Q1551–Q1555, all A): Sample similarity
+  is folded below the table on the run's Experiments step. Into the Plan…
+  lets the person choose an existing Bulk RNA-seq plan, with a same-name
+  candidate first. The review lists missing and unexpected IDs and requires
+  exact agreement. Only a plan waiting for reads can receive counts,
+  including a plan whose Experiment design is complete. A plan on another
+  device continues on the counting device through Continue on…, with an
+  Open It link from the original. The continued Guide opens on Your samples
+  with the planned groups, pairs and batches and that experiment's own
+  count table. Make the Analyses skips an experiment already handed over.
   Bulk ATAC-seq starts from FASTQ on the connected server holding the
   reads (Juanjose, 2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)),
   or from a plan made before sequencing, which continues on a server

@@ -17,7 +17,7 @@ Phases 1 and 2 were built the same day and checked on the lab server with
 two human studies counted as one run (section 13); the experiments'
 analyses from the full pipeline's counts are built and tested on the
 pipeline's file layout, not on a real nf-core run. Phase 3 was drawn on
-2026-12-21 and awaits Q1551–Q1555 (section 14). The first drawings, light and dark,
+2026-12-21 and was approved the same day (Q1551–Q1555, all A, section 14). The first drawings, light and dark,
 come from a test app (section 10) and are in
 `docs/design/ui/experiment-groups/`; the questions page, in Chinese, is
 `docs/design/ui/experiment-groups/questions.html`, and the proof page is
@@ -722,9 +722,9 @@ Open the Run pressed; the full pipeline's route on a real nf-core/rnaseq
 run (the run here was counted by the quick count only; its route was
 checked on the pipeline's file layout in the daemon test).
 
-## 14. Phase 3 drawings and decisions to make (2026-12-21)
+## 14. Phase 3 drawings and answers (2026-12-21)
 
-Juanjose asked to start phase 3. Q1551–Q1555 are open. The
+Juanjose approved A for every question, Q1551–Q1555, on 2026-12-21. The
 [questions and drawings](ui/experiment-groups/phase-3/questions.html)
 cover the last step of a run with several experiments, as approved in
 Q1448–Q1455. The run's existing Experiments step is where each experiment
@@ -735,8 +735,8 @@ can go into a plan or become its own new analysis.
 The row offers **Into the Plan…** once its experiment's counts are
 ready. Review names the run, experiment, destination and sample IDs.
 The destination is an existing Bulk RNA-seq analysis made from
-Experiment design. Q1555 asks whether to use the existing Continue on…
-route when the devices differ. The destination is checked again when
+Experiment design. Continue on… follows the existing planning flow
+when the devices differ (Q1555 A). The destination is checked again when
 the person confirms, in case its samples or progress changed while the
 review was open. A plan without sample IDs points back to its sample
 sheet so the review has names to check.
@@ -753,9 +753,9 @@ that alters sample membership calls for another sample review before
 the plan can receive a changed table. Counts from separate runs are
 never combined by this action.
 
-### What Juanjose chooses
+### What Juanjose chose
 
-| Question | A (recommended) | Other choices |
+| Question | A (approved) | Other choices considered |
 |---|---|---|
 | Q1551. Where to see how alike the samples are | In the run's existing Experiments step, folded below the table. The check and the place to fix a sample's assignment are together. | B. Put the figure in the run's Read quality. C. Keep the existing check and omit the figure. |
 | Q1552. How to find the plan | Let the person pick. Put a same-name candidate first so differently named plans can still be found. Review the samples before using the counts. | B. Offer the unique same-name candidate for confirmation. With no unique match, the person can rename or make a separate analysis. |
