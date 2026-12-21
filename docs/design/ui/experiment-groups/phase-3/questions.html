@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>按实验分组 · 把计数交给原规划</title>
+<style>
+  .gx-options { --gx-option-min: 310px; }
+  figure.gx-figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; border-radius: 6px; }
+  .light-shot { display: none !important; }
+  [data-gx-theme=light] .light-shot { display: block !important; }
+  [data-gx-theme=light] .dark-shot { display: none !important; }
+</style>
+</head>
+<body>
+<gx-questions>
+  <header>
+    <span class="gx-eyebrow">Bulk RNA-seq Guide · 第三阶段</span>
+    <h1>按实验分组 · 把计数交给原规划</h1>
+    <p class="gx-lede">数完一批后，已有实验规划的那一行可以用 Into the Plan… 把计数送回自己的向导。请选下面五项，选完再做。</p>
+  </header>
+  <p>画面用两组人类样本作为一批，airway 4 个、NHBE 6 个。图上的数由 GEO 提供的人类基因计数合在一起算出。实验规划和交接状态是示意。切换页面的浅色和深色就能看到对应画面。</p>
+  <p>数据来自 <a href="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE52778">GEO GSE52778</a>、<a href="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE147507">GEO GSE147507</a>。</p>
+
+  <h2>Q1551 · “样本有多像”的图放哪里？</h2>
+  <gx-wide><div class="gx-options" style="--gx-option-min: 300px">
+    <section data-question="Q1551" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 放在 Experiments，默认收起</h3>
+      <figure class="gx-figure"><img class="dark-shot" src="q1551a-dark.jpg" alt="Experiments 里展开的 10 × 10 样本相似度图"><img class="light-shot" src="q1551a-light.jpg" alt="Experiments 里展开的 10 × 10 样本相似度图"></figure>
+      <p>在分批后的结果表下面按 Sample similarity 展开。图和调整样本的入口在同一页，平时只占一行。</p>
+    </section>
+    <section data-question="Q1551" data-choice="B">
+      <h3>B. 放在 Read quality</h3>
+      <figure class="gx-figure"><img class="dark-shot" src="q1551b-dark.jpg" alt="Read quality 里的样本相似度图"><img class="light-shot" src="q1551b-light.jpg" alt="Read quality 里的样本相似度图"></figure>
+      <p>在检查整批测序质量时和其他质量图一起看。发现样本分错时，到 Experiments 调整。</p>
+    </section>
+    <section data-question="Q1551" data-choice="C">
+      <h3>C. 只留现在的一行检查</h3>
+      <figure class="gx-figure"><img class="dark-shot" src="q1551c-dark.jpg" alt="Experiments 仅显示现有的样本检查和实验列表"><img class="light-shot" src="q1551c-light.jpg" alt="Experiments 仅显示现有的样本检查和实验列表"></figure>
+      <p>平时只看一句结论。有样本更像别的实验时，仍会列出名字。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1551" title="“样本有多像”的图放哪里？">
+    <gx-choice value="A" recommended>A. 放在 Experiments，默认收起</gx-choice>
+    <gx-choice value="B">B. 放在 Read quality</gx-choice>
+    <gx-choice value="C">C. 只留现在的一行检查</gx-choice>
+  </gx-question>
+  <h2>Q1552 · Into the Plan… 怎么找对规划？</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1552" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 由你选，同名的排在前面</h3>
+      <figure class="gx-figure"><img class="dark-shot" src="q1552a-dark.jpg" alt="规划选择卡列出同名 airway 和另一份 Airway pilot"><img class="light-shot" src="q1552a-light.jpg" alt="规划选择卡列出同名 airway 和另一份 Airway pilot"></figure>
+      <p>点 airway 那一行的 Into the Plan…，从同一设备的 Bulk RNA-seq 规划里选。即使当初取了不同的名字也能找到，确认样本后才交计数。</p>
+    </section>
+    <section data-question="Q1552" data-choice="B">
+      <h3>B. 用唯一的同名规划，请你确认</h3>
+      <figure class="gx-figure"><img class="dark-shot" src="q1552b-dark.jpg" alt="确认卡直接显示同名 airway 规划"><img class="light-shot" src="q1552b-light.jpg" alt="确认卡直接显示同名 airway 规划"></figure>
+      <p>只有一份同名规划时直接给你确认。重名或找不到同名规划时，保留 Make Analysis，也可以改名后再试。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1552" title="Into the Plan… 怎么找对规划？">
+    <gx-choice value="A" recommended>A. 由你选，同名的排在前面</gx-choice>
+    <gx-choice value="B">B. 用唯一的同名规划，请你确认</gx-choice>
+  </gx-question>
+  <h2>Q1553 · 规划与这批的样本 ID 对不上时怎么办？</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1553" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 显示差异，改正后再交</h3>
+      <figure class="gx-figure"><img class="dark-shot" src="q1553a-dark.jpg" alt="三行完全相同，规划的 N052611_Dex 缺少，使用计数按钮不可用"><img class="light-shot" src="q1553a-light.jpg" alt="三行完全相同，规划的 N052611_Dex 缺少，使用计数按钮不可用"></figure>
+      <p>逐条显示缺少和多出的 ID。样本 ID 全部对上才继续，避免把计数放到错误的组或配对。</p>
+    </section>
+    <section data-question="Q1553" data-choice="B">
+      <h3>B. 允许手动对齐改过的名字</h3>
+      <figure class="gx-figure"><img class="dark-shot" src="q1553b-dark.jpg" alt="手动把规划中的 N052611_Dex 对到实计的 N052611_dex"><img class="light-shot" src="q1553b-light.jpg" alt="手动把规划中的 N052611_Dex 对到实计的 N052611_dex"></figure>
+      <p>逐项指定谁对应谁，保留原 ID。只有每个规划样本和每个实计样本都恰好用一次才继续。缺样本或确实多出样本仍需先纠正。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1553" title="规划与这批的样本 ID 对不上时怎么办？">
+    <gx-choice value="A" recommended>A. 显示差异，改正后再交</gx-choice>
+    <gx-choice value="B">B. 允许手动对齐改过的名字</gx-choice>
+  </gx-question>
+  <h2>Q1554 · 规划已有旧计数或分析结果时怎么办？</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1554" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 只接到等 reads 的规划</h3>
+      <figure class="gx-figure"><img class="dark-shot" src="q1554a-dark.jpg" alt="质量检查和基因差异已完成，使用计数按钮不可用"><img class="light-shot" src="q1554a-light.jpg" alt="质量检查和基因差异已完成，使用计数按钮不可用"></figure>
+      <p>做过 Experiment design 或导出过送样表，可以接。已经有旧计数、正在计数或已有下游结果时，原规划保留，另建分析最清楚。</p>
+    </section>
+    <section data-question="Q1554" data-choice="B">
+      <h3>B. 另存旧结果，再明确换计数</h3>
+      <figure class="gx-figure"><img class="dark-shot" src="q1554b-dark.jpg" alt="卡片列出保留的规划和重算的步骤，按钮要求先备份再换计数"><img class="light-shot" src="q1554b-light.jpg" alt="卡片列出保留的规划和重算的步骤，按钮要求先备份再换计数"></figure>
+      <p>仅在规划没有任务运行时开放。先把原分析备份到旁边，再按确认换整套计数。保留 Experiment design，后续步骤标为过期，从 Your samples 重新核对。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1554" title="规划已有旧计数或分析结果时怎么办？">
+    <gx-choice value="A" recommended>A. 只接到等 reads 的规划</gx-choice>
+    <gx-choice value="B">B. 另存旧结果，再明确换计数</gx-choice>
+  </gx-question>
+  <h2>Q1555 · 规划和计数在两台设备上怎么办？</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1555" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 在计数所在设备继续原规划</h3>
+      <figure class="gx-figure"><img class="dark-shot" src="q1555a-dark.jpg" alt="规划在 This Mac，计数在连接的服务器，显示 Continue on Server"><img class="light-shot" src="q1555a-light.jpg" alt="规划在 This Mac，计数在连接的服务器，显示 Continue on Server"></figure>
+      <p>沿用 Your reads 的 Continue on…：明确确认后带着原规划到计数所在设备，原规划留下打开入口。常见的情况是先在 Mac 规划，再在服务器计数。</p>
+    </section>
+    <section data-question="Q1555" data-choice="B">
+      <h3>B. 只允许同一台设备</h3>
+      <figure class="gx-figure"><img class="dark-shot" src="q1555b-dark.jpg" alt="规划与计数位于不同设备，使用计数不可用"><img class="light-shot" src="q1555b-light.jpg" alt="规划与计数位于不同设备，使用计数不可用"></figure>
+      <p>两边不在一起时会说明原因。可以在计数设备单独建分析，或回到原规划走现有的 Your reads 流程。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1555" title="规划和计数在两台设备上怎么办？">
+    <gx-choice value="A" recommended>A. 在计数所在设备继续原规划</gx-choice>
+    <gx-choice value="B">B. 只允许同一台设备</gx-choice>
+  </gx-question>
+  <h2>接上以后</h2>
+  <figure class="gx-figure"><img class="dark-shot" src="opened-dark.jpg" alt="原规划 airway 的 Your samples，显示来源和保留的分组及配对"><img class="light-shot" src="opened-light.jpg" alt="原规划 airway 的 Your samples，显示来源和保留的分组及配对"></figure>
+  <p>从原来的分析继续到 Your samples，保留已填好的 Experiment design 和样本分组。每个实验仍用自己的计数，各自往下做。</p>
+</gx-questions>
+</body>
+</html>

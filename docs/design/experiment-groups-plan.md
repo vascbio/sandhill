@@ -16,8 +16,8 @@ split into each experiment's own analysis.
 Phases 1 and 2 were built the same day and checked on the lab server with
 two human studies counted as one run (section 13); the experiments'
 analyses from the full pipeline's counts are built and tested on the
-pipeline's file layout, not on a real nf-core run. Phase 3 (Into the
-Plan…, the "how alike" figure) comes later. The drawings, light and dark,
+pipeline's file layout, not on a real nf-core run. Phase 3 was drawn on
+2026-12-21 and awaits Q1551–Q1555 (section 14). The first drawings, light and dark,
 come from a test app (section 10) and are in
 `docs/design/ui/experiment-groups/`; the questions page, in Chinese, is
 `docs/design/ui/experiment-groups/questions.html`, and the proof page is
@@ -721,3 +721,83 @@ native menu: the check aid's commands did what its items do); Recent's
 Open the Run pressed; the full pipeline's route on a real nf-core/rnaseq
 run (the run here was counted by the quick count only; its route was
 checked on the pipeline's file layout in the daemon test).
+
+## 14. Phase 3 drawings and decisions to make (2026-12-21)
+
+Juanjose asked to start phase 3. Q1551–Q1555 are open. The
+[questions and drawings](ui/experiment-groups/phase-3/questions.html)
+cover the last step of a run with several experiments, as approved in
+Q1448–Q1455. The run's existing Experiments step is where each experiment
+can go into a plan or become its own new analysis.
+
+### Into the Plan…
+
+The row offers **Into the Plan…** once its experiment's counts are
+ready. Review names the run, experiment, destination and sample IDs.
+The destination is an existing Bulk RNA-seq analysis made from
+Experiment design. Q1555 asks whether to use the existing Continue on…
+route when the devices differ. The destination is checked again when
+the person confirms, in case its samples or progress changed while the
+review was open. A plan without sample IDs points back to its sample
+sheet so the review has names to check.
+
+On confirmation, the original plan keeps its Experiment design and
+sample groups, including any planned pairs and batches. It receives
+the experiment's own table and its own copies of the counted results
+needed by the Guide, following phase 2's rules for the quick count and
+the full pipeline. The Guide opens the original analysis on Your
+samples, with the source run in the reads steps and in History and
+Methods. The run's experiment row opens that same analysis. Make the
+Analyses skips an experiment already handed over. A change to the run
+that alters sample membership calls for another sample review before
+the plan can receive a changed table. Counts from separate runs are
+never combined by this action.
+
+### What Juanjose chooses
+
+| Question | A (recommended) | Other choices |
+|---|---|---|
+| Q1551. Where to see how alike the samples are | In the run's existing Experiments step, folded below the table. The check and the place to fix a sample's assignment are together. | B. Put the figure in the run's Read quality. C. Keep the existing check and omit the figure. |
+| Q1552. How to find the plan | Let the person pick. Put a same-name candidate first so differently named plans can still be found. Review the samples before using the counts. | B. Offer the unique same-name candidate for confirmation. With no unique match, the person can rename or make a separate analysis. |
+| Q1553. What to do when sample IDs differ | List missing and unexpected IDs and wait for exact agreement. This keeps counts attached to the intended groups and pairs. | B. Let the person match renamed samples one to one and record the original IDs in History. Missing or extra samples still stop the transfer. |
+| Q1554. What to do when the plan has progressed | Use plans waiting for reads, including ones that have finished Experiment design or exported its sheet. Once there are counts, the existing results are kept and the new table can go to a separate analysis. | B. For an idle plan, explicitly back up the current analysis beside it, replace the count table and mark affected later steps out of date. Go back to Your samples for review. |
+| Q1555. What if the plan and the run are on different devices | Offer Continue on…, as Your reads already does. With confirmation, the waiting plan continues on the counting device and the plan on the first device links to it. | B. Offer Into the Plan… only within one device, with Make Analysis or the existing Your reads flow available. |
+
+The similarity drawing uses the same comparison as the built check:
+counts per million, genes with an average of at least one count per
+million across the run, then Pearson correlation on log₂(CPM + 1).
+The row and column blocks use the experiment order. Colour and numbers
+both show the same values. The figure helps review assignments, whose
+changes still use Move to….
+
+### Drawings and data
+
+Light and Dark were photographed from the 1650 × 962-point test window
+on the main display, then cropped to the parts each choice changes.
+The new panels used temporary drawing code. The test app used an
+isolated app home and daemon and started no agent or R session.
+The unpublished page passed `ghostex visual check` at all six sizes in
+both appearances. Its 24 JPEGs are each under 150 KB.
+
+The ten human samples are the same ones used in section 13. GEO's
+NCBI-generated human gene counts were joined by Gene ID into one
+ten-sample table for the drawings. The two inputs are
+[GSE52778](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE52778)
+(airway, GSM1275862, GSM1275863, GSM1275866, GSM1275867) and
+[GSE147507](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE147507)
+(Series 1 NHBE, GSM4432378–GSM4432383). There were 39,376 common human
+gene IDs, 15,306 kept for correlation. All ten samples were closer to
+their own experiment by the check's median comparison. The phase 2
+temporary count folder was unavailable. The drawings use the public
+counts and a staged Guide state, with sample mismatch and prior work
+shown as examples. The FASTQ files were not counted again for this
+design review.
+
+After the answers, the acceptance run starts from the ten human
+samples counted in an isolated run and an existing Experiment design
+plan. It exercises the real Into the Plan… flow through Your samples
+and the downstream Guide. Compare its table and results with an
+independent analysis that adds up only that experiment from the same
+per-sample Salmon results, using the same design and settings. This
+isolates the handover from variation between separate Salmon runs, as
+seen in section 13.
