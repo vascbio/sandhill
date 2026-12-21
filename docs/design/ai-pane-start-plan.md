@@ -1,6 +1,11 @@
-# The AI pane's new conversation page, redesigned
+# The AI pane's new conversation page, redesigned, and a layout capsule
 
-Status: **asked, not answered** (Q1538–Q1541). Written on 2026-12-21 after
+Status: **asked, not answered** (Q1538–Q1544). Two things he asked for on
+the same day, on one page: the new conversation page (part one, sections
+1–10, Q1538–Q1541) and a Guided | Full capsule in the title bar with the
+AI pane following the layout (part two, sections 11–19, Q1542–Q1544).
+
+Part one was written on 2026-12-21 after
 Juanjose's "AI面板消息输入框上面的内容放到中间的内容下面，最好重新设计一下，
 现在的按钮start with下面的按钮太长，project notes下面的文本宽度太长。整体看起来很乱"
 (move what sits over the message box to under the middle; better, redesign
@@ -15,7 +20,9 @@ Pictures, light and dark, as drawn by a trial build: `docs/design/ui/ai-pane-sta
 narrowest pane) and `-wide-light`/`-dark` (a lot over little, 12 beside 18, at
 880 points); `all-narrow.jpg` the four side by side; `fix-*` today with only
 the overflow fixed; `longname.jpg`; `c-open.jpg`; `notice-*`, `notes-*` and
-`continue-*` the choices of Q1539–Q1541).
+`continue-*` the choices of Q1539–Q1541; for part two, `cap-now.jpg`,
+`cap-a.jpg`, `cap-b.jpg`, `cap-c.jpg`, `cap-glass.jpg`, `window-full.jpg`
+and `ai-modes.jpg`).
 The page with the pictures and the questions, in Chinese:
 `docs/design/ui/ai-pane-start/index.html`.
 
@@ -260,3 +267,173 @@ notes"; the notice's words; the message box, its chips and hints.
   page differs only in its name, mark and provider in the notice.
 - **Text sizes other than 12 and 18**, Increase Contrast and VoiceOver.
 - **How it moves.** Nothing new animates.
+
+# Part two: a Guided | Full capsule, and the AI pane in the full layout
+
+## 11. What he asked
+
+Juanjose, 2026-12-21: "右边栏顶部工具栏添加一个布局切换胶囊，向导模式和完整模式。
+放在额度显示的左边。从向导模式切换到完整模式时，AI面板页做出相应改变。比如，完整
+模式时，不自动加图中的GUIDE" (add a layout capsule to the toolbar over the right
+column, Guided and Full, to the left of the usage; when switching from Guided
+to Full the AI pane changes to match, for example in Full the Guide chip in
+the picture is not added by itself). His picture: the message box of a guided
+analysis holding "Guide · Quality check", which nobody added by hand.
+
+## 12. How it works today
+
+- **Two layouts, only where there is a Guide.** Guided analyses and explored
+  tables (anything with a Guide session) have a guided and a full layout;
+  in any other project `use_guided_layout` returns at once
+  (`app/src/guide/layout.rs:309`). Guided hides the left column (Variables
+  ready), folds the Console to its title row and opens the right column on
+  the AI (`Panes::guided`, `layout.rs:96–113`); Full opens every pane
+  (`Panes::full`, `layout.rs:115–125`). The Guide tab stays in both. They are
+  switched by the View menu's Guided Layout and Full Layout
+  (`app/src/menus.rs:183–184`, "an ordinary project ignores them") and the
+  ☰ menu's "Guided layout" row with its check (`app/src/guide/mod.rs:317`).
+  The choice is this Mac's, per project (`window.md`).
+- **The title bar over the right column** holds the AI usage at the start of
+  its part, in line with the conversation's text, then the Console's and the
+  right column's buttons, then search and ☰, all plain, no capsule
+  (`app/src/window.rs:156–215`, `app/src/agents/title_usage.rs`).
+- **The AI pane doesn't look at the layout.** In a guided analysis, while an
+  agent is signed in:
+  1. The message box shows the Guide chip for the step open in the Guide
+     (`GuideChip::Follow`, `app/src/agents/mod.rs:149–162`). It is worked
+     out each time from the open step (`guide_chip_of`, `mod.rs:930–939`;
+     `app/src/quick/guided/ai.rs:195`), never stored in the draft; its ×
+     takes it off one message.
+  2. Start with has a row for the open step and its warning
+     (`guide_starters`, `app/src/agents/view.rs:865`), which fills the box
+     with the same chip.
+  3. Ask AI on a step, a figure or a warning in the Guide puts a chip naming
+     what was pressed and a question in the box (`ask_guide`, `mod.rs:954`;
+     `GuideChip::About`).
+  4. The agent has `guide_state` and `guide_suggest`, is told about the
+     Guide, and asks to run a step on Sandhill's Run card (`agents.md`, "The
+     AI and the Guide").
+  5. Its suggestions and Run requests show as cards in the Guide.
+  6. Before the first message the notice says "what the AI reads of this
+     analysis (its choices, results, tables and figures)" is sent, with
+     Continue Without AI.
+- Explored tables have no Guide chip (it needs an analysis); their tables
+  start as @ chips. Nothing in this part changes them.
+
+## 13. The capsule (Q1542)
+
+What every option does:
+
+- Two parts, Guided and Full, in the tab track with the raised plate that
+  slides to the picked one: the Console's tabs' look (`look.md`, tabs and
+  capsules; the white plate kept, Q1496 A, Q1533 C). A press does what the
+  menus do; the menus stay.
+- It stands at the start of the title bar's part over the right column, in
+  line with the conversation's text (`look::AI_PAD_X`), and the usage moves
+  after it.
+- With less room, in this order: the words give way to icons; the usage's
+  reset goes to its tooltip, as it already does (U5); then the capsule gives
+  way, and the ☰ menu and the View menu still switch. Drawn: at size 12,
+  words at 880 points, icons at 290, gone at 240 (where the usage, given back
+  the room, shows its reset again); at size 18, words at 880, gone at 290
+  and 240. So at the narrowest A, B and C are the same; they differ only
+  wider.
+- It never pushes into the middle column's part of the title bar: the room
+  is worked out from the right column's width, not from what is drawn.
+
+The options:
+
+- **A. Words (recommended):** "Guided" and "Full".
+- **B. Icons:** the Guide's wand (the Guide chip's mark) and a pane icon,
+  with the words in their tooltips. Sandhill has no icon for "every pane
+  open"; the pictures use `pane.left` as a stand-in, and a new icon would be
+  drawn through `docs/design/ui/icons/build.py`.
+- **C. Icon and words:** both; the widest, so it turns to icons first.
+
+Why A: the words say what each does without learning a picture; it is the
+Console's and the panes' tab look, already settled; it is narrower than C;
+and B's second icon does not exist yet.
+
+## 14. When the capsule shows (Q1543)
+
+- **Only in projects with a Guide (guided analyses and explored tables),
+  recommended**: they are the only ones with two layouts; elsewhere the
+  menus' choice does nothing (`layout.rs:309`). While the right column is
+  hidden (its button, or Continue Without AI) it stays, just before the
+  buttons, as the usage does while the right column fills the window, since
+  it is how the layout comes back.
+- Only in those projects, and only while the right column shows (it goes
+  with the usage, U2).
+- In every project, greyed where there is nothing to switch.
+
+## 15. The AI pane in the full layout (Q1544)
+
+| | Guided (today) | Full (recommended) | Why |
+|---|---|---|---|
+| The Guide chip added by itself | shown | not added | his request |
+| Start with's row for the open step | shown | hidden | it fills the box with the same chip |
+| Ask AI in the Guide (the Guide tab stays in Full) | its chip and question | the same | he pressed it on that step; the chip says which |
+| On switching | | the automatic chip follows the layout at once, and comes back in Guided; an Ask AI chip stays until sent or ×; sent messages keep their Guide line | the automatic chip is worked out each time, never stored |
+| The agent's Guide tools and instructions | given | the same | they are set when the agent starts, so a conversation begun in Guided can't lose them on a switch; without them the agent reads the analysis's files raw |
+| Suggestion and Run cards in the Guide | shown | the same | they are the Guide's |
+| The notice "what the AI reads of this analysis" | shown | the same | the agent can still read it (the notice must say what is sent, Q1319, Q1439) |
+| Continue Without AI | hides the right column | the same | |
+| Ask AI buttons in the Guide | shown | shown (hiding them in Full is asked, not recommended) | |
+
+Drawn (`ai-modes.jpg`) on today's new conversation page, whichever option
+of Q1538 is chosen: Guided with the chip; Full without the chip or Start
+with's Guide row; Full after Ask AI on the step, with its chip.
+
+## 16. Settled decisions part two changes
+
+| Settled (where) | Change | Asked |
+|---|---|---|
+| "Do not use the capsule style for the buttons above the right column" (`window.md`, 2026-11-29; repeated in `title_usage.rs`) | a capsule over the right column | Q1542 |
+| Over the right column "the bar holds only its buttons", and "at the start of its part, the AI usage" (`window.md`, 2026-12-16, B1, U1–U8) | the capsule first, the usage after it | Q1542 |
+| The View menu's layouts "open or collapse panes and never change widths" (`window.md`) | the layout also decides the automatic chip and Start with's Guide row | Q1544 |
+| "Guided analyses start with the Guide chip … It is always shown" (`agents.md`, Q1318) | only in the guided layout | Q1544 |
+| Start with shows "when the Guide chip is available, the current step" (`agents.md`, Q1344) | only in the guided layout | Q1544 |
+
+Kept: the View and ☰ menus' layouts, the Guide tab in both layouts, Ask AI
+(Q1320, Q1321), the agent's tools (Q1318), the notice (Q1319, Q1439), the
+usage's rules (U2, U5), the tab look (Q1496 A, Q1533 C).
+
+## 17. Questions (asked on the page)
+
+- **Q1542.** The capsule: A words (recommended), B icons, C icon and words.
+- **Q1543.** When it shows: only where there is a Guide, staying while the
+  right column is hidden (recommended); only there and only with the right
+  column; every project, greyed.
+- **Q1544.** What the full layout changes, each ticked or not (every row
+  recommended but hiding Ask AI): no automatic chip; no Start with row for
+  the step; Ask AI keeps its chip; on switching the automatic chip follows
+  at once, an Ask AI chip stays, sent messages keep theirs; the agent keeps
+  its Guide tools; the notice stays; Ask AI hidden in Full.
+
+## 18. What would be built, once answered
+
+- `app/src/window.rs`, `app/src/agents/title_usage.rs`: the capsule, its
+  order for giving way, a screen test that nothing in the right column's
+  part reaches the middle column's at the narrowest and at size 18.
+- `app/src/agents/mod.rs` (`guide_chip_of`) and `view.rs`
+  (`guide_starters`): no automatic chip and no Start with row in the full
+  layout; screen tests switching both ways with a draft and an Ask AI chip.
+- `docs/decisions/window.md` and `agents.md`: the changed sentences.
+
+## 19. Part two: how it was drawn, and what was not checked
+
+- The same test app, scene and trial build as part one, with the capsule and
+  the full layout's two rules added (uncommitted). The title bar was drawn at
+  text size 12 and 18, the right column at 880, 290 and 240 points, Light
+  and Dark, each option with Guided and Full picked.
+- The screen locked while drawing, so the title bar pictures were drawn by
+  the check aid itself: no shadows (the white plate's soft shadow is
+  missing), and Glass on shows Sandhill's own tint without the blurred desktop
+  behind it (`cap-glass.jpg`). The AI pane pictures (`ai-modes.jpg`,
+  `window-full.jpg`) were taken before it locked, of a window not in front.
+- Not checked: Glass with the window in front; the plate's slide; the
+  capsule with the right column hidden; an explored table; Claude Code and
+  the real agents (no agent was asked anything in Full).
+- Seen, not changed: in the guided layout (left column hidden) the right
+  column could not be dragged under about 306 points in a 1,650-point
+  window; with the left column shown it reached 240.

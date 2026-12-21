@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="ghostex-page" content="v2">
 <meta name="generator" content="ghostex visual build">
-<title>AI 面板的新对话页：重新排一下</title>
+<title>AI 面板：新对话页重新排，加上布局切换胶囊</title>
 <style>
   /* Built by `ghostex visual build`: an option's numbers sit at the bottom of its card. */
   .gx-options > section { display: flex; flex-direction: column; gap: 10px; }
@@ -17,9 +17,9 @@
 <gx-questions>
   <header>
     <span class="gx-eyebrow">AI 面板</span>
-    <h1>AI 面板的新对话页：重新排一下</h1>
-    <p class="gx-lede">你说：消息框上面的内容放到中间的内容下面，最好重新设计；Start with 下面的按钮太长，Project notes 下面的文字太宽，整体看起来很乱。下面先是现在的样子（还有两个毛病：备注的字会跑出面板，页面太高时不能滚动），然后是三种方案。每种都在测试 App 里画了浅色和深色、右栏最窄（240 点）和宽（880 点，和你的截图差不多）、字号 12 和 18、内容少和内容多。推荐 A。</p>
-    <div class="gx-chips"><span class="gx-chip">Q1538–Q1541</span><span class="gx-chip">只画了方案，没改 App 代码</span><span class="gx-chip">浅色 + 深色</span><span class="gx-chip">右栏 240 / 880 点</span><span class="gx-chip">字号 12 / 18</span><span class="gx-chip">内容少 / 多</span></div>
+    <h1>AI 面板：新对话页重新排，加上布局切换胶囊</h1>
+    <p class="gx-lede">两件事，一个页面。第一件（Q1538–Q1541）：你说消息框上面的内容放到中间内容下面，按钮太长、备注文字太宽、整体很乱；画了现在的样子和三种方案，推荐 A。第二件（Q1542–Q1544）：右栏上方标题栏加一个 Guided | Full 布局切换胶囊，放在额度左边，完整模式下 AI 面板不自动加 Guide 小标签；画了三种胶囊，推荐 A（文字），并逐条列出完整模式下 AI 面板怎么变。</p>
+    <div class="gx-chips"><span class="gx-chip">Q1538–Q1544</span><span class="gx-chip">只画了方案，没改 App 代码</span><span class="gx-chip">浅色 + 深色</span><span class="gx-chip">右栏 240 / 290 / 880 点</span><span class="gx-chip">字号 12 / 18</span><span class="gx-chip">内容少 / 多</span></div>
   </header>
 
   <h2>你要的</h2>
@@ -221,6 +221,83 @@
 
   <h2>没检查的</h2>
   <ul><li>玻璃效果和窗口在前面时的样子（见上面“怎么看下面的图”）。</li><li>真的 Claude Code 和 Codex：页面一样，只有名字、图标和说明里的公司名不同。</li><li>字号 12 和 18 以外、增强对比度和 VoiceOver。</li><li>动画：方案里没有新动画。</li></ul>
+
+  <h2>第二件事：布局切换胶囊</h2>
+  <p>你的原话：“右边栏顶部工具栏添加一个布局切换胶囊，向导模式和完整模式。放在额度显示的左边。从向导模式切换到完整模式时，AI面板页做出相应改变。比如，完整模式时，不自动加图中的GUIDE”。你截图里的是消息框里自动加上的 “Guide · Quality check” 小标签。</p>
+  <p>下面先说现在怎样，再画胶囊的三种样子（Q1542）、什么时候显示（Q1543），最后逐条列出完整模式下 AI 面板怎么变（Q1544）。</p>
+
+  <h2>现在怎样</h2>
+  <ul><li>只有带向导的项目（Start an Analysis 做的分析、Explore a Table 打开的表）才有两种布局；普通项目里选了也不起作用（app/src/guide/layout.rs 第 309 行直接返回）。</li><li>向导模式：左栏收起、Console 折成一行、右栏开在 AI 上；完整模式：所有面板都打开。两种模式都留着 Guide 标签。现在在菜单栏 View → Guided Layout / Full Layout 和 ☰ 菜单的 “Guided layout” 里切换（app/src/menus.rs 第 183 行，app/src/guide/mod.rs 第 317 行）。</li><li>右栏上方的标题栏：最前面是 AI 用量，右端是 Console 和右栏的按钮、搜索和 ☰，都是不带胶囊的图标按钮（app/src/window.rs 第 156–215 行）。</li><li>AI 面板现在完全不看布局：只要是向导分析、agent 已登录，消息框就自动加上当前步骤的 Guide 小标签（app/src/agents/mod.rs 第 149–162 行）。这个小标签不存在草稿里，每次按 Guide 里打开的步骤现算（mod.rs 第 930–939 行），所以切换时可以马上跟着变。</li></ul>
+
+  <h2>现在的标题栏</h2>
+  <figure class="gx-figure"><img src="cap-now.jpg" alt=""><figcaption>右栏这一段：左边是用量（69%，还有 2h 40m 重置），右边是四个按钮。每一行上面写了字号、右栏宽度和颜色；290 点和 240 点时右栏左边显示着左栏。</figcaption></figure>
+
+  <h2>完整模式下的整个窗口（胶囊用 A）</h2>
+  <figure class="gx-figure"><img src="window-full.jpg" alt=""><figcaption>字号 12、浅色，选中 Full：左栏和 Console 都打开，Guide 标签还在。胶囊在右栏那段的最前面，用量在它右边。AI 面板里消息框没有自动加的 Guide 小标签，Start with 里也没有向导那一行（下面 Q1544 细说）。</figcaption></figure>
+
+  <h2>完整模式下 AI 面板怎么变</h2>
+  <figure class="gx-figure"><img src="ai-modes.jpg" alt=""><figcaption>字号 12、浅色，新对话。左：向导模式（今天就是这样，消息框自动有 “Guide · Your samples”，Start with 有 “Explain Guide · Your samples”）；中：完整模式（建议）：没有自动加的小标签，Start with 只剩 Summarise；右：完整模式下在向导步骤上按 Ask AI：小标签和问题照样放进消息框，什么都不发。这三张用的是今天的开始页，不管 Q1538 选哪种都一样适用。</figcaption></figure>
+
+  <h2>三种胶囊都一样的地方</h2>
+  <ul><li>两段：Guided 和 Full，放在和 Console 标签一样的灰色底条里，选中的是凸起的白色小板，点另一段时小板滑过去（look.md 的标签规则，Q1496 A、Q1533 C 定的样子）。点一下和菜单里选一样；菜单照旧。</li><li>位置：右栏那段的最开头，和对话的文字对齐；用量挪到它右边。</li><li>地方不够时依次让：文字变图标 → 用量的重置时间收进提示（原来就这样，U5）→ 胶囊让开，这时仍可在 ☰ 菜单和 View 菜单切换。图上：字号 12 时 880 点显示文字、290 点显示图标、240 点胶囊让开（用量拿回地方，重置时间又出现）；字号 18 时 880 点显示文字，290 和 240 点都让开。所以最窄时三种方案一样，只有宽的时候不同。</li><li>胶囊按右栏的宽度算地方，不会挤进中间栏那段标题栏（“所有胶囊保持在中间栏内”那条照旧）。</li></ul>
+
+  <h2>Glass 关和开（A）</h2>
+  <figure class="gx-figure"><img src="cap-glass.jpg" alt=""><figcaption>字号 12、右栏 880 点。拍的时候屏幕锁着，图是测试 App 自己画的：没有阴影（白色小板本来有一层很淡的阴影），Glass 开只能画出 Sandhill 自己的底色，画不出后面模糊的桌面。底条和小板在四种底色上都看得清。</figcaption></figure>
+
+  <h2>5. 胶囊的样子</h2>
+  <p>这改了两条已定的决定，所以要问：一是 2026-11-29 的“右栏上方的按钮不用胶囊样式”（window.md；title_usage.rs 的说明里也写着）；二是 2026-12-16 定的“右栏上方只放按钮、用量在那段最开头”（window.md，B1、U1–U8）。选哪种都是同意在那里放一个胶囊、用量往右挪。</p>
+  <gx-wide><div class="gx-options">
+      <section data-question="q1542" data-choice="A">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>A. A：文字</h3>
+        <p>“Guided” 和 “Full” 两个词。地方不够时变成图标，再不够就让开。</p>
+        <figure class="gx-figure"><img src="cap-a.jpg" alt="A：文字"></figure>
+        <ul class="gx-pc"><li class="gx-pro">一看就知道是什么，不用认图标</li><li class="gx-pro">和 Console、各面板的标签一个样子，已经定过</li><li class="gx-pro">比 C 窄，宽一点的右栏都能显示文字</li><li class="gx-con">比 B 宽：字号 18 时右栏要比较宽才显示。</li></ul>
+      </section>
+      <section data-question="q1542" data-choice="B">
+        <h3>B. B：只有图标</h3>
+        <p>向导用魔法棒（和 Guide 小标签同一个图标），完整用一个面板图标；鼠标停上去显示名字。</p>
+        <figure class="gx-figure"><img src="cap-b.jpg" alt="B：只有图标"></figure>
+        <ul class="gx-pc"><li class="gx-pro">最窄</li><li class="gx-con">要认图标才知道哪个是哪个</li><li class="gx-con">Sandhill 还没有“所有面板都打开”的图标，图上先借用 pane.left，要另画一个</li></ul>
+      </section>
+      <section data-question="q1542" data-choice="C">
+        <h3>C. C：图标加文字</h3>
+        <p>魔法棒 + Guided，面板图标 + Full。地方不够时只留图标。</p>
+        <figure class="gx-figure"><img src="cap-c.jpg" alt="C：图标加文字"></figure>
+        <ul class="gx-pc"><li class="gx-pro">最醒目</li><li class="gx-con">最宽，最先变成图标</li><li class="gx-con">标题栏里图标多了一些</li></ul>
+      </section>
+  </div></gx-wide>
+  <gx-question name="q1542" title="Q1542：布局切换胶囊用哪种样子？" tag="Q1542">
+    <gx-choice value="A" recommended>A. A：文字<small>A：文字</small></gx-choice>
+    <gx-choice value="B">B. B：只有图标<small>B：只有图标</small></gx-choice>
+    <gx-choice value="C">C. C：图标加文字<small>C：图标加文字</small></gx-choice>
+  </gx-question>
+
+  <h2>6. 胶囊什么时候显示</h2>
+  <p>只有带向导的项目有两种布局，普通项目里点了什么也不会变（layout.rs 第 309 行），所以推荐只在这些项目里显示。右栏收起时（右栏按钮或 Continue Without AI），推荐胶囊留着，挪到按钮前面，和右栏占满窗口时用量的位置一样，因为切回向导模式会把右栏打开。</p>
+  <gx-question name="q1543" title="Q1543：胶囊什么时候显示？" tag="Q1543">
+    <gx-choice value="guide-always" recommended>A. 只在带向导的项目里（分析和 Explore 的表）；右栏收起时也留着，挪到按钮前面<small>有东西可切的时候都看得到。</small></gx-choice>
+    <gx-choice value="guide-with-right">B. 只在带向导的项目里，而且只在右栏显示时<small>和用量一样，跟着右栏走（U2）；右栏收起时只能用菜单切。</small></gx-choice>
+    <gx-choice value="all">C. 所有项目都显示，普通项目里变灰<small>位置固定，但普通项目里是一个点不动的控件。</small></gx-choice>
+  </gx-question>
+
+  <h2>逐条：向导模式 → 完整模式</h2>
+  <ul><li><strong>自动加的 Guide 小标签</strong>：向导模式加 → 完整模式不加（你要的）。</li><li><strong>Start with 里向导那一行</strong>（Explain Guide · …）：显示 → 不显示，因为它就是把同一个小标签放进消息框。</li><li><strong>向导里的 Ask AI</strong>（步骤、图、警告上的按钮；完整模式下 Guide 标签还在）：带小标签和问题 → 一样带。是你在那一步上按的，小标签说明问的是哪一步。</li><li><strong>切换的时候</strong>：自动加的小标签马上跟着变（它本来就是每次现算的），切回向导模式又出现；Ask AI 带来的小标签留到发出去或按 ×；已经发出去的消息里的 Guide 那一行不变。</li><li><strong>agent 读向导、提建议、请求运行的工具</strong>（guide_state、guide_suggest、运行卡片）和告诉它“这是向导分析”的说明：都照旧。这些在 agent 启动时就定了，向导模式里开始的对话切到完整模式也去不掉；没有它们，agent 只能直接读分析的文件，更容易出错。</li><li><strong>向导里的建议卡片和运行卡片</strong>：照旧，它们在 Guide 标签里。</li><li><strong>那段“发给 OpenAI”的说明</strong>：照旧写“AI 会读这个分析（选择、结果、表和图）”，因为 agent 照样能读（说明必须说清楚发出去什么，Q1319、Q1439）。<strong>Continue Without AI</strong> 照旧：收起右栏。</li></ul>
+
+  <h2>7. 完整模式下 AI 面板的变化</h2>
+  <p>每一行是完整模式下的一个做法，勾上就是要这样；不勾就和向导模式一样。推荐勾前六条，最后一条不推荐。前两条的样子见上面“完整模式下 AI 面板怎么变”的图。这改了已定的两句：agents.md 里“向导分析的消息框一直显示 Guide 小标签”（Q1318）和 Start with“有 Guide 小标签时显示当前步骤”（Q1344），以及 window.md 里“布局只打开或收起面板”。</p>
+  <gx-question name="q1544" title="Q1544：完整模式下 AI 面板怎么变？（可多选）" tag="Q1544" multiple>
+    <gx-choice value="no-auto-chip" recommended>A. 消息框不自动加 Guide 小标签</gx-choice>
+    <gx-choice value="no-guide-starter" recommended>B. Start with 不显示向导那一行</gx-choice>
+    <gx-choice value="ask-keeps-chip" recommended>C. 在向导步骤、图或警告上按 Ask AI，仍然带上 Guide 小标签</gx-choice>
+    <gx-choice value="switch-follows" recommended>D. 切换时：自动加的小标签马上跟着变；Ask AI 带来的留到发出或按 ×；已发出的不变</gx-choice>
+    <gx-choice value="keep-tools" recommended>E. agent 仍有读向导、提建议、请求运行步骤的工具</gx-choice>
+    <gx-choice value="keep-notice" recommended>F. 那段说明照旧写 AI 会读这个分析，Continue Without AI 照旧</gx-choice>
+    <gx-choice value="hide-ask-ai">G. 完整模式下向导里不显示 Ask AI 按钮<small>不推荐：完整模式下向导还在，用户还会想问。</small></gx-choice>
+  </gx-question>
+
+  <h2>第二件事没检查的</h2>
+  <ul><li>玻璃效果和窗口在前面时的样子：屏幕锁着，胶囊的图是测试 App 自己画的，没有阴影，也画不出 Glass 后面模糊的桌面。AI 面板那几张是锁屏前拍的，窗口不在前面。</li><li>白色小板滑过去的动画没拍。</li><li>右栏收起时胶囊挪到按钮前面的样子没画；Explore a Table 打开的表没画。</li><li>真的 Claude Code 和 Codex 没跑，完整模式下没真的问过 agent。</li><li>顺便看到（没改）：向导模式（左栏收起）时，1650 点宽的窗口里右栏拖不到 306 点以下；左栏显示时能到 240。</li></ul>
 </gx-questions>
 </body>
 </html>

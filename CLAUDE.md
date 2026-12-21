@@ -539,8 +539,14 @@ like PR and CI.
   and three options drawn in a test app with the Codex stand-in on GEO's
   GSE52778 (A, one group of cards under the agent, recommended; B,
   sections with a list in each; C, fewer things, the notes and the
-  notice folded); asked as Q1538–Q1541. Pictures and the questions page
-  in `docs/design/ui/ai-pane-start/`.
+  notice folded); asked as Q1538–Q1541. Part two, the same day: a
+  Guided | Full capsule in the title bar before the AI usage, after his
+  "右边栏顶部工具栏添加一个布局切换胶囊…完整模式时，不自动加图中的GUIDE",
+  drawn in three looks (A, words, recommended), when it shows, and what
+  the AI pane does in the full layout (no automatic Guide chip, no Start
+  with row for the step, Ask AI and the agent's Guide tools kept); asked
+  as Q1542–Q1544. Pictures and the questions page in
+  `docs/design/ui/ai-pane-start/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
