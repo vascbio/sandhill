@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>笔记本单元格里的网页：深色下垫一层白底（改前改后）</title>
+<style>
+  .pair { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+  .pair > figure { min-width: 0; margin: 0; }
+  .pair img { display: block; max-width: 100%; height: auto; box-sizing: border-box;
+    border-radius: 8px; border: 1px solid var(--gx-line); }
+  .lbl { font-weight: 600; color: var(--gx-fg); }
+  .same { color: var(--gx-good); font-weight: 600; }
+  code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">笔记本 · 单元格的输出 · 2026-12-21</span>
+    <h1>笔记本单元格里的网页：深色下垫一层白底</h1>
+    <p class="gx-lede">单元格下面显示的网页（htmlwidget、plotly 这类）以前是透明地放在中间栏上。深色主题下，没写底色的网页黑字落在深色底上，几乎看不见。现在和 Viewer 一样，在网页下面垫一层白底；自己写了底色的网页照旧，浅色主题也照旧。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">深色 · 浅色</span>
+      <span class="gx-chip">和 Viewer 一样</span>
+      <span class="gx-chip">已做好，没推送</span>
+    </div>
+  </header>
+
+  <div class="gx-callout">
+    <p><b>先确认了问题真的存在：</b>改前的第一张图里，深色下没写底色的网页，黑字在 #1E1E1E 的中间栏上几乎看不见。</p>
+    <p><b>改了什么：</b>只在 <code>app/src/cells.rs</code> 显示单元格网页的那两处，给网页垫上 Viewer 用的同一个底色 <code>look::web_page_backing()</code>：深色是白的，浅色完全透明。白底垫在网页下面，网页自己写了底色就会盖住它。白底在输出框的圆角里面。</p>
+  </div>
+
+  <h2>1. 深色：没写底色的网页</h2>
+  <p>一个笔记本，单元格里存着一个网页输出：一张 GSE52778 的样本表，没写底色，字用默认的黑色。</p>
+  <div class="pair">
+    <figure class="gx-figure"><img src="img/before-dark.jpg" alt="深色，没写底色的网页，改前" width="1100" height="698"><figcaption><span class="lbl">改前</span>：黑字在深色中间栏上，几乎看不见。</figcaption></figure>
+    <figure class="gx-figure"><img src="img/after-dark.jpg" alt="深色，没写底色的网页，改后" width="1100" height="698"><figcaption><span class="lbl">改后</span>：网页下面垫了白底，字清楚了。</figcaption></figure>
+  </div>
+
+  <h2>2. 浅色：同一张网页</h2>
+  <div class="pair">
+    <figure class="gx-figure"><img src="img/before-light.jpg" alt="浅色，没写底色的网页，改前" width="1100" height="698"><figcaption><span class="lbl">改前</span>：中间栏是白的，黑字清楚。</figcaption></figure>
+    <figure class="gx-figure"><img src="img/after-light.jpg" alt="浅色，没写底色的网页，改后" width="1100" height="698"><figcaption><span class="lbl">改后</span>：<span class="same">一样</span>，一个像素都没变。</figcaption></figure>
+  </div>
+
+  <h2>3. 深色：自己写了底色的网页</h2>
+  <p>同一个笔记本的第二个单元格：网页自己写了深蓝的底色和浅色的字。</p>
+  <div class="pair">
+    <figure class="gx-figure"><img src="img/before-dark-styled.jpg" alt="深色，自己写了底色的网页，改前" width="1100" height="687"><figcaption><span class="lbl">改前</span>：网页自己的深蓝底。</figcaption></figure>
+    <figure class="gx-figure"><img src="img/after-dark-styled.jpg" alt="深色，自己写了底色的网页，改后" width="1100" height="687"><figcaption><span class="lbl">改后</span>：<span class="same">一样</span>，网页的底色盖住了白底，一个像素都没变。</figcaption></figure>
+  </div>
+
+  <h2>怎么查的</h2>
+  <table>
+    <thead><tr><th>图</th><th>改前改后不同的像素</th><th>网页空白处的颜色</th></tr></thead>
+    <tbody>
+      <tr><td>深色 · 没写底色</td><td>1,204,521 / 1,605,900</td><td>#1E1E1E → 白</td></tr>
+      <tr><td>浅色 · 没写底色</td><td class="same">0 / 1,605,900</td><td>白 → 白</td></tr>
+      <tr><td>深色 · 自己写了底色</td><td class="same">0 / 1,580,460</td><td>#14223D → #14223D</td></tr>
+      <tr><td>浅色 · 自己写了底色</td><td class="same">0 / 1,580,460</td><td>#14223D → #14223D</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>深色下开着笔记本切到浅色，白底就去掉了；再切回深色，白底又回来（截图里查过）。</li>
+    <li>新加的屏幕测试 <code>app/tests/cell_page_backing.rs</code>：深色下两个单元格的网页下面都是白的，切到浅色就没有了，再切回深色又是白的。把这次的改动拿掉，它会失败。</li>
+    <li>测试用的界面驱动不会真的画网页，所以「网页自己的底色盖住白底」靠上面的截图证明，不在测试里。</li>
+    <li>截图用主显示器拍（<code>screencapture -D 1</code>），裁到单元格。测试窗口不在最前面，Glass 关着；中间栏是实色，不受这两样影响。</li>
+  </ul>
+
+  <p class="gx-lede">规则补进了 <code>docs/decisions/look.md</code> 里 Viewer 那一条后面，日期 2026-12-21。</p>
+</gx-page>
+</body>
+</html>

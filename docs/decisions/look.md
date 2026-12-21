@@ -64,7 +64,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   canvas, as in a browser; in Light nothing is under a page, the column
   shows through as before (Juanjose, 2026-12-21, "Do it", found while
   the right column was tried on the solid surface; `look::web_page_backing`;
-  pictures in `docs/design/ui/viewer-white-page/`). The title bar matches
+  pictures in `docs/design/ui/viewer-white-page/`). A web page under a
+  notebook cell (an htmlwidget, a plotly figure) is the same: white under
+  it in Dark, inside the output's rounded frame, its own background
+  painting over it, nothing under it in Light (Juanjose, 2026-12-21, "Do
+  it"; pictures in `docs/design/ui/cell-white-page/`). The title bar matches
   the columns below it, colour only (Juanjose, 2026-11-29: "Match what's
   below"; window.md, Title bar), and the columns stay flat (Juanjose,
   2026-11-29: "Keep them flat"). Welcome keeps its look (the main
