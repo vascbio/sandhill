@@ -28,6 +28,9 @@ pub(crate) struct Follow {
     /// its way (`end_asked`): when it lands it must not take them back
     /// down. Until then, or until they go toward the end themselves.
     held: Signal<bool>,
+    /// The window's owner, which the scroll to the end waits for its frame
+    /// under (`scroll_to_end`).
+    owner: Owner,
 }
 
 impl Default for Follow {
@@ -39,6 +42,8 @@ impl Default for Follow {
             dragging: signal(false),
             end_asked: signal(false),
             held: signal(false),
+            // Made with the workbench, under the window's owner.
+            owner: Owner::current(),
         }
     }
 }
@@ -62,13 +67,22 @@ impl Follow {
     /// Scrolls the open conversation to its end once laid out, while it
     /// follows its end. Before, every piece of a reply did, and a reader
     /// who had scrolled up was taken back down (Juanjose, 2026-12-15).
+    ///
+    /// The frame is waited for under the window's owner, not the caller's:
+    /// nsh ends a task with the owner it was started under, and a History
+    /// row that opens a conversation goes with History as it closes. Under
+    /// the row the scroll never came, and the conversation opened at its
+    /// first message (Juanjose, 2026-12-21: "打开之前关闭的对话先显示最近一条消息
+    /// 的输出，目前是从第一条开始").
     pub(crate) fn scroll_to_end(&self) {
         let (scroll, following, asked) = (self.scroll, self.following, self.end_asked);
-        request_animation_frame(move |_| {
-            if following.get_untracked() {
-                scroll.scroll_to_end(false);
-                asked.set(true);
-            }
+        self.owner.run(|| {
+            request_animation_frame(move |_| {
+                if following.get_untracked() {
+                    scroll.scroll_to_end(false);
+                    asked.set(true);
+                }
+            })
         });
     }
 

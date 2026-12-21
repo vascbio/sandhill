@@ -6,9 +6,7 @@
 //! what the reader looks at stays where it is while the reply grows, and
 //! Latest shows under it; Latest, or scrolling back to the end, follows
 //! again, and so does the reader's own next message. (Opening a
-//! conversation from History shows its end, as before: checked in the
-//! window itself, as the headless screen scrolls a view made again
-//! before laying it out.)
+//! conversation from History shows its end: `agent_open_end.rs`.)
 //!
 //! Before, every piece of the reply took the conversation back to its end.
 //!
