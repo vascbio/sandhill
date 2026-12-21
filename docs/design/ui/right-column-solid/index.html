@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>右栏改成和中间栏一样的实色：效果和一个问题（Q1546）</title>
+<style>
+  .pair { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+  .pair > figure { min-width: 0; margin: 0; }
+  .shot img, .pair img, .opt img { display: block; max-width: 100%; height: auto; box-sizing: border-box;
+    border-radius: 8px; border: 1px solid var(--gx-line); }
+  .shot { margin: 0 0 14px; }
+  .lbl { font-weight: 600; }
+  td, th { vertical-align: top; }
+</style>
+</head>
+<body>
+<gx-questions>
+  <header>
+    <span class="gx-eyebrow">右栏 · 背景</span>
+    <h1>右栏改成和中间栏一样的实色</h1>
+    <p class="gx-lede">右栏（AI、Viewer、Help）的底色换成中间栏的颜色：浅色是白，深色是 #1E1E1E，Glass 开和关都一样。上方标题栏那一段先没动。先看改前改后，再决定合并还是保持现在的玻璃。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">浅色 · 深色</span>
+      <span class="gx-chip">Glass 开 · 关</span>
+      <span class="gx-chip">气泡和灰色不用调</span>
+      <span class="gx-chip">在分支上，还没合并</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="warn">
+    <p><b>截图里的窗口都不在最前面</b>（左上角三个圆点是灰的）。测试窗口没法被拉到最前面，又不能动你的 Mac。窗口不在最前面时，玻璃画得更平、更灰，所以「Glass 开 · 改前」比你平时看到的玻璃要素一些；实色不受影响。八张整窗图用的是同一张桌面、同一个窗口位置。</p>
+  </div>
+
+  <h2>整个窗口</h2>
+  <p>同一个对话：Compare treated and control、Show me mean(x) in R、Make a plot，鼠标指在「Made a plot」下面的复制按钮上。</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="浅色 · Glass 开">
+        <figure class="gx-figure shot"><img src="img/window-before-g1-light.jpg" alt="浅色，Glass 开，改前"><figcaption><span class="lbl">改前</span>：右栏和左栏一样是玻璃。</figcaption></figure>
+        <figure class="gx-figure shot"><img src="img/window-after-g1-light.jpg" alt="浅色，Glass 开，改后"><figcaption><span class="lbl">改后</span>：右栏是白的，和中间栏连成一片；标题栏那一段还是玻璃。</figcaption></figure>
+      </section>
+      <section data-tab="浅色 · Glass 关">
+        <figure class="gx-figure shot"><img src="img/window-before-g0-light.jpg" alt="浅色，Glass 关，改前"><figcaption><span class="lbl">改前</span>：右栏和左栏一样是 Mac 侧栏的浅灰。</figcaption></figure>
+        <figure class="gx-figure shot"><img src="img/window-after-g0-light.jpg" alt="浅色，Glass 关，改后"><figcaption><span class="lbl">改后</span>：右栏是白的。</figcaption></figure>
+      </section>
+      <section data-tab="深色 · Glass 开">
+        <figure class="gx-figure shot"><img src="img/window-before-g1-dark.jpg" alt="深色，Glass 开，改前"><figcaption><span class="lbl">改前</span>：玻璃。</figcaption></figure>
+        <figure class="gx-figure shot"><img src="img/window-after-g1-dark.jpg" alt="深色，Glass 开，改后"><figcaption><span class="lbl">改后</span>：右栏是 #1E1E1E，和中间栏一样。</figcaption></figure>
+      </section>
+      <section data-tab="深色 · Glass 关">
+        <figure class="gx-figure shot"><img src="img/window-before-g0-dark.jpg" alt="深色，Glass 关，改前"><figcaption><span class="lbl">改前</span>：Mac 侧栏的深灰（窗口在后面时更黑）。</figcaption></figure>
+        <figure class="gx-figure shot"><img src="img/window-after-g0-dark.jpg" alt="深色，Glass 关，改后"><figcaption><span class="lbl">改后</span>：右栏是 #1E1E1E。</figcaption></figure>
+      </section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>AI 面板近景：气泡、代码块、图卡片</h2>
+  <p>气泡、鼠标指着的灰底和步骤之间的竖线都<b>没调</b>。它们是「半透明的文字色」：浅色叠在白底上正好是 KokonutUI 的 #F5F5F5 和 #E5E5E5，也就是 12 月 19 日以前用的实色值；深色叠在 #1E1E1E 上约 #383838（1.42:1）和 #505050（2.07:1）。要是调回 12 月 19 日以前深色的 #262626，在 #1E1E1E 上只有约 1.1:1，几乎看不出来，所以留着现在的。</p>
+  <gx-tabs>
+    <section data-tab="浅色 · 开">
+      <div class="pair">
+        <figure><img src="img/ai-before-g1-light.jpg" alt="AI 面板，浅色，Glass 开，改前"><figcaption>改前</figcaption></figure>
+        <figure><img src="img/ai-after-g1-light.jpg" alt="AI 面板，浅色，Glass 开，改后"><figcaption>改后</figcaption></figure>
+      </div>
+    </section>
+    <section data-tab="浅色 · 关">
+      <div class="pair">
+        <figure><img src="img/ai-before-g0-light.jpg" alt="AI 面板，浅色，Glass 关，改前"><figcaption>改前</figcaption></figure>
+        <figure><img src="img/ai-after-g0-light.jpg" alt="AI 面板，浅色，Glass 关，改后"><figcaption>改后</figcaption></figure>
+      </div>
+    </section>
+    <section data-tab="深色 · 开">
+      <div class="pair">
+        <figure><img src="img/ai-before-g1-dark.jpg" alt="AI 面板，深色，Glass 开，改前"><figcaption>改前</figcaption></figure>
+        <figure><img src="img/ai-after-g1-dark.jpg" alt="AI 面板，深色，Glass 开，改后"><figcaption>改后</figcaption></figure>
+      </div>
+    </section>
+    <section data-tab="深色 · 关">
+      <div class="pair">
+        <figure><img src="img/ai-before-g0-dark.jpg" alt="AI 面板，深色，Glass 关，改前"><figcaption>改前</figcaption></figure>
+        <figure><img src="img/ai-after-g0-dark.jpg" alt="AI 面板，深色，Glass 关，改后"><figcaption>改后</figcaption></figure>
+      </div>
+    </section>
+  </gx-tabs>
+
+  <h2>Viewer 和 Help</h2>
+  <p>Viewer 开着 GSE52778 的样本表，Help 查的是 Python 的 <code>len</code>。深色时 Viewer 里这张表的字几乎看不见，<b>改前改后都一样</b>：这张测试网页自己没写底色，Viewer 把它画在栏的颜色上，黑字就落到了深色底上。和这次改动无关。</p>
+  <gx-tabs>
+    <section data-tab="浅色 · 开">
+      <div class="pair">
+        <figure><img src="img/viewer-before-g1-light.jpg" alt="Viewer，浅色，Glass 开，改前"><figcaption>Viewer 改前</figcaption></figure>
+        <figure><img src="img/viewer-after-g1-light.jpg" alt="Viewer，浅色，Glass 开，改后"><figcaption>Viewer 改后</figcaption></figure>
+        <figure><img src="img/help-before-g1-light.jpg" alt="Help，浅色，Glass 开，改前"><figcaption>Help 改前</figcaption></figure>
+        <figure><img src="img/help-after-g1-light.jpg" alt="Help，浅色，Glass 开，改后"><figcaption>Help 改后</figcaption></figure>
+      </div>
+    </section>
+    <section data-tab="浅色 · 关">
+      <div class="pair">
+        <figure><img src="img/viewer-before-g0-light.jpg" alt="Viewer，浅色，Glass 关，改前"><figcaption>Viewer 改前</figcaption></figure>
+        <figure><img src="img/viewer-after-g0-light.jpg" alt="Viewer，浅色，Glass 关，改后"><figcaption>Viewer 改后</figcaption></figure>
+        <figure><img src="img/help-before-g0-light.jpg" alt="Help，浅色，Glass 关，改前"><figcaption>Help 改前</figcaption></figure>
+        <figure><img src="img/help-after-g0-light.jpg" alt="Help，浅色，Glass 关，改后"><figcaption>Help 改后</figcaption></figure>
+      </div>
+    </section>
+    <section data-tab="深色 · 开">
+      <div class="pair">
+        <figure><img src="img/viewer-before-g1-dark.jpg" alt="Viewer，深色，Glass 开，改前"><figcaption>Viewer 改前</figcaption></figure>
+        <figure><img src="img/viewer-after-g1-dark.jpg" alt="Viewer，深色，Glass 开，改后"><figcaption>Viewer 改后</figcaption></figure>
+        <figure><img src="img/help-before-g1-dark.jpg" alt="Help，深色，Glass 开，改前"><figcaption>Help 改前</figcaption></figure>
+        <figure><img src="img/help-after-g1-dark.jpg" alt="Help，深色，Glass 开，改后"><figcaption>Help 改后</figcaption></figure>
+      </div>
+    </section>
+    <section data-tab="深色 · 关">
+      <div class="pair">
+        <figure><img src="img/viewer-before-g0-dark.jpg" alt="Viewer，深色，Glass 关，改前"><figcaption>Viewer 改前</figcaption></figure>
+        <figure><img src="img/viewer-after-g0-dark.jpg" alt="Viewer，深色，Glass 关，改后"><figcaption>Viewer 改后</figcaption></figure>
+        <figure><img src="img/help-before-g0-dark.jpg" alt="Help，深色，Glass 关，改前"><figcaption>Help 改前</figcaption></figure>
+        <figure><img src="img/help-after-g0-dark.jpg" alt="Help，深色，Glass 关，改后"><figcaption>Help 改后</figcaption></figure>
+      </div>
+    </section>
+  </gx-tabs>
+
+  <h2>参考：标题栏那一段也跟着变</h2>
+  <p>分支上标题栏右边那一段还是玻璃，所以白的右栏上面有一条灰。下面右边的图是让它也画成中间栏的颜色后拍的（只为拍图临时改了一下，没有提交）。要这样做，只改一处：标题栏背后的右段，改成和中间栏同一种画法。图是 Glass 开。</p>
+  <div class="pair">
+    <figure><img src="img/top-after-g1-light.jpg" alt="浅色：标题栏那一段保持玻璃"><figcaption>浅色 · 标题栏保持玻璃（分支上的样子）</figcaption></figure>
+    <figure><img src="img/top-title-g1-light.jpg" alt="浅色：标题栏那一段也是白的"><figcaption>浅色 · 标题栏也跟着变</figcaption></figure>
+    <figure><img src="img/top-after-g1-dark.jpg" alt="深色：标题栏那一段保持玻璃"><figcaption>深色 · 标题栏保持玻璃</figcaption></figure>
+    <figure><img src="img/top-title-g1-dark.jpg" alt="深色：标题栏那一段也是 #1E1E1E"><figcaption>深色 · 标题栏也跟着变</figcaption></figure>
+  </div>
+
+  <h2>Q1546：合并，还是保持现在的玻璃？</h2>
+  <gx-wide><div class="gx-options">
+    <section data-question="Q1546" data-choice="合并，标题栏那一段保持玻璃">
+      <h3>A. 合并，标题栏那一段保持玻璃</h3>
+      <div class="opt"><img src="img/window-after-g1-light.jpg" alt="合并：右栏实色，标题栏保持玻璃"></div>
+      <p class="how">就是分支上现在的样子。</p>
+      <ul class="gx-pc">
+        <li class="gx-pro">对话、代码、图和网页都放在和文档一样的白（深色 #1E1E1E）上</li>
+        <li class="gx-pro">颜色不随桌面变</li>
+        <li class="gx-con">浅色时右栏和中间栏连成一片，两栏之间没有线</li>
+        <li class="gx-con">右上角一条灰压在白的栏上面</li>
+      </ul>
+    </section>
+    <section data-question="Q1546" data-choice="合并，标题栏那一段也跟着变">
+      <h3>B. 合并，标题栏那一段也跟着变</h3>
+      <div class="opt"><img src="img/window-title-g1-light.jpg" alt="合并：右栏和它上面的标题栏都是实色"></div>
+      <p class="how">右栏从上到下都是中间栏的颜色，再改一处。</p>
+      <ul class="gx-pc">
+        <li class="gx-pro">右上角不再两种颜色</li>
+        <li class="gx-pro">和 A 一样，内容都在白底上</li>
+        <li class="gx-con">右边三分之二的窗口是一整块白，分栏只靠中间的标签条</li>
+      </ul>
+    </section>
+    <section data-question="Q1546" data-choice="保持现在的玻璃">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>C. 保持现在的玻璃</h3>
+      <div class="opt"><img src="img/window-before-g1-light.jpg" alt="保持：右栏和左栏一样是玻璃"></div>
+      <p class="how">分支不合并，和今天一样（12 月 19 日你要的）。</p>
+      <ul class="gx-pc">
+        <li class="gx-pro">左右两栏一样，中间栏一眼分得出来</li>
+        <li class="gx-pro">没有线也分得清三栏</li>
+        <li class="gx-con">网页和图放在灰的玻璃上，不在白底上</li>
+        <li class="gx-con">玻璃的颜色跟着桌面变</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1546" title="右栏背景改成和中间栏一样，合并还是保持现在的玻璃？">
+    <p>三个只能选一个。我的看法是 C：12 月 19 日你说右栏「尤其在白色主题的时候和中间栏区分不开」，这次的实色在浅色里正好又回到那样，两栏之间又没有线（11 月 29 日去掉的），只靠标签条分开。如果你看了更喜欢实色，我建议选 B，右上角不会多一条灰。决定在你，想要别的样子也可以写在下面。</p>
+    <gx-choice value="合并，标题栏那一段保持玻璃">A. 合并，标题栏那一段保持玻璃</gx-choice>
+    <gx-choice value="合并，标题栏那一段也跟着变">B. 合并，标题栏那一段也跟着变</gx-choice>
+    <gx-choice value="保持现在的玻璃" recommended>C. 保持现在的玻璃</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
