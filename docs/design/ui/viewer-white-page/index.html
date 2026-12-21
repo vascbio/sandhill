@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viewer 里的网页：深色下垫一层白底（改前改后）</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f5f7; --card: #ffffff; --text: #1d1d1f; --muted: #6e6e73;
+    --line: rgba(0, 0, 0, 0.1); --ok: #1f8a3b; --note: #fff7e0; --note-line: #e6c66a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161617; --card: #1f1f21; --text: #f5f5f7; --muted: #a1a1a6;
+      --line: rgba(255, 255, 255, 0.12); --ok: #4cc26b; --note: #2b2612; --note-line: #7a6626;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 24px 56px; }
+  .eyebrow { color: var(--muted); font-size: 13px; letter-spacing: 0.02em; margin: 0 0 6px; }
+  h1 { font-size: 26px; line-height: 1.25; margin: 0 0 10px; }
+  h2 { font-size: 19px; margin: 36px 0 6px; }
+  p { margin: 0 0 10px; }
+  .lede { color: var(--muted); font-size: 16px; max-width: 760px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px; margin: 14px 0;
+  }
+  .note { background: var(--note); border-color: var(--note-line); }
+  .pair { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); margin-top: 10px; }
+  figure { margin: 0; min-width: 0; }
+  figure img {
+    display: block; width: 100%; height: auto; border-radius: 8px;
+    border: 1px solid var(--line);
+  }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .tag { font-weight: 600; color: var(--text); }
+  .same { color: var(--ok); font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  ul { margin: 0 0 6px; padding-left: 20px; }
+  li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">右栏 · Viewer · 2026-12-21</p>
+  <h1>Viewer 里的网页：深色下垫一层白底</h1>
+  <p class="lede">深色主题下，自己没写底色的网页，字是黑的，落在深色的右栏上几乎看不见。现在像浏览器一样，在网页下面垫一层白底。自己写了底色的网页照旧，浅色主题也照旧。</p>
+
+  <div class="card">
+    <p><b>改了什么：</b>只改了 Viewer 显示网页的那一处（<code>app/src/panes/viewer.rs</code>）。网页下面的底色是 <code>look::web_page_backing()</code>：深色时是白的，浅色时完全透明（右栏照旧透过来）。白底垫在网页<b>下面</b>：网页自己写了底色，就盖住这层白，看起来和以前一样。</p>
+    <p>笔记本单元格下面的网页没改，你只说了 Viewer。</p>
+  </div>
+
+  <h2>1. 深色：没写底色的网页</h2>
+  <p>一张常见的样子：htmlwidget 或简单的报告，没写底色，字用默认的黑色。</p>
+  <div class="pair">
+    <figure><img src="img/before-dark-plain.jpg" alt="深色，没写底色的网页，改前" width="1010" height="760"><figcaption><span class="tag">改前</span>：黑字在深色右栏上，几乎看不见。</figcaption></figure>
+    <figure><img src="img/after-dark-plain.jpg" alt="深色，没写底色的网页，改后" width="1010" height="760"><figcaption><span class="tag">改后</span>：下面垫了白底，和在浏览器里看到的一样。</figcaption></figure>
+  </div>
+
+  <h2>2. 浅色：同一张网页</h2>
+  <div class="pair">
+    <figure><img src="img/before-light-plain.jpg" alt="浅色，没写底色的网页，改前" width="1010" height="760"><figcaption><span class="tag">改前</span>：右栏透过来，黑字清楚。</figcaption></figure>
+    <figure><img src="img/after-light-plain.jpg" alt="浅色，没写底色的网页，改后" width="1010" height="760"><figcaption><span class="tag">改后</span>：<span class="same">一样</span>，一个像素都没变。</figcaption></figure>
+  </div>
+
+  <h2>3. 深色：自己写了底色的网页</h2>
+  <p>这张网页自己写了深蓝的底色和浅色的字。</p>
+  <div class="pair">
+    <figure><img src="img/before-dark-styled.jpg" alt="深色，自己写了底色的网页，改前" width="1010" height="760"><figcaption><span class="tag">改前</span>：网页自己的深蓝底。</figcaption></figure>
+    <figure><img src="img/after-dark-styled.jpg" alt="深色，自己写了底色的网页，改后" width="1010" height="760"><figcaption><span class="tag">改后</span>：<span class="same">一样</span>，网页的底色盖住了白底，一个像素都没变。</figcaption></figure>
+  </div>
+
+  <h2>附：声明了「深浅两种配色」、没写底色的网页</h2>
+  <p>少数网页写了 <code>&lt;meta name="color-scheme" content="light dark"&gt;</code>，意思是「深色时请给我深色的底」。浏览器遇到这种网页会给深色底、白字，Viewer 现在也一样。</p>
+  <div class="pair">
+    <figure><img src="img/before-dark-scheme.jpg" alt="深色，声明了深浅配色的网页，改前" width="1010" height="760"><figcaption><span class="tag">改前</span>：白字，右栏透过来。</figcaption></figure>
+    <figure><img src="img/after-dark-scheme.jpg" alt="深色，声明了深浅配色的网页，改后" width="1010" height="760"><figcaption><span class="tag">改后</span>：白字，底是网页引擎自己的深灰（#1E1E1E），比右栏稍亮一点，字照样清楚。</figcaption></figure>
+  </div>
+
+  <h2>怎么查的</h2>
+  <div class="card">
+    <table>
+      <tr><th>图</th><th>改前改后有几个像素不同（共 767,600 个）</th><th>网页空白处的颜色</th></tr>
+      <tr><td>深色 · 没写底色</td><td>529,854</td><td>#141414 → 白</td></tr>
+      <tr><td>浅色 · 没写底色</td><td class="same">0</td><td>#ECECEC → #ECECEC</td></tr>
+      <tr><td>深色 · 自己写了底色</td><td class="same">0</td><td>#14223D → #14223D</td></tr>
+      <tr><td>浅色 · 声明了深浅配色</td><td class="same">0</td><td>#ECECEC → #ECECEC</td></tr>
+      <tr><td>深色 · 声明了深浅配色</td><td>543,736</td><td>#141414 → #1E1E1E</td></tr>
+    </table>
+    <ul>
+      <li>在深色下开着网页切到浅色，白底就去掉了；再切回深色，白底又回来（截图里查过）。</li>
+      <li>新加的屏幕测试 <code>app/tests/viewer_page_backing.rs</code>：深色下两张网页下面都是白的，切到浅色就没有了，再切回深色又是白的。测试用的界面驱动不会真的画网页，所以「网页自己的底色盖住白底」靠上面的截图证明，不在测试里。</li>
+      <li>把这次的改动拿掉再跑这个测试，它会失败。</li>
+    </ul>
+  </div>
+
+  <div class="card note">
+    <p><b>截图里的测试窗口不在最前面</b>（测试窗口没法被拉到最前面，又不能动你的 Mac），Glass 是关的，所以右栏是窗口在后面时的颜色：深色 #141414、浅色 #ECECEC。窗口在最前面或开着 Glass 时右栏的颜色不一样，但深色下黑字看不清是同一个问题，白底也是一样垫上。截图都用主显示器拍的（<code>screencapture -D 1</code>），裁到右栏。</p>
+  </div>
+
+  <p class="eyebrow">这条规则写进了 <code>docs/decisions/look.md</code>（右栏那一段），日期 2026-12-21，注明是 Juanjose 点了 Do it。</p>
+</main>
+</body>
+</html>

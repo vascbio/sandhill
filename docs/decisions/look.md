@@ -56,7 +56,15 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   command's dark panel stay as they are (2026-12-19). The right column on
   the middle's solid surface (white in Light, #1E1E1E in Dark) was drawn
   and tried; he kept the glass (Juanjose, 2026-12-21, Q1546; pictures in
-  `docs/design/ui/right-column-solid/`). The title bar matches
+  `docs/design/ui/right-column-solid/`). A web page in the Viewer has
+  white under it in Dark, as a browser puts under a page: one that sets
+  no background reads (its black text had all but vanished on the dark
+  column); one that sets its own shows as it did, painting over the
+  white, and one that declares a dark colour scheme gets WebKit's own dark
+  canvas, as in a browser; in Light nothing is under a page, the column
+  shows through as before (Juanjose, 2026-12-21, "Do it", found while
+  the right column was tried on the solid surface; `look::web_page_backing`;
+  pictures in `docs/design/ui/viewer-white-page/`). The title bar matches
   the columns below it, colour only (Juanjose, 2026-11-29: "Match what's
   below"; window.md, Title bar), and the columns stay flat (Juanjose,
   2026-11-29: "Keep them flat"). Welcome keeps its look (the main
