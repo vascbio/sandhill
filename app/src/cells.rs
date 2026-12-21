@@ -882,6 +882,7 @@ pub(crate) fn render_output(
                     .child(
                         web_view(address)
                             .size_full()
+                            .bg(look::web_page_backing())
                             .test_id("page")
                             .on_error(|e: &str| tracing::warn!("page under a cell: {e}")),
                     )
@@ -898,6 +899,7 @@ pub(crate) fn render_output(
                     .child(
                         web_view_html(html, None)
                             .size_full()
+                            .bg(look::web_page_backing())
                             .test_id("page")
                             .on_load(|_: &WebNavigation| tracing::info!("page under a cell loaded"))
                             .on_error(|e: &str| tracing::warn!("page under a cell: {e}")),
