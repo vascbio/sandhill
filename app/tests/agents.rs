@@ -484,6 +484,20 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         app.wait_for_within("id:agent-made >> text:1 plot", wait)
             .unwrap();
         app.wait_for_within("id:agent-made-plot", wait).unwrap();
+        // The card comes in at the end, under the box, and the conversation
+        // follows it there on the next screen: the plot is pressed once it
+        // is clear of the box's top edge. Pressed as soon as it showed, the
+        // press reached the edge now and then.
+        app.wait_until("the plot is clear of the box", wait, |s| {
+            let (Ok(Some(plot)), Ok(Some(edge))) = (
+                s.layout("id:agent-made-plot"),
+                s.layout("id:agent-box-grip"),
+            ) else {
+                return false;
+            };
+            plot.bounds.origin.y.0 + plot.bounds.size.height.0 <= edge.bounds.origin.y.0
+        })
+        .unwrap();
         // A click opens the plot, found by its run.
         app.press("id:agent-made-plot").unwrap();
         app.wait_for_within("id:plot-zoom-close", wait).unwrap();
