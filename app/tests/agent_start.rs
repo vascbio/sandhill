@@ -124,6 +124,10 @@ fn start_with_follows_the_consoles_tables() {
     app.wait_for_within("id:agent-start >> text:Works on all of airway.", wait)
         .unwrap();
     assert!(!app.screen().matches("id:agent-starters").unwrap());
+    // An ordinary project has one layout: no Guided | Full capsule
+    // (Juanjose, 2026-12-21, Q1543).
+    assert!(app.screen().matches("id:title-buttons").unwrap());
+    assert!(!app.screen().matches("id:layout-capsule").unwrap());
 
     // Python starts in the Console: the page names the live session.
     // Variables stays in front, so it reads the session after each run as

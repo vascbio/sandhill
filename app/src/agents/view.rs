@@ -862,8 +862,14 @@ fn starters(file: Option<&str>, table: Option<&Value>) -> Vec<Starter> {
     starters
 }
 
+/// Start with's rows for the step open in the Guide, in the guided layout
+/// only: in the full layout they would fill the box with the chip it no
+/// longer adds by itself (Juanjose, 2026-12-21, Q1544).
 fn guide_starters(wb: &Workbench) -> Option<Vec<Starter>> {
     use crate::quick::guided::{ai, finished, open_step, step};
+    if !wb.guide.guided.get() {
+        return None;
+    }
     wb.quick.with(|quick| {
         let q = quick.as_ref().filter(|q| q.ai_ready)?;
         let analysis = q.analysis.as_ref()?;
@@ -3059,18 +3065,17 @@ fn composer_box(wb: &Workbench) -> View {
                     "skill"
                 };
                 refs_row = refs_row.child(
-                    look::capsule(look::tab_track())
-                        .px(px(look::GAP_6))
-                        .gap(px(look::GAP_4))
-                        .test_id("agent-guide-chip")
-                        .child(icon(mark, look::icon_small, palette().muted))
-                        .child(small(composer::ref_name(&guide)))
-                        .child(icon_button(
-                            "close",
-                            "Send without the Guide’s step",
-                            "agent-guide-chip-off",
-                            move || a.guide_chip_off(),
-                        )),
+                    chip_led(
+                        Some(icon(mark, look::icon_small, palette().muted).flex_shrink(0.0)),
+                        composer::ref_name(&guide),
+                    )
+                    .test_id("agent-guide-chip")
+                    .child(icon_button(
+                        "close",
+                        "Send without the Guide’s step",
+                        "agent-guide-chip-off",
+                        move || a.guide_chip_off(),
+                    )),
                 );
             }
             for (index, reference) in refs.into_iter().enumerate() {
@@ -4215,10 +4220,24 @@ fn suggestion_chip(a: &Agents, suggestion: &str, id: &str) -> View {
         .on_press(move || pick_next(&pick.0, &pick.1))
 }
 fn chip(label: &str) -> View {
+    chip_led(None, label)
+}
+/// A chip in the message box, led by `mark`: in a narrow pane its name
+/// ends in "…", whole in its tooltip, so the chip never runs past the box
+/// and the box keeps its height (Juanjose, 2026-12-21, with Q1544).
+fn chip_led(mark: Option<Svg>, label: &str) -> View {
     look::capsule(look::tab_track())
+        .max_w(relative(1.0))
+        .min_w(px(0.0))
         .px(px(look::GAP_6))
         .gap(px(look::GAP_4))
-        .child(small(label))
+        .tooltip(look::tip(label))
+        .child(mark)
+        .child(
+            widgets::line(label)
+                .text_size(move || px(look::small()))
+                .text_color(palette().muted),
+        )
 }
 
 #[cfg(test)]

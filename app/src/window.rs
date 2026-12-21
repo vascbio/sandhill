@@ -180,13 +180,15 @@ fn title_bar(wb: &Workbench) -> View {
                     }
                 })
                 .test_id("title-buttons")
-                // The AI usage at the start of the part over the right
-                // column, while that column shows (Juanjose, 2026-12-16,
-                // U1–U8, `agents/title_usage.rs`).
+                // The layout capsule and the AI usage at the start of the
+                // part over the right column (Juanjose, 2026-12-16, U1–U8;
+                // the capsule 2026-12-21, Q1542, Q1543;
+                // `agents/title_usage.rs`).
                 .child(crate::agents::title_usage::bar(
                     wb,
                     move || l.visible(Panel::Right),
                     move || l.visible(Panel::Right) && middle_shown(l),
+                    move || title_room(widths.get().2),
                 ))
                 .child(
                     title_group()
@@ -315,6 +317,18 @@ fn title_left_block(wb: &Workbench, over_left: Memo<Option<f32>>) -> View {
 /// buttons of a group.
 const TITLE_GROUP_GAP: f32 = 10.0;
 const TITLE_BUTTON_GAP: f32 = 2.0;
+
+/// What the title bar's part over a right column `right` wide leaves for
+/// the layout capsule and the AI usage: the part (the column less the
+/// bar's 6 points at the window's edge), less its own room at its ends
+/// and its two groups of two buttons, set apart.
+fn title_room(right: f32) -> f32 {
+    right
+        - look::GAP_6
+        - (look::GAP_6 + look::GAP_2)
+        - 2.0 * TITLE_GROUP_GAP
+        - 2.0 * (2.0 * look::control_card() + TITLE_BUTTON_GAP)
+}
 
 fn title_group() -> View {
     view()

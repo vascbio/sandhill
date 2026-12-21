@@ -14,11 +14,17 @@
 //! by itself while it ran, else the last check saved on the device, and
 //! asks nothing; with nothing known it shows nothing (U3). It goes with
 //! the right column (U2). A press opens Settings → Agents → Usage on the
-//! window's device (U6). Plain, as the buttons beside it, no capsule
-//! (window.md: "Do not use the capsule style for the buttons above the
-//! right column").
+//! window's device (U6). Plain, as the buttons beside it.
+//!
+//! Before it, in projects with a Guide (guided analyses and explored
+//! tables), the Guided | Full capsule switches the layout, as the View
+//! menu and the ☰ menu do (Juanjose, 2026-12-21, Q1542 A, Q1543,
+//! `docs/design/ai-pane-start-plan.md`): the one capsule over the right
+//! column, the Console's tab track with its white plate. With less room
+//! its words give way to icons, then the usage's reset goes to its
+//! tooltip, then the capsule gives way; it stays, before the buttons,
+//! while the right column is hidden.
 
-use nsh_core::geometry::Points;
 use nsh_core::prelude::*;
 
 use super::allowance::{self, Allowance, Level};
@@ -26,17 +32,40 @@ use crate::look::{self, palette};
 use crate::welcome;
 use crate::workbench::Workbench;
 
-/// The usage at the start of the title bar's part over the right column,
-/// its ring in line with the conversation's text under it
-/// (`look::AI_PAD_X`), while the right column shows beside the middle
-/// (`beside`); while the right column fills the window (`shown`, not
-/// `beside`), just before the bar's buttons.
+/// The layout capsule and the usage at the start of the title bar's part
+/// over the right column, the capsule's left edge (else the usage's ring)
+/// in line with the conversation's text under it (`look::AI_PAD_X`),
+/// while the right column shows beside the middle (`beside`); while the
+/// right column fills the window (`shown`, not `beside`) or is hidden,
+/// just before the bar's buttons. `room` is what the part leaves for the
+/// two beside the middle, worked out from the column's width, so neither
+/// ever pushes the bar over the middle column's part.
 pub fn bar(
     wb: &Workbench,
     shown: impl Fn() -> bool + Copy + 'static,
     beside: impl Fn() -> bool + Copy + 'static,
+    room: impl Fn() -> f32 + Copy + 'static,
 ) -> AnyElement {
-    let room = signal(0.0_f32);
+    let guide = {
+        let wb = wb.clone();
+        computed(move || wb.quick.with(Option::is_some))
+    };
+    // What the capsule shows, and the room it leaves the usage.
+    let fit = {
+        let wb = wb.clone();
+        computed(move || {
+            let room = room() - (look::AI_PAD_X - 2.0 * look::GAP_6);
+            let usage = usage_widths(&wb, crate::workbench::now_ms());
+            let form = if !guide.get() {
+                None
+            } else if !beside() {
+                Some(Form::Words)
+            } else {
+                Form::fitting(room, usage)
+            };
+            (form, room - form.map_or(0.0, Form::width))
+        })
+    };
     let wb = wb.clone();
     view()
         .flex_row()
@@ -50,26 +79,169 @@ pub fn bar(
                 .min_w(px(0.0))
                 .pl(px(look::AI_PAD_X - 2.0 * look::GAP_6))
         })
-        .style_when(move || !shown(), |s| s.hidden())
-        // The room for the usage: the part's width less that padding.
-        .on_layout(move |b: &Bounds<Points>| {
-            let free = b.size.width.0 - (look::AI_PAD_X - 2.0 * look::GAP_6);
-            if room.get_untracked() != free {
-                room.set(free);
-            }
+        // The usage goes with the right column (U2); the capsule stays in
+        // a project with a Guide (Q1543).
+        .style_when(move || !shown() && !guide.get(), |s| s.hidden())
+        .child({
+            // Made only in a project with a Guide, once, so its plate
+            // slides when the layout changes.
+            let wb = wb.clone();
+            dynamic(move || guide.get().then(|| capsule(&wb, move || fit.get().0)))
         })
         .child(dynamic(move || {
             shown().then(|| {
                 // Before the buttons it takes its own room, all of it.
-                let room = if beside() { Some(room) } else { None };
+                let room = beside().then(|| computed(move || fit.get().1));
                 usage(&wb, room)
             })
         }))
         .into_element()
 }
 
+/// What the layout capsule shows: its words, or only their icons.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Form {
+    Words,
+    Icons,
+}
+
+impl Form {
+    /// Words while they fit beside the whole usage; icons while those
+    /// do, the usage's reset going to its tooltip next; else none, and
+    /// the menus switch (Q1542 A, the order on its page). `usage` is the
+    /// usage's width with and without its reset, 0 while it shows nothing.
+    fn fitting(room: f32, usage: (f32, f32)) -> Option<Form> {
+        Form::pick(room, (Form::Words.width(), Form::Icons.width()), usage)
+    }
+
+    /// [`Form::fitting`] for the capsule's two widths, `(words, icons)`.
+    fn pick(room: f32, (words, icons): (f32, f32), (whole, least): (f32, f32)) -> Option<Form> {
+        if words + whole <= room + 0.5 {
+            Some(Form::Words)
+        } else if icons + least <= room + 0.5 {
+            Some(Form::Icons)
+        } else {
+            None
+        }
+    }
+
+    /// Its width with the room around it: 6 points before it (so its edge
+    /// is at the conversation's text) and 4 after.
+    fn width(self) -> f32 {
+        let track = 2.0 * CAPSULE_PAD
+            + 1.0
+            + match self {
+                Form::Words => {
+                    let font = format!("{}px {}", look::label(), look::UI_FONT);
+                    let text = |words: &str| nsh_core::element::measure_text(&font, words).0.ceil();
+                    4.0 * look::TAB_PAD + text(GUIDED) + text(FULL)
+                }
+                Form::Icons => 2.0 * (2.0 * look::GAP_6 + look::icon_small()),
+            };
+        look::GAP_6 + track + look::GAP_4
+    }
+}
+
+const GUIDED: &str = "Guided";
+const FULL: &str = "Full";
+/// The track's own room at its ends (`look::capsule`).
+const CAPSULE_PAD: f32 = 2.0;
+
+/// Guided | Full: the Console's tab track, the white plate sliding to the
+/// layout in use, a press doing what View → Guided Layout and Full Layout
+/// do. `form` hides it, or shows it in words or icons.
+fn capsule(wb: &Workbench, form: impl Fn() -> Option<Form> + Copy + 'static) -> View {
+    let guided = wb.guide.guided;
+    let refs = [element_ref(), element_ref()];
+    let mut track = look::capsule(look::tab_track())
+        .relative()
+        .gap(px(1.0))
+        .flex_none()
+        .test_id("layout-capsule")
+        .child(look::tab_pill(
+            move || Some(refs[if guided.get() { 0 } else { 1 }]),
+            || (look::tab_track() - look::tab_h()) / 2.0,
+        ));
+    for (i, (label, mark, tip, id, on)) in [
+        (
+            GUIDED,
+            "skill",
+            "Guided layout: the Guide, the AI and the Console folded",
+            "layout-guided",
+            true,
+        ),
+        (
+            FULL,
+            "pane.left",
+            "Full layout: every pane open",
+            "layout-full",
+            false,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let wb = wb.clone();
+        track = track.child(
+            view()
+                .element_ref(&refs[i])
+                .test_id(id)
+                .role(AccessibilityRole::Button)
+                .label(tip)
+                .tooltip(look::tip(tip))
+                .on_press(move || wb.use_guided_layout(on))
+                .child(dynamic(move || {
+                    let picked = guided.get() == on;
+                    match form() {
+                        Some(Form::Icons) => {
+                            let p = palette();
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_center()
+                                .h(px(look::tab_h()))
+                                .px(px(look::GAP_6))
+                                .rounded_full()
+                                .child(crate::icons::icon(
+                                    mark,
+                                    look::icon_small,
+                                    if picked { p.text } else { p.muted },
+                                ))
+                        }
+                        _ => look::pill_tab(label, picked),
+                    }
+                })),
+        );
+    }
+    view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .pl(px(look::GAP_6))
+        .pr(px(look::GAP_4))
+        .style_when(move || form().is_none(), |s| s.hidden())
+        .child(track)
+}
+
+/// The usage's width with its reset and without it, as drawn now; 0 and
+/// 0 while it shows nothing (U3).
+fn usage_widths(wb: &Workbench, now_ms: i64) -> (f32, f32) {
+    let Some(closest) = limits(wb, now_ms).first().cloned() else {
+        return (0.0, 0.0);
+    };
+    let font = format!("tabular-nums {}px {}", look::small(), look::UI_FONT);
+    let text = |words: &str| nsh_core::element::measure_text(&font, words).0.ceil();
+    let share = text(&format!("{:.0}%", closest.left));
+    let least = 2.0 * look::GAP_6 + look::icon() + look::GAP_6 + share;
+    let whole = closest
+        .reset_ms
+        .map(|reset| allowance::countdown((reset - now_ms) / 1000))
+        .map_or(least, |reset| whole_width(share, text(&reset)));
+    (whole, least)
+}
+
 /// What the conversation's account has left, as a press that opens Usage.
-fn usage(wb: &Workbench, room: Option<Signal<f32>>) -> AnyElement {
+fn usage(wb: &Workbench, room: Option<Memo<f32>>) -> AnyElement {
     let wb = wb.clone();
     // It counts down, and goes once its window resets: it is made again
     // every 30 seconds.
@@ -204,8 +376,25 @@ fn whole_width(share: f32, reset: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::whole_width;
+    use super::{Form, whole_width};
     use crate::look;
+
+    /// The capsule gives way in one order (Q1542 A): its words while they
+    /// fit beside the whole usage, then its icons (the usage's reset
+    /// going to the tooltip once even those leave no room for it), then
+    /// nothing; with no usage known it has all the room.
+    #[test]
+    fn the_capsule_gives_way_words_icons_then_none() {
+        let capsule = (120.0, 60.0);
+        let usage = (110.0, 50.0);
+        assert_eq!(Form::pick(300.0, capsule, usage), Some(Form::Words));
+        assert_eq!(Form::pick(230.0, capsule, usage), Some(Form::Words));
+        assert_eq!(Form::pick(229.0, capsule, usage), Some(Form::Icons));
+        assert_eq!(Form::pick(110.0, capsule, usage), Some(Form::Icons));
+        assert_eq!(Form::pick(109.0, capsule, usage), None);
+        assert_eq!(Form::pick(120.0, capsule, (0.0, 0.0)), Some(Form::Words));
+        assert_eq!(Form::pick(60.0, capsule, (0.0, 0.0)), Some(Form::Icons));
+    }
 
     /// With its reset the usage needs its padding, the ring and both
     /// words, 6 points apart; with less room the reset goes to the

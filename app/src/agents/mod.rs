@@ -927,14 +927,18 @@ impl Agents {
         self.drafts.update(|all| change(all.entry(id).or_default()));
     }
 
-    /// The Guide chip `draft` would send: what Ask AI named, else the
-    /// step open in the Guide, and none once taken off or outside a
-    /// guided analysis with an agent ready. Tracked.
+    /// The Guide chip `draft` would send: what Ask AI named, else, in the
+    /// guided layout, the step open in the Guide, and none once taken off
+    /// or outside a guided analysis with an agent ready. In the full layout
+    /// nothing is added by itself, and a switch takes the step's chip off
+    /// or brings it back at once; Ask AI's stays (Juanjose, 2026-12-21,
+    /// Q1544). Tracked.
     fn guide_chip_of(&self, wb: &Workbench, draft: &Draft) -> Option<Value> {
         match &draft.guide {
             GuideChip::Off => None,
             GuideChip::About(chip) => wb.guide_chip().map(|_| chip.clone()),
-            GuideChip::Follow => wb.guide_chip(),
+            GuideChip::Follow if wb.guide.guided.get() => wb.guide_chip(),
+            GuideChip::Follow => None,
         }
     }
 
