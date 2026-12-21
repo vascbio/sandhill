@@ -121,9 +121,11 @@ Asked together as Q1538 (whichever option he picks):
   fits, it is centred.
 - **No text runs out of the pane** (fault 4): every line in the group
   wraps or ends with "…".
-- **Continue Without AI as words**, KokonutUI's ghost button, as a card's
-  other choices are in the AI pane (Q1471): it shows the same and does the
-  same, more quietly.
+- **Continue Without AI as words**, KokonutUI's ghost button, as the
+  approval card's choices other than Allow once are (Q1471). Today it is
+  Sandhill's plain labelled button, a white KokonutUI pill (`view.rs:1200`;
+  `look.md`, labelled buttons, Q1491, Q1492). What it does stays: it hides
+  the right column (`agents.md`, question 847, with question 822).
 - The headings are the small size, semibold, in the muted colour, so they
   stand apart from what they head.
 
@@ -176,7 +178,7 @@ Asked together as Q1538 (whichever option he picks):
 | Start with "over the message box" (`agents.md`, new conversation, 2026-11-14) | moves under the agent (Q1538) | same | same |
 | Start with's rows ("Pressing a row fills the box") | pills; a press the same | rows; the same | pills; the same |
 | The notice "Before the first message, the composer names…" (`agents.md`, Q1319, Q1439) | shown, at the group's end (Q1539) | shown, under the last box (Q1539) | folded behind a line naming the provider (Q1539) |
-| Continue Without AI, a plain button (`agents.md`, question 847) | words (ghost) | words | words, inside the folded notice |
+| Continue Without AI, a plain labelled button, a white pill (`look.md`, labelled buttons, Q1491, Q1492) | words (ghost) | words | words, inside the folded notice |
 | Notes: "Still open with each open item as a row like Start with's", at most three (`agents.md`, Q1439; `rho-ideas-plan.md`) | a card; two items of two lines (Q1540) | rows in a box; two items of two lines (Q1540) | folded; opened, as A (Q1540) |
 | "Continue shows the three latest conversations" (`agents.md`) | kept | kept | only the latest (Q1541) |
 
