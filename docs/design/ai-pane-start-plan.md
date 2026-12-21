@@ -374,7 +374,7 @@ and B's second icon does not exist yet.
 | Start with's row for the open step | shown | hidden | it fills the box with the same chip |
 | Ask AI in the Guide (the Guide tab stays in Full) | its chip and question | the same | he pressed it on that step; the chip says which |
 | On switching | | the automatic chip follows the layout at once, and comes back in Guided; an Ask AI chip stays until sent or ×; sent messages keep their Guide line | the automatic chip is worked out each time, never stored |
-| The agent's Guide tools and instructions | given | the same | they are set when the agent starts, so a conversation begun in Guided can't lose them on a switch; without them the agent reads the analysis's files raw |
+| The agent's Guide tools and instructions | given | the same | the daemon gives them by project when the agent starts (`crates/daemon/src/agents.rs:534`, `crates/daemon/src/mcp/mod.rs:137`), so a conversation begun in Guided can't lose them on a switch; without them the agent reads the analysis's files raw |
 | Suggestion and Run cards in the Guide | shown | the same | they are the Guide's |
 | The notice "what the AI reads of this analysis" | shown | the same | the agent can still read it (the notice must say what is sent, Q1319, Q1439) |
 | Continue Without AI | hides the right column | the same | |
@@ -434,6 +434,3 @@ usage's rules (U2, U5), the tab look (Q1496 A, Q1533 C).
 - Not checked: Glass with the window in front; the plate's slide; the
   capsule with the right column hidden; an explored table; Claude Code and
   the real agents (no agent was asked anything in Full).
-- Seen, not changed: in the guided layout (left column hidden) the right
-  column could not be dragged under about 306 points in a 1,650-point
-  window; with the left column shown it reached 240.

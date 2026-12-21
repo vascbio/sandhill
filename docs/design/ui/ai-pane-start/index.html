@@ -282,7 +282,7 @@
   </gx-question>
 
   <h2>逐条：向导模式 → 完整模式</h2>
-  <ul><li><strong>自动加的 Guide 小标签</strong>：向导模式加 → 完整模式不加（你要的）。</li><li><strong>Start with 里向导那一行</strong>（Explain Guide · …）：显示 → 不显示，因为它就是把同一个小标签放进消息框。</li><li><strong>向导里的 Ask AI</strong>（步骤、图、警告上的按钮；完整模式下 Guide 标签还在）：带小标签和问题 → 一样带。是你在那一步上按的，小标签说明问的是哪一步。</li><li><strong>切换的时候</strong>：自动加的小标签马上跟着变（它本来就是每次现算的），切回向导模式又出现；Ask AI 带来的小标签留到发出去或按 ×；已经发出去的消息里的 Guide 那一行不变。</li><li><strong>agent 读向导、提建议、请求运行的工具</strong>（guide_state、guide_suggest、运行卡片）和告诉它“这是向导分析”的说明：都照旧。这些在 agent 启动时就定了，向导模式里开始的对话切到完整模式也去不掉；没有它们，agent 只能直接读分析的文件，更容易出错。</li><li><strong>向导里的建议卡片和运行卡片</strong>：照旧，它们在 Guide 标签里。</li><li><strong>那段“发给 OpenAI”的说明</strong>：照旧写“AI 会读这个分析（选择、结果、表和图）”，因为 agent 照样能读（说明必须说清楚发出去什么，Q1319、Q1439）。<strong>Continue Without AI</strong> 照旧：收起右栏。</li></ul>
+  <ul><li><strong>自动加的 Guide 小标签</strong>：向导模式加 → 完整模式不加（你要的）。</li><li><strong>Start with 里向导那一行</strong>（Explain Guide · …）：显示 → 不显示，因为它就是把同一个小标签放进消息框。</li><li><strong>向导里的 Ask AI</strong>（步骤、图、警告上的按钮；完整模式下 Guide 标签还在）：带小标签和问题 → 一样带。是你在那一步上按的，小标签说明问的是哪一步。</li><li><strong>切换的时候</strong>：自动加的小标签马上跟着变（它本来就是每次现算的），切回向导模式又出现；Ask AI 带来的小标签留到发出去或按 ×；已经发出去的消息里的 Guide 那一行不变。</li><li><strong>agent 读向导、提建议、请求运行的工具</strong>（guide_state、guide_suggest、运行卡片）和告诉它“这是向导分析”的说明：都照旧。这些是 agent 启动时按项目给的（crates/daemon/src/agents.rs 第 534 行、mcp/mod.rs 第 137 行），和布局无关，向导模式里开始的对话切到完整模式也去不掉；没有它们，agent 只能直接读分析的文件，更容易出错。</li><li><strong>向导里的建议卡片和运行卡片</strong>：照旧，它们在 Guide 标签里。</li><li><strong>那段“发给 OpenAI”的说明</strong>：照旧写“AI 会读这个分析（选择、结果、表和图）”，因为 agent 照样能读（说明必须说清楚发出去什么，Q1319、Q1439）。<strong>Continue Without AI</strong> 照旧：收起右栏。</li></ul>
 
   <h2>7. 完整模式下 AI 面板的变化</h2>
   <p>每一行是完整模式下的一个做法，勾上就是要这样；不勾就和向导模式一样。推荐勾前六条，最后一条不推荐。前两条的样子见上面“完整模式下 AI 面板怎么变”的图。这改了已定的两句：agents.md 里“向导分析的消息框一直显示 Guide 小标签”（Q1318）和 Start with“有 Guide 小标签时显示当前步骤”（Q1344），以及 window.md 里“布局只打开或收起面板”。</p>
@@ -297,7 +297,7 @@
   </gx-question>
 
   <h2>第二件事没检查的</h2>
-  <ul><li>玻璃效果和窗口在前面时的样子：屏幕锁着，胶囊的图是测试 App 自己画的，没有阴影，也画不出 Glass 后面模糊的桌面。AI 面板那几张是锁屏前拍的，窗口不在前面。</li><li>白色小板滑过去的动画没拍。</li><li>右栏收起时胶囊挪到按钮前面的样子没画；Explore a Table 打开的表没画。</li><li>真的 Claude Code 和 Codex 没跑，完整模式下没真的问过 agent。</li><li>顺便看到（没改）：向导模式（左栏收起）时，1650 点宽的窗口里右栏拖不到 306 点以下；左栏显示时能到 240。</li></ul>
+  <ul><li>玻璃效果和窗口在前面时的样子：屏幕锁着，胶囊的图是测试 App 自己画的，没有阴影，也画不出 Glass 后面模糊的桌面。AI 面板那几张是锁屏前拍的，窗口不在前面。</li><li>白色小板滑过去的动画没拍。</li><li>右栏收起时胶囊挪到按钮前面的样子没画；Explore a Table 打开的表没画。</li><li>真的 Claude Code 和 Codex 没跑，完整模式下没真的问过 agent。</li></ul>
 </gx-questions>
 </body>
 </html>
