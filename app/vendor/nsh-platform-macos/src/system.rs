@@ -106,6 +106,7 @@ use objc2::{
     AllocAnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
     runtime::{AnyObject, ProtocolObject},
+    sel,
 };
 use objc2_app_kit::{
     NSAccessibilityPriorityLevel, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSAppearance,
@@ -126,7 +127,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSArray, NSAttributedString, NSCalendar, NSCurrentLocaleDidChangeNotification, NSData,
-    NSDefaultRunLoopMode, NSDictionary, NSDistributedNotificationCenter, NSKeyValueObservingOptions, NSLocale,
+    NSDefaultRunLoopMode, NSDictionary, NSDistributedNotificationCenter,
+    NSNotificationSuspensionBehavior, NSKeyValueObservingOptions, NSLocale,
     NSLocaleLanguageDirection, NSLocaleMeasurementSystem, NSNotification, NSNotificationCenter,
     NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSOperationQueue, NSPoint,
     NSProcessInfo, NSPropertyListReadOptions, NSPropertyListSerialization, NSRange, NSRunLoop,
@@ -259,6 +261,14 @@ define_class!(
         ) {
             system_changed();
         }
+
+        /// System Settings' theme color changed (Sandhill's change; see
+        /// [`watch_theme_color`]).
+        #[unsafe(method(themeColorChanged:))]
+        fn theme_color_changed(&self, _note: &NSNotification) {
+            SYSTEM.with(|s| s.borrow_mut().accent_cache = None);
+            system_changed();
+        }
     }
 );
 
@@ -345,10 +355,6 @@ fn install(mtm: MainThreadMarker) {
         SYSTEM.with(|s| s.borrow_mut().accent_cache = None);
         system_changed();
     });
-    // System Settings' theme color changed, Multicolor included (Sandhill's
-    // change): AppKit's own notification need not come when the color it
-    // gives stays the same, and Multicolor and Blue both give blue.
-    let theme_color = ns_string!("AppleColorPreferencesChangedNotification");
     // SAFETY: immutable constants; the block is called on the main queue,
     // and the observers are kept (and never removed) while the thread runs.
     let observers = unsafe {
@@ -378,13 +384,6 @@ fn install(mtm: MainThreadMarker) {
                 Some(&queue),
                 &colors_changed,
             ),
-            NSDistributedNotificationCenter::defaultCenter()
-                .addObserverForName_object_queue_usingBlock(
-                    Some(theme_color),
-                    None,
-                    Some(&queue),
-                    &colors_changed,
-                ),
             NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
                 Some(NSCurrentLocaleDidChangeNotification),
                 None,
@@ -490,6 +489,7 @@ fn install(mtm: MainThreadMarker) {
         .collect();
     // SAFETY: NSObject's initializer.
     let observer: Retained<Observer> = unsafe { msg_send![Observer::alloc(mtm), init] };
+    watch_theme_color(&observer);
     let app = NSApplication::sharedApplication(mtm);
     // SAFETY: the observer is kept (and never removed) while the thread
     // runs. AppKit supports observing both properties on the main thread.
@@ -679,6 +679,28 @@ pub fn set_app_accent_color(color: Option<AdaptiveColor>) {
         s.accent_cache = None;
     });
     system_changed();
+}
+
+/// Hears System Settings' theme color change, Multicolor included
+/// (Sandhill's change): AppKit's own `NSSystemColorsDidChangeNotification`
+/// need not come when the color it gives stays the same, and Multicolor and
+/// Blue both give blue. Delivered at once, also while another app is in
+/// front (as System Settings is while the color is changed), where AppKit
+/// would hold a distributed notification back until the app is active.
+fn watch_theme_color(observer: &Observer) {
+    // SAFETY: the observer is kept (and never removed) while the thread
+    // runs, and `themeColorChanged:` takes the notification; distributed
+    // notifications come on the main thread's run loop, where it observes.
+    unsafe {
+        NSDistributedNotificationCenter::defaultCenter()
+            .addObserver_selector_name_object_suspensionBehavior(
+                observer,
+                sel!(themeColorChanged:),
+                Some(ns_string!("AppleColorPreferencesChangedNotification")),
+                None,
+                NSNotificationSuspensionBehavior::DeliverImmediately,
+            );
+    }
 }
 
 /// Whether the user picked a theme color: System Settings removes

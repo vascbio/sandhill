@@ -3,8 +3,8 @@
 //! Q1536): a colour picked there reaches what already shows at once, on the
 //! same views, nothing made again; Multicolor gives Sandhill's navy, and a
 //! switch from it to Blue shows too; with none, the ink. A fill keeps the
-//! colour, and a mark on the page (here the slider's edge) is deepened to
-//! 3:1 in Light. The Mac's colour comes in through the window's
+//! colour, and a mark (here the slider's edge) is deepened in Light to
+//! 3:1 on the darkest surface it shows on (`look::mark_ground`). The Mac's colour comes in through the window's
 //! environment, as the Mac host writes it when the theme colour changes;
 //! here the test writes it, with AppKit's own shades (`look::MAC_ACCENTS`).
 //! On nsh's headless driver, against a test-owned sandhilld and a
@@ -49,7 +49,7 @@ fn edge(app: &Headless, selector: &str) -> u32 {
 }
 
 /// A theme colour of `look::MAC_ACCENTS`: what the Mac gives, and its
-/// Light shade drawn as a fill and as a mark on the white page.
+/// Light shade drawn as a fill and as a mark.
 fn drawn(name: &str) -> (AdaptiveColor, u32, u32) {
     let (_, light, dark) = look::MAC_ACCENTS
         .into_iter()
@@ -57,7 +57,7 @@ fn drawn(name: &str) -> (AdaptiveColor, u32, u32) {
         .unwrap();
     let mac = look::both(light, dark);
     let fill = look::readable(mac.light);
-    let mark = look::on_page(fill, look::both(0xFFFFFF, 0xFFFFFF).light);
+    let mark = look::on_page(fill, look::mark_ground().light);
     (mac, look::rgb_hex(fill), look::rgb_hex(mark))
 }
 
@@ -117,9 +117,10 @@ fn the_accent_follows_the_macs_theme_colour_at_once() {
     );
     assert_eq!(edge(&app, thumb), opaque(look::ACCENT.0), "the ink's edge");
 
-    // Yellow's mark, deepened to 3:1 on the page and no further.
+    // Yellow's mark, deepened to 3:1 on the side column's tab strip and no
+    // further.
     let (_, yellow, yellow_mark) = drawn("yellow");
-    assert_eq!((yellow, yellow_mark), (0xFFC726, 0xB88F1B));
+    assert_eq!((yellow, yellow_mark), (0xFFC726, 0xA48019));
 
     // Multicolor (Sandhill's navy), then Blue, which the Mac gives with the
     // same blue AppKit gives for Multicolor to an app naming none, then

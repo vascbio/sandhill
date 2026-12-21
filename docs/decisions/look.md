@@ -123,8 +123,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   whose knob is white on the Mac's colours, as the Mac's); marks drawn
   in it on the page (the focus ring, a picked edge, a radio's dot, a
   ring, a bar, a line) are deepened in Light toward black until they
-  reach 3:1 against the page (orange `#E37819`, yellow `#B88F1B`, green
-  `#58A63F`, graphite `#949494`); Dark's colours reach it as they are.
+  reach 3:1 against the darkest surface a focus ring shows on, the side
+  column's tab strip with Glass off (`#E9E9E9`; orange `#CD6C16`, yellow
+  `#A48019`, green `#4F9638`, graphite `#868686`, about 3.65:1 on the
+  white page); Dark's colours reach 3:1 on the page as
+  they are.
   Selection tints keep their strengths (Q1500 A). Green stays the
   colour of work and does not change: with the theme colour green the
   main button, ticks and the running mark are both green, alike in
@@ -474,7 +477,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   darker than KokonutUI's so it keeps 4.4:1 or more on every surface,
   and `#9F9FA9` in Dark.] [Replaced on 2026-12-20 (Juanjose, Q1535): the
   same ring in the accent drawn as a mark, the Mac's theme colour
-  deepened in Light until it reaches 3:1 against the page (`look::accent_mark`);
+  deepened in Light until it reaches 3:1 against the darkest surface it
+  shows on (`look::accent_mark`);
   the grey stays where the Mac gives no colour.]
   A field shows it while it edits; a button, a tab, an icon button, a
   switch and a checkbox (Q1001, the same day; a checkbox's on its box)

@@ -1066,14 +1066,40 @@ mod button_tests {
     fn words_read_on_every_mac_theme_colour() {
         use super::contrast::contrast;
         use super::{
-            MARK_CONTRAST, WHITE_WORDS_FROM, WORDS_CONTRAST, away_from_words, hex, on_page,
-            readable, rgb_hex, words_on,
+            MARK_CONTRAST, WHITE_WORDS_FROM, WORDS_CONTRAST, away_from_words, hex, mark_ground,
+            on_page, over, readable, rgb_hex, words_on,
         };
         let p = Palette::new(false);
         let white = hex(0xFFFFFF);
         println!(
-            "colour | look | Mac | drawn | words | rest | pointed | pressed | white knob | on page | mark | mark on page"
+            "colour | look | Mac | drawn | words | rest | pointed | pressed | white knob | on page | mark | mark on ground | mark on page"
         );
+        // The ground is the darkest surface a mark shows on, in Light.
+        let ground = mark_ground();
+        let surfaces = [
+            ("page", p.content.light),
+            ("title bar", p.wall.light),
+            ("side column", p.sidebar.light),
+            ("side column behind", p.sidebar_behind.light),
+            ("chunk", p.chunk.light),
+            (
+                "capsule on the title bar",
+                over(p.cap_bg.light, p.wall.light),
+            ),
+            (
+                "capsule on a side column",
+                over(p.cap_bg.light, p.sidebar.light),
+            ),
+        ];
+        for (name, surface) in surfaces {
+            assert!(
+                contrast(surface, hex(0x000000)) >= contrast(ground.light, hex(0x000000)),
+                "{name} #{:06X} is darker than the ground",
+                rgb_hex(surface)
+            );
+        }
+        assert_eq!(rgb_hex(ground.light), 0xE9E9E9);
+        assert_eq!(ground.dark, p.content.dark);
         for (name, light, dark) in super::MAC_ACCENTS {
             for (look, mac, page) in [
                 ("Light", hex(light), p.content.light),
@@ -1100,25 +1126,31 @@ mod button_tests {
                     let just = contrast(white, drawn);
                     assert!(just < WORDS_CONTRAST + 0.15, "{name} {look}: {just:.2}");
                 }
-                // A mark keeps 3:1 on the page, deepened only as far as it
-                // must, and only in Light: Dark's all reach it as they are.
-                let mark = on_page(drawn, page);
-                let on = contrast(mark, page);
+                // A mark keeps 3:1 on the darkest surface, deepened only as
+                // far as it must, and only in Light: Dark's all reach it.
+                let floor = if look == "Light" {
+                    ground.light
+                } else {
+                    ground.dark
+                };
+                let mark = on_page(drawn, floor);
+                let on = contrast(mark, floor);
                 assert!(on >= MARK_CONTRAST, "{name} {look} mark: {on:.2}:1");
-                if contrast(drawn, page) >= MARK_CONTRAST {
+                if contrast(drawn, floor) >= MARK_CONTRAST {
                     assert_eq!(mark, drawn, "{name} {look} mark changed");
                 } else {
                     assert_eq!(look, "Light", "{name}: Dark's mark changed");
                     assert!(on < MARK_CONTRAST + 0.15, "{name} {look} mark: {on:.2}");
                 }
                 println!(
-                    "{name} | {look} | #{:06X} | #{:06X} | {} | {rest:.2} | {pointed:.2} | {pressed:.2} | {:.2} | {:.2} | #{:06X} | {on:.2}",
+                    "{name} | {look} | #{:06X} | #{:06X} | {} | {rest:.2} | {pointed:.2} | {pressed:.2} | {:.2} | {:.2} | #{:06X} | {on:.2} | {:.2}",
                     rgb_hex(mac),
                     rgb_hex(drawn),
                     if words == white { "white" } else { "ink" },
                     contrast(white, drawn),
                     contrast(drawn, page),
                     rgb_hex(mark),
+                    contrast(mark, page),
                 );
             }
         }
@@ -1336,22 +1368,31 @@ pub fn accent_a(alpha: f32) -> AdaptiveColor {
     accent().opacity(alpha)
 }
 
-/// The contrast a mark in the accent keeps against the page: a line, an
-/// edge, a dot, a ring, the focus ring (3:1, what shapes need).
+/// The contrast a mark in the accent keeps against what it sits on: a
+/// line, an edge, a dot, a ring, the focus ring (3:1, what shapes need).
 pub const MARK_CONTRAST: f64 = 3.0;
 
-/// The accent drawn as a mark on the page (the focus ring, a picked
-/// edge, a dot, a ring's arc, a line; Juanjose, 2026-12-20): [`accent`]'s
-/// hue, each shade deepened toward black on the light page (lightened on
-/// the dark one) a step at a time until it reaches [`MARK_CONTRAST`]
-/// against it, as words on it are ([`readable`]). Yellow's `#FFC726`
-/// becomes `#B88F1B` in Light; Dark's shades all reach it as they are.
-/// Fills that carry words (buttons, a ticked box, an on switch) stay
-/// [`accent`].
+/// What a mark is measured against ([`accent_mark`]): in Light the darkest
+/// surface a focus ring shows on, the side column's tab strip (`cap_bg`
+/// over Finder's sidebar with Glass off, `#E9E9E9`; darker than the title
+/// bar's `#F8F8F8` and a side column behind other windows, `#ECECEC`;
+/// Juanjose, 2026-12-20); in Dark the page, `#1E1E1E`.
+pub fn mark_ground() -> AdaptiveColor {
+    let p = Palette::new(false);
+    AdaptiveColor::new(over(p.cap_bg.light, p.sidebar.light), p.content.dark)
+}
+
+/// The accent drawn as a mark (the focus ring, a picked edge, a dot, a
+/// ring's arc, a line; Juanjose, 2026-12-20): [`accent`]'s hue, each
+/// shade deepened toward black in Light (lightened in Dark) a step at a
+/// time until it reaches [`MARK_CONTRAST`] against [`mark_ground`], as
+/// words on it are ([`readable`]). Yellow's `#FFC726` becomes `#A48019`
+/// in Light; Dark's shades all reach it as they are. Fills that carry
+/// words (buttons, a ticked box, an on switch) stay [`accent`].
 pub fn accent_mark() -> AdaptiveColor {
     let a = accent();
-    let page = Palette::new(false).content;
-    AdaptiveColor::new(on_page(a.light, page.light), on_page(a.dark, page.dark))
+    let ground = mark_ground();
+    AdaptiveColor::new(on_page(a.light, ground.light), on_page(a.dark, ground.dark))
 }
 
 /// [`accent_mark`] at `alpha`.
@@ -3242,7 +3283,7 @@ pub const FOCUS_RING: f32 = 2.0;
 pub const FOCUS_RING_GAP: f32 = 2.0;
 
 /// The focus ring's colour: the Mac's theme colour as a mark
-/// ([`accent_mark`], 3:1 or more on the page; Juanjose, 2026-12-20,
+/// ([`accent_mark`], 3:1 or more on every surface; Juanjose, 2026-12-20,
 /// Q1535, replacing Q1495 A's grey); where the Mac gives none (a test's
 /// window), that grey, one shade darker than KokonutUI's in Light,
 /// zinc-500 `#71717B`, and zinc-400 `#9F9FA9` in Dark, at least 4.4:1

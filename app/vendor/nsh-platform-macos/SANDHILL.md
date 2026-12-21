@@ -46,9 +46,12 @@ again when the copy is made from a newer release.
   Because a switch between Multicolor and Blue changes no colour AppKit
   gives, the release's `NSSystemColorsDidChangeNotification` need not
   come; the host also hears System Settings'
-  `AppleColorPreferencesChangedNotification` on the distributed centre,
-  and reads the colour again when the app comes to the front, since
-  AppKit holds distributed notifications back while another app is.
+  `AppleColorPreferencesChangedNotification` on the distributed centre.
+  AppKit holds distributed notifications back while another app is in
+  front, as System Settings is while the colour is changed, so the
+  observer (`Observer`'s `themeColorChanged:`) asks for it at once with
+  `NSNotificationSuspensionBehaviorDeliverImmediately`, and the colour is
+  also read again when the app comes to the front.
 
 - `src/text.rs` and `src/lib.rs`: ligatures can be turned off in code
   (2026-11-29, General's Ligatures switch). nsh 0.7.1 has no ligature

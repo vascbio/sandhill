@@ -68,7 +68,7 @@ pub fn check_box(state: Option<bool>) -> View {
 
 /// One radio's ring, `size` across (the text's size, `look::icon`, or
 /// `look::icon_small` beside small words): its edge the text at 40%, the
-/// accent as a mark when picked (`look::accent_mark`, 3:1 on the page),
+/// accent as a mark when picked (`look::accent_mark`, 3:1 or more),
 /// with a dot of it half as wide that grows from nothing.
 /// Callers name it and press it.
 pub fn radio(on: bool, size: impl Fn() -> f32 + Copy + 'static) -> View {
