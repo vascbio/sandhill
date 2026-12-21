@@ -146,7 +146,7 @@ differs, this wins.
   open it from the three-line button in the most upper right corner of
   the window. Do not use the capsule style for the buttons above the
   right column." [the buttons stay plain; since 2026-12-21 the Guided |
-  Full capsule stands before them, Q1542 A, below]; then his note: "this mac capsule is next to the
+  Full capsule stands before them (Juanjose, Q1542 A), below]; then his note: "this mac capsule is next to the
   splitter instead of the traffic lights. do not show space splitter
   between this mac and the project capsules."). Over the left column:
   the Mac's traffic lights and the sidebar button at its start, the
@@ -173,7 +173,7 @@ differs, this wins.
   2026-12-16: "中间栏的标题栏如果打开胶囊过多不能超过中间栏和右边栏的分界线，
   所有胶囊保持在中间栏内"): over the right column the bar holds only its
   buttons [and, since 2026-12-21, the layout capsule and the usage at the
-  start of its part, below], and the + stops 6 points short of the line, as the projects
+  start of its part (Juanjose, Q1542 A, Q1543), below], and the + stops 6 points short of the line, as the projects
   start 6 after the left one; with the right column hidden the buttons
   end their room. The project in front's tabs (the Guide, the Signal,
   the Pipeline map, the files, a Git diff) show at their own width while

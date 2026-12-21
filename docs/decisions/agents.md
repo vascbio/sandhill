@@ -86,7 +86,7 @@ differs, this wins.
   latest, one line each. The notice comes last, with a small lock, and
   Continue Without AI under it as words (KokonutUI's ghost button).]
   [Since 2026-12-21 Start with's row for the step shows only in the
-  guided layout (Q1544; "The Guide chip" below).]
+  guided layout (Juanjose, Q1544; "The Guide chip" below).]
   Explore a Table conversations (Juanjose, 2026-11-19) start with the session's
   tables as visible, removable @ chips; elsewhere messages still carry
   only what the user adds. Guided analyses start with the Guide chip

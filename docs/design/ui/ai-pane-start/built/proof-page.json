@@ -2,17 +2,27 @@
   "title": "做好了：AI 面板的开始页，和 Guided | Full 胶囊",
   "area": "Sandhill · AI 面板",
   "summary": "Q1538–Q1544 按你选的（每题都是推荐的那个）做好了，分两步提交（2026-12-21）。图是测试用的 Sandhill 调试版画的，放在临时的 home 里，用 GEO 的 GSE52778（airway，人的数据）和替身 Codex。屏幕锁着，所以图由检查工具在程序里画：没有阴影，Glass 后面看不到桌面。",
-  "chips": ["Q1538–Q1544 已做", "浅色和深色", "字号 12 和 18", "1,534 个 app 测试通过"],
+  "chips": [
+    "Q1538–Q1544 已做",
+    "浅色和深色",
+    "字号 12 和 18",
+    "1,534 个 app 测试通过"
+  ],
   "sections": [
     {
       "heading": "1. 开始页：一组，放在中间那块下面",
       "text": [
         "Start with、Project notes、Continue 和那段“发给 OpenAI”的说明，现在是一组，在 Codex 的图标、名字、模型和 R 会话下面，和它们一起在面板里居中；消息框上面空出来了。这一组最宽是字号的 30 倍（字号 12 是 360 点，18 是 540 点）。",
-        "Start with 的按钮和字一样宽。Project notes 是一张卡：最多两条没做完的事，每条最多两行，多的用“…”，下面写“2 more in the notes”。说明总在最后，Continue Without AI 是一行字（KokonutUI 的 ghost 按钮），按了还是收起右栏。",
-        "测试应用里只有一段旧对话，所以 Continue 只有一行；有三段以上时只列最新的三段，屏幕测试查过。"
+        "Start with 的按钮和字一样宽。Project notes 是一张卡：最多两条没做完的事，每条最多两行，多的用“…”，下面写“2 more in the notes”。说明总在最后，Continue Without AI 是一行字（KokonutUI 的 ghost 按钮），按了还是收起右栏。"
       ],
+      "picture": "content.jpg",
+      "caption": "字号 12，左浅色右深色，右栏 495 点：两个 Start with、notes 卡、Continue 最新三段、最后是说明。"
+    },
+    {
+      "heading": "字号 18",
+      "text": "同一页在字号 18：这一组跟着变宽（最宽 540 点），这里右栏只有 495 点，所以页面比面板高，在消息框上沿剪齐，往下滚能看到其余部分（下一节）。",
       "picture": "start.jpg",
-      "caption": "左：字号 12，浅色。右：字号 18，深色。都是向导模式，右栏 495 点。"
+      "caption": "左：字号 12，浅色（这里只有一段旧对话）。右：字号 18，深色。右栏 495 点。"
     },
     {
       "heading": "2. 最窄的右栏：字都在面板里，页面能往下滚",
