@@ -531,6 +531,16 @@ like PR and CI.
   two clips,
   KokonutUI's own (with its licence), the questions page and the proof
   page (`built/`) in `docs/design/ui/ai-branches/`.
+- `docs/design/ai-pane-start-plan.md`: the AI pane's new conversation
+  page redesigned, after Juanjose's "AI面板消息输入框上面的内容放到中间的内容下面
+  …整体看起来很乱" (2026-12-21): what makes it messy, each with its place
+  in the code (the notes' open items run out of the pane because nsh
+  never shrinks a text that isn't told it may; the page doesn't scroll),
+  and three options drawn in a test app with the Codex stand-in on GEO's
+  GSE52778 (A, one group of cards under the agent, recommended; B,
+  sections with a list in each; C, fewer things, the notes and the
+  notice folded); asked as Q1538–Q1541. Pictures and the questions page
+  in `docs/design/ui/ai-pane-start/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

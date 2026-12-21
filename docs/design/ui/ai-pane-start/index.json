@@ -1,0 +1,338 @@
+{
+ "title": "AI 面板的新对话页：重新排一下",
+ "area": "AI 面板",
+ "summary": "你说：消息框上面的内容放到中间的内容下面，最好重新设计；Start with 下面的按钮太长，Project notes 下面的文字太宽，整体看起来很乱。下面先是现在的样子（还有两个毛病：备注的字会跑出面板，页面太高时不能滚动），然后是三种方案。每种都在测试 App 里画了浅色和深色、右栏最窄（240 点）和宽（880 点，和你的截图差不多）、字号 12 和 18、内容少和内容多。推荐 A。",
+ "chips": [
+  "Q1538–Q1541",
+  "只画了方案，没改 App 代码",
+  "浅色 + 深色",
+  "右栏 240 / 880 点",
+  "字号 12 / 18",
+  "内容少 / 多"
+ ],
+ "sections": [
+  {
+   "heading": "你要的",
+   "text": [
+    "你的原话：“AI面板消息输入框上面的内容放到中间的内容下面，最好重新设计一下，现在的按钮start with下面的按钮太长，project notes下面的文本宽度太长。整体看起来很乱。”",
+    "三种方案都做到：Start with、Project notes、Continue 和那段“发给 OpenAI”的说明，都挪到中间那块（Codex 图标、名字、模型、R 会话）下面，和它一起居中，消息框上面空出来；按钮只有字那么宽；这一组最宽是字号的 30 倍（字号 12 是 360 点，14 是 420，18 是 540），一行字不会太长；没有字会跑出面板；页面太高时能往下滚。每一行说的话、点一下做的事都不变。"
+   ]
+  },
+  {
+   "heading": "现在的样子",
+   "picture": "now-main.jpg",
+   "caption": "内容多、右栏 880 点宽（你的截图是 892 点）、浅色、字号 12。上面大半空着，所有东西挤在消息框上面；Start with 的灰条和整个面板一样宽；第三条备注跑出了右边。"
+  },
+  {
+   "heading": "现在为什么看起来乱",
+   "bullets": [
+    "中间那块（Codex 图标到 R 会话）占了所有多余的高度，把别的东西都压到消息框上面：app/src/agents/view.rs 第 1030–1034 行（flex_1 加 justify_center）。",
+    "Start with 每一行是一条和面板一样宽的灰条，不管字多短：view.rs 第 926–934 行。",
+    "没有限制一行多宽：宽的时候一条备注一行一百多个字母，说明一行也一百多个。",
+    "备注的字会跑出面板（毛病，见下一节）：app/src/agents/notes.rs 第 381–397 行。",
+    "页面不能滚动（毛病）：内容比面板高时（右栏窄，或字号 18），Codex 图标被挤到 “New conversation” 下面，说明被挤到消息框底下，互相盖住：view.rs 第 969–1116 行没有滚动区。",
+    "每部分排法都不一样：灰条加 @ 小标签、右边的按钮、缩进 12 点的小字、“Still open”、又是灰条、普通的行、一段字加按钮；三个小标题和下面的字一样深，分不出组。"
+   ]
+  },
+  {
+   "heading": "为什么备注的字会跑出面板",
+   "text": [
+    "nsh 排版用的是 React Native 的规则：一样东西放在一行里，默认不会缩小（flex_shrink 默认是 0，nsh-core 0.10.0 的 src/style.rs 第 2194 行）。Still open 下面每一条是一行里的一段字（notes.rs 第 393 行），这段字从来没说“可以缩小”，所以它保持整句排成一行的宽度；那一行虽然设了 flex_wrap，也只能把整段字挪到下一行，不能把句子折开。句子比面板长，就伸出面板，被面板边切掉。",
+    "上面那行“1 section may be out of date…”能正常折行，是因为它加了 flex_1()（notes.rs 第 372 行）。“2 sections · Codex added the latest on Dec 19”那行也是同样的毛病（notes.rs 第 362 行），右栏最窄时被切成“…the latest on D”。",
+    "在测试 App 里验证过：只给那段字加上 .flex_shrink(1.0).min_w(px(0.0))，备注就在面板里折行了（下面两张图）。但只修这一处，页面更高，第二个毛病（不能滚动）更明显。"
+   ]
+  },
+  {
+   "heading": "只修跑出面板：窄",
+   "picture": "fix-narrow.jpg",
+   "caption": "浅色，右栏最窄。从左到右：现在（字号 12）、只修这一处（12）、现在（18）、只修这一处（18）。修了以后字在面板里折行，但页面更高：Codex 图标盖住 “New conversation”，说明钻到消息框底下。"
+  },
+  {
+   "heading": "只修跑出面板：宽",
+   "picture": "fix-wide.jpg",
+   "caption": "浅色，右栏 880 点，字号 12，只截了备注那一块。上：现在，第三条伸出右边；下：只修这一处，在面板里折行，但一行还是很宽。"
+  },
+  {
+   "heading": "长文件名也会跑出面板",
+   "picture": "longname.jpg",
+   "caption": "右栏最窄、浅色、字号 12，开着 dexamethasone_response_by_donor_with_cell_line_as_batch.qmd。左：现在，文件名的小标签不缩小，伸出面板（view.rs 第 938 行，小标签在第 4110 行），原因和备注一样；中：A，名字用 … 结尾；右：B，同样。"
+  },
+  {
+   "heading": "怎么看下面的图",
+   "bullets": [
+    "每种方案（还有现在的样子）有五张图：一张大图（内容多、宽、浅色、字号 12），然后浅色和深色各一张“窄”、一张“宽”。",
+    "“窄”的图从左到右：内容多字号 12、内容多字号 18、内容少字号 12、内容少字号 18，右栏都是最窄的 240 点。",
+    "“宽”的图缩小了：上一排内容多（左 12，右 18），下一排内容少（左 12，右 18），右栏 880 点。",
+    "内容多：GEO 的 GSE52778（airway，人的气道平滑肌细胞，8 个样本、未处理和地塞米松、4 个供者）做成 Bulk RNA-seq 的 Guide，开在 Your samples；项目备注两节、四条没完成的事项、一节过期（steps.R 改过）；一个以前的对话。内容少：一个普通文件夹，开着 analysis.qmd，只有一行 Start with。",
+    "都是测试 App 拍的，Codex 是替身，R 4.6.2 只读不改。窗口不是当前活动的窗口（拍照时不抢你的键盘），所以没有玻璃效果，右栏是平的灰色；你那里窗口在前面时，这一组下面是模糊的桌面，和你的截图一样。",
+    "字号 18、右栏最窄、内容多时，A 和 B 比面板高，从顶上开始，往下滚能看到其余的；这些图停在顶上。"
+   ]
+  },
+  {
+   "heading": "现在：窄（浅色）",
+   "picture": "now-narrow-light.jpg",
+   "caption": "内容多 12、内容多 18、内容少 12、内容少 18。字号 18 时图标盖住标题、说明钻到消息框底下；备注伸出面板。"
+  },
+  {
+   "heading": "现在：窄（深色）",
+   "picture": "now-narrow-dark.jpg",
+   "caption": "同上，深色。"
+  },
+  {
+   "heading": "现在：宽（浅色）",
+   "picture": "now-wide-light.jpg",
+   "caption": "上：内容多（12、18）；下：内容少（12、18）。"
+  },
+  {
+   "heading": "现在：宽（深色）",
+   "picture": "now-wide-dark.jpg",
+   "caption": "同上，深色。"
+  },
+  {
+   "heading": "A：一组卡片",
+   "picture": "a-main.jpg",
+   "caption": "内容多、宽、浅色、字号 12。Start with 是白色小药丸，字多宽就多宽；备注是一张卡片，最多两条，每条最多两行；Continue 每个对话一行；最后是小锁、说明和 Continue Without AI（文字样式的按钮）。"
+  },
+  {
+   "heading": "A：窄（浅色）",
+   "picture": "a-narrow-light.jpg",
+   "caption": "内容多 12、内容多 18、内容少 12、内容少 18。窄栏里小药丸的字折成两三行，不切掉。"
+  },
+  {
+   "heading": "A：窄（深色）",
+   "picture": "a-narrow-dark.jpg",
+   "caption": "同上，深色。"
+  },
+  {
+   "heading": "A：宽（浅色）",
+   "picture": "a-wide-light.jpg",
+   "caption": "上：内容多（12、18）；下：内容少（12、18）。"
+  },
+  {
+   "heading": "A：宽（深色）",
+   "picture": "a-wide-dark.jpg",
+   "caption": "同上，深色。"
+  },
+  {
+   "heading": "B：分节列表",
+   "picture": "b-main.jpg",
+   "caption": "内容多、宽、浅色、字号 12。每部分一个小标题，下面一个圆角框，框里一行一行、中间细线，像 Mac 的系统设置；Start with 每行右边一个箭头；说明在最后一个框下面。"
+  },
+  {
+   "heading": "B：窄（浅色）",
+   "picture": "b-narrow-light.jpg",
+   "caption": "内容多 12、内容多 18、内容少 12、内容少 18。"
+  },
+  {
+   "heading": "B：窄（深色）",
+   "picture": "b-narrow-dark.jpg",
+   "caption": "同上，深色。"
+  },
+  {
+   "heading": "B：宽（浅色）",
+   "picture": "b-wide-light.jpg",
+   "caption": "上：内容多（12、18）；下：内容少（12、18）。"
+  },
+  {
+   "heading": "B：宽（深色）",
+   "picture": "b-wide-dark.jpg",
+   "caption": "同上，深色。"
+  },
+  {
+   "heading": "C：少放东西",
+   "picture": "c-main.jpg",
+   "caption": "内容多、宽、浅色、字号 12。小药丸居中，没有小标题；Continue 只留最近一个；备注和说明各折成一行，点一下才展开。"
+  },
+  {
+   "heading": "C：窄（浅色）",
+   "picture": "c-narrow-light.jpg",
+   "caption": "内容多 12、内容多 18、内容少 12、内容少 18。"
+  },
+  {
+   "heading": "C：窄（深色）",
+   "picture": "c-narrow-dark.jpg",
+   "caption": "同上，深色。"
+  },
+  {
+   "heading": "C：宽（浅色）",
+   "picture": "c-wide-light.jpg",
+   "caption": "上：内容多（12、18）；下：内容少（12、18）。"
+  },
+  {
+   "heading": "C：宽（深色）",
+   "picture": "c-wide-dark.jpg",
+   "caption": "同上，深色。"
+  },
+  {
+   "heading": "C：点开备注和说明以后",
+   "picture": "c-open.jpg",
+   "caption": "右栏最窄，内容多：字号 12 浅色、12 深色、18 浅色、18 深色。点开后备注是 A 的那张卡片，说明是全文加 Continue Without AI。"
+  },
+  {
+   "heading": "四种并排",
+   "picture": "all-narrow.jpg",
+   "caption": "右栏最窄、浅色、字号 12、内容多。从左到右：现在、A、B、C。B 在这里比面板高，往下滚才看到 Continue Without AI。"
+  },
+  {
+   "heading": "1. 用哪种方案",
+   "text": "三种都把 Start with、备注、Continue 和说明从消息框上面挪到中间那块下面。这改了已定的一句（agents.md：新对话页“then over the message box 'Start with'”），选哪种都是同意挪。上面一张是四种并排。",
+   "question": "Q1538：用哪种方案？",
+   "tag": "Q1538",
+   "name": "q1538",
+   "options": [
+    {
+     "title": "A：一组卡片",
+     "value": "A",
+     "picture": "a-main.jpg",
+     "summary": "Start with 是白色小药丸（KokonutUI 的白药丸，和 Latest 一样），只有字那么宽，并排，放不下就换行；备注是一张卡片：标题和 Open、几节和谁加的、过期提示、最多两条事项（每条最多两行，前面一个小圆圈）、“2 more in the notes”；Continue 每个对话一行；最后是小锁加说明，下面是 Continue Without AI。",
+     "pros": [
+      "正是你说的：都在中间内容下面，按钮短，字不宽，消息框上面空了",
+      "KokonutUI 的样子（白药丸、凸起的卡片、文字按钮），和你给 AI 面板和整个 App 选的一样（Q1466–Q1479、Q1490–Q1509）",
+      "你选过要看的都还在页面上：备注、过期提示、说明（Q1319、Q1439、Q1440）",
+      "挪位置之外，改的已定决定最少"
+     ],
+     "cons": "比 C 长；字号 18 且右栏最窄时要往下滚一点。",
+     "recommended": true,
+     "choice": "A：一组卡片"
+    },
+    {
+     "title": "B：分节列表",
+     "value": "B",
+     "picture": "b-main.jpg",
+     "summary": "每部分一个小标题，下面一个圆角框，框里一行一行，行之间细线，像 Mac 的系统设置。Start with 每行右边一个箭头；备注、Continue 也是框里的行；说明在最后一个框下面。",
+     "pros": [
+      "很整齐，每部分的边界清楚",
+      "所有行的字左边对齐"
+     ],
+     "cons": "框、细线和箭头比 AI 面板其它地方重；每行都和这一组一样宽，两三个字也是一整行。",
+     "choice": "B：分节列表"
+    },
+    {
+     "title": "C：少放东西",
+     "value": "C",
+     "picture": "c-main.jpg",
+     "summary": "Start with 的小药丸居中；Continue 只留最近一个，一行；备注折成一行“Project notes · 4 still open · 1 may be out of date ›”，说明折成一行“What is sent to OpenAI (Codex) ›”，点一下才展开。",
+     "pros": [
+      "最短最空",
+      "字号 18、右栏最窄也基本放得下"
+     ],
+     "cons": "改的已定决定最多：Continue 只留一个，备注和说明要点开才看到；说明讲的是什么会离开你的电脑，藏起来不好。",
+     "choice": "C：少放东西"
+    }
+   ]
+  },
+  {
+   "heading": "2. “发给 OpenAI”的说明",
+   "text": "已定：第一条消息之前，消息框要说明哪些内容会发给 OpenAI（Codex）或 Anthropic（Claude Code）（agents.md，Q1319、Q1439），Continue Without AI 是一个普通按钮（问题 847）。三种方案都把它挪离了消息框，Continue Without AI 也变成文字样式的按钮（KokonutUI 的 ghost 按钮，AI 面板卡片里的其它选项也是这样），所以要问。",
+   "question": "Q1539：这段说明放哪里、要不要一直显示？",
+   "tag": "Q1539",
+   "name": "q1539",
+   "options": [
+    {
+     "title": "一直显示，放在这组最后",
+     "value": "end",
+     "summary": "小锁加一段灰字，下面是 Continue Without AI（文字样式）。第一条消息之前照样看得到，只是不挤在消息框上面（A、B 的做法）。 图：A 里的说明（右栏最窄、浅色、字号 12）。",
+     "recommended": true,
+     "picture": "notice-end.jpg",
+     "choice": "一直显示，放在这组最后"
+    },
+    {
+     "title": "留在消息框上面，像现在",
+     "value": "box",
+     "summary": "其它内容都挪上去，只有这段和 Continue Without AI 还在消息框正上方，按钮还是普通按钮。 图：现在的说明。",
+     "picture": "notice-box.jpg",
+     "choice": "留在消息框上面，像现在"
+    },
+    {
+     "title": "折成一行，点开才看全文",
+     "value": "fold",
+     "summary": "“What is sent to OpenAI (Codex) ›”，点一下展开全文和 Continue Without AI（C 的做法）。不推荐：说的是什么会离开你的电脑。 图：C 里折起来的一行；点开后的样子见上面“C：点开备注和说明以后”。",
+     "picture": "notice-fold.jpg",
+     "choice": "折成一行，点开才看全文"
+    }
+   ]
+  },
+  {
+   "heading": "3. 备注里没完成的事项",
+   "text": "已定：Project notes 下面是“Still open”，每条没完成的事项一行，“像 Start with 那样的行”，最多三条，其余写“N more in the notes”（agents.md，Q1439；rho-ideas-plan）。现在每条一整行、不折行，所以跑出面板。三种方案都去掉了“Still open”几个字，用小圆圈表示没完成；点一条还是把整句放进消息框，不发出去。 三张图都是 A 的备注卡片（右栏最窄、浅色、字号 12、内容多），只换了条数和行数。",
+   "question": "Q1540：开始页上显示几条、每条几行？",
+   "tag": "Q1540",
+   "name": "q1540",
+   "options": [
+    {
+     "title": "最多 2 条，每条最多 2 行，超出用 …",
+     "value": "2x2",
+     "summary": "卡片短，窄栏里也不长（图上画的就是这个）。",
+     "recommended": true,
+     "picture": "notes-2x2.jpg",
+     "choice": "最多 2 条，每条最多 2 行，超出用 …"
+    },
+    {
+     "title": "最多 3 条（和现在一样），每条最多 2 行",
+     "value": "3x2",
+     "summary": "多一条；卡片长出一截，说明被挤到消息框边上，字号 18 时要多滚。",
+     "picture": "notes-3x2.jpg",
+     "choice": "最多 3 条（和现在一样），每条最多 2 行"
+    },
+    {
+     "title": "最多 3 条，每条 1 行",
+     "value": "3x1",
+     "summary": "最省地方，但右栏最窄时一行只剩二三十个字母，看不出是哪件事。",
+     "picture": "notes-3x1.jpg",
+     "choice": "最多 3 条，每条 1 行"
+    }
+   ]
+  },
+  {
+   "heading": "4. Continue",
+   "text": "已定：Continue 显示最近三个对话（agents.md）。只有 C 改成一个。 图：右栏最窄、浅色、字号 12；这个项目只有一个以前的对话，所以“最近 3 个”这里只看到一行。",
+   "question": "Q1541：Continue 显示几个以前的对话？",
+   "tag": "Q1541",
+   "name": "q1541",
+   "options": [
+    {
+     "title": "最近 3 个，每个一行",
+     "value": "3",
+     "summary": "和已定的一样（A、B 的做法）：小标题，下面一行一个对话。图：A。",
+     "recommended": true,
+     "picture": "continue-3.jpg",
+     "choice": "最近 3 个，每个一行"
+    },
+    {
+     "title": "只留最近 1 个，其余在 History",
+     "value": "1",
+     "summary": "C 的做法，更短：和 “Continue” 在同一行。图：C。",
+     "picture": "continue-1.jpg",
+     "choice": "只留最近 1 个，其余在 History"
+    }
+   ]
+  },
+  {
+   "heading": "每种方案都会做的",
+   "bullets": [
+    "这一组最宽是字号的 30 倍，做成 look.rs 里一个有名字的值（look::ai_start_measure()），和阅读宽度一样随 General 的字号变。",
+    "页面放进滚动区：放得下就和中间那块一起居中，放不下就从顶上开始、能往下滚，不再盖住标题和消息框。",
+    "这一组里每一行要么折行、要么用 … 结尾，不会跑出面板。",
+    "三个小标题改成灰色的小粗体，和下面的字分开。",
+    "不变的：每一行说的话、点一下做什么、Guide 的那几行（Q1318、Q1344）、备注的 Open、过期提示（Q1440）、“N more in the notes”、说明的原话、消息框本身。",
+    "选完以后再改 App 代码和 docs/decisions/agents.md，并加画面测试：右栏最窄、字号 18 时没有一行比面板宽，页面能滚，不盖住标题和消息框。"
+   ]
+  },
+  {
+   "heading": "顺便看到的问题（这次没改）",
+   "bullets": [
+    "标题栏的标签会无限循环（现在 main 就有）：字号 18、窗口 1650 × 962、前面是有文档标签的项目、旁边还开着另一个项目、右栏拖到 880 点时，标题栏的标签每一帧都重建，App 占 150% 左右的 CPU，内存每秒多约 30 MB（第一次十分钟到了 13.4 GB，被我停掉）。看样子是标签“收起/展开”来回切。在干净的 main 上重现过。拍图时宽的那几张把左栏收起来了，标题栏有地方，就不会循环。",
+    "消息框里的 Guide 小标签会伸出框：右栏最窄、字号 18 时，“Guide · Your samples ×”伸出消息框右边。"
+   ]
+  },
+  {
+   "heading": "没检查的",
+   "bullets": [
+    "玻璃效果和窗口在前面时的样子（见上面“怎么看下面的图”）。",
+    "真的 Claude Code 和 Codex：页面一样，只有名字、图标和说明里的公司名不同。",
+    "字号 12 和 18 以外、增强对比度和 VoiceOver。",
+    "动画：方案里没有新动画。"
+   ]
+  }
+ ]
+}
