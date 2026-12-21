@@ -120,9 +120,7 @@ fn a_linked_data_file_asks_before_its_original_is_saved() {
             &format!("open {rel}"),
             &format!("did: open {rel}"),
         );
-        app.wait_for_within("id:csv-question", long).unwrap();
-        app.press("id:csv-open").unwrap();
-        app.wait_for_gone("id:csv-question", long).unwrap();
+        support::open_csv_as_text(app, long);
         app.wait_for_within("id:document", long).unwrap();
         app.wait_for_within("id:document >> text:/TP53/", long)
             .unwrap();

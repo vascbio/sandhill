@@ -125,9 +125,7 @@ fn quitting_asks_about_each_linked_data_file() {
             &format!("did: open {rel}"),
         );
         if rel.ends_with(".tsv") {
-            app.wait_for_within("id:csv-question", long).unwrap();
-            app.press("id:csv-open").unwrap();
-            app.wait_for_gone("id:csv-question", long).unwrap();
+            support::open_csv_as_text(app, long);
         }
         app.wait_for_within(&format!("id:document >> text:/{shows}/"), long)
             .unwrap();

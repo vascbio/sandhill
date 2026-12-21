@@ -290,9 +290,7 @@ fn closing_brings_welcome_back_as_before() {
         &format!("open {linked_rel}"),
         &format!("did: open {linked_rel}"),
     );
-    app.wait_for_within("id:csv-question", long).unwrap();
-    app.press("id:csv-open").unwrap();
-    app.wait_for_gone("id:csv-question", long).unwrap();
+    support::open_csv_as_text(&mut app, long);
     app.wait_for_within("id:document >> text:/TP53/", long)
         .unwrap();
     app.type_text("id:document", "MDM2\n").unwrap();

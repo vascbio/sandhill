@@ -217,6 +217,29 @@ pub fn wait_outside(
     }
 }
 
+/// Opens a CSV or TSV as text from the question that asks how to open it
+/// (`id:csv-question`, "Open Text" picked): presses Open once it can be
+/// pressed, then waits for the question to go. The question first asks
+/// the daemon for the file's size and the live sessions; until both come,
+/// Open shows at half opacity and does nothing. A press as soon as the
+/// question showed was lost when the daemon answered late on a busy
+/// machine, and the question stayed (`linked_quit` on GitHub's Mac,
+/// 2026-12-21).
+pub fn open_csv_as_text(app: &mut nsh_testing::Headless, wait: Duration) {
+    app.wait_for_within("id:csv-question", wait).unwrap();
+    let usable = app.wait_until("the CSV question's Open can be pressed", wait, |s| {
+        s.view_style("id:csv-open")
+            .ok()
+            .flatten()
+            .is_some_and(|style| style.opacity >= 1.0)
+    });
+    if let Err(err) = usable {
+        panic!("{err}: {:?}", app.screen().texts());
+    }
+    app.press("id:csv-open").unwrap();
+    app.wait_for_gone("id:csv-question", wait).unwrap();
+}
+
 pub fn trust_project(app: &mut nsh_testing::Headless, wait: Duration) {
     app.wait_for_within("id:trust-folder", wait).unwrap();
     app.press("id:trust-folder").unwrap();

@@ -342,9 +342,7 @@ fn an_open_script_follows_its_file_on_disk() {
     // 6. A CSV with Windows line ends takes up changes by itself, and is not
     // left unsaved by the line ends the editor holds as \n.
     check(&checks, &mut sent, "open table.csv", "did: open table.csv");
-    app.wait_for_within("id:csv-question", long).unwrap();
-    app.press("id:csv-open").unwrap();
-    app.wait_for_gone("id:csv-question", long).unwrap();
+    support::open_csv_as_text(&mut app, long);
     app.wait_for_within("id:document >> text:/TP53/", long)
         .unwrap();
     for (gene, rows) in [
