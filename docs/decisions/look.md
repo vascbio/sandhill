@@ -53,7 +53,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   card, as the left column's rows show hover; the kinds of work's
   circles are cut out of each other, so the gap between them shows the
   column; KokonutUI's cards, trays, popups, greys and the failed
-  command's dark panel stay as they are (2026-12-19). The title bar matches
+  command's dark panel stay as they are (2026-12-19). The right column on
+  the middle's solid surface (white in Light, #1E1E1E in Dark) was drawn
+  and tried; he kept the glass (Juanjose, 2026-12-21, Q1546; pictures in
+  `docs/design/ui/right-column-solid/`). The title bar matches
   the columns below it, colour only (Juanjose, 2026-11-29: "Match what's
   below"; window.md, Title bar), and the columns stay flat (Juanjose,
   2026-11-29: "Keep them flat"). Welcome keeps its look (the main
