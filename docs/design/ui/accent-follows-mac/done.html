@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>强调色跟着 Mac：做好了（Q1535、Q1536）</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 300px; align-items: start; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; border: 0.5px solid rgba(127, 127, 127, 0.35); }
+  figure.zoom img { max-width: 300px; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-right: 6px; border: 0.5px solid currentColor; opacity: 0.8; }
+  li code, td code, p code, figcaption code { overflow-wrap: anywhere; }
+  table.nums td, table.nums th { padding: 4px 10px; text-align: left; vertical-align: middle; }
+  .sw { display: inline-block; width: 14px; height: 14px; border-radius: 50%; vertical-align: -2px; margin-right: 6px; box-sizing: border-box; }
+  .ring { background: #FFFFFF; border: 2px solid; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">外观 · 强调色 · 2026-12-20</span>
+    <h1>强调色跟着 Mac：做好了</h1>
+    <p class="gx-lede">按你的回答做好了。Q1535：Sandhill 的强调色跟着「系统设置 → 外观 → 主题颜色」走。Q1536：Mac 设成「多色」时用海军蓝，就是 Sandhill 图标的颜色。另外，焦点框和选中的边框在浅色下压深了一点，浅色的主题颜色也看得清。图都是测试用的 Sandhill 拍的，用的是编出来的人类 Bulk RNA-seq 样例；没有改这台 Mac 的系统设置。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">Q1535 跟着 Mac</span>
+      <span class="gx-chip">Q1536 多色用海军蓝</span>
+      <span class="gx-chip">焦点框浅色下 3:1</span>
+      <span class="gx-chip">系统设置没动</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <h2>多色时：海军蓝</h2>
+  <p>这台 Mac 现在就是「多色」。测试用的 Sandhill 照常启动，读到的是海军蓝：浅色 #142844，深色 #8DACD5。主按钮 Continue、勾上的框、打开的开关和滑块都是海军蓝。按钮上的字在浅色下是白字，在深色的浅蓝上是深色字，对比度分别是 14.82:1 和 7.68:1。</p>
+  <div class="gx-grid pair">
+    <figure class="gx-figure"><img src="built/navy-reads-light.png" alt="多色，浅色：Guide 的 Your reads 步骤"><figcaption><span class="tag">浅色</span>Guide 的第一步：勾上的框和 Continue 是海军蓝。第 2 步前面正在数 reads 的绿色虚线圈没变。</figcaption></figure>
+    <figure class="gx-figure"><img src="built/navy-reads-dark.png" alt="多色，深色：Guide 的 Your reads 步骤"><figcaption><span class="tag">深色</span>同一个画面：浅蓝 #8DACD5，上面是深色字和勾。</figcaption></figure>
+  </div>
+  <div class="gx-grid pair">
+    <figure class="gx-figure"><img src="built/navy-general-light.png" alt="多色，浅色：Settings → General"><figcaption><span class="tag">浅色</span>Settings → General：Glass 开关和 See-through 滑块。</figcaption></figure>
+    <figure class="gx-figure"><img src="built/navy-general-dark.png" alt="多色，深色：Settings → General"><figcaption><span class="tag">深色</span>开关开着时圆钮是白色，和 Mac 自己的开关一样。</figcaption></figure>
+  </div>
+
+  <h2>怎么分出「多色」</h2>
+  <ul>
+    <li><b>读你的设置。</b>系统设置里选「多色」时，Mac 会把 <code>AppleAccentColor</code> 这一项删掉；选了别的颜色，这一项就是一个数字。Sandhill 读这一项：没有，就是多色，用海军蓝；有，就用 Mac 给的颜色。</li>
+    <li><b>在真的 Mac 窗口里试过：</b>照常启动，读到 #142844 / #8DACD5。加 <code>-AppleAccentColor 4</code> 启动（只对这一个程序选「蓝」，系统设置不变），读到 Mac 的蓝 #007AFF，画成 #0072EE，让白字到 4.5:1。加 <code>-AppleAccentColor 2</code>（黄）读到 #FFC726。</li>
+    <li><b>为什么不在 app 包里写自己的颜色</b>（<code>Info.plist</code> 里的 <code>NSAccentColorName</code>）：Mac 只从打包好的 Sandhill 里读它，还要用 Xcode 的工具把颜色编进图标的资源文件。测试和开发时跑的程序没有包，读不到。读设置的办法打包前后都一样，所以 <code>Info.plist</code> 没改，也没有打包。</li>
+    <li><b>换颜色时马上跟着变：</b>多色和蓝给的颜色值一样。从多色换到蓝时，颜色值没变，Mac 原来那个「颜色变了」的通知就不一定会来。所以 Sandhill 另外听系统设置发出的「主题颜色变了」通知，收到就重读一次。别的 app 在前面时，Mac 会把这种通知压着不送，所以 Sandhill 回到前面时也再读一次。</li>
+    <li>这些改在 Sandhill 自己的那份 nsh Mac 代码里（<code>app/vendor/nsh-platform-macos</code>），原因写进了它的 <code>SANDHILL.md</code>。</li>
+  </ul>
+
+  <h2>焦点框和选中的边框，浅色下看得清</h2>
+  <p>字的办法是压深到 4.5:1。边、线、点、圈也用同样的办法：颜色不变，压深到和白色页面刚好 3:1，这是看清一个形状要的对比度。下面这些都这样画：焦点框、选中的边框、单选的小圆点、进度圈和用量条、拖动时的细线。带字、带勾、带圆钮的填充还是 Mac 给的原色：主按钮、勾上的框、打开的开关。深色下每种颜色本来就够 3:1，所以都没动。</p>
+  <div class="gx-grid pair">
+    <figure class="gx-figure"><img src="built/yellow-focus-light.png" alt="黄色，浅色：按 Tab 后 + 按钮上的焦点框"><figcaption><span class="tag">黄色 · 浅色</span>用 <code>-AppleAccentColor 2</code> 启动，按 Tab 把键盘移到标签行的 + 上。焦点框是压深的黄 #B88F1B。Continue 和勾上的框还是亮黄，上面是深色字和勾。</figcaption></figure>
+    <figure class="gx-figure zoom"><img src="built/yellow-focus-zoom.png" alt="焦点框放大"><figcaption><span class="tag">放大</span>截图用的是显示器的色彩空间，所以像素读出来是 #B38329。</figcaption></figure>
+  </div>
+  <table class="nums">
+    <thead><tr><th>浅色</th><th>Mac 给的</th><th>压深后</th></tr></thead>
+    <tbody>
+      <tr><td>橙</td><td><span class="sw ring" style="border-color:#F7821B"></span>#F7821B<br>2.57:1</td><td><span class="sw ring" style="border-color:#E37819"></span>#E37819<br>3.02:1</td></tr>
+      <tr><td>黄</td><td><span class="sw ring" style="border-color:#FFC726"></span>#FFC726<br>1.56:1</td><td><span class="sw ring" style="border-color:#B88F1B"></span>#B88F1B<br>3.00:1</td></tr>
+      <tr><td>绿</td><td><span class="sw ring" style="border-color:#62BA46"></span>#62BA46<br>2.43:1</td><td><span class="sw ring" style="border-color:#58A63F"></span>#58A63F<br>3.01:1</td></tr>
+      <tr><td>石墨灰</td><td><span class="sw ring" style="border-color:#989898"></span>#989898<br>2.88:1</td><td><span class="sw ring" style="border-color:#949494"></span>#949494<br>3.03:1</td></tr>
+    </tbody>
+  </table>
+  <p>对比度都是和白色页面比。海军蓝、蓝、紫、粉、红本来就够 3:1（4.52 到 14.82），不变。</p>
+  <p>焦点框原来是 Q1495 A 定的灰色框，现在跟着强调色。只有 Mac 不给颜色的时候（测试窗口里）还用那个灰框。</p>
+
+  <h2>别的</h2>
+  <ul>
+    <li><b>「正在工作」的绿色没变。</b>你选绿色主题时，主按钮、勾和正在跑的虚线圈都是绿的，两种绿的深浅差不多，只能靠色调分开。</li>
+    <li><b>写进了决定</b>（<code>docs/decisions/look.md</code>）：Q1490 A 的墨黑和 Q1495 A 的灰色焦点框，都按文件里的写法用方括号标明被替换，并写上新规则。</li>
+    <li><b>测试：</b>对比度测试把 9 种颜色在浅色、深色下都量了一遍：字到 4.5:1，边、线、点、圈到 3:1，压深只压到刚好够。屏幕测试在开着的窗口里依次换成多色（海军蓝）、蓝、紫、黄、再去掉颜色：同一个开关和同一个滑块马上跟着变，页面没有重建；黄色时滑块圆钮的边是 #B88F1B。</li>
+    <li>原来问题页里 Q1536 那句没试过的「约半天的活，改了也马上跟着变」，已经在仓库里的文件上更正了。</li>
+  </ul>
+
+  <h2>还没试过</h2>
+  <ul>
+    <li>在系统设置里真的换一次主题颜色（比如从多色换到蓝），看开着的 Sandhill 跟着变：为了不动你的设置，这一步没做。代码按 Mac 的通知写好了，屏幕测试证明窗口收到新颜色就马上变，但「Mac 真的发了通知、Sandhill 收到了」没在真机上看过。你在自己的 Mac 上换一次就能看到。</li>
+    <li>打包好的 Sandhill.app 没有编，也没试；读设置的办法不需要包。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
