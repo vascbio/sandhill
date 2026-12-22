@@ -785,6 +785,52 @@ full rerun of the workspace library tests (1,167 passing). Mouse-specific
 tests were excluded and the usual opt-in tests stayed ignored. The proof
 page passed six light and six dark Ghostex layout checks.
 
+## Bulk ATAC-seq (Juanjose, 2026-12-22)
+
+Juanjose, 2026-12-22: “让 AI 也能操作 Bulk ATAC-seq 的向导，可以开始” (let the
+AI work the Bulk ATAC-seq Guide too). The rules are phase B's as answered
+(Q1323–Q1330, Q1333, Q1447): every run waits for his Run on Sandhill's
+card in every mode, Read Only and Plan refuse, a pipeline's Start stays
+his, and the record says who asked. Read from the code before building:
+
+| Step after the reads | May an agent ask to run it? | Tables it saves, which a notebook can load | Figures | Beside Bulk RNA-seq |
+|---|---|---|---|---|
+| Find the peaks (nf-core/atacseq, hours on the server) | No. It may suggest the cores, as for Count the reads; Start stays his in the review | `results/peaks/region_counts.tsv` and the library sizes | none | Count the reads |
+| Read quality | No: it reads the run's own measurements and has no Run | its quality table | from the run | The same |
+| Your samples | No: he confirms the groups | none | none | The same |
+| Quality check | Yes | none | library sizes, count distribution, PCA and two heatmaps | The same step; its library sizes are usable fragments |
+| Nearby genes | Yes | `results/nearby/regions_nearby.csv` | two | Only here. The first run on a device makes its gene table, a few minutes |
+| Find changed regions | Yes, with a change of method or batch handling | one CSV for each comparison | MA, volcano, heatmap, and the signal at the top regions | Needs Nearby genes. It also has Normalise by, which stays his choice in the Guide |
+| Motifs | Yes | under `results/motifs/`, the motifs in the changed regions and against the genome | up to three | Only here. Needs Find changed regions. The longest: 2 min 50 s and 8.6 GB on LNCaP. Its first run downloads JASPAR 2024's motifs (11.8 MB) |
+| Pathways | Yes | one for each direction | one for each direction | The same step, without GSEA. Needs Find changed regions |
+| Report | No | none | places what the steps saved | The same, and it lists the notebook figures he added |
+| The Signal tab | No: it has no run. A figure he saves from it stays in Find changed regions | none | his own | Only here |
+
+What follows from the settled rules, decided without asking and easy to
+change back:
+
+- **One list for each Guide** (`GuidedKind::agent_steps`) says which
+  steps an agent may ask for. Every part reads it: the tools and what
+  the agent is told, the daemon's refusals, the card, History and the
+  notebooks. ChIP-seq, CUT&RUN and CUT&Tag, single-cell and the others
+  have an empty list and offer none of it; opening one is its list and
+  its checks (Q1329).
+- **A request can't do what the Guide's own footer forbids.** Find
+  changed regions without Nearby genes, or Motifs or Pathways without
+  Find changed regions, is refused in the footer's words, unless the
+  same request lists the missing step first. It is checked again when he
+  presses Run.
+- **Motifs' first run says its download on the card**, in the words the
+  step already shows, because his Run is what allows it.
+- **Steps are named as this Guide names them**: “Find changed regions”
+  on the card, in the notification, the conversation, the notebook and
+  the report.
+- **A change to Normalise by is a line in History**, as a change of
+  method or batch handling is.
+- **`steps.R` named Codex for every agent**, so a Bulk RNA-seq run asked
+  for by Claude Code said Codex. It names the agent that asked, in both
+  Guides. Lines already written stay as they are.
+
 ## Answers (Juanjose, 2026-12-13)
 
 Every recommendation.
