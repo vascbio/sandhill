@@ -798,7 +798,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   in the busy colour turning once a second. Running, waiting, done and
   failed stay apart by shape (Q1293): ✓ in green, the dashed hollow circle
   in the same green, ✕ in red, the triangle in yellow, ↻ in grey, an empty
-  grey ring, "Waiting" in grey. In the AI pane (Juanjose, 2026-12-18,
+  grey ring, "Waiting" in grey. On a cluster with Slurm only, a step in the
+  queue gets a mark of its own, a grey clock (Juanjose, 2026-12-22, Q1649,
+  `docs/design/slurm-plan.md`; it takes effect when the cluster work is
+  built). In the AI pane (Juanjose, 2026-12-18,
   Q1472, after KokonutUI) a finished step shows its kind's grey mark in
   place of the faint tick (a document for a read, a terminal for a run,
   a globe for the web, a pencil for an edit, a small dot for a thought),
@@ -853,7 +856,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   count's, the nf-core run pages', the Pipeline map tab and the station's
   popup). The legend's Running shows the ring, and
   the Pipeline map tab's legend says "the fill is the share of samples
-  done; a ring around it". Nothing on the map moves. The
+  done; a ring around it". Nothing on the map moves. On a cluster with
+  Slurm only, a station whose steps wait in the queue has a grey outline
+  and a still grey ring, and the legend names In the queue (Juanjose,
+  2026-12-22, Q1649, `docs/design/slurm-plan.md`; it takes effect when the
+  cluster work is built). The
   map's line of the run is `look::METRO_LINE`, nf-core's green for STAR
   and Salmon (#2DB572, #34C57E in Dark).
   The notebook's "Opening…" line stands still across the pane's top

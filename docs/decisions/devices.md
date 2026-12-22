@@ -147,6 +147,12 @@ where an older plan differs, this wins.
   with Change… and remembered per server: a second exception to One
   folder beside the reference folder, listed and deleted only when asked
   in its row. Docker's images stay in Docker's own store.
+  On a cluster with Slurm only, one line for modules is allowed (Juanjose,
+  2026-12-22, Q1645, [the Slurm plan](../design/slurm-plan.md); it takes
+  effect when the cluster work is built): the cluster's settings have a
+  field for a line such as `module load apptainer`, empty by default.
+  Sandhill runs only what is typed there, at the start of its jobs, and
+  never fills it in itself.
 - Bulk ATAC-seq uses the same server rules and sandhill-nextflow (Juanjose,
   2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)). The first run
   keeps its BWA index in the reference release folder, alongside the
@@ -166,12 +172,20 @@ where an older plan differs, this wins.
   saving the checksum and byte count to the analysis record. The report
   gives each FASTQ's full SHA-256 or says why it is unavailable, including
   when an older run never recorded one.
+  On a cluster with Slurm only (Juanjose, 2026-12-22, Q1646,
+  [the Slurm plan](../design/slurm-plan.md); it takes effect when the
+  cluster work is built), the run's own job computes the checksums, not
+  the daemon, which is on the login node there.
 - What a pipeline run may use, and what it leaves out (Juanjose,
   2026-12-12, Q1262, Q1263 and Q1278; built 2026-12-13, `docs/design/performance-plan.md`, phase
   2; the alignments' 36 GB kept by Juanjose, 2026-12-13, Q1279). A run
   uses all but two of the server's processors unless Change…
   says otherwise (the rule stopped at 16 before), and the server's memory
-  less 8 GB, as before. For the two pipelines that align with BWA
+  less 8 GB, as before. On a cluster with Slurm only (Juanjose,
+  2026-12-22, Q1646, [the Slurm plan](../design/slurm-plan.md); it takes
+  effect when the cluster work is built), each step asks Slurm for what
+  it needs instead, within its partition's limits, since those numbers
+  would be the login node's. For the two pipelines that align with BWA
   (ATAC-seq and ChIP-seq) the settings file asks 36 GB for an
   alignment's first try and nf-core's own 72 GB for a second, so that
   two alignments fit side by side; only the ask changes, never the

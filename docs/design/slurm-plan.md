@@ -1,8 +1,9 @@
 # Running the nf-core pipelines on a cluster with Slurm
 
 Written on 2026-12-22 for Juanjose, who chose "write the plan first, no
-code". Status: **waiting for Juanjose's answers** (Q1641–Q1649, at the end).
-Nothing of it is built.
+code". Status: **waiting for a cluster account (Q1642)**. Juanjose answered
+Q1641–Q1649 the same day (section 14) and has no account now, so nothing is
+built until there is one. Section 15 says what happens then.
 
 Drawings, light and dark, in [`ui/slurm/`](ui/slurm/): `a-review`,
 `a-ended`, `b-review`, `b-queue`, `b-run`, `c-files`, `device`, two `first-…`
@@ -36,11 +37,11 @@ end). **Nothing here was run**: no Slurm, no pipeline, no cluster.
 
 ## In short
 
-1. **Recommended: way B.** Nextflow and Sandhill's worker run in a small,
-   long Slurm job of their own, and each step of the pipeline is a job of
-   its own. Nothing of the run has to survive on the login node: not a
-   restart, a rule that ends long programs, a lost connection, or landing on
-   another login node next time.
+1. **Way B, chosen by Juanjose (2026-12-22, Q1641).** Nextflow and Sandhill's
+   worker run in a small, long Slurm job of their own, and each step of the
+   pipeline is a job of its own. Nothing of the run has to survive on the
+   login node: not a restart, a rule that ends long programs, a lost
+   connection, or landing on another login node next time.
 2. **Sandhill already fits it.** The worker writes the run's progress into
    the analysis folder, and the page is rebuilt from that file. On a cluster
    the folder is on a disk every node sees, so the worker can run on a
@@ -55,9 +56,9 @@ end). **Nothing here was run**: no Slurm, no pipeline, no cluster.
 6. **Most of it can be checked with stand-ins** for `sbatch` and `squeue`.
    Ten things can't (section 9), so each phase ends with what to try on the
    real cluster.
-7. **Two answers come before anything is built:** whether there is a cluster
-   account to try it on (Q1642), and how signing in works (Q1643). Sandhill
-   can't answer a password or a phone prompt today.
+7. **It waits for a cluster account** to try it on (Q1642). How signing in
+   works there (Q1643) and whether the login node lets a program run for hours
+   (Q1644) aren't known either; section 15 says how they are found out.
 
 ---
 
@@ -105,7 +106,7 @@ Drawings: `a-review`, `a-ended`.
   - Sandhill's own heavy work stays on the login node (section 1).
 - **Changes:** the shared five, and new words beside the tick.
 
-### B. Nextflow in a small job of its own, each step a Slurm job (recommended)
+### B. Nextflow in a small job of its own, each step a Slurm job (chosen)
 
 Drawings: `b-review`, `b-queue`, `b-run`.
 
@@ -184,7 +185,8 @@ processor it uses has not been measured; phase 1 measures it. If the cluster
 ends it, the run goes on in B and C, and Sandhill starts the daemon again at
 the next connection, as today (`devices.md`). Kernels and terminals opened on
 the login node outlive the daemon, but they are long programs there too, so a
-cluster that ends those, or a restart, ends them.
+cluster that ends those, or a restart, ends them. Section 15 says how Sandhill
+notices.
 
 **A run from start to end:**
 
@@ -245,9 +247,9 @@ They are remembered for that cluster, on the device's page (drawing
   makes tens of thousands of small files, which cluster disks limit.
 - **Modules.** Many clusters only offer Apptainer after `module load`: 23 of
   the 127 Slurm sites in nf-core's list say so in their own file (**read**).
-  The settled rule is that Sandhill never asks for modules, so this needs a
-  yes (**Q1645**). Sandhill would only run the line you typed, at the start of
-  the main job and of each step.
+  Sandhill never asks for modules elsewhere; on a cluster Juanjose allows one
+  line, empty by default (**Q1645**). Sandhill runs only the line you typed, at
+  the start of the main job and of each step.
 - **Scratch and its cleaning.** The work folder may be on scratch. Results
   and the record of the run stay in the analysis folder. When you typed a
   number of days, the run's page says when a week is left, and Continue
@@ -259,8 +261,8 @@ They are remembered for that cluster, on the device's page (drawing
   simply be switched on (**read**): they are fetched from the internet's
   newest version when a run starts, are not loaded without internet, some
   delete the work folder after a good run, which would break Continue
-  Counting, and some change the pipeline's own settings. **Q1647** asks
-  whether to offer them at all; I recommend not at first.
+  Counting, and some change the pipeline's own settings. So they are not used
+  for now (**Q1647**).
 
 ## 5. In the queue, running, ended by the cluster
 
@@ -291,8 +293,8 @@ keeps what it last knew and says since when.
   outline with a grey ring, where a working station has green ones. nf-metro,
   which nf-core's maps are made with, already names the state `queued`, after
   running and before done when a station has several (`metro-map-plan.md`).
-  The marks and the map's legend are settled (Q1293, Q1295), so the new mark
-  needs a yes (**Q1649**).
+  The marks and the map's legend are settled (Q1293, Q1295); Juanjose added
+  this one for clusters (**Q1649**).
 - **The top line** counts jobs: "3 jobs running, 5 in the queue".
 - **Why it waits,** in plain words. Slurm lists about 200 reasons (**read**);
   they fall into three groups, and one Sandhill doesn't know is shown in
@@ -381,8 +383,8 @@ keeps what it last knew and says since when.
   work and needs internet, two things a cluster often keeps apart. That is
   why RNA-seq comes first (section 10).
 - **The later steps** (finding changed genes, pathways) run in R on the login
-  node, as today on a server, with today's tick. They take minutes. Running
-  them as jobs is left for later.
+  node, as today on a server. They take minutes, and they don't ask for the
+  tick today (**read**). Running them as jobs is left for later.
 
 ## 8. Clusters and devices
 
@@ -406,13 +408,14 @@ when the daemon finds `sbatch`, the device's page shows one more group.
   the analysis folder, so any login node shows it; kernels and terminals stay
   with the login node they were started on, and Sandhill says which one that
   is.
-- **Signing in** (**Q1643**). Sandhill uses the Mac's own `ssh` and never
-  answers a prompt (**read**). A key works. A password or a phone prompt
-  doesn't. There is a way that needs nothing built: `ssh` can keep one
-  connection open and share it, a setting in your own `ssh` settings file, so
-  you sign in once in Terminal and Sandhill uses that connection. Sandhill
-  doesn't switch it off (**read**), but it hasn't been tried, and some
-  clusters forbid it. If it doesn't do, a small sign-in window is built first.
+- **Signing in** (**Q1643**, not known yet: section 15). Sandhill uses the
+  Mac's own `ssh` and never answers a prompt (**read**). A key works. A
+  password or a phone prompt doesn't. There is a way that needs nothing built:
+  `ssh` can keep one connection open and share it, a setting in your own `ssh`
+  settings file, so you sign in once in Terminal and Sandhill uses that
+  connection. Sandhill doesn't switch it off (**read**), but it hasn't been
+  tried, and some clusters forbid it. If it doesn't do, a small sign-in window
+  is built first.
 - **The processor.** Sandhill's server program is for Intel and AMD; clusters
   with ARM nodes stay out, as ARM servers do.
 
@@ -434,11 +437,13 @@ Nextflow has such a stand-in already
 3. A step or the main job ended for time, for memory, or without a word.
 4. The main job's time running out, and the next one going on from there. A
    Stop, or a `scancel` typed by hand, never submits a next one.
-5. A login node that restarts: the daemon is ended and started again.
+5. A login node that restarts: the daemon is ended and started again. A restart
+   and a daemon that was ended are told apart (section 15).
 6. A job left over from an earlier run is found, and nobody else's is touched.
 7. Two starts at once, two login nodes, `squeue` not answering, and a main job
    that Slurm started again, which takes its own claim over.
-8. Reading Slurm's answers, with property tests (any name, any reason).
+8. Reading Slurm's answers and `ssh`'s refusals, with property tests (any name,
+   any reason).
 9. **With the real Nextflow and human data, on the lab server:** the same
    stand-ins, with Nextflow really handing its steps to `sbatch`. They run on
    the server itself, so this checks Nextflow's side of the conversation, not
@@ -452,8 +457,8 @@ Nextflow has such a stand-in already
    hold between nodes.
 5. Whether Apptainer starts on the compute nodes, and with which module.
 6. Whether compute nodes have internet.
-7. Whether the login node ends the daemon, and after how long.
-8. Signing in with a password or a phone.
+7. Whether the login node ends the daemon, and after how long (section 15).
+8. Signing in with a password or a phone (section 15).
 9. The cleaning of scratch.
 10. How long jobs really wait, and so whether many small jobs or one large
     one is better for your studies.
@@ -466,18 +471,20 @@ of 1 processor and 1 GB, which submits an even smaller one.
 Each ends with the usual checks (format, warnings, all tests), pictures light
 and dark, and a page for Juanjose. Human data only.
 
-**Before phase 1:** the answers to Q1641–Q1649. If Q1643 says the cluster
-asks for a password or a phone each time, the shared `ssh` connection is
-tried first (section 8); if it doesn't do, the sign-in window comes first,
-with its own drawing.
+**Before phase 1:** a cluster account (Q1642), then the first two steps of
+section 15. If the cluster asks for a password or a phone each time, the
+shared `ssh` connection is tried first (section 8); if it doesn't do, the
+sign-in window comes first, with its own drawing.
 
 **Phase 1: files you submit yourself (way C), Bulk RNA-seq.**
 - Builds the shared five (section 2): the Slurm group on the device's page,
   with Check This Cluster; the five files, with the extra try for a step ended
   without a word; fetching everything first; the queue's marks on the rows and
   the map; the words for a step the cluster ended.
-- Also: a state folder per machine; the worker inside a job, FASTQ checksums
-  included; the page that waits for the job and then shows its progress.
+- Also: a state folder per machine, with the record of the daemon's life
+  (section 15); `ssh`'s refusal said in words; the worker inside a job, FASTQ
+  checksums included; the page that waits for the job and then shows its
+  progress.
 - Checks: stand-ins 1, 3 (for the steps), 7 and 8, and 9 with one small human
   study, so that the real Nextflow has handed its steps to a stand-in before
   you try it; the check job with a stand-in cluster that has no internet, no
@@ -511,14 +518,18 @@ as jobs.
 
 ## 11. Settled rules this touches
 
-| Rule, where | On a cluster | Proposal |
+Juanjose decided on 2026-12-22. The five rules that change are written into
+`docs/decisions/` (`devices.md`, `look.md`, `window.md`) for clusters only,
+and take effect when this is built.
+
+| Rule, where | On a cluster | Decided |
 |---|---|---|
-| "never asks for… modules" (`devices.md`, the full pipeline's storage, 2026-11-27) | many offer Apptainer only through a module | one line you type, **Q1645** |
-| "all but two of the server's processors… memory less 8 GB" (`devices.md`, Q1262, Q1263) | the login node's numbers mean nothing | each step's own ask, within the partition's limits, **Q1646** |
-| "The daemon reads the approved files" for checksums (`devices.md`, 2026-12-14) | hours of reading on the login node | the main job reads them, **Q1646** |
-| Four marks told apart by shape, and the map's legend (`look.md`, Q1293, Q1295) | a step in the queue is neither waiting nor running | a fifth mark, **Q1649** |
-| A login node's button waits for its tick (`window.md`) | in B nothing heavy runs there | no tick in B, **Q1646**; it stays in A, and for the R steps |
-| Site settings left out (`fastq-nfcore-plan.md`) | nf-core lists many | still out at first, **Q1647** |
+| "never asks for… modules" (`devices.md`, the full pipeline's storage, 2026-11-27) | many offer Apptainer only through a module | changes: one line you type, empty by default, **Q1645** |
+| "all but two of the server's processors… memory less 8 GB" (`devices.md`, Q1262, Q1263) | the login node's numbers mean nothing | changes: each step's own ask, within the partition's limits, **Q1646** A |
+| "The daemon reads the approved files" for checksums (`devices.md`, 2026-12-14) | hours of reading on the login node | changes: the main job reads them, **Q1646** B |
+| Four marks told apart by shape, and the map's legend (`look.md`, Q1293, Q1295) | a step in the queue is neither waiting nor running | changes: a fifth mark, a grey clock, and a grey ring on the map, **Q1649** |
+| A login node's button waits for its tick (`window.md`) | in B nothing heavy runs there | changes: no tick in B, **Q1646** C; it stays in A, and wherever else it is asked today (the quick count, single-cell counting, immunofluorescence images) |
+| Site settings left out (`fastq-nfcore-plan.md`) | nf-core lists many | stays: out for now, **Q1647** |
 | Never Conda (`devices.md`) | some clusters suggest it | stays |
 | One folder (`devices.md`) | the home folder is small | stays, with the exceptions Change… already makes |
 
@@ -540,43 +551,103 @@ Easy to change later, so not asked:
 
 ## 13. Left out
 
-The quick count and single-cell counting as jobs: on a cluster they stay
-behind today's tick. Other schedulers (LSF, SGE, PBS, HTCondor); graphics
-cards; kernels and the Console in a job; several clusters under one Slurm;
-job arrays; each node's local scratch; Conda; ARM nodes; counting the hours a
-run cost.
+The quick count, single-cell counting and measuring immunofluorescence images
+as jobs: on a cluster they stay behind today's tick. Other schedulers (LSF,
+SGE, PBS, HTCondor); graphics cards; kernels and the Console in a job; several
+clusters under one Slurm; job arrays; each node's local scratch; Conda; ARM
+nodes; counting the hours a run cost.
 
-## 14. Questions
+## 14. Questions and answers
 
-The page asks them in Chinese, each with choices, a recommendation and why.
+Asked on a page in Chinese
+([`slurm-page.html`](ui/slurm/slurm-page.html)), each with choices, a
+recommendation and why. **Juanjose answered all nine on 2026-12-22.**
 
 - **Q1641. Which way?** A: Nextflow on the login node. B: in a job of its
   own. C: files only. *Recommended: B, with C as its first phase.*
+  **Answer: B.**
 - **Q1642. Is there a cluster account to try it on?** A: yes, and it is
   Slurm. B: yes, but another scheduler, or not sure. C: not now.
   *Recommended if C: keep this plan and build nothing yet, because ten things
-  can only be found out on a real cluster.*
+  can only be found out on a real cluster.* **Answer: C.** The plan stays a
+  plan until there is an account.
 - **Q1643. How do you sign in to it?** A: with a key, nothing to type. B: a
   password or a phone each time. C: don't know. *With B, the shared `ssh`
   connection is tried first, and a sign-in window built if it doesn't do.*
+  **Answer: C.** Section 15 says how it is found out.
 - **Q1644. May a program run for hours on the login node?** A: no. B: yes.
   C: don't know. *A run in way B doesn't depend on it; it decides whether A is
   ever built. The daemon is there in all three ways (section 3).*
+  **Answer: C.** It counts as no until section 15's checks say otherwise.
 - **Q1645. May the settings hold one line such as `module load
   apptainer`?** A: yes. B: no, only clusters where Apptainer is simply there.
-  *Recommended: A.*
+  *Recommended: A.* **Answer: A**, empty by default.
 - **Q1646. Which of three rules made for a server may change on a
   cluster?** Several can be picked. A: each step asks Slurm for what it needs,
   not all but two processors. B: the main job reads the FASTQ files for their
   checksums, not the daemon. C: no "I'm allowed to run this here" in way B.
-  D: none. *Recommended: A, B and C.*
+  D: none. *Recommended: A, B and C.* **Answer: A, B and C**, on a cluster
+  only.
 - **Q1647. Settings your institution registered with nf-core?** A: not at
   first. B: offered in the list, from a fixed copy, with Sandhill's settings
-  after them. C: used as they are. *Recommended: A.*
+  after them. C: used as they are. *Recommended: A.* **Answer: A**, not for
+  now.
 - **Q1648. When the main job's time runs out in way B?** A: go on by itself, at
   most three times. B: stop and wait for Continue Counting. *Recommended: A.*
+  **Answer: A.**
 - **Q1649. The mark for "in the queue"?** A: a grey clock, and a grey ring on
-  the map. B: words only, no new mark. *Recommended: A.*
+  the map. B: words only, no new mark. *Recommended: A.* **Answer: A.**
+
+## 15. When there is an account
+
+Juanjose doesn't know how signing in works on a cluster (Q1643) or whether a
+login node lets a program run for hours (Q1644), and doesn't have to find out
+first. This is how it is found out then.
+
+**Before anything is built**, because signing in decides what is built first:
+1. Juanjose signs in once in Terminal, the way the cluster's own help page
+   says, and gives that page's address. What may run on the login node is
+   usually written there too. Names and addresses stay out of the project's
+   files.
+2. One line in Terminal then tries what Sandhill does: signing in without being
+   asked anything. It installs nothing on the cluster:
+   `ssh -o BatchMode=yes <the cluster> true`
+
+**How signing in works (Q1643): Sandhill tries, and reads the answer.** It
+connects to a cluster as to any server, without prompts.
+- **It connects:** a key is enough, and nothing has to be built for it.
+- **It is refused:** `ssh`'s last line names the ways the cluster would still
+  take, for example "Permission denied (publickey,keyboard-interactive)"
+  (**read**). Today Sandhill shows that line as it is (**read**); phase 1 says
+  it in words:
+  - `publickey` is still in the list: the cluster accepted no key of this
+    Mac's. Add one the way the help page says, and try again.
+  - `publickey` isn't in the list, only ways such as `password` or
+    `keyboard-interactive` (usually how a phone's code is asked for): the
+    cluster asks every time. The shared connection is tried first, then the
+    sign-in window (section 8).
+
+**Whether the login node lets a program run for hours (Q1644): Sandhill reads
+what the machine says, then watches its own daemon.** Until that is known it
+counts as no: way B doesn't need it, and way A isn't built.
+- **At once:** whether the login node limits a program's processor time (what
+  `ulimit -t` prints), and whether it ends your programs when you sign out
+  (`KillUserProcesses` in systemd's settings), both **read** in their manuals.
+- **Over time:** the daemon is itself a long program there (section 3). It
+  keeps a small record in its state folder: when it started, the number the
+  machine gave itself when it was switched on (`boot_id`, which Sandhill
+  already reads, **read**), a sign of life every few minutes, and a last line
+  when Sandhill stops it. The next daemon compares. Another number: the login
+  node restarted. The same number and no last line: the daemon was ended, after
+  so long. Once may be a fault of its own; again after about the same time
+  counts as the login node's rule.
+- **Where it shows:** in the Checked group on the cluster's page, such as "The
+  login node ends programs after about 2 hours".
+- **What it changes:** where long programs are ended, way A is never offered,
+  and a kernel or terminal opened there says that it may be ended. Where they
+  aren't, that is no permission, because a rule may only be written down. So
+  the tick "I'm allowed to run this here" stays wherever it is asked today,
+  except in way B.
 
 ## Sources (read on 2026-12-22)
 
@@ -594,3 +665,7 @@ The page asks them in Chinese, each with choices, a recommendation and why.
   codes, job reason codes.
 - SQLite's page on WAL (sqlite.org/wal.html): "WAL does not work over a
   network filesystem". Apptainer's admin guide on shared disks.
+- For section 15: OpenSSH's `ssh_config` manual and its source
+  (`sshconnect2.c`); systemd's `logind.conf` manual; Linux's `getrlimit` and
+  `random` manuals; Sandhill's `crates/link/src/ssh.rs` and
+  `crates/daemon/src/lifecycle/ownership.rs`.

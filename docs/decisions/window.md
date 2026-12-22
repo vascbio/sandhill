@@ -873,6 +873,11 @@ differs, this wins.
   times are estimates, and the four files behind Show the Files. A
   refusal gives the numbers and offers Use the Quick Count (and Free Up
   Space and Change… for a disk); a login node's verb waits for its tick.
+  On a cluster with Slurm only (Juanjose, 2026-12-22, Q1646,
+  `docs/design/slurm-plan.md`; it takes effect when the cluster work is
+  built), there is no tick when Nextflow runs in a job of its own, since
+  nothing heavy is on the login node then. The tick stays when Nextflow
+  runs on the login node, and everywhere else it is asked.
   While it runs: the top line ("4 of 12 samples done · 3 aligning · 5h
   20m so far", the time left once samples finish), setting-up lines
   while they matter, a row per sample (Waiting, Checking the reads,
@@ -898,7 +903,10 @@ differs, this wins.
   red with a ring and its name in red; steps kept by Continue Counting
   are a paler green. A line under it names the states the run has
   (Done, Running, Waiting, Reused or Failed when there are any, Not in
-  this run) and "nf-core/rnaseq 3.28.0 · STAR and Salmon". Under 640
+  this run) and "nf-core/rnaseq 3.28.0 · STAR and Salmon". On a cluster
+  with Slurm only, it also names In the queue while a step waits there
+  (Juanjose, 2026-12-22, Q1649; the marks are in `look.md`; it takes effect
+  when the cluster work is built). Under 640
   points of room it is one line, "The map needs a wider window to be
   read here." (under 720 for the CUT&RUN and CUT&Tag map, where
   "Correlation" and "bigWig tracks" would meet and one be left out, so
