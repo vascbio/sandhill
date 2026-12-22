@@ -113,7 +113,7 @@ pub(super) fn work_guidance(kind: GuidedKind) -> String {
     let cells = if kind == GuidedKind::SingleCell {
         " The steps take no changes from you: say in words which cutoff, resolution or method to change and where; \
          the analyst changes it in the Guide, and a run uses the choices shown there. \
-         Naming the clusters is the analyst’s: after Markers, suggest the names with quick_suggest and wait until they are saved before asking for Compare conditions."
+         Naming the clusters is the analyst’s: after Marker genes, suggest the names with quick_suggest and wait until they are saved before asking for Compare conditions."
     } else {
         ""
     };
