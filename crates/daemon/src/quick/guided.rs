@@ -3892,6 +3892,52 @@ mod tests {
         }
     }
 
+    /// The report's sentence about the AI is there only when a step it
+    /// reports was run for one, or on its suggestion (Q1326;
+    /// `docs/design/ai-guide-plan.md`).
+    #[test]
+    fn the_report_names_an_ai_only_for_a_step_that_ran() {
+        let sentence = |analysis: &GuidedAnalysis| {
+            methods_with(analysis, &completed_steps(analysis), None)
+                .into_iter()
+                .find(|paragraph| paragraph.starts_with("AI assistance"))
+        };
+        let entry = |agent: Option<&str>| sandhill_proto::GuideHistory {
+            at_ms: 1,
+            elapsed_ms: Some(1),
+            author: agent.map(|agent| sandhill_proto::GuideAuthor {
+                agent: agent.into(),
+                conversation: "one".into(),
+                model: None,
+            }),
+            changes: Vec::new(),
+            made_from: None,
+        };
+        for (kind, name) in [
+            (GuidedKind::BulkRnaseq, "Find changed genes"),
+            (GuidedKind::BulkAtacseq, "Find changed regions"),
+        ] {
+            let mut analysis = worked();
+            analysis.kind = kind;
+            // Run by hand only.
+            analysis.steps[2].history = vec![entry(None)];
+            assert_eq!(sentence(&analysis), None);
+            // A suggestion applied and the step not run again since: it is
+            // out of date, and the report leaves it out.
+            analysis.steps[2].history.push(entry(Some("Codex")));
+            analysis.steps[2].status = GuidedStatus::OutOfDate;
+            assert_eq!(sentence(&analysis), None);
+            // Run again with it, by hand.
+            analysis.steps[2].history.push(entry(None));
+            analysis.steps[2].status = GuidedStatus::Done;
+            let said = sentence(&analysis).unwrap();
+            assert!(
+                said.contains(&format!("for {name} by Codex, with")),
+                "{said}"
+            );
+        }
+    }
+
     #[test]
     fn the_report_has_the_done_steps_their_checks_and_only_the_references_used() {
         let mut analysis = worked();

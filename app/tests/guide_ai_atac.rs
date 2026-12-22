@@ -206,6 +206,15 @@ fn works(mut w: World, agent: &str) {
         "id:agents-pane >> text:Then runs Find changed regions, Motifs.",
     );
     wait_for(&mut app, "id:agents-pane >> text:/JASPAR 2024’s motifs/");
+    // The card is as wide as the message box under it, Run inside both.
+    let right = |selector: &str| {
+        let at = app.screen().layout(selector).unwrap().unwrap().bounds;
+        at.origin.x.0 + at.size.width.0
+    };
+    let edge = right("id:agent-box-tray");
+    let card = right("id:agents-pane >> id:guide-run-card");
+    assert!((card - edge).abs() < 1.0, "card {card}, message box {edge}");
+    assert!(right("id:agents-pane >> id:guide-run-yes") < edge);
     app.press("id:agents-pane >> id:guide-run-no").unwrap();
     app.wait_for_gone("id:guide-run-card", Duration::from_secs(15))
         .unwrap();

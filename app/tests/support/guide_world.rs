@@ -198,15 +198,21 @@ fn atac_library(r: &Path, root: &Path, home: &Path) -> Option<PathBuf> {
         )
         .unwrap();
         std::fs::write(source.join("NAMESPACE"), "").unwrap();
+        // Only `-l` takes the folder as its own word: R reads `--library`
+        // and a folder as two packages, and installs into the analyst's own
+        // library. R_LIBS puts the test's folder first as well, so nothing
+        // can go anywhere else.
         let made = std::process::Command::new(r)
-            .args(["CMD", "INSTALL", "--no-docs", "--no-test-load", "--library"])
+            .args(["CMD", "INSTALL", "--no-docs", "--no-test-load", "-l"])
             .args([&library, &source])
             .env("HOME", home)
+            .env("R_LIBS", &library)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
             .unwrap();
         assert!(made.success(), "the stand-in package was not made");
+        assert!(library.join("ChIPseeker/DESCRIPTION").is_file());
     }
     Some(library)
 }

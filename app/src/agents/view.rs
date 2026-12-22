@@ -73,8 +73,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                         {
                             return None;
                         }
-                        trust_card(&trust_wb)
-                            .map(|card| card.mx(px(look::AI_PAD_X)).mb(px(look::GAP_4)))
+                        trust_card(&trust_wb).map(over_the_box)
                     }))
                     .child(dynamic(move || {
                         if guide.agents.menu.get() == Some(Menu::History)
@@ -88,7 +87,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                             None,
                             Some(&conversation.info.id),
                         )
-                        .map(|card| card.mx(px(look::AI_PAD_X)).mb(px(look::GAP_4)))
+                        .map(over_the_box)
                     }))
                     .child(when(move || composer.project.with(Option::is_some), {
                         let wb = box_wb.clone();
@@ -123,6 +122,16 @@ pub fn pane(wb: &Workbench) -> AnyElement {
             },
         ))
         .into_element()
+}
+
+/// A card over the message box, as wide as the conversation. Its room at
+/// the sides is around it: the card is as wide as what holds it, and
+/// margins of its own pushed it out of the pane by as much (2026-12-22).
+fn over_the_box(card: View) -> View {
+    view()
+        .px(px(look::AI_PAD_X))
+        .mb(px(look::GAP_4))
+        .child(card)
 }
 
 /// The AI's tab of the right column: its own header stacks over its body.

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     AppRequest, Call, GuideAuthor, GuideChangeRow, GuideHistory, GuideNotebook, GuideNotebookState,
-    GuideReportFigure, GuideRunCard, GuidedStepId,
+    GuideReportFigure, GuideRunCard, GuidedStepId, QuickDeSettings,
 };
 use serde_json::{Value, json};
 
@@ -24,7 +24,7 @@ pub(crate) struct Work {
     figures: Vec<GuideReportFigure>,
     removing: Option<String>,
     notebook_run: Option<(String, Vec<String>, i64)>,
-    before_changed: Option<sandhill_proto::QuickDeSettings>,
+    before_changed: Option<QuickDeSettings>,
 }
 
 /// A step as this analysis's Guide names it ("Find changed regions").
@@ -121,6 +121,12 @@ pub(super) fn history_changes(
     let (Some(before), Some(after)) = (before, after) else {
         return Vec::new();
     };
+    changed_choices(before, after)
+}
+
+/// What a run by hand of Find changed genes or regions chose otherwise
+/// than the run before it, for its line in History.
+fn changed_choices(before: QuickDeSettings, after: QuickDeSettings) -> Vec<GuideChangeRow> {
     let mut rows = sandhill_proto::GuideChanges {
         method: Some(after.method),
         batch: Some(after.batch),
@@ -949,4 +955,40 @@ fn history_line(entry: &GuideHistory) -> View {
         ));
     }
     row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// History's row for how the regions were normalised: only when both
+    /// runs say it, and it changed.
+    #[test]
+    fn history_says_a_changed_normalising_in_the_steps_words() {
+        let ran = |normalise: Option<&str>| -> QuickDeSettings {
+            serde_json::from_value(json!({
+                "method": "deseq2",
+                "design": {"formula": "~ group", "factors": []},
+                "gene": "region",
+                "samples": [],
+                "outputs": [],
+                "normalized": "regions_normalized",
+                "directory": "results",
+                "normalise": normalise,
+            }))
+            .unwrap()
+        };
+        let rows = |before, after| changed_choices(ran(before), ran(after));
+        assert_eq!(rows(Some("library"), Some("library")), []);
+        // Bulk RNA-seq's runs say nothing of it.
+        assert_eq!(rows(None, None), []);
+        assert_eq!(
+            rows(Some("library"), Some("regions")),
+            [GuideChangeRow {
+                label: "Normalise by".into(),
+                from: Some("Usable fragments".into()),
+                to: "Reads in regions".into(),
+            }]
+        );
+    }
 }
