@@ -49,6 +49,11 @@ pub fn is_guided(project: Option<&str>) -> bool {
     })
 }
 
+/// The pipeline's step has finished, so its Start is past.
+fn counted(step: &GuidedStep) -> bool {
+    matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
+}
+
 /// The steps a suggestion can change, so far: Find changed genes (and
 /// regions) of the Bulk Guides (Q1329: Bulk RNA-seq first).
 pub fn takes_suggestions(analysis: &GuidedAnalysis, step: GuidedStepId) -> bool {
@@ -294,7 +299,10 @@ fn step_json(
             "batch": ["none", "model", "pairs", "sva", "ruv", "combat_seq", "combat_ref"],
             "batch_factors": batch_factors(card, before),
         })
-    } else if analysis.kind.agent_cores_step() == Some(step.id) && analysis.reads.is_some() {
+    } else if analysis.kind.agent_cores_step() == Some(step.id)
+        && analysis.reads.is_some()
+        && !counted(step)
+    {
         json!({"cores": "A positive whole number. The analyst reviews this choice and starts the count."})
     } else {
         Value::Null
@@ -360,6 +368,11 @@ pub fn checked(
             counting
                 .unwrap_or(GuidedStepId::CountReads)
                 .label_in(analysis.kind)
+        );
+        ensure!(
+            !counted(step),
+            "{} has run already: its cores are chosen before Start.",
+            input.step.label_in(analysis.kind)
         );
         return Ok(input.changes.rows(None));
     }
@@ -731,6 +744,22 @@ mod tests {
             }
             assert!(checked(&analysis, &card(), &cores(other, 8)).is_err());
         }
+        // Once the pipeline has run, there is no Start left to choose for.
+        let mut ran = analysis(GuidedKind::BulkAtacseq, None);
+        ran.reads = Some(serde_json::from_value(selection.clone()).unwrap());
+        ran.add_missing_steps();
+        for step in &mut ran.steps {
+            step.status = GuidedStatus::Done;
+        }
+        let step = ran
+            .steps
+            .iter()
+            .find(|step| step.id == GuidedStepId::FindPeaks)
+            .unwrap();
+        let state = step_json(&ran, &card(), &GuideSuggestions::default(), step);
+        assert_eq!(state["can_suggest"], Value::Null);
+        let late = checked(&ran, &card(), &cores(GuidedStepId::FindPeaks, 24)).unwrap_err();
+        assert!(format!("{late:#}").contains("has run already"), "{late:#}");
         // ChIP-seq's Find the peaks is the same step, and takes none yet.
         let mut chip = analysis(GuidedKind::ChipCut, None);
         chip.reads = Some(serde_json::from_value(selection).unwrap());

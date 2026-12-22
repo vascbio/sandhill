@@ -40,7 +40,7 @@ use sandhill_proto::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{Mutex, mpsc};
@@ -1100,12 +1100,20 @@ impl TerminalStream {
 /// Reports to the terminal an agent runs in, from one of its hooks
 /// (`sandhilld terminal-event`). `SANDHILL_TERMINAL` names the terminal.
 pub async fn report(dir: &Path, value: Value) -> Result<()> {
-    tell(dir, &ToHost::Agent { value }).await
+    tell(dir, &ToHost::Agent { value }).await.map(drop)
+}
+
+/// The same, and returns once the terminal has kept the report: its host
+/// closes the connection when it has read and handled everything on it.
+pub async fn report_kept(dir: &Path, value: Value) -> Result<()> {
+    let mut stream = tell(dir, &ToHost::Agent { value }).await?;
+    stream.read_to_end(&mut Vec::new()).await?;
+    Ok(())
 }
 
 /// Adds an entry to the conversation of the terminal an agent runs in.
 pub async fn add_chat(dir: &Path, event: Value) -> Result<()> {
-    tell(dir, &ToHost::Chat { event }).await
+    tell(dir, &ToHost::Chat { event }).await.map(drop)
 }
 
 /// Adds an `ask` to the conversation and waits for the user's answer.
@@ -1132,7 +1140,7 @@ pub async fn ask(dir: &Path, id: &str, event: Value) -> Result<Option<Value>> {
     Ok(None)
 }
 
-async fn tell(dir: &Path, message: &ToHost) -> Result<()> {
+async fn tell(dir: &Path, message: &ToHost) -> Result<UnixStream> {
     let paths = Paths::new(dir);
     let mut stream = UnixStream::connect(paths.socket())
         .await
@@ -1141,7 +1149,7 @@ async fn tell(dir: &Path, message: &ToHost) -> Result<()> {
     line.push(b'\n');
     stream.write_all(&line).await?;
     stream.shutdown().await?;
-    Ok(())
+    Ok(stream)
 }
 
 /// The report a program starts with: `kept` from the last one and the

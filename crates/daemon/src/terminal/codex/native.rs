@@ -155,6 +155,7 @@ async fn input(dir: &Path, data: &str) -> Result<()> {
         },
     )
     .await
+    .map(drop)
 }
 
 fn signal(pid: u32, signal: libc::c_int) {

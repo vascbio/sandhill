@@ -163,6 +163,18 @@ async fn hook(terminal: &Path, project: Option<String>, socket: &Path) -> Result
             );
             reported
         }
+        // The Guide's run and notebook are refused by the mode reported
+        // here, and the call comes as soon as this hook ends: the report
+        // has to be kept by then (2026-12-22: on a busy Mac a run asked for
+        // in Plan mode still got its card).
+        "PreToolUse" if works_in_the_guide(&input) => {
+            let report = with_mode(json!({"state": "busy"}), &input);
+            let (reported, ()) = tokio::join!(
+                tokio::time::timeout(REPORT_TIMEOUT, super::report_kept(terminal, report)),
+                add_chat(terminal, chat::from_claude(&input, at_ms, None))
+            );
+            reported.unwrap_or(Ok(()))
+        }
         "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
             let (reported, ()) = tokio::join!(
                 state("busy"),
@@ -184,6 +196,14 @@ async fn hook(terminal: &Path, project: Option<String>, socket: &Path) -> Result
             Ok(())
         }
     }
+}
+
+/// A call of a tool the mode can refuse (`Daemon::guide_agent`).
+fn works_in_the_guide(input: &Value) -> bool {
+    matches!(
+        input["tool_name"].as_str(),
+        Some("mcp__sandhill__guide_run" | "mcp__sandhill__guide_notebook")
+    )
 }
 
 /// Adds an entry to the conversation, if the hook made one.

@@ -10,7 +10,8 @@
 //! - Quality check run for the agent in real R leaves the same files,
 //!   record and `steps.R` as the run by hand before it, plus its line in
 //!   History and its note in `steps.R`. The report names the AI only then.
-//! - Suggested cores wait on Find the peaks, and Apply starts nothing.
+//! - Suggested cores wait on Find the peaks until its Start, Apply starts
+//!   nothing, and once it has run none are taken.
 //! - A notebook loads the region counts, and its figure is listed in the
 //!   Report step.
 //!
@@ -23,7 +24,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use nsh_testing::Headless;
-use sandhill_proto::{Call, GuideSuggestionState, GuidedAnalysis, GuidedStep, GuidedStepId};
+use sandhill_proto::{
+    Call, GuideSuggestionState, GuidedAnalysis, GuidedStatus, GuidedStep, GuidedStepId,
+};
 use serde_json::{Value, json};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -287,40 +290,9 @@ fn works(mut w: World, agent: &str) {
     assert!(written.contains(&format!("Quality check by {agent}")));
     assert!(written.contains("with the analyst’s approval"));
 
-    // Cores for nf-core/atacseq: a card on Find the peaks.
-    call(
-        &mut app,
-        "guide_suggest",
-        &json!({"step": "find-peaks", "title": "Use more cores",
-                "reason": "The server is free.", "changes": {"cores": 24}}),
-    );
-    wait_for(&mut app, "text:/The suggestion is a card in the Guide/");
-    open_step(
-        &mut app,
-        &w.project,
-        GuidedStepId::FindPeaks,
-        "id:guide >> text:Use more cores",
-    );
-    let peaks = step(&record(&w.project), GuidedStepId::FindPeaks).clone();
-    app.press("id:guide-suggestion-apply-s1").unwrap();
-    app.wait_for_gone("text:Use more cores", Duration::from_secs(15))
-        .unwrap();
-    let mut decided = None;
-    for _ in 0..100 {
-        let kept: Vec<sandhill_proto::GuideSuggestion> = recovery::call(
-            &w.socket,
-            Call::GuideSuggestions {
-                project: w.project.clone(),
-            },
-        );
-        decided = kept.first().map(|suggestion| suggestion.state);
-        if decided == Some(GuideSuggestionState::Applied) {
-            break;
-        }
-        app.wait(Duration::from_millis(100)).unwrap();
-    }
-    assert_eq!(decided, Some(GuideSuggestionState::Applied));
-    assert_eq!(step(&record(&w.project), GuidedStepId::FindPeaks), &peaks);
+    // The peaks are found, so there is no Start left to choose cores for.
+    call(&mut app, "guide_suggest", &more_cores());
+    wait_for(&mut app, "text:/Find the peaks has run already/");
 
     // A notebook on the region counts, and its figure in the Report step.
     call(
@@ -351,6 +323,81 @@ fn works(mut w: World, agent: &str) {
         "id:guide-report-figures >> text:Counts in each region",
     );
     assert!(report(&w).contains("Counts in each region"));
+
+    drop(app);
+    let _ = w.serve.kill();
+    let _ = w.serve.wait();
+}
+
+fn more_cores() -> Value {
+    json!({"step": "find-peaks", "title": "Use more cores",
+           "reason": "The server is free.", "changes": {"cores": 24}})
+}
+
+/// Before the server's Start, suggested cores are a card on Find the
+/// peaks, and Apply starts nothing.
+#[test]
+fn suggested_cores_wait_for_the_analysts_start() {
+    let Some(mut w) = atac_world("codex") else {
+        return;
+    };
+    let mut planned = record(&w.project);
+    planned.inputs.clear();
+    planned.reads.as_mut().unwrap().counts = None;
+    for step in &mut planned.steps {
+        if step.id != GuidedStepId::Reads {
+            step.status = GuidedStatus::NotRun;
+            step.outputs.clear();
+        }
+    }
+    let _: Value = recovery::call(
+        &w.socket,
+        Call::GuidedSave {
+            project: w.project.clone(),
+            analysis: Box::new(planned),
+        },
+    );
+    let mut app = recovery::open(
+        &w.dir.app_daemon(&w.exe).unwrap(),
+        &w.home,
+        &w.state,
+        &w.project,
+    );
+    wait_for(&mut app, "id:guide-header");
+    wait_for(&mut app, "id:agent-composer");
+    call(&mut app, "guide_suggest", &more_cores());
+    wait_for(&mut app, "text:/The suggestion is a card in the Guide/");
+    open_step(
+        &mut app,
+        &w.project,
+        GuidedStepId::FindPeaks,
+        "id:guide >> text:Use more cores",
+    );
+    let peaks = step(&record(&w.project), GuidedStepId::FindPeaks).clone();
+    // The page first reads what the pipeline needs here.
+    app.wait_until("Apply to be on", Duration::from_secs(90), |s| {
+        s.enabled("id:guide-suggestion-apply-s1").unwrap_or(false)
+    })
+    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    app.press("id:guide-suggestion-apply-s1").unwrap();
+    app.wait_for_gone("text:Use more cores", Duration::from_secs(15))
+        .unwrap();
+    let mut decided = None;
+    for _ in 0..100 {
+        let kept: Vec<sandhill_proto::GuideSuggestion> = recovery::call(
+            &w.socket,
+            Call::GuideSuggestions {
+                project: w.project.clone(),
+            },
+        );
+        decided = kept.first().map(|suggestion| suggestion.state);
+        if decided == Some(GuideSuggestionState::Applied) {
+            break;
+        }
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+    assert_eq!(decided, Some(GuideSuggestionState::Applied));
+    assert_eq!(step(&record(&w.project), GuidedStepId::FindPeaks), &peaks);
 
     drop(app);
     let _ = w.serve.kill();

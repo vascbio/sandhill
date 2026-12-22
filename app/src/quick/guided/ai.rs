@@ -452,7 +452,17 @@ fn card(s: &Shown, shown: &GuidedStep, suggestion: &GuideSuggestion) -> View {
         .bg(p.ink(look::ROW_HOVER))
         .child(labels)
         .child(values);
-    let cost = if stale {
+    // Cores are for the server's review: past its Start, Apply has nothing
+    // left to change.
+    let started = suggestion.changes.cores.is_some()
+        && (finished(shown.status)
+            || s.wb
+                .guide
+                .reads
+                .with(|reads| reads.started() || reads.pipeline.started()));
+    let cost = if started {
+        "This step has already started, so its cores can't change now.".to_string()
+    } else if stale {
         "This step's choices changed since this was suggested.".to_string()
     } else if finished(shown.status) {
         let later = later_steps(&s.analysis, shown.id);
@@ -479,14 +489,15 @@ fn card(s: &Shown, shown: &GuidedStep, suggestion: &GuideSuggestion) -> View {
         .items_center()
         .gap(px(look::GAP_8))
         .child(dismiss);
-    if !stale {
+    if !stale && !started {
         let wb = s.wb.clone();
         let id = suggestion.id.clone();
         actions = actions.child(widgets::enabled(
             widgets::button("Apply", None, Kind::Plain, Size::Card)
                 .test_id(&format!("guide-suggestion-apply-{}", suggestion.id))
                 .on_press(move || wb.guide_suggestion_apply(&id)),
-            !s.busy(),
+            // Cores need no R, which has no counts to read before Start.
+            suggestion.changes.cores.is_some() || !s.busy(),
         ));
     }
     look::float_surface()

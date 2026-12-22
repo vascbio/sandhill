@@ -897,3 +897,75 @@ async fn the_message_boxs_choices_go_with_each_message() {
     .unwrap();
     terminals.close(&info.id).await.unwrap();
 }
+
+/// Plan mode refuses the Guide's run by the mode Claude Code's hook
+/// reports, and Claude Code sends the call as soon as that hook ends. With
+/// the terminal's host held still, the hook waits for it, and the mode is
+/// kept when it ends; other tools' hooks don't wait.
+#[tokio::test]
+async fn a_guide_runs_mode_is_kept_before_its_hook_ends() {
+    let dir = common::tempdir().unwrap();
+    let terminals = Terminals::new(dir.path().join("terminals"), sandhilld().into());
+    let script = "echo $PPID > host; echo \"$SANDHILL_TERMINAL\" > terminal; echo done; read wait";
+    let info = terminals.start(sh(script, dir.path())).await.unwrap();
+    let said = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap_or_default();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !said("terminal").ends_with('\n') {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let host: libc::pid_t = said("host").trim().parse().unwrap();
+    // SAFETY: a signal to the host this test started.
+    let signal = |signal| assert_eq!(unsafe { libc::kill(host, signal) }, 0);
+    let hook = |tool: &str, mode: &str| {
+        let input = serde_json::json!({
+            "hook_event_name": "PreToolUse", "tool_name": tool, "prompt_id": "p1",
+            "session_id": "s1", "permission_mode": mode, "tool_input": {},
+        });
+        let mut child = std::process::Command::new(sandhilld())
+            .args(["terminal-event", "hook"])
+            .env("SANDHILL_TERMINAL", said("terminal").trim())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(
+            &mut child.stdin.take().unwrap(),
+            input.to_string().as_bytes(),
+        )
+        .unwrap();
+        child
+    };
+    let mode = || terminals.info(&info.id).unwrap().agent.unwrap()["mode"].clone();
+    assert!(
+        hook("mcp__sandhill__guide_run", "default")
+            .wait()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(mode(), "default");
+    for tool in ["mcp__sandhill__guide_run", "mcp__sandhill__guide_notebook"] {
+        signal(libc::SIGSTOP);
+        let mut asked = hook(tool, "plan");
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let waits = asked.try_wait().unwrap().is_none();
+        signal(libc::SIGCONT);
+        assert!(waits, "{tool}'s hook ended before its mode was kept");
+        assert!(asked.wait().unwrap().success());
+        assert_eq!(mode(), "plan", "{tool}");
+        assert!(hook(tool, "default").wait().unwrap().success());
+        assert_eq!(mode(), "default", "{tool}");
+    }
+    signal(libc::SIGSTOP);
+    let ended = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut other = hook("Bash", "default");
+        while other.try_wait().unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    signal(libc::SIGCONT);
+    assert!(ended.is_ok(), "another tool's hook waited for the host");
+}
