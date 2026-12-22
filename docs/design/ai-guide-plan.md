@@ -863,7 +863,7 @@ RNA-seq too, and are fixed in both:
 - `steps.R`'s agent, as above.
 - A run asked for in Plan mode could still show its card on a busy Mac:
   Claude Code's hook ended before the mode it reported was kept, and the
-  request overtook it. The hook now waits for that (at most a second),
+  request overtook it. The hook now waits for that (at most ten seconds),
   for the Guide's run and notebook only. Nothing had run without Run.
 
 Checks:

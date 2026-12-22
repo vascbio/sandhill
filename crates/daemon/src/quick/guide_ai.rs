@@ -743,23 +743,19 @@ mod tests {
                 assert!(said.starts_with(name), "{said}");
             }
             assert!(checked(&analysis, &card(), &cores(other, 8)).is_err());
+            // Once the pipeline has run, there is no Start left to choose for.
+            for step in &mut analysis.steps {
+                step.status = GuidedStatus::Done;
+            }
+            let step = analysis.steps.iter().find(|step| step.id == own).unwrap();
+            let state = step_json(&analysis, &card(), &GuideSuggestions::default(), step);
+            assert_eq!(state["can_suggest"], Value::Null, "{name}");
+            let late = checked(&analysis, &card(), &cores(own, 24)).unwrap_err();
+            assert_eq!(
+                format!("{late:#}"),
+                format!("{name} has run already: its cores are chosen before Start.")
+            );
         }
-        // Once the pipeline has run, there is no Start left to choose for.
-        let mut ran = analysis(GuidedKind::BulkAtacseq, None);
-        ran.reads = Some(serde_json::from_value(selection.clone()).unwrap());
-        ran.add_missing_steps();
-        for step in &mut ran.steps {
-            step.status = GuidedStatus::Done;
-        }
-        let step = ran
-            .steps
-            .iter()
-            .find(|step| step.id == GuidedStepId::FindPeaks)
-            .unwrap();
-        let state = step_json(&ran, &card(), &GuideSuggestions::default(), step);
-        assert_eq!(state["can_suggest"], Value::Null);
-        let late = checked(&ran, &card(), &cores(GuidedStepId::FindPeaks, 24)).unwrap_err();
-        assert!(format!("{late:#}").contains("has run already"), "{late:#}");
         // ChIP-seq's Find the peaks is the same step, and takes none yet.
         let mut chip = analysis(GuidedKind::ChipCut, None);
         chip.reads = Some(serde_json::from_value(selection).unwrap());

@@ -35,6 +35,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const STDIN_TIMEOUT: Duration = Duration::from_secs(2);
 const REPORT_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long a hook waits until the terminal has kept its report, where
+/// what comes next is decided by it.
+const KEPT_TIMEOUT: Duration = Duration::from_secs(10);
 const STATUS_COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 /// The prompt waits this long at most for what a # cell last showed.
 const CONTEXT_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -170,7 +173,7 @@ async fn hook(terminal: &Path, project: Option<String>, socket: &Path) -> Result
         "PreToolUse" if works_in_the_guide(&input) => {
             let report = with_mode(json!({"state": "busy"}), &input);
             let (reported, ()) = tokio::join!(
-                tokio::time::timeout(REPORT_TIMEOUT, super::report_kept(terminal, report)),
+                tokio::time::timeout(KEPT_TIMEOUT, super::report_kept(terminal, report)),
                 add_chat(terminal, chat::from_claude(&input, at_ms, None))
             );
             reported.unwrap_or(Ok(()))

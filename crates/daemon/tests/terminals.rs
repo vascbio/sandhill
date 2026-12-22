@@ -949,7 +949,8 @@ async fn a_guide_runs_mode_is_kept_before_its_hook_ends() {
     for tool in ["mcp__sandhill__guide_run", "mcp__sandhill__guide_notebook"] {
         signal(libc::SIGSTOP);
         let mut asked = hook(tool, "plan");
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        // Longer than any other report is waited for.
+        tokio::time::sleep(Duration::from_millis(1500)).await;
         let waits = asked.try_wait().unwrap().is_none();
         signal(libc::SIGCONT);
         assert!(waits, "{tool}'s hook ended before its mode was kept");
