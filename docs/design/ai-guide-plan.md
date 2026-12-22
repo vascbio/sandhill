@@ -1121,6 +1121,102 @@ change back:
 - **No new screens.** The card stands above the step's page, as the cores'
   card does on Find the peaks, and History under What to look at.
 
+### RT-qPCR, Western blot and Immunofluorescence as built (2026-12-22)
+
+Built as the tables say, on the one copy of phase B's code. No screen is new.
+
+- **What an agent may ask for** is `GuidedKind::agent_steps`, as in the other
+  Guides. What it needs first is `GuidedAnalysis::waits_for`; what would
+  skip or drop his own work is `GuidedAnalysis::agent_problem`, asked when
+  the request comes and again at Run. Finding the cells is refused once he
+  has corrected any: “Finding the cells again would drop the analyst’s own
+  corrections in Check the cells. They can press Run Again in Find the cells
+  themselves.”
+- **What an agent is told** names only what these Guides have: no server, no
+  cores, no `changes`, and `then` only in Immunofluorescence. The words for
+  the Bulk, ChIP-seq/CUT&RUN and single-cell Guides were compared before and
+  after, word for word: none changed.
+- **The card** stands above the step's page, because these three draw pages
+  of their own. Run is the step's own button: the same code runs.
+- **R may still be starting** when he presses Run in RT-qPCR or Western blot,
+  which need none before Compare groups. The run waits for it, and is
+  answered once whether R comes or not.
+- **History in Immunofluorescence** is written by the job, for a run by hand
+  too (“Run by you”): before, this Guide kept no History. A trial on a few
+  fields and a correction are no run.
+- **Notebooks** need the table by step and name in Immunofluorescence
+  (`guide_table("compare-groups", "samples.csv")`), as each run saves into a
+  new folder. In the other two they read the fixed path, as in Bulk.
+- **The report** of Immunofluorescence now has the sentence on AI in its
+  methods, and the notebooks' figures; it had neither.
+
+Checks:
+
+- *Nothing runs without Run, one answer for one card:* phase B's property
+  tests go through these Guides' steps too, and a new one says that a step
+  waits only for an earlier, unfinished one.
+- *On screen, with a stand-in for each agent*
+  (`app/tests/guide_ai_bench.rs` and `guide_ai_images.rs`): a run asked for
+  and approved leaves the same files and record as the same run by hand,
+  plus one line in History, for Compare groups in all three (in real R) and
+  for Image quality and Find the cells. A step he confirms is refused, Run
+  waits while Change… is open, Don't Run changes nothing, and the report
+  names the AI only once it has run.
+- *On human data, in a test app:* each analysis in two copies, one run by
+  hand and one by a request and Run on its card, in real R.
+
+  | Data | What was compared | Files the same, byte for byte |
+  |---|---|---|
+  | RT-qPCR: PTEN and PTENP1 in DU145 after siRNA, 4 plates from a Bio-Rad CFX (Kerwin 2020, eLife 9:e51019) | 25 samples in 5 groups | 12 of 12 |
+  | Western blot: PTEN over HSP90 in the same cells (the same paper) | 24 samples in 5 groups | 7 of 7 |
+
+  The records differ only in the analysis's name and History, and `steps.R`
+  runs the same lines with a note of who asked.
+- *Notebook and report:* on the RT-qPCR analysis a notebook asked for by the
+  agent loaded two of the Guide's tables; its figure, added with Add to
+  Report…, is in `report.qmd`, `report.html` and the slides, with the
+  notebook in `scripts/`. After another reference gene was chosen the
+  notebook said it was out of date.
+- *Immunofluorescence was walked through on made-up pictures.* Sandhill's
+  picture reader needs Python packages that the test environment lacks, and
+  nothing was installed. A small stand-in answered in its place, so no real
+  image was read and no real cell was found. The Western blot numbers are
+  the authors' published ones, for the same reason: no blot picture was read.
+- *Not tested:* a real agent; the real picture reader and cell finder in a
+  run for an agent; a long run's answer reaching the agent (the stand-in
+  waits 30 seconds); R missing or failing to start for an agent's run.
+
+Formatting and Clippy with warnings denied passed in the workspace and the
+app. The full workspace suite passed 1,655 tests with two failures, neither
+in code this work touches: one measures how busy the processor is, and passed
+twice on its own; one needs PubOmixR 0.3.9 where the copy beside Sandhill is
+0.3.5. The full app suite passed 1,553 with one failure, this work's Western
+blot test. Two tests of one file run in one process and share its
+environment; these now take turns and each puts it back, and both files then
+passed whole. Three mouse-only tests and the five that start the real Codex
+or Claude Code were left out, and the tests ran with an empty home folder
+and do-nothing programs found first, so no real agent was started. The counts
+include tests that skip themselves: the image and blot tests that need the
+picture reader did. R came from a library of its own in a temporary folder;
+Juanjose's was the same before and after.
+
+Seen and left alone, older than this work:
+
+- **RT-qPCR's figures stay on “Loading…”** on Reference genes' and Compare
+  groups' pages: nothing asks for the pictures there
+  (`Workbench::sync_guide_figures`), as Western blot's page does. A click
+  opens the figure.
+- **RT-qPCR's page shows no error** when a run fails for another reason than
+  a missing R package; Western blot's does.
+- **Compare groups in Immunofluorescence takes one to two minutes**, nearly
+  all of it R reading Sandhill's own script line by line (`run_r` in
+  `crates/daemon/src/quick/images/cells/statistics.rs`). Read in one go, the
+  same script takes 0.04 seconds.
+- **`app/tests/guide_ai_atac.rs` can fail when run whole**, for the reason
+  above: its two tests share a process. Each passes on its own.
+
+Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html).
+
 ## Answers (Juanjose, 2026-12-13)
 
 Every recommendation.

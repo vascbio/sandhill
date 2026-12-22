@@ -264,6 +264,20 @@ differs, this wins.
     analyst's in Your reads, and Find the Peaks Again by Sample Size stays
     the analyst's Start. The other Guides stay closed until each is opened
     (Q1329).
+  - *Phase B in the RT-qPCR, Western blot and Immunofluorescence Guides*
+    (Juanjose, 2026-12-22: "做AI 操作其余几个向导"), by the same rules. An
+    agent may ask for Compare groups in all three, and in Immunofluorescence
+    for Image quality and Find the cells too. Every step the analyst confirms
+    stays the analyst's: the plates, blots, images, lanes, bands, reference
+    genes, left-out wells and fields, corrected cells and marker lines, and
+    also the test, the reference group and the pairs. An agent can say in
+    the conversation what it would change there and has no tool for it.
+    Following from the settled rules: one card never passes over a step the
+    analyst confirms, so only Image quality and Find the cells can share one;
+    a waiting card goes out of date when a well, a band, a line or a field
+    changes; Run waits while the step's Change… is open; finding the cells
+    again is refused once cells are corrected. Immunofluorescence has no
+    slides and no `scripts/`, so a notebook's figure goes in its report only.
 - History (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`): a
   search field (names and messages), then Waiting for you, Today and
   Earlier; each row the name and when, then the agent's mark, the file

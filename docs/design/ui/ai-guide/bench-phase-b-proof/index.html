@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 也能操作 RT-qPCR、Western blot 和免疫荧光的向导了</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · AI 和向导</span>
+    <h1>AI 也能操作 RT-qPCR、Western blot 和免疫荧光的向导了</h1>
+    <p class="gx-lede">规则和 Bulk 向导一样：Claude Code 或 Codex 只能请求，你按了 Run 才运行。你亲自确认的步骤，AI 一步也动不了。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已做好，没有推送</span>
+      <span class="gx-chip">三个向导都在这台 Mac 上跑</span>
+      <span class="gx-chip">没有新画面</span>
+    </div>
+  </header>
+
+  <h2>一张 Run 卡片，两个地方都能回答</h2>
+  <p>卡片在步骤页的最上面，对话里也有同一张。下面是公开的人类 RT-qPCR（DU145 细胞，敲低 PTEN 和 PTENP1），AI 由测试替身扮演。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="run-card-light.jpg" alt="浅色：向导里的卡片写着 Codex 想运行 Compare groups，下面是 Don’t Run 和 Run"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="run-card-dark.jpg" alt="深色：同一张 Run 卡片"></figure>
+    </section>
+  </gx-tabs>
+  <figure class="gx-figure"><img src="chat-card.jpg" alt="对话里的卡片：Codex 想运行 Compare groups，有 Show in Guide、Don’t Run 和 Run"><figcaption>对话里的同一种卡片。在哪边回答都行，只算一次。</figcaption></figure>
+
+  <h2>AI 可以请求哪些步骤</h2>
+  <table>
+    <thead><tr><th>向导</th><th>可以请求运行</th><th>只归你确认</th></tr></thead>
+    <tbody>
+      <tr><td>RT-qPCR</td><td>Compare groups</td><td>孔板、基因、样本、去掉哪些孔、内参基因</td></tr>
+      <tr><td>Western blot</td><td>Compare groups</td><td>胶片图、泳道、样本、条带框、用什么归一化</td></tr>
+      <tr><td>免疫荧光</td><td>Image quality、Find the cells、Compare groups</td><td>图像、通道、样本、修正细胞轮廓、阳性的界线</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>用哪种检验、和哪一组比、比哪几对，也只归你选。AI 可以在对话里建议，但没有工具去改。</li>
+    <li>你修正过细胞轮廓以后，AI 不能再请求 Find the cells，免得把你的修正冲掉。</li>
+    <li>卡片等着的时候，如果你改了一个孔、一条带或一条界线，卡片就作废，AI 要重新请求。</li>
+    <li>Change… 开着的时候，卡片上的 Run 按不了。</li>
+    <li>Report 只归你写。</li>
+  </ul>
+
+  <h2>免疫荧光：一张卡片跑两步</h2>
+  <p>只有 Image quality 和 Find the cells 可以放在同一张卡片上，因为它们中间没有要你确认的步骤。这个向导以前没有运行历史，现在手动运行和 AI 请求的都会记。</p>
+  <gx-tabs>
+    <section data-tab="卡片">
+      <figure class="gx-figure"><img src="images-card-light.jpg" alt="浅色：卡片写着 Codex 想运行 Image quality，然后跑 Find the cells"></figure>
+    </section>
+    <section data-tab="跑完以后">
+      <figure class="gx-figure"><img src="images-light.jpg" alt="浅色：Image quality 的检查结果，最下面写着 Run for Codex, approved by you"></figure>
+    </section>
+    <section data-tab="Compare groups，深色">
+      <figure class="gx-figure"><img src="images-dark.jpg" alt="深色：Compare groups 的图和表，右边写着 Run for Codex, approved by you"></figure>
+    </section>
+  </gx-tabs>
+  <p>这几张里的图像和数字都是编造的，只用来看画面，没有生物学意义。</p>
+
+  <h2>手动运行和 AI 运行，结果一样</h2>
+  <p>同一篇论文的公开人类数据（Kerwin 2020，eLife，CC BY 4.0）。每份拷成两份，用真的 R 跑：一份手动按，一份由 AI 请求、你在卡片上按 Run。</p>
+  <table>
+    <thead><tr><th>数据</th><th>样本</th><th>逐字节相同的文件</th></tr></thead>
+    <tbody>
+      <tr><td>RT-qPCR：4 块 Bio-Rad CFX 孔板</td><td>25 个，5 组</td><td>12 个里 12 个</td></tr>
+      <tr><td>Western blot：PTEN 除以 HSP90</td><td>24 个，5 组</td><td>7 个里 7 个</td></tr>
+    </tbody>
+  </table>
+  <gx-tabs>
+    <section data-tab="AI 请求的，浅色">
+      <figure class="gx-figure"><img src="blots-light.jpg" alt="浅色：Western blot 的 Compare groups，右下写着 Run for Codex, approved by you"></figure>
+    </section>
+    <section data-tab="手动按的，深色">
+      <figure class="gx-figure"><img src="blots-by-hand-dark.jpg" alt="深色：同一步手动运行，右下写着 Run by you"></figure>
+    </section>
+  </gx-tabs>
+  <p>红字 “Measure a band first” 是因为这份只有作者发表的条带数字，没有胶片图可以裁。</p>
+  <p>分析记录只差名字和历史那一行。steps.R 跑的代码一样，AI 那份多一行注释，写明是谁请求的。</p>
+
+  <h2>从笔记本到报告</h2>
+  <p>AI 开的笔记本自动读进向导存下的表。图画好以后，你按 Add to Report… 写图注，再按 Add Figure。</p>
+  <figure class="gx-figure"><img src="add-to-report.jpg" alt="笔记本里的条形图，下面是图注输入框、Cancel 和 Add Figure"></figure>
+  <figure class="gx-figure"><img src="report-dark.jpg" alt="Report 步骤的 Also in the report 列出了这张图，旁边有 Remove"><figcaption>RT-qPCR 的报告、网页和幻灯片里都有这张图，笔记本进了 scripts 文件夹。免疫荧光没有幻灯片和 scripts，图只进报告。</figcaption></figure>
+  <p>我后来换了内参基因，笔记本顶上就用红字说它过时了，按 Run All 更新：</p>
+  <figure class="gx-figure"><img src="notebook-old-light.jpg" alt="笔记本顶上的红字：Compare groups 和 Reference genes 变了，按 Run All 更新"></figure>
+
+  <h2>要知道的</h2>
+  <div class="gx-callout" data-tone="warn">
+    <ul>
+      <li>真正读图的程序没有测。它要几个 Python 包，测试环境里没有，我也没有装。免疫荧光用一个小替身代替它，Western blot 用作者发表的数字。所以“AI 请求找细胞”还没有在真的图像上跑过。</li>
+      <li>画面上的 AI 都是测试替身，没有用过你的 AI 账号。</li>
+      <li>运行很久以后结果有没有送回给 AI，没有测：替身只等 30 秒。</li>
+    </ul>
+  </div>
+
+  <h2>看到但没有动的三处</h2>
+  <p>这三处以前就有，和这次的改动无关。要不要修，你说了算。</p>
+  <ul>
+    <li><b>RT-qPCR 页面上的图一直显示 “Loading…”。</b>图其实已经画好，点一下就能打开，只是页面没有去读它。</li>
+    <li><b>免疫荧光的 Compare groups 要一两分钟。</b>时间几乎都花在 R 逐行读 Sandhill 自己的代码上。换成一次读完只要 0.04 秒。</li>
+    <li><b>RT-qPCR 运行失败时，页面有时不说原因。</b>Western blot 的页面会说。</li>
+  </ul>
+  <figure class="gx-figure"><img src="qpcr-dark.jpg" alt="RT-qPCR 的 Compare groups：两张图的位置都写着 Loading…，下面的表和右边的历史都正常"></figure>
+</gx-page>
+</body>
+</html>
