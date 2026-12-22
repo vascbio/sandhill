@@ -319,6 +319,8 @@ by sentence); where an older plan differs, this wins.
   2026-11-13). A Kernels row is one line: icon, name and version, then the
   open files using it. Above 80% of device memory used by
   kernels, warn once per crossing.
+- A notebook's kernel starts with its first Run, not as the notebook opens
+  (Juanjose, 2026-12-13, Q1282).
 - The Files
   pane has no toolbar row: sort, new and refresh sit in its tab bar. The
   Console keeps an unsent draft per session, and its picker sits against
@@ -468,6 +470,8 @@ by sentence); where an older plan differs, this wins.
   margin leaves room for the last slanted names, so long names stay
   inside on the right; and the full pipeline's read pairs keep their
   bars when every aligned share is a whole number (question 879).
+- A Guide's figure is drawn once for the Console and again for its file, so
+  the saved figures stay as they are (Juanjose, 2026-12-13, Q1283).
 - The Bulk ATAC-seq Report and its figures call regions regions, and
   volcano labels prefer gene symbols over bare Ensembl IDs. The Report
   draws missing Read quality figures from a legacy project's saved
