@@ -1436,6 +1436,24 @@ Checks:
   Mac after the peaks, as its R has no ChIPseeker, so the helper they now
   share with single-cell's was run by single-cell's alone.
 
+*Together with the bench Guides,* which were built beside this and reached
+`main` first, there is still one copy of the code. Three things here follow
+from joining the two:
+
+- `then` no longer offers Compare conditions to an agent: both lines of work
+  had a rule that one card never passes a step the analyst confirms, and the
+  shared one (`GuidedAnalysis::follows`) is kept.
+- `steps.R` says “run asked for by Codex” in single-cell, as in RT-qPCR and
+  Western blot: these requests carry no choices to propose.
+- Every run in single-cell keeps its line in History, also of the analyst's
+  own steps (saving the names; reading the samples again in Python). A
+  waiting card goes out of date by that line. The bench Guides' rule, a line
+  only for what an agent may ask for, stays theirs.
+
+The full suites ran again after joining them, with the same two failures. The
+checks that need a real OmicVerse did not: its environment was already
+deleted.
+
 **Q1701** (asked 2026-12-22; Juanjose, the same day: "可以装"): may a throwaway
 OmicVerse environment be made for the real-Python checks? Yes. It was made
 from Sandhill's own pinned list in a temporary folder, 2.4 GB with its
