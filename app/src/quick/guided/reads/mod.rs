@@ -363,6 +363,13 @@ pub struct ReadsGuide {
 }
 
 impl ReadsGuide {
+    /// Cores alone chosen: the other choices stay as they are, Cells loaded
+    /// and the files kept among them.
+    fn use_cores(&mut self, cores: u32) {
+        self.options.cores = Some(cores);
+        self.action_error = None;
+    }
+
     /// The count runs now.
     pub fn running(&self) -> bool {
         self.state.as_ref().is_some_and(|s| words::running(s.stage))

@@ -603,7 +603,8 @@ pub(crate) fn notebook_opened(wb: &Workbench, file: &str) {
         return;
     };
     let file = file.to_owned();
-    let read = daemon.call::<Option<GuideNotebookState>>(Call::GuideNotebookRead {
+    // After the record's save, which a step that just ended has only asked for.
+    let read = daemon.call_in_order::<Option<GuideNotebookState>>(Call::GuideNotebookRead {
         project: project.clone(),
         file: file.clone(),
     });

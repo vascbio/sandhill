@@ -41,7 +41,7 @@ const NO_MOTIFS: &str = "This analysis has no Motifs step: its antibody is again
 const NO_NAMES: &str = "The analyst names the clusters and confirms every name. Suggest names with quick_suggest and cluster_names, each with at least two of its cluster's top markers; the analyst saves them in Name the clusters.";
 
 /// Why a request that finds the markers again ends there.
-const NAMES_BETWEEN: &str = "Name the clusters comes before Compare conditions, and the analyst saves the names. Ask for the steps up to Markers, then for the later ones once the names are saved.";
+const NAMES_BETWEEN: &str = "Name the clusters comes before Compare conditions, and the analyst saves the names. Ask for the steps up to Marker genes, then for the later ones once the names are saved.";
 
 /// The analysis, when an agent can work its Guide.
 pub(crate) fn works_in(project: Option<&str>) -> Option<GuidedAnalysis> {

@@ -1,6 +1,7 @@
 //! The analyses for the AI and the Guide's tests: one whose peaks were
 //! found, of Bulk ATAC-seq (`atac_world`) or of ChIP-seq, CUT&RUN or
-//! CUT&Tag (`chip_world`), and a Bulk RNA-seq analysis
+//! CUT&Tag (`chip_world`), one of single-cell RNA-seq (`cells_world`), and
+//! a Bulk RNA-seq analysis
 //! (`docs/design/ai-guide-plan.md`): its Quality check ran with a warning
 //! and its Find changed genes ran on the groups only, with made-up human
 //! results, the samples' day beside their group on the card. The selected
@@ -98,12 +99,23 @@ fn ran_with() -> QuickDeSettings {
     }
 }
 
-/// R's path, when it has the packages the Guide reads a table with.
-fn r_with_packages(home: &Path) -> Option<PathBuf> {
-    let check = "p <- c('IRkernel', 'jsonlite'); \
+/// The markers' table single-cell's Markers saves.
+pub const CELL_MARKERS: &str = "results/sc_markers.csv";
+
+/// The packages the Guide reads a table with.
+const TABLE_PACKAGES: &str = "'IRkernel', 'jsonlite'";
+/// Those single-cell's steps up to the markers use.
+const CELL_PACKAGES: &str = "'IRkernel', 'jsonlite', 'Matrix', 'Seurat', 'SeuratObject', 'scop', \
+     'scDblFinder', 'ggplot2', 'geomtextpath', 'patchwork', 'proxyC', 'ggsci', 'PubOmixR'";
+
+/// R's path, when it has the packages.
+fn r_with_packages(home: &Path, packages: &str) -> Option<PathBuf> {
+    let check = format!(
+        "p <- c({packages}); \
          ok <- vapply(p, function(x) nzchar(system.file(package = x)), TRUE); \
-         if (all(ok)) cat(file.path(R.home('bin'), 'R'))";
-    let output = super::interpreter_probe("Rscript", &["--vanilla", "-e", check], home)?;
+         if (all(ok)) cat(file.path(R.home('bin'), 'R'))"
+    );
+    let output = super::interpreter_probe("Rscript", &["--vanilla", "-e", &check], home)?;
     let r = PathBuf::from(String::from_utf8(output.stdout).ok()?.trim());
     r.is_absolute().then_some(r)
 }
@@ -175,9 +187,23 @@ pub fn chip_world(agent: &str, chip: ChipChoice) -> Option<World> {
     world_with(agent, true, &Study::Peaks(Some(chip)))
 }
 
+/// Single-cell RNA-seq of 600 of PBMC3k's cells (the local copy, read
+/// only), nothing run yet. In Python there is no OmicVerse to run a step
+/// with, only a plain Python kernel for notebooks: its record says that the
+/// steps up to the markers ran, with a small markers' table.
+pub fn cells_world(agent: &str, language: GuidedLanguage) -> Option<World> {
+    let Some(matrix) = super::recovery::pbmc3k() else {
+        eprintln!("skipping: no local PBMC3k 10x matrix (SANDHILL_PBMC3K_MATRIX)");
+        return None;
+    };
+    world_with(agent, true, &Study::Cells(matrix, language))
+}
+
 /// Which analysis a world holds.
 pub enum Study {
     BulkRnaseq,
+    /// PBMC3k's matrix, and the Guide's language.
+    Cells(PathBuf, GuidedLanguage),
     /// Bulk ATAC-seq, or what Your reads chose in the other peaks Guide.
     Peaks(Option<ChipChoice>),
     /// One made by `guide_bench.rs` with the daemon's socket, in a folder,
@@ -249,13 +275,21 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
     for folder in [&home, &lab, &bin] {
         std::fs::create_dir_all(folder).unwrap();
     }
-    let Some(r) = r_with_packages(&home) else {
-        eprintln!("skipping: no R with IRkernel and jsonlite");
+    let in_python = matches!(study, Study::Cells(_, GuidedLanguage::Python));
+    if in_python {
+        notebook_python(&home)?;
+    }
+    let packages = match study {
+        Study::Cells(_, GuidedLanguage::R) => CELL_PACKAGES,
+        _ => TABLE_PACKAGES,
+    };
+    let Some(r) = r_with_packages(&home, packages) else {
+        eprintln!("skipping: no R with {packages}");
         return None;
     };
     let library = match study {
         Study::Peaks(_) => Some(peaks_library(&r, &root, &home)?),
-        Study::BulkRnaseq | Study::Bench(_) => None,
+        Study::BulkRnaseq | Study::Bench(_) | Study::Cells(..) => None,
     };
     let reader = matches!(study, Study::Bench(_)).then(|| {
         // The immunofluorescence comparison runs R beside the kernels.
@@ -323,6 +357,7 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
         Study::Peaks(chip) => peaks_analysis(&socket, &lab, chip.as_ref()),
         Study::BulkRnaseq => rna_analysis(agent, &socket, &lab),
         Study::Bench(make) => make(&socket, &lab),
+        Study::Cells(matrix, language) => cells_analysis(&socket, &lab, matrix, *language),
     };
     Some(World {
         messages: bin.join("messages.jsonl"),
@@ -334,6 +369,99 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
         serve,
         exe,
     })
+}
+
+/// A `python3` kernel for a Python Guide's notebooks. The test Python has no
+/// pandas, so the kernel gets a small one of its own that reads a CSV's rows.
+fn notebook_python(home: &Path) -> Option<()> {
+    if super::python_kernel(home).is_none() {
+        eprintln!("skipping: the test Python has no ipykernel");
+        return None;
+    }
+    let modules = home.join("modules");
+    std::fs::create_dir_all(&modules).unwrap();
+    std::fs::write(
+        modules.join("pandas.py"),
+        "import csv\n\n\ndef read_csv(path, sep=\",\"):\n    with open(path, newline=\"\") as rows:\n        \
+         return list(csv.DictReader(rows, delimiter=sep))\n",
+    )
+    .unwrap();
+    let spec = home.join("jupyter/kernels/python3/kernel.json");
+    let mut kernel: Value = serde_json::from_slice(&std::fs::read(&spec).unwrap()).unwrap();
+    kernel["env"] = json!({"PYTHONPATH": modules, "PYTHONDONTWRITEBYTECODE": "1"});
+    std::fs::write(&spec, kernel.to_string()).unwrap();
+    Some(())
+}
+
+/// A new analysis of the matrix's first 600 cells, one sample.
+fn cells_analysis(socket: &Path, lab: &Path, matrix: &Path, language: GuidedLanguage) -> String {
+    const CELLS: usize = 600;
+    let sample = lab.join("pbmc");
+    std::fs::create_dir_all(&sample).unwrap();
+    std::fs::copy(matrix.join("genes.tsv"), sample.join("genes.tsv")).unwrap();
+    let read = |name: &str| std::fs::read_to_string(matrix.join(name)).unwrap();
+    let barcodes: Vec<String> = read("barcodes.tsv").lines().map(str::to_owned).collect();
+    std::fs::write(
+        sample.join("barcodes.tsv"),
+        barcodes[..CELLS].join("\n") + "\n",
+    )
+    .unwrap();
+    // "gene cell count", cell by cell, under the sizes.
+    let whole = read("matrix.mtx");
+    let mut lines = whole.lines().filter(|line| !line.starts_with('%'));
+    let genes = lines.next().unwrap().split(' ').next().unwrap();
+    let kept: Vec<&str> = lines
+        .filter(|line| {
+            let cell = line.split(' ').nth(1).unwrap();
+            cell.parse::<usize>().unwrap() <= CELLS
+        })
+        .collect();
+    std::fs::write(
+        sample.join("matrix.mtx"),
+        format!(
+            "%%MatrixMarket matrix coordinate integer general\n{genes} {CELLS} {}\n{}\n",
+            kept.len(),
+            kept.join("\n")
+        ),
+    )
+    .unwrap();
+    let project: String = super::recovery::call(
+        socket,
+        Call::GuidedCreate {
+            language,
+            kind: GuidedKind::SingleCell,
+            parent: lab.to_string_lossy().into_owned(),
+            name: "PBMC cells".into(),
+            inputs: vec![sample.to_string_lossy().into_owned()],
+            sheet: None,
+        },
+    );
+    if language == GuidedLanguage::Python {
+        std::fs::write(
+            Path::new(&project).join(CELL_MARKERS),
+            "cluster,gene,padj\n1,LYZ,0.0001\n2,MS4A1,0.0002\n",
+        )
+        .unwrap();
+        let mut analysis = record(&project);
+        let order = analysis.step_order();
+        let last = order.iter().position(|id| *id == GuidedStepId::Markers);
+        for step in &mut analysis.steps {
+            if order.iter().position(|id| *id == step.id) <= last {
+                step.status = GuidedStatus::Done;
+            }
+            if step.id == GuidedStepId::Markers {
+                step.outputs = vec![CELL_MARKERS.into()];
+            }
+        }
+        let _: Value = super::recovery::call(
+            socket,
+            Call::GuidedSave {
+                project: project.clone(),
+                analysis: Box::new(analysis),
+            },
+        );
+    }
+    project
 }
 
 /// The samples' factors, as Your samples keeps them on the card: the

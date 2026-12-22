@@ -411,7 +411,7 @@ assert not network_attempts, network_attempts
     super::phase_three::pbmc3k_markers(&mut daemon, &project, &session).await;
 }
 
-fn local_data(relative: &str) -> Option<PathBuf> {
+pub(super) fn local_data(relative: &str) -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     Some(
         home.join("Documents/projects/sandhill-sample-real/data")

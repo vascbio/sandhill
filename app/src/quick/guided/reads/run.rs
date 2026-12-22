@@ -318,18 +318,14 @@ impl Workbench {
         self.reads_plan();
     }
 
-    /// An agent's suggested cores, applied: the other choices stay as they
-    /// are, Cells loaded and the files kept among them, unless Change… is
-    /// open and holds newer ones.
+    /// An agent's suggested cores, applied: with Change… open, as its Apply
+    /// with the other choices it holds.
     pub fn reads_use_cores(&self, cores: u32) {
         self.guide.reads_cores.set(cores.to_string());
         if self.guide.reads.with_untracked(|r| r.choices.is_some()) {
             return self.reads_apply_choices();
         }
-        self.reads_update(|r| {
-            r.options.cores = Some(cores);
-            r.action_error = None;
-        });
+        self.reads_update(|r| r.use_cores(cores));
         self.reads_plan();
     }
 

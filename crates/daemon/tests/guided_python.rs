@@ -1,5 +1,7 @@
 //! The Python Guide, through a separate daemon and real ipykernel.
 
+#[path = "guided_python/agent_runs.rs"]
+mod agent_runs;
 #[path = "guided_python/background_fixes.rs"]
 mod background_fixes;
 mod common;

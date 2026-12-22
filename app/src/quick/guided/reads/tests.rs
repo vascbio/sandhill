@@ -339,6 +339,20 @@ fn the_sheet_is_matched_by_exact_names_first_then_guesses() {
     assert_eq!(m.unmatched, ["Nobody"]);
 }
 
+/// An agent's suggested cores, applied, once cleared Cells loaded and the
+/// kept files.
+#[test]
+fn suggested_cores_leave_the_other_choices() {
+    let mut guide = ReadsGuide::default();
+    guide.options.expected_cells = Some(3000);
+    guide.options.keep_mapping = true;
+    guide.options.keep_trimmed = true;
+    let mut expected = guide.options.clone();
+    expected.cores = Some(24);
+    guide.use_cores(24);
+    assert_eq!(guide.options, expected);
+}
+
 /// A plan's sheet (question 902): WT_3 was planned and didn't come, which
 /// the plan's own line says, so only Nobody, in no plan, is warned about.
 #[component]

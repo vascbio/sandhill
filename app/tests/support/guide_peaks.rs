@@ -1,6 +1,7 @@
 //! The walk the two peaks Guides' tests share (`docs/design/ai-guide-plan.md`,
 //! “Bulk ATAC-seq” and “ChIP-seq, CUT&RUN and CUT&Tag”): an agent's
 //! stand-in asks, the test answers its cards as the analyst would.
+//! Single-cell's test uses its parts.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -13,7 +14,7 @@ use serde_json::{Value, json};
 use super::guide_world::{World, record, step_index, try_call};
 use super::recovery;
 
-const PNG: &str =
+pub const PNG: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aPgAAAABJRU5ErkJggg==";
 
 pub fn texts(app: &Headless) -> String {
