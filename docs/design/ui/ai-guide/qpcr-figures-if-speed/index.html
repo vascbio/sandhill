@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>RT-qPCR 的图能直接看到了，免疫荧光的比较只要几秒</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · RT-qPCR 和免疫荧光</span>
+    <h1>RT-qPCR 的图能直接看到了，免疫荧光的比较只要几秒</h1>
+    <p class="gx-lede">两处都修好了，结果没有变。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">只用了公开的人类数据</span>
+    </div>
+  </header>
+
+  <h2>RT-qPCR：图不再停在 “Loading…”</h2>
+  <p>图以前就画好了，只是页面没有去读，要点一下才看得到。现在画完就直接显示在步骤页上。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="qpcr-before-dark.jpg" alt="修之前：Compare groups 的两张图都写着 Loading…"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="qpcr-after-dark.jpg" alt="修之后，深色：同一步的两张图都显示出来了"></figure>
+    </section>
+    <section data-tab="修之后，浅色">
+      <figure class="gx-figure"><img src="qpcr-after-light.jpg" alt="修之后，浅色：同一步的两张图"></figure>
+    </section>
+    <section data-tab="Reference genes">
+      <figure class="gx-figure"><img src="references-after-light.jpg" alt="Reference genes 的两张图：每个内参基因的 Cq 和稳定性"><figcaption>这一页要三个内参基因才有两张图，所以我临时把 PTENP1 也当作内参。只为检查画面，数字没有意义。</figcaption></figure>
+    </section>
+  </gx-tabs>
+  <p>数据：DU145 细胞，敲低 PTEN 和 PTENP1（Kerwin 2020，eLife，CC BY 4.0）。</p>
+
+  <h2>免疫荧光：Compare groups 从一分多钟到几秒</h2>
+  <p>时间以前几乎都花在 R 逐行读 Sandhill 自己的代码上。现在一次读完。</p>
+  <table>
+    <thead><tr><th>同一套人类图像，轮流跑</th><th>修之前</th><th>修之后</th></tr></thead>
+    <tbody>
+      <tr><td>从开始到出结果</td><td>94、77、67 秒</td><td>5.2、3.5、4.6、3.7 秒</td></tr>
+      <tr><td>R 自己的计算时间</td><td>66–73 秒</td><td>3–4 秒</td></tr>
+    </tbody>
+  </table>
+  <p>测的时候 Mac 上还有别的程序在忙，所以每次有快有慢。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="images-before.jpg" alt="修之前：右边的历史写着 Run by you，1m 34s"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="images-after-dark.jpg" alt="修之后，深色：同样的结果，历史写着 Run by you，5.1s"></figure>
+    </section>
+    <section data-tab="修之后，浅色">
+      <figure class="gx-figure"><img src="images-after-light.jpg" alt="修之后，浅色：同样的结果"></figure>
+    </section>
+  </gx-tabs>
+  <p>用时写在右边的历史那一行：1m 34s 变成 5.1s。</p>
+
+  <h3>结果文件一样吗</h3>
+  <table>
+    <thead><tr><th>文件</th><th>修之前和修之后</th></tr></thead>
+    <tbody>
+      <tr><td>5 个结果表</td><td>逐字节相同</td></tr>
+      <tr><td>2 张 PNG 图</td><td>逐字节相同</td></tr>
+      <tr><td>2 张 PDF 图</td><td>画的内容相同，文件不同</td></tr>
+    </tbody>
+  </table>
+  <p>PDF 里写着画图的时间，所以每跑一次都不一样，修之前跑两次也是这样。</p>
+  <p>数据：U2OS 细胞，加 Wortmannin 后 FKHR 进到细胞核里。12 个样本，每张照片切成四块当作 4 个视野。图像集 BBBC013v1 由 Ilya Ravkin 提供，来自 Broad Bioimage Benchmark Collection（Ljosa 等，Nature Methods，2012），CC BY 3.0。</p>
+
+  <h2>要知道的</h2>
+  <div class="gx-callout" data-tone="warn">
+    <ul>
+      <li>真正读图的程序还是没有测。免疫荧光的面积是我用一条固定的亮度线从照片里算出来的，再交给 Compare groups。</li>
+      <li>免疫荧光只测了“阳性面积”这条路，没有用真的细胞计数测。两条路用的是同一段代码。</li>
+    </ul>
+  </div>
+
+  <h2>这次看到、没有动的</h2>
+  <p>都是以前就有的。要不要修，你说了算。</p>
+  <ul>
+    <li><b>只有一两个内参基因时，Reference genes 页上没有图。</b>稳定性那张图要三个基因才能画。它画不了，已经画好的另一张也跟着不显示，页面也不说原因。建议修：很多实验只用一两个内参。</li>
+    <li><b>免疫荧光有两个指标时，图的右边被切掉。</b>上面的图里就能看到，存下来的图是完整的。</li>
+    <li><b>RT-qPCR 图上的组名长了会叠在一起。</b></li>
+  </ul>
+</gx-page>
+</body>
+</html>

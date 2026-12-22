@@ -1200,18 +1200,38 @@ include tests that skip themselves: the image and blot tests that need the
 picture reader did. R came from a library of its own in a temporary folder;
 Juanjose's was the same before and after.
 
+Seen here, older than this work, and fixed the same day (Juanjose, 2026-12-22,
+“Do it”; [before and after](ui/ai-guide/qpcr-figures-if-speed/index.html)):
+
+- **RT-qPCR's figures stayed on “Loading…”** on Reference genes' and Compare
+  groups' pages: nothing asked for the pictures there
+  (`Workbench::sync_guide_figures`), as Western blot's page does. Now it
+  does; `app/tests/qpcr_figures.rs` failed before the fix.
+- **Compare groups in Immunofluorescence took one to two minutes**, nearly
+  all of it R reading Sandhill's own script line by line (`run_r` in
+  `crates/daemon/src/quick/images/cells/statistics.rs`). R now reads that
+  code in one go, from a file beside a short script. On human U2OS pictures
+  (BBBC013v1, 12 samples of 4 fields, two measures), three runs before took
+  94, 77 and 67 s and four after 5.2, 3.5, 4.6 and 3.7 s, on a busy Mac; R's
+  own work fell from 66–73 s to 3–4 s. The tables and PNG figures are the
+  same byte for byte; a PDF holds the time it was drawn, so no two runs'
+  PDFs are the same, before or after. With no language set, and in C and
+  UTF-8, both ways gave the same tables and answer.
+
 Seen and left alone, older than this work:
 
-- **RT-qPCR's figures stay on “Loading…”** on Reference genes' and Compare
-  groups' pages: nothing asks for the pictures there
-  (`Workbench::sync_guide_figures`), as Western blot's page does. A click
-  opens the figure.
 - **RT-qPCR's page shows no error** when a run fails for another reason than
   a missing R package; Western blot's does.
-- **Compare groups in Immunofluorescence takes one to two minutes**, nearly
-  all of it R reading Sandhill's own script line by line (`run_r` in
-  `crates/daemon/src/quick/images/cells/statistics.rs`). Read in one go, the
-  same script takes 0.04 seconds.
+- **Reference genes shows no figure with one or two reference genes.** The
+  stability figure needs three (`stability` in `assets/quick/qpcr.R`), its
+  refusal counts as a failed run, and `qpcr_draw_references` then keeps
+  neither figure, though the Cq by group was drawn and saved. The page says
+  nothing (the point above) and Draw the Figures stays. With three, both
+  show. Seen on Kerwin 2020's plates.
+- **Compare groups in Immunofluorescence cuts off its figures' right side**
+  when there are two measures, in a window 1650 points wide with the AI pane
+  open. The saved figures are whole.
+- **Long group names run into each other** under RT-qPCR's figure by group.
 - **`app/tests/guide_ai_atac.rs` can fail when run whole**, for the reason
   above: its two tests share a process. Each passes on its own.
 
