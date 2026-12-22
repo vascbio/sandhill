@@ -77,6 +77,9 @@ pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
         return Some(crate::quick::guided::design::bench::waiting_body(s, step));
     }
     let d = Do(Some(s.wb.clone()));
+    // The page shows its figures itself: read them as soon as they are
+    // saved.
+    s.wb.sync_guide_figures(step);
     // A step's saved figures, each with Options… (figure-options-plan).
     let figures = crate::quick::guided::view::step_figures(s, step, false);
     let history = crate::quick::guided::ai_work::history(step, &s.wb);
