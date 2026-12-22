@@ -790,11 +790,13 @@ fn toml_array(items: &[String]) -> String {
 mod tests {
     use super::*;
 
-    /// Whatever this computer's home folder and `PATH` hold.
+    /// Whatever this computer's home folder and `PATH` hold: only the one
+    /// named for the tests, as GitHub's checks name theirs.
     #[test]
     fn unit_tests_find_no_agent_of_this_computer() {
         for agent in &AGENTS {
-            assert_eq!(find(agent.program), None);
+            let named = crate::test_runtime::real_agent(agent.kind).map(|(_, path)| path);
+            assert_eq!(find(agent.program), named);
         }
     }
 
