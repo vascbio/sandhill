@@ -1315,8 +1315,8 @@ change back:
 - **Python has no `steps.R`**, and no `steps.py` (B2): its record keeps the
   history, and the report's Methods say the sentence.
 - **No new screens.** The card, the chip, History, notebooks and Add to
-  Report… are Bulk RNA-seq's, so nothing needed drawing and no question was
-  asked.
+  Report… are Bulk RNA-seq's, so nothing needed drawing before building. The
+  card got one plain line of its own (see “Single-cell as built”).
 
 ### Single-cell as built (2026-12-22)
 
@@ -1330,8 +1330,10 @@ Bulk Guides share.
 - **What is single-cell's own** is in `app/src/quick/single_cell/agent.rs`:
   why a request is refused, and how a changed choice reads in History.
 - **The one new line on the card.** When Change… is opened after the agent
-  asked, the card says what to finish and its Run is greyed. Everything else
-  on the card is Bulk RNA-seq's.
+  asked, the card says what to finish (“Quality check has its choices open in
+  the Guide. Apply or cancel them there first.”) and its Run is greyed.
+  Everything else on the card is Bulk RNA-seq's. Pictures, light and dark:
+  `docs/design/ui/ai-guide/cells-phase-b-proof/`.
 - **Compare and Pathways after new names** are a second request. One that
   runs over Name the clusters is refused: “Name the clusters comes before
   Compare conditions, and the analyst saves the names.”
@@ -1377,19 +1379,42 @@ Checks:
   Name the clusters. The biology is as expected: the first pathway in
   each of the eight cell types compared is the response to a virus, and CD14
   monocytes change most (471 genes higher, 85 lower).
+- *The result goes back to the agent:* with a stand-in that waits as long as
+  the real agents do, one Run took Quality check, Clusters and Marker genes
+  through in about a minute, and the conversation got all three summaries.
 - *Notebook and report:* a notebook the agent asked for loaded the markers
   and the named cells and drew the interferon genes in each cell type. Added
   with Add to Report…, the figure is in `report.qmd`. Naming the clusters
   again marked the notebook out of date.
+- *The full suites* passed except two daemon tests, which fail for what this
+  Mac has installed: `no_figure_has_bold_text` (scop asks for `DimDataPlot`,
+  which the installed thisplot 0.4.7 does not have) and
+  `pubomixr_styles_a_grouped_plot_in_a_real_r_session` (the PubOmixR checkout
+  beside Sandhill is 0.3.5; the test wants 0.3.9).
 - *Not tested:* any single-cell step in real Python for an agent; a real
   agent; Harmony, scCODA and SCSA in a run for an agent; Apply on suggested
-  cores on this Guide's screen (its rule has a unit test).
+  cores on this Guide's screen (its rule has a unit test). The ATAC-seq,
+  histone mark and CUT&RUN comparisons in real R skip on this Mac after the
+  peaks, as its R has no ChIPseeker, so the helper they now share with
+  single-cell's was run by single-cell's alone.
+
+**Q1701** (asked 2026-12-22, not answered yet): may a throwaway OmicVerse
+environment be made for the real-Python checks, about 359 MB to download and
+about 2 GB on disk? Recommended: yes, in a temporary folder, deleted after.
 
 Seen on the way and left alone, being older than this work: a Quarto page
 loses its chunks' Run bars and results when another tab is shown and it is
 shown again, until it is closed and opened (any `.qmd`; seen with the Mac's
 screen locked); and a step still running when the analyst switches projects
 is in `steps.R` but not in the Guide.
+
+A third is in what every Guide shares, since phase B: **a result can be lost
+when the agent stops waiting early.** The daemon goes on holding the request
+for its 12 minutes after the agent's side has closed. A run that ends in that
+time counts as delivered, so its result reaches neither the agent nor the next
+message. Seen when a stand-in gave up after 30 seconds; from the code, Stop in
+the conversation or an agent that quits during a run would do the same (not
+tried). The run itself is saved and in History, and `guide_state` reads it.
 
 ## Answers (Juanjose, 2026-12-13)
 

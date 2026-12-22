@@ -15,7 +15,7 @@
     <div class="gx-chips">
       <span class="gx-chip">已做好，没有推送</span>
       <span class="gx-chip">R 和 Python 一起开放</span>
-      <span class="gx-chip">没有新画面</span>
+      <span class="gx-chip">卡片只多了一句提示</span>
     </div>
   </header>
 
@@ -27,6 +27,17 @@
     </section>
     <section data-tab="深色">
       <figure class="gx-figure"><img src="run-card-dark.jpg" alt="深色：同一张 Run 卡片"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>卡片上新加的一句提示</h2>
+  <p>AI 请求以后，如果你又打开了 Change…，卡片会请你先按 Apply 或 Cancel，Run 暂时变灰。这样不会用改到一半的选择去跑。这是我自己定的，不喜欢可以改。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="form-open-light.jpg" alt="浅色：Change… 打开时，卡片写着 Quality check has its choices open in the Guide. Apply or cancel them there first，Run 是灰的"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="form-open-dark.jpg" alt="深色：同一张卡片"></figure>
     </section>
   </gx-tabs>
 
@@ -89,6 +100,7 @@
     <li>结果文件夹里 87 个文件，85 个逐字节相同。另外两个是存下的细胞，内容相同，只有保存时间不同。</li>
     <li>记录里多了是谁请求的，steps.R 里多了同样的注释。运行的代码相同。</li>
     <li>报告里关于 AI 的那句话只列出它请求的五步，没有算上你命名的那一步。</li>
+    <li>运行结束后，三步的结果都回到了对话里。</li>
   </ul>
 
   <h2>Python 版做到哪里</h2>
@@ -106,7 +118,9 @@
   <h2>要知道的</h2>
   <div class="gx-callout" data-tone="warn">
     <ul>
-      <li>我检查测试环境时，误把真的 Claude Code 和 Codex 各启动了一次，只问了版本号，没有登录，也没有发消息。之后换了更严的隔离，再跑整套测试。</li>
+      <li>我检查测试环境时，误把真的 Claude Code 和 Codex 各启动了一次，只问了版本号，没有登录，也没有发消息。整套测试当时已经在旧的隔离里开始，不到一分钟就被我停掉。换了更严的隔离后，我从头重跑。</li>
+      <li>有两个自带测试（own_lock 和 own_environment）在隔离里跑不了，是在隔离外单独通过的。其中一个会下载并安装一套小的 Python 环境，只装在它自己的临时文件夹里。</li>
+      <li>整套测试还有两条不通过，都和这次的改动无关：一条是装着的 thisplot 里没有 scop 要用的 DimDataPlot，另一条是 PubOmixR 的源代码文件夹停在 0.3.5，测试要 0.3.9。</li>
       <li>没有用真的 AI 试过。</li>
       <li>由 AI 请求的去批次（Harmony）没有跑过。</li>
       <li>核数建议没有在单细胞的画面上按过 Apply，只有单元测试。</li>
@@ -117,6 +131,7 @@
   <ul>
     <li>打开一个 .qmd，切到别的标签再切回来，代码下面的 Run 和结果会消失，关掉重开才回来。我是在屏幕锁着时看到的。</li>
     <li>步骤还在跑时切到另一个项目，steps.R 会记下这次运行，向导里却显示没跑过。</li>
+    <li>AI 那头如果在运行结束前断开，它收不到这次的结果，下一条消息也不会补上。所有向导都这样。结果本身已经存好，AI 可以再去看。</li>
   </ul>
 </gx-page>
 </body>
