@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>在集群（Slurm）上跑流程：三种做法</title>
+<style>
+  figure.gx-figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; max-width: 100%; height: auto; box-sizing: border-box; }
+  figure.gx-figure figcaption { font-size: 13px; margin-top: 4px; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  .ways { --gx-option-min: 640px; }
+  .marks { --gx-option-min: 400px; }
+  .pair { --gx-grid-min: 380px; margin-top: 12px; align-items: start; }
+  .opt .gx-stats { margin-top: 12px; }
+  .opt .gx-pc { margin-top: 10px; }
+  .stack { display: grid; gap: 8px; }
+  p code, li code, small code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">计划 · nf-core 流程</span>
+    <h1>在集群（Slurm）上跑流程：三种做法</h1>
+    <p class="gx-lede">你选了“先写计划，不写代码”。三种做法都在测试版 Sandhill 里画了出来，9 个问题（Q1641–Q1649）请你选。现在 Sandhill 什么都没改。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>3</b> 种做法</span>
+      <span class="gx-chip"><b>9</b> 个问题</span>
+      <span class="gx-chip">推荐 B</span>
+      <span class="gx-chip">还没动手做</span>
+      <span class="gx-chip">图里的名字和数字是编的</span>
+    </div>
+  </header>
+
+  <h2>先认几个词</h2>
+  <ul>
+    <li><b>集群</b>：很多台机器，很多人一起用。你登录进去的那台叫<b>登录节点</b>，真正干活的叫<b>计算节点</b>。</li>
+    <li><b>Slurm</b>：给大家分机器的程序。你交一个<b>作业</b>（一个脚本，写明要几个核、多少内存、多长时间），它排队，有空位就跑。</li>
+    <li><b>队列</b>（partition）：集群里分开排的几条队，每条有自己的最长时间和机器。<b>账号</b>（account）：作业算在哪个课题组头上。</li>
+    <li><b>Nextflow</b>：跑 nf-core 流程的总管。它从头开到尾，把每一步（比如给一个样本做 STAR 比对）派出去。</li>
+  </ul>
+
+  <h2>现在在集群上会怎样</h2>
+  <p>现在，Nextflow 和每一步都在 Sandhill 连上的那台机器上跑。在集群上，那台是登录节点，很多集群不允许在那里做重活。所以页面今天只提醒一句，让你勾 “I’m allowed to run this here”。下面三种做法，差别只在总管 Nextflow 放在哪里跑、由谁来提交。</p>
+
+  <h2>Q1641：用哪种做法</h2>
+  <gx-wide><div class="gx-options ways">
+    <section class="opt" data-question="Q1641" data-choice="A">
+      <h3>A. Nextflow 在登录节点上跑</h3>
+      <p>和现在一样启动，只是每一步改成交给 Slurm 的作业。</p>
+      <div class="gx-grid pair">
+        <figure class="gx-figure"><img class="dk" src="a-review-dark.png" alt="做法 A 开始之前的确认，要勾 I’m allowed to run this here"><img class="lt" src="a-review-light.png" alt="做法 A 开始之前的确认，要勾 I’m allowed to run this here"><figcaption>开始之前：要先勾 “I’m allowed to run this here”。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk" src="a-ended-dark.png" alt="做法 A：Nextflow 在登录节点上被结束，运行停下"><img class="lt" src="a-ended-light.png" alt="做法 A：Nextflow 在登录节点上被结束，运行停下"><figcaption>登录节点重启，或者集群嫌它跑太久把它结束：这次运行停下，等你按 Continue Counting。</figcaption></figure>
+      </div>
+      <div class="gx-stats">
+        <div class="gx-stat"><small>登录节点重启</small><b>停下</b></div>
+        <div class="gx-stat"><small>第一步之前排队</small><b>1 次</b></div>
+        <div class="gx-stat"><small>要你打命令</small><b>不用</b></div>
+      </div>
+      <ul class="gx-pc">
+        <li class="gx-pro">改动最小。</li>
+        <li class="gx-pro">有的集群不许作业再提交作业，这种也能用。</li>
+        <li class="gx-con">有的集群不许在登录节点上长时间跑程序，会把它结束掉。</li>
+        <li class="gx-con">检查 FASTQ、准备参考基因组这些重活，也留在登录节点上。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1641" data-choice="B">
+      <span class="gx-ribbon">推荐</span>
+      <h3>B. Nextflow 自己也是一个小作业</h3>
+      <p>Sandhill 先提交一个小作业（2 个核、8 GB 内存、最长 7 天），Nextflow 在里面跑；每一步再各是一个作业。</p>
+      <figure class="gx-figure"><img class="dk" src="b-run-dark.png" alt="做法 B 正在跑：有的样本在跑，有的在排队"><img class="lt" src="b-run-light.png" alt="做法 B 正在跑：有的样本在跑，有的在排队"><figcaption>正在跑：有的样本在跑，有的在排队。tgfb_3 上次内存不够，加了内存再排一次。</figcaption></figure>
+      <div class="gx-grid pair">
+        <figure class="gx-figure"><img class="dk" src="b-review-dark.png" alt="做法 B 开始之前的确认"><img class="lt" src="b-review-light.png" alt="做法 B 开始之前的确认"><figcaption>开始之前：先问好 Slurm 收不收、大概什么时候开始。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk" src="b-queue-dark.png" alt="做法 B 在排队"><img class="lt" src="b-queue-light.png" alt="做法 B 在排队"><figcaption>在排队：为什么等，大概什么时候开始。</figcaption></figure>
+      </div>
+      <div class="gx-stats">
+        <div class="gx-stat"><small>登录节点重启</small><b>接着跑</b></div>
+        <div class="gx-stat"><small>第一步之前排队</small><b>2 次</b></div>
+        <div class="gx-stat"><small>要你打命令</small><b>不用</b></div>
+      </div>
+      <ul class="gx-pc">
+        <li class="gx-pro">登录节点重启、断网、合上 Mac，运行都不停。</li>
+        <li class="gx-pro">登录节点上没有重活，规矩严的集群也能用。</li>
+        <li class="gx-pro">每一步需要多少就要多少，很多样本可以同时在几台机器上跑。</li>
+        <li class="gx-con">开始前多排一次队。</li>
+        <li class="gx-con">Nextflow 的作业也有时间上限（Q1648）。</li>
+        <li class="gx-con">计算节点常常没有网，所以要先在登录节点上把东西都下载好。</li>
+        <li class="gx-con">要做的东西最多。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1641" data-choice="C">
+      <h3>C. Sandhill 只写文件，你自己提交</h3>
+      <p>Sandhill 写好所有文件和一条命令，你在终端里打。作业开始以后，样本和地铁图照样在页面上更新。</p>
+      <div class="gx-grid pair">
+        <figure class="gx-figure"><img class="dk" src="c-files-dark.png" alt="做法 C：写好的文件和要打的命令"><img class="lt" src="c-files-light.png" alt="做法 C：写好的文件和要打的命令"><figcaption>写好的文件，和要在终端里打的命令。</figcaption></figure>
+        <div>
+          <div class="gx-stats">
+            <div class="gx-stat"><small>登录节点重启</small><b>接着跑</b></div>
+            <div class="gx-stat"><small>第一步之前排队</small><b>2 次</b></div>
+            <div class="gx-stat"><small>要你打命令</small><b>要</b></div>
+          </div>
+          <ul class="gx-pc">
+            <li class="gx-pro">提交之前，每一行你都看得到。</li>
+            <li class="gx-pro">最适合第一次试一个没用过的集群。</li>
+            <li class="gx-con">开始、停止、接着跑，都要你打命令。</li>
+            <li class="gx-con">作业开始之前，Sandhill 说不出它为什么在等。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1641" title="在集群上用哪种做法？">
+    <p>推荐 B：只有它既守得住严的规矩，又不用你打命令。三种用的是同一套文件，所以先做 C（在你的集群上把设置试通），再做 B；A 只在你的集群需要时才做。</p>
+    <gx-choice value="A">A. Nextflow 在登录节点上跑</gx-choice>
+    <gx-choice value="B" recommended>B. Nextflow 自己也是一个小作业</gx-choice>
+    <gx-choice value="C">C. Sandhill 只写文件，你自己提交</gx-choice>
+  </gx-question>
+
+  <h2>你的集群</h2>
+  <p>这三题问的是事实，所以没有预先选好；不知道就选“不知道”。手边有集群的说明网页的话，贴在备注里，我自己去查。集群和学校的名字不会写进项目文件。</p>
+  <gx-question tag="Q1642" title="有没有可以拿来试的集群账号？">
+    <p>有十件事只能在真集群上试出来，比如作业收不收、计算节点有没有网、内存不够时怎么被结束。现在没有的话，我推荐先留着计划，不动手。</p>
+    <gx-choice value="A">A. 有，是 Slurm</gx-choice>
+    <gx-choice value="B">B. 有，但不是 Slurm，或者不确定<small>先弄清楚是哪一种，再动手。</small></gx-choice>
+    <gx-choice value="C">C. 现在没有<small>计划留着，等有了账号再做。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q1643" title="登录集群的时候，你要做什么？">
+    <p>Sandhill 连服务器时不会弹出输密码的窗口，所以选 B 的话，今天连不上。那时我推荐先试一个不用做新东西的办法：你在终端登录一次，Sandhill 借用那条连接（还没试过）。不行，再做一个登录的小窗口，排在最前面。</p>
+    <gx-choice value="A">A. 用密钥，不用输入东西</gx-choice>
+    <gx-choice value="B">B. 每次要输密码，或者在手机上点确认</gx-choice>
+    <gx-choice value="C">C. 不知道</gx-choice>
+  </gx-question>
+  <gx-question tag="Q1644" title="集群允许一个程序在登录节点上连着跑几个小时吗？">
+    <p>这个决定以后要不要做 A；做法 B 的运行不靠它。不过 Sandhill 自己的后台程序也一直开在登录节点上，三种做法都一样。集群要是把它结束了，做法 B 的运行照样跑，下次连上时 Sandhill 会再启动它；开在登录节点上的 R、Python 和终端可能会断。不知道的话，我按“不允许”来做。</p>
+    <gx-choice value="A">A. 不允许</gx-choice>
+    <gx-choice value="B">B. 允许</gx-choice>
+    <gx-choice value="C">C. 不知道</gx-choice>
+  </gx-question>
+
+  <h2>你要填的</h2>
+  <p>集群不是一种新设备。它还是一台服务器，只是在 Welcome 里它自己的页面上，多了一组 Slurm 设置。</p>
+  <figure class="gx-figure"><img class="dk" src="device-dark.png" alt="Welcome 里这个集群的页面，多了一组 Slurm 设置"><img class="lt" src="device-light.png" alt="Welcome 里这个集群的页面，多了一组 Slurm 设置"><figcaption>上面一组你填一次，Sandhill 记住。下面一组是 Check This Cluster 提交一个一分钟的小作业查出来的。</figcaption></figure>
+  <ul>
+    <li><b>队列、账号</b>：Sandhill 从集群上读出来，你从列表里选。</li>
+    <li><b>时间上限、内存上限</b>：不用填，用那条队列自己的。</li>
+    <li><b>两个文件夹</b>：运行时的临时文件放哪里（可以放 scratch，就是集群的临时空间），参考基因组和索引放哪里（可以和课题组共用）。各选一次。</li>
+    <li><b>多久清理一次</b>：有的集群会自动删 scratch 里的旧文件，这个程序读不到。有这条规矩的话，填一下天数，Sandhill 会提前一周提醒。</li>
+    <li><b>容器还是 Conda</b>：不用选，只用容器（Apptainer 或 Singularity）。“不用 Conda”是早就定好的。</li>
+  </ul>
+
+  <h2>Q1645：要不要 “module load apptainer” 这一行</h2>
+  <p>流程的每个工具都装在一个容器里，靠 Apptainer 打开。有的集群要先打这一行，才有 Apptainer：nf-core 清单里的 127 个 Slurm 集群，有 23 个写明了要这样。定好的规则（<code>devices.md</code>，2026-11-27）说 Sandhill 不要求用模块（module），所以要你点头。</p>
+  <div class="gx-options ways">
+    <section class="opt" data-question="Q1645" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 要，设置里多一格，平时空着</h3>
+      <figure class="gx-figure"><img class="dk" src="first-a-dark.png" alt="设置里有 Run first 一格，填着 module load apptainer，作业能打开 Apptainer"><img class="lt" src="first-a-light.png" alt="设置里有 Run first 一格，填着 module load apptainer，作业能打开 Apptainer"></figure>
+    </section>
+    <section class="opt" data-question="Q1645" data-choice="B">
+      <h3>B. 不要，这样的集群就用不了</h3>
+      <figure class="gx-figure"><img class="dk" src="first-b-dark.png" alt="设置里没有 Run first，作业找不到 Apptainer，流程跑不了"><img class="lt" src="first-b-light.png" alt="设置里没有 Run first，作业找不到 Apptainer，流程跑不了"></figure>
+    </section>
+  </div>
+  <gx-question tag="Q1645" title="设置里要不要 “module load apptainer” 这一格？">
+    <p>推荐 A：不然这样的集群就用不了。Sandhill 只跑你自己填的那一行，不替你装东西，也不猜。</p>
+    <gx-choice value="A" recommended>A. 要，设置里多一格，平时空着</gx-choice>
+    <gx-choice value="B">B. 不要，这样的集群就用不了</gx-choice>
+  </gx-question>
+
+  <h2>另外两件要你点头的事</h2>
+  <gx-question tag="Q1646" title="为服务器定的三条规则，在集群上可以改哪几条？" multiple>
+    <p>可以选几条。推荐三条都改，只在集群上改，服务器上照旧。登录节点有几个核、多少内存，和计算节点没有关系；几个小时的重活，也不该放在登录节点上。</p>
+    <gx-choice value="A" recommended>A. 每一步需要多少，就向 Slurm 要多少<small>现在的规则：服务器的核全用上，只留两个（devices.md，Q1262、Q1263）。</small></gx-choice>
+    <gx-choice value="B" recommended>B. FASTQ 的校验和由作业来算<small>校验和是文件的指纹，写进报告。现在的规则：由后台程序算（devices.md，2026-12-14）。</small></gx-choice>
+    <gx-choice value="C" recommended>C. 做法 B 里，不用再勾 “I’m allowed to run this here”<small>现在的规则：在登录节点上要先勾（window.md）。</small></gx-choice>
+    <gx-choice value="D">D. 都不改<small>选这个时，请把上面三条取消。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q1647" title="你的机构在 nf-core 登记过的设置，要不要用？">
+    <p>nf-core 有一份公开的清单，收了 161 份机构设置，其中 127 份提到 Slurm。听起来省事，但是每次开始时都从网上拿最新的一份，别人一改，你的运行就跟着变；没有网就不生效；有的在跑完以后会删掉工作文件夹，那就不能接着跑了。推荐 A：队列和账号你自己选，就够用了。</p>
+    <gx-choice value="A" recommended>A. 先不用</gx-choice>
+    <gx-choice value="B">B. 放进设置里，可以选<small>用固定的一份，Sandhill 的设置优先。</small></gx-choice>
+    <gx-choice value="C">C. 直接用</gx-choice>
+  </gx-question>
+
+  <h2>跑的时候</h2>
+  <gx-question tag="Q1648" title="Nextflow 的作业时间用完了，怎么办？">
+    <p>集群上每个作业都有时间上限，nf-core 清单里的集群大多是 1 到 14 天；样本多、排队久的时候可能不够。推荐 A：做完的步骤都留着，夜里和周末不用你守着。三次还没跑完，多半是别的问题，就停下来告诉你。你自己按停止，它不会再提交。做法 C 里，由你把同一个文件再提交一次。</p>
+    <gx-choice value="A" recommended>A. 自己接着提交下一个，最多三次</gx-choice>
+    <gx-choice value="B">B. 停下来，等你按 Continue Counting</gx-choice>
+  </gx-question>
+
+  <h2>Q1649：“在排队”用什么记号</h2>
+  <p>定好的规则（<code>look.md</code>，Q1293、Q1295）里没有“在排队”。在集群上，一步可能排几个小时：画成“在跑”不对，画成“等着”又看不出它已经交出去了。</p>
+  <gx-wide><div class="gx-options marks">
+    <section class="opt" data-question="Q1649" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 灰色的小钟，地铁图上是灰圈</h3>
+      <div class="stack">
+        <figure class="gx-figure"><img class="dk" src="mark-a-rows-dark.png" alt="样本表：排队的步骤前面有灰色的小钟"><img class="lt" src="mark-a-rows-light.png" alt="样本表：排队的步骤前面有灰色的小钟"></figure>
+        <figure class="gx-figure"><img class="dk" src="mark-a-map-dark.png" alt="地铁图：Salmon 和 bedGraphToBigWig 外面有灰圈"><img class="lt" src="mark-a-map-light.png" alt="地铁图：Salmon 和 bedGraphToBigWig 外面有灰圈"></figure>
+      </div>
+      <ul class="gx-pc">
+        <li class="gx-pro">一眼看得出哪几步在排队：表里是小钟，地铁图上是 Salmon 和 bedGraphToBigWig 的灰圈。</li>
+        <li class="gx-con">多一个记号；图例多一项 “In the queue”，只在有东西排队时出现。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1649" data-choice="B">
+      <h3>B. 只写字，不加新记号</h3>
+      <div class="stack">
+        <figure class="gx-figure"><img class="dk" src="mark-b-rows-dark.png" alt="样本表：排队的步骤只写字"><img class="lt" src="mark-b-rows-light.png" alt="样本表：排队的步骤只写字"></figure>
+        <figure class="gx-figure"><img class="dk" src="mark-b-map-dark.png" alt="地铁图：看不出 Salmon 和 bedGraphToBigWig 在排队"><img class="lt" src="mark-b-map-light.png" alt="地铁图：看不出 Salmon 和 bedGraphToBigWig 在排队"></figure>
+      </div>
+      <ul class="gx-pc">
+        <li class="gx-pro">规则不用改。</li>
+        <li class="gx-con">地铁图上看不出哪几步在排队。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1649" title="“在排队”用什么记号？">
+    <p>推荐 A：它的形状和别的记号都不一样，不靠颜色也分得出来。</p>
+    <gx-choice value="A" recommended>A. 灰色的小钟，地铁图上是灰圈</gx-choice>
+    <gx-choice value="B">B. 只写字，不加新记号</gx-choice>
+  </gx-question>
+
+  <h2>选完以后怎么做</h2>
+  <ol>
+    <li><b>做法 C，Bulk RNA-seq</b>：集群的设置、Check This Cluster、先下载好、写文件、“在排队”的记号。然后请你在真集群上提交一份小的人类数据。</li>
+    <li><b>做法 B，Bulk RNA-seq</b>：由 Sandhill 提交、停止、接着跑，还要说清楚为什么在等。然后请你跑同一份数据，中间合上 Mac，停一次再接着跑，结果和实验室服务器上的比。</li>
+    <li><b>ATAC-seq、ChIP-seq、CUT&amp;RUN</b>。</li>
+    <li><b>只在你的集群需要时</b>：做法 A，或者把整个流程放进一个大作业。</li>
+    <li><b>只在你想要时</b>：机构登记过的设置；后面的 R 步骤也用作业跑。</li>
+  </ol>
+
+  <h2>没有真集群，怎么检查</h2>
+  <ul>
+    <li><b>现在就能测的</b>：用六个小脚本当 Slurm 的替身，假装排队、超时、内存不够、登录节点重启、Slurm 不回话。再在实验室服务器上，用真的 Nextflow 和人类数据，让它把每一步交给这个替身。什么都不安装。</li>
+    <li><b>只能等你试的</b>：作业收不收；作业能不能再提交作业；内存不够时怎么被结束；一台机器写的文件，多久能在另一台上看到；Apptainer 在计算节点上能不能用；计算节点有没有网；登录节点会不会结束 Sandhill 的后台程序；怎么登录；临时空间多久清理一次；真正要排多久。</li>
+  </ul>
+
+  <h2>怎么画的</h2>
+  <p>图是测试版 Sandhill 的真页面，加了画图用的临时代码，画完已经拿掉。Lab cluster、队列 general、账号 lab、文件夹和所有数字都是编的，样本是编的人类肺成纤维细胞。没有连任何集群，也没有跑任何流程。完整的计划在项目的 <code>docs/design/slurm-plan.md</code>。</p>
+</gx-questions>
+</body>
+</html>
