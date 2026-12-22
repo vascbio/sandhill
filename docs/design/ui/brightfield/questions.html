@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>DAB 和 H&amp;E 切片分析，先从哪里开始？</title>
+<style>
+.shot img{display:block;width:100%;height:auto;border-radius:10px}
+.shot .day,[data-gx-theme=light] .shot .night{display:none}
+[data-gx-theme=light] .shot .day{display:block}
+</style>
+</head>
+<body>
+<gx-questions>
+<header>
+<span class="gx-eyebrow">Sandhill · 切片分析计划</span>
+<h1>拿到一张切片，先从哪里开始？</h1>
+<p class="gx-lede">我推荐单独开一个明场向导。DAB 看棕色阳性，H&amp;E 看组织和细胞核。已经用 QuPath 数过的，也可以直接拿表来比组。</p>
+<p>下面是测试版的入口示意。切换深浅色可看另一套截图。这里只选方向，还没有实际读片或计分。</p>
+</header>
+<gx-wide><div class="gx-options" style="--gx-option-min:350px">
+<section data-question="Q1621" data-choice="A">
+<h3>A. 放进原来的向导</h3>
+<p>点“染色图像”，再选荧光、DAB 或 H&amp;E。</p>
+<div class="shot"><img class="day" src="a-light.png" alt="浅色，共用入口后选择染色"><img class="night" src="a-dark.png" alt="深色，共用入口后选择染色"></div>
+<p>入口少一个。原来的免疫荧光入口会改名，做荧光也要多选一次。</p>
+</section>
+<section data-question="Q1621" data-choice="B">
+<span class="gx-ribbon">推荐</span>
+<h3>B. 明场单独开一个向导</h3>
+<p>点“明场组织”，选 DAB、H&amp;E 或 QuPath 结果。</p>
+<div class="shot"><img class="day" src="b-light.png" alt="浅色，明场与荧光并列"><img class="night" src="b-dark.png" alt="深色，明场与荧光并列"></div>
+<p>原有荧光步骤不动，看图和圈区仍可共用。多维护一套步骤，换来染色和测量一一对应。</p>
+</section>
+<section data-question="Q1621" data-choice="C">
+<h3>C. 只接 QuPath 的表</h3>
+<p>点“其他测量”，导入表格，把每个区域对到样本。</p>
+<div class="shot"><img class="day" src="c-light.png" alt="浅色，导入 QuPath 结果表"><img class="night" src="c-dark.png" alt="深色，导入 QuPath 结果表"></div>
+<p>最快能比组。圈区、数核、调阳性线都留在 QuPath，Sandhill 里无法回看原图。</p>
+</section>
+</div></gx-wide>
+<gx-question tag="Q1621" title="切片分析放在哪里？">
+<p>推荐 B。荧光看亮度，明场看染色深浅，分开后更不容易选错。选 A 会改变原来定好的荧光入口。</p>
+<gx-choice value="A">A. 合在染色图像里</gx-choice>
+<gx-choice value="B" recommended>B. 单独的明场向导</gx-choice>
+<gx-choice value="C">C. 只读 QuPath 表格</gx-choice>
+</gx-question>
+<h2>第一批材料</h2>
+<p>后面三题的推荐是建议的开发顺序。请按手头真实情况选，尤其是整片的格式和存放位置。</p>
+<gx-question tag="Q1622" title="最先要处理哪类文件？">
+<p>推荐从 A 开始，容易逐个核对棕色分得准不准。如果主要用扫描仪，选 B 就先做大图浏览。</p>
+<gx-choice value="A" recommended>A. 显微镜照片<small>主要是 TIFF、PNG 或 JPEG，每张几 MB 到几十 MB。</small></gx-choice>
+<gx-choice value="B">B. 扫描仪整片<small>常有几百 MB 到几 GB，例如 SVS、NDPI、MRXS 或 VSI。</small></gx-choice>
+<gx-choice value="C">C. 现成的 QuPath 结果<small>表格，有时还带画好的区域。</small></gx-choice>
+</gx-question>
+<gx-question tag="Q1623" title="这批文件通常放在哪里？">
+<p>如果照片就在 Mac 上，推荐 A，先核对本地流程。原图始终留在原处，选 B 或 C 会优先检查远程看图和中断后继续。</p>
+<gx-choice value="A" recommended>A. 主要在 Mac</gx-choice>
+<gx-choice value="B">B. 主要在服务器</gx-choice>
+<gx-choice value="C">C. 两边都常用</gx-choice>
+</gx-question>
+<gx-question tag="Q1624" title="最想先拿哪一个结果比较各组？">
+<p>核染推荐 A，能看到每个核算在哪一档。棕色弥漫在细胞周围时，B 更合适。选 C 会先做 H&amp;E。只导入表格时，这题决定优先识别的列。</p>
+<gx-choice value="A" recommended>A. DAB 阳性核比例和 H-score<small>看多少核阳性，以及弱、中、强各有多少。</small></gx-choice>
+<gx-choice value="B">B. DAB 阳性面积<small>看有效组织中有多少面积染成棕色。</small></gx-choice>
+<gx-choice value="C">C. H&amp;E 组织和核<small>圈出区域，看面积、核密度和核大小。</small></gx-choice>
+</gx-question>
+<p>同一位供者拍了多张照片，比组时仍算一位。Allred 只在确认目标肿瘤核后记录。不会自动诊断或判断肿瘤分级。</p>
+</gx-questions>
+</body>
+</html>
