@@ -12,10 +12,11 @@ use std::process::{Child, Stdio};
 use std::time::Duration;
 
 use sandhill_proto::{
-    Call, ChipChoice, ChipMethod, ChipSpikeIn, GuidedAnalysis, GuidedCheck, GuidedFigure,
-    GuidedKind, GuidedLanguage, GuidedOutcome, GuidedStatus, GuidedStepId, Known, QuickCard,
-    QuickComparison, QuickCutoffs, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod,
-    QuickDeOutput, QuickDeSettings, QuickFactor, QuickPlot, QuickRequest, client,
+    Call, ChipChoice, ChipMethod, ChipSpikeIn, GuideHistory, GuidedAnalysis, GuidedCheck,
+    GuidedFigure, GuidedKind, GuidedLanguage, GuidedOutcome, GuidedStatus, GuidedStepId, Known,
+    QuickCard, QuickComparison, QuickCutoffs, QuickDeBatch, QuickDeContrast, QuickDeDesign,
+    QuickDeMethod, QuickDeOutput, QuickDeSettings, QuickFactor, QuickPlot, QuickRequest,
+    ReadsFound, ReadsOrganism, ReadsSelection, client,
 };
 use serde_json::{Value, json};
 
@@ -196,14 +197,33 @@ pub fn cells_world(agent: &str, language: GuidedLanguage) -> Option<World> {
         eprintln!("skipping: no local PBMC3k 10x matrix (SANDHILL_PBMC3K_MATRIX)");
         return None;
     };
-    world_with(agent, true, &Study::Cells(matrix, language))
+    world_with(agent, true, &Study::Cells(matrix, language, None))
+}
+
+/// The same 600 cells in Python with a real OmicVerse, nothing run yet: the
+/// pinned environment `SANDHILL_TEST_OMICVERSE_ENV` names, only read.
+pub fn omicverse_world(agent: &str) -> Option<World> {
+    let python = crate::common::pinned_python("SANDHILL_TEST_OMICVERSE_ENV")?;
+    let Some(matrix) = super::recovery::pbmc3k() else {
+        eprintln!("skipping: no local PBMC3k 10x matrix (SANDHILL_PBMC3K_MATRIX)");
+        return None;
+    };
+    let study = Study::Cells(matrix, GuidedLanguage::Python, Some(python));
+    world_with(agent, true, &study)
+}
+
+/// Single-cell RNA-seq in Python from FASTQ files, two small libraries of
+/// `tests/fixtures`, nothing counted yet.
+pub fn cell_reads_world(agent: &str) -> Option<World> {
+    world_with(agent, true, &Study::CellReads)
 }
 
 /// Which analysis a world holds.
 pub enum Study {
     BulkRnaseq,
-    /// PBMC3k's matrix, and the Guide's language.
-    Cells(PathBuf, GuidedLanguage),
+    CellReads,
+    /// PBMC3k's matrix, the Guide's language, and OmicVerse's Python.
+    Cells(PathBuf, GuidedLanguage, Option<PathBuf>),
     /// Bulk ATAC-seq, or what Your reads chose in the other peaks Guide.
     Peaks(Option<ChipChoice>),
     /// One made by `guide_bench.rs` with the daemon's socket, in a folder,
@@ -275,12 +295,26 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
     for folder in [&home, &lab, &bin] {
         std::fs::create_dir_all(folder).unwrap();
     }
-    let in_python = matches!(study, Study::Cells(_, GuidedLanguage::Python));
-    if in_python {
-        notebook_python(&home)?;
+    let omicverse = match study {
+        Study::CellReads | Study::Cells(_, GuidedLanguage::Python, None) => {
+            notebook_python(&home)?;
+            None
+        }
+        Study::Cells(_, _, omicverse) => omicverse.as_deref(),
+        _ => None,
+    };
+    if let Some(python) = omicverse {
+        // Found by name, as the daemon's own tests find it.
+        let prefix = python.parent().unwrap().parent().unwrap();
+        std::fs::create_dir_all(home.join(".conda")).unwrap();
+        std::fs::write(
+            home.join(".conda/environments.txt"),
+            format!("{}\n", prefix.display()),
+        )
+        .unwrap();
     }
     let packages = match study {
-        Study::Cells(_, GuidedLanguage::R) => CELL_PACKAGES,
+        Study::Cells(_, GuidedLanguage::R, _) => CELL_PACKAGES,
         _ => TABLE_PACKAGES,
     };
     let Some(r) = r_with_packages(&home, packages) else {
@@ -289,7 +323,7 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
     };
     let library = match study {
         Study::Peaks(_) => Some(peaks_library(&r, &root, &home)?),
-        Study::BulkRnaseq | Study::Bench(_) | Study::Cells(..) => None,
+        Study::BulkRnaseq | Study::CellReads | Study::Bench(_) | Study::Cells(..) => None,
     };
     let reader = matches!(study, Study::Bench(_)).then(|| {
         // The immunofluorescence comparison runs R beside the kernels.
@@ -346,6 +380,12 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
             .env("JUPYTER_DATA_DIR", home.join("jupyter"))
             .env("JUPYTER_PATH", home.join("jupyter"))
             .envs(library.map(|library| ("R_LIBS", library)))
+            .env("IPYTHONDIR", home.join("ipython"))
+            .env("MPLCONFIGDIR", home.join("matplotlib"))
+            .env("NUMBA_CACHE_DIR", home.join("numba"))
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .env("PYTHONNOUSERSITE", "1")
+            .envs(omicverse.map(crate::common::pin_env))
             .envs(crate::common::daemon_env(&root, false))
             .envs(reader)
             .stdin(Stdio::null())
@@ -357,7 +397,11 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
         Study::Peaks(chip) => peaks_analysis(&socket, &lab, chip.as_ref()),
         Study::BulkRnaseq => rna_analysis(agent, &socket, &lab),
         Study::Bench(make) => make(&socket, &lab),
-        Study::Cells(matrix, language) => cells_analysis(&socket, &lab, matrix, *language),
+        Study::CellReads => cell_reads(&socket, &lab),
+        Study::Cells(matrix, language, omicverse) => {
+            let made_up = *language == GuidedLanguage::Python && omicverse.is_none();
+            cells_analysis(&socket, &lab, matrix, *language, made_up)
+        }
     };
     Some(World {
         messages: bin.join("messages.jsonl"),
@@ -393,8 +437,40 @@ fn notebook_python(home: &Path) -> Option<()> {
     Some(())
 }
 
-/// A new analysis of the matrix's first 600 cells, one sample.
-fn cells_analysis(socket: &Path, lab: &Path, matrix: &Path, language: GuidedLanguage) -> String {
+fn cell_reads(socket: &Path, lab: &Path) -> String {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/cells/fastq/Run1");
+    let found: ReadsFound = super::recovery::call(
+        socket,
+        Call::FindReads {
+            folder: folder.to_string_lossy().into_owned(),
+            single_cell: true,
+        },
+    );
+    super::recovery::call(
+        socket,
+        Call::CreateReads {
+            parent: lab.to_string_lossy().into_owned(),
+            name: "PBMC reads".into(),
+            language: Some(GuidedLanguage::Python),
+            selection: ReadsSelection {
+                organism: ReadsOrganism::Human,
+                reference: None,
+                samples: found.samples,
+                sample_sheet: None,
+            },
+        },
+    )
+}
+
+/// A new analysis of the matrix's first 600 cells, one sample; `made_up`
+/// says in its record that the steps up to the markers ran, by hand.
+fn cells_analysis(
+    socket: &Path,
+    lab: &Path,
+    matrix: &Path,
+    language: GuidedLanguage,
+    made_up: bool,
+) -> String {
     const CELLS: usize = 600;
     let sample = lab.join("pbmc");
     std::fs::create_dir_all(&sample).unwrap();
@@ -436,7 +512,7 @@ fn cells_analysis(socket: &Path, lab: &Path, matrix: &Path, language: GuidedLang
             sheet: None,
         },
     );
-    if language == GuidedLanguage::Python {
+    if made_up {
         std::fs::write(
             Path::new(&project).join(CELL_MARKERS),
             "cluster,gene,padj\n1,LYZ,0.0001\n2,MS4A1,0.0002\n",
@@ -451,6 +527,13 @@ fn cells_analysis(socket: &Path, lab: &Path, matrix: &Path, language: GuidedLang
             }
             if step.id == GuidedStepId::Markers {
                 step.outputs = vec![CELL_MARKERS.into()];
+                step.history = vec![GuideHistory {
+                    at_ms: 1_790_000_000_000,
+                    author: None,
+                    elapsed_ms: Some(4700),
+                    changes: Vec::new(),
+                    made_from: None,
+                }];
             }
         }
         let _: Value = super::recovery::call(

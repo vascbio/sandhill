@@ -642,6 +642,9 @@ pub(crate) fn notebook_note(wb: &Workbench, file: &str) -> Option<View> {
     };
     Some(
         view()
+            .flex_none()
+            .px(px(look::PANE_PAD_X))
+            .py(px(look::GAP_4))
             .child(line(
                 words,
                 if state.stale.is_empty() {
@@ -884,7 +887,7 @@ pub(crate) fn figure_action(
     })))
 }
 
-pub(super) fn figures(wb: &Workbench) -> Option<View> {
+pub(crate) fn figures(wb: &Workbench) -> Option<View> {
     let list = wb.guide.ai_work.with(|state| state.figures.clone());
     if list.is_empty() {
         return None;
@@ -1112,7 +1115,7 @@ pub(crate) fn card(
     })
 }
 
-pub(super) fn history(step: &sandhill_proto::GuidedStep, wb: &Workbench) -> Option<View> {
+pub(crate) fn history(step: &sandhill_proto::GuidedStep, wb: &Workbench) -> Option<View> {
     step.history.last()?;
     let key = format!("history:{:?}", step.id);
     let expanded = wb.guide.opened.with(|opened| opened.contains(&key));

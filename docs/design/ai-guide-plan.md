@@ -1338,7 +1338,21 @@ Bulk Guides share.
   runs over Name the clusters is refused: “Name the clusters comes before
   Compare conditions, and the analyst saves the names.”
 
-Two faults were fixed on the way, in code the Guides share, so the fixes
+Python's step pages are its own, and its first real run, on the environment
+of Q1701, showed what the stand-in tests had missed. Fixed the same day, each
+with a screen test that fails without the fix:
+
+- **The Guide's page had no Run card**, only the conversation had it, and no
+  line saying who ran a step.
+- **The Report step did not list the figures added from a notebook.**
+- **A Jupyter notebook's toolbar covered its “From the Guide” line**, the red
+  out-of-date words included. The toolbar now stacks above it, as it does with
+  the missing-packages bar.
+- **From FASTQ files, Your reads, Count the reads and Read quality were
+  blank** (older than this work, in every Python analysis that starts from
+  reads), so suggested cores had no card. They now show the page R's have.
+
+Two more faults were fixed on the way, in code the Guides share, so the fixes
 reach the Bulk Guides too:
 
 - **A notebook goes out of date also when a step ran again and saved the
@@ -1357,17 +1371,20 @@ Checks:
   conditions left the same 39 files after five steps. Two are saved cells
   (`.rds`), which carry the time they were made, so they are compared by
   what they hold.
-- *The same in real Python* (`crates/daemon/tests/guided_python/agent_runs.rs`)
-  is written and **has not run**: it needs an OmicVerse environment
-  (`SANDHILL_TEST_OMICVERSE_ENV`), and neither the Mac nor the lab server has
-  one. Without it the test skips and counts as passed.
+- *The same in real Python* (`crates/daemon/tests/guided_python/agent_runs.rs`,
+  with `SANDHILL_TEST_OMICVERSE_ENV`): Quality check, Normalise, Clusters and
+  Marker genes on PBMC3k left the same 11 files. Three are saved cells
+  (`.h5ad`), compared by what they hold.
 - *On screen, with a stand-in for each agent:* `app/tests/guide_ai_cells.rs`
   runs real R on 600 of PBMC3k's cells for Codex: Run, History, the notebook
   and its mark, and the report's sentence. `guide_ai_cells_python.rs` has
   Claude Code in a Python analysis whose record says its steps ran, since
   nothing here can run them: the refusals, a Jupyter notebook in a real
   Python kernel, its mark, and a figure added to the report.
-- *On human data, in a test app:* Kang 2018 (GEO GSE96583), two donors, each
+  `guide_ai_cells_omicverse.rs` presses Run on the Guide's page with a real
+  OmicVerse, and skips without one. `guide_ai_cells_reads.rs` applies
+  suggested cores in a Python analysis from FASTQ files.
+- *On human data, in a test app, R:* Kang 2018 (GEO GSE96583), two donors, each
   with and without interferon-beta, 8,714 cells. Two copies ran in R from
   Quality check to Pathways, one by hand and one by two requests with one Run
   each; the analyst named the 15 clusters in both. 85 of the 87 files in
@@ -1379,36 +1396,59 @@ Checks:
   Name the clusters. The biology is as expected: the first pathway in
   each of the eight cell types compared is the response to a virus, and CD14
   monocytes change most (471 genes higher, 85 lower).
+- *On human data, in a test app, Python:* the same four samples, 8,239 cells,
+  13 clusters. One Run took Quality check to Marker genes; after the analyst's
+  names a second ran Compare and stopped before Pathways, whose gene sets the
+  analyst then reviewed and downloaded. Of the 97 files in both copies 90 are
+  the same byte for byte. Four are saved cells that hold the same but for
+  each step's time and duration; two are the record and the report. The last
+  is one volcano plot with the same points and a few gene names moved: the
+  package that places the names stops after one second, wherever it is then.
+  CD14 monocytes change most (608 genes higher, 144 lower), as in R. The
+  report names Codex for the six steps it asked for and not for Name the
+  clusters.
 - *The result goes back to the agent:* with a stand-in that waits as long as
   the real agents do, one Run took Quality check, Clusters and Marker genes
   through in about a minute, and the conversation got all three summaries.
 - *Notebook and report:* a notebook the agent asked for loaded the markers
   and the named cells and drew the interferon genes in each cell type. Added
   with Add to Report…, the figure is in `report.qmd`. Naming the clusters
-  again marked the notebook out of date.
+  again marked the notebook out of date. The same in Python, where Run All
+  then cleared the mark and the report's caption says the figure was made
+  before the names last changed.
 - *The full suites* passed except two daemon tests, which fail for what this
   Mac has installed: `no_figure_has_bold_text` (scop asks for `DimDataPlot`,
   which the installed thisplot 0.4.7 does not have) and
   `pubomixr_styles_a_grouped_plot_in_a_real_r_session` (the PubOmixR checkout
   beside Sandhill is 0.3.5; the test wants 0.3.9).
-- *Not tested:* any single-cell step in real Python for an agent; a real
-  agent; Harmony, scCODA and SCSA in a run for an agent; Apply on suggested
-  cores on this Guide's screen (its rule has a unit test). The ATAC-seq,
-  histone mark and CUT&RUN comparisons in real R skip on this Mac after the
-  peaks, as its R has no ChIPseeker, so the helper they now share with
-  single-cell's was run by single-cell's alone.
+- *With the environment of Q1701,* tests that had always skipped ran:
+  `guided_python` (22) and `environments` (4) passed.
+  `guided_python_pbmc3k.rs` failed on wording changed on 2026-12-14 and
+  passes with the words updated. One of `geo`'s 28 fails:
+  `geo_tenx_python_runs_through_report_and_keeps_the_edited_report` looks for
+  its own startup check in the daemon's kernel, and since 2026-11-29 a test
+  daemon clears the `PYTHONPATH` that check is loaded with. Sandhill itself
+  does not. Left as it is.
+- *Not tested:* a real agent; Harmony, scCODA and SCSA in a run for an agent.
+  The ATAC-seq, histone mark and CUT&RUN comparisons in real R skip on this
+  Mac after the peaks, as its R has no ChIPseeker, so the helper they now
+  share with single-cell's was run by single-cell's alone.
 
-**Q1701** (asked 2026-12-22, not answered yet): may a throwaway OmicVerse
-environment be made for the real-Python checks, about 359 MB to download and
-about 2 GB on disk? Recommended: yes, in a temporary folder, deleted after.
+**Q1701** (asked 2026-12-22; Juanjose, the same day: "可以装"): may a throwaway
+OmicVerse environment be made for the real-Python checks? Yes. It was made
+from Sandhill's own pinned list in a temporary folder, 2.4 GB with its
+downloads, and deleted after the checks.
 
 Seen on the way and left alone, being older than this work: a Quarto page
 loses its chunks' Run bars and results when another tab is shown and it is
 shown again, until it is closed and opened (any `.qmd`; seen with the Mac's
 screen locked); and a step still running when the analyst switches projects
-is in `steps.R` but not in the Guide.
+is in `steps.R` but not in the Guide. In Python's Guide the step's title has no
+Ask AI, the Report step's preview of the Methods lacks the sentence on the AI
+that `report.qmd` has, and Pathways' line on its gene sets runs past the right
+edge.
 
-A third is in what every Guide shares, since phase B: **a result can be lost
+Another is in what every Guide shares, since phase B: **a result can be lost
 when the agent stops waiting early.** The daemon goes on holding the request
 for its 12 minutes after the agent's side has closed. A run that ends in that
 time counts as delivered, so its result reaches neither the agent nor the next

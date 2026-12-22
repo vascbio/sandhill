@@ -15,11 +15,11 @@ use super::{
 };
 use crate::look;
 use crate::quick::guided::copying::copies;
-use crate::quick::guided::finished;
 use crate::quick::guided::view::{
     Shown, beside_notes, bold, column, input_problems, look_at_note, number_tile, preview, prose,
     result_table, row, sample_checks, step_figures, t, text_tile,
 };
+use crate::quick::guided::{ai_work, finished};
 use crate::quick::single_cell::{input_names, organism, read_samples, ready_before};
 use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
 use crate::welcome::widgets::{self, Kind};
@@ -44,6 +44,9 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
             .line_height(look::title_line())
             .font_weight(FontWeight::SEMIBOLD),
     );
+    // A step an agent asked to run waits here for the analyst's Run, on the
+    // card its conversation shows too, as in R.
+    page = page.children(ai_work::card(&s.wb, Some(id), None));
     page = page.children(stopped(s, id, doublets));
     // The Report keeps what it is for once written (drawn).
     if !ran || id == GuidedStepId::Report {
@@ -151,10 +154,12 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 before_run(s, page, step)
             }
         }
-        // As in R: the file written, Open, Show the HTML in Finder; then the
-        // methods as the report writes them, and what the step makes.
+        // As in R: the file written, Open, Show the HTML in Finder, and the
+        // figures added from a notebook; then the methods as the report
+        // writes them, and what the step makes.
         GuidedStepId::Report => page
             .children(crate::quick::guided::view::report_files(s, step))
+            .children(ai_work::figures(&s.wb))
             .children(methods_box(step))
             .child(preview(s, id)),
         // Compare conditions onward: the footer says they aren't ready yet.
@@ -222,6 +227,7 @@ fn stopped(s: &Shown, id: GuidedStepId, doublets: bool) -> Option<View> {
 
 /// Before a run: the problems it found last time, then what it makes;
 /// "Finish the earlier steps first." while they haven't run (as in R).
+/// Who ran it before comes first, for a step that is out of date.
 fn before_run(s: &Shown, page: View, step: &GuidedStep) -> View {
     let problems: Vec<_> = step
         .checks
@@ -229,26 +235,28 @@ fn before_run(s: &Shown, page: View, step: &GuidedStep) -> View {
         .filter(|c| c.outcome != GuidedOutcome::Pass)
         .cloned()
         .collect();
-    page.children(
-        (step.status != GuidedStatus::OutOfDate && !problems.is_empty())
-            .then(|| sample_checks(&problems)),
-    )
-    .child(preview(s, step.id))
-    .children(
-        (!ready_before(&s.analysis, step.id))
-            .then(|| line("Finish the earlier steps first.", gp().muted)),
-    )
+    page.children(ai_work::history(step, &s.wb))
+        .children(
+            (step.status != GuidedStatus::OutOfDate && !problems.is_empty())
+                .then(|| sample_checks(&problems)),
+        )
+        .child(preview(s, step.id))
+        .children(
+            (!ready_before(&s.analysis, step.id))
+                .then(|| line("Finish the earlier steps first.", gp().muted)),
+        )
 }
 
-/// What a step found, beside its checks (word for word, problems first)
-/// and what to look at, which start beside the title; one under the
-/// other when the step is narrow (`beside_notes`, as in R).
+/// What a step found, beside its checks (word for word, problems first),
+/// what to look at and who ran it, which start beside the title; one under
+/// the other when the step is narrow (`beside_notes`, as in R).
 fn with_notes(s: &Shown, page: View, results: View, step: &GuidedStep) -> View {
     let notes = view()
         .min_w(px(0.0))
         .gap(px(look::GAP_8))
         .children((!step.checks.is_empty()).then(|| sample_checks(&step.checks)))
-        .children(look_at(step).map(look_at_note));
+        .children(look_at(step).map(look_at_note))
+        .children(ai_work::history(step, &s.wb));
     beside_notes(s.notes_beside(), page, results, notes)
 }
 

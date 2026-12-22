@@ -11,7 +11,7 @@
   <header>
     <span class="gx-eyebrow">Sandhill · AI 和向导</span>
     <h1>AI 也能操作单细胞向导了</h1>
-    <p class="gx-lede">规则和 Bulk 向导一样：Claude Code 或 Codex 只能请求，你按了 Run 才运行。R 版用真数据走通了，Python 版还没有用真的 OmicVerse 跑过。</p>
+    <p class="gx-lede">规则和 Bulk 向导一样：Claude Code 或 Codex 只能请求，你按了 Run 才运行。R 版和 Python 版都用真的人类数据从头走到了报告。</p>
     <div class="gx-chips">
       <span class="gx-chip">已做好，没有推送</span>
       <span class="gx-chip">R 和 Python 一起开放</span>
@@ -103,10 +103,67 @@
     <li>运行结束后，三步的结果都回到了对话里。</li>
   </ul>
 
-  <h2>Python 版做到哪里</h2>
-  <p>代码做好了，但这台 Mac 和实验室服务器都没有 Sandhill 用的 OmicVerse 环境，所以真的 Python 分析一步也没有跑过。没有环境时，向导会先请你装，AI 的请求也会被拒绝：</p>
-  <figure class="gx-figure"><img src="python.jpg" alt="Python 单细胞向导：提示这台 Mac 还缺几样东西，对话里 AI 的请求得到 Finish the earlier steps first"></figure>
-  <p>AI 和手动的比较测试已经写好，有了环境就能跑。</p>
+  <h2>Python 版也用真的 OmicVerse 走通了</h2>
+  <p>你同意以后，我按 Sandhill 自己的清单装了一个临时的 OmicVerse 环境，还是用 Kang 2018，从 Quality check 走到报告。Python 比 R 多一步 Normalise。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="py-card-light.jpg" alt="浅色：Python 单细胞向导，Quality check 的标题下面和对话里各有一张 Run 卡片，接着跑 Normalise、Clusters 和 Marker genes"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="py-card-dark.jpg" alt="深色：同一张 Run 卡片"></figure>
+    </section>
+  </gx-tabs>
+  <p>变化最大的也是 CD14 单核细胞，608 个基因升高、144 个降低。这和 R 版的结论一致，具体数字本来就会不同。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="py-compare-light.jpg" alt="浅色：Python 的 Compare conditions，右边写着 Run for Codex, approved by you"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="py-compare-dark.jpg" alt="深色：同一页"></figure>
+    </section>
+  </gx-tabs>
+  <p>接下来的 Pathways 停住了，因为基因集要由你先看过再下载。下载后再请求，就跑完了，找到 637 条通路。</p>
+  <p>笔记本里画的图加进了报告。改了一个细胞群的名字后，笔记本提示要重跑，报告里那张图也注明是改名之前画的。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="py-out-of-date-light.jpg" alt="浅色：Python 笔记本的工具栏下面有一行红字，说 Name the clusters 变了，请按 Run All"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="py-out-of-date-dark.jpg" alt="深色：同一行红字"></figure>
+    </section>
+  </gx-tabs>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="py-report-light.jpg" alt="浅色：Python 的 Report 步骤，Also in the report 列出了这张图，旁边有 Remove"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="py-report-dark.jpg" alt="深色：同一页"></figure>
+    </section>
+  </gx-tabs>
+  <p>同样拷成两份比较，一份手动，一份由 AI 请求：</p>
+  <ul>
+    <li>两份都有的 97 个文件里，90 个逐字节相同。</li>
+    <li>4 个是存下的细胞，内容相同，只有运行时间和耗时不同。</li>
+    <li>1 张火山图的数据点相同，只有几个基因标签挪了一点。画标签的工具限时一秒，每次停的位置会略有不同。</li>
+    <li>剩下两个是分析记录和报告，不同的是名字、时间，以及谁请求的。AI 那份的报告还多了加进去的那张图。</li>
+  </ul>
+
+  <h2>真跑以后才发现的四个毛病</h2>
+  <p>上一版页面说卡片会出现在两个地方。Python 版当时并不是这样，是我没有测到。这四处现在都修好了，每一处都加了自动检查。</p>
+  <ul>
+    <li>Python 向导的页面上没有 Run 卡片，只有对话里有。</li>
+    <li>Python 向导不显示是谁运行的，报告那一步也不列出你加进去的图。</li>
+    <li>.ipynb 笔记本顶上的 “From the Guide” 那一行，连同过期的红字，被工具栏盖住了。</li>
+    <li>从 FASTQ 开始的 Python 分析，Your reads、Count the reads 和 Read quality 三页是空白的。这是以前就有的问题，但 AI 建议核数的卡片就该出现在那里，所以我一起修了，现在和 R 版用同一页。</li>
+  </ul>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="py-cores-light.jpg" alt="浅色：Python 分析的 Count the reads 页，顶上是 Codex 建议用 8 个核的卡片，有 Dismiss 和 Apply，下面是计数的说明"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="py-cores-dark.jpg" alt="深色：同一页"></figure>
+    </section>
+  </gx-tabs>
 
   <h2>顺手修好的小毛病</h2>
   <p>这两处在共用的代码里，所以 Bulk 向导也跟着改了。</p>
@@ -122,8 +179,9 @@
       <li>有两个自带测试（own_lock 和 own_environment）在隔离里跑不了，是在隔离外单独通过的。其中一个会下载并安装一套小的 Python 环境，只装在它自己的临时文件夹里。</li>
       <li>整套测试还有两条不通过，都和这次的改动无关：一条是装着的 thisplot 里没有 scop 要用的 DimDataPlot，另一条是 PubOmixR 的源代码文件夹停在 0.3.5，测试要 0.3.9。</li>
       <li>没有用真的 AI 试过。</li>
-      <li>由 AI 请求的去批次（Harmony）没有跑过。</li>
-      <li>核数建议没有在单细胞的画面上按过 Apply，只有单元测试。</li>
+      <li>由 AI 请求的去批次（Harmony）没有跑过。Python 的 scCODA 和 SCSA 也没有。</li>
+      <li>有了 OmicVerse 环境，一直被跳过的 Python 测试也跑了。其中一条从 GEO 开始的测试没过：测试自己的保护把它要用的检查脚本清掉了，和 Sandhill 本身无关。我没有动它。</li>
+      <li>临时环境连下载一共 2.4 GB，检查完已经删掉。你自己的 Python 环境没有变。</li>
     </ul>
   </div>
 
@@ -131,6 +189,9 @@
   <ul>
     <li>打开一个 .qmd，切到别的标签再切回来，代码下面的 Run 和结果会消失，关掉重开才回来。我是在屏幕锁着时看到的。</li>
     <li>步骤还在跑时切到另一个项目，steps.R 会记下这次运行，向导里却显示没跑过。</li>
+    <li>Python 向导的标题旁没有 Ask AI 按钮，R 版有。</li>
+    <li>Python 的 Report 页面预览 Methods 时，少了关于 AI 的那句话。写出来的 report.qmd 里有。</li>
+    <li>Python 的 Pathways 页面上，基因集那一行太长，伸出了右边。</li>
     <li>AI 那头如果在运行结束前断开，它收不到这次的结果，下一条消息也不会补上。所有向导都这样。结果本身已经存好，AI 可以再去看。</li>
   </ul>
 </gx-page>

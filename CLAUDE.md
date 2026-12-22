@@ -182,7 +182,7 @@ The plans are history: where they differ from this file or
 - `docs/design/agent-notifications-plan.md`: a macOS notification when an agent waits for you or a long turn ends.
 - `docs/design/agent-stop-edit-plan.md`: after Stop in the AI pane: Edit and Resend, Remove, and editing an earlier message.
 - `docs/design/static-running-mark-plan.md`: the still mark for "working now" (a green dashed circle), in place of the spinner.
-- `docs/design/ai-guide-plan.md`: the AI and the Guide together: it sees the Guide, suggests changes, asks to run steps in the Bulk RNA-seq, ATAC-seq, ChIP-seq/CUT&RUN/CUT&Tag, single-cell, RT-qPCR, Western blot and Immunofluorescence Guides. Open: single-cell's runs for an agent in real Python; the Brightfield Guide, once it is built.
+- `docs/design/ai-guide-plan.md`: the AI and the Guide together: it sees the Guide, suggests changes, asks to run steps in the Bulk RNA-seq, ATAC-seq, ChIP-seq/CUT&RUN/CUT&Tag, single-cell, RT-qPCR, Western blot and Immunofluorescence Guides. Open: the Brightfield Guide, once it is built.
 - `docs/design/guide-calm-plan.md`: a calmer step page in every Guide that uses the shared one.
 - `docs/design/terminal-redesign-plan.md`: the Terminal's bars, tabs and empty space.
 - `docs/design/find-changed-genes-plan.md`: Find Changed Genes: designs, batch effects, compressed tables, and the Guide's page.

@@ -306,8 +306,10 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
     assert!(app.screen().shows(
         "OmicVerse removes cells with few counts or genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet."
     ));
-    assert!(app.screen().shows("Cell quality metrics"));
-    assert!(app.screen().shows("Quality check outcomes"));
+    assert!(
+        app.screen()
+            .shows("It makes two figures (Cell quality metrics and Quality check outcomes).")
+    );
     assert!(
         app.screen()
             .matches("id:guided-run >> text:Run the Quality Check")
@@ -455,14 +457,15 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
     assert!(app.screen().shows(
         "OmicVerse groups cells with similar gene expression (Leiden) and draws a map of the groups. It marks each cell's cell-cycle phase on the map; no cells are removed for it."
     ));
-    assert!(app.screen().shows("Resolution stability"));
+    let stability = "text:/^It makes .*Resolution stability/";
+    assert!(app.screen().matches(stability).unwrap());
     app.press("id:py-resolution-set").unwrap();
     app.wait_for_within("id:py-resolution", wait).unwrap();
     assert_eq!(
         app.screen().input_text("id:py-resolution").unwrap(),
         Some("1.0")
     );
-    assert!(!app.screen().shows("Resolution stability"));
+    assert!(!app.screen().matches(stability).unwrap());
     app.press("id:guided-run").unwrap();
     finish(&mut app, "Finding clusters… ", 300);
     let clusters = recorded(&project, GuidedStepId::Clusters);
@@ -484,7 +487,7 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
     assert!(!app.screen().shows("Resolution, chosen"));
     assert!(
         app.screen()
-            .shows("whether the same clusters mix samples on the map.")
+            .shows("Whether the same clusters mix samples on the map.")
     );
     assert!(
         app.screen()

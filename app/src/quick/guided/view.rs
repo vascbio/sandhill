@@ -1236,7 +1236,13 @@ fn open_of(s: &Shown) -> Option<GuidedStep> {
 /// analysis from starting.
 fn page(s: &Shown) -> View {
     match open_of(s) {
-        Some(step) => if sc::python::is_python(&s.analysis) {
+        // Python's steps have pages of their own; those before the count's
+        // result are one page in both languages.
+        Some(step) => if sc::python::is_python(&s.analysis)
+            && !matches!(
+                step.id,
+                GuidedStepId::Reads | GuidedStepId::CountReads | GuidedStepId::ReadQuality
+            ) {
             sc::python::view::step_body(s, &step)
         } else {
             step_body(s, &step)

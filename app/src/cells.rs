@@ -80,12 +80,15 @@ pub fn editor_pane(wb: &Workbench) -> View {
     // Notebooks' strip floats over their cells, solid (Juanjose after
     // stage 3, question 380), as today's does;
     // code editors and previews keep a stacked one (look.md), and so does a
-    // notebook while the bar shows, as today's.
+    // notebook while the bar shows, as today's, or the line saying it is
+    // from the Guide, which the strip would cover.
+    let bar_wb = wb.clone();
     let floating = computed(move || {
         matches!(
             shows.get(),
             Shows::Cells(_, _) | Shows::Nothing | Shows::Opening
         ) && !barred.get()
+            && !crate::quick::guided::ai_work::notebook_is_open(&bar_wb)
     });
     let bar_wb = wb.clone();
     let pane_height = signal(px(0.0));
@@ -349,10 +352,12 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
     let mut list = view()
         .pl(px(6.0))
         .pr(px(24.0))
-        // Under the floating strip; with the missing-packages bar the strip
-        // stacks above the cells instead.
+        // Under the floating strip; with the missing-packages bar or the
+        // Guide's line the strip stacks above the cells instead.
         .pt(move || {
-            if crate::missing_packages::bar_shown(&bar_wb) {
+            if crate::missing_packages::bar_shown(&bar_wb)
+                || crate::quick::guided::ai_work::notebook_is_open(&bar_wb)
+            {
                 px(10.0)
             } else {
                 px(look::side_bar() + 10.0 + find.height())

@@ -1,14 +1,17 @@
 //! The AI in a Python single-cell analysis (`docs/design/ai-guide-plan.md`,
 //! “Single-cell, in R and Python”, Juanjose, 2026-12-22), on nsh's headless
 //! driver with the Claude Code stand-in. There is no OmicVerse here, so no
-//! step runs, by hand or for the agent:
+//! step runs, by hand or for the agent (`guide_ai_cells_omicverse.rs` has
+//! one):
 //!
+//! - A step's page says who ran it.
 //! - A request says what the step's page says is missing, and shows no card;
 //!   Name the clusters is refused, and Plan refuses any.
 //! - A notebook from the Guide is a Jupyter one: it opens, loads the
 //!   markers' table with the project's Python, says when the table changed,
-//!   and Run All brings it up to date. The analyst's click adds its figure
-//!   to the report.
+//!   and Run All brings it up to date, on a line its toolbar never covers.
+//!   The analyst's click adds its figure to the report, and the Report step
+//!   lists it.
 //!
 //! The kernel is the test Python, with a small stand-in for pandas. Needs
 //! what `guide_ai.rs` needs and the local PBMC3k matrix, and skips with a
@@ -20,16 +23,27 @@
 use std::path::Path;
 use std::time::Duration;
 
-use sandhill_proto::{Call, GuidedLanguage};
+use nsh_testing::Headless;
+use sandhill_proto::{Call, GuidedLanguage, GuidedStepId};
 use serde_json::{Value, json};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
 
-use support::guide_peaks::{PNG, call, pick_claude, report, texts, wait_for};
+use support::guide_peaks::{PNG, call, open_step, pick_claude, report, texts, wait_for};
 use support::guide_world::{CELL_MARKERS, cells_world, record, try_call};
 use support::recovery;
+
+/// The notebook's line sits under its toolbar, clear of it: a notebook's
+/// toolbar can float over what is below.
+fn source_is_clear(app: &Headless) {
+    let bounds = |selector: &str| app.screen().layout(selector).unwrap().unwrap().bounds;
+    let toolbar = bounds("id:run-all");
+    let line = bounds("id:guide-notebook-source");
+    let bottom = toolbar.origin.y.0 + toolbar.size.height.0;
+    assert!(line.origin.y.0 >= bottom, "{line:?} under {toolbar:?}");
+}
 
 #[test]
 fn the_ai_works_beside_a_python_single_cell_guide() {
@@ -47,6 +61,12 @@ fn the_ai_works_beside_a_python_single_cell_guide() {
     wait_for(app, "id:agent-composer");
     pick_claude(app);
     let before = record(&w.project);
+    open_step(
+        app,
+        &w.project,
+        GuidedStepId::Markers,
+        "id:guide >> id:guide-history >> text:/Run by you/",
+    );
 
     // The step's page says it too, so the answer is looked for in the
     // conversation.
@@ -68,6 +88,8 @@ fn the_ai_works_beside_a_python_single_cell_guide() {
     );
     let from = "id:guide-notebook-source >> text:From the Guide";
     wait_for(app, from);
+    wait_for(app, "id:run-all");
+    source_is_clear(app);
     let folder = Path::new(&w.project).to_path_buf();
     let file = folder.join("notebooks/markers.ipynb");
     let notebook: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
@@ -106,6 +128,7 @@ fn the_ai_works_beside_a_python_single_cell_guide() {
         "id:guide-notebook-source >> text:From the Guide · Marker genes changed. Run All to bring this notebook up to date.",
     );
     wait_for(app, "id:run-all");
+    source_is_clear(app);
     app.press("id:run-all").unwrap();
     wait_for(app, from);
 
@@ -127,6 +150,14 @@ fn the_ai_works_beside_a_python_single_cell_guide() {
     let written = report(&w);
     assert!(written.contains("Markers of each cluster"));
     assert!(!written.contains("AI assistance contributed"), "{written}");
+
+    app.press("id:guide-tab").unwrap();
+    open_step(
+        app,
+        &w.project,
+        GuidedStepId::Report,
+        "id:guide-report-figures >> text:Markers of each cluster",
+    );
 
     let _ = w.serve.kill();
     let _ = w.serve.wait();
