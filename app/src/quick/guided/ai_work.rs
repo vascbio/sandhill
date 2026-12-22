@@ -9,34 +9,16 @@ use sandhill_proto::{
 };
 use serde_json::{Value, json};
 
-use super::{ai, step, view::t};
+use super::ai_requests::{Active, Next, Requests, Run};
+use super::{ai, atac_steps, step, view::t};
 use crate::look;
 use crate::quick::view::{gp, line};
 use crate::welcome::widgets::{self, Kind, Size};
 use crate::workbench::{Workbench, now_ms};
 
-#[derive(Clone, PartialEq)]
-struct Run {
-    id: u64,
-    project: String,
-    card: GuideRunCard,
-    queued_ms: i64,
-    rows: Vec<GuideChangeRow>,
-    revision: Vec<(GuidedStepId, sandhill_proto::GuidedStatus, Option<i64>)>,
-}
-
-#[derive(Clone, PartialEq)]
-struct Active {
-    run: Run,
-    step: GuidedStepId,
-    remaining: Vec<GuidedStepId>,
-    results: Vec<Value>,
-}
-
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Work {
-    pending: Option<Run>,
-    active: Option<Active>,
+    requests: Requests,
     pub(crate) next_message: Vec<(String, String, Value)>,
     notebooks: HashMap<String, GuideNotebookState>,
     figures: Vec<GuideReportFigure>,
@@ -45,18 +27,36 @@ pub(crate) struct Work {
     before_changed: Option<sandhill_proto::QuickDeSettings>,
 }
 
+/// A step as this analysis's Guide names it ("Find changed regions").
+fn name_in(wb: &Workbench, id: GuidedStepId) -> &'static str {
+    wb.with_quick_untracked(|quick| quick.analysis.as_ref().map(|analysis| analysis.kind))
+        .flatten()
+        .map_or_else(|| id.label(), |kind| id.label_in(kind))
+}
+
+/// Changes the requests, for what follows from it.
+fn requests<T>(wb: &Workbench, change: impl FnOnce(&mut Requests) -> T) -> T {
+    let mut after = None;
+    wb.guide
+        .ai_work
+        .update(|work| after = Some(change(&mut work.requests)));
+    after.expect("a signal's update runs at once")
+}
+
 pub(crate) fn waiting(wb: &Workbench) -> bool {
-    wb.guide.ai_work.with(|work| work.pending.is_some())
+    wb.guide
+        .ai_work
+        .with(|work| work.requests.pending().is_some())
 }
 
 pub(crate) fn notification(wb: &Workbench) -> Option<(String, crate::agents::notify::Asked)> {
     wb.guide.ai_work.with_untracked(|work| {
-        let run = work.pending.as_ref()?;
+        let run = work.requests.pending()?;
         Some((
             run.card.author.conversation.clone(),
             crate::agents::notify::Asked {
                 id: format!("guide-run-{}", run.id),
-                words: format!("Asks to run {}", run.card.request.step.label()),
+                words: format!("Asks to run {}", name_in(wb, run.card.request.step)),
                 at_ms: Some(run.queued_ms),
             },
         ))
@@ -127,6 +127,15 @@ pub(super) fn history_changes(
         cores: None,
     }
     .rows(Some(&before));
+    if let (Some(from), Some(to)) = (before.normalise, after.normalise)
+        && from != to
+    {
+        rows.push(GuideChangeRow {
+            label: atac_steps::NORMALISE_BY.into(),
+            from: Some(atac_steps::normalise_name(from).into()),
+            to: atac_steps::normalise_name(to).into(),
+        });
+    }
     if before.design.formula != after.design.formula {
         rows.push(GuideChangeRow {
             label: "Design".into(),
@@ -154,10 +163,7 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
             Err("Sandhill could not read the run request.".into()),
         );
     };
-    if wb
-        .guide
-        .ai_work
-        .with_untracked(|work| work.pending.is_some() || work.active.is_some())
+    if wb.guide.ai_work.with_untracked(|work| work.requests.busy())
         || wb.with_quick_untracked(|quick| quick.running.is_some() || quick.guide_draft.is_some())
             != Some(false)
     {
@@ -196,8 +202,9 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
         revision: revision(wb),
     };
     let conversation = run.card.author.conversation.clone();
-    wb.guide.ai_work.update(|work| work.pending = Some(run));
-    crate::agents::notify::guide_changed(wb, &conversation);
+    if requests(wb, |requests| requests.ask(run)) {
+        crate::agents::notify::guide_changed(wb, &conversation);
+    }
 }
 
 fn stale(wb: &Workbench, run: &Run) -> bool {
@@ -213,7 +220,7 @@ fn decide(wb: &Workbench, id: u64, run_it: bool) {
     let Some(run) = wb
         .guide
         .ai_work
-        .with_untracked(|work| work.pending.as_ref().filter(|run| run.id == id).cloned())
+        .with_untracked(|work| work.requests.pending().filter(|run| run.id == id).cloned())
     else {
         return;
     };
@@ -221,9 +228,11 @@ fn decide(wb: &Workbench, id: u64, run_it: bool) {
         return;
     }
     if !run_it {
-        wb.guide.ai_work.update(|work| work.pending = None);
-        crate::agents::notify::guide_changed(wb, &run.card.author.conversation);
-        return answer(wb, id, Ok(json!({"status": "declined"})));
+        if requests(wb, |requests| requests.decline(id)).is_some() {
+            crate::agents::notify::guide_changed(wb, &run.card.author.conversation);
+            answer(wb, id, Ok(json!({"status": "declined"})));
+        }
+        return;
     }
     if stale(wb, &run) {
         return;
@@ -238,28 +247,31 @@ fn decide(wb: &Workbench, id: u64, run_it: bool) {
     {
         return;
     }
-    let step = run.card.request.step;
+    let Some(step) = requests(wb, |requests| requests.accept(id)) else {
+        return;
+    };
     if step == GuidedStepId::Changed {
         wb.update_quick(|q| ai::apply(&mut q.de, &run.card.request.changes));
     }
-    let conversation = run.card.author.conversation.clone();
-    wb.guide.ai_work.update(|work| {
-        work.pending = None;
-        work.active = Some(Active {
-            step,
-            remaining: run.card.request.then.clone(),
-            results: Vec::new(),
-            run,
-        });
-    });
-    crate::agents::notify::guide_changed(wb, &conversation);
+    crate::agents::notify::guide_changed(wb, &run.card.author.conversation);
     start(wb, step);
 }
 
+/// Starts a step of an approved request, as its own Run button does.
 fn start(wb: &Workbench, step: GuidedStepId) {
+    // What the footer would say in place of Run: the request was checked
+    // when it came, and the Guide may have changed since.
+    if let Some(problem) = wb
+        .guided_analysis()
+        .and_then(|analysis| atac_steps::problem(&analysis, step))
+    {
+        return failed(wb, step, problem);
+    }
     match step {
         GuidedStepId::Quality => wb.guided_run_quality(),
+        GuidedStepId::NearbyGenes => wb.guided_run_nearby(),
         GuidedStepId::Changed => wb.guided_run_changed(),
+        GuidedStepId::Motifs => wb.guided_run_motifs(),
         GuidedStepId::Pathways => wb.guided_run_pathways(),
         _ => (),
     }
@@ -279,8 +291,8 @@ pub(super) fn attribution(
     step: GuidedStepId,
 ) -> (Option<GuideAuthor>, Vec<GuideChangeRow>) {
     wb.guide.ai_work.with_untracked(|work| {
-        work.active
-            .as_ref()
+        work.requests
+            .active()
             .filter(|run| run.step == step)
             .map_or_else(
                 || (None, Vec::new()),
@@ -306,39 +318,22 @@ pub(super) fn finished(wb: &Workbench, id: GuidedStepId) {
     for file in notebooks {
         notebook_opened(wb, &file);
     }
-    let Some(mut active) = wb.guide.ai_work.with_untracked(|work| {
-        work.active
-            .as_ref()
-            .filter(|active| active.step == id)
-            .cloned()
-    }) else {
-        return;
-    };
-    if let Some(analysis) = wb.guided_analysis()
-        && let Some(step) = step(&analysis, id)
-    {
-        active.results.push(json!({
-            "step": id, "summary": step.sentence, "checks": step.checks,
-        }));
-    }
-    if active.remaining.is_empty() {
-        complete(wb, active, None);
-    } else {
-        active.step = active.remaining.remove(0);
-        let step = active.step;
-        wb.guide.ai_work.update(|work| work.active = Some(active));
-        start(wb, step);
+    let result = wb.guided_analysis().and_then(|analysis| {
+        step(&analysis, id).map(|step| {
+            json!({
+                "step": id, "summary": step.sentence, "checks": step.checks,
+            })
+        })
+    });
+    match requests(wb, |requests| requests.finished(id, result)) {
+        Some(Next::Start(step)) => start(wb, step),
+        Some(Next::Answer(active)) => complete(wb, *active, None),
+        None => {}
     }
 }
 
 pub(super) fn failed(wb: &Workbench, id: GuidedStepId, error: &str) {
-    let active = wb.guide.ai_work.with_untracked(|work| {
-        work.active
-            .as_ref()
-            .filter(|active| active.step == id)
-            .cloned()
-    });
-    if let Some(active) = active {
+    if let Some(active) = requests(wb, |requests| requests.failed(id)) {
         complete(wb, active, Some(error));
     }
 }
@@ -348,7 +343,6 @@ fn complete(wb: &Workbench, active: Active, error: Option<&str>) {
         "status": if error.is_some() { "stopped" } else { "completed" },
         "steps": active.results, "problem": error,
     });
-    wb.guide.ai_work.update(|work| work.active = None);
     let Some(daemon) = wb.daemon() else { return };
     let sent = daemon.call::<bool>(Call::GuideRunAnswer {
         id: active.run.id,
@@ -407,7 +401,7 @@ pub(crate) fn notebook_note(wb: &Workbench, file: &str) -> Option<View> {
         let steps = state
             .stale
             .iter()
-            .map(|id| id.label())
+            .map(|id| name_in(wb, *id))
             .collect::<Vec<_>>()
             .join(", ");
         format!("From the Guide · {steps} changed. Run All to bring this notebook up to date.")
@@ -727,7 +721,10 @@ pub(crate) fn card(
     step: Option<GuidedStepId>,
     conversation: Option<&str>,
 ) -> Option<View> {
-    let run = wb.guide.ai_work.with(|work| work.pending.clone())?;
+    let run = wb
+        .guide
+        .ai_work
+        .with(|work| work.requests.pending().cloned())?;
     if wb.project_path().as_deref() != Some(&run.project)
         || step.is_some_and(|id| id != run.card.request.step)
         || conversation.is_some_and(|id| id != run.card.author.conversation)
@@ -736,7 +733,7 @@ pub(crate) fn card(
     }
     let req = &run.card.request;
     let p = gp();
-    let name = req.step.label();
+    let name = name_in(wb, req.step);
     let agent = &run.card.author.agent;
     // In the conversation it is KokonutUI's card, Run in ink (Juanjose,
     // 2026-12-18, Q1469, Q1470); the Guide's keeps its look and accent.
@@ -753,19 +750,25 @@ pub(crate) fn card(
         let then = req
             .then
             .iter()
-            .map(|step| step.label())
+            .map(|step| name_in(wb, *step))
             .collect::<Vec<_>>()
             .join(", ");
         body = body.child(line(format!("Then runs {then}."), p.muted));
     }
     if let Some(analysis) = wb.guided_analysis() {
+        // Run allows this download as the step's own button does
+        // ("Download and Find Motifs").
+        if req.step == GuidedStepId::Motifs || req.then.contains(&GuidedStepId::Motifs) {
+            body = body
+                .children(atac_steps::motifs_download(&analysis).map(|words| line(words, p.muted)));
+        }
         let later: Vec<_> = analysis
             .steps
             .iter()
             .skip_while(|s| s.id != req.step)
             .skip(1)
             .filter(|s| super::finished(s.status) && !req.then.contains(&s.id))
-            .map(|s| s.id.label())
+            .map(|s| s.id.label_in(analysis.kind))
             .collect();
         if !later.is_empty() {
             body = body.child(line(

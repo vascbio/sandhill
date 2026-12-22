@@ -1072,7 +1072,7 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
         &exists,
     );
     let further = super::guide_work::report_figures(project)?;
-    let text = super::guide_work::further_analysis(text, &further);
+    let text = super::guide_work::further_analysis(analysis.kind, text, &further);
     let file = report_target(project, &analysis)?;
     write_atomic(&project.join(&file), text.as_bytes())
         .with_context(|| format!("cannot write {file}"))?;

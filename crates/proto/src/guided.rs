@@ -261,6 +261,27 @@ impl GuidedAnalysis {
         }
     }
 
+    /// The step that must have run before `id` can, with the footer's
+    /// words for it: the peaks Guides label regions by their nearest gene,
+    /// and look for motifs and pathways in the changed ones.
+    pub fn waits_for(&self, id: GuidedStepId) -> Option<(GuidedStepId, &'static str)> {
+        let (first, words) = match id {
+            _ if !self.kind.peaks() => return None,
+            GuidedStepId::Changed => (
+                GuidedStepId::NearbyGenes,
+                "Run Nearby genes first: Find changed regions labels regions by their nearest gene.",
+            ),
+            GuidedStepId::Motifs | GuidedStepId::Pathways => {
+                (GuidedStepId::Changed, "Find changed regions first.")
+            }
+            _ => return None,
+        };
+        let ran = self.steps.iter().any(|step| {
+            step.id == first && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
+        });
+        (!ran).then_some((first, words))
+    }
+
     /// How many genes or regions Find changed genes or regions found, over
     /// its comparisons (each one's gained and lost, or its omnibus test's
     /// changed), once it has run.
@@ -525,6 +546,41 @@ impl GuidedKind {
     /// (`docs/design/chip-cut-plan.md`, section 10).
     pub const fn peaks(self) -> bool {
         matches!(self, Self::BulkAtacseq | Self::ChipCut)
+    }
+
+    /// The steps an agent may ask the analyst to run, in the Guide's order;
+    /// each request waits for Run on Sandhill's card. Empty where the Guide
+    /// takes none yet: one Guide is opened at a time (Juanjose, 2026-12-13,
+    /// Q1323, Q1329, and 2026-12-22 for Bulk ATAC-seq;
+    /// `docs/design/ai-guide-plan.md`). Everything of the agent's work in
+    /// the Guide (runs, notebooks, History, the report's figures) reads
+    /// this list, never [`Self::peaks`], which ChIP-seq shares.
+    pub const fn agent_steps(self) -> &'static [GuidedStepId] {
+        use GuidedStepId::*;
+        match self {
+            Self::BulkRnaseq => &[Quality, Changed, Pathways],
+            Self::BulkAtacseq => &[Quality, NearbyGenes, Changed, Motifs, Pathways],
+            Self::ChipCut
+            | Self::Immunofluorescence
+            | Self::SingleCell
+            | Self::Rtqpcr
+            | Self::WesternBlot => &[],
+        }
+    }
+
+    /// An agent can ask for runs and make notebooks in this Guide.
+    pub const fn agent_works(self) -> bool {
+        !self.agent_steps().is_empty()
+    }
+
+    /// The server pipeline's step whose cores an agent may suggest. Start
+    /// stays the analyst's (Q1325).
+    pub const fn agent_cores_step(self) -> Option<GuidedStepId> {
+        match self {
+            Self::BulkRnaseq => Some(GuidedStepId::CountReads),
+            Self::BulkAtacseq => Some(GuidedStepId::FindPeaks),
+            _ => None,
+        }
     }
 
     /// The words for the regions and their changes: ATAC-seq's open

@@ -233,7 +233,7 @@ impl Workbench {
         if id == GuidedStepId::Report
             && self
                 .guided_analysis()
-                .is_some_and(|analysis| analysis.kind == sandhill_proto::GuidedKind::BulkRnaseq)
+                .is_some_and(|analysis| analysis.kind.agent_works())
         {
             super::ai_work::load_figures(self);
         }
@@ -694,15 +694,18 @@ impl Workbench {
                     {
                         // In the settled format ("1m 52s", not "112 s"), and
                         // kept for the next run's "last time".
-                        wb.notice.notice(finished_notice(id.label(), took));
+                        let name = wb
+                            .guided_analysis()
+                            .map_or(id.label(), |analysis| id.label_in(analysis.kind));
+                        wb.notice.notice(finished_notice(name, took));
                         if own_run {
                             let (author, changes) = super::ai_work::attribution(&wb, id);
                             let changes = super::ai_work::history_changes(&wb, id, changes);
                             wb.guided_update(|analysis| {
-                                let bulk = analysis.kind == sandhill_proto::GuidedKind::BulkRnaseq;
+                                let kept = analysis.kind.agent_works();
                                 if let Some(step) = step_mut(analysis, id) {
                                     step.last_run_ms = Some(took.max(0) as u64);
-                                    if bulk {
+                                    if kept {
                                         step.history.push(sandhill_proto::GuideHistory {
                                             at_ms: crate::workbench::now_ms(),
                                             elapsed_ms: step.last_run_ms,

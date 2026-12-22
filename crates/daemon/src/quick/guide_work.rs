@@ -15,11 +15,17 @@ use super::{folder, guide_ai, guided};
 
 const FIGURES: &str = ".sandhill/further-analysis.json";
 
+/// Why another Guide's agent can't run its steps or make a notebook.
+pub(crate) const NOT_YET: &str = "Guide runs and notebooks are available in the Bulk RNA-seq and Bulk ATAC-seq Guides with Claude Code or Codex.";
+
+/// The analysis's kind, when an agent can work its Guide.
+pub(crate) fn works_in(project: Option<&str>) -> Option<GuidedKind> {
+    let analysis = guided::read(Path::new(project?)).ok()?;
+    analysis.kind.agent_works().then_some(analysis.kind)
+}
+
 pub(crate) fn available(project: Option<&str>) -> bool {
-    project.is_some_and(|project| {
-        guided::read(Path::new(project))
-            .is_ok_and(|analysis| analysis.kind == GuidedKind::BulkRnaseq)
-    })
+    works_in(project).is_some()
 }
 
 pub(crate) fn supported_agent(name: Option<&str>) -> bool {
@@ -31,18 +37,40 @@ pub fn validate_run(
     analysis: &GuidedAnalysis,
     run: &GuideRunRequest,
 ) -> Result<()> {
-    use GuidedStepId::{Changed, Pathways, Quality};
-    const STEPS: [GuidedStepId; 3] = [Quality, Changed, Pathways];
-    let start = STEPS.iter().position(|step| *step == run.step);
+    let steps = analysis.kind.agent_steps();
+    let (last, before) = steps.split_last().context(NOT_YET)?;
+    let start = steps.iter().position(|step| *step == run.step);
     let Some(start) = start else {
+        let named = |step: &GuidedStepId| step.label_in(analysis.kind);
         anyhow::bail!(
-            "Choose Quality check, Find changed genes or Pathways. Start on a server stays with the analyst."
+            "Choose {} or {}. Start on a server stays with the analyst.",
+            before.iter().map(named).collect::<Vec<_>>().join(", "),
+            named(last)
         );
     };
     ensure!(
-        STEPS[start + 1..].starts_with(&run.then),
+        steps[start + 1..].starts_with(&run.then),
         "List the following steps in order, without gaps."
     );
+    // What the Guide's own footer would not let the analyst run. A step
+    // the request runs first counts as run.
+    if let Some(cores) = analysis.kind.agent_cores_step()
+        && analysis.kind.peaks()
+    {
+        ensure!(
+            analysis.reads_counts().is_some()
+                && analysis.steps.iter().any(|step| step.id == cores
+                    && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)),
+            "{} first: the later steps use its region counts.",
+            cores.label_in(analysis.kind)
+        );
+    }
+    for (at, step) in std::iter::once(&run.step).chain(&run.then).enumerate() {
+        if let Some((first, words)) = analysis.waits_for(*step) {
+            let earlier = std::iter::once(&run.step).chain(&run.then).take(at);
+            ensure!(earlier.into_iter().any(|step| *step == first), "{words}");
+        }
+    }
     if !run.changes.is_empty() {
         guide_ai::checked(
             analysis,
@@ -170,10 +198,7 @@ pub fn create_notebook(
 
     let _lock = guided::record_lock(project)?;
     let analysis = guided::read(project)?;
-    ensure!(
-        analysis.kind == GuidedKind::BulkRnaseq,
-        "Guide notebooks start with Bulk RNA-seq."
-    );
+    ensure!(analysis.kind.agent_works(), "{NOT_YET}");
     let file = format!("notebooks/{}.qmd", request.name.trim());
     let metadata = record(project, &file)?;
     let path = folder::inside(project, &file)?;
@@ -229,7 +254,7 @@ pub fn create_notebook(
         let quoted = serde_json::to_string(&file)?;
         source.push_str(&format!(
             "# {} · run time {} · SHA-256 {sha256}\nguide_results[[{quoted}]] <- {loader}(file.path(guide_root, {quoted}), check.names = FALSE)\n",
-            step.id.label(),
+            step.id.label_in(analysis.kind),
             ran_at_ms.map_or_else(|| "not recorded".into(), |stamp| stamp.to_string()),
         ));
         inputs.push(GuideNotebookInput {
@@ -357,26 +382,26 @@ pub fn remove_figure(project: &Path, file: &str) -> Result<()> {
 pub const MORE_METHODS: &str =
     "Further analyses are in notebooks/ and were prepared with an AI assistant.";
 
-pub fn figure_caption(figure: &GuideReportFigure) -> String {
+pub fn figure_caption(kind: GuidedKind, figure: &GuideReportFigure) -> String {
     if figure.stale.is_empty() {
         return figure.caption.clone();
     }
     let steps = figure
         .stale
         .iter()
-        .map(|step| step.label())
+        .map(|step| step.label_in(kind))
         .collect::<Vec<_>>()
         .join(", ");
     format!("{} (Made before {steps} last ran.)", figure.caption)
 }
 
-pub fn further_analysis(report: String, figures: &[GuideReportFigure]) -> String {
+pub fn further_analysis(kind: GuidedKind, report: String, figures: &[GuideReportFigure]) -> String {
     if figures.is_empty() {
         return report;
     }
     let mut section = String::from("## Further analysis\n\n");
     for figure in figures {
-        let caption = super::guided::heading(&figure_caption(figure));
+        let caption = super::guided::heading(&figure_caption(kind, figure));
         section.push_str(&format!(
             "![{caption}]({})\n\nMade in `{}`, a notebook created with {}, outside the Guide’s tested steps.\n\n",
             figure.file, figure.notebook.file, figure.notebook.author.agent,
@@ -490,6 +515,168 @@ mod tests {
                 .contains("One comparison")
         );
         assert!(root.join(&figures[0].file).is_file());
+    }
+
+    /// An analysis whose steps after the reads have `ran`.
+    fn counted(kind: GuidedKind, ran: &[GuidedStepId]) -> GuidedAnalysis {
+        let counts = "results/peaks/region_counts.tsv";
+        let mut analysis: GuidedAnalysis = serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": kind, "name": "Open regions",
+            "inputs": [{"role": "counts", "file": counts, "sha256": "", "source": counts, "bytes": 0}],
+            "reads": {"selection": {"organism": "human", "samples": [], "sample_sheet": null},
+                      "reference": null, "tools": [], "counts": counts},
+            "steps": []
+        }))
+        .unwrap();
+        analysis.add_missing_steps();
+        for step in &mut analysis.steps {
+            if ran.contains(&step.id) {
+                step.status = GuidedStatus::Done;
+            }
+        }
+        analysis
+    }
+
+    fn asks(step: GuidedStepId, then: &[GuidedStepId]) -> GuideRunRequest {
+        GuideRunRequest {
+            step,
+            changes: GuideChanges::default(),
+            then: then.to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_region_step_waits_for_the_step_it_reads() {
+        use GuidedStepId::*;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let refused = |analysis: &GuidedAnalysis, step, then: &[GuidedStepId]| {
+            validate_run(root, analysis, &asks(step, then))
+                .unwrap_err()
+                .to_string()
+        };
+        let fresh = counted(GuidedKind::BulkAtacseq, &[]);
+        assert!(refused(&fresh, Quality, &[]).starts_with("Find the peaks first"));
+        let peaks = counted(GuidedKind::BulkAtacseq, &[FindPeaks]);
+        assert!(validate_run(root, &peaks, &asks(Quality, &[])).is_ok());
+        assert!(refused(&peaks, Changed, &[]).starts_with("Run Nearby genes first"));
+        assert_eq!(
+            refused(&peaks, Motifs, &[Pathways]),
+            "Find changed regions first."
+        );
+        // The same request runs what the next step reads.
+        let whole = asks(Quality, &[NearbyGenes, Changed, Motifs, Pathways]);
+        assert!(validate_run(root, &peaks, &whole).is_ok());
+        assert!(refused(&peaks, NearbyGenes, &[Motifs]).contains("without gaps"));
+        // The hours on the server, and the Report, are never an agent's.
+        for step in [FindPeaks, ReadQuality, Samples, Report] {
+            assert_eq!(
+                refused(&peaks, step, &[]),
+                "Choose Quality check, Nearby genes, Find changed regions, Motifs or Pathways. Start on a server stays with the analyst."
+            );
+        }
+        // ChIP-seq shares the steps and is not open to agents yet.
+        let chip = counted(GuidedKind::ChipCut, &[FindPeaks]);
+        assert_eq!(refused(&chip, Quality, &[]), NOT_YET);
+    }
+
+    proptest::proptest! {
+        /// Whatever ran and whatever an agent asks: a request taken holds
+        /// only steps of the Guide's list, in its order, each with what it
+        /// needs before it.
+        #[test]
+        fn a_request_taken_never_does_what_the_footer_forbids(
+            kind in proptest::sample::select(vec![
+                GuidedKind::BulkRnaseq, GuidedKind::BulkAtacseq, GuidedKind::ChipCut,
+                GuidedKind::SingleCell, GuidedKind::Rtqpcr, GuidedKind::WesternBlot,
+                GuidedKind::Immunofluorescence,
+            ]),
+            ran in proptest::sample::subsequence(GuidedKind::BulkAtacseq.steps().to_vec(), 0..=10),
+            asked in proptest::collection::vec(
+                proptest::sample::select(GuidedKind::BulkAtacseq.steps().to_vec()), 1..5),
+        ) {
+            let dir = tempfile::tempdir().unwrap();
+            let analysis = counted(kind, &ran);
+            let run = asks(asked[0], &asked[1..]);
+            if validate_run(dir.path(), &analysis, &run).is_ok() {
+                let list = kind.agent_steps();
+                let at = list.iter().position(|step| *step == asked[0]).unwrap();
+                proptest::prop_assert!(list[at..].starts_with(&asked));
+                for (i, step) in asked.iter().enumerate() {
+                    if let Some((first, _)) = analysis.waits_for(*step) {
+                        proptest::prop_assert!(asked[..i].contains(&first));
+                    }
+                }
+                proptest::prop_assert!(!kind.peaks() || ran.contains(&GuidedStepId::FindPeaks));
+            }
+        }
+    }
+
+    #[test]
+    fn a_notebook_loads_a_region_table_and_goes_out_of_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::create_dir_all(root.join(".sandhill")).unwrap();
+        fs::create_dir_all(root.join("results/peaks")).unwrap();
+        let table = "results/changed_regions.csv";
+        fs::write(root.join(table), "region_id,padj\nchr1:1-300,0.01\n").unwrap();
+        let mut analysis = counted(GuidedKind::BulkAtacseq, &[GuidedStepId::Changed]);
+        analysis
+            .steps
+            .iter_mut()
+            .find(|step| step.id == GuidedStepId::Changed)
+            .unwrap()
+            .outputs = vec![table.into()];
+        fs::write(
+            root.join(sandhill_proto::GUIDED_RECORD),
+            serde_json::to_vec(&analysis).unwrap(),
+        )
+        .unwrap();
+        let author = GuideAuthor {
+            agent: "Claude Code".into(),
+            conversation: "test".into(),
+            model: None,
+        };
+        let new = |file: &str| NewNotebook {
+            name: "regions".into(),
+            files: vec![file.into()],
+        };
+        let missing = create_notebook(&root, new("results/peaks/regions.bed"), author.clone());
+        assert!(missing.is_err(), "not a table a finished step saved");
+        let made = create_notebook(&root, new(table), author.clone()).unwrap();
+        let source = fs::read_to_string(root.join(&made.file)).unwrap();
+        assert!(
+            source.contains("# Find changed regions · run time"),
+            "{source}"
+        );
+        assert!(stale_inputs(&root, &made).unwrap().is_empty());
+        fs::write(root.join(table), "region_id,padj\nchr1:1-300,0.02\n").unwrap();
+        assert_eq!(stale_inputs(&root, &made).unwrap(), [GuidedStepId::Changed]);
+        let figure = GuideReportFigure {
+            file: "results/figures/extra.png".into(),
+            caption: "Widths".into(),
+            notebook: made,
+            code: String::new(),
+            stale: vec![GuidedStepId::Changed],
+        };
+        assert_eq!(
+            figure_caption(analysis.kind, &figure),
+            "Widths (Made before Find changed regions last ran.)"
+        );
+        // ChIP-seq's Guide makes none yet.
+        analysis.kind = GuidedKind::ChipCut;
+        fs::write(
+            root.join(sandhill_proto::GUIDED_RECORD),
+            serde_json::to_vec(&analysis).unwrap(),
+        )
+        .unwrap();
+        fs::remove_file(root.join("notebooks/regions.qmd")).unwrap();
+        assert_eq!(
+            create_notebook(&root, new(table), author)
+                .unwrap_err()
+                .to_string(),
+            NOT_YET
+        );
     }
 
     #[test]

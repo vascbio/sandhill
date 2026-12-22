@@ -803,7 +803,7 @@ impl Daemon {
                 )?;
                 ensure!(
                     input.changes.cores.is_none() || guide_work::supported_agent(agent.as_deref()),
-                    "Pipeline suggestions are available in Bulk RNA-seq with Claude Code or Codex."
+                    "Pipeline suggestions are available in Bulk RNA-seq and Bulk ATAC-seq with Claude Code or Codex."
                 );
                 let now = crate::journal::now_ms();
                 let (kind, suggestion) = blocking(move || {
@@ -853,10 +853,7 @@ impl Daemon {
                     move || guided::read(&root)
                 })
                 .await?;
-                ensure!(
-                    analysis.kind == GuidedKind::BulkRnaseq,
-                    "Guide work starts with Bulk RNA-seq."
-                );
+                ensure!(analysis.kind.agent_works(), "{}", guide_work::NOT_YET);
                 if tool == sandhill_proto::GuideAgentTool::Run {
                     let request: sandhill_proto::GuideRunRequest = serde_json::from_value(params)?;
                     guide_work::validate_run(&root, &analysis, &request)?;
@@ -1470,10 +1467,15 @@ impl Daemon {
                         &root,
                         &step,
                         Some(&format!(
-                            "{} · choices proposed by Codex{model}, approved in Sandhill",
+                            "{} · choices proposed by {}{model}, approved in Sandhill",
                             chrono::DateTime::from_timestamp_millis(crate::journal::now_ms())
                                 .context("The system clock could not be read.")?
-                                .format("%Y-%m-%d %H:%M UTC")
+                                .format("%Y-%m-%d %H:%M UTC"),
+                            author
+                                .agent
+                                .split_whitespace()
+                                .collect::<Vec<_>>()
+                                .join(" ")
                         )),
                     )?;
                 } else {

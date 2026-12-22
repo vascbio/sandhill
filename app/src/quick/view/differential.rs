@@ -327,18 +327,18 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
         let mut pills = Vec::new();
         if spike {
             pills.push((
-                "E. coli spike-in".to_string(),
+                atac_steps::normalise_name(QuickNormalise::Spike).to_string(),
                 chosen == QuickNormalise::Spike,
                 Some(QuickNormalise::Spike),
             ));
         }
         pills.push((
-            "Usable fragments".to_string(),
+            atac_steps::normalise_name(QuickNormalise::Library).to_string(),
             chosen == QuickNormalise::Library,
             Some(QuickNormalise::Library),
         ));
         pills.push((
-            "Reads in regions".to_string(),
+            atac_steps::normalise_name(QuickNormalise::Regions).to_string(),
             chosen == QuickNormalise::Regions,
             Some(QuickNormalise::Regions),
         ));
@@ -357,11 +357,13 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
                 "Usable fragments: each sample’s whole library, DiffBind’s default. Reads in regions: DESeq2’s own way, for a study where only a few regions should change. If the MA plot’s cloud sits off zero, try the other.",
             ]
         };
-        body = body
-            .child(heading("Normalise by"))
-            .child(update(wb, pills, |q, normalise| q.de.normalise = normalise));
+        body = body.child(heading(atac_steps::NORMALISE_BY)).child(update(
+            wb,
+            pills,
+            |q, normalise| q.de.normalise = normalise,
+        ));
         help = help.child(help_part(
-            "Normalise by",
+            atac_steps::NORMALISE_BY,
             lines
                 .into_iter()
                 .map(|said| help_line(said).test_id("de-normalise-line"))

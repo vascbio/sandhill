@@ -5,7 +5,7 @@
 //! Apply there. Neither changes the analysis, so neither asks first.
 
 use anyhow::{Context, Result};
-use sandhill_proto::{Call, GuideAgentTool};
+use sandhill_proto::{Call, GuideAgentTool, GuidedKind, GuidedStepId};
 use serde_json::{Value, json};
 
 use super::{Tools, text_item};
@@ -57,9 +57,10 @@ Say the shares were tested only when `facts.shares_tested` is true. Use scCODA's
 credible changes from `facts.sccoda`, and explain skipped comparisons from the reported checks.";
 
 impl Tools {
-    pub(super) fn guide_work_available(&self) -> bool {
-        crate::quick::guide_work::supported_agent(self.agent_name())
-            && crate::quick::guide_work::available(self.project.as_deref())
+    /// The Guide this agent can run steps and make notebooks in, if any.
+    pub(super) fn guide_work(&self) -> Option<GuidedKind> {
+        crate::quick::guide_work::works_in(self.project.as_deref())
+            .filter(|_| crate::quick::guide_work::supported_agent(self.agent_name()))
     }
 
     pub(super) async fn guide_tool(
@@ -68,11 +69,9 @@ impl Tools {
         args: &Value,
     ) -> Result<Vec<Value>> {
         if matches!(tool, GuideAgentTool::Run | GuideAgentTool::Notebook)
-            && !self.guide_work_available()
+            && self.guide_work().is_none()
         {
-            anyhow::bail!(
-                "Guide runs and notebooks are available in Bulk RNA-seq with Claude Code or Codex."
-            );
+            anyhow::bail!("{}", crate::quick::guide_work::NOT_YET);
         }
         let project = self
             .project
@@ -94,25 +93,65 @@ impl Tools {
     }
 }
 
-pub(super) fn work_tools() -> [Value; 2] {
+/// What an agent that can work this Guide is told of it, after the rest.
+pub(super) fn work_guidance(kind: GuidedKind) -> String {
+    let counting = match kind.agent_cores_step() {
+        Some(GuidedStepId::FindPeaks) => "Find the peaks",
+        _ => "server counting",
+    };
+    format!(
+        " For a {} Guide step, use guide_run to ask for the analyst’s Run. \
+         Every request waits for their own click on the Sandhill card, including in Bypass permissions and Full Access. \
+         For {counting} use guide_suggest for the cores; the analyst reviews and starts it. \
+         For additional analysis use guide_notebook with saved tables and add_cell or edit_cell in the notebook it opens.",
+        kind.label()
+    )
+}
+
+/// The suggestion's cores, for the server step of this Guide.
+pub(super) fn cores_schema(kind: GuidedKind) -> Option<Value> {
+    let step = kind.agent_cores_step()?.label_in(kind);
+    Some(json!({"type": "integer", "minimum": 1, "maximum": 1024,
+        "description": format!("Cores to use in {step}. The analyst reviews the request and starts it.")}))
+}
+
+pub(super) fn work_tools(kind: GuidedKind) -> [Value; 2] {
+    let label = kind.label();
+    let steps = kind.agent_steps();
+    let named = json!(steps)
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    // A peaks Guide's order, said here so that a request is not refused
+    // for it.
+    let order = if kind.peaks() {
+        " Find changed regions needs Nearby genes first; Motifs and Pathways need Find changed regions. List the steps to run after it in `then`."
+    } else {
+        ""
+    };
     let mut changes = tool_list()[1]["inputSchema"]["properties"]["changes"].clone();
-    changes["description"] =
-        json!("Optional choices from guide_state. Only Find changed genes takes changes.");
+    changes["description"] = json!(format!(
+        "Optional choices from guide_state. Only {} takes changes.",
+        GuidedStepId::Changed.label_in(kind)
+    ));
     [
         json!({
             "name": "guide_run",
-            "description": "Ask the analyst to run one local Bulk RNA-seq Guide step. Sandhill shows the same Run and Don’t Run card in the conversation and Guide. The analyst must press Run every time. Available steps: quality, changed, pathways. Server pipeline Start stays with the analyst. Never substitute shell or notebook code for this tool.",
+            "description": format!("Ask the analyst to run one local {label} Guide step. Sandhill shows the same Run and Don’t Run card in the conversation and Guide. The analyst must press Run every time. Available steps: {named}.{order} Server pipeline Start stays with the analyst. Never substitute shell or notebook code for this tool."),
             "inputSchema": {"type": "object", "required": ["step"], "additionalProperties": false, "properties": {
-                "step": {"enum": ["quality", "changed", "pathways"]},
+                "step": {"enum": steps},
                 "changes": changes,
-                "then": {"type": "array", "items": {"enum": ["changed", "pathways"]}, "uniqueItems": true,
+                "then": {"type": "array", "items": {"enum": steps.get(1..)}, "uniqueItems": true,
                     "description": "Optional following steps, in Guide order, to list on the same approval card."}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
         }),
         json!({
             "name": "guide_notebook",
-            "description": "Make and open a notebook beside the Bulk RNA-seq Guide. Its first chunk loads saved Guide result tables. Use add_cell or edit_cell for the notebook’s own analysis.",
+            "description": format!("Make and open a notebook beside the {label} Guide. Its first chunk loads saved Guide result tables. Use add_cell or edit_cell for the notebook’s own analysis."),
             "inputSchema": {"type": "object", "required": ["name", "files"], "additionalProperties": false, "properties": {
                 "name": {"type": "string", "description": "A short notebook name, without a path or extension."},
                 "files": {"type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": true,
@@ -157,4 +196,59 @@ pub(super) fn tool_list() -> [Value; 2] {
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
         }),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An agent is offered the steps of its own Guide, by the names that
+    /// Guide uses, and told where the analyst's Start stays.
+    #[test]
+    fn the_run_tool_offers_the_guides_own_steps() {
+        let [rna, notebook] = work_tools(GuidedKind::BulkRnaseq);
+        let steps = |tool: &Value| tool["inputSchema"]["properties"]["step"]["enum"].clone();
+        assert_eq!(steps(&rna), json!(["quality", "changed", "pathways"]));
+        assert_eq!(
+            rna["description"],
+            "Ask the analyst to run one local Bulk RNA-seq Guide step. Sandhill shows the same Run and Don’t Run card in the conversation and Guide. The analyst must press Run every time. Available steps: quality, changed, pathways. Server pipeline Start stays with the analyst. Never substitute shell or notebook code for this tool."
+        );
+        assert!(
+            notebook["description"]
+                .as_str()
+                .unwrap()
+                .contains("beside the Bulk RNA-seq Guide")
+        );
+        assert!(work_guidance(GuidedKind::BulkRnaseq).contains(
+            " For server counting use guide_suggest for the cores; the analyst reviews and starts it."
+        ));
+
+        let [atac, _] = work_tools(GuidedKind::BulkAtacseq);
+        assert_eq!(
+            steps(&atac),
+            json!(["quality", "nearby-genes", "changed", "motifs", "pathways"])
+        );
+        assert_eq!(
+            atac["inputSchema"]["properties"]["then"]["items"]["enum"],
+            json!(["nearby-genes", "changed", "motifs", "pathways"])
+        );
+        let changes = &atac["inputSchema"]["properties"]["changes"]["description"];
+        assert!(changes.as_str().unwrap().contains("Find changed regions"));
+        assert!(work_guidance(GuidedKind::BulkAtacseq).contains("For Find the peaks use"));
+        assert!(
+            cores_schema(GuidedKind::BulkAtacseq).unwrap()["description"]
+                .as_str()
+                .unwrap()
+                .contains("Find the peaks")
+        );
+        for later in [
+            GuidedKind::ChipCut,
+            GuidedKind::SingleCell,
+            GuidedKind::Rtqpcr,
+            GuidedKind::WesternBlot,
+            GuidedKind::Immunofluorescence,
+        ] {
+            assert!(!later.agent_works() && cores_schema(later).is_none());
+        }
+    }
 }

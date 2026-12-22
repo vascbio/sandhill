@@ -1,4 +1,5 @@
-//! A Bulk RNA-seq analysis for the AI and the Guide's tests
+//! The analyses for the AI and the Guide's tests: a Bulk ATAC-seq one
+//! whose peaks were found (`atac_world`), and a Bulk RNA-seq analysis
 //! (`docs/design/ai-guide-plan.md`): its Quality check ran with a warning
 //! and its Find changed genes ran on the groups only, with made-up human
 //! results, the samples' day beside their group on the card. The selected
@@ -154,14 +155,63 @@ pub fn try_call(socket: &Path, request: Call) -> Result<Value, String> {
 
 /// The daemon with a signed-in Codex stand-in, and the analysis.
 pub fn world(signed_in: bool) -> Option<World> {
-    world_with("codex", signed_in)
+    world_with("codex", signed_in, GuidedKind::BulkRnaseq)
 }
 
 pub fn claude_world() -> Option<World> {
-    world_with("claude", true)
+    world_with("claude", true, GuidedKind::BulkRnaseq)
 }
 
-fn world_with(agent: &str, signed_in: bool) -> Option<World> {
+/// A Bulk ATAC-seq analysis of 200 made-up human regions, its peaks found
+/// and its samples confirmed, with none of the steps after them run.
+pub fn atac_world(agent: &str) -> Option<World> {
+    world_with(agent, true, GuidedKind::BulkAtacseq)
+}
+
+/// A library holding an empty ChIPseeker, for a Mac whose R has none: the
+/// Bulk ATAC-seq Guide looks for every package of its remaining steps
+/// before the first one runs, and the Quality check, the one step the test
+/// runs, never calls it. `None` when R lacks another of them.
+fn atac_library(r: &Path, root: &Path, home: &Path) -> Option<PathBuf> {
+    let check = "p <- c('ggplot2', 'ggsci', 'ggrepel', 'pheatmap', 'txdbmaker', 'rtracklayer', \
+         'DESeq2', 'PubOmixR', 'monaLisa', 'TFBSTools', 'RSQLite', 'clusterProfiler', \
+         'org.Hs.eg.db', 'tibble', 'patchwork'); \
+         has <- function(x) requireNamespace(x, quietly = TRUE); \
+         missing <- p[!vapply(p, has, TRUE)]; \
+         if (length(missing)) stop(paste(missing, collapse = ', ')); \
+         cat(if (has('ChIPseeker')) 'whole' else 'stand-in')";
+    let library = root.join("r-library");
+    std::fs::create_dir_all(&library).unwrap();
+    let found = super::interpreter_probe("Rscript", &["--vanilla", "-e", check], home)?;
+    if !found.status.success() {
+        let said = String::from_utf8_lossy(&found.stderr);
+        eprintln!("skipping: R lacks packages of the Bulk ATAC-seq Guide: {said}");
+        return None;
+    }
+    if found.stdout == b"stand-in" {
+        let source = root.join("ChIPseeker");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(
+            source.join("DESCRIPTION"),
+            "Package: ChIPseeker\nVersion: 0.0.1\nTitle: Stand-In for a Screen Test\n\
+             Description: Empty.\nLicense: GPL-3\n",
+        )
+        .unwrap();
+        std::fs::write(source.join("NAMESPACE"), "").unwrap();
+        let made = std::process::Command::new(r)
+            .args(["CMD", "INSTALL", "--no-docs", "--no-test-load", "--library"])
+            .args([&library, &source])
+            .env("HOME", home)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(made.success(), "the stand-in package was not made");
+    }
+    Some(library)
+}
+
+fn world_with(agent: &str, signed_in: bool, kind: GuidedKind) -> Option<World> {
     let (Some(exe), Some(python)) = (super::sandhilld(), crate::common::python()) else {
         eprintln!("skipping: build sandhilld and install the test Python first");
         return None;
@@ -180,6 +230,12 @@ fn world_with(agent: &str, signed_in: bool) -> Option<World> {
     let Some(r) = r_with_packages(&home) else {
         eprintln!("skipping: no R with IRkernel and jsonlite");
         return None;
+    };
+    let atac = kind == GuidedKind::BulkAtacseq;
+    let library = if atac {
+        Some(atac_library(&r, &root, &home)?)
+    } else {
+        None
     };
     let kernel = home.join("jupyter/kernels/ir");
     std::fs::create_dir_all(&kernel).unwrap();
@@ -213,6 +269,143 @@ fn world_with(agent: &str, signed_in: bool) -> Option<World> {
         )
         .unwrap();
     }
+    let log = std::fs::File::create(root.join("daemon.log")).unwrap();
+    let serve = super::start_daemon(
+        super::daemon_command(&exe, &state)
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("CODEX_HOME", home.join("codex"))
+            .env("CLAUDE_CONFIG_DIR", home.join("claude"))
+            .env("JUPYTER_DATA_DIR", home.join("jupyter"))
+            .env("JUPYTER_PATH", home.join("jupyter"))
+            .envs(library.map(|library| ("R_LIBS", library)))
+            .envs(crate::common::daemon_env(&root, false))
+            .stdin(Stdio::null())
+            .stderr(log),
+        &state.join("sandhilld.sock"),
+    );
+    let socket = state.join("sandhilld.sock");
+    let project = if atac {
+        atac_analysis(&socket, &lab)
+    } else {
+        rna_analysis(agent, &socket, &lab)
+    };
+    Some(World {
+        messages: bin.join("messages.jsonl"),
+        dir,
+        home,
+        state,
+        socket,
+        project,
+        serve,
+        exe,
+    })
+}
+
+/// The samples' factors, as Your samples keeps them on the card: the
+/// groups, and the day each sample was prepared.
+fn save_factors(socket: &Path, project: &str) {
+    let mut card: QuickCard = super::recovery::call(
+        socket,
+        Call::QuickCard {
+            project: project.into(),
+        },
+    );
+    card.factors = Some(Known::told(vec![
+        group(),
+        factor("day", |i| format!("day{}", i % 3 + 1)),
+    ]));
+    let _: Value = super::recovery::call(
+        socket,
+        Call::SaveQuickCard {
+            project: project.into(),
+            card,
+        },
+    );
+}
+
+fn atac_analysis(socket: &Path, lab: &Path) -> String {
+    let folder = lab.join("LNCaP ATAC");
+    for inside in [".sandhill", "results/peaks", "results/figures"] {
+        std::fs::create_dir_all(folder.join(inside)).unwrap();
+    }
+    let mut table = format!("region_id\t{}\n", SAMPLES.join("\t"));
+    for i in 0..200 {
+        let counts = [3, 5, 7, 11, 13, 17].map(|offset| 10 + (offset * i + i / offset) % 97);
+        let row = counts.map(|n| n.to_string()).join("\t");
+        let start = 1000 * (i + 1);
+        table.push_str(&format!("chr1:{start}-{}\t{row}\n", start + 300));
+    }
+    std::fs::write(folder.join(sandhill_proto::ATAC_COUNTS), table).unwrap();
+    let sizes: String = SAMPLES
+        .iter()
+        .enumerate()
+        .map(|(i, sample)| format!("{sample}\t{}\n", 2_000_000 + 100_000 * i))
+        .collect();
+    std::fs::write(
+        folder.join(sandhill_proto::ATAC_LIBRARY_SIZES),
+        format!("sample\tusable_fragments\n{sizes}"),
+    )
+    .unwrap();
+    let counts = sandhill_proto::ATAC_COUNTS;
+    let assignments: Vec<Value> = SAMPLES
+        .iter()
+        .enumerate()
+        .map(|(i, sample)| {
+            json!({"sample": sample, "group": sample.split('_').next(), "replicate": i % 3 + 1})
+        })
+        .collect();
+    let selection: Vec<Value> = SAMPLES
+        .iter()
+        .map(|sample| json!({"name": sample, "included": true, "lanes": []}))
+        .collect();
+    let analysis = json!({
+        "version": 1, "kind": "bulk-atacseq", "language": "r", "name": "LNCaP ATAC",
+        "inputs": [{"role": "counts", "file": counts, "sha256": "", "source": counts, "bytes": 0}],
+        "reads": {
+            "selection": {"organism": "human", "sample_sheet": null, "samples": selection},
+            "reference": null, "tools": [], "counts": counts,
+            "atac": {"assignments": assignments, "needs_confirmation": false}
+        },
+        "steps": [
+            {"id": "reads", "status": "done"},
+            {"id": "find-peaks", "status": "done", "outputs": [counts]},
+            {"id": "read-quality", "status": "done"},
+            {"id": "samples", "status": "done", "sentence": "6 samples in 2 groups."}
+        ]
+    });
+    std::fs::write(
+        folder.join(sandhill_proto::GUIDED_RECORD),
+        analysis.to_string(),
+    )
+    .unwrap();
+    let project = folder.to_string_lossy().into_owned();
+    let _: Value = super::recovery::call(
+        socket,
+        Call::TrustFolder {
+            path: project.clone(),
+        },
+    );
+    save_factors(socket, &project);
+    // With the steps after Your samples, as opening it adds them.
+    let analysis: GuidedAnalysis = super::recovery::call(
+        socket,
+        Call::GuidedRead {
+            project: project.clone(),
+        },
+    );
+    let _: Value = super::recovery::call(
+        socket,
+        Call::GuidedSave {
+            project: project.clone(),
+            analysis: Box::new(analysis),
+        },
+    );
+    project
+}
+
+fn rna_analysis(agent: &str, socket: &Path, lab: &Path) -> String {
     let counts = lab.join("LNCaP_R1881_counts.csv");
     let mut table = format!("gene,{}\n", SAMPLES.join(","));
     for i in 0..200 {
@@ -226,24 +419,8 @@ fn world_with(agent: &str, signed_in: bool) -> Option<World> {
     }
     std::fs::write(&counts, table).unwrap();
 
-    let log = std::fs::File::create(root.join("daemon.log")).unwrap();
-    let serve = super::start_daemon(
-        super::daemon_command(&exe, &state)
-            .env_clear()
-            .env("HOME", &home)
-            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-            .env("CODEX_HOME", home.join("codex"))
-            .env("CLAUDE_CONFIG_DIR", home.join("claude"))
-            .env("JUPYTER_DATA_DIR", home.join("jupyter"))
-            .env("JUPYTER_PATH", home.join("jupyter"))
-            .envs(crate::common::daemon_env(&root, false))
-            .stdin(Stdio::null())
-            .stderr(log),
-        &state.join("sandhilld.sock"),
-    );
-    let socket = state.join("sandhilld.sock");
     let project: String = super::recovery::call(
-        &socket,
+        socket,
         Call::GuidedCreate {
             language: GuidedLanguage::R,
             kind: GuidedKind::BulkRnaseq,
@@ -264,25 +441,7 @@ fn world_with(agent: &str, signed_in: bool) -> Option<World> {
         "gene,baseMean,log2FoldChange,padj\nENSG00000000001,100,2.5,0.0001\n",
     )
     .unwrap();
-    // The samples' factors, as Your samples keeps them on the card: the
-    // groups, and the day each sample was prepared.
-    let mut card: QuickCard = super::recovery::call(
-        &socket,
-        Call::QuickCard {
-            project: project.clone(),
-        },
-    );
-    card.factors = Some(Known::told(vec![
-        group(),
-        factor("day", |i| format!("day{}", i % 3 + 1)),
-    ]));
-    let _: Value = super::recovery::call(
-        &socket,
-        Call::SaveQuickCard {
-            project: project.clone(),
-            card,
-        },
-    );
+    save_factors(socket, &project);
     let mut analysis = record(&project);
     for step in &mut analysis.steps {
         match step.id {
@@ -337,20 +496,11 @@ fn world_with(agent: &str, signed_in: bool) -> Option<World> {
         }
     }
     let _: Value = super::recovery::call(
-        &socket,
+        socket,
         Call::GuidedSave {
             project: project.clone(),
             analysis: Box::new(analysis),
         },
     );
-    Some(World {
-        messages: bin.join("messages.jsonl"),
-        dir,
-        home,
-        state,
-        socket,
-        project,
-        serve,
-        exe,
-    })
+    project
 }

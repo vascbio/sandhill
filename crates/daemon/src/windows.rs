@@ -298,6 +298,7 @@ pub fn normalize(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::strategy::Strategy;
     use serde_json::json;
 
     #[tokio::test]
@@ -360,5 +361,84 @@ mod tests {
                 .await
                 .is_none()
         );
+    }
+
+    /// What becomes of one run request in the window.
+    #[derive(Clone, Copy, Debug)]
+    enum Fate {
+        /// Answered this many times over.
+        Answered(u8),
+        /// Answered only after the agent's wait ended.
+        Late,
+        /// The window closed on its card.
+        Closed,
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig {
+            cases: 48, ..Default::default()
+        })]
+
+        /// Of any number of run requests, each is answered at most once:
+        /// a second answer, one after the wait and one after the window
+        /// closed are refused, so the app keeps the result for the next
+        /// message (`docs/design/ai-guide-plan.md`, B1).
+        #[test]
+        fn a_run_request_is_answered_at_most_once(
+            fates in proptest::collection::vec(
+                proptest::prop_oneof![
+                    (1..4u8).prop_map(Fate::Answered),
+                    proptest::strategy::Just(Fate::Late),
+                    proptest::strategy::Just(Fate::Closed),
+                ],
+                1..5,
+            ),
+        ) {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    for fate in fates {
+                        let windows = std::sync::Arc::new(Windows::default());
+                        let (out, mut messages) = mpsc::unbounded_channel();
+                        let focus = Focus { explore: true, ..Focus::default() };
+                        windows.set_focus(1, &out, "/p".into(), focus);
+                        drop(out);
+                        let wait = match fate {
+                            Fate::Late => Duration::from_millis(2),
+                            _ => Duration::from_secs(60),
+                        };
+                        let asking = tokio::spawn({
+                            let windows = windows.clone();
+                            async move {
+                                windows.ask_guide("/p".into(), "guide_run", json!({}), wait).await
+                            }
+                        });
+                        let Some(ServerMessage::Request { request }) = messages.recv().await else {
+                            panic!("no request");
+                        };
+                        let answer = |n: u8| windows.answer(request.id, Ok(json!({"answer": n})));
+                        match fate {
+                            Fate::Answered(times) => {
+                                for n in 0..times {
+                                    assert_eq!(answer(n), n == 0);
+                                }
+                                assert_eq!(asking.await.unwrap().unwrap()["answer"], 0);
+                            }
+                            Fate::Late => {
+                                let said = asking.await.unwrap().unwrap_err().to_string();
+                                assert!(said.contains("still in the Guide"), "{said}");
+                                assert!(!answer(0));
+                            }
+                            Fate::Closed => {
+                                drop(messages);
+                                assert!(asking.await.unwrap().is_err());
+                                assert!(!answer(0));
+                            }
+                        }
+                    }
+                });
+        }
     }
 }

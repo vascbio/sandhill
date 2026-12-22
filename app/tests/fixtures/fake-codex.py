@@ -512,6 +512,11 @@ elif "app-server" in sys.argv:
                 item["result"] = reply
                 send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
                 answer = "Tidied the first cell." if item["status"] == "completed" else f"Notebook problem: {reply}"
+            elif text.startswith("Guide tool "):
+                # "Guide tool guide_run {json}": the tool, as asked.
+                name, arguments = text.removeprefix("Guide tool ").split(" ", 1)
+                reply = tool(name, json.loads(arguments))
+                answer = reply["content"][0]["text"]
             elif text == "Ask to run Quality check":
                 reply = tool("guide_run", {"step": "quality"})
                 answer = reply["content"][0]["text"]

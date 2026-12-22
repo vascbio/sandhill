@@ -4488,6 +4488,150 @@ fn atac_record(reference: &Path) -> Value {
     })
 }
 
+/// The made-up study's folder, its peaks found, with nothing run after
+/// them.
+async fn atac_project(r: &TestR, root: &Path, name: &str, reference: &Path) -> PathBuf {
+    let project = root.join(name);
+    fs::create_dir_all(project.join("data")).unwrap();
+    let fixture = root.join("atac-fixture.R");
+    fs::write(&fixture, ATAC_FIXTURE).unwrap();
+    let made = r
+        .script()
+        .arg(&fixture)
+        .arg(reference)
+        .current_dir(&project)
+        .status()
+        .await
+        .unwrap();
+    assert!(made.success(), "the ATAC fixture script failed");
+    let record = project.join(sandhill_proto::GUIDED_RECORD);
+    fs::create_dir_all(record.parent().unwrap()).unwrap();
+    fs::write(
+        record,
+        serde_json::to_vec_pretty(&atac_record(reference)).unwrap(),
+    )
+    .unwrap();
+    project
+}
+
+/// Every file under `project`'s `results/`, by its path there.
+fn results_of(project: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let mut files = std::collections::BTreeMap::new();
+    let mut folders = vec![project.join("results")];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let name = path.strip_prefix(project).unwrap();
+                files.insert(
+                    name.to_string_lossy().into_owned(),
+                    fs::read(&path).unwrap(),
+                );
+            }
+        }
+    }
+    files
+}
+
+/// The runs `by_hand` made, again for an agent in a fresh copy of the same
+/// study: each step's first request with its author, as the window sends an
+/// approved run (`docs/design/ai-guide-plan.md`, “Bulk ATAC-seq”). They
+/// leave the same results, and `steps.R` with the same lines under one note
+/// for each step, naming the agent that asked.
+async fn an_agents_runs_leave_the_same(
+    r: &TestR,
+    client: &Client,
+    root: &Path,
+    by_hand: &Path,
+    reference: &Path,
+    ran: &[(GuidedStepId, QuickRequest, QuickResult)],
+) {
+    let project = atac_project(r, root, "Made-up ATAC for an agent", reference).await;
+    let folder = project.to_string_lossy().into_owned();
+    let _: Value = client
+        .call(Call::TrustFolder {
+            path: folder.clone(),
+        })
+        .await
+        .unwrap();
+    let session: SessionInfo = client
+        .call(Call::StartSession {
+            kernel: "ir".into(),
+            cwd: Some(folder.clone()),
+            project: Some(folder.clone()),
+        })
+        .await
+        .unwrap();
+    let mut asked: Vec<(GuidedStepId, &str)> = Vec::new();
+    for (step, request, by_hand) in ran {
+        let first = asked.last().is_none_or(|(last, _)| last != step);
+        let call = if first {
+            // Both agents, in turn.
+            let agent = ["Claude Code", "Codex"][asked.len() % 2];
+            asked.push((*step, agent));
+            Call::GuideRunTemplate {
+                session: session.id.clone(),
+                project: folder.clone(),
+                step: *step,
+                request: request.clone(),
+                author: sandhill_proto::GuideAuthor {
+                    agent: agent.into(),
+                    conversation: "one".into(),
+                    model: Some("Test Model".into()),
+                },
+            }
+        } else {
+            Call::QuickRun {
+                session: session.id.clone(),
+                project: folder.clone(),
+                request: request.clone(),
+                guided_step: Some(*step),
+            }
+        };
+        let result: QuickResult = client.call(call).await.unwrap();
+        assert!(result.problem.is_none(), "{step:?}: {:?}", result.problem);
+        assert_eq!(result.sentence, by_hand.sentence, "{step:?}");
+        assert_eq!(result.figures, by_hand.figures, "{step:?}");
+    }
+    let hand = results_of(by_hand);
+    let agents = results_of(&project);
+    assert!(agents.len() > 8, "{:?}", agents.keys());
+    let differ: Vec<&String> = agents
+        .iter()
+        .filter(|(name, bytes)| hand.get(*name) != Some(*bytes))
+        .map(|(name, _)| name)
+        .collect();
+    assert!(differ.is_empty(), "not as by hand: {differ:?}");
+
+    let lines = |project: &Path| -> Vec<String> {
+        fs::read_to_string(project.join("steps.R"))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    };
+    let (notes, script): (Vec<String>, Vec<String>) = lines(&project)
+        .into_iter()
+        .partition(|line| line.ends_with("approved in Sandhill"));
+    // The run by hand also drew what this test asked for directly.
+    let known: std::collections::HashSet<&String> = script.iter().collect();
+    let plain: Vec<String> = lines(by_hand)
+        .into_iter()
+        .filter(|line| known.contains(line))
+        .collect();
+    assert_eq!(script, plain);
+    assert_eq!(notes.len(), asked.len(), "{notes:?}");
+    for (note, (_, agent)) in notes.iter().zip(&asked) {
+        assert!(
+            note.contains(&format!(" · choices proposed by {agent} (Test Model), ")),
+            "{note}"
+        );
+    }
+    client.shutdown(&session.id).await.unwrap();
+}
+
 /// The rows of a CSV the R steps wrote, by column name.
 fn csv_rows(file: &Path) -> Vec<std::collections::HashMap<String, String>> {
     let text = fs::read_to_string(file).unwrap_or_else(|err| panic!("{}: {err}", file.display()));
@@ -4560,26 +4704,8 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         .missing(&["PubOmixR", "clusterProfiler", "tibble", "fgsea"])
         .await;
 
-    let project = dir.path().join("Made-up ATAC");
     let reference = dir.path().join("refs/human-50");
-    fs::create_dir_all(project.join("data")).unwrap();
-    let fixture = dir.path().join("atac-fixture.R");
-    fs::write(&fixture, ATAC_FIXTURE).unwrap();
-    let made = r
-        .script()
-        .arg(&fixture)
-        .arg(&reference)
-        .current_dir(&project)
-        .status()
-        .await
-        .unwrap();
-    assert!(made.success(), "the ATAC fixture script failed");
-    fs::create_dir_all(project.join(GUIDED_RECORD).parent().unwrap()).unwrap();
-    fs::write(
-        project.join(GUIDED_RECORD),
-        serde_json::to_vec_pretty(&atac_record(&reference)).unwrap(),
-    )
-    .unwrap();
+    let project = atac_project(&r, dir.path(), "Made-up ATAC", &reference).await;
 
     let (_daemon, client) = r.start(dir.path()).await;
     let folder = project.to_string_lossy().into_owned();
@@ -5111,7 +5237,9 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         })
         .await
         .unwrap();
-    for (id, request, result) in ran.take() {
+    let ran = ran.take();
+    an_agents_runs_leave_the_same(&r, &client, dir.path(), &project, &reference, &ran).await;
+    for (id, request, result) in ran {
         let step = analysis.steps.iter_mut().find(|s| s.id == id).unwrap();
         step.status = GuidedStatus::Done;
         if !step.requests.contains(&request) {

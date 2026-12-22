@@ -107,15 +107,18 @@ pub fn step_view(
             // The Guide's tools (`docs/design/ai-guide-plan.md`): which
             // step was read, by the name the Guide shows.
             "guide_state" => {
-                let named =
-                    serde_json::from_value::<sandhill_proto::GuidedStepId>(input["step"].clone())
+                // The reply names it as its Guide does ("Find changed
+                // regions"); before it comes, by the step asked for.
+                let named = serde_json::from_str::<Value>(&text)
+                    .ok()
+                    .and_then(|reply| reply["step"]["name"].as_str().map(str::to_string))
+                    .or_else(|| {
+                        serde_json::from_value::<sandhill_proto::GuidedStepId>(
+                            input["step"].clone(),
+                        )
                         .ok()
                         .map(|id| id.label().to_string())
-                        .or_else(|| {
-                            serde_json::from_str::<Value>(&text).ok()?["step"]["name"]
-                                .as_str()
-                                .map(str::to_string)
-                        });
+                    });
                 view.desc = match named {
                     Some(step) => format!("Read the Guide: {step}"),
                     None => "Read the Guide".into(),
@@ -123,9 +126,17 @@ pub fn step_view(
                 view.output = Some(text.clone());
             }
             "guide_suggest" => {
-                let step =
-                    serde_json::from_value::<sandhill_proto::GuidedStepId>(input["step"].clone())
-                        .map_or("a step", |id| id.label());
+                let step = serde_json::from_str::<Value>(&text)
+                    .ok()
+                    .and_then(|reply| reply["step"].as_str().map(str::to_string))
+                    .or_else(|| {
+                        serde_json::from_value::<sandhill_proto::GuidedStepId>(
+                            input["step"].clone(),
+                        )
+                        .ok()
+                        .map(|id| id.label().to_string())
+                    })
+                    .unwrap_or_else(|| "a step".into());
                 view.desc = format!("Suggest a change to {step}");
                 view.detail = input["title"].as_str().map(str::to_string);
                 view.output = Some(text.clone());

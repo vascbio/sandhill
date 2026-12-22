@@ -288,13 +288,16 @@ impl Workbench {
         else {
             return;
         };
-        if suggestion.step == GuidedStepId::CountReads
-            && let Some(cores) = suggestion.changes.cores
+        if matches!(
+            suggestion.step,
+            GuidedStepId::CountReads | GuidedStepId::FindPeaks
+        ) && let Some(cores) = suggestion.changes.cores
         {
-            let use_pipeline = self
-                .guide
-                .reads
-                .with_untracked(|reads| reads.way == Some(super::reads::pipeline::Way::Pipeline));
+            // Find the peaks has the full pipeline only.
+            let use_pipeline = suggestion.step == GuidedStepId::FindPeaks
+                || self.guide.reads.with_untracked(|reads| {
+                    reads.way == Some(super::reads::pipeline::Way::Pipeline)
+                });
             if self
                 .guide
                 .reads
@@ -324,7 +327,7 @@ impl Workbench {
         });
         self.guided_update(|analysis| {
             super::run::outdate_from(analysis, GuidedStepId::Changed);
-            if analysis.kind == sandhill_proto::GuidedKind::BulkRnaseq
+            if analysis.kind.agent_works()
                 && let Some(step) = super::step_mut(analysis, GuidedStepId::Changed)
             {
                 step.history.push(sandhill_proto::GuideHistory {

@@ -294,10 +294,7 @@ fn step_json(
             "batch": ["none", "model", "pairs", "sva", "ruv", "combat_seq", "combat_ref"],
             "batch_factors": batch_factors(card, before),
         })
-    } else if step.id == GuidedStepId::CountReads
-        && analysis.kind == GuidedKind::BulkRnaseq
-        && analysis.reads.is_some()
-    {
+    } else if analysis.kind.agent_cores_step() == Some(step.id) && analysis.reads.is_some() {
         json!({"cores": "A positive whole number. The analyst reviews this choice and starts the count."})
     } else {
         Value::Null
@@ -352,14 +349,17 @@ pub fn checked(
         .find(|step| step.id == input.step)
         .with_context(|| format!("This analysis has no step {:?}.", input.step))?;
     if let Some(cores) = input.changes.cores {
+        let counting = analysis.kind.agent_cores_step();
         ensure!(
-            input.step == GuidedStepId::CountReads
-                && analysis.kind == GuidedKind::BulkRnaseq
+            counting == Some(input.step)
                 && analysis.reads.is_some()
                 && input.changes.method.is_none()
                 && input.changes.batch.is_none()
                 && (1..=1024).contains(&cores),
-            "Count the reads takes a whole core count from 1 to 1024, with no other changes."
+            "{} takes a whole core count from 1 to 1024, with no other changes.",
+            counting
+                .unwrap_or(GuidedStepId::CountReads)
+                .label_in(analysis.kind)
         );
         return Ok(input.changes.rows(None));
     }
@@ -683,6 +683,61 @@ mod tests {
         );
     }
 
+    /// The cores of the pipeline each Guide counts with, for its review
+    /// (Q1325; Bulk ATAC-seq's Find the peaks, Juanjose, 2026-12-22).
+    #[test]
+    fn cores_are_taken_only_for_the_guides_own_server_step() {
+        let selection = json!({"selection": {"organism": "human", "samples": [], "sample_sheet": null},
+                   "reference": null, "tools": []});
+        let cores = |step, cores| Suggested {
+            step,
+            title: "Use more cores".into(),
+            reason: "The server is free.".into(),
+            changes: GuideChanges {
+                cores: Some(cores),
+                ..GuideChanges::default()
+            },
+        };
+        for (kind, own, other, name) in [
+            (
+                GuidedKind::BulkRnaseq,
+                GuidedStepId::CountReads,
+                GuidedStepId::FindPeaks,
+                "Count the reads",
+            ),
+            (
+                GuidedKind::BulkAtacseq,
+                GuidedStepId::FindPeaks,
+                GuidedStepId::CountReads,
+                "Find the peaks",
+            ),
+        ] {
+            let mut analysis = analysis(kind, None);
+            analysis.reads = Some(serde_json::from_value(selection.clone()).unwrap());
+            analysis.add_missing_steps();
+            let rows = checked(&analysis, &card(), &cores(own, 24)).unwrap();
+            assert_eq!(rows[0].label, "Cores to use");
+            assert_eq!(rows[0].to, "24");
+            let step = analysis.steps.iter().find(|step| step.id == own).unwrap();
+            let state = step_json(&analysis, &card(), &GuideSuggestions::default(), step);
+            assert!(state["can_suggest"]["cores"].is_string());
+            for refused in [
+                cores(own, 0),
+                cores(own, 2000),
+                cores(GuidedStepId::Changed, 8),
+            ] {
+                let said = format!("{:#}", checked(&analysis, &card(), &refused).unwrap_err());
+                assert!(said.starts_with(name), "{said}");
+            }
+            assert!(checked(&analysis, &card(), &cores(other, 8)).is_err());
+        }
+        // ChIP-seq's Find the peaks is the same step, and takes none yet.
+        let mut chip = analysis(GuidedKind::ChipCut, None);
+        chip.reads = Some(serde_json::from_value(selection).unwrap());
+        chip.add_missing_steps();
+        assert!(checked(&chip, &card(), &cores(GuidedStepId::FindPeaks, 8)).is_err());
+    }
+
     fn project(ran: Option<QuickDeBatch>) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(dir.path().join(".sandhill")).unwrap();
@@ -841,13 +896,14 @@ mod tests {
         /// choice that differs from the last run.
         #[test]
         fn a_suggestion_is_refused_or_one_the_form_can_make(
+            kind in prop::sample::select(vec![GuidedKind::BulkRnaseq, GuidedKind::BulkAtacseq]),
             method in prop::option::of(prop_oneof![
                 Just(QuickDeMethod::Deseq2), Just(QuickDeMethod::Edger), Just(QuickDeMethod::Limma)
             ]),
             batch in prop::option::of(any_batch()),
             ran in prop::option::of(any_batch()),
         ) {
-            let analysis = analysis(GuidedKind::BulkRnaseq, ran.clone());
+            let analysis = analysis(kind, ran.clone());
             let input = Suggested {
                 step: GuidedStepId::Changed,
                 title: "t".into(),

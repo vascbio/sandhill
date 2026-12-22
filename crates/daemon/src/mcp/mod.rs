@@ -192,15 +192,8 @@ impl Tools {
                     text.push_str(&notes::guidance(self.project.as_deref(), false));
                     text
                 };
-                if self.guide_work_available() {
-                    instructions.push_str(
-                        concat!(
-                            " For a Bulk RNA-seq Guide step, use guide_run to ask for the analyst’s Run.",
-                            " Every request waits for their own click on the Sandhill card, including in Bypass permissions and Full Access.",
-                            " For server counting use guide_suggest for the cores; the analyst reviews and starts it.",
-                            " For additional analysis use guide_notebook with saved tables and add_cell or edit_cell in the notebook it opens.",
-                        ),
-                    );
+                if let Some(kind) = self.guide_work() {
+                    instructions.push_str(&guide::work_guidance(kind));
                 }
                 json!({
                     "protocolVersion": version,
@@ -212,16 +205,16 @@ impl Tools {
             "ping" => json!({}),
             "tools/list" => {
                 let mut tools = tool_list(self.explore, self.guided);
-                if self.guide_work_available() {
+                if let Some(kind) = self.guide_work() {
                     let tools = tools.as_array_mut().unwrap();
                     if let Some(suggest) = tools
                         .iter_mut()
                         .find(|tool| tool["name"] == "guide_suggest")
                     {
-                        suggest["inputSchema"]["properties"]["changes"]["properties"]["cores"] = json!({"type": "integer", "minimum": 1, "maximum": 1024,
-                                   "description": "Cores to use in Count the reads. The analyst reviews the request and starts it."});
+                        suggest["inputSchema"]["properties"]["changes"]["properties"]["cores"] =
+                            json!(guide::cores_schema(kind));
                     }
-                    tools.extend(guide::work_tools());
+                    tools.extend(guide::work_tools(kind));
                 }
                 json!({"tools": tools})
             }

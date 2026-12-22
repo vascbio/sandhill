@@ -905,7 +905,7 @@ pub(crate) fn write_beside(
             label: figure.caption.clone(),
             comparison: None,
             title: "Further analysis".into(),
-            caption: super::guide_work::figure_caption(figure),
+            caption: super::guide_work::figure_caption(analysis.kind, figure),
             script: None,
             notes: "Made in a notebook prepared with an AI assistant, outside the Guide’s tested steps.",
             quality: false,

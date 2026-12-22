@@ -415,15 +415,7 @@ pub(crate) fn summary(step: &GuidedStep, bulk: String) -> String {
 
 /// The footer's reason a step can't run yet.
 pub(crate) fn problem(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&'static str> {
-    match id {
-        GuidedStepId::Changed if !nearby_ran(analysis) => Some(
-            "Run Nearby genes first: Find changed regions labels regions by their nearest gene.",
-        ),
-        GuidedStepId::Motifs | GuidedStepId::Pathways if !ran(analysis, GuidedStepId::Changed) => {
-            Some("Find changed regions first.")
-        }
-        _ => None,
-    }
+    analysis.waits_for(id).map(|(_, words)| words)
 }
 
 pub(crate) fn run_label(id: GuidedStepId, ran_before: bool) -> Option<&'static str> {
@@ -435,6 +427,29 @@ pub(crate) fn run_label(id: GuidedStepId, ran_before: bool) -> Option<&'static s
         GuidedStepId::Motifs => "Find Motifs",
         _ => return None,
     })
+}
+
+/// JASPAR's download, said until Motifs has run once in the analysis.
+pub(crate) fn motifs_download(analysis: &GuidedAnalysis) -> Option<String> {
+    (!ran(analysis, GuidedStepId::Motifs)).then(|| {
+        format!(
+            "JASPAR 2024’s motifs ({:.1} MB): downloaded once into {}, then offline. Free to use with credit (CC BY 4.0).",
+            sandhill_proto::JASPAR_BYTES as f64 / 1e6,
+            sandhill_proto::ATAC_MOTIFS_DIR
+        )
+    })
+}
+
+/// Find changed regions' choice of library sizes, and its answers, as its
+/// page and History name them.
+pub(crate) const NORMALISE_BY: &str = "Normalise by";
+
+pub(crate) const fn normalise_name(chosen: QuickNormalise) -> &'static str {
+    match chosen {
+        QuickNormalise::Spike => "E. coli spike-in",
+        QuickNormalise::Library => "Usable fragments",
+        QuickNormalise::Regions => "Reads in regions",
+    }
 }
 
 // ---- Requests -----------------------------------------------------------------
@@ -734,27 +749,18 @@ pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
                     count(u64::from(sandhill_proto::ATAC_MOTIFS_GENOME_REGIONS)),
                     w.regions()
                 )));
-            if !ran(&s.analysis, GuidedStepId::Motifs) {
+            if let Some(words) = motifs_download(&s.analysis) {
                 body = body.child(
                     view()
                         .flex_row()
                         .items_start()
                         .gap(px(look::GAP_4))
-                        .child(
-                            view().mt(px(look::GAP_2)).child(crate::icons::icon(
-                                "doc.download",
-                                look::icon_small,
-                                p.muted,
-                            )),
-                        )
-                        .child(line(
-                            format!(
-                                "JASPAR 2024’s motifs ({:.1} MB): downloaded once into {}, then offline. Free to use with credit (CC BY 4.0).",
-                                sandhill_proto::JASPAR_BYTES as f64 / 1e6,
-                                sandhill_proto::ATAC_MOTIFS_DIR
-                            ),
+                        .child(view().mt(px(look::GAP_2)).child(crate::icons::icon(
+                            "doc.download",
+                            look::icon_small,
                             p.muted,
-                        )),
+                        )))
+                        .child(line(words, p.muted)),
                 );
             }
         }

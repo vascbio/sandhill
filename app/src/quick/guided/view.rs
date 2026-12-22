@@ -1932,7 +1932,15 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         GuidedStepId::Reads if s.analysis.kind.peaks() => {
             return atac_inputs(s, false);
         }
-        GuidedStepId::FindPeaks => return atac_peaks(s, false),
+        GuidedStepId::FindPeaks => {
+            // An agent's suggested cores, above the page as in Count the
+            // reads.
+            let page = atac_peaks(s, false);
+            return match super::ai::cards(s, step) {
+                Some(cards) => column().child(cards).child(page),
+                None => page,
+            };
+        }
         GuidedStepId::ReadQuality if s.analysis.kind.peaks() => {
             return atac_quality(s, false);
         }

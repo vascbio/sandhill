@@ -81,6 +81,10 @@ with subprocess.Popen([server["command"], *server["args"]],
             if text.startswith("Bypass"):
                 mode = "bypassPermissions"
             answer = tool("guide_run", {"step": "quality"})
+        elif text.startswith("Guide tool "):
+            # "Guide tool guide_run {json}": the tool, as asked.
+            name, arguments = text.removeprefix("Guide tool ").split(" ", 1)
+            answer = tool(name, json.loads(arguments))
         elif text == "Make a Guide notebook":
             answer = tool("guide_notebook", {
                 "name": "comparison",
