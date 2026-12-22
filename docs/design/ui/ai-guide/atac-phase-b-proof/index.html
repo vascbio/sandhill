@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 也能操作 Bulk ATAC-seq 的向导了</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · AI 和向导</span>
+    <h1>AI 也能操作 Bulk ATAC-seq 的向导了</h1>
+    <p class="gx-lede">规则和 Bulk RNA-seq 完全一样：Claude Code 或 Codex 只能请求，你按了 Run 才运行。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已做好，没有推送</span>
+      <span class="gx-chip">5 个步骤可以请求</span>
+      <span class="gx-chip">真 R 检查还差一部分</span>
+    </div>
+  </header>
+
+  <h2>一张 Run 卡片，两个地方都能回答</h2>
+  <p>AI 请求运行时，向导和对话里出现同一张卡片，写着要改什么、接着跑什么、哪些结果会过期。下面是公开的人类 LNCaP 数据（GSE247591，205,757 个区域），AI 由测试替身扮演。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="run-card-light.jpg" alt="浅色：向导里的 Run 卡片写着把 DESeq2 换成 edgeR，再跑 Motifs 和 Pathways"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="run-card-dark.jpg" alt="深色：同一张 Run 卡片"></figure>
+    </section>
+  </gx-tabs>
+  <p>图里的 Run 是灰的，因为这次测试没有接 R。接上 R 以后才能按。</p>
+
+  <h2>每一步，AI 能做什么</h2>
+  <table>
+    <thead><tr><th>步骤</th><th>AI 能做什么</th></tr></thead>
+    <tbody>
+      <tr><td>Find the peaks</td><td>只能在开始之前建议用几个核。Start 由你按</td></tr>
+      <tr><td>Read quality、Your samples</td><td>只能看</td></tr>
+      <tr><td>Quality check</td><td>可以请求运行</td></tr>
+      <tr><td>Nearby genes</td><td>可以请求运行</td></tr>
+      <tr><td>Find changed regions</td><td>可以请求运行，也可以提议换方法或批次处理</td></tr>
+      <tr><td>Motifs</td><td>可以请求运行。第一次要下载 motif 数据，卡片上会写明</td></tr>
+      <tr><td>Pathways</td><td>可以请求运行</td></tr>
+      <tr><td>Report</td><td>只能看。笔记本里的图由你用 Add to Report… 加进去</td></tr>
+    </tbody>
+  </table>
+  <p>前一步没跑，后一步的请求会被拒绝，理由和向导底部写的一样。Read Only 和 Plan 模式一律拒绝。</p>
+
+  <h2>Motifs 和 Find the peaks</h2>
+  <figure class="gx-figure"><img src="motifs-card.jpg" alt="Run 卡片写着 Motifs 第一次运行要下载 JASPAR 2024"><figcaption>Motifs 第一次运行：卡片先说要下载什么。Bulk RNA-seq 没有这一行。</figcaption></figure>
+  <figure class="gx-figure"><img src="cores-card.jpg" alt="Find the peaks 上方的建议卡片，建议用 24 个核"><figcaption>Find the peaks：AI 只能建议核数，按 Apply 也不会开始。和 Bulk RNA-seq 一样。</figcaption></figure>
+
+  <h2>笔记本</h2>
+  <p>向导没有的分析，AI 在旁边开一个笔记本来做，开头自动读进这一步存下的表。表变了，笔记本会标成过期。</p>
+  <figure class="gx-figure"><img src="notebook.jpg" alt="向导旁边的 top-regions.qmd，第一段读进 Find changed regions 的结果表"></figure>
+
+  <h2>顺手修好的老毛病</h2>
+  <p>这四处 Bulk RNA-seq 也有，两边一起修了。</p>
+  <ul>
+    <li>对话里的 Run 卡片伸出了右边栏，Run 按钮被切掉一截。</li>
+    <li>AI 建议核数时，Apply 在开始之前一直按不动；跑完以后还能建议，按了却没有用。</li>
+    <li>steps.R 总是写“Codex”，即使是 Claude Code 请求的。现在写真正请求的那个。以前写下的不改。</li>
+    <li>电脑很忙时，Claude Code 在 Plan 模式里的请求偶尔还会出现 Run 卡片。现在会先等模式记下来，再回答请求。那张卡片也要你按 Run 才会运行。</li>
+  </ul>
+  <gx-tabs>
+    <section data-tab="修好之前">
+      <figure class="gx-figure"><img src="card-cut-before.jpg" alt="修好之前：卡片右边超出窗口，Run 被切掉"></figure>
+    </section>
+    <section data-tab="现在">
+      <figure class="gx-figure"><img src="card-cut-after.jpg" alt="现在：卡片完整，Don’t Run 和 Run 都在里面"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>还没测的</h2>
+  <div class="gx-callout" data-tone="warn">
+    <p>Quality check 已用真的 R 比过：AI 请求的运行和手动运行，文件和记录一样，只多一行 History。</p>
+    <p>Nearby genes、Find changed regions、Motifs 和 Pathways 的同样比较已经写好，还没跑。这台 Mac 的 R 没有 ChIPseeker，要等你回答 Q1563。</p>
+    <p>没有启动过真的 Claude Code 或 Codex。</p>
+  </div>
+</gx-page>
+</body>
+</html>

@@ -245,6 +245,16 @@ differs, this wins.
     outside the Guide's steps (Q1328). If the agent's wait ends before the
     analyst answers or the step finishes, Sandhill sends the result with
     the next message to that conversation.
+  - *Phase B in the Bulk ATAC-seq Guide* (Juanjose, 2026-12-22: "让 AI
+    也能操作 Bulk ATAC-seq 的向导，可以开始"), by the same rules. An agent may
+    ask to run Quality check, Nearby genes, Find changed regions, Motifs
+    and Pathways; it may only suggest the cores for Find the peaks, before
+    its Start. A step the Guide's footer would not run yet is refused in
+    the footer's words, unless the request lists the missing step first.
+    Motifs' first run says its download on the card. How the regions are
+    normalised stays the analyst's choice; a change of it is a line in
+    History. `steps.R` names the agent that asked. The other Guides offer
+    none of this until each is opened (`GuidedKind::agent_steps`; Q1329).
 - History (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`): a
   search field (names and messages), then Waiting for you, Today and
   Earlier; each row the name and when, then the agent's mark, the file

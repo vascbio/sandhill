@@ -831,6 +831,62 @@ change back:
   for by Claude Code said Codex. It names the agent that asked, in both
   Guides. Lines already written stay as they are.
 
+### ATAC-seq as built (2026-12-22)
+
+Built as the table says, on the code Bulk RNA-seq's phase B already had:
+one copy, with the Guide's own list of steps deciding what is offered.
+The screens are Bulk RNA-seq's; the card's only new line is Motifs'
+download.
+
+- **The list** is `GuidedKind::agent_steps` in `crates/proto`, with
+  `agent_cores_step` for the server's step and `GuidedAnalysis::waits_for`
+  for the step that must run first, which the Guide's footer reads too.
+  What an agent is told and offered in the other Guides was compared
+  before and after, word for word: only Bulk ATAC-seq's changed.
+- **The requests' states** (asked, running, answered) moved out of the
+  window's code into `app/src/quick/guided/ai_requests.rs`, so their rule
+  can be tested in every order: nothing starts without Run, and no card
+  is answered twice.
+
+Four faults were found on the way, all older than this and in Bulk
+RNA-seq too, and are fixed in both:
+
+- The Run card in the conversation stuck out of the right column by 40
+  points, cutting off its Run button (since 2026-12-18). The card that
+  asks to trust a folder had the same fault.
+- Apply on suggested cores was grey until R had read a count table, which
+  no analysis has before the pipeline's Start, the one time cores can be
+  chosen; it now works then. After the run, cores were still taken: the
+  card spoke of a Run Again that step doesn't have, and Apply did
+  nothing. They are now refused with the reason, and a card left waiting
+  when the run starts says so and keeps only Dismiss.
+- `steps.R`'s agent, as above.
+- A run asked for in Plan mode could still show its card on a busy Mac:
+  Claude Code's hook ended before the mode it reported was kept, and the
+  request overtook it. The hook now waits for that (at most a second),
+  for the Guide's run and notebook only. Nothing had run without Run.
+
+Checks:
+
+- *Nothing runs without Run, one answer for one card:* property tests on
+  the window's states and on the daemon's requests, for both Guides'
+  steps, and one that a request taken never does what the footer forbids.
+- *The same files and record as by hand:* on nsh's headless driver with
+  each stand-in in turn, Quality check run by hand and then for the agent
+  in real R leaves the same files, record and `steps.R`, plus its line in
+  History and its note. For Nearby genes, Find changed regions, Motifs
+  and Pathways the same comparison is written into the daemon's
+  real-kernel test (`crates/daemon/tests/guided.rs`), which needs an R
+  with ChIPseeker; it has not run yet (Q1563).
+- *The report's sentence:* absent for runs by hand and for a suggestion
+  applied but not run, present once the step ran with it.
+- *In a test app:* the saved human LNCaP results (GEO GSE247591, 205,757
+  regions) opened from a copy, with the Codex stand-in: the Run card,
+  Don't Run, suggested cores and a notebook on the changed regions, in
+  Light and Dark. No step was run there: that waits for Q1563 too. No
+  real agent was started.
+
+
 ## Answers (Juanjose, 2026-12-13)
 
 Every recommendation.
