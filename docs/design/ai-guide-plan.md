@@ -1340,7 +1340,8 @@ Bulk Guides share.
 
 Python's step pages are its own, and its first real run, on the environment
 of Q1701, showed what the stand-in tests had missed. Fixed the same day, each
-with a screen test that fails without the fix:
+with a screen test that fails without the fix. The Run card's test needs a
+real OmicVerse, so where there is none it skips and counts as passed:
 
 - **The Guide's page had no Run card**, only the conversation had it, and no
   line saying who ran a step.
@@ -1399,14 +1400,15 @@ Checks:
 - *On human data, in a test app, Python:* the same four samples, 8,239 cells,
   13 clusters. One Run took Quality check to Marker genes; after the analyst's
   names a second ran Compare and stopped before Pathways, whose gene sets the
-  analyst then reviewed and downloaded. Of the 97 files in both copies 90 are
-  the same byte for byte. Four are saved cells that hold the same but for
-  each step's time and duration; two are the record and the report. The last
-  is one volcano plot with the same points and a few gene names moved: the
-  package that places the names stops after one second, wherever it is then.
-  CD14 monocytes change most (608 genes higher, 144 lower), as in R. The
-  report names Codex for the six steps it asked for and not for Name the
-  clusters.
+  analyst then reviewed and downloaded. (Pathways ran twice in this copy: by
+  hand after the download, then for the agent, with the same 637 terms.) Of
+  the 97 files in both copies 90 are the same byte for byte. Four are saved
+  cells that hold the same but for each step's time and duration; two are the
+  record and the report. The last is one volcano plot with the same points and
+  a few gene names moved: the package that places the names stops after one
+  second, wherever it is then. CD14 monocytes change most (608 genes higher,
+  144 lower), as in R. The report names Codex for the six steps it asked for
+  and not for Name the clusters.
 - *The result goes back to the agent:* with a stand-in that waits as long as
   the real agents do, one Run took Quality check, Clusters and Marker genes
   through in about a minute, and the conversation got all three summaries.

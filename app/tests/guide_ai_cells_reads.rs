@@ -2,7 +2,7 @@
 //! (`docs/design/ai-guide-plan.md`, “Single-cell, in R and Python”,
 //! Juanjose, 2026-12-22), on nsh's headless driver with the Codex stand-in:
 //!
-//! - Your reads and Count the reads show the page R's have. They were blank
+//! - Your reads, Count the reads and Read quality show the page R's have. They were blank
 //!   in Python, whose other steps have pages of their own.
 //! - The agent suggests the cores of the count and can't start it. Its card
 //!   is on Count the reads; Apply takes the cores and starts nothing.
@@ -45,6 +45,12 @@ fn an_agents_cores_wait_on_a_python_analysis_count_page() {
         &w.project,
         GuidedStepId::Reads,
         "id:guide >> text:Lanes",
+    );
+    open_step(
+        app,
+        &w.project,
+        GuidedStepId::ReadQuality,
+        "id:guide >> text:Read quality shows once the reads are counted.",
     );
     let before = record(&w.project);
 
