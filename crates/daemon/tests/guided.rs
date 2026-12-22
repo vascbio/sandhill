@@ -12,13 +12,13 @@ use std::time::Duration;
 
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
-    BLOB_KEY, Call, GUIDED_RECORD, GeneIds, GuidedAnalysis, GuidedCheck, GuidedFigure,
-    GuidedInputRole, GuidedInputsStatus, GuidedKind, GuidedLeftOut, GuidedOutcome,
-    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, QuickComparison, QuickCutoffs,
-    QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings,
-    QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickFactor, QuickGeneSets,
-    QuickPlot, QuickRequest, QuickResult, QuickSettings, QuickTableKind, QuickValues,
-    ScClusterName, ScClusterSettings, ScCompareSettings, ScCutoffs, ScEnrichMethod,
+    BLOB_KEY, Call, ChipMethod, ChipSpikeIn, ChipTarget, GUIDED_RECORD, GeneIds, GuidedAnalysis,
+    GuidedCheck, GuidedFigure, GuidedInputRole, GuidedInputsStatus, GuidedKind, GuidedLeftOut,
+    GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, QuickComparison,
+    QuickCutoffs, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput,
+    QuickDeSettings, QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickFactor,
+    QuickGeneSets, QuickPlot, QuickRequest, QuickResult, QuickSettings, QuickTableKind,
+    QuickValues, ScClusterName, ScClusterSettings, ScCompareSettings, ScCutoffs, ScEnrichMethod,
     ScPathwaysSettings, ScSample, SessionInfo, TrustedFolder,
 };
 use serde_json::Value;
@@ -4363,7 +4363,7 @@ p"##,
 /// 15th of chr2's twenty times less open, and the motif TGTTCTAGAACA
 /// planted three times around each opened region's summit. Library sizes
 /// are the usable fragments, which the counts follow.
-const ATAC_FIXTURE: &str = r#"
+const PEAKS_FIXTURE: &str = r#"
 set.seed(7)
 dir.create("results/peaks", recursive = TRUE, showWarnings = FALSE)
 dir.create("results/pipeline/genome", recursive = TRUE, showWarnings = FALSE)
@@ -4426,6 +4426,13 @@ writeLines(lines, file.path(reference, "atacseq", "genes.on_assembly.gtf"))
 writeLines(c(paste(c("OPENED_SET", "test", sprintf("GENE%02d", 1:9)), collapse = "\t"),
              paste(c("OTHER_SET", "test", sprintf("GENE%02d", 25:34)), collapse = "\t")),
            "data/sets.gmt")
+if (length(commandArgs(trailingOnly = TRUE)) > 1L) {
+  # CUT&RUN and CUT&Tag with E. coli DNA named: read pairs for each sample,
+  # not in step with the library sizes.
+  sizes <- read.delim("results/peaks/library_sizes.tsv")
+  sizes$spike_in_reads <- c(5200L, 4100L, 6000L, 4700L, 5600L, 5000L)
+  write.table(sizes, "results/peaks/library_sizes.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
+}
 # A chromosome with no open region, for Motifs' random stretches of the rest
 # of the genome: between the regions above only four gaps hold one. Drawn
 # last, so nothing before it changes.
@@ -4435,18 +4442,268 @@ writeLines(c(">chr3", substring(s, seq(1L, nchar(s), 60L), seq(60L, nchar(s), 60
 close(con)
 "#;
 
-/// The ATAC-seq analysis record a finished Find the peaks leaves, for the
-/// made-up study: the region counts as its counts input, the run's GTF and
+/// What the steps after the peaks call in R.
+const PEAKS_PACKAGES: [&str; 24] = [
+    "IRkernel",
+    "jsonlite",
+    "DESeq2",
+    "ggplot2",
+    "ggrepel",
+    "ggsci",
+    "pheatmap",
+    "ChIPseeker",
+    "txdbmaker",
+    "rtracklayer",
+    "AnnotationDbi",
+    "monaLisa",
+    "TFBSTools",
+    "Biostrings",
+    "Rsamtools",
+    "GenomicRanges",
+    "SummarizedExperiment",
+    "BiocParallel",
+    "RSQLite",
+    "PubOmixR",
+    "clusterProfiler",
+    "org.Hs.eg.db",
+    "tibble",
+    "patchwork",
+];
+
+const PEAK_SAMPLES: [&str; 6] = [
+    "Vehicle_1",
+    "Vehicle_2",
+    "Vehicle_3",
+    "R1881_1",
+    "R1881_2",
+    "R1881_3",
+];
+
+/// Which of the two peaks Guides the made-up study is in, and for ChIP-seq,
+/// CUT&RUN and CUT&Tag what Your reads chose.
+#[derive(Clone, Copy)]
+struct Study(Option<(ChipMethod, ChipTarget, ChipSpikeIn)>);
+
+impl Study {
+    const ATAC: Self = Self(None);
+
+    fn chip(self) -> bool {
+        self.0.is_some()
+    }
+
+    fn spike_in(self) -> bool {
+        self.0
+            .is_some_and(|(_, _, spike)| spike == ChipSpikeIn::EColi)
+    }
+
+    /// What Your reads keeps of the choices.
+    fn choice(self) -> Option<Value> {
+        self.0.map(|(method, target, spike_in)| {
+            serde_json::json!({"method": method, "antibody": "AR", "target": target, "spike_in": spike_in})
+        })
+    }
+
+    fn groups() -> Vec<(String, String)> {
+        PEAK_SAMPLES
+            .iter()
+            .map(|s| ((*s).to_owned(), s.split('_').next().unwrap().to_owned()))
+            .collect()
+    }
+
+    fn comparison() -> QuickComparison {
+        QuickComparison {
+            higher: "R1881".into(),
+            lower: "Vehicle".into(),
+        }
+    }
+
+    /// Quality check: usable fragments as library sizes, the part in
+    /// regions inside each bar.
+    fn quality(self) -> QuickSettings {
+        QuickSettings {
+            samples: PEAK_SAMPLES.map(String::from).to_vec(),
+            values: Some(QuickValues::Counts),
+            groups: Self::groups(),
+            group_levels: vec!["Vehicle".into(), "R1881".into()],
+            group_name: Some("Group".into()),
+            library_sizes: Some(sandhill_proto::ATAC_LIBRARY_SIZES.into()),
+            regions: true,
+            chip: self.chip(),
+            fragments: self.chip(),
+            ..QuickSettings::default()
+        }
+    }
+
+    fn nearby(self) -> QuickRequest {
+        QuickRequest::AtacNearby {
+            table: "region_counts".into(),
+            settings: Box::new(sandhill_proto::AtacNearbySettings {
+                chip: self.chip(),
+                wide: self.0.is_some_and(|(_, target, _)| !target.narrow()),
+                gene: "region_id".into(),
+                promoter: 0,
+                output: "regions_nearby".into(),
+                regions: String::new(),
+                gtf: String::new(),
+                gene_table: String::new(),
+                directory: String::new(),
+            }),
+        }
+    }
+
+    /// Find changed regions: DESeq2 normalised by the usable fragments, or
+    /// by the spike-in where one was named (Q1218).
+    fn changed(self) -> QuickRequest {
+        QuickRequest::Differential {
+            table: "region_counts".into(),
+            settings: Box::new(QuickDeSettings {
+                chip: self.chip(),
+                fragments: self.chip(),
+                method: QuickDeMethod::Deseq2,
+                design: QuickDeDesign {
+                    formula: "~ Group".into(),
+                    factors: vec![QuickFactor::from_pairs("Group".into(), Self::groups())],
+                    numeric: None,
+                    combined: None,
+                },
+                reduced: None,
+                batch: QuickDeBatch::None,
+                shrink: false,
+                quality_weights: false,
+                low_expression: None,
+                gene: "region_id".into(),
+                label: Some("nearest_gene".into()),
+                samples: PEAK_SAMPLES.map(String::from).to_vec(),
+                cutoffs: QuickCutoffs::default(),
+                outputs: vec![QuickDeOutput {
+                    name: "changed_r1881".into(),
+                    comparison: Self::comparison(),
+                    contrast: QuickDeContrast::Levels {
+                        factor: "Group".into(),
+                        higher: "R1881".into(),
+                        lower: "Vehicle".into(),
+                        at: vec![],
+                    },
+                }],
+                normalized: "normalized_regions".into(),
+                directory: "results".into(),
+                library_sizes: Some(sandhill_proto::ATAC_LIBRARY_SIZES.into()),
+                normalise: self
+                    .spike_in()
+                    .then_some(sandhill_proto::QuickNormalise::Spike),
+                annotation_file: Some("results/nearby/regions_nearby.csv".into()),
+            }),
+        }
+    }
+
+    /// Find changed regions' figures of its result.
+    fn plot(self, plot: QuickPlot, cutoffs: QuickCutoffs) -> QuickRequest {
+        QuickRequest::Plot {
+            plot,
+            table: "changed_r1881".into(),
+            settings: Box::new(QuickSettings {
+                gene: Some("region_id".into()),
+                label: Some("nearest_gene".into()),
+                fc: Some("log2FoldChange".into()),
+                padj: Some("padj".into()),
+                mean: Some("baseMean".into()),
+                comparison: Some(Self::comparison()),
+                regions: true,
+                chip: self.chip(),
+                cutoffs,
+                ..QuickSettings::default()
+            }),
+            output: None,
+        }
+    }
+
+    /// Motifs, from a small list made for the test.
+    fn motifs(self) -> QuickRequest {
+        let matrix = |word: &str| -> Vec<Vec<f64>> {
+            "ACGT"
+                .chars()
+                .map(|base| {
+                    word.chars()
+                        .map(|c| if c == base { 97.0 } else { 1.0 })
+                        .collect()
+                })
+                .collect()
+        };
+        let motif = |id: &str, name: &str, word: &str| sandhill_proto::AtacMotif {
+            id: id.into(),
+            name: name.into(),
+            matrix: matrix(word),
+        };
+        QuickRequest::AtacMotifs {
+            table: "changed_r1881".into(),
+            settings: Box::new(sandhill_proto::AtacMotifSettings {
+                chip: self.chip(),
+                gene: "region_id".into(),
+                fc: "log2FoldChange".into(),
+                padj: "padj".into(),
+                human: false,
+                cutoffs: QuickCutoffs::default(),
+                per_bin: 2000,
+                genome_regions: sandhill_proto::ATAC_MOTIFS_GENOME_REGIONS,
+                seed: 1,
+                width: 200,
+                cores: 1,
+                output: "motifs_r1881".into(),
+                comparison: Some(Self::comparison()),
+                regions: String::new(),
+                genome: String::new(),
+                jaspar: String::new(),
+                jaspar_url: String::new(),
+                jaspar_bytes: 0,
+                jaspar_md5: String::new(),
+                directory: String::new(),
+                pwms: Some(vec![
+                    motif("T1", "PLANTED", "TGTTCTAGAACA"),
+                    motif("T2", "DECOY_GC", "GGGCGGGGC"),
+                    motif("T3", "DECOY_EBOX", "CCACGTGG"),
+                    motif("T4", "DECOY_AT", "TTAATTAAT"),
+                ]),
+            }),
+        }
+    }
+
+    fn pathways(self) -> QuickRequest {
+        QuickRequest::Enrich {
+            table: "changed_r1881".into(),
+            settings: Box::new(QuickEnrichSettings {
+                gene: "nearest_gene".into(),
+                ids: GeneIds::Symbol,
+                organism: "human".into(),
+                fc: "log2FoldChange".into(),
+                padj: "padj".into(),
+                pvalue: Some("pvalue".into()),
+                cutoffs: QuickCutoffs::default(),
+                choices: QuickEnrichChoices {
+                    method: QuickEnrichMethod::ClusterProfiler,
+                    sets: QuickGeneSets::Gmt,
+                    gmt: Some("data/sets.gmt".into()),
+                    min_size: 2,
+                    ..QuickEnrichChoices::default()
+                },
+                comparison: Some(Self::comparison()),
+                object: "pathways_r1881".into(),
+                tables: vec!["opened_terms".into(), "closed_terms".into()],
+                directory: "results".into(),
+                regions: Some(sandhill_proto::QuickEnrichRegions {
+                    chip: self.chip(),
+                    place: "place".into(),
+                    promoters_only: false,
+                }),
+            }),
+        }
+    }
+}
+
+/// The analysis record a finished Find the peaks leaves, for the made-up
+/// study: the region counts as its counts input, the run's GTF and
 /// nf-core's genome copy.
-fn atac_record(reference: &Path) -> Value {
-    let samples = [
-        "Vehicle_1",
-        "Vehicle_2",
-        "Vehicle_3",
-        "R1881_1",
-        "R1881_2",
-        "R1881_3",
-    ];
+fn peaks_record(reference: &Path, study: Study) -> Value {
+    let samples = PEAK_SAMPLES;
     let group = |s: &str| s.split('_').next().unwrap().to_owned();
     let outputs = serde_json::json!({
         "regions": "results/peaks/regions.bed",
@@ -4489,11 +4746,17 @@ fn atac_record(reference: &Path) -> Value {
     let reads = serde_json::json!({
         "selection": {"organism": "human", "sample_sheet": null, "samples": selection},
         "reference": null, "tools": [], "counts": "results/peaks/region_counts.tsv",
-        "atac": {"assignments": assignments, "needs_confirmation": false},
+        "atac": {"assignments": assignments, "needs_confirmation": false,
+                 "chip": study.choice()},
         "pipeline": pipeline
     });
+    let kind = if study.chip() {
+        "chip-cut"
+    } else {
+        "bulk-atacseq"
+    };
     serde_json::json!({
-        "version": 1, "kind": "bulk-atacseq", "language": "r", "name": "Made-up ATAC",
+        "version": 1, "kind": kind, "language": "r", "name": "Made-up peaks",
         "inputs": [{"role": "counts", "file": "results/peaks/region_counts.tsv", "sha256": "",
                     "source": "results/peaks/region_counts.tsv", "bytes": 0}],
         "reads": reads,
@@ -4504,25 +4767,32 @@ fn atac_record(reference: &Path) -> Value {
 
 /// The made-up study's folder, its peaks found, with nothing run after
 /// them.
-async fn atac_project(r: &TestR, root: &Path, name: &str, reference: &Path) -> PathBuf {
+async fn peaks_project(
+    r: &TestR,
+    root: &Path,
+    name: &str,
+    reference: &Path,
+    study: Study,
+) -> PathBuf {
     let project = root.join(name);
     fs::create_dir_all(project.join("data")).unwrap();
-    let fixture = root.join("atac-fixture.R");
-    fs::write(&fixture, ATAC_FIXTURE).unwrap();
+    let fixture = root.join("peaks-fixture.R");
+    fs::write(&fixture, PEAKS_FIXTURE).unwrap();
     let made = r
         .script()
         .arg(&fixture)
         .arg(reference)
+        .args(study.spike_in().then_some("spike-in"))
         .current_dir(&project)
         .status()
         .await
         .unwrap();
-    assert!(made.success(), "the ATAC fixture script failed");
+    assert!(made.success(), "the peaks fixture script failed");
     let record = project.join(sandhill_proto::GUIDED_RECORD);
     fs::create_dir_all(record.parent().unwrap()).unwrap();
     fs::write(
         record,
-        serde_json::to_vec_pretty(&atac_record(reference)).unwrap(),
+        serde_json::to_vec_pretty(&peaks_record(reference, study)).unwrap(),
     )
     .unwrap();
     project
@@ -4551,7 +4821,8 @@ fn results_of(project: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
 
 /// The runs `ran` made, twice more in fresh copies of the same study: by hand,
 /// then each step's first request with its author, as the window sends an
-/// approved run (`docs/design/ai-guide-plan.md`, “Bulk ATAC-seq”). They
+/// approved run (`docs/design/ai-guide-plan.md`, “Bulk ATAC-seq” and
+/// “ChIP-seq, CUT&RUN and CUT&Tag”). They
 /// leave the same results, and `steps.R` with the same lines under one note
 /// for each step, naming the agent that asked. Both sessions begin each
 /// request at the same random numbers: where the volcano puts its labels
@@ -4561,12 +4832,13 @@ async fn an_agents_runs_leave_the_same(
     client: &Client,
     root: &Path,
     reference: &Path,
+    study: Study,
     ran: &[(GuidedStepId, QuickRequest, QuickResult)],
 ) {
-    let by_hand = atac_project(r, root, "Made-up ATAC by hand", reference).await;
+    let by_hand = peaks_project(r, root, "Made-up peaks by hand", reference, study).await;
     let nobody = runs_again(client, &by_hand, ran, false).await;
     assert!(nobody.is_empty());
-    let project = atac_project(r, root, "Made-up ATAC for an agent", reference).await;
+    let project = peaks_project(r, root, "Made-up peaks for an agent", reference, study).await;
     let asked = runs_again(client, &project, ran, true).await;
 
     let hand = results_of(&by_hand);
@@ -4707,34 +4979,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
     let Some(r) = TestR::find(dir.path(), test).await else {
         return;
     };
-    let base = r
-        .missing(&[
-            "IRkernel",
-            "jsonlite",
-            "DESeq2",
-            "ggplot2",
-            "ggrepel",
-            "ggsci",
-            "pheatmap",
-            "ChIPseeker",
-            "txdbmaker",
-            "rtracklayer",
-            "AnnotationDbi",
-            "monaLisa",
-            "TFBSTools",
-            "Biostrings",
-            "Rsamtools",
-            "GenomicRanges",
-            "SummarizedExperiment",
-            "BiocParallel",
-            "RSQLite",
-            "PubOmixR",
-            "clusterProfiler",
-            "org.Hs.eg.db",
-            "tibble",
-            "patchwork",
-        ])
-        .await;
+    let base = r.missing(&PEAKS_PACKAGES).await;
     if !base.is_empty() {
         eprintln!("skipping {test}: R lacks {}", base.join(", "));
         return;
@@ -4747,7 +4992,8 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         .await;
 
     let reference = dir.path().join("refs/human-50");
-    let project = atac_project(&r, dir.path(), "Made-up ATAC", &reference).await;
+    let study = Study::ATAC;
+    let project = peaks_project(&r, dir.path(), "Made-up ATAC", &reference, study).await;
 
     let (_daemon, client) = r.start(dir.path()).await;
     let folder = project.to_string_lossy().into_owned();
@@ -4813,34 +5059,10 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
     let table = loaded.table.expect("the region counts");
     assert_eq!(table.recognition.kind, QuickTableKind::Counts);
     assert_eq!(table.recognition.gene.as_deref(), Some("region_id"));
-    let samples: Vec<String> = [
-        "Vehicle_1",
-        "Vehicle_2",
-        "Vehicle_3",
-        "R1881_1",
-        "R1881_2",
-        "R1881_3",
-    ]
-    .map(String::from)
-    .to_vec();
-    let groups: Vec<(String, String)> = samples
-        .iter()
-        .map(|s| (s.clone(), s.split('_').next().unwrap().to_owned()))
-        .collect();
-    let library_sizes = Some(sandhill_proto::ATAC_LIBRARY_SIZES.to_owned());
 
     // Quality check: usable fragments as library sizes, the part in
     // regions inside each bar.
-    let quality = QuickSettings {
-        samples: samples.clone(),
-        values: Some(QuickValues::Counts),
-        groups: groups.clone(),
-        group_levels: vec!["Vehicle".into(), "R1881".into()],
-        group_name: Some("Group".into()),
-        library_sizes: library_sizes.clone(),
-        regions: true,
-        ..QuickSettings::default()
-    };
+    let quality = study.quality();
     let checked = run_for(
         Some(GuidedStepId::Quality),
         QuickRequest::Quality {
@@ -4875,20 +5097,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
     // Nearby genes: the gene table is made once, beside BWA's index.
     let nearby_ran = nearby_missing.is_empty();
     if nearby_ran {
-        let nearby = QuickRequest::AtacNearby {
-            table: "region_counts".into(),
-            settings: Box::new(sandhill_proto::AtacNearbySettings {
-                chip: false,
-                wide: false,
-                gene: "region_id".into(),
-                promoter: 0,
-                output: "regions_nearby".into(),
-                regions: String::new(),
-                gtf: String::new(),
-                gene_table: String::new(),
-                directory: String::new(),
-            }),
-        };
+        let nearby = study.nearby();
         let found = run_for(Some(GuidedStepId::NearbyGenes), nearby.clone())
             .await
             .unwrap();
@@ -4923,49 +5132,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
     }
 
     // Find changed regions: DESeq2 normalised by the usable fragments.
-    let factor = QuickFactor::from_pairs("Group".into(), groups.clone());
-    let comparison = QuickComparison {
-        higher: "R1881".into(),
-        lower: "Vehicle".into(),
-    };
-    let differential = QuickRequest::Differential {
-        table: "region_counts".into(),
-        settings: Box::new(QuickDeSettings {
-            chip: false,
-            fragments: false,
-            method: QuickDeMethod::Deseq2,
-            design: QuickDeDesign {
-                formula: "~ Group".into(),
-                factors: vec![factor.clone()],
-                numeric: None,
-                combined: None,
-            },
-            reduced: None,
-            batch: QuickDeBatch::None,
-            shrink: false,
-            quality_weights: false,
-            low_expression: None,
-            gene: "region_id".into(),
-            label: nearby_ran.then(|| "nearest_gene".into()),
-            samples: samples.clone(),
-            cutoffs: QuickCutoffs::default(),
-            outputs: vec![QuickDeOutput {
-                name: "changed_r1881".into(),
-                comparison: comparison.clone(),
-                contrast: QuickDeContrast::Levels {
-                    factor: "Group".into(),
-                    higher: "R1881".into(),
-                    lower: "Vehicle".into(),
-                    at: vec![],
-                },
-            }],
-            normalized: "normalized_regions".into(),
-            directory: "results".into(),
-            library_sizes: library_sizes.clone(),
-            normalise: None,
-            annotation_file: Some("results/nearby/regions_nearby.csv".into()),
-        }),
-    };
+    let differential = study.changed();
     let found = run_for(Some(GuidedStepId::Changed), differential)
         .await
         .unwrap();
@@ -5009,21 +5176,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
     for (plot, name) in [(QuickPlot::Ma, "ma"), (QuickPlot::Volcano, "volcano")] {
         let drawn = run_for(
             Some(GuidedStepId::Changed),
-            QuickRequest::Plot {
-                plot,
-                table: "changed_r1881".into(),
-                settings: Box::new(QuickSettings {
-                    gene: Some("region_id".into()),
-                    label: nearby_ran.then(|| "nearest_gene".into()),
-                    fc: Some("log2FoldChange".into()),
-                    padj: Some("padj".into()),
-                    mean: Some("baseMean".into()),
-                    comparison: Some(comparison.clone()),
-                    regions: true,
-                    ..QuickSettings::default()
-                }),
-                output: None,
-            },
+            study.plot(plot, QuickCutoffs::default()),
         )
         .await
         .unwrap();
@@ -5062,24 +5215,13 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         .call(Call::QuickRun {
             session: session.id.clone(),
             project: folder.clone(),
-            request: QuickRequest::Plot {
-                plot: QuickPlot::ResultsHeatmap,
-                table: "changed_r1881".into(),
-                settings: Box::new(QuickSettings {
-                    gene: Some("region_id".into()),
-                    fc: Some("log2FoldChange".into()),
-                    padj: Some("padj".into()),
-                    mean: Some("baseMean".into()),
-                    comparison: Some(comparison.clone()),
-                    regions: true,
-                    cutoffs: QuickCutoffs {
-                        padj: 1e-300,
-                        lfc: 20.0,
-                    },
-                    ..QuickSettings::default()
-                }),
-                output: None,
-            },
+            request: study.plot(
+                QuickPlot::ResultsHeatmap,
+                QuickCutoffs {
+                    padj: 1e-300,
+                    lfc: 20.0,
+                },
+            ),
             guided_step: Some(GuidedStepId::Changed),
         })
         .await
@@ -5089,57 +5231,9 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
     assert_eq!(none.facts["nothing_changed"], true, "{:?}", none.facts);
 
     // Motifs: the planted motif stands out in the most opened bin.
-    let matrix = |word: &str| -> Vec<Vec<f64>> {
-        "ACGT"
-            .chars()
-            .map(|base| {
-                word.chars()
-                    .map(|c| if c == base { 97.0 } else { 1.0 })
-                    .collect()
-            })
-            .collect()
-    };
-    let motif = |id: &str, name: &str, word: &str| sandhill_proto::AtacMotif {
-        id: id.into(),
-        name: name.into(),
-        matrix: matrix(word),
-    };
-    let motifs = run_for(
-        Some(GuidedStepId::Motifs),
-        QuickRequest::AtacMotifs {
-            table: "changed_r1881".into(),
-            settings: Box::new(sandhill_proto::AtacMotifSettings {
-                chip: false,
-                gene: "region_id".into(),
-                fc: "log2FoldChange".into(),
-                padj: "padj".into(),
-                human: false,
-                cutoffs: QuickCutoffs::default(),
-                per_bin: 2000,
-                genome_regions: sandhill_proto::ATAC_MOTIFS_GENOME_REGIONS,
-                seed: 1,
-                width: 200,
-                cores: 1,
-                output: "motifs_r1881".into(),
-                comparison: Some(comparison.clone()),
-                regions: String::new(),
-                genome: String::new(),
-                jaspar: String::new(),
-                jaspar_url: String::new(),
-                jaspar_bytes: 0,
-                jaspar_md5: String::new(),
-                directory: String::new(),
-                pwms: Some(vec![
-                    motif("T1", "PLANTED", "TGTTCTAGAACA"),
-                    motif("T2", "DECOY_GC", "GGGCGGGGC"),
-                    motif("T3", "DECOY_EBOX", "CCACGTGG"),
-                    motif("T4", "DECOY_AT", "TTAATTAAT"),
-                ]),
-            }),
-        },
-    )
-    .await
-    .unwrap();
+    let motifs = run_for(Some(GuidedStepId::Motifs), study.motifs())
+        .await
+        .unwrap();
     let sentence = motifs.sentence.clone().unwrap_or_default();
     assert!(
         sentence.starts_with("Most opened: PLANTED motifs"),
@@ -5225,39 +5319,9 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
     // Pathways: the genes near opened regions, apart from those near
     // closed ones, against every gene near a tested region.
     if nearby_ran && pathways_missing.is_empty() {
-        let enriched = run_for(
-            Some(GuidedStepId::Pathways),
-            QuickRequest::Enrich {
-                table: "changed_r1881".into(),
-                settings: Box::new(QuickEnrichSettings {
-                    gene: "nearest_gene".into(),
-                    ids: GeneIds::Symbol,
-                    organism: "human".into(),
-                    fc: "log2FoldChange".into(),
-                    padj: "padj".into(),
-                    pvalue: Some("pvalue".into()),
-                    cutoffs: QuickCutoffs::default(),
-                    choices: QuickEnrichChoices {
-                        method: QuickEnrichMethod::ClusterProfiler,
-                        sets: QuickGeneSets::Gmt,
-                        gmt: Some("data/sets.gmt".into()),
-                        min_size: 2,
-                        ..QuickEnrichChoices::default()
-                    },
-                    comparison: Some(comparison.clone()),
-                    object: "pathways_r1881".into(),
-                    tables: vec!["opened_terms".into(), "closed_terms".into()],
-                    directory: "results".into(),
-                    regions: Some(sandhill_proto::QuickEnrichRegions {
-                        chip: false,
-                        place: "place".into(),
-                        promoters_only: false,
-                    }),
-                }),
-            },
-        )
-        .await
-        .unwrap();
+        let enriched = run_for(Some(GuidedStepId::Pathways), study.pathways())
+            .await
+            .unwrap();
         assert!(
             enriched.facts["up_genes"].as_u64().unwrap() >= 5,
             "{:?}",
@@ -5280,7 +5344,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         .await
         .unwrap();
     let ran = ran.take();
-    an_agents_runs_leave_the_same(&r, &client, dir.path(), &reference, &ran).await;
+    an_agents_runs_leave_the_same(&r, &client, dir.path(), &reference, study, &ran).await;
     for (id, request, result) in ran {
         let step = analysis.steps.iter_mut().find(|s| s.id == id).unwrap();
         step.status = GuidedStatus::Done;
@@ -5326,6 +5390,163 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         .await
         .unwrap();
     assert_report_files(&project, &written, render);
+}
+
+/// The steps after the peaks of a ChIP-seq, CUT&RUN or CUT&Tag analysis,
+/// run by hand and then for an agent on the made-up study
+/// (`docs/design/ai-guide-plan.md`, “ChIP-seq, CUT&RUN and CUT&Tag”): the
+/// analysis's own steps, in its own words, and the same files whoever
+/// asked. What the run by hand made, by step.
+async fn chip_guide_runs_the_same(
+    test: &str,
+    study: Study,
+) -> Option<Vec<(GuidedStepId, QuickRequest, QuickResult)>> {
+    use GuidedStepId::*;
+    let dir = common::tempdir().unwrap();
+    let r = TestR::find(dir.path(), test).await?;
+    let missing = r.missing(&PEAKS_PACKAGES).await;
+    if !missing.is_empty() {
+        eprintln!("skipping {test}: R lacks {}", missing.join(", "));
+        return None;
+    }
+    let reference = dir.path().join("refs/human-50");
+    let project = peaks_project(&r, dir.path(), "Made-up peaks", &reference, study).await;
+    let folder = project.to_string_lossy().into_owned();
+    let (_daemon, client) = r.start(dir.path()).await;
+    let _: Value = client
+        .call(Call::TrustFolder {
+            path: folder.clone(),
+        })
+        .await
+        .unwrap();
+    let analysis: GuidedAnalysis = client
+        .call(Call::GuidedRead {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    let load = QuickRequest::Load {
+        file: sandhill_proto::ATAC_COUNTS.into(),
+        sheet: None,
+        name: "region_counts".into(),
+    };
+    let plot = |plot| study.plot(plot, QuickCutoffs::default());
+    // The steps an agent is offered here, and no other.
+    let mut requests = vec![(Quality, load)];
+    for step in analysis.agent_steps() {
+        requests.extend(
+            match step {
+                Quality => vec![
+                    QuickRequest::Quality {
+                        table: "region_counts".into(),
+                        settings: Box::new(study.quality()),
+                    },
+                    QuickRequest::Plot {
+                        plot: QuickPlot::LibrarySizes,
+                        table: "region_counts".into(),
+                        settings: Box::new(study.quality()),
+                        output: None,
+                    },
+                ],
+                NearbyGenes => vec![study.nearby()],
+                Changed => vec![
+                    study.changed(),
+                    plot(QuickPlot::Ma),
+                    plot(QuickPlot::Volcano),
+                ],
+                Motifs => vec![study.motifs()],
+                Pathways => vec![study.pathways()],
+                other => panic!("{other:?} is not an agent's"),
+            }
+            .into_iter()
+            .map(|request| (step, request)),
+        );
+    }
+    let session: SessionInfo = client
+        .call(Call::StartSession {
+            kernel: "ir".into(),
+            cwd: Some(folder.clone()),
+            project: Some(folder.clone()),
+        })
+        .await
+        .unwrap();
+    let mut ran = Vec::new();
+    for (step, request) in requests {
+        let result: QuickResult = client
+            .call(Call::QuickRun {
+                session: session.id.clone(),
+                project: folder.clone(),
+                request: request.clone(),
+                guided_step: Some(step),
+            })
+            .await
+            .unwrap();
+        assert!(result.problem.is_none(), "{step:?}: {:?}", result.problem);
+        ran.push((step, request, result));
+    }
+    client.shutdown(&session.id).await.unwrap();
+    an_agents_runs_leave_the_same(&r, &client, dir.path(), &reference, study, &ran).await;
+    Some(ran)
+}
+
+/// The words a step's run gave: its sentence and its methods.
+fn said(ran: &[(GuidedStepId, QuickRequest, QuickResult)], step: GuidedStepId) -> String {
+    ran.iter()
+        .filter(|(id, _, _)| *id == step)
+        .flat_map(|(_, _, result)| {
+            let info = result.differential.first();
+            [
+                result.sentence.clone(),
+                result.facts["methods"].as_str().map(str::to_owned),
+                info.and_then(|found| found.info.methods.clone()),
+            ]
+        })
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// CUT&RUN of a transcription factor with *E. coli* DNA named: every step
+/// ATAC-seq has, normalised by the spike-in (Q1218), its peaks gained and
+/// lost.
+#[tokio::test]
+async fn a_cut_and_run_guide_with_a_spike_in_runs_the_same_for_an_agent() {
+    let study = Study(Some((
+        ChipMethod::CutRun,
+        ChipTarget::Factor,
+        ChipSpikeIn::EColi,
+    )));
+    let test = "CUT&RUN's Guide after the peaks";
+    let Some(ran) = chip_guide_runs_the_same(test, study).await else {
+        return;
+    };
+    let changed = said(&ran, GuidedStepId::Changed);
+    assert!(changed.contains("E. coli spike-in"), "{changed}");
+    let motifs = said(&ran, GuidedStepId::Motifs);
+    assert!(
+        motifs.starts_with("Most gained: PLANTED motifs"),
+        "{motifs}"
+    );
+    assert!(said(&ran, GuidedStepId::Pathways).contains("gained peaks"));
+}
+
+/// ChIP-seq of a wide histone mark: no Motifs (Q981), and Nearby genes says
+/// the genes each peak covers.
+#[tokio::test]
+async fn a_histone_marks_guide_runs_the_same_for_an_agent() {
+    let study = Study(Some((
+        ChipMethod::ChipSeq,
+        ChipTarget::BroadMark,
+        ChipSpikeIn::None,
+    )));
+    let test = "a histone mark's Guide after the peaks";
+    let Some(ran) = chip_guide_runs_the_same(test, study).await else {
+        return;
+    };
+    assert!(ran.iter().all(|(step, _, _)| *step != GuidedStepId::Motifs));
+    let changed = said(&ran, GuidedStepId::Changed);
+    assert!(changed.contains("usable fragments"), "{changed}");
+    assert!(said(&ran, GuidedStepId::Pathways).contains("gained peaks"));
 }
 
 /// RT-qPCR's Compare groups through the daemon in a real R session

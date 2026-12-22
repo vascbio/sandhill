@@ -1,5 +1,6 @@
-//! The analyses for the AI and the Guide's tests: a Bulk ATAC-seq one
-//! whose peaks were found (`atac_world`), and a Bulk RNA-seq analysis
+//! The analyses for the AI and the Guide's tests: one whose peaks were
+//! found, of Bulk ATAC-seq (`atac_world`) or of ChIP-seq, CUT&RUN or
+//! CUT&Tag (`chip_world`), and a Bulk RNA-seq analysis
 //! (`docs/design/ai-guide-plan.md`): its Quality check ran with a warning
 //! and its Find changed genes ran on the groups only, with made-up human
 //! results, the samples' day beside their group on the card. The selected
@@ -10,10 +11,10 @@ use std::process::{Child, Stdio};
 use std::time::Duration;
 
 use sandhill_proto::{
-    Call, GuidedAnalysis, GuidedCheck, GuidedFigure, GuidedKind, GuidedLanguage, GuidedOutcome,
-    GuidedStatus, GuidedStepId, Known, QuickCard, QuickComparison, QuickCutoffs, QuickDeBatch,
-    QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings, QuickFactor,
-    QuickPlot, QuickRequest, client,
+    Call, ChipChoice, ChipMethod, ChipSpikeIn, GuidedAnalysis, GuidedCheck, GuidedFigure,
+    GuidedKind, GuidedLanguage, GuidedOutcome, GuidedStatus, GuidedStepId, Known, QuickCard,
+    QuickComparison, QuickCutoffs, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod,
+    QuickDeOutput, QuickDeSettings, QuickFactor, QuickPlot, QuickRequest, client,
 };
 use serde_json::{Value, json};
 
@@ -155,24 +156,36 @@ pub fn try_call(socket: &Path, request: Call) -> Result<Value, String> {
 
 /// The daemon with a signed-in Codex stand-in, and the analysis.
 pub fn world(signed_in: bool) -> Option<World> {
-    world_with("codex", signed_in, GuidedKind::BulkRnaseq)
+    world_with("codex", signed_in, &Study::BulkRnaseq)
 }
 
 pub fn claude_world() -> Option<World> {
-    world_with("claude", true, GuidedKind::BulkRnaseq)
+    world_with("claude", true, &Study::BulkRnaseq)
 }
 
 /// A Bulk ATAC-seq analysis of 200 made-up human regions, its peaks found
 /// and its samples confirmed, with none of the steps after them run.
 pub fn atac_world(agent: &str) -> Option<World> {
-    world_with(agent, true, GuidedKind::BulkAtacseq)
+    world_with(agent, true, &Study::Peaks(None))
+}
+
+/// The same regions as a ChIP-seq, CUT&RUN or CUT&Tag analysis: ChIP-seq
+/// with an Input DNA for each sample, CUT&RUN and CUT&Tag with no control.
+pub fn chip_world(agent: &str, chip: ChipChoice) -> Option<World> {
+    world_with(agent, true, &Study::Peaks(Some(chip)))
+}
+
+/// Which analysis a world holds.
+enum Study {
+    BulkRnaseq,
+    /// Bulk ATAC-seq, or what Your reads chose in the other peaks Guide.
+    Peaks(Option<ChipChoice>),
 }
 
 /// A library holding an empty ChIPseeker, for a Mac whose R has none: the
-/// Bulk ATAC-seq Guide looks for every package of its remaining steps
-/// before the first one runs, and the Quality check, the one step the test
-/// runs, never calls it. `None` when R lacks another of them.
-fn atac_library(r: &Path, root: &Path, home: &Path) -> Option<PathBuf> {
+/// peaks Guides look for every package of their remaining steps before the
+/// first one runs, and the steps the tests run never call it. `None` when R lacks another of them.
+fn peaks_library(r: &Path, root: &Path, home: &Path) -> Option<PathBuf> {
     let check = "p <- c('ggplot2', 'ggsci', 'ggrepel', 'pheatmap', 'txdbmaker', 'rtracklayer', \
          'DESeq2', 'PubOmixR', 'monaLisa', 'TFBSTools', 'RSQLite', 'clusterProfiler', \
          'org.Hs.eg.db', 'tibble', 'patchwork'); \
@@ -185,7 +198,7 @@ fn atac_library(r: &Path, root: &Path, home: &Path) -> Option<PathBuf> {
     let found = super::interpreter_probe("Rscript", &["--vanilla", "-e", check], home)?;
     if !found.status.success() {
         let said = String::from_utf8_lossy(&found.stderr);
-        eprintln!("skipping: R lacks packages of the Bulk ATAC-seq Guide: {said}");
+        eprintln!("skipping: R lacks packages of the steps after the peaks: {said}");
         return None;
     }
     if found.stdout == b"stand-in" {
@@ -217,7 +230,7 @@ fn atac_library(r: &Path, root: &Path, home: &Path) -> Option<PathBuf> {
     Some(library)
 }
 
-fn world_with(agent: &str, signed_in: bool, kind: GuidedKind) -> Option<World> {
+fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> {
     let (Some(exe), Some(python)) = (super::sandhilld(), crate::common::python()) else {
         eprintln!("skipping: build sandhilld and install the test Python first");
         return None;
@@ -237,11 +250,9 @@ fn world_with(agent: &str, signed_in: bool, kind: GuidedKind) -> Option<World> {
         eprintln!("skipping: no R with IRkernel and jsonlite");
         return None;
     };
-    let atac = kind == GuidedKind::BulkAtacseq;
-    let library = if atac {
-        Some(atac_library(&r, &root, &home)?)
-    } else {
-        None
+    let library = match study {
+        Study::Peaks(_) => Some(peaks_library(&r, &root, &home)?),
+        Study::BulkRnaseq => None,
     };
     let kernel = home.join("jupyter/kernels/ir");
     std::fs::create_dir_all(&kernel).unwrap();
@@ -292,10 +303,9 @@ fn world_with(agent: &str, signed_in: bool, kind: GuidedKind) -> Option<World> {
         &state.join("sandhilld.sock"),
     );
     let socket = state.join("sandhilld.sock");
-    let project = if atac {
-        atac_analysis(&socket, &lab)
-    } else {
-        rna_analysis(agent, &socket, &lab)
+    let project = match study {
+        Study::Peaks(chip) => peaks_analysis(&socket, &lab, chip.as_ref()),
+        Study::BulkRnaseq => rna_analysis(agent, &socket, &lab),
     };
     Some(World {
         messages: bin.join("messages.jsonl"),
@@ -331,8 +341,11 @@ fn save_factors(socket: &Path, project: &str) {
     );
 }
 
-fn atac_analysis(socket: &Path, lab: &Path) -> String {
-    let folder = lab.join("LNCaP ATAC");
+fn peaks_analysis(socket: &Path, lab: &Path, chip: Option<&ChipChoice>) -> String {
+    let (kind, name) = chip.map_or(("bulk-atacseq", "LNCaP ATAC"), |_| {
+        ("chip-cut", "LNCaP peaks")
+    });
+    let folder = lab.join(name);
     for inside in [".sandhill", "results/peaks", "results/figures"] {
         std::fs::create_dir_all(folder.join(inside)).unwrap();
     }
@@ -344,35 +357,55 @@ fn atac_analysis(socket: &Path, lab: &Path) -> String {
         table.push_str(&format!("chr1:{start}-{}\t{row}\n", start + 300));
     }
     std::fs::write(folder.join(sandhill_proto::ATAC_COUNTS), table).unwrap();
+    // With E. coli DNA named, its read pairs too, not in step with the
+    // library sizes.
+    let spiked = chip.is_some_and(|chip| chip.spike_in == ChipSpikeIn::EColi);
     let sizes: String = SAMPLES
         .iter()
+        .zip([5200, 4100, 6000, 4700, 5600, 5000])
         .enumerate()
-        .map(|(i, sample)| format!("{sample}\t{}\n", 2_000_000 + 100_000 * i))
+        .map(|(i, (sample, spike))| {
+            let spike = if spiked {
+                format!("\t{spike}")
+            } else {
+                String::new()
+            };
+            format!("{sample}\t{}{spike}\n", 2_000_000 + 100_000 * i)
+        })
         .collect();
+    let spike = if spiked { "\tspike_in_reads" } else { "" };
     std::fs::write(
         folder.join(sandhill_proto::ATAC_LIBRARY_SIZES),
-        format!("sample\tusable_fragments\n{sizes}"),
+        format!("sample\tusable_fragments{spike}\n{sizes}"),
     )
     .unwrap();
     let counts = sandhill_proto::ATAC_COUNTS;
-    let assignments: Vec<Value> = SAMPLES
-        .iter()
-        .enumerate()
-        .map(|(i, sample)| {
-            json!({"sample": sample, "group": sample.split('_').next(), "replicate": i % 3 + 1})
-        })
-        .collect();
-    let selection: Vec<Value> = SAMPLES
-        .iter()
-        .map(|sample| json!({"name": sample, "included": true, "lanes": []}))
-        .collect();
+    let inputs = chip.is_some_and(|chip| chip.method == ChipMethod::ChipSeq);
+    let mut assignments = Vec::new();
+    let mut selection = Vec::new();
+    for (i, sample) in SAMPLES.iter().enumerate() {
+        let mut row =
+            json!({"sample": sample, "group": sample.split('_').next(), "replicate": i % 3 + 1});
+        if let Some(chip) = chip {
+            row["antibody"] = json!(chip.antibody);
+        }
+        if inputs {
+            let input = format!("Input_{sample}");
+            row["control"] = json!(input);
+            assignments.push(json!({"sample": input, "group": "", "replicate": 0,
+                                    "control_kind": "input-dna"}));
+            selection.push(json!({"name": input, "included": true, "lanes": []}));
+        }
+        assignments.push(row);
+        selection.push(json!({"name": sample, "included": true, "lanes": []}));
+    }
     let analysis = json!({
-        "version": 1, "kind": "bulk-atacseq", "language": "r", "name": "LNCaP ATAC",
+        "version": 1, "kind": kind, "language": "r", "name": name,
         "inputs": [{"role": "counts", "file": counts, "sha256": "", "source": counts, "bytes": 0}],
         "reads": {
             "selection": {"organism": "human", "sample_sheet": null, "samples": selection},
             "reference": null, "tools": [], "counts": counts,
-            "atac": {"assignments": assignments, "needs_confirmation": false}
+            "atac": {"assignments": assignments, "needs_confirmation": false, "chip": chip}
         },
         "steps": [
             {"id": "reads", "status": "done"},

@@ -4,6 +4,7 @@
 
 pub mod airway;
 pub mod data_grid;
+pub mod guide_peaks;
 pub mod guide_world;
 pub mod menu_bar;
 pub mod recovery;
