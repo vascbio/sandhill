@@ -77,7 +77,7 @@ impl Server {
              shift 2\n\
              cd '{home}' || exit 1\n\
              PATH='{home}/rbin:{home}/tools'\n\
-             exec env -u XDG_STATE_HOME -u SANDHILL_STATE_DIR -u SANDHILL_SOCKET HOME='{home}' SHELL='{shell}' '{shell}' -c \"$*\"\n",
+             exec env -u XDG_STATE_HOME -u SANDHILL_STATE_DIR -u SANDHILL_SOCKET HOME='{home}' SHELL='{shell}' SANDHILL_TEST_KERNEL_ROOT='{home}' '{shell}' -c \"$*\"\n",
             home = home.path().display()
         );
         std::fs::write(&ssh, script).unwrap();

@@ -111,6 +111,9 @@ its date.
   with a message if the test interpreter or kernel is missing. They never
   use personal environments or write Python bytecode. Never install into
   or change Juanjose's R libraries or Python environments.
+  A test finds only the agents it makes itself, on the `PATH` it gives;
+  the few that need a real one skip unless `SANDHILL_TEST_CODEX` or
+  `SANDHILL_TEST_CLAUDE` names it (Juanjose, 2026-12-22).
   Their temporary folders come from `crates/daemon/tests/common`
   (`common::tempdir()`), which kills the kernels and test daemons started
   from a folder before deleting it: kernels outlive their daemon by design,

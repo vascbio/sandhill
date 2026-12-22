@@ -13,6 +13,8 @@ const TEST_ROOT: &str = "SANDHILL_TEST_KERNEL_ROOT";
 const TEST_DEFAULT: &str = "SANDHILL_TEST_DEFAULT_KERNEL";
 const TEST_PIN: &str = "SANDHILL_TEST_KERNEL_PIN";
 const TEST_PYTHON: &str = "SANDHILL_TEST_PYTHON";
+const TEST_CLAUDE: &str = "SANDHILL_TEST_CLAUDE";
+const TEST_CODEX: &str = "SANDHILL_TEST_CODEX";
 
 fn personal_environment(path: &Path) -> bool {
     // Temporary conda fixtures can use the same layout as a real install.
@@ -174,6 +176,32 @@ pub fn pinned_python(variable: &str) -> Option<PathBuf> {
     program
 }
 
+/// The variable that names a real agent for the few tests that start one.
+fn agent_variable(kind: &str) -> Option<&'static str> {
+    match kind {
+        crate::agents::CLAUDE => Some(TEST_CLAUDE),
+        crate::agents::CODEX => Some(TEST_CODEX),
+        _ => None,
+    }
+}
+
+fn named_agent(kind: &str) -> Option<PathBuf> {
+    std::env::var_os(agent_variable(kind)?)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && crate::agents::is_executable(path))
+}
+
+/// The real agent named for this test run, with the variable that hands it
+/// to a test daemon whose environment was cleared.
+pub fn real_agent(kind: &str) -> Option<(&'static str, PathBuf)> {
+    let variable = agent_variable(kind)?;
+    let program = named_agent(kind);
+    if program.is_none() {
+        eprintln!("skipping: set {variable} to the {kind} this test may start");
+    }
+    Some((variable, program?))
+}
+
 pub fn daemon_env(
     root: &Path,
     default_kernel: bool,
@@ -268,6 +296,19 @@ impl Scope {
         self.root
             .as_ref()
             .is_some_and(|root| path.canonicalize().is_ok_and(|p| p.starts_with(root)))
+    }
+
+    /// The coding agent a test provides: a stand-in in its own folder that
+    /// is on its `PATH`, or the real one named for this run. The person's
+    /// own are never found, wherever they are: starting one uses their
+    /// account and writes to their settings.
+    pub(crate) fn agent(&self, kind: &str) -> Option<PathBuf> {
+        std::env::var_os("PATH")
+            .iter()
+            .flat_map(std::env::split_paths)
+            .map(|dir| dir.join(kind))
+            .find(|path| crate::agents::is_executable(path) && self.fixture(path))
+            .or_else(|| named_agent(kind))
     }
 
     pub(crate) fn prefix(&self, path: &Path) -> bool {

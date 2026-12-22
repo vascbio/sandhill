@@ -477,6 +477,10 @@ pub(super) fn agent_version(name: &str, method: &str) -> Option<String> {
         ("claude", "native") => {
             let home = home()?;
             let path = home.join(".local/bin/claude");
+            if crate::test_runtime::Scope::for_discovery().is_some_and(|test| !test.fixture(&path))
+            {
+                return None;
+            }
             if install::executable(&path) {
                 Some(super::python::tool_version(&path))
             } else if home.join(".local/share/claude").symlink_metadata().is_ok() {

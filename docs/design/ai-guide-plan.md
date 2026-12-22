@@ -1046,6 +1046,15 @@ own and a made-up model), but a small helper folder appeared in Codex's own
 settings folder during one of them. The other 89 ran with do-nothing programs
 found first.
 
+Fixed 2026-12-22 (Juanjose: “Do it”). In a test, the daemon now finds only an
+agent the test made itself: a stand-in in the test's own folder and on the
+`PATH` the test gives. The home folder, Homebrew's folders, the rest of `PATH`
+and links to a program elsewhere are not looked at
+(`crates/daemon/src/test_runtime.rs`; `crates/daemon/tests/agent_lookup.rs`
+tests it). The five tests that talk to a real program skip unless
+`SANDHILL_TEST_CODEX` or `SANDHILL_TEST_CLAUDE` names it, as GitHub's checks do
+for the Codex they install. Where the app looks for its users did not change.
+
 Seen and left alone, older than this work and in every Guide: an unrelated
 error shown while a step runs (the card couldn't be saved, say) leaves the
 finished step without its line in History, and tells an agent that the step

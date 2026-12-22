@@ -10,11 +10,16 @@ use tokio::time::{error::Elapsed, sleep, timeout};
 
 /// Starts with a cleared environment and a home owned by the test. Each
 /// caller adds the paths and interpreter settings needed by its fixture.
+/// The daemon knows it is a test's, so it finds no agent of this computer.
 pub fn isolated_daemon(executable: impl AsRef<OsStr>, state: &Path, home: &Path) -> Command {
     let mut command = Command::new(executable);
     command
         .args(["--state-dir", state.to_str().unwrap(), "serve"])
         .env_clear()
+        .envs(sandhill_daemon::test_runtime::daemon_env(
+            home.parent().unwrap_or(home),
+            false,
+        ))
         .env("HOME", home)
         .env("PATH", "/usr/bin:/bin");
     command

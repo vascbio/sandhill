@@ -47,7 +47,10 @@ jobs:
       - name: Install Codex, for the Codex chat test
         # The version the bridge was written against; the test talks to a
         # stand-in model, so it needs no login.
-        run: npm install -g @openai/codex@0.163.0
+        # Tests start a real agent only when it is named here.
+        run: |
+          npm install -g @openai/codex@0.163.0
+          echo "SANDHILL_TEST_CODEX=$(command -v codex)" >> "$GITHUB_ENV"
       - name: List installed kernels
         run: |
           ls -d ~/.local/share/jupyter/kernels/* /usr/share/jupyter/kernels/*

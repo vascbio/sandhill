@@ -646,8 +646,14 @@ pub fn is_agent(kind: &str) -> bool {
     AGENTS.iter().any(|a| a.kind == kind)
 }
 
-/// Finds a CLI on `PATH`, or where its installers put it.
+/// Finds a CLI on `PATH`, or where its installers put it. In a test, an
+/// agent is only ever one the test itself provides.
 pub fn find(program: &str) -> Option<PathBuf> {
+    if is_agent(program)
+        && let Some(scope) = crate::test_runtime::Scope::for_discovery()
+    {
+        return scope.agent(program);
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
@@ -683,7 +689,7 @@ pub fn find(program: &str) -> Option<PathBuf> {
         .find(|path| !crate::paths::privacy_guarded(path) && is_executable(path))
 }
 
-fn is_executable(path: &Path) -> bool {
+pub(crate) fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
@@ -783,6 +789,14 @@ fn toml_array(items: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whatever this computer's home folder and `PATH` hold.
+    #[test]
+    fn unit_tests_find_no_agent_of_this_computer() {
+        for agent in &AGENTS {
+            assert_eq!(find(agent.program), None);
+        }
+    }
 
     #[tokio::test]
     async fn provider_selection_excludes_disabled_discovery() {

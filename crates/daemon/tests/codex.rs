@@ -233,8 +233,7 @@ async fn start_daemon(state: &Path) -> (Arc<Daemon>, PathBuf) {
 
 #[tokio::test]
 async fn codex_works_through_the_chat() {
-    if agents::find("codex").is_none() {
-        eprintln!("skipping: codex is not installed");
+    if common::real_agent("codex").is_none() {
         return;
     }
     if common::find_kernel("python3", None).await.is_err() {
@@ -535,8 +534,7 @@ async fn codex_works_through_the_chat() {
 /// sent: the daemon asks a Codex started only for that.
 #[tokio::test]
 async fn codex_lists_its_models_before_a_conversation() {
-    if agents::find("codex").is_none() {
-        eprintln!("skipping: codex is not installed");
+    if common::real_agent("codex").is_none() {
         return;
     }
     let dir = common::tempdir().unwrap();

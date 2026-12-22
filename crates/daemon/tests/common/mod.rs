@@ -12,7 +12,7 @@ pub use processes::TempDir;
 #[allow(unused_imports)]
 pub use sandhill_daemon::test_runtime::{
     daemon_env, find_kernel, list_kernels, pin_env, pinned_python, python, python_command,
-    python_with_ipykernel, write_python_script,
+    python_with_ipykernel, real_agent, write_python_script,
 };
 
 pub fn tempdir() -> io::Result<TempDir> {

@@ -20,7 +20,8 @@ struct Machine {
 }
 
 impl Machine {
-    async fn start(program: Option<&Path>) -> Self {
+    /// `codex`: the real one the test may start, as `common::real_agent` gives it.
+    async fn start(codex: Option<(&str, PathBuf)>) -> Self {
         let dir = common::tempdir().unwrap();
         let home = dir.path().join("home");
         let codex_home = home.join(".codex");
@@ -30,14 +31,6 @@ impl Machine {
         std::fs::create_dir_all(&codex_home).unwrap();
         std::fs::create_dir_all(&project).unwrap();
         std::fs::create_dir_all(&tmp).unwrap();
-        let mut paths: Vec<PathBuf> = program
-            .and_then(Path::parent)
-            .into_iter()
-            .map(Path::to_path_buf)
-            .collect();
-        paths.extend(std::env::split_paths(
-            &std::env::var_os("PATH").unwrap_or_default(),
-        ));
         let daemon = tokio::process::Command::new(env!("CARGO_BIN_EXE_sandhilld"))
             .args(["--state-dir", state.to_str().unwrap(), "serve"])
             .current_dir(dir.path())
@@ -47,9 +40,10 @@ impl Machine {
             // Codex skips creating its helpers when CODEX_HOME is under TMPDIR.
             .env("TMPDIR", &tmp)
             .envs(common::daemon_env(home.parent().unwrap(), false))
-            .env("PATH", std::env::join_paths(paths).unwrap())
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("SHELL", "/bin/sh")
             .env("SANDHILL_CODEX_FILE_AUTH", "1")
+            .envs(codex)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
@@ -169,11 +163,10 @@ async fn agent_commands_scans_project_and_user_metadata() {
 
 #[tokio::test]
 async fn installed_codex_lists_project_skills_without_a_conversation() {
-    let Some(program) = sandhill_daemon::agents::find("codex") else {
-        eprintln!("skipping: Codex is not installed");
+    let Some(program) = common::real_agent("codex") else {
         return;
     };
-    let machine = Machine::start(Some(&program)).await;
+    let machine = Machine::start(Some(program)).await;
     let path = machine
         .project
         .join(".agents/skills/sandhill-test/SKILL.md");

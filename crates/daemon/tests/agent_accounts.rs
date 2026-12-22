@@ -366,8 +366,7 @@ async fn installed_clis_start_with_isolated_account_environments_without_authent
     std::fs::create_dir(&home).unwrap();
     let registry = registry(&home);
     for (kind, variable) in [("claude", "CLAUDE_CONFIG_DIR"), ("codex", "CODEX_HOME")] {
-        let Some(program) = sandhill_daemon::agents::find(kind) else {
-            eprintln!("skipping {kind} account launch: CLI is not installed");
+        let Some((_, program)) = common::real_agent(kind) else {
             continue;
         };
         let account = registry.add(kind, "No authentication smoke test").unwrap();

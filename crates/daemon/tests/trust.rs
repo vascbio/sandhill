@@ -9,7 +9,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sandhill_daemon::{Daemon, DaemonOptions, StateDir, agents};
+use sandhill_daemon::{Daemon, DaemonOptions, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     AgentOptions, Call, JobSpec, ProjectInfo, SessionInfo, TERMINAL_SHELL, TerminalInfo,
@@ -171,8 +171,7 @@ async fn an_untrusted_project_starts_nothing_until_it_is_trusted() {
 /// could not name; its configuration file is not written.
 #[tokio::test]
 async fn codex_takes_a_trusted_folder_for_one_run() {
-    let Some(codex) = agents::find("codex") else {
-        eprintln!("skipping: Codex is not installed");
+    let Some((_, codex)) = common::real_agent("codex") else {
         return;
     };
     let dir = common::tempdir().unwrap();

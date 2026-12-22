@@ -68,7 +68,7 @@ fn fake_ssh(home: &Path) -> PathBuf {
              shift 2\n\
              cd '{home}' || exit 1\n\
              PATH='{home}/tools'\n\
-             exec env -u XDG_STATE_HOME -u SANDHILL_STATE_DIR -u SANDHILL_SOCKET HOME='{home}' SHELL=/bin/sh /bin/sh -c \"$*\"\n",
+             exec env -u XDG_STATE_HOME -u SANDHILL_STATE_DIR -u SANDHILL_SOCKET HOME='{home}' SHELL=/bin/sh SANDHILL_TEST_KERNEL_ROOT='{home}' /bin/sh -c \"$*\"\n",
             home = home.display()
         ),
     )

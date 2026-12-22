@@ -48,7 +48,10 @@ jobs:
           unzip -o "/tmp/ark/ark-$tag-linux-x64.zip" -d /tmp/ark
           /tmp/ark/ark --install
       - name: Install Codex, for the Codex chat test
-        run: npm install -g @openai/codex@0.163.0
+        # Tests start a real agent only when it is named here.
+        run: |
+          npm install -g @openai/codex@0.163.0
+          echo "SANDHILL_TEST_CODEX=$(command -v codex)" >> "$GITHUB_ENV"
       - name: Test the workspace
         run: cargo test --locked --workspace --no-fail-fast
         env:

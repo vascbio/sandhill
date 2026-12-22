@@ -85,6 +85,8 @@ fn remote_file_previews_follow_the_ssh_connection() {
             .env("HOME", &home)
             .env("SANDHILL_STATE_DIR", &state)
             .env("PATH", "/usr/bin:/bin")
+            .env("SANDHILL_TEST_KERNEL_ROOT", root.path())
+            .env("SANDHILL_TEST_DEFAULT_KERNEL", "0")
             .kill_on_drop(true)
             .spawn()
             .unwrap();
