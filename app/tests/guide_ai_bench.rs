@@ -21,7 +21,7 @@ use serde_json::json;
 mod common;
 mod support;
 
-use support::guide_bench::{blots_world, qpcr_world};
+use support::guide_bench::{alone, blots_world, qpcr_world};
 use support::guide_peaks::{
     call, open_step, pick_claude, report, runs_the_same, step, texts, wait_for, wait_record,
 };
@@ -34,6 +34,7 @@ const PNG: &str =
 
 #[test]
 fn the_ai_works_the_rtqpcr_guide() {
+    let _alone = alone();
     // Each world puts its own stand-in first on this process's PATH as it
     // opens, so both are made before either opens.
     let (Some(codex), Some(claude)) = (qpcr_world("codex"), qpcr_world("claude")) else {
@@ -45,6 +46,7 @@ fn the_ai_works_the_rtqpcr_guide() {
 
 #[test]
 fn the_ai_works_the_western_blot_guide() {
+    let _alone = alone();
     let (Some(codex), Some(claude)) = (blots_world("codex"), blots_world("claude")) else {
         return;
     };

@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 mod common;
 mod support;
 
-use support::guide_bench::{areas_world, cells_world};
+use support::guide_bench::{alone, areas_world, cells_world};
 use support::guide_peaks::{
     call, open_step, pick_claude, saved, step, texts, wait_for, wait_record,
 };
@@ -169,6 +169,7 @@ fn by_hand(w: &World, id: GuidedStepId, job: &Call) {
 /// - Once the analyst has corrected cells, finding them again is refused.
 #[test]
 fn the_ai_checks_the_images_and_finds_the_cells() {
+    let _alone = alone();
     let Some(mut w) = cells_world("codex") else {
         return;
     };
@@ -283,6 +284,7 @@ fn the_ai_checks_the_images_and_finds_the_cells() {
 ///   figure goes into the report.
 #[test]
 fn the_ai_compares_the_stained_areas() {
+    let _alone = alone();
     let Some(mut w) = areas_world("claude") else {
         return;
     };
