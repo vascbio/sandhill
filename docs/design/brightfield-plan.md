@@ -1,115 +1,440 @@
-# 明场切片分析 · DAB 免疫组化与 H&E
+# The Brightfield Guide for DAB and H&E tissue sections
 
-2026-12-22，供 Juanjose 选择。[三种入口和问题 Q1621–Q1624](ui/brightfield/questions.html)。承接 [免疫荧光计划 §8、§10–13](immunostaining-plan.md)。以下是建议，尚未批准。截图只演示测试版 Welcome 的入口，未运行图像分析。
+Juanjose chose the first part of the Guide on 2026-12-22. This is a plan.
+The [questions and pictures](ui/brightfield/questions.html) are in Chinese.
+The pictures show three ways to start in a test copy of Sandhill, in light
+and dark. They show the choices before any image is measured.
 
-## 1　拿什么来，想得到什么
+This takes up the work left for later in the
+[immunofluorescence plan](immunostaining-plan.md), sections 8 and 10 to 13.
 
-推荐先让有显微镜照片的人能回答“每位供者的组织里，目标核有多少染成了棕色”。同一批里，H&E 可以回答“圈出的组织有多大、每平方毫米有多少核、核的大小怎样分布”。两种染色各做自己的分析，可按供者和组织区域对照，不假设相邻切片上是同一个细胞。
+## 1. Juanjose's answers and the pictures he brings
 
-实际文件和设备待 Q1622、Q1623 确认。下列是容量估算，按每像素三字节算解码后的 RGB，磁盘压缩大小另读。不按扩展名或文件大小猜染色。
-
-| 带来的材料 | 预计规模与位置 | 打开时确认 |
-|---|---|---|
-| 明场相机视野 | 2048 × 1536 约 9 MB，6000 × 4000 约 72 MB。几张到几百张，可放 Mac 或服务器 | 原始彩色 TIFF、PNG 优先，JPEG 标压缩风险。核对明场、染色、通道、方向和每像素微米数，拒绝把荧光合成图当明场 |
-| 扫描仪整片 | 20 mm 见方、0.25 µm/像素时约 8 万 × 8 万，解码 19.2 GB。单片磁盘可从数百 MB 到数 GB，优先留在服务器，也允许 Mac | 取主组织图、像素尺寸、层级、配套文件、可用空间。多场景让人选，条码和标签图不进候选 |
-| QuPath 已有结果 | 小表到数百万行。表和标注可独立于整片 | 识别是每核、每区域还是每样本一行，核对单位、来源、计数分母、图像与区域编号 |
-
-选文件夹 → 确认供者、样本、组别、切片、视野、标记、批次、对照和取景方式 → 检查原图 → 圈区域 → 选测量并预览 → 复核 → 比组和报告。组织芯片允许一片多位供者，先把每个芯点分给样本，同一供者的多个芯点合并。记录随机、系统取景或热点，热点单列，不能外推整片。校准缺失时保留像素单位和比例，禁用物理密度和按微米扩张。截图、含刻度字样的展示图先排除标记区，有原片时搁置副本，只有副本时仅供计数和面积探索，不给强度分级。
-
-## 2　三条路线
-
-| Q1621 | Juanjose 看到什么 | 收益和代价 | 要改的地方 |
-|---|---|---|---|
-| A 扩展现有向导 | “染色图像”内选荧光、DAB、H&E | 入口少，老用户先多选一次。明场的白底、吸光和荧光的通道亮度容易混用 | 改 Welcome 名称与分支、旧项目默认荧光、分开保存质控和测量设置。下文的读图和计分仍要做 |
-| **B 独立明场向导，推荐** | 保留免疫荧光，旁边增加明场。选 DAB、H&E 或导入 QuPath | 从原图到统计都可做，避免在 H&E 里看到阳性阈值。多一个入口和一套步骤状态，要维护两条路径 | 新增分析类型、欢迎页和步骤，复用查看器、区域编辑、样本、统计和报告。只增加明场读图、质控和测量逻辑 |
-| C 只接结果 | 从 Explore a Table 导入 QuPath 表 | 已在 QuPath 画完、数完时最省事。没有原图复核、找核、改阈值和重算，仍需另一个软件 | 只做表格识别、列对应、分母检查和样本汇总。只交付后文第 0 阶段的表格部分及统计检查 |
-
-如果实验室主要交表，先走 C 的导入步骤，B 可沿用。若主要交整片，先做整片阅读和圈区，再把下文计分接上。三种入口的图都取自隔离的 Sandhill 测试窗口，用 Start an Analysis 的实际选择行和 Welcome 控件，文字及分支为临时示意。
-
-### 与已定规则的关系
-
-- [窗口决定](../decisions/window.md) Q476、480–494、532–543 保留免疫荧光入口与步骤。A 会改掉该入口，只有 Q1621 选 A 才请求这一项例外。B 保留原有步骤，C 只接外来表，不改 Q542–543 中原图重测、保留外来值和可撤销的修订。若选 C，原计划第 12 节的直接读图继续延后。
-- [文件决定](../decisions/files.md) Q481–482、544–547 继续让普通 RGB 双击用普通预览，向导内明确选明场。明场 VSI 等整片阶段。[设备决定](../decisions/devices.md) Q464、471、485–486、491、530 在原图设备按需审阅并创建 sandhill-imaging，断开后任务继续。只走现有连接。大图缓存沿用估算、确认、查看占用和删除。
-- 按 [外观](../decisions/look.md) 和 [向导列宽](done/guide-side-columns-plan.md) 沿用中间向导、右侧 30% 说明和可展开图像。旧项目不迁移原文件。按 [架构](../design.md) 由后台处理，Mac 负责交互。其余没有要推翻的决定。
-
-## 3　看图、画区和查错
-
-在 app 的 `images/{tiles,pyramid,geometry,regions,outlines}` 上复用拖动、缩放、小地图、视口队列、画区和轮廓。现有图块按单通道浮点值传递，每次读取会启动 Python。明场加一种交错 RGB 图块，后台限量复用按文件打开的读取进程，空闲关闭，别把一张整片拆成三套浮点请求。改动分别落在 `crates/daemon/src/quick/images/{files,view,quality,areas,cells,qupath}`、共享消息、`app/src/welcome/start_analysis` 和 `app/src/quick/guided/images`。旧客户端不能读新图块时明确提示升级。
-
-1. 相机图先查尺寸再解码。整片先读目录和最小可用组织层，缩放选最接近且细节足够的原生层，只传可见块，取消过期请求。缓存按文件版本、场景、层、坐标、显示方式和参数版本区分，限制总字节。色彩配置、方向、白点处理写入记录。调屏幕亮度不改测量。
-2. [OpenSlide 格式表](https://openslide.org/formats/) 对应 Aperio SVS、Hamamatsu NDPI、MIRAX MRXS。MRXS 保留同名目录。Olympus VSI 和配套目录走可选 [Bio-Formats](https://bio-formats.readthedocs.io/en/stable/formats/cellsens-vsi.html) 分窗读取，先核实具体版本能读该系列。缺文件、未知压缩或无法按窗读取时指出原因，建议从原软件导出带标尺的金字塔 OME-TIFF。无分块的大图先估时间和空间再确认制作项目内显示副本。
-3. 所有标注用原图左上角为原点的全分辨率坐标，保留各层真实缩放比和横纵标尺。只在低倍建议组织范围，按白底距离、染色和连通区域找候选，保留浅染和空腔复核开关。人可画包含区和排除区，排除优先。预览玻片空白、折叠、模糊、笔迹、曝光截断、背景偏色和不均照明，逐项记录排除原因。自动找到组织不代表找到肿瘤。
-4. 按原图或明确记录的分析分辨率分块计算。块外多读至少一个最大目标半径及滤波余量，跨界轮廓合并，按核中心所在半开核心块只计一次。超出余量的对象扩大窗口复核。面积只累加核心。按原图指纹、区域、算法、参数保存进度，可停止续跑，改阈值复用强度，改染色分离则重做下游。不把未完成区域算作零。
-5. 不读取展示标签、条码、患者备注或扫描仪关联缩略照片。用主图自己生成导航图。文件名可能含身份信息，报告默认仅用项目内编号。禁止上传第三方。导出原图裁片先预览范围。
-
-## 4　DAB 从颜色到分数
-
-- 先选核染、胞质近似或面积。用无组织的亮背景作白参考，先查阴性对照、阳性对照和纯色区域。按通道取光密度 −log((像素+小常数)/(白参考+小常数))，用苏木精蓝和 DAB 棕的染色向量作[颜色分离](https://scikit-image.org/docs/stable/api/skimage.color.html#skimage.color.separate_stains)。可从标准向量开始，用纯蓝、纯棕小片校正。并排看原图、蓝、棕和残余色。两色难分、偏色、饱和或对照失败时暂停自动分级，允许重选或仅画区。深棕会饱和，光密度不能换算成蛋白量。
-- 蓝色核信号加上强棕核的补充候选，平滑、局部阈值、距离变换和分水岭分开相贴的核。按校准面积和形状标疑点，重点抽查漏掉的深棕核和黏连核。先在浅、深、密集视野试，再批量。可拆、合、删、补画，记录操作者修订及撤销。默认按核计，核周向外扩固定微米、在邻核等距处分开只能近似胞质。胞质弥散或膜染优先报面积，不把扩张当真细胞边界。
-- 每标记每测量部位固定一种读数，默认核内平均 DAB 光密度。先隐藏组名，阴性对照定阳性线，参考区定中、强两线，预览每档实例。无对照须标明手定和理由。三线严格递增，等于线进入高档。同一实验锁定，禁止按组调线。染色批次与分组重合时只给分层描述和混杂警告。更改保留旧版本，所有相关样本重分级。
-- 每区域和整片同时报有效组织面积、排除数、各档计数、分母、单位和不确定对象。区域按核中心归属，重叠区可各看，合计按并集去重。多张照片疑似重复先核对。面积按像素与区域交集算。零分母显示缺失及原因。
-
-| 输出 | 定义与核对 |
+| Answer on 2026-12-22 | What it means for phase 1 |
 |---|---|
-| 阳性核比例 | 阴、弱、中、强为 n0…n3，N 为四档总和。100 × (n1+n2+n3)/N。分母默认所有合格核，特定细胞群须另有人工或导入的类别 |
-| H-score | 100 × (n1+2n2+3n3)/N，范围 0–300。例，100 个核中阴 40、弱 20、中 30、强 10，阳性 60%，H-score 110。仅作算术说明 |
-| DAB 阳性面积 | 超过或等于独立像素阈值的组织面积 / 有效组织面积，同时给绝对面积。无需分核，不拿面积推阳性细胞比例 |
-| Allred 研究记录 | 仅限 ER/PR 等已确认目标肿瘤核的情形。按[比例与平均阳性强度](https://pmc.ncbi.nlm.nih.gov/articles/PMC7920867/)分开记录。比例 0、(0,1)、[1,10]、(10,33]、(33,66]、(66,100] % 分别记 0–5。无阳性为 0，否则由复核者确认平均强度弱、中、强 1–3，合计 0 或 2–8。未确认群体或强度时留空，保留原始比例和分界版本。上例若确认中等则 4+2=6。无诊断界值，不给治疗建议 |
+| Q1621 B | Give brightfield its own Guide beside Immunofluorescence. |
+| Q1622 A | Start with microscope photos in TIFF, PNG and JPEG. |
+| Q1623 A | The photos are mainly on the Mac. Start on This Mac. |
+| Q1624 A | Measure the share of nuclei positive for DAB and the H-score first. |
 
-**同一张片，为什么两边的 Allred 可能差一分？** [QuPath 0.7.0 的计算](https://github.com/qupath/qupath/blob/v0.7.0/qupath-core-processing/src/main/java/qupath/lib/lazy/objects/DetectionPathClassCounts.java)与上表的 H-score 一致，但 Allred 比例从 10% 就给 3，另两条线在精确的 1/3 和 2/3，还允许设最低阳性比例。它把阳性核档位的加权平均按大于 5/3、大于 7/3 自动分强度。上表在恰好 10% 时给 2，强度由人确认。导入时把来源规则、最低线和两项子分放在总分旁边，规则不明或不同就分列，禁止混合比较。导出也带上这些定义。
+A field is the part of the tissue in one microscope photo. A donor may have
+several sections, each with several fields. The first result should tell
+Juanjose how many nuclei were counted for each donor, how many stained
+brown and how strong the staining was. He can go back to the fields to
+see which nuclei went into the answer.
 
-## 5　H&E 先做可复核的量
+A folder might hold a few photos or hundreds. A colour photo takes about
+9 MB at 2048 × 1536 pixels or 72 MB at 6000 × 4000 when opened at one byte
+per colour. Compressed files can take much less space on disk.
 
-先画组织和排除区，按区算面积、核数、核密度，再看核面积中位数、长短轴比、圆度 4π×面积/周长² 和分布。核用苏木精分量找，伊红提供组织背景。按横纵标尺计算，切边不完整的核单标并排除形态估计，保留排除数量。提醒切片厚度、切面、固定和拥挤会影响这些读数。核数不能直接当作细胞总数。
+Later, the Guide can also take two other kinds of input.
 
-肿瘤、间质、坏死和正常区由人圈或从 QuPath 导入。自动组织范围只能去掉玻片背景。暂不做自动分型、分级、转移灶判读、免疫细胞分类、数字病理诊断、连续切片自动配准或复染推断。没有相应人工答案和独立验证前，不给这些结论。
+- A scanner's whole slide can take hundreds of MB to several GB on disk.
+  At 0.25 micrometres per pixel, a 20 mm square gives 80,000 × 80,000
+  pixels, about 19.2 GB opened at once. Many labs keep these on a server.
+- A QuPath table can have one row per nucleus, region or sample, sometimes
+  millions of rows. A lab can bring the table without bringing the slide.
 
-## 6　和 QuPath 配合，按样本比较
+## 2. Where the Guide goes
 
-按 [QuPath 的标注导出](https://qupath.readthedocs.io/en/stable/docs/advanced/exporting_annotations.html) 接 GeoJSON 和 CSV/TSV，不启动 QuPath，不解析 .qpdata 或执行脚本。图像、场景、Object ID 联合匹配，检查原点、方向、孔洞、多边形和尺度，先叠回原图看几个地标。同名、重复、越界、缺 ID 不按行号猜。沿用 Q542 的差异超过 5% 提示及 Q543 可撤销导入，分别保留外来分类、原值、重测值和单位。大于当前 256 MiB 限制的文件先按片导出，整片阶段再做流式读取和空间索引。导回全分辨率 GeoJSON 加带稳定编号的测量表。
+**B, the separate Guide, was Juanjose's choice.** In Start an Analysis,
+under Images, blots and qPCR, Brightfield tissue sits beside
+Immunofluorescence images. Start with DAB photos. Add H&E and QuPath
+results as those steps become available. This keeps the familiar
+fluorescence steps and gives each stain its own checks. It adds a Guide
+to maintain. Both Guides can use the same picture viewer, drawing tools,
+samples, group comparisons and reports.
 
-只有表时明确写“来自 QuPath，未重测”，保留它的阈值和算法版本，未知就标未知。缺分母的区域百分数不能再合并。一个样本一个已完成分数可直接比较，不平均多个 Allred 等级。样本级表可送 Explore a Table，保留来源和分析版本。
+The other two choices on the page were these.
 
-沿用 [统计计划](stats-graphs-plan.md) 的共享计算，Compare groups 和 Explore a Table 使用同一输入、配对、校正与结果。每个独立供者每条件每区域一行。先汇总去重后的核数或面积再除，形态从合并核分布重算。例，两个视野 1/2 和 9/98 得 10/100，不能平均两张图的百分比。展示每位供者的点、组内样本数、差值、区间和调整后的概率值。两组独立连续量可用 Welch，同一供者的区域按 Q541 配对，多组明确总体检验和指定比较，多指标默认 Holm。等级分数先看分布，只有统计引擎支持对应设计的秩检验时才开放。缺区域不填零，只有各组都有该区才比组，否则另列整组织。样本不足只给描述。报告带选区叠图、阈值、排除、批次、公式和逐级计数，便于从组追到原核。
+- **A. One Guide for stained images.** Rename the fluorescence entry and
+  ask for the stain each time. This saves an entry but adds a choice for
+  everyone doing fluorescence. Old analyses would have to open on the
+  fluorescence branch. It would change the entry settled in Q476 and
+  Q480–494. Brightfield would still need its own reading and scoring steps.
+- **C. Tables alone.** Add a QuPath import to Explore a Table. This is
+  the shortest way to compare groups for labs that have already counted
+  everything. They would still need QuPath to see the tissue, change a
+  boundary or count again.
 
-## 7　哪些东西可以用
+### Decisions that carry over
 
-按 [许可决定](../decisions/licences.md) 的 GPL-3.0-or-later、Q472、473、486、503、505、530、546–547 处理。Sandhill 分发清单和声明，用户看过具体版本、来源、用途、许可、下载量后才从原作者取包。每个包及其依赖、模型文件、训练数据分开列，固定版本和校验值，保留声明，写入现有 imaging 清单和 notices。下载到原图所在设备的独立环境。免费或科研用途都不自动消除再分发限制。以下是本次文档核对，实际取用前按选定版本复核。
+The chosen route leaves the [window decisions](../decisions/window.md)
+on fluorescence in place. Keep the Guide in the middle column with
+[30% for notes](done/guide-side-columns-plan.md) and use the
+[usual controls](../decisions/look.md). Follow the [file rules](../decisions/files.md)
+in Q481–482 and Q544–547. An ordinary colour picture still opens in
+Preview when double-clicked. Start a brightfield analysis from the Guide.
 
-| 候选 | 代码 | 权重、来源和处理 |
+Under the [device rules](../decisions/devices.md) in Q464, Q471,
+Q485–486, Q491 and Q530, link to the originals where they are. Review any
+tools needed there before making the separate sandhill-imaging environment.
+Follow the [app design](../design.md). The background program does the
+work on that device. The Mac shows the pictures and results. Work on a
+server can continue after the Mac disconnects.
+
+## 3. From a folder to the tissue to measure
+
+1. Choose the folder. Confirm the stain, colour image, orientation and
+   scale. File names can suggest a sample. The person confirms each
+   field, section, donor, group, marker, staining batch and control.
+   Record whether fields were random, regularly spaced or picked for
+   strong staining. Report those last fields separately. They cannot
+   stand for the whole section.
+2. Prefer the original colour files. Flag JPEG compression. Set aside
+   display copies when the originals exist. A screenshot alone can help
+   explore counts and areas after excluding lettering and scale bars.
+   Leave strength scores blank for such copies. Without a scale, keep
+   counts, percentages and pixel measurements. Leave out measurements
+   in micrometres and densities per square millimetre.
+3. Look for poor focus, uneven light, colour casts, folds, pen marks and
+   areas too bright or dark to measure. Mark what to leave out and why.
+   Draw regions to include or exclude. An exclusion wins wherever they
+   overlap. Later, a rough outline can suggest tissue by looking for
+   connected patches that differ from the glass. Check pale tissue and
+   holes by eye. This outline says nothing about which tissue is tumour.
+4. Review the original beside the stain views and outlines. Zoom, pan
+   and draw as in Immunofluorescence. Changing the brightness on screen
+   leaves the measurements alone.
+
+### Whole slides later
+
+A scanner usually saves a pyramid, several copies of the tissue at
+different levels of detail. Start with a small view of the tissue. When
+Juanjose zooms in, read only the squares in view at the closest level
+with enough detail. Reuse the overview map and stop asking for squares
+that have moved off screen.
+
+- Check the [OpenSlide format list](https://openslide.org/formats/) for
+  Aperio SVS, Hamamatsu NDPI and MIRAX MRXS. Keep the MRXS folder with
+  its file. For Olympus VSI and its companion folder, check that
+  [Bio-Formats](https://bio-formats.readthedocs.io/en/stable/formats/cellsens-vsi.html)
+  can read a small area of the selected image. Ask which tissue image
+  to use if there are several. Explain missing files or unsupported
+  compression and how to export a tiled OME-TIFF with its scale.
+- Show the estimated time and space before making a display copy of a
+  large file that cannot be read in squares. Keep it in the analysis,
+  show its actual cost and ask before deleting it.
+- Keep every outline in pixels from the top left of the full image.
+  Use each level's actual scale and both pixel dimensions. Record colour
+  settings, orientation, white reference and the resolution used to count.
+- Read beyond each square far enough to see a whole nucleus and its
+  surroundings. Join outlines across edges. Count a nucleus in the one
+  square containing its centre. Read a wider patch for unusually large
+  objects. Count area only inside each square. Save completed squares
+  so a stopped run can resume with the same image, regions and settings.
+  Unfinished areas stay blank.
+- On a tissue array, assign each tissue spot to its donor before combining
+  spots. A single slide may contain samples from many people.
+- Make the overview from the tissue itself. Leave label photos, barcodes,
+  patient notes and scanner thumbnails out of the viewer and report.
+  Use project IDs in reports and preview any crop before export. Send
+  only the requested picture squares and results over Sandhill's existing
+  connection. Nothing goes to an outside image service.
+
+### Where the work fits
+
+Use the existing drawing and zoom tools in `app/src/images/` and the
+Guide steps in `app/src/quick/guided/images/`. Add the entry in
+`app/src/welcome/start_analysis/`. Reading, checking, counting and
+QuPath exchange belong beside their counterparts in
+`crates/daemon/src/quick/images/`.
+
+Today each square starts a Python reader for one colour channel. For
+slides, keep a small number of readers open while in use and send the
+three colours together. Limit the space used for recent squares. Match
+them by file version, image, level, position and display settings. If an
+older app cannot read them, explain which part needs updating.
+
+## 4. How DAB gives two answers
+
+Haematoxylin stains nuclei blue. DAB leaves a brown stain. A strongly
+positive nucleus may look almost entirely brown. Counting only blue
+nuclei would miss some of the very nuclei Juanjose wants to count.
+
+1. Pick clear glass as the white reference. Check the negative and
+   positive controls. For each colour, measure how much light the tissue
+   blocks relative to white. This is optical density, the negative log
+   of the pixel value divided by the white value, with a small amount
+   added to both to handle zero.
+2. [Separate the stains](https://scikit-image.org/docs/stable/api/skimage.color.html#skimage.color.separate_stains)
+   using standard colours or patches of blue alone and brown alone.
+   Show the original, blue, brown and any colour left over. Pause scoring
+   if the controls fail, the colours mix badly or dark areas have lost
+   detail. Allow another choice of patches or drawing regions alone.
+   Brown can saturate, so strength cannot tell us the amount of protein.
+3. Find nuclei in the blue view and look for missed dark brown nuclei.
+   Smooth small specks, separate the background locally and use the peaks
+   inside touching nuclei to split them. Flag unusual sizes and shapes.
+   Try pale, dark and crowded fields first. Let the person split, join,
+   remove or draw nuclei and undo each correction. Keep the changes.
+4. Start with mean brown optical density inside each nucleus. Hide group
+   names while choosing the three dividing lines. Use the negative
+   control for the first and reference areas for moderate and strong.
+   Show examples from each band. Without a control, record the manual
+   choice and reason. A value on a line enters the higher band.
+5. Keep one set of lines per marker and part of the cell across groups.
+   Save the old settings when a line changes and score all affected
+   samples again from their readings. Separating the stains again also
+   means measuring again. If each group was stained in a different
+   batch, show the results by batch and explain why the group effect
+   cannot be separated from staining.
+
+Give the four counts for each region, field and sample. Count all
+eligible nuclei unless someone has identified a particular population.
+A nucleus belongs to a region by its centre. Overlapping regions can
+each have results. Count their shared nuclei only once in the total.
+Check for duplicate fields. Show exclusions and doubtful objects. If
+there are no eligible nuclei, leave both answers blank and say why.
+
+| Strength | Example count | Points per nucleus |
+|---|---:|---:|
+| Negative | 40 | 0 |
+| Weak | 20 | 1 |
+| Moderate | 30 | 2 |
+| Strong | 10 | 3 |
+
+- **Share positive** = 100 × (weak + moderate + strong) / all eligible
+  nuclei. Here 60 of 100 are positive, or 60%.
+- **H-score** = 100 × (weak + 2 × moderate + 3 × strong) / all eligible
+  nuclei. Here the score is 110. The range is 0 to 300.
+
+### Other measurements later
+
+For diffuse brown staining, measure the share of usable tissue area
+above a separate brown line, including pixels on the line. Give the
+area too. Area alone cannot tell how many cells are positive. For a
+rough estimate of staining around a nucleus, extend its outline a set
+distance in micrometres and stop halfway to its neighbour. Label this
+as an estimate of the cytoplasm. It cannot trace a true cell membrane.
+
+For ER or PR research, offer an Allred record only after the reviewer
+confirms the target tumour nuclei. Keep the
+[proportion and average strength](https://pmc.ncbi.nlm.nih.gov/articles/PMC7920867/)
+separate. Give 0 points for none, 1 for above zero but below 1%, 2 for
+1% through 10%, 3 for above 10% through 33%, 4 for above 33% through
+66%, and 5 for above 66%. With no positives the strength is 0. Otherwise
+the reviewer confirms weak, moderate or strong for 1, 2 or 3 points.
+The total is 0 or 2 to 8. The example gives 4 + 2 = 6 if moderate is
+confirmed. Leave the total blank until confirmed. Give no treatment advice.
+
+[QuPath 0.7.0](https://github.com/qupath/qupath/blob/v0.7.0/qupath-core-processing/src/main/java/qupath/lib/lazy/objects/DetectionPathClassCounts.java)
+uses the same H-score. Its Allred proportion gives 3 at exactly 10%
+where the rule above gives 2. It also uses exact thirds and can set a
+minimum positive share. It grades average positive strength automatically
+at values above 5/3 and 7/3. Save the rule, minimum, original percentage
+and both parts with the total. Keep scores from different or unknown
+rules in separate columns and comparisons.
+
+## 5. What H&E can tell us
+
+In a section stained with haematoxylin and eosin, use haematoxylin to
+find nuclei and eosin to help see the surrounding tissue. Start with
+regions a person draws or brings from QuPath. Give each region's area,
+nucleus count and nuclei per square millimetre. Show the spread of
+nuclear sizes, the median area, the ratio of long to short axis and
+roundness (4π × area / perimeter squared). Use both pixel dimensions.
+Keep a count of nuclei cut by the picture edge and leave incomplete
+shapes out of the shape measurements.
+
+Thickness, the angle of the cut, tissue preparation and crowded nuclei
+all affect these readings. A nucleus count alone cannot give a cell
+count. Compare DAB and H&E by donor and named region. Adjacent sections
+need not contain the same cells.
+
+Leave tumour, stroma, normal tissue and dead tissue labels to the person
+reviewing the section. Automatic tissue typing, tumour grading, finding
+metastases, identifying immune cells, lining up serial sections and
+predicting another stain are outside this plan. The Guide gives research
+measurements and makes no diagnosis.
+
+## 6. Working with QuPath and comparing groups
+
+**Compare donors.** Pool counts within each donor, condition and region
+before calculating percentages and H-scores. Two fields with 1 of 2 and
+9 of 98 positive give 10 of 100 together. Averaging the two percentages
+would give the tiny field as much weight as the large one. Pool usable
+areas the same way. For shape, go back to the individual nuclei before
+taking the median.
+
+Use the [shared statistics](stats-graphs-plan.md) in Compare groups and
+Explore a Table. Give both the same sample rows, pairs and choices of
+comparisons. Show each donor's point, group sizes, differences, uncertainty
+intervals and adjusted p-values. For two independent groups with continuous
+measurements, offer Welch's test. Pair regions from the same donor. Under
+Q541, compare groups within a region only when every group has it.
+Leave missing regions blank and show whole tissue separately.
+
+For several groups distinguish the overall test from the pairs chosen.
+Start with Holm's correction when testing several measures together.
+Show the distribution of grades and offer a rank test only for designs
+the shared tools support. With too few donors, show the values alone.
+Keep outlines, dividing lines, exclusions, batches, formulas and counts
+in the report so a reader can trace a group result back to a nucleus.
+
+**Bring work across later.** Labs can keep drawing and counting in QuPath.
+Use its [exported outlines](https://qupath.readthedocs.io/en/stable/docs/advanced/exporting_annotations.html)
+in GeoJSON and its CSV or tab-separated tables. Leave QuPath projects,
+.qpdata files and scripts to QuPath. Sandhill need not start it.
+
+- With the image, match the image, the particular view in that file and
+  QuPath's Object ID. Check the scale, direction, holes in regions and
+  landmarks on the original. Stop on missing or repeated IDs, ambiguous
+  names or points outside the picture. Keep the original classes, units
+  and readings beside Sandhill's fresh measurements. Warn above 5%
+  difference and allow imported corrections to be undone (Q542–543).
+  Send back full-size outlines and a table with the same IDs.
+- With a table alone, say “From QuPath, not measured again”. Keep the
+  method, version and dividing lines where known. Without the underlying
+  counts, leave regional percentages separate. A finished score per donor
+  can go into Explore a Table. Never average several Allred grades.
+- For files over the current 256 MiB limit, start with one export per
+  slide. Later, read large files a piece at a time and look up just the
+  objects in view.
+
+## 7. Tools and permission to use them
+
+Follow the [licence decisions](../decisions/licences.md), including Q472,
+Q473, Q486, Q503, Q505, Q530 and Q546–547. Code included in Sandhill must
+fit GPL-3.0-or-later. Review the code, other packages it needs, trained
+model files and training pictures separately. A free download alone
+does not give permission to pass something on.
+
+Keep the exact versions, sources, sizes, licences and file checks in
+the existing imaging lists and notices. Show them before an optional
+download from the author to the device holding the images. Keep the
+credits. Check the chosen versions again before offering them.
+
+- [scikit-image](https://scikit-image.org/docs/stable/license.html)
+  (BSD-3-Clause) is the first choice with the existing NumPy, SciPy and
+  tifffile tools. Check any exceptions for the parts used. Separating
+  colours, splitting touching nuclei and measuring shapes need no trained
+  model.
+- [OpenSlide and its Python reader](https://openslide.org/license/)
+  (LGPL-2.1) can read slides. Review the separately replaceable library
+  from conda-forge, its dependencies, notices and source access. Keep
+  the earlier plan's exclusion of the openslide-bin bundle with an
+  advertising clause incompatible with Sandhill's licence.
+- [Bio-Formats](https://www.openmicroscopy.org/bio-formats/) 8.5.0
+  (GPL-2.0-or-later) and OpenJDK 21 with the Classpath exception already
+  have a separate review. Check brightfield VSI files in their own right.
+- [QuPath](https://github.com/qupath/qupath) (GPL v3) stays separate.
+  Exchange files using the formats checked for 0.7.0. Leave the program,
+  extensions and models out of Sandhill.
+- [InstanSeg](https://github.com/instanseg/instanseg) (Apache-2.0) could
+  help find nuclei later. The [model list](https://github.com/instanseg/instanseg/blob/main/instanseg/bioimageio_models/model-index.json)
+  and [brightfield_nuclei 0.1.1](https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.1)
+  both say Apache-2.0. Its notes list TNBC, LynSec, NuInsSeg and IHC TMA
+  under CC BY 4.0 and CoNSeP under Apache-2.0. Check each source and
+  credit before a separate review. Use independent human images to judge
+  it. Keep the fluorescence model for fluorescence.
+- [StarDist](https://github.com/stardist/stardist) code is BSD-3-Clause.
+  Its [2D_versatile_he model](https://github.com/stardist/stardist-models/releases/tag/v0.1)
+  learned from TNBC and [MoNuSeg](https://monuseg.grand-challenge.org/Data/).
+  MoNuSeg has a non-commercial, share-alike licence, CC BY-NC-SA 4.0.
+  The model archive gave no clear separate permission for wider use.
+  Leave this model out.
+- [Cellpose 4.2.1.1](https://pypi.org/project/cellpose/4.2.1.1/) carries
+  the BSD-3-Clause notice recorded by Sandhill. The [cpsam_v2 model
+  page](https://huggingface.co/mouseland/cellpose-sam) says BSD-3-Clause.
+  The [authors](https://github.com/MouseLand/cellpose) report CC BY-NC
+  training data. Keep the separate non-commercial review. An existing
+  fluorescence installation does not turn it on for brightfield.
+
+## 8. Human pictures with answers to check against
+
+Use only files confirmed to be human, with the stain and reference
+measurements identified. After approval, take only the files needed into
+a temporary folder. Record the authors, licence, version, file IDs and
+checksums. Keep patients used to choose settings separate from patients
+used to judge the results. Leave the images out of Sandhill, reports
+and the repository. Skip uncertain sources and record the gap.
+
+| Source and licence | How to get the files | What they can check |
 |---|---|---|
-| [scikit-image](https://scikit-image.org/docs/stable/license.html) | BSD-3-Clause，沿用现有经典找核工具，另复核实际用到模块的例外声明 | 不需权重。首选染色分离、阈值、分水岭、形态测量，配合已有 NumPy、SciPy、tifffile |
-| [OpenSlide 和 Python 接口](https://openslide.org/license/) | LGPL-2.1，优先审阅 conda-forge 动态库和 Python 接口，保留替换库的能力、许可、对应源码和依赖说明 | 无权重。沿用原计划 §12 排除含广告条款依赖的 openslide-bin 组合，不能把顶层许可套到整包 |
-| [Bio-Formats](https://www.openmicroscopy.org/bio-formats/) | 项目已审阅的 8.5.0 GPL-2.0-or-later 加 OpenJDK 21 及 Classpath 例外 | 无权重。VSI 单独可选，沿用现有外部读取流程，不能据荧光可读推断明场也已验证 |
-| [QuPath](https://github.com/qupath/qupath) | GPL v3，按原计划 0.7.0 的交换格式对接 | 只读写用户导出的文件，不打包程序、扩展、模型。保留 QuPath 输出作为对照 |
-| [InstanSeg](https://github.com/instanseg/instanseg) | Apache-2.0。现有荧光模型不用于明场 | [官方索引](https://github.com/instanseg/instanseg/blob/main/instanseg/bioimageio_models/model-index.json) 和 [0.1.1 包](https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.1) 中 brightfield_nuclei 的 rdf.yaml 均列 Apache-2.0。包内说明列 TNBC、LynSec、NuInsSeg、IHC TMA 为 CC BY 4.0，CoNSeP 为 Apache-2.0。仅作核候选，逐一确认上游数据条款、署名和独立人类验证后另审，训练集不作独立答案 |
-| [StarDist](https://github.com/stardist/stardist) | BSD-3-Clause，代码本身可审 | [2D_versatile_he](https://github.com/stardist/stardist-models/releases/tag/v0.1) 由 MoNuSeg 和 TNBC 训练。[MoNuSeg](https://monuseg.grand-challenge.org/Data/) 明列 CC BY-NC-SA 4.0。权重压缩包仅含设置、阈值和权重，未找到明确独立的宽松授权。不能从代码推定权重许可，也不把数据条款直接说成权重条款。按原计划不提供该模型 |
-| [Cellpose](https://pypi.org/project/cellpose/4.2.1.1/) | 以项目锁定 4.2.1.1 的 BSD-3-Clause 声明为准，升级重审 | [cpsam_v2 所在模型库](https://huggingface.co/mouseland/cellpose-sam) 标 BSD-3-Clause，[作者说明](https://github.com/MouseLand/cellpose) 训练数据含 CC BY-NC。维持已有非商业单独审阅，首版不提供明场入口，也不因已装荧光工具自动启用 |
+| [Human Protein Atlas](https://www.proteinatlas.org/), its own images under [CC BY 4.0](https://www.proteinatlas.org/about/licence) | From a protein's Tissue page choose a human organ, antibody, picture and matching notes. Record the direct link and credit. Check the [tissue data](https://www.proteinatlas.org/about/download) and exclude restricted third-party material. | Location, strength and broad staining levels help check colour separation. A tissue summary cannot identify every positive nucleus. |
+| [DeepLIIF, Ghahremani and colleagues](https://zenodo.org/records/4751737), [CC BY 4.0](https://zenodo.org/api/records/4751737) | Under Files choose DeepLIIF_Testing_Set.zip and Evaluation_Excel_Files.zip. Match human Ki-67 fields to reference outlines and counts by case. Leave out models and training files. | Positive and negative counts, outlines and positive share. Distinguish references made by aligning stains from those checked by hand. These do not settle all four grades or Allred. |
+| [MoNuSeg 2018](https://monuseg.grand-challenge.org/Data/), CC BY-NC-SA 4.0 | Download Training data and pair the human H&E TIFFs with the matching XML outlines. Use only for permitted non-commercial checks with credit and share-alike terms. | Hand-drawn nuclear boundaries check counts, sizes and separation of touching nuclei. A model trained on these cases needs other cases for an independent check. |
+| [S-BIAD1031](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD1031), [CC BY 4.0](https://www.ebi.ac.uk/biostudies/api/v1/studies/S-BIAD1031) | In Files use FT_svs_files.json to choose one human tissue array in Aperio SVS. Confirm the stain and use one connection. | Check scanner details, spot positions and landmarks at different zoom levels against QuPath. There is no reference count of positive nuclei here. |
+| [CAMELYON16](https://registry.opendata.aws/camelyon/), CC0 | Browse the public s3://camelyon-dataset/ collection without signing in. Choose a training slide of a human lymph node with a matching H&E TIFF and XML lesion outline. Record both paths. | Check coordinates, enclosed area and joins between squares. A lesion outline cannot stand for all tissue or individual nuclei. |
 
-## 8　人类数据和答案
+We still need expert agreement on individual strength grades and Allred,
+precise whole-tissue outlines and suitable human NDPI, MRXS and VSI files.
+Until then, report which parts have only arithmetic or visual checks.
+Verify each scanner format separately before offering it.
 
-批准后才下载图像，先核实每条样本为人类、染色和所需答案明确。只取必要文件到隔离临时目录，不随仓库、报告或应用分发。保存来源、许可、作者、版本、文件编号、校验值及按患者隔开的调参和盲评清单。不自制参考切片。不能确认来源就跳过并报告缺口。
+## 9. Phases and how to check each one
 
-| 人类资料及许可 | 获取方式 | 能检查什么，不能检查什么 |
-|---|---|---|
-| [Human Protein Atlas](https://www.proteinatlas.org/) 自有组织图，[CC BY 4.0](https://www.proteinatlas.org/about/licence)，排除第三方限制项 | 从蛋白的 Tissue 页选人类器官、抗体、单张原图和对应注释，记录直链、版本并按站点署名。可用[下载页](https://www.proteinatlas.org/about/download)核对组织条目 | 用定位、强弱和染色比例档检查蓝棕方向。组织或细胞类型汇总不能当这张图每个核的真值 |
-| [DeepLIIF，Ghahremani 等](https://zenodo.org/records/4751737)，[记录许可 CC BY 4.0](https://zenodo.org/api/records/4751737) | 在 Files 取 DeepLIIF_Testing_Set.zip、Evaluation_Excel_Files.zip，按病例编号配对人类 Ki-67 图和参考分割、计数，排除模型及训练集 | 对照已标阳性和阴性、核轮廓与阳性比例。区分配准得到的参考和人工复核，不能验证每核四档或 Allred |
-| [MoNuSeg 2018](https://monuseg.grand-challenge.org/Data/)，CC BY-NC-SA 4.0 | 按页面下载有人类 H&E 和人工核边界的 Training data，取 TIFF 与同名 XML。仅限符合条件的非商业独立检查，遵守署名和相同方式共享要求，不纳入产品 | 在预留病例上核对计数、轮廓、面积和粘连分离。不能评估肿瘤分类，不用来独立评价以它训练的模型 |
-| [S-BIAD1031](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD1031)，[元数据 CC BY 4.0](https://www.ebi.ac.uk/biostudies/api/v1/studies/S-BIAD1031) | 从 Files 中 FT_svs_files.json 对应清单取一张人类组织芯片 Aperio SVS，单连接，先确认染色 | 核对扫描仪记录、芯点位置、跨层同一地标和 QuPath 同区域读图。不视为阳性计数答案 |
-| [CAMELYON16](https://registry.opendata.aws/camelyon/)，CC0 | 匿名浏览公开桶 s3://camelyon-dataset/，从 16 的训练集选择同编号人类淋巴结 H&E TIFF 和有病灶轮廓的 XML，记录对象路径 | 用人工轮廓核对原图坐标、面积、遮罩和跨块一致性。病灶轮廓并非全组织边界或核答案 |
+Phase 1 follows Juanjose's four answers of 2026-12-22. The order after
+that is proposed. The numbers below are targets for development. No
+accuracy results have been measured. Keep a record of errors and the
+worst cases by organ, stain and batch. If the evidence falls short, keep
+the affected measurement under manual review.
 
-暂缺可核对的逐核强度、Allred 专家共识、全组织精确轮廓及完整 NDPI、MRXS、VSI 人类样例组合。只能核对算术和人工复核流程，不能宣称这些分数或格式已验证。后续取得许可清楚、可独立核对的人类原件才逐项开放。
+### Phase 1. DAB-positive nuclei and H-score from microscope photos on This Mac
 
-## 9　批准后的交付顺序和通过条件
+Open the separate Brightfield Guide (Q1621 B). Choose a local folder
+of TIFF, PNG or JPEG photos (Q1622 A, Q1623 A). Confirm donors and
+fields, check the pictures and draw the tissue to include or leave out.
+Separate brown from blue, find nuclei without a trained model and let
+Juanjose correct the outlines and check the four strength bands.
 
-建议的数字是预先写下的研发目标，未测得，也不代表临床性能。按器官、染色和批次分别报告样本量、误差分布和最差案例。先锁定条件，再看留出的患者。若答案不足或未达标，就保留人工复核并限制相应自动输出。
+Show the positive share and H-score together with the counts behind
+them (Q1624 A). Give results by region, field and donor. Compare groups
+by donor and save the report. This first path can run from the original
+photos without QuPath, a server or a whole-slide reader.
 
-| 阶段 | 可交付内容 | 怎样判定通过 |
-|---|---|---|
-| 0 · 先把表对上 | QuPath 表 → 样本 → Explore。确定实际设备和文件范围 | 用公开人类图的实际 QuPath 导出，核对编号、单位、重复、缺分母、全阴性和配对。手工按原表复算计数，两个统计入口在同一设置下样本数、估计值、校正和区间一致。C 到此为止 |
-| 1 · DAB 照片 | 白底、分色、手画与自动组织候选、有效面积和阳性面积 | HPA 对照和 DeepLIIF 逐图检查棕蓝串色、弱染丢失和折叠。固定区域和像素线，以同一原图和同一定义逐像素复算，分母和阳性像素数相同。改显示亮度结果不变。自动组织区逐张确认 |
-| 2 · DAB 核与分数 | 经典找核、改核、分档、每区和供者结果、报告 | DeepLIIF 以核轮廓交并比 ≥0.5 一对一匹配，报告漏检、误检、分裂和合并，目标检测 F1 ≥0.80，阳性比例每图绝对误差中位数 ≤5 个百分点。固定同一批核和等级与 QuPath 表核对 H-score，逐档计数须相等。另查 0、1、10、33、66、100% 分界和无核情况。Allred 人工确认前不生成总分 |
-| 3 · 整片 | 原生层、分块、标注交换、断点继续，DAB 可按区运行 | 在 Mac 和服务器对照 S-BIAD1031、CAMELYON16 与 QuPath。地标往返偏移 ≤1 原图像素。对相同裁区换块边界，计数无重复或遗漏，面积相同。检查取消、断线、磁盘不足、缺伴随目录、缓存失效和报告不泄露标签。每种格式单独过关 |
-| 4 · H&E | 分区、核密度和形态，按样本比较 | MoNuSeg 盲评检测 F1 同上，另报匹配核轮廓重合度和每图计数误差，目标计数相对误差中位数 ≤10%。用标注多边形核对面积，缺标尺不出 mm²。按 Q541 验证区域配对。模型如有必要再单独审阅 |
+**Checks before moving on**
 
-若 Q1624 先选 H&E，先做阶段 1 的通用读图和圈区，接阶段 4 的视野核计数。整片优先时把阶段 3 的读图和坐标检查移到阶段 1 前。每阶段按项目约定补真实内核检查和适用的规则测试，所有人类图像人工核对在批准后的独立步骤完成。本轮未改程序、未跑上述验收。
+- Open each photo format on the Mac. Check scale, orientation, pale
+  staining, folds and dark brown nuclei against the original. Use the
+  Atlas and DeepLIIF to check the stain views. Changing display
+  brightness must leave the counts and scores unchanged.
+- On held-back DeepLIIF cases, match each nucleus at most once. Require
+  the overlap to cover at least half the combined outline area. Record
+  misses, extra nuclei, splits and joins. Aim for an F1 score of at
+  least 0.80, a measure that balances missed and extra detections.
+  Aim for a median absolute error of at most 5 percentage points in
+  the positive share per photo.
+- From identical agreed grades, check all four counts and the H-score
+  against a separate calculation from a QuPath table. Check the example
+  in section 4, values exactly on a line, all negative, all strong and
+  no eligible nuclei. Agreement on arithmetic cannot validate the grades.
+- Check overlapping regions, corrected outlines and unequal field sizes.
+  Follow a donor's result back to the counted nuclei. Compare groups and
+  Explore a Table must agree on donor numbers, estimates, intervals and
+  corrections when given the same rows and choices.
+
+### Phase 2. Positive area, other DAB readings and QuPath exchange
+
+Suggest a tissue outline for review. Add positive area, estimates around
+nuclei and the reviewed Allred record. Bring in QuPath tables and
+outlines and send corrections back.
+
+**Check** the tissue outline by eye. With the same region and dividing
+line, an independent pixel count must give the same usable and positive
+areas. Check Allred at 0, 1, 10, 33, 66 and 100%, at exact thirds and
+without reviewer confirmation. Use real exports from public human images
+to check missing counts, duplicate IDs, units, pairing and the return of
+outlines to their original positions.
+
+### Phase 3. Whole slides on the Mac and server
+
+Browse at several levels, draw regions, run DAB by region and resume
+interrupted work. Use S-BIAD1031 and CAMELYON16 for the viewing checks.
+
+**Check** landmarks against QuPath to within one full-size pixel. Move
+the joins between squares and check that counts and areas stay the same.
+Check stopping, disconnection, low disk space, missing companion folders,
+changed originals and the absence of slide labels in reports.
+
+### Phase 4. H&E regions and nuclear shape
+
+Give tissue areas, nuclear density and shape by region and donor.
+
+**Check** unseen MoNuSeg cases against hand-drawn outlines. Use the
+phase 1 F1 target, report overlap and aim for a median relative count
+error of at most 10% per picture with a nonzero reference count.
+Check areas against the drawn shapes, omit physical units when the scale
+is missing and check paired regions from the same donor under Q541.
+Review any proposed trained model separately.

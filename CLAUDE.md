@@ -192,5 +192,6 @@ The plans are history: where they differ from this file or
 - `docs/design/kokonut-app-wide-plan.md`: KokonutUI's controls, colours and motion in the rest of the app.
 - `docs/design/ai-branches-plan.md`: conversation branches: an edited message or an answer asked again kept as a version (‹ 1/2 ›).
 - `docs/design/ai-pane-start-plan.md`: the AI pane's new conversation page, and the Guided | Full capsule. Finished screens: `docs/design/ui/ai-pane-start/built/`.
+- `docs/design/brightfield-plan.md`: the Brightfield Guide for DAB and H&E. First, the share of DAB-positive nuclei and the H-score from microscope photos on This Mac.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand, and each plan's drawings.
 - `docs/design/done/`: plans that have been built, kept as history.
