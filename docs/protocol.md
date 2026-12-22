@@ -2376,7 +2376,7 @@ revision. Reload after a stale-revision error.
 | `save_image_channels` | `project`, `revision`, `markers` | `GuidedImaging` |
 | `read_image_sample_sheet` | `path`, optional `worksheet` for Excel | List of `ImageSample` rows from a table on this device |
 | `save_image_samples` | `project`, `revision`, `samples` | `GuidedImaging` |
-| `check_images` | `project`, optional `allow_scheduler_node` (default false) | `QuickInstalling` for Image quality |
+| `check_images` | `project`, optional `allow_scheduler_node` (default false) and `author` | `QuickInstalling` for Image quality |
 | `save_image_quality` | `project`, `revision`, `settings_confirmed`, `exclude_autofluorescence` | `GuidedImaging` |
 | `set_image_exclusion` | `project`, `revision`, `field`, `reason` (string to leave out, null to restore) | `GuidedImaging` |
 | `open_image` | `source` | `ImageOpen` |
@@ -2508,6 +2508,11 @@ below. The daemon builds zoom tiles
 as requested. Both can be regenerated from originals. Deleting them leaves
 the analysis record and tables intact.
 
+`check_images`, `find_image_cells` on every field and `compare_image_groups`
+add a line to their step's `history` and its `last_run_ms` when they end
+well. `author` (the agent, its conversation and model) is who asked for a
+run the analyst approved; without it the line says the analyst ran it.
+
 **Image quality.** Confirm the first three steps before `check_images`. Its
 log shows fields checked. When complete, `imaging.quality` has
 `fields_checked`, `checks`, `settings_by_group`,
@@ -2544,7 +2549,7 @@ outline request only serves a current run or trial.
 | `run_imaging_tools_from_file` | `review` (a cell-finder token), `model_file` (absolute path on the device), optional `bundle_sha256` | `QuickInstalling` |
 | `image_tools_progress` | None | Current or most recent imaging tools job status, or null |
 | `set_image_cell_markers` | `project`, `revision`, `markers` | `GuidedImaging` |
-| `find_image_cells` | `project`, `revision`, `settings`, optional `trial`, `replace_fixes` and `allow_scheduler_node` (all false by default) | `QuickInstalling` |
+| `find_image_cells` | `project`, `revision`, `settings`, optional `trial`, `replace_fixes` and `allow_scheduler_node` (all false by default) and `author` | `QuickInstalling` |
 | `try_other_image_fields` | `project`, `revision`, optional `allow_scheduler_node` (false) | `QuickInstalling` |
 | `image_cell_progress` | `project` | Current or most recent find job status, or null |
 | `read_image_outlines` | `project`, `field`, `level`, `x`, `y`, optional `trial` and `classical_trial` (false), optional `threshold` and `second_threshold` | `{url: PageUrl, width, height, encoding: "u32le"}` |
@@ -2560,7 +2565,7 @@ outline request only serves a current run or trial.
 | `save_image_thresholds` | `project`, `revision`, `groups_hidden`, `thresholds`, optional `double_positive` | `GuidedImaging` |
 | `read_image_sample_shares` | `project`, `revision` | List of `{sample, measure, numerator, denominator, share}` for saved lines |
 | `plan_image_comparison` | `project`, `revision` | Comparison measures with defaults, cautions and required R package names |
-| `compare_image_groups` | `project`, `revision`, optional `comparison` and `allow_scheduler_node` | `QuickInstalling` |
+| `compare_image_groups` | `project`, `revision`, optional `comparison`, `allow_scheduler_node` and `author` | `QuickInstalling` |
 | `report_image_cells` | `project`, `revision`, optional `fields` (empty), optional `allow_scheduler_node` | `QuickInstalling` |
 | `report_image_paper` | `project`, `revision`, optional `fields`, `vessel_channel`, and `allow_scheduler_node` | `QuickInstalling` |
 

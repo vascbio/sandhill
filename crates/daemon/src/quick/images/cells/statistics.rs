@@ -1206,6 +1206,13 @@ pub(in super::super) fn report(
             text.push_str("\n\n");
         }
     }
+    let further = crate::quick::guide_work::report_figures(project)?;
+    let assisted = guided::assisted_method(&analysis, &guided::completed_steps(&analysis));
+    let notebooks = (!further.is_empty()).then(|| crate::quick::guide_work::MORE_METHODS.into());
+    for sentence in assisted.into_iter().chain(notebooks) {
+        text.push_str(&sentence);
+        text.push_str("\n\n");
+    }
     for panel in &panels {
         text.push_str(&format!(
             "Field {}. Scale bar {} µm. ",
@@ -1236,6 +1243,7 @@ pub(in super::super) fn report(
     files.push(report.clone());
     analysis.steps[REPORT].outputs = files;
     let text = guided::report_text_with(&analysis, &crate::quick::record::today(), None);
+    let text = crate::quick::guide_work::further_analysis(analysis.kind, text, &further);
     crate::files::write_atomic(&project.join(&report), text.as_bytes())?;
     analysis.report_file = Some(report);
     analysis.report_sha256 = Some(hex(&Sha256::digest(text.as_bytes())));

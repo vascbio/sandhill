@@ -1,5 +1,6 @@
 //! What an agent may ask of each Guide (`docs/design/ai-guide-plan.md`,
-//! Q1325, Q1329, and the two peaks Guides: Juanjose, 2026-12-22).
+//! Q1325, Q1329, and the peaks Guides, RT-qPCR, Western blot and
+//! Immunofluorescence: Juanjose, 2026-12-22).
 
 use proptest::prelude::*;
 use sandhill_proto::{
@@ -34,31 +35,57 @@ fn analysis(kind: GuidedKind, statuses: &[GuidedStatus]) -> GuidedAnalysis {
     analysis
 }
 
-/// The bulk Guides only, and never a step that runs a pipeline on a
-/// server or one the analyst confirms.
+/// Every Guide but single-cell, and never a step that runs a pipeline on
+/// a server or one the analyst confirms.
 #[test]
-fn an_agent_asks_only_for_the_bulk_guides_r_steps() {
+fn an_agent_asks_only_for_steps_the_analyst_does_not_confirm() {
     use GuidedStepId::*;
     for kind in KINDS {
         let bulk = matches!(
             kind,
             GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::ChipCut
         );
-        assert_eq!(kind.agent_works(), bulk, "{kind:?}");
+        assert_eq!(
+            kind.agent_works(),
+            kind != GuidedKind::SingleCell,
+            "{kind:?}"
+        );
         assert_eq!(kind.agent_cores_step().is_some(), bulk, "{kind:?}");
-        let order = analysis(kind, &[GuidedStatus::NotRun]);
+        let analysis = analysis(kind, &[GuidedStatus::NotRun]);
+        let order = analysis.step_order();
         let mut last = 0;
         for step in kind.agent_steps() {
-            let at = order.step_order().iter().position(|s| s == step).unwrap();
+            let at = order.iter().position(|s| s == step).unwrap();
             assert!(at >= last, "{kind:?} lists its steps in the Guide's order");
             last = at;
-            assert!(
-                !matches!(
-                    step,
-                    Design | Reads | CountReads | FindPeaks | ReadQuality | Samples | Report
-                ),
-                "{kind:?} {step:?}"
+            let confirmed = matches!(
+                step,
+                Design | Reads | CountReads | FindPeaks | ReadQuality | Samples | Report
+            ) || matches!(
+                step,
+                Plates | Targets | WellChecks | ReferenceGenes | Blots | Lanes | Bands | Normalise
+            ) || matches!(
+                step,
+                Images | Channels | CheckCells | PositiveCells | PositiveAreas
             );
+            assert!(!confirmed, "{kind:?} {step:?}");
+        }
+        // One card may list what comes right after its step. Between the
+        // bulk Guides' steps the analyst confirms nothing; here they do.
+        let pairs: Vec<_> = kind
+            .agent_steps()
+            .windows(2)
+            .map(|pair| (pair[0], pair[1], analysis.follows(pair[0], pair[1])))
+            .collect();
+        match kind {
+            GuidedKind::Immunofluorescence => assert_eq!(
+                pairs,
+                [
+                    (ImageQuality, FindCells, true),
+                    (FindCells, CompareGroups, false)
+                ]
+            ),
+            _ => assert!(pairs.iter().all(|(.., follows)| *follows), "{kind:?}"),
         }
     }
 }
@@ -90,9 +117,82 @@ fn a_histone_mark_leaves_motifs_out_of_what_an_agent_asks_for() {
     }
 }
 
+/// An immunofluorescence analysis with every step `Done` but `left`, its
+/// Channels counting `cells` markers and measuring `areas`, and `fixes`
+/// cells corrected by hand.
+fn images(left: &[GuidedStepId], cells: usize, areas: usize, fixes: usize) -> GuidedAnalysis {
+    let mut analysis = analysis(GuidedKind::Immunofluorescence, &[GuidedStatus::Done]);
+    for step in &mut analysis.steps {
+        if left.contains(&step.id) {
+            step.status = GuidedStatus::OutOfDate;
+        }
+        if step.id == GuidedStepId::Channels {
+            let some = |n| vec![serde_json::json!({}); n];
+            step.facts = serde_json::json!({
+                "positive_cells": some(cells), "area_markers": some(areas),
+            });
+        }
+        if step.id == GuidedStepId::CheckCells {
+            let fixes = (0..fixes).map(|n| (format!("field-{n}"), serde_json::json!([])));
+            step.facts = serde_json::json!({
+                "corrections": fixes.collect::<serde_json::Map<_, _>>(),
+            });
+        }
+    }
+    analysis
+}
+
+/// Finding the cells again would drop corrections made by hand, and an
+/// analysis of vessels alone finds none: an agent's request can do neither.
+#[test]
+fn a_request_never_drops_corrections_or_finds_cells_nobody_counts() {
+    use GuidedStepId::*;
+    assert_eq!(images(&[], 1, 0, 0).agent_problem(FindCells), None);
+    let fixed = images(&[], 1, 0, 2);
+    assert!(
+        fixed
+            .agent_problem(FindCells)
+            .unwrap()
+            .contains("corrections")
+    );
+    assert_eq!(fixed.waits_for(FindCells), None, "the analyst still can");
+    let vessels = images(&[FindCells, CheckCells, PositiveCells], 0, 1, 0);
+    assert!(vessels.counts_no_cells());
+    assert!(
+        vessels
+            .agent_problem(FindCells)
+            .unwrap()
+            .contains("skipped")
+    );
+}
+
+/// What Compare groups waits for depends on what Channels counts and
+/// measures.
+#[test]
+fn compare_groups_waits_for_the_lines_that_are_used() {
+    use GuidedStepId::*;
+    let waits = |left: &[GuidedStepId], cells, areas| {
+        images(left, cells, areas, 0)
+            .waits_for(CompareGroups)
+            .map(|(first, _)| first)
+    };
+    assert_eq!(waits(&[], 1, 1), None);
+    assert_eq!(waits(&[PositiveCells], 1, 0), Some(PositiveCells));
+    assert_eq!(waits(&[PositiveAreas], 1, 0), None, "no area is measured");
+    assert_eq!(waits(&[PositiveAreas], 1, 1), Some(PositiveAreas));
+    // Vessels only: the cell steps are skipped.
+    assert_eq!(waits(&[FindCells, CheckCells, PositiveCells], 0, 1), None);
+    // Cells counted, no marker with a line: once they are checked.
+    assert_eq!(waits(&[PositiveCells], 0, 0), None);
+    assert_eq!(
+        waits(&[CheckCells, PositiveCells], 0, 0),
+        Some(PositiveCells)
+    );
+}
+
 proptest! {
     /// A step waits only for an earlier step of its own Guide that has not
-    /// finished, and in the Guides without regions for none.
+    /// finished, and in Bulk RNA-seq and single-cell for none.
     #[test]
     fn a_step_waits_only_for_an_earlier_unfinished_one(
         kind in prop::sample::select(KINDS.to_vec()),
@@ -105,12 +205,21 @@ proptest! {
             ]),
             1..12,
         ),
+        chosen in prop::option::of((0usize..3, 0usize..3)),
     ) {
-        let analysis = analysis(kind, &statuses);
+        let mut analysis = analysis(kind, &statuses);
+        if let Some((cells, areas)) = chosen
+            && let Some(step) = analysis.steps.iter_mut().find(|s| s.id == GuidedStepId::Channels)
+        {
+            step.facts = serde_json::json!({
+                "positive_cells": vec![0; cells], "area_markers": vec![0; areas],
+            });
+        }
         let order = analysis.step_order();
         for (at, id) in order.iter().enumerate() {
             let Some((first, words)) = analysis.waits_for(*id) else { continue };
-            prop_assert!(kind.peaks());
+            prop_assert!(!matches!(kind, GuidedKind::BulkRnaseq | GuidedKind::SingleCell));
+            prop_assert_eq!(analysis.agent_problem(*id).is_some(), true);
             prop_assert!(words.contains("first"));
             prop_assert!(order[..at].contains(&first));
             let status = analysis.steps.iter().find(|step| step.id == first).unwrap().status;

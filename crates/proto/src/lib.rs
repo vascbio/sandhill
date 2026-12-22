@@ -1988,6 +1988,10 @@ pub enum Call {
         replace_fixes: bool,
         #[serde(default)]
         allow_scheduler_node: bool,
+        /// Who asked for a run the analyst approved on its card, for the
+        /// step's History.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        author: Option<GuideAuthor>,
     },
     TryOtherImageFields {
         project: String,
@@ -2310,6 +2314,10 @@ pub enum Call {
         comparison: ImageComparison,
         #[serde(default)]
         allow_scheduler_node: bool,
+        /// Who asked for a run the analyst approved on its card, for the
+        /// step's History.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        author: Option<GuideAuthor>,
     },
     /// The SuperPlots with `comparison`'s figure options, drawn into
     /// `.sandhill/figure-preview/` only (Options…' Preview, Q1378): the
@@ -2592,6 +2600,10 @@ pub enum Call {
         project: String,
         #[serde(default)]
         allow_scheduler_node: bool,
+        /// Who asked for a run the analyst approved on its card, for the
+        /// step's History.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        author: Option<GuideAuthor>,
     },
     SaveImageQuality {
         project: String,

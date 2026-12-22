@@ -1990,14 +1990,9 @@ fn placed_step(
     }
 }
 
-/// The report's methods paragraphs, with the two countings' paragraph after
-/// the counting's own when the report has it.
-fn methods_with(
-    analysis: &GuidedAnalysis,
-    done: &[&GuidedStep],
-    compared: Option<&str>,
-) -> Vec<String> {
-    let mut methods = report_methods(analysis, done);
+/// The Methods' sentence on the steps an agent asked to run or suggested
+/// choices for (Q1326); none when it did neither.
+pub(super) fn assisted_method(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Option<String> {
     let assisted = done
         .iter()
         .filter_map(|step| {
@@ -2015,12 +2010,23 @@ fn methods_with(
             Some(format!("{} by {agent}", step.id.label_in(analysis.kind)))
         })
         .collect::<Vec<_>>();
-    if !assisted.is_empty() {
-        methods.push(format!(
+    (!assisted.is_empty()).then(|| {
+        format!(
             "AI assistance contributed to the choices or run requests for {}, with the analyst’s approval and Sandhill’s Guide templates.",
             run::listed(&assisted)
-        ));
-    }
+        )
+    })
+}
+
+/// The report's methods paragraphs, with the two countings' paragraph after
+/// the counting's own when the report has it.
+fn methods_with(
+    analysis: &GuidedAnalysis,
+    done: &[&GuidedStep],
+    compared: Option<&str>,
+) -> Vec<String> {
+    let mut methods = report_methods(analysis, done);
+    methods.extend(assisted_method(analysis, done));
     if let Some(paragraph) = compared {
         // After the counting's own paragraph, before the later steps'.
         let at = methods

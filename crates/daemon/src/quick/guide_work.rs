@@ -7,7 +7,7 @@ use std::path::Path;
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
     GuideAuthor, GuideNotebook, GuideNotebookInput, GuideReportFigure, GuideRunRequest,
-    GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStepId,
+    GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStep, GuidedStepId,
 };
 use serde::Deserialize;
 
@@ -15,8 +15,21 @@ use super::{folder, guide_ai, guided};
 
 const FIGURES: &str = ".sandhill/further-analysis.json";
 
+/// The first chunk's look-up of a step's latest table by its name.
+const LATEST_TABLE: &str = concat!(
+    "# Every run saves its tables in a new folder. The analysis's record says\n",
+    "# which folder is the latest.\n",
+    "guide_steps <- jsonlite::read_json(file.path(guide_root, \".sandhill/analysis.json\"))$steps\n",
+    "guide_table <- function(step, name) {\n",
+    "  saved <- unlist(Filter(function(x) identical(x$id, step), guide_steps)[[1]]$outputs)\n",
+    "  saved <- saved[sub(\"^results/[^/]+/[^/]+/\", \"\", saved) == name]\n",
+    "  if (!length(saved)) stop(\"Run the Guide step that saves \", name, \" first.\")\n",
+    "  file.path(guide_root, saved[[1]])\n",
+    "}\n",
+);
+
 /// Why another Guide's agent can't run its steps or make a notebook.
-pub(crate) const NOT_YET: &str = "Guide runs and notebooks are available in the Guides for Bulk RNA-seq, Bulk ATAC-seq, ChIP-seq, CUT&RUN and CUT&Tag, with Claude Code or Codex.";
+pub(crate) const NOT_YET: &str = "Guide runs and notebooks are available in the Guides for Bulk RNA-seq, Bulk ATAC-seq, ChIP-seq, CUT&RUN and CUT&Tag, RT-qPCR, Western blot and Immunofluorescence, with Claude Code or Codex.";
 
 /// Why a histone mark's analysis takes no request for Motifs (Q981). The
 /// tools were listed when the conversation began, so one can still come.
@@ -54,16 +67,32 @@ pub fn validate_run(
     let start = steps.iter().position(|step| *step == run.step);
     let Some(start) = start else {
         let named = |step: &GuidedStepId| step.label_in(analysis.kind);
+        let before = before.iter().map(named).collect::<Vec<_>>().join(", ");
         anyhow::bail!(
-            "Choose {} or {}. Start on a server stays with the analyst.",
-            before.iter().map(named).collect::<Vec<_>>().join(", "),
-            named(last)
+            "Choose {before}{}{}. {}",
+            if before.is_empty() { "" } else { " or " },
+            named(last),
+            if analysis.kind.agent_cores_step().is_some() {
+                "Start on a server stays with the analyst."
+            } else {
+                "The analyst confirms the other steps in the Guide."
+            }
         );
     };
     ensure!(
         steps[start + 1..].starts_with(&run.then),
         "List the following steps in order, without gaps."
     );
+    let mut earlier = run.step;
+    for next in &run.then {
+        ensure!(
+            analysis.follows(earlier, *next),
+            "{} can't share this card: the analyst confirms the steps after {} first.",
+            next.label_in(analysis.kind),
+            earlier.label_in(analysis.kind)
+        );
+        earlier = *next;
+    }
     // What the Guide's own footer would not let the analyst run. A step
     // the request runs first counts as run.
     if let Some(cores) = analysis.kind.agent_cores_step()
@@ -78,9 +107,10 @@ pub fn validate_run(
         );
     }
     for (at, step) in std::iter::once(&run.step).chain(&run.then).enumerate() {
-        if let Some((first, words)) = analysis.waits_for(*step) {
-            let earlier = std::iter::once(&run.step).chain(&run.then).take(at);
-            ensure!(earlier.into_iter().any(|step| *step == first), "{words}");
+        if let Some(words) = analysis.agent_problem(*step) {
+            let mut earlier = std::iter::once(&run.step).chain(&run.then).take(at);
+            let first = analysis.waits_for(*step).map(|(first, _)| first);
+            ensure!(earlier.any(|step| Some(*step) == first), "{words}");
         }
     }
     if !run.changes.is_empty() {
@@ -138,23 +168,48 @@ pub fn notebook(project: &Path, file: &str) -> Result<Option<GuideNotebook>> {
     }
 }
 
+/// Where a notebook's table is now, when its step has it: the same file,
+/// or, in a Guide whose runs each save into a folder of their own, the
+/// latest run's under the same name.
+fn current_file<'a>(
+    analysis: &'a GuidedAnalysis,
+    input: &'a GuideNotebookInput,
+) -> Option<(&'a GuidedStep, &'a str)> {
+    let step = analysis.steps.iter().find(|step| {
+        step.id == input.step && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
+    })?;
+    let file = step.outputs.iter().find(|file| match &input.name {
+        Some(name) => table_name(file) == Some(name.as_str()),
+        None => **file == input.file,
+    })?;
+    Some((step, file))
+}
+
+/// A table's name inside its run's folder:
+/// `results/tables/image-groups-x7/prism/share.csv` is `prism/share.csv`.
+fn table_name(file: &str) -> Option<&str> {
+    let (_, rest) = file.strip_prefix("results/")?.split_once('/')?;
+    let (_, name) = rest.split_once('/')?;
+    Some(name)
+}
+
+/// When the step last ran, by its History.
+fn ran_at(step: &GuidedStep) -> Option<i64> {
+    step.history
+        .iter()
+        .rev()
+        .find(|entry| entry.elapsed_ms.is_some())
+        .map(|entry| entry.at_ms)
+}
+
 pub fn stale_inputs(project: &Path, notebook: &GuideNotebook) -> Result<Vec<GuidedStepId>> {
     let analysis = guided::read(project)?;
     let mut stale = Vec::new();
     for input in &notebook.inputs {
-        let step = analysis.steps.iter().find(|step| step.id == input.step);
-        let valid = step.is_some_and(|step| {
-            matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
-                && step.outputs.contains(&input.file)
-                && step
-                    .history
-                    .iter()
-                    .rev()
-                    .find(|entry| entry.elapsed_ms.is_some())
-                    .map(|entry| entry.at_ms)
-                    == input.ran_at_ms
-        });
-        let fingerprint = folder::inside(project, &input.file)?
+        let now = current_file(&analysis, input);
+        let valid = now.is_some_and(|(step, _)| ran_at(step) == input.ran_at_ms);
+        let file = now.map_or(input.file.as_str(), |(_, file)| file);
+        let fingerprint = folder::inside(project, file)?
             .canonicalize()
             .ok()
             .filter(|file| file.starts_with(project))
@@ -173,27 +228,17 @@ pub fn refresh_notebook(project: &Path, file: &str) -> Result<()> {
         notebook(project, file)?.context("Choose a notebook made from the Guide.")?;
     let analysis = guided::read(project)?;
     for input in &mut notebook.inputs {
-        let step = analysis
-            .steps
-            .iter()
-            .find(|step| {
-                step.id == input.step
-                    && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
-                    && step.outputs.contains(&input.file)
-            })
+        let (step, now) = current_file(&analysis, input)
             .context("Run the Guide step that supplies this table first.")?;
-        let source = folder::inside(project, &input.file)?.canonicalize()?;
+        let (now, ran_at_ms) = (now.to_owned(), ran_at(step));
+        let source = folder::inside(project, &now)?.canonicalize()?;
         ensure!(
             source.starts_with(project),
             "Choose a table inside the analysis."
         );
+        input.file = now;
         input.sha256 = guided::file_sha256(&source)?;
-        input.ran_at_ms = step
-            .history
-            .iter()
-            .rev()
-            .find(|entry| entry.elapsed_ms.is_some())
-            .map(|entry| entry.at_ms);
+        input.ran_at_ms = ran_at_ms;
     }
     crate::files::write_atomic(
         &record(project, file)?,
@@ -228,6 +273,12 @@ pub fn create_notebook(
         "guide_root <- if (dir.exists(\"results\")) \".\" else \"..\"\n",
         "guide_results <- list()\n",
     ));
+    // Each run of this Guide saves into a folder with a new name, so the
+    // chunk asks the analysis's record which table is the latest.
+    let named = analysis.kind == GuidedKind::Immunofluorescence;
+    if named {
+        source.push_str(LATEST_TABLE);
+    }
     for file in request.files {
         ensure!(
             file.starts_with("results/")
@@ -257,21 +308,37 @@ pub fn create_notebook(
             "Choose a table inside this analysis."
         );
         let sha256 = guided::file_sha256(&path)?;
-        let ran_at_ms = step
-            .history
-            .iter()
-            .rev()
-            .find(|entry| entry.elapsed_ms.is_some())
-            .map(|entry| entry.at_ms);
+        let ran_at_ms = ran_at(step);
+        let name = table_name(&file).filter(|_| named).map(str::to_owned);
         let quoted = serde_json::to_string(&file)?;
-        source.push_str(&format!(
-            "# {} · run time {} · SHA-256 {sha256}\nguide_results[[{quoted}]] <- {loader}(file.path(guide_root, {quoted}), check.names = FALSE)\n",
+        let words = format!(
+            "# {} · run time {} · SHA-256 {sha256}\n",
             step.id.label_in(analysis.kind),
             ran_at_ms.map_or_else(|| "not recorded".into(), |stamp| stamp.to_string()),
-        ));
+        );
+        source.push_str(&words);
+        match &name {
+            Some(name) => {
+                let id = serde_json::to_value(step.id)?;
+                let key = serde_json::to_string(name)?;
+                ensure!(
+                    !inputs
+                        .iter()
+                        .any(|input: &GuideNotebookInput| input.name.as_ref() == Some(name)),
+                    "Two of these tables are both named {name}. Choose one of them."
+                );
+                source.push_str(&format!(
+                    "guide_results[[{key}]] <- {loader}(guide_table({id}, {key}), check.names = FALSE)\n"
+                ));
+            }
+            None => source.push_str(&format!(
+                "guide_results[[{quoted}]] <- {loader}(file.path(guide_root, {quoted}), check.names = FALSE)\n"
+            )),
+        }
         inputs.push(GuideNotebookInput {
             step: step.id,
             file,
+            name,
             sha256,
             ran_at_ms,
         });
@@ -561,6 +628,27 @@ mod tests {
         analysis
     }
 
+    /// Every step of every Guide, once.
+    fn all_steps() -> Vec<GuidedStepId> {
+        let mut all: Vec<GuidedStepId> = Vec::new();
+        for kind in [
+            GuidedKind::BulkRnaseq,
+            GuidedKind::BulkAtacseq,
+            GuidedKind::ChipCut,
+            GuidedKind::SingleCell,
+            GuidedKind::Rtqpcr,
+            GuidedKind::WesternBlot,
+            GuidedKind::Immunofluorescence,
+        ] {
+            for step in kind.steps() {
+                if !all.contains(step) {
+                    all.push(*step);
+                }
+            }
+        }
+        all
+    }
+
     fn asks(step: GuidedStepId, then: &[GuidedStepId]) -> GuideRunRequest {
         GuideRunRequest {
             step,
@@ -602,6 +690,138 @@ mod tests {
         // The Guides an agent can't work say which it can.
         let cells = counted(GuidedKind::SingleCell, &[FindPeaks]);
         assert_eq!(refused(&cells, Quality, &[]), NOT_YET);
+    }
+
+    /// RT-qPCR, Western blot and Immunofluorescence run on this Mac: a
+    /// refusal says so, and one card never passes over a step the analyst
+    /// confirms (Juanjose, 2026-12-22).
+    #[test]
+    fn a_request_never_passes_over_what_the_analyst_confirms() {
+        use GuidedStepId::*;
+        let dir = tempfile::tempdir().unwrap();
+        let said = |analysis: &GuidedAnalysis, step, then: &[GuidedStepId]| {
+            validate_run(dir.path(), analysis, &asks(step, then)).map_err(|error| error.to_string())
+        };
+        for (kind, first, own) in [
+            (GuidedKind::Rtqpcr, ReferenceGenes, Targets),
+            (GuidedKind::WesternBlot, Normalise, Bands),
+        ] {
+            let fresh = counted(kind, &[]);
+            assert!(
+                said(&fresh, CompareGroups, &[])
+                    .unwrap_err()
+                    .contains(first.label_in(kind))
+            );
+            assert!(said(&counted(kind, &[first]), CompareGroups, &[]).is_ok());
+            for step in [first, own, Report] {
+                assert_eq!(
+                    said(&counted(kind, &[first]), step, &[]).unwrap_err(),
+                    "Choose Compare groups. The analyst confirms the other steps in the Guide."
+                );
+            }
+        }
+        let kind = GuidedKind::Immunofluorescence;
+        let ready = counted(kind, &[Images, Channels, Samples]);
+        assert!(said(&ready, ImageQuality, &[FindCells]).is_ok());
+        assert_eq!(
+            said(&ready, FindCells, &[]).unwrap_err(),
+            "Check the images first."
+        );
+        assert!(
+            said(&counted(kind, &[ImageQuality]), FindCells, &[CompareGroups])
+                .unwrap_err()
+                .contains("can't share this card")
+        );
+        assert!(
+            said(&counted(kind, &[Images]), ImageQuality, &[])
+                .unwrap_err()
+                .starts_with("Confirm Your images")
+        );
+    }
+
+    /// Every run of an image step saves into a folder with a new name: the
+    /// notebook asks the record for the latest table, goes out of date when
+    /// there is one, and is brought up to date by Run All.
+    #[test]
+    fn an_image_notebook_follows_its_table_to_the_new_folder() {
+        use GuidedStepId::*;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::create_dir_all(root.join(".sandhill")).unwrap();
+        let ran = |folder: &str, value: &str, at_ms: i64| {
+            let tables = [
+                format!("results/tables/{folder}/samples.csv"),
+                format!("results/tables/{folder}/prism/share.csv"),
+            ];
+            for table in &tables {
+                fs::create_dir_all(root.join(table).parent().unwrap()).unwrap();
+                fs::write(root.join(table), format!("sample,share\nA,{value}\n")).unwrap();
+            }
+            let mut analysis = counted(GuidedKind::Immunofluorescence, &[CompareGroups]);
+            let step = analysis
+                .steps
+                .iter_mut()
+                .find(|step| step.id == CompareGroups)
+                .unwrap();
+            step.outputs = tables.to_vec();
+            step.history.push(sandhill_proto::GuideHistory {
+                at_ms,
+                elapsed_ms: Some(10),
+                author: None,
+                changes: Vec::new(),
+                made_from: None,
+            });
+            fs::write(
+                root.join(sandhill_proto::GUIDED_RECORD),
+                serde_json::to_vec(&analysis).unwrap(),
+            )
+            .unwrap();
+            tables
+        };
+        let tables = ran("image-groups-one", "0.2", 1);
+        let author = GuideAuthor {
+            agent: "Codex".into(),
+            conversation: "test".into(),
+            model: None,
+        };
+        let made = create_notebook(
+            &root,
+            NewNotebook {
+                name: "shares".into(),
+                files: tables.to_vec(),
+            },
+            author.clone(),
+        )
+        .unwrap();
+        let source = fs::read_to_string(root.join(&made.file)).unwrap();
+        for line in [
+            "guide_results[[\"samples.csv\"]] <- read.csv(guide_table(\"compare-groups\", \"samples.csv\")",
+            "guide_results[[\"prism/share.csv\"]] <- read.csv(guide_table(\"compare-groups\", \"prism/share.csv\")",
+        ] {
+            assert!(source.contains(line), "{source}");
+        }
+        assert!(!source.contains("image-groups-one"), "{source}");
+        assert!(stale_inputs(&root, &made).unwrap().is_empty());
+        // Compared again: the same numbers in a new folder are a new run.
+        let again = ran("image-groups-two", "0.2", 2);
+        assert_eq!(stale_inputs(&root, &made).unwrap(), [CompareGroups]);
+        refresh_notebook(&root, &made.file).unwrap();
+        let now = notebook(&root, &made.file).unwrap().unwrap();
+        assert_eq!(
+            now.inputs.iter().map(|i| &i.file).collect::<Vec<_>>(),
+            again.iter().collect::<Vec<_>>()
+        );
+        assert!(stale_inputs(&root, &now).unwrap().is_empty());
+        // A table with the same name from another run isn't loaded twice.
+        let twice = create_notebook(
+            &root,
+            NewNotebook {
+                name: "twice".into(),
+                files: vec![again[0].clone(), again[0].clone()],
+            },
+            author,
+        );
+        assert!(twice.is_err());
     }
 
     fn chip(method: ChipMethod, target: ChipTarget, spike_in: ChipSpikeIn) -> ChipChoice {
@@ -661,10 +881,19 @@ mod tests {
             method in proptest::sample::select(ChipMethod::ALL.to_vec()),
             target in proptest::sample::select(ChipTarget::ALL.to_vec()),
             spike_in in proptest::sample::select(ChipSpikeIn::ALL.to_vec()),
-            ran in proptest::sample::subsequence(GuidedKind::BulkAtacseq.steps().to_vec(), 0..=10),
-            asked in proptest::collection::vec(
-                proptest::sample::select(GuidedKind::BulkAtacseq.steps().to_vec()), 1..5),
+            ran in proptest::sample::subsequence(all_steps(), 0..=all_steps().len()),
+            asked in proptest::collection::vec(proptest::sample::select(all_steps()), 1..5),
+            near in proptest::bool::ANY,
         ) {
+            // Half the requests start from what this Guide offers: steps
+            // drawn from every Guide are refused for the wrong Guide alone.
+            let offered = kind.agent_steps();
+            let asked = if near && !offered.is_empty() {
+                let at = asked.len() % offered.len();
+                offered[at..offered.len().min(at + 1 + asked.len() / 2)].to_vec()
+            } else {
+                asked
+            };
             let dir = tempfile::tempdir().unwrap();
             let chosen = (kind == GuidedKind::ChipCut).then(|| chip(method, target, spike_in));
             let mark = chosen.as_ref().is_some_and(|chosen| !chosen.target.motifs());
@@ -676,6 +905,7 @@ mod tests {
                 proptest::prop_assert!(asked.iter().all(|step| analysis.step_order().contains(step)));
                 let at = list.iter().position(|step| *step == asked[0]).unwrap();
                 proptest::prop_assert!(list[at..].starts_with(&asked));
+                proptest::prop_assert!(asked.windows(2).all(|pair| analysis.follows(pair[0], pair[1])));
                 for (i, step) in asked.iter().enumerate() {
                     if let Some((first, _)) = analysis.waits_for(*step) {
                         proptest::prop_assert!(asked[..i].contains(&first));

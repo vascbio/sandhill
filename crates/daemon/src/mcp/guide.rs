@@ -95,15 +95,28 @@ impl Tools {
 
 /// What an agent that can work this Guide is told of it, after the rest.
 pub(super) fn work_guidance(kind: GuidedKind) -> String {
-    let counting = match kind.agent_cores_step() {
-        Some(GuidedStepId::FindPeaks) => "Find the peaks",
-        _ => "server counting",
+    // What stays the analyst's, and how the agent helps with it.
+    let theirs = match kind.agent_cores_step() {
+        Some(step) => {
+            let counting = match step {
+                GuidedStepId::FindPeaks => "Find the peaks",
+                _ => "server counting",
+            };
+            format!(
+                "For {counting} use guide_suggest for the cores; the analyst reviews and starts it."
+            )
+        }
+        None => "The analyst confirms every other step in the Guide: say in words what to look at or change there.".into(),
     };
     format!(
-        " For a {} Guide step, use guide_run to ask for the analyst’s Run. \
+        " For {} {} Guide step, use guide_run to ask for the analyst’s Run. \
          Every request waits for their own click on the Sandhill card, including in Bypass permissions and Full Access. \
-         For {counting} use guide_suggest for the cores; the analyst reviews and starts it. \
+         {theirs} \
          For additional analysis use guide_notebook with saved tables and add_cell or edit_cell in the notebook it opens.",
+        match kind {
+            GuidedKind::Rtqpcr | GuidedKind::Immunofluorescence => "an",
+            _ => "a",
+        },
         kind.label()
     )
 }
@@ -126,30 +139,55 @@ pub(super) fn work_tools(analysis: &GuidedAnalysis) -> [Value; 2] {
         .filter_map(Value::as_str)
         .collect::<Vec<_>>()
         .join(", ");
-    // A peaks Guide's order, said here so that a request is not refused
+    // The Guide's own order, said here so that a request is not refused
     // for it.
-    let order = if !kind.peaks() {
-        ""
-    } else if steps.contains(&GuidedStepId::Motifs) {
-        " Find changed regions needs Nearby genes first; Motifs and Pathways need Find changed regions. List the steps to run after it in `then`."
-    } else {
-        " Find changed regions needs Nearby genes first; Pathways needs Find changed regions. List the steps to run after it in `then`."
+    let order = match kind {
+        GuidedKind::Rtqpcr => {
+            " It needs Reference genes confirmed first, and compares the groups the analyst chose in Change…."
+        }
+        GuidedKind::WesternBlot => {
+            " It needs Normalise confirmed first, and compares the groups the analyst chose in Change…."
+        }
+        GuidedKind::Immunofluorescence => {
+            " Image quality needs Your images, Channels and Your samples confirmed first; Find the cells needs the images checked, and can be listed after it in `then`; Compare groups needs the lines the analyst saves in Positive cells and Positive areas, so it is a request of its own."
+        }
+        _ if !kind.peaks() => "",
+        _ if steps.contains(&GuidedStepId::Motifs) => {
+            " Find changed regions needs Nearby genes first; Motifs and Pathways need Find changed regions. List the steps to run after it in `then`."
+        }
+        _ => {
+            " Find changed regions needs Nearby genes first; Pathways needs Find changed regions. List the steps to run after it in `then`."
+        }
     };
-    let mut changes = tool_list()[1]["inputSchema"]["properties"]["changes"].clone();
-    changes["description"] = json!(format!(
-        "Optional choices from guide_state. Only {} takes changes.",
-        GuidedStepId::Changed.label_in(kind)
-    ));
+    let stays = if kind.agent_cores_step().is_some() {
+        "Server pipeline Start stays with the analyst."
+    } else {
+        "The analyst confirms every other step."
+    };
+    let mut asks = json!({"step": {"enum": steps}});
+    // Find changed genes or regions is the step that takes changes.
+    if steps.contains(&GuidedStepId::Changed) {
+        let mut changes = tool_list()[1]["inputSchema"]["properties"]["changes"].clone();
+        changes["description"] = json!(format!(
+            "Optional choices from guide_state. Only {} takes changes.",
+            GuidedStepId::Changed.label_in(kind)
+        ));
+        asks["changes"] = changes;
+    }
+    let after: Vec<_> = steps
+        .windows(2)
+        .filter(|pair| analysis.follows(pair[0], pair[1]))
+        .map(|pair| pair[1])
+        .collect();
+    if !after.is_empty() {
+        asks["then"] = json!({"type": "array", "items": {"enum": after}, "uniqueItems": true,
+            "description": "Optional following steps, in Guide order, to list on the same approval card."});
+    }
     [
         json!({
             "name": "guide_run",
-            "description": format!("Ask the analyst to run one local {label} Guide step. Sandhill shows the same Run and Don’t Run card in the conversation and Guide. The analyst must press Run every time. Available steps: {named}.{order} Server pipeline Start stays with the analyst. Never substitute shell or notebook code for this tool."),
-            "inputSchema": {"type": "object", "required": ["step"], "additionalProperties": false, "properties": {
-                "step": {"enum": steps},
-                "changes": changes,
-                "then": {"type": "array", "items": {"enum": steps.get(1..)}, "uniqueItems": true,
-                    "description": "Optional following steps, in Guide order, to list on the same approval card."}
-            }},
+            "description": format!("Ask the analyst to run one local {label} Guide step. Sandhill shows the same Run and Don’t Run card in the conversation and Guide. The analyst must press Run every time. Available steps: {named}.{order} {stays} Never substitute shell or notebook code for this tool."),
+            "inputSchema": {"type": "object", "required": ["step"], "additionalProperties": false, "properties": asks},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
         }),
         json!({
@@ -283,13 +321,45 @@ mod tests {
             assert!(said.contains("one local ChIP-seq, CUT&RUN or CUT&Tag Guide step"));
         }
         assert!(work_guidance(GuidedKind::ChipCut).contains("For Find the peaks use"));
-        for later in [
-            GuidedKind::SingleCell,
-            GuidedKind::Rtqpcr,
-            GuidedKind::WesternBlot,
-            GuidedKind::Immunofluorescence,
+        assert!(
+            !GuidedKind::SingleCell.agent_works() && cores_schema(GuidedKind::SingleCell).is_none()
+        );
+    }
+
+    /// RT-qPCR, Western blot and Immunofluorescence run on this Mac, and
+    /// the analyst confirms most of their steps: the agent is offered the
+    /// others, with no cores, no server and no changes to a choice.
+    #[test]
+    fn the_run_tool_leaves_what_the_analyst_confirms_to_them() {
+        for (kind, offered, after) in [
+            (GuidedKind::Rtqpcr, json!(["compare-groups"]), Value::Null),
+            (
+                GuidedKind::WesternBlot,
+                json!(["compare-groups"]),
+                Value::Null,
+            ),
+            (
+                GuidedKind::Immunofluorescence,
+                json!(["image-quality", "find-cells", "compare-groups"]),
+                json!(["find-cells"]),
+            ),
         ] {
-            assert!(!later.agent_works() && cores_schema(later).is_none());
+            let [run, notebook] = work_tools(&analysis(kind, None));
+            let asks = &run["inputSchema"]["properties"];
+            assert_eq!(asks["step"]["enum"], offered, "{kind:?}");
+            assert_eq!(asks["then"]["items"]["enum"], after, "{kind:?}");
+            assert!(asks.get("changes").is_none(), "{kind:?}");
+            let words = [
+                run["description"].as_str().unwrap(),
+                &work_guidance(kind),
+                notebook["description"].as_str().unwrap(),
+            ]
+            .join(" ");
+            assert!(words.contains(&format!("one local {} Guide step", kind.label())));
+            assert!(words.contains("The analyst must press Run every time."));
+            assert!(words.contains("The analyst confirms every other step"));
+            assert!(!words.contains("erver") && !words.contains("cores"));
+            assert!(cores_schema(kind).is_none(), "{kind:?}");
         }
     }
 }

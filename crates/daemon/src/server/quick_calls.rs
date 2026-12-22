@@ -1186,6 +1186,11 @@ impl Daemon {
             ensure!(python_step.is_none(), "This step needs a Python analysis.");
             guided_step
         };
+        // An agent proposes choices in the Guides whose requests take them;
+        // in RT-qPCR and Western blot it asks for the run alone.
+        let proposed = analysis
+            .as_ref()
+            .is_none_or(|analysis| analysis.agent_steps().contains(&GuidedStepId::Changed));
         let preflight = analysis
             .as_ref()
             .zip(figure_step)
@@ -1467,10 +1472,15 @@ impl Daemon {
                         &root,
                         &step,
                         Some(&format!(
-                            "{} · choices proposed by {}{model}, approved in Sandhill",
+                            "{} · {} by {}{model}, approved in Sandhill",
                             chrono::DateTime::from_timestamp_millis(crate::journal::now_ms())
                                 .context("The system clock could not be read.")?
                                 .format("%Y-%m-%d %H:%M UTC"),
+                            if proposed {
+                                "choices proposed"
+                            } else {
+                                "run asked for"
+                            },
                             author
                                 .agent
                                 .split_whitespace()

@@ -213,11 +213,13 @@ impl Daemon {
                 trial,
                 replace_fixes,
                 allow_scheduler_node,
+                author,
             } => {
                 self.image_work(
                     &project,
                     Work::Find(revision, settings, trial, replace_fixes),
                     allow_scheduler_node,
+                    author,
                 )
                 .await
             }
@@ -230,6 +232,7 @@ impl Daemon {
                     &project,
                     Work::TryOtherFields(revision),
                     allow_scheduler_node,
+                    None,
                 )
                 .await
             }
@@ -560,6 +563,7 @@ impl Daemon {
                     &project,
                     Work::Calibrate(revision, settings),
                     allow_scheduler_node,
+                    None,
                 )
                 .await
             }
@@ -683,6 +687,7 @@ impl Daemon {
                     &project,
                     Work::Areas(revision, request),
                     allow_scheduler_node,
+                    None,
                 )
                 .await
             }
@@ -707,6 +712,7 @@ impl Daemon {
                     &project,
                     Work::Tissue(revision, settings, fields),
                     allow_scheduler_node,
+                    None,
                 )
                 .await
             }
@@ -974,11 +980,13 @@ impl Daemon {
                 revision,
                 comparison,
                 allow_scheduler_node,
+                author,
             } => {
                 self.image_work(
                     &project,
                     Work::Compare(revision, Box::new(comparison)),
                     allow_scheduler_node,
+                    author,
                 )
                 .await
             }
@@ -1027,6 +1035,7 @@ impl Daemon {
                     &project,
                     Work::Report(revision, fields, None),
                     allow_scheduler_node,
+                    None,
                 )
                 .await
             }
@@ -1041,6 +1050,7 @@ impl Daemon {
                     &project,
                     Work::Report(revision, fields, vessel_channel),
                     allow_scheduler_node,
+                    None,
                 )
                 .await
             }
@@ -1064,7 +1074,7 @@ impl Daemon {
                         .await?;
                     blocking(move || images::save_endings(&path, endings)).await?;
                 }
-                self.image_work(&project, Work::Read, allow_scheduler_node)
+                self.image_work(&project, Work::Read, allow_scheduler_node, None)
                     .await
             }
             Call::ChangeImagesFolder {
@@ -1086,8 +1096,9 @@ impl Daemon {
             Call::CheckImages {
                 project,
                 allow_scheduler_node,
+                author,
             } => {
-                self.image_work(&project, Work::Quality, allow_scheduler_node)
+                self.image_work(&project, Work::Quality, allow_scheduler_node, author)
                     .await
             }
             Call::SaveImages {
@@ -1288,6 +1299,7 @@ impl Daemon {
         path: &str,
         task: Work,
         allow_scheduler_node: bool,
+        author: Option<sandhill_proto::GuideAuthor>,
     ) -> Result<Value> {
         ensure!(
             allow_scheduler_node || images::scheduler().is_none(),
@@ -1326,7 +1338,7 @@ impl Daemon {
             let mut launch = crate::quick::install::launch(
                 &executable,
                 &record,
-                crate::quick::install::Job::Images(task, project),
+                crate::quick::install::Job::Images(task, project, author),
                 log,
                 title,
             )?;

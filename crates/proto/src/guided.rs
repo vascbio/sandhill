@@ -270,25 +270,135 @@ impl GuidedAnalysis {
         steps.filter(|step| order.contains(step)).collect()
     }
 
+    /// Whether `next` may share `step`'s Run card: only the step right
+    /// after it. A step between them is one the analyst confirms, and a
+    /// run for an agent never passes over it.
+    pub fn follows(&self, step: GuidedStepId, next: GuidedStepId) -> bool {
+        self.step_order()
+            .windows(2)
+            .any(|pair| pair == [step, next])
+    }
+
     /// The step that must have run before `id` can, with the footer's
     /// words for it: the peaks Guides label regions by their nearest gene,
-    /// and look for motifs and pathways in the changed ones.
+    /// and look for motifs and pathways in the changed ones; the Guides
+    /// for the bench and the microscope compare what the analyst confirmed.
     pub fn waits_for(&self, id: GuidedStepId) -> Option<(GuidedStepId, &'static str)> {
-        let (first, words) = match id {
-            _ if !self.kind.peaks() => return None,
-            GuidedStepId::Changed => (
-                GuidedStepId::NearbyGenes,
-                "Run Nearby genes first: Find changed regions labels regions by their nearest gene.",
-            ),
-            GuidedStepId::Motifs | GuidedStepId::Pathways => {
-                (GuidedStepId::Changed, "Find changed regions first.")
+        use GuidedStepId::*;
+        const REGIONS: &str =
+            "Run Nearby genes first: Find changed regions labels regions by their nearest gene.";
+        const CONFIRM: &str = "Confirm Your images, Channels and Your samples first.";
+        let first: &[(GuidedStepId, &'static str)] = match (self.kind, id) {
+            (kind, Changed) if kind.peaks() => &[(NearbyGenes, REGIONS)],
+            (kind, Motifs | Pathways) if kind.peaks() => {
+                &[(Changed, "Find changed regions first.")]
             }
+            (GuidedKind::Rtqpcr, CompareGroups) => &[(
+                ReferenceGenes,
+                "Confirm Reference genes first: every target is divided by them.",
+            )],
+            (GuidedKind::WesternBlot, CompareGroups) => &[(
+                Normalise,
+                "Confirm Normalise first: the groups are compared on its values.",
+            )],
+            (GuidedKind::Immunofluorescence, ImageQuality) => {
+                &[(Images, CONFIRM), (Channels, CONFIRM), (Samples, CONFIRM)]
+            }
+            (GuidedKind::Immunofluorescence, FindCells) => {
+                &[(ImageQuality, "Check the images first.")]
+            }
+            (GuidedKind::Immunofluorescence, CompareGroups) => &[
+                (
+                    PositiveCells,
+                    "Save the lines in Positive cells first: the shares come from them.",
+                ),
+                (
+                    PositiveAreas,
+                    "Save the lines in Positive areas first: the areas and vessels come from them.",
+                ),
+            ],
             _ => return None,
         };
-        let ran = self.steps.iter().any(|step| {
-            step.id == first && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
-        });
-        (!ran).then_some((first, words))
+        let ran = |id| {
+            self.steps.iter().any(|step| {
+                step.id == id && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
+            })
+        };
+        first.iter().copied().find(|(first, _)| match first {
+            // Channels says what is counted and measured: a marker without
+            // a line to save is waited for by nothing.
+            PositiveCells => {
+                let none_counted = self.image_choices("positive_cells") == Some(0);
+                !(ran(PositiveCells) || self.counts_no_cells() || none_counted && ran(CheckCells))
+            }
+            PositiveAreas => {
+                self.image_choices("area_markers").is_some_and(|n| n > 0) && !ran(PositiveAreas)
+            }
+            first => !ran(*first),
+        })
+    }
+
+    /// How many markers Channels chose to count or measure under `key`;
+    /// none before it was saved.
+    fn image_choices(&self, key: &str) -> Option<usize> {
+        let channels = self.steps.iter().find(|s| s.id == GuidedStepId::Channels)?;
+        Some(channels.facts[key].as_array()?.len())
+    }
+
+    /// Only areas and vessels are measured: the cell steps of an
+    /// immunofluorescence analysis are skipped.
+    pub fn counts_no_cells(&self) -> bool {
+        self.image_choices("positive_cells") == Some(0)
+            && self.image_choices("area_markers").is_some_and(|n| n > 0)
+    }
+
+    /// Why an agent's request can't run `id` now: the step it waits for,
+    /// or a run that would skip or drop what the analyst decided. Asked
+    /// when the request comes and again at Run.
+    pub fn agent_problem(&self, id: GuidedStepId) -> Option<&'static str> {
+        if self.kind == GuidedKind::Immunofluorescence && id == GuidedStepId::FindCells {
+            if self.counts_no_cells() {
+                return Some(
+                    "Find the cells is skipped here: Channels says only areas and vessels are measured.",
+                );
+            }
+            let check = self.steps.iter().find(|s| s.id == GuidedStepId::CheckCells);
+            if check.is_some_and(|step| {
+                step.facts["corrections"]
+                    .as_object()
+                    .is_some_and(|fixes| !fixes.is_empty())
+            }) {
+                return Some(
+                    "Finding the cells again would drop the analyst’s own corrections in Check the cells. They can press Run Again in Find the cells themselves.",
+                );
+            }
+        }
+        self.waits_for(id).map(|(_, words)| words)
+    }
+
+    /// `step`'s checks as the agent reads them: Image quality keeps its
+    /// own beside the images, not in the step.
+    pub fn checks_of(&self, step: &GuidedStep) -> Vec<GuidedCheck> {
+        let quality = self
+            .imaging
+            .as_ref()
+            .filter(|_| step.id == GuidedStepId::ImageQuality)
+            .and_then(|imaging| imaging.quality.as_ref());
+        let Some(quality) = quality else {
+            return step.checks.clone();
+        };
+        quality
+            .checks
+            .iter()
+            .filter(|check| check.status != crate::ImageCheckStatus::Later)
+            .map(|check| GuidedCheck {
+                outcome: match check.status {
+                    crate::ImageCheckStatus::Warning => GuidedOutcome::Warning,
+                    _ => GuidedOutcome::Pass,
+                },
+                text: check.text.clone(),
+            })
+            .collect()
     }
 
     /// How many genes or regions Find changed genes or regions found, over
@@ -560,7 +670,8 @@ impl GuidedKind {
     /// The steps an agent may ask the analyst to run, in the Guide's order;
     /// each request waits for Run on Sandhill's card. Empty where the Guide
     /// takes none yet: one Guide is opened at a time (Juanjose, 2026-12-13,
-    /// Q1323, Q1329, and 2026-12-22 for the two peaks Guides;
+    /// Q1323, Q1329, and 2026-12-22 for the two peaks Guides, RT-qPCR,
+    /// Western blot and Immunofluorescence;
     /// `docs/design/ai-guide-plan.md`). It is the longest list the Guide
     /// can have: [`GuidedAnalysis::agent_steps`] leaves out what one
     /// analysis hasn't, and is the one to read where there is an analysis.
@@ -569,7 +680,11 @@ impl GuidedKind {
         match self {
             Self::BulkRnaseq => &[Quality, Changed, Pathways],
             Self::BulkAtacseq | Self::ChipCut => &[Quality, NearbyGenes, Changed, Motifs, Pathways],
-            Self::Immunofluorescence | Self::SingleCell | Self::Rtqpcr | Self::WesternBlot => &[],
+            // The steps between these are the analyst's to confirm: which
+            // well, lane, band or cell is what (Juanjose, 2026-12-22).
+            Self::Immunofluorescence => &[ImageQuality, FindCells, CompareGroups],
+            Self::Rtqpcr | Self::WesternBlot => &[CompareGroups],
+            Self::SingleCell => &[],
         }
     }
 

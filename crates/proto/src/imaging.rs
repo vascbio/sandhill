@@ -606,6 +606,68 @@ pub struct ImageComparison {
     pub figure: Option<crate::GroupFigureOptions>,
 }
 
+impl ImageComparison {
+    /// What this run compares otherwise than the run before it, for its
+    /// line in the step's History. The figure's options aren't a choice of
+    /// the comparison.
+    pub fn rows_since(&self, before: &Self) -> Vec<crate::GuideChangeRow> {
+        use crate::{CompareWith, GroupTest};
+        let against = |c: &Self| {
+            c.reference
+                .clone()
+                .unwrap_or_else(|| "The first group".into())
+        };
+        let test = |c: &Self| match (c.engine_test, c.test) {
+            (Some(GroupTest::Anova), _) => "One-way ANOVA",
+            (Some(GroupTest::WelchAnova), _) => "Welch’s ANOVA",
+            (Some(GroupTest::Kruskal), _) => "Kruskal–Wallis",
+            (Some(GroupTest::Friedman), _) => "Friedman’s test",
+            (Some(GroupTest::Student), _) => "Student’s t-test",
+            (Some(GroupTest::MannWhitney), _) => "Mann–Whitney",
+            (Some(GroupTest::Wilcoxon), _) => "Wilcoxon’s signed-rank test",
+            (Some(GroupTest::Mixed), _) | (None, ImageGroupTest::MixedModel) => "Mixed model",
+            (None, ImageGroupTest::Automatic) => "Independent samples",
+            (None, ImageGroupTest::Paired) => "Matched pairs",
+            (None, ImageGroupTest::Blocked) => "Matched by experiment (blocks)",
+            (None, ImageGroupTest::TwoWay) => "Two-way ANOVA",
+            (None, ImageGroupTest::RankSum) => "Ranks",
+            (None, ImageGroupTest::Fixed) => "Fixed point",
+        };
+        let which = |c: &Self| match c.compare {
+            CompareWith::EveryPair => "Every pair of groups".to_string(),
+            CompareWith::Control if c.pairs.is_empty() => "Each group against one".into(),
+            CompareWith::Control | CompareWith::Pairs => c
+                .pairs
+                .iter()
+                .map(|[a, b]| format!("{a} and {b}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        let across = |c: &Self| match c.adjustment {
+            ImageMeasureAdjustment::Holm => "Holm’s adjustment",
+            ImageMeasureAdjustment::None => "No adjustment",
+        };
+        [
+            ("Against", against(before), against(self)),
+            ("Test", test(before).into(), test(self).into()),
+            ("Compare", which(before), which(self)),
+            (
+                "Across measures",
+                across(before).into(),
+                across(self).into(),
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, from, to)| from != to)
+        .map(|(label, from, to)| crate::GuideChangeRow {
+            label: label.into(),
+            from: Some(from),
+            to,
+        })
+        .collect()
+    }
+}
+
 impl Default for ImageComparison {
     fn default() -> Self {
         Self {

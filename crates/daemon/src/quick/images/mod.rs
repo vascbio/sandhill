@@ -19,7 +19,10 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use sandhill_proto::{ImagingMeasurement, ImagingReview};
+use sandhill_proto::{
+    GuideAuthor, GuideHistory, GuidedAnalysis, GuidedStepId, ImageComparison, ImagingMeasurement,
+    ImagingReview,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -265,6 +268,65 @@ impl Work {
                 | "Write the immunofluorescence report"
         )
     }
+}
+
+impl Work {
+    /// The step whose History a finished job goes in: the runs an agent
+    /// may ask for. A trial on a few fields isn't one.
+    fn run_of(&self) -> Option<GuidedStepId> {
+        match self {
+            Self::Quality => Some(GuidedStepId::ImageQuality),
+            Self::Find(_, _, false, _) => Some(GuidedStepId::FindCells),
+            Self::Compare(..) => Some(GuidedStepId::CompareGroups),
+            _ => None,
+        }
+    }
+}
+
+/// The comparison Compare groups last ran.
+fn compared(analysis: &GuidedAnalysis) -> Option<ImageComparison> {
+    let step = analysis
+        .steps
+        .iter()
+        .find(|step| step.id == GuidedStepId::CompareGroups)?;
+    serde_json::from_value(step.facts["comparison"].clone()).ok()
+}
+
+/// A job, and its line in the step's History when it ended well: the
+/// window may be closed by then, so the job writes it, whoever asked
+/// (Juanjose, 2026-12-22, `docs/design/ai-guide-plan.md`).
+pub(crate) fn work_for(
+    record: &Path,
+    project: &Path,
+    task: &Work,
+    author: Option<GuideAuthor>,
+) -> Result<()> {
+    let started = std::time::Instant::now();
+    let before = (task.run_of() == Some(GuidedStepId::CompareGroups))
+        .then(|| compared(&analysis::read(project).ok()?))
+        .flatten();
+    work(record, project, task)?;
+    let Some(id) = task.run_of() else {
+        return Ok(());
+    };
+    let _guard = super::guided::record_lock(project)?;
+    let mut analysis = analysis::read(project)?;
+    let after = compared(&analysis);
+    if let Some(step) = analysis.steps.iter_mut().find(|step| step.id == id) {
+        let took = started.elapsed().as_millis() as u64;
+        step.last_run_ms = Some(took);
+        step.history.push(GuideHistory {
+            at_ms: crate::journal::now_ms(),
+            elapsed_ms: Some(took),
+            author,
+            changes: match (before, after) {
+                (Some(before), Some(after)) => after.rows_since(&before),
+                _ => Vec::new(),
+            },
+            made_from: None,
+        });
+    }
+    super::guided::save_record(project, &analysis)
 }
 
 pub(crate) fn work(record: &Path, project: &Path, task: &Work) -> Result<()> {

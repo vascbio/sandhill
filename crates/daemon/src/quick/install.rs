@@ -360,7 +360,13 @@ pub(crate) enum Job {
         #[serde(default)] Option<String>,
     ),
     ImageToolsBundle(sandhill_proto::ImageToolsBundleTarget, PathBuf, PathBuf),
-    Images(super::images::Work, PathBuf),
+    Images(
+        super::images::Work,
+        PathBuf,
+        /// Who asked for a run the analyst approved.
+        #[serde(default)]
+        Option<sandhill_proto::GuideAuthor>,
+    ),
     ReadsReference(super::reads::reference::transfer::Download),
     ScsaDatabase(PathBuf),
     PathwayLibrary(PathBuf, ScPathwayLibrary),
@@ -522,8 +528,8 @@ pub async fn worker(record_path: &Path, payload: &str) -> Result<()> {
     if let Job::ImageToolsBundle(target, file, checksum) = &job {
         return super::images::transfer::fetch(*target, file, checksum);
     }
-    if let Job::Images(task, project) = &job {
-        return super::images::work(record_path, project, task);
+    if let Job::Images(task, project, author) = &job {
+        return super::images::work_for(record_path, project, task, author.clone());
     }
     let _lock = match record::lock(record_path, false) {
         Ok(lock) => lock,

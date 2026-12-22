@@ -90,6 +90,11 @@ pub struct GuideHistory {
 pub struct GuideNotebookInput {
     pub step: GuidedStepId,
     pub file: String,
+    /// What the notebook calls the table when its folder has a new name
+    /// after every run (Immunofluorescence): the chunk looks the file up
+    /// by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ran_at_ms: Option<i64>,

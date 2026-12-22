@@ -594,6 +594,7 @@ for c in range(3):
         .call(Call::CheckImages {
             project: project.clone(),
             allow_scheduler_node: false,
+            author: None,
         })
         .await
         .unwrap();
@@ -1588,6 +1589,7 @@ for sample in range(7):
             .call(Call::CheckImages {
                 project: project.clone(),
                 allow_scheduler_node: false,
+                author: None,
             })
             .await
             .unwrap(),
@@ -1608,6 +1610,7 @@ for sample in range(7):
         trial,
         replace_fixes,
         allow_scheduler_node: false,
+        author: None,
     };
     finished(
         &client,
@@ -2281,6 +2284,7 @@ for sample in range(7):
             revision,
             comparison,
             allow_scheduler_node: false,
+            author: None,
         };
         finished(
             &client,
@@ -2885,6 +2889,7 @@ write('Single CD31.ome.tif', [nuclei, 80+signal, 80+signal//10])
             .call(Call::CheckImages {
                 project: project.clone(),
                 allow_scheduler_node: false,
+                author: None,
             })
             .await
             .unwrap(),
@@ -3159,6 +3164,7 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
             .call(Call::CheckImages {
                 project: project.clone(),
                 allow_scheduler_node: false,
+                author: None,
             })
             .await
             .unwrap(),
@@ -3601,6 +3607,7 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
             .call(Call::CheckImages {
                 project: project.clone(),
                 allow_scheduler_node: false,
+                author: None,
             })
             .await
             .unwrap(),
@@ -4042,6 +4049,7 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
                         ..Default::default()
                     },
                     allow_scheduler_node: false,
+                    author: None,
                 })
                 .await
                 .unwrap(),
@@ -4312,6 +4320,7 @@ with tifffile.TiffWriter(root/'native.ome.tif', ome=True) as tif:
             .call(Call::CheckImages {
                 project: project.clone(),
                 allow_scheduler_node: false,
+                author: None,
             })
             .await
             .unwrap(),
@@ -4408,6 +4417,7 @@ tifffile.imwrite(sys.argv[1], np.full((2,40,40), 100, dtype=np.uint16),
             .call(Call::CheckImages {
                 project: project.clone(),
                 allow_scheduler_node: false,
+                author: None,
             })
             .await
             .unwrap(),
