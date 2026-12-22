@@ -702,7 +702,10 @@ impl Workbench {
                             let (author, changes) = super::ai_work::attribution(&wb, id);
                             let changes = super::ai_work::history_changes(&wb, id, changes);
                             wb.guided_update(|analysis| {
-                                let kept = analysis.kind.agent_works();
+                                // Reference genes' and Normalise's
+                                // figures drawn again are no run of theirs:
+                                // the analyst confirms those steps.
+                                let kept = analysis.agent_steps().contains(&id);
                                 if let Some(step) = step_mut(analysis, id) {
                                     step.last_run_ms = Some(took.max(0) as u64);
                                     if kept {

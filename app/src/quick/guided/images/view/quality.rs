@@ -31,7 +31,7 @@ fn ready(page: &Page) -> bool {
     .all(|id| matches!(page.status(*id), GuidedStatus::Done | GuidedStatus::Warning))
 }
 
-pub fn quality_body(page: &Page, a: &Actions) -> View {
+pub fn quality_body(page: &Page, a: &Actions, history: Option<View>) -> View {
     let p = gp();
     let mut body = column()
         .gap(px(look::GAP_8))
@@ -174,6 +174,7 @@ pub fn quality_body(page: &Page, a: &Actions) -> View {
         body = body.child(list);
     }
     body.child(corrections::regions_box(page, a))
+        .children(history)
 }
 
 /// The checks in their drawn order.

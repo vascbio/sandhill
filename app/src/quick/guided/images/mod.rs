@@ -98,6 +98,14 @@ pub enum Work {
 }
 
 impl Work {
+    /// The step an agent may have asked for, which this job runs whole: a
+    /// trial or a correction isn't one.
+    pub fn asked_step(self) -> Option<GuidedStepId> {
+        matches!(self, Work::Quality | Work::Find | Work::Compare)
+            .then(|| self.step())
+            .flatten()
+    }
+
     /// The daemon's job titles (`crates/daemon/src/quick/images/mod.rs`).
     pub fn title(self) -> &'static str {
         match self {
@@ -155,6 +163,8 @@ pub struct Running {
     pub started_ms: i64,
     /// Stop asks in the footer's row.
     pub stop_asked: bool,
+    /// Stop was pressed.
+    pub stopped: bool,
 }
 
 /// One sample's row in Your images: its fields, the name they go by, and
@@ -267,6 +277,9 @@ pub struct ImagesGuide {
     /// Image quality's switches before they are saved.
     pub settings_confirmed: Option<bool>,
     pub exclude_autofluorescence: Option<bool>,
+    /// A step's job ended, and why it didn't end well: said to the agent
+    /// that asked for it once the record is read again.
+    pub ended: Option<(GuidedStepId, Option<String>)>,
     /// Change the Endings…, open in Your images: the endings typed, in
     /// channel order, separated by commas.
     pub endings: Option<Signal<String>>,

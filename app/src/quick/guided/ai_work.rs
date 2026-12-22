@@ -5,12 +5,13 @@ use std::collections::HashMap;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     AppRequest, Call, GuideAuthor, GuideChangeRow, GuideHistory, GuideNotebook, GuideNotebookState,
-    GuideReportFigure, GuideRunCard, GuidedStepId, QuickDeSettings,
+    GuideReportFigure, GuideRunCard, GuidedAnalysis, GuidedKind, GuidedStepId, ImageComparison,
+    QuickDeSettings, QuickRequest,
 };
 use serde_json::{Value, json};
 
 use super::ai_requests::{Active, Next, Requests, Revision, Run};
-use super::{ai, atac_steps, step, view::t};
+use super::{ai, atac_steps, images, step, view::t};
 use crate::look;
 use crate::quick::view::{gp, line};
 use crate::welcome::widgets::{self, Kind, Size};
@@ -25,6 +26,7 @@ pub(crate) struct Work {
     removing: Option<String>,
     notebook_run: Option<(String, Vec<String>, i64)>,
     before_changed: Option<QuickDeSettings>,
+    before_compared: Option<ImageComparison>,
 }
 
 /// A step as this analysis's Guide names it ("Find changed regions").
@@ -88,6 +90,23 @@ pub(super) fn before_run(wb: &Workbench, step: Option<GuidedStepId>) {
             .ai_work
             .update(|work| work.before_changed = previous);
     }
+    if step == Some(GuidedStepId::CompareGroups) {
+        let previous = wb
+            .with_quick_untracked(|quick| quick.analysis.as_ref().and_then(compared))
+            .flatten();
+        wb.guide
+            .ai_work
+            .update(|work| work.before_compared = previous);
+    }
+}
+
+/// The comparison RT-qPCR's or Western blot's Compare groups last ran.
+fn compared(analysis: &GuidedAnalysis) -> Option<ImageComparison> {
+    let step = step(analysis, GuidedStepId::CompareGroups)?;
+    step.requests.iter().find_map(|request| match request {
+        QuickRequest::QpcrCompare { settings, .. } => Some(settings.comparison.clone()),
+        _ => None,
+    })
 }
 
 pub(super) fn history_changes(
@@ -95,6 +114,18 @@ pub(super) fn history_changes(
     step: GuidedStepId,
     chosen: Vec<GuideChangeRow>,
 ) -> Vec<GuideChangeRow> {
+    if step == GuidedStepId::CompareGroups {
+        let before = wb
+            .guide
+            .ai_work
+            .with_untracked(|work| work.before_compared.clone());
+        let after = wb
+            .with_quick_untracked(|quick| quick.analysis.as_ref().and_then(compared))
+            .flatten();
+        return before
+            .zip(after)
+            .map_or(chosen, |(before, after)| after.rows_since(&before));
+    }
     if step != GuidedStepId::Changed {
         return chosen;
     }
@@ -177,12 +208,16 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
     if wb.guide.ai_work.with_untracked(|work| work.requests.busy())
         || wb.with_quick_untracked(|quick| quick.running.is_some() || quick.guide_draft.is_some())
             != Some(false)
+        || wb.guide.images.with_untracked(|g| g.running.is_some())
     {
         return answer(
             wb,
             request.id,
             Err("The Guide already has a run or a Run card waiting.".into()),
         );
+    }
+    if let Some(problem) = window_problem(wb, card.request.step) {
+        return answer(wb, request.id, Err(problem.into()));
     }
     let rows = wb
         .with_quick_untracked(|quick| {
@@ -248,9 +283,7 @@ fn decide(wb: &Workbench, id: u64, run_it: bool) {
     if stale(wb, &run) {
         return;
     }
-    if wb.with_quick_untracked(|q| {
-        q.busy.is_some() || q.guide_draft.is_some() || q.loaded_in.is_none()
-    }) != Some(false)
+    if !ready(wb, run.card.request.step)
         || wb
             .guide
             .links
@@ -272,13 +305,24 @@ fn decide(wb: &Workbench, id: u64, run_it: bool) {
 fn start(wb: &Workbench, step: GuidedStepId) {
     // What the footer would say in place of Run: the request was checked
     // when it came, and the Guide may have changed since.
-    if let Some(problem) = wb
-        .guided_analysis()
-        .and_then(|analysis| atac_steps::problem(&analysis, step))
+    let Some(analysis) = wb.guided_analysis() else {
+        return failed(wb, step, "The Guide was closed.");
+    };
+    if let Some(problem) = analysis
+        .agent_problem(step)
+        .or_else(|| window_problem(wb, step))
     {
         return failed(wb, step, problem);
     }
     match step {
+        GuidedStepId::CompareGroups => match analysis.kind {
+            GuidedKind::Rtqpcr => wb.qpcr_compare(None),
+            GuidedKind::WesternBlot => wb.blots_compare(None),
+            GuidedKind::Immunofluorescence => wb.images_compare(),
+            _ => (),
+        },
+        GuidedStepId::ImageQuality => wb.images_check(),
+        GuidedStepId::FindCells => wb.images_find(false),
         GuidedStepId::Quality => wb.guided_run_quality(),
         GuidedStepId::NearbyGenes => wb.guided_run_nearby(),
         GuidedStepId::Changed => wb.guided_run_changed(),
@@ -286,14 +330,126 @@ fn start(wb: &Workbench, step: GuidedStepId) {
         GuidedStepId::Pathways => wb.guided_run_pathways(),
         _ => (),
     }
-    if wb.with_quick_untracked(|q| q.running.as_ref().is_some_and(|(_, id)| *id == Some(step)))
-        != Some(true)
+    if !under_way(wb, step) {
+        not_started(wb, step);
+    }
+}
+
+/// Whether the step runs, or waits for the R that is starting for it
+/// (RT-qPCR and Western blot need none before their last steps).
+fn under_way(wb: &Workbench, step: GuidedStepId) -> bool {
+    images_at_work(wb)
+        || wb.with_quick_untracked(|q| {
+            q.running.as_ref().is_some_and(|(_, id)| *id == Some(step))
+                || bench(q.analysis.as_ref()) && q.rerun.is_some() && q.busy.is_some()
+        }) == Some(true)
+}
+
+fn not_started(wb: &Workbench, step: GuidedStepId) {
+    let error = wb
+        .with_quick_untracked(|q| {
+            q.error.clone().or_else(|| {
+                q.not_ready
+                    .then(|| "Sandhill found no R to run this step in.".into())
+            })
+        })
+        .flatten()
+        .or_else(|| wb.guide.images.with_untracked(|g| g.error.clone()))
+        .unwrap_or_else(|| "This step could not start. Check its choices in the Guide.".into());
+    if wb.with_quick_untracked(|q| bench(q.analysis.as_ref())) == Some(true) {
+        // Nothing runs later for a request that was answered.
+        wb.update_quick(|q| q.rerun = None);
+    }
+    failed(wb, step, &error);
+}
+
+/// R is ready, or didn't start, for what waited for it (`stopped`): an
+/// approved step that isn't running now is answered, once.
+pub(crate) fn r_settled(wb: &Workbench) {
+    if wb.with_quick_untracked(|q| bench(q.analysis.as_ref())) != Some(true) {
+        return;
+    }
+    let step = wb
+        .guide
+        .ai_work
+        .with_untracked(|work| work.requests.active().map(|active| active.step));
+    if let Some(step) = step
+        && !under_way(wb, step)
     {
-        let error = wb
-            .with_quick_untracked(|q| q.error.clone())
-            .flatten()
-            .unwrap_or_else(|| "This step could not start. Check its choices in the Guide.".into());
-        failed(wb, step, &error);
+        not_started(wb, step);
+    }
+}
+
+/// RT-qPCR and Western blot: R starts with the first step that needs it.
+fn bench(analysis: Option<&GuidedAnalysis>) -> bool {
+    analysis.is_some_and(|a| matches!(a.kind, GuidedKind::Rtqpcr | GuidedKind::WesternBlot))
+}
+
+/// An immunofluorescence job runs, or a save or a start is on its way.
+fn images_at_work(wb: &Workbench) -> bool {
+    wb.guide
+        .images
+        .with_untracked(|g| g.sending || g.running.is_some())
+}
+
+/// What only this window knows and the footer would say in place of Run.
+/// Add and Find the Cells installs something, so it stays the analyst's.
+fn window_problem(wb: &Workbench, step: GuidedStepId) -> Option<&'static str> {
+    let images = wb.with_quick_untracked(|q| q.analysis.as_ref().is_some_and(images::is_images));
+    if images != Some(true) {
+        return None;
+    }
+    wb.guide.images.with_untracked(|g| match step {
+        GuidedStepId::FindCells => {
+            let finder = g.cells.settings.finder;
+            let reviewed = matches!(g.cells.review_for(finder), Some(Ok(_)));
+            (reviewed && !g.cells.ready(finder)).then_some(
+                "The cell finder isn’t installed. The analyst can press Add and Find the Cells in Find the cells.",
+            )
+        }
+        GuidedStepId::CompareGroups => {
+            let none = g.cells.measures.as_ref().is_some_and(Vec::is_empty);
+            (none && matches!(g.cells.plan, Some(Ok(_))))
+                .then_some("Tick at least one measure in Compare groups first.")
+        }
+        _ => None,
+    })
+}
+
+/// Whether Run on the card can start `step` now: nothing is at work, and
+/// no choice of the step is open and unsaved, which the run would not use.
+fn ready(wb: &Workbench, step: GuidedStepId) -> bool {
+    let session = wb.with_quick(|q| {
+        let idle = q.busy.is_none() && q.guide_draft.is_none();
+        (
+            idle,
+            q.loaded_in.is_some(),
+            q.analysis.as_ref().map(|a| a.kind),
+        )
+    });
+    let Some((true, loaded, kind)) = session else {
+        return false;
+    };
+    match kind {
+        Some(GuidedKind::Rtqpcr) => wb.guide.qpcr.with(|g| !g.sending && g.changing.is_none()),
+        Some(GuidedKind::WesternBlot) => {
+            wb.guide.blots.with(|g| !g.sending && g.changing.is_none())
+        }
+        Some(GuidedKind::Immunofluorescence) => wb.guide.images.with(|g| {
+            let settled = !g.waiting() && g.running.is_none();
+            settled
+                && match step {
+                    GuidedStepId::FindCells => {
+                        g.cells.change.is_none() && g.cells.ready(g.cells.settings.finder)
+                    }
+                    GuidedStepId::CompareGroups => {
+                        !g.cells.compare_change
+                            && g.cells.measures.as_ref().is_some_and(|m| !m.is_empty())
+                    }
+                    _ => true,
+                }
+        }),
+        _ => loaded,
     }
 }
 
@@ -332,7 +488,7 @@ pub(super) fn finished(wb: &Workbench, id: GuidedStepId) {
     let result = wb.guided_analysis().and_then(|analysis| {
         step(&analysis, id).map(|step| {
             json!({
-                "step": id, "summary": step.sentence, "checks": step.checks,
+                "step": id, "summary": step.sentence, "checks": analysis.checks_of(step),
             })
         })
     });
@@ -486,11 +642,10 @@ pub(crate) fn notebook_run_all(wb: &Workbench) {
         )
     };
     if first.is_some_and(|code| {
-        notebook
-            .notebook
-            .inputs
-            .iter()
-            .all(|input| serde_json::to_string(&input.file).is_ok_and(|file| code.contains(&file)))
+        notebook.notebook.inputs.iter().all(|input| {
+            let named = input.name.as_ref().unwrap_or(&input.file);
+            serde_json::to_string(named).is_ok_and(|name| code.contains(&name))
+        })
     }) {
         wb.guide
             .ai_work
@@ -776,6 +931,8 @@ pub(crate) fn card(
         let later: Vec<_> = analysis
             .steps
             .iter()
+            // Image quality changes nothing the later steps read.
+            .filter(|_| req.step != GuidedStepId::ImageQuality || !req.then.is_empty())
             .skip_while(|s| s.id != req.step)
             .skip(1)
             .filter(|s| super::finished(s.status) && !req.then.contains(&s.id))
@@ -827,9 +984,7 @@ pub(crate) fn card(
             .text_size(move || px(look::small())),
         );
     }
-    let ready = wb
-        .with_quick(|q| q.loaded_in.is_some() && q.busy.is_none() && q.guide_draft.is_none())
-        == Some(true);
+    let ready = ready(wb, req.step);
     let no = wb.clone();
     let yes = wb.clone();
     let id = run.id;

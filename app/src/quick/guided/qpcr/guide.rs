@@ -79,13 +79,14 @@ pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
     let d = Do(Some(s.wb.clone()));
     // A step's saved figures, each with Options… (figure-options-plan).
     let figures = crate::quick::guided::view::step_figures(s, step, false);
+    let history = crate::quick::guided::ai_work::history(step, &s.wb);
     with_page(s, |page| match step.id {
         GuidedStepId::Plates => pages::plates_body(page, &d),
         GuidedStepId::Targets => pages::targets_body(page, &d),
         GuidedStepId::Samples => pages::samples_body(page, &d),
         GuidedStepId::WellChecks => pages::wells_body(page, &d),
         GuidedStepId::ReferenceGenes => answer_pages::references_body(page, &d, figures),
-        GuidedStepId::CompareGroups => answer_pages::compare_body(page, &d, figures),
+        GuidedStepId::CompareGroups => answer_pages::compare_body(page, &d, figures, history),
         _ => view(),
     })
 }

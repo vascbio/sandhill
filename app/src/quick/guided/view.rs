@@ -1898,22 +1898,31 @@ fn with_missing_r(s: &Shown, id: GuidedStepId, page: View) -> View {
     )
 }
 
+/// A step's page with the card of a run an agent asks for above it, in
+/// the Guides whose pages are their own.
+fn with_run_card(s: &Shown, id: GuidedStepId, page: View) -> View {
+    match super::ai_work::card(&s.wb, Some(id), None) {
+        Some(card) => column().child(card).child(page),
+        None => page,
+    }
+}
+
 /// The open step: what it is for, its choices, Run, and what it found.
 fn step_body(s: &Shown, step: &GuidedStep) -> View {
     if images::is_images(&s.analysis)
         && let Some(page) = images::guide::body(s, step)
     {
-        return page;
+        return with_run_card(s, step.id, page);
     }
     if super::qpcr::is_qpcr(&s.analysis)
         && let Some(page) = super::qpcr::guide::body(s, step)
     {
-        return with_missing_r(s, step.id, page);
+        return with_run_card(s, step.id, with_missing_r(s, step.id, page));
     }
     if super::blots::is_blots(&s.analysis)
         && let Some(page) = super::blots::guide::body(s, step)
     {
-        return with_missing_r(s, step.id, page);
+        return with_run_card(s, step.id, with_missing_r(s, step.id, page));
     }
     if step.id == GuidedStepId::Design {
         return super::design::view::body(s, step);

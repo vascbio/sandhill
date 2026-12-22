@@ -155,7 +155,31 @@ impl Workbench {
                     g.error = Some(format!("{err:#}"));
                 }),
             }
+            wb.images_settled();
         });
+    }
+
+    /// The record as a step's job left it is here, and nothing is on its
+    /// way: the agent that asked for the step has its answer, and a step
+    /// its card listed after it can start.
+    fn images_settled(&self) {
+        let mut ended = None;
+        self.images_update(|g| {
+            if g.running.is_none() && !g.waiting() {
+                ended = g.ended.take();
+            }
+        });
+        let Some((id, problem)) = ended else {
+            return;
+        };
+        let done = self
+            .guided_analysis()
+            .and_then(|a| super::super::step(&a, id).map(|s| super::super::finished(s.status)));
+        match problem {
+            None if done == Some(true) => super::super::ai_work::finished(self, id),
+            None => super::super::ai_work::failed(self, id, "The step did not finish."),
+            Some(problem) => super::super::ai_work::failed(self, id, &problem),
+        }
     }
 
     /// sandhill-imaging's review on the analysis's device. `first`: the
@@ -337,6 +361,7 @@ impl Workbench {
             Work::Quality => Call::CheckImages {
                 project,
                 allow_scheduler_node: allow,
+                author: super::super::ai_work::attribution(self, GuidedStepId::ImageQuality).0,
             },
             _ => return,
         };
@@ -368,7 +393,9 @@ impl Workbench {
                     wb.images_reload();
                     wb.images_update(|g| {
                         g.sending = false;
-                        g.error = Some(format!("{err:#}"));
+                        let error = format!("{err:#}");
+                        g.ended = work.asked_step().map(|id| (id, Some(error.clone())));
+                        g.error = Some(error);
                     });
                 }
             }
@@ -393,6 +420,7 @@ impl Workbench {
                 job: job.clone(),
                 started_ms,
                 stop_asked: false,
+                stopped: false,
             });
         });
         let wb = self.clone();
@@ -432,10 +460,20 @@ impl Workbench {
             self.images_reload();
         }
         self.images_update(|g| {
-            g.running = None;
+            let stopped = g.running.take().is_some_and(|r| r.stopped);
             if !ok {
                 g.failed = Some((work, last_lines(output, 6)));
             }
+            g.ended = work.asked_step().map(|id| {
+                let problem = (!ok).then(|| {
+                    if stopped {
+                        "The analyst stopped the step.".into()
+                    } else {
+                        last_lines(output, 6)
+                    }
+                });
+                (id, problem)
+            });
         });
         match work {
             Work::Tools => {
@@ -489,6 +527,7 @@ impl Workbench {
         self.images_update(|g| {
             if let Some(r) = g.running.as_mut() {
                 r.stop_asked = false;
+                r.stopped = true;
             }
         });
     }

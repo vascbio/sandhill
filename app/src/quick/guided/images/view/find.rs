@@ -105,7 +105,7 @@ fn failure<'a>(page: &'a Page) -> Option<(Failure, Option<&'a CellProgress>)> {
     }
 }
 
-pub fn find_body(page: &Page, a: &Actions) -> View {
+pub fn find_body(page: &Page, a: &Actions, history: Option<View>) -> View {
     if super::skipped_step(page, GuidedStepId::FindCells) {
         return super::skipped_body(GuidedStepId::FindCells);
     }
@@ -140,7 +140,7 @@ pub fn find_body(page: &Page, a: &Actions) -> View {
         body = body.child(trial_view(page, a, &find, trial));
     }
     if let Some(run) = find.full.as_ref() {
-        return done(page, a, run, body);
+        return done(page, a, run, body, history);
     }
     if find.trial.is_none() {
         body = body.child(
@@ -724,7 +724,7 @@ fn trial_view(page: &Page, a: &Actions, find: &FindFacts, trial: &CellRun) -> Vi
 }
 
 /// Found: the numbers, cells per field, and what to look at.
-fn done(page: &Page, a: &Actions, run: &CellRun, head: View) -> View {
+fn done(page: &Page, a: &Actions, run: &CellRun, head: View, history: Option<View>) -> View {
     let imaging = page.imaging;
     let role = |id: &str| imaging.fields.iter().find(|f| f.id == id).map(|f| f.role);
     let sample_fields: Vec<_> = run
@@ -867,7 +867,8 @@ fn done(page: &Page, a: &Actions, run: &CellRun, head: View) -> View {
         } else {
             "The outlines, next, in Check the cells: patches from every sample, before anything is measured."
         },
-    ));
+    ))
+    .children(history);
     split(page.wide, head, results, notes)
 }
 

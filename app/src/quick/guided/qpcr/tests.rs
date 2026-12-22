@@ -247,7 +247,7 @@ fn Shown() -> impl IntoElement {
             answer_pages::references_footer(&page, &d),
         ),
         GuidedStepId::CompareGroups => (
-            answer_pages::compare_body(&page, &d, None),
+            answer_pages::compare_body(&page, &d, None, None),
             answer_pages::compare_footer(&page, &d),
         ),
         _ => (pages::wells_body(&page, &d), pages::wells_footer(&page, &d)),

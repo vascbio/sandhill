@@ -224,6 +224,7 @@ impl Workbench {
             return false;
         };
         run(self);
+        super::ai_work::r_settled(self);
         true
     }
 

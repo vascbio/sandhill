@@ -1899,6 +1899,7 @@ fn the_rail_says_cell_finding_is_being_added() {
         ),
         started_ms: 0,
         stop_asked: false,
+        stopped: false,
     });
     g.cells.after_tools = Some(super::super::cells::AfterTools::Find);
     let page = Page {

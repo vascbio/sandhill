@@ -248,7 +248,7 @@ pub fn test_sentence(page: &Page, test: ImageGroupTest) -> String {
     )
 }
 
-pub fn compare_body(page: &Page, a: &Actions) -> View {
+pub fn compare_body(page: &Page, a: &Actions, history: Option<View>) -> View {
     let p = gp();
     let c = &page.g.cells;
     let mut body = column()
@@ -285,7 +285,7 @@ pub fn compare_body(page: &Page, a: &Actions) -> View {
     let done = facts::compare(page.analysis);
     let step = facts::step_of(page.analysis, GuidedStepId::CompareGroups);
     if !done.tests.is_empty() && !c.compare_change {
-        return results(page, a, &done, step, body);
+        return results(page, a, &done, step, body, history);
     }
     body = body.child(prose(PROSE)).child(
         t(test_sentence(page, c.test))
@@ -1046,6 +1046,7 @@ fn results(
     done: &CompareFacts,
     step: Option<&sandhill_proto::GuidedStep>,
     head: View,
+    history: Option<View>,
 ) -> View {
     let mut res = column().gap(px(look::GAP_8));
     // What was compared, and what a value is (`p2-image-compare`).
@@ -1340,7 +1341,8 @@ fn results(
         "Whether every sample moves the same way: a line joins each pair. One line going the other way would show here, not in the p-value."
     } else {
         "Whether one sample sits far from its group: each sample is a large dot, and a single one can move a small group’s mean."
-    }));
+    }))
+    .children(history);
     split(page.wide, head, res, notes)
 }
 

@@ -191,17 +191,20 @@ pub fn skipped_row(ix: usize, id: GuidedStepId, summary: &'static str, shown: bo
 /// The open step's page.
 pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
     let a = actions(&s.wb);
+    let history = crate::quick::guided::ai_work::history(step, &s.wb);
     with_page(s, |page| match step.id {
         GuidedStepId::Images => pages::images_body(page, &a),
         GuidedStepId::Channels => pages::channels_body(page, &a),
         GuidedStepId::Samples => pages::samples_body(page, &a),
-        GuidedStepId::ImageQuality => pages::quality_body(page, &a),
-        GuidedStepId::FindCells => pages::find_body(page, &a),
+        GuidedStepId::ImageQuality => pages::quality_body(page, &a, history),
+        GuidedStepId::FindCells => pages::find_body(page, &a, history),
         GuidedStepId::CheckCells => pages::check_body(page, &a),
         GuidedStepId::PositiveCells => pages::positive_body(page, &a),
         GuidedStepId::PositiveAreas => pages::areas_body(page, &a),
-        GuidedStepId::CompareGroups => pages::compare_body(page, &a),
-        GuidedStepId::Report => pages::report_body(page, &a),
+        GuidedStepId::CompareGroups => pages::compare_body(page, &a, history),
+        GuidedStepId::Report => {
+            pages::report_body(page, &a).children(crate::quick::guided::ai_work::figures(&s.wb))
+        }
         _ => view(),
     })
 }

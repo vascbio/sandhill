@@ -347,7 +347,7 @@ fn Shown() -> impl IntoElement {
         GuidedStepId::CompareGroups => {
             let step = compared_step();
             (
-                answer_pages::compare_body(&page, &d, &step, Vec::new()),
+                answer_pages::compare_body(&page, &d, &step, Vec::new(), None),
                 answer_pages::compare_footer(&page, &d, &step),
             )
         }

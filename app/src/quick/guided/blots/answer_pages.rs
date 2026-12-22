@@ -815,7 +815,13 @@ fn explore_samples(facts: &serde_json::Value) -> usize {
     seen.values().sum()
 }
 
-pub fn compare_body(page: &Page, d: &Do, step: &GuidedStep, figures: Vec<View>) -> View {
+pub fn compare_body(
+    page: &Page,
+    d: &Do,
+    step: &GuidedStep,
+    figures: Vec<View>,
+    history: Option<View>,
+) -> View {
     let p = gp();
     let head = column()
         .gap(px(look::GAP_8))
@@ -922,7 +928,8 @@ pub fn compare_body(page: &Page, d: &Do, step: &GuidedStep, figures: Vec<View>) 
     if ran {
         notes = check_lines(notes.child(notes_head(&checks)), &checks)
             .child(card("What the figure never does", 460.0).child(muted(NEVER_DOES)))
-            .child(look_at_note(COMPARE_LOOK));
+            .child(look_at_note(COMPARE_LOOK))
+            .children(history);
     }
     split(page.wide, head, results, notes)
 }

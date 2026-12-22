@@ -23,6 +23,10 @@ pub(super) struct Revision {
     /// Find the Peaks Again by Sample Size takes the spike-in away as it
     /// starts, hours before the new counts.
     spike_in: ChipSpikeIn,
+    /// RT-qPCR, Western blot and Immunofluorescence count every change of
+    /// a well, a band, a line or a field, which leave the steps' states as
+    /// they were.
+    saves: [Option<u64>; 3],
 }
 
 impl Revision {
@@ -46,6 +50,11 @@ impl Revision {
                 .chip()
                 .map(|chip| chip.spike_in)
                 .unwrap_or_default(),
+            saves: [
+                analysis.qpcr.as_ref().map(|part| part.revision),
+                analysis.blots.as_ref().map(|part| part.revision),
+                analysis.imaging.as_ref().map(|part| part.revision),
+            ],
         }
     }
 }
@@ -248,6 +257,7 @@ mod tests {
         fn nothing_runs_without_run_and_nothing_is_answered_twice(
             kind in prop::sample::select(vec![
                 GuidedKind::BulkRnaseq, GuidedKind::BulkAtacseq, GuidedKind::ChipCut,
+                GuidedKind::Rtqpcr, GuidedKind::WesternBlot, GuidedKind::Immunofluorescence,
             ]),
             mark in any::<bool>(),
             ops in prop::collection::vec(op(), 0..60),

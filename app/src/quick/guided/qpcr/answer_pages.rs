@@ -438,7 +438,7 @@ pub fn fold_rows(facts: &Value) -> Vec<FoldRow> {
         .unwrap_or_default()
 }
 
-pub fn compare_body(page: &Page, d: &Do, figures: Option<View>) -> View {
+pub fn compare_body(page: &Page, d: &Do, figures: Option<View>, history: Option<View>) -> View {
     let p = gp();
     let step = step_of(page, GuidedStepId::CompareGroups);
     let reference = step
@@ -592,7 +592,8 @@ pub fn compare_body(page: &Page, d: &Do, figures: Option<View>) -> View {
     let mut notes = column().gap(px(look::GAP_6));
     if ran {
         notes = check_lines(notes.child(notes_head(&checks)), &checks)
-            .child(look_at_note(COMPARE_LOOK));
+            .child(look_at_note(COMPARE_LOOK))
+            .children(history);
     }
     split(page.wide, head, results, notes)
 }

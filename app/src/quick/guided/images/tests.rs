@@ -403,10 +403,13 @@ fn Shown() -> impl IntoElement {
             pages::samples_footer(&page, &a),
         ),
         GuidedStepId::ImageQuality => (
-            pages::quality_body(&page, &a),
+            pages::quality_body(&page, &a, None),
             pages::quality_footer(&page, &a),
         ),
-        GuidedStepId::FindCells => (pages::find_body(&page, &a), pages::find_footer(&page, &a)),
+        GuidedStepId::FindCells => (
+            pages::find_body(&page, &a, None),
+            pages::find_footer(&page, &a),
+        ),
         GuidedStepId::CheckCells => (pages::check_body(&page, &a), pages::check_footer(&page, &a)),
         GuidedStepId::PositiveCells => (
             pages::positive_body(&page, &a),
@@ -416,7 +419,7 @@ fn Shown() -> impl IntoElement {
             (pages::areas_body(&page, &a), pages::areas_footer(&page, &a))
         }
         GuidedStepId::CompareGroups => (
-            pages::compare_body(&page, &a),
+            pages::compare_body(&page, &a, None),
             pages::compare_footer(&page, &a),
         ),
         GuidedStepId::Report => (

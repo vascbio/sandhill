@@ -342,6 +342,15 @@ impl Workbench {
                 trial,
                 replace_fixes,
                 allow_scheduler_node: allow,
+                author: (!trial)
+                    .then(|| {
+                        super::super::ai_work::attribution(
+                            self,
+                            sandhill_proto::GuidedStepId::FindCells,
+                        )
+                        .0
+                    })
+                    .flatten(),
             },
         );
     }
@@ -1212,6 +1221,11 @@ impl Workbench {
                 revision,
                 comparison,
                 allow_scheduler_node: allow,
+                author: super::super::ai_work::attribution(
+                    self,
+                    sandhill_proto::GuidedStepId::CompareGroups,
+                )
+                .0,
             },
         );
     }

@@ -87,13 +87,14 @@ pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
         .iter()
         .map(|f| crate::quick::guided::view::thumbnail(&s.wb, step.id, f))
         .collect();
+    let history = crate::quick::guided::ai_work::history(step, &s.wb);
     with_page(s, |page| match step.id {
         GuidedStepId::Blots => pages::blots_body(page, &d),
         GuidedStepId::Lanes => blot::lanes_body(page, &d),
         GuidedStepId::Samples => pages::samples_body(page, &d),
         GuidedStepId::Bands => blot::bands_body(page, &d),
         GuidedStepId::Normalise => answer_pages::normalise_body(page, &d, step, figures),
-        GuidedStepId::CompareGroups => answer_pages::compare_body(page, &d, step, cells),
+        GuidedStepId::CompareGroups => answer_pages::compare_body(page, &d, step, cells, history),
         _ => view(),
     })
 }

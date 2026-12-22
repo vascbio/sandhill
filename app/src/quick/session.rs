@@ -488,6 +488,7 @@ impl Workbench {
                         quick.rerun = None;
                     }
                 });
+                super::guided::ai_work::r_settled(self);
             }
             return;
         };
