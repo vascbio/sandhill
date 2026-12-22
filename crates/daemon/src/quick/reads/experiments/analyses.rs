@@ -952,85 +952,6 @@ fn install_plan_results(
     result
 }
 
-#[cfg(test)]
-mod plan_tests {
-    use super::*;
-
-    #[test]
-    fn phase_three_plan_review_is_case_sensitive_and_keeps_sheet_order() {
-        let dir = tempfile::tempdir().unwrap();
-        let project = guided::create_plan(
-            GuidedKind::BulkRnaseq,
-            dir.path().to_str().unwrap(),
-            "airway",
-        )
-        .unwrap();
-        let ids = ["SRR1039509".into(), "SRR1039508".into()];
-        assert!(review_plan(&project, &ids).unwrap().unavailable.is_some());
-        let sheet = project.join(DESIGN_SAMPLES);
-        fs::write(
-            &sheet,
-            "sample,group,person\nSRR1039508,Untreated,N61311\nSRR1039509,Dexamethasone,N61311\n",
-        )
-        .unwrap();
-        let ok = review_plan(&project, &ids).unwrap();
-        assert_eq!(ok.planned_samples, ["SRR1039508", "SRR1039509"]);
-        assert!(ok.missing.is_empty() && ok.unexpected.is_empty());
-        let mismatch = review_plan(&project, &["srr1039508".into(), ids[0].clone()]).unwrap();
-        assert_eq!(mismatch.missing, ["SRR1039508"]);
-        assert_eq!(mismatch.unexpected, ["srr1039508"]);
-        assert_eq!(mismatch.sheet_sha256, ok.sheet_sha256);
-        fs::write(
-            &sheet,
-            "sample,group\nSRR1039508,Untreated\nSRR1039508,Untreated\n",
-        )
-        .unwrap();
-        assert!(review_plan(&project, &ids).is_err());
-    }
-
-    #[test]
-    fn phase_three_installation_preserves_plan_files_on_failure() {
-        let dir = tempfile::tempdir().unwrap();
-        let project = guided::create_plan(
-            GuidedKind::BulkRnaseq,
-            dir.path().to_str().unwrap(),
-            "airway",
-        )
-        .unwrap();
-        let staged = tempfile::tempdir_in(project.join(".sandhill")).unwrap();
-        let sheet = project.join(DESIGN_SAMPLES);
-        fs::write(&sheet, "sample,group\nSRR1039508,Untreated\n").unwrap();
-        fs::create_dir_all(staged.path().join("data/reads")).unwrap();
-        fs::write(staged.path().join(READS_SHEET), b"reads").unwrap();
-        fs::create_dir_all(project.join("results/figures")).unwrap();
-        fs::write(project.join("results/figures/notes.txt"), b"notes").unwrap();
-        fs::create_dir_all(staged.path().join("results/figures")).unwrap();
-        fs::write(
-            staged.path().join("results/figures/read-depth.png"),
-            b"figure",
-        )
-        .unwrap();
-        let bad = install_plan_results(staged.path(), &project, ReadsRoute::Quick, || {
-            bail!("disk error")
-        });
-        assert!(bad.is_err());
-        assert!(!project.join(READS_SHEET).exists());
-        assert!(!project.join("results/figures/read-depth.png").exists());
-        assert!(staged.path().join(READS_SHEET).is_file());
-        assert_eq!(
-            fs::read(project.join("results/figures/notes.txt")).unwrap(),
-            b"notes"
-        );
-        assert!(sheet.is_file());
-
-        fs::write(project.join(READS_SHEET), b"existing").unwrap();
-        assert!(
-            install_plan_results(staged.path(), &project, ReadsRoute::Quick, || Ok(())).is_err()
-        );
-        assert_eq!(fs::read(project.join(READS_SHEET)).unwrap(), b"existing");
-    }
-}
-
 /// The run's Experiments step: done once every experiment with a counted
 /// sample has its analysis.
 fn experiments_step(analysis: &mut GuidedAnalysis, counted: &[String]) {
@@ -1892,4 +1813,83 @@ pub(crate) fn rename(run: &Path, from: &str, to: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+
+    #[test]
+    fn phase_three_plan_review_is_case_sensitive_and_keeps_sheet_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = guided::create_plan(
+            GuidedKind::BulkRnaseq,
+            dir.path().to_str().unwrap(),
+            "airway",
+        )
+        .unwrap();
+        let ids = ["SRR1039509".into(), "SRR1039508".into()];
+        assert!(review_plan(&project, &ids).unwrap().unavailable.is_some());
+        let sheet = project.join(DESIGN_SAMPLES);
+        fs::write(
+            &sheet,
+            "sample,group,person\nSRR1039508,Untreated,N61311\nSRR1039509,Dexamethasone,N61311\n",
+        )
+        .unwrap();
+        let ok = review_plan(&project, &ids).unwrap();
+        assert_eq!(ok.planned_samples, ["SRR1039508", "SRR1039509"]);
+        assert!(ok.missing.is_empty() && ok.unexpected.is_empty());
+        let mismatch = review_plan(&project, &["srr1039508".into(), ids[0].clone()]).unwrap();
+        assert_eq!(mismatch.missing, ["SRR1039508"]);
+        assert_eq!(mismatch.unexpected, ["srr1039508"]);
+        assert_eq!(mismatch.sheet_sha256, ok.sheet_sha256);
+        fs::write(
+            &sheet,
+            "sample,group\nSRR1039508,Untreated\nSRR1039508,Untreated\n",
+        )
+        .unwrap();
+        assert!(review_plan(&project, &ids).is_err());
+    }
+
+    #[test]
+    fn phase_three_installation_preserves_plan_files_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = guided::create_plan(
+            GuidedKind::BulkRnaseq,
+            dir.path().to_str().unwrap(),
+            "airway",
+        )
+        .unwrap();
+        let staged = tempfile::tempdir_in(project.join(".sandhill")).unwrap();
+        let sheet = project.join(DESIGN_SAMPLES);
+        fs::write(&sheet, "sample,group\nSRR1039508,Untreated\n").unwrap();
+        fs::create_dir_all(staged.path().join("data/reads")).unwrap();
+        fs::write(staged.path().join(READS_SHEET), b"reads").unwrap();
+        fs::create_dir_all(project.join("results/figures")).unwrap();
+        fs::write(project.join("results/figures/notes.txt"), b"notes").unwrap();
+        fs::create_dir_all(staged.path().join("results/figures")).unwrap();
+        fs::write(
+            staged.path().join("results/figures/read-depth.png"),
+            b"figure",
+        )
+        .unwrap();
+        let bad = install_plan_results(staged.path(), &project, ReadsRoute::Quick, || {
+            bail!("disk error")
+        });
+        assert!(bad.is_err());
+        assert!(!project.join(READS_SHEET).exists());
+        assert!(!project.join("results/figures/read-depth.png").exists());
+        assert!(staged.path().join(READS_SHEET).is_file());
+        assert_eq!(
+            fs::read(project.join("results/figures/notes.txt")).unwrap(),
+            b"notes"
+        );
+        assert!(sheet.is_file());
+
+        fs::write(project.join(READS_SHEET), b"existing").unwrap();
+        assert!(
+            install_plan_results(staged.path(), &project, ReadsRoute::Quick, || Ok(())).is_err()
+        );
+        assert_eq!(fs::read(project.join(READS_SHEET)).unwrap(), b"existing");
+    }
 }

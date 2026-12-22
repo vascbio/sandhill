@@ -626,7 +626,7 @@ impl Daemon {
                 destination,
                 sheet_sha256,
             } => {
-                self.into_experiment_plan(project, experiment, destination, sheet_sha256)
+                self.use_experiment_counts_in_plan(project, experiment, destination, sheet_sha256)
                     .await?
             }
             Call::MakeExperimentAnalyses {

@@ -864,7 +864,7 @@ impl Daemon {
         Ok(serde_json::to_value(copy)?)
     }
 
-    pub(super) async fn into_experiment_plan(
+    pub(super) async fn use_experiment_counts_in_plan(
         &self,
         project: String,
         experiment: String,
