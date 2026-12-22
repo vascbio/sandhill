@@ -97,6 +97,31 @@ enum DraftSave {
     Replaced,
 }
 
+/// Shows what went wrong. While a run is keeping its results, its requests
+/// done, that is the run's own error too.
+fn run_failed(q: &mut Quick, error: String) {
+    if q.work.is_some() && q.running.is_none() {
+        q.run_error = Some(error.clone());
+    }
+    q.error = Some(error);
+}
+
+/// Whether the run that just ended finished `id`, or why not. Other things
+/// can go wrong in the window while a step runs (a card that couldn't be
+/// saved, a suggestion that couldn't be recorded): `error` shows them, and
+/// they say nothing of the run.
+fn run_ended(q: &Quick, id: GuidedStepId) -> Result<(), String> {
+    if let Some(error) = &q.run_error {
+        return Err(error.clone());
+    }
+    q.analysis
+        .as_ref()
+        .and_then(|a| step(a, id))
+        .filter(|s| finished(s.status))
+        .map(|_| ())
+        .ok_or_else(|| "The step did not finish.".into())
+}
+
 fn finish_draft(
     q: &mut Quick,
     draft: &Rc<RefCell<GuidedAnalysis>>,
@@ -119,7 +144,7 @@ fn finish_draft(
             if saved_step {
                 q.analysis = Some(draft.borrow().clone());
             }
-            q.error = Some(format!("The analysis can't be saved: {err:#}"));
+            run_failed(q, format!("The analysis can't be saved: {err:#}"));
             DraftSave::Failed
         }
     };
@@ -448,11 +473,12 @@ impl Workbench {
             if self.guided_start_again(move |wb| wb.guided_run(step_id, &again, requests, done)) {
                 return;
             }
-            self.quick_fail(if self.guide_is_python() {
+            let waiting = if self.guide_is_python() {
                 crate::quick::single_cell::python::WAITING
             } else {
                 "R isn't ready yet. Wait for the tables to load."
-            });
+            };
+            self.update_quick(|q| run_failed(q, waiting.into()));
             return;
         };
         let busy = busy.to_string();
@@ -501,6 +527,7 @@ impl Workbench {
             q.stopped = None;
             q.progress = None;
             q.error = None;
+            q.run_error = None;
             q.missing_packages.clear();
             q.problem = None;
             q.sentence = None;
@@ -681,16 +708,11 @@ impl Workbench {
                         .map(|work| crate::workbench::now_ms() - work.started_ms);
                     // The step's "last time" is its own Run's, not a redraw's.
                     let own_run = ended.is_some_and(|work| work.run);
+                    let outcome = step_id
+                        .and_then(|id| wb.with_quick_untracked(|q| run_ended(q, id)))
+                        .unwrap_or_else(|| Err("The step did not finish.".into()));
                     if let (Some(id), Some(took)) = (step_id, took)
-                        && wb
-                            .with_quick_untracked(|q| {
-                                q.error.is_none()
-                                    && q.analysis
-                                        .as_ref()
-                                        .and_then(|a| step(a, id))
-                                        .is_some_and(|s| finished(s.status))
-                            })
-                            .unwrap_or(false)
+                        && outcome.is_ok()
                     {
                         // In the settled format ("1m 52s", not "112 s"), and
                         // kept for the next run's "last time".
@@ -724,11 +746,9 @@ impl Workbench {
                     } else if let Some(id) = step_id
                         && wb.with_quick_untracked(|q| q.work.is_none()) == Some(true)
                     {
-                        let error = wb
-                            .with_quick_untracked(|q| q.error.clone())
-                            .flatten()
-                            .unwrap_or_else(|| "The step did not finish.".into());
-                        super::ai_work::failed(&wb, id, &error);
+                        let error = outcome.err();
+                        let error = error.as_deref().unwrap_or("The step did not finish.");
+                        super::ai_work::failed(&wb, id, error);
                     }
                 }
             }
@@ -1047,7 +1067,9 @@ impl Workbench {
                     .unwrap_or_default();
                 plots.extend(views);
                 if plots.is_empty() {
-                    wb.quick_fail("No figures could be prepared for the comparison.");
+                    wb.update_quick(|q| {
+                        run_failed(q, "No figures could be prepared for the comparison.".into());
+                    });
                     return;
                 }
                 wb.guided_plots_into(GuidedStepId::Changed, plots, false, true);
@@ -1740,6 +1762,71 @@ mod tests {
             finished_notice("Find clusters", 3_725_000),
             "Find clusters finished in 1h 02m"
         );
+    }
+
+    /// Whatever else went wrong meanwhile, a run is judged by its own end:
+    /// the step's result kept, or why it couldn't be. A step that ran again
+    /// is still marked finished from the time before when it couldn't be.
+    #[test]
+    fn a_run_is_judged_by_its_own_errors() {
+        let id = GuidedStepId::Quality;
+        let other = "The suggestion couldn't be recorded: disk full";
+        for status in [
+            GuidedStatus::NotRun,
+            GuidedStatus::Done,
+            GuidedStatus::Warning,
+            GuidedStatus::OutOfDate,
+        ] {
+            let mut analysis = GuidedAnalysis {
+                figure_colours: None,
+                version: 1,
+                kind: GuidedKind::BulkRnaseq,
+                language: GuidedLanguage::R,
+                name: "TP53 expression".into(),
+                inputs: Vec::new(),
+                reads: None,
+                imaging: None,
+                qpcr: None,
+                blots: None,
+                geo_symbol_package: None,
+                steps: vec![GuidedStep::new(id)],
+                report_file: None,
+                report_sha256: None,
+                design: None,
+            };
+            analysis.steps[0].status = status;
+            let work = Work {
+                step: Some(id),
+                started_ms: 0,
+                words: "Checking the samples…".into(),
+                session: None,
+                run: true,
+            };
+            let mut q = Quick {
+                analysis: Some(analysis),
+                work: Some(work),
+                running: Some(("r".into(), Some(id))),
+                ..Quick::default()
+            };
+            let kept = finished(status);
+
+            // During its requests, any error is something else's.
+            run_failed(&mut q, other.into());
+            assert_eq!(q.error.as_deref(), Some(other));
+            assert_eq!(run_ended(&q, id).is_ok(), kept, "{status:?}");
+            if !kept {
+                assert_eq!(run_ended(&q, id).unwrap_err(), "The step did not finish.");
+            }
+
+            // Its results couldn't be kept, and then something else failed.
+            q.running = None;
+            run_failed(&mut q, "The analysis can't be saved: disk full".into());
+            q.error = Some(other.into());
+            assert_eq!(
+                run_ended(&q, id).unwrap_err(),
+                "The analysis can't be saved: disk full"
+            );
+        }
     }
 
     #[test]

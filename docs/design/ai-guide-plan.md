@@ -1059,6 +1059,9 @@ Seen and left alone, older than this work and in every Guide: an unrelated
 error shown while a step runs (the card couldn't be saved, say) leaves the
 finished step without its line in History, and tells an agent that the step
 failed (`app/src/quick/guided/run.rs`, where a run's end asks for no error).
+Fixed 2026-12-22 (Juanjose: “Do it”) in every Guide whose steps run in R or
+Python, which share that code: a run is judged only by its own errors, and the
+other error still shows. Immunofluorescence's jobs were always judged so.
 
 Pictures: [the proof page](ui/ai-guide/chip-phase-b-proof/index.html).
 
