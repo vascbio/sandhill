@@ -949,7 +949,7 @@ change back:
 - **The words are this Guide's:** peaks, gained and lost.
 - **No new screens.** The card, the chip, History, notebooks and Add to
   Report… are Bulk RNA-seq's, so nothing needed drawing and no question was
-  asked (Q1577 is still free).
+  asked.
 
 
 ## Answers (Juanjose, 2026-12-13)

@@ -7,8 +7,48 @@
 //! - a request is answered once;
 //! - one card or run at a time.
 
-use sandhill_proto::{GuideChangeRow, GuideRunCard, GuidedStatus, GuidedStepId};
+use sandhill_proto::{
+    ChipSpikeIn, GuideChangeRow, GuideRunCard, GuidedAnalysis, GuidedStatus, GuidedStepId,
+};
 use serde_json::Value;
+
+/// What the Guide held when a request came. Anything else at Run, and the
+/// card says that the Guide changed since.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Revision {
+    steps: Vec<(GuidedStepId, GuidedStatus, Option<i64>)>,
+    /// The count tables by their fingerprints: peaks found again leave the
+    /// steps as they were when none had run on the old ones.
+    counts: Vec<(String, String)>,
+    /// Find the Peaks Again by Sample Size takes the spike-in away as it
+    /// starts, hours before the new counts.
+    spike_in: ChipSpikeIn,
+}
+
+impl Revision {
+    pub fn of(analysis: &GuidedAnalysis) -> Self {
+        Self {
+            steps: analysis
+                .steps
+                .iter()
+                .map(|step| {
+                    let ran = step.history.last().map(|entry| entry.at_ms);
+                    (step.id, step.status, ran)
+                })
+                .collect(),
+            counts: analysis
+                .inputs
+                .iter()
+                .filter(|input| input.role.is_counts())
+                .map(|input| (input.file.clone(), input.sha256.clone()))
+                .collect(),
+            spike_in: analysis
+                .chip()
+                .map(|chip| chip.spike_in)
+                .unwrap_or_default(),
+        }
+    }
+}
 
 /// A request waiting as a card, with what the Guide held when it came.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,7 +58,7 @@ pub(super) struct Run {
     pub card: GuideRunCard,
     pub queued_ms: i64,
     pub rows: Vec<GuideChangeRow>,
-    pub revision: Vec<(GuidedStepId, GuidedStatus, Option<i64>)>,
+    pub revision: Revision,
 }
 
 /// An approved request: the step it is at, and what is left of it.
@@ -144,6 +184,39 @@ mod tests {
         ]
     }
 
+    /// An analysis of this Guide; a histone mark's has no Motifs.
+    fn analysis(kind: GuidedKind, mark: bool) -> GuidedAnalysis {
+        let chip = serde_json::json!({
+            "method": "cut-run", "spike_in": "e-coli",
+            "target": if mark { "broad-mark" } else { "factor" },
+        });
+        serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": kind, "name": "one", "steps": [],
+            "inputs": [{"role": "counts", "file": "counts.tsv", "sha256": "a", "source": ""}],
+            "reads": {
+                "selection": {"organism": "human", "samples": [], "sample_sheet": null},
+                "reference": null, "tools": [],
+                "atac": {"assignments": [], "chip": (kind == GuidedKind::ChipCut).then_some(chip)},
+            },
+        }))
+        .unwrap()
+    }
+
+    /// A card waiting while the peaks are found again: the steps after
+    /// them had not run, so only the counts or the spike-in tell.
+    #[test]
+    fn peaks_found_again_change_the_revision() {
+        let old = analysis(GuidedKind::ChipCut, false);
+        assert_eq!(Revision::of(&old), Revision::of(&old.clone()));
+        let mut by_size = old.clone();
+        let atac = by_size.reads.as_mut().unwrap().atac.as_mut().unwrap();
+        atac.chip.as_mut().unwrap().spike_in = ChipSpikeIn::None;
+        assert_ne!(Revision::of(&old), Revision::of(&by_size));
+        let mut counted = old.clone();
+        counted.inputs[0].sha256 = "b".into();
+        assert_ne!(Revision::of(&old), Revision::of(&counted));
+    }
+
     fn request(id: u64, step: GuidedStepId, then: Vec<GuidedStepId>) -> Run {
         Run {
             id,
@@ -162,7 +235,7 @@ mod tests {
             },
             queued_ms: 0,
             rows: Vec::new(),
-            revision: Vec::new(),
+            revision: Revision::default(),
         }
     }
 
@@ -173,10 +246,13 @@ mod tests {
         /// start and in that order, and no request is answered twice.
         #[test]
         fn nothing_runs_without_run_and_nothing_is_answered_twice(
-            kind in prop::sample::select(vec![GuidedKind::BulkRnaseq, GuidedKind::BulkAtacseq]),
+            kind in prop::sample::select(vec![
+                GuidedKind::BulkRnaseq, GuidedKind::BulkAtacseq, GuidedKind::ChipCut,
+            ]),
+            mark in any::<bool>(),
             ops in prop::collection::vec(op(), 0..60),
         ) {
-            let steps = kind.agent_steps();
+            let steps = analysis(kind, mark).agent_steps();
             let mut requests = Requests::default();
             let mut last = 0_u64;
             let mut listed = BTreeMap::<u64, Vec<GuidedStepId>>::new();

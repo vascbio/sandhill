@@ -5,7 +5,7 @@
 //! Apply there. Neither changes the analysis, so neither asks first.
 
 use anyhow::{Context, Result};
-use sandhill_proto::{Call, GuideAgentTool, GuidedKind, GuidedStepId};
+use sandhill_proto::{Call, GuideAgentTool, GuidedAnalysis, GuidedKind, GuidedStepId};
 use serde_json::{Value, json};
 
 use super::{Tools, text_item};
@@ -58,7 +58,7 @@ credible changes from `facts.sccoda`, and explain skipped comparisons from the r
 
 impl Tools {
     /// The Guide this agent can run steps and make notebooks in, if any.
-    pub(super) fn guide_work(&self) -> Option<GuidedKind> {
+    pub(super) fn guide_work(&self) -> Option<GuidedAnalysis> {
         crate::quick::guide_work::works_in(self.project.as_deref())
             .filter(|_| crate::quick::guide_work::supported_agent(self.agent_name()))
     }
@@ -115,9 +115,10 @@ pub(super) fn cores_schema(kind: GuidedKind) -> Option<Value> {
         "description": format!("Cores to use in {step}. The analyst reviews the request and starts it.")}))
 }
 
-pub(super) fn work_tools(kind: GuidedKind) -> [Value; 2] {
+pub(super) fn work_tools(analysis: &GuidedAnalysis) -> [Value; 2] {
+    let kind = analysis.kind;
     let label = kind.label();
-    let steps = kind.agent_steps();
+    let steps = analysis.agent_steps();
     let named = json!(steps)
         .as_array()
         .into_iter()
@@ -127,10 +128,12 @@ pub(super) fn work_tools(kind: GuidedKind) -> [Value; 2] {
         .join(", ");
     // A peaks Guide's order, said here so that a request is not refused
     // for it.
-    let order = if kind.peaks() {
+    let order = if !kind.peaks() {
+        ""
+    } else if steps.contains(&GuidedStepId::Motifs) {
         " Find changed regions needs Nearby genes first; Motifs and Pathways need Find changed regions. List the steps to run after it in `then`."
     } else {
-        ""
+        " Find changed regions needs Nearby genes first; Pathways needs Find changed regions. List the steps to run after it in `then`."
     };
     let mut changes = tool_list()[1]["inputSchema"]["properties"]["changes"].clone();
     changes["description"] = json!(format!(
@@ -200,12 +203,29 @@ pub(super) fn tool_list() -> [Value; 2] {
 
 #[cfg(test)]
 mod tests {
+    use sandhill_proto::{ChipMethod, ChipTarget};
+
     use super::*;
+
+    fn analysis(kind: GuidedKind, chip: Option<(ChipMethod, ChipTarget)>) -> GuidedAnalysis {
+        serde_json::from_value(json!({
+            "version": 1, "kind": kind, "name": "one", "inputs": [], "steps": [],
+            "reads": {
+                "selection": {"organism": "human", "samples": [], "sample_sheet": null},
+                "reference": null, "tools": [],
+                "atac": chip.map(|(method, target)| json!({
+                    "assignments": [], "chip": {"method": method, "target": target},
+                })),
+            },
+        }))
+        .unwrap()
+    }
 
     /// An agent is offered the steps of its own Guide, by the names that
     /// Guide uses, and told where the analyst's Start stays.
     #[test]
     fn the_run_tool_offers_the_guides_own_steps() {
+        let work_tools = |kind| work_tools(&analysis(kind, None));
         let [rna, notebook] = work_tools(GuidedKind::BulkRnaseq);
         let steps = |tool: &Value| tool["inputSchema"]["properties"]["step"]["enum"].clone();
         assert_eq!(steps(&rna), json!(["quality", "changed", "pathways"]));
@@ -241,8 +261,29 @@ mod tests {
                 .unwrap()
                 .contains("Find the peaks")
         );
+        // ChIP-seq's Guide has the same, but for a histone mark no Motifs.
+        for (method, target, motifs) in [
+            (ChipMethod::ChipSeq, ChipTarget::Factor, true),
+            (ChipMethod::CutRun, ChipTarget::Factor, true),
+            (ChipMethod::ChipSeq, ChipTarget::SharpMark, false),
+            (ChipMethod::CutTag, ChipTarget::BroadMark, false),
+        ] {
+            let chip = analysis(GuidedKind::ChipCut, Some((method, target)));
+            let [run, _] = super::work_tools(&chip);
+            let said = run["description"].as_str().unwrap();
+            let expected = if motifs {
+                assert!(said.contains("Motifs and Pathways need Find changed regions."));
+                json!(["quality", "nearby-genes", "changed", "motifs", "pathways"])
+            } else {
+                assert!(said.contains("; Pathways needs Find changed regions."));
+                assert!(!said.contains("otifs"), "{said}");
+                json!(["quality", "nearby-genes", "changed", "pathways"])
+            };
+            assert_eq!(steps(&run), expected);
+            assert!(said.contains("one local ChIP-seq, CUT&RUN or CUT&Tag Guide step"));
+        }
+        assert!(work_guidance(GuidedKind::ChipCut).contains("For Find the peaks use"));
         for later in [
-            GuidedKind::ChipCut,
             GuidedKind::SingleCell,
             GuidedKind::Rtqpcr,
             GuidedKind::WesternBlot,

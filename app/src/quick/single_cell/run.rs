@@ -60,7 +60,7 @@ impl Workbench {
                     // with, so a suggestion's card says the change from
                     // there (`guided::ai`).
                     if let Some(ran) = crate::quick::guided::ai::ran_with(&analysis) {
-                        crate::quick::guided::ai::restore(&mut q.de, ran);
+                        crate::quick::guided::ai::restore(&mut q.de, ran, &analysis);
                         if let (Some(inputs), Some(filter)) = (q.inputs, ran.low_expression) {
                             inputs.filter_min_count.set(filter.min_count.to_string());
                             inputs

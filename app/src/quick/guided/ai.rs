@@ -18,7 +18,7 @@ use sandhill_proto::{
 use serde_json::{Value, json};
 
 use super::view::{Shown, bold, t};
-use super::{finished, open_step, step};
+use super::{atac_steps, finished, open_step, step};
 use crate::icons::{agent as agent_mark, icon};
 use crate::layout::{Panel, RightTab};
 use crate::look;
@@ -145,7 +145,7 @@ pub fn apply(form: &mut DeForm, changes: &GuideChanges) {
 
 /// The form shows what the step last ran with: a project opened again
 /// started on Sandhill's own choices, whatever the step had run with.
-pub fn restore(form: &mut DeForm, ran: &QuickDeSettings) {
+pub fn restore(form: &mut DeForm, ran: &QuickDeSettings, analysis: &GuidedAnalysis) {
     form.method = ran.method;
     if ran.method == sandhill_proto::QuickDeMethod::Deseq2 {
         form.shrink = ran.shrink;
@@ -153,6 +153,10 @@ pub fn restore(form: &mut DeForm, ran: &QuickDeSettings) {
     form.batch = BatchChoice::of(&ran.batch);
     form.batch_factor = ran.batch.factor().map(str::to_string);
     form.custom_low_expression = ran.low_expression.is_some();
+    // Only one chosen under Change…: the analysis's own default follows
+    // what Your reads says of the spike-in, which can change after a run.
+    let own = atac_steps::normalise(None, analysis);
+    form.normalise = ran.normalise.filter(|ran| *ran != own);
 }
 
 /// The settings Find changed genes last ran with.
@@ -544,6 +548,7 @@ mod tests {
     use proptest::prelude::*;
     use sandhill_proto::{
         GuideChangeRow, GuidedCheck, GuidedKind, GuidedLanguage, QuickDeBatch, QuickDeMethod,
+        QuickNormalise,
     };
 
     fn analysis() -> GuidedAnalysis {
@@ -713,11 +718,13 @@ mod tests {
         let mut form = DeForm::default();
         assert_eq!(form.method, QuickDeMethod::Deseq2);
         assert!(form.shrink);
-        restore(&mut form, &old);
+        let rna = analysis();
+        restore(&mut form, &old, &rna);
         assert!(!form.shrink);
         let mut newer = old.clone();
         newer.shrink = true;
-        restore(&mut form, &newer);
+        restore(&mut form, &newer, &rna);
+        assert!(form.normalise.is_none());
         assert!(form.shrink);
         assert!(!old.shrink);
     }
@@ -742,7 +749,53 @@ mod tests {
         ]
     }
 
+    /// A CUT&RUN analysis, *E. coli* DNA named in Your reads or not.
+    fn cut_and_run(spike: bool) -> GuidedAnalysis {
+        serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": "chip-cut", "name": "one", "inputs": [], "steps": [],
+            "reads": {
+                "selection": {"organism": "human", "samples": [], "sample_sheet": null},
+                "reference": null, "tools": [],
+                "atac": {"assignments": [], "chip": {
+                    "method": "cut-run", "target": "factor",
+                    "spike_in": if spike { "e-coli" } else { "none" },
+                }},
+            },
+        }))
+        .unwrap()
+    }
+
     proptest! {
+        /// A project opened again compares its peaks as Find changed
+        /// regions last ran, so running it again, by hand or for an agent,
+        /// changes nothing. The spike-in is the one exception: taken away
+        /// since (Find the Peaks Again by Sample Size), it can't be used.
+        #[test]
+        fn a_reopened_form_normalises_as_the_last_run(
+            named in any::<bool>(),
+            still in any::<bool>(),
+            chosen in prop::option::of(prop::sample::select(vec![
+                QuickNormalise::Library, QuickNormalise::Regions, QuickNormalise::Spike,
+            ])),
+        ) {
+            let ran = atac_steps::normalise(chosen, &cut_and_run(named));
+            let settings: QuickDeSettings = serde_json::from_value(serde_json::json!({
+                "method": "deseq2", "design": { "formula": "~ group", "factors": [] },
+                "gene": "region_id", "samples": [], "outputs": [],
+                "normalized": "norm", "directory": "results", "normalise": ran,
+            }))
+            .unwrap();
+            let now = cut_and_run(named && still);
+            let mut form = DeForm::default();
+            restore(&mut form, &settings, &now);
+            let again = atac_steps::normalise(form.normalise, &now);
+            if ran == QuickNormalise::Spike && !still {
+                prop_assert_eq!(again, QuickNormalise::Library);
+            } else {
+                prop_assert_eq!(again, ran);
+            }
+        }
+
         /// After Apply the form asks for exactly the suggested choices,
         /// whatever it held: the request it would send carries that batch
         /// and method. And a form restored from a run is never stale

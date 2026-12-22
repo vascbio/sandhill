@@ -192,8 +192,8 @@ impl Tools {
                     text.push_str(&notes::guidance(self.project.as_deref(), false));
                     text
                 };
-                if let Some(kind) = self.guide_work() {
-                    instructions.push_str(&guide::work_guidance(kind));
+                if let Some(analysis) = self.guide_work() {
+                    instructions.push_str(&guide::work_guidance(analysis.kind));
                 }
                 json!({
                     "protocolVersion": version,
@@ -205,16 +205,16 @@ impl Tools {
             "ping" => json!({}),
             "tools/list" => {
                 let mut tools = tool_list(self.explore, self.guided);
-                if let Some(kind) = self.guide_work() {
+                if let Some(analysis) = self.guide_work() {
                     let tools = tools.as_array_mut().unwrap();
                     if let Some(suggest) = tools
                         .iter_mut()
                         .find(|tool| tool["name"] == "guide_suggest")
                     {
                         suggest["inputSchema"]["properties"]["changes"]["properties"]["cores"] =
-                            json!(guide::cores_schema(kind));
+                            json!(guide::cores_schema(analysis.kind));
                     }
-                    tools.extend(guide::work_tools(kind));
+                    tools.extend(guide::work_tools(&analysis));
                 }
                 json!({"tools": tools})
             }

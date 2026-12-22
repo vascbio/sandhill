@@ -3916,6 +3916,7 @@ mod tests {
         for (kind, name) in [
             (GuidedKind::BulkRnaseq, "Find changed genes"),
             (GuidedKind::BulkAtacseq, "Find changed regions"),
+            (GuidedKind::ChipCut, "Find changed regions"),
         ] {
             let mut analysis = worked();
             analysis.kind = kind;

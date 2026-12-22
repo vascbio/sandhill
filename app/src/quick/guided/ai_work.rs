@@ -9,7 +9,7 @@ use sandhill_proto::{
 };
 use serde_json::{Value, json};
 
-use super::ai_requests::{Active, Next, Requests, Run};
+use super::ai_requests::{Active, Next, Requests, Revision, Run};
 use super::{ai, atac_steps, step, view::t};
 use crate::look;
 use crate::quick::view::{gp, line};
@@ -73,23 +73,10 @@ fn answer(wb: &Workbench, id: u64, result: Result<Value, String>) {
     }
 }
 
-fn revision(wb: &Workbench) -> Vec<(GuidedStepId, sandhill_proto::GuidedStatus, Option<i64>)> {
-    wb.with_quick_untracked(|quick| {
-        quick
-            .analysis
-            .as_ref()
-            .into_iter()
-            .flat_map(|analysis| &analysis.steps)
-            .map(|step| {
-                (
-                    step.id,
-                    step.status,
-                    step.history.last().map(|entry| entry.at_ms),
-                )
-            })
-            .collect()
-    })
-    .unwrap_or_default()
+fn revision(wb: &Workbench) -> Revision {
+    wb.with_quick_untracked(|quick| quick.analysis.as_ref().map(Revision::of))
+        .flatten()
+        .unwrap_or_default()
 }
 
 pub(super) fn before_run(wb: &Workbench, step: Option<GuidedStepId>) {
@@ -108,7 +95,7 @@ pub(super) fn history_changes(
     step: GuidedStepId,
     chosen: Vec<GuideChangeRow>,
 ) -> Vec<GuideChangeRow> {
-    if step != GuidedStepId::Changed || !chosen.is_empty() {
+    if step != GuidedStepId::Changed {
         return chosen;
     }
     let before = wb
@@ -119,9 +106,27 @@ pub(super) fn history_changes(
         .with_quick_untracked(|quick| quick.analysis.as_ref().and_then(ai::ran_with).cloned())
         .flatten();
     let (Some(before), Some(after)) = (before, after) else {
-        return Vec::new();
+        return chosen;
     };
-    changed_choices(before, after)
+    with_chosen(chosen, changed_choices(before, after))
+}
+
+/// History's rows of a run asked for with choices: the ones the card
+/// said, and Normalise by, which a card can't say because it is the
+/// analyst's own.
+fn with_chosen(
+    mut chosen: Vec<GuideChangeRow>,
+    changed: Vec<GuideChangeRow>,
+) -> Vec<GuideChangeRow> {
+    if chosen.is_empty() {
+        return changed;
+    }
+    chosen.extend(
+        changed
+            .into_iter()
+            .filter(|row| row.label == atac_steps::NORMALISE_BY),
+    );
+    chosen
 }
 
 /// What a run by hand of Find changed genes or regions chose otherwise
@@ -990,5 +995,19 @@ mod tests {
                 to: "Reads in regions".into(),
             }]
         );
+        // The card's own rows stay as it said them, with this one after.
+        let said = GuideChangeRow {
+            label: "Method".into(),
+            from: Some("DESeq2".into()),
+            to: "limma-voom".into(),
+        };
+        let spike = rows(Some("library"), Some("spike"));
+        assert_eq!(spike[0].to, "E. coli spike-in");
+        assert_eq!(
+            with_chosen(vec![said.clone()], spike.clone()),
+            [said.clone(), spike[0].clone()]
+        );
+        assert_eq!(with_chosen(Vec::new(), spike.clone()), spike);
+        assert_eq!(with_chosen(vec![said.clone()], Vec::new()), [said]);
     }
 }

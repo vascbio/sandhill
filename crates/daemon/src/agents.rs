@@ -1021,13 +1021,13 @@ mod tests {
         assert!(
             !allowed(dir.path().to_str().unwrap()).contains(&json!("mcp__sandhill__guide_run"))
         );
-        // The same card in Bulk ATAC-seq (Juanjose, 2026-12-22), and not in
-        // the Guides an agent can't work yet.
+        // The same card in the peaks Guides (Juanjose, 2026-12-22), and not
+        // in the Guides an agent can't work yet.
         let record = project.join(sandhill_proto::GUIDED_RECORD);
         let mut analysis: Value = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
         for (kind, asks) in [
             (GuidedKind::BulkAtacseq, true),
-            (GuidedKind::ChipCut, false),
+            (GuidedKind::ChipCut, true),
             (GuidedKind::SingleCell, false),
         ] {
             analysis["kind"] = json!(kind);

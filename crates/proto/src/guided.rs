@@ -261,6 +261,15 @@ impl GuidedAnalysis {
         }
     }
 
+    /// The steps an agent may ask the analyst to run in this analysis: its
+    /// Guide's ([`GuidedKind::agent_steps`]), without those it doesn't
+    /// have, as a histone mark's has no Motifs (Q981).
+    pub fn agent_steps(&self) -> Vec<GuidedStepId> {
+        let order = self.step_order();
+        let steps = self.kind.agent_steps().iter().copied();
+        steps.filter(|step| order.contains(step)).collect()
+    }
+
     /// The step that must have run before `id` can, with the footer's
     /// words for it: the peaks Guides label regions by their nearest gene,
     /// and look for motifs and pathways in the changed ones.
@@ -551,20 +560,16 @@ impl GuidedKind {
     /// The steps an agent may ask the analyst to run, in the Guide's order;
     /// each request waits for Run on Sandhill's card. Empty where the Guide
     /// takes none yet: one Guide is opened at a time (Juanjose, 2026-12-13,
-    /// Q1323, Q1329, and 2026-12-22 for Bulk ATAC-seq;
-    /// `docs/design/ai-guide-plan.md`). Everything of the agent's work in
-    /// the Guide (runs, notebooks, History, the report's figures) reads
-    /// this list, never [`Self::peaks`], which ChIP-seq shares.
+    /// Q1323, Q1329, and 2026-12-22 for the two peaks Guides;
+    /// `docs/design/ai-guide-plan.md`). It is the longest list the Guide
+    /// can have: [`GuidedAnalysis::agent_steps`] leaves out what one
+    /// analysis hasn't, and is the one to read where there is an analysis.
     pub const fn agent_steps(self) -> &'static [GuidedStepId] {
         use GuidedStepId::*;
         match self {
             Self::BulkRnaseq => &[Quality, Changed, Pathways],
-            Self::BulkAtacseq => &[Quality, NearbyGenes, Changed, Motifs, Pathways],
-            Self::ChipCut
-            | Self::Immunofluorescence
-            | Self::SingleCell
-            | Self::Rtqpcr
-            | Self::WesternBlot => &[],
+            Self::BulkAtacseq | Self::ChipCut => &[Quality, NearbyGenes, Changed, Motifs, Pathways],
+            Self::Immunofluorescence | Self::SingleCell | Self::Rtqpcr | Self::WesternBlot => &[],
         }
     }
 
@@ -578,7 +583,7 @@ impl GuidedKind {
     pub const fn agent_cores_step(self) -> Option<GuidedStepId> {
         match self {
             Self::BulkRnaseq => Some(GuidedStepId::CountReads),
-            Self::BulkAtacseq => Some(GuidedStepId::FindPeaks),
+            Self::BulkAtacseq | Self::ChipCut => Some(GuidedStepId::FindPeaks),
             _ => None,
         }
     }

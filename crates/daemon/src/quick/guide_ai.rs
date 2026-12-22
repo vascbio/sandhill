@@ -697,7 +697,7 @@ mod tests {
     }
 
     /// The cores of the pipeline each Guide counts with, for its review
-    /// (Q1325; Bulk ATAC-seq's Find the peaks, Juanjose, 2026-12-22).
+    /// (Q1325; the peaks Guides' Find the peaks, Juanjose, 2026-12-22).
     #[test]
     fn cores_are_taken_only_for_the_guides_own_server_step() {
         let selection = json!({"selection": {"organism": "human", "samples": [], "sample_sheet": null},
@@ -720,6 +720,12 @@ mod tests {
             ),
             (
                 GuidedKind::BulkAtacseq,
+                GuidedStepId::FindPeaks,
+                GuidedStepId::CountReads,
+                "Find the peaks",
+            ),
+            (
+                GuidedKind::ChipCut,
                 GuidedStepId::FindPeaks,
                 GuidedStepId::CountReads,
                 "Find the peaks",
@@ -756,11 +762,11 @@ mod tests {
                 format!("{name} has run already: its cores are chosen before Start.")
             );
         }
-        // ChIP-seq's Find the peaks is the same step, and takes none yet.
-        let mut chip = analysis(GuidedKind::ChipCut, None);
-        chip.reads = Some(serde_json::from_value(selection).unwrap());
-        chip.add_missing_steps();
-        assert!(checked(&chip, &card(), &cores(GuidedStepId::FindPeaks, 8)).is_err());
+        // The Guides an agent doesn't work take none.
+        let mut cells = analysis(GuidedKind::SingleCell, None);
+        cells.reads = Some(serde_json::from_value(selection).unwrap());
+        cells.add_missing_steps();
+        assert!(checked(&cells, &card(), &cores(GuidedStepId::CountReads, 8)).is_err());
     }
 
     fn project(ran: Option<QuickDeBatch>) -> tempfile::TempDir {
@@ -921,7 +927,9 @@ mod tests {
         /// choice that differs from the last run.
         #[test]
         fn a_suggestion_is_refused_or_one_the_form_can_make(
-            kind in prop::sample::select(vec![GuidedKind::BulkRnaseq, GuidedKind::BulkAtacseq]),
+            kind in prop::sample::select(vec![
+                GuidedKind::BulkRnaseq, GuidedKind::BulkAtacseq, GuidedKind::ChipCut,
+            ]),
             method in prop::option::of(prop_oneof![
                 Just(QuickDeMethod::Deseq2), Just(QuickDeMethod::Edger), Just(QuickDeMethod::Limma)
             ]),

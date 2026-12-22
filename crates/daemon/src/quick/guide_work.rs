@@ -16,12 +16,16 @@ use super::{folder, guide_ai, guided};
 const FIGURES: &str = ".sandhill/further-analysis.json";
 
 /// Why another Guide's agent can't run its steps or make a notebook.
-pub(crate) const NOT_YET: &str = "Guide runs and notebooks are available in the Bulk RNA-seq and Bulk ATAC-seq Guides with Claude Code or Codex.";
+pub(crate) const NOT_YET: &str = "Guide runs and notebooks are available in the Guides for Bulk RNA-seq, Bulk ATAC-seq, ChIP-seq, CUT&RUN and CUT&Tag, with Claude Code or Codex.";
 
-/// The analysis's kind, when an agent can work its Guide.
-pub(crate) fn works_in(project: Option<&str>) -> Option<GuidedKind> {
+/// Why a histone mark's analysis takes no request for Motifs (Q981). The
+/// tools were listed when the conversation began, so one can still come.
+const NO_MOTIFS: &str = "This analysis has no Motifs step: its antibody is against a histone mark, and motifs are looked for only with a transcription factor.";
+
+/// The analysis, when an agent can work its Guide.
+pub(crate) fn works_in(project: Option<&str>) -> Option<GuidedAnalysis> {
     let analysis = guided::read(Path::new(project?)).ok()?;
-    analysis.kind.agent_works().then_some(analysis.kind)
+    analysis.kind.agent_works().then_some(analysis)
 }
 
 pub(crate) fn available(project: Option<&str>) -> bool {
@@ -37,8 +41,16 @@ pub fn validate_run(
     analysis: &GuidedAnalysis,
     run: &GuideRunRequest,
 ) -> Result<()> {
-    let steps = analysis.kind.agent_steps();
+    let steps = analysis.agent_steps();
     let (last, before) = steps.split_last().context(NOT_YET)?;
+    ensure!(
+        steps.contains(&GuidedStepId::Motifs)
+            || !analysis.kind.agent_steps().contains(&GuidedStepId::Motifs)
+            || !std::iter::once(&run.step)
+                .chain(&run.then)
+                .any(|step| *step == GuidedStepId::Motifs),
+        "{NO_MOTIFS}"
+    );
     let start = steps.iter().position(|step| *step == run.step);
     let Some(start) = start else {
         let named = |step: &GuidedStepId| step.label_in(analysis.kind);
@@ -430,7 +442,9 @@ pub fn further_analysis(kind: GuidedKind, report: String, figures: &[GuideReport
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sandhill_proto::{GuideChanges, GuidedLanguage};
+    use sandhill_proto::{
+        ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GuideChanges, GuidedLanguage,
+    };
 
     fn project(parent: &Path) -> std::path::PathBuf {
         let parent = parent.canonicalize().unwrap();
@@ -517,14 +531,24 @@ mod tests {
         assert!(root.join(&figures[0].file).is_file());
     }
 
-    /// An analysis whose steps after the reads have `ran`.
     fn counted(kind: GuidedKind, ran: &[GuidedStepId]) -> GuidedAnalysis {
+        counted_as(kind, None, ran)
+    }
+
+    /// An analysis whose steps after the reads have `ran`, with ChIP-seq's
+    /// choices in Your reads.
+    fn counted_as(
+        kind: GuidedKind,
+        chip: Option<ChipChoice>,
+        ran: &[GuidedStepId],
+    ) -> GuidedAnalysis {
         let counts = "results/peaks/region_counts.tsv";
         let mut analysis: GuidedAnalysis = serde_json::from_value(serde_json::json!({
             "version": 1, "kind": kind, "name": "Open regions",
             "inputs": [{"role": "counts", "file": counts, "sha256": "", "source": counts, "bytes": 0}],
             "reads": {"selection": {"organism": "human", "samples": [], "sample_sheet": null},
-                      "reference": null, "tools": [], "counts": counts},
+                      "reference": null, "tools": [], "counts": counts,
+                      "atac": chip.map(|chip| serde_json::json!({"assignments": [], "chip": chip}))},
             "steps": []
         }))
         .unwrap();
@@ -575,9 +599,52 @@ mod tests {
                 "Choose Quality check, Nearby genes, Find changed regions, Motifs or Pathways. Start on a server stays with the analyst."
             );
         }
-        // ChIP-seq shares the steps and is not open to agents yet.
-        let chip = counted(GuidedKind::ChipCut, &[FindPeaks]);
-        assert_eq!(refused(&chip, Quality, &[]), NOT_YET);
+        // The Guides an agent can't work say which it can.
+        let cells = counted(GuidedKind::SingleCell, &[FindPeaks]);
+        assert_eq!(refused(&cells, Quality, &[]), NOT_YET);
+    }
+
+    fn chip(method: ChipMethod, target: ChipTarget, spike_in: ChipSpikeIn) -> ChipChoice {
+        ChipChoice {
+            method,
+            antibody: "AR".into(),
+            target,
+            spike_in,
+        }
+    }
+
+    /// ChIP-seq, CUT&RUN and CUT&Tag take what Bulk ATAC-seq does, but a
+    /// histone mark has no Motifs (Q981), and says so instead of running
+    /// the steps around it.
+    #[test]
+    fn a_histone_marks_guide_takes_no_motifs() {
+        use GuidedStepId::*;
+        let dir = tempfile::tempdir().unwrap();
+        for method in ChipMethod::ALL {
+            for target in ChipTarget::ALL {
+                let chosen = chip(method, target, ChipSpikeIn::None);
+                let analysis = counted_as(GuidedKind::ChipCut, Some(chosen), &[FindPeaks]);
+                let said = |step, then: &[GuidedStepId]| {
+                    validate_run(dir.path(), &analysis, &asks(step, then))
+                        .map_err(|error| error.to_string())
+                };
+                assert!(said(Quality, &[]).is_ok());
+                assert!(said(Changed, &[]).unwrap_err().starts_with("Run Nearby"));
+                let with = said(NearbyGenes, &[Changed, Motifs, Pathways]);
+                let without = said(NearbyGenes, &[Changed, Pathways]);
+                let server = said(FindPeaks, &[]).unwrap_err();
+                assert!(server.ends_with("Start on a server stays with the analyst."));
+                assert_eq!(server.contains("Motifs"), target.motifs());
+                if target.motifs() {
+                    assert!(with.is_ok());
+                    assert!(without.unwrap_err().contains("without gaps"));
+                } else {
+                    assert_eq!(with.unwrap_err(), NO_MOTIFS);
+                    assert_eq!(said(Motifs, &[]).unwrap_err(), NO_MOTIFS);
+                    assert!(without.is_ok());
+                }
+            }
+        }
     }
 
     proptest::proptest! {
@@ -591,15 +658,22 @@ mod tests {
                 GuidedKind::SingleCell, GuidedKind::Rtqpcr, GuidedKind::WesternBlot,
                 GuidedKind::Immunofluorescence,
             ]),
+            method in proptest::sample::select(ChipMethod::ALL.to_vec()),
+            target in proptest::sample::select(ChipTarget::ALL.to_vec()),
+            spike_in in proptest::sample::select(ChipSpikeIn::ALL.to_vec()),
             ran in proptest::sample::subsequence(GuidedKind::BulkAtacseq.steps().to_vec(), 0..=10),
             asked in proptest::collection::vec(
                 proptest::sample::select(GuidedKind::BulkAtacseq.steps().to_vec()), 1..5),
         ) {
             let dir = tempfile::tempdir().unwrap();
-            let analysis = counted(kind, &ran);
+            let chosen = (kind == GuidedKind::ChipCut).then(|| chip(method, target, spike_in));
+            let mark = chosen.as_ref().is_some_and(|chosen| !chosen.target.motifs());
+            let analysis = counted_as(kind, chosen, &ran);
             let run = asks(asked[0], &asked[1..]);
             if validate_run(dir.path(), &analysis, &run).is_ok() {
-                let list = kind.agent_steps();
+                let list = analysis.agent_steps();
+                proptest::prop_assert!(!(mark && asked.contains(&GuidedStepId::Motifs)));
+                proptest::prop_assert!(asked.iter().all(|step| analysis.step_order().contains(step)));
                 let at = list.iter().position(|step| *step == asked[0]).unwrap();
                 proptest::prop_assert!(list[at..].starts_with(&asked));
                 for (i, step) in asked.iter().enumerate() {
@@ -609,6 +683,50 @@ mod tests {
                 }
                 proptest::prop_assert!(!kind.peaks() || ran.contains(&GuidedStepId::FindPeaks));
             }
+        }
+    }
+
+    #[test]
+    fn a_notebook_on_the_region_counts_goes_out_of_date_when_peaks_are_found_again() {
+        let counts = sandhill_proto::ATAC_COUNTS;
+        for kind in [GuidedKind::BulkAtacseq, GuidedKind::ChipCut] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            fs::create_dir_all(root.join(".sandhill")).unwrap();
+            fs::create_dir_all(root.join("results/peaks")).unwrap();
+            fs::write(root.join(counts), "region_id\tA\nchr1:1-300\t12\n").unwrap();
+            let mut analysis = counted(kind, &[GuidedStepId::FindPeaks]);
+            analysis
+                .steps
+                .iter_mut()
+                .find(|step| step.id == GuidedStepId::FindPeaks)
+                .unwrap()
+                .outputs = vec![counts.into()];
+            fs::write(
+                root.join(sandhill_proto::GUIDED_RECORD),
+                serde_json::to_vec(&analysis).unwrap(),
+            )
+            .unwrap();
+            let made = create_notebook(
+                &root,
+                NewNotebook {
+                    name: "regions".into(),
+                    files: vec![counts.into()],
+                },
+                GuideAuthor {
+                    agent: "Codex".into(),
+                    conversation: "test".into(),
+                    model: None,
+                },
+            )
+            .unwrap();
+            assert!(stale_inputs(&root, &made).unwrap().is_empty());
+            // The run again hands its counts over hours after the steps.
+            fs::write(root.join(counts), "region_id\tA\nchr1:1-250\t9\n").unwrap();
+            assert_eq!(
+                stale_inputs(&root, &made).unwrap(),
+                [GuidedStepId::FindPeaks]
+            );
         }
     }
 
@@ -663,8 +781,8 @@ mod tests {
             figure_caption(analysis.kind, &figure),
             "Widths (Made before Find changed regions last ran.)"
         );
-        // ChIP-seq's Guide makes none yet.
-        analysis.kind = GuidedKind::ChipCut;
+        // Nor does a Guide an agent can't work make one.
+        analysis.kind = GuidedKind::SingleCell;
         fs::write(
             root.join(sandhill_proto::GUIDED_RECORD),
             serde_json::to_vec(&analysis).unwrap(),
