@@ -263,7 +263,8 @@ impl GuidedAnalysis {
 
     /// The steps an agent may ask the analyst to run in this analysis: its
     /// Guide's ([`GuidedKind::agent_steps`]), without those it doesn't
-    /// have, as a histone mark's has no Motifs (Q981).
+    /// have, as a histone mark's has no Motifs (Q981) and single-cell in R
+    /// no Normalise.
     pub fn agent_steps(&self) -> Vec<GuidedStepId> {
         let order = self.step_order();
         let steps = self.kind.agent_steps().iter().copied();
@@ -277,6 +278,19 @@ impl GuidedAnalysis {
         self.step_order()
             .windows(2)
             .any(|pair| pair == [step, next])
+    }
+
+    /// Every step before `id` has run: what single-cell's steps need, each
+    /// reading the cells the one before it saved.
+    pub fn earlier_ran(&self, id: GuidedStepId) -> bool {
+        self.steps
+            .iter()
+            .position(|step| step.id == id)
+            .is_some_and(|at| {
+                self.steps[..at]
+                    .iter()
+                    .all(|step| matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning))
+            })
     }
 
     /// The step that must have run before `id` can, with the footer's
@@ -671,7 +685,7 @@ impl GuidedKind {
     /// each request waits for Run on Sandhill's card. Empty where the Guide
     /// takes none yet: one Guide is opened at a time (Juanjose, 2026-12-13,
     /// Q1323, Q1329, and 2026-12-22 for the two peaks Guides, RT-qPCR,
-    /// Western blot and Immunofluorescence;
+    /// Western blot, Immunofluorescence and single-cell;
     /// `docs/design/ai-guide-plan.md`). It is the longest list the Guide
     /// can have: [`GuidedAnalysis::agent_steps`] leaves out what one
     /// analysis hasn't, and is the one to read where there is an analysis.
@@ -681,10 +695,11 @@ impl GuidedKind {
             Self::BulkRnaseq => &[Quality, Changed, Pathways],
             Self::BulkAtacseq | Self::ChipCut => &[Quality, NearbyGenes, Changed, Motifs, Pathways],
             // The steps between these are the analyst's to confirm: which
-            // well, lane, band or cell is what (Juanjose, 2026-12-22).
+            // well, lane, band or cell is what, and what each cluster of
+            // single-cell's is called (Juanjose, 2026-12-22).
             Self::Immunofluorescence => &[ImageQuality, FindCells, CompareGroups],
             Self::Rtqpcr | Self::WesternBlot => &[CompareGroups],
-            Self::SingleCell => &[],
+            Self::SingleCell => &[Quality, Normalise, Clusters, Markers, Compare, Pathways],
         }
     }
 
@@ -697,7 +712,7 @@ impl GuidedKind {
     /// stays the analyst's (Q1325).
     pub const fn agent_cores_step(self) -> Option<GuidedStepId> {
         match self {
-            Self::BulkRnaseq => Some(GuidedStepId::CountReads),
+            Self::BulkRnaseq | Self::SingleCell => Some(GuidedStepId::CountReads),
             Self::BulkAtacseq | Self::ChipCut => Some(GuidedStepId::FindPeaks),
             _ => None,
         }

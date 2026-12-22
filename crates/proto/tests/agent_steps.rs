@@ -1,10 +1,11 @@
 //! What an agent may ask of each Guide (`docs/design/ai-guide-plan.md`,
-//! Q1325, Q1329, and the peaks Guides, RT-qPCR, Western blot and
-//! Immunofluorescence: Juanjose, 2026-12-22).
+//! Q1325, Q1329, and the peaks Guides, RT-qPCR, Western blot,
+//! Immunofluorescence and single-cell: Juanjose, 2026-12-22).
 
 use proptest::prelude::*;
 use sandhill_proto::{
-    ChipMethod, ChipTarget, GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStep, GuidedStepId,
+    ChipMethod, ChipTarget, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep,
+    GuidedStepId,
 };
 
 const KINDS: [GuidedKind; 7] = [
@@ -35,23 +36,26 @@ fn analysis(kind: GuidedKind, statuses: &[GuidedStatus]) -> GuidedAnalysis {
     analysis
 }
 
-/// Every Guide but single-cell, and never a step that runs a pipeline on
-/// a server or one the analyst confirms.
+/// Every Guide, and never a step that runs a pipeline on a server or one
+/// the analyst confirms: single-cell's names are theirs.
 #[test]
 fn an_agent_asks_only_for_steps_the_analyst_does_not_confirm() {
     use GuidedStepId::*;
     for kind in KINDS {
-        let bulk = matches!(
+        let sequencing = matches!(
             kind,
-            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::ChipCut
+            GuidedKind::BulkRnaseq
+                | GuidedKind::BulkAtacseq
+                | GuidedKind::ChipCut
+                | GuidedKind::SingleCell
         );
-        assert_eq!(
-            kind.agent_works(),
-            kind != GuidedKind::SingleCell,
-            "{kind:?}"
-        );
-        assert_eq!(kind.agent_cores_step().is_some(), bulk, "{kind:?}");
-        let analysis = analysis(kind, &[GuidedStatus::NotRun]);
+        assert!(kind.agent_works(), "{kind:?}");
+        assert_eq!(kind.agent_cores_step().is_some(), sequencing, "{kind:?}");
+        let mut analysis = analysis(kind, &[GuidedStatus::NotRun]);
+        if kind == GuidedKind::SingleCell {
+            // Python's order holds every step of the list.
+            analysis.language = GuidedLanguage::Python;
+        }
         let order = analysis.step_order();
         let mut last = 0;
         for step in kind.agent_steps() {
@@ -63,11 +67,14 @@ fn an_agent_asks_only_for_steps_the_analyst_does_not_confirm() {
                 Design | Reads | CountReads | FindPeaks | ReadQuality | Samples | Report
             ) || matches!(
                 step,
-                Plates | Targets | WellChecks | ReferenceGenes | Blots | Lanes | Bands | Normalise
+                Plates | Targets | WellChecks | ReferenceGenes | Blots | Lanes | Bands
             ) || matches!(
                 step,
-                Images | Channels | CheckCells | PositiveCells | PositiveAreas
+                Images | Channels | CheckCells | PositiveCells | PositiveAreas | Names
             );
+            // Western blot's Normalise is the analyst's to confirm;
+            // Python single-cell's is a run like any other.
+            let confirmed = confirmed || *step == Normalise && kind != GuidedKind::SingleCell;
             assert!(!confirmed, "{kind:?} {step:?}");
         }
         // One card may list what comes right after its step. Between the
@@ -85,6 +92,16 @@ fn an_agent_asks_only_for_steps_the_analyst_does_not_confirm() {
                     (FindCells, CompareGroups, false)
                 ]
             ),
+            GuidedKind::SingleCell => assert_eq!(
+                pairs,
+                [
+                    (Quality, Normalise, true),
+                    (Normalise, Clusters, true),
+                    (Clusters, Markers, true),
+                    (Markers, Compare, false),
+                    (Compare, Pathways, true)
+                ]
+            ),
             _ => assert!(pairs.iter().all(|(.., follows)| *follows), "{kind:?}"),
         }
     }
@@ -96,7 +113,14 @@ fn an_agent_asks_only_for_steps_the_analyst_does_not_confirm() {
 #[test]
 fn a_histone_mark_leaves_motifs_out_of_what_an_agent_asks_for() {
     for kind in KINDS {
-        let plain = analysis(kind, &[GuidedStatus::NotRun]);
+        let mut plain = analysis(kind, &[GuidedStatus::NotRun]);
+        if kind == GuidedKind::SingleCell {
+            // R normalises inside Clusters.
+            let mut without = kind.agent_steps().to_vec();
+            without.retain(|step| *step != GuidedStepId::Normalise);
+            assert_eq!(plain.agent_steps(), without);
+            plain.language = GuidedLanguage::Python;
+        }
         assert_eq!(plain.agent_steps(), kind.agent_steps(), "{kind:?}");
     }
     for method in ChipMethod::ALL {

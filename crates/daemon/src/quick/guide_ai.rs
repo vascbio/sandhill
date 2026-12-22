@@ -719,6 +719,12 @@ mod tests {
                 "Count the reads",
             ),
             (
+                GuidedKind::SingleCell,
+                GuidedStepId::CountReads,
+                GuidedStepId::FindPeaks,
+                "Count the reads",
+            ),
+            (
                 GuidedKind::BulkAtacseq,
                 GuidedStepId::FindPeaks,
                 GuidedStepId::CountReads,
@@ -743,7 +749,7 @@ mod tests {
             for refused in [
                 cores(own, 0),
                 cores(own, 2000),
-                cores(GuidedStepId::Changed, 8),
+                cores(GuidedStepId::Samples, 8),
             ] {
                 let said = format!("{:#}", checked(&analysis, &card(), &refused).unwrap_err());
                 assert!(said.starts_with(name), "{said}");
@@ -762,11 +768,13 @@ mod tests {
                 format!("{name} has run already: its cores are chosen before Start.")
             );
         }
-        // The Guides an agent doesn't work take none.
-        let mut cells = analysis(GuidedKind::SingleCell, None);
-        cells.reads = Some(serde_json::from_value(selection).unwrap());
-        cells.add_missing_steps();
-        assert!(checked(&cells, &card(), &cores(GuidedStepId::CountReads, 8)).is_err());
+        // The Guides that run on this Mac take none.
+        let mut plates = analysis(GuidedKind::Rtqpcr, None);
+        plates.reads = Some(serde_json::from_value(selection).unwrap());
+        plates.add_missing_steps();
+        for step in [GuidedStepId::CountReads, GuidedStepId::Samples] {
+            assert!(checked(&plates, &card(), &cores(step, 8)).is_err());
+        }
     }
 
     fn project(ran: Option<QuickDeBatch>) -> tempfile::TempDir {

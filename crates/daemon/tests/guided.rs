@@ -4840,9 +4840,21 @@ async fn an_agents_runs_leave_the_same(
     assert!(nobody.is_empty());
     let project = peaks_project(r, root, "Made-up peaks for an agent", reference, study).await;
     let asked = runs_again(client, &project, ran, true).await;
+    left_as_by_hand(&by_hand, &project, &asked, async |_| false).await;
+}
 
-    let hand = results_of(&by_hand);
-    let agents = results_of(&project);
+/// Two copies of an analysis, `asked`'s steps run for an agent in the
+/// second: the same results, and `steps.R` with the same lines under one
+/// note for each step, naming the agent that asked. `alike` compares a file
+/// whose bytes differ (saved R objects keep the time they were made).
+async fn left_as_by_hand(
+    by_hand: &Path,
+    project: &Path,
+    asked: &[(GuidedStepId, &str)],
+    alike: impl AsyncFn(&str) -> bool,
+) {
+    let hand = results_of(by_hand);
+    let agents = results_of(project);
     assert!(agents.len() > 8, "{:?}", agents.keys());
     assert!(
         agents.keys().eq(hand.keys()),
@@ -4850,14 +4862,19 @@ async fn an_agents_runs_leave_the_same(
         agents.keys(),
         hand.keys()
     );
-    let differ: Vec<&String> = agents
-        .iter()
-        .filter(|(name, bytes)| hand.get(*name) != Some(*bytes))
-        .map(|(name, _)| name)
-        .collect();
+    let (mut differ, mut within) = (Vec::new(), 0);
+    for (name, bytes) in &agents {
+        if hand.get(name) != Some(bytes) {
+            if alike(name).await {
+                within += 1;
+            } else {
+                differ.push(name);
+            }
+        }
+    }
     assert!(differ.is_empty(), "not as by hand: {differ:?}");
     eprintln!(
-        "{} steps for an agent left the same {} files as by hand",
+        "{} steps for an agent left the same {} files as by hand, {within} by their contents",
         asked.len(),
         agents.len()
     );
@@ -4869,22 +4886,31 @@ async fn an_agents_runs_leave_the_same(
             .map(str::to_owned)
             .collect()
     };
-    let (notes, script): (Vec<String>, Vec<String>) = lines(&project)
+    let (notes, script): (Vec<String>, Vec<String>) = lines(project)
         .into_iter()
         .partition(|line| line.ends_with("approved in Sandhill"));
-    assert_eq!(script, lines(&by_hand));
+    assert_eq!(script, lines(by_hand));
     assert_eq!(notes.len(), asked.len(), "{notes:?}");
-    for (note, (_, agent)) in notes.iter().zip(&asked) {
+    // Single-cell's requests take no choices from the agent, so no line
+    // says it proposed any.
+    let analysis = sandhill_daemon::quick::guided::read(project).unwrap();
+    let did = if analysis.kind == GuidedKind::SingleCell {
+        "run asked for"
+    } else {
+        "choices proposed"
+    };
+    for (note, (_, agent)) in notes.iter().zip(asked) {
         assert!(
-            note.contains(&format!(" · choices proposed by {agent} (Test Model), ")),
+            note.contains(&format!(" · {did} by {agent} (Test Model), ")),
             "{note}"
         );
     }
 }
 
 /// Sends `ran`'s requests again in a new session of `project`; for an agent,
-/// each step's first one as its approved run. The steps an agent asked for,
-/// with its name.
+/// each step's first one as its approved run, but for the steps no agent
+/// may ask for (single-cell's names). The steps an agent asked for, with its
+/// name.
 async fn runs_again(
     client: &Client,
     project: &Path,
@@ -4906,6 +4932,13 @@ async fn runs_again(
         })
         .await
         .unwrap();
+    let analysis: GuidedAnalysis = client
+        .call(Call::GuidedRead {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    let theirs = analysis.agent_steps();
     let mut asked: Vec<(GuidedStepId, &str)> = Vec::new();
     for (step, request, before) in ran {
         // Requests wait their turn in the session, so this runs first.
@@ -4914,7 +4947,7 @@ async fn runs_again(
             .await
             .unwrap();
         let first = asked.last().is_none_or(|(last, _)| last != step);
-        let call = if for_an_agent && first {
+        let call = if for_an_agent && first && theirs.contains(step) {
             // Both agents, in turn.
             let agent = ["Claude Code", "Codex"][asked.len() % 2];
             asked.push((*step, agent));
@@ -4944,6 +4977,168 @@ async fn runs_again(
     }
     client.shutdown(&session.id).await.unwrap();
     asked
+}
+
+/// Two saved cell objects hold the same cells, but for the times Seurat and
+/// scop write into them as they run.
+const SC_SAME_OBJECT: &str = r"
+suppressPackageStartupMessages(library(SeuratObject))
+timeless <- function(x) {
+  if (inherits(x, 'POSIXt')) return(as.POSIXct(0, origin = '1970-01-01', tz = 'UTC'))
+  if (isS4(x)) {
+    for (name in slotNames(x)) slot(x, name, check = FALSE) <- timeless(slot(x, name))
+  } else if (is.list(x) && !inherits(x, c('data.frame', 'numeric_version'))) {
+    x[] <- lapply(x, timeless)
+  }
+  x
+}
+files <- commandArgs(trailingOnly = TRUE)
+same <- all.equal(timeless(readRDS(files[1L])), timeless(readRDS(files[2L])), tolerance = 0)
+if (!isTRUE(same)) stop(paste(same, collapse = '; '))
+cat('same')
+";
+
+/// Single-cell's steps for an agent in real R leave what they leave by hand
+/// (`docs/design/ai-guide-plan.md`, “Single-cell, in R and Python”): on
+/// made-up cells of six samples in three conditions, Quality check,
+/// Clusters, Markers, Compare conditions and Pathways as an agent's approved
+/// runs, and the names saved by hand in both copies.
+#[tokio::test]
+async fn an_agents_single_cell_runs_leave_the_same_as_by_hand() {
+    let dir = common::tempdir().unwrap();
+    let test = "single-cell's steps for an agent";
+    let Some(r) = compare_r(dir.path(), test).await else {
+        return;
+    };
+    let inputs = dir.path().join("inputs");
+    fs::create_dir(&inputs).unwrap();
+    offline_sc(&r, &inputs, SC_FIXTURE, &["compare"]).await;
+    let names = ["ctrl_1", "ctrl_2", "rec_1", "rec_2", "trt_1", "trt_2"];
+    let paths = names.map(|name| inputs.join(name).join(SC_MTX));
+    let sheet = inputs.join("samples.csv");
+    let (_daemon, client) = r.start(dir.path()).await;
+    let by_hand =
+        ScProject::create(&client, dir.path(), "Cells by hand", &paths, Some(&sheet)).await;
+    let agents = ScProject::create(
+        &client,
+        dir.path(),
+        "Cells for an agent",
+        &paths,
+        Some(&sheet),
+    )
+    .await;
+    // Its own session starts in `runs_again`.
+    client.shutdown(&agents.session).await.unwrap();
+    for project in [&by_hand, &agents] {
+        // The gene sets are here, so nothing is fetched.
+        let gmt = project.path().join(SC_FIXTURE_GMT);
+        fs::create_dir_all(gmt.parent().unwrap()).unwrap();
+        fs::write(gmt, SC_FIXTURE_SETS).unwrap();
+    }
+
+    let samples = sc_samples(&by_hand.read().await, |name| match &name[..3] {
+        "ctr" => "control",
+        "rec" => "recovery",
+        _ => "treated",
+    });
+    let mut ran: Vec<(GuidedStepId, QuickRequest, QuickResult)> = Vec::new();
+    let mut run = async |step, request: QuickRequest| {
+        client
+            .execute_quietly(&by_hand.session, "set.seed(1)")
+            .await
+            .unwrap();
+        let result = by_hand.quick_for(Some(step), request.clone()).await;
+        let result = result.unwrap_or_else(|error| panic!("{}: {error}", step.label()));
+        assert!(result.problem.is_none(), "{step:?}: {:?}", result.problem);
+        ran.push((step, request, result));
+    };
+    run(
+        GuidedStepId::Quality,
+        QuickRequest::ScQuality {
+            samples: samples.clone(),
+            cutoffs: synthetic_sc_cutoffs(),
+            output: SC_FILTERED.into(),
+        },
+    )
+    .await;
+    let settings = ScClusterSettings {
+        dims: 2,
+        resolution: 0.15,
+        integrate: false,
+    };
+    run(
+        GuidedStepId::Clusters,
+        QuickRequest::ScCluster {
+            input: SC_FILTERED.into(),
+            settings,
+            output: SC_CLUSTERED.into(),
+        },
+    )
+    .await;
+    run(
+        GuidedStepId::Markers,
+        QuickRequest::ScMarkers {
+            input: SC_CLUSTERED.into(),
+            table: SC_MARKERS.into(),
+        },
+    )
+    .await;
+    let annotations = inputs.join("cells.tsv.gz");
+    let json = offline_sc(
+        &r,
+        by_hand.path(),
+        SC_ANNOTATE,
+        &[SC_CLUSTERED, annotations.to_str().unwrap()],
+    )
+    .await;
+    run(
+        GuidedStepId::Names,
+        QuickRequest::ScNames {
+            input: SC_CLUSTERED.into(),
+            names: serde_json::from_slice(&json).unwrap(),
+            output: SC_NAMED.into(),
+        },
+    )
+    .await;
+    let conditions = ["control", "treated", "recovery"];
+    run(
+        GuidedStepId::Compare,
+        sc_compare(SC_NAMED, SC_PSEUDOBULK, SC_COMPARED, &samples, &conditions),
+    )
+    .await;
+    run(
+        GuidedStepId::Pathways,
+        sc_pathways(ScPathwaysSettings {
+            min_size: 3,
+            ..ScPathwaysSettings::default()
+        }),
+    )
+    .await;
+
+    let asked = runs_again(&client, agents.path(), &ran, true).await;
+    assert!(
+        asked.iter().map(|(step, _)| *step).eq([
+            GuidedStepId::Quality,
+            GuidedStepId::Clusters,
+            GuidedStepId::Markers,
+            GuidedStepId::Compare,
+            GuidedStepId::Pathways
+        ]),
+        "{asked:?}"
+    );
+    left_as_by_hand(by_hand.path(), agents.path(), &asked, async |name| {
+        let files = [by_hand.path(), agents.path()].map(|project| project.join(name));
+        name.ends_with(".rds")
+            && offline_sc(
+                &r,
+                dir.path(),
+                SC_SAME_OBJECT,
+                &[files[0].to_str().unwrap(), files[1].to_str().unwrap()],
+            )
+            .await
+            .ends_with(b"same")
+    })
+    .await;
 }
 
 /// The rows of a CSV the R steps wrote, by column name.

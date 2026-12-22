@@ -5,7 +5,9 @@
 //! Apply there. Neither changes the analysis, so neither asks first.
 
 use anyhow::{Context, Result};
-use sandhill_proto::{Call, GuideAgentTool, GuidedAnalysis, GuidedKind, GuidedStepId};
+use sandhill_proto::{
+    Call, GuideAgentTool, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStepId,
+};
 use serde_json::{Value, json};
 
 use super::{Tools, text_item};
@@ -108,11 +110,18 @@ pub(super) fn work_guidance(kind: GuidedKind) -> String {
         }
         None => "The analyst confirms every other step in the Guide: say in words what to look at or change there.".into(),
     };
+    let cells = if kind == GuidedKind::SingleCell {
+        " The steps take no changes from you: say in words which cutoff, resolution or method to change and where; \
+         the analyst changes it in the Guide, and a run uses the choices shown there. \
+         Naming the clusters is the analyst’s: after Markers, suggest the names with quick_suggest and wait until they are saved before asking for Compare conditions."
+    } else {
+        ""
+    };
     format!(
         " For {} {} Guide step, use guide_run to ask for the analyst’s Run. \
          Every request waits for their own click on the Sandhill card, including in Bypass permissions and Full Access. \
          {theirs} \
-         For additional analysis use guide_notebook with saved tables and add_cell or edit_cell in the notebook it opens.",
+         For additional analysis use guide_notebook with saved tables and add_cell or edit_cell in the notebook it opens.{cells}",
         match kind {
             GuidedKind::Rtqpcr | GuidedKind::Immunofluorescence => "an",
             _ => "a",
@@ -139,9 +148,17 @@ pub(super) fn work_tools(analysis: &GuidedAnalysis) -> [Value; 2] {
         .filter_map(Value::as_str)
         .collect::<Vec<_>>()
         .join(", ");
+    let cells = kind == GuidedKind::SingleCell;
+    let python = analysis.language == GuidedLanguage::Python;
     // The Guide's own order, said here so that a request is not refused
     // for it.
     let order = match kind {
+        GuidedKind::SingleCell if python => {
+            " Every earlier step must have run. The analyst names the clusters after markers, so a request that runs markers or a step before it ends there; ask for compare and pathways once the names are saved. Pathways needs its gene sets, which the analyst downloads on its page. List the steps to run after it in `then`."
+        }
+        GuidedKind::SingleCell => {
+            " Every earlier step must have run. The analyst names the clusters after markers, so a request that runs markers or a step before it ends there; ask for compare and pathways once the names are saved. List the steps to run after it in `then`."
+        }
         GuidedKind::Rtqpcr => {
             " It needs Reference genes confirmed first, and compares the groups the analyst chose in Change…."
         }
@@ -183,6 +200,11 @@ pub(super) fn work_tools(analysis: &GuidedAnalysis) -> [Value; 2] {
         asks["then"] = json!({"type": "array", "items": {"enum": after}, "uniqueItems": true,
             "description": "Optional following steps, in Guide order, to list on the same approval card."});
     }
+    let (first, loads) = match (cells, python) {
+        (true, true) => ("cell", "tables and saved cells (.h5ad)"),
+        (true, false) => ("chunk", "tables and saved cells (.rds)"),
+        _ => ("chunk", "tables"),
+    };
     [
         json!({
             "name": "guide_run",
@@ -192,11 +214,11 @@ pub(super) fn work_tools(analysis: &GuidedAnalysis) -> [Value; 2] {
         }),
         json!({
             "name": "guide_notebook",
-            "description": format!("Make and open a notebook beside the {label} Guide. Its first chunk loads saved Guide result tables. Use add_cell or edit_cell for the notebook’s own analysis."),
+            "description": format!("Make and open a notebook beside the {label} Guide. Its first {first} loads saved Guide result {loads}. Use add_cell or edit_cell for the notebook’s own analysis."),
             "inputSchema": {"type": "object", "required": ["name", "files"], "additionalProperties": false, "properties": {
                 "name": {"type": "string", "description": "A short notebook name, without a path or extension."},
                 "files": {"type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": true,
-                    "items": {"type": "string"}, "description": "Saved result tables listed by guide_state."}
+                    "items": {"type": "string"}, "description": format!("Saved result {loads} listed by guide_state.")}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
         }),
@@ -321,9 +343,6 @@ mod tests {
             assert!(said.contains("one local ChIP-seq, CUT&RUN or CUT&Tag Guide step"));
         }
         assert!(work_guidance(GuidedKind::ChipCut).contains("For Find the peaks use"));
-        assert!(
-            !GuidedKind::SingleCell.agent_works() && cores_schema(GuidedKind::SingleCell).is_none()
-        );
     }
 
     /// RT-qPCR, Western blot and Immunofluorescence run on this Mac, and
@@ -360,6 +379,65 @@ mod tests {
             assert!(words.contains("The analyst confirms every other step"));
             assert!(!words.contains("erver") && !words.contains("cores"));
             assert!(cores_schema(kind).is_none(), "{kind:?}");
+        }
+    }
+
+    /// Single-cell's steps by language, without the names, which are the
+    /// analyst's, and without choices to change, which it has none of.
+    #[test]
+    fn single_cell_offers_its_languages_steps_and_leaves_the_names() {
+        for (language, steps, first, saved) in [
+            (
+                GuidedLanguage::R,
+                json!(["quality", "clusters", "markers", "compare", "pathways"]),
+                "Its first chunk loads",
+                ".rds",
+            ),
+            (
+                GuidedLanguage::Python,
+                json!([
+                    "quality",
+                    "normalise",
+                    "clusters",
+                    "markers",
+                    "compare",
+                    "pathways"
+                ]),
+                "Its first cell loads",
+                ".h5ad",
+            ),
+        ] {
+            let mut cells = analysis(GuidedKind::SingleCell, None);
+            cells.language = language;
+            let [run, notebook] = super::work_tools(&cells);
+            let properties = &run["inputSchema"]["properties"];
+            assert_eq!(properties["step"]["enum"], steps);
+            // No card passes the names: Compare conditions is asked for
+            // on its own, or with Pathways after it.
+            let after = properties["then"]["items"]["enum"].as_array().unwrap();
+            assert!(after.contains(&json!("markers")) && after.contains(&json!("pathways")));
+            assert!(!after.contains(&json!("compare")));
+            assert!(properties["changes"].is_null());
+            let said = run["description"].as_str().unwrap();
+            assert!(said.contains("one local Single-cell RNA-seq Guide step"));
+            assert!(said.contains("once the names are saved"));
+            assert_eq!(
+                said.contains("downloads on its page"),
+                language == GuidedLanguage::Python
+            );
+            let said = notebook["description"].as_str().unwrap();
+            assert!(said.contains(first) && said.contains(saved), "{said}");
+        }
+        let told = work_guidance(GuidedKind::SingleCell);
+        assert!(told.contains("For server counting use"));
+        assert!(told.contains("Naming the clusters is the analyst’s"));
+        assert!(cores_schema(GuidedKind::SingleCell).is_some());
+        for bulk in [
+            GuidedKind::BulkRnaseq,
+            GuidedKind::BulkAtacseq,
+            GuidedKind::ChipCut,
+        ] {
+            assert!(!work_guidance(bulk).contains("clusters"));
         }
     }
 }

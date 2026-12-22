@@ -7,7 +7,7 @@ use std::path::Path;
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
     GuideAuthor, GuideNotebook, GuideNotebookInput, GuideReportFigure, GuideRunRequest,
-    GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStep, GuidedStepId,
+    GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep, GuidedStepId,
 };
 use serde::Deserialize;
 
@@ -28,12 +28,20 @@ const LATEST_TABLE: &str = concat!(
     "}\n",
 );
 
-/// Why another Guide's agent can't run its steps or make a notebook.
-pub(crate) const NOT_YET: &str = "Guide runs and notebooks are available in the Guides for Bulk RNA-seq, Bulk ATAC-seq, ChIP-seq, CUT&RUN and CUT&Tag, RT-qPCR, Western blot and Immunofluorescence, with Claude Code or Codex.";
+/// Why an agent that works none of these Guides can't run a step or make
+/// a notebook.
+pub(crate) const NOT_YET: &str = "Guide runs and notebooks are available in the Guides for Bulk RNA-seq, Bulk ATAC-seq, ChIP-seq, CUT&RUN and CUT&Tag, single-cell RNA-seq, RT-qPCR, Western blot and Immunofluorescence, with Claude Code or Codex.";
 
 /// Why a histone mark's analysis takes no request for Motifs (Q981). The
 /// tools were listed when the conversation began, so one can still come.
 const NO_MOTIFS: &str = "This analysis has no Motifs step: its antibody is against a histone mark, and motifs are looked for only with a transcription factor.";
+
+/// Why no request saves the cluster names: they are the analyst's, as the
+/// samples' groups are, and Markers leaves them to be given again.
+const NO_NAMES: &str = "The analyst names the clusters and confirms every name. Suggest names with quick_suggest and cluster_names, each with at least two of its cluster's top markers; the analyst saves them in Name the clusters.";
+
+/// Why a request that finds the markers again ends there.
+const NAMES_BETWEEN: &str = "Name the clusters comes before Compare conditions, and the analyst saves the names. Ask for the steps up to Markers, then for the later ones once the names are saved.";
 
 /// The analysis, when an agent can work its Guide.
 pub(crate) fn works_in(project: Option<&str>) -> Option<GuidedAnalysis> {
@@ -64,6 +72,13 @@ pub fn validate_run(
                 .any(|step| *step == GuidedStepId::Motifs),
         "{NO_MOTIFS}"
     );
+    ensure!(
+        analysis.kind != GuidedKind::SingleCell
+            || !std::iter::once(&run.step)
+                .chain(&run.then)
+                .any(|step| *step == GuidedStepId::Names),
+        "{NO_NAMES}"
+    );
     let start = steps.iter().position(|step| *step == run.step);
     let Some(start) = start else {
         let named = |step: &GuidedStepId| step.label_in(analysis.kind);
@@ -86,6 +101,10 @@ pub fn validate_run(
     let mut earlier = run.step;
     for next in &run.then {
         ensure!(
+            analysis.follows(earlier, *next) || analysis.kind != GuidedKind::SingleCell,
+            "{NAMES_BETWEEN}"
+        );
+        ensure!(
             analysis.follows(earlier, *next),
             "{} can't share this card: the analyst confirms the steps after {} first.",
             next.label_in(analysis.kind),
@@ -104,6 +123,17 @@ pub fn validate_run(
                     && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)),
             "{} first: the later steps use its region counts.",
             cores.label_in(analysis.kind)
+        );
+    }
+    if analysis.kind == GuidedKind::SingleCell {
+        // Each step reads the cells the one before it saved.
+        ensure!(
+            analysis.earlier_ran(run.step),
+            "Finish the earlier steps first."
+        );
+        ensure!(
+            run.changes.is_empty(),
+            "Single-cell's steps take no changes. Say in words what to change and where; the analyst makes it in the Guide, and a run uses the choices shown there."
         );
     }
     for (at, step) in std::iter::once(&run.step).chain(&run.then).enumerate() {
@@ -138,7 +168,10 @@ pub struct NewNotebook {
 fn notebook_key(file: &str) -> Result<&str> {
     let slug = file
         .strip_prefix("notebooks/")
-        .and_then(|name| name.strip_suffix(".qmd"))
+        .and_then(|name| {
+            name.strip_suffix(".qmd")
+                .or_else(|| name.strip_suffix(".ipynb"))
+        })
         .context("Choose a Guide notebook.")?;
     ensure!(
         !slug.is_empty()
@@ -162,7 +195,11 @@ pub fn notebook(project: &Path, file: &str) -> Result<Option<GuideNotebook>> {
         return Ok(None);
     };
     match fs::read(path) {
-        Ok(value) => Ok(Some(serde_json::from_slice(&value)?)),
+        // Another kind of notebook beside it may have the same name.
+        Ok(value) => {
+            let notebook: GuideNotebook = serde_json::from_slice(&value)?;
+            Ok((notebook.file == file).then_some(notebook))
+        }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(err.into()),
     }
@@ -246,6 +283,69 @@ pub fn refresh_notebook(project: &Path, file: &str) -> Result<()> {
     )
 }
 
+/// The code that loads a saved result in a notebook's first chunk or cell,
+/// where `place` is the code for its path. Single-cell's notebooks also
+/// take the saved cells themselves (B3).
+fn loader(analysis: &GuidedAnalysis, file: &str, place: &str) -> Result<String> {
+    let cells = analysis.kind == GuidedKind::SingleCell;
+    let python = analysis.language == GuidedLanguage::Python;
+    let extension = Path::new(file).extension().and_then(|name| name.to_str());
+    Ok(match (extension, python) {
+        (Some("csv"), false) => format!("read.csv({place}, check.names = FALSE)"),
+        (Some("tsv"), false) => format!("read.delim({place}, check.names = FALSE)"),
+        (Some("rds"), false) if cells => format!("readRDS({place})"),
+        (Some("csv"), true) => format!("pd.read_csv({place})"),
+        (Some("tsv"), true) => format!("pd.read_csv({place}, sep=\"\\t\")"),
+        (Some("h5ad"), true) if cells => format!("ad.read_h5ad({place})"),
+        _ if cells && python => {
+            anyhow::bail!("Choose a saved CSV or TSV table, or the saved cells (.h5ad).")
+        }
+        _ if cells => anyhow::bail!("Choose a saved CSV or TSV table, or the saved cells (.rds)."),
+        _ => anyhow::bail!("Choose a saved CSV or TSV table."),
+    })
+}
+
+/// A Quarto document in an R Guide, a Jupyter notebook in a Python one
+/// (B3), with `loads` in its first chunk or cell.
+fn notebook_text(language: GuidedLanguage, loads: &str) -> Result<String> {
+    if language != GuidedLanguage::Python {
+        return Ok(format!(
+            concat!(
+                "## From the Guide\n\n```{{r}}\n#| label: from-the-guide\n",
+                "guide_root <- if (dir.exists(\"results\")) \".\" else \"..\"\n",
+                "guide_results <- list()\n{}```\n",
+            ),
+            loads
+        ));
+    }
+    let cells = if loads.contains("ad.read_h5ad(") {
+        "import anndata as ad\n"
+    } else {
+        ""
+    };
+    let code = format!(
+        concat!(
+            "from pathlib import Path\n\n{}import pandas as pd\n\n",
+            "guide_root = Path(\".\") if Path(\"results\").is_dir() else Path(\"..\")\n",
+            "guide_results = {{}}\n{}",
+        ),
+        cells,
+        loads.trim_end()
+    );
+    crate::cells::write_notebook(&serde_json::json!({
+        "cells": [
+            {"cell_type": "markdown", "id": "from-the-guide-title", "metadata": {},
+             "source": ["## From the Guide"]},
+            {"cell_type": "code", "id": "from-the-guide", "metadata": {},
+             "execution_count": null, "outputs": [],
+             "source": code.split_inclusive('\n').collect::<Vec<_>>()},
+        ],
+        "metadata": {"language_info": {"name": "python"}},
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }))
+}
+
 pub fn create_notebook(
     project: &Path,
     request: NewNotebook,
@@ -256,7 +356,9 @@ pub fn create_notebook(
     let _lock = guided::record_lock(project)?;
     let analysis = guided::read(project)?;
     ensure!(analysis.kind.agent_works(), "{NOT_YET}");
-    let file = format!("notebooks/{}.qmd", request.name.trim());
+    let python = analysis.language == GuidedLanguage::Python;
+    let extension = if python { "ipynb" } else { "qmd" };
+    let file = format!("notebooks/{}.{extension}", request.name.trim());
     let metadata = record(project, &file)?;
     let path = folder::inside(project, &file)?;
     ensure!(
@@ -268,17 +370,10 @@ pub fn create_notebook(
         "Choose between one and twelve saved result tables."
     );
     let mut inputs = Vec::new();
-    let mut source = String::from(concat!(
-        "## From the Guide\n\n```{r}\n#| label: from-the-guide\n",
-        "guide_root <- if (dir.exists(\"results\")) \".\" else \"..\"\n",
-        "guide_results <- list()\n",
-    ));
     // Each run of this Guide saves into a folder with a new name, so the
     // chunk asks the analysis's record which table is the latest.
     let named = analysis.kind == GuidedKind::Immunofluorescence;
-    if named {
-        source.push_str(LATEST_TABLE);
-    }
+    let mut loads = String::from(if named { LATEST_TABLE } else { "" });
     for file in request.files {
         ensure!(
             file.starts_with("results/")
@@ -295,13 +390,24 @@ pub fn create_notebook(
                     && step.outputs.contains(&file)
             })
             .with_context(|| format!("{file} is not a saved output from a finished step."))?;
-        let loader = if file.ends_with(".csv") {
-            "read.csv"
-        } else if file.ends_with(".tsv") {
-            "read.delim"
+        let name = table_name(&file).filter(|_| named).map(str::to_owned);
+        ensure!(
+            name.is_none()
+                || !inputs
+                    .iter()
+                    .any(|input: &GuideNotebookInput| input.name == name),
+            "Two of these tables are both named {}. Choose one of them.",
+            name.as_deref().unwrap_or(&file)
+        );
+        let quoted = serde_json::to_string(name.as_ref().unwrap_or(&file))?;
+        let place = if named {
+            format!("guide_table({}, {quoted})", serde_json::to_value(step.id)?)
+        } else if python {
+            format!("guide_root / {quoted}")
         } else {
-            anyhow::bail!("Choose a saved CSV or TSV table.");
+            format!("file.path(guide_root, {quoted})")
         };
+        let load = loader(&analysis, &file, &place)?;
         let path = folder::inside(project, &file)?.canonicalize()?;
         ensure!(
             path.starts_with(project),
@@ -309,32 +415,16 @@ pub fn create_notebook(
         );
         let sha256 = guided::file_sha256(&path)?;
         let ran_at_ms = ran_at(step);
-        let name = table_name(&file).filter(|_| named).map(str::to_owned);
-        let quoted = serde_json::to_string(&file)?;
-        let words = format!(
-            "# {} · run time {} · SHA-256 {sha256}\n",
+        let kept = if python {
+            format!("guide_results[{quoted}] =")
+        } else {
+            format!("guide_results[[{quoted}]] <-")
+        };
+        loads.push_str(&format!(
+            "# {} · run time {} · SHA-256 {sha256}\n{kept} {load}\n",
             step.id.label_in(analysis.kind),
             ran_at_ms.map_or_else(|| "not recorded".into(), |stamp| stamp.to_string()),
-        );
-        source.push_str(&words);
-        match &name {
-            Some(name) => {
-                let id = serde_json::to_value(step.id)?;
-                let key = serde_json::to_string(name)?;
-                ensure!(
-                    !inputs
-                        .iter()
-                        .any(|input: &GuideNotebookInput| input.name.as_ref() == Some(name)),
-                    "Two of these tables are both named {name}. Choose one of them."
-                );
-                source.push_str(&format!(
-                    "guide_results[[{key}]] <- {loader}(guide_table({id}, {key}), check.names = FALSE)\n"
-                ));
-            }
-            None => source.push_str(&format!(
-                "guide_results[[{quoted}]] <- {loader}(file.path(guide_root, {quoted}), check.names = FALSE)\n"
-            )),
-        }
+        ));
         inputs.push(GuideNotebookInput {
             step: step.id,
             file,
@@ -343,7 +433,7 @@ pub fn create_notebook(
             ran_at_ms,
         });
     }
-    source.push_str("```\n");
+    let source = notebook_text(analysis.language, &loads)?;
     let notebook = GuideNotebook {
         file,
         author,
@@ -493,8 +583,13 @@ pub fn further_analysis(kind: GuidedKind, report: String, figures: &[GuideReport
                 .max()
                 .unwrap_or(0);
             let fence = "`".repeat(3.max(n + 1));
+            let language = if figure.notebook.file.ends_with(".ipynb") {
+                "python"
+            } else {
+                "r"
+            };
             section.push_str(&format!(
-                "<details>\n<summary>Code</summary>\n\n{fence}r\n{}\n{fence}\n\n</details>\n\n",
+                "<details>\n<summary>Code</summary>\n\n{fence}{language}\n{}\n{fence}\n\n</details>\n\n",
                 figure.code,
             ));
         }
@@ -510,7 +605,7 @@ pub fn further_analysis(kind: GuidedKind, report: String, figures: &[GuideReport
 mod tests {
     use super::*;
     use sandhill_proto::{
-        ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GuideChanges, GuidedLanguage,
+        ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GuideChanges, GuidedStep,
     };
 
     fn project(parent: &Path) -> std::path::PathBuf {
@@ -687,9 +782,85 @@ mod tests {
                 "Choose Quality check, Nearby genes, Find changed regions, Motifs or Pathways. Start on a server stays with the analyst."
             );
         }
-        // The Guides an agent can't work say which it can.
-        let cells = counted(GuidedKind::SingleCell, &[FindPeaks]);
-        assert_eq!(refused(&cells, Quality, &[]), NOT_YET);
+    }
+
+    /// Single-cell's analysis in one of its languages, from matrices or
+    /// from reads, with `ran` finished.
+    fn cells(language: GuidedLanguage, reads: bool, ran: &[GuidedStepId]) -> GuidedAnalysis {
+        let mut analysis: GuidedAnalysis = serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": "single-cell", "language": language, "name": "Cells",
+            "inputs": [{"role": "cell-ranger", "file": "data/one", "sha256": "", "source": "one", "bytes": 0}],
+            "reads": reads.then(|| serde_json::json!({
+                "selection": {"organism": "human", "samples": [], "sample_sheet": null},
+                "reference": null, "tools": []})),
+            "steps": []
+        }))
+        .unwrap();
+        analysis.steps = analysis
+            .step_order()
+            .iter()
+            .map(|id| GuidedStep::new(*id))
+            .collect();
+        for step in &mut analysis.steps {
+            if ran.contains(&step.id) {
+                step.status = GuidedStatus::Done;
+            }
+        }
+        analysis
+    }
+
+    #[test]
+    fn a_single_cell_request_never_passes_the_names() {
+        use GuidedStepId::*;
+        let dir = tempfile::tempdir().unwrap();
+        let said = |analysis: &GuidedAnalysis, step, then: &[GuidedStepId]| {
+            validate_run(dir.path(), analysis, &asks(step, then)).map_err(|err| err.to_string())
+        };
+        let earlier = Err("Finish the earlier steps first.".to_string());
+        for (language, whole) in [
+            (GuidedLanguage::R, &[Clusters, Markers][..]),
+            (GuidedLanguage::Python, &[Normalise, Clusters, Markers][..]),
+        ] {
+            let fresh = cells(language, false, &[]);
+            assert_eq!(said(&fresh, Quality, &[]), earlier);
+            let grouped = cells(language, false, &[Samples]);
+            assert_eq!(said(&grouped, Quality, whole), Ok(()));
+            assert_eq!(said(&grouped, Clusters, &[Markers]), earlier);
+            // Names saved for the clusters there are now don't name the
+            // ones the request is about to find.
+            let order = grouped.step_order();
+            let named = cells(language, false, &order[..order.len() - 3]);
+            assert_eq!(said(&named, Compare, &[Pathways]), Ok(()));
+            assert_eq!(said(&named, Pathways, &[]), earlier);
+            assert_eq!(
+                said(&named, Markers, &[Compare]).unwrap_err(),
+                NAMES_BETWEEN
+            );
+            for (step, then) in [(Names, &[][..]), (Markers, &[Names, Compare][..])] {
+                assert_eq!(said(&named, step, then).unwrap_err(), NO_NAMES);
+            }
+            assert!(
+                said(&named, Quality, &[Markers])
+                    .unwrap_err()
+                    .contains("without gaps")
+            );
+            // The hours on the server and the Report stay the analyst's.
+            for step in [CountReads, ReadQuality, Samples, Report] {
+                let refusal = said(&cells(language, true, &[]), step, &[]).unwrap_err();
+                assert!(refusal.ends_with("Start on a server stays with the analyst."));
+                assert_eq!(
+                    refusal.contains("Normalise"),
+                    language == GuidedLanguage::Python
+                );
+            }
+            let mut run = asks(Compare, &[]);
+            run.changes.method = Some(sandhill_proto::QuickDeMethod::Edger);
+            let refusal = validate_run(dir.path(), &named, &run).unwrap_err();
+            assert!(refusal.to_string().contains("take no changes"));
+        }
+        // R has no step of its own for normalising.
+        let refusal = said(&cells(GuidedLanguage::R, false, &[Samples]), Normalise, &[]);
+        assert!(refusal.unwrap_err().starts_with("Choose Quality check"));
     }
 
     /// RT-qPCR, Western blot and Immunofluorescence run on this Mac: a
@@ -916,6 +1087,181 @@ mod tests {
         }
     }
 
+    proptest::proptest! {
+        /// Whatever ran and whatever an agent asks of single-cell: a
+        /// request taken holds only steps an agent may ask for, each with
+        /// every step before it run already or run just before by the same
+        /// request. So the names are never the agent's, nor passed over.
+        #[test]
+        fn a_single_cell_request_taken_has_every_earlier_step(
+            python in proptest::bool::ANY,
+            reads in proptest::bool::ANY,
+            ran in proptest::collection::vec(proptest::bool::weighted(0.8), 12),
+            from in 0..12usize,
+            asked in proptest::collection::vec(0..12usize, 0..5),
+            in_order in proptest::bool::ANY,
+        ) {
+            let dir = tempfile::tempdir().unwrap();
+            let language = if python { GuidedLanguage::Python } else { GuidedLanguage::R };
+            let order = cells(language, reads, &[]).step_order();
+            let finished: Vec<_> = order
+                .iter()
+                .zip(&ran)
+                .filter_map(|(step, ran)| ran.then_some(*step))
+                .collect();
+            let analysis = cells(language, reads, &finished);
+            // Steps in a row, as an agent that reads the Guide asks, or any.
+            let asked: Vec<_> = if in_order {
+                order.iter().skip(from % order.len()).take(asked.len() + 1).copied().collect()
+            } else {
+                std::iter::once(from).chain(asked).map(|at| order[at % order.len()]).collect()
+            };
+            if validate_run(dir.path(), &analysis, &asks(asked[0], &asked[1..])).is_ok() {
+                for (i, step) in asked.iter().enumerate() {
+                    proptest::prop_assert!(analysis.agent_steps().contains(step));
+                    proptest::prop_assert!(*step != GuidedStepId::Names);
+                    let at = order.iter().position(|id| id == step).unwrap();
+                    let first = order.iter().position(|id| *id == asked[0]).unwrap();
+                    for (place, before) in order[..at].iter().enumerate() {
+                        // What the request runs clears the steps after it.
+                        let kept = place < first && finished.contains(before);
+                        proptest::prop_assert!(kept || asked[..i].contains(before));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Single-cell's notebooks: Quarto in R, Jupyter in Python (B3), with
+    /// the tables and the saved cells of that language.
+    #[test]
+    fn a_single_cell_notebook_is_its_languages_own_and_goes_out_of_date() {
+        use GuidedStepId::{Clusters, Markers};
+        let author = || GuideAuthor {
+            agent: "Codex".into(),
+            conversation: "test".into(),
+            model: None,
+        };
+        for (language, object, other, extension) in [
+            (
+                GuidedLanguage::R,
+                "results/sc_clustered.rds",
+                "results/sc_clustered.h5ad",
+                "qmd",
+            ),
+            (
+                GuidedLanguage::Python,
+                "results/sc_clustered.h5ad",
+                "results/sc_clustered.rds",
+                "ipynb",
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            fs::create_dir_all(root.join(".sandhill")).unwrap();
+            fs::create_dir_all(root.join("results")).unwrap();
+            let table = "results/sc_markers.csv";
+            for file in [table, object, other] {
+                fs::write(root.join(file), "cluster,gene\n0,CD3D\n").unwrap();
+            }
+            let mut analysis = cells(language, false, &[Clusters, Markers]);
+            for step in &mut analysis.steps {
+                step.outputs = match step.id {
+                    Clusters => vec![object.into(), other.into()],
+                    Markers => vec![table.into()],
+                    _ => Vec::new(),
+                };
+            }
+            fs::write(
+                root.join(sandhill_proto::GUIDED_RECORD),
+                serde_json::to_vec(&analysis).unwrap(),
+            )
+            .unwrap();
+            let new = |name: &str, files: &[&str]| NewNotebook {
+                name: name.into(),
+                files: files.iter().map(|file| (*file).into()).collect(),
+            };
+            let refused = create_notebook(&root, new("other", &[other]), author()).unwrap_err();
+            assert!(
+                refused.to_string().contains("or the saved cells"),
+                "{refused}"
+            );
+            let made = create_notebook(&root, new("t-cells", &[table, object]), author()).unwrap();
+            assert_eq!(made.file, format!("notebooks/t-cells.{extension}"));
+            assert_eq!(notebook(&root, &made.file).unwrap().as_ref(), Some(&made));
+            // One of the analyst's own beside it, by the same name.
+            for ending in ["qmd", "ipynb"] {
+                let beside = format!("notebooks/t-cells.{ending}");
+                assert_eq!(
+                    notebook(&root, &beside).unwrap().is_some(),
+                    ending == extension
+                );
+            }
+            let source = fs::read_to_string(root.join(&made.file)).unwrap();
+            if language == GuidedLanguage::Python {
+                let read: serde_json::Value = serde_json::from_str(&source).unwrap();
+                let first = read["cells"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|cell| cell["cell_type"] == "code")
+                    .unwrap();
+                assert_eq!(first["id"], "from-the-guide");
+                assert_eq!(read["metadata"]["language_info"]["name"], "python");
+                let code: String = first["source"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|line| line.as_str())
+                    .collect();
+                assert!(
+                    code.contains("import anndata as ad\nimport pandas as pd\n"),
+                    "{code}"
+                );
+                assert!(code.contains(
+                    "guide_results[\"results/sc_markers.csv\"] = pd.read_csv(guide_root / \"results/sc_markers.csv\")"
+                ), "{code}");
+                assert!(
+                    code.ends_with("= ad.read_h5ad(guide_root / \"results/sc_clustered.h5ad\")"),
+                    "{code}"
+                );
+            } else {
+                assert!(
+                    source.contains("```{r}\n#| label: from-the-guide\n"),
+                    "{source}"
+                );
+                assert!(
+                    source.contains(
+                        "<- readRDS(file.path(guide_root, \"results/sc_clustered.rds\"))\n```\n"
+                    ),
+                    "{source}"
+                );
+            }
+            assert!(source.contains("# Clusters · run time"), "{source}");
+            assert!(stale_inputs(&root, &made).unwrap().is_empty());
+            fs::write(root.join(object), "again").unwrap();
+            assert_eq!(stale_inputs(&root, &made).unwrap(), [Clusters]);
+            refresh_notebook(&root, &made.file).unwrap();
+            let read = notebook(&root, &made.file).unwrap().unwrap();
+            assert!(stale_inputs(&root, &read).unwrap().is_empty());
+            // Its code is in the report in its own language.
+            let figure = GuideReportFigure {
+                file: "results/figures/extra.png".into(),
+                caption: "T cells".into(),
+                notebook: made,
+                code: "x = 1".into(),
+                stale: Vec::new(),
+            };
+            let report = further_analysis(analysis.kind, "# Cells\n".into(), &[figure]);
+            let fence = if language == GuidedLanguage::Python {
+                "```python\nx"
+            } else {
+                "```r\nx"
+            };
+            assert!(report.contains(fence), "{report}");
+        }
+    }
+
     #[test]
     fn a_notebook_on_the_region_counts_goes_out_of_date_when_peaks_are_found_again() {
         let counts = sandhill_proto::ATAC_COUNTS;
@@ -1010,20 +1356,6 @@ mod tests {
         assert_eq!(
             figure_caption(analysis.kind, &figure),
             "Widths (Made before Find changed regions last ran.)"
-        );
-        // Nor does a Guide an agent can't work make one.
-        analysis.kind = GuidedKind::SingleCell;
-        fs::write(
-            root.join(sandhill_proto::GUIDED_RECORD),
-            serde_json::to_vec(&analysis).unwrap(),
-        )
-        .unwrap();
-        fs::remove_file(root.join("notebooks/regions.qmd")).unwrap();
-        assert_eq!(
-            create_notebook(&root, new(table), author)
-                .unwrap_err()
-                .to_string(),
-            NOT_YET
         );
     }
 

@@ -442,7 +442,7 @@ fn join_source(source: &Value) -> String {
 }
 
 /// The notebook as nbformat writes it: keys sorted, one-space indent.
-fn write_notebook(nb: &Value) -> Result<String> {
+pub(crate) fn write_notebook(nb: &Value) -> Result<String> {
     use serde::Serialize;
     let mut out = Vec::new();
     let mut json = serde_json::Serializer::with_formatter(

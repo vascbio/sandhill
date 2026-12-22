@@ -803,7 +803,7 @@ impl Daemon {
                 )?;
                 ensure!(
                     input.changes.cores.is_none() || guide_work::supported_agent(agent.as_deref()),
-                    "Pipeline suggestions are available in Bulk RNA-seq, Bulk ATAC-seq, ChIP-seq, CUT&RUN and CUT&Tag with Claude Code or Codex."
+                    "Pipeline suggestions are available in Bulk RNA-seq, Bulk ATAC-seq, ChIP-seq, CUT&RUN, CUT&Tag and single-cell RNA-seq with Claude Code or Codex."
                 );
                 let now = crate::journal::now_ms();
                 let (kind, suggestion) = blocking(move || {
@@ -1187,7 +1187,8 @@ impl Daemon {
             guided_step
         };
         // An agent proposes choices in the Guides whose requests take them;
-        // in RT-qPCR and Western blot it asks for the run alone.
+        // in RT-qPCR, Western blot and single-cell it asks for the run
+        // alone.
         let proposed = analysis
             .as_ref()
             .is_none_or(|analysis| analysis.agent_steps().contains(&GuidedStepId::Changed));
