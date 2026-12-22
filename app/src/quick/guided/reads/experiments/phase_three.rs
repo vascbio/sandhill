@@ -646,13 +646,10 @@ impl Workbench {
                 }
             });
             wb.experiments_load();
-            match result {
-                Ok(path) => {
-                    wb.experiment_plan_close();
-                    wb.experiment_plan_reload(&wb.host, &path, Some(GuidedStepId::Samples));
-                    crate::shell::open_project(&wb.host, &path);
-                }
-                Err(_) => {}
+            if let Ok(path) = result {
+                wb.experiment_plan_close();
+                wb.experiment_plan_reload(&wb.host, &path, Some(GuidedStepId::Samples));
+                crate::shell::open_project(&wb.host, &path);
             }
         });
     }
