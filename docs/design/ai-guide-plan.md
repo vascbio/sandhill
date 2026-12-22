@@ -1251,6 +1251,73 @@ Seen and left alone, older than this work:
 
 Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html).
 
+## Single-cell, in R and Python (Juanjose, 2026-12-22)
+
+Juanjose, 2026-12-22: “做AI 操作其余几个向导” (let the AI work the other
+Guides). This is the single-cell Guide, in both its languages; the bench
+Guides are done beside it. The rules are phase B's as answered (Q1323–Q1330,
+Q1333, Q1447), as for the three Bulk Guides above. Read from the code before
+building.
+
+In R (Seurat and scop):
+
+| Step | May an agent ask to run it? | What it saves that a notebook can load | Figures | Beside the Bulk Guides |
+|---|---|---|---|---|
+| Count the reads (from FASTQ; hours on the server) | No. It may suggest the cores; Start stays his in the review | none | none | The same rule as Bulk RNA-seq's |
+| Read quality | No: it reads the run's own measurements and has no Run | none | from the run | The same |
+| Your samples | No: he confirms the samples and conditions | none | none | The same. One sample is enough here |
+| Quality check | Yes | `sc_filtered.rds`, the cells that pass | cell quality metrics, outcomes | It removes cells, by the cutoffs in its form, which stay his. A few seconds to 2 minutes on a Mac (104 s for Kang 2018's 24,679 cells) |
+| Clusters | Yes | `sc_clustered.rds` | PCA elbow, UMAP by cluster, by sample and by condition | Only here. Normalises, corrects for sample differences if he chose it (Harmony), clusters. About 75 s for Kang 2018. The dimensions, the resolution and Correct for Sample Differences stay his |
+| Markers | Yes | `sc_markers.csv` | the top markers' heatmap | Only here |
+| Name the clusters | **No: he confirms every name.** An agent suggests names through `quick_suggest`, with at least two of the cluster's top markers | `sc_named.rds`, `sc_cluster_names.csv` | UMAP by named cluster | Only here. The one step in the middle of the Guide that an agent can't ask for |
+| Compare conditions | Yes, once the names are saved | a summary, the cell-type shares, and for each cell type its counts and changed genes; `sc_compared.rds` | changed genes by cell type, sample PCA, shares, volcanoes | Many comparisons at once, one for each cell type, on each sample's summed counts. The method, the smallest number of cells and the cutoffs stay his |
+| Pathways | Yes | one table for each cell type and direction | one for each | The same step, on Compare's results |
+| Report | No | none | places what the steps saved | A report only: this Guide has no slides and no `scripts/` (Q1271–Q1274), so a notebook figure he adds goes in the report alone |
+
+In Python (OmicVerse), where it differs:
+
+| Step | May an agent ask to run it? | What it saves that a notebook can load | Figures | Beside R |
+|---|---|---|---|---|
+| Quality check | Yes | `sc_filtered.h5ad` | cell quality metrics, outcomes | Fixed cutoffs or deviations, his choice |
+| Normalise and reduce | Yes | `sc_normalised.h5ad` | variable genes, PCA elbow | Only in Python: R does it inside Clusters. Correct for Sample Differences is chosen here |
+| Clusters | Yes | `sc_clustered.h5ad` | UMAP by cluster, by cell-cycle phase, by sample and by condition | The resolution is chosen automatically unless he sets one |
+| Markers | Yes | `sc_markers.csv` | a dot plot | The same |
+| Name the clusters | **No**, as in R. SCSA's suggestions and its database stay his too | `sc_named.h5ad`, `sc_cluster_names.csv` | UMAP by named cluster | The same |
+| Compare conditions | Yes, once the names are saved | as in R, without an object | changed genes by cell type, shares, volcanoes | DESeq2 only; shares by scCODA |
+| Pathways | Yes, once its gene sets are on this device | the gene sets used, and one table for each cell type | one for each | Its library is downloaded only after he reviews the source and licence on the step's page. An agent's request without it is refused and says so |
+
+What follows from the settled rules, decided without asking and easy to
+change back:
+
+- **Name the clusters is left out for the reason Your samples is:** it is
+  where he says what the data are. A name typed or accepted in its form is
+  his; running it for an agent would save every empty field as Unknown.
+- **A request can't pass the names.** Every step before the one asked for
+  must have run, as the Guide's own footer says (“Finish the earlier steps
+  first.”). Markers clears the names, so a request that runs Markers or
+  anything before it ends there; Compare conditions and Pathways are a
+  second request, after he saves the names.
+- **The choices stay his.** `guide_run` takes no changes here. The Bulk
+  Guides' one step with changes is Find changed genes; single-cell's
+  cutoffs, resolution and comparison method have no suggestion card. The
+  agent says in words what to change and where, and a run uses what the
+  form shows.
+- **A form left open is said, not run past.** With Change… open on Quality
+  check or Compare conditions, or a number that can't be read, the request
+  is refused with what to finish. The step's own Run button would use the
+  choices from before the form was opened.
+- **History says a changed choice** between two runs of the same step, as
+  it does for the method in Find changed genes.
+- **The notebook is the analysis's own kind** (B3): Quarto in R, Jupyter in
+  Python, where the first cell takes the place of the first chunk. Besides
+  tables it can load the saved cells, `.rds` in R and `.h5ad` in Python.
+  Both go out of date the same way.
+- **Python has no `steps.R`**, and no `steps.py` (B2): its record keeps the
+  history, and the report's Methods say the sentence.
+- **No new screens.** The card, the chip, History, notebooks and Add to
+  Report… are Bulk RNA-seq's, so nothing needed drawing and no question was
+  asked.
+
 ## Answers (Juanjose, 2026-12-13)
 
 Every recommendation.
