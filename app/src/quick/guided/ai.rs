@@ -309,11 +309,11 @@ impl Workbench {
             {
                 return;
             }
-            self.guide.reads_cores.set(cores.to_string());
             if use_pipeline {
+                self.guide.reads_cores.set(cores.to_string());
                 self.pipeline_apply_choices();
             } else {
-                self.reads_apply_choices();
+                self.reads_use_cores(cores);
             }
             self.guide_suggestion_decided(id, GuideSuggestionState::Applied);
             return;

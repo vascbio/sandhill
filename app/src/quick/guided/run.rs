@@ -106,20 +106,39 @@ fn run_failed(q: &mut Quick, error: String) {
     q.error = Some(error);
 }
 
-/// Whether the run that just ended finished `id`, or why not. Other things
-/// can go wrong in the window while a step runs (a card that couldn't be
-/// saved, a suggestion that couldn't be recorded): `error` shows them, and
-/// they say nothing of the run.
+/// Whether the run that just ended finished `id`, or why not: when it saved
+/// nothing, the check that failed, as single-cell's Quality check has when
+/// no cell passes. Other things can go wrong in the window while a step runs
+/// (a card that couldn't be saved, a suggestion that couldn't be recorded):
+/// `error` shows them, and they say nothing of the run.
 fn run_ended(q: &Quick, id: GuidedStepId) -> Result<(), String> {
     if let Some(error) = &q.run_error {
         return Err(error.clone());
     }
-    q.analysis
-        .as_ref()
-        .and_then(|a| step(a, id))
-        .filter(|s| finished(s.status))
-        .map(|_| ())
-        .ok_or_else(|| "The step did not finish.".into())
+    let ran = q.analysis.as_ref().and_then(|a| step(a, id));
+    if ran.is_some_and(|s| finished(s.status)) {
+        return Ok(());
+    }
+    Err(ran
+        .filter(|s| s.status == GuidedStatus::NotRun)
+        .and_then(|s| {
+            s.checks
+                .iter()
+                .find(|check| check.outcome == GuidedOutcome::Fail)
+        })
+        .map_or_else(
+            || "The step did not finish.".into(),
+            |check| check.text.clone(),
+        ))
+}
+
+/// Whether a run of `id` gets a line in History. Reference genes' and
+/// Normalise's figures drawn again are no run of theirs: the analyst
+/// confirms those steps. In single-cell the analyst's own steps run too
+/// (the names saved, Python's samples read again), and a card asked for
+/// before such a run goes out of date by its line.
+fn keeps_history(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
+    analysis.kind == GuidedKind::SingleCell || analysis.agent_steps().contains(&id)
 }
 
 fn finish_draft(
@@ -724,10 +743,7 @@ impl Workbench {
                             let (author, changes) = super::ai_work::attribution(&wb, id);
                             let changes = super::ai_work::history_changes(&wb, id, changes);
                             wb.guided_update(|analysis| {
-                                // Reference genes' and Normalise's
-                                // figures drawn again are no run of theirs:
-                                // the analyst confirms those steps.
-                                let kept = analysis.agent_steps().contains(&id);
+                                let kept = keeps_history(analysis, id);
                                 if let Some(step) = step_mut(analysis, id) {
                                     step.last_run_ms = Some(took.max(0) as u64);
                                     if kept {
@@ -1827,6 +1843,50 @@ mod tests {
                 "The analysis can't be saved: disk full"
             );
         }
+    }
+
+    #[test]
+    fn single_cells_own_steps_keep_history_and_drawn_figures_do_not() {
+        use GuidedStepId::*;
+        let kept = |kind, language, id| {
+            let analysis = serde_json::from_value(serde_json::json!({
+                "version": 1, "kind": kind, "language": language, "name": "one",
+                "inputs": [], "steps": [],
+            }))
+            .unwrap();
+            keeps_history(&analysis, id)
+        };
+        for language in [GuidedLanguage::R, GuidedLanguage::Python] {
+            for id in [Samples, Quality, Names, Compare] {
+                assert!(kept(GuidedKind::SingleCell, language, id), "{id:?}");
+            }
+        }
+        let r = GuidedLanguage::R;
+        assert!(kept(GuidedKind::BulkRnaseq, r, Quality));
+        assert!(kept(GuidedKind::Rtqpcr, r, CompareGroups));
+        assert!(!kept(GuidedKind::Rtqpcr, r, ReferenceGenes));
+        assert!(!kept(GuidedKind::WesternBlot, r, Normalise));
+    }
+
+    /// Quality check in single-cell when no cell passes: it ran, saved
+    /// nothing, and its failed check says why.
+    #[test]
+    fn a_run_that_saved_nothing_says_which_check_failed() {
+        let id = GuidedStepId::Quality;
+        let text = "No cells pass these cutoffs.";
+        let analysis = serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": "single-cell", "name": "Cells", "inputs": [],
+            "steps": [{"id": id, "status": "not-run", "checks": [
+                {"outcome": "pass", "text": "Three samples."},
+                {"outcome": "fail", "text": text},
+            ]}],
+        }))
+        .unwrap();
+        let q = Quick {
+            analysis: Some(analysis),
+            ..Quick::default()
+        };
+        assert_eq!(run_ended(&q, id).unwrap_err(), text);
     }
 
     #[test]

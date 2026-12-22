@@ -318,6 +318,21 @@ impl Workbench {
         self.reads_plan();
     }
 
+    /// An agent's suggested cores, applied: the other choices stay as they
+    /// are, Cells loaded and the files kept among them, unless Change… is
+    /// open and holds newer ones.
+    pub fn reads_use_cores(&self, cores: u32) {
+        self.guide.reads_cores.set(cores.to_string());
+        if self.guide.reads.with_untracked(|r| r.choices.is_some()) {
+            return self.reads_apply_choices();
+        }
+        self.reads_update(|r| {
+            r.options.cores = Some(cores);
+            r.action_error = None;
+        });
+        self.reads_plan();
+    }
+
     /// The review's verb: Set Up and Count, or Count.
     pub fn reads_start(&self) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {

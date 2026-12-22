@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use super::ai_requests::{Active, Next, Requests, Revision, Run};
 use super::{ai, atac_steps, images, step, view::t};
 use crate::look;
+use crate::quick::single_cell;
 use crate::quick::view::{gp, line};
 use crate::welcome::widgets::{self, Kind, Size};
 use crate::workbench::{Workbench, now_ms};
@@ -27,6 +28,8 @@ pub(crate) struct Work {
     notebook_run: Option<(String, Vec<String>, i64)>,
     before_changed: Option<QuickDeSettings>,
     before_compared: Option<ImageComparison>,
+    /// What a single-cell step last ran with, as it runs again.
+    before_cells: Option<QuickRequest>,
 }
 
 /// A step as this analysis's Guide names it ("Find changed regions").
@@ -81,7 +84,27 @@ fn revision(wb: &Workbench) -> Revision {
         .unwrap_or_default()
 }
 
+/// What a single-cell step last ran with; `None` in the other Guides.
+fn cells_ran_with(wb: &Workbench, id: GuidedStepId) -> Option<QuickRequest> {
+    wb.with_quick_untracked(|quick| {
+        let analysis = quick.analysis.as_ref()?;
+        (analysis.kind == GuidedKind::SingleCell)
+            .then(|| step(analysis, id)?.requests.last().cloned())
+            .flatten()
+    })
+    .flatten()
+}
+
+/// Why single-cell's step can't run with what its page shows, if it can't
+/// (tracked). The other Guides' steps say it as they start.
+fn cells_problem(wb: &Workbench, id: GuidedStepId) -> Option<String> {
+    let shown = super::view::shown(wb).filter(super::view::Shown::single_cell)?;
+    single_cell::agent::problem(&shown, id)
+}
+
 pub(super) fn before_run(wb: &Workbench, step: Option<GuidedStepId>) {
+    let cells = step.and_then(|id| cells_ran_with(wb, id));
+    wb.guide.ai_work.update(|work| work.before_cells = cells);
     if step == Some(GuidedStepId::Changed) {
         let previous = wb
             .with_quick_untracked(|quick| quick.analysis.as_ref().and_then(ai::ran_with).cloned())
@@ -125,6 +148,13 @@ pub(super) fn history_changes(
         return before
             .zip(after)
             .map_or(chosen, |(before, after)| after.rows_since(&before));
+    }
+    let before = wb
+        .guide
+        .ai_work
+        .with_untracked(|work| work.before_cells.clone());
+    if let (Some(before), Some(after)) = (before, cells_ran_with(wb, step)) {
+        return single_cell::agent::changed_choices(&before, &after);
     }
     if step != GuidedStepId::Changed {
         return chosen;
@@ -216,8 +246,18 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
             Err("The Guide already has a run or a Run card waiting.".into()),
         );
     }
-    if let Some(problem) = window_problem(wb, card.request.step) {
-        return answer(wb, request.id, Err(problem.into()));
+    // What the analyst has open or unfinished on a step's page is said now,
+    // rather than run past.
+    let asked = &card.request;
+    let problem = window_problem(wb, asked.step)
+        .map(str::to_owned)
+        .or_else(|| {
+            std::iter::once(&asked.step)
+                .chain(&asked.then)
+                .find_map(|step| untracked(|| cells_problem(wb, *step)))
+        });
+    if let Some(problem) = problem {
+        return answer(wb, request.id, Err(problem));
     }
     let rows = wb
         .with_quick_untracked(|quick| {
@@ -280,7 +320,7 @@ fn decide(wb: &Workbench, id: u64, run_it: bool) {
         }
         return;
     }
-    if stale(wb, &run) {
+    if stale(wb, &run) || untracked(|| cells_problem(wb, run.card.request.step)).is_some() {
         return;
     }
     if !ready(wb, run.card.request.step)
@@ -314,7 +354,33 @@ fn start(wb: &Workbench, step: GuidedStepId) {
     {
         return failed(wb, step, problem);
     }
+    let cells = analysis.kind == GuidedKind::SingleCell;
+    if cells {
+        if let Some(problem) = untracked(|| cells_problem(wb, step)) {
+            return failed(wb, step, &problem);
+        }
+        // Right after Compare conditions, its gene sets aren't listed yet:
+        // whether they are here decides if Pathways can run.
+        if step == GuidedStepId::Pathways
+            && let Some(listed) = wb.py_libraries_unlisted()
+        {
+            let wb = wb.clone();
+            wb.clone().task(async move {
+                listed.await;
+                let waits = wb.guide.ai_work.with_untracked(|work| {
+                    work.requests
+                        .active()
+                        .is_some_and(|active| active.step == step)
+                });
+                if waits {
+                    start(&wb, step);
+                }
+            });
+            return;
+        }
+    }
     match step {
+        _ if cells => single_cell::agent::run(wb, step),
         GuidedStepId::CompareGroups => match analysis.kind {
             GuidedKind::Rtqpcr => wb.qpcr_compare(None),
             GuidedKind::WesternBlot => wb.blots_compare(None),
@@ -530,7 +596,7 @@ fn complete(wb: &Workbench, active: Active, error: Option<&str>) {
 }
 
 pub(crate) fn notebook_opened(wb: &Workbench, file: &str) {
-    if !file.starts_with("notebooks/") || !file.ends_with(".qmd") {
+    if !file.starts_with("notebooks/") || !(file.ends_with(".qmd") || file.ends_with(".ipynb")) {
         return;
     }
     let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
@@ -958,11 +1024,15 @@ pub(crate) fn card(
         body = body.child(line(place, p.muted));
     }
     let stale = stale(wb, &run);
+    let problem = cells_problem(wb, req.step).filter(|_| !stale);
     if stale {
         body = body.child(line(
             format!("The Guide changed since {agent} asked. Ask again with the current choices."),
             p.muted,
         ));
+    } else if let Some(problem) = &problem {
+        // A form opened since it asked: Run waits for it, as the step's own.
+        body = body.child(line(problem.clone(), p.muted));
     } else {
         let queued = run.queued_ms;
         let ended = format!("{agent}’s wait ended. You can still run the step.");
@@ -1020,7 +1090,7 @@ pub(crate) fn card(
             widgets::button("Run", None, main, size)
                 .test_id("guide-run-yes")
                 .on_press(move || decide(&yes, id, true)),
-            ready && !stale,
+            ready && !stale && problem.is_none(),
         ));
     // In the conversation Don't Run and Run stay together at the right,
     // going under Show in Guide together in a narrow pane.

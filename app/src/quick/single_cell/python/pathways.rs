@@ -299,21 +299,33 @@ impl Workbench {
     /// Reads the libraries Pathways can use for the analysis's organism and
     /// whether each is in the analysis (nothing is downloaded).
     pub fn py_list_libraries(&self) {
-        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
-            return;
-        };
+        if let Some(listed) = self.py_libraries() {
+            self.task(listed);
+        }
+    }
+
+    /// The libraries' reading when a Python analysis hasn't listed them
+    /// yet, for a request that runs Pathways as Compare conditions ends.
+    pub(crate) fn py_libraries_unlisted(&self) -> Option<impl Future<Output = ()> + use<>> {
+        (self.guide_is_python() && self.guide.sc.with_untracked(|sc| sc.libraries.is_none()))
+            .then(|| self.py_libraries())
+            .flatten()
+    }
+
+    fn py_libraries(&self) -> Option<impl Future<Output = ()> + use<>> {
+        let (daemon, project) = (self.daemon()?, self.project_path()?);
         let Some(Ok(organism)) = self
             .with_quick_untracked(|q| analysis(q).map(|a| organism(a, &q.card)))
             .flatten()
         else {
-            return;
+            return None;
         };
-        let asked = daemon.call::<ScPathwayLibraries>(Call::PathwayLibraries {
-            project: project.clone(),
-            organism,
-        });
         let wb = self.clone();
-        self.task(async move {
+        Some(async move {
+            let asked = daemon.call::<ScPathwayLibraries>(Call::PathwayLibraries {
+                project: project.clone(),
+                organism,
+            });
             let listed = asked.await.map_err(|err| format!("{err:#}"));
             if wb.project_path().as_deref() != Some(&project) {
                 return;
@@ -332,7 +344,7 @@ impl Workbench {
                     sc.gene_sets.job = None;
                 }
             });
-        });
+        })
     }
 
     /// A Pathways choice changed: a finished Pathways whose choices now

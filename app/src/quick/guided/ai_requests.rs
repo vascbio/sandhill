@@ -8,7 +8,8 @@
 //! - one card or run at a time.
 
 use sandhill_proto::{
-    ChipSpikeIn, GuideChangeRow, GuideRunCard, GuidedAnalysis, GuidedStatus, GuidedStepId,
+    ChipSpikeIn, GuideChangeRow, GuideRunCard, GuidedAnalysis, GuidedInputRole, GuidedStatus,
+    GuidedStepId,
 };
 use serde_json::Value;
 
@@ -17,8 +18,9 @@ use serde_json::Value;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Revision {
     steps: Vec<(GuidedStepId, GuidedStatus, Option<i64>)>,
-    /// The count tables by their fingerprints: peaks found again leave the
-    /// steps as they were when none had run on the old ones.
+    /// The count tables, and single-cell's matrices, by their fingerprints:
+    /// peaks found again leave the steps as they were when none had run on
+    /// the old ones.
     counts: Vec<(String, String)>,
     /// Find the Peaks Again by Sample Size takes the spike-in away as it
     /// starts, hours before the new counts.
@@ -43,7 +45,7 @@ impl Revision {
             counts: analysis
                 .inputs
                 .iter()
-                .filter(|input| input.role.is_counts())
+                .filter(|input| input.role.is_counts() || input.role == GuidedInputRole::CellRanger)
                 .map(|input| (input.file.clone(), input.sha256.clone()))
                 .collect(),
             spike_in: analysis
@@ -193,7 +195,8 @@ mod tests {
         ]
     }
 
-    /// An analysis of this Guide; a histone mark's has no Motifs.
+    /// An analysis of this Guide; a histone mark's has no Motifs, and
+    /// single-cell's is in Python with `mark`, with a step more than in R.
     fn analysis(kind: GuidedKind, mark: bool) -> GuidedAnalysis {
         let chip = serde_json::json!({
             "method": "cut-run", "spike_in": "e-coli",
@@ -201,6 +204,7 @@ mod tests {
         });
         serde_json::from_value(serde_json::json!({
             "version": 1, "kind": kind, "name": "one", "steps": [],
+            "language": if mark && kind == GuidedKind::SingleCell { "python" } else { "r" },
             "inputs": [{"role": "counts", "file": "counts.tsv", "sha256": "a", "source": ""}],
             "reads": {
                 "selection": {"organism": "human", "samples": [], "sample_sheet": null},
@@ -224,6 +228,12 @@ mod tests {
         let mut counted = old.clone();
         counted.inputs[0].sha256 = "b".into();
         assert_ne!(Revision::of(&old), Revision::of(&counted));
+        // Single-cell's matrices, when the cells are counted again.
+        let mut cells = analysis(GuidedKind::SingleCell, false);
+        cells.inputs[0].role = GuidedInputRole::CellRanger;
+        let mut again = cells.clone();
+        again.inputs[0].sha256 = "b".into();
+        assert_ne!(Revision::of(&cells), Revision::of(&again));
     }
 
     /// A well left out, a band moved, a line set or a field left out saves
@@ -298,6 +308,7 @@ mod tests {
             kind in prop::sample::select(vec![
                 GuidedKind::BulkRnaseq, GuidedKind::BulkAtacseq, GuidedKind::ChipCut,
                 GuidedKind::Rtqpcr, GuidedKind::WesternBlot, GuidedKind::Immunofluorescence,
+                GuidedKind::SingleCell,
             ]),
             mark in any::<bool>(),
             ops in prop::collection::vec(op(), 0..60),

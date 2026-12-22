@@ -17,6 +17,7 @@ use super::guided::{check, finished, groups_text, outdate_after, step, step_mut}
 use super::{Quick, factors};
 use crate::workbench::Workbench;
 
+pub(crate) mod agent;
 pub mod compare;
 pub mod pathways;
 pub mod python;
@@ -265,15 +266,7 @@ fn sample_checks(read: &[ReadSample], samples: &[ScSample]) -> Vec<GuidedCheck> 
 }
 
 pub fn ready_before(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
-    for current in &analysis.steps {
-        if current.id == id {
-            return true;
-        }
-        if !finished(current.status) {
-            return false;
-        }
-    }
-    false
+    analysis.earlier_ran(id)
 }
 
 pub fn clusters(analysis: &GuidedAnalysis) -> Vec<Cluster> {
