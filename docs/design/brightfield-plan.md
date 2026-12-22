@@ -1,6 +1,30 @@
 # The Brightfield Guide for DAB and H&E tissue sections
 
-Juanjose chose the first part of the Guide on 2026-12-22. This is a plan.
+**Paused at phase 1 (Q1741, 2026-12-22)**
+
+Juanjose paused automatic nucleus finding until a better method is
+available. The improved InstanSeg colour finder missed too many nuclei
+and often overestimated the share that stained brown. We wanted an F1
+score of at least 0.80 for finding nuclei and a median absolute error
+of at most 5 percentage points for the positive share.
+
+| Photos set aside for checking | F1 | Median error in positive share |
+|---|---:|---:|
+| DeepLIIF bladder (40) | 0.553 | 6.63 percentage points |
+| BC-DeepLIIF breast (40) | 0.284 | 10.03 percentage points |
+| CryoNuSeg H&E (20) | 0.548 | No positive labels |
+
+On 16 separate bladder photos, the reference outlines lined up with
+the blue stain but were shifted from the colour photo by a median of
+7.2 pixels. Aligning small regions raised F1 from 0.457 to 0.725 on
+those photos alone. The original check and its targets still stand.
+See the [finder review](brightfield-finder-review.md) for details.
+
+The phase 1 code stays on `ghostex/7fe4fadd` at `affea3b2`. The branch
+also keeps the review, questions and pictures at
+`a82ece1969fb5fcef4e6d5e56475731aae09757c`. Nothing from that branch
+has been merged into main.
+
 The [questions and pictures](ui/brightfield/questions.html) are in Chinese.
 The pictures show three ways to start in a test copy of Sandhill, in light
 and dark. They show the choices before any image is measured.
@@ -16,6 +40,17 @@ This takes up the work left for later in the
 | Q1622 A | Start with microscope photos in TIFF, PNG and JPEG. |
 | Q1623 A | The photos are mainly on the Mac. Start on This Mac. |
 | Q1624 A | Measure the share of nuclei positive for DAB and the H-score first. |
+
+| Answer on 2026-12-22 | What Juanjose decided |
+|---|---|
+| Q1625 | Start building phase 1. |
+| Q1661 A | Show DAB alone until H&E and QuPath are ready. |
+| Q1662 A | Meet both accuracy targets before merging the Guide. |
+| Q1663 A | Study errors on development photos and improve the InstanSeg colour finder. |
+| Q1664 A | Compare reference outlines with the matching stains by eye before further tuning. |
+| Q1665 A | Align small regions on development photos and report that score separately. |
+| Q1666 A | Stop tuning and check independent human photos with outlines drawn by hand on the colour image. |
+| Q1741 A | Pause automatic nucleus finding, keep the work and wait for a better method. |
 
 A field is the part of the tissue in one microscope photo. A donor may have
 several sections, each with several fields. The first result should tell
