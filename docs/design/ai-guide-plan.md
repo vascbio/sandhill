@@ -898,6 +898,10 @@ Checks:
   the copy's own folder in one path), `steps.R` runs the same 32 lines, and
   the report's sentence about AI is in the agent's copy alone. The R
   library, the saved study and the server's Sandhill were not changed.
+- *Not tested:* a real agent; a long run's answer reaching the agent (the
+  stand-in waits 30 seconds, Sandhill gives real agents 725); a changed
+  method run in real R for an agent; Motifs' first download from an
+  agent's request; Apply on suggested cores on Bulk RNA-seq's screen.
 
 
 ## Answers (Juanjose, 2026-12-13)

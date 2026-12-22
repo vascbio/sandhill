@@ -48,7 +48,7 @@
   <p>前一步没跑，后一步的请求会被拒绝，理由和向导底部写的一样。Read Only 和 Plan 模式一律拒绝。</p>
 
   <h2>Motifs 和 Find the peaks</h2>
-  <figure class="gx-figure"><img src="motifs-card.jpg" alt="Run 卡片写着 Motifs 第一次运行要下载 JASPAR 2024"><figcaption>Motifs 第一次运行：卡片先说要下载什么。Bulk RNA-seq 没有这一行。</figcaption></figure>
+  <figure class="gx-figure"><img src="motifs-card.jpg" alt="Run 卡片写着 Motifs 第一次运行要下载 JASPAR 2024"><figcaption>Motifs 第一次运行：卡片先说要下载什么。Bulk RNA-seq 没有这一行。这张图里没有接 R，所以 Run 是灰的。</figcaption></figure>
   <figure class="gx-figure"><img src="cores-card.jpg" alt="Find the peaks 上方的建议卡片，建议用 24 个核"><figcaption>Find the peaks：AI 只能建议核数，按 Apply 也不会开始。和 Bulk RNA-seq 一样。</figcaption></figure>
 
   <h2>笔记本</h2>
@@ -86,7 +86,13 @@
 
   <h2>还没测的</h2>
   <div class="gx-callout" data-tone="warn">
-    <p>没有启动过真的 Claude Code 或 Codex，AI 都由测试替身扮演。</p>
+    <ul>
+      <li>没有启动过真的 Claude Code 或 Codex，AI 都由测试替身扮演。</li>
+      <li>跑了几分钟以后，结果有没有送回给 AI：替身只等 30 秒，所以只在短的运行里看到过。</li>
+      <li>AI 提议换方法（比如换成 edgeR）再运行：卡片看过，没有在真的 R 里跑过。</li>
+      <li>由 AI 请求的第一次 Motifs 下载：两份数据里都已经有 motif 文件。</li>
+      <li>Bulk RNA-seq 的核数建议：没有在画面上按过 Apply。</li>
+    </ul>
   </div>
 </gx-page>
 </body>
