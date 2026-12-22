@@ -15,7 +15,7 @@
     <div class="gx-chips">
       <span class="gx-chip">已做好，没有推送</span>
       <span class="gx-chip">5 个步骤可以请求</span>
-      <span class="gx-chip">真 R 检查还差一部分</span>
+      <span class="gx-chip">真 R 检查已通过</span>
     </div>
   </header>
 
@@ -29,7 +29,7 @@
       <figure class="gx-figure"><img src="run-card-dark.jpg" alt="深色：同一张 Run 卡片"></figure>
     </section>
   </gx-tabs>
-  <p>图里的 Run 是灰的，因为这次测试没有接 R。接上 R 以后才能按。</p>
+  <p>右边“Run for Codex, approved by you”是上一次运行留下的历史。</p>
 
   <h2>每一步，AI 能做什么</h2>
   <table>
@@ -72,11 +72,21 @@
     </section>
   </gx-tabs>
 
+  <h2>手动运行和 AI 运行，结果一样</h2>
+  <p>LNCaP 数据拷成两份，在服务器上用真的 R 从 Quality check 跑到 Pathways。一份手动按，一份由 AI 请求、在卡片上按一次 Run。你的 R 库只读，没有变化。</p>
+  <table>
+    <thead><tr><th>比较什么</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>40 个结果文件</td><td>39 个逐字节相同。火山图的标签位置每次随机，数据一样</td></tr>
+      <tr><td>steps.R 里运行的 32 行</td><td>完全相同，AI 那份多了注明是谁请求的注释</td></tr>
+      <tr><td>分析记录</td><td>只有历史、用时和文件夹名不同</td></tr>
+      <tr><td>报告的方法</td><td>AI 那份多一句说明，手动那份没有</td></tr>
+    </tbody>
+  </table>
+
   <h2>还没测的</h2>
   <div class="gx-callout" data-tone="warn">
-    <p>Quality check 已用真的 R 比过：AI 请求的运行和手动运行，文件和记录一样，只多一行 History。</p>
-    <p>Nearby genes、Find changed regions、Motifs 和 Pathways 的同样比较已经写好，还没跑。这台 Mac 的 R 没有 ChIPseeker，要等你回答 Q1563。</p>
-    <p>没有启动过真的 Claude Code 或 Codex。</p>
+    <p>没有启动过真的 Claude Code 或 Codex，AI 都由测试替身扮演。</p>
   </div>
 </gx-page>
 </body>

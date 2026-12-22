@@ -874,17 +874,30 @@ Checks:
 - *The same files and record as by hand:* on nsh's headless driver with
   each stand-in in turn, Quality check run by hand and then for the agent
   in real R leaves the same files, record and `steps.R`, plus its line in
-  History and its note. For Nearby genes, Find changed regions, Motifs
-  and Pathways the same comparison is written into the daemon's
-  real-kernel test (`crates/daemon/tests/guided.rs`), which needs an R
-  with ChIPseeker; it has not run yet (Q1563).
+  History and its note. Nearby genes, Find changed regions, Motifs
+  and Pathways are compared in the daemon's real-kernel test
+  (`crates/daemon/tests/guided.rs`), which needs an R with ChIPseeker. It
+  ran on the lab server against Juanjose's own R library, mounted
+  read-only (Q1563, 2026-12-22): all five steps left the same 21 files,
+  byte for byte, both sessions starting each request at the same random
+  numbers, which decide where the volcano puts its labels. That test's
+  Motifs part had never run to its end: its made-up genome left too little
+  outside the regions, and it asked more height of the genome figure than
+  few motifs give; both were the test's own faults.
 - *The report's sentence:* absent for runs by hand and for a suggestion
   applied but not run, present once the step ran with it.
 - *In a test app:* the saved human LNCaP results (GEO GSE247591, 205,757
   regions) opened from a copy, with the Codex stand-in: the Run card,
   Don't Run, suggested cores and a notebook on the changed regions, in
-  Light and Dark. No step was run there: that waits for Q1563 too. No
-  real agent was started.
+  Light and Dark. No real agent was started.
+- *On LNCaP with real R (Q1563):* two copies of the same results on the lab
+  server, one run by hand from Quality check to Pathways, one by a single
+  request of the Codex stand-in and one Run on its card (292 seconds). Of
+  40 result files 39 are the same byte for byte; the volcano differs by
+  its labels' places. The records differ only in History and times (and
+  the copy's own folder in one path), `steps.R` runs the same 32 lines, and
+  the report's sentence about AI is in the agent's copy alone. The R
+  library, the saved study and the server's Sandhill were not changed.
 
 
 ## Answers (Juanjose, 2026-12-13)

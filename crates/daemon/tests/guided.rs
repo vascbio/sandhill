@@ -506,6 +506,13 @@ fn assert_report_files(project: &Path, written: &GuidedReportWritten, rendered: 
 fn assert_png(project: &Path, file: &str) {
     use std::io::Read as _;
 
+    // Motifs against the genome is shorter for fewer motifs, 4 inches at least.
+    let height = if file.contains("motifs-genome-") {
+        800
+    } else {
+        1200
+    };
+
     let mut header = [0; 24];
     fs::File::open(project.join(file))
         .unwrap_or_else(|err| panic!("{file}: {err}"))
@@ -518,7 +525,7 @@ fn assert_png(project: &Path, file: &str) {
         "{file}"
     );
     assert!(
-        u32::from_be_bytes(header[20..24].try_into().unwrap()) >= 1200,
+        u32::from_be_bytes(header[20..24].try_into().unwrap()) >= height,
         "{file}"
     );
 }
@@ -4419,6 +4426,13 @@ writeLines(lines, file.path(reference, "atacseq", "genes.on_assembly.gtf"))
 writeLines(c(paste(c("OPENED_SET", "test", sprintf("GENE%02d", 1:9)), collapse = "\t"),
              paste(c("OTHER_SET", "test", sprintf("GENE%02d", 25:34)), collapse = "\t")),
            "data/sets.gmt")
+# A chromosome with no open region, for Motifs' random stretches of the rest
+# of the genome: between the regions above only four gaps hold one. Drawn
+# last, so nothing before it changes.
+con <- file("results/pipeline/genome/genome.fa", "a")
+s <- paste(sample(c("A", "C", "G", "T"), 300000L, replace = TRUE, prob = c(.3, .2, .2, .3)), collapse = "")
+writeLines(c(">chr3", substring(s, seq(1L, nchar(s), 60L), seq(60L, nchar(s), 60L))), con)
+close(con)
 "#;
 
 /// The ATAC-seq analysis record a finished Find the peaks leaves, for the
@@ -4535,20 +4549,76 @@ fn results_of(project: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
     files
 }
 
-/// The runs `by_hand` made, again for an agent in a fresh copy of the same
-/// study: each step's first request with its author, as the window sends an
+/// The runs `ran` made, twice more in fresh copies of the same study: by hand,
+/// then each step's first request with its author, as the window sends an
 /// approved run (`docs/design/ai-guide-plan.md`, “Bulk ATAC-seq”). They
 /// leave the same results, and `steps.R` with the same lines under one note
-/// for each step, naming the agent that asked.
+/// for each step, naming the agent that asked. Both sessions begin each
+/// request at the same random numbers: where the volcano puts its labels
+/// follows them, whoever asked.
 async fn an_agents_runs_leave_the_same(
     r: &TestR,
     client: &Client,
     root: &Path,
-    by_hand: &Path,
     reference: &Path,
     ran: &[(GuidedStepId, QuickRequest, QuickResult)],
 ) {
+    let by_hand = atac_project(r, root, "Made-up ATAC by hand", reference).await;
+    let nobody = runs_again(client, &by_hand, ran, false).await;
+    assert!(nobody.is_empty());
     let project = atac_project(r, root, "Made-up ATAC for an agent", reference).await;
+    let asked = runs_again(client, &project, ran, true).await;
+
+    let hand = results_of(&by_hand);
+    let agents = results_of(&project);
+    assert!(agents.len() > 8, "{:?}", agents.keys());
+    assert!(
+        agents.keys().eq(hand.keys()),
+        "{:?} not {:?}",
+        agents.keys(),
+        hand.keys()
+    );
+    let differ: Vec<&String> = agents
+        .iter()
+        .filter(|(name, bytes)| hand.get(*name) != Some(*bytes))
+        .map(|(name, _)| name)
+        .collect();
+    assert!(differ.is_empty(), "not as by hand: {differ:?}");
+    eprintln!(
+        "{} steps for an agent left the same {} files as by hand",
+        asked.len(),
+        agents.len()
+    );
+
+    let lines = |project: &Path| -> Vec<String> {
+        fs::read_to_string(project.join("steps.R"))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    };
+    let (notes, script): (Vec<String>, Vec<String>) = lines(&project)
+        .into_iter()
+        .partition(|line| line.ends_with("approved in Sandhill"));
+    assert_eq!(script, lines(&by_hand));
+    assert_eq!(notes.len(), asked.len(), "{notes:?}");
+    for (note, (_, agent)) in notes.iter().zip(&asked) {
+        assert!(
+            note.contains(&format!(" · choices proposed by {agent} (Test Model), ")),
+            "{note}"
+        );
+    }
+}
+
+/// Sends `ran`'s requests again in a new session of `project`; for an agent,
+/// each step's first one as its approved run. The steps an agent asked for,
+/// with its name.
+async fn runs_again(
+    client: &Client,
+    project: &Path,
+    ran: &[(GuidedStepId, QuickRequest, QuickResult)],
+    for_an_agent: bool,
+) -> Vec<(GuidedStepId, &'static str)> {
     let folder = project.to_string_lossy().into_owned();
     let _: Value = client
         .call(Call::TrustFolder {
@@ -4565,9 +4635,14 @@ async fn an_agents_runs_leave_the_same(
         .await
         .unwrap();
     let mut asked: Vec<(GuidedStepId, &str)> = Vec::new();
-    for (step, request, by_hand) in ran {
+    for (step, request, before) in ran {
+        // Requests wait their turn in the session, so this runs first.
+        client
+            .execute_quietly(&session.id, "set.seed(1)")
+            .await
+            .unwrap();
         let first = asked.last().is_none_or(|(last, _)| last != step);
-        let call = if first {
+        let call = if for_an_agent && first {
             // Both agents, in turn.
             let agent = ["Claude Code", "Codex"][asked.len() % 2];
             asked.push((*step, agent));
@@ -4592,44 +4667,11 @@ async fn an_agents_runs_leave_the_same(
         };
         let result: QuickResult = client.call(call).await.unwrap();
         assert!(result.problem.is_none(), "{step:?}: {:?}", result.problem);
-        assert_eq!(result.sentence, by_hand.sentence, "{step:?}");
-        assert_eq!(result.figures, by_hand.figures, "{step:?}");
-    }
-    let hand = results_of(by_hand);
-    let agents = results_of(&project);
-    assert!(agents.len() > 8, "{:?}", agents.keys());
-    let differ: Vec<&String> = agents
-        .iter()
-        .filter(|(name, bytes)| hand.get(*name) != Some(*bytes))
-        .map(|(name, _)| name)
-        .collect();
-    assert!(differ.is_empty(), "not as by hand: {differ:?}");
-
-    let lines = |project: &Path| -> Vec<String> {
-        fs::read_to_string(project.join("steps.R"))
-            .unwrap()
-            .lines()
-            .map(str::to_owned)
-            .collect()
-    };
-    let (notes, script): (Vec<String>, Vec<String>) = lines(&project)
-        .into_iter()
-        .partition(|line| line.ends_with("approved in Sandhill"));
-    // The run by hand also drew what this test asked for directly.
-    let known: std::collections::HashSet<&String> = script.iter().collect();
-    let plain: Vec<String> = lines(by_hand)
-        .into_iter()
-        .filter(|line| known.contains(line))
-        .collect();
-    assert_eq!(script, plain);
-    assert_eq!(notes.len(), asked.len(), "{notes:?}");
-    for (note, (_, agent)) in notes.iter().zip(&asked) {
-        assert!(
-            note.contains(&format!(" · choices proposed by {agent} (Test Model), ")),
-            "{note}"
-        );
+        assert_eq!(result.sentence, before.sentence, "{step:?}");
+        assert_eq!(result.figures, before.figures, "{step:?}");
     }
     client.shutdown(&session.id).await.unwrap();
+    asked
 }
 
 /// The rows of a CSV the R steps wrote, by column name.
@@ -5238,7 +5280,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         .await
         .unwrap();
     let ran = ran.take();
-    an_agents_runs_leave_the_same(&r, &client, dir.path(), &project, &reference, &ran).await;
+    an_agents_runs_leave_the_same(&r, &client, dir.path(), &reference, &ran).await;
     for (id, request, result) in ran {
         let step = analysis.steps.iter_mut().find(|s| s.id == id).unwrap();
         step.status = GuidedStatus::Done;
@@ -5253,6 +5295,13 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         }
         if let Some(methods) = result.facts["methods"].as_str() {
             step.methods = Some(methods.to_owned());
+        }
+        // Motifs' facts by comparison, as the window keeps them: the figure
+        // against the genome is drawn again from what they say.
+        if id == GuidedStepId::Motifs {
+            let mut entry = result.facts;
+            entry["table"] = "motifs_r1881".into();
+            step.facts = serde_json::json!({ "comparisons": [entry] });
         }
     }
     let changed = analysis
