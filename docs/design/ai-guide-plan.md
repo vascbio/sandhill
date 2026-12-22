@@ -1053,6 +1053,74 @@ failed (`app/src/quick/guided/run.rs`, where a run's end asks for no error).
 
 Pictures: [the proof page](ui/ai-guide/chip-phase-b-proof/index.html).
 
+## RT-qPCR, Western blot and Immunofluorescence (Juanjose, 2026-12-22)
+
+Juanjose, 2026-12-22: “做AI 操作其余几个向导” (let the AI work the other
+Guides). These three run on This Mac from start to end, so no step is a
+server's and none takes cores. The rules are phase B's as answered
+(Q1323–Q1330, Q1333, Q1447), as for the peaks Guides above. Read from the
+code before building. What he confirms by hand stays his in all three: an
+agent can say in the conversation what it would change there, and has no
+tool that changes or confirms it.
+
+**RT-qPCR**
+
+| Step | May an agent ask to run it? | Tables it saves, which a notebook can load | Figures | Beside the Bulk Guides |
+|---|---|---|---|---|
+| Your plates, Targets, Your samples | No: he confirms which well holds what, which genes are references, and the groups | `results/qpcr/wells.tsv` (and `calibration.tsv`, and each plate's curves), `sample-groups.tsv` | none | Like Your samples: saved with Continue, nothing to run |
+| Replicates and blanks | No: he decides which wells are left out | `well-checks.tsv` | none | Nothing like it |
+| Reference genes | No: he confirms the genes everything is divided by. Its two figures are drawn when he does | `reference-genes.tsv`, `stability.tsv`, `samples.tsv` | two | Nothing like it |
+| Compare groups | **Yes**, with the comparison the Guide shows. It needs Reference genes | `fold-changes.tsv` | two | As Find changed genes, but the test, the reference group and the pairs stay his under Change… |
+| Report | No | none | places what the steps saved | The same, with slides and `scripts/` |
+
+**Western blot**
+
+| Step | May an agent ask to run it? | Tables it saves, which a notebook can load | Figures | Beside the Bulk Guides |
+|---|---|---|---|---|
+| Your blots, Lanes, Your samples, Bands | No: he confirms the pictures, the lanes, the groups and the boxes round the bands | `results/blots/pictures.tsv`, `lanes.tsv`, `sample-groups.tsv`, `bands.tsv` | none | Like Your samples: saved with Continue, nothing to run |
+| Normalise | No: he confirms what each lane is divided by | `normalised.tsv`, `loading.tsv`, `samples.tsv`, and `linear-range.tsv` with a dilution series | the loading control's | As Normalise by in Find changed regions, which stays his too |
+| Compare groups | **Yes**, with the comparison the Guide shows. It needs Normalise | `compare.tsv` | the groups' and, made after it, the blot for a figure | As RT-qPCR's |
+| Report | No | none | places what the steps saved | The same, with slides and `scripts/` |
+
+**Immunofluorescence**
+
+| Step | May an agent ask to run it? | Tables it saves, which a notebook can load | Figures | Beside the Bulk Guides |
+|---|---|---|---|---|
+| Your images, Channels, Your samples | No: he confirms the fields, what each channel shows, and the groups | `results/images/fields.tsv`, `samples.tsv` | none | Like Your samples |
+| Image quality | **Yes**. It needs the three steps before it | none | none | As Quality check. Leaving out a field, corrections and regions stay his |
+| Find the cells | **Yes**, every field, with the finder the Guide shows. Not when his own corrections would be lost, when the finder isn't installed, or when only vessels are measured | none: its outlines are pictures | none | The longest: seconds to a minute a field. Add and Find the Cells, Try on a Few Fields and Find Again stay his |
+| Check the cells | No: he looks at the outlines and corrects them | none | none | Nothing like it |
+| Positive cells, Positive areas | No: he sets each marker's line, and draws the regions | `cells.csv` and `fields.csv`; `areas`, `vessels` and `comparison_fields` | drawn by Compare groups | Nothing like it |
+| Compare groups | **Yes**, with the measures and the test the Guide shows. It needs the lines saved | `samples.csv`, `comparisons.csv`, `measures-per-sample.tsv` and the tables for Prism | a SuperPlot for each measure | As RT-qPCR's |
+| Report | No | none | the pictures for the paper | One document and its methods. This Guide has no slides and no `scripts/`, so a notebook's figure goes in the report only |
+
+What follows from the settled rules, decided without asking and easy to
+change back:
+
+- **`then` never passes over a step he confirms.** Only steps that follow
+  each other directly can share a card. In these three Guides that leaves
+  one pair, Image quality then Find the cells. In the Bulk Guides every
+  step an agent may ask for already follows the one before it, so nothing
+  changes there.
+- **The comparison's choices stay his.** `guide_run` takes no `changes`
+  here and `guide_suggest` still answers “say the change in words”. The
+  test and the reference group decide the p-values, as Normalise by does.
+- **A request can't do what the footer forbids**, in the footer's words
+  where it has them. Where the footer only greys its button (Compare groups
+  in RT-qPCR and Western blot), the refusal says which step comes first.
+- **A waiting card goes out of date when he changes a well, a band, a line
+  or a field**, not only when a step's state changes.
+- **Run waits while the step's Change… is open**: what would run is not
+  what he is looking at.
+- **Immunofluorescence's History is written by the job itself**, because its
+  steps run as jobs that go on when the window closes. It is written beside
+  the results whoever asked, so a run by hand has its line too.
+- **A notebook of an immunofluorescence table finds it by step and name.**
+  Each run saves into a folder with a new name, so a fixed path would keep
+  reading the old run's table.
+- **No new screens.** The card stands above the step's page, as the cores'
+  card does on Find the peaks, and History under What to look at.
+
 ## Answers (Juanjose, 2026-12-13)
 
 Every recommendation.
