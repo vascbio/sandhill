@@ -16,9 +16,14 @@ use crate::quick::{guided, own_lock};
 // and SuperPlots now come from (phase 2, Q1073).
 const QUICK: &str = crate::quick::run::SCRIPT;
 const IMAGE_R: &str = include_str!("../../../../assets/quick/images/compare.R");
+/// What `Rscript` runs, with Sandhill's own code in a file beside it. R
+/// reads the script it runs line by line, starting an unfinished function
+/// again at every line, which took it over a minute for that code;
+/// `source` reads a file in one go (Juanjose, 2026-12-22).
 const R_DRIVER: &str = r#"
-if (!requireNamespace("jsonlite", quietly = TRUE)) stop("Install jsonlite for comparisons.")
 args <- commandArgs(trailingOnly = TRUE)
+source(args[[3L]], keep.source = FALSE)
+if (!requireNamespace("jsonlite", quietly = TRUE)) stop("Install jsonlite for comparisons.")
 request <- jsonlite::fromJSON(args[[1L]], simplifyVector = FALSE)
 result <- sandhill_quick(request)
 jsonlite::write_json(result, args[[2L]], auto_unbox = TRUE, null = "null", na = "null", digits = NA)
@@ -507,7 +512,9 @@ fn run_r(record: &Path, project: &Path, request: &Value) -> Result<Value> {
         .context("Choose R for this analysis before comparing groups.")?;
     let work = tempfile::tempdir()?;
     let source = work.path().join("compare.R");
-    fs::write(&source, [QUICK, IMAGE_R, R_DRIVER].join("\n"))?;
+    fs::write(&source, R_DRIVER)?;
+    let code = work.path().join("sandhill.R");
+    fs::write(&code, [QUICK, IMAGE_R].join("\n"))?;
     let input = work.path().join("request.json");
     fs::write(&input, serde_json::to_vec(request)?)?;
     let output = work.path().join("result.json");
@@ -518,6 +525,7 @@ fn run_r(record: &Path, project: &Path, request: &Value) -> Result<Value> {
         .arg(&source)
         .arg(input)
         .arg(&output)
+        .arg(&code)
         .envs(crate::preview::env(project));
     if let Some(lock) = own_lock::current(record)
         && let Some(wrapped) = lock.wrap(&command, &[], own_lock::Run::Host)
@@ -1249,4 +1257,67 @@ pub(in super::super) fn report(
     analysis.report_sha256 = Some(hex(&Sha256::digest(text.as_bytes())));
     advance(project, analysis)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// Compare groups in real R. Reading Sandhill's code line by line took
+    /// R over a minute of work; in one go it takes a moment, so half of that
+    /// is time enough on a busy computer. What R says when it stops keeps
+    /// the words it had, with nothing about how its code was read.
+    #[test]
+    fn r_reads_the_code_of_a_comparison_in_one_go() {
+        let r = crate::agents::find("Rscript").filter(|r| {
+            let check = "for (p in c('jsonlite', 'ggplot2')) loadNamespace(p)";
+            let ran = Command::new(r).args(["--vanilla", "-e", check]).status();
+            ran.is_ok_and(|exit| exit.success())
+        });
+        if r.is_none() {
+            eprintln!("skipping the image comparison: no R with jsonlite and ggplot2");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        fs::write(project.join("cells.csv"), "field,sample,role,excluded\n").unwrap();
+        let mut fields = String::from("field,sample,measure,numerator,denominator,value,cells\n");
+        let mut samples = Vec::new();
+        for n in 1..=6 {
+            let group = if n > 3 { "R1881" } else { "Vehicle" };
+            samples
+                .push(json!({"sample": format!("S{n}"), "group": group, "pair": "", "second": ""}));
+            for part in 1..=2 {
+                let share = f64::from(n * 10 + part) / 100.0;
+                fields.push_str(&format!(
+                    "F{n}-{part},S{n},positive_1,{},100,{share},100\n",
+                    n * 10 + part
+                ));
+            }
+        }
+        fs::write(project.join("fields.csv"), fields).unwrap();
+        fs::create_dir(project.join("tables")).unwrap();
+        fs::create_dir(project.join("plots")).unwrap();
+        let mut request = json!({
+            "action": "compare_image_groups", "samples": samples,
+            "comparison": {"test": "automatic", "reference": "Vehicle", "pairs": []},
+            "cells": "cells.csv", "fields": "fields.csv", "plots": "plots", "output": "tables",
+            "prefix": "trial", "labels": {"positive_1": "PSMA"}
+        });
+        let started = Instant::now();
+        let found = run_r(project, project, &request).unwrap();
+        let took = started.elapsed();
+        assert!(!found["tests"].as_array().unwrap().is_empty(), "{found}");
+        assert!(took < Duration::from_secs(30), "R took {took:?}");
+
+        request["fields"] = json!("no-such-table.csv");
+        let error = run_r(project, project, &request).unwrap_err().to_string();
+        assert!(
+            error.starts_with("R couldn't compare the samples."),
+            "{error}"
+        );
+        assert!(!error.contains("source("), "{error}");
+    }
 }
