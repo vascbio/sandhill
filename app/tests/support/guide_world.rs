@@ -176,10 +176,13 @@ pub fn chip_world(agent: &str, chip: ChipChoice) -> Option<World> {
 }
 
 /// Which analysis a world holds.
-enum Study {
+pub enum Study {
     BulkRnaseq,
     /// Bulk ATAC-seq, or what Your reads chose in the other peaks Guide.
     Peaks(Option<ChipChoice>),
+    /// One made by `guide_bench.rs` with the daemon's socket, in a folder,
+    /// with R on the daemon's PATH and a stand-in reader of pictures.
+    Bench(fn(&Path, &Path) -> String),
 }
 
 /// A library holding an empty ChIPseeker, for a Mac whose R has none: the
@@ -230,7 +233,7 @@ fn peaks_library(r: &Path, root: &Path, home: &Path) -> Option<PathBuf> {
     Some(library)
 }
 
-fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> {
+pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> {
     let (Some(exe), Some(python)) = (super::sandhilld(), crate::common::python()) else {
         eprintln!("skipping: build sandhilld and install the test Python first");
         return None;
@@ -252,8 +255,20 @@ fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> {
     };
     let library = match study {
         Study::Peaks(_) => Some(peaks_library(&r, &root, &home)?),
-        Study::BulkRnaseq => None,
+        Study::BulkRnaseq | Study::Bench(_) => None,
     };
+    let reader = matches!(study, Study::Bench(_)).then(|| {
+        // The immunofluorescence comparison runs R beside the kernels.
+        let script = bin.join("Rscript");
+        std::os::unix::fs::symlink(r.with_file_name("Rscript"), script).unwrap();
+        let reader = root.join("picture-python");
+        crate::common::write_python_script(
+            &reader,
+            &python,
+            include_str!("../fixtures/fake-image-reader.py"),
+        );
+        ("SANDHILL_TEST_PYTHON", reader)
+    });
     let kernel = home.join("jupyter/kernels/ir");
     std::fs::create_dir_all(&kernel).unwrap();
     std::fs::write(
@@ -298,6 +313,7 @@ fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> {
             .env("JUPYTER_PATH", home.join("jupyter"))
             .envs(library.map(|library| ("R_LIBS", library)))
             .envs(crate::common::daemon_env(&root, false))
+            .envs(reader)
             .stdin(Stdio::null())
             .stderr(log),
         &state.join("sandhilld.sock"),
@@ -306,6 +322,7 @@ fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> {
     let project = match study {
         Study::Peaks(chip) => peaks_analysis(&socket, &lab, chip.as_ref()),
         Study::BulkRnaseq => rna_analysis(agent, &socket, &lab),
+        Study::Bench(make) => make(&socket, &lab),
     };
     Some(World {
         messages: bin.join("messages.jsonl"),

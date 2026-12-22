@@ -105,7 +105,14 @@ fn changed_regions_by_the_spike_in(mut w: World, agent: &str) {
     )
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
     let id = GuidedStepId::Changed;
-    runs_the_same(&mut app, &w, agent, id, "Find changed regions");
+    runs_the_same(
+        &mut app,
+        &w,
+        agent,
+        (id, "Find changed regions"),
+        "id:guided-run",
+        "choices proposed by",
+    );
     let analysis = record(&w.project);
     let chosen = step(&analysis, id)
         .requests

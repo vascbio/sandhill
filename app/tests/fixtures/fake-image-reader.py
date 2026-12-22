@@ -1,0 +1,38 @@
+"""Stand-in for sandhill-imaging's reader: answers what the image steps ask
+with made-up numbers that depend on the field's name only, so a step run
+twice is given the same. It opens no picture."""
+import json
+from pathlib import Path
+import sys
+
+asked = json.load(sys.stdin)
+task = asked.get("task")
+
+
+def cells(field):
+    return 120 + 7 * int(field["id"].lstrip("f"))
+
+
+if task == "quality":
+    answer = [dict(field=field["id"], error=None, focus=-2.0 - i / 100, objects=80, hits=0,
+                   channels=[dict(saturated=0.0, dim=0.6, corner=0.95, background=100.0)
+                             for _ in field["planes"]])
+              for i, field in enumerate(asked["fields"])]
+elif task == "find_cells":
+    field, folder = asked["field"], Path(asked["output"])
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ("cells.tif", "nuclei.tif"):
+        (folder / name).write_bytes(f"{name} of {field['id']}".encode())
+    answer = dict(cells=cells(field), autofluorescence=0, background={"1": 100.0},
+                  diameter_um=9.5, runtime_version="stand-in")
+elif task == "check_cell_data":
+    answer = dict(bleed_through=[], few_cells=[])
+elif task == "report_fields":
+    # The first field of each group.
+    first = {row["group"]: row["field"] for row in reversed(asked["candidates"])}
+    answer = sorted(first.values())
+elif task == "paper_panels":
+    answer = dict(files=[], scale_um=20)
+else:
+    answer = dict(error=f"The stand-in reader has no {task or asked.get('action')}.")
+json.dump(answer, sys.stdout)

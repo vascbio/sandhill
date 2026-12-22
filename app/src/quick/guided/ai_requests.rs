@@ -226,6 +226,46 @@ mod tests {
         assert_ne!(Revision::of(&old), Revision::of(&counted));
     }
 
+    /// A well left out, a band moved, a line set or a field left out saves
+    /// the record and can leave every step as it was: the waiting card must
+    /// not run on what it wasn't asked for.
+    #[test]
+    fn a_change_on_a_plate_a_blot_or_an_image_changes_the_revision() {
+        for (part, kind, saved) in [
+            (
+                "qpcr",
+                GuidedKind::Rtqpcr,
+                serde_json::json!({"revision": 4, "sources": [], "plates": []}),
+            ),
+            (
+                "blots",
+                GuidedKind::WesternBlot,
+                serde_json::json!({"revision": 4, "sources": [], "pictures": []}),
+            ),
+            (
+                "imaging",
+                GuidedKind::Immunofluorescence,
+                serde_json::to_value(sandhill_proto::GuidedImaging {
+                    revision: 4,
+                    ..Default::default()
+                })
+                .unwrap(),
+            ),
+        ] {
+            let read = |revision: u64| -> GuidedAnalysis {
+                let mut part_saved = saved.clone();
+                part_saved["revision"] = revision.into();
+                let mut record = serde_json::json!({
+                    "version": 1, "kind": kind, "name": "one", "steps": [], "inputs": [],
+                });
+                record[part] = part_saved;
+                serde_json::from_value(record).unwrap()
+            };
+            assert_eq!(Revision::of(&read(4)), Revision::of(&read(4)));
+            assert_ne!(Revision::of(&read(4)), Revision::of(&read(5)), "{part}");
+        }
+    }
+
     fn request(id: u64, step: GuidedStepId, then: Vec<GuidedStepId>) -> Run {
         Run {
             id,

@@ -115,12 +115,19 @@ fn first_names(text: &str) -> String {
         .replace("_normalized_2", "_normalized")
 }
 
-/// The open step run by hand first, then for the agent: the same files,
-/// record and `steps.R`, with one line more in History, one note in
-/// `steps.R` and the AI named in the report only then.
-pub fn runs_the_same(app: &mut Headless, w: &World, agent: &str, id: GuidedStepId, name: &str) {
+/// The open step run by hand first, with `button`, then for the agent: the
+/// same files, record and `steps.R`, with one line more in History, one
+/// note in `steps.R` saying `asked` and the AI named in the report only then.
+pub fn runs_the_same(
+    app: &mut Headless,
+    w: &World,
+    agent: &str,
+    (id, name): (GuidedStepId, &str),
+    button: &str,
+    asked: &str,
+) {
     let folder = Path::new(&w.project);
-    app.press("id:guided-run").unwrap();
+    app.press(button).unwrap();
     wait_record(app, w, &format!("{name} by hand"), |analysis| {
         step(analysis, id).history.len() == 1
     });
@@ -174,8 +181,7 @@ pub fn runs_the_same(app: &mut Headless, w: &World, agent: &str, id: GuidedStepI
         panic!("one note: {notes:?}");
     };
     assert!(
-        note.contains(&format!("choices proposed by {agent}"))
-            && note.ends_with("approved in Sandhill"),
+        note.contains(&format!("{asked} {agent}")) && note.ends_with("approved in Sandhill"),
         "{note}"
     );
     let again = first_names(&again.join("\n"));
@@ -183,6 +189,28 @@ pub fn runs_the_same(app: &mut Headless, w: &World, agent: &str, id: GuidedStepI
     let written = report(w);
     assert!(written.contains(&format!("{name} by {agent}")));
     assert!(written.contains("with the analyst’s approval"));
+}
+
+/// Talks to Claude Code, where the pane opened on Codex.
+pub fn pick_claude(app: &mut Headless) {
+    app.press("id:agent-model").unwrap();
+    wait_for(app, "id:model-picker-tab-claude");
+    app.press("id:model-picker-tab-claude").unwrap();
+    let model = "id:agent-model-option >> text:Sonnet 5.5";
+    wait_for(app, model);
+    app.press(model).unwrap();
+    wait_for(app, "id:agent-model >> text:Sonnet 5.5");
+    // An Escape goes nowhere while the picker is drawn again.
+    for _ in 0..5 {
+        app.press_key("escape").unwrap();
+        if app
+            .wait_for_gone("id:model-picker", Duration::from_secs(3))
+            .is_ok()
+        {
+            break;
+        }
+    }
+    wait_for(app, "text:/are sent to Anthropic/");
 }
 
 /// The agent on the steps after the peaks, whatever the method:
@@ -217,17 +245,7 @@ pub fn works(mut w: World, agent: &str) {
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
 
     if agent == "Claude Code" {
-        app.press("id:agent-model").unwrap();
-        wait_for(&mut app, "id:model-picker-tab-claude");
-        app.press("id:model-picker-tab-claude").unwrap();
-        let model = "id:agent-model-option >> text:Sonnet 5.5";
-        wait_for(&mut app, model);
-        app.press(model).unwrap();
-        wait_for(&mut app, "id:agent-model >> text:Sonnet 5.5");
-        app.press_key("escape").unwrap();
-        app.wait_for_gone("id:model-picker", Duration::from_secs(15))
-            .unwrap();
-        wait_for(&mut app, "text:/are sent to Anthropic/");
+        pick_claude(&mut app);
     }
 
     // Refused as the footer would, with no card and nothing changed.
@@ -304,7 +322,14 @@ pub fn works(mut w: World, agent: &str) {
         .unwrap();
     assert_eq!(record(&w.project), before);
 
-    runs_the_same(&mut app, &w, agent, GuidedStepId::Quality, "Quality check");
+    runs_the_same(
+        &mut app,
+        &w,
+        agent,
+        (GuidedStepId::Quality, "Quality check"),
+        "id:guided-run",
+        "choices proposed by",
+    );
 
     // The peaks are found, so there is no Start left to choose cores for.
     call(&mut app, "guide_suggest", &more_cores());
