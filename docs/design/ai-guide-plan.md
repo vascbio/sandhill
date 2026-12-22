@@ -1027,15 +1027,29 @@ Checks:
   screen (its code is ATAC-seq's; the refusal after the run was seen).
 
 Formatting and Clippy with warnings denied passed in the workspace and the
-app. The full app suite passed 1,549 tests. The workspace run passed 1,653 and
-failed four, none in code this work touches: one needs the real Codex program;
+app. The full app suite passed 1,549 tests, and the workspace 1,653 with four
+failures, none in code this work touches: one needs the real Codex program;
 one, on switching accounts, passed three times on its own; one needs
 PubOmixR 0.3.9 where the copy beside Sandhill is 0.3.5; and one compares fonts
 with a `thisplot` function that its newest version dropped. Three mouse-only
-tests were left out. A PATH without agents did not keep every daemon test from
-the real programs: five of them look in the home folder too and started
-Codex, or asked Claude Code its version, with settings folders of their own.
-The rest of the run had do-nothing programs in front.
+tests were left out. Those counts include tests that skip themselves when
+something they need is missing. On the Mac that is the three real-R
+comparisons above, whose R has no ChIPseeker: their results are the lab
+server's. The Python Guide's and some of the image, blot and pipeline tests
+skipped as well, for want of their own test environments.
+
+The real programs were started by mistake. A PATH without agents is not enough
+for the daemon's own tests: at least five look in the home folder too. In the
+first 115 of the 204 test programs they started the real Codex, and asked
+Claude Code its version. No account was used (each had a settings folder of its
+own and a made-up model), but a small helper folder appeared in Codex's own
+settings folder during one of them. The other 89 ran with do-nothing programs
+found first.
+
+Seen and left alone, older than this work and in every Guide: an unrelated
+error shown while a step runs (the card couldn't be saved, say) leaves the
+finished step without its line in History, and tells an agent that the step
+failed (`app/src/quick/guided/run.rs`, where a run's end asks for no error).
 
 Pictures: [the proof page](ui/ai-guide/chip-phase-b-proof/index.html).
 
