@@ -1216,7 +1216,9 @@ Seen here, older than this work, and fixed the same day (Juanjose, 2026-12-22,
   own work fell from 66–73 s to 3–4 s. The tables and PNG figures are the
   same byte for byte; a PDF holds the time it was drawn, so no two runs'
   PDFs are the same, before or after. With no language set, and in C and
-  UTF-8, both ways gave the same tables and answer.
+  UTF-8, both ways gave the same tables and answer. Preview under a
+  figure's Options… runs through the same code: 64 and 68 s before, 3.2 s
+  after, the same pictures.
 
 Seen and left alone, older than this work:
 
