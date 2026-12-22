@@ -903,6 +903,54 @@ Checks:
   method run in real R for an agent; Motifs' first download from an
   agent's request; Apply on suggested cores on Bulk RNA-seq's screen.
 
+## ChIP-seq, CUT&RUN and CUT&Tag (Juanjose, 2026-12-22)
+
+Juanjose, 2026-12-22: “先做 ChIP-seq / CUT&RUN 向导” (do the ChIP-seq /
+CUT&RUN Guide first). It is one Guide with the method chosen in Your reads,
+so it is opened once for all three. The rules are phase B's as answered
+(Q1323–Q1330, Q1333, Q1447), as for Bulk ATAC-seq above. Read from the code
+before building; “the three” are ChIP-seq, CUT&RUN and CUT&Tag:
+
+| Step after the peaks | May an agent ask to run it? | Tables it saves, which a notebook can load | Figures | Beside Bulk ATAC-seq |
+|---|---|---|---|---|
+| Find the peaks (nf-core/chipseq, or nf-core/cutandrun for CUT&RUN and CUT&Tag; hours on the server) | No. It may suggest the cores; Start stays his in the review | `results/peaks/region_counts.tsv`, `library_sizes.tsv` and `regions.bed` | none | The same. The method, the antibody, the controls and the spike-in are his choices in Your reads, and an agent can't suggest them |
+| Read quality | No: it reads the run's own measurements and has no Run | its quality table | from the run | Each method's own measures. Find the Peaks Again by Sample Size (CUT&RUN, CUT&Tag) stays his: it starts the server's run again |
+| Your samples | No: he confirms the groups | none | none | The same. The controls (Input DNA, IgG) aren't samples and are never compared |
+| Quality check | Yes, the three | none | library sizes, count distribution, PCA and two heatmaps | Library sizes are usable reads for single-end ChIP-seq, usable fragments otherwise |
+| Nearby genes | Yes, the three | `results/nearby/regions_nearby.csv` | two | A wide mark's table also says the genes each peak covers |
+| Find changed regions | Yes, the three, with a change of method or batch handling | one CSV for each comparison | MA, volcano, heatmap, and the signal at the top regions | Peaks are gained and lost. Normalise by stays his choice; where *E. coli* DNA was named it starts on the spike-in (Q1218), and an agent's run keeps what the form shows |
+| Motifs | **A transcription factor only.** A histone mark's Guide has no Motifs step (Q981), so an agent is offered none and one asked for is refused | under `results/motifs/`, in the changed peaks and against the genome | up to three | The same. With fewer than 10 changed it compares with the genome only (Q1232) |
+| Pathways | Yes, the three | one for each direction | one for each direction | The same, without GSEA |
+| Report | No | none | places what the steps saved | The same, and it lists the notebook figures he added |
+| The Signal tab | No: it has no run | none | his own | It also draws the controls |
+
+What the methods change:
+
+| | ChIP-seq | CUT&RUN and CUT&Tag |
+|---|---|---|
+| The server's run | nf-core/chipseq, MACS3; hours | nf-core/cutandrun, SEACR, or MACS2 against Input DNA; hours |
+| Controls | Input DNA for every sample | IgG, Input DNA or none |
+| Spike-in | none | *E. coli* DNA, if named in Your reads |
+| The long steps after the peaks | Motifs, minutes and gigabytes; Nearby genes' first run on a device makes its gene table; Motifs' first run downloads JASPAR 2024's motifs (11.8 MB) | The same |
+
+What follows from the settled rules, decided without asking and easy to
+change back:
+
+- **The list depends on the analysis, not only on the Guide.**
+  `GuidedKind::agent_steps` keeps each Guide's longest list, and
+  `GuidedAnalysis::agent_steps` leaves out the steps this analysis doesn't
+  have. The tools, what the agent is told, the refusals and the card read
+  the second. For the other two Guides both are the same.
+- **A histone mark's refusal says why:** the Guide has no Motifs step for
+  one, rather than that the step can't be run.
+- **A request is checked again at Run** (as in ATAC-seq), so one asked for
+  before the peaks were found again, or before the antibody was changed, is
+  refused when the step it needs is out of date or gone.
+- **The words are this Guide's:** peaks, gained and lost.
+- **No new screens.** The card, the chip, History, notebooks and Add to
+  Report… are Bulk RNA-seq's, so nothing needed drawing and no question was
+  asked (Q1577 is still free).
+
 
 ## Answers (Juanjose, 2026-12-13)
 
