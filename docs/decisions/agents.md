@@ -278,6 +278,18 @@ differs, this wins.
     changes; Run waits while the step's Change… is open; finding the cells
     again is refused once cells are corrected. Immunofluorescence has no
     slides and no `scripts/`, so a notebook's figure goes in its report only.
+  - *Phase B in the single-cell Guide, in R and in Python* (Juanjose,
+    2026-12-22: "做AI 操作其余几个向导"), by the same rules. An agent may ask
+    to run Quality check, Normalise (Python only), Clusters, Marker genes,
+    Compare conditions and Pathways. Name the clusters stays the analyst's:
+    an agent only suggests names, and a request ends at Marker genes until
+    the names are saved. An agent changes none of this Guide's choices; it
+    says in words what it would change. A request is refused while Change…
+    is open. Python's Pathways waits until the analyst has downloaded its
+    gene sets. For Count the reads it may only suggest the cores. The
+    notebook is Quarto in R and Jupyter in Python; its figure goes to the
+    report alone, as this Guide has no slides and no `scripts/`
+    (Q1271–Q1274).
 - History (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`): a
   search field (names and messages), then Waiting for you, Today and
   Earlier; each row the name and when, then the agent's mark, the file

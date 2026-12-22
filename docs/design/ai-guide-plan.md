@@ -1268,7 +1268,7 @@ In R (Seurat and scop):
 | Your samples | No: he confirms the samples and conditions | none | none | The same. One sample is enough here |
 | Quality check | Yes | `sc_filtered.rds`, the cells that pass | cell quality metrics, outcomes | It removes cells, by the cutoffs in its form, which stay his. A few seconds to 2 minutes on a Mac (104 s for Kang 2018's 24,679 cells) |
 | Clusters | Yes | `sc_clustered.rds` | PCA elbow, UMAP by cluster, by sample and by condition | Only here. Normalises, corrects for sample differences if he chose it (Harmony), clusters. About 75 s for Kang 2018. The dimensions, the resolution and Correct for Sample Differences stay his |
-| Markers | Yes | `sc_markers.csv` | the top markers' heatmap | Only here |
+| Marker genes | Yes | `sc_markers.csv` | a dot plot of the top markers | Only here |
 | Name the clusters | **No: he confirms every name.** An agent suggests names through `quick_suggest`, with at least two of the cluster's top markers | `sc_named.rds`, `sc_cluster_names.csv` | UMAP by named cluster | Only here. The one step in the middle of the Guide that an agent can't ask for |
 | Compare conditions | Yes, once the names are saved | a summary, the cell-type shares, and for each cell type its counts and changed genes; `sc_compared.rds` | changed genes by cell type, sample PCA, shares, volcanoes | Many comparisons at once, one for each cell type, on each sample's summed counts. The method, the smallest number of cells and the cutoffs stay his |
 | Pathways | Yes | one table for each cell type and direction | one for each | The same step, on Compare's results |
@@ -1281,7 +1281,7 @@ In Python (OmicVerse), where it differs:
 | Quality check | Yes | `sc_filtered.h5ad` | cell quality metrics, outcomes | Fixed cutoffs or deviations, his choice |
 | Normalise and reduce | Yes | `sc_normalised.h5ad` | variable genes, PCA elbow | Only in Python: R does it inside Clusters. Correct for Sample Differences is chosen here |
 | Clusters | Yes | `sc_clustered.h5ad` | UMAP by cluster, by cell-cycle phase, by sample and by condition | The resolution is chosen automatically unless he sets one |
-| Markers | Yes | `sc_markers.csv` | a dot plot | The same |
+| Marker genes | Yes | `sc_markers.csv` | a dot plot | The same |
 | Name the clusters | **No**, as in R. SCSA's suggestions and its database stay his too | `sc_named.h5ad`, `sc_cluster_names.csv` | UMAP by named cluster | The same |
 | Compare conditions | Yes, once the names are saved | as in R, without an object | changed genes by cell type, shares, volcanoes | DESeq2 only; shares by scCODA |
 | Pathways | Yes, once its gene sets are on this device | the gene sets used, and one table for each cell type | one for each | Its library is downloaded only after he reviews the source and licence on the step's page. An agent's request without it is refused and says so |
@@ -1294,8 +1294,8 @@ change back:
   his; running it for an agent would save every empty field as Unknown.
 - **A request can't pass the names.** Every step before the one asked for
   must have run, as the Guide's own footer says (“Finish the earlier steps
-  first.”). Markers clears the names, so a request that runs Markers or
-  anything before it ends there; Compare conditions and Pathways are a
+  first.”). Marker genes clears the names, so a request that runs Marker
+  genes or anything before it ends there; Compare conditions and Pathways are a
   second request, after he saves the names.
 - **The choices stay his.** `guide_run` takes no changes here. The Bulk
   Guides' one step with changes is Find changed genes; single-cell's
@@ -1317,6 +1317,79 @@ change back:
 - **No new screens.** The card, the chip, History, notebooks and Add to
   Report… are Bulk RNA-seq's, so nothing needed drawing and no question was
   asked.
+
+### Single-cell as built (2026-12-22)
+
+Built as the tables say, on the one copy of phase B's code that the three
+Bulk Guides share.
+
+- **The steps** are `GuidedKind::agent_steps` for the Guide and
+  `GuidedAnalysis::agent_steps` for the analysis, which gives Normalise to a
+  Python one only. What an agent is told and offered in the three Bulk
+  Guides was compared before and after, word for word: nothing changed.
+- **What is single-cell's own** is in `app/src/quick/single_cell/agent.rs`:
+  why a request is refused, and how a changed choice reads in History.
+- **The one new line on the card.** When Change… is opened after the agent
+  asked, the card says what to finish and its Run is greyed. Everything else
+  on the card is Bulk RNA-seq's.
+- **Compare and Pathways after new names** are a second request. One that
+  runs over Name the clusters is refused: “Name the clusters comes before
+  Compare conditions, and the analyst saves the names.”
+
+Two faults were fixed on the way, in code the Guides share, so the fixes
+reach the Bulk Guides too:
+
+- **A notebook goes out of date also when a step ran again and saved the
+  same files.** The app read the notebook's state before the run was in the
+  record, so nothing was said until the notebook was opened again.
+- **Suggested cores keep the reads' other choices.** Apply used to clear
+  Cells loaded and the files kept, unless Change… was open.
+
+Checks:
+
+- *Nothing runs without Run, one answer for one card:* phase B's property
+  tests go through this Guide's steps in both languages too, and one more
+  says that History names every choice that changed.
+- *The same files and record as by hand, in real R*
+  (`crates/daemon/tests/guided.rs`): made-up cells from six samples in three
+  conditions left the same 39 files after five steps. Two are saved cells
+  (`.rds`), which carry the time they were made, so they are compared by
+  what they hold.
+- *The same in real Python* (`crates/daemon/tests/guided_python/agent_runs.rs`)
+  is written and **has not run**: it needs an OmicVerse environment
+  (`SANDHILL_TEST_OMICVERSE_ENV`), and neither the Mac nor the lab server has
+  one. Without it the test skips and counts as passed.
+- *On screen, with a stand-in for each agent:* `app/tests/guide_ai_cells.rs`
+  runs real R on 600 of PBMC3k's cells for Codex: Run, History, the notebook
+  and its mark, and the report's sentence. `guide_ai_cells_python.rs` has
+  Claude Code in a Python analysis whose record says its steps ran, since
+  nothing here can run them: the refusals, a Jupyter notebook in a real
+  Python kernel, its mark, and a figure added to the report.
+- *On human data, in a test app:* Kang 2018 (GEO GSE96583), two donors, each
+  with and without interferon-beta, 8,714 cells. Two copies ran in R from
+  Quality check to Pathways, one by hand and one by two requests with one Run
+  each; the analyst named the 15 clusters in both. 85 of the 87 files in
+  `results/` are the same byte for byte, and the other two are saved cells
+  that hold the same. The records differ in the name, times and who asked.
+  `steps.R` has the same lines and the agent's comments. (The copy run by
+  hand has Marker genes twice: the check switched to the other project while
+  it ran.) The report names Codex for the five steps it asked for and not for
+  Name the clusters. The biology is as expected: the first pathway in
+  each of the eight cell types compared is the response to a virus, and CD14
+  monocytes change most (471 genes higher, 85 lower).
+- *Notebook and report:* a notebook the agent asked for loaded the markers
+  and the named cells and drew the interferon genes in each cell type. Added
+  with Add to Report…, the figure is in `report.qmd`. Naming the clusters
+  again marked the notebook out of date.
+- *Not tested:* any single-cell step in real Python for an agent; a real
+  agent; Harmony, scCODA and SCSA in a run for an agent; Apply on suggested
+  cores on this Guide's screen (its rule has a unit test).
+
+Seen on the way and left alone, being older than this work: a Quarto page
+loses its chunks' Run bars and results when another tab is shown and it is
+shown again, until it is closed and opened (any `.qmd`; seen with the Mac's
+screen locked); and a step still running when the analyst switches projects
+is in `steps.R` but not in the Guide.
 
 ## Answers (Juanjose, 2026-12-13)
 

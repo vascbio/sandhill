@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 也能操作单细胞向导了</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · AI 和向导</span>
+    <h1>AI 也能操作单细胞向导了</h1>
+    <p class="gx-lede">规则和 Bulk 向导一样：Claude Code 或 Codex 只能请求，你按了 Run 才运行。R 版用真数据走通了，Python 版还没有用真的 OmicVerse 跑过。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已做好，没有推送</span>
+      <span class="gx-chip">R 和 Python 一起开放</span>
+      <span class="gx-chip">没有新画面</span>
+    </div>
+  </header>
+
+  <h2>一张 Run 卡片，两个地方都能回答</h2>
+  <p>数据是公开的人类 Kang 2018：两位捐献者的血细胞，加或不加干扰素。画面里的 AI 由测试替身扮演。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="run-card-light.jpg" alt="浅色：向导和对话里各有一张卡片，写着 Codex 想运行 Quality check，接着跑 Clusters 和 Marker genes"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="run-card-dark.jpg" alt="深色：同一张 Run 卡片"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>每一步，AI 能做什么</h2>
+  <table>
+    <thead><tr><th>步骤</th><th>AI 能做什么</th></tr></thead>
+    <tbody>
+      <tr><td>Count the reads</td><td>只能建议用几个核。Start 由你按</td></tr>
+      <tr><td>Read quality、Your samples</td><td>只能看</td></tr>
+      <tr><td>Quality check</td><td>可以请求运行</td></tr>
+      <tr><td>Normalise（只有 Python 有）</td><td>可以请求运行</td></tr>
+      <tr><td>Clusters</td><td>可以请求运行</td></tr>
+      <tr><td>Marker genes</td><td>可以请求运行</td></tr>
+      <tr><td>Name the clusters</td><td>只能建议名字，由你确认并保存</td></tr>
+      <tr><td>Compare conditions</td><td>名字存好以后，可以请求运行</td></tr>
+      <tr><td>Pathways</td><td>可以请求运行。Python 版要先由你下载基因集</td></tr>
+      <tr><td>Report</td><td>只能看</td></tr>
+    </tbody>
+  </table>
+  <p>过滤标准、分辨率、去批次和比较方法都由你选。AI 只能在对话里说它建议改什么。</p>
+
+  <h2>你命名之后，AI 再请求后半段</h2>
+  <p>所以一次分析有两张卡片：第一张跑到 Marker genes，你给细胞群起好名字，第二张再跑比较和通路。</p>
+  <figure class="gx-figure"><img src="chat-card.jpg" alt="对话里的第二张卡片：Codex 想运行 Compare conditions，接着跑 Pathways"></figure>
+  <p>右边写明是谁请求、谁批准的。干扰素让 CD14 单核细胞变化最大，471 个基因升高，和这份数据已知的结果一致。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="compare-light.jpg" alt="浅色：Compare conditions 的四张图，右边写着 Run for Codex, approved by you"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="compare-dark.jpg" alt="深色：同一页"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>从笔记本到报告</h2>
+  <p>AI 开的笔记本除了表格，还能读进存好的细胞。图画好以后，你按 Add to Report… 写图注，再按 Add Figure。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="add-light.jpg" alt="浅色：笔记本里各类细胞的干扰素基因，下面是图注输入框、Cancel 和 Add Figure"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="add-dark.jpg" alt="深色：同一张图"></figure>
+    </section>
+  </gx-tabs>
+  <p>单细胞向导没有幻灯片和 scripts 文件夹，所以图只进报告。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="report-light.jpg" alt="浅色：Report 步骤的 Also in the report 列出了这张图，旁边有 Remove"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="report-dark.jpg" alt="深色：同一页"></figure>
+    </section>
+  </gx-tabs>
+  <p>我重新保存了一次细胞群的名字，笔记本就提示要重跑：</p>
+  <figure class="gx-figure"><img src="out-of-date.jpg" alt="笔记本顶上的红字：Name the clusters changed. Run All to bring this notebook up to date."></figure>
+
+  <h2>手动运行和 AI 运行，结果一样</h2>
+  <p>同一份 Kang 2018 拷成两份，都用真的 R 从 Quality check 跑到 Pathways。一份手动按，一份由 AI 请求。</p>
+  <ul>
+    <li>结果文件夹里 87 个文件，85 个逐字节相同。另外两个是存下的细胞，内容相同，只有保存时间不同。</li>
+    <li>记录里多了是谁请求的，steps.R 里多了同样的注释。运行的代码相同。</li>
+    <li>报告里关于 AI 的那句话只列出它请求的五步，没有算上你命名的那一步。</li>
+  </ul>
+
+  <h2>Python 版做到哪里</h2>
+  <p>代码做好了，但这台 Mac 和实验室服务器都没有 Sandhill 用的 OmicVerse 环境，所以真的 Python 分析一步也没有跑过。没有环境时，向导会先请你装，AI 的请求也会被拒绝：</p>
+  <figure class="gx-figure"><img src="python.jpg" alt="Python 单细胞向导：提示这台 Mac 还缺几样东西，对话里 AI 的请求得到 Finish the earlier steps first"></figure>
+  <p>AI 和手动的比较测试已经写好，有了环境就能跑。</p>
+
+  <h2>顺手修好的小毛病</h2>
+  <p>这两处在共用的代码里，所以 Bulk 向导也跟着改了。</p>
+  <ul>
+    <li>一个步骤重跑后，即使存下的文件一模一样，笔记本现在也会提示过期。以前不会马上提示。</li>
+    <li>按 Apply 用 AI 建议的核数时，会保留你的其他选择。以前会清掉预计细胞数和要保留的文件。</li>
+  </ul>
+
+  <h2>要知道的</h2>
+  <div class="gx-callout" data-tone="warn">
+    <ul>
+      <li>我检查测试环境时，误把真的 Claude Code 和 Codex 各启动了一次，只问了版本号，没有登录，也没有发消息。之后换了更严的隔离，再跑整套测试。</li>
+      <li>没有用真的 AI 试过。</li>
+      <li>由 AI 请求的去批次（Harmony）没有跑过。</li>
+      <li>核数建议没有在单细胞的画面上按过 Apply，只有单元测试。</li>
+    </ul>
+  </div>
+
+  <h2>看到但没有动的老问题</h2>
+  <ul>
+    <li>打开一个 .qmd，切到别的标签再切回来，代码下面的 Run 和结果会消失，关掉重开才回来。我是在屏幕锁着时看到的。</li>
+    <li>步骤还在跑时切到另一个项目，steps.R 会记下这次运行，向导里却显示没跑过。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
