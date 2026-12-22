@@ -255,6 +255,15 @@ differs, this wins.
     normalised stays the analyst's choice; a change of it is a line in
     History. `steps.R` names the agent that asked. The other Guides offer
     none of this until each is opened (`GuidedKind::agent_steps`; Q1329).
+  - *Phase B in the ChIP-seq, CUT&RUN and CUT&Tag Guide* (Juanjose,
+    2026-12-22: "先做 ChIP-seq / CUT&RUN 向导"), by the same rules and the
+    same steps as Bulk ATAC-seq, for all three methods. A histone mark has no
+    Motifs step (Q981), so an agent is offered none and one asked for is
+    refused, saying why. An agent may only suggest the cores for Find the
+    peaks; the method, the antibody, the controls and the spike-in stay the
+    analyst's in Your reads, and Find the Peaks Again by Sample Size stays
+    the analyst's Start. The other Guides stay closed until each is opened
+    (Q1329).
 - History (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`): a
   search field (names and messages), then Waiting for you, Today and
   Earlier; each row the name and when, then the agent's mark, the file

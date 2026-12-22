@@ -951,6 +951,93 @@ change back:
   Report… are Bulk RNA-seq's, so nothing needed drawing and no question was
   asked.
 
+### ChIP-seq and CUT&RUN as built (2026-12-22)
+
+Built as the table says, on the one copy of phase B's code that the two
+Bulk Guides share. No screen is new.
+
+- **The list** is `GuidedKind::agent_steps` for the Guide and
+  `GuidedAnalysis::agent_steps` for the analysis, which leaves out the steps
+  its own order of steps doesn't have, so a histone mark offers no Motifs.
+  Asked for anyway, it is refused in words: “This analysis has no Motifs
+  step: its antibody is against a histone mark, and motifs are looked for
+  only with a transcription factor.” What an agent is told and offered was
+  compared before and after, word for word: only this Guide's changed.
+
+Three small faults of phase B were fixed on the way. They are in code the
+Guides share, so the fix reaches the two Bulk Guides as well; nothing else
+in those two changed:
+
+- **Normalise by is kept** (Bulk ATAC-seq too). Find changed regions in a
+  project opened again went back to the usual Normalise by, whatever it had
+  last run with, so a run for an agent could have compared by something the
+  analyst had changed. It now shows, and runs with, the last one chosen.
+- **History says a changed Normalise by** also when the agent's request
+  itself changed the method or the batch handling (Bulk ATAC-seq too).
+  Before, only the request's own changes were listed.
+- **A card left waiting goes out of date when the counts under it change**
+  (both Bulk Guides too), as when the peaks are found again, or when Find
+  the Peaks Again by Sample Size takes the spike-in away. Before, only a
+  change in the steps counted.
+
+Checks:
+
+- *Nothing runs without Run, one answer for one card:* phase B's property
+  tests now go through this Guide's steps too, on the daemon's side with each
+  method, antibody and spike-in.
+- *The same files and record as by hand, in real R*
+  (`crates/daemon/tests/guided.rs`, on the lab server against Juanjose's own
+  R library, mounted read-only: Q1563): made-up CUT&RUN counts with an
+  *E. coli* spike-in left the same 21 files after five steps, and a histone
+  mark's ChIP-seq the same 15 after four. The ATAC-seq test, which shares
+  the code, still leaves its 21.
+- *On screen, with a stand-in for each agent* (`app/tests/guide_ai_chip.rs`
+  and `guide_ai_cut.rs`): a transcription factor and a wide mark by ChIP-seq,
+  CUT&Tag of H3K27ac, and CUT&RUN of AR with a spike-in.
+- *On human data, in a test app on the lab server:* each study in two
+  copies, one run by hand from Quality check to Pathways, one by one request
+  and one Run on its card.
+
+  | Study | Regions | Changed | Files the same, byte for byte |
+  |---|---|---|---|
+  | CTCF ChIP-seq, K562 against GM12878 (ENCODE) | 52,994 | 12,490 | 26 of 27 |
+  | H3K27me3 ChIP-seq, K562 against GM12878 (ENCODE) | 55,249 | 2,468 | 20 of 21 |
+  | AR CUT&RUN, LNCaP, R1881 against vehicle (GEO GSE252993) | 12,029 | 5,304 | 24 of 25 |
+
+  The file that differs is each study's volcano, by where its labels stand
+  (looked at for AR), as it was for ATAC-seq. The records differ only in
+  History, times, the report's hash and the copy's own folder in one path.
+  `steps.R` runs the same lines, and the report's sentence about AI is in the
+  agent's copy alone, naming the right agent. The biology is as expected: AR's
+  own motif comes first among the regions gained with R1881, and KLK3, FKBP5
+  and TMPRSS2 gain peaks.
+- *Notebook and report:* on the AR study a notebook asked for by the agent
+  loaded Find changed regions' table and drew one figure. Added with Add to
+  Report…, it is in `report.qmd`, `report.html` and the slides, with its
+  notebook in `scripts/`.
+- *These peaks were not made by Sandhill's pipeline.* No finished nf-core run
+  of these Guides was found to copy, so the regions and counts were made from
+  the public files: ENCODE's own alignments and peaks, and GSE252993's pileup
+  tracks with peaks called by a simple rule. The records in those test
+  projects name nf-core all the same, being made for the test.
+- *Not tested:* a real agent; a long run's answer reaching the agent; a
+  changed method run in real R for an agent; Motifs' first download from an
+  agent's request; the *E. coli* spike-in on real data; counts and peaks from
+  this Guide's own nf-core runs; Apply on suggested cores on this Guide's
+  screen (its code is ATAC-seq's; the refusal after the run was seen).
+
+Formatting and Clippy with warnings denied passed in the workspace and the
+app. The full app suite passed 1,549 tests. The workspace run passed 1,653 and
+failed four, none in code this work touches: one needs the real Codex program;
+one, on switching accounts, passed three times on its own; one needs
+PubOmixR 0.3.9 where the copy beside Sandhill is 0.3.5; and one compares fonts
+with a `thisplot` function that its newest version dropped. Three mouse-only
+tests were left out. A PATH without agents did not keep every daemon test from
+the real programs: five of them look in the home folder too and started
+Codex, or asked Claude Code its version, with settings folders of their own.
+The rest of the run had do-nothing programs in front.
+
+Pictures: [the proof page](ui/ai-guide/chip-phase-b-proof/index.html).
 
 ## Answers (Juanjose, 2026-12-13)
 

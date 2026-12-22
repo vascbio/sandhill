@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>AI 也能操作 ChIP-seq / CUT&amp;RUN / CUT&amp;Tag 的向导了</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · AI 和向导</span>
+    <h1>AI 也能操作 ChIP-seq / CUT&amp;RUN / CUT&amp;Tag 的向导了</h1>
+    <p class="gx-lede">规则和两个 Bulk 向导完全一样：Claude Code 或 Codex 只能请求，你按了 Run 才运行。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已做好，没有推送</span>
+      <span class="gx-chip">三种方法一起开放</span>
+      <span class="gx-chip">没有新画面</span>
+    </div>
+  </header>
+
+  <h2>一张 Run 卡片，两个地方都能回答</h2>
+  <p>卡片和 Bulk RNA-seq 的一样，写着要跑哪些步骤。下面是公开的人类 H3K27me3 ChIP-seq（ENCODE，K562 和 GM12878），AI 由测试替身扮演。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="run-card-light.jpg" alt="浅色：向导里的卡片写着 Claude Code 想运行 Quality check，接着跑 Nearby genes、Find changed regions 和 Pathways"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="run-card-dark.jpg" alt="深色：同一张 Run 卡片"></figure>
+    </section>
+  </gx-tabs>
+  <figure class="gx-figure"><img src="chat-card.jpg" alt="对话里的卡片：Codex 想运行 Quality check 到 Pathways，写明 Motifs 要下载 JASPAR 2024"><figcaption>对话里的同一种卡片，这次是 CTCF ChIP-seq。Motifs 第一次运行要下载什么，卡片上先写明。</figcaption></figure>
+
+  <h2>每一步，AI 能做什么</h2>
+  <table>
+    <thead><tr><th>步骤</th><th>AI 能做什么（三种方法相同）</th></tr></thead>
+    <tbody>
+      <tr><td>Your reads</td><td>只能看。方法、抗体、对照和 spike-in 由你选</td></tr>
+      <tr><td>Find the peaks</td><td>只能在开始之前建议用几个核。Start 由你按</td></tr>
+      <tr><td>Read quality、Your samples</td><td>只能看</td></tr>
+      <tr><td>Quality check</td><td>可以请求运行</td></tr>
+      <tr><td>Nearby genes</td><td>可以请求运行</td></tr>
+      <tr><td>Find changed regions</td><td>可以请求运行，也可以提议换方法或批次处理。Normalise by 由你选</td></tr>
+      <tr><td>Motifs</td><td>可以请求运行，只限转录因子</td></tr>
+      <tr><td>Pathways</td><td>可以请求运行</td></tr>
+      <tr><td>Report</td><td>只能看。笔记本里的图由你用 Add to Report… 加进去</td></tr>
+    </tbody>
+  </table>
+  <p>组蛋白修饰的分析本来就没有 Motifs 这一步，所以 AI 请求时会被拒绝，并说明原因：</p>
+  <figure class="gx-figure"><img src="no-motifs.jpg" alt="对话里的回答：这个分析没有 Motifs 步骤，因为抗体针对的是组蛋白修饰"></figure>
+
+  <h2>你按一次 Run，跑到 Pathways</h2>
+  <p>公开的人类 AR CUT&amp;RUN（GSE252993，LNCaP，加 R1881 对比不加）。R1881 让 5,282 个区域增强，AR 自己的 motif 排在最前。右边的历史写明是谁请求、谁批准的。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="motifs-light.jpg" alt="浅色：Motifs 步骤的三张图，右边写着 Run for Codex, approved by you"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="motifs-dark.jpg" alt="深色：同一页"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>从笔记本到报告</h2>
+  <p>AI 开的笔记本自动读进这一步存下的表。图画好以后，你按 Add to Report… 写图注，再按 Add Figure。</p>
+  <figure class="gx-figure"><img src="add-to-report.jpg" alt="笔记本里的直方图，下面是图注输入框、Cancel 和 Add Figure"></figure>
+  <p>然后在 Report 里按 Write Again。这张图进了报告、网页和幻灯片，笔记本进了 scripts 文件夹。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="report-light.jpg" alt="浅色：Report 步骤的 Also in the report 列出了这张图，旁边有 Remove"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="report-dark.jpg" alt="深色：同一页"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>手动运行和 AI 运行，结果一样</h2>
+  <p>每份数据拷成两份，在服务器上用真的 R 从 Quality check 跑到 Pathways。一份手动按，一份由 AI 请求、在卡片上按一次 Run。</p>
+  <table>
+    <thead><tr><th>数据</th><th>区域</th><th>有变化的</th><th>逐字节相同的文件</th></tr></thead>
+    <tbody>
+      <tr><td>CTCF ChIP-seq</td><td>52,994</td><td>12,490</td><td>27 个里 26 个</td></tr>
+      <tr><td>H3K27me3 ChIP-seq</td><td>55,249</td><td>2,468</td><td>21 个里 20 个</td></tr>
+      <tr><td>AR CUT&amp;RUN</td><td>12,029</td><td>5,304</td><td>25 个里 24 个</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>每份不同的那一个都是火山图。AR 那张我看过，只是标签位置不同。</li>
+    <li>steps.R 运行的代码完全相同。AI 那份多了注明是谁请求的注释。</li>
+    <li>报告里关于 AI 的那句话，只出现在 AI 那份。</li>
+    <li>服务器上你的 R 库只读，前后清单一样。</li>
+  </ul>
+
+  <h2>顺手修好的小毛病</h2>
+  <p>这三处在共用的代码里，所以 Bulk 向导也跟着改了。</p>
+  <ul>
+    <li>重新打开项目后，Find changed regions 会保留上次用的 Normalise by。以前会变回默认。Bulk ATAC-seq 也一样。</li>
+    <li>AI 请求换方法时，如果你也改过 Normalise by，历史里现在会写上。Bulk ATAC-seq 也一样。</li>
+    <li>卡片等着的时候，如果计数表变了（比如重新找了 peaks），卡片会说向导已经变了，不会照旧运行。两个 Bulk 向导也一样。</li>
+  </ul>
+
+  <h2>要知道的</h2>
+  <div class="gx-callout" data-tone="warn">
+    <ul>
+      <li>这三份数据的 peaks 不是 Sandhill 自己跑出来的。以前存的 ChIP-seq / CUT&amp;RUN 结果找不到了，所以我用公开的比对、peaks 和信号文件做了区域和计数。</li>
+      <li>CUT&amp;Tag 和 <i>E. coli</i> spike-in 只用编造的计数测过，没有用真实数据。</li>
+      <li>画面上看到的 AI 都由测试替身扮演，没有用过你的 AI 账号。</li>
+      <li>跑了几分钟以后，结果有没有送回给 AI：替身只等 30 秒，所以只在短的运行里看到过。</li>
+      <li>AI 提议换方法（比如换成 edgeR）再运行，没有在真的 R 里跑过。</li>
+      <li>由 AI 请求的第一次 Motifs 下载没有测：文件已经放好了。</li>
+      <li>核数建议没有在这个向导的画面上按过 Apply，代码和 Bulk ATAC-seq 是同一份。</li>
+    </ul>
+  </div>
+</gx-page>
+</body>
+</html>
