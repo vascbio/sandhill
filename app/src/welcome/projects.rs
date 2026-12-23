@@ -1378,6 +1378,8 @@ mod tests {
             project: Some("/busy".into()),
             pending_runs: 0,
             language_version: None,
+            guide: false,
+            used: false,
         }];
         let machines: std::collections::HashMap<String, Machine> =
             [(local.clone(), here), ("lab".to_string(), lab)].into();

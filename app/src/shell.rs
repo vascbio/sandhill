@@ -24,7 +24,7 @@ use crate::look::{self, palette};
 use crate::welcome::{self, host_label};
 use crate::workbench::{Link, Workbench};
 
-mod rules;
+pub(crate) mod rules;
 pub use rules::Opening;
 
 /// An open project: its device, and the folder it was opened with.
@@ -250,16 +250,15 @@ impl Shell {
         {
             return false;
         }
-        // Unsaved files or running kernels: asked once (window.md, as
-        // today's `close_tab`).
+        // Unsaved files, a step that runs or kernels that go on: asked once
+        // (window.md, as today's `close_tab`).
         let answered = self.close_answered.borrow_mut().remove(&id);
         if !answered
             && let Some(wb) = self.workbench(id)
-            && let kernels = wb.project_kernels()
-            && (wb.any_unsaved() || !kernels.is_empty())
+            && let Some(question) = wb.closing().question()
         {
             self.show(id);
-            self.ask_close(id, &wb, kernels, all);
+            self.ask_close(id, &wb, question, all);
             return false;
         }
         if let Some(wb) = self.workbench(id)
@@ -332,42 +331,17 @@ impl Shell {
     }
 
     /// "Close x?": Save and Close (or Close; kernels keep running), Save,
-    /// Stop Kernels and Close (or Stop Kernels and Close) when kernels
-    /// run, and Cancel (Juanjose's window.md; today's `close_tab`). `all`
-    /// goes on closing the window's other projects once this one closes.
-    fn ask_close(&self, id: u64, wb: &Workbench, kernels: Vec<String>, all: bool) {
-        let name = wb
-            .project_path()
-            .map(|p| crate::panes::files::names::base_name(&p).to_string())
-            .unwrap_or_else(|| "project".into());
-        let unsaved_files = wb.unsaved_tabs().len();
-        let unsaved = unsaved_files > 0;
-        let detail = [
-            match unsaved_files {
-                0 => None,
-                1 => Some("1 unsaved file will be saved.".to_string()),
-                n => Some(format!("{n} unsaved files will be saved.")),
-            },
-            match kernels.len() {
-                0 => None,
-                1 => Some("1 kernel is running.".to_string()),
-                n => Some(format!("{n} kernels are running.")),
-            },
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" ");
-        let (keep, stop) = if unsaved {
-            ("Save and Close", "Save, Stop Kernels and Close")
-        } else {
-            ("Close", "Stop Kernels and Close")
-        };
+    /// Stop Kernels and Close (or Stop Kernels and Close) when kernels or a
+    /// step run, and Cancel (Juanjose's window.md; today's `close_tab`).
+    /// `all` goes on closing the window's other projects once this one
+    /// closes.
+    fn ask_close(&self, id: u64, wb: &Workbench, question: rules::CloseQuestion, all: bool) {
+        let name = untracked(|| wb.closing_name());
         let mut dialog = nsh_base::alert_dialog()
             .title(format!("Close {name}?"))
-            .description(detail)
-            .action("keep", keep);
-        if !kernels.is_empty() {
+            .description(question.detail)
+            .action("keep", question.keep);
+        if let Some(stop) = question.stop {
             dialog = dialog.action("stop", stop);
         }
         let dialog = dialog.cancel("cancel", "Cancel");
@@ -388,13 +362,19 @@ impl Shell {
                 }
             };
             let go_on = move |shell: Shell, wb: Workbench| {
-                if stop && let Some(daemon) = wb.daemon() {
-                    for session in kernels {
-                        daemon.fire(sandhill_proto::Call::Shutdown { session });
-                    }
-                }
+                let stops = stop.then(|| (wb.kernels_that_stay(), wb.daemon()));
                 shell.close_answered.borrow_mut().insert(id);
                 let closed = shell.close_then(id, all);
+                // After the step that ran, which stops first.
+                if closed && let Some((kernels, Some(daemon))) = stops {
+                    for session in kernels {
+                        let call = sandhill_proto::Call::Shutdown { session };
+                        let ended = daemon.call_in_order::<serde_json::Value>(call);
+                        crate::quit::waits_for(async move {
+                            let _ = ended.await;
+                        });
+                    }
+                }
                 let after = shell.close_after.borrow_mut().remove(&id);
                 if closed && let Some(after) = after {
                     after();

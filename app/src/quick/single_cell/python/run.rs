@@ -74,18 +74,7 @@ impl Workbench {
                             unusable: None,
                         }
                     });
-                    // The Console may show that kernel's session already.
-                    let console = &wb.bottom.console;
-                    let current = console.current_session_untracked();
-                    let shown = current
-                        .as_ref()
-                        .and_then(|(id, _)| console.session_info(id))
-                        .is_some_and(|s| s.kernel == kernel);
-                    if shown {
-                        wb.quick_session_changed(current, None);
-                    } else {
-                        console.use_kernel(&wb, kernel);
-                    }
+                    wb.bottom.console.guide_kernel(&wb, kernel);
                 }
                 // Nothing starts: the page and the footer say why, with
                 // Open R and Python.
@@ -102,9 +91,9 @@ impl Workbench {
         });
     }
 
-    /// The Console's session changed (`quick_session_changed`): a session
-    /// of the chosen Python is the analysis's; any other is left alone,
-    /// so the Guide never runs in a notebook's kernel.
+    /// The analysis's own Python became ready, or didn't start
+    /// (`quick_session_changed`). One that isn't the chosen Python any more
+    /// is left alone.
     pub(crate) fn py_session_changed(
         &self,
         current: Option<(String, String)>,

@@ -45,6 +45,23 @@ pub enum Session {
     Failed(String),
 }
 
+/// A kernel of the project that runs.
+struct ProjectKernel {
+    id: String,
+    /// The Guide or the explored table started it for itself.
+    own: bool,
+    /// You or an agent ran something in it.
+    used: bool,
+}
+
+impl ProjectKernel {
+    /// Closing the project ends the Guide's own, unless it was used
+    /// (Juanjose, 2026-12-23, Q1802 B).
+    fn stays(&self) -> bool {
+        !self.own || self.used
+    }
+}
+
 /// A picture or PDF open as a preview.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MediaDoc {
@@ -2732,28 +2749,62 @@ impl Workbench {
     /// The project's running kernels on its device (today's
     /// `project_kernels`): the open document's, the Console's, and any
     /// other the Kernels pane last listed.
-    pub fn project_kernels(&self) -> Vec<String> {
+    fn project_kernels(&self) -> Vec<ProjectKernel> {
         let Some(project) = self.project_path() else {
             return Vec::new();
         };
-        let mut ids: Vec<String> = self.kernels_pane.sessions.with_untracked(|sessions| {
-            sessions
-                .iter()
-                .filter(|s| {
-                    s.status != sandhill_proto::SessionStatus::Ended
-                        && s.project.as_deref() == Some(project.as_str())
-                })
-                .map(|s| s.id.clone())
-                .collect()
+        let mut kernels: Vec<ProjectKernel> = Vec::new();
+        let mut add = |id: String, own: bool, used: bool| {
+            if let Some(known) = kernels.iter_mut().find(|k| k.id == id) {
+                known.own |= own;
+                known.used |= used;
+            } else {
+                kernels.push(ProjectKernel { id, own, used });
+            }
+        };
+        for s in self.bottom.console.live_sessions() {
+            add(s.id, s.guide, s.used);
+        }
+        self.kernels_pane.sessions.with_untracked(|sessions| {
+            for s in sessions.iter().filter(|s| {
+                s.status != sandhill_proto::SessionStatus::Ended
+                    && s.project.as_deref() == Some(project.as_str())
+            }) {
+                add(s.id.clone(), s.guide, s.used);
+            }
         });
         if let Session::Ready(id) = self.session.get_untracked() {
-            ids.push(id);
+            add(id, false, false);
         }
-        ids.extend(self.parked_sessions());
-        ids.extend(self.bottom.console.live_ids());
-        ids.sort();
-        ids.dedup();
-        ids
+        for id in self.parked_sessions() {
+            add(id, false, false);
+        }
+        kernels
+    }
+
+    /// The kernels that go on once the project has closed
+    /// (`sandhill_proto::Call::CloseProject`).
+    pub fn kernels_that_stay(&self) -> Vec<String> {
+        self.project_kernels()
+            .into_iter()
+            .filter(ProjectKernel::stays)
+            .map(|k| k.id)
+            .collect()
+    }
+
+    /// What closing the project would stop, leave running or save.
+    pub fn closing(&self) -> crate::shell::rules::Closing {
+        let mut kernels = self.project_kernels();
+        kernels.retain(ProjectKernel::stays);
+        crate::shell::rules::Closing {
+            unsaved: self.unsaved_tabs().len(),
+            stops: untracked(|| self.quick_at_work()).map(|work| work.closing()),
+            kernels: kernels.len(),
+            own_stays: kernels.iter().any(|k| k.own),
+            scratch: self
+                .with_quick_untracked(|q| q.card.scratch)
+                .unwrap_or(false),
+        }
     }
 
     pub fn run_all(&self) {

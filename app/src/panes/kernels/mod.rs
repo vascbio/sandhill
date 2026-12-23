@@ -276,6 +276,13 @@ fn used_in(wb: &Workbench, session: &str) -> Vec<String> {
         .is_some_and(|(id, _)| id == session)
     {
         names.push("Console".into());
+    } else if wb
+        .bottom
+        .console
+        .guide_session()
+        .is_some_and(|(id, _)| id == session)
+    {
+        names.push("Guide".into());
     }
     names
 }
@@ -902,6 +909,8 @@ mod tests {
             project: project.map(str::to_string),
             pending_runs,
             language_version: None,
+            guide: false,
+            used: false,
         }
     }
 

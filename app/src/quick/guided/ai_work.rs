@@ -606,13 +606,13 @@ fn told((id, conversation, result): Told) -> Call {
 fn tell(wb: &Workbench, run: &Run, result: Value) {
     let answer = (run.id, run.card.author.conversation.clone(), result);
     let state = wb.guide.ai_work;
-    let daemon = wb.daemon();
+    // In order, so that closing and quitting wait until it has arrived.
+    let sent = wb
+        .daemon()
+        .map(|daemon| daemon.call_in_order::<bool>(told(answer.clone())));
     wb.task(async move {
-        let lost = match daemon {
-            Some(daemon) => {
-                let sent = daemon.call::<bool>(told(answer.clone())).await;
-                sent.is_err_and(|err| unreached(&err))
-            }
+        let lost = match sent {
+            Some(sent) => sent.await.is_err_and(|err| unreached(&err)),
             None => true,
         };
         if lost {
@@ -678,16 +678,10 @@ fn left(work: &mut Work) -> Vec<Told> {
 pub(crate) fn closing(wb: &Workbench) {
     let mut answers = Vec::new();
     wb.guide.ai_work.update(|work| answers = left(work));
-    if answers.is_empty() {
-        return;
-    }
-    if let Some(daemon) = wb.daemon() {
-        // They go though the window closes with it.
-        daemon.detached(move |client| async move {
-            for answer in answers {
-                let _ = client.call::<bool>(told(answer)).await;
-            }
-        });
+    let Some(daemon) = wb.daemon() else { return };
+    for answer in answers {
+        // It goes though the window closes with it.
+        let _sent = daemon.call_in_order::<bool>(told(answer));
     }
 }
 

@@ -245,8 +245,6 @@ fn codex_hears_what_came_of_its_runs_with_the_next_message() {
     );
     wait_for(&mut app, CARD);
     gives_up(&mut app, &w, "cancel");
-    // Its kernel still runs, so closing asks first.
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Close".into()));
     let name = Path::new(&w.project).file_name().unwrap().to_string_lossy();
     app.press(&format!("id:close-project-{name}")).unwrap();
     app.wait_for_gone("id:guide-header", Duration::from_secs(30))

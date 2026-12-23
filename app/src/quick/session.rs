@@ -8,6 +8,7 @@
 use sandhill_proto::{Call, QuickCardTable, QuickRequest, QuickResult};
 use serde_json::Value;
 
+use super::guided::running::begin;
 use super::{Edit, GuideRecord, Inputs, Item, Quick, apply, merge};
 use crate::workbench::Workbench;
 
@@ -180,9 +181,8 @@ impl Workbench {
         if running {
             return;
         }
-        let busy = busy.to_string();
         self.update_quick(|q| {
-            q.busy = Some(busy);
+            begin(q, &session, busy);
             q.error = None;
             q.sentence = None;
         });
@@ -288,6 +288,9 @@ use super::{
 };
 use nsh_core::prelude::*;
 
+/// What the Guide says while its R starts.
+const STARTING_R: &str = "Starting R…";
+
 impl Workbench {
     /// The project opened: its Guide's record is looked for (on the disk
     /// here, through the daemon on a server), the session made, and, in a
@@ -331,27 +334,14 @@ impl Workbench {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
-        let Some((record, watching)) = self.with_quick_untracked(|q| (q.record, q.watching)) else {
+        let Some(record) = self.with_quick_untracked(|q| q.record) else {
             return;
         };
         self.update_quick(|quick| {
             quick.card_read = false;
             quick.loaded_in = None;
             quick.busy = None;
-            quick.watching = true;
         });
-        // The Console's session becoming ready (or another one) reads the
-        // tables into it, as today's `session_changed` does.
-        if !watching {
-            let wb = self.clone();
-            self.in_window(|| {
-                effect(move || {
-                    let current = wb.bottom.console.current_session();
-                    let failed = wb.bottom.console.start_error();
-                    untracked(|| wb.quick_session_changed(current, failed));
-                });
-            });
-        }
         // A guided analysis's record says whether it runs in R or Python:
         // read for the first time, its kernel starts once it is.
         // Immunofluorescence images start no R: their steps run on the
@@ -433,41 +423,56 @@ impl Workbench {
                 }
             }
             wb.quick_show_enrichment_numbers();
-            let current = wb.bottom.console.current_session_untracked();
-            wb.quick_session_changed(current, None);
+            let own = untracked(|| wb.bottom.console.guide_session());
+            wb.quick_session_changed(own, None);
         });
     }
 
-    /// The session's R: the newest R kernel, IRkernel first, in the Console.
+    /// The session's own R: the newest R kernel, IRkernel first.
     pub(crate) fn quick_start_r(&self) {
         match quick_kernel(&self.kernels.get_untracked()) {
             Some(kernel) => {
                 self.update_quick(|quick| {
                     quick.not_ready = false;
-                    quick.busy = Some("Starting R…".into());
+                    quick.busy = Some(STARTING_R.into());
                 });
-                self.bottom.console.use_kernel(self, kernel);
+                self.bottom.console.guide_kernel(self, kernel);
             }
             None => self.update_quick(|quick| quick.not_ready = true),
         }
     }
 
-    /// The R session became ready (or another one did): the tables are read
-    /// into it, unless a guided analysis's own R, where they were read,
-    /// still runs. A Python analysis takes only its chosen Python's session
-    /// (`single_cell::python::run`).
+    /// Whether the Guide or explored table runs in `kernel`: any R, or the
+    /// Python it chose. Not while it needs none yet.
+    pub(crate) fn quick_runs_in(&self, kernel: &str) -> bool {
+        self.with_quick_untracked(|q| match &q.analysis {
+            Some(analysis) if no_r_yet(analysis) => false,
+            Some(analysis) if super::single_cell::python::is_python(analysis) => {
+                q.python.kernel.as_deref() == Some(kernel)
+            }
+            None if q.record == GuideRecord::Analysis => false,
+            _ => self.kernels.with_untracked(|kernels| {
+                kernels
+                    .iter()
+                    .any(|k| k.name == kernel && k.language.eq_ignore_ascii_case("r"))
+            }),
+        })
+        .unwrap_or(false)
+    }
+
+    /// The Guide's or explored table's own session became ready, or didn't
+    /// start (`failed`): the tables are read into it. It takes no other: a
+    /// notebook's R that the Console showed was once taken for its own, the
+    /// tables read into it and the steps run there (2026-12-07).
     pub fn quick_session_changed(&self, current: Option<(String, String)>, failed: Option<String>) {
-        let Some((record, analysis_read, card_read, loaded_in, read_in)) = self
-            .with_quick_untracked(|q| {
-                (
-                    q.record,
-                    q.analysis.is_some(),
-                    q.card_read,
-                    q.loaded_in.clone(),
-                    q.tables_read_in.clone(),
-                )
-            })
-        else {
+        let Some((record, analysis_read, card_read, loaded_in)) = self.with_quick_untracked(|q| {
+            (
+                q.record,
+                q.analysis.is_some(),
+                q.card_read,
+                q.loaded_in.clone(),
+            )
+        }) else {
             return;
         };
         if record == GuideRecord::Analysis && !analysis_read {
@@ -476,15 +481,12 @@ impl Workbench {
         if self.guide_is_python() {
             return self.py_session_changed(current, failed);
         }
-        let Some((session, language)) = current else {
+        let Some((session, _)) = current else {
             if let Some(err) = failed {
                 self.update_quick(|quick| {
-                    if quick.busy.as_deref() == Some("Starting R…") {
+                    if quick.busy.as_deref() == Some(STARTING_R) {
                         quick.busy = None;
-                        quick.error = Some(format!(
-                            "R didn't start: {}",
-                            err.strip_prefix("daemon error: ").unwrap_or(&err)
-                        ));
+                        quick.error = Some(format!("R didn't start: {err}"));
                         quick.rerun = None;
                     }
                 });
@@ -492,25 +494,15 @@ impl Workbench {
             }
             return;
         };
-        if !card_read
-            || loaded_in.as_deref() == Some(&session)
-            || !language.eq_ignore_ascii_case("r")
-        {
+        if !card_read {
             return;
         }
-        // A guided analysis keeps the R its tables were read into while
-        // that R runs: another session the Console turns to, such as a
-        // notebook's own R, is left alone, so the Guide never reads its
-        // tables into a document's kernel or runs there (as a Python
-        // analysis, `py_session_changed`). It used to follow a notebook's
-        // R while the notebook's cell ran, where the table couldn't be
-        // read, and its tab said "no variable named" (2026-12-07). A
-        // session where the read failed isn't kept, so the Guide's own R
-        // starting after it is still taken.
-        if analysis_read
-            && let Some(own) = loaded_in.filter(|own| read_in.as_ref() == Some(own))
-            && self.bottom.console.live_ids().contains(&own)
-        {
+        if loaded_in.as_deref() == Some(&session) {
+            self.update_quick(|quick| {
+                if quick.busy.as_deref() == Some(STARTING_R) {
+                    quick.busy = None;
+                }
+            });
             return;
         }
         self.update_quick(|quick| {
@@ -542,7 +534,6 @@ impl Workbench {
                 .unwrap_or(false)
         {
             self.update_quick(|q| {
-                q.tables_read_in = Some(session.clone());
                 q.busy = None;
                 q.error = None;
             });
@@ -893,9 +884,6 @@ impl Workbench {
         }
         let mut shown = None;
         self.update_quick(|quick| {
-            if all && !read_nothing {
-                quick.tables_read_in = Some(session.clone());
-            }
             quick.busy = None;
             quick.error = (!problems.is_empty()).then(|| problems.join("\n"));
             for (table, symbols) in loaded {
@@ -1189,16 +1177,16 @@ impl Workbench {
         }) else {
             return;
         };
+        self.update_quick(|quick| {
+            begin(quick, &session, "Adding gene symbols…");
+            quick.error = None;
+            quick.sentence = None;
+        });
         let added = daemon.call::<QuickResult>(Call::QuickRun {
             session,
             project: project.clone(),
             request,
             guided_step: None,
-        });
-        self.update_quick(|quick| {
-            quick.busy = Some("Adding gene symbols…".into());
-            quick.error = None;
-            quick.sentence = None;
         });
         let wb = self.clone();
         self.task(async move {
@@ -1302,14 +1290,12 @@ impl Workbench {
         };
         let reading = matches!(&request, QuickRequest::DeCoefficients { .. });
         self.update_quick(|quick| {
-            quick.busy = Some(
-                if reading {
-                    "Checking the design…"
-                } else {
-                    "Finding changed genes…"
-                }
-                .into(),
-            );
+            let words = if reading {
+                "Checking the design…"
+            } else {
+                "Finding changed genes…"
+            };
+            begin(quick, &session, words);
             quick.error = None;
             quick.sentence = None;
         });
@@ -1471,6 +1457,12 @@ impl Workbench {
             variable_name(&format!("{}_top_genes", table.name), None, &taken)
         });
         let from = table.name.clone();
+        self.update_quick(|quick| {
+            let words = format!("Making the {}…", plot_label(plot).to_lowercase());
+            begin(quick, &session, words);
+            quick.error = None;
+            quick.sentence = None;
+        });
         let made = daemon.call::<QuickResult>(Call::QuickRun {
             session,
             project: project.clone(),
@@ -1481,11 +1473,6 @@ impl Workbench {
                 output,
             },
             guided_step: None,
-        });
-        self.update_quick(|quick| {
-            quick.busy = Some(format!("Making the {}…", plot_label(plot).to_lowercase()));
-            quick.error = None;
-            quick.sentence = None;
         });
         let wb = self.clone();
         self.task(async move {
@@ -1580,7 +1567,7 @@ impl Workbench {
         });
         let shown_in = quick.card.kept.clone().unwrap_or_else(|| project.clone());
         self.update_quick(|quick| {
-            quick.busy = Some("Saving the workbook…".into());
+            begin(quick, &session, "Saving the workbook…");
             quick.error = None;
         });
         let wb = self.clone();
@@ -1826,6 +1813,17 @@ impl Workbench {
         Some(self.quick_name()).filter(|name| !name.is_empty())
     }
 
+    /// What the questions that closing and quitting ask call the project:
+    /// what its capsule says.
+    pub fn closing_name(&self) -> String {
+        self.quick_capsule_name()
+            .or_else(|| {
+                let project = self.project_path()?;
+                Some(crate::panes::files::names::base_name(&project).to_string())
+            })
+            .unwrap_or_else(|| "project".into())
+    }
+
     /// Still only in Sandhill's storage: keeping asks where first.
     pub fn quick_unkept(&self) -> bool {
         self.with_quick_untracked(|q| q.card.scratch && q.card.kept.is_none())
@@ -2063,6 +2061,13 @@ impl Workbench {
         });
     }
 
+    /// What runs in its own R or Python, which closing the project stops
+    /// (tracked).
+    pub fn quick_at_work(&self) -> Option<super::guided::running::AtWork> {
+        self.quick
+            .with(|q| q.as_ref().and_then(super::guided::running::at_work))
+    }
+
     /// Closing would ask whether to keep the session first: checked for
     /// every project before any of them ends.
     pub fn quick_would_ask(&self) -> bool {
@@ -2096,39 +2101,44 @@ impl Workbench {
         false
     }
 
-    /// Ends the session's R and removes its copy in Sandhill's storage; a
-    /// kept folder has everything made so far.
+    /// The project closes, or Sandhill quits: the background program stops
+    /// what still runs for the Guide or explored table, and ends the R or
+    /// Python they started, unless you or an agent used it too (Juanjose,
+    /// 2026-12-23, Q1802 B). A session not kept then leaves Sandhill's
+    /// storage. It goes on once the window has closed; quitting waits.
     fn quick_end_session(&self) {
         let Some(scratch) = self.with_quick_untracked(|q| q.card.scratch) else {
             return;
         };
-        self.update_quick(|quick| quick.closing = true);
-        super::guided::ai_work::closing(self);
+        self.quick_leave();
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
-        // Every kernel of the project stops (`shut_down_project_kernels`),
-        // then a session not kept leaves Sandhill's storage.
-        daemon.detached(move |client| async move {
-            if let Ok(sessions) = client
-                .call::<Vec<sandhill_proto::SessionInfo>>(Call::ListSessions)
-                .await
-            {
-                for session in sessions.into_iter().filter(|s| {
-                    s.status == sandhill_proto::SessionStatus::Running
-                        && s.project.as_deref() == Some(project.as_str())
-                }) {
-                    let _ = client
-                        .call::<Value>(Call::Shutdown {
-                            session: session.id,
-                        })
-                        .await;
-                }
-            }
-            if scratch {
-                let _ = client.call::<Value>(Call::QuickDiscard { project }).await;
+        let closed = daemon.call_in_order::<Vec<String>>(Call::CloseProject {
+            project: project.clone(),
+        });
+        let gone = scratch.then(|| daemon.call_in_order::<Value>(Call::QuickDiscard { project }));
+        crate::quit::waits_for(async move {
+            let _ = closed.await;
+            if let Some(gone) = gone {
+                let _ = gone.await;
             }
         });
+    }
+
+    /// The project closes, or everything is stopped (Stop All): the step
+    /// that runs is kept as stopped, then the agent that asked for it, or
+    /// for one not answered yet, is told. Each is on its way to the
+    /// background program, in this order, when this returns.
+    pub(crate) fn quick_leave(&self) {
+        self.update_quick(|quick| quick.closing = true);
+        self.guided_leave();
+        super::guided::ai_work::closing(self);
+    }
+
+    /// Stop All failed, and the project stays.
+    pub(crate) fn quick_stays(&self) {
+        self.update_quick(|quick| quick.closing = false);
     }
 
     /// Ends the session and closes its project in the main window.

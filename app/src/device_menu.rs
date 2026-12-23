@@ -1653,6 +1653,8 @@ mod tests {
             project: None,
             pending_runs: 0,
             language_version: Some(version.into()),
+            guide: false,
+            used: false,
         }
     }
 

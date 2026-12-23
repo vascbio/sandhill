@@ -1656,7 +1656,7 @@ fn content(w: &Welcome) -> impl IntoElement {
                         .child(dynamic(move || {
                             matches!(page.get(), Page::Projects | Page::Device).then(|| {
                                 widgets::small(
-                                    "Kernels keep running after you close a project. Reopening it reattaches to them and restores your tabs.",
+                                    "Kernels keep running after you close a project, except an R or Python that only a Guide or an explored table used. Reopening it reattaches to them and restores your tabs.",
                                     p.muted,
                                 )
                             })
@@ -1788,6 +1788,8 @@ mod tests {
             project: Some(project.into()),
             pending_runs: 0,
             language_version: None,
+            guide: false,
+            used: false,
         };
         let agent = |kind: &str, title: &str, state: &str, project: &str| {
             serde_json::from_value::<TerminalInfo>(serde_json::json!({

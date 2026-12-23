@@ -1321,7 +1321,9 @@ impl Workbench {
         };
         let total = figures.len();
         let wb = self.clone();
-        self.update_quick(|q| q.busy = Some(format!("Drawing the figures again: 1 of {total}…")));
+        self.update_quick(|q| {
+            crate::quick::guided::running::begin(q, &session, "Drawing the figures again…");
+        });
         self.task(async move {
             let mut drawn = Vec::new();
             let mut failed = None;

@@ -311,9 +311,35 @@ impl Workbench {
     /// 12s", with a line in History, and it is out of date, with the steps
     /// after it, since some of its files may be new (`Halted`).
     pub(crate) fn guided_halted(&self) {
+        if let Some(id) = self.guided_halt() {
+            super::ai_work::failed(self, id, "The analyst stopped the step.");
+        }
+    }
+
+    /// Closing or quitting stops the step that runs (Juanjose, 2026-12-23,
+    /// `docs/design/guide-background-plan.md`): kept as stopped now, since
+    /// nobody is here any more when the background program has stopped it.
+    /// One whose results were being kept counts as stopped too: its next
+    /// run (its figures) doesn't come.
+    pub(crate) fn guided_leave(&self) {
+        self.update_quick(|q| {
+            if let Some(draft) = q.guide_draft.take() {
+                q.analysis = Some(draft.borrow().clone());
+            }
+        });
+        if self
+            .with_quick_untracked(|q| q.work.as_ref().is_some_and(super::running::Work::stoppable))
+            == Some(true)
+        {
+            self.guided_halt();
+        }
+    }
+
+    fn guided_halt(&self) -> Option<GuidedStepId> {
         let now = crate::workbench::now_ms();
         let mut halted = None;
         self.update_quick(|q| {
+            q.run_no += 1;
             let work = q.work.take();
             q.busy = None;
             q.running = None;
@@ -331,11 +357,8 @@ impl Workbench {
                 halted = Some((step, after_ms, work.run));
             }
         });
-        let Some((id, after_ms, own_run)) = halted else {
-            return;
-        };
+        let (id, after_ms, own_run) = halted?;
         let author = super::ai_work::attribution(self, id).0;
-        super::ai_work::failed(self, id, "The analyst stopped the step.");
         self.guide.figures.invalidate(id);
         self.guided_update(|analysis| {
             let kept = own_run && super::run::keeps_history(analysis, id);
@@ -361,6 +384,7 @@ impl Workbench {
             }
             super::outdate_after(analysis, id);
         });
+        Some(id)
     }
 
     /// Whether the daemon has ended `session`, after a guided run in it

@@ -1588,15 +1588,7 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     if ui.running.get() {
         return footer_bar(
             Some((SPINNER, p.running)),
-            if d.facts.xy.is_some() {
-                "Fitting…".into()
-            } else if d.facts.survival.is_some() {
-                "Comparing the curves…".into()
-            } else if d.facts.counts.is_some() {
-                "Testing the counts…".into()
-            } else {
-                "Comparing the groups…".into()
-            },
+            super::running_words(&d.facts).into(),
             vec![compare_button(false, false)],
         );
     }

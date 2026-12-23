@@ -367,7 +367,7 @@ impl Workbench {
                 .inner()
                 .saving
                 .set(Some(Saving::Drawing(format!("Drawing {label} in R…"))));
-            wb.update_quick(|q| q.busy = Some(format!("Drawing {label}…")));
+            wb.update_quick(|q| super::running::begin(q, &session, format!("Drawing {label}…")));
             let run = daemon
                 .call::<QuickResult>(Call::QuickRun {
                     session,

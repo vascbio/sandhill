@@ -13,6 +13,11 @@
 //! device's reason behind Show details, and Force Stop and Quit in place
 //! of Stop All.
 //!
+//! While a Guide's step runs, the card names it: it can't keep running
+//! (Juanjose, 2026-12-23, `docs/design/guide-background-plan.md`). Each
+//! open project then closes as its × closes it, and Sandhill leaves once
+//! the background program has answered ([`waits_for`]), or after [`LEAVE`].
+//!
 //! nsh asks the app before ⌘Q and the Quit item quit while a listener is
 //! registered (`on_quit_request`); the app then quits with `quit()`.
 
@@ -38,6 +43,8 @@ pub enum Phase {
     Saving,
     Stopping,
     StopFailed,
+    /// Answered: the projects close, then Sandhill quits.
+    Leaving,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +76,29 @@ pub fn device_list(mut names: Vec<String>) -> Option<String> {
     } else {
         format!("{} and {last}", names.join(", "))
     })
+}
+
+/// The card's sentence on the steps that can't keep running, each "Quality
+/// check in PBMC".
+fn stops(steps: Vec<String>) -> Option<String> {
+    let ends = if steps.len() == 1 {
+        "it stops"
+    } else {
+        "they stop"
+    };
+    device_list(steps).map(|steps| format!("{steps} can’t: {ends}, and will need to run again."))
+}
+
+/// What runs in the open projects' own R or Python (tracked).
+fn steps_at_work() -> Vec<String> {
+    let running = |wb: Workbench| {
+        Some(format!(
+            "{} in {}",
+            wb.quick_at_work()?.name,
+            wb.closing_name()
+        ))
+    };
+    open_workbenches().into_iter().filter_map(running).collect()
 }
 
 fn target_label(host: &str) -> String {
@@ -173,6 +203,11 @@ pub fn request() {
             && let Some(id) = shell.id_of(wb)
         {
             shell.show(id);
+            // What it still runs is named first, as its × does.
+            if untracked(|| wb.quick_at_work()).is_some() {
+                shell.close(id);
+                return;
+            }
         }
         wb.quick_close_requested();
         return;
@@ -205,13 +240,47 @@ pub fn quitting() -> bool {
     QUITTING.with(std::cell::Cell::get)
 }
 
-fn finish() {
+type Leaving = std::pin::Pin<Box<dyn Future<Output = ()>>>;
+
+thread_local! {
+    /// What quitting waits for.
+    static LEAVING: std::cell::RefCell<Vec<Leaving>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// How long quitting waits for the background program at most: it gives a
+/// step 4 s to stop, and then its R a few more to end.
+const LEAVE: Duration = Duration::from_secs(15);
+
+/// Quitting waits until `done`: a project that closes, its window perhaps
+/// gone by then, tells the background program first.
+pub(crate) fn waits_for(done: impl Future<Output = ()> + 'static) {
+    LEAVING.with_borrow_mut(|leaving| leaving.push(Box::pin(done)));
+}
+
+/// Waits for what [`waits_for`] was given, [`LEAVE`] at most.
+async fn settled() {
+    let leaving = LEAVING.take();
+    let all = async {
+        for done in leaving {
+            done.await;
+        }
+    };
+    tokio::select! {
+        () = all => {}
+        () = timer(LEAVE) => tracing::warn!("quitting before the background program answered"),
+    }
+}
+
+async fn finish(s: &State) {
     QUITTING.with(|q| q.set(true));
-    // Explored tables end their sessions; other projects ignore this.
+    s.phase.set(Phase::Leaving);
+    // Projects with a Guide or an explored table close it; the others
+    // ignore this.
     for wb in open_workbenches() {
         wb.quick_close_requested();
     }
-    state().phase.set(Phase::Idle);
+    settled().await;
+    s.phase.set(Phase::Idle);
     desktop::quit();
 }
 
@@ -299,10 +368,24 @@ async fn complete(s: State, attempt: u64, answer: Answer) {
         return;
     }
     if answer == Answer::Keep {
-        finish();
+        finish(&s).await;
         return;
     }
     s.phase.set(Phase::Stopping);
+    // The background program takes nothing more once it stops everything:
+    // the step that runs is kept as stopped and its agent told before.
+    for wb in &open {
+        if wb.has_quick()
+            && let Some(daemon) = wb.daemon()
+        {
+            wb.quick_leave();
+            let told = daemon.call_in_order::<serde_json::Value>(Call::Ping);
+            waits_for(async move {
+                let _ = told.await;
+            });
+        }
+    }
+    settled().await;
     let daemons = s.daemons.borrow().clone();
     let mut failures = Vec::new();
     for (host, daemon) in daemons {
@@ -335,8 +418,11 @@ async fn complete(s: State, attempt: u64, answer: Answer) {
         }
     }
     if failures.is_empty() {
-        finish();
+        finish(&s).await;
     } else {
+        for wb in &open {
+            wb.quick_stays();
+        }
         batch(|| {
             s.phase.set(Phase::StopFailed);
             s.error
@@ -418,6 +504,15 @@ fn card_view(s: &State) -> View {
     on_key("space", |_| answer(Answer::Keep));
     let phase = s.phase;
     let (targets, error, details, show_details) = (s.targets, s.error, s.details, s.show_details);
+    // Its own value, so that a step's progress doesn't draw the buttons
+    // anew; and kept while the answer runs, when the steps have stopped.
+    let last = std::cell::RefCell::new(None);
+    let named = computed(move || {
+        if matches!(phase.get(), Phase::Asking | Phase::StopFailed) {
+            last.replace(stops(steps_at_work()));
+        }
+        last.borrow().clone()
+    });
     let wide = |label: &str, kind: welcome::widgets::Kind, on: bool, act: Answer| {
         welcome::widgets::enabled(
             welcome::widgets::button(label, None, kind, welcome::widgets::Size::Card)
@@ -445,12 +540,16 @@ fn card_view(s: &State) -> View {
             let status = match phase_now {
                 Phase::Saving => "Saving edited documents…",
                 Phase::Stopping => "Stopping background work…",
+                Phase::Leaving => "Quitting…",
                 _ => "Quit Sandhill?",
             };
+            let named = named
+                .get()
+                .map_or(String::new(), |named| format!(" {named}"));
             let message = match &devices {
                 Some(d) => {
                     format!(
-                        "Kernels, agents and jobs on {d} can keep running after Sandhill quits."
+                        "Kernels, agents and jobs on {d} can keep running after Sandhill quits.{named}"
                     )
                 }
                 None => "Nothing is running in the background.".into(),
@@ -540,7 +639,7 @@ fn card_view(s: &State) -> View {
 
 #[cfg(test)]
 mod tests {
-    use super::{Answer, Phase, device_list, every_device};
+    use super::{Answer, Phase, device_list, every_device, stops};
 
     #[test]
     fn the_question_finds_every_connected_device_once() {
@@ -577,8 +676,13 @@ mod tests {
             Phase::Saving,
             Phase::Stopping,
             Phase::StopFailed,
+            Phase::Leaving,
         ] {
             assert!(!phase.accepts(Answer::Stop, true));
+        }
+        // Nothing calls it off, or answers twice, while the projects close.
+        for answer in [Answer::Keep, Answer::Cancel, Answer::Force] {
+            assert!(!Phase::Leaving.accepts(answer, true));
         }
         assert!(Phase::StopFailed.accepts(Answer::Keep, true));
         assert!(Phase::StopFailed.accepts(Answer::Force, true));
@@ -586,6 +690,26 @@ mod tests {
         assert!(!Phase::StopFailed.accepts(Answer::Force, false));
         assert!(Phase::Saving.accepts(Answer::Cancel, true));
         assert!(!Phase::Stopping.accepts(Answer::Cancel, true));
+    }
+
+    #[test]
+    fn the_steps_that_stop_are_named_in_one_sentence() {
+        assert_eq!(stops(vec![]), None);
+        assert_eq!(
+            stops(vec!["Quality check in PBMC".into()]).as_deref(),
+            Some("Quality check in PBMC can’t: it stops, and will need to run again.")
+        );
+        assert_eq!(
+            stops(vec![
+                "Quality check in PBMC".into(),
+                "Clusters in Airway".into()
+            ])
+            .as_deref(),
+            Some(
+                "Quality check in PBMC and Clusters in Airway can’t: they stop, and will need \
+                 to run again."
+            )
+        );
     }
 
     #[test]

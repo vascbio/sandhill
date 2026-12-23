@@ -273,11 +273,6 @@ pub struct Quick {
     pub show_differential: bool,
     /// The session the tables were loaded into.
     pub loaded_in: Option<String>,
-    /// The session the last full read of the tables finished in, having
-    /// read something or found nothing to read: a guided analysis keeps
-    /// it while it runs, whatever session the Console turns to
-    /// (`quick_session_changed`).
-    pub tables_read_in: Option<String>,
     /// What is happening, in a few words.
     pub busy: Option<String>,
     /// The last thing that went wrong here, whatever it was of.
@@ -326,10 +321,12 @@ pub struct Quick {
     /// whether to keep the session (Juanjose, 2026-11-19).
     pub made: bool,
     pub keeping: Option<Keeping>,
-    /// The project is closing after the question was answered.
+    /// The project is closing, or everything is being stopped: no step
+    /// starts.
     pub closing: bool,
-    /// The session follows the Console's R (set up once per window).
-    pub watching: bool,
+    /// The Guide's latest run, by number: one that was ended meanwhile
+    /// (`guided_leave`) keeps nothing of what comes back.
+    pub run_no: u64,
     /// The next table loaded was imported as a sample sheet.
     pub sheet_wanted: bool,
     /// A signed-in AI helper is ready for this session.

@@ -474,7 +474,7 @@ impl Workbench {
         let Some((loaded, running, check_inputs, stopping)) = self.with_quick_untracked(|q| {
             (
                 q.loaded_in.clone(),
-                q.busy.is_some() || q.guide_draft.is_some(),
+                q.busy.is_some() || q.guide_draft.is_some() || q.closing,
                 q.analysis
                     .as_ref()
                     .is_some_and(|a| requests.iter().any(|r| reads_input(a, r))),
@@ -520,7 +520,10 @@ impl Workbench {
         if first_batch {
             super::ai_work::before_run(self, step_id);
         }
+        let mut run_no = 0;
         self.update_quick(|q| {
+            q.run_no += 1;
+            run_no = q.run_no;
             // A step's next run (its figures after its tables) keeps the
             // step's start and words; anything else starts anew.
             match q.work.as_mut() {
@@ -584,10 +587,19 @@ impl Workbench {
                 wb.with_quick_untracked(|q| q.stop == Stop::Stopping)
                     .unwrap_or(false)
             };
+            let ours = |wb: &Workbench| {
+                wb.project_path().as_deref() == Some(&project)
+                    && wb
+                        .with_quick_untracked(|q| {
+                            q.loaded_in.as_deref() == Some(&session) && q.run_no == run_no
+                        })
+                        .unwrap_or(false)
+            };
             if !blocked {
                 for (at, request) in requests.iter().enumerate() {
-                    // Stop between two requests: the next doesn't start.
-                    if stopping(&wb) {
+                    // Stop between two requests, or the project closing:
+                    // the next doesn't start.
+                    if stopping(&wb) || !ours(&wb) {
                         break;
                     }
                     // What the requests count by themselves (Pathways'
@@ -645,12 +657,6 @@ impl Workbench {
                 missing.sort();
                 missing.dedup();
             }
-            let ours = |wb: &Workbench| {
-                wb.project_path().as_deref() == Some(&project)
-                    && wb
-                        .with_quick_untracked(|q| q.loaded_in.as_deref() == Some(&session))
-                        .unwrap_or(false)
-            };
             // Its kernel stopped: the step says so instead of the
             // daemon's error, unless the session's end already did. A stop
             // that ended R says that it was stopped (`guided_stopped`).

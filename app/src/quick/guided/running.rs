@@ -127,18 +127,97 @@ pub fn counted_phase(
 /// The footer's Stop question, from the step's busy line: "Finding changed
 /// genes…" asks "Stop finding changed genes? It will need to run again."
 pub fn stop_question(words: &str) -> String {
-    let what = words
+    let what = match lower_first(plain(words)) {
+        what if what.is_empty() => "this step".into(),
+        what => what,
+    };
+    format!("Stop {what}? It will need to run again.")
+}
+
+/// A busy line without its dots: "Finding changed genes…".
+fn plain(words: &str) -> &str {
+    words
         .trim()
         .trim_end_matches('…')
         .trim_end_matches("...")
         .trim_end_matches('.')
-        .trim();
-    let mut chars = what.chars();
-    let what = match chars.next() {
-        Some(first) => first.to_lowercase().chain(chars).collect::<String>(),
-        None => "this step".into(),
+        .trim()
+}
+
+fn lower_first(words: &str) -> String {
+    let mut chars = words.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(chars).collect()
+    })
+}
+
+/// A request that no step's Run made (an explored table's analysis, a plot
+/// drawn again) goes to `session`; `words` say so while it goes on.
+pub(crate) fn begin(q: &mut Quick, session: &str, words: impl Into<String>) {
+    let words = words.into();
+    q.busy = Some(words.clone());
+    q.work = Some(Work {
+        step: None,
+        started_ms: crate::workbench::now_ms(),
+        words,
+        session: Some(session.to_owned()),
+        run: false,
+    });
+}
+
+/// What runs in the Guide's or explored table's own R or Python, and stops
+/// when its project closes or Sandhill quits (Juanjose, 2026-12-23,
+/// `docs/design/guide-background-plan.md`): not the report or the images'
+/// jobs, which go on, nor the tables being read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AtWork {
+    /// "Quality check", or an explored table's "Finding changed genes".
+    pub name: String,
+    step: bool,
+}
+
+impl AtWork {
+    /// What the question that closing asks says of it.
+    pub fn closing(&self) -> String {
+        let what = if self.step {
+            format!("{} is running", self.name)
+        } else {
+            format!("Sandhill is {}", lower_first(&self.name))
+        };
+        format!("{what}. Closing stops it, and it will need to run again.")
+    }
+}
+
+/// Tracked where it is read in a view.
+pub fn at_work(q: &Quick) -> Option<AtWork> {
+    let Some(work) = q.work.as_ref().filter(|work| work.session.is_some()) else {
+        // A typed table's comparison and a figure page say so themselves.
+        let compares = q.measure.as_ref().filter(|(_, ui)| ui.running.get());
+        let words = compares.and_then(|(name, _)| {
+            let table = q.card.tables.iter().find(|table| table.name == *name)?;
+            table
+                .measure
+                .as_ref()
+                .map(crate::quick::measure::running_words)
+        });
+        let draws = q.page.as_ref().is_some_and(|(_, ui)| ui.running.get());
+        let name = plain(words.or(draws.then_some("Drawing the page…"))?);
+        return Some(AtWork {
+            name: name.into(),
+            step: false,
+        });
     };
-    format!("Stop {what}? It will need to run again.")
+    let label = |id: GuidedStepId| match &q.analysis {
+        Some(analysis) => id.label_in(analysis.kind),
+        None => id.label(),
+    };
+    Some(AtWork {
+        name: work
+            .step
+            .map_or(plain(&work.words), |id| label(id))
+            .to_string(),
+        step: work.step.is_some(),
+    })
 }
 
 /// The step list's line for the step that runs: "Running", then " · 1m
@@ -188,6 +267,7 @@ pub fn running_step(q: &Quick) -> Option<(GuidedStepId, i64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nsh_core::prelude::{IntoElement, component, text, untracked};
     use proptest::prelude::*;
 
     #[test]
@@ -287,6 +367,64 @@ mod tests {
             stop_question(""),
             "Stop this step? It will need to run again."
         );
+    }
+
+    #[test]
+    fn closing_names_what_runs_in_the_guides_session() {
+        let work = |step, session: Option<&str>, words: &str| {
+            at_work(&Quick {
+                work: Some(Work {
+                    step,
+                    started_ms: 0,
+                    words: words.into(),
+                    session: session.map(str::to_owned),
+                    run: step.is_some(),
+                }),
+                ..Quick::default()
+            })
+        };
+        let quality = Some(GuidedStepId::Quality);
+        assert_eq!(
+            work(quality, Some("s"), "Checking…").unwrap().closing(),
+            "Quality check is running. Closing stops it, and it will need to run again."
+        );
+        let genes = work(None, Some("s"), "Finding changed genes…").unwrap();
+        assert_eq!(genes.name, "Finding changed genes");
+        assert_eq!(
+            genes.closing(),
+            "Sandhill is finding changed genes. Closing stops it, and it will need to run again."
+        );
+        // The report's writing goes on; R starting and tables being read
+        // are no loss.
+        assert_eq!(work(Some(GuidedStepId::Report), None, "Writing…"), None);
+        assert_eq!(work(None, None, "Reading your tables…"), None);
+        assert_eq!(at_work(&Quick::default()), None);
+    }
+
+    /// What closing says of a figure page before and while it is drawn.
+    #[component]
+    fn PageDrawn() -> impl IntoElement {
+        let ui = crate::quick::measure::page::PageUi::new();
+        let shown = Quick {
+            page: Some(("Figure 1".into(), ui)),
+            ..Quick::default()
+        };
+        let said = || untracked(|| at_work(&shown)).map_or("nothing".into(), |at| at.closing());
+        let before = said();
+        ui.running.set(true);
+        text(format!("{before}; {}", said()))
+    }
+
+    #[test]
+    fn closing_names_a_figure_page_being_drawn() {
+        let config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<PageDrawn>());
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for_within(
+            "text:nothing; Sandhill is drawing the page. Closing stops it, and it will need to \
+             run again.",
+            std::time::Duration::from_secs(5),
+        )
+        .unwrap();
     }
 
     #[test]

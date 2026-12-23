@@ -31,6 +31,19 @@ pub mod view;
 pub mod words;
 pub mod xy;
 
+/// What a typed table's run says while it goes on.
+pub fn running_words(facts: &sandhill_proto::MeasureFacts) -> &'static str {
+    if facts.xy.is_some() {
+        "Fitting…"
+    } else if facts.survival.is_some() {
+        "Comparing the curves…"
+    } else if facts.counts.is_some() {
+        "Testing the counts…"
+    } else {
+        "Comparing the groups…"
+    }
+}
+
 #[cfg(test)]
 mod tests;
 

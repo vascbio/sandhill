@@ -215,7 +215,12 @@ impl Daemon {
         let client = Arc::new(conn.client);
         let (queue, mut queued) = tokio::sync::mpsc::unbounded_channel::<Queued>();
         let sender = client.clone();
+        let child = Arc::new(tokio::sync::Mutex::new(conn.child));
+        let link = child.clone();
         rt.spawn(async move {
+            // What was asked for in order is sent, though the window that
+            // asked has closed: the link stays until then.
+            let _link = link;
             while let Some((call, reply)) = queued.recv().await {
                 let _ = reply.send(
                     sender
@@ -232,22 +237,11 @@ impl Daemon {
                 forwarded_ports: remote.then(Default::default),
                 queue,
                 lsp: std::sync::Mutex::new(lsp),
-                _child: Arc::new(tokio::sync::Mutex::new(conn.child)),
+                _child: child,
                 missing: conn.missing,
             },
             events,
         ))
-    }
-
-    /// Runs `work` with the connection's client on the daemon link's own
-    /// threads: it finishes even when the window that started it closes
-    /// (an explored table's session ending as its project closes).
-    pub fn detached<F, Fut>(&self, work: F)
-    where
-        F: FnOnce(Arc<Client>) -> Fut,
-        Fut: Future<Output = ()> + Send + 'static,
-    {
-        self.rt.spawn(work(self.client.clone()));
     }
 
     /// The helpers the server works without since this connection was
@@ -336,8 +330,8 @@ impl Daemon {
     }
 
     /// Sends a request after every earlier one sent this way, so Run All runs
-    /// the cells in order.
-    pub fn call_in_order<T>(&self, call: Call) -> impl Future<Output = Result<T>> + 'static
+    /// the cells in order. It is sent though the window closes meanwhile.
+    pub fn call_in_order<T>(&self, call: Call) -> impl Future<Output = Result<T>> + 'static + use<T>
     where
         T: DeserializeOwned + Send + 'static,
     {

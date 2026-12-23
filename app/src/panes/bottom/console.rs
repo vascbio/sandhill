@@ -350,6 +350,9 @@ pub struct Console {
     live: Signal<Vec<SessionInfo>>,
     current: Signal<Option<String>>,
     starting: Signal<Option<String>>,
+    /// The session of the project's Guide or explored table, whatever the
+    /// Console shows (`guide_kernel`).
+    guides: Signal<Option<String>>,
     pub(super) popup: Signal<bool>,
     history_menu: Signal<bool>,
     error: Signal<Option<String>>,
@@ -382,6 +385,7 @@ impl Console {
             live: signal(Vec::new()),
             current: signal(None),
             starting: signal(None),
+            guides: signal(None),
             popup: signal(false),
             history_menu: signal(false),
             error: signal(None),
@@ -438,6 +442,7 @@ impl Console {
         self.live.set(Vec::new());
         self.current.set(None);
         self.starting.set(None);
+        self.guides.set(None);
         self.drafts.set(HashMap::new());
         self.popup.set(false);
         self.history_menu.set(false);
@@ -510,50 +515,94 @@ impl Console {
         });
     }
 
-    /// The project's running sessions the Console last listed.
-    pub fn live_ids(&self) -> Vec<String> {
-        self.live
-            .with_untracked(|live| live.iter().map(|s| s.id.clone()).collect())
+    /// The project's running sessions the Console last listed, each with
+    /// what has run in it since.
+    pub fn live_sessions(&self) -> Vec<SessionInfo> {
+        let mut live = self.live.get_untracked();
+        for info in &mut live {
+            info.used |= self.sessions.borrow().get(&info.id).is_some_and(|t| {
+                t.runs
+                    .with_untracked(|runs| runs.iter().any(|run| !run.guides()))
+            });
+        }
+        live
     }
 
-    /// Why the Console's last kernel didn't start, or the sessions
-    /// couldn't be listed (tracked): an explored table's "R didn't start".
-    pub fn start_error(&self) -> Option<String> {
-        self.error.get()
+    /// The running session of the project's Guide or explored table and its
+    /// language (tracked).
+    pub fn guide_session(&self) -> Option<(String, String)> {
+        let id = self.guides.get()?;
+        self.live.with(|live| {
+            live.iter()
+                .find(|s| s.id == id)
+                .map(|s| (id, s.language.clone()))
+        })
     }
 
-    /// The project's running session of `kernel` in the Console, else a
-    /// new one (today's `choose_console_kernel`): an explored table's R.
-    pub fn use_kernel(&self, wb: &Workbench, kernel: String) {
+    /// The R or Python that the project's Guide or explored table runs in:
+    /// its own, never one that a notebook, a script or the Console started
+    /// (Juanjose, 2026-12-23, Q1802 B). The background program gives the
+    /// one it has for them, or starts one.
+    pub fn guide_kernel(&self, wb: &Workbench, kernel: String) {
+        if !require_trust(wb, "start a kernel") {
+            return;
+        }
         let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
             return;
         };
+        self.popup.set(false);
+        // The Console says so, unless it is starting one itself.
+        let says = self.starting.get_untracked().is_none();
+        if says {
+            self.starting.set(Some(kernel.clone()));
+        }
+        let own = daemon.call::<SessionInfo>(Call::GuideSession { project, kernel });
         let (wb, console, epoch) = (wb.clone(), self.clone(), wb.bottom.epoch());
-        let listed = daemon.call::<Vec<SessionInfo>>(Call::ListSessions);
         in_window(wb.bottom.owner, async move {
-            let result = listed.await;
+            let own = own.await;
             if wb.bottom.epoch() != epoch {
                 return;
             }
-            let running: Vec<SessionInfo> = result
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|s| {
-                    s.status == SessionStatus::Running && s.project.as_ref() == Some(&project)
-                })
-                .collect();
-            let found = running
-                .iter()
-                .filter(|s| s.kernel == kernel)
-                .max_by_key(|s| s.created_ms)
-                .map(|s| s.id.clone());
-            console.live.set(running);
-            console.refreshed.set(true);
-            match found {
-                Some(id) => console.select(&wb, id),
-                None => console.start(&wb, kernel),
+            if says {
+                console.starting.set(None);
             }
+            let (session, failed) = match own {
+                Ok(info) => {
+                    let session = info.id.clone();
+                    console.live.update(|live| {
+                        live.retain(|s| s.id != session);
+                        live.push(info);
+                    });
+                    console.guides.set(Some(session.clone()));
+                    console.refreshed.set(true);
+                    // The Console turns to it, unless it shows the kernel of
+                    // the document in front.
+                    let shown = console.current.get_untracked();
+                    let documents = matches!(
+                        wb.session.get_untracked(),
+                        crate::workbench::Session::Ready(id) if Some(&id) == shown.as_ref()
+                    );
+                    if documents {
+                        console.follow(&wb, session);
+                    } else {
+                        console.select(&wb, session);
+                    }
+                    (untracked(|| console.guide_session()), None)
+                }
+                Err(err) => (None, Some(crate::quick::plain_error(&err))),
+            };
+            wb.quick_session_changed(session, failed);
         });
+    }
+
+    /// Starts `kernel` from the Console: for the Guide or an explored table
+    /// when its own has stopped and this is what it runs in.
+    fn start_chosen(&self, wb: &Workbench, kernel: String) {
+        if untracked(|| self.guide_session()).is_none() && wb.quick_runs_in(&kernel) {
+            self.guide_kernel(wb, kernel);
+        } else {
+            self.start(wb, kernel);
+        }
     }
 
     pub fn start(&self, wb: &Workbench, kernel: String) {
@@ -610,9 +659,22 @@ impl Console {
         self.history_menu.set(false);
         self.error.set(None);
         self.walk.borrow_mut().take();
-        if self.sessions.borrow().contains_key(&session) {
+        let followed = self.sessions.borrow().contains_key(&session);
+        // Its transcript comes first: what draws `current` looks it up there,
+        // once.
+        self.follow(wb, session.clone());
+        let known = self.sessions.borrow().contains_key(&session);
+        if known {
             self.current.set(Some(session));
+        }
+        if followed {
             self.scroll_to_end();
+        }
+    }
+
+    /// Reads what ran in `session`, and hears what does from now on.
+    fn follow(&self, wb: &Workbench, session: String) {
+        if self.sessions.borrow().contains_key(&session) {
             return;
         }
         let Some(daemon) = wb.daemon() else { return };
@@ -620,7 +682,6 @@ impl Console {
         self.sessions
             .borrow_mut()
             .insert(session.clone(), transcript.clone());
-        self.current.set(Some(session.clone()));
         let (wb, console, epoch) = (wb.clone(), self.clone(), wb.bottom.epoch());
         let snapshot = daemon.call::<SessionRuns>(Call::SessionRuns {
             session: session.clone(),
@@ -1075,11 +1136,7 @@ impl Console {
         };
         // What the hint and the list describe is the kernel's.
         self.close_popups(wb);
-        let kernel = self.live.with_untracked(|live| {
-            live.iter()
-                .find(|s| s.id == session)
-                .map(|s| s.kernel.clone())
-        });
+        let kernel = self.session_info(&session).map(|s| s.kernel);
         let done = daemon.call_in_order::<Value>(Call::Shutdown {
             session: session.clone(),
         });
@@ -1097,7 +1154,7 @@ impl Console {
             }
             console.live.update(|rows| rows.retain(|s| s.id != session));
             if restart && let Some(kernel) = kernel {
-                console.start(&wb, kernel);
+                console.start_chosen(&wb, kernel);
             }
         });
     }
@@ -1367,7 +1424,7 @@ pub fn kernel_offer(wb: &Workbench) -> Vec<AnyElement> {
                 .on_press(move || {
                     wb.bottom.choose(&wb, super::Tab::Console);
                     wb.layout.reveal_middle();
-                    wb.bottom.console.start(&wb, name.clone());
+                    wb.bottom.console.start_chosen(&wb, name.clone());
                 }),
         )
     });
@@ -2366,7 +2423,7 @@ fn kernel_popup(wb: &Workbench) -> View {
                                 test_id: format!("kernel-{}", k.name),
                                 ..Default::default()
                             },
-                            move || wb.bottom.console.start(&wb, name.clone()),
+                            move || wb.bottom.console.start_chosen(&wb, name.clone()),
                         ));
                     }
                 }

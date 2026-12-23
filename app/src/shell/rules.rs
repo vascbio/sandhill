@@ -81,9 +81,169 @@ pub fn close(entries: &[Entry], used: &HashMap<u64, u64>, id: u64) -> (Vec<Entry
     (list, next)
 }
 
+/// What a project has going on as it is asked to close (Juanjose,
+/// 2026-12-23, `docs/design/guide-background-plan.md`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Closing {
+    /// Files not saved yet.
+    pub unsaved: usize,
+    /// What runs for its Guide or explored table, which closing stops, in
+    /// words (`AtWork::closing`).
+    pub stops: Option<String>,
+    /// Kernels that closing leaves running: all but the Guide's or explored
+    /// table's own, unless you or an agent used that one too.
+    pub kernels: usize,
+    /// The Guide's own is one of `kernels`.
+    pub own_stays: bool,
+    /// An explored table's working copy, whose kernels all end with it.
+    pub scratch: bool,
+}
+
+/// "Close PBMC?": its words, and what its buttons say.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CloseQuestion {
+    pub detail: String,
+    pub keep: &'static str,
+    /// The button that also stops the kernels that would go on.
+    pub stop: Option<&'static str>,
+}
+
+impl Closing {
+    /// `None`: nothing to say, and the project closes.
+    pub fn question(&self) -> Option<CloseQuestion> {
+        let files = match self.unsaved {
+            0 => None,
+            1 => Some("1 unsaved file will be saved.".to_string()),
+            n => Some(format!("{n} unsaved files will be saved.")),
+        };
+        let other = if self.stops.is_some() && !self.own_stays {
+            "other "
+        } else {
+            ""
+        };
+        let kernels = match self.kernels {
+            0 => None,
+            1 => Some(format!("1 {other}kernel is running.")),
+            n => Some(format!("{n} {other}kernels are running.")),
+        };
+        let ends = (self.scratch && kernels.is_some()).then(|| {
+            let what = if self.kernels == 1 { "it" } else { "them" };
+            format!("Closing stops {what}.")
+        });
+        let said: Vec<String> = [files, self.stops.clone(), kernels, ends]
+            .into_iter()
+            .flatten()
+            .collect();
+        if said.is_empty() {
+            return None;
+        }
+        let (keep, stop) = if self.unsaved > 0 {
+            ("Save and Close", "Save, Stop Kernels and Close")
+        } else {
+            ("Close", "Stop Kernels and Close")
+        };
+        let can_stop = !self.scratch && (self.kernels > 0 || self.stops.is_some());
+        Some(CloseQuestion {
+            detail: said.join(" "),
+            keep,
+            stop: can_stop.then_some(stop),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const STOPS: &str =
+        "Quality check is running. Closing stops it, and it will need to run again.";
+
+    fn asked(closing: Closing) -> Option<(String, Vec<&'static str>)> {
+        let q = closing.question()?;
+        Some((
+            q.detail,
+            [Some(q.keep), q.stop].into_iter().flatten().collect(),
+        ))
+    }
+
+    #[test]
+    fn closing_asks_only_about_what_is_lost_or_goes_on() {
+        // The Guide's own idle R ends unasked.
+        assert_eq!(asked(Closing::default()), None);
+        let stops = Some(STOPS.to_string());
+        let close = vec!["Close", "Stop Kernels and Close"];
+        assert_eq!(
+            asked(Closing {
+                stops: stops.clone(),
+                ..Closing::default()
+            }),
+            Some((STOPS.into(), close.clone()))
+        );
+        assert_eq!(
+            asked(Closing {
+                kernels: 1,
+                ..Closing::default()
+            }),
+            Some(("1 kernel is running.".into(), close.clone()))
+        );
+        // A notebook's beside the step's own; and the Guide's, used by hand.
+        let (kernels, own_stays) = (1, false);
+        assert_eq!(
+            asked(Closing {
+                stops: stops.clone(),
+                kernels,
+                ..Closing::default()
+            }),
+            Some((format!("{STOPS} 1 other kernel is running."), close.clone()))
+        );
+        assert_eq!(
+            asked(Closing {
+                stops,
+                kernels,
+                own_stays: !own_stays,
+                ..Closing::default()
+            }),
+            Some((format!("{STOPS} 1 kernel is running."), close))
+        );
+        assert_eq!(
+            asked(Closing {
+                unsaved: 2,
+                ..Closing::default()
+            }),
+            Some((
+                "2 unsaved files will be saved.".into(),
+                vec!["Save and Close"]
+            ))
+        );
+        assert_eq!(
+            asked(Closing {
+                unsaved: 1,
+                kernels: 2,
+                ..Closing::default()
+            }),
+            Some((
+                "1 unsaved file will be saved. 2 kernels are running.".into(),
+                vec!["Save and Close", "Save, Stop Kernels and Close"]
+            ))
+        );
+    }
+
+    /// Every kernel of an explored table's working copy ends with it, so
+    /// the question doesn't offer to leave them.
+    #[test]
+    fn an_explored_tables_working_copy_stops_its_kernels() {
+        assert_eq!(
+            asked(Closing {
+                kernels: 1,
+                scratch: true,
+                ..Closing::default()
+            }),
+            Some((
+                "1 kernel is running. Closing stops it.".into(),
+                vec!["Close"]
+            ))
+        );
+    }
 
     fn entry(id: u64, host: &str, folder: &str) -> Entry {
         Entry {
