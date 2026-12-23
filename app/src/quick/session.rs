@@ -558,8 +558,8 @@ impl Workbench {
                 .unwrap_or(false)
         {
             self.update_quick(|q| {
-                q.busy = None;
-                q.error = None;
+                q.busy = still_busy(q);
+                q.error = why_failed(q);
             });
             self.guided_resume();
             return;

@@ -22,9 +22,10 @@ mod common;
 mod support;
 
 use support::bench_errors::{
-    BLOTS_SETTLED, COMPARE, End, close, drawn, on_page, open, open_with, press_once_on,
+    BLOTS_SETTLED, COMPARE, End, close, drawn, on_page, open, open_with, press_once_on, signal_r,
 };
 use support::guide_bench::{alone, blots_measured_world};
+use support::guide_held::open_again;
 use support::guide_peaks::{open_step, report, step, texts, wait_for, wait_record};
 use support::guide_world::{World, record};
 
@@ -300,6 +301,37 @@ fn a_control_whose_run_failed_is_kept() {
     runs_with(&mut app, &w, "Enza");
     let (asked, with) = compared(&record(&w.project));
     assert_eq!((asked.test, with.as_str()), (ImageGroupTest::Fixed, "Enza"));
+    close(app, w);
+}
+
+/// The same with the project closed while R is at it: the background program
+/// leaves the older comparison out of date, and the page opens with the
+/// control and the test chosen for the run that failed.
+#[test]
+fn a_control_whose_run_failed_with_the_project_closed_is_kept() {
+    let _alone = alone();
+    let Some(w) = blots_measured_world("codex") else {
+        return;
+    };
+    let end = End::Shut(BLOTS_COMPARE);
+    let mut app = open(&w);
+    let older = compare_first(&mut app, &w);
+    signal_r(&w, "-STOP");
+    change(&mut app, Some("R1881"), Some(FIXED));
+    end.away(&mut app, &w);
+    open_again(&mut app, &w);
+    wait_for(&mut app, end.said_later());
+    put_away(&mut app, &w, &older);
+    both_pages_show(&mut app, &w, "R1881");
+    end.over(&w);
+
+    press_once_on(&mut app, "id:guided-continue");
+    runs_with(&mut app, &w, "R1881");
+    let (asked, with) = compared(&record(&w.project));
+    assert_eq!(
+        (asked.test, with.as_str()),
+        (ImageGroupTest::Fixed, "R1881")
+    );
     close(app, w);
 }
 

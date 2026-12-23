@@ -12,9 +12,10 @@ use nsh_testing::Headless;
 use sandhill_proto::{GuidedStatus, GuidedStepId, ImageComparison, QuickRequest};
 
 use super::guide_bench::alone;
+use super::guide_held::{LONG, answers, ends_soon, open_again, press_close, running, sessions};
 use super::guide_peaks::{open_step, step, texts, wait_for, wait_record};
 use super::guide_world::{World, record};
-use super::recovery;
+use super::{recovery, wait_outside, welcome_back};
 
 pub const COMPARE: GuidedStepId = GuidedStepId::CompareGroups;
 pub const FIGURES: &str = "results/figures";
@@ -145,6 +146,44 @@ impl End {
         }
     }
 
+    /// Ends the run, at which R is held, with the project closed.
+    pub fn away(self, app: &mut Headless, w: &World) {
+        wait_for(app, "id:guided-stop");
+        // The background program has the run.
+        app.wait(Duration::from_secs(1)).unwrap();
+        let own = sessions(w)[0].id.clone();
+        let button = match self {
+            End::Halted => "Stop Kernels and Close",
+            _ => "Close",
+        };
+        if let End::Shut(place) = self {
+            shut(w, place, true);
+        }
+        answers(app, button);
+        press_close(app, w);
+        if matches!(self, End::Halted) {
+            // The Stop has been sent, which R answers once it goes on.
+            signal_r(w, "-CONT");
+            welcome_back(app, LONG);
+        } else {
+            welcome_back(app, LONG);
+            assert!(running(w, &own), "closing ended the step's R");
+            let killed = matches!(self, End::Killed);
+            signal_r(w, if killed { "-KILL" } else { "-CONT" });
+        }
+        ends_soon(app, w, &own);
+    }
+
+    /// What the page says of it when the project is opened again.
+    pub fn said_later(self) -> &'static str {
+        match self {
+            End::Shut(FIGURES) => SAID,
+            End::Shut(_) => "text:/[Cc]ould not|cannot open/",
+            End::Killed => "text:/R stopped/",
+            End::Halted => HALTED,
+        }
+    }
+
     /// Before the step runs again.
     pub fn over(self, w: &World) {
         if let End::Shut(folder) = self {
@@ -198,6 +237,16 @@ fn compared(w: &World) -> ImageComparison {
 /// when the page is opened again, the step is out of date, and Run Again
 /// runs the comparison chosen before it failed.
 pub fn compare_groups_ends(bench: &Bench, end: End) {
+    compare_ends(bench, end, false);
+}
+
+/// The same with the project closed while R is at it, and opened again
+/// after the run has ended: the page is as it was left, with the reason.
+pub fn compare_groups_ends_while_closed(bench: &Bench, end: End) {
+    compare_ends(bench, end, true);
+}
+
+fn compare_ends(bench: &Bench, end: End, closed: bool) {
     let _alone = alone();
     let Some(w) = (bench.world)("codex") else {
         return;
@@ -218,9 +267,25 @@ pub fn compare_groups_ends(bench: &Bench, end: End) {
     wait_for(&mut app, &again);
     app.press(&format!("id:{}", bench.choose.0)).unwrap();
     app.choose_menu_item(bench.choose.1).unwrap();
-    end.before(&w);
-    press_once_on(&mut app, &again);
-    end.now(&mut app, &w);
+    if closed {
+        signal_r(&w, "-STOP");
+        press_once_on(&mut app, &again);
+        end.away(&mut app, &w);
+        open_again(&mut app, &w);
+        // On the step that ended, with why, also once the project's new R
+        // is there; another step opened ends that.
+        wait_for(&mut app, end.said_later());
+        wait_outside(&mut app, "the new R", LONG, || {
+            sessions(&w).iter().any(|s| s.pending_runs == 0)
+        });
+        app.wait(Duration::from_secs(3)).unwrap();
+        wait_for(&mut app, end.said_later());
+        wait_for(&mut app, bench.stays);
+    } else {
+        end.before(&w);
+        press_once_on(&mut app, &again);
+        end.now(&mut app, &w);
+    }
     wait_record(&mut app, &w, "the step out of date", |analysis| {
         step(analysis, COMPARE).status == GuidedStatus::OutOfDate
     });
@@ -246,7 +311,8 @@ pub fn compare_groups_ends(bench: &Bench, end: End) {
     let run = run
         .into_iter()
         .find(|run| app.screen().matches(run).unwrap());
-    app.press(run.unwrap()).unwrap();
+    // R may still be starting in a project opened again.
+    press_once_on(&mut app, run.unwrap());
     wait_record(&mut app, &w, "the groups compared again", |analysis| {
         step(analysis, COMPARE).status != GuidedStatus::OutOfDate
     });

@@ -14,8 +14,8 @@ mod common;
 mod support;
 
 use support::bench_errors::{
-    BLOTS_SETTLED, Bench, COMPARE, End, FIGURES, NO_R, SAID, close, compare_groups_ends, drawn,
-    on_page, open,
+    BLOTS_SETTLED, Bench, COMPARE, End, FIGURES, NO_R, SAID, close, compare_groups_ends,
+    compare_groups_ends_while_closed, drawn, on_page, open,
 };
 use support::guide_bench::{alone, blots_measured_world, blots_to_normalise_world};
 use support::guide_peaks::{open_step, step, texts, wait_for, wait_record};
@@ -61,6 +61,29 @@ fn compare_groups_says_when_r_stopped() {
 #[test]
 fn compare_groups_can_be_stopped() {
     compare_groups_ends(&BLOTS, End::Halted);
+}
+
+/// The background program carries the run: what it leaves with the project
+/// closed is what it leaves on the page (Juanjose, 2026-12-23,
+/// `docs/design/guide-background-plan.md`, phase 3).
+#[test]
+fn a_figure_not_drawn_while_the_project_is_closed_is_told() {
+    compare_groups_ends_while_closed(&BLOTS, End::Shut(FIGURES));
+}
+
+#[test]
+fn a_table_not_saved_while_the_project_is_closed_is_told() {
+    compare_groups_ends_while_closed(&BLOTS, End::Shut(BLOTS_COMPARE));
+}
+
+#[test]
+fn r_stopped_while_the_project_is_closed_is_told() {
+    compare_groups_ends_while_closed(&BLOTS, End::Killed);
+}
+
+#[test]
+fn stopped_with_the_project_compare_groups_is_put_away() {
+    compare_groups_ends_while_closed(&BLOTS, End::Halted);
 }
 
 /// Normalise draws again for another loading control and ends as `end`

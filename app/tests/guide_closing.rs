@@ -446,6 +446,7 @@ fn quitting_right_after_closing_waits_too() {
 
 /// The Guides whose steps run in R, each with a step held in the middle:
 /// closed, the step goes on, and its R ends once its result is there.
+/// Opened meanwhile, the project shows it running.
 #[test]
 fn closing_leaves_the_step_in_every_guide_with_an_r() {
     let _alone = alone();
@@ -485,6 +486,15 @@ fn closing_leaves_the_step_in_every_guide_with_an_r() {
         app.wait(Duration::from_secs(2)).unwrap();
         assert!(running(&w, &guide), "{label}: its R ended");
         assert_eq!(stands(&w, id), before);
+
+        // Opened again: the step still runs there, also once its R is
+        // taken up. Closed once more, it goes on all the same.
+        open_again(&mut app, &w);
+        wait_for(&mut app, "id:guided-stop");
+        app.wait(Duration::from_secs(3)).unwrap();
+        assert!(app.screen().matches("id:guided-stop").unwrap(), "{label}");
+        press_close(&mut app, &w);
+        welcome_back(&mut app, LONG);
         std::fs::remove_file(hold(&w)).unwrap();
         wait_outside(&mut app, "the step's result", LONG, || {
             stands(&w, id).1 == before.1 + 1
