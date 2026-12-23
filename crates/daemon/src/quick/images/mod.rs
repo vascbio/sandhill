@@ -273,7 +273,7 @@ impl Work {
 impl Work {
     /// The step whose History a finished job goes in: the runs an agent
     /// may ask for. A trial on a few fields isn't one.
-    fn run_of(&self) -> Option<GuidedStepId> {
+    pub(crate) fn run_of(&self) -> Option<GuidedStepId> {
         match self {
             Self::Quality => Some(GuidedStepId::ImageQuality),
             Self::Find(_, _, false, _) => Some(GuidedStepId::FindCells),

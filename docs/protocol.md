@@ -3483,6 +3483,41 @@ can hear of its end before it has the answer to `start_step_run`.
   `stop_resources` stops it first. `prepare_attach` doesn't wait for it.
 - `clean_storage` is refused while a result still waits to be written.
 
+### An agent's steps, once the analyst pressed Run
+
+An agent asks for a run with the MCP tool `guide_run`, and the project's
+window shows its card. In single-cell and Immunofluorescence the daemon keeps
+the card from Run on, so that the agent hears what came of it also when the
+project is closed. In the other Guides the window keeps it, and gives the
+answer itself (`guide_run_answer`).
+
+| Method | Params | Result |
+|---|---|---|
+| `approve_guide_run` | `project`, `request`, `card`, `changes?` | `GuideApproved`; refused while the project has another. This window may start the first step |
+| `approved_guide_run` | `project` | `GuideApproved` or null, for a window that opens the project |
+| `take_approved_step` | `project`, `approved`, `step` | true for the one window that may start the next step, until it closes the project |
+| `approved_step_failed` | `project`, `approved`, `step`, `why` | null; the step can't start: the agent is told why, and the steps after it are left out |
+
+`GuideApproved` is `{id, card, changes?, runs?, waits?}`: the step that runs,
+and those after it. The project's windows get each change as a
+`guide_approved` request with it, or null once nothing is left; it needs no
+answer.
+
+- The step itself starts as any other, with the card's author
+  (`start_step_run`, `check_images`, `find_image_cells`,
+  `compare_image_groups`). The daemon knows it by that, and sees how it ends.
+- With the project open, the agent gets one answer once every step has ended.
+  With the project closed, it is told as the step that runs ends, with
+  `status: "waiting"` and the steps that still wait; they go on, and have an
+  answer of their own, once a window opens the project.
+- An agent that still waits gets the answer to its request. For any other, the
+  answer goes with the next message to its conversation. Each is told once.
+- A step that the analyst runs by hand first ends the card: what still waited
+  is left out, and the agent is told.
+- The card is `state/step-runs/card-<id>.json` until its last answer is given.
+- A request's number (`AppRequest::id`) starts from the time at which the
+  daemon began, so an answer never reaches a request of a later daemon.
+
 ## Windows and agents' edits
 
 A project window tells the daemon where the user is with `set_focus`:

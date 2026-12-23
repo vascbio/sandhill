@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::prelude::timer;
-use sandhill_daemon::quick::step_result;
+use sandhill_daemon::quick::{approved, step_result};
 use sandhill_proto::{
     Call, EVENT_SESSION_ENDED, Event, GuidedLanguage, GuidedStepId, SessionInfo, SessionStatus,
 };
@@ -222,11 +222,7 @@ impl Workbench {
             return self.guided_halted();
         }
         if let Some(id) = step {
-            super::ai_work::failed(
-                self,
-                id,
-                "The Guide’s session ended before the step finished.",
-            );
+            super::ai_work::failed(self, id, approved::SESSION_ENDED);
         }
         if let Some(id @ GuidedStepId::CompareGroups) = step {
             self.guided_update(|analysis| super::bench_runs::cut_short(analysis, id));
@@ -361,7 +357,7 @@ impl Workbench {
     /// after it, since some of its files may be new (`Halted`).
     pub(crate) fn guided_halted(&self) {
         if let Some(id) = self.guided_halt() {
-            super::ai_work::failed(self, id, "The analyst stopped the step.");
+            super::ai_work::failed(self, id, approved::STOPPED);
         }
     }
 

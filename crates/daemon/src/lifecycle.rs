@@ -527,6 +527,7 @@ impl Daemon {
         let mut legacy_hangups = false;
         for resource in &resources {
             if resource.terminal {
+                self.approved_job_stops(&resource.raw_id).await;
                 let path = self.terminals.dir(&resource.raw_id)?.join("host.json");
                 let host: Value = read_safe(&path)
                     .ok()
@@ -887,6 +888,7 @@ impl Daemon {
                 if journal_cleared {
                     self.sessions.lock().unwrap().clear();
                     self.step_runs.clear();
+                    self.approvals.clear().await;
                 }
                 result
             } else if id == "daemon_log" {

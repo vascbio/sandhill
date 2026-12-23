@@ -260,6 +260,9 @@ impl Workbench {
                 g.selected.set(false);
             }
         });
+        // An approved card's later steps, one after another.
+        let approved_wb = self.clone();
+        effect(move || crate::quick::guided::ai_work::go_on(&approved_wb));
         // Whether an AI helper is ready, for the session.
         let ready_wb = self.clone();
         let ready = computed(move || ready_wb.agents.explore_ready(&ready_wb.host));

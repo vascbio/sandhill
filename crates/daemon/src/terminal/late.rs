@@ -15,14 +15,20 @@ const FOLDER: &str = "guide-results";
 /// Keeps `result` for the next message in the terminal in `dir`.
 pub fn keep(dir: &Path, result: &Value) -> Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
+    // Oldest first by name, also within a millisecond.
+    let at = crate::journal::now_ms();
+    let name = format!("{at:014}-{:08}", NEXT.fetch_add(1, Ordering::Relaxed));
+    keep_as(dir, &name, result)
+}
+
+/// The same under a name of its own, which starts with the time: kept
+/// again, it is there once.
+pub fn keep_as(dir: &Path, name: &str, result: &Value) -> Result<()> {
     let folder = dir.join(FOLDER);
     // Never makes the folder of a conversation that is gone.
     if !folder.is_dir() {
         std::fs::create_dir(&folder).context("The conversation is gone.")?;
     }
-    // Oldest first by name, also within a millisecond.
-    let at = crate::journal::now_ms();
-    let name = format!("{at:014}-{:08}", NEXT.fetch_add(1, Ordering::Relaxed));
     let written = folder.join(format!("{name}.part"));
     std::fs::write(&written, result.to_string())?;
     std::fs::rename(&written, folder.join(format!("{name}.json")))?;
@@ -97,8 +103,11 @@ mod tests {
         let (files, results): (Vec<_>, Vec<_>) = kept(&one).into_iter().unzip();
         let expected: Vec<String> = (0..12).map(|n| json!({"n": n}).to_string()).collect();
         assert_eq!(results, expected);
-        // One that comes while the message goes waits for the next.
-        keep(&one, &json!({"n": 12})).unwrap();
+        // One that comes while the message goes waits for the next, and is
+        // there once, though it is kept twice.
+        for _ in 0..2 {
+            keep_as(&one, "00000000000001-card-0", &json!({"n": 12})).unwrap();
+        }
         told(&files);
         let left: Vec<String> = kept(&one).into_iter().map(|(_, text)| text).collect();
         assert_eq!(left, [json!({"n": 12}).to_string()]);

@@ -133,6 +133,12 @@ impl Requests {
         self.take(id)
     }
 
+    /// Run in a Guide whose approved cards the background program keeps:
+    /// the card goes there.
+    pub fn hand_over(&mut self, id: u64) -> Option<Run> {
+        self.take(id)
+    }
+
     /// Run: the card goes, and its first step is to start.
     pub fn accept(&mut self, id: u64) -> Option<GuidedStepId> {
         let run = self.take(id)?;

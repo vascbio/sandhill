@@ -11,7 +11,7 @@
 
 #![cfg(target_os = "macos")]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use nsh_testing::Headless;
@@ -23,6 +23,7 @@ mod common;
 mod support;
 
 use support::guide_bench::{alone, cells_world, qpcr_world};
+use support::guide_held::told;
 use support::guide_peaks::{
     come_back, go_elsewhere, open_elsewhere, open_step, pick_claude, step, texts, wait_for,
     wait_record,
@@ -250,7 +251,7 @@ fn codex_hears_what_came_of_its_runs_with_the_next_message() {
     app.wait_for_gone("id:guide-header", Duration::from_secs(30))
         .unwrap();
     until(&mut app, "the closed card's answer", || {
-        let kept = results(&w.state);
+        let kept = told(&w);
         kept.len() == 1 && kept[0]["status"] == "not_answered"
     });
     assert_eq!(step(&record(&w.project), compare).history.len(), 1);
@@ -293,21 +294,4 @@ fn a_stopped_image_job_is_told_with_the_next_message() {
     drop(app);
     let _ = w.serve.kill();
     let _ = w.serve.wait();
-}
-
-/// The results that wait for a message, in every conversation.
-fn results(state: &Path) -> Vec<Value> {
-    let mut kept = Vec::new();
-    let mut folders: Vec<PathBuf> = vec![state.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                folders.push(path);
-            } else if folder.ends_with("guide-results") {
-                kept.push(serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap());
-            }
-        }
-    }
-    kept
 }

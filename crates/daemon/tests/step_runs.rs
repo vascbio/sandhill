@@ -16,9 +16,10 @@ use std::time::{Duration, Instant};
 use sandhill_daemon::quick::{folder, guided, step_result};
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
-    AppRequest, Call, GuideAuthor, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus,
-    GuidedStep, GuidedStepId, KernelspecInfo, QuickRequest, STEP_RUN, SessionInfo, SessionStatus,
-    StepRun, StepRunHow, StepRunStart, StepRunStarted,
+    AppRequest, Call, GUIDE_APPROVED, GuideApproved, GuideAuthor, GuideRunCard, GuideRunRequest,
+    GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep, GuidedStepId,
+    KernelspecInfo, QuickRequest, STEP_RUN, SessionInfo, SessionStatus, StepRun, StepRunHow,
+    StepRunStart, StepRunStarted, TerminalInfo,
 };
 use serde_json::{Value, json};
 use tokio::process::Child;
@@ -27,6 +28,8 @@ use tokio::sync::mpsc::UnboundedReceiver;
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
 const SOON: Duration = Duration::from_secs(30);
 const STEP: GuidedStepId = GuidedStepId::Markers;
+/// The step after it on an agent's card.
+const LATER: GuidedStepId = GuidedStepId::Compare;
 const TABLE: &str = "results/sc_markers.csv";
 
 struct World {
@@ -433,6 +436,103 @@ fn analysis(root: &Path, language: GuidedLanguage) -> String {
     }
     guided::save(&project, analysis).unwrap();
     project.to_string_lossy().into_owned()
+}
+
+/// An agent's conversation in the project, and the card that the analyst
+/// approved there: the step, then a later one. The agent itself has given
+/// up waiting: `app/tests/step_runs.rs` has one that waits.
+struct Agent {
+    folder: PathBuf,
+    card: GuideRunCard,
+}
+
+impl Agent {
+    async fn new(world: &World) -> Self {
+        let conversation: TerminalInfo = world
+            .client()
+            .await
+            .call(Call::StartTerminal {
+                kind: sandhill_proto::TERMINAL_SHELL.into(),
+                project: Some(world.project.clone()),
+                cwd: None,
+                cols: None,
+                rows: None,
+                prompt: None,
+                options: Default::default(),
+            })
+            .await
+            .unwrap();
+        Self {
+            folder: world.path("state/terminals").join(&conversation.id),
+            card: GuideRunCard {
+                request: GuideRunRequest {
+                    step: STEP,
+                    changes: Default::default(),
+                    then: vec![LATER],
+                },
+                author: GuideAuthor {
+                    agent: "Codex".into(),
+                    conversation: conversation.id,
+                    model: None,
+                },
+            },
+        }
+    }
+
+    async fn approve(&self, world: &World, window: &Window) -> Result<GuideApproved, ClientError> {
+        window
+            .client
+            .call(Call::ApproveGuideRun {
+                project: world.project.clone(),
+                request: 1,
+                card: Box::new(self.card.clone()),
+                changes: Vec::new(),
+            })
+            .await
+    }
+
+    /// The card's step begins in the window that has it.
+    async fn starts(&self, world: &World, window: &Window) {
+        let mut run = Box::new(world.start(window));
+        run.author = Some(self.card.author.clone());
+        let project = world.project.clone();
+        let start = Call::StartStepRun { project, run };
+        let started: StepRunStarted = window.client.call(start).await.unwrap();
+        assert!(started.run.is_some());
+    }
+
+    /// What the agent's next message brings it, oldest first.
+    fn told(&self) -> Vec<Value> {
+        let folder = std::fs::read_dir(self.folder.join("guide-results"));
+        let mut files: Vec<_> = folder
+            .into_iter()
+            .flatten()
+            .map(|file| file.unwrap().path())
+            .collect();
+        files.sort();
+        let read = |path: &PathBuf| serde_json::from_slice(&std::fs::read(path).ok()?).ok();
+        files.iter().filter_map(read).collect()
+    }
+}
+
+async fn left_of(world: &World, client: &Client) -> Option<GuideApproved> {
+    let project = world.project.clone();
+    client
+        .call(Call::ApprovedGuideRun { project })
+        .await
+        .unwrap()
+}
+
+async fn takes(world: &World, window: &Window, card: &GuideApproved) -> bool {
+    window
+        .client
+        .call(Call::TakeApprovedStep {
+            project: world.project.clone(),
+            approved: card.id.clone(),
+            step: card.next().unwrap(),
+        })
+        .await
+        .unwrap()
 }
 
 async fn until(what: &str, mut there: impl FnMut() -> bool) {
@@ -1024,4 +1124,105 @@ async fn a_result_that_can_not_be_written_waits() {
         assert_eq!(run.end.unwrap().unwritten, None);
         world.has(&[false, false]);
     }
+}
+
+/// The project closed, and the daemon killed, while an agent's approved
+/// step runs: the agent is told how it ended and what still waits, once;
+/// the next step is there for the window that opens the project, and has
+/// an answer of its own.
+#[tokio::test]
+async fn an_approved_card_outlives_its_window_and_its_daemon() {
+    for mut world in worlds().await {
+        let window = world.first().await;
+        let agent = Agent::new(&world).await;
+        world.hold();
+        let card = agent.approve(&world, &window).await.unwrap();
+        assert_eq!(card.next(), Some(STEP));
+        let again = agent.approve(&world, &window).await.unwrap_err();
+        assert!(again.to_string().contains("already has a run"), "{again}");
+        agent.starts(&world, &window).await;
+        let card = left_of(&world, &window.client).await.unwrap();
+        assert_eq!((card.runs, &card.waits[..]), (Some(STEP), &[LATER][..]));
+        world.close(window).await;
+        world.kill().await;
+        world.restart();
+        world.client().await;
+        assert!(agent.told().is_empty(), "the step still runs");
+        world.release();
+        until("the agent's answer", || !agent.told().is_empty()).await;
+        world.kill().await;
+        world.restart();
+
+        let window = world.window().await;
+        let [told] = &agent.told()[..] else {
+            panic!("{:?}", agent.told())
+        };
+        assert_eq!(told["status"], "waiting", "{told}");
+        assert_eq!(told["steps"][0]["step"], json!(STEP));
+        assert_eq!(told["steps"][0]["summary"], "One cluster has marker genes.");
+        assert_eq!(told["waiting"], json!([LATER]));
+        world.has(&[false]);
+        let line = &world.record().history[0];
+        assert_eq!(line.author.as_ref(), Some(&agent.card.author));
+
+        let card = left_of(&world, &window.client).await.unwrap();
+        assert_eq!(card.next(), Some(LATER));
+        assert!(takes(&world, &window, &card).await);
+        let failed = Call::ApprovedStepFailed {
+            project: world.project.clone(),
+            approved: card.id,
+            step: LATER,
+            why: "Compare conditions needs two samples of each.".into(),
+        };
+        window.client.call::<Value>(failed).await.unwrap();
+        let told = agent.told();
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert_eq!(told[1]["status"], "stopped");
+        assert_eq!(told[1]["steps"], json!([]));
+        let why = told[1]["problem"].as_str().unwrap();
+        assert!(why.contains("two samples"), "{why}");
+        assert!(left_of(&world, &window.client).await.is_none());
+    }
+}
+
+/// Two windows with the project open: one of them starts the card's next
+/// step, the other once that one has gone, and none after the analyst ran
+/// a step by hand instead.
+#[tokio::test]
+async fn an_approved_step_is_one_windows_to_start() {
+    let worlds = worlds().await;
+    let Some(world) = worlds.first() else {
+        return;
+    };
+    let one = world.first().await;
+    let mut other = world.window().await;
+    let agent = Agent::new(world).await;
+    let card = agent.approve(world, &one).await.unwrap();
+    assert!(!takes(world, &other, &card).await);
+    assert!(takes(world, &one, &card).await);
+    while other.told.try_recv().is_ok() {}
+    world.close(one).await;
+    let told = async {
+        loop {
+            let told = other.told.recv().await.unwrap();
+            if told.method == GUIDE_APPROVED {
+                return serde_json::from_value::<Option<GuideApproved>>(told.params).unwrap();
+            }
+        }
+    };
+    let offered = tokio::time::timeout(SOON, told).await.unwrap();
+    assert_eq!(offered.as_ref(), Some(&card));
+    assert!(agent.told().is_empty(), "a window can go on");
+
+    world.run(&other).await;
+    let [told] = &agent.told()[..] else {
+        panic!("{:?}", agent.told())
+    };
+    assert_eq!(told["status"], "stopped");
+    let why = told["problem"].as_str().unwrap();
+    assert!(why.contains("by hand"), "{why}");
+    assert!(left_of(world, &other.client).await.is_none());
+    other.ended().await;
+    world.has(&[false]);
+    assert_eq!(agent.told().len(), 1);
 }

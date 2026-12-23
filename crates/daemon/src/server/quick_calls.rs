@@ -904,15 +904,31 @@ impl Daemon {
         result: Value,
     ) -> Result<bool> {
         let dir = self.terminals.dir(&conversation)?;
-        if let Some(asked) = self.windows.asked(id, &conversation) {
-            let dir = dir.clone();
-            let over = blocking(move || Ok(late::turn_over(&chat::read(&dir, 0), asked))).await?;
-            if self.windows.answer_run(id, !over, result.clone()) {
-                return Ok(true);
-            }
+        if self
+            .answer_waiting(id, &conversation, &dir, result.clone())
+            .await?
+        {
+            return Ok(true);
         }
         blocking(move || late::keep(&dir, &result)).await?;
         Ok(false)
+    }
+
+    /// Gives `result` to the agent of `conversation`, whose folder is
+    /// `dir`, if it still waits for the run `id`.
+    pub(super) async fn answer_waiting(
+        &self,
+        id: u64,
+        conversation: &str,
+        dir: &Path,
+        result: Value,
+    ) -> Result<bool> {
+        let Some(asked) = self.windows.asked(id, conversation) else {
+            return Ok(false);
+        };
+        let dir = dir.to_owned();
+        let over = blocking(move || Ok(late::turn_over(&chat::read(&dir, 0), asked))).await?;
+        Ok(self.windows.answer_run(id, !over, result))
     }
 
     pub(super) async fn guide_notebook_read(&self, project: String, file: String) -> Result<Value> {

@@ -481,7 +481,7 @@ impl Workbench {
             g.ended = work.asked_step().map(|id| {
                 let problem = (!ok).then(|| {
                     if stopped {
-                        "The analyst stopped the step.".into()
+                        sandhill_daemon::quick::approved::STOPPED.into()
                     } else {
                         last_lines(output, 6)
                     }

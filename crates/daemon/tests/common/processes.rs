@@ -56,7 +56,11 @@ impl TempDir {
     #[allow(dead_code)]
     pub fn app_daemon(&self, executable: &Path) -> io::Result<PathBuf> {
         let launcher = self.path().join(APP_DAEMON);
-        std::os::unix::fs::symlink(executable.canonicalize()?, &launcher)?;
+        let executable = executable.canonicalize()?;
+        // There already for an app that is opened a second time.
+        if std::fs::read_link(&launcher).ok().as_ref() != Some(&executable) {
+            std::os::unix::fs::symlink(executable, &launcher)?;
+        }
         Ok(launcher)
     }
 }

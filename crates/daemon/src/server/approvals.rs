@@ -1,0 +1,461 @@
+//! An agent's approved card while its steps run (`quick::approved`,
+//! `docs/design/guide-background-plan.md`, section 7): which run or job
+//! each step is, which window may start the next one, and the answer to the
+//! agent, which this alone gives.
+
+use anyhow::ensure;
+use sandhill_proto::{GUIDE_APPROVED, GuideAuthor, GuidedStepId, StepRun, StepRunHow};
+
+use super::*;
+use crate::quick::approved::{Approved, By, Job, SESSION_ENDED, STOPPED, Tell, finished, keeps};
+use crate::quick::{guided, step_result};
+use crate::terminal::late;
+
+/// How often a job is looked at.
+const LOOK: std::time::Duration = std::time::Duration::from_millis(300);
+/// How much of its log a failed job's answer has.
+const LINES: usize = 6;
+
+const TAKEN: &str = "The Guide already has a run or a Run card waiting.";
+
+#[derive(Default)]
+pub(crate) struct Approvals {
+    /// By project. One lock, so that what follows from a change is told in
+    /// the order in which it happened.
+    cards: tokio::sync::Mutex<HashMap<String, Held>>,
+    /// This daemon has let go of them: the next one goes on from the disk.
+    left: AtomicBool,
+}
+
+struct Held {
+    card: Approved,
+    /// The connection of the window that may start the next step, or
+    /// started the one that runs.
+    window: Option<u64>,
+}
+
+impl Approvals {
+    pub fn leave(&self) {
+        self.left.store(true, Ordering::Release);
+    }
+
+    /// Their files are gone (Clean Up).
+    pub async fn clear(&self) {
+        self.cards.lock().await.clear();
+    }
+}
+
+impl Daemon {
+    pub(super) async fn approve_guide_run(
+        &self,
+        project: String,
+        request: u64,
+        card: sandhill_proto::GuideRunCard,
+        changes: Vec<sandhill_proto::GuideChangeRow>,
+        connection: u64,
+        out: &mpsc::UnboundedSender<ServerMessage>,
+    ) -> Result<Value> {
+        let project = projects::normalize(&project)?;
+        let root = PathBuf::from(&project);
+        let analysis = blocking(move || guided::read(&root)).await?;
+        ensure!(
+            keeps(analysis.kind),
+            "The window keeps this Guide's cards itself."
+        );
+        ensure!(
+            self.windows.opened(connection, out, &project),
+            "The project was closed."
+        );
+        // One whose last answer couldn't be kept tries that again.
+        self.change_approved(&project, |_| ()).await;
+        {
+            let mut cards = self.approvals.cards.lock().await;
+            let earlier = cards.get(&project);
+            ensure!(earlier.is_none_or(|held| held.card.ran_out()), TAKEN);
+            let conversation = card.author.conversation.clone();
+            let card = Approved::new(project.clone(), analysis.kind, request, card, changes);
+            card.save(&self.state.step_runs_dir())
+                .context("Sandhill couldn't write down what you approved.")?;
+            // Its agent waits on, whatever becomes of the window.
+            self.windows.hold(request, &conversation);
+            let window = Some(connection);
+            cards.insert(project.clone(), Held { card, window });
+        }
+        let state = self.approved_state(&project).await;
+        self.windows
+            .tell(&project, GUIDE_APPROVED, serde_json::to_value(&state)?);
+        Ok(serde_json::to_value(state)?)
+    }
+
+    async fn approved_state(&self, project: &str) -> Option<sandhill_proto::GuideApproved> {
+        let cards = self.approvals.cards.lock().await;
+        cards.get(project).map(|held| held.card.state())
+    }
+
+    pub(super) async fn approved_guide_run(&self, project: &str) -> Result<Value> {
+        let project = projects::normalize(project)?;
+        Ok(serde_json::to_value(self.approved_state(&project).await)?)
+    }
+
+    pub(super) async fn take_approved_step(
+        &self,
+        project: &str,
+        approved: &str,
+        step: GuidedStepId,
+        connection: u64,
+    ) -> Result<Value> {
+        let project = projects::normalize(project)?;
+        let mut cards = self.approvals.cards.lock().await;
+        let closed = self.windows.has_closed(connection, &project);
+        let held = cards.get_mut(&project).filter(|held| {
+            !closed
+                && held.card.id == approved
+                && held.card.next() == Some(step)
+                && held.window.is_none_or(|window| window == connection)
+        });
+        let taken = held.is_some();
+        if let Some(held) = held {
+            held.window = Some(connection);
+        }
+        Ok(json!(taken))
+    }
+
+    pub(super) async fn approved_step_failed(
+        &self,
+        project: &str,
+        approved: &str,
+        step: GuidedStepId,
+        why: String,
+        connection: u64,
+    ) -> Result<Value> {
+        let project = projects::normalize(project)?;
+        self.change_approved(&project, |held| {
+            if held.card.id == approved
+                && held.card.next() == Some(step)
+                && held.window == Some(connection)
+            {
+                held.card.ended(Err(why));
+            }
+        })
+        .await;
+        Ok(Value::Null)
+    }
+
+    /// `step` is about to begin as `by`. With an author, it is the approved
+    /// card's, if a window has taken it. Without one the analyst runs it by
+    /// hand, and what still waited doesn't follow it: the Guide isn't what
+    /// the card was approved for any more.
+    pub(super) async fn approved_step_begins(
+        &self,
+        project: &str,
+        step: GuidedStepId,
+        author: Option<&GuideAuthor>,
+        by: By,
+    ) {
+        self.change_approved(project, |held| {
+            if held.card.next().is_none() {
+                return;
+            }
+            match author {
+                Some(author)
+                    if held.window.is_some()
+                        && held.card.next() == Some(step)
+                        && held.card.author() == author =>
+                {
+                    held.card.begins(by);
+                }
+                Some(_) => {}
+                None => held.card.ended(Err(format!(
+                    "The analyst ran {} by hand before this request went on, so its other steps \
+                     were left out.",
+                    step.label()
+                ))),
+            }
+        })
+        .await;
+    }
+
+    /// It didn't begin after all.
+    pub(super) async fn approved_step_put_back(&self, project: &str, by: &By) {
+        self.change_approved(project, |held| {
+            if held.card.by() == Some(by) {
+                held.card.put_back();
+            }
+        })
+        .await;
+    }
+
+    async fn approved_step_ended(
+        &self,
+        project: &str,
+        ours: impl Fn(&By) -> bool,
+        how: std::result::Result<Value, String>,
+    ) {
+        self.change_approved(project, |held| {
+            if held.card.by().is_some_and(ours) {
+                held.card.ended(how);
+            }
+        })
+        .await;
+    }
+
+    /// The run that the daemon carried has ended, or can't be written down
+    /// now.
+    pub(super) async fn approved_run_ended(&self, project: &str, run: &StepRun) {
+        let (Some(step), Some(end)) = (run.step, &run.end) else {
+            return;
+        };
+        let how = match (&end.unwritten, end.how) {
+            (Some(why), _) => Err(format!(
+                "{} ended, but its result isn't saved yet: {why} Sandhill tries again when the \
+                 project is opened.",
+                step.label()
+            )),
+            (None, StepRunHow::Finished) => self.step_result(project, step).await,
+            (None, StepRunHow::Stopped) => Err(STOPPED.into()),
+            (None, StepRunHow::Failed) => {
+                let error = end.error.clone();
+                Err(error.unwrap_or_else(|| "The step did not finish.".into()))
+            }
+            (None, StepRunHow::KernelEnded | StepRunHow::Unfinished) => Err(SESSION_ENDED.into()),
+        };
+        let ours = |by: &By| matches!(by, By::Run(id) if *id == run.id);
+        self.approved_step_ended(project, ours, how).await;
+    }
+
+    /// What the record says of a step that has just run.
+    async fn step_result(
+        &self,
+        project: &str,
+        step: GuidedStepId,
+    ) -> std::result::Result<Value, String> {
+        let root = PathBuf::from(project);
+        let analysis = blocking(move || guided::read(&root)).await;
+        let analysis = analysis.map_err(|err| format!("{err:#}"))?;
+        step_result::ended(&analysis, step)?;
+        finished(&analysis, step).ok_or_else(|| "The step is gone.".into())
+    }
+
+    /// The approved step's job has started, or was going when this daemon
+    /// did: its end is waited for.
+    pub(super) async fn approved_job_started(
+        self: &Arc<Self>,
+        project: &str,
+        terminal: String,
+        log: PathBuf,
+    ) {
+        self.change_approved(project, |held| {
+            if let Some(job) = held.card.job().filter(|job| job.terminal.is_none()) {
+                job.terminal = Some(terminal.clone());
+                job.log = log;
+            }
+        })
+        .await;
+        self.follow_approved_job(project.to_owned(), terminal);
+    }
+
+    fn follow_approved_job(self: &Arc<Self>, project: String, terminal: String) {
+        // Not kept alive by it: a daemon that has ended follows nothing.
+        let daemon = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                let Some(daemon) = daemon.upgrade() else {
+                    return;
+                };
+                if daemon.approvals.left.load(Ordering::Acquire) {
+                    return;
+                }
+                let info = daemon.terminals.info(&terminal);
+                if !info.as_ref().is_ok_and(|info| info.running) {
+                    // Removed from the list once it had ended: then the
+                    // record alone says how.
+                    let well = info.map_or(true, |info| {
+                        info.exit.is_some_and(|exit| exit.code == Some(0))
+                    });
+                    return daemon.approved_job_ended(&project, &terminal, well).await;
+                }
+                drop(daemon);
+                tokio::time::sleep(LOOK).await;
+            }
+        });
+    }
+
+    async fn approved_job_ended(&self, project: &str, terminal: &str, well: bool) {
+        let (step, job) = {
+            let mut cards = self.approvals.cards.lock().await;
+            let Some(held) = cards.get_mut(project) else {
+                return;
+            };
+            let step = held.card.state().runs;
+            let job = held.card.job().filter(|job| is(job, terminal));
+            let (Some(step), Some(job)) = (step, job) else {
+                return;
+            };
+            (step, job.clone())
+        };
+        let how = if well {
+            self.step_result(project, step).await
+        } else if job.stopped {
+            Err(STOPPED.into())
+        } else {
+            let text = blocking(move || Ok(std::fs::read(&job.log)?)).await;
+            let text = text.unwrap_or_default();
+            Err(last_lines(&String::from_utf8_lossy(&text)))
+        };
+        let ours = |by: &By| matches!(by, By::Job(job) if is(job, terminal));
+        self.approved_step_ended(project, ours, how).await;
+    }
+
+    /// The analyst stops this job, if it is an approved step's.
+    pub(crate) async fn approved_job_stops(&self, terminal: &str) {
+        let project = {
+            let mut cards = self.approvals.cards.lock().await;
+            cards.iter_mut().find_map(|(project, held)| {
+                let job = held.card.job()?;
+                is(job, terminal).then(|| project.clone())
+            })
+        };
+        if let Some(project) = project {
+            self.change_approved(&project, |held| {
+                if let Some(job) = held.card.job().filter(|job| is(job, terminal)) {
+                    job.stopped = true;
+                }
+            })
+            .await;
+        }
+    }
+
+    /// The window on `connection` has closed `project`, or every project:
+    /// the step that it was to start can be another window's.
+    pub(super) async fn approvals_released(&self, connection: u64, project: Option<&str>) {
+        let projects: Vec<String> = {
+            let cards = self.approvals.cards.lock().await;
+            let mine = |(name, held): &(&String, &Held)| {
+                project.is_none_or(|project| project == name.as_str())
+                    && (held.window == Some(connection) || held.window.is_none())
+            };
+            cards
+                .iter()
+                .filter(mine)
+                .map(|(name, _)| name.clone())
+                .collect()
+        };
+        for project in projects {
+            self.change_approved(&project, |held| {
+                if held.window == Some(connection) {
+                    held.window = None;
+                }
+            })
+            .await;
+        }
+    }
+
+    /// The cards that an earlier daemon left, once its runs are there.
+    pub(super) async fn resume_approvals(self: &Arc<Self>) {
+        for card in Approved::read_all(&self.state.step_runs_dir()) {
+            let project = card.project.clone();
+            let by = card.by().cloned();
+            {
+                let mut cards = self.approvals.cards.lock().await;
+                cards.insert(project.clone(), Held { card, window: None });
+            }
+            match by {
+                None => self.change_approved(&project, |_| ()).await,
+                Some(By::Run(id)) => match self.step_run_state(&project) {
+                    Some(run) if run.id == id => self.approved_run_ended(&project, &run).await,
+                    // It was named here just before it was to begin.
+                    _ => self.approved_step_put_back(&project, &By::Run(id)).await,
+                },
+                Some(By::Job(Job {
+                    terminal: Some(terminal),
+                    ..
+                })) => self.follow_approved_job(project, terminal),
+                Some(By::Job(_)) => {
+                    // It may have started: whether it did, nobody wrote down.
+                    let why = "Sandhill’s background program ended as the step began. \
+                               guide_state says what came of it.";
+                    let ours = |by: &By| matches!(by, By::Job(job) if job.terminal.is_none());
+                    self.approved_step_ended(&project, ours, Err(why.into()))
+                        .await;
+                }
+            }
+        }
+    }
+
+    /// Changes the project's card, writes it down, and does what follows:
+    /// the agent is told, and the windows are.
+    async fn change_approved(&self, project: &str, change: impl FnOnce(&mut Held)) {
+        let mut cards = self.approvals.cards.lock().await;
+        if self.approvals.left.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(held) = cards.get_mut(project) else {
+            return;
+        };
+        let before = held.card.state();
+        let window = held.window;
+        change(held);
+        if !self.windows.open(project) {
+            held.window = None;
+            held.card.unattended();
+        } else if held.card.by().is_none() && before.runs.is_some() {
+            // Any window can go on with it.
+            held.window = None;
+        }
+        let dir = self.state.step_runs_dir();
+        let save = |card: &Approved| {
+            if let Err(err) = card.save(&dir) {
+                tracing::error!("an approved card can't be written down: {err:#}");
+            }
+        };
+        save(&held.card);
+        let conversation = held.card.author().conversation.clone();
+        while let Some(tell) = held.card.tells.first().cloned() {
+            if let Err(err) = self.tell_agent(&conversation, tell).await {
+                // It goes with the card's next change, or the next daemon.
+                tracing::error!("an agent's answer can't be kept: {err:#}");
+                break;
+            }
+            held.card.tells.remove(0);
+            save(&held.card);
+        }
+        let state = (!held.card.ran_out()).then(|| held.card.state());
+        if held.card.over() {
+            cards.remove(project);
+        }
+        // A window that let go of the next step leaves it to the others.
+        let offered = window.is_some()
+            && cards
+                .get(project)
+                .is_some_and(|held| held.window.is_none() && held.card.next().is_some());
+        if (state.as_ref() != Some(&before) || offered)
+            && let Ok(state) = serde_json::to_value(state)
+        {
+            self.windows.tell(project, GUIDE_APPROVED, state);
+        }
+    }
+
+    async fn tell_agent(&self, conversation: &str, tell: Tell) -> Result<()> {
+        // A conversation deleted since has nobody to tell.
+        let Ok(dir) = self.terminals.dir(conversation) else {
+            return Ok(());
+        };
+        if let Some(request) = tell.request
+            && self
+                .answer_waiting(request, conversation, &dir, tell.result.clone())
+                .await?
+        {
+            return Ok(());
+        }
+        blocking(move || late::keep_as(&dir, &tell.name, &tell.result)).await
+    }
+}
+
+fn is(job: &Job, terminal: &str) -> bool {
+    job.terminal.as_deref() == Some(terminal)
+}
+
+fn last_lines(log: &str) -> String {
+    let lines: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(LINES)..].join("\n")
+}

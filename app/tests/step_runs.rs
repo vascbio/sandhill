@@ -6,7 +6,10 @@
 //! - opened again, the Guide shows the step still running, or that it
 //!   finished, failed or lost its R while the project was closed;
 //! - Stop Kernels and Close, and Stop All, stop it;
-//! - a daemon that is killed under an open window loses nothing.
+//! - a daemon that is killed under an open window loses nothing;
+//! - a step that an agent asked for keeps its name, the agent is told how
+//!   it ended, and what else its card runs goes on once the project is
+//!   open again.
 //!
 //! What a run leaves in the project wherever it is cut off is tested in the
 //! daemon's crate (`crates/daemon/tests/step_runs.rs`).
@@ -33,9 +36,9 @@ mod support;
 use support::guide_bench::alone;
 use support::guide_held::{
     LONG, answers, close, ends_soon, hold, name, omicverse_in_name, open, open_again, press_close,
-    running, sessions, slow_steps, stands, start_step, steps_r, wait_quit,
+    running, sessions, slow_steps, stands, start_step, steps_r, told, wait_quit,
 };
-use support::guide_peaks::{open_step, step, texts, wait_for};
+use support::guide_peaks::{call as agent_call, open_step, step, texts, wait_for};
 use support::guide_world::{World, cells_world, record};
 use support::{recovery, wait_outside, welcome_back};
 
@@ -503,5 +506,145 @@ fn another_windows_step_in_python_is_followed_stopped_and_joined() {
     // Python lacks for the real step, so not when it finished.
     wait_for(&mut app, "text:Every cell was kept.");
     assert_eq!(stands(&w, QUALITY).0, GuidedStatus::Done);
+    close(app, w);
+}
+
+/// A card of an agent's with Quality check, then Clusters, approved, and
+/// Quality check held in the middle.
+fn approved() -> Option<(World, Headless, String)> {
+    let w = cells_world("codex", GuidedLanguage::R)?;
+    slow_steps(&w);
+    let mut app = open(&w);
+    wait_for(&mut app, "text:Every sample has raw counts.");
+    wait_for(&mut app, "text:Ready to continue");
+    app.press("id:guided-continue").unwrap();
+    wait_for(&mut app, "id:agent-composer");
+    let asks = json!({"step": QUALITY, "then": [GuidedStepId::Clusters]});
+    agent_call(&mut app, "guide_run", &asks);
+    let run = "id:guide >> id:guide-run-yes";
+    wait_for(&mut app, run);
+    let guide = start_step(&mut app, &w, QUALITY, run);
+    Some((w, app, guide))
+}
+
+/// How often the agents' conversations have `words`.
+fn said(w: &World, words: &str) -> usize {
+    fn count(folder: &Path, words: &str) -> usize {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        entries
+            .map(|entry| match std::fs::read(entry.path()) {
+                Ok(all) => String::from_utf8_lossy(&all).matches(words).count(),
+                Err(_) => count(&entry.path(), words),
+            })
+            .sum()
+    }
+    count(&w.state.join("terminals"), words)
+}
+
+/// What the agent hears of Quality check when the project was closed as it
+/// ended: with Clusters still to run.
+const WAITS: &str = "Still to run: Clusters";
+
+/// The project was closed as `approved` left it. The agent, which still
+/// waits for its request, hears of Quality check; Clusters runs once the
+/// project is open again, and what came of it waits for the next message.
+fn goes_on_for_the_agent(w: &World, opened: impl FnOnce() -> Headless) {
+    assert_eq!(said(w, WAITS), 0);
+    release(w);
+    let start = std::time::Instant::now();
+    while said(w, WAITS) == 0 {
+        assert!(start.elapsed() < LONG, "the agent was never told");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(stands(w, QUALITY), (GuidedStatus::Done, 1));
+    // Nothing more runs while it is closed.
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(stands(w, GuidedStepId::Clusters).1, 0);
+    let once = said(w, WAITS);
+
+    let mut app = opened();
+    wait_outside(&mut app, "the card's next step", LONG, || {
+        stands(w, GuidedStepId::Clusters) == (GuidedStatus::Done, 1)
+    });
+    wait_outside(&mut app, "its answer", LONG, || !told(w).is_empty());
+    app.wait(Duration::from_secs(2)).unwrap();
+    let all = told(w);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0]["status"], "completed", "{all:?}");
+    assert_eq!(all[0]["steps"].as_array().unwrap().len(), 1);
+    assert_eq!(all[0]["steps"][0]["step"], json!(GuidedStepId::Clusters));
+    assert_eq!(said(w, WAITS), once, "told once");
+    let analysis = record(&w.project);
+    for id in [QUALITY, GuidedStepId::Clusters] {
+        let line = &step(&analysis, id).history[0];
+        assert_eq!(line.author.as_ref().unwrap().agent, "Codex", "{id:?}");
+    }
+}
+
+#[test]
+fn an_agents_card_goes_on_after_closing() {
+    let _alone = alone();
+    let Some((w, mut app, _)) = approved() else {
+        return;
+    };
+    let (words, _) = close_project(&mut app, &w, "Close");
+    assert!(words.contains("goes on after you close"), "{words}");
+    goes_on_for_the_agent(&w, || {
+        open_again(&mut app, &w);
+        app
+    });
+    let mut w = w;
+    let _ = w.serve.kill();
+    let _ = w.serve.wait();
+}
+
+#[test]
+fn an_agents_card_goes_on_after_quitting() {
+    let _alone = alone();
+    let Some((w, mut app, guide)) = approved() else {
+        return;
+    };
+    app.quit_request().unwrap();
+    wait_for(&mut app, "id:quit-card");
+    app.press("id:quit-keep-running-and-quit").unwrap();
+    wait_quit(&mut app, Duration::from_secs(20));
+    assert!(running(&w, &guide), "quitting ended the step's R");
+    drop(app);
+    goes_on_for_the_agent(&w, || open(&w));
+    let mut w = w;
+    let _ = w.serve.kill();
+    let _ = w.serve.wait();
+}
+
+/// Stopped as the project closes, with the agent no longer waiting: what
+/// came of it is kept for the next message, and nothing of the card runs.
+#[test]
+fn stop_kernels_and_close_ends_an_agents_card() {
+    let _alone = alone();
+    let Some((w, mut app, guide)) = approved() else {
+        return;
+    };
+    let gives_up = w.messages.with_file_name("give-up");
+    std::fs::write(&gives_up, "cancel").unwrap();
+    wait_outside(&mut app, "the agent to stop waiting", LONG, || {
+        !gives_up.exists()
+    });
+    app.wait(Duration::from_secs(1)).unwrap();
+    close_project(&mut app, &w, "Stop Kernels and Close");
+    ends_soon(&mut app, &w, &guide);
+    wait_outside(&mut app, "the agent's answer", LONG, || {
+        !told(&w).is_empty()
+    });
+    let all = told(&w);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0]["status"], "stopped", "{all:?}");
+    assert_eq!(all[0]["problem"], "The analyst stopped the step.");
+    release(&w);
+    open_again(&mut app, &w);
+    ready(&mut app);
+    app.wait(Duration::from_secs(3)).unwrap();
+    assert!(!app.screen().shows("id:guided-stop"));
+    assert_eq!(stands(&w, GuidedStepId::Clusters).1, 0);
+    assert_eq!(told(&w).len(), 1);
     close(app, w);
 }

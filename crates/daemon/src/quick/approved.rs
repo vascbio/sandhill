@@ -1,0 +1,499 @@
+//! The steps of an agent's card once the analyst pressed Run on it, and
+//! what the agent is told of them (`docs/design/guide-background-plan.md`,
+//! section 7). The daemon keeps this on the disk, so it outlives the window
+//! that the card was in, the agent's wait and the daemon itself. Nothing
+//! here starts a step: a window does, one at a time
+//! (`server/approvals.rs`).
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Result, bail};
+use sandhill_proto::{
+    GuideApproved, GuideAuthor, GuideChangeRow, GuideRunCard, GuidedAnalysis, GuidedKind,
+    GuidedStepId,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::step_result;
+use crate::files::write_atomic;
+
+const VERSION: u32 = 1;
+const FILE: &str = "card-";
+
+/// Who says Run on a card.
+pub const ANALYST: &str = "the analyst";
+/// What the agent is told of a step that was stopped, or whose R or Python
+/// ended.
+pub const STOPPED: &str = "The analyst stopped the step.";
+pub const SESSION_ENDED: &str = "The Guide’s session ended before the step finished.";
+
+/// Whether the daemon keeps the approved cards of this Guide: all its
+/// steps that an agent can ask for go on without a window. The windows
+/// keep the others' (phases 3 and 4 of the plan).
+pub fn keeps(kind: GuidedKind) -> bool {
+    matches!(
+        kind,
+        GuidedKind::SingleCell | GuidedKind::Immunofluorescence
+    )
+}
+
+/// What the agent is told of a step that finished.
+pub fn finished(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<Value> {
+    let step = step_result::step(analysis, id)?;
+    Some(json!({"step": id, "summary": step.sentence, "checks": analysis.checks_of(step)}))
+}
+
+/// What the agent is told once its request is over: every step it listed
+/// has finished, or `problem` says why the last one didn't.
+pub fn over(card: &GuideRunCard, steps: &[Value], problem: Option<&str>) -> Value {
+    json!({
+        "status": if problem.is_some() { "stopped" } else { "completed" },
+        "asked_for": card.request.step, "approved_by": ANALYST,
+        "steps": steps, "problem": problem,
+    })
+}
+
+/// An approved card on the disk.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Approved {
+    version: u32,
+    pub id: String,
+    pub project: String,
+    kind: GuidedKind,
+    card: GuideRunCard,
+    changes: Vec<GuideChangeRow>,
+    /// The number that the agent's call waits with, until it is told
+    /// something.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    request: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    runs: Option<Running>,
+    waits: Vec<GuidedStepId>,
+    /// What the finished steps gave that the agent hasn't been told.
+    #[serde(default)]
+    results: Vec<Value>,
+    /// How often the agent has been told something.
+    #[serde(default)]
+    told: u32,
+    /// What it is to be told, until it has reached it or its conversation.
+    #[serde(default)]
+    pub tells: Vec<Tell>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Running {
+    step: GuidedStepId,
+    by: By,
+}
+
+/// What a step runs as.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum By {
+    /// A run that the daemon carries (`step_run`).
+    Run(String),
+    /// A job of its own: Immunofluorescence's.
+    Job(Job),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Job {
+    /// `None` until it has started.
+    pub terminal: Option<String>,
+    #[serde(default)]
+    pub log: PathBuf,
+    /// The analyst stopped it.
+    #[serde(default)]
+    pub stopped: bool,
+}
+
+/// One answer for the agent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Tell {
+    /// Names it on the disk: kept twice, it is there once.
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<u64>,
+    pub result: Value,
+}
+
+impl Approved {
+    pub fn new(
+        project: String,
+        kind: GuidedKind,
+        request: u64,
+        card: GuideRunCard,
+        changes: Vec<GuideChangeRow>,
+    ) -> Self {
+        let mut waits = vec![card.request.step];
+        waits.extend(&card.request.then);
+        Self {
+            version: VERSION,
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            project,
+            kind,
+            card,
+            changes,
+            request: Some(request),
+            runs: None,
+            waits,
+            results: Vec::new(),
+            told: 0,
+            tells: Vec::new(),
+        }
+    }
+
+    /// Those in `dir` that an earlier daemon left. No agent waits with a
+    /// call that the earlier one had.
+    pub fn read_all(dir: &Path) -> Vec<Self> {
+        let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        let files = files.map(|entry| entry.path()).filter(|path| {
+            let name = path.file_name().and_then(|name| name.to_str());
+            name.is_some_and(|name| name.starts_with(FILE) && name.ends_with(".json"))
+        });
+        files
+            .filter_map(|path| match Self::read(&path) {
+                Ok(card) => Some(card),
+                Err(err) => {
+                    tracing::warn!("cannot go on with {}: {err:#}", path.display());
+                    None
+                }
+            })
+            .collect()
+    }
+
+    fn read(path: &Path) -> Result<Self> {
+        let mut card: Self = serde_json::from_slice(&std::fs::read(path)?)?;
+        if card.version != VERSION {
+            bail!("it is from another version of Sandhill");
+        }
+        card.request = None;
+        for tell in &mut card.tells {
+            tell.request = None;
+        }
+        Ok(card)
+    }
+
+    fn file(&self, dir: &Path) -> PathBuf {
+        dir.join(format!("{FILE}{}.json", self.id))
+    }
+
+    /// Writes it down, or takes it away once it is over.
+    pub fn save(&self, dir: &Path) -> Result<()> {
+        let file = self.file(dir);
+        if !self.over() {
+            std::fs::create_dir_all(dir)?;
+            return write_atomic(&file, &serde_json::to_vec(self)?);
+        }
+        match std::fs::remove_file(&file) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err.into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Nothing of it runs or waits.
+    pub fn ran_out(&self) -> bool {
+        self.runs.is_none() && self.waits.is_empty()
+    }
+
+    /// Every step has ended, and the agent knows.
+    pub fn over(&self) -> bool {
+        self.ran_out() && self.tells.is_empty()
+    }
+
+    pub fn state(&self) -> GuideApproved {
+        GuideApproved {
+            id: self.id.clone(),
+            card: self.card.clone(),
+            changes: self.changes.clone(),
+            runs: self.runs.as_ref().map(|running| running.step),
+            waits: self.waits.clone(),
+        }
+    }
+
+    pub fn author(&self) -> &GuideAuthor {
+        &self.card.author
+    }
+
+    /// The step that a window can start now.
+    pub fn next(&self) -> Option<GuidedStepId> {
+        self.state().next()
+    }
+
+    pub fn by(&self) -> Option<&By> {
+        self.runs.as_ref().map(|running| &running.by)
+    }
+
+    pub fn job(&mut self) -> Option<&mut Job> {
+        match &mut self.runs.as_mut()?.by {
+            By::Job(job) => Some(job),
+            By::Run(_) => None,
+        }
+    }
+
+    /// Its next step begins.
+    pub fn begins(&mut self, by: By) {
+        if let Some(step) = self.next() {
+            self.waits.remove(0);
+            self.runs = Some(Running { step, by });
+        }
+    }
+
+    /// The step didn't begin after all: it waits again.
+    pub fn put_back(&mut self) {
+        if let Some(running) = self.runs.take() {
+            self.waits.insert(0, running.step);
+        }
+    }
+
+    /// The step that ran, or was to run next, ended: with what it gave, or
+    /// with why it didn't finish, and then the steps after it don't run.
+    pub fn ended(&mut self, how: std::result::Result<Value, String>) {
+        self.runs = None;
+        let problem = match how {
+            Ok(result) => {
+                self.results.push(result);
+                if !self.waits.is_empty() {
+                    return;
+                }
+                None
+            }
+            Err(why) => {
+                self.waits.clear();
+                Some(why)
+            }
+        };
+        let steps = std::mem::take(&mut self.results);
+        self.tell(over(&self.card, &steps, problem.as_deref()));
+    }
+
+    /// No window has the project open, so nothing of it runs next: the
+    /// agent is told what there is to tell, once.
+    pub fn unattended(&mut self) {
+        if self.next().is_none() || self.told > 0 && self.results.is_empty() {
+            return;
+        }
+        let names: Vec<_> = self.waits.iter().map(|id| id.label_in(self.kind)).collect();
+        let (last, first) = names.split_last().expect("a step waits");
+        let names = match first {
+            [] => last.to_string(),
+            first => format!("{} and {last}", first.join(", ")),
+        };
+        let steps = std::mem::take(&mut self.results);
+        self.tell(json!({
+            "status": "waiting", "asked_for": self.card.request.step, "approved_by": ANALYST,
+            "steps": steps, "waiting": self.waits,
+            "problem": format!(
+                "The analyst closed the project. Still to run: {names}, once it is open again. \
+                 Sandhill then sends what came of that with the analyst’s next message."
+            ),
+        }));
+    }
+
+    fn tell(&mut self, result: Value) {
+        self.tells.push(Tell {
+            name: format!("{:014}-{}-{}", crate::journal::now_ms(), self.id, self.told),
+            request: self.request.take(),
+            result,
+        });
+        self.told += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use proptest::prelude::*;
+    use sandhill_proto::{GuideRunRequest, GuidedStepId::*};
+
+    use super::*;
+
+    const STEPS: [GuidedStepId; 5] = [Quality, Normalise, Clusters, Markers, Compare];
+
+    fn card(from: usize, length: usize) -> GuideRunCard {
+        GuideRunCard {
+            request: GuideRunRequest {
+                step: STEPS[from],
+                changes: Default::default(),
+                then: STEPS[from + 1..].iter().copied().take(length).collect(),
+            },
+            author: GuideAuthor {
+                agent: "Codex".into(),
+                conversation: "one".into(),
+                model: None,
+            },
+        }
+    }
+
+    fn approved(from: usize, length: usize) -> Approved {
+        Approved::new(
+            "/data/PBMC".into(),
+            GuidedKind::SingleCell,
+            7,
+            card(from, length),
+            Vec::new(),
+        )
+    }
+
+    #[test]
+    fn a_step_that_waits_is_told_once_and_then_has_an_answer_of_its_own() {
+        let mut card = approved(0, 2);
+        card.begins(By::Run("a".into()));
+        card.unattended();
+        assert!(card.tells.is_empty(), "a step runs");
+        card.ended(Ok(json!({"step": "quality"})));
+        assert!(card.tells.is_empty(), "a window may go on");
+        card.unattended();
+        card.unattended();
+        let [told] = &card.tells[..] else {
+            panic!("told once: {:?}", card.tells)
+        };
+        assert_eq!(told.request, Some(7));
+        assert_eq!(told.result["status"], "waiting");
+        assert_eq!(told.result["steps"], json!([{"step": "quality"}]));
+        assert_eq!(told.result["waiting"], json!(["normalise", "clusters"]));
+        let problem = told.result["problem"].as_str().unwrap();
+        assert!(problem.contains(" and "), "{problem}");
+        card.tells.clear();
+        card.begins(By::Run("b".into()));
+        card.ended(Ok(json!({"step": "normalise"})));
+        card.begins(By::Run("c".into()));
+        card.ended(Err(STOPPED.into()));
+        let told = card.tells.remove(0);
+        assert_eq!(told.request, None);
+        assert_eq!(told.result["status"], "stopped");
+        assert_eq!(told.result["asked_for"], "quality");
+        assert_eq!(told.result["steps"], json!([{"step": "normalise"}]));
+        assert_eq!(told.result["problem"], STOPPED);
+        assert!(card.over());
+    }
+
+    #[test]
+    fn a_new_daemon_goes_on_with_the_card_but_no_agent_waits_with_the_old_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut card = approved(0, 1);
+        card.begins(By::Job(Job::default()));
+        card.save(dir.path()).unwrap();
+        std::fs::write(dir.path().join("card-broken.json"), "{").unwrap();
+        std::fs::create_dir(dir.path().join("run")).unwrap();
+        let [mut left] = Approved::read_all(dir.path()).try_into().unwrap();
+        assert_eq!((left.request, &left.runs), (None, &card.runs));
+        left.ended(Err("no".into()));
+        left.tells.clear();
+        left.save(dir.path()).unwrap();
+        assert!(Approved::read_all(dir.path()).is_empty());
+        left.save(dir.path()).unwrap();
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Happens {
+        /// A window opens the project, or the last one closes it.
+        Opens,
+        Closes,
+        /// The window that is there starts the next step.
+        Starts,
+        /// The step doesn't begin after all.
+        PutBack,
+        Ends(bool),
+        /// What is to be told arrives.
+        Told,
+        /// The daemon ends and another goes on from the disk; `true`: what
+        /// was to be told had arrived, but that wasn't written down.
+        Restarts(bool),
+    }
+
+    fn happens() -> impl Strategy<Value = Happens> {
+        prop_oneof![
+            2 => Just(Happens::Opens),
+            2 => Just(Happens::Closes),
+            6 => Just(Happens::Starts),
+            1 => Just(Happens::PutBack),
+            5 => prop::bool::weighted(0.85).prop_map(Happens::Ends),
+            3 => Just(Happens::Told),
+            1 => any::<bool>().prop_map(Happens::Restarts),
+        ]
+    }
+
+    proptest! {
+        /// Whenever the project closes and opens and wherever the daemon
+        /// ends: the steps run in the card's order, what came of each is in
+        /// exactly one answer, the agent's call is answered once at most,
+        /// and in the end the agent knows of every step.
+        #[test]
+        fn what_came_of_each_step_is_told_once(
+            from in 0..STEPS.len(),
+            length in 0..STEPS.len(),
+            events in prop::collection::vec(happens(), 0..40),
+        ) {
+            let dir = tempfile::tempdir().unwrap();
+            let mut card = approved(from, length);
+            card.save(dir.path()).unwrap();
+            let listed: Vec<_> =
+                std::iter::once(card.card.request.step).chain(card.card.request.then.clone()).collect();
+            let mut open = true;
+            let (mut ran, mut failed) = (Vec::new(), false);
+            // By name, as they are kept in the conversation's folder.
+            let mut told = std::collections::BTreeMap::<String, Tell>::new();
+            // At the end the project is open, and every step ends well.
+            let last = [Happens::Opens, Happens::Starts, Happens::Ends(true), Happens::Told];
+            for event in events.into_iter().chain(last.into_iter().cycle().take(4 * 6)) {
+                match event {
+                    Happens::Opens => open = true,
+                    Happens::Closes => open = false,
+                    Happens::Starts if open => card.begins(By::Run("run".into())),
+                    Happens::Starts => {}
+                    Happens::PutBack => card.put_back(),
+                    Happens::Ends(well) => {
+                        if let Some(running) = card.runs.clone() {
+                            if well {
+                                ran.push(running.step);
+                                card.ended(Ok(json!({"step": running.step})));
+                            } else {
+                                failed = true;
+                                card.ended(Err("Error in R".into()));
+                            }
+                        }
+                    }
+                    Happens::Told => {
+                        for tell in card.tells.drain(..) {
+                            told.insert(tell.name.clone(), tell);
+                        }
+                    }
+                    Happens::Restarts(arrived) => {
+                        if arrived {
+                            for tell in &card.tells {
+                                told.insert(tell.name.clone(), tell.clone());
+                            }
+                        }
+                        card = match Approved::read_all(dir.path()).pop() {
+                            Some(card) => card,
+                            None => break,
+                        };
+                    }
+                }
+                if !open {
+                    card.unattended();
+                }
+                card.save(dir.path()).unwrap();
+                prop_assert!(listed.starts_with(&ran));
+            }
+            prop_assert!(card.over());
+            prop_assert!(Approved::read_all(dir.path()).is_empty());
+            prop_assert_eq!(failed || ran.len() == listed.len(), true);
+            let said: Vec<GuidedStepId> = told
+                .values()
+                .flat_map(|tell| tell.result["steps"].as_array().unwrap().clone())
+                .map(|step| serde_json::from_value(step["step"].clone()).unwrap())
+                .collect();
+            let ran: BTreeSet<_> = ran.into_iter().map(|id| id.label()).collect();
+            prop_assert_eq!(said.len(), ran.len());
+            prop_assert_eq!(said.into_iter().map(|id| id.label()).collect::<BTreeSet<_>>(), ran);
+            let ends = |status: &str| told.values().filter(|t| t.result["status"] == status).count();
+            prop_assert_eq!(ends("completed") + ends("stopped"), 1);
+            prop_assert_eq!(ends("stopped") == 1, failed);
+            prop_assert!(told.values().filter(|tell| tell.request.is_some()).count() <= 1);
+        }
+    }
+}

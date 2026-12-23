@@ -435,6 +435,7 @@ impl Workbench {
                 wb.sc_load_asked(analysis, run.as_ref());
                 wb.guided_check_links();
                 wb.guided_join(run);
+                super::guided::ai_work::read_approved(&wb);
                 if start_later && !atac {
                     if python {
                         wb.py_start();

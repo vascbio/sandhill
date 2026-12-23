@@ -101,6 +101,7 @@ impl Daemon {
                 self.step_run_closed(&project);
             }
         }
+        self.approvals_released(connection, Some(&project)).await;
         Ok(serde_json::to_value(
             self.end_unused(&project, &stopped).await?,
         )?)

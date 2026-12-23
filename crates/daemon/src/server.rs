@@ -35,6 +35,7 @@ use crate::{
     tables, variables, windows,
 };
 
+mod approvals;
 mod blot_calls;
 mod cellmap_calls;
 mod compare_calls;
@@ -90,6 +91,7 @@ pub struct Daemon {
     step_stops: step_stop::StepStops,
     guide_sessions: guide_sessions::GuideSessions,
     pub(crate) step_runs: step_runs::StepRuns,
+    pub(crate) approvals: approvals::Approvals,
     pub(crate) terminals: Terminals,
     windows: Windows,
     pages: Pages,
@@ -237,6 +239,7 @@ impl Daemon {
             step_stops: step_stop::StepStops::default(),
             guide_sessions: Default::default(),
             step_runs: Default::default(),
+            approvals: Default::default(),
             timings: Arc::default(),
             maintenance: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
@@ -257,6 +260,7 @@ impl Daemon {
             }
         }
         daemon.resume_step_runs();
+        daemon.resume_approvals().await;
         daemon.start_history_tidy();
         Ok(daemon)
     }
@@ -269,6 +273,7 @@ impl Daemon {
     /// the daemon exits. Used for restarts and in tests.
     pub fn detach_all(&self) {
         self.step_runs.leave();
+        self.approvals.leave();
         for session in self.sessions.lock().unwrap().values() {
             session.detach();
         }
@@ -342,6 +347,7 @@ impl Daemon {
             Call::Ping => self.ping()?,
             Call::StopStepRun { project, run } => self.stop_step_run(&project, &run)?,
             Call::SeenStepRun { project, run } => self.seen_step_run(&project, &run)?,
+            Call::ApprovedGuideRun { project } => self.approved_guide_run(&project).await?,
             Call::ListKernelspecs => {
                 serde_json::to_value(crate::kernel::list_scoped(None, self.own_folder()).await)?
             }
@@ -1837,6 +1843,7 @@ impl Daemon {
             }
             Call::StartJob { job, cwd, project } => self.start_job(job, cwd, project).await?,
             Call::StopTerminal { terminal } => {
+                self.approved_job_stops(&terminal).await;
                 self.terminals.stop(&terminal).await?;
                 Value::Null
             }
@@ -1979,6 +1986,9 @@ impl Daemon {
             | Call::CloseProject { .. }
             | Call::StartStepRun { .. }
             | Call::CurrentStepRun { .. }
+            | Call::ApproveGuideRun { .. }
+            | Call::TakeApprovedStep { .. }
+            | Call::ApprovedStepFailed { .. }
             | Call::QuickRun { .. }
             | Call::GuideRunTemplate { .. }
             | Call::SetFocus { .. } => unreachable!("handled earlier"),

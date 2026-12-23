@@ -14,6 +14,8 @@ use sandhill_proto::{
     Call, GuidedStatus, GuidedStepId, SessionInfo, SessionRun, SessionRuns, SessionStatus,
 };
 
+use serde_json::Value;
+
 use super::guide_peaks::{step, texts, wait_for};
 use super::guide_world::{World, record};
 use super::{recovery, wait_outside};
@@ -201,4 +203,25 @@ pub fn omicverse_in_name(w: &World) {
         "Metadata-Version: 2.1\nName: omicverse\nVersion: 2.4.3\n",
     )
     .unwrap();
+}
+
+/// What agents were told of their runs that waits for a message, in every
+/// conversation, oldest first.
+pub fn told(w: &World) -> Vec<Value> {
+    let mut kept = Vec::new();
+    let mut folders: Vec<PathBuf> = vec![w.state.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if folder.ends_with("guide-results")
+                && let Ok(result) = serde_json::from_slice(&std::fs::read(&path).unwrap())
+            {
+                kept.push((entry.metadata().unwrap().modified().unwrap(), result));
+            }
+        }
+    }
+    kept.sort_by_key(|(at, _)| *at);
+    kept.into_iter().map(|(_, result)| result).collect()
 }

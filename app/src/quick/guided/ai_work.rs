@@ -1,13 +1,15 @@
 //! The same application-owned run card in the Guide and its conversation.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use nsh_core::prelude::*;
+use sandhill_daemon::quick::approved::{self, ANALYST};
 use sandhill_proto::client::ClientError;
 use sandhill_proto::{
-    AppRequest, Call, GuideAuthor, GuideChangeRow, GuideHistory, GuideNotebook, GuideNotebookState,
-    GuideReportFigure, GuideRunCard, GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStepId,
-    ImageComparison, QuickDeSettings, QuickRequest,
+    AppRequest, Call, GuideApproved, GuideAuthor, GuideChangeRow, GuideHistory, GuideNotebook,
+    GuideNotebookState, GuideReportFigure, GuideRunCard, GuidedAnalysis, GuidedKind, GuidedStatus,
+    GuidedStepId, ImageComparison, QuickDeSettings, QuickRequest,
 };
 use serde_json::{Value, json};
 
@@ -22,6 +24,12 @@ use crate::workbench::{Workbench, now_ms};
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Work {
     requests: Requests,
+    /// The card whose steps the background program keeps, in the Guides
+    /// that go on without a window (`quick::approved`).
+    approved: Option<GuideApproved>,
+    takes: Takes,
+    /// How often the background program has told of it.
+    heard: u32,
     /// Answers the background program couldn't be told, told again before
     /// the next message ([`tell_again`]).
     untold: Vec<Told>,
@@ -31,6 +39,57 @@ pub(crate) struct Work {
     notebook_run: Option<(String, Vec<String>, i64)>,
     before_changed: Option<QuickDeSettings>,
     before_compared: Option<ImageComparison>,
+}
+
+/// Where this window is with the approved card's next step. Only one
+/// window may start it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Takes {
+    #[default]
+    Nothing,
+    /// It has asked for the step.
+    Asks,
+    /// The step is this window's to start.
+    Starts(GuidedStepId),
+    /// Another window's, or it couldn't start: nothing more until the
+    /// background program says something new.
+    Leaves,
+}
+
+impl Work {
+    /// An agent's card is up, or an approved one has steps left.
+    fn busy(&self) -> bool {
+        self.requests.busy() || self.approved.is_some() || self.takes == Takes::Asks
+    }
+
+    /// What the background program says of the approved card.
+    fn hears(&mut self, card: Option<GuideApproved>) {
+        self.heard += 1;
+        let next = card.as_ref().and_then(GuideApproved::next);
+        self.takes = match self.takes {
+            // Its answer says more.
+            Takes::Asks => Takes::Asks,
+            Takes::Starts(step) if next == Some(step) => Takes::Starts(step),
+            _ => Takes::Nothing,
+        };
+        self.approved = card;
+    }
+
+    /// The approved step that a window can start, unless this one is at it.
+    fn next(&self) -> Option<(String, GuidedStepId)> {
+        let card = self
+            .approved
+            .as_ref()
+            .filter(|_| self.takes == Takes::Nothing)?;
+        Some((card.id.clone(), card.next()?))
+    }
+
+    /// The approved step that is this window's to start.
+    fn starts(&self, step: GuidedStepId) -> Option<&GuideApproved> {
+        self.approved
+            .as_ref()
+            .filter(|_| self.takes == Takes::Starts(step))
+    }
 }
 
 /// What came of a request: its number, its conversation and the result.
@@ -219,7 +278,7 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
             Err("Sandhill could not read the run request.".into()),
         );
     };
-    if wb.guide.ai_work.with_untracked(|work| work.requests.busy())
+    if wb.guide.ai_work.with_untracked(Work::busy)
         || wb.with_quick_untracked(|quick| quick.running.is_some() || quick.guide_draft.is_some())
             != Some(false)
         || wb.guide.images.with_untracked(|g| g.running.is_some())
@@ -315,6 +374,14 @@ fn decide(wb: &Workbench, id: u64, run_it: bool) {
     {
         return;
     }
+    let kind = wb.guided_analysis().map(|analysis| analysis.kind);
+    if kind.is_some_and(approved::keeps) {
+        if requests(wb, |requests| requests.hand_over(id)).is_some() {
+            crate::agents::notify::guide_changed(wb, &run.card.author.conversation);
+            approve(wb, run);
+        }
+        return;
+    }
     let Some(step) = requests(wb, |requests| requests.accept(id)) else {
         return;
     };
@@ -323,6 +390,129 @@ fn decide(wb: &Workbench, id: u64, run_it: bool) {
     }
     crate::agents::notify::guide_changed(wb, &run.card.author.conversation);
     start(wb, step);
+}
+
+/// The background program keeps the card from here on, and tells the agent
+/// what came of it (`docs/design/guide-background-plan.md`, section 7).
+/// This window starts the first step.
+fn approve(wb: &Workbench, run: Run) {
+    let (Some(daemon), state) = (wb.daemon(), wb.guide.ai_work) else {
+        return;
+    };
+    state.update(|work| work.takes = Takes::Asks);
+    let approved = daemon.call_in_order::<GuideApproved>(Call::ApproveGuideRun {
+        project: run.project.clone(),
+        request: run.id,
+        card: Box::new(run.card.clone()),
+        changes: run.rows.clone(),
+    });
+    let wb = wb.clone();
+    wb.clone().task(async move {
+        let approved = approved.await;
+        // Closed meanwhile: the steps wait for the next window.
+        if wb.project_path().as_deref() != Some(&run.project)
+            || state.with_untracked(|work| work.takes != Takes::Asks)
+        {
+            return;
+        }
+        match approved {
+            Ok(card) => {
+                let step = run.card.request.step;
+                state.update(|work| {
+                    work.approved = Some(card);
+                    work.takes = Takes::Starts(step);
+                });
+                start(&wb, step);
+            }
+            Err(err) => {
+                state.update(|work| work.takes = Takes::Nothing);
+                if !unreached(&err) {
+                    let why = crate::quick::plain_error(&err);
+                    tell(&wb, &run, approved::over(&run.card, &[], Some(&why)));
+                }
+            }
+        }
+    });
+}
+
+/// The background program says what is left of the project's approved card.
+pub(crate) fn on_approved(wb: &Workbench, card: Option<GuideApproved>) {
+    wb.guide.ai_work.update(|work| work.hears(card));
+}
+
+/// The same as the project opens, or its connection is back.
+pub(crate) fn read_approved(wb: &Workbench) {
+    let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+        return;
+    };
+    let state = wb.guide.ai_work;
+    let heard = state.with_untracked(|work| work.heard);
+    let read = daemon.call_in_order::<Option<GuideApproved>>(Call::ApprovedGuideRun {
+        project: project.clone(),
+    });
+    let wb = wb.clone();
+    wb.clone().task(async move {
+        // Told of it since: that is newer.
+        if let Ok(card) = read.await
+            && wb.project_path().as_deref() == Some(&project)
+            && state.with_untracked(|work| work.heard) == heard
+        {
+            on_approved(&wb, card);
+        }
+    });
+}
+
+/// How often a step that waits for the sample sheet looks again.
+const SHEET_AGAIN: Duration = Duration::from_millis(50);
+
+/// The approved card's next step starts as soon as the Guide can run it:
+/// the step before it has ended, or the project is open again.
+pub(crate) fn go_on(wb: &Workbench) {
+    let state = wb.guide.ai_work;
+    let Some((card, step)) = state.with(Work::next) else {
+        return;
+    };
+    if !free(wb, step) {
+        return;
+    }
+    let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+        return;
+    };
+    state.update(|work| work.takes = Takes::Asks);
+    let taken = daemon.call_in_order::<bool>(Call::TakeApprovedStep {
+        project: project.clone(),
+        approved: card,
+        step,
+    });
+    let wb = wb.clone();
+    wb.clone().task(async move {
+        let taken = taken.await.unwrap_or_default();
+        if wb.project_path().as_deref() != Some(&project)
+            || state.with_untracked(|work| work.takes != Takes::Asks)
+        {
+            return;
+        }
+        state.update(|work| {
+            work.takes = if taken {
+                Takes::Starts(step)
+            } else {
+                Takes::Leaves
+            };
+        });
+        if !taken {
+            return;
+        }
+        // The sample sheet may have begun to be read since it asked: the
+        // step takes its groups from it.
+        while wb.guide.sc.with_untracked(|sc| sc.sheet_loading) {
+            timer(SHEET_AGAIN).await;
+        }
+        if wb.project_path().as_deref() == Some(&project)
+            && state.with_untracked(|work| work.takes == Takes::Starts(step))
+        {
+            start(&wb, step);
+        }
+    });
 }
 
 /// Starts a step of an approved request, as its own Run button does.
@@ -351,11 +541,10 @@ fn start(wb: &Workbench, step: GuidedStepId) {
             let wb = wb.clone();
             wb.clone().task(async move {
                 listed.await;
-                let waits = wb.guide.ai_work.with_untracked(|work| {
-                    work.requests
-                        .active()
-                        .is_some_and(|active| active.step == step)
-                });
+                let waits = wb
+                    .guide
+                    .ai_work
+                    .with_untracked(|work| work.starts(step).is_some());
                 if waits {
                     start(&wb, step);
                 }
@@ -464,6 +653,22 @@ fn window_problem(wb: &Workbench, step: GuidedStepId) -> Option<&'static str> {
     })
 }
 
+/// Whether an approved card's later step can be tried now: the Guide has
+/// read its record and is at nothing else. What still keeps the step from
+/// running is then the agent's answer.
+fn free(wb: &Workbench, step: GuidedStepId) -> bool {
+    if wb.with_quick(|q| q.analysis.as_ref().is_some_and(images::is_images)) != Some(true) {
+        return ready(wb, step);
+    }
+    wb.with_quick(|q| q.busy.is_none() && q.guide_draft.is_none()) == Some(true)
+        && wb.guide.images.with(|g| {
+            g.imaging.is_some()
+                && !g.waiting()
+                && g.running.is_none()
+                && (step != GuidedStepId::FindCells || g.cells.change.is_none())
+        })
+}
+
 /// Whether Run on the card can start `step` now: nothing is at work, and
 /// no choice of the step is open and unsaved, which the run would not use.
 fn ready(wb: &Workbench, step: GuidedStepId) -> bool {
@@ -479,6 +684,8 @@ fn ready(wb: &Workbench, step: GuidedStepId) -> bool {
         return false;
     };
     match kind {
+        // The groups are the sample sheet's, once it is read.
+        Some(GuidedKind::SingleCell) => loaded && !wb.guide.sc.with(|sc| sc.sheet_loading),
         Some(GuidedKind::Rtqpcr) => wb.guide.qpcr.with(|g| !g.sending && g.changing.is_none()),
         Some(GuidedKind::WesternBlot) => {
             wb.guide.blots.with(|g| !g.sending && g.changing.is_none())
@@ -506,6 +713,11 @@ pub(super) fn attribution(
     step: GuidedStepId,
 ) -> (Option<GuideAuthor>, Vec<GuideChangeRow>) {
     wb.guide.ai_work.with_untracked(|work| {
+        if let Some(GuideApproved { card, changes, .. }) = work.starts(step) {
+            let first = card.request.step == step;
+            let changes = if first { changes.clone() } else { Vec::new() };
+            return (Some(card.author.clone()), changes);
+        }
         work.requests
             .active()
             .filter(|run| run.step == step)
@@ -533,13 +745,9 @@ pub(super) fn finished(wb: &Workbench, id: GuidedStepId) {
     for file in notebooks {
         notebook_opened(wb, &file);
     }
-    let result = wb.guided_analysis().and_then(|analysis| {
-        step(&analysis, id).map(|step| {
-            json!({
-                "step": id, "summary": step.sentence, "checks": analysis.checks_of(step),
-            })
-        })
-    });
+    let result = wb
+        .guided_analysis()
+        .and_then(|analysis| approved::finished(&analysis, id));
     match requests(wb, |requests| requests.finished(id, result)) {
         Some(Next::Start(step)) => start(wb, step),
         Some(Next::Answer(active)) => complete(wb, *active, None),
@@ -551,18 +759,30 @@ pub(super) fn failed(wb: &Workbench, id: GuidedStepId, error: &str) {
     if let Some(active) = requests(wb, |requests| requests.failed(id)) {
         complete(wb, active, Some(error));
     }
+    // The background program tells the agent of a step that began; of one
+    // that this window couldn't start it doesn't know.
+    let mut started = None;
+    wb.guide.ai_work.update(|work| {
+        started = work.starts(id).map(|card| card.id.clone());
+        if started.is_some() {
+            work.takes = Takes::Leaves;
+        }
+    });
+    if let (Some(approved), Some(daemon), Some(project)) = (started, wb.daemon(), wb.project_path())
+    {
+        let _sent = daemon.call_in_order::<Value>(Call::ApprovedStepFailed {
+            project,
+            approved,
+            step: id,
+            why: error.into(),
+        });
+    }
 }
 
 fn complete(wb: &Workbench, active: Active, error: Option<&str>) {
-    let result = json!({
-        "status": if error.is_some() { "stopped" } else { "completed" },
-        "asked_for": active.run.card.request.step, "approved_by": ANALYST,
-        "steps": active.results, "problem": error,
-    });
+    let result = approved::over(&active.run.card, &active.results, error);
     tell(wb, &active.run, result);
 }
-
-const ANALYST: &str = "the analyst";
 
 fn declined(run: &Run) -> Value {
     json!({
@@ -628,9 +848,10 @@ pub(crate) async fn tell_again(wb: &Workbench) {
 
 /// What is still to be told when the analysis closes, oldest first: what
 /// the background program couldn't be told, then the card or run that is
-/// open. A run may still end well (Immunofluorescence's jobs go on), so
-/// only its record says how it ended.
+/// open. Of a card that the background program keeps it tells itself.
 fn left(work: &mut Work) -> Vec<Told> {
+    work.approved = None;
+    work.takes = Takes::Nothing;
     let mut answers = std::mem::take(&mut work.untold);
     let open = std::mem::take(&mut work.requests).close();
     answers.extend(open.map(|(run, approved, results)| {
@@ -1284,6 +1505,40 @@ fn history_line(entry: &GuideHistory) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The approved card's next step is asked for once and started once,
+    /// whatever comes first, and left alone when it isn't this window's.
+    #[test]
+    fn an_approved_step_is_taken_once() {
+        let (quality, clusters) = (GuidedStepId::Quality, GuidedStepId::Clusters);
+        let card = |runs, waits: &[GuidedStepId]| GuideApproved {
+            id: "a".into(),
+            card: super::super::ai_requests::request(8, quality, vec![clusters]).card,
+            changes: Vec::new(),
+            runs,
+            waits: waits.to_vec(),
+        };
+        let mut work = Work::default();
+        work.hears(Some(card(Some(quality), &[clusters])));
+        assert!(work.busy() && work.next().is_none(), "a step runs");
+        work.hears(Some(card(None, &[clusters])));
+        assert_eq!(work.next(), Some(("a".into(), clusters)));
+        work.takes = Takes::Asks;
+        work.hears(Some(card(None, &[clusters])));
+        assert!(work.next().is_none(), "it has asked");
+        work.takes = Takes::Starts(clusters);
+        work.hears(Some(card(None, &[clusters])));
+        assert!(work.starts(clusters).is_some() && work.starts(quality).is_none());
+        // It began: a later run of the step by hand isn't the agent's.
+        work.hears(Some(card(Some(clusters), &[])));
+        assert!(work.starts(clusters).is_none() && work.busy());
+        work.takes = Takes::Leaves;
+        assert!(work.next().is_none(), "another window's");
+        work.hears(Some(card(None, &[clusters])));
+        assert!(work.next().is_some(), "that window let it go");
+        assert!(left(&mut work).is_empty(), "the background program tells");
+        assert!(!work.busy());
+    }
 
     /// Closing tells everything not told yet, once and in order: what the
     /// background program couldn't be told first, then the open card or run,

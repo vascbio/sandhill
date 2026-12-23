@@ -18,6 +18,7 @@ use super::guide_request::{Checked, Ready, keep_gene_table, send};
 use super::step_stop::{STOPPED, StepStop};
 use super::*;
 use crate::quick::answer::Said;
+use crate::quick::approved::By;
 use crate::quick::guided;
 use crate::quick::step_run::{Kernel, Next, RunFile, Seen, reads_input};
 use crate::timings::Stages;
@@ -52,7 +53,13 @@ impl Starts {
     /// Asked in the order in which the requests came.
     pub fn order(&self, call: &Call) -> Order {
         match call {
-            Call::StartStepRun { .. } => {
+            Call::StartStepRun { .. }
+            | Call::ApproveGuideRun { .. }
+            | Call::TakeApprovedStep { .. }
+            | Call::ApprovedStepFailed { .. }
+            | Call::CheckImages { .. }
+            | Call::FindImageCells { .. }
+            | Call::CompareImageGroups { .. } => {
                 self.0.send_modify(|starts| *starts += 1);
                 Order::Start(Starting(self.clone()))
             }
@@ -223,6 +230,7 @@ impl Daemon {
             session.language
         );
         let root = PathBuf::from(&project);
+        let (step, author) = (start.step, start.author.clone());
         let (file, inputs) = blocking(move || {
             let analysis = guided::read(&root)?;
             let read = start.requests.iter().any(|r| reads_input(&analysis, r));
@@ -237,7 +245,16 @@ impl Daemon {
             return Ok(serde_json::to_value(StepRunStarted { run: None, inputs })?);
         }
         let run = Carried::new(self.state.step_runs_dir().join(&file.id), file);
-        run.change(|_| ()).inspect_err(|_| run.forget())?;
+        let by = By::Run(run.file.lock().unwrap().id.clone());
+        if let Some(step) = step {
+            self.approved_step_begins(&project, step, author.as_ref(), by.clone())
+                .await;
+        }
+        if let Err(err) = run.change(|_| ()) {
+            run.forget();
+            self.approved_step_put_back(&project, &by).await;
+            return Err(err);
+        }
         if let Some(earlier) = earlier {
             earlier.forget();
         }
@@ -262,6 +279,10 @@ impl Daemon {
         };
         for entry in entries.flatten() {
             let dir = entry.path();
+            if !dir.is_dir() {
+                // An approved card (`approvals`).
+                continue;
+            }
             let file = match RunFile::read(&dir) {
                 Ok(file) => file,
                 Err(err) => {
@@ -553,10 +574,15 @@ impl Daemon {
             let file = run.file.lock().unwrap();
             (file.project.clone(), file.closed && file.end.is_some())
         };
+        self.approved_run_ended(&project, &run.state()).await;
         self.tell_step_run(run);
         if closed && let Err(err) = self.end_unused(&project, &HashSet::new()).await {
             tracing::warn!("cannot end the sessions of {project}: {err:#}");
         }
+    }
+
+    pub(super) fn step_run_state(&self, project: &str) -> Option<StepRun> {
+        self.step_runs.of(project).map(|run| run.state())
     }
 
     /// The window that opens a project joins its run here.

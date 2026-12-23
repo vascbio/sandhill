@@ -4,6 +4,7 @@ use anyhow::ensure;
 use sandhill_proto::*;
 
 use super::*;
+use crate::quick::approved::{By, Job};
 use crate::quick::images::{self, TileRequest, Tools, Work};
 
 fn same_image_project(job: &TerminalInfo, project: &Path, resolved: &Path) -> bool {
@@ -13,7 +14,7 @@ fn same_image_project(job: &TerminalInfo, project: &Path, resolved: &Path) -> bo
 }
 
 impl Daemon {
-    pub(super) async fn image_call(&self, call: Call) -> Result<Value> {
+    pub(super) async fn image_call(self: &Arc<Self>, call: Call) -> Result<Value> {
         let record = self.install_record();
         let state = self.state.root().to_path_buf();
         let nucleus = matches!(&call, Call::ReadImageNucleusOutlines { .. });
@@ -1295,7 +1296,7 @@ impl Daemon {
     }
 
     async fn image_work(
-        &self,
+        self: &Arc<Self>,
         path: &str,
         task: Work,
         allow_scheduler_node: bool,
@@ -1335,8 +1336,14 @@ impl Daemon {
             }
         })
         .await?;
-        self.quick_job(move |log| {
-            let path = project.to_string_lossy().into_owned();
+        let path = project.to_string_lossy().into_owned();
+        let named = path.clone();
+        let by = By::Job(Job::default());
+        if let Some(step) = task.run_of() {
+            self.approved_step_begins(&named, step, author.as_ref(), by.clone())
+                .await;
+        }
+        let started = self.quick_job_started(move |log| {
             let title = task.title();
             let mut launch = crate::quick::install::launch(
                 &executable,
@@ -1347,7 +1354,17 @@ impl Daemon {
             )?;
             launch.project = Some(path);
             Ok(launch)
-        })
-        .await
+        });
+        match started.await {
+            Ok(started) => {
+                let (job, log) = (started.job.id.clone(), PathBuf::from(&started.log));
+                self.approved_job_started(&named, job, log).await;
+                Ok(serde_json::to_value(started)?)
+            }
+            Err(err) => {
+                self.approved_step_put_back(&named, &by).await;
+                Err(err)
+            }
+        }
     }
 }

@@ -22,6 +22,7 @@ mod files;
 mod geo;
 mod git;
 mod guide_ai;
+mod guide_approved;
 mod guided;
 mod h5ad;
 mod install;
@@ -53,6 +54,7 @@ pub use files::*;
 pub use geo::*;
 pub use git::*;
 pub use guide_ai::*;
+pub use guide_approved::*;
 pub use guided::*;
 mod imaging;
 pub use blots::*;
@@ -3005,6 +3007,40 @@ pub enum Call {
         id: u64,
         conversation: String,
         result: serde_json::Value,
+    },
+    /// The analyst pressed Run on a card whose steps go on without a window
+    /// (single-cell's and Immunofluorescence's): the daemon keeps the card
+    /// from here on and tells the agent what came of it. `request` is the
+    /// card's [`AppRequest::id`]. This window may start the first step.
+    /// Returns [`GuideApproved`]; refused while the project has another.
+    ApproveGuideRun {
+        project: String,
+        request: u64,
+        card: Box<GuideRunCard>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        changes: Vec<GuideChangeRow>,
+    },
+    /// What is left of the project's approved card, for a window that opens
+    /// it: `Option<GuideApproved>`. Later changes come as
+    /// [`GUIDE_APPROVED`].
+    ApprovedGuideRun {
+        project: String,
+    },
+    /// Asks to start the card's next step. True for one window only, until
+    /// it closes the project; the step then starts as any other, with the
+    /// card's author.
+    TakeApprovedStep {
+        project: String,
+        approved: String,
+        step: GuidedStepId,
+    },
+    /// The step that this window may start can't: the agent is told why,
+    /// and the steps after it don't run.
+    ApprovedStepFailed {
+        project: String,
+        approved: String,
+        step: GuidedStepId,
+        why: String,
     },
     /// Apply or Dismiss on a suggestion's card: records what the user
     /// chose. It changes nothing in the analysis.

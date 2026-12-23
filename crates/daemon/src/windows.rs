@@ -35,7 +35,6 @@ pub enum Unanswered {
     Said(String),
 }
 
-#[derive(Default)]
 pub struct Windows {
     /// The latest place per project, kept after its window goes.
     focus: Mutex<HashMap<String, Focus>>,
@@ -46,11 +45,33 @@ pub struct Windows {
     next_request: AtomicU64,
 }
 
+impl Default for Windows {
+    fn default() -> Self {
+        // From the time, so that no number of an earlier daemon, which a
+        // window or an approved card may still name, comes again.
+        let first = u64::try_from(now_ms()).unwrap_or_default() * 1000;
+        Self {
+            focus: Mutex::default(),
+            connections: Mutex::default(),
+            pending: Mutex::default(),
+            next_request: AtomicU64::new(first),
+        }
+    }
+}
+
 /// Who waits for a window's answer.
 struct Waiting {
     answer: oneshot::Sender<Answer>,
     /// The agent that asked for a Guide run.
-    caller: Option<Caller>,
+    asks: Option<Asks>,
+}
+
+pub(crate) struct Asks {
+    caller: Caller,
+    /// The connection of the window that has the card.
+    window: u64,
+    /// The analyst approved it, so the daemon answers: the window can go.
+    held: bool,
 }
 
 /// The agent waiting for a Guide run, which can stop waiting long before
@@ -181,14 +202,15 @@ impl Windows {
         }
     }
 
-    /// Forgets a connection's windows, whose place is kept, and what an
-    /// agent on it waited for.
+    /// Forgets a connection's windows, whose place is kept, the cards in
+    /// them that nobody answered, and what an agent on it waited for.
     pub fn disconnected(&self, connection: u64) {
         self.connections.lock().unwrap().remove(&connection);
         let mut pending = self.pending.lock().unwrap();
         pending.retain(|_, waiting| {
-            let caller = waiting.caller.as_ref();
-            caller.is_none_or(|caller| caller.connection != connection)
+            waiting.asks.as_ref().is_none_or(|asks| {
+                asks.caller.connection != connection && (asks.held || asks.window != connection)
+            })
         });
     }
 
@@ -281,16 +303,21 @@ impl Windows {
         params: Value,
         wait: Duration,
     ) -> Result<Value> {
-        let out = self.connections.lock().unwrap().values().find_map(|c| {
+        let window = self.connections.lock().unwrap().iter().find_map(|(id, c)| {
             c.projects
                 .get(&project)
                 .filter(|focus| focus.explore)
-                .map(|_| c.out.clone())
+                .map(|_| (*id, c.out.clone()))
         });
         let closed = || anyhow!("Open this analysis in Sandhill first.");
-        let out = out.ok_or_else(closed)?;
+        let (window, out) = window.ok_or_else(closed)?;
+        let asks = Asks {
+            caller,
+            window,
+            held: false,
+        };
         match self
-            .ask_on(&out, Some(caller), project, method, params, wait)
+            .ask_on(&out, Some(asks), project, method, params, wait)
             .await
         {
             Some(Ok(value)) => Ok(value),
@@ -302,10 +329,10 @@ impl Windows {
 
     /// Asks the `project` window of the connection that `out` sends to;
     /// `None` when it has gone.
-    pub async fn ask_on(
+    pub(crate) async fn ask_on(
         &self,
         out: &mpsc::UnboundedSender<ServerMessage>,
-        caller: Option<Caller>,
+        asks: Option<Asks>,
         project: String,
         method: &str,
         params: Value,
@@ -313,7 +340,8 @@ impl Windows {
     ) -> Option<std::result::Result<Value, Unanswered>> {
         let id = self.next_request.fetch_add(1, Ordering::Relaxed) + 1;
         let (answer, rx) = oneshot::channel();
-        let waiting = Waiting { answer, caller };
+        let guide = asks.is_some();
+        let waiting = Waiting { answer, asks };
         self.pending.lock().unwrap().insert(id, waiting);
         let request = AppRequest {
             id,
@@ -332,7 +360,9 @@ impl Windows {
                 Ok(Err(_)) => Err(Unanswered::Closed),
                 Err(_) => Err(Unanswered::Late),
             },
-            _ = out.closed() => Err(Unanswered::Closed),
+            // A card's window that goes is dealt with once what it asked
+            // for last has been done (`disconnected`).
+            _ = out.closed(), if !guide => Err(Unanswered::Closed),
         };
         self.pending.lock().unwrap().remove(&id);
         Some(answer)
@@ -347,12 +377,21 @@ impl Windows {
     }
 
     /// When `conversation` asked for the Guide run `id`, while its agent
-    /// waits for it (`Caller::asked`). Requests count from 1 again in a new
-    /// daemon, so the number alone could be another conversation's.
+    /// waits for it (`Caller::asked`).
     pub fn asked(&self, id: u64, conversation: &str) -> Option<u64> {
         let pending = self.pending.lock().unwrap();
-        let caller = pending.get(&id)?.caller.as_ref()?;
+        let caller = &pending.get(&id)?.asks.as_ref()?.caller;
         (caller.conversation == conversation).then_some(caller.asked)
+    }
+
+    /// The analyst approved the Guide run `id`: its agent waits on, though
+    /// the window goes.
+    pub fn hold(&self, id: u64, conversation: &str) {
+        let mut pending = self.pending.lock().unwrap();
+        let asks = pending.get_mut(&id).and_then(|w| w.asks.as_mut());
+        if let Some(asks) = asks.filter(|asks| asks.caller.conversation == conversation) {
+            asks.held = true;
+        }
     }
 
     /// Answers a Guide run, or lets its call go when nobody waits for it
@@ -481,6 +520,8 @@ mod tests {
         TurnOver,
         /// The window closed on its card.
         Closed,
+        /// It closed after Run, and the daemon answers for it.
+        Held,
     }
 
     proptest::proptest! {
@@ -502,6 +543,7 @@ mod tests {
                     proptest::strategy::Just(Fate::GaveUp),
                     proptest::strategy::Just(Fate::TurnOver),
                     proptest::strategy::Just(Fate::Closed),
+                    proptest::strategy::Just(Fate::Held),
                 ],
                 1..5,
             ),
@@ -570,8 +612,19 @@ mod tests {
                             }
                             Fate::Closed => {
                                 drop(messages);
+                                windows.hold(request.id, "another");
+                                windows.disconnected(1);
                                 assert!(asking.await.unwrap().is_err());
                                 assert!(!answer(0));
+                            }
+                            Fate::Held => {
+                                windows.hold(request.id, "one");
+                                drop(messages);
+                                windows.disconnected(1);
+                                tokio::task::yield_now().await;
+                                assert!(answer(0));
+                                assert!(!answer(1));
+                                assert_eq!(asking.await.unwrap().unwrap()["answer"], 0);
                             }
                         }
                     }

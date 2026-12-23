@@ -26,12 +26,13 @@ mod common;
 mod support;
 
 use support::guide_bench::{alone, areas_world, cells_world};
+use support::guide_held::{LONG, answers, open_again, press_close, told};
 use support::guide_peaks::{
     call, come_back, go_elsewhere, open_elsewhere, open_step, outdated_report, pick_claude, saved,
     step, texts, wait_for, wait_record,
 };
 use support::guide_world::{World, record, try_call};
-use support::recovery;
+use support::{recovery, wait_outside, welcome_back};
 
 const QUALITY: GuidedStepId = GuidedStepId::ImageQuality;
 const FIND: GuidedStepId = GuidedStepId::FindCells;
@@ -273,6 +274,63 @@ fn the_ai_checks_the_images_and_finds_the_cells() {
     wait_for(&mut app, "text:/would drop the analyst’s own corrections/");
     assert!(no_card(&app));
 
+    drop(app);
+    let _ = w.serve.kill();
+    let _ = w.serve.wait();
+}
+
+/// The project closed while the images are being checked: the check goes on
+/// for the agent, and the cells are found once the project is open again.
+/// The agent hears of each as it ends.
+#[test]
+fn the_ais_card_goes_on_after_closing() {
+    let _alone = alone();
+    let Some(mut w) = cells_world("codex") else {
+        return;
+    };
+    let hold = w.dir.path().join("hold-images");
+    std::fs::write(&hold, "").unwrap();
+    let mut app = open(&w);
+    open_step(&mut app, &w.project, QUALITY, "id:guided-footer");
+    call(
+        &mut app,
+        "guide_run",
+        &json!({"step": QUALITY, "then": [FIND]}),
+    );
+    approve(&mut app, "guide");
+    wait_for(&mut app, "id:images-stop");
+    let gives_up = w.messages.with_file_name("give-up");
+    std::fs::write(&gives_up, "silent").unwrap();
+    wait_outside(&mut app, "the agent to stop waiting", LONG, || {
+        !gives_up.exists()
+    });
+    answers(&mut app, "Close");
+    press_close(&mut app, &w);
+    welcome_back(&mut app, LONG);
+    assert!(told(&w).is_empty(), "the check still runs");
+
+    std::fs::remove_file(&hold).unwrap();
+    wait_outside(&mut app, "the first answer", LONG, || !told(&w).is_empty());
+    let first = &told(&w)[0];
+    assert_eq!(first["status"], "waiting", "{first}");
+    assert_eq!(first["steps"][0]["step"], json!(QUALITY));
+    assert_eq!(first["waiting"], json!([FIND]));
+    app.wait(Duration::from_secs(2)).unwrap();
+    assert!(step(&record(&w.project), FIND).history.is_empty());
+
+    open_again(&mut app, &w);
+    wait_outside(&mut app, "the second answer", LONG, || told(&w).len() == 2);
+    let second = &told(&w)[1];
+    assert_eq!(second["status"], "completed", "{second}");
+    assert_eq!(second["steps"][0]["step"], json!(FIND));
+    let after = record(&w.project);
+    for id in [QUALITY, FIND] {
+        let ran = step(&after, id);
+        assert_eq!(ran.history.len(), 1, "{id:?}");
+        assert_eq!(ran.history[0].author.as_ref().unwrap().agent, "Codex");
+    }
+    app.wait(Duration::from_secs(1)).unwrap();
+    assert_eq!(told(&w).len(), 2);
     drop(app);
     let _ = w.serve.kill();
     let _ = w.serve.wait();

@@ -3,6 +3,7 @@
 //! See `docs/design/quick-tools-plan.md`.
 
 pub(crate) mod answer;
+pub mod approved;
 pub(crate) mod archive;
 pub(crate) mod blots;
 pub mod card;

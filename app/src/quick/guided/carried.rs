@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use nsh_core::prelude::timer;
+use sandhill_daemon::quick::approved::{SESSION_ENDED, STOPPED};
 use sandhill_daemon::quick::{card, step_result};
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedStepId, QuickProblem, QuickRequest, QuickTable, StepRun,
@@ -486,7 +487,7 @@ impl Workbench {
                 if let Some(step) = id {
                     let after_ms = end.took_ms as i64;
                     self.update_quick(|q| q.halted = Some(Halted { step, after_ms }));
-                    ai_work::failed(self, step, "The analyst stopped the step.");
+                    ai_work::failed(self, step, STOPPED);
                 }
             }
             StepRunHow::Failed => {
@@ -528,8 +529,7 @@ impl Workbench {
                     });
                 });
                 if let Some(id) = id {
-                    let why = "The Guide’s session ended before the step finished.";
-                    ai_work::failed(self, id, why);
+                    ai_work::failed(self, id, SESSION_ENDED);
                 }
             }
         }

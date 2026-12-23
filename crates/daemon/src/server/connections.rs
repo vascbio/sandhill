@@ -126,6 +126,7 @@ impl Daemon {
         map_transfers.disconnect();
         starts.made().await;
         self.windows.disconnected(connection);
+        self.approvals_released(connection, None).await;
         self.language_servers.disconnected(connection).await;
         drop(out);
         let _ = writer_task.await;
@@ -267,6 +268,32 @@ impl Daemon {
             }
             Call::CurrentStepRun { project } => {
                 self.current_step_run(project, connection, &out).await
+            }
+            Call::ApproveGuideRun {
+                project,
+                request,
+                card,
+                changes,
+            } => {
+                self.approve_guide_run(project, request, *card, changes, connection, &out)
+                    .await
+            }
+            Call::TakeApprovedStep {
+                project,
+                approved,
+                step,
+            } => {
+                self.take_approved_step(&project, &approved, step, connection)
+                    .await
+            }
+            Call::ApprovedStepFailed {
+                project,
+                approved,
+                step,
+                why,
+            } => {
+                self.approved_step_failed(&project, &approved, step, why, connection)
+                    .await
             }
             Call::QuickRun {
                 session,

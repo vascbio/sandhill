@@ -109,6 +109,15 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
         }
         return;
     }
+    // The steps of an agent's approved card went on.
+    if request.method == sandhill_proto::GUIDE_APPROVED {
+        if wb.project_path().as_deref() == Some(&request.project)
+            && let Ok(card) = serde_json::from_value(request.params)
+        {
+            crate::quick::guided::ai_work::on_approved(wb, card);
+        }
+        return;
+    }
     // The daemon kept or decided a suggestion to a step: the Guide reads
     // them again (`docs/design/ai-guide-plan.md`).
     if request.method == sandhill_proto::GUIDE_SUGGESTED {
