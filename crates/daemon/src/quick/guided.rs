@@ -965,6 +965,7 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
     ) {
         *design = kept.clone();
     }
+    super::step_result::keep_written(&mut analysis, &stored);
     save_record(
         project,
         &GuidedAnalysis {

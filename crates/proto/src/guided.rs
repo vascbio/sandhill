@@ -1141,6 +1141,23 @@ pub struct GuidedStep {
     pub last_run_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history: Vec<crate::GuideHistory>,
+    /// The background program's last write of a run it carried. None in
+    /// analyses from before it carried any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written: Option<GuidedWritten>,
+}
+
+/// What tells a step the background program wrote from an older copy of it
+/// (Juanjose, 2026-12-23, `docs/design/guide-background-plan.md`): a window
+/// that saves the whole record without having read that write doesn't put
+/// the older step back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedWritten {
+    /// Goes up with every write to the analysis.
+    pub number: u64,
+    /// The run it wrote; none when a run only put the step out of date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 impl GuidedStep {
@@ -1158,6 +1175,7 @@ impl GuidedStep {
             facts: serde_json::Value::Null,
             last_run_ms: None,
             history: Vec::new(),
+            written: None,
         }
     }
 

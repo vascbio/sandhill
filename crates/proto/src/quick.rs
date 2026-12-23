@@ -811,6 +811,11 @@ pub struct QuickCard {
     /// packed into another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened_from: Option<OpenedFrom>,
+    /// The background program's last write here of a run it carried
+    /// (`GuidedWritten::number`): a window that hasn't read it can't take
+    /// its tables off the card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written: Option<u64>,
 }
 
 /// The name ending of an Explore session packed into one file to send

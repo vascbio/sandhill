@@ -8,7 +8,8 @@ use std::collections::HashMap;
 
 use sandhill_proto::{
     GuideAuthor, GuideChangeRow, GuideHistory, GuidedAnalysis, GuidedCheck, GuidedKind,
-    GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, QuickRequest, QuickResult, ScSample,
+    GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, GuidedWritten, QuickRequest,
+    QuickResult, ScSample,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -165,6 +166,63 @@ pub fn outdate_stopped(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
     outdate_after(analysis, id);
 }
 
+/// Gives `id`'s step and those after it, which `run` wrote, the number of
+/// this write; `id`'s step says the run. A later step was perhaps out of
+/// date already, which an older copy of the record may not know either. The
+/// number is over every one before it, also when an older Sandhill has
+/// dropped those from the record.
+pub fn mark_written(
+    analysis: &mut GuidedAnalysis,
+    id: GuidedStepId,
+    run: &str,
+    now_ms: i64,
+) -> u64 {
+    let last = analysis.steps.iter().map(written).max().unwrap_or_default();
+    let number = (now_ms.max(0) as u64).max(last + 1);
+    for step in analysis.steps.iter_mut().skip_while(|step| step.id != id) {
+        let run = if step.id == id {
+            Some(run.to_owned())
+        } else {
+            step.written.take().and_then(|written| written.run)
+        };
+        step.written = Some(GuidedWritten { number, run });
+    }
+    number
+}
+
+fn written(step: &GuidedStep) -> u64 {
+    step.written.as_ref().map_or(0, |written| written.number)
+}
+
+/// Whether the steps after `before` can't stand on it any more as it is in
+/// `after`: it ran with something else, or its results are out of date.
+pub fn changed(before: &GuidedStep, after: &GuidedStep) -> bool {
+    before.requests != after.requests
+        || before.left_out != after.left_out
+        || before.facts["condition_levels"] != after.facts["condition_levels"]
+        || finished(before.status) && !finished(after.status)
+}
+
+/// Puts back the steps of `stored` that a run wrote after the window that
+/// saves `analysis` had read it. One of them is out of date when that window
+/// changed a step before it.
+pub fn keep_written(analysis: &mut GuidedAnalysis, stored: &GuidedAnalysis) {
+    let mut earlier_changed = false;
+    for saved in &mut analysis.steps {
+        let Some(kept) = step(stored, saved.id) else {
+            continue;
+        };
+        if written(saved) >= written(kept) {
+            earlier_changed |= changed(kept, saved);
+            continue;
+        }
+        *saved = kept.clone();
+        if earlier_changed && finished(saved.status) {
+            saved.status = GuidedStatus::OutOfDate;
+        }
+    }
+}
+
 /// A sample as Read Matrices found it.
 #[derive(Deserialize)]
 pub struct ReadSample {
@@ -295,9 +353,133 @@ pub fn keep_cells_step(
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use sandhill_proto::GuidedLanguage;
 
     use super::*;
+
+    fn cells() -> GuidedAnalysis {
+        let mut analysis: GuidedAnalysis = serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": "single-cell", "name": "one", "inputs": [], "steps": [],
+        }))
+        .unwrap();
+        for id in GuidedKind::SingleCell.steps_in(GuidedLanguage::R) {
+            analysis.steps.push(GuidedStep {
+                status: GuidedStatus::Done,
+                ..GuidedStep::new(*id)
+            });
+        }
+        analysis
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Happens {
+        /// The background program writes a run of this step.
+        Ran(usize),
+        /// A window reads the record.
+        Reads(usize),
+        /// A window changes what this step ran with, and saves the whole
+        /// record as it knows it.
+        Changes(usize, usize),
+    }
+
+    proptest! {
+        /// However old the record a window saves is, no run that the
+        /// background program wrote goes from its History, a run is never
+        /// taken for one before it, and no step reads as finished after one
+        /// that is out of date.
+        #[test]
+        fn a_window_never_puts_an_older_step_back(
+            events in prop::collection::vec(prop_oneof![
+                (0..8usize).prop_map(Happens::Ran),
+                (0..2usize).prop_map(Happens::Reads),
+                (0..2usize, 0..8usize).prop_map(|(w, s)| Happens::Changes(w, s)),
+            ], 1..30),
+        ) {
+            let mut stored = cells();
+            let mut windows = [stored.clone(), stored.clone()];
+            let mut runs: Vec<(usize, i64)> = Vec::new();
+            for (n, event) in events.into_iter().enumerate() {
+                let now = n as i64;
+                match event {
+                    Happens::Ran(at) => {
+                        // A step runs once those before it have.
+                        let id = stored.steps[at].id;
+                        if !stored.steps[..at].iter().all(|step| finished(step.status)) {
+                            continue;
+                        }
+                        stored.steps[at].status = GuidedStatus::Done;
+                        outdate_after(&mut stored, id);
+                        ran(&mut stored, id, Line { at_ms: now, ..Line::default() });
+                        mark_written(&mut stored, id, &now.to_string(), 0);
+                        runs.push((at, now));
+                    }
+                    Happens::Reads(window) => windows[window] = stored.clone(),
+                    Happens::Changes(window, at) => {
+                        let mine = &mut windows[window];
+                        let id = mine.steps[at].id;
+                        outdate_run(mine, id);
+                        let mut saved = mine.clone();
+                        keep_written(&mut saved, &stored);
+                        stored = saved;
+                    }
+                }
+                for (at, id) in &runs {
+                    prop_assert!(stored.steps[*at].history.iter().any(|line| line.at_ms == *id));
+                }
+                for (at, step) in stored.steps.iter().enumerate() {
+                    let last = runs.iter().rev().find(|(of, _)| *of == at);
+                    let marked = step.written.as_ref().and_then(|mark| mark.run.clone());
+                    prop_assert_eq!(marked, last.map(|(_, id)| id.to_string()));
+                }
+                let open = stored.steps.iter().position(|step| !finished(step.status));
+                let after = &stored.steps[open.unwrap_or(stored.steps.len())..];
+                prop_assert!(after.iter().all(|step| !finished(step.status)));
+            }
+        }
+    }
+
+    /// Found by the property test: Names was out of date already when
+    /// Quality check ran again, and a window that knew of neither put it
+    /// back as finished.
+    #[test]
+    fn a_step_that_was_out_of_date_before_a_run_stays_so() {
+        use GuidedStepId::{Markers, Names, Quality};
+        let mut old = cells();
+        let mut stored = old.clone();
+        outdate_run(&mut stored, Names);
+        outdate_after(&mut stored, Quality);
+        mark_written(&mut stored, Quality, "a", 1);
+        outdate_run(&mut old, Markers);
+        keep_written(&mut old, &stored);
+        assert_eq!(step(&old, Names).unwrap().status, GuidedStatus::OutOfDate);
+    }
+
+    /// A record from an older Sandhill, or one it has saved since: the
+    /// next write counts on from the clock, and reads as newer.
+    #[test]
+    fn a_record_without_numbers_takes_what_a_window_saves() {
+        let stored = cells();
+        let mut saved = stored.clone();
+        saved.steps[1].sentence = Some("Kept 90 of 100 cells.".into());
+        let as_saved = saved.clone();
+        keep_written(&mut saved, &stored);
+        assert_eq!(saved, as_saved);
+        let kept = serde_json::to_value(&stored).unwrap();
+        assert!(!kept.to_string().contains("written"));
+
+        let id = GuidedStepId::Quality;
+        let mut wrote = stored.clone();
+        let number = mark_written(&mut wrote, id, "a", 5000);
+        assert_eq!(number, 5000);
+        let mut dropped = wrote.clone();
+        for step in &mut dropped.steps {
+            step.written = None;
+        }
+        assert_eq!(mark_written(&mut dropped, id, "b", 5001), 5001);
+        // Two in the same moment, or a clock set back.
+        assert_eq!(mark_written(&mut dropped, id, "c", 10), 5002);
+    }
 
     #[test]
     fn sample_checks_distinguish_a_single_sample_from_a_condition_of_one() {

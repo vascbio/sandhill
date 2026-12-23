@@ -965,16 +965,16 @@ impl Daemon {
     pub(super) async fn save_quick_card(&self, project: String, card: QuickCard) -> Result<Value> {
         let root = PathBuf::from(projects::normalize(&project)?);
         blocking(move || {
-            let stored = folder::card(&root)?;
-            folder::save_card(
-                &root,
-                &QuickCard {
+            folder::change_card(&root, |stored| {
+                let mut card = card;
+                crate::quick::card::keep_written(&mut card, &stored);
+                QuickCard {
                     sources: stored.sources,
                     scratch: stored.scratch,
                     kept: stored.kept,
                     ..card
-                },
-            )?;
+                }
+            })?;
             folder::mirror(&root)
         })
         .await?;

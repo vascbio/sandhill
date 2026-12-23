@@ -9,6 +9,7 @@ use std::fs;
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
@@ -481,6 +482,16 @@ pub fn card(folder: &Path) -> Result<QuickCard> {
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(QuickCard::default()),
         Err(err) => Err(err).context("cannot read the card"),
     }
+}
+
+/// One change to a card at a time: a window's save and a carried run's
+/// tables can come together.
+static CARDS: Mutex<()> = Mutex::new(());
+
+/// Reads `folder`'s card, changes it and saves it, with nothing in between.
+pub fn change_card(folder: &Path, change: impl FnOnce(QuickCard) -> QuickCard) -> Result<()> {
+    let _one = CARDS.lock().unwrap_or_else(PoisonError::into_inner);
+    save_card(folder, &change(card(folder)?))
 }
 
 pub fn save_card(folder: &Path, card: &QuickCard) -> Result<()> {
