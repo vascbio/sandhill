@@ -18,12 +18,14 @@ use serde_json::Value;
 mod common;
 mod support;
 
+use support::guide_bench::alone;
 use support::guide_peaks::{call, more_cores, open_step, step, texts, wait_for, works};
 use support::guide_world::{atac_world, record};
 use support::recovery;
 
 #[test]
 fn the_ai_works_the_atac_guide() {
+    let _alone = alone();
     // Each world puts its own stand-in first on this process's PATH as it
     // opens, so both are made before either opens.
     let (Some(codex), Some(claude)) = (atac_world("codex"), atac_world("claude")) else {
@@ -37,6 +39,7 @@ fn the_ai_works_the_atac_guide() {
 /// peaks, and Apply starts nothing.
 #[test]
 fn suggested_cores_wait_for_the_analysts_start() {
+    let _alone = alone();
     let Some(mut w) = atac_world("codex") else {
         return;
     };
