@@ -8,14 +8,13 @@
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    BLOTS_COMPARE, BLOTS_LOADING, BLOTS_SAMPLES, BlotDivide, BlotFigureOptions, BlotShow, Call,
-    GuidedAnalysis, GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStepId, ImageComparison,
-    ImageGroupTest, QpcrCompareSettings, QpcrPlotSettings, QuickPlot, QuickRequest, QuickSettings,
+    BLOTS_LOADING, BLOTS_SAMPLES, BlotDivide, BlotFigureOptions, BlotShow, Call, GuidedAnalysis,
+    GuidedCheck, GuidedOutcome, GuidedStepId, ImageComparison, ImageGroupTest, QpcrCompareSettings,
+    QpcrPlotSettings, QuickPlot, QuickRequest, QuickSettings,
 };
 
 use super::BlotsGuide;
-use crate::quick::guided::figure_options::carry_options;
-use crate::quick::guided::{outdate_after, step, step_mut};
+use crate::quick::guided::step;
 use crate::workbench::Workbench;
 
 /// The R names the steps' tables are read in under.
@@ -125,6 +124,12 @@ pub fn comparison(analysis: &GuidedAnalysis) -> ImageComparison {
             ..ImageComparison::default()
         }
     })
+}
+
+/// Whether there is anything to take out between the samples: an experiment
+/// column or several blots.
+pub fn can_block(blots: &sandhill_proto::GuidedBlots) -> bool {
+    blots.samples.batch_factor.is_some() || blots.normalise.as_ref().is_some_and(|n| n.several)
 }
 
 fn plot_settings(
@@ -292,23 +297,6 @@ pub fn compare_checks(analysis: &GuidedAnalysis, from_r: Vec<GuidedCheck>) -> Ve
 }
 
 impl Workbench {
-    /// Runs `run` in the Guide's R, starting it first when it isn't yet.
-    fn blots_in_r(&self, run: impl FnOnce(&Workbench) + 'static) {
-        let Some((ready, starting)) = self.with_quick_untracked(|q| {
-            (
-                q.loaded_in.is_some(),
-                q.busy.as_deref() == Some("Starting R…"),
-            )
-        }) else {
-            return;
-        };
-        if ready {
-            run(self);
-        } else {
-            self.guided_start_r_then(run, !starting);
-        }
-    }
-
     /// Normalise saved with these choices (none: as they were), its
     /// figures drawn again in R; with `confirm` Compare groups runs next.
     pub fn blots_normalise(
@@ -319,6 +307,10 @@ impl Workbench {
         confirm: bool,
     ) {
         let draw = show.is_none() || divide.is_some() || reference.is_some();
+        if reference.is_some() {
+            // Chosen after the comparison whose run failed.
+            self.update_quick(|q| q.tried = None);
+        }
         self.blots_send_after(
             move |project, revision| Call::SaveBlotNormalise {
                 project,
@@ -341,36 +333,11 @@ impl Workbench {
 
     /// Normalise's figures, drawn in R from its loading table.
     pub fn blots_draw_normalise(&self) {
-        self.blots_in_r(|wb| {
-            let Some(analysis) = wb.guided_analysis() else {
-                return;
-            };
-            let mut requests = normalise_requests(&analysis);
-            if requests.is_empty() {
-                return;
-            }
-            let (earlier, colours) = wb.guided_figure_options_before(GuidedStepId::Normalise);
-            carry_options(&earlier, &mut requests, colours.as_ref());
-            wb.guided_run(
-                Some(GuidedStepId::Normalise),
-                "Drawing the loading control…",
-                requests,
-                async |wb, requests, results| {
-                    let figures = results
-                        .into_iter()
-                        .flat_map(|result| result.figures)
-                        .collect();
-                    wb.guided_commit(|analysis| {
-                        if let Some(step) = step_mut(analysis, GuidedStepId::Normalise) {
-                            step.requests = requests;
-                            step.figures.clear();
-                            step.set_figures(figures);
-                        }
-                    })
-                    .await;
-                },
-            );
-        });
+        self.bench_draw(
+            GuidedStepId::Normalise,
+            "Drawing the loading control…",
+            normalise_requests,
+        );
     }
 
     /// Bands' Continue: the bands kept, then Normalise worked out with
@@ -387,61 +354,17 @@ impl Workbench {
     /// Compare groups run in R with this comparison (none: the one it
     /// last ran, else Sandhill's), then the blot for a figure made again.
     pub fn blots_compare(&self, chosen: Option<ImageComparison>) {
-        self.update_quick(|q| q.step_open = Some(GuidedStepId::CompareGroups));
         self.blots_update(|g| g.changing = None);
-        self.blots_in_r(move |wb| {
-            let Some(analysis) = wb.guided_analysis() else {
-                return;
-            };
-            let chosen = chosen.unwrap_or_else(|| comparison(&analysis));
-            let mut requests = compare_requests(&analysis, chosen);
-            let (earlier, colours) = wb.guided_figure_options_before(GuidedStepId::CompareGroups);
-            carry_options(&earlier, &mut requests, colours.as_ref());
-            wb.guided_run(
-                Some(GuidedStepId::CompareGroups),
-                "Comparing the groups…",
-                requests,
-                async |wb, requests, mut results| {
-                    let figures = results
-                        .iter_mut()
-                        .skip(2)
-                        .flat_map(|result| std::mem::take(&mut result.figures))
-                        .collect();
-                    let compared = results.into_iter().nth(1).unwrap_or_default();
-                    let from_r: Vec<GuidedCheck> =
-                        serde_json::from_value(compared.facts["checks"].clone())
-                            .unwrap_or_default();
-                    wb.guided_commit(|analysis| {
-                        let checks = compare_checks(analysis, from_r);
-                        let warned = checks.iter().any(|c| c.outcome != GuidedOutcome::Pass);
-                        if let Some(step) = step_mut(analysis, GuidedStepId::CompareGroups) {
-                            step.status = if warned {
-                                GuidedStatus::Warning
-                            } else {
-                                GuidedStatus::Done
-                            };
-                            step.requests = requests;
-                            step.checks = checks;
-                            step.sentence = compared.sentence.clone();
-                            step.methods = compared.facts["methods"].as_str().map(str::to_string);
-                            step.facts = compared.facts.clone();
-                            step.outputs = vec![BLOTS_COMPARE.into()];
-                            step.figures.clear();
-                            step.set_figures(figures);
-                        }
-                        outdate_after(analysis, GuidedStepId::CompareGroups);
-                    })
-                    .await;
-                    wb.blots_reload_after(None, Some(|wb: &Workbench| wb.blots_make_figure(None)));
-                },
-            );
+        self.bench_compare(chosen, |wb| {
+            wb.blots_reload_after(None, Some(|wb: &Workbench| wb.blots_make_figure(None)));
         });
     }
 
-    /// Compare groups' Change…: the panel opens with the comparison as it ran.
+    /// Compare groups' Change…: the panel opens with the comparison as it
+    /// ran, or as it was last chosen when that run failed.
     pub fn blots_change_open(&self, open: bool) {
         let chosen = open
-            .then(|| self.guided_analysis().map(|a| comparison(&a)))
+            .then(|| self.guided_analysis().map(|a| self.bench_comparison(&a)))
             .flatten();
         self.blots_update(|g| g.changing = chosen);
     }

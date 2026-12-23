@@ -7,6 +7,7 @@ use sandhill_proto::{GuidedStatus, GuidedStep, GuidedStepId};
 
 use super::pages::{self, Page};
 use super::{answer_pages, blot};
+use crate::quick::guided::bench_runs;
 use crate::quick::guided::images::view::Do;
 use crate::quick::guided::view::Shown;
 
@@ -100,8 +101,8 @@ pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
 }
 
 /// The open step's footer; the Report's is the Guide's own, and so is
-/// Normalise's and Compare groups' while R runs or says what went wrong
-/// (the spinner, the time and Stop, or the error).
+/// Normalise's and Compare groups' while R works for them or when it ended
+/// early (the time and Stop, or what went wrong).
 pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
     if matches!(step.id, GuidedStepId::Report | GuidedStepId::Design) {
         return None;
@@ -109,11 +110,7 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
     if s.analysis.waits_for_bench_data() {
         return Some(crate::quick::guided::design::bench::waiting_footer(s));
     }
-    if matches!(
-        step.id,
-        GuidedStepId::Normalise | GuidedStepId::CompareGroups
-    ) && (s.q.busy.is_some() || s.q.error.is_some())
-    {
+    if bench_runs::guide_footer(s, step.id) {
         return None;
     }
     let d = Do(Some(s.wb.clone()));
@@ -122,7 +119,9 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
         GuidedStepId::Lanes => blot::lanes_footer(page, &d),
         GuidedStepId::Samples => pages::samples_footer(page, &d),
         GuidedStepId::Bands => blot::bands_footer(page, &d),
-        GuidedStepId::Normalise => answer_pages::normalise_footer(page, &d, step),
+        GuidedStepId::Normalise => {
+            answer_pages::normalise_footer(page, &d, step, bench_runs::run_again(s, step))
+        }
         GuidedStepId::CompareGroups => answer_pages::compare_footer(page, &d, step),
         _ => view(),
     })

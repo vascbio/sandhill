@@ -1,0 +1,256 @@
+//! What the RT-qPCR and Western blot Guides' tests of a failed run share
+//! (`qpcr_draw_errors.rs`, `blots_draw_errors.rs`): real R whose folder
+//! can't be written to, which is killed or stopped while it works, or which
+//! isn't there.
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use nsh_testing::Headless;
+use sandhill_proto::{GuidedStatus, GuidedStepId, ImageComparison, QuickRequest};
+
+use super::guide_bench::alone;
+use super::guide_peaks::{open_step, step, texts, wait_for, wait_record};
+use super::guide_world::{World, record};
+use super::recovery;
+
+pub const COMPARE: GuidedStepId = GuidedStepId::CompareGroups;
+pub const FIGURES: &str = "results/figures";
+/// The footer's words for a figure R could not draw.
+pub const SAID: &str = "text:/ was not drawn. /";
+pub const R_STOPPED: &str = "text:R stopped, so this step didn't finish.";
+pub const HALTED: &str = "text:/^Stopped after /";
+pub const NO_R: &str = "text:Sandhill found no R to run this step in.";
+
+pub fn open(w: &World) -> Headless {
+    let mut app = recovery::open(
+        &w.dir.app_daemon(&w.exe).unwrap(),
+        &w.home,
+        &w.state,
+        &w.project,
+    );
+    wait_for(&mut app, "id:guide-header");
+    app
+}
+
+pub fn close(app: Headless, mut w: World) {
+    drop(app);
+    let _ = w.serve.kill();
+    let _ = w.serve.wait();
+}
+
+/// One of the project's folders or files, which R can't write to while
+/// `shut`.
+fn shut(w: &World, place: &str, shut: bool) {
+    let place = Path::new(&w.project).join(place);
+    let mode = match (place.is_dir(), shut) {
+        (true, true) => 0o555,
+        (true, false) => 0o755,
+        (false, true) => 0o444,
+        (false, false) => 0o644,
+    };
+    std::fs::set_permissions(place, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+pub fn on_page(app: &Headless, selectors: &[String]) -> bool {
+    selectors
+        .iter()
+        .any(|figure| app.screen().matches(figure).unwrap())
+}
+
+/// The step's figures once the page shows them, by their files.
+pub fn drawn(app: &mut Headless, w: &World, id: GuidedStepId) -> Vec<String> {
+    wait_record(app, w, "the figures drawn", |analysis| {
+        !step(analysis, id).figures.is_empty()
+    });
+    let figures: Vec<String> = step(&record(&w.project), id)
+        .figures
+        .iter()
+        .map(|figure| format!("id:guide-figure-{}", figure.file))
+        .collect();
+    for figure in &figures {
+        wait_for(app, figure);
+    }
+    figures
+}
+
+/// Sends the test's own R `signal`.
+pub fn signal_r(w: &World, signal: &str) {
+    let root = w.dir.path().canonicalize().unwrap();
+    let root = root.to_string_lossy();
+    let listed = Command::new("/bin/ps")
+        .args(["-ww", "-axo", "pid=,command="])
+        .output()
+        .unwrap();
+    let found: Vec<String> = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter(|line| line.contains(&*root) && line.contains("IRkernel::main()"))
+        .filter_map(|line| line.split_whitespace().next().map(str::to_string))
+        .collect();
+    assert!(!found.is_empty(), "the test's R is not running");
+    let sent = Command::new("/bin/kill")
+        .arg(signal)
+        .args(&found)
+        .status()
+        .unwrap();
+    assert!(sent.success());
+}
+
+/// How a run ends before its figures are drawn.
+#[derive(Clone, Copy)]
+pub enum End {
+    /// R can't write to this folder or file.
+    Shut(&'static str),
+    /// R stops by itself.
+    Killed,
+    /// Stop in the footer.
+    Halted,
+}
+
+impl End {
+    /// Before the run starts: R holds still when it is to be ended.
+    pub fn before(self, w: &World) {
+        match self {
+            End::Shut(folder) => shut(w, folder, true),
+            End::Killed | End::Halted => signal_r(w, "-STOP"),
+        }
+    }
+
+    /// Ends the run, which has started, and waits for the footer's words.
+    pub fn now(self, app: &mut Headless, w: &World) {
+        match self {
+            End::Shut(FIGURES) => wait_for(app, SAID),
+            // R's own words for the file it could not save.
+            End::Shut(_) => wait_for(app, "text:/[Cc]ould not|cannot open/"),
+            End::Killed => {
+                wait_for(app, "id:guided-stop");
+                signal_r(w, "-KILL");
+                wait_for(app, R_STOPPED);
+            }
+            End::Halted => {
+                wait_for(app, "id:guided-stop");
+                app.press("id:guided-stop").unwrap();
+                wait_for(app, "id:guided-stop-confirm");
+                app.press("id:guided-stop-confirm").unwrap();
+                wait_for(app, "text:Stopping…");
+                signal_r(w, "-CONT");
+                wait_for(app, HALTED);
+            }
+        }
+    }
+
+    /// Before the step runs again.
+    pub fn over(self, w: &World) {
+        if let End::Shut(folder) = self {
+            shut(w, folder, false);
+        }
+    }
+}
+
+/// Presses a button that is off for a moment: a Western blot's figure is cut
+/// again once its groups are compared.
+fn press_once_on(app: &mut Headless, button: &str) {
+    for _ in 0..300 {
+        if app.screen().enabled(button).unwrap_or(false) && app.press(button).is_ok() {
+            return;
+        }
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+    panic!("{button} stayed off\n{}", texts(app));
+}
+
+/// A Guide's Compare groups.
+pub struct Bench {
+    pub world: fn(&str) -> Option<World>,
+    /// "qpcr" or "blots", which its page's names begin with.
+    pub name: &'static str,
+    /// An earlier step's page, and what shows on it.
+    pub earlier: (GuidedStepId, &'static str),
+    /// What shows once the groups are compared and what follows is over.
+    pub settled: &'static str,
+    /// What isn't R's and stays on Compare groups' page.
+    pub stays: &'static str,
+    /// The list in Change…, and what is chosen in it.
+    pub choose: (&'static str, &'static str),
+    /// Whether a run compared what `choose` says.
+    pub chosen: fn(&ImageComparison) -> bool,
+}
+
+fn compared(w: &World) -> ImageComparison {
+    step(&record(&w.project), COMPARE)
+        .requests
+        .iter()
+        .find_map(|request| match request {
+            QuickRequest::QpcrCompare { settings, .. } => Some(settings.comparison.clone()),
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// Compare groups run again with another comparison, which ends as `end`
+/// says: the footer has the reason, no older figure or table shows, now or
+/// when the page is opened again, the step is out of date, and Run Again
+/// runs the comparison chosen before it failed.
+pub fn compare_groups_ends(bench: &Bench, end: End) {
+    let _alone = alone();
+    let Some(w) = (bench.world)("codex") else {
+        return;
+    };
+    let name = bench.name;
+    let first_row = format!("id:{name}-fold-0");
+    let mut app = open(&w);
+    open_step(&mut app, &w.project, COMPARE, "id:guided-continue");
+    app.press("id:guided-continue").unwrap();
+    let older = drawn(&mut app, &w, COMPARE);
+    wait_for(&mut app, &first_row);
+    wait_for(&mut app, bench.settled);
+    assert!(!(bench.chosen)(&compared(&w)));
+
+    let change = format!("id:{name}-change-open");
+    press_once_on(&mut app, &change);
+    let again = format!("id:{name}-compare-again");
+    wait_for(&mut app, &again);
+    app.press(&format!("id:{}", bench.choose.0)).unwrap();
+    app.choose_menu_item(bench.choose.1).unwrap();
+    end.before(&w);
+    press_once_on(&mut app, &again);
+    end.now(&mut app, &w);
+    wait_record(&mut app, &w, "the step out of date", |analysis| {
+        step(analysis, COMPARE).status == GuidedStatus::OutOfDate
+    });
+    let gone = |app: &Headless| {
+        assert!(!on_page(app, &older), "{}", texts(app));
+        assert!(!app.screen().matches(&first_row).unwrap());
+        assert!(app.screen().matches(bench.stays).unwrap());
+    };
+    gone(&app);
+    wait_for(&mut app, "id:guided-run");
+    // Another choice than the one that failed can still be made.
+    wait_for(&mut app, &change);
+
+    // Still so when the page is left and opened again.
+    let (id, shows) = bench.earlier;
+    open_step(&mut app, &w.project, id, shows);
+    open_step(&mut app, &w.project, COMPARE, bench.stays);
+    gone(&app);
+
+    end.over(&w);
+    // The page's own footer may be back, without R's words.
+    let run = ["id:guided-run", "id:guided-continue"];
+    let run = run
+        .into_iter()
+        .find(|run| app.screen().matches(run).unwrap());
+    app.press(run.unwrap()).unwrap();
+    wait_record(&mut app, &w, "the groups compared again", |analysis| {
+        step(analysis, COMPARE).status != GuidedStatus::OutOfDate
+    });
+    drawn(&mut app, &w, COMPARE);
+    wait_for(&mut app, &first_row);
+    assert!((bench.chosen)(&compared(&w)));
+    for said in [SAID, R_STOPPED, HALTED] {
+        assert!(!app.screen().matches(said).unwrap(), "{}", texts(&app));
+    }
+    close(app, w);
+}

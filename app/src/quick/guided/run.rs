@@ -700,10 +700,12 @@ impl Workbench {
             wb.update_quick(|q| q.made = true);
             if let Some(id) = step_id {
                 wb.guide.figures.invalidate(id);
-                if figures_failed || !missing.is_empty() {
+                if failed.is_some() {
                     wb.guided_update(|analysis| {
-                        incomplete_bulk_step(analysis, id);
-                        super::qpcr::answer::cut_short(analysis, id);
+                        if figures_failed || !missing.is_empty() {
+                            incomplete_bulk_step(analysis, id);
+                        }
+                        super::bench_runs::cut_short(analysis, id);
                     });
                 }
             }

@@ -6,15 +6,13 @@
 //! done: the first four steps need none.
 
 use sandhill_proto::{
-    GuidedAnalysis, GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStepId, ImageComparison,
-    QPCR_FOLD_CHANGES, QPCR_REFERENCE_CQ, QPCR_SAMPLES, QPCR_STABILITY, QpcrCompareSettings,
-    QpcrPlotSettings, QpcrReferences, QuickPlot, QuickRequest, QuickSettings,
-    qpcr_lasting_warnings,
+    GuidedAnalysis, GuidedCheck, GuidedOutcome, GuidedStepId, ImageComparison, QPCR_REFERENCE_CQ,
+    QPCR_SAMPLES, QPCR_STABILITY, QpcrCompareSettings, QpcrPlotSettings, QpcrReferences, QuickPlot,
+    QuickRequest, QuickSettings, qpcr_lasting_warnings,
 };
 
 use super::QpcrGuide;
-use crate::quick::guided::figure_options::carry_options;
-use crate::quick::guided::{outdate_after, step, step_mut};
+use crate::quick::guided::step;
 use crate::workbench::Workbench;
 
 /// The R names the steps' tables are read in under.
@@ -245,65 +243,7 @@ pub fn compare_checks(analysis: &GuidedAnalysis, from_r: Vec<GuidedCheck>) -> Ve
     checks
 }
 
-/// Compare groups' run ended before its figures were drawn and saved: its
-/// tests may be new and its figures old, so nothing of it stands, nor the
-/// Report after it (Juanjose, 2026-12-22). Reference genes' numbers are the
-/// background program's and stand whatever R does: its older figures go
-/// before R starts (`qpcr_draw_references`).
-pub fn cut_short(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
-    if !super::is_qpcr(analysis) || id != GuidedStepId::CompareGroups {
-        return;
-    }
-    if let Some(step) = step_mut(analysis, id)
-        && crate::quick::guided::finished(step.status)
-    {
-        step.status = GuidedStatus::OutOfDate;
-    }
-    outdate_after(analysis, id);
-}
-
-/// The comparison chosen in Change… whose run failed, while its groups are
-/// still there: Run Again and Compare the Groups run it.
-fn tried(g: &QpcrGuide, analysis: &GuidedAnalysis) -> Option<ImageComparison> {
-    let (levels, _) = groups(analysis, None);
-    g.tried.clone().filter(|c| {
-        c.reference
-            .iter()
-            .chain(c.pairs.iter().flatten())
-            .all(|group| levels.contains(group))
-    })
-}
-
 impl Workbench {
-    /// Runs `run` in the Guide's R, starting it first when it isn't yet or
-    /// has stopped. What went wrong before goes as it starts.
-    fn qpcr_in_r(&self, run: impl FnOnce(&Workbench) + 'static) {
-        let Some((ready, starting, stopped)) = self.with_quick_untracked(|q| {
-            (
-                q.loaded_in.is_some(),
-                q.busy.as_deref() == Some("Starting R…"),
-                q.stopped.is_some(),
-            )
-        }) else {
-            return;
-        };
-        if ready {
-            return run(self);
-        }
-        if stopped {
-            self.guided_start_again(run);
-        } else {
-            self.update_quick(|q| q.error = None);
-            self.guided_start_r_then(run, !starting);
-        }
-        self.update_quick(|q| {
-            if q.not_ready {
-                q.error = Some(crate::quick::guided::ai_work::NO_R.into());
-                q.rerun = None;
-            }
-        });
-    }
-
     /// Reference genes saved with these ticks (none: Sandhill's, every
     /// reference gene), then its figures drawn when `draw`.
     pub fn qpcr_references(&self, used: Option<Vec<String>>, draw: bool) {
@@ -346,41 +286,13 @@ impl Workbench {
         self.qpcr_references(Some(used), false);
     }
 
-    /// Reference genes' figures, drawn in R from its tables. The ones drawn
-    /// before, of the wells as they were, go first: whatever stops R, they
-    /// never show as the new ones.
+    /// Reference genes' figures, drawn in R from its tables.
     pub fn qpcr_draw_references(&self) {
-        self.guided_update(|analysis| {
-            if let Some(step) = step_mut(analysis, GuidedStepId::ReferenceGenes) {
-                step.set_figures(Vec::new());
-            }
-        });
-        self.qpcr_in_r(|wb| {
-            let Some(analysis) = wb.guided_analysis() else {
-                return;
-            };
-            let mut requests = reference_requests(&analysis);
-            let (earlier, colours) = wb.guided_figure_options_before(GuidedStepId::ReferenceGenes);
-            carry_options(&earlier, &mut requests, colours.as_ref());
-            wb.guided_run(
-                Some(GuidedStepId::ReferenceGenes),
-                "Drawing the reference genes…",
-                requests,
-                async |wb, requests, results| {
-                    let figures = results
-                        .into_iter()
-                        .flat_map(|result| result.figures)
-                        .collect();
-                    wb.guided_commit(|analysis| {
-                        if let Some(step) = step_mut(analysis, GuidedStepId::ReferenceGenes) {
-                            step.requests = requests;
-                            step.set_figures(figures);
-                        }
-                    })
-                    .await;
-                },
-            );
-        });
+        self.bench_draw(
+            GuidedStepId::ReferenceGenes,
+            "Drawing the reference genes…",
+            reference_requests,
+        );
     }
 
     /// Reference genes' Continue: Compare groups runs when it hasn't, or
@@ -400,68 +312,15 @@ impl Workbench {
     /// Compare groups run in R with this comparison (none: the one it
     /// last ran, else Sandhill's).
     pub fn qpcr_compare(&self, chosen: Option<ImageComparison>) {
-        self.update_quick(|q| q.step_open = Some(GuidedStepId::CompareGroups));
-        self.qpcr_update(|g| {
-            g.changing = None;
-            // Kept until a run saves it.
-            g.tried = chosen.clone().or(g.tried.take());
-        });
-        self.qpcr_in_r(move |wb| {
-            let Some(analysis) = wb.guided_analysis() else {
-                return;
-            };
-            let chosen = chosen
-                .or_else(|| wb.guide.qpcr.with_untracked(|g| tried(g, &analysis)))
-                .unwrap_or_else(|| comparison(&analysis));
-            let mut requests = compare_requests(&analysis, chosen);
-            let (earlier, colours) = wb.guided_figure_options_before(GuidedStepId::CompareGroups);
-            carry_options(&earlier, &mut requests, colours.as_ref());
-            wb.guided_run(
-                Some(GuidedStepId::CompareGroups),
-                "Comparing the groups…",
-                requests,
-                async |wb, requests, mut results| {
-                    let figures = results
-                        .iter_mut()
-                        .skip(2)
-                        .flat_map(|result| std::mem::take(&mut result.figures))
-                        .collect();
-                    let compared = results.into_iter().nth(1).unwrap_or_default();
-                    let from_r: Vec<GuidedCheck> =
-                        serde_json::from_value(compared.facts["checks"].clone())
-                            .unwrap_or_default();
-                    wb.guided_commit(|analysis| {
-                        let checks = compare_checks(analysis, from_r);
-                        let warned = checks.iter().any(|c| c.outcome != GuidedOutcome::Pass);
-                        if let Some(step) = step_mut(analysis, GuidedStepId::CompareGroups) {
-                            step.status = if warned {
-                                GuidedStatus::Warning
-                            } else {
-                                GuidedStatus::Done
-                            };
-                            step.requests = requests;
-                            step.checks = checks;
-                            step.sentence = compared.sentence.clone();
-                            step.methods = compared.facts["methods"].as_str().map(str::to_string);
-                            step.facts = compared.facts.clone();
-                            // Its input, samples.tsv, is Reference genes'.
-                            step.outputs = vec![QPCR_FOLD_CHANGES.into()];
-                            step.figures.clear();
-                            step.set_figures(figures);
-                        }
-                        outdate_after(analysis, GuidedStepId::CompareGroups);
-                    })
-                    .await;
-                    wb.qpcr_update(|g| g.tried = None);
-                },
-            );
-        });
+        self.qpcr_update(|g| g.changing = None);
+        self.bench_compare(chosen, |_| {});
     }
 
-    /// Compare groups' Change…: the panel opens with the comparison as it ran.
+    /// Compare groups' Change…: the panel opens with the comparison as it
+    /// ran, or as it was last chosen when that run failed.
     pub fn qpcr_change_open(&self, open: bool) {
         let chosen = open
-            .then(|| self.guided_analysis().map(|a| comparison(&a)))
+            .then(|| self.guided_analysis().map(|a| self.bench_comparison(&a)))
             .flatten();
         self.qpcr_update(|g| g.changing = chosen);
     }

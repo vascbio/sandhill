@@ -10,6 +10,7 @@ pub mod ai;
 mod ai_requests;
 pub(crate) mod ai_work;
 pub mod atac_steps;
+pub(crate) mod bench_runs;
 pub mod blots;
 pub(crate) mod copying;
 pub mod design;

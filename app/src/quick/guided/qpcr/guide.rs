@@ -7,6 +7,7 @@ use sandhill_proto::{GuidedStatus, GuidedStep, GuidedStepId};
 
 use super::answer_pages;
 use super::pages::{self, Page};
+use crate::quick::guided::bench_runs;
 use crate::quick::guided::images::view::Do;
 use crate::quick::guided::view::Shown;
 
@@ -22,21 +23,6 @@ pub fn purpose(id: GuidedStepId) -> &'static str {
         GuidedStepId::Report => "figures, tables, methods and the MIQE list",
         _ => "",
     }
-}
-
-/// The steps whose figures R draws.
-fn draws(id: GuidedStepId) -> bool {
-    matches!(
-        id,
-        GuidedStepId::ReferenceGenes | GuidedStepId::CompareGroups
-    )
-}
-
-/// Whether R works for a step, or starts for one that waits for it. R
-/// starting with nothing waiting yet keeps no one from going on.
-fn drawing(s: &Shown) -> bool {
-    let step = crate::quick::guided::running::running_step(&s.q);
-    s.q.busy.is_some() && (step.is_some() || s.q.rerun.is_some())
 }
 
 /// Runs `f` with the page values for this drawing.
@@ -104,7 +90,7 @@ pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
         GuidedStepId::Samples => pages::samples_body(page, &d),
         GuidedStepId::WellChecks => pages::wells_body(page, &d),
         GuidedStepId::ReferenceGenes => {
-            answer_pages::references_body(page, &d, figures, drawing(s))
+            answer_pages::references_body(page, &d, figures, bench_runs::drawing(s))
         }
         GuidedStepId::CompareGroups => answer_pages::compare_body(page, &d, figures, history),
         _ => view(),
@@ -122,12 +108,7 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
     if s.analysis.waits_for_bench_data() {
         return Some(crate::quick::guided::design::bench::waiting_footer(s));
     }
-    if draws(step.id)
-        && (drawing(s)
-            || s.q.error.is_some()
-            || s.q.stopped.is_some_and(|stopped| stopped.shows_on(step.id))
-            || s.q.halted.is_some_and(|halted| halted.shows_on(step.id)))
-    {
+    if bench_runs::guide_footer(s, step.id) {
         return None;
     }
     let d = Do(Some(s.wb.clone()));
@@ -140,32 +121,6 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
         GuidedStepId::CompareGroups => answer_pages::compare_footer(page, &d),
         _ => view(),
     })
-}
-
-/// Compare groups' way on in the shared footer, after R said what went
-/// wrong, stopped or was stopped: its comparison run again, starting R when
-/// it isn't there. Reference genes' is on its page (Draw the Figures).
-pub fn run_again(s: &Shown, step: &GuidedStep) -> View {
-    use crate::quick::guided::finished;
-    use crate::welcome::widgets::Kind;
-    let wb = s.wb.clone();
-    let ran = finished(step.status);
-    let ready = s
-        .analysis
-        .qpcr
-        .as_deref()
-        .is_some_and(|qpcr| qpcr.references.is_some());
-    crate::quick::view::small_button(
-        if ran || step.status == GuidedStatus::OutOfDate {
-            "Run Again"
-        } else {
-            "Compare the Groups"
-        },
-        if ran { Kind::Plain } else { Kind::Primary },
-        ready && s.q.busy.is_none() && s.q.guide_draft.is_none(),
-        move || wb.qpcr_compare(None),
-    )
-    .test_id("guided-run")
 }
 
 /// The Report's raw curves (phase 5, Q1163, drawing `report-rdes`): each

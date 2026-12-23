@@ -11,6 +11,7 @@ use sandhill_proto::{
     GuidedStepId, Known, QuickPlot, QuickRequest,
 };
 
+use super::bench_runs;
 use super::images;
 use super::links::Links;
 use super::reads::{self, atac};
@@ -3979,7 +3980,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     let sample_problem = (id == GuidedStepId::Samples)
         .then(|| samples_problem(s))
         .flatten();
-    let ran = finished(step.status);
+    let ran = finished(step.status) || bench_runs::numbers_ready(analysis, id);
     // Pathways passed over with fewer than 10 changed (Q1232).
     let passed_over = (id == GuidedStepId::Pathways && !ran)
         .then(|| analysis.pathways_skipped())
@@ -3991,7 +3992,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             || if id == GuidedStepId::Samples {
                 sample_problem.is_none()
             } else {
-                finished(step.status)
+                ran
             });
     let design_problem = (!single_cell && id == GuidedStepId::Changed)
         .then(|| counts_table(q).and_then(|table| s.wb.guided_design_problem(table)))
@@ -4199,7 +4200,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             || stopped_for_python,
         open_ready: blocked.is_some()
             || stopped_for_python
-            || super::qpcr::is_qpcr(analysis) && q.not_ready,
+            || bench_runs::is_bench(analysis) && q.not_ready,
     }
 }
 
@@ -4478,6 +4479,7 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     let p = gp();
     let id = step.id;
     let single_cell = s.single_cell();
+    let blots = super::blots::is_blots(&s.analysis);
     let busy = s.busy();
     let FooterState {
         message,
@@ -4563,6 +4565,12 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     }
     if id != GuidedStepId::Report && (id == GuidedStepId::Samples || ran || skip) {
         let wb = s.wb.clone();
+        // Going on with numbers that are there needs no R.
+        let busy = if bench_runs::numbers_ready(&s.analysis, id) {
+            s.q.busy.is_some()
+        } else {
+            busy
+        };
         let on =
             !(busy || !ready || (id == GuidedStepId::Samples && s.links.status_error.is_some()));
         bar = bar.child(
@@ -4574,8 +4582,10 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
                     GuidedStepId::Samples if single_cell => wb.sc_continue_samples(),
                     GuidedStepId::Samples => wb.guided_continue_samples(),
                     GuidedStepId::Compare if skip => wb.guided_open(GuidedStepId::Report),
-                    // RT-qPCR's, which goes on to run Compare groups.
+                    // RT-qPCR's and a Western blot's go on to run Compare
+                    // groups.
                     GuidedStepId::ReferenceGenes => wb.qpcr_continue_references(),
+                    GuidedStepId::Normalise if blots => wb.blots_normalise(None, None, None, true),
                     _ => wb.guided_open_next(id),
                 },
             )
@@ -4699,8 +4709,8 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
                 .test_id("guided-run"),
         );
     }
-    if step.id == Step::CompareGroups && super::qpcr::is_qpcr(&s.analysis) {
-        return Some(super::qpcr::guide::run_again(s, step));
+    if bench_runs::draws(&s.analysis, step.id) {
+        return bench_runs::run_again(s, step);
     }
     type Run = fn(&Workbench);
     let (label, run, invalid): (&str, Run, bool) = match step.id {
@@ -4861,6 +4871,9 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
             }
     {
         return None;
+    }
+    if bench_runs::draws(&s.analysis, id) {
+        return bench_runs::change(s, id);
     }
     let toggled = q.guide_choices == Some(id);
     let wb = s.wb.clone();

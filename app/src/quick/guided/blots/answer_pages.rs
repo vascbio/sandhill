@@ -5,13 +5,14 @@
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    BlotDivide, BlotFigureOptions, BlotLaneHolds, BlotShow, GuidedCheck, GuidedOutcome,
-    GuidedStatus, GuidedStep, ImageComparison, ImageGroupTest, NPG_GROUPS,
+    BlotDivide, BlotFigureOptions, BlotLaneHolds, BlotShow, GuidedCheck, GuidedOutcome, GuidedStep,
+    ImageComparison, ImageGroupTest, NPG_GROUPS,
 };
 
 use super::pages::{Page, button, check_lines, notes_head, warnings};
 use super::thousands;
 use crate::look;
+use crate::quick::guided::finished;
 use crate::quick::guided::images::view::{
     Act, Do, Mark, bar, card, cell, cell_text, dropdown, muted, split,
 };
@@ -385,7 +386,9 @@ fn normalise_change(page: &Page, d: &Do, reference: &str) -> View {
         )))
 }
 
-pub fn normalise_footer(page: &Page, d: &Do, step: &GuidedStep) -> View {
+/// `draw`: the way to its figures while none are there, though they could be
+/// drawn.
+pub fn normalise_footer(page: &Page, d: &Do, step: &GuidedStep, draw: Option<View>) -> View {
     let Some(n) = page.blots.normalise.as_ref() else {
         return bar(Mark::Note, "Working out Normalise…".into(), Vec::new());
     };
@@ -394,25 +397,25 @@ pub fn normalise_footer(page: &Page, d: &Do, step: &GuidedStep) -> View {
         .sentence
         .clone()
         .unwrap_or_else(|| "Normalised.".into());
+    let mut buttons = vec![button(
+        "Change…",
+        Kind::Plain,
+        !page.g.normalise_change && !page.g.sending,
+        "blots-normalise-change-open",
+        d.act(|wb| wb.blots_normalise_change(true)),
+    )];
+    buttons.extend(draw);
+    buttons.push(button(
+        "Continue",
+        Kind::Primary,
+        !page.g.sending,
+        "guided-continue",
+        d.act(|wb| wb.blots_normalise(None, None, None, true)),
+    ));
     bar(
         if w == 0 { Mark::Ok } else { Mark::Warn },
         sentence,
-        vec![
-            button(
-                "Change…",
-                Kind::Plain,
-                !page.g.normalise_change && !page.g.sending,
-                "blots-normalise-change-open",
-                d.act(|wb| wb.blots_normalise_change(true)),
-            ),
-            button(
-                "Continue",
-                Kind::Primary,
-                !page.g.sending,
-                "guided-continue",
-                d.act(|wb| wb.blots_normalise(None, None, None, true)),
-            ),
-        ],
+        buttons,
     )
 }
 
@@ -720,8 +723,7 @@ fn change_panel(page: &Page, d: &Do, chosen: &ImageComparison) -> View {
             )
         })
         .collect();
-    let blocked = page.blots.samples.batch_factor.is_some()
-        || page.blots.normalise.as_ref().is_some_and(|n| n.several);
+    let blocked = super::answer::can_block(page.blots);
     let options = [
         (
             "Independent samples (Welch’s t-test or ANOVA)",
@@ -831,7 +833,10 @@ pub fn compare_body(
     if let Some(error) = &page.g.error {
         results = results.child(line(error.clone(), p.err).max_w(px(760.0)));
     }
-    let ran = !step.requests.is_empty();
+    // Out of date, what R made before goes: its last run ended before its
+    // figure was drawn, or an earlier step changed. The blot for a figure is
+    // the device's and stays.
+    let ran = !step.requests.is_empty() && finished(step.status);
     if let Some(sentence) = step.sentence.clone().filter(|_| ran) {
         results = results.child(t(sentence).max_w(px(960.0)));
     }
@@ -839,7 +844,9 @@ pub fn compare_body(
         results = results.child(change_panel(page, d, chosen));
     }
     let mut cells = vec![blot_figure(page, d)];
-    cells.extend(figures);
+    if ran {
+        cells.extend(figures);
+    }
     results = results.child(plot_grid(cells));
     let rows = fold_rows(&step.facts);
     if ran && !rows.is_empty() {
@@ -928,15 +935,14 @@ pub fn compare_body(
     if ran {
         notes = check_lines(notes.child(notes_head(&checks)), &checks)
             .child(card("What the figure never does", 460.0).child(muted(NEVER_DOES)))
-            .child(look_at_note(COMPARE_LOOK))
-            .children(history);
+            .child(look_at_note(COMPARE_LOOK));
     }
+    notes = notes.children(history);
     split(page.wide, head, results, notes)
 }
 
 pub fn compare_footer(page: &Page, d: &Do, step: &GuidedStep) -> View {
-    let ran = !step.requests.is_empty()
-        && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning);
+    let ran = !step.requests.is_empty() && finished(step.status);
     if !ran {
         return bar(
             Mark::Note,

@@ -341,7 +341,7 @@ fn Shown() -> impl IntoElement {
                 Some("Normalised to total protein. 1 warning says why not GAPDH.".into());
             (
                 answer_pages::normalise_body(&page, &d, &step, None),
-                answer_pages::normalise_footer(&page, &d, &step),
+                answer_pages::normalise_footer(&page, &d, &step, None),
             )
         }
         GuidedStepId::CompareGroups => {

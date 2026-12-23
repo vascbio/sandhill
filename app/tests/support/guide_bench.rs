@@ -10,7 +10,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use sandhill_proto::{
     BLOTS_LOADING, BLOTS_NORMALISED, BLOTS_SAMPLES, Call, GUIDED_RECORD, GuidedAnalysis,
-    GuidedQpcr, ImageField, QpcrEdits, QpcrEfficiency, QpcrPlateAnswer, QpcrTargetChoice,
+    GuidedBlots, GuidedQpcr, ImageField, QpcrEdits, QpcrEfficiency, QpcrPlateAnswer,
+    QpcrTargetChoice,
 };
 use serde_json::{Value, json};
 
@@ -65,6 +66,19 @@ pub fn qpcr_two_references_world(agent: &str) -> Option<World> {
 /// Western blot: three blots with three groups, normalised to total protein.
 pub fn blots_world(agent: &str) -> Option<World> {
     world_with(agent, true, &Study::Bench(blots))
+}
+
+/// The same blots with their bands measured and a blot for a figure cut,
+/// normalised by the daemon and continued: its loading figure can be drawn.
+pub fn blots_measured_world(agent: &str) -> Option<World> {
+    let normalised: fn(&Path, &Path) -> String = |socket, lab| blots_measured(socket, lab, true);
+    world_with(agent, true, &Study::Bench(normalised))
+}
+
+/// The same with Normalise opened for the first time, not yet continued.
+pub fn blots_to_normalise_world(agent: &str) -> Option<World> {
+    let open: fn(&Path, &Path) -> String = |socket, lab| blots_measured(socket, lab, false);
+    world_with(agent, true, &Study::Bench(open))
 }
 
 /// Immunofluorescence: twelve fields of six samples, confirmed through Your
@@ -270,6 +284,84 @@ fn blots(socket: &Path, lab: &Path) -> String {
     });
     let project = write_record(&folder, &analysis);
     trust(socket, &project);
+    project
+}
+
+/// The blots with each membrane's lanes, bands and total protein, which
+/// Normalise is worked out from, and a blot for a figure cut before.
+fn blots_measured(socket: &Path, lab: &Path, confirm: bool) -> String {
+    let project = blots(socket, lab);
+    let mut analysis = serde_json::to_value(record(&project)).unwrap();
+    let (mut pictures, mut membranes) = (Vec::new(), Vec::new());
+    let (mut bands, mut totals) = (Vec::new(), Vec::new());
+    for blot in 1..=3u32 {
+        let file = |shows: &str| format!("data/blot{blot}_{shows}.tif");
+        for (shows, role) in [("PSA", "interest"), ("StainFree", "loading-total")] {
+            pictures.push(json!({
+                "id": file(shows), "file": file(shows), "sha256": "0".repeat(64), "width": 600,
+                "height": 400, "stored_bits": 16, "colour": "grey", "compression": "none",
+                "brightest": 41260.0, "saturated": 0, "role": role, "membrane": blot,
+                "protein": (role == "interest").then_some("PSA")
+            }));
+        }
+        let on = BLOTS.iter().filter(|(_, _, on, _)| *on == blot);
+        let mut lanes = Vec::new();
+        for (lane, (sample, _, _, doublings)) in on.enumerate() {
+            let left = 60.0 + 160.0 * lane as f64;
+            lanes.push(
+                json!({"left": left, "right": left + 120.0, "holds": "sample",
+                              "sample": sample}),
+            );
+            // A little more loaded in each lane than in the one before.
+            let loaded = 1e6 * (1.0 + 0.05 * lane as f64);
+            let volume = loaded * 2f64.powf(*doublings);
+            bands.push(json!({
+                "picture": file("PSA"), "band": 0, "lane": lane, "top": 180.0, "bottom": 210.0,
+                "peak": 195.0, "volume": volume, "raw": volume, "background": 0.0,
+                "pixels": 3600, "saturated": 0, "faint": false
+            }));
+            totals.push(json!({"picture": file("StainFree"), "lane": lane, "volume": loaded}));
+        }
+        membranes.push(
+            json!({"membrane": blot, "found_on": [file("StainFree")], "lanes": lanes,
+                              "found": 3, "confirmed": true}),
+        );
+    }
+    let blots = analysis["blots"].as_object_mut().unwrap();
+    blots.remove("normalise");
+    let cut = |ending: &str| format!("results/figures/blot/blot-figure.{ending}");
+    for (part, value) in [
+        ("pictures", json!(pictures)),
+        ("membranes", json!(membranes)),
+        ("bands", json!(bands)),
+        ("totals", json!(totals)),
+        (
+            "figure",
+            json!({"membrane": 1, "png": cut("png"), "pdf": cut("pdf"), "tiff": cut("tif"),
+                   "strips": [], "uncropped": "results/figures/blot/uncropped.pdf",
+                   "originals": "results/figures/blot/originals.tsv"}),
+        ),
+    ] {
+        blots.insert(part.into(), value);
+    }
+    for step in analysis["steps"].as_array_mut().unwrap() {
+        if step["id"] == "normalise" {
+            *step = json!({"id": "normalise", "status": "not-run"});
+        }
+    }
+    write_record(Path::new(&project), &analysis);
+    let read = record(&project).blots.unwrap();
+    let _: GuidedBlots = recovery::call(
+        socket,
+        Call::SaveBlotNormalise {
+            project: project.clone(),
+            revision: read.revision,
+            divide: None,
+            show: None,
+            reference: None,
+            confirm,
+        },
+    );
     project
 }
 
