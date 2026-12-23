@@ -405,6 +405,108 @@ sandhill_qpcr <- function(env) local({
     c(mean(x), mean(x) - half, mean(x) + half)
   }
 
+  # The widths of `labels` in points as a figure writes them in `text` (a
+  # theme's element), measured on a page that is never kept; the session's
+  # own plot stays the current one. (A picture's own device measures the same
+  # but leaves its fonts changed for the figure after it.)
+  name_widths <- function(labels, text) {
+    was <- grDevices::dev.cur()
+    grDevices::pdf(NULL)
+    mine <- grDevices::dev.cur()
+    on.exit({
+      grDevices::dev.off(mine)
+      if (was > 1L) grDevices::dev.set(was)
+    })
+    font <- grid::gpar(fontsize = text$size, fontface = text$face)
+    suppressWarnings(vapply(as.character(labels), function(label) {
+      grid::convertWidth(grid::grobWidth(grid::textGrob(label, gp = font)), "bigpts", valueOnly = TRUE)
+    }, numeric(1), USE.NAMES = FALSE))
+  }
+  # A name on lines of `letters` at most, broken after a space, _ or /.
+  break_name <- function(label, letters) {
+    pieces <- regmatches(label, gregexpr("^[ _/]+|[^ _/]+[ _/]*", label))[[1L]]
+    lines <- ""
+    for (piece in pieces) {
+      at <- length(lines)
+      longer <- paste0(lines[[at]], piece)
+      if (nzchar(lines[[at]]) && nchar(trimws(longer)) > letters) lines <- c(lines, piece) else lines[[at]] <- longer
+    }
+    trimws(lines, "right")
+  }
+  # `labels` as they are, those wider than `room` points on lines that fit
+  # it and are about as long as one another. Nothing is left out: two
+  # groups' names may differ only at their ends.
+  fold_lines <- function(labels, text, room) {
+    labels <- as.character(labels)
+    wide <- name_widths(labels, text)
+    folded <- vapply(seq_along(labels), function(i) {
+      if (wide[[i]] <= room) return(labels[[i]])
+      most <- max(8, floor(0.95 * nchar(labels[[i]]) * room / wide[[i]]))
+      lines <- length(break_name(labels[[i]], most))
+      for (letters in seq(min(most, ceiling(nchar(labels[[i]]) / lines)), most)) {
+        said <- break_name(labels[[i]], letters)
+        if (length(said) <= lines) break
+      }
+      paste(said, collapse = "\n")
+    }, character(1))
+    if (anyDuplicated(folded) && !anyDuplicated(labels)) labels else folded
+  }
+  # An axis's title on one line while it fits `room` points, else broken
+  # between its `parts` first, then as `fold_lines` breaks a name.
+  axis_title <- function(parts, text, room) {
+    whole <- paste(parts, collapse = " ")
+    if (name_widths(whole, text) <= room) whole else paste(fold_lines(parts, text, room), collapse = "\n")
+  }
+  # A figure's size in points: a paper's, else its own at 200 dots an inch.
+  figure_points <- function(render, width, height) {
+    paper <- attr(render, "inches")
+    72 * if (is.null(paper)) c(width, height) / 200 else paper
+  }
+  # Draws `p` with the groups' names under each of its `panels`: side by
+  # side while they fit, else at an angle, as sample names stand in the
+  # other Guides' figures (`plot_theme`), with the room they need at the
+  # left and below. `y` is the y axis's title in the parts it can be broken
+  # between: it names a group too.
+  draw_by_group <- function(p, names, panels, y, render, s, width, height, angled = FALSE) {
+    size <- figure_points(render, width, height)
+    theme <- plot_theme(legend = "none", s = s)
+    text <- ggplot2::calc_element("axis.text.x", theme)
+    title <- ggplot2::calc_element("axis.title.y", theme)
+    wide <- name_widths(names, text)
+    n <- length(names)
+    # What stands left of the first panel: the axis's title and its numbers.
+    left <- 1.5 * title$size + 2.5 * text$size
+    # From one name's middle to the next, `margin` more points at the left.
+    each <- function(margin = 0) (size[[1L]] - left - margin - 6 * panels) / panels / (n + 0.2)
+    apart <- (wide[-n] + wide[-1L]) / 2 + 0.4 * text$size
+    angled <- angled || any(apart > each()) || wide[[1L]] / 2 > left + 0.6 * each() ||
+      wide[[n]] / 2 > 0.6 * each() + 5 ||
+      (panels > 1L && (wide[[1L]] + wide[[n]]) / 2 + 0.4 * text$size > 1.2 * each() + 6)
+    rise <- 0
+    if (angled) {
+      theme <- plot_theme(angled_x = TRUE, legend = "none", s = s)
+      labels <- names
+      # Long names take two lines or more where the lines stand clear.
+      folded <- fold_lines(names, text, 18 * text$size)
+      if (max(lengths(strsplit(folded, "\n", fixed = TRUE))) * 1.1 * text$size < each() * sqrt(0.5)) labels <- folded
+      if (!identical(labels, names)) p <- p + ggplot2::scale_x_discrete(labels = stats::setNames(labels, names))
+      reach <- name_widths(labels, text) * sqrt(0.5)
+      margin <- 0
+      for (i in 1:4) margin <- max(margin, reach - left + text$size - each(margin) * (seq_len(n) - 0.4) + 4)
+      if (margin > 0) theme <- theme + ggplot2::theme(
+        plot.margin = ggplot2::margin(l = margin) + ggplot2::calc_element("plot.margin", theme))
+      rise <- max(reach)
+      # A figure of its own size grows by what long names take from it.
+      if (is.null(attr(render, "inches")) && rise > 5 * text$size) {
+        height <- as.integer(height + round((rise - 5 * text$size) * 200 / 72))
+        size <- figure_points(render, width, height)
+      }
+    }
+    # Its title stands on the panel's middle: what it has before the edge.
+    y <- axis_title(y, title, size[[2L]] - rise - 3 * text$size)
+    render(p + ggplot2::labs(y = y) + theme, width = width, height = height)
+  }
+
   # Each target by group: every sample a dot, the mean a line (or a bar),
   # its 95% interval, on a doubling scale from the reference group's mean,
   # whose own samples keep their spread around 1.
@@ -440,6 +542,7 @@ sandhill_qpcr <- function(env) local({
       data.frame(target = r$target[1L], group = r$group[1L], mean = i[1L], low = i[2L], high = i[3L], n = nrow(r))
     }))
     bars <- isTRUE(as.logical(unlist(figure_value(s, "bars"))))
+    y <- c(paste0(if (is.null(measure)) "Relative expression" else measure, ","), paste("fold of", reference))
     colours <- group_palette(factor(levels(tab$group), levels = levels(tab$group)), s)
     p <- ggplot2::ggplot(tab, ggplot2::aes(x = group, y = y)) +
       ggplot2::geom_hline(yintercept = 0, linetype = "dashed", colour = "grey60")
@@ -460,7 +563,7 @@ sandhill_qpcr <- function(env) local({
       ggplot2::facet_wrap(~target, nrow = 1L, scales = "free_y") +
       ggplot2::scale_y_continuous(breaks = fold_breaks, labels = fold_labels,
                                   expand = ggplot2::expansion(mult = c(0.08, 0.18))) +
-      ggplot2::labs(x = NULL, y = paste0(if (is.null(measure)) "Relative expression" else measure, ", fold of ", reference))
+      ggplot2::labs(x = NULL)
     # The tests' p-values over each target (Holm's when adjusted).
     tests <- if (!is.null(s$qpcr$tests)) get0(s$qpcr$tests, envir = .GlobalEnv, inherits = FALSE)
     if (is.data.frame(tests) && nrow(tests)) {
@@ -498,7 +601,7 @@ sandhill_qpcr <- function(env) local({
                       if (fixed) paste0(" ", reference, " is 1 on every blot by the fixed point, so it has no spread.") else "")
     p <- titled(p + ggplot2::labs(caption = caption), s)
     width <- as.integer(max(1600L, min(3200L, 520L * length(targets) + 300L)))
-    render(p + plot_theme(legend = "none", s = s), width = width, height = 1200L)
+    draw_by_group(p, levels(tab$group), length(targets), y, render, s, width, 1200L)
     list(facts = list(targets = I(targets), bars = bars))
   }
 
@@ -520,10 +623,20 @@ sandhill_qpcr <- function(env) local({
       ggplot2::scale_fill_manual(values = colours, guide = "none") +
       ggplot2::scale_x_continuous(breaks = fold_breaks(limits), labels = fold_labels,
                                   limits = limits + c(-0.3, 0.3)) +
-      ggplot2::labs(x = paste("Fold change against", reference), y = NULL)
+      ggplot2::labs(y = NULL)
     p <- titled(p, s)
     height <- as.integer(max(1200L, min(2400L, 110L * nrow(tab) + 300L)))
-    render(p + plot_theme(legend = "none", s = s), width = 1600L, height = height)
+    # Long names keep to half the figure, and the axis's title to its panel.
+    theme <- plot_theme(legend = "none", s = s)
+    text <- ggplot2::calc_element("axis.text.y", theme)
+    across <- figure_points(render, 1600L, height)[[1L]]
+    rows <- fold_lines(levels(tab$row), text, across / 2)
+    if (!identical(rows, levels(tab$row))) {
+      p <- p + ggplot2::scale_y_discrete(labels = stats::setNames(rows, levels(tab$row)))
+    }
+    room <- across - max(name_widths(rows, text)) - text$size
+    x <- axis_title(c("Fold change against", reference), ggplot2::calc_element("axis.title.x", theme), room)
+    render(p + ggplot2::labs(x = x) + theme, width = 1600L, height = height)
     list(facts = list(rows = nrow(tab)))
   }
 
@@ -545,10 +658,10 @@ sandhill_qpcr <- function(env) local({
                           position = ggplot2::position_jitter(width = 0.1, height = 0, seed = 469)) +
       ggplot2::scale_fill_manual(values = colours, guide = "none") +
       ggplot2::facet_wrap(~gene, nrow = 1L, scales = "free_y") +
-      ggplot2::labs(x = NULL, y = "Cq of each sample (mean of its wells)")
+      ggplot2::labs(x = NULL)
     width <- as.integer(max(1600L, min(3200L, 480L * length(genes) + 300L)))
-    render(p + plot_theme(angled_x = length(levels(tab$group)) > 3L, legend = "none", s = s),
-           width = width, height = 1200L)
+    draw_by_group(p, levels(tab$group), length(genes), "Cq of each sample (mean of its wells)", render, s, width, 1200L,
+                  angled = length(levels(tab$group)) > 3L)
     list(facts = list(genes = I(genes)))
   }
 

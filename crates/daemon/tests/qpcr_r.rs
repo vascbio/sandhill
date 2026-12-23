@@ -284,6 +284,141 @@ stopifnot(!file.exists(file.path("figures", "f-none.png")))
     run_r(dir.path(), &code, "qpcr figures");
 }
 
+/// Reads where a figure's text stands: `inside` stops when any of it is cut
+/// at the picture's edge, and `readable` when a group's name is missing,
+/// not whole, or drawn over another under any of the figure's panels.
+const GEOMETRY: &str = r##"
+# Every text of the figure drawn last, at the size its file was saved: its
+# label, turn and corners in points from the figure's lower left.
+texts <- function(file, res = 200) {
+  con <- file(file, "rb"); invisible(readBin(con, "raw", 16L))
+  pixels <- readBin(con, "integer", 2L, endian = "big"); close(con)
+  grDevices::png(tempfile(fileext = ".png"), width = pixels[1L], height = pixels[2L], res = res,
+                 type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
+  on.exit(grDevices::dev.off())
+  grid::grid.draw(ggplot2::ggplotGrob(ggplot2::last_plot())); grid::grid.force()
+  all <- grid::grid.ls(viewports = TRUE, print = FALSE)
+  out <- list()
+  for (i in which(all$type == "grobListing")) {
+    path <- if (nzchar(all$gPath[i])) paste(all$gPath[i], all$name[i], sep = "::") else all$name[i]
+    g <- grid::grid.get(path, strict = TRUE)
+    if (!inherits(g, "text")) next
+    grid::upViewport(0L)
+    if (all$vpPath[i] != "ROOT") grid::downViewport(sub("^ROOT::", "", all$vpPath[i]))
+    label <- as.character(g$label); n <- length(label)
+    if (!any(nzchar(label))) next
+    at <- grid::deviceLoc(rep_len(g$x, n), rep_len(g$y, n))
+    at <- 72 * cbind(as.numeric(at$x), as.numeric(at$y))
+    for (k in seq_len(n)) {
+      one <- grid::textGrob(label[k], gp = g$gp)
+      w <- grid::convertWidth(grid::grobWidth(one), "bigpts", valueOnly = TRUE)
+      h <- grid::convertHeight(grid::grobHeight(one), "bigpts", valueOnly = TRUE)
+      just <- c(rep_len(grid::resolveHJust(g$just, g$hjust), n)[k], rep_len(grid::resolveVJust(g$just, g$vjust), n)[k])
+      a <- rep_len(g$rot, n)[k] * pi / 180
+      box <- cbind(c(0, 1, 1, 0) * w - just[1L] * w, c(0, 0, 1, 1) * h - just[2L] * h)
+      out[[length(out) + 1L]] <- list(where = path, panel = all$vpPath[i], label = label[k], turn = a, at = at[k, ], box = box,
+        corners = cbind(at[k, 1L] + box[, 1L] * cos(a) - box[, 2L] * sin(a), at[k, 2L] + box[, 1L] * sin(a) + box[, 2L] * cos(a)))
+    }
+  }
+  list(size = pixels * 72 / res, texts = out)
+}
+# The groups' names under the figure's panels: all there, whole, none over
+# another, and every text of the figure inside it.
+# A label as one line again: broken after a space, or after _ or /.
+whole <- function(t) gsub("\n", " ", gsub("([_/])\n", "\\1", t$label), fixed = TRUE)
+inside <- function(file, res = 200) {
+  drawn <- texts(file, res)
+  for (t in drawn$texts) {
+    kept <- all(t$corners >= -1) && all(t$corners[, 1L] <= drawn$size[1L] + 1) && all(t$corners[, 2L] <= drawn$size[2L] + 1)
+    if (!kept) stop(basename(file), ": cut at the edge: ", whole(t))
+  }
+  drawn$texts
+}
+readable <- function(file, groups, panels, res = 200) {
+  named <- Filter(function(t) grepl("axis-b|axis.text.x", paste(t$where, t$panel)) && whole(t) %in% groups, inside(file, res))
+  if (length(named) != length(groups) * panels) stop(basename(file), ": ", length(named), " names of ", length(groups) * panels)
+  for (i in seq_along(named)) for (j in seq_len(i - 1L)) {
+    a <- named[[i]]; b <- named[[j]]
+    stopifnot(identical(a$turn, b$turn))
+    # Both in the names' own direction: along it and across it.
+    turned <- function(t) { x <- t$at[1L] * cos(-t$turn) - t$at[2L] * sin(-t$turn); y <- t$at[1L] * sin(-t$turn) + t$at[2L] * cos(-t$turn)
+                            list(x = range(x + t$box[, 1L]), y = range(y + t$box[, 2L])) }
+    p <- turned(a); q <- turned(b)
+    over <- min(p$x[2L], q$x[2L]) - max(p$x[1L], q$x[1L]) > 0 && min(p$y[2L], q$y[2L]) - max(p$y[1L], q$y[1L]) > 0
+    if (over) stop(basename(file), ": over one another: ", whole(a), " and ", whole(b))
+  }
+  round(named[[1L]]$turn * 180 / pi)
+}
+"##;
+
+/// Long group names ran into one another under the figures, or were cut at
+/// the picture's edge (Juanjose, 2026-12-22). They stand at an angle, as
+/// sample names do in the other Guides' figures, each one whole, at the
+/// figure's own size, a paper's and a large text size, in a Western blot's
+/// figure too; short names stay as they were.
+#[test]
+fn long_group_names_stay_whole_and_apart() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{GEOMETRY}{}",
+        r##"
+q <- function(request) sandhill_quick(request)
+dir.create("figures")
+draw <- function(plot, table, groups, name, figure = NULL, paper = NULL, measure = NULL) {
+  s <- list(group_levels = as.list(groups), qpcr = list(reference = groups[1L]), figure = figure)
+  if (!is.null(measure)) s$qpcr$measure <- measure
+  r <- q(c(list(action = "plot", plot = plot, table = table, settings = s, figure_directory = file.path(getwd(), "figures"),
+                figure_prefix = "f", figure_name = name, figure_label = name, figure_relative = "results/figures",
+                figure_quiet = TRUE),
+           if (!is.null(paper)) list(figure_width = paper[1L], figure_height = paper[2L], figure_dpi = 300)))
+  if (!is.null(r$problem)) stop(r$problem$message)
+  file.path("figures", paste0("f-", name, ".png"))
+}
+targets <- c("PTEN", "PTENP1")
+make <- function(groups) {
+  wells <- expand.grid(at = 1:3, g = seq_along(groups), t = seq_along(targets))
+  up <- wells$g * (wells$t - 1.5) + c(-0.1, 0.05, 0.1)[wells$at]
+  tab <- data.frame(sample = paste0("S", wells$g, wells$at), group = groups[wells$g], target = targets[wells$t],
+                    gene = targets[wells$t], wells = 3L, relative_log2 = up, mean_cq = 20 - up)
+  folds <- expand.grid(g = seq_along(groups)[-1L], t = seq_along(targets))
+  folds <- data.frame(target = targets[folds$t], reference = groups[1L], group = groups[folds$g], doublings = folds$g - 1.5)
+  folds$doublings_low <- folds$doublings - 0.4; folds$doublings_high <- folds$doublings + 0.4
+  assign("made", tab, envir = .GlobalEnv); assign("folds", folds, envir = .GlobalEnv)
+}
+paper <- c(3.35, 2.5); small <- list(text_size = 7)
+long <- list(
+  c("siLUC", "siPTEN", "siPTENP1", "siPTEN + siPTENP1", "Untransfected"),
+  c("DU145 siPTEN + siPTENP1 R1881 10 nM 48 h", "DU145 siPTEN + siPTENP1 vehicle 48 h", "DU145 siLUC vehicle 48 h"),
+  # Alike but for their ends, with no place to break them.
+  c("DU145_siPTEN_siPTENP1_vehicle_48h", "DU145_siPTEN_siPTENP1_R1881_48h"))
+for (groups in long) {
+  make(groups)
+  stopifnot(
+    readable(draw("qpcr_by_group", "made", groups, "own"), groups, 2L) == 45,
+    readable(draw("qpcr_by_group", "made", groups, "large", list(text_size = 20)), groups, 2L) == 45,
+    readable(draw("qpcr_by_group", "made", groups, "paper", small, paper), groups, 2L, 300) == 45,
+    readable(draw("qpcr_by_group", "made", groups, "blot", measure = "Band ÷ total protein"), groups, 2L) == 45,
+    readable(draw("qpcr_reference_cq", "made", groups, "cq"), groups, 2L) == 45)
+  for (at in c("own", "large", "paper")) {
+    file <- draw("qpcr_fold_changes", "folds", groups, paste0("folds-", at), switch(at, large = list(text_size = 20), paper = small),
+                 if (at == "paper") paper)
+    said <- vapply(inside(file, if (at == "paper") 300 else 200), whole, "")
+    stopifnot(paste(rep(targets, each = length(groups) - 1L), "·", groups[-1L]) %in% said,
+              paste("Fold change against", groups[1L]) %in% said)
+  }
+}
+short <- c("Vehicle", "R1881", "Enza")
+make(short)
+for (plot in c("qpcr_by_group", "qpcr_reference_cq")) {
+  file <- draw(plot, "made", short, paste0("short-", plot))
+  stopifnot(readable(file, short, 2L) == 0, texts(file)$size == c(1600, 1200) * 72 / 200)
+}
+stopifnot(is.null(grDevices::dev.list()))
+"##
+    );
+    run_r(dir.path(), &code, "qpcr long group names");
+}
+
 /// A Western blot's samples (`results/blots/samples.tsv`, phase 4): three
 /// blots, each one experiment holding every group, with its own level
 /// (0, +3 and -2 doublings). Worked out beforehand: within each blot
