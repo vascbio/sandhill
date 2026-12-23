@@ -19,11 +19,16 @@ use sandhill_proto::{
 use serde::{Deserialize, Serialize};
 
 use super::answer::{Adds, Said, Whose, in_words, read};
+use super::guided::Change;
+use super::staged::Stage;
 use super::{blots, card, folder, guided, record, step_choices, step_kept, step_result};
 use crate::files::write_atomic;
 
 const FILE: &str = "run.json";
-const VERSION: u32 = 1;
+/// 2: what a run makes is kept beside the results until its end (`staged`).
+/// An older Sandhill would write the record and leave the files there, so
+/// it must not go on with one.
+const VERSION: u32 = 2;
 
 /// R says so before it draws; the figures after it need them too.
 const MISSING: &str = "Missing R packages:";
@@ -81,6 +86,10 @@ pub(crate) struct RunFile {
     /// the analyst's answers write them again without a run.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     reads: BTreeMap<String, String>,
+    /// The folder that has what it makes until all of it is there. None in
+    /// a run that an older Sandhill began, which writes on the results.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    staged: Option<String>,
     /// Stop was asked for: nothing more is sent.
     #[serde(default)]
     pub stop: bool,
@@ -184,6 +193,7 @@ impl RunFile {
             started_ms: now_ms,
             start,
             reads,
+            staged: None,
             before: analysis.steps[..=at].to_vec(),
             stop: false,
             closed: false,
@@ -196,7 +206,7 @@ impl RunFile {
 
     pub fn read(dir: &Path) -> Result<Self> {
         let file: Self = serde_json::from_slice(&std::fs::read(dir.join(FILE))?)?;
-        if file.version != VERSION {
+        if !(1..=VERSION).contains(&file.version) {
             bail!("it is from another version of Sandhill");
         }
         Ok(file)
@@ -205,6 +215,17 @@ impl RunFile {
     pub fn save(&self, dir: &Path) -> Result<()> {
         std::fs::create_dir_all(dir)?;
         write_atomic(&dir.join(FILE), &serde_json::to_vec(self)?)
+    }
+
+    /// Keeps what it makes beside the results until its end, in a folder
+    /// that `name` gives for the run.
+    pub fn stages(&mut self, name: impl FnOnce(&str) -> String) {
+        self.staged = Some(name(&self.id));
+    }
+
+    pub fn stage(&self) -> Option<Stage> {
+        let name = self.staged.as_ref()?;
+        Some(Stage::new(Path::new(&self.project), name))
     }
 
     pub fn answer_file(&self, dir: &Path) -> Option<PathBuf> {
@@ -283,6 +304,10 @@ impl RunFile {
         let analysis = guided::read(Path::new(&self.project))?;
         let whose = Whose::step_of(&analysis);
         let request = self.request().context("the run has no such request")?;
+        let said = match self.stage() {
+            Some(stage) => stage.said(said),
+            None => said,
+        };
         match read(request, whose, said) {
             Ok(result) => self.took(whose, result, at_ms),
             Err(err) => {
@@ -316,6 +341,12 @@ impl RunFile {
             return Ok(None);
         }
         let request = self.request().context("the run has no such request")?;
+        if let Some(stage) = self.stage()
+            && let Err(err) = stage.check(request, &result)
+        {
+            self.refused(in_words(format!("{err:#}")), false, at_ms);
+            return Ok(None);
+        }
         // Said once, above the first of the run's lines.
         let author = self.start.author.as_ref();
         let adds = Adds::of(
@@ -342,7 +373,12 @@ impl RunFile {
 
     /// The request it was at couldn't be done. A step's figure leaves the
     /// others to be drawn, unless they lack the same packages.
-    pub fn refused(&mut self, problem: QuickProblem, missing: bool, at_ms: i64) {
+    pub fn refused(&mut self, mut problem: QuickProblem, missing: bool, at_ms: i64) {
+        if let Some(stage) = self.stage().filter(|_| !missing)
+            && let Some(full) = stage.full(&problem.message)
+        {
+            problem.message = full;
+        }
         let figure =
             self.start.step.is_some() && matches!(self.request(), Some(QuickRequest::Plot { .. }));
         if missing || !figure {
@@ -452,6 +488,10 @@ impl RunFile {
             end.blot_figure = blot_figure;
             end.kept = true;
         }
+        // In their places, or not wanted.
+        if let Some(stage) = self.stage() {
+            stage.discard();
+        }
         Ok(())
     }
 
@@ -464,12 +504,13 @@ impl RunFile {
             if let Some(written) = now.written.as_ref()
                 && written.run.as_ref() == Some(&self.id)
             {
-                return Ok((Some(written.number), false));
+                return Ok(Change::none(Some(written.number)));
             }
             let before = self.before.last().context("the run file has no step")?;
             if runs(now) > runs(before) || now.last_run_ms != before.last_run_ms {
-                return Ok((None, false));
+                return Ok(Change::none(None));
             }
+            let mut files = None;
             // The numbers of such a step stand whatever R does.
             let figures_only = step_kept::figures_only(self.kind, place);
             let changed = self.before.iter().any(|before| {
@@ -483,6 +524,7 @@ impl RunFile {
                 StepRunHow::Finished if figures_only && outdated => {}
                 StepRunHow::Finished => {
                     self.keep(analysis)?;
+                    files = self.made()?;
                     if let Some(id) = self.start.step
                         && step_result::ended(analysis, id).is_ok()
                     {
@@ -515,8 +557,24 @@ impl RunFile {
             }
             let now_ms = crate::journal::now_ms();
             let number = step_result::mark_written(analysis, place, &self.id, now_ms);
-            Ok((Some(number), true))
+            Ok(Change {
+                made: Some(number),
+                saves: true,
+                files,
+            })
         })
+    }
+
+    /// What it has made, looked at once more: it goes into its place with
+    /// the record.
+    fn made(&self) -> Result<Option<Stage>> {
+        let Some(stage) = self.stage() else {
+            return Ok(None);
+        };
+        for (request, answer) in self.start.requests.iter().zip(&self.answers) {
+            stage.check(request, &answer.result)?;
+        }
+        Ok(Some(stage).filter(Stage::begun))
     }
 
     /// The step's result, as its Guide makes it.
@@ -691,7 +749,15 @@ mod tests {
     use sandhill_proto::{GuidedLanguage, QuickPlot};
     use serde_json::json;
 
+    use super::super::staged;
     use super::*;
+
+    fn saves() -> Change<()> {
+        Change {
+            saves: true,
+            ..Change::none(())
+        }
+    }
 
     const TABLE: &str = "results/sc_markers.csv";
     /// What a bench Guide's groups are compared from.
@@ -807,7 +873,12 @@ mod tests {
         }
         .unwrap();
         std::fs::create_dir_all(project.join("results/qpcr")).unwrap();
-        std::fs::write(project.join(TABLE), "cluster,gene\n1,CD3E\n").unwrap();
+        std::fs::create_dir_all(project.join("results/figures")).unwrap();
+        for request in of.requests(0) {
+            if let Some(file) = made(&request) {
+                std::fs::write(project.join(file), "old").unwrap();
+            }
+        }
         std::fs::write(project.join(SAMPLES), "sample\tvalue\n1\t2\n").unwrap();
         guided::write_run(&project, |analysis| {
             for id in [of.step(), of.later()] {
@@ -818,7 +889,7 @@ mod tests {
                     step.status = GuidedStatus::Done;
                 }
             }
-            Ok(((), true))
+            Ok(saves())
         })
         .unwrap();
         project.to_string_lossy().into_owned()
@@ -839,12 +910,29 @@ mod tests {
         }
     }
 
+    /// The file that R makes for `request`.
+    fn made(request: &QuickRequest) -> Option<String> {
+        match request {
+            QuickRequest::ScMarkers { .. } => Some(TABLE.into()),
+            QuickRequest::QpcrCompare { settings, .. } => Some(settings.file.clone()),
+            QuickRequest::Plot { plot, .. } => {
+                Some(format!("results/figures/{plot:?}.png").to_lowercase())
+            }
+            _ => None,
+        }
+    }
+
+    /// One of those that the nth run made: a table or a figure to its end.
+    fn whole(run: usize) -> Vec<u8> {
+        format!("run{run}\na row\n").into_bytes()
+    }
+
     fn reply(request: &QuickRequest) -> Said {
         let table = json!({"name": "sc_markers", "rows": 1, "columns": []});
         Said::Reply(match request {
             QuickRequest::Load { .. } => json!({ "table": table }),
-            QuickRequest::Plot { plot, .. } => {
-                let file = format!("results/figures/{plot:?}.png").to_lowercase();
+            QuickRequest::Plot { .. } => {
+                let file = made(request);
                 json!({"figures": [{"file": file, "label": "A figure"}]})
             }
             _ => json!({
@@ -899,6 +987,7 @@ mod tests {
         dir: tempfile::TempDir,
         project: String,
         windows: [GuidedAnalysis; 2],
+        run: usize,
         file: RunFile,
         /// The request each was for, and what became of it.
         sent: Vec<(String, usize, Sent)>,
@@ -911,12 +1000,14 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let project = analysis(of, dir.path());
             let record = guided::read(Path::new(&project)).unwrap();
-            let file = RunFile::new(project.clone(), start(of, 0), 1).unwrap();
+            let mut file = RunFile::new(project.clone(), start(of, 0), 1).unwrap();
+            file.stages(|id| Stage::name(dir.path(), id));
             let sim = Self {
                 of,
                 dir,
                 project,
                 windows: [record.clone(), record],
+                run: 0,
                 file,
                 sent: Vec::new(),
                 alive: true,
@@ -930,8 +1021,32 @@ mod tests {
             self.now += 1;
             self.alive = true;
             self.sent.clear();
+            self.run = run;
             self.file = RunFile::new(self.project.clone(), start(self.of, run), self.now).unwrap();
+            self.file.stages(|id| Stage::name(self.dir.path(), id));
             self.save();
+        }
+
+        /// R writes what it was asked for, to the end or not.
+        fn writes(&mut self, to_the_end: bool) {
+            let file = self.file.request().and_then(made);
+            let Some(stage) = self.file.stage() else {
+                return;
+            };
+            if self.at().is_none_or(|at| *at != Sent::Works) || self.file.end.is_some() {
+                return;
+            }
+            stage.begin().unwrap();
+            if let Some(file) = file {
+                let at = stage.folder().join(&file);
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                let mut what = whole(self.run);
+                if file.ends_with(".png") {
+                    what.extend(b"IEND\xaeB`\x82");
+                }
+                what.truncate(what.len() - usize::from(!to_the_end));
+                std::fs::write(at, what).unwrap();
+            }
         }
 
         fn save(&self) {
@@ -1005,11 +1120,14 @@ mod tests {
                     Next::End(how) => self.file.ended(how, now),
                     Next::Record => self.file.record().unwrap(),
                     Next::Write if killed == Killed::Between => {
+                        // Before, among or after the files and the record.
+                        staged::tests::ends_after(Some(now as usize % 9));
                         let end = self.file.end.clone().unwrap();
                         let shown = matches!(end.how, StepRunHow::Finished | StepRunHow::Stopped);
                         if shown || self.file.puts_away(&end) {
-                            self.file.write_step(&end).unwrap();
+                            let _ = self.file.write_step(&end);
                         }
+                        staged::tests::ends_after(None);
                     }
                     Next::Write => self.file.write().unwrap(),
                 }
@@ -1030,6 +1148,7 @@ mod tests {
                 // One that has died says nothing more.
                 Happens::Answers | Happens::Fails | Happens::Lacks if !self.alive => {}
                 Happens::Answers | Happens::Fails | Happens::Lacks => {
+                    self.writes(matches!(event, Happens::Answers));
                     if let Some(at) = self.at().filter(|at| **at == Sent::Works) {
                         *at = match event {
                             Happens::Answers => Sent::Answered,
@@ -1038,8 +1157,12 @@ mod tests {
                         };
                     }
                 }
-                Happens::Dies => self.alive = false,
+                Happens::Dies => {
+                    self.writes(false);
+                    self.alive = false;
+                }
                 Happens::Stop => {
+                    self.writes(false);
                     if self.file.end.is_none() {
                         self.file.stop = true;
                         self.save();
@@ -1212,6 +1335,14 @@ mod tests {
             prop_assert_eq!(step.status == GuidedStatus::Done, stands);
             let later = step_result::step(&record, of.later()).unwrap();
             prop_assert_eq!(later.status == GuidedStatus::Done, later_stands);
+            // The files are all of the run that the record tells of, or as
+            // they were, and nothing of the others is left.
+            for file in of.requests(0).iter().filter_map(made) {
+                let there = std::fs::read(sim.root().join(&file)).unwrap();
+                let wanted = kept_runs.last().map_or(b"old".to_vec(), |last| whole(*last));
+                prop_assert!(there.starts_with(&wanted), "{} {:?}", file, kept_runs);
+            }
+            prop_assert!(!sim.root().join(".sandhill/staged").exists());
         }
     }
 
@@ -1228,7 +1359,7 @@ mod tests {
                 ..Default::default()
             };
             step_result::ran(analysis, Of::Cells.step(), line);
-            Ok(((), true))
+            Ok(saves())
         })
         .unwrap();
         while sim.next(Killed::No) {}
@@ -1248,7 +1379,7 @@ mod tests {
             let mut sim = Sim::new(Of::Cells);
             guided::write_run(sim.root(), |analysis| {
                 step_result::outdate_run(analysis, changed);
-                Ok(((), true))
+                Ok(saves())
             })
             .unwrap();
             while sim.next(Killed::No) {

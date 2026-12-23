@@ -26,7 +26,8 @@ use crate::files::write_atomic;
 
 use super::cell_ranger::{self, Matrix};
 use super::folder::{self, inside};
-use super::run;
+use super::staged::Stage;
+use super::{run, staged};
 
 /// The record's version this daemon reads and writes.
 const VERSION: u32 = 1;
@@ -989,11 +990,28 @@ fn settle_steps(project: &Path, steps: &mut [GuidedStep]) -> Result<()> {
     Ok(())
 }
 
-/// Changes the record for a run that the daemon carries. `change` says
-/// whether there is anything to save.
+/// What a run that the daemon carries does to the record.
+pub(super) struct Change<T> {
+    pub made: T,
+    pub saves: bool,
+    /// The run's files, which go into their places with it.
+    pub files: Option<Stage>,
+}
+
+impl<T> Change<T> {
+    pub fn none(made: T) -> Self {
+        Self {
+            made,
+            saves: false,
+            files: None,
+        }
+    }
+}
+
+/// Changes the record for a run that the daemon carries.
 pub(super) fn write_run<T>(
     project: &Path,
-    change: impl FnOnce(&mut GuidedAnalysis) -> Result<(T, bool)>,
+    change: impl FnOnce(&mut GuidedAnalysis) -> Result<Change<T>>,
 ) -> Result<T> {
     let _lock = record_lock(project)?;
     let mut analysis = read(project)?;
@@ -1002,12 +1020,15 @@ pub(super) fn write_run<T>(
         "This analysis is from another version of Sandhill (version {}), so it can't be saved.",
         analysis.version
     );
-    let (made, changed) = change(&mut analysis)?;
-    if changed {
+    let change = change(&mut analysis)?;
+    if change.saves {
         settle_steps(project, &mut analysis.steps)?;
-        save_record(project, &analysis)?;
+        match change.files {
+            Some(files) => files.publish(Some(&serde_json::to_vec_pretty(&analysis)?))?,
+            None => save_record(project, &analysis)?,
+        }
     }
-    Ok(made)
+    Ok(change.made)
 }
 
 /// Records a successful organism-package lookup for a downloaded count table.
@@ -2901,6 +2922,9 @@ pub(super) fn record_lock(project: &Path) -> Result<fs::File> {
         .custom_flags(libc::O_NOFOLLOW)
         .open(dir.join(".analysis-record.lock"))?;
     lock.lock().context("cannot lock the analysis record")?;
+    // A daemon that ended as it put a step's results in place left the rest
+    // to whoever comes next.
+    staged::recover(project)?;
     Ok(lock)
 }
 

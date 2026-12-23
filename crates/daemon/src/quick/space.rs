@@ -34,7 +34,7 @@ impl fmt::Display for NoSpace {
 impl std::error::Error for NoSpace {}
 
 /// "2.4 GB", "600 MB"; a need rounds up, free space down.
-fn size(mb: u64, up: bool) -> String {
+pub(super) fn size(mb: u64, up: bool) -> String {
     if mb < 1_000 {
         return format!("{mb} MB");
     }

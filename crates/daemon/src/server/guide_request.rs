@@ -15,6 +15,7 @@ use super::step_stop::{STOPPED, StepStop};
 use super::*;
 use crate::quick::answer::{Adds, Said, Whose, problem, proposes, read};
 use crate::quick::reads::pipeline::atac_guide;
+use crate::quick::staged::Stage;
 use crate::quick::{folder, guide_workbook, guided, guided_python, python_run, run};
 
 /// How long one template may run: loading a large table, a big heatmap. A
@@ -62,11 +63,25 @@ pub(super) fn hold_gene_table(project: &Path, wait: bool) -> Result<HeldGeneTabl
     Ok((paths, lock))
 }
 
+/// What a window's own request makes, which goes with it.
+struct Staged(Stage);
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        self.0.discard();
+    }
+}
+
 fn answered(message: String) -> Result<Checked> {
     Ok(Checked::Answered(Box::new(problem(message))))
 }
 
 impl Daemon {
+    /// The name of the folder that has what `id` makes until it is whole.
+    pub(super) fn stage_name(&self, id: &str) -> String {
+        Stage::name(self.state.root(), id)
+    }
+
     /// Runs the request until it ends, is stopped or is given up.
     pub(super) async fn quick_run(
         &self,
@@ -109,6 +124,7 @@ impl Daemon {
         // again when this returns.
         let root = PathBuf::from(projects::normalize(&project)?);
         let token = uuid::Uuid::new_v4().simple().to_string();
+        let staged = Staged(Stage::new(&root, &self.stage_name(&token)));
         let checked = self
             .check_request(
                 stop,
@@ -119,6 +135,7 @@ impl Daemon {
                 guided_step,
                 &token,
                 None,
+                Some(&staged.0),
             )
             .await?;
         let ready = match checked {
@@ -160,9 +177,28 @@ impl Daemon {
         stop.check()?;
         drop(ready.staged_sheet);
         stages.mark("ran");
-        let said = self.said(&started.run, &token, name)?;
-        let mut result = read(&request, ready.whose, said)?;
-        if let Some(problem) = &result.problem {
+        let said = staged.0.said(self.said(&started.run, &token, name)?);
+        let read = read(&request, ready.whose, said).and_then(|result| {
+            if result.problem.is_none() {
+                staged.0.check(&request, &result)?;
+            }
+            Ok(result)
+        });
+        let mut result = match read {
+            Err(err) => bail!(
+                staged
+                    .0
+                    .full(&format!("{err:#}"))
+                    .unwrap_or(format!("{err:#}"))
+            ),
+            Ok(result) => result,
+        };
+        if let Some(problem) = &mut result.problem {
+            if problem.missing_packages.is_empty()
+                && let Some(full) = staged.0.full(&problem.message)
+            {
+                problem.message = full;
+            }
             if ready.whose.guide && !ready.whose.python_sheet {
                 return Ok(serde_json::to_value(result)?);
             }
@@ -183,6 +219,7 @@ impl Daemon {
                 author.as_ref(),
                 now,
             )?;
+            staged.0.publish_alone()?;
             if let Some(adds) = &adds {
                 adds.write(&root)?;
             }
@@ -197,7 +234,8 @@ impl Daemon {
 
     /// Everything before the request's own code: what is in its way, and
     /// the templates in the session. `answer` is the file that its answer
-    /// is also written to, for a run that outlives this daemon.
+    /// is also written to, for a run that outlives this daemon; `stage`
+    /// has what it makes until all of it is there.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn check_request(
         &self,
@@ -209,6 +247,7 @@ impl Daemon {
         guided_step: Option<GuidedStepId>,
         token: &str,
         answer: Option<&Path>,
+        stage: Option<&Stage>,
     ) -> Result<Checked> {
         let waits = answer.is_some() || guided_step.is_some();
         let root = root.to_owned();
@@ -394,7 +433,14 @@ impl Daemon {
                 _ => {}
             }
         }
-        let figures = run::figure_target(&root, figure_step, request)?;
+        let mut figures = run::figure_target(&root, figure_step, request)?;
+        let stage = match stage {
+            Some(stage) => match stage.redirect(&mut resolved, figures.as_mut()) {
+                Ok(any) => any.then_some(stage),
+                Err(err) => return answered(format!("{err:#}")),
+            },
+            None => None,
+        };
         // Nearby genes makes the release's gene table when it isn't kept
         // yet (question 788): the run holds the table's build lock, so a
         // second analysis waits rather than making it twice.
@@ -471,9 +517,10 @@ impl Daemon {
                     .await?,
                 )
             };
-            python_run::visible_code(&resolved, token, context.as_ref(), figures.as_ref(), answer)?
+            let (context, figures) = (context.as_ref(), figures.as_ref());
+            python_run::visible_code(&resolved, token, context, figures, answer, stage)?
         } else {
-            run::visible_code(&resolved, token, &root, figures.as_ref(), answer)?
+            run::visible_code(&resolved, token, &root, figures.as_ref(), answer, stage)?
         };
         stop.check()?;
         Ok(Checked::Ready(Box::new(Ready {

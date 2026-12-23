@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 
 use super::cell_ranger;
 use super::folder::inside;
+use super::staged::Stage;
 use super::{guided, scsa};
 
 /// The templates (`assets/quick/quick.R`, with RT-qPCR's `qpcr.R`, a
@@ -41,7 +42,7 @@ pub const SCRIPT: &str = concat!(
 /// after its token. With `answer`, a file, the answer lies there too, for
 /// a daemon that wasn't there to hear it, and one beside it (`BEGUN`) says
 /// that the request got here at all (`server/guide_runs.rs`).
-const CALL: &str = r#"function(json, token, directory = NULL, figures = NULL, answer = NULL) {
+const CALL: &str = r#"function(json, token, directory = NULL, figures = NULL, answer = NULL, genesets = NULL) {
   if (!is.null(answer)) try(suppressWarnings(file.create(paste0(answer, ".begun"))), silent = TRUE)
   keep <- function(name, value) {
     if (is.null(answer)) return(invisible(NULL))
@@ -77,6 +78,7 @@ const CALL: &str = r#"function(json, token, directory = NULL, figures = NULL, an
   }
   request <- jsonlite::fromJSON(json, simplifyVector = FALSE)
   if (!is.null(directory)) request$directory <- directory
+  if (!is.null(genesets)) request$kept_genesets <- genesets
   if (!is.null(figures)) {
     request$figure_directory <- figures$directory
     request$figure_prefix <- figures$prefix
@@ -884,7 +886,7 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
 pub(super) const PSEUDOBULK: &str = "results/pseudobulk";
 pub(super) const SC_PATHWAYS: &str = "results/pathways";
 pub(super) const SC_GENESETS: &str = "results/genesets";
-const FIGURES: &str = "results/figures";
+pub(super) const FIGURES: &str = "results/figures";
 
 fn valid_cutoffs(cutoffs: sandhill_proto::QuickCutoffs) -> bool {
     cutoffs.padj > 0. && cutoffs.padj <= 1. && cutoffs.lfc.is_finite() && cutoffs.lfc >= 0.
@@ -1598,20 +1600,31 @@ fn figure_comparison(comparison: &QuickComparison) -> String {
 }
 
 /// The line a run shows: `.sandhill_quick('{"action":…}', 'token')`.
+/// `staged` when what it writes goes there first.
 pub(crate) fn visible_code(
     request: &QuickRequest,
     token: &str,
     folder: &Path,
     figures: Option<&FigureTarget>,
     answer: Option<&Path>,
+    staged: Option<&Stage>,
 ) -> Result<String> {
     let json = serde_json::to_string(request)?;
     let directory = match request {
         QuickRequest::ScMarkers { .. } | QuickRequest::ScNames { .. } => {
+            let folder = staged.map_or(folder, Stage::folder);
             format!(
                 ", directory = {}",
                 r_string(&folder.join("results").to_string_lossy())
             )
+        }
+        _ => String::new(),
+    };
+    // Every run reads the same gene sets, so they stay where they are.
+    let genesets = match (request, staged) {
+        (QuickRequest::ScPathways { .. } | QuickRequest::Enrich { .. }, Some(staged)) => {
+            let genesets = staged.genesets();
+            format!(", genesets = {}", r_string(&genesets.to_string_lossy()))
         }
         _ => String::new(),
     };
@@ -1648,7 +1661,7 @@ pub(crate) fn visible_code(
         format!(", answer = {}", r_string(&file.to_string_lossy()))
     });
     Ok(format!(
-        ".sandhill_quick({}, {}{directory}{figures}{answer})",
+        ".sandhill_quick({}, {}{directory}{figures}{answer}{genesets})",
         r_single(&json),
         r_single(token)
     ))
@@ -2678,7 +2691,7 @@ mod tests {
             sheet: None,
             name: "de_results".into(),
         };
-        let line = visible_code(&request, "abc", Path::new("/tmp"), None, None).unwrap();
+        let line = visible_code(&request, "abc", Path::new("/tmp"), None, None, None).unwrap();
         assert_eq!(
             line,
             r#".sandhill_quick('{"action":"load","file":"/tmp/it\'s.csv","name":"de_results"}', 'abc')"#
@@ -2825,7 +2838,7 @@ mod tests {
             assert!(resolve(&project, &markers(table)).is_err(), "{table}");
         }
         let resolved = resolve(&project, &markers("markers")).unwrap();
-        let live = visible_code(&resolved, "r1", &project, None, None).unwrap();
+        let live = visible_code(&resolved, "r1", &project, None, None, None).unwrap();
         assert!(live.contains("directory = "), "{live}");
         assert!(
             !recorded_line(&markers("markers"))

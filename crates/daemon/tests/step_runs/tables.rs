@@ -29,6 +29,9 @@ const SAMPLES: [&str; 6] = [
 ];
 
 struct Tables {
+    /// Gone before the folder it is in.
+    #[cfg(target_os = "macos")]
+    disk: Option<Disk>,
     world: World,
     step: GuidedStepId,
     /// Each request, and what the held one is called by.
@@ -43,17 +46,7 @@ async fn tables(kind: GuidedKind) -> Vec<Tables> {
     for kernel in kernels.iter().filter(speaks_r) {
         let r = GuidedLanguage::R;
         let world = World::with(r, &kernel.name, |root| analysis(root, kind)).await;
-        let (step, requests) = requests(kind);
-        let requests = requests.into_iter().map(|request| {
-            let what = request["plot"].as_str().or(request["action"].as_str());
-            let what = what.unwrap().to_string();
-            (what, serde_json::from_value(request).unwrap())
-        });
-        all.push(Tables {
-            world,
-            step,
-            requests: requests.collect(),
-        });
+        all.push(Tables::new(world, kind));
     }
     if all.is_empty() {
         eprintln!("skipping: no Jupyter kernel for R");
@@ -210,12 +203,92 @@ struct Left {
     files: BTreeMap<String, Vec<u8>>,
 }
 
+/// A small disk of the test's own.
+#[cfg(target_os = "macos")]
+struct Disk(std::path::PathBuf);
+
+#[cfg(target_os = "macos")]
+impl Disk {
+    fn new(root: &Path) -> Self {
+        let (image, disk) = (root.join("disk.dmg"), root.join("disk"));
+        std::fs::create_dir(&disk).unwrap();
+        let tool = |arguments: &[&str], at: &Path| {
+            let ran = std::process::Command::new("/usr/bin/hdiutil")
+                .args(arguments)
+                .arg(at)
+                .output()
+                .unwrap();
+            assert!(ran.status.success(), "{ran:?}");
+        };
+        let small = ["create", "-size", "60m", "-fs", "HFS+", "-volname", "small"];
+        tool(&small, &image);
+        let there = ["attach", "-nobrowse", "-mountpoint", disk.to_str().unwrap()];
+        tool(&there, &image);
+        Self(disk)
+    }
+
+    /// Fills it until only so many megabytes are free.
+    fn fill(&self, leave: u64) {
+        use std::io::Write;
+        let free = || {
+            let mut tool = std::process::Command::new("/bin/df");
+            let ran = tool.arg("-m").arg(&self.0).output().unwrap();
+            let said = String::from_utf8(ran.stdout).unwrap();
+            let last = said.lines().last().unwrap();
+            last.split_whitespace()
+                .nth(3)
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+        };
+        let mut file = std::fs::File::create(self.0.join("full")).unwrap();
+        for size in [1 << 20, 1 << 15, 1 << 10] {
+            while leave == 0 || free() > leave {
+                if file.write_all(&vec![7; size]).is_err() {
+                    break;
+                }
+            }
+            let _ = file.sync_all();
+        }
+    }
+
+    fn empty(&self) {
+        std::fs::remove_file(self.0.join("full")).unwrap();
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Disk {
+    fn drop(&mut self) {
+        let away = ["detach", "-force"];
+        let mut tool = std::process::Command::new("/usr/bin/hdiutil");
+        let _ = tool.args(away).arg(&self.0).output();
+    }
+}
+
 impl Tables {
+    fn new(world: World, kind: GuidedKind) -> Self {
+        let (step, requests) = requests(kind);
+        let requests = requests.into_iter().map(|request| {
+            let what = request["plot"].as_str().or(request["action"].as_str());
+            let what = what.unwrap().to_string();
+            (what, serde_json::from_value(request).unwrap())
+        });
+        Self {
+            #[cfg(target_os = "macos")]
+            disk: None,
+            world,
+            step,
+            requests: requests.collect(),
+        }
+    }
+
     /// The Guide's own code, which waits before the request that `hold`
     /// names, and stops with an error in the one that `fail` does.
     async fn window(&self) -> Window {
         let quoted = |name: &str| json!(self.world.path(name)).to_string();
         let (calls, hold, fail) = (quoted("calls"), quoted("hold"), quoted("fail"));
+        let dies = quoted("dies");
         let code = format!(
             r#"local({{
   e <- environment(get("sandhill_quick", environment(.sandhill_quick)))
@@ -226,7 +299,9 @@ impl Tables {
     named <- function(file) file.exists(file) && what %in% suppressWarnings(readLines(file))
     while (named({hold})) Sys.sleep(0.05)
     if (named({fail})) stop("no room for it today")
-    real(request, ...)
+    made <- real(request, ...)
+    if (named({dies})) tools::pskill(Sys.getpid(), 9L)
+    made
   }}
 }})"#
         );
@@ -299,6 +374,38 @@ impl Tables {
         }
         let card = serde_json::to_value(folder::card(project).unwrap()).unwrap();
         Left { step, card, files }
+    }
+
+    /// Other numbers to read from now on, so that every file comes out new.
+    fn other_numbers(&self) {
+        let QuickRequest::Load { file, .. } = &self.requests[0].1 else {
+            panic!("the table is read first");
+        };
+        let at = Path::new(&self.world.project).join(file);
+        let before = std::fs::read_to_string(&at).unwrap();
+        let after = if self.step == GuidedStepId::Quality {
+            format!("{before}ENSG00000999999,900,20,4000,600,10,7000\n")
+        } else {
+            let (from, to) = [("KLK3", "TMPRSS2"), ("TMPRSS2", "KLK3")]
+                .into_iter()
+                .find(|(from, _)| before.contains(from))
+                .unwrap();
+            before.replace(from, to)
+        };
+        std::fs::write(at, after).unwrap();
+    }
+
+    /// The step's files as they are, or nothing for one that is gone.
+    fn files(&self, of: &Left) -> BTreeMap<String, Vec<u8>> {
+        let project = Path::new(&self.world.project);
+        let read = |file: &String| std::fs::read(project.join(file)).unwrap_or_default();
+        let names = of.files.keys();
+        names.map(|file| (file.clone(), read(file))).collect()
+    }
+
+    fn record(&self) -> String {
+        let at = Path::new(&self.world.project).join(sandhill_proto::GUIDED_RECORD);
+        std::fs::read_to_string(at).unwrap()
     }
 
     fn script(&self) -> String {
@@ -458,6 +565,196 @@ async fn ends_early(kind: GuidedKind) {
     }
 }
 
+/// R killed right after each request saved what it made: every file of the
+/// run before is there as it was, and nothing of this one beside it.
+async fn keeps_the_old(kind: GuidedKind) {
+    for it in tables(kind).await {
+        let mut window = it.window().await;
+        let (first, script) = it.undisturbed(&mut window).await;
+        it.other_numbers();
+        for (name, _) in &it.requests {
+            eprintln!("{name}");
+            it.put("dies", name);
+            it.run(&window).await;
+            assert_eq!(how(&window.ended().await), StepRunHow::KernelEnded);
+            it.remove("dies");
+            assert_eq!(it.files(&first), first.files, "{name}");
+            assert_eq!(it.history(), (1, false));
+            assert!(it.script().starts_with(&script));
+            assert!(!it.world.staged().exists());
+            window = it.window().await;
+        }
+        it.run(&window).await;
+        assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+        for (file, bytes) in it.left().files {
+            assert_ne!(Some(&bytes), first.files.get(&file), "{file} is new");
+        }
+        assert!(!it.script().contains("staged"));
+        assert!(!it.record().contains("staged"));
+    }
+}
+
+/// The same for a request that a window waits for: R killed as soon as it
+/// saved, or an error, leaves the file before; the answer brings the new.
+#[tokio::test]
+async fn what_a_window_asks_for_keeps_the_old_file_until_the_end() {
+    for it in tables(GuidedKind::Rtqpcr).await {
+        let mut window = it.window().await;
+        let (first, script) = it.undisturbed(&mut window).await;
+        it.other_numbers();
+        for fails in [Some("dies"), Some("fail"), None] {
+            let said = {
+                let mut last = Ok(Value::Null);
+                for (name, request) in &it.requests[..2] {
+                    if let Some(how) = fails.filter(|_| name == "qpcr_compare") {
+                        it.put(how, name);
+                    }
+                    it.world.idle(&window).await;
+                    let ask = Call::QuickRun {
+                        session: window.session.clone(),
+                        project: it.world.project.clone(),
+                        request: request.clone(),
+                        guided_step: Some(it.step),
+                    };
+                    last = window.client.call::<Value>(ask).await;
+                }
+                last
+            };
+            assert!(!it.world.staged().exists(), "{fails:?}");
+            let same = it.files(&first) == first.files;
+            let lines = it.script().matches("qpcr_compare").count();
+            let before = script.matches("qpcr_compare").count();
+            if let Some(how) = fails {
+                it.remove(how);
+                assert!(same, "{how}");
+                let failed = said.is_err() || !said.as_ref().unwrap()["problem"].is_null();
+                assert!(failed, "{said:?}");
+                assert_eq!(lines, before);
+            } else {
+                assert!(!same && lines == before + 1, "{said:?}");
+                assert!(!said.unwrap().to_string().contains("staged"));
+            }
+            if fails == Some("dies") {
+                window = it.window().await;
+            }
+        }
+    }
+}
+
+/// A full disk: a step that has no room beside its old results says so
+/// before it begins, and one that finds it full says that. Every file of
+/// the run before is there as it was.
+#[cfg(target_os = "macos")]
+async fn says_when_the_disk_is_full(kind: GuidedKind) {
+    let kernels = common::list_kernels().await;
+    let speaks_r = |k: &&sandhill_proto::KernelspecInfo| k.language.eq_ignore_ascii_case("r");
+    for kernel in kernels.iter().filter(speaks_r) {
+        let mut disk = None;
+        let on_it = |root: &Path| {
+            let small = disk.insert(Disk::new(root));
+            analysis(&small.0, kind)
+        };
+        let world = World::with(GuidedLanguage::R, &kernel.name, on_it).await;
+        let mut it = Tables::new(world, kind);
+        it.disk = disk;
+        let disk = it.disk.as_ref().unwrap();
+        let mut window = it.window().await;
+        let (mut first, _) = it.undisturbed(&mut window).await;
+        it.other_numbers();
+
+        // Figures alone are small enough to try.
+        if kind != GuidedKind::BulkRnaseq {
+            disk.fill(10);
+            it.run(&window).await;
+            let ended = window.ended().await;
+            assert_eq!(how(&ended), StepRunHow::Failed);
+            let why = ended.end.unwrap().error.unwrap();
+            assert!(
+                why.starts_with("There isn't enough room on the disk."),
+                "{why}"
+            );
+            assert_eq!(it.files(&first), first.files);
+            disk.empty();
+        }
+
+        let mut runs = 1;
+        for (name, _) in &it.requests[1..] {
+            eprintln!("{name}");
+            let run = it.held(&window, name).await;
+            disk.fill(0);
+            it.remove("hold");
+            // The run before is told of again once it is written.
+            let end = loop {
+                let ended = window.ended().await;
+                if ended.id == run.id {
+                    break ended.end.unwrap();
+                }
+            };
+            assert_eq!(it.files(&first), first.files, "{name}");
+            assert_eq!(it.history(), (runs, false));
+            // Small files may still fit, and their record not.
+            if end.how == StepRunHow::Finished {
+                assert!(end.unwritten.is_some(), "{end:?}");
+                runs += 1;
+                it.other_numbers();
+            } else {
+                let why = end.error.unwrap();
+                assert!(why.contains("The disk is full"), "{why}");
+            }
+            disk.empty();
+            // What couldn't be written into the record then is now.
+            let run = it.world.current(&window.client).await;
+            assert_eq!(run.and_then(|run| run.end?.unwritten), None);
+            assert_eq!(it.history(), (runs, false));
+            assert!(!it.world.staged().exists());
+            first.files = it.files(&first);
+        }
+        let run = it.run(&window).await;
+        while window.ended().await.id != run.id {}
+        assert_eq!(it.history(), (runs + 1, false));
+        for (file, bytes) in it.left().files {
+            assert_ne!(Some(&bytes), first.files.get(&file), "{file} is new");
+        }
+    }
+}
+
+/// The daemon killed as it puts the files in their places, one by one: the
+/// next start puts the rest there too, and the record with them.
+async fn puts_all_in_place(kind: GuidedKind) {
+    for mut it in tables(kind).await {
+        let mut window = it.window().await;
+        let (first, _) = it.undisturbed(&mut window).await;
+        it.other_numbers();
+        for file in 1..=first.files.len() {
+            it.world.close(window).await;
+            until_gone(&it).await;
+            it.world.kill().await;
+            it.put("publish-ms", "150");
+            it.world.restart();
+            window = it.window().await;
+            let (before, runs) = (it.files(&first), it.history().0);
+            it.run(&window).await;
+            let changed = |it: &Tables| {
+                let now = it.files(&first);
+                now.iter()
+                    .filter(|(name, bytes)| before[*name] != **bytes)
+                    .count()
+            };
+            until("a file is changed", || changed(&it) >= file).await;
+            it.world.kill().await;
+            assert_eq!((changed(&it), it.history().0), (file, runs));
+            it.remove("publish-ms");
+            it.world.restart();
+            assert_eq!(how(&it.world.opened_after().await), StepRunHow::Finished);
+            assert_eq!(changed(&it), first.files.len(), "all of the new ones");
+            assert_eq!(it.history().0, runs + 1);
+            assert!(!it.world.staged().exists());
+            it.other_numbers();
+            window = it.world.window().await;
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_bulk_quality_check_goes_on_at_every_request() {
     goes_on(GuidedKind::BulkRnaseq).await;
@@ -486,4 +783,46 @@ async fn a_pcr_comparison_that_ends_early_is_put_away() {
 #[tokio::test]
 async fn a_blots_comparison_that_ends_early_is_put_away() {
     ends_early(GuidedKind::WesternBlot).await;
+}
+
+#[tokio::test]
+async fn a_bulk_quality_check_keeps_the_old_files_until_the_end() {
+    keeps_the_old(GuidedKind::BulkRnaseq).await;
+}
+
+#[tokio::test]
+async fn a_bulk_quality_check_is_put_in_place_as_one() {
+    puts_all_in_place(GuidedKind::BulkRnaseq).await;
+}
+
+#[tokio::test]
+async fn a_pcr_comparison_keeps_the_old_files_until_the_end() {
+    keeps_the_old(GuidedKind::Rtqpcr).await;
+}
+
+#[tokio::test]
+async fn a_pcr_comparison_is_put_in_place_as_one() {
+    puts_all_in_place(GuidedKind::Rtqpcr).await;
+}
+
+#[tokio::test]
+async fn a_blots_comparison_keeps_the_old_files_until_the_end() {
+    keeps_the_old(GuidedKind::WesternBlot).await;
+}
+
+#[tokio::test]
+async fn a_blots_comparison_is_put_in_place_as_one() {
+    puts_all_in_place(GuidedKind::WesternBlot).await;
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_bulk_quality_check_on_a_full_disk_says_so() {
+    says_when_the_disk_is_full(GuidedKind::BulkRnaseq).await;
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_pcr_comparison_on_a_full_disk_says_so() {
+    says_when_the_disk_is_full(GuidedKind::Rtqpcr).await;
 }

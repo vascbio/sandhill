@@ -867,7 +867,7 @@ pub(crate) fn run_changed(
         for request in [load, differential] {
             let token = uuid::Uuid::new_v4().simple().to_string();
             code.push_str(&quick_run::visible_code(
-                &request, &token, project, None, None,
+                &request, &token, project, None, None, None,
             )?);
             code.push('\n');
             tokens.push(token);

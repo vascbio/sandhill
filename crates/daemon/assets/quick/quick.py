@@ -307,7 +307,7 @@ def keep_answer(answer, text):
         pass
 
 
-def sandhill_quick(request_json, token, context_json, figures_json="null", answer=None):
+def sandhill_quick(request_json, token, context_json, figures_json="null", answer=None, source=None):
     if answer:
         # The request got here, whatever becomes of it.
         try:
@@ -315,7 +315,8 @@ def sandhill_quick(request_json, token, context_json, figures_json="null", answe
         except OSError:
             pass
     try:
-        result = run_guide(json.loads(request_json), json.loads(context_json), json.loads(figures_json))
+        result = run_guide(json.loads(request_json), json.loads(context_json), json.loads(figures_json),
+                           Path(source) if source else None)
         if "methods" in result.get("facts", {}):
             result["facts"]["methods"] = result["facts"]["methods"].strip()
     except GuideProblem as error:

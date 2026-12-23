@@ -154,6 +154,10 @@ impl Carried {
     }
 
     fn forget(&self) {
+        // Of one whose result couldn't be written, too.
+        if let Some(stage) = self.file.lock().unwrap().stage() {
+            stage.discard();
+        }
         if let Err(err) = std::fs::remove_dir_all(&self.dir) {
             tracing::warn!("cannot remove {}: {err}", self.dir.display());
         }
@@ -178,7 +182,9 @@ impl StepRuns {
 
     /// The run files are gone (Clean Up).
     pub fn clear(&self) {
-        self.runs.lock().unwrap().clear();
+        for (_, run) in self.runs.lock().unwrap().drain() {
+            run.forget();
+        }
     }
 
     /// Lets go of every run where it is, as when the daemon exits.
@@ -231,7 +237,7 @@ impl Daemon {
         );
         let root = PathBuf::from(&project);
         let (step, author) = (start.step, start.author.clone());
-        let (file, inputs) = blocking(move || {
+        let (mut file, inputs) = blocking(move || {
             let analysis = guided::read(&root)?;
             let read = start.requests.iter().any(|r| reads_input(&analysis, r));
             let inputs: Option<GuidedInputsStatus> =
@@ -241,6 +247,7 @@ impl Daemon {
             Ok((file, inputs))
         })
         .await?;
+        file.stages(|id| self.stage_name(id));
         if inputs.as_ref().is_some_and(|i| !i.missing.is_empty()) {
             return Ok(serde_json::to_value(StepRunStarted { run: None, inputs })?);
         }
@@ -291,6 +298,9 @@ impl Daemon {
                 }
             };
             let project = file.project.clone();
+            if let Some(stage) = file.stage() {
+                stage.in_use(true);
+            }
             let run = Carried::new(dir, file);
             let mut runs = self.step_runs.runs.lock().unwrap();
             // Ended between a new run's file and the old one's removal.
@@ -396,9 +406,9 @@ impl Daemon {
                 }
                 Next::Send(request) => {
                     let token = uuid::Uuid::new_v4().simple().to_string();
-                    let answer = run.change(|file| {
+                    let (answer, stage) = run.change(|file| {
                         file.sends(token.clone());
-                        file.answer_file(&run.dir)
+                        (file.answer_file(&run.dir), file.stage())
                     })?;
                     let step = run.file.lock().unwrap().start.step;
                     let name = crate::quick::run::timing_name(&request);
@@ -414,6 +424,7 @@ impl Daemon {
                                 step,
                                 &token,
                                 answer.as_deref(),
+                                stage.as_ref(),
                             )
                             .await?;
                         match checked {

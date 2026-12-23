@@ -215,8 +215,7 @@ impl World {
     fn stand_in(&self) -> String {
         let quoted = |name: &str| json!(self.path(name)).to_string();
         let (calls, hold, fail) = (quoted("calls"), quoted("hold"), quoted("fail"));
-        let stubborn = quoted("stubborn");
-        let table = json!(Path::new(&self.project).join(TABLE)).to_string();
+        let (stubborn, dies) = (quoted("stubborn"), quoted("dies"));
         match self.language {
             GuidedLanguage::R => format!(
                 r#"local({{
@@ -228,7 +227,10 @@ impl World {
       Sys.sleep(0.05)
     }}
     if (file.exists({fail})) stop("no genes")
-    writeLines(c("cluster,gene", "1,CD3E"), {table})
+    dies <- file.exists({dies})
+    writeLines(c("cluster,gene", if (dies) "1,MS4A1" else "1,CD3E"),
+               file.path(request$directory, "sc_markers.csv"))
+    if (dies) tools::pskill(Sys.getpid(), 9L)
     list(facts = list(checks = I(list(list(outcome = "pass", text = "One cluster.")))),
          table = list(name = "sc_markers", rows = 1, columns = I(list())),
          sentence = "One cluster has marker genes.")
@@ -248,8 +250,10 @@ impl World {
                 raise
     if os.path.exists({fail}):
         raise ValueError("no genes")
-    with open({table}, "w") as table:
-        table.write("cluster,gene\n1,CD3E\n")
+    with open(os.path.join(os.path.dirname(figures["directory"]), "sc_markers.csv"), "w") as table:
+        table.write("cluster,gene\n" + ("1,MS4A1\n" if os.path.exists({dies}) else "1,CD3E\n"))
+    if os.path.exists({dies}):
+        os.kill(os.getpid(), 9)
     return {{"facts": {{"checks": [{{"outcome": "pass", "text": "One cluster."}}], "outputs": ["{TABLE}"]}},
             "table": {{"name": "sc_markers", "rows": 1, "columns": []}},
             "sentence": "One cluster has marker genes."}}
@@ -345,6 +349,11 @@ _sandhill_quick_py.__globals__["run_guide"] = _stand_in
         own.and_then(|s| s.pid).unwrap()
     }
 
+    /// Where a run's files are until all of them are there.
+    fn staged(&self) -> PathBuf {
+        Path::new(&self.project).join(".sandhill/staged")
+    }
+
     fn record(&self) -> GuidedStep {
         let analysis = guided::read(Path::new(&self.project)).unwrap();
         step_result::step(&analysis, STEP).unwrap().clone()
@@ -437,6 +446,10 @@ fn daemon(root: &Path) -> Child {
         .env("IPYTHONDIR", home.join("ipython"))
         .env("PATH", path)
         .env("SANDHILL_TEST_REQUEST_LIMIT_MS", "4000")
+        .envs(
+            std::fs::read_to_string(root.join("publish-ms"))
+                .map(|ms| ("SANDHILL_TEST_PUBLISH_MS", ms.trim().to_owned())),
+        )
         .stdin(Stdio::null())
         .stderr(Stdio::from(log))
         .kill_on_drop(true)
@@ -969,6 +982,25 @@ async fn a_step_whose_kernel_ends_says_so() {
             assert_eq!(world.record(), before);
             world.release();
         }
+    }
+}
+
+/// R or Python killed right after it saved: the project keeps the whole
+/// result of the run before, and nothing of this one is left beside it.
+#[tokio::test]
+async fn a_kernel_killed_after_it_saved_changes_nothing() {
+    for world in worlds().await {
+        let mut window = world.first().await;
+        world.run(&window).await;
+        assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+        let table = Path::new(&world.project).join(TABLE);
+        let (record, saved) = (world.record(), std::fs::read(&table).unwrap());
+        std::fs::write(world.path("dies"), "").unwrap();
+        world.run(&window).await;
+        assert_eq!(how(&window.ended().await), StepRunHow::KernelEnded);
+        assert_eq!(std::fs::read(&table).unwrap(), saved);
+        assert_eq!(world.record(), record);
+        assert!(!world.staged().exists());
     }
 }
 

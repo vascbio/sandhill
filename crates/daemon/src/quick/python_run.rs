@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 
 use super::guided_python::RunContext;
 use super::run::FigureTarget;
+use super::staged::Stage;
 use super::{pathway_libraries, scsa};
 
 pub(super) const SCRIPT: &str = concat!(
@@ -122,12 +123,17 @@ pub(crate) fn visible_code(
     context: Option<&RunContext>,
     figures: Option<&FigureTarget>,
     answer: Option<&Path>,
+    staged: Option<&Stage>,
 ) -> Result<String> {
     let answer = answer.map_or_else(String::new, |file| {
-        format!(", {}", literal(&file.to_string_lossy()))
+        format!(", answer={}", literal(&file.to_string_lossy()))
+    });
+    // What it writes goes beside the results first: this is the project.
+    let source = staged.map_or_else(String::new, |staged| {
+        format!(", source={}", literal(&staged.root().to_string_lossy()))
     });
     Ok(format!(
-        "_sandhill_quick_py({}, {}, {}, {}{answer})",
+        "_sandhill_quick_py({}, {}, {}, {}{answer}{source})",
         literal(&serde_json::to_string(request)?),
         literal(token),
         literal(&serde_json::to_string(&context)?),

@@ -1673,7 +1673,13 @@ impl Daemon {
             }
             Call::OpenProject { path } => {
                 let journal = self.journal.clone();
-                let info = blocking(move || projects::open(&journal, &path)).await?;
+                let mine = self.stage_name("");
+                let open = move || {
+                    let info = projects::open(&journal, &path)?;
+                    crate::quick::staged::opened(Path::new(&info.path), &mine);
+                    Ok(info)
+                };
+                let info = blocking(open).await?;
                 self.opened.lock().unwrap().insert(info.path.clone());
                 chats::adopt(&self.terminals, Path::new(&info.path));
                 serde_json::to_value(info)?

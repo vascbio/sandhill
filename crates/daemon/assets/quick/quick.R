@@ -2412,12 +2412,17 @@ sandhill_quick <- local({
     data.frame(id = id, name = got$geneset_name$name[match(id, got$geneset_name$id)], gene = gene)
   }
 
+  # Every run reads the same gene sets: they stay in the results folder
+  # also when a run writes its own files beside it first.
+  genesets_folder <- function(request, results) {
+    if (is.null(request$kept_genesets)) file.path(results, "genesets") else request$kept_genesets
+  }
+
   # A database's gene sets, downloaded once into the results folder as
   # genesets/<source>-<organism>-<date>.gmt in gene symbols, each line the
   # term's readable name (unique), then its ID, so later runs and the
   # report test the same sets, offline. The newest saved file is used.
-  saved_gene_sets <- function(info, organism, org, directory, offline) {
-    folder <- file.path(directory, "genesets")
+  saved_gene_sets <- function(info, organism, org, folder, offline) {
     pattern <- paste0("^", info$stem, "-", organism, "-([0-9]{4}-[0-9]{2}-[0-9]{2})\\.gmt$")
     saved <- sort(list.files(folder, pattern = pattern), decreasing = TRUE)
     if (length(saved)) {
@@ -2588,7 +2593,7 @@ sandhill_quick <- local({
     if (download) {
       offline <- if (gsea) "Over-representation with clusterProfiler on GO biological process works offline." else
         "GO biological process works offline."
-      saved <- saved_gene_sets(info, s$organism, org, s$directory, offline)
+      saved <- saved_gene_sets(info, s$organism, org, genesets_folder(request, s$directory), offline)
       gmt <- saved$file
     }
     args <- list(input, method = method, species = s$organism, split_by_direction = TRUE, simplify = simplify,
@@ -2667,8 +2672,12 @@ sandhill_quick <- local({
     if (regions) attr(res, "regions") <- TRUE
     if (regions) attr(res, "chip") <- isTRUE(s$regions$chip)
     assign(s$object, res, envir = .GlobalEnv)
-    tryCatch(saveRDS(res, file.path(s$directory, paste0(s$object, ".rds"))),
-             error = function(e) fail("Could not save the enrichment result to the results folder."))
+    # Read back, as R says nothing when the disk is full at the very end.
+    tryCatch({
+      object_file <- file.path(s$directory, paste0(s$object, ".rds"))
+      saveRDS(res, object_file)
+      invisible(readRDS(object_file))
+    }, error = function(e) fail(paste0("Could not save the enrichment result to the results folder: ", conditionMessage(e))))
     saved_tables <- Map(save, tables, out, USE.NAMES = FALSE)
 
     count <- function(n) format(n, big.mark = ",", scientific = FALSE, trim = TRUE)
@@ -4448,7 +4457,11 @@ sandhill_quick <- local({
     # Retain the exact cutoffs and native, unfiltered statistics for every contrast.
     archive <- list(cutoffs = cutoffs, cell_types = cell_types, labels = path_labels, conditions = conditions,
                     method = method, min_cells = min_cells, compared = compared, symbols = names_by_gene, de = de)
-    tryCatch(saveRDS(archive, request$output), error = function(e) {
+    # Read back, as R says nothing when the disk is full at the very end.
+    tryCatch({
+      saveRDS(archive, request$output)
+      invisible(readRDS(request$output))
+    }, error = function(e) {
       fail(paste0("Could not save ", basename(request$output), ": ", conditionMessage(e)))
     })
     output <- request$output
@@ -4696,7 +4709,7 @@ sandhill_quick <- local({
         figures <- subtitles <- list()
         captions <- character()
         if (length(active)) {
-          if (is.null(cache)) cache <- sc_pathway_genesets(file.path(dirname(directory), "genesets"),
+          if (is.null(cache)) cache <- sc_pathway_genesets(genesets_folder(request, dirname(directory)),
                                                            db, organism, species, report, request$genesets)
           result <- NULL
           term_genes <- cache$TERM2GENE

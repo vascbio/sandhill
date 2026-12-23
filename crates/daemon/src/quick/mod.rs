@@ -57,6 +57,7 @@ pub mod session_file;
 pub mod setup;
 pub(crate) mod sources;
 mod space;
+pub(crate) mod staged;
 pub mod step_choices;
 pub mod step_kept;
 pub mod step_result;
