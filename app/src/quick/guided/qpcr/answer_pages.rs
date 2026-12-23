@@ -11,6 +11,7 @@ use sandhill_proto::{
 };
 use serde_json::Value;
 
+use super::answer::stability_skipped;
 use super::pages::Page;
 use crate::look;
 use crate::quick::guided::copying::yes_no;
@@ -209,24 +210,26 @@ pub fn references_body(page: &Page, d: &Do, figures: Option<View>) -> View {
         );
     };
     results = results.child(t(references_sentence(r)).max_w(px(760.0)));
+    let skipped = stability_skipped(r);
     match figures {
         Some(figures) => results = results.child(figures),
         None => {
             let running = page.g.sending;
-            results = results.child(
-                row()
-                    .gap(px(look::GAP_8))
-                    .child(muted("The figures are drawn in R."))
-                    .child(button(
-                        "Draw the Figures",
-                        Kind::Plain,
-                        !running,
-                        "qpcr-draw-references",
-                        d.act(|wb| wb.qpcr_draw_references()),
-                    )),
-            );
+            let (drawn, draw) = if skipped.is_some() {
+                ("The figure is drawn in R.", "Draw the Figure")
+            } else {
+                ("The figures are drawn in R.", "Draw the Figures")
+            };
+            results = results.child(row().gap(px(look::GAP_8)).child(muted(drawn)).child(button(
+                draw,
+                Kind::Plain,
+                !running,
+                "qpcr-draw-references",
+                d.act(|wb| wb.qpcr_draw_references()),
+            )));
         }
     }
+    results = results.children(skipped.map(muted));
     let reference = r.reference_group.clone().unwrap_or_default();
     let others: Vec<String> = {
         let mut seen: Vec<String> = Vec::new();
@@ -309,7 +312,12 @@ pub fn references_body(page: &Page, d: &Do, figures: Option<View>) -> View {
     notes = check_lines(notes, &r.checks)
         .child(card("What this guards against", 460.0).child(line(GUARDS, p.muted)))
         .child(card("With only one reference gene", 460.0).child(line(ONE_GENE, p.muted)))
-        .child(look_at_note(REFERENCES_LOOK));
+        .child(look_at_note(if stability_skipped(r).is_some() {
+            // The only figure there is.
+            REFERENCES_LOOK.replacen("in the left figure", "in the figure", 1)
+        } else {
+            REFERENCES_LOOK.to_string()
+        }));
     split(page.wide, head, results, notes)
 }
 

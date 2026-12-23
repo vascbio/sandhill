@@ -827,6 +827,46 @@ fn reference_genes_page_shows_each_gene_with_its_tick() {
     assert!(has("Draw the Figures"));
 }
 
+/// geNorm's stability compares three genes or more: with one or two its
+/// figure isn't asked for, which would fail the run and lose the other
+/// figure, and the page says why (Juanjose, 2026-12-22).
+#[test]
+fn reference_genes_asks_only_for_the_figures_it_can_draw() {
+    let figures = |qpcr: &GuidedQpcr| -> Vec<QuickPlot> {
+        super::answer::reference_requests(&analysis(qpcr))
+            .iter()
+            .filter_map(|request| match request {
+                QuickRequest::Plot { plot, .. } => Some(*plot),
+                _ => None,
+            })
+            .collect()
+    };
+    let three = referenced();
+    let both = [QuickPlot::QpcrReferenceCq, QuickPlot::QpcrStability];
+    assert_eq!(figures(&three), both);
+    for (genes, m, here) in [
+        (1, None, "there is one here."),
+        // With two, M is the spread of their difference.
+        (2, Some(0.31), "there are two here."),
+    ] {
+        let mut qpcr = three.clone();
+        let references = &mut qpcr.references.as_mut().unwrap().genes;
+        references.truncate(genes);
+        references.iter_mut().for_each(|gene| gene.m = m);
+        assert_eq!(figures(&qpcr), [QuickPlot::QpcrReferenceCq], "{genes}");
+        let texts = texts(
+            qpcr,
+            |_| {},
+            GuidedStepId::ReferenceGenes,
+            "id:qpcr-reference-0",
+        );
+        let has = |s: &str| texts.iter().any(|t| t.contains(s));
+        assert!(has(here), "{texts:?}");
+        assert!(has("Draw the Figure") && !has("Draw the Figures"));
+        assert!(has("In the figure, a group") && !has("the left figure"));
+    }
+}
+
 #[test]
 fn compare_groups_shows_the_table_and_its_warning() {
     let mut qpcr = referenced();

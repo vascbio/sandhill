@@ -52,7 +52,14 @@ impl Drop for Alone {
 /// RT-qPCR: two plates, three samples a group, confirmed through Reference
 /// genes, so its groups can be compared.
 pub fn qpcr_world(agent: &str) -> Option<World> {
-    world_with(agent, true, &Study::Bench(qpcr))
+    let one: fn(&Path, &Path) -> String = |socket, lab| qpcr(socket, lab, &["GAPDH"]);
+    world_with(agent, true, &Study::Bench(one))
+}
+
+/// The same with a second reference gene, ACTB.
+pub fn qpcr_two_references_world(agent: &str) -> Option<World> {
+    let two: fn(&Path, &Path) -> String = |socket, lab| qpcr(socket, lab, &["GAPDH", "ACTB"]);
+    world_with(agent, true, &Study::Bench(two))
 }
 
 /// Western blot: three blots with three groups, normalised to total protein.
@@ -99,14 +106,18 @@ fn plate(folder: &Path, gene: &str, cq: impl Fn(usize) -> f64) {
     std::fs::write(folder.join(file), table).unwrap();
 }
 
-fn qpcr(socket: &Path, lab: &Path) -> String {
+fn qpcr(socket: &Path, lab: &Path, references: &[&str]) -> String {
     let exports = lab.join("exports");
     std::fs::create_dir_all(&exports).unwrap();
-    // KLK3 comes five cycles sooner with R1881; GAPDH stays.
+    // KLK3 comes five cycles sooner with R1881; the reference genes stay.
     let wobble = [0.0, 0.21, 0.1, 0.05, 0.26, 0.12];
     let klk3 = [25.0, 25.0, 25.0, 20.0, 20.0, 20.0];
     plate(&exports, "KLK3", |i| klk3[i] + wobble[i]);
-    plate(&exports, "GAPDH", |i| 18.2 + wobble[5 - i] / 2.0);
+    for (n, gene) in references.iter().enumerate() {
+        plate(&exports, gene, |i| {
+            18.2 - 2.0 * n as f64 + wobble[(5 + n - i) % 6] / 2.0
+        });
+    }
     let project: String = recovery::call(
         socket,
         Call::CreateQpcr {

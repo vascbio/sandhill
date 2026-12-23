@@ -8,7 +8,8 @@
 use sandhill_proto::{
     GuidedAnalysis, GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStepId, ImageComparison,
     QPCR_FOLD_CHANGES, QPCR_REFERENCE_CQ, QPCR_SAMPLES, QPCR_STABILITY, QpcrCompareSettings,
-    QpcrPlotSettings, QuickPlot, QuickRequest, QuickSettings, qpcr_lasting_warnings,
+    QpcrPlotSettings, QpcrReferences, QuickPlot, QuickRequest, QuickSettings,
+    qpcr_lasting_warnings,
 };
 
 use super::QpcrGuide;
@@ -90,15 +91,34 @@ fn plot_settings(
     })
 }
 
-/// Reference genes' requests: its two tables read in, its two figures.
+/// Why Reference genes has no figure of geNorm's stability, which R draws
+/// from three genes (`stability` in `assets/quick/qpcr.R`): the step's line
+/// for a figure its data can't support (Juanjose, 2026-11-27), and never a
+/// failed run, which lost the other figure too (Juanjose, 2026-12-22). None
+/// when it can be drawn.
+pub fn stability_skipped(references: &QpcrReferences) -> Option<String> {
+    let steady = references.genes.iter().filter(|gene| gene.m.is_some());
+    if references.genes.is_empty() || steady.count() >= 3 {
+        return None;
+    }
+    let here = match references.genes.len() {
+        1 => "there is one here",
+        2 => "there are two here",
+        _ => "fewer than three were measured in enough samples here",
+    };
+    Some(format!(
+        "Stability figure skipped because it compares the reference genes with one another and needs three or more; {here}."
+    ))
+}
+
+/// Reference genes' requests: its two tables read in, and the figures its
+/// genes can be drawn in.
 pub fn reference_requests(analysis: &GuidedAnalysis) -> Vec<QuickRequest> {
-    let reference = analysis
-        .qpcr
-        .as_deref()
-        .and_then(|q| q.references.as_ref())
-        .and_then(|r| r.reference_group.clone());
+    let references = analysis.qpcr.as_deref().and_then(|q| q.references.as_ref());
+    let steady = references.is_none_or(|r| stability_skipped(r).is_none());
+    let reference = references.and_then(|r| r.reference_group.clone());
     let (levels, pairs) = groups(analysis, reference.as_deref());
-    vec![
+    let mut requests = vec![
         QuickRequest::Load {
             file: QPCR_REFERENCE_CQ.into(),
             sheet: None,
@@ -115,13 +135,16 @@ pub fn reference_requests(analysis: &GuidedAnalysis) -> Vec<QuickRequest> {
             settings: plot_settings(&levels, &pairs, reference.clone(), None),
             output: None,
         },
-        QuickRequest::Plot {
+    ];
+    if steady {
+        requests.push(QuickRequest::Plot {
             plot: QuickPlot::QpcrStability,
             table: STABILITY.into(),
             settings: plot_settings(&levels, &pairs, reference, None),
             output: None,
-        },
-    ]
+        });
+    }
+    requests
 }
 
 /// Compare groups' requests: the samples' table read in (so the whole
@@ -282,7 +305,7 @@ impl Workbench {
         self.qpcr_references(Some(used), false);
     }
 
-    /// Reference genes' two figures, drawn in R from its tables.
+    /// Reference genes' figures, drawn in R from its tables.
     pub fn qpcr_draw_references(&self) {
         self.qpcr_in_r(|wb| {
             let Some(analysis) = wb.guided_analysis() else {
