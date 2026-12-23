@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use nsh_core::prelude::*;
+use sandhill_proto::client::ClientError;
 use sandhill_proto::{
     AppRequest, Call, GuideAuthor, GuideChangeRow, GuideHistory, GuideNotebook, GuideNotebookState,
     GuideReportFigure, GuideRunCard, GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStepId,
@@ -21,7 +22,9 @@ use crate::workbench::{Workbench, now_ms};
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Work {
     requests: Requests,
-    pub(crate) next_message: Vec<(String, String, Value)>,
+    /// Answers the background program couldn't be told, told again before
+    /// the next message ([`tell_again`]).
+    untold: Vec<Told>,
     notebooks: HashMap<String, GuideNotebookState>,
     figures: Vec<GuideReportFigure>,
     removing: Option<String>,
@@ -31,6 +34,9 @@ pub(crate) struct Work {
     /// What a single-cell step last ran with, as it runs again.
     before_cells: Option<QuickRequest>,
 }
+
+/// What came of a request: its number, its conversation and the result.
+type Told = (u64, String, Value);
 
 /// A step as this analysis's Guide names it ("Find changed regions").
 fn name_in(wb: &Workbench, id: GuidedStepId) -> &'static str {
@@ -316,7 +322,7 @@ fn decide(wb: &Workbench, id: u64, run_it: bool) {
     if !run_it {
         if requests(wb, |requests| requests.decline(id)).is_some() {
             crate::agents::notify::guide_changed(wb, &run.card.author.conversation);
-            answer(wb, id, Ok(json!({"status": "declined"})));
+            tell(wb, &run, declined(&run));
         }
         return;
     }
@@ -572,25 +578,117 @@ pub(super) fn failed(wb: &Workbench, id: GuidedStepId, error: &str) {
 fn complete(wb: &Workbench, active: Active, error: Option<&str>) {
     let result = json!({
         "status": if error.is_some() { "stopped" } else { "completed" },
+        "asked_for": active.run.card.request.step, "approved_by": ANALYST,
         "steps": active.results, "problem": error,
     });
-    let Some(daemon) = wb.daemon() else { return };
-    let sent = daemon.call::<bool>(Call::GuideRunAnswer {
-        id: active.run.id,
-        result: result.clone(),
-    });
+    tell(wb, &active.run, result);
+}
+
+const ANALYST: &str = "the analyst";
+
+fn declined(run: &Run) -> Value {
+    json!({
+        "status": "declined", "asked_for": run.card.request.step, "declined_by": ANALYST,
+    })
+}
+
+fn told((id, conversation, result): Told) -> Call {
+    Call::GuideRunAnswer {
+        id,
+        conversation,
+        result,
+    }
+}
+
+/// Tells the agent what came of its request, once: the background program
+/// gives it to an agent that still waits, or keeps it for the next message
+/// to the conversation that asked.
+fn tell(wb: &Workbench, run: &Run, result: Value) {
+    let answer = (run.id, run.card.author.conversation.clone(), result);
     let state = wb.guide.ai_work;
+    let daemon = wb.daemon();
     wb.task(async move {
-        if !matches!(sent.await, Ok(true)) {
-            state.update(|work| {
-                work.next_message.push((
-                    active.run.project,
-                    active.run.card.author.conversation,
-                    result,
-                ));
-            });
+        let lost = match daemon {
+            Some(daemon) => {
+                let sent = daemon.call::<bool>(told(answer.clone())).await;
+                sent.is_err_and(|err| unreached(&err))
+            }
+            None => true,
+        };
+        if lost {
+            state.update(|work| work.untold.push(answer));
         }
     });
+}
+
+/// The background program didn't answer, rather than refuse: a
+/// conversation deleted since has nobody to tell.
+fn unreached(err: &anyhow::Error) -> bool {
+    !matches!(
+        err.downcast_ref::<ClientError>(),
+        Some(ClientError::Remote(_))
+    )
+}
+
+/// Before a message goes: what the background program couldn't be told, so
+/// that it goes with the message.
+pub(crate) async fn tell_again(wb: &Workbench) {
+    let state = wb.guide.ai_work;
+    if state.with_untracked(|work| work.untold.is_empty()) {
+        return;
+    }
+    let Some(daemon) = wb.daemon() else { return };
+    let mut untold = Vec::new();
+    state.update(|work| untold = std::mem::take(&mut work.untold));
+    for answer in untold {
+        let sent = daemon.call::<bool>(told(answer.clone())).await;
+        if sent.is_err_and(|err| unreached(&err)) {
+            state.update(|work| work.untold.push(answer));
+        }
+    }
+}
+
+/// What is still to be told when the analysis closes, oldest first: what
+/// the background program couldn't be told, then the card or run that is
+/// open. A run may still end well (Immunofluorescence's jobs go on), so
+/// only its record says how it ended.
+fn left(work: &mut Work) -> Vec<Told> {
+    let mut answers = std::mem::take(&mut work.untold);
+    let open = std::mem::take(&mut work.requests).close();
+    answers.extend(open.map(|(run, approved, results)| {
+        let mut result = json!({
+            "status": "not_answered", "asked_for": run.card.request.step,
+            "problem": "The analysis was closed before the analyst answered.",
+        });
+        if approved {
+            result["status"] = json!("closed");
+            result["approved_by"] = json!(ANALYST);
+            result["steps"] = json!(results);
+            result["problem"] = json!(
+                "The analysis was closed before the run ended. guide_state says what came of it."
+            );
+        }
+        (run.id, run.card.author.conversation, result)
+    }));
+    answers
+}
+
+/// The analysis closes, or the window opens another: its card goes and its
+/// run is no longer followed, so what was asked for is answered now.
+pub(crate) fn closing(wb: &Workbench) {
+    let mut answers = Vec::new();
+    wb.guide.ai_work.update(|work| answers = left(work));
+    if answers.is_empty() {
+        return;
+    }
+    if let Some(daemon) = wb.daemon() {
+        // They go though the window closes with it.
+        daemon.detached(move |client| async move {
+            for answer in answers {
+                let _ = client.call::<bool>(told(answer)).await;
+            }
+        });
+    }
 }
 
 pub(crate) fn notebook_opened(wb: &Workbench, file: &str) {
@@ -1214,6 +1312,34 @@ fn history_line(entry: &GuideHistory) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Closing tells everything not told yet, once and in order: what the
+    /// background program couldn't be told first, then the open card or run,
+    /// each to its own conversation.
+    #[test]
+    fn closing_tells_what_is_left_once() {
+        use super::super::ai_requests::request;
+
+        let step = GuidedStepId::Quality;
+        let earlier: Told = (7, "another".into(), json!({"status": "completed"}));
+        for approved in [false, true] {
+            let mut work = Work::default();
+            work.untold.push(earlier.clone());
+            assert!(work.requests.ask(request(8, step, Vec::new())));
+            if approved {
+                assert_eq!(work.requests.accept(8), Some(step));
+            }
+            let answers = left(&mut work);
+            assert_eq!(answers[0], earlier);
+            let (id, conversation, result) = &answers[1];
+            assert_eq!((*id, conversation.as_str()), (8, "one"));
+            let status = if approved { "closed" } else { "not_answered" };
+            assert_eq!(result["status"], status);
+            assert_eq!(result.get("approved_by").is_some(), approved);
+            assert_eq!(answers.len(), 2);
+            assert!(left(&mut work).is_empty());
+        }
+    }
 
     /// History's row for how the regions were normalised: only when both
     /// runs say it, and it changed.

@@ -23,6 +23,7 @@ mod viewer;
 pub use documents::Prompt;
 pub mod text;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -36,6 +37,7 @@ use sandhill_proto::{
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
+use tokio::task::AbortHandle;
 
 use crate::journal::now_ms;
 use text::Rendered;
@@ -99,6 +101,10 @@ pub async fn serve(
             }
         }
     });
+    // The Guide runs being waited for. They go on for minutes, so an agent
+    // can give one up (its Stop, its own time limit) or quit first; its
+    // result then goes with the next message instead (`terminal::late`).
+    let mut runs = HashMap::<String, AbortHandle>::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
@@ -108,19 +114,32 @@ pub async fn serve(
         let Some(method) = message["method"].as_str().map(str::to_string) else {
             continue; // a response to something we never ask
         };
-        let Some(id) = message.get("id").cloned() else {
-            continue; // notifications need no answer
-        };
         let params = message.get("params").cloned().unwrap_or(Value::Null);
+        let Some(id) = message.get("id").cloned() else {
+            // Notifications need no answer.
+            if method == "notifications/cancelled"
+                && let Some(run) = runs.remove(&params["requestId"].to_string())
+            {
+                run.abort();
+            }
+            continue;
+        };
+        let run = (method == "tools/call" && params["name"] == "guide_run").then(|| id.to_string());
         let tools = tools.clone();
         let out = out.clone();
-        tokio::spawn(async move {
+        let call = tokio::spawn(async move {
             let reply = match tools.handle(&method, params).await {
                 Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
                 Err(err) => error_reply(id, -32601, &format!("{err:#}")),
             };
             let _ = out.send(reply);
         });
+        if let Some(id) = run {
+            runs.insert(id, call.abort_handle());
+        }
+    }
+    for run in runs.into_values() {
+        run.abort();
     }
     drop(out);
     let _ = writer.await;

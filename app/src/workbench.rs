@@ -939,6 +939,7 @@ impl Workbench {
             *wb.inner.editor.borrow_mut() = kept_tabs.clone();
             batch(|| {
                 if wb.project_path().as_deref() != Some(&info.path) {
+                    crate::quick::guided::ai_work::closing(&wb);
                     wb.guide.ai_work.set(Default::default());
                 }
                 wb.asking_trust.set(!info.trusted);

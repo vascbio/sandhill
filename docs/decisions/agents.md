@@ -247,7 +247,11 @@ differs, this wins.
     with Write Again; opening an analysis never does, so reports written
     before this stay as they were (Juanjose, 2026-12-22). If the agent's
     wait ends before the analyst answers or the step finishes, Sandhill
-    sends the result with the next message to that conversation.
+    sends the result with the next message to that conversation: once,
+    whether the step finished, was stopped or was declined, with who
+    approved or declined it, and also when the analysis was closed first
+    (Juanjose, 2026-12-22). A stopped run has its line in History, by
+    hand or for an agent.
   - *Phase B in the Bulk ATAC-seq Guide* (Juanjose, 2026-12-22: "让 AI
     也能操作 Bulk ATAC-seq 的向导，可以开始"), by the same rules. An agent may
     ask to run Quality check, Nearby genes, Find changed regions, Motifs

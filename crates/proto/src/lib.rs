@@ -2948,9 +2948,13 @@ pub enum Call {
         project: String,
         file: String,
     },
-    /// Send the completed Guide work to the caller. False if the caller's wait ended.
+    /// What came of the Guide run that `conversation` asked for: run,
+    /// stopped or declined. The agent gets it while it waits; else it is
+    /// kept for the next message to that conversation. True when the
+    /// agent got it now.
     GuideRunAnswer {
         id: u64,
+        conversation: String,
         result: serde_json::Value,
     },
     /// Apply or Dismiss on a suggestion's card: records what the user

@@ -292,6 +292,16 @@ impl Daemon {
                 Ok(Value::Null)
             }
             Call::GitRun { path, action } => self.git_run(path, action, &out).await,
+            Call::GuideAgent {
+                project,
+                tool,
+                params,
+                agent,
+                conversation,
+            } => {
+                self.guide_agent(project, tool, params, agent, conversation, connection)
+                    .await
+            }
             call => self.call(call, request.project, map_transfers).await,
         };
         let stopping = shutdown_request && result.is_ok() && self.stopping.load(Ordering::Acquire);

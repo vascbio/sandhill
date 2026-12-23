@@ -71,6 +71,7 @@ pub async fn run(args: &[String], socket: &Path) -> Result<()> {
             if let Some(context) = &prompt.context {
                 println!("{context}");
             }
+            super::late::told(&prompt.late);
             if prompt.report.as_object().is_some_and(|r| !r.is_empty()) {
                 let _ = send(terminal.as_deref(), prompt.report).await;
             }
@@ -130,6 +131,7 @@ async fn hook(terminal: &Path, project: Option<String>, socket: &Path) -> Result
             if let Some(context) = &prompt.context {
                 println!("{context}");
             }
+            super::late::told(&prompt.late);
             if prompt.report.as_object().is_some_and(|r| !r.is_empty()) {
                 let _ = send(Some(terminal), prompt.report).await;
             }

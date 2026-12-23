@@ -1010,16 +1010,6 @@ impl Daemon {
                 self.guided_start_again(project, language).await?
             }
             Call::GuidedRead { project } => self.guided_read(project).await?,
-            Call::GuideAgent {
-                project,
-                tool,
-                params,
-                agent,
-                conversation,
-            } => {
-                self.guide_agent(project, tool, params, agent, conversation)
-                    .await?
-            }
             Call::GuideSuggestions { project } => self.guide_suggestions(project).await?,
             Call::GuideNotebookRead { project, file } => {
                 self.guide_notebook_read(project, file).await?
@@ -1054,7 +1044,11 @@ impl Daemon {
                 blocking(move || crate::quick::guide_work::remove_figure(&root, &file)).await?;
                 Value::Null
             }
-            Call::GuideRunAnswer { id, result } => json!(self.windows.answer(id, Ok(result))),
+            Call::GuideRunAnswer {
+                id,
+                conversation,
+                result,
+            } => json!(self.guide_run_answer(id, conversation, result).await?),
             Call::GuideSuggestionSet { project, id, state } => {
                 self.guide_suggestion_set(project, id, state).await?
             }
@@ -1988,6 +1982,7 @@ impl Daemon {
             | Call::SubscribeTerminal { .. }
             | Call::UnsubscribeTerminal { .. }
             | Call::QuickAgent { .. }
+            | Call::GuideAgent { .. }
             | Call::SetFocus { .. } => unreachable!("handled earlier"),
         })
     }

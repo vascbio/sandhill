@@ -2103,6 +2103,7 @@ impl Workbench {
             return;
         };
         self.update_quick(|quick| quick.closing = true);
+        super::guided::ai_work::closing(self);
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };

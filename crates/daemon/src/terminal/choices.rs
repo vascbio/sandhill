@@ -27,7 +27,7 @@ pub struct Choices {
 /// `plot`, `attach` (a file from the user's Mac), `skill` (native Codex
 /// input), or `guide` (the Guide's step, figure or check the message is
 /// about; `docs/design/ai-guide-plan.md`); `name` is how the app showed it.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 pub struct Ref {
     pub kind: String,
     pub name: String,
@@ -63,6 +63,19 @@ pub struct Ref {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<String>,
 }
+
+/// What came of a Guide run after the agent stopped waiting for it
+/// (`late`), as the chat shows it with the message.
+pub fn late_result(result: String) -> Ref {
+    Ref {
+        kind: GUIDE_RESULT.into(),
+        name: "Guide run result".into(),
+        text: Some(result),
+        ..Ref::default()
+    }
+}
+
+const GUIDE_RESULT: &str = "guide_run_result";
 
 /// The most of a check's words that go with a message.
 const CHECK_LIMIT: usize = 400;
@@ -137,22 +150,22 @@ pub fn refs_text(refs: &[Ref]) -> Option<String> {
     });
     let late = refs
         .iter()
-        .filter(|r| r.kind == "guide_run_result")
+        .filter(|r| r.kind == GUIDE_RESULT)
         .filter_map(|r| r.text.as_deref())
         .collect::<Vec<_>>();
     let about = if late.is_empty() {
         about
     } else {
         Some(format!(
-            "{}Sandhill: result of an approved Guide run that finished after the tool stopped waiting: {}",
+            "{}Sandhill: what came of Guide steps you asked to run, after the tool stopped waiting, oldest first:\n- {}",
             about.map(|text| format!("{text}\n")).unwrap_or_default(),
-            late.join("\n")
+            late.join("\n- ")
         ))
     };
     let added = |r: &&Ref| {
         !matches!(
             r.kind.as_str(),
-            "skill" | sandhill_proto::GUIDE_REF | "guide_run_result"
+            "skill" | sandhill_proto::GUIDE_REF | GUIDE_RESULT
         )
     };
     if !refs.iter().any(|r| added(&r)) {

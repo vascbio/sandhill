@@ -23,7 +23,7 @@ use crate::quick::{
 use crate::quick::{
     env_actions, env_updates, environments, package_search, python_report, python_run,
 };
-use crate::terminal::Launch;
+use crate::terminal::{Launch, chat, late};
 
 /// How long one template may run: loading a large table, a big heatmap.
 const RUN_TIMEOUT: Duration = Duration::from_secs(600);
@@ -773,6 +773,7 @@ impl Daemon {
         params: Value,
         agent: Option<String>,
         conversation: Option<String>,
+        connection: u64,
     ) -> Result<Value> {
         use crate::quick::{guide_ai, guide_work};
         let project = projects::normalize(&project)?;
@@ -857,8 +858,18 @@ impl Daemon {
                 if tool == sandhill_proto::GuideAgentTool::Run {
                     let request: sandhill_proto::GuideRunRequest = serde_json::from_value(params)?;
                     guide_work::validate_run(&root, &analysis, &request)?;
+                    let caller = crate::windows::Caller {
+                        connection,
+                        conversation: author.conversation.clone(),
+                        asked: blocking({
+                            let dir = self.terminals.dir(&id)?;
+                            move || Ok(chat::read(&dir, 0).last().map_or(0, |e| e.seq + 1))
+                        })
+                        .await?,
+                    };
                     self.windows
                         .ask_guide(
+                            caller,
                             project,
                             tool.method(),
                             serde_json::to_value(sandhill_proto::GuideRunCard { request, author })?,
@@ -888,6 +899,27 @@ impl Daemon {
                 }
             }
         }
+    }
+
+    /// What came of a Guide run an agent asked for. The agent gets it only
+    /// while it waits: its connection is open and the turn that asked goes
+    /// on. Else it waits in the conversation's folder for the next message.
+    pub(super) async fn guide_run_answer(
+        &self,
+        id: u64,
+        conversation: String,
+        result: Value,
+    ) -> Result<bool> {
+        let dir = self.terminals.dir(&conversation)?;
+        if let Some(asked) = self.windows.asked(id, &conversation) {
+            let dir = dir.clone();
+            let over = blocking(move || Ok(late::turn_over(&chat::read(&dir, 0), asked))).await?;
+            if self.windows.answer_run(id, !over, result.clone()) {
+                return Ok(true);
+            }
+        }
+        blocking(move || late::keep(&dir, &result)).await?;
+        Ok(false)
     }
 
     pub(super) async fn guide_notebook_read(&self, project: String, file: String) -> Result<Value> {

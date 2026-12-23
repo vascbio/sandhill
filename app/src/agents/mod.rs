@@ -1318,16 +1318,6 @@ impl Agents {
         self.recall.set(None);
         let generation = self.generation.get_untracked();
         let key = self.selected.get_untracked();
-        let late_guide_results = wb.guide.ai_work.with_untracked(|work| {
-            work.next_message
-                .iter()
-                .filter(|(folder, id, _)| *folder == project && key.as_ref() == Some(id))
-                .cloned()
-                .collect::<Vec<_>>()
-        });
-        refs.extend(late_guide_results.iter().map(|(_, _, result)| {
-            json!({"kind": "guide_run_result", "name": "Guide run result", "text": result.to_string()})
-        }));
         // A Claude Code started again owes the turns taken out since the
         // last message: it starts without the message, they are taken out
         // by keys, then the message goes (Q1415 B).
@@ -1339,6 +1329,7 @@ impl Agents {
         let this = self.clone();
         let workbench = wb.clone();
         wb.task(async move {
+            crate::quick::guided::ai_work::tell_again(&workbench).await;
             let result = if let Some(c) = c.filter(|c| c.info.running) {
                 let id = c.info.id.clone();
                 send_existing(&daemon, &c.info.kind, id, prompt, refs)
@@ -1403,13 +1394,6 @@ impl Agents {
                                 this.problem.set(Some("Your message wasn't sent.".into()));
                             }
                         }
-                    }
-                    // Its Guide results went with it only if it went.
-                    if sent && !late_guide_results.is_empty() {
-                        workbench.guide.ai_work.update(|work| {
-                            work.next_message
-                                .retain(|entry| !late_guide_results.contains(entry));
-                        });
                     }
                     if from_box && sent {
                         this.drafts.update(|all| {

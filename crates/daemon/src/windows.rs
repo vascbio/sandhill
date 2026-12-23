@@ -42,9 +42,30 @@ pub struct Windows {
     /// Per connection: where to send it messages, and the files each of its
     /// project windows has open.
     connections: Mutex<HashMap<u64, Connection>>,
-    pending: Mutex<HashMap<u64, oneshot::Sender<Answer>>>,
+    pending: Mutex<HashMap<u64, Waiting>>,
     next_request: AtomicU64,
 }
+
+/// Who waits for a window's answer.
+struct Waiting {
+    answer: oneshot::Sender<Answer>,
+    /// The agent that asked for a Guide run.
+    caller: Option<Caller>,
+}
+
+/// The agent waiting for a Guide run, which can stop waiting long before
+/// the analyst answers or the step ends.
+#[derive(Clone, Debug)]
+pub struct Caller {
+    /// Its own connection: once that closes, nobody waits.
+    pub connection: u64,
+    pub conversation: String,
+    /// The `seq` the conversation's next entry had when it asked
+    /// (`terminal::late::turn_over`).
+    pub asked: u64,
+}
+
+const LATE: &str = "The wait ended. If the analyst answers the Run card later, Sandhill will send the result with their next message.";
 
 struct Connection {
     out: mpsc::UnboundedSender<ServerMessage>,
@@ -98,9 +119,15 @@ impl Windows {
         }
     }
 
-    /// Forgets a connection's windows. Their place is kept.
+    /// Forgets a connection's windows, whose place is kept, and what an
+    /// agent on it waited for.
     pub fn disconnected(&self, connection: u64) {
         self.connections.lock().unwrap().remove(&connection);
+        let mut pending = self.pending.lock().unwrap();
+        pending.retain(|_, waiting| {
+            let caller = waiting.caller.as_ref();
+            caller.is_none_or(|caller| caller.connection != connection)
+        });
     }
 
     /// Asks the window that has `file` open (preferring `project`'s window)
@@ -114,7 +141,7 @@ impl Windows {
     ) -> Option<Result<Value>> {
         let (window, out) = self.window_with(file, project)?;
         let answer = self
-            .ask_on(&out, window, method, params, ANSWER_TIMEOUT)
+            .ask_on(&out, None, window, method, params, ANSWER_TIMEOUT)
             .await?;
         Some(answer.map_err(|err| match err {
             Unanswered::Closed => anyhow!("the Sandhill window closed before it answered"),
@@ -178,7 +205,7 @@ impl Windows {
         let Some(out) = out else {
             return Err(anyhow!("Open this session in Explore a Table first."));
         };
-        match self.ask_on(&out, project, method, params, wait).await {
+        match self.ask_on(&out, None, project, method, params, wait).await {
             Some(Ok(value)) => Ok(value),
             Some(Err(Unanswered::Said(message))) => Err(anyhow!("{message}")),
             Some(Err(Unanswered::Late)) => Err(anyhow!("The Explore window didn't answer.")),
@@ -190,6 +217,7 @@ impl Windows {
 
     pub async fn ask_guide(
         &self,
+        caller: Caller,
         project: String,
         method: &str,
         params: Value,
@@ -203,12 +231,13 @@ impl Windows {
         });
         let closed = || anyhow!("Open this analysis in Sandhill first.");
         let out = out.ok_or_else(closed)?;
-        match self.ask_on(&out, project, method, params, wait).await {
+        match self
+            .ask_on(&out, Some(caller), project, method, params, wait)
+            .await
+        {
             Some(Ok(value)) => Ok(value),
             Some(Err(Unanswered::Said(reason))) => Err(anyhow!("{reason}")),
-            Some(Err(Unanswered::Late)) => Err(anyhow!(
-                "The wait ended. The Run card is still in the Guide. If the analyst runs it later, Sandhill will send the result with their next message."
-            )),
+            Some(Err(Unanswered::Late)) => Err(anyhow!(LATE)),
             Some(Err(Unanswered::Closed)) | None => Err(closed()),
         }
     }
@@ -218,14 +247,16 @@ impl Windows {
     pub async fn ask_on(
         &self,
         out: &mpsc::UnboundedSender<ServerMessage>,
+        caller: Option<Caller>,
         project: String,
         method: &str,
         params: Value,
         wait: Duration,
     ) -> Option<std::result::Result<Value, Unanswered>> {
         let id = self.next_request.fetch_add(1, Ordering::Relaxed) + 1;
-        let (tx, rx) = oneshot::channel();
-        self.pending.lock().unwrap().insert(id, tx);
+        let (answer, rx) = oneshot::channel();
+        let waiting = Waiting { answer, caller };
+        self.pending.lock().unwrap().insert(id, waiting);
         let request = AppRequest {
             id,
             project,
@@ -254,7 +285,23 @@ impl Windows {
             .lock()
             .unwrap()
             .remove(&id)
-            .is_some_and(|tx| tx.send(answer).is_ok())
+            .is_some_and(|waiting| waiting.answer.send(answer).is_ok())
+    }
+
+    /// When `conversation` asked for the Guide run `id`, while its agent
+    /// waits for it (`Caller::asked`). Requests count from 1 again in a new
+    /// daemon, so the number alone could be another conversation's.
+    pub fn asked(&self, id: u64, conversation: &str) -> Option<u64> {
+        let pending = self.pending.lock().unwrap();
+        let caller = pending.get(&id)?.caller.as_ref()?;
+        (caller.conversation == conversation).then_some(caller.asked)
+    }
+
+    /// Answers a Guide run, or lets its call go when nobody waits for it
+    /// any more (not `waits`). Whether the agent got the result.
+    pub fn answer_run(&self, id: u64, waits: bool, result: Value) -> bool {
+        let answer = if waits { Ok(result) } else { Err(LATE.into()) };
+        self.answer(id, answer) && waits
     }
 
     fn window_with(
@@ -370,6 +417,10 @@ mod tests {
         Answered(u8),
         /// Answered only after the agent's wait ended.
         Late,
+        /// The agent gave the call up, or quit: its connection closed.
+        GaveUp,
+        /// Its turn ended, but the call stayed open.
+        TurnOver,
         /// The window closed on its card.
         Closed,
     }
@@ -379,16 +430,19 @@ mod tests {
             cases: 48, ..Default::default()
         })]
 
-        /// Of any number of run requests, each is answered at most once:
-        /// a second answer, one after the wait and one after the window
-        /// closed are refused, so the app keeps the result for the next
-        /// message (`docs/design/ai-guide-plan.md`, B1).
+        /// Of any number of run requests, each is answered at most once,
+        /// and only to the conversation that asked: a second answer, one
+        /// after the agent stopped waiting, however it did, and one after
+        /// the window closed reach nobody, so the result is kept for the
+        /// next message (`docs/design/ai-guide-plan.md`, B1).
         #[test]
         fn a_run_request_is_answered_at_most_once(
             fates in proptest::collection::vec(
                 proptest::prop_oneof![
                     (1..4u8).prop_map(Fate::Answered),
                     proptest::strategy::Just(Fate::Late),
+                    proptest::strategy::Just(Fate::GaveUp),
+                    proptest::strategy::Just(Fate::TurnOver),
                     proptest::strategy::Just(Fate::Closed),
                 ],
                 1..5,
@@ -412,13 +466,27 @@ mod tests {
                         let asking = tokio::spawn({
                             let windows = windows.clone();
                             async move {
-                                windows.ask_guide("/p".into(), "guide_run", json!({}), wait).await
+                                let caller = Caller {
+                                    connection: 2,
+                                    conversation: "one".into(),
+                                    asked: 7,
+                                };
+                                windows
+                                    .ask_guide(caller, "/p".into(), "guide_run", json!({}), wait)
+                                    .await
                             }
                         });
                         let Some(ServerMessage::Request { request }) = messages.recv().await else {
                             panic!("no request");
                         };
-                        let answer = |n: u8| windows.answer(request.id, Ok(json!({"answer": n})));
+                        let give = |n: u8, waits| {
+                            windows.asked(request.id, "one").is_some()
+                                && windows.answer_run(request.id, waits, json!({"answer": n}))
+                        };
+                        let answer = |n| give(n, true);
+                        assert_eq!(windows.asked(request.id, "another"), None);
+                        // Another agent that goes changes nothing.
+                        windows.disconnected(3);
                         match fate {
                             Fate::Answered(times) => {
                                 for n in 0..times {
@@ -428,8 +496,19 @@ mod tests {
                             }
                             Fate::Late => {
                                 let said = asking.await.unwrap().unwrap_err().to_string();
-                                assert!(said.contains("still in the Guide"), "{said}");
+                                assert!(said.contains("with their next message"), "{said}");
                                 assert!(!answer(0));
+                            }
+                            Fate::GaveUp => {
+                                windows.disconnected(2);
+                                assert!(!answer(0));
+                                assert!(asking.await.unwrap().is_err());
+                            }
+                            Fate::TurnOver => {
+                                assert!(!give(0, false));
+                                let said = asking.await.unwrap().unwrap_err().to_string();
+                                assert!(said.contains("with their next message"), "{said}");
+                                assert!(!answer(1));
                             }
                             Fate::Closed => {
                                 drop(messages);

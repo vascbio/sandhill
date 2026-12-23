@@ -2,8 +2,11 @@
 import json
 import os
 from pathlib import Path
+import queue
 import subprocess
 import sys
+import threading
+import time
 import tty
 
 args = sys.argv[1:]
@@ -31,6 +34,10 @@ assert "mcp__sandhill__guide_notebook" not in allowed
 server = json.loads(option("--mcp-config"))["mcpServers"]["sandhill"]
 transcript = Path(__file__).with_name("claude-guide-transcript.jsonl")
 messages = Path(__file__).with_name("claude-guide-messages.jsonl")
+# "cancel", "silent" or "quit", written by a test while a Guide run waits:
+# Claude stops waiting for it, telling the server or not, or quits.
+give_up = Path(__file__).with_name("give-up")
+quits = False
 mode = option("--permission-mode")
 
 
@@ -44,15 +51,34 @@ def hook(event, **data):
 with subprocess.Popen([server["command"], *server["args"]],
                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as mcp:
     serial = 0
+    replies = queue.Queue()
+    threading.Thread(target=lambda: [replies.put(json.loads(line)) for line in mcp.stdout],
+                     daemon=True).start()
+
+    def tell(**message):
+        mcp.stdin.write(json.dumps(dict(jsonrpc="2.0", **message)) + "\n")
+        mcp.stdin.flush()
 
     def request(method, params=None):
-        global serial
+        global serial, quits
         serial += 1
-        mcp.stdin.write(json.dumps(dict(jsonrpc="2.0", id=serial, method=method, params=params)) + "\n")
-        mcp.stdin.flush()
-        reply = json.loads(mcp.stdout.readline())
-        assert reply["id"] == serial, reply
-        return reply["result"]
+        tell(id=serial, method=method, params=params)
+        while True:
+            try:
+                reply = replies.get(timeout=0.05)
+            except queue.Empty:
+                assert mcp.poll() is None
+                if not give_up.is_file():
+                    continue
+                how = give_up.read_text()
+                give_up.unlink()
+                if how == "cancel":
+                    tell(method="notifications/cancelled", params=dict(requestId=serial))
+                quits = how == "quit"
+                return dict(isError=True, content=[dict(type="text", text="I stopped waiting.")])
+            # An answer to a call given up before is nobody's any more.
+            if reply["id"] == serial:
+                return reply["result"]
 
     def tool(name, arguments):
         details = dict(prompt_id=turn, tool_use_id=f"tool-{turn}",
@@ -82,9 +108,15 @@ with subprocess.Popen([server["command"], *server["args"]],
                 mode = "bypassPermissions"
             answer = tool("guide_run", {"step": "quality"})
         elif text.startswith("Guide tool "):
-            # "Guide tool guide_run {json}": the tool, as asked.
-            name, arguments = text.removeprefix("Guide tool ").split(" ", 1)
-            answer = tool(name, json.loads(arguments))
+            # "Guide tool guide_run {json}": the tool, as asked; the next
+            # one after " | ", once the test says so.
+            for n, asked in enumerate(text.removeprefix("Guide tool ").split(" | ")):
+                go_on = give_up.with_name("go-on")
+                while n and not go_on.is_file():
+                    time.sleep(0.05)
+                go_on.unlink(missing_ok=True)
+                name, arguments = asked.split(" ", 1)
+                answer = tool(name, json.loads(arguments))
         elif text == "Make a Guide notebook":
             answer = tool("guide_notebook", {
                 "name": "comparison",
@@ -103,6 +135,9 @@ with subprocess.Popen([server["command"], *server["args"]],
         hook("MessageDisplay", prompt_id=turn, message_id=f"reply-{turn}", index=0,
              delta=answer, final=True)
         hook("Stop", prompt_id=turn)
+        if quits:
+            mcp.kill()
+            sys.exit(0)
         os.write(1, "\r\n❯ ".encode())
 
     tty.setraw(0)

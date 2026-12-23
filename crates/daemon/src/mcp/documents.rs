@@ -49,6 +49,9 @@ pub struct Prompt {
     /// What the message changes in the terminal's report: the file it
     /// works in (`document`), and the refs it took.
     pub report: Value,
+    /// The Guide results it tells (`terminal::late`), to be let go once the
+    /// message has gone.
+    pub late: Vec<PathBuf>,
 }
 
 impl Tools {
@@ -76,11 +79,20 @@ impl Tools {
     /// the selection (Juanjose's call, 2026-11-12): the agent asks `get_focus`
     /// when the user says "this cell" or "here".
     pub async fn prompt(&self, wait: Duration) -> Prompt {
-        let choices = self
+        let mut choices = self
             .terminal_dir
             .as_deref()
             .map(crate::terminal::choices::read)
             .unwrap_or_default();
+        let late = self
+            .terminal_dir
+            .as_deref()
+            .map(crate::terminal::late::kept);
+        let (late, results): (Vec<_>, Vec<_>) = late.unwrap_or_default().into_iter().unzip();
+        let results = results
+            .into_iter()
+            .map(crate::terminal::choices::late_result);
+        choices.refs.extend(results);
         let mut lines = Vec::new();
         let mut place = json!({});
         // The file this message works in: a document the user named with @,
@@ -133,6 +145,7 @@ impl Tools {
             refs: choices.refs,
             place: (place.as_object().is_some_and(|p| !p.is_empty())).then_some(place),
             report,
+            late,
         }
     }
 

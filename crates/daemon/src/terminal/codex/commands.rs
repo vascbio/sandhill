@@ -196,6 +196,7 @@ impl Bridge {
         self.report(json!({"state": "busy"})).await;
         match self.rpc.call("turn/start", params).await {
             Ok(started) => {
+                crate::terminal::late::told(&prompt.late);
                 let turn = started["turn"]["id"].as_str().unwrap_or("").to_string();
                 {
                     let mut state = self.state.lock().unwrap();

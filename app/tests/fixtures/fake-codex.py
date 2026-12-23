@@ -3,6 +3,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import select
 import subprocess
 import sys
 import threading
@@ -58,6 +59,8 @@ NOTES_SECTION = {
 
 
 SENDING = threading.Lock()
+# Servers of Guide runs given up, which live on with Codex.
+LEFT = []
 
 
 def send(value):
@@ -176,11 +179,37 @@ def tool(name, arguments):
     terminal = settings.get("env.SANDHILL_TERMINAL")
     if terminal:
         env["SANDHILL_TERMINAL"] = terminal
-    result = subprocess.run(
-        [settings["command"], *settings["args"]], input=json.dumps(request) + "\n",
-        text=True, capture_output=True, check=True, timeout=30, env=env,
+    server = subprocess.Popen(
+        [settings["command"], *settings["args"]], stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, text=True, env=env,
     )
-    return json.loads(result.stdout.splitlines()[0])["result"]
+    server.stdin.write(json.dumps(request) + "\n")
+    server.stdin.flush()
+    # "cancel", "silent" or "quit", written by a test while a Guide run
+    # waits: Codex stops waiting for it, telling the server or not, or ends
+    # its server.
+    give_up = Path(__file__).with_name("give-up")
+    deadline = time.monotonic() + 120
+    while not select.select([server.stdout], [], [], 0.05)[0]:
+        if time.monotonic() > deadline:
+            server.kill()
+            raise TimeoutError(f"{name} did not answer")
+        if give_up.is_file():
+            how = give_up.read_text()
+            give_up.unlink()
+            if how == "quit":
+                server.kill()
+            elif how == "cancel":
+                server.stdin.write(json.dumps({
+                    "jsonrpc": "2.0", "method": "notifications/cancelled",
+                    "params": {"requestId": 1}}) + "\n")
+                server.stdin.flush()
+            LEFT.append(server)
+            return {"isError": True, "content": [{"type": "text", "text": "I stopped waiting."}]}
+    reply = json.loads(server.stdout.readline())["result"]
+    server.stdin.close()
+    server.wait(timeout=30)
+    return reply
 
 
 if "--version" in sys.argv:
@@ -513,9 +542,14 @@ elif "app-server" in sys.argv:
                 send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
                 answer = "Tidied the first cell." if item["status"] == "completed" else f"Notebook problem: {reply}"
             elif text.startswith("Guide tool "):
-                # "Guide tool guide_run {json}": the tool, as asked.
-                name, arguments = text.removeprefix("Guide tool ").split(" ", 1)
-                reply = tool(name, json.loads(arguments))
+                # "Guide tool guide_run {json}": the tool, as asked; the
+                # next one after " | ", once the test says so.
+                for n, asked in enumerate(text.removeprefix("Guide tool ").split(" | ")):
+                    if n:
+                        wait_for_test_file(directory / "go-on")
+                        (directory / "go-on").unlink()
+                    name, arguments = asked.split(" ", 1)
+                    reply = tool(name, json.loads(arguments))
                 answer = reply["content"][0]["text"]
             elif text == "Ask to run Quality check":
                 reply = tool("guide_run", {"step": "quality"})

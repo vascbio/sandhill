@@ -4,6 +4,7 @@ twice is given the same. It opens no picture."""
 import json
 from pathlib import Path
 import sys
+import time
 
 asked = json.load(sys.stdin)
 task = asked.get("task")
@@ -12,6 +13,10 @@ task = asked.get("task")
 def cells(field):
     return 120 + 7 * int(field["id"].lstrip("f"))
 
+
+# A test holds a run for as long as it needs, by this file beside the script.
+while Path(__file__).with_name("hold-images").exists():
+    time.sleep(0.05)
 
 if task == "quality":
     answer = [dict(field=field["id"], error=None, focus=-2.0 - i / 100, objects=80, hits=0,

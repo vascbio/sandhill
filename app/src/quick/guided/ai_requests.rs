@@ -160,10 +160,41 @@ impl Requests {
         Some(Next::Start(next))
     }
 
+    /// The analysis closes: the request that was open, whether it was
+    /// approved, and what its finished steps gave.
+    pub fn close(self) -> Option<(Run, bool, Vec<Value>)> {
+        let approved = self.active.map(|active| (active.run, true, active.results));
+        approved.or_else(|| self.pending.map(|run| (run, false, Vec::new())))
+    }
+
     /// `step` failed or was stopped: the rest of the request doesn't run,
     /// and it is to be answered.
     pub fn failed(&mut self, step: GuidedStepId) -> Option<Active> {
         self.active.take_if(|active| active.step == step)
+    }
+}
+
+/// Codex's request for `step`, for the tests.
+#[cfg(test)]
+pub(super) fn request(id: u64, step: GuidedStepId, then: Vec<GuidedStepId>) -> Run {
+    Run {
+        id,
+        project: "/analysis".into(),
+        card: GuideRunCard {
+            request: sandhill_proto::GuideRunRequest {
+                step,
+                changes: Default::default(),
+                then,
+            },
+            author: sandhill_proto::GuideAuthor {
+                agent: "Codex".into(),
+                conversation: "one".into(),
+                model: None,
+            },
+        },
+        queued_ms: 0,
+        rows: Vec::new(),
+        revision: Revision::default(),
     }
 }
 
@@ -172,7 +203,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use proptest::prelude::*;
-    use sandhill_proto::{GuideAuthor, GuideRunRequest, GuidedKind};
+    use sandhill_proto::GuidedKind;
 
     use super::*;
 
@@ -185,7 +216,8 @@ mod tests {
         Click { back: usize, run: bool },
         /// A step ends, the request's own or one the analyst ran.
         Ends { step: usize, well: bool },
-        /// The window closes: its state goes with it.
+        /// The analysis closes: its state goes, and what was open is
+        /// answered.
         Close,
     }
 
@@ -279,35 +311,13 @@ mod tests {
         }
     }
 
-    fn request(id: u64, step: GuidedStepId, then: Vec<GuidedStepId>) -> Run {
-        Run {
-            id,
-            project: "/analysis".into(),
-            card: GuideRunCard {
-                request: GuideRunRequest {
-                    step,
-                    changes: Default::default(),
-                    then,
-                },
-                author: GuideAuthor {
-                    agent: "Codex".into(),
-                    conversation: "one".into(),
-                    model: None,
-                },
-            },
-            queued_ms: 0,
-            rows: Vec::new(),
-            revision: Revision::default(),
-        }
-    }
-
     proptest! {
         /// Over every order of asks, clicks, ended steps and closed
         /// windows, in each Guide an agent can work: nothing starts
         /// without Run on its own card, only the steps the card lists
-        /// start and in that order, and no request is answered twice.
+        /// start and in that order, and every request is answered once.
         #[test]
-        fn nothing_runs_without_run_and_nothing_is_answered_twice(
+        fn nothing_runs_without_run_and_everything_is_answered_once(
             kind in prop::sample::select(vec![
                 GuidedKind::BulkRnaseq, GuidedKind::BulkAtacseq, GuidedKind::ChipCut,
                 GuidedKind::Rtqpcr, GuidedKind::WesternBlot, GuidedKind::Immunofluorescence,
@@ -397,13 +407,26 @@ mod tests {
                             prop_assert!(requests.active().is_none());
                         }
                     }
-                    Op::Close => requests = Requests::default(),
+                    Op::Close => {
+                        let open = std::mem::take(&mut requests).close();
+                        let was = card
+                            .map(|id| (id, false))
+                            .or(running.map(|(id, _)| (id, true)));
+                        prop_assert_eq!(open.as_ref().map(|(run, ran, _)| (run.id, *ran)), was);
+                        if let Some((run, ..)) = open {
+                            prop_assert!(answered.insert(run.id));
+                        }
+                    }
                 }
                 for (id, ran) in &started {
                     prop_assert!(approved.contains(id));
                     prop_assert!(listed[id].starts_with(ran));
                 }
             }
+            if let Some((run, ..)) = requests.close() {
+                prop_assert!(answered.insert(run.id));
+            }
+            prop_assert_eq!(answered.len() as u64, last);
         }
     }
 
