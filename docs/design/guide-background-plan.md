@@ -4,9 +4,9 @@ Written on 2026-12-22 for Juanjose, who said "Do it" to a plan first: let a
 step finish by itself in the background and write its result down, so that
 closing the project or quitting doesn't lose it. Status: **approved by Juanjose
 on 2026-12-23**: Q1801 A, Q1802 B, Q1803 A and Q1804 A (section 13), so all six
-phases, in order, each shown to him before the next. **Phases 1 and 2
-were built the same day** (section 9); phases 3 to 6 are open. The rules this changes
-are in `docs/decisions/`, each with the phase from which it holds.
+phases, in order, each shown to him before the next. **Phases 1, 2 and 3
+were built the same day** (section 9); phases 4 to 6 are open. The rules this
+changes are in `docs/decisions/`, each with the phase from which it holds.
 
 Drawings, light and dark, in
 [`ui/guide-background/`](ui/guide-background/), each as `-dark.png` and
@@ -586,8 +586,8 @@ Name the clusters as finished after Quality check had run again; it can't now.
   `app/src/quick/guided/carried.rs`). The question and the quit card go by the
   run itself (`Work.carried`), so their words turn by themselves for a step
   that starts with `guided_carry`.
-- **An agent's card:** `approved::keeps` says for which Guides the daemon has
-  it. Until a Guide's every step is carried, a card may mix the two kinds; the
+- **An agent's card:** `approved::keeps` (gone since phase 3) says for which
+  Guides the daemon has it. Until a Guide's every step is carried, a card may mix the two kinds; the
   window must then tell the daemon how a step ended that it carried itself.
 - **Run before the sample sheet is read:** in the Bulk Guides, a Run pressed
   in the first second after opening is made with the groups guessed from the
@@ -608,6 +608,86 @@ Name the clusters as finished after Quality check had run again; it can't now.
   the app wrote before the move.
 - **What could go wrong:** small differences in a moved step, such as the order
   of its figures or a word in a check. The comparison is there to find them.
+
+**Built on 2026-12-23.** The page for Juanjose is
+[`phase-3/index.html`](ui/guide-background/phase-3/index.html) (Chinese). What
+goes on now: Quality check in the Bulk Guides, Nearby genes, Motifs, and
+everything RT-qPCR and Western blot ask R (Compare groups, and the figures of
+Reference genes and Normalise). The results are made in
+`crates/daemon/src/quick/step_kept.rs`. The tests are
+`crates/daemon/tests/step_runs/tables.rs` (real Ark and IRkernel; cut off at
+every request), `app/tests/guide_closing.rs`, `qpcr_draw_errors.rs`,
+`blots_draw_errors.rs` and `blots_control.rs` (ended while the project is
+closed), and `guide_sheet_first.rs`.
+
+**The main rule**, against a build of the version before the move, on human
+public data: GSE52778 (Bulk), Wang 2020's HCT116 cells (RT-qPCR), Zenodo
+19068621 (Western blot) and GSE247591 on the lab server (ATAC-seq's three
+steps). With the project open, every record, `quick.json`, `steps.R`, table
+and figure is the same, times and the conversation's own id aside. All four were
+also closed after Run, and three had the daemon killed in the middle of the
+steps: Bulk after 150, 400 and 1500 ms, RT-qPCR after 0, 150, 400, 600 and
+1500 ms, Western blot after 0, 150, 400, 700 and 1500 ms (ATAC-seq wasn't
+killed). These are the same but for two things. `steps.R` has one more
+`load` line for each table at each opening, as before. And a Western blot
+compared with another control group while the project is closed has its
+comparison, but Normalise's figure isn't drawn again for that control: the
+page offers Draw the Figure. That is a second run, which only a window
+starts. Once each, an agent's model name was missing from its line in
+History, and the conversation's own files from `.sandhill`: both depend on
+when the test's stand-in agent was cut off, not on the step.
+
+What came out differently:
+- **The protocol number is 4.** An older app would send these steps' requests
+  itself.
+- **The daemon keeps every Guide's approved cards.** `approved::keeps` is
+  gone. Of a step that the window still runs itself it hears how it ended with
+  `approved_step_ended`; a window that closes, or a daemon that ends, ends
+  that step, and the agent is told that the analysis was closed.
+- **No step starts before the sample sheet has been read** (`Quick.sheet`,
+  `guided_begin`): Run and an agent's card are off until then, Find changed
+  genes' and Pathways' too, though they move only in phase 4. With R stopped,
+  the request is made after R and the sheet are back (`guided_starts_again`):
+  before, Run Again could compare groups guessed from the samples' names.
+- **The `samples` table put into R** made the next Run fail as busy. A step
+  that a window sends waits up to five seconds for that now, as a carried one
+  does.
+- **A run that waits for R to start** (RT-qPCR, Western blot, and any Guide
+  whose R had stopped) is still only the window's. The question names it and
+  says that closing stops it.
+- **Stop right after Run** came too late for a short step, such as Reference
+  genes' figure: a window that didn't have the run's number yet looked again
+  only after half a second. It looks every 20 ms now. This was so for the
+  single-cell steps since phase 2. A step shorter than the way to a server
+  and back can still finish before its Stop arrives.
+- **Why a step failed** went away as soon as the project's new R was ready,
+  in the Guides that read no table at the start. It stays now.
+
+**For phase 4.**
+- **A second place to write.** `RunFile::write` puts everything in after the
+  last request. Find changed genes and Pathways keep their tables when the
+  figures are stopped, so the record must be written once after the tables
+  and once after the figures, and a daemon killed between the two must know
+  which it has done.
+- **The figures' choices** are in three places: the figures' options, the
+  project's colours, and the Signal views. `guided_figure_options_before` and
+  `carry_options` put the first two into the requests in the window. The
+  figures' requests depend on the tables' answer (which comparisons have
+  changed genes), so that code has to move to the daemon's crate.
+- **What the window still sends itself** goes through `guided_run` and
+  `guide_run_template`. Once nothing does, these can go: `By::Window`,
+  `approved_step_ended` for anything but a step that can't start, the
+  "Closing stops it" wording (but not for a run that waits for R), and
+  `RUN_TIMEOUT` for the Guides.
+- **A follow-up run with no window**, such as Normalise's figure for another
+  control, needs a run that has two steps' results. Leave it to the window
+  unless Juanjose asks.
+- **Build a copy of main before starting**: the main rule needs the version
+  before the move, and on the lab server both must be built for Linux.
+- **Not tested for the sample sheet's rule:** Pathways on an agent's card and
+  with Run Again, and ATAC-seq and ChIP-seq, which share the code.
+- **An agent's card with R stopped** stays off in the Bulk Guides until the
+  step's own Run has started R. It was so before.
 
 ### Phase 4: the steps with tables, then figures (medium to large)
 

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>另外五种步骤，关掉以后也会自己跑完</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · 步骤在后台跑 · 第 3 步，共 6 步</span>
+    <h1>另外五种步骤，关掉以后也会自己跑完</h1>
+    <p class="gx-lede">上次做的是单细胞。这次是 Bulk 向导的 Quality check、Nearby genes、Motifs，还有 RT-qPCR 和 Western blot。关掉项目或退出 Sandhill，它们会接着跑，跑完自己把结果写好。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">Find changed genes 和 Pathways 是下一步</span>
+    </div>
+  </header>
+
+  <h2>哪些步骤现在能接着跑</h2>
+  <table>
+    <thead><tr><th>步骤</th><th>关掉以后</th></tr></thead>
+    <tbody>
+      <tr><td>Quality check（Bulk RNA-seq、ATAC-seq、ChIP-seq/CUT&amp;RUN/CUT&amp;Tag）</td><td><b>接着跑。</b>这次做的</td></tr>
+      <tr><td>Nearby genes 和 Motifs</td><td><b>接着跑。</b>这次做的</td></tr>
+      <tr><td>RT-qPCR 和 Western blot 里在 R 里跑的：Compare groups，还有 Reference genes 和 Normalise 的图</td><td><b>接着跑。</b>这次做的</td></tr>
+      <tr><td>单细胞、数 reads、nf-core、免疫荧光、Report</td><td><b>接着跑。</b>以前就是</td></tr>
+      <tr><td>Bulk 向导的 Find changed genes 和 Pathways</td><td><b>还是会停，</b>关之前会告诉你。第 4 步来做</td></tr>
+    </tbody>
+  </table>
+
+  <h2>关项目时，会说这一步接着跑</h2>
+  <p>想让它停，按 Stop Kernels and Close。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="close-light.jpg" alt="浅色。Close Airway? Quality check is running and goes on after you close. Its result will be here when you open Airway again. 按钮：Close、Stop Kernels and Close、Cancel。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="close-dark.jpg" alt="深色。Close Airway? Quality check is running and goes on after you close. Its result will be here when you open Airway again. 按钮：Close、Stop Kernels and Close、Cancel。"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>退出时也一样</h2>
+  <p>按 Keep Running and Quit，这一步接着跑。按 Stop All and Quit，它会停。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="quit-light.jpg" alt="浅色。Quit Sandhill? 最后一句是 Quality check in Airway goes on too."></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="quit-dark.jpg" alt="深色。Quit Sandhill? 最后一句是 Quality check in Airway goes on too."></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>回来时它还在跑</h2>
+  <p>时间接着算，Stop 也能用。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="running-light.jpg" alt="浅色。Quality check 的页面，左边写 Running，底部写 Checking the samples，已经跑了 43 秒，右边有 Stop。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="running-dark.jpg" alt="深色。Quality check 的页面，左边写 Running，底部写 Checking the samples，右边有 Stop。"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>回来时它已经跑完了</h2>
+  <p>图、表和 History 都在，底部写着它几点跑完的。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="finished-light.jpg" alt="浅色。Quality check 的五张图。底部写 Finished at 14:49, while this project was closed."></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="finished-dark.jpg" alt="深色。Quality check 的五张图。底部写 Finished at 14:49, while this project was closed."></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>回来时它没跑成</h2>
+  <p>底部写着原因，再按一次 Compare the Groups 就行。这张图是 Western blot，R 是我故意停掉的。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="failed-light.jpg" alt="浅色。Western blot 的 Compare groups。底部写 R stopped at 14:53, so this step didn't finish. 右边有 Change… 和 Compare the Groups。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="failed-dark.jpg" alt="深色。Western blot 的 Compare groups。底部写 R stopped at 14:53, so this step didn't finish. 右边有 Change… 和 Compare the Groups。"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>样品表读完以前，不能按 Run</h2>
+  <p>刚打开项目的那几秒，Sandhill 还在读你的样品表。以前这时按 Run，它会用从样品名猜出来的分组去比较，结果可能是错的。现在底部会写 Reading the sample sheet…，读完才能按 Run。AI 请你按的 Run 和 Run Again 也一样，Find changed genes 和 Pathways 也包括在内。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="sheet-light.jpg" alt="浅色。Quality check 的页面，底部写 Reading the sample sheet…，没有 Run Again。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="sheet-dark.jpg" alt="深色。Quality check 的页面，底部写 Reading the sample sheet…，没有 Run Again。"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>要注意的</h2>
+  <ul>
+    <li><b>R 还在启动的时候关项目，那一步还是会停。</b>关之前会告诉你它要重新跑。</li>
+    <li><b>Western blot 换了对照组再关项目，</b>比较会跑完，但 Normalise 的图不会自己重画。回来以后按 Draw the Figure。</li>
+    <li><b>很短的步骤，按 Stop 可能来不及。</b>特别是在服务器上：它已经跑完了，结果会照常留下。</li>
+    <li><b>服务器上的 Sandhill 后台程序如果是你自己手动装的，</b>要一起更新，不然连不上。Sandhill 会告诉你要更新哪一边。平时由 Sandhill 自己装的，不用管。</li>
+  </ul>
+
+  <h2>怎么确认结果没有变</h2>
+  <p>我留了一份改之前的版本，用公开的人类数据，把同样的步骤在新旧两个版本里各跑一遍，再对比记录、steps.R、表和图：</p>
+  <table>
+    <thead><tr><th>向导</th><th>数据</th></tr></thead>
+    <tbody>
+      <tr><td>Bulk RNA-seq</td><td>GSE52778，气道细胞，8 个样品</td></tr>
+      <tr><td>ATAC-seq</td><td>GSE247591，在实验室服务器上</td></tr>
+      <tr><td>RT-qPCR</td><td>Wang 2020，HCT116 细胞</td></tr>
+      <tr><td>Western blot</td><td>Zenodo 19068621，成纤维细胞，3 张膜</td></tr>
+    </tbody>
+  </table>
+  <p>项目开着时，除了时间，全都一样。按了 Run 就关掉项目，结果也一样，只有两处不同：每次重新打开项目，steps.R 会多几行读表的 load（以前也这样，之后会改掉）；还有上面说的 Normalise 的图。</p>
+  <p>后台程序中途被停掉，也试过很多次，结果同样没有变。ATAC-seq 没有试这一种。有两次少了一点 AI 对话自己的信息，比如模型的名字，那和步骤的结果无关。</p>
+
+  <h2>这些图是怎么来的</h2>
+  <p>都是 Sandhill 真的画出来的，数据是上面的 GSE52778 和 Zenodo 19068621，R 被故意拖慢。关项目的问题是 macOS 自己的窗口，它的底色是我补上的，按钮的颜色也比平时淡。</p>
+</gx-page>
+</body>
+</html>
