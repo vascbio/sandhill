@@ -1,13 +1,13 @@
-//! The Report step's Methods are the report's own, word for word, with what
-//! an AI did in them and nothing about one when none took part (Juanjose,
-//! 2026-12-23). A test for each Guide whose Report step has them, on nsh's
-//! headless driver with the Codex stand-in; Python's single-cell Guide has
-//! its own (`guide_python_pages.rs`). RT-qPCR's and Western blot's Report
-//! step keeps them in the record, where an agent reads them, and shows no
-//! card.
+//! The Report step's Methods are the report's own, every paragraph in its
+//! order, word for word, with what an AI did in them and nothing about one
+//! when none took part (Juanjose, 2026-12-23). A test for each Guide whose
+//! Report step has them, on nsh's headless driver with the Codex stand-in.
+//! RT-qPCR's and Western blot's Report step keeps them in the record, where
+//! an agent reads them, and shows no card.
 //!
 //! No step runs: the record says they ran. Needs what `guide_ai_atac.rs`
-//! and `guide_ai_images.rs` need, and skips with a message as they do.
+//! and `guide_ai_images.rs` need, Python's single-cell Guide the local copy
+//! of PBMC3k too, and skips with a message as they do.
 
 #![cfg(target_os = "macos")]
 
@@ -16,8 +16,8 @@ use std::time::Duration;
 
 use nsh_testing::Headless;
 use sandhill_proto::{
-    ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GUIDED_RECORD, GuidedStatus, GuidedStepId,
-    READS_COUNTS,
+    ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GUIDED_RECORD, GuidedLanguage, GuidedStatus,
+    GuidedStepId, READS_COUNTS,
 };
 use serde_json::{Value, json};
 
@@ -28,10 +28,13 @@ mod support;
 use support::bench_errors::{close, open, open_with, press_once_on};
 use support::guide_bench::{alone, areas_world, blots_world, qpcr_world};
 use support::guide_peaks::{open_step, report, step, texts, wait_for, wait_record};
-use support::guide_world::{World, atac_world, chip_world, record, world};
+use support::guide_world::{World, atac_world, cells_world, chip_world, record, world};
 
 const REPORT: GuidedStepId = GuidedStepId::Report;
 const HEADING: &str = "Methods, as the report writes them";
+const IMAGES_CARD: &str = "id:report-methods";
+/// What Immunofluorescence's page says beside Open the Methods.
+const IN_FILE: &str = "How the pictures for the paper were made, with each channel’s brightness limits, is in the Methods file, not in the report.";
 /// Where the daemon keeps the figures chosen for the report.
 const FIGURES: &str = ".sandhill/further-analysis.json";
 const ASSISTED: &str = "AI assistance contributed to the choices or run requests for";
@@ -70,19 +73,38 @@ fn methods_of(report: &str) -> Vec<String> {
         .collect()
 }
 
-/// What the Report step's page says under its heading.
-fn shown(app: &mut Headless, w: &World) -> String {
-    open_step(app, &w.project, REPORT, &format!("text:{HEADING}"));
+/// What the Report step's page says under its heading, in the card `card`.
+fn shown(app: &mut Headless, w: &World, card: &str) -> String {
+    open_step(
+        app,
+        &w.project,
+        REPORT,
+        &format!("{card} >> text:{HEADING}"),
+    );
     let screen = app.screen();
+    let within = screen.count(&format!("{card} >> text:/./")).unwrap();
     let texts = screen.texts();
     let at = texts.iter().position(|text| *text == HEADING).unwrap();
-    texts[at + 1].to_owned()
+    let said = texts[at + 1..at + within].iter();
+    let said = said.filter(|text| !text.starts_with("With the citations "));
+    said.copied().collect::<Vec<_>>().join("\n\n")
 }
 
-/// The words with nothing between them but single spaces, as a page may
-/// run paragraphs together.
-fn words(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+/// Every step before the report ran but those skipped, each with a paragraph
+/// of its own.
+fn every_step_ran(w: &World, skipped: &[&str]) {
+    edit(w, |record| {
+        for step in record["steps"].as_array_mut().unwrap() {
+            let id = step["id"].as_str().unwrap().to_owned();
+            if id == "report" || skipped.contains(&id.as_str()) {
+                continue;
+            }
+            step["status"] = json!("done");
+            if step["methods"].is_null() {
+                step["methods"] = json!(format!("What the step “{id}” did."));
+            }
+        }
+    });
 }
 
 /// The sentences about an AI that `text` has.
@@ -111,26 +133,20 @@ fn add_figure(w: &World) {
     std::fs::write(folder.join(FIGURES), figures.to_string()).unwrap();
 }
 
+const READS_CARD: &str = "id:reads-report-methods";
+
 /// Without an AI, with one, and with its notebook's figure too: the page
-/// says what the report says. `whole` when it shows every paragraph.
-fn says_what_the_report_says(w: World, whole: bool) {
+/// says what the report says, every paragraph of it.
+fn says_what_the_report_says(w: World, card: &str) -> String {
+    every_step_ran(&w, &[]);
     let daemon = w.dir.app_daemon(&w.exe).unwrap();
     let said = |w: &World| {
         let written = methods_of(&report(w));
         let mut app = open_with(w, &daemon);
-        let shown = shown(&mut app, w);
+        let shown = shown(&mut app, w, card);
         drop(app);
-        let all = written.join("\n\n");
-        assert_eq!(about_ai(&shown), about_ai(&all), "{shown}\n---\n{all}");
-        for paragraph in shown.split("\n\n") {
-            assert!(
-                written.iter().any(|p| p == paragraph),
-                "{paragraph}\n---\n{all}"
-            );
-        }
-        if whole {
-            assert_eq!(shown, all);
-        }
+        assert!(written.len() > 3, "{written:?}");
+        assert_eq!(shown, written.join("\n\n"));
         shown
     };
     ran(&w, "quality", None);
@@ -142,10 +158,12 @@ fn says_what_the_report_says(w: World, whole: bool) {
     assert_eq!(about_ai(&said(&w)), [true, true]);
     // Written again after a run by hand, nothing older stays.
     ran(&w, "quality", None);
-    assert_eq!(about_ai(&said(&w)), [false, true]);
+    let methods = said(&w);
+    assert_eq!(about_ai(&methods), [false, true]);
     let mut w = w;
     let _ = w.serve.kill();
     let _ = w.serve.wait();
+    methods
 }
 
 #[test]
@@ -154,7 +172,7 @@ fn atac_seqs_report_step() {
     let Some(w) = atac_world("codex") else {
         return;
     };
-    says_what_the_report_says(w, true);
+    says_what_the_report_says(w, READS_CARD);
 }
 
 fn chip(method: ChipMethod) {
@@ -168,7 +186,7 @@ fn chip(method: ChipMethod) {
     let Some(w) = chip_world("codex", choice) else {
         return;
     };
-    says_what_the_report_says(w, true);
+    says_what_the_report_says(w, READS_CARD);
 }
 
 #[test]
@@ -186,8 +204,19 @@ fn cut_and_tags_report_step() {
     chip(ChipMethod::CutTag);
 }
 
-/// Bulk RNA-seq shows them after its quick count only, and only the
-/// counting's own paragraph of them.
+/// Python's single-cell Guide, whose steps up to the markers the record says
+/// ran.
+#[test]
+fn python_single_cells_report_step() {
+    let _alone = alone();
+    let Some(w) = cells_world("codex", GuidedLanguage::Python) else {
+        return;
+    };
+    says_what_the_report_says(w, "id:py-report-methods");
+}
+
+/// Bulk RNA-seq shows them after its quick count only: the counting's own
+/// paragraph, then every later step's, and the packages they cite.
 #[test]
 fn bulk_rna_seqs_report_step_after_a_quick_count() {
     let _alone = alone();
@@ -227,8 +256,31 @@ fn bulk_rna_seqs_report_step_after_a_quick_count() {
             let facts = (*id == "read-quality").then_some(&quality);
             steps.insert(at, json!({"id": id, "status": "done", "facts": facts}));
         }
+        let mut say = |id: &str, words: &str| {
+            let step = steps.iter_mut().find(|step| step["id"] == id).unwrap();
+            step["methods"] = json!(words);
+        };
+        say("changed", "Changed genes were found with DESeq2 1.50.2.");
+        say(
+            "pathways",
+            "GO terms were tested with clusterProfiler 4.18.1.",
+        );
     });
-    says_what_the_report_says(w, false);
+    let methods = says_what_the_report_says(w, READS_CARD);
+    let at = |words: &str| methods.find(words).unwrap();
+    assert!(at("Salmon 2.12.0") < at("DESeq2 1.50.2"));
+    assert!(at("DESeq2 1.50.2") < at("clusterProfiler 4.18.1"));
+    assert_eq!(
+        sandhill_daemon::quick::guided::cited(&methods),
+        [
+            "fastp",
+            "Salmon",
+            "tximport",
+            "DESeq2",
+            "clusterProfiler",
+            "Gene Ontology"
+        ]
+    );
 }
 
 /// The record keeps them, and the page shows no card.
@@ -269,8 +321,10 @@ fn western_blots_report_step() {
     keeps_what_the_report_says(w);
 }
 
-/// Immunofluorescence writes its report in a job of its own and runs the
-/// paragraphs together on its page.
+/// Immunofluorescence writes its report in a job of its own, and puts the
+/// card together from the steps. How the pictures for the paper were made is
+/// in its Methods file, which the page says; and once a step has run after
+/// the report, there is no card till it is written again.
 #[test]
 fn immunofluorescences_report_step() {
     let _alone = alone();
@@ -287,6 +341,7 @@ fn immunofluorescences_report_step() {
             "selected_measures": ["area_fraction_1"]
         });
     });
+    every_step_ran(&w, &["find-cells", "check-cells", "positive-cells"]);
     ran(&w, "compare-groups", None);
     let daemon = w.dir.app_daemon(&w.exe).unwrap();
     let mut app = open_with(&w, &daemon);
@@ -300,25 +355,34 @@ fn immunofluorescences_report_step() {
         });
         wait_for(app, "id:report-open");
         app.wait_until("its Methods", Duration::from_secs(60), |screen| {
-            screen.enabled("id:report-write").unwrap_or(false) && screen.shows(HEADING)
+            screen.enabled("id:report-write").unwrap_or(false) && screen.shows(IN_FILE)
         })
         .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
-        let file = record(&w.project).report_file.unwrap();
-        let written = std::fs::read_to_string(Path::new(&w.project).join(file)).unwrap();
-        let written = words(&methods_of(&written).join(" "));
-        let shown = words(&shown(app, &w));
-        // The page says how the paper's pictures were made too, which the
-        // report file does not and its Methods file does.
-        let rest = shown.strip_prefix(&written).unwrap_or_else(|| {
-            panic!("the page: {shown}\nthe report: {written}");
-        });
-        assert!(rest.starts_with(" Paper panels were made from"), "{rest}");
+        let now = record(&w.project);
+        let read = |file: &str| std::fs::read_to_string(Path::new(&w.project).join(file)).unwrap();
+        let written = methods_of(&read(now.report_file.as_ref().unwrap()));
+        assert!(written.len() > 3, "{written:?}");
+        let shown = shown(app, &w, IMAGES_CARD);
+        assert_eq!(shown, written.join("\n\n"));
+        let paper = "Paper panels were made from";
+        assert!(!shown.contains(paper), "{shown}");
+        let file = step(&now, REPORT).facts["methods_file"].as_str().unwrap();
+        assert!(read(file).contains(paper));
         shown
     };
     assert_eq!(about_ai(&write(&mut app)), [false, false]);
     drop(app);
     ran(&w, "compare-groups", Some("Claude Code"));
+    edit(&w, |record| {
+        let steps = record["steps"].as_array_mut().unwrap();
+        let of = |id: &str| steps.iter().position(|step| step["id"] == id).unwrap();
+        let (compare, report) = (of("compare-groups"), of("report"));
+        steps[compare]["methods"] = json!("Compared again, with another test.");
+        steps[report]["status"] = json!(GuidedStatus::OutOfDate);
+    });
     let mut app = open_with(&w, &daemon);
+    open_step(&mut app, &w.project, REPORT, "id:report-open");
+    assert!(!app.screen().shows(HEADING), "{}", texts(&app));
     let said = write(&mut app);
     assert!(said.contains(&format!("{ASSISTED} Compare groups by Claude Code")));
     drop(app);

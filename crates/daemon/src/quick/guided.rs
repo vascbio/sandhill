@@ -2062,26 +2062,26 @@ pub(super) fn ai_methods(
 
 /// The Methods the Report step keeps, for its page and for an agent, as the
 /// report just written has them, with what an AI did in them (Juanjose,
-/// 2026-12-22 for Python's single-cell Guide, 2026-12-23 for every other).
-/// Bulk RNA-seq keeps them after its quick count only, and of the steps only
-/// the counting's own paragraph. The single-cell Guide in R shows none.
+/// 2026-12-22 for Python's single-cell Guide, 2026-12-23 for every other),
+/// every step's in the report's order. None in the single-cell Guide in R,
+/// nor in Bulk RNA-seq without its quick count: their pages show none.
 fn shown_methods(
     analysis: &GuidedAnalysis,
     done: &[&GuidedStep],
     compared: Option<&str>,
     notebooks: bool,
 ) -> Option<String> {
-    let ai = ai_methods(analysis, done, notebooks);
-    let whole = analysis.language == GuidedLanguage::Python
+    let keeps = analysis.language == GuidedLanguage::Python
         || analysis.kind.peaks()
-        || matches!(analysis.kind, GuidedKind::Rtqpcr | GuidedKind::WesternBlot);
-    let methods = if whole {
-        methods_with(analysis, done, compared)
-    } else {
-        let counting = super::reads::summary::quick_methods(analysis, done)?;
-        std::iter::once(counting).chain(ai.assisted).collect()
-    };
-    let all: Vec<String> = ai.notebooks.into_iter().chain(methods).collect();
+        || matches!(analysis.kind, GuidedKind::Rtqpcr | GuidedKind::WesternBlot)
+        || super::reads::summary::quick_methods(analysis, done).is_some();
+    if !keeps {
+        return None;
+    }
+    let first = ai_methods(analysis, done, notebooks).notebooks.into_iter();
+    let all: Vec<String> = first
+        .chain(methods_with(analysis, done, compared))
+        .collect();
     (!all.is_empty()).then(|| all.join("\n\n"))
 }
 
@@ -2118,16 +2118,24 @@ pub(super) fn titled_methods(
         .collect()
 }
 
+/// The tools and gene sets of the reference list that `methods` names, each
+/// once: the Report step's page lists them under the Methods.
+pub fn cited(methods: &str) -> Vec<&'static str> {
+    let mut names: Vec<_> = REFERENCES.iter().map(|(name, _)| *name).collect();
+    names.dedup();
+    names.retain(|name| cites(methods, name));
+    names
+}
+
+fn cites(methods: &str, name: &str) -> bool {
+    names_package(methods, name) || (name == "Gene Ontology" && names_package(methods, "GO"))
+}
+
 /// The references the methods ask for.
 pub(super) fn references(analysis: &GuidedAnalysis, methods: &[String]) -> Vec<String> {
     let mut cited: Vec<&str> = REFERENCES
         .iter()
-        .filter(|(package, _)| {
-            methods.iter().any(|method| {
-                names_package(method, package)
-                    || (*package == "Gene Ontology" && names_package(method, "GO"))
-            })
-        })
+        .filter(|(name, _)| methods.iter().any(|method| cites(method, name)))
         .map(|(_, reference)| *reference)
         .collect();
     if analysis.kind == GuidedKind::Rtqpcr {

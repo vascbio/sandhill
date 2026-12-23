@@ -3496,9 +3496,8 @@ fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<V
     // and then each Guide step's packages (the drawings' Report card).
     // ChIP-seq: nf-core/chipseq's own tools, with phantompeakqualtools and
     // deepTools for Read quality's NSC, RSC and fingerprint.
-    let tools = peak_tools(analysis);
-    let mut citations: Vec<String> = if atac {
-        tools
+    if atac {
+        let citations: Vec<String> = peak_tools(analysis)
             .iter()
             .filter(|name| {
                 !matches!(
@@ -3507,16 +3506,12 @@ fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<V
                 ) || methods.contains(**name)
             })
             .map(|name| (*name).to_owned())
-            .collect()
-    } else {
-        vec!["fastp".into(), "Salmon".into(), "tximport".into()]
-    };
-    if atac {
+            .collect();
         return Some(methods_card(methods, &citations));
     }
-    if methods.contains("MultiQC") {
-        citations.push("MultiQC".into());
-    }
+    // Bulk RNA-seq: what its References list for these Methods.
+    let named = sandhill_daemon::quick::guided::cited(methods);
+    let mut citations: Vec<String> = named.into_iter().map(Into::into).collect();
     if let Some(reference) = analysis
         .reads
         .as_ref()

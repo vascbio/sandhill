@@ -75,34 +75,34 @@ fn makes_for(page: &Page) -> View {
     })
 }
 
-/// Every finished step's methods, in order, as the report writes them:
-/// with phase 3 the corrections, tissue, areas, vessels, regions and the
-/// gain caution too. What an AI did is said where the report just written
-/// says it: its notebooks first, its runs after the other steps' (Juanjose,
+/// The Methods of the report just written, word for word: every finished
+/// step's in order, with phase 3 the corrections, tissue, areas, vessels and
+/// regions too, an AI's notebooks first and its runs last. This step's own,
+/// on the pictures for the paper, is in the Methods file only (Juanjose,
 /// 2026-12-23).
 pub fn methods_text(analysis: &sandhill_proto::GuidedAnalysis) -> String {
     let ai = facts::report(analysis).ai_methods;
-    let of = |report: bool| {
-        let own = move |s: &&sandhill_proto::GuidedStep| {
-            (s.id == GuidedStepId::Report) == report && crate::quick::guided::finished(s.status)
-        };
-        analysis
-            .steps
-            .iter()
-            .filter(own)
-            .filter_map(|s| s.methods.as_deref())
-    };
-    let all = ai.notebooks.as_deref().into_iter().chain(of(false));
-    all.chain(ai.assisted.as_deref())
-        .chain(of(true))
+    let steps = analysis
+        .steps
+        .iter()
+        .filter(|s| s.id != GuidedStepId::Report && crate::quick::guided::finished(s.status))
+        .filter_map(|s| s.methods.as_deref());
+    ai.notebooks
+        .as_deref()
+        .into_iter()
+        .chain(steps)
+        .chain(ai.assisted.as_deref())
         .map(str::trim)
         .filter(|m| !m.is_empty())
         .collect::<Vec<_>>()
-        .join(" ")
+        .join("\n\n")
 }
 
-/// "Methods, as the report writes them" (`r-page`).
+/// "Methods, as the report writes them" (`r-page`). They are put together
+/// from the steps, so none once a step has run after the report was written.
 fn methods_box(page: &Page) -> Option<View> {
+    crate::quick::guided::step(page.analysis, GuidedStepId::Report)
+        .filter(|s| crate::quick::guided::finished(s.status))?;
     let text = methods_text(page.analysis);
     (!text.is_empty()).then(|| {
         table_frame()
@@ -120,6 +120,9 @@ fn methods_box(page: &Page) -> Option<View> {
 fn ready(page: &Page) -> bool {
     !facts::compare(page.analysis).tests.is_empty()
 }
+
+/// Under Open the Methods: what only that file has.
+const METHODS_FILE: &str = "How the pictures for the paper were made, with each channel’s brightness limits, is in the Methods file, not in the report.";
 
 /// Each kept sample field's group, by the group column of Your samples.
 fn group_of(page: &Page, field: &str) -> Option<String> {
@@ -207,10 +210,10 @@ pub fn report_body(page: &Page, a: &Actions) -> View {
             body = body
                 .child(t(format!("Wrote {}.", file_name(&file))))
                 .child(buttons);
-            // Put together from the steps, which the comparison is out of now.
-            if let Some(methods) = methods_box(page).filter(|_| ready) {
-                body = body.child(methods);
+            if report.methods_file.is_some() {
+                body = body.child(muted(METHODS_FILE).max_w(px(WIDE)));
             }
+            body = body.children(methods_box(page));
             for b in &report.bleed_through {
                 body = body.child(mark_line(
                     Mark::Warn,
