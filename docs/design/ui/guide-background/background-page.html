@@ -36,7 +36,7 @@
   <header>
     <span class="gx-eyebrow">计划 · Guide</span>
     <h1>步骤在后台跑完：先看计划</h1>
-    <p class="gx-lede">你说先写个计划：让步骤在后台自己跑完并记下结果，关掉项目或退出也不丢。现在会怎样，已经在测试版里试过；三种做法和新的画面也画好了。4 个问题（Q1801–Q1804）请你选。Sandhill 现在什么都没改。图里的结果是真的，项目名、Recent 和通知里的时间是编的。</p>
+    <p class="gx-lede">你说先写个计划：让步骤在后台自己跑完并记下结果，关掉项目或退出也不丢。现在会怎样，已经在测试版里试过；三种做法和新的画面也画好了。4 个问题（Q1801–Q1804）请你选。Sandhill 现在什么都没改。图里的结果是真的；项目名，还有 22:14、2m 10s 这些时间是编的。</p>
     <div class="gx-chips">
       <span class="gx-chip"><b>4</b> 个问题</span>
       <span class="gx-chip">试过 <b>14</b> 种情况</span>
@@ -61,6 +61,7 @@
       <li><b>Sandhill 崩溃、被强制退出、和服务器断线</b>：R 把手上这一段算完，表格留在文件夹里，Guide 里没有结果。</li>
       <li><b>笔记本自己的 R</b> 也一起被停掉，哪怕它正在跑。</li>
       <li><b>一步超过十分钟</b>：窗口一直开着，也算失败。</li>
+      <li>欢迎窗口里却写着 “Kernels keep running after you close a project.”。</li>
     </ul>
   </div>
   <p>数 reads、nf-core 流程、Immunofluorescence 的步骤本来就在后台跑，不受影响。</p>
@@ -145,7 +146,7 @@
     <figure class="gx-figure"><img class="dk" src="back-failed-dark.png" alt="重新打开项目，步骤没有做完，写明 R 停了"><img class="lt" src="back-failed-light.png" alt="重新打开项目，步骤没有做完，写明 R 停了"><figcaption>没跑完：直说 R 几点停的，红字写着怎么办。</figcaption></figure>
   </div></gx-wide>
 
-  <h2>Q1802：项目关了，步骤也完了，R 怎么办</h2>
+  <h2>Q1802：项目关了或退出了，步骤也完了，R 怎么办</h2>
   <p>步骤跑完以后，R 还开着，占着内存：这次试的 8 个样本的 Bulk 表格占 1.3–1.5 GB，6 个样本的单细胞占 3–3.6 GB。下一步用不着它，因为每一步都从文件夹里重新读数据。笔记本自己的 R 不算在这题里：关项目时一直留着。</p>
   <gx-wide><div class="gx-options ways">
     <section class="opt" data-question="Q1802" data-choice="A">
@@ -172,7 +173,7 @@
         <li class="gx-pro">内存自己还回来。</li>
         <li class="gx-pro">你或 agent 在里面跑过东西，它就留着。</li>
         <li class="gx-pro">没有步骤在跑，关项目就不再问你（有没保存的文件还是会问）。</li>
-        <li class="gx-con">要改一条已定的规则：关项目时 R 留着。</li>
+        <li class="gx-con">要改两条已定的规则：关项目时 R 留着；退出时在后台的都留着。</li>
         <li class="gx-con">回来想在 Console 里接着用，要重新开 R、重新读数据。</li>
       </ul>
         </div>
@@ -186,14 +187,14 @@
       <ul class="gx-pc">
         <li class="gx-pro">当天回来，还能接着用。</li>
         <li class="gx-con">这一天里照样占内存。</li>
-        <li class="gx-con">也要改那条规则，还多一个时间要你记着。</li>
+        <li class="gx-con">也要改那两条规则，还多一个时间要你记着。</li>
       </ul>
         </div>
       </div>
     </section>
   </div></gx-wide>
   <gx-question tag="Q1802" title="步骤跑完、项目关着的时候，R 怎么办？">
-    <p>推荐 B：结果都在文件夹里，R 留着只是占内存；里面有你自己东西的 R 不会被结束。Explore a Table 里留下来（Keep）的表格也照这个办。崩溃或断线不算关项目，那时 R 都留着。</p>
+    <p>推荐 B：结果都在文件夹里，R 留着只是占内存；里面有你自己东西的 R 不会被结束。Explore a Table 里留下来（Keep）的表格也照这个办。退出 Sandhill 也算关项目，选 Keep Running and Quit 也一样；崩溃和断线不算，那时 R 都留着。</p>
     <gx-choice value="A">A. 留着，直到你自己停</gx-choice>
     <gx-choice value="B" recommended>B. 没事可做了，就自己结束<small>你或 agent 用过的留着</small></gx-choice>
     <gx-choice value="C">C. 留一天，再自己结束</gx-choice>

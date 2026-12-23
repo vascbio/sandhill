@@ -11,9 +11,10 @@ Drawings, light and dark, in
 [`background-page.html`](ui/guide-background/background-page.html) (Chinese).
 They are pictures of Sandhill itself, a test build with temporary code that
 was not kept. The data in them is real and human: six blood samples
-(GSE96583) and the airway cells (GSE52778). The projects' names, and the
-times in Recent and in the notifications, are made up. macOS's own question
-in light was brightened: pictured alone, its glass comes out grey.
+(GSE96583) and the airway cells (GSE52778). The projects' names are made up,
+and so are the times in Recent, in the notifications and in the footers that
+say 22:14. macOS's own question in light was brightened: pictured alone, its
+glass comes out grey.
 
 **Tried** marks what was done on 2026-12-22 in a test copy of Sandhill (main
 at 9980daff, a home folder of its own, R 4.6.2, no agents) with those two
@@ -41,13 +42,15 @@ datasets. **From the code** marks what was only read.
    nothing is kept, and the Guide shows the step as never run. A crash, a lost
    connection or a restarted daemon leaves R's tables on the disk and nothing
    in the Guide.
-3. **The question on closing doesn't say so**, and a notebook's own R is
-   stopped with the Guide's.
+3. **The question on closing doesn't say so**, Welcome says the opposite
+   ("Kernels keep running after you close a project"), and a notebook's own R
+   is stopped with the Guide's.
 4. **Recommended (Q1801 A): the daemon carries the whole run**, in the same R
    or Python as today, and writes the result. The window follows, and can join
    in the middle. It borrows most of what Immunofluorescence's jobs already do.
 5. **R afterwards (Q1802):** it holds 1.3 to 3.6 GB. Recommended: it ends when
-   its step is done and the project is closed, unless you or an agent used it.
+   its step is done and the project is closed or Sandhill has quit, unless you
+   or an agent used it.
 6. **You are told (Q1803)** as when an agent finishes: a notification for a
    step of a minute or more, and a word in Recent.
 7. **Six phases (Q1804).** The first is small: the question says what is true,
@@ -106,7 +109,7 @@ computes for more than ten minutes.
 | App crashed or force-quit | **its place in the Guide**, and every request after the one R was at (tried) | nothing | nothing |
 | Connection to a server lost | the same (tried) | nothing; the page has it after Reconnect | nothing |
 | Daemon stopped by a fault | the same, and its line in `steps.R` (tried) | the call; Report must be made again | nothing |
-| A newer Sandhill connects | as a crash, after a wait (tried) | it is waited for | nothing |
+| A newer Sandhill connects | as a crash, after a wait (only the wait was tried) | it is waited for | nothing |
 | This Mac asleep | nothing: R stops where it is and goes on at waking. Nothing keeps the Mac awake for it | the same | it is kept awake; closing the lid still puts it to sleep |
 | Mac asleep, R on a server | as a lost connection | nothing | nothing |
 
@@ -224,8 +227,9 @@ A daemon that starts reads the run files and takes R back, as it does today.
 It waits for the request R is at, reads the answer file, and sends the next. A
 run doesn't count as a request under way, so an update replaces the daemon at
 once (try 8), and Stop All ends the step instead of waiting for it (try 12).
-Without the answer files every update would lose the run it interrupts, so the
-two are built together.
+It still counts as work in use, until its result is written. Without the answer
+files every update would lose the run it interrupts, so the two are built
+together.
 
 If the daemon isn't started again until you open Sandhill, R finishes the
 request it is at, and the others wait until then.
@@ -263,6 +267,8 @@ request it is at, and the others wait until then.
 | R stops | The settled words: "R stopped before this step finished. Nothing already saved was changed…". Kept until you have seen them or run the step again |
 | The Mac or the server restarts, or you sign out | R is gone. The next daemon sees it, and the step says so with the same words |
 | The daemon restarts | Section 3: it goes on |
+| After a restart R is idle, and there is no answer file (R was interrupted meanwhile, or the disk was full) | The step says that it didn't finish, and is run again. Nothing is guessed from the tables on the disk |
+| Clean Up or Uninstall while one runs | Clean Up refuses while anything runs, as today; a run counts until its result is written. Uninstall stops it first, as it stops everything |
 | The result can't be written (disk full, drive unplugged) | The answers stay beside the run file; the Guide says why, and tries again when the project is opened |
 | A late result | An older run never replaces the result of a newer one |
 | Analyses from older versions | Open as before; the record keeps its version, the new parts are optional |
@@ -304,15 +310,16 @@ again (from the code).
   in the Console. The memory stays taken for each project you close, and
   every closing asks, because a kernel runs. Drawing: `recent-r-stays`.
 - **B. It ends when there is nothing left to do** (recommended): the project is
-  closed, no run is on, and nobody but Sandhill has run anything in it. If you
-  or an agent did, it stays, because there may be something of yours in it.
+  closed or Sandhill has quit, no run is on, and nobody but Sandhill has run
+  anything in it. If you or an agent did, it stays, because there may be
+  something of yours in it.
   With an idle R of this kind, closing no longer asks (unsaved files still
   do). Drawing: `recent-r-ends`.
 - **C. It stays for a day**, then ends. Drawing: `recent-r-day`.
 
-Only closing and quitting count as closing. After a crash or a lost
-connection R stays, whatever is chosen. The daemon knows who ran each line:
-the journal keeps it.
+**Quitting counts as closing**, also with Keep Running and Quit: B and C end
+an idle R after it too. A crash or a lost connection doesn't count: R stays,
+whatever is chosen. The daemon knows who ran each line: the journal keeps it.
 
 **Explore a Table.** A kept table's R follows Q1802. One that isn't kept ends
 with its own question, "Keep the plots and steps from…?", as today. Its runs
@@ -382,6 +389,9 @@ again in a test copy.
     The step is then interrupted, so nothing half-made is written after you
     have left.
   - Quitting waits for the daemon's answer. Stop All interrupts the step first.
+  - Welcome's line "Kernels keep running after you close a project. Reopening
+    it reattaches to them and restores your tabs." is untrue today for a
+    project with a Guide. It will say what Q1802's answer makes true.
 - **Checked with a real R:** a project with a Guide and a notebook that is
   running a cell. Closing and quitting leave the notebook's run going to its
   end. Opened again, the Guide has its own R and the notebook its variables.
@@ -389,7 +399,8 @@ again in a test copy.
   sessions there are, one without the Guide's mark is never ended.
 - **What could go wrong:** a Guide and a notebook that shared one R after
   opening have two now, which takes more memory. An R started by an older
-  version has no mark: it is treated as today, once.
+  version has no mark: it stays until you stop it, and the Guide starts its
+  own.
 
 ### Phase 2: the daemon carries a step; single-cell, R and Python (large)
 
@@ -465,6 +476,7 @@ again in a test copy.
 | Rule, where | With this plan |
 |---|---|
 | "Closing a project with… running kernels asks once: Save and Close (default, kernels keep running)…" (`window.md`) | True again for notebooks. For the Guide's R and a kept table's: A keeps the rule; B and C change it, **Q1802** |
+| "Quitting defaults to keeping background work" (`devices.md`, 2026-11-08) | A step that runs is kept now too. The Guide's idle R and a kept table's: A keeps the rule; B and C change it, **Q1802** |
 | The quit card has "one sentence naming the connected devices" (`devices.md`, 2026-11-13) | A second short sentence, only while a step runs. **Approved with Q1804**, or left out |
 | "Never make output delivery depend on a client being connected" (`devices.md`) | Now for a step's result too |
 | "Daemon upgrades retain independent processes" (`devices.md`) | Stays; and the step goes on, not only its R |
@@ -511,7 +523,8 @@ with choices, a recommendation and why.
   done. *Recommended: A.*
 - **Q1802. What about R once the project is closed and the step is done?** A:
   it stays until you stop it. B: it ends, unless you or an agent used it. C: it
-  stays for a day. *Recommended: B. It changes a rule in `window.md`.*
+  stays for a day. *Recommended: B. It changes
+  a rule in `window.md` and one in `devices.md`: quitting counts as closing.*
 - **Q1803. How are you told that a step has finished?** A: a notification for a
   step of a minute or more, and Recent. B: only Recent and the Guide. C: a
   notification for every step. *Recommended: A.*
