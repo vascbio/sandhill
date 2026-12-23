@@ -772,12 +772,15 @@ pub const COLOURS: [(&str, &str); 7] = [
     ("Grey", "#d4d4d4"),
 ];
 
-/// A small card: its heading, then what is given.
+/// A small card: its heading, then what is given. It is `width` wide, or as
+/// wide as its column where that is narrower (Juanjose, 2026-12-22): the
+/// notes' column cut the wider ones off.
 pub fn card(heading: &str, width: f32) -> View {
     let p = gp();
     view()
         .items_start()
         .w(px(width))
+        .max_w(percentage(1.0))
         .flex_none()
         .gap(px(look::GAP_4))
         .p(px(look::GAP_8))

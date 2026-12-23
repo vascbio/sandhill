@@ -10,6 +10,7 @@
 use nsh_core::prelude::*;
 use nsh_testing::Headless;
 
+use super::images::view::card;
 use super::reads::view::{ok_line, samples_bar, top};
 use super::view::{
     GUIDE_NOTES_SHARE, GUIDE_RESULT_SPLIT, beside_notes, column, figure_cell, notes_beside,
@@ -48,6 +49,7 @@ fn cases() -> Vec<Case> {
         for (name, step) in [
             ("1470-ai", step_in(1470.0, true)),
             ("1512-ai", step_in(1512.0, true)),
+            ("1650-ai", step_in(1650.0, true)),
             ("1512", step_in(1512.0, false)),
             ("2560-ai", step_in(2560.0, true)),
             ("2560", step_in(2560.0, false)),
@@ -64,8 +66,17 @@ fn cases() -> Vec<Case> {
     cases
 }
 
+/// A card of the RT-qPCR, Western blot and immunofluorescence Guides, as
+/// wide as it asks to be where there is room.
+fn asked(id: &str, width: f32) -> View {
+    card("With only one reference gene", width)
+        .test_id(id)
+        .child(line(LONG, gp().muted).test_id(&format!("{id}-text")))
+}
+
 /// One finished step: a title, the long line, a missing input with
-/// Locate…, two figures, and a warning in the notes.
+/// Locate…, two figures, and a warning in the notes; a card in the middle
+/// and two in the notes.
 fn step_view(case: &Case) -> View {
     let p = gp();
     let head = column()
@@ -85,15 +96,21 @@ fn step_view(case: &Case) -> View {
                 .child(line(MISSING, p.warn).max_w(px(480.0)))
                 .child(small_button("Locate…", Kind::Plain, true, || {}).test_id("locate")),
         );
-    let results = view().gap(px(look::GAP_8)).min_w(px(0.0)).child(plot_grid(
-        (1..=2)
-            .map(|n| figure_cell().child(figures::frame().test_id(&format!("figure-{n}"))))
-            .collect(),
-    ));
+    let results = view()
+        .gap(px(look::GAP_8))
+        .min_w(px(0.0))
+        .child(plot_grid(
+            (1..=2)
+                .map(|n| figure_cell().child(figures::frame().test_id(&format!("figure-{n}"))))
+                .collect(),
+        ))
+        .child(asked("card-620", 620.0));
     let notes = view()
         .min_w(px(0.0))
         .gap(px(look::GAP_8))
         .child(line("1 warning", p.text).test_id("first-note"))
+        .child(asked("card-460", 460.0))
+        .child(asked("card-200", 200.0))
         .child(line("What to look at", p.text));
     let wide = notes_beside(case.step);
     let page = if case.images {
@@ -156,6 +173,45 @@ fn place(app: &Headless, case: &str, id: &str) -> (Rect, bool) {
     )
 }
 
+/// Reference genes' two cards were cut off at the right in a window 1650
+/// wide with the AI open (Juanjose, 2026-12-22): every card is as wide as it
+/// asks to be, or as its column, and its text wraps inside it.
+#[test]
+fn a_card_is_never_wider_than_its_column() {
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Steps>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(2400.0), px(12000.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for_within(
+        "id:if-760 >> id:first-note",
+        std::time::Duration::from_secs(10),
+    )
+    .unwrap();
+    for case in cases() {
+        let name = case.name;
+        let (notes, middle) = if notes_beside(case.step) {
+            (case.step * 0.3, case.step * 0.7 - look::GAP_12)
+        } else {
+            (case.step, case.step)
+        };
+        for (id, asked, column) in [
+            ("card-620", 620.0_f32, middle),
+            ("card-460", 460.0, notes),
+            ("card-200", 200.0, notes),
+        ] {
+            let (card, clipped) = place(&app, name, id);
+            near(card.w, asked.min(column), &format!("{name}: {id} width"));
+            assert!(!clipped, "{name}: {id} is cut");
+            let (text, clipped) = place(&app, name, &format!("{id}-text"));
+            assert!(!clipped, "{name}: {id}'s text is cut");
+            assert!(
+                text.right() <= card.right() && text.bottom() <= card.bottom(),
+                "{name}: {id}'s text leaves it"
+            );
+        }
+    }
+}
+
 fn near(got: f32, want: f32, what: &str) {
     assert!(
         (got - want).abs() <= 1.0,
@@ -194,6 +250,7 @@ fn notes_take_30_percent_from_the_title_and_nothing_crosses_into_them() {
     let figure_width = |name: &str| match name {
         "1470-ai" => 251.3,
         "1512-ai" => 261.2,
+        "1650-ai" => 293.9,
         "1512" => 416.9,
         "2560-ai" => 513.0,
         "2560" => 543.7,
