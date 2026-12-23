@@ -5,7 +5,7 @@
 //! Fields… picks them by eye, and the report then says so.
 
 use nsh_core::prelude::*;
-use sandhill_proto::ImageRole;
+use sandhill_proto::{GuidedStatus, GuidedStepId, ImageRole};
 
 use super::super::area_facts;
 use super::super::facts::{self, Panel, ReportFacts};
@@ -507,21 +507,33 @@ pub fn report_footer(page: &Page, a: &Actions) -> View {
     if page.analysis.report_file.is_some() {
         let make = a.cells.make_html();
         let making = page.html.making.is_some();
+        // Out of date, only Write Again: the HTML would be of the old one.
+        let stale = page.status(GuidedStepId::Report) == GuidedStatus::OutOfDate;
         return bar(
-            if making { Mark::Busy } else { Mark::Ok },
-            if making {
-                "Making the HTML with Quarto".into()
-            } else {
-                "Written".into()
+            match (making, stale) {
+                (true, _) => Mark::Busy,
+                (false, true) => Mark::Again,
+                (false, false) => Mark::Ok,
+            },
+            match (making, stale) {
+                (true, _) => "Making the HTML with Quarto".into(),
+                (false, true) => crate::quick::guided::REPORT_AGAIN.into(),
+                (false, false) => "Written".into(),
             },
             vec![
-                small_button("Make the HTML", Kind::Plain, !busy && !making, move || {
-                    make()
-                })
+                small_button(
+                    "Make the HTML",
+                    Kind::Plain,
+                    !busy && !making && !stale,
+                    move || make(),
+                )
                 .test_id("report-make-html"),
-                small_button("Write Again", Kind::Plain, !busy && !making, move || {
-                    write()
-                })
+                small_button(
+                    "Write Again",
+                    if stale { Kind::Primary } else { Kind::Plain },
+                    !busy && !making,
+                    move || write(),
+                )
                 .test_id("report-write"),
             ],
         );

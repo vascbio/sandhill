@@ -518,6 +518,7 @@ pub fn add_figure(
     );
     let path = folder::inside(project, &filename)?;
     ensure!(!path.exists(), "The figure already exists. Try again.");
+    outdate_report(project)?;
     crate::files::write_atomic(&path, &bytes)?;
     figures.push(GuideReportFigure {
         file: filename,
@@ -539,13 +540,37 @@ pub fn add_figure(
 pub fn remove_figure(project: &Path, file: &str) -> Result<()> {
     let _lock = guided::record_lock(project)?;
     let mut figures = saved_figures(project)?;
+    let before = figures.len();
     figures.retain(|figure| figure.file != file);
+    if figures.len() == before {
+        return Ok(());
+    }
     // An earlier report can still refer to the saved picture. Only its
     // inclusion in the next report changes here.
+    outdate_report(project)?;
     crate::files::write_atomic(
         &project.join(FIGURES),
         &serde_json::to_vec_pretty(&figures)?,
     )
+}
+
+/// A report already written lacks the figure just added, or still has the
+/// one just removed: it is out of date until it is written again, as when a
+/// Guide's figure is kept with new options (Juanjose, 2026-12-22). Marked
+/// here, under the record's lock, so that a figure added while a report is
+/// being written counts too, and in every Guide. Only a change marks it:
+/// an analysis from before opens as it was.
+fn outdate_report(project: &Path) -> Result<()> {
+    let mut analysis = guided::read(project)?;
+    let report = analysis.steps.iter_mut().find(|step| {
+        step.id == GuidedStepId::Report
+            && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
+    });
+    let Some(report) = report else {
+        return Ok(());
+    };
+    report.status = GuidedStatus::OutOfDate;
+    guided::save_record(project, &analysis)
 }
 
 pub const MORE_METHODS: &str =
@@ -664,7 +689,15 @@ mod tests {
         .unwrap();
         let figures = report_figures(&root).unwrap();
         assert_eq!(figures.len(), 1);
+        // A report never written has nothing to be out of date.
+        let status = || {
+            let analysis = guided::read(&root).unwrap();
+            let report = analysis.steps.iter().find(|s| s.id == GuidedStepId::Report);
+            report.unwrap().status
+        };
+        assert_eq!(status(), GuidedStatus::NotRun);
         let report = guided::write_report(&root).unwrap();
+        assert_eq!(status(), GuidedStatus::Done);
         let written = fs::read_to_string(root.join(&report.file)).unwrap();
         assert!(written.contains("## Further analysis"));
         assert!(written.contains(&figures[0].file));
@@ -677,8 +710,13 @@ mod tests {
             report_figures(&root).unwrap()[0].stale,
             vec![GuidedStepId::Changed]
         );
+        assert_eq!(status(), GuidedStatus::Done, "reading marks nothing");
+        remove_figure(&root, "results/figures/extra-none.png").unwrap();
+        assert_eq!(status(), GuidedStatus::Done, "nothing was removed");
         remove_figure(&root, &figures[0].file).unwrap();
+        assert_eq!(status(), GuidedStatus::OutOfDate);
         let next = guided::write_report(&root).unwrap();
+        assert_eq!(status(), GuidedStatus::Done);
         assert_ne!(next.file, report.file);
         assert!(
             fs::read_to_string(root.join(&report.file))
@@ -691,6 +729,14 @@ mod tests {
                 .contains("One comparison")
         );
         assert!(root.join(&figures[0].file).is_file());
+        // One added after the report: out of date until it is written again.
+        let code = "plot(1)".to_string();
+        add_figure(&root, &doc.file, "Added since", code, png).unwrap();
+        assert_eq!(status(), GuidedStatus::OutOfDate);
+        let last = guided::write_report(&root).unwrap();
+        assert_eq!(status(), GuidedStatus::Done);
+        let last = fs::read_to_string(root.join(last.file)).unwrap();
+        assert!(last.contains("Added since"));
     }
 
     fn counted(kind: GuidedKind, ran: &[GuidedStepId]) -> GuidedAnalysis {

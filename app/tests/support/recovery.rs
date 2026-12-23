@@ -129,7 +129,7 @@ fn session(
 }
 
 /// The latest visible kernel run, excluding quiet setup and variable reads.
-fn latest_run(socket: &Path, session: &SessionInfo) -> Option<SessionRun> {
+pub fn latest_run(socket: &Path, session: &SessionInfo) -> Option<SessionRun> {
     call::<SessionRuns>(
         socket,
         Call::SessionRuns {
@@ -142,7 +142,7 @@ fn latest_run(socket: &Path, session: &SessionInfo) -> Option<SessionRun> {
 }
 
 /// Polls every 50 ms, for up to two minutes, for a matching session.
-fn wait_session(
+pub fn wait_session(
     app: &mut Headless,
     socket: &Path,
     project: &str,

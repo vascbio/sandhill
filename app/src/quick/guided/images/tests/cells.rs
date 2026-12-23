@@ -1697,7 +1697,7 @@ fn the_report_names_its_pictures_and_their_ranges() {
         "representative_measure": "positive_1",
         "methods_file": "results/methods.md",
     });
-    let texts = draw(i, a, GuidedStepId::Report);
+    let texts = draw(i.clone(), a.clone(), GuidedStepId::Report);
     for want in [
         "Report",
         "Wrote report.qmd.",
@@ -1717,6 +1717,18 @@ fn the_report_names_its_pictures_and_their_ranges() {
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+    // Out of date (a figure was added since): what it wrote stays, and the
+    // footer points to Write Again.
+    step(&mut a, GuidedStepId::Report).status = GuidedStatus::OutOfDate;
+    let texts = draw(i, a, GuidedStepId::Report);
+    for want in [
+        "Wrote report.qmd.",
+        "Write the report again to finish.",
+        "Write Again",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    assert!(!texts.iter().any(|t| t == "Written"), "{texts:?}");
 }
 
 #[test]

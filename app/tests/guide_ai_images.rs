@@ -27,7 +27,8 @@ mod support;
 
 use support::guide_bench::{alone, areas_world, cells_world};
 use support::guide_peaks::{
-    call, open_step, pick_claude, saved, step, texts, wait_for, wait_record,
+    call, come_back, go_elsewhere, open_elsewhere, open_step, outdated_report, pick_claude, saved,
+    step, texts, wait_for, wait_record,
 };
 use support::guide_world::{World, record, try_call};
 use support::recovery;
@@ -292,15 +293,20 @@ fn the_ai_compares_the_stained_areas() {
     let mut app = open(&w);
     pick_claude(&mut app);
     open_step(&mut app, &w.project, COMPARE, "id:compare-run");
+    open_elsewhere(&mut app, &w);
     app.wait_until("the measures", Duration::from_secs(60), |screen| {
         screen.enabled("id:compare-run").unwrap_or(false)
     })
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
     let start = saved(&folder);
+    // It ends with another project in front.
     app.press("id:compare-run").unwrap();
+    go_elsewhere(&mut app);
     wait_record(&mut app, &w, "Compare groups by hand", |analysis| {
         step(analysis, COMPARE).history.len() == 1
     });
+    come_back(&mut app, &w);
+    wait_for(&mut app, "id:compare-again");
     let hand = record(&w.project);
     let kept = saved(&folder);
     let methods = write_report(&mut app, &w);
@@ -366,6 +372,7 @@ fn the_ai_compares_the_stained_areas() {
         },
     )
     .unwrap();
+    outdated_report(&w);
     app.press("id:guide-tab").unwrap();
     open_step(
         &mut app,
@@ -378,6 +385,7 @@ fn the_ai_compares_the_stained_areas() {
     let written = record(&w.project).report_file.unwrap();
     let written = std::fs::read_to_string(folder.join(written)).unwrap();
     assert!(written.contains("Stained area of every field"), "{written}");
+    assert!(written.contains("## Pictures for the paper"), "{written}");
 
     drop(app);
     let _ = w.serve.kill();

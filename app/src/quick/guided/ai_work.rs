@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     AppRequest, Call, GuideAuthor, GuideChangeRow, GuideHistory, GuideNotebook, GuideNotebookState,
-    GuideReportFigure, GuideRunCard, GuidedAnalysis, GuidedKind, GuidedStepId, ImageComparison,
-    QuickDeSettings, QuickRequest,
+    GuideReportFigure, GuideRunCard, GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStepId,
+    ImageComparison, QuickDeSettings, QuickRequest,
 };
 use serde_json::{Value, json};
 
@@ -872,7 +872,18 @@ pub(crate) fn figure_action(
                             .await;
                             match result {
                                 Ok(()) => {
-                                    wb.notice.notice("Figure added to the report");
+                                    // The words where the figure is: the
+                                    // report already written lacks it.
+                                    let written = wb.guided_analysis().is_some_and(|analysis| {
+                                        super::step(&analysis, GuidedStepId::Report)
+                                            .is_some_and(|step| step.status != GuidedStatus::NotRun)
+                                    });
+                                    wb.notice.notice(if written {
+                                        "Figure added. Write the report again to include it."
+                                    } else {
+                                        "Figure added to the report"
+                                    });
+                                    wb.guided_report_outdated();
                                     load_figures(&wb);
                                 }
                                 Err(err) => wb
@@ -927,7 +938,10 @@ pub(crate) fn figures(wb: &Workbench) -> Option<View> {
                         state.update(|work| work.removing = None);
                         remove.clone().task(async move {
                             match call.await {
-                                Ok(()) => load_figures(&remove),
+                                Ok(()) => {
+                                    remove.guided_report_outdated();
+                                    load_figures(&remove);
+                                }
                                 Err(err) => remove
                                     .notice
                                     .problem(format!("Could not remove the figure: {err:#}")),

@@ -517,7 +517,7 @@ pub fn black(width: f32) -> View {
 // ---- Shared pieces -----------------------------------------------------------
 
 /// The marks before a line: done, a warning, a failure, running, a note,
-/// or later.
+/// later, or out of date.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     Ok,
@@ -526,6 +526,7 @@ pub enum Mark {
     Busy,
     Note,
     Later,
+    Again,
 }
 
 pub fn mark(kind: Mark) -> View {
@@ -541,6 +542,7 @@ pub fn mark(kind: Mark) -> View {
             .child(look::motion::spinner(look::icon_small)),
         Mark::Note => ring(false, p.muted),
         Mark::Later => ring(false, p.faint),
+        Mark::Again => view().child(icon("refresh", look::icon_small, p.muted)),
     }
 }
 

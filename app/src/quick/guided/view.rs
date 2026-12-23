@@ -4145,6 +4145,8 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     } else if id == GuidedStepId::Report {
         if ready {
             ("Report written".into(), "step.done", p.ok)
+        } else if step.status == GuidedStatus::OutOfDate {
+            (super::REPORT_AGAIN.into(), "refresh", p.muted)
         } else {
             ("Write the report to finish.".into(), "circle", p.muted)
         }

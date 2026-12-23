@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use nsh_testing::Headless;
-use sandhill_proto::{Call, GuidedAnalysis, GuidedStep, GuidedStepId};
+use sandhill_proto::{Call, GuidedAnalysis, GuidedStatus, GuidedStep, GuidedStepId};
 use serde_json::{Value, json};
 
 use super::guide_world::{World, record, step_index, try_call};
@@ -80,6 +80,40 @@ pub fn wait_record(
     panic!("{what}\n{}", texts(app));
 }
 
+/// Another project, opened beside the analysis, which comes back in front.
+pub fn open_elsewhere(app: &mut Headless, w: &World) {
+    let elsewhere = w.dir.path().canonicalize().unwrap().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    app.on_pick_paths(vec![elsewhere]).unwrap();
+    app.press("id:main-menu").unwrap();
+    app.press("id:mm-open").unwrap();
+    super::trust_project(app, Duration::from_secs(60));
+    // Which R and Python it should use, asked once the kernels are listed.
+    if app
+        .wait_for_within("text:Not now", Duration::from_secs(15))
+        .is_ok()
+    {
+        app.press("text:Not now").unwrap();
+        app.wait_for_gone("text:Not now", Duration::from_secs(30))
+            .unwrap();
+    }
+    come_back(app, w);
+}
+
+/// The other project in front, by its capsule in the title bar.
+pub fn go_elsewhere(app: &mut Headless) {
+    app.press("id:project-capsule-elsewhere").unwrap();
+    app.wait_for_gone("id:guide-header", Duration::from_secs(30))
+        .unwrap();
+}
+
+/// The analysis in front again, on its Guide.
+pub fn come_back(app: &mut Headless, w: &World) {
+    let name = Path::new(&w.project).file_name().unwrap().to_string_lossy();
+    app.press(&format!("id:project-capsule-{name}")).unwrap();
+    wait_for(app, "id:guide-header");
+}
+
 /// The files the steps save, by their path in the project.
 pub fn saved(project: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut files = BTreeMap::new();
@@ -96,6 +130,12 @@ pub fn saved(project: &Path) -> BTreeMap<String, Vec<u8>> {
         }
     }
     files
+}
+
+/// A figure was added after the report was written (`guide_report.rs`).
+pub fn outdated_report(w: &World) {
+    let status = step(&record(&w.project), GuidedStepId::Report).status;
+    assert_eq!(status, GuidedStatus::OutOfDate);
 }
 
 pub fn report(w: &World) -> String {
@@ -119,6 +159,8 @@ fn first_names(text: &str) -> String {
 /// The open step run by hand first, with `button`, then for the agent: the
 /// same files, record and `steps.R`, with one line more in History, one
 /// note in `steps.R` saying `asked` and the AI named in the report only then.
+/// The run by hand ends while another project is in front, which changes
+/// nothing (`guide_away.rs`).
 pub fn runs_the_same(
     app: &mut Headless,
     w: &World,
@@ -128,10 +170,13 @@ pub fn runs_the_same(
     asked: &str,
 ) {
     let folder = Path::new(&w.project);
+    open_elsewhere(app, w);
     app.press(button).unwrap();
+    go_elsewhere(app);
     wait_record(app, w, &format!("{name} by hand"), |analysis| {
         step(analysis, id).history.len() == 1
     });
+    come_back(app, w);
     let steps_file = folder.join("steps.R");
     let by_hand = (
         record(&w.project),
@@ -357,6 +402,7 @@ pub fn works(mut w: World, agent: &str) {
         },
     )
     .unwrap();
+    outdated_report(&w);
     app.press("id:guide-tab").unwrap();
     open_step(
         &mut app,

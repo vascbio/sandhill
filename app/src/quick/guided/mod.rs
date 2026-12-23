@@ -314,6 +314,18 @@ pub fn outdate_after(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
     }
 }
 
+/// The footer of a report that is out of date, beside Write Again.
+pub(crate) const REPORT_AGAIN: &str = "Write the report again to finish.";
+
+/// What the report is made of changed: once written, it is out of date.
+pub(crate) fn report_out_of_date(analysis: &mut GuidedAnalysis) {
+    if let Some(report) = step_mut(analysis, GuidedStepId::Report)
+        && finished(report.status)
+    {
+        report.status = GuidedStatus::OutOfDate;
+    }
+}
+
 /// The first applicable step that comes after `id`.
 fn next_step(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<GuidedStepId> {
     let at = analysis.steps.iter().position(|s| s.id == id)?;
@@ -653,11 +665,7 @@ pub fn recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs) -> Vec<QuickR
     {
         pathways.status = GuidedStatus::OutOfDate;
     }
-    if let Some(report) = step_mut(analysis, GuidedStepId::Report)
-        && finished(report.status)
-    {
-        report.status = GuidedStatus::OutOfDate;
-    }
+    report_out_of_date(analysis);
     plots
 }
 

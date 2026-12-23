@@ -368,6 +368,15 @@ impl Workbench {
         }
     }
 
+    /// A figure went into the report's list or out of it. The daemon marked
+    /// the record's report out of date with it (`outdate_report`); the
+    /// record shown here follows.
+    pub(crate) fn guided_report_outdated(&self) {
+        self.update_quick(|q| {
+            edit_record(q, super::report_out_of_date);
+        });
+    }
+
     /// Writes the record through the daemon, in order with the others.
     fn guided_save(&self) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {

@@ -15,12 +15,12 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, FigureOption, GuidedAnalysis, GuidedFigure, GuidedStatus, GuidedStepId, QuickColours,
-    QuickCutoffs, QuickFactor, QuickFactorPalette, QuickFigure, QuickPlot, QuickRequest,
-    QuickResult, QuickSettings, figure_options, parse_names,
+    Call, FigureOption, GuidedAnalysis, GuidedFigure, GuidedStepId, QuickColours, QuickCutoffs,
+    QuickFactor, QuickFactorPalette, QuickFigure, QuickPlot, QuickRequest, QuickResult,
+    QuickSettings, figure_options, parse_names,
 };
 
-use super::{comparison_label, finished, step, step_mut};
+use super::{comparison_label, finished, report_out_of_date, step, step_mut};
 use crate::guide::figures;
 use crate::workbench::Workbench;
 
@@ -554,14 +554,6 @@ pub(super) fn prepare_cutoff_options(
     }
     apply_settings(analysis, panel);
     elsewhere
-}
-
-fn report_out_of_date(analysis: &mut GuidedAnalysis) {
-    if let Some(report) = step_mut(analysis, GuidedStepId::Report)
-        && finished(report.status)
-    {
-        report.status = GuidedStatus::OutOfDate;
-    }
 }
 
 /// The figures drawn again after Keep: with new colours, every other

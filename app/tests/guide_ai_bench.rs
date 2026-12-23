@@ -23,7 +23,8 @@ mod support;
 
 use support::guide_bench::{alone, blots_world, qpcr_world};
 use support::guide_peaks::{
-    call, open_step, pick_claude, report, runs_the_same, step, texts, wait_for, wait_record,
+    call, open_step, outdated_report, pick_claude, report, runs_the_same, step, texts, wait_for,
+    wait_record,
 };
 use support::guide_world::{World, record, try_call};
 use support::recovery;
@@ -179,6 +180,7 @@ fn as_the_first_run(mut w: World, agent: &str, table: &str) {
         },
     )
     .unwrap();
+    outdated_report(&w);
     app.press("id:guide-tab").unwrap();
     open_step(
         &mut app,

@@ -39,6 +39,7 @@ use serde_json::{Value, json};
 mod common;
 mod support;
 
+use support::guide_peaks::{come_back, go_elsewhere, open_elsewhere};
 use support::guide_world::{
     PCA, WARNING, World, claude_world, record, step_index, try_call, world,
 };
@@ -590,6 +591,7 @@ fn run_card_and_notebook(mut w: World, agent: &str) {
         app.wait_for_gone("text:Figure added to the report", Duration::from_secs(15))
             .unwrap();
         app.press("id:guide-tab").unwrap();
+        open_elsewhere(&mut app, &w);
         open_step(
             &mut app,
             step_index(&before, GuidedStepId::Quality),
@@ -601,9 +603,21 @@ fn run_card_and_notebook(mut w: World, agent: &str) {
         wait_for(&mut app, "id:agents-pane >> id:guide-run-card");
         wait_for(&mut app, "id:guide >> id:guide-run-card");
         // Press the Guide's copy. The conversation's copy must close too.
+        let ran = |w: &World| {
+            step(&record(&w.project), GuidedStepId::Quality)
+                .history
+                .len()
+        };
+        let runs = ran(&w);
         app.press("id:guide >> id:guide-run-yes").unwrap();
         app.wait_for_gone("id:guide-run-card", Duration::from_secs(15))
             .unwrap();
+        // The run ends with another project in front.
+        go_elsewhere(&mut app);
+        wait_outside(&mut app, "the run", Duration::from_secs(120), || {
+            ran(&w) == runs + 1
+        });
+        come_back(&mut app, &w);
         wait_for(&mut app, "text:/Run for Claude Code, approved by you/");
         wait_for(&mut app, "text:/completed/");
         let after = record(&w.project);

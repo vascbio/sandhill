@@ -12,13 +12,13 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, GuidedAnalysis, GuidedFigure, GuidedStatus, GuidedStepId, QuickCard, QuickFigure,
-    QuickPlot, QuickRequest, QuickResult, QuickSettings, QuickSignal, QuickSignalTrack,
-    SIGNAL_TOP_REGIONS, SignalGene, SignalPlace, signal_tracks,
+    Call, GuidedAnalysis, GuidedFigure, GuidedStepId, QuickCard, QuickFigure, QuickPlot,
+    QuickRequest, QuickResult, QuickSettings, QuickSignal, QuickSignalTrack, SIGNAL_TOP_REGIONS,
+    SignalGene, SignalPlace, signal_tracks,
 };
 
 use super::figure_options::{project_colours, same_request};
-use super::{finished, step, step_mut};
+use super::{finished, report_out_of_date, step, step_mut};
 use crate::guide::figures::{self, Thumbnail};
 use crate::workbench::Workbench;
 
@@ -245,14 +245,6 @@ pub fn remove_view(analysis: &mut GuidedAnalysis, file: &str) -> bool {
     true
 }
 
-fn report_out_of_date(analysis: &mut GuidedAnalysis) {
-    if let Some(report) = step_mut(analysis, GuidedStepId::Report)
-        && finished(report.status)
-    {
-        report.status = GuidedStatus::OutOfDate;
-    }
-}
-
 /// The figures saved from the Signal, in the order saved.
 pub fn saved_views(analysis: &GuidedAnalysis) -> Vec<GuidedFigure> {
     step(analysis, GuidedStepId::Changed)
@@ -446,7 +438,8 @@ impl Workbench {
 mod tests {
     use super::*;
     use sandhill_proto::{
-        GuidedKind, GuidedLanguage, GuidedStep, QuickComparison, QuickDeOutput, QuickDeSettings,
+        GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep, QuickComparison, QuickDeOutput,
+        QuickDeSettings,
     };
 
     fn comparison(higher: &str) -> QuickComparison {
