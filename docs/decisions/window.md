@@ -2072,7 +2072,9 @@ Q1060; R starts once Replicates and blanks is done).
   Cq, its shift with each group measured against the others (flagged
   above 0.5 cycles) and a Use tick; every one is ticked until the person
   unticks one. With one reference gene the warning stays in Compare
-  groups and the report (Q1028).
+  groups and the report (Q1028). With one or two, the Cq by group is
+  still drawn, and a line under it says why the stability figure was
+  skipped: it needs three (Juanjose, 2026-12-22).
 - Compare groups (as drawn in `fold-change`): each target by group,
   every sample a dot with the mean and its 95% interval on a doubling
   scale, bars as an option in Options… (Q1031), and every fold change

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>一两个内参也有图了，荧光图不再被切掉</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · RT-qPCR 和免疫荧光</span>
+    <h1>一两个内参也有图了，荧光图不再被切掉</h1>
+    <p class="gx-lede">两处都修好了。只改了页面怎么显示，算出来的数字没有动。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">只用了公开的人类数据</span>
+    </div>
+  </header>
+
+  <h2>RT-qPCR：Reference genes 一两个内参也有图</h2>
+  <p>以前按下 Draw the Figures，页面上什么都不出现，也不说原因。现在显示能画的那张图。下面一行字说明稳定性那张为什么没有：它拿内参基因互相比较，至少要三个。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="references-before-dark.jpg" alt="修之前，深色：按过 Draw the Figures，页面上还是没有图"><figcaption>已经按过 Draw the Figures。</figcaption></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="references-after-dark.jpg" alt="修之后，深色：显示每个内参基因按组的 Cq 图，图下面一行说明稳定性图为什么没有"></figure>
+    </section>
+    <section data-tab="修之前，浅色">
+      <figure class="gx-figure"><img src="references-before-light.jpg" alt="修之前，浅色：没有图"></figure>
+    </section>
+    <section data-tab="修之后，浅色">
+      <figure class="gx-figure"><img src="references-after-light.jpg" alt="修之后，浅色：图和说明都在"></figure>
+    </section>
+  </gx-tabs>
+  <p>那行英文的意思是：“没有画稳定性图，因为它要把内参基因互相比较，需要三个或更多；这里有两个。”</p>
+  <p>数据：DU145 细胞，内参是 36B4 和 Actin（Kerwin 2020，eLife，CC BY 4.0）。</p>
+
+  <h2>免疫荧光：两个指标的图都完整</h2>
+  <p>以前每张图都按最宽画，左边的压在右边的下面，右边的又被切掉。现在两张图各占一半，跟别的向导一样。名字太长时，末尾用 … 代替。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="images-before-dark.jpg" alt="修之前，深色：两张图的右边都看不到，第三组不见了"><figcaption>第三组 wortmannin 150 nM 看不到。</figcaption></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="images-after-dark.jpg" alt="修之后，深色：两张图并排，三个组都在"></figure>
+    </section>
+    <section data-tab="修之前，浅色">
+      <figure class="gx-figure"><img src="images-before-light.jpg" alt="修之前，浅色：两张图的右边都看不到"></figure>
+    </section>
+    <section data-tab="修之后，浅色">
+      <figure class="gx-figure"><img src="images-after-light.jpg" alt="修之后，浅色：两张图并排，都完整"></figure>
+    </section>
+  </gx-tabs>
+  <p>数据：U2OS 细胞，加 Wortmannin 后 FKHR 进到细胞核里。12 个样本，每张照片切成四块当作 4 个视野。图像集 BBBC013v1 由 Ilya Ravkin 提供，来自 Broad Bioimage Benchmark Collection（Ljosa 等，Nature Methods，2012），CC BY 3.0。</p>
+
+  <h2>要知道的</h2>
+  <div class="gx-callout" data-tone="warn">
+    <ul>
+      <li>免疫荧光只有一个指标时，图也只占一半宽，大约是以前的六成。别的向导都是这样，点一下图可以放大。</li>
+      <li>免疫荧光的面积是我用一条固定的亮度线从照片里算出来的，没有用真正读图的程序。</li>
+    </ul>
+  </div>
+
+  <h2>这次看到、没有动的</h2>
+  <p>都是以前就有的。要不要修，你说了算。</p>
+  <ul>
+    <li><b>RT-qPCR 画图出别的错时，页面还是不说。</b>建议修：Western blot 的页面会说。</li>
+    <li><b>Reference genes 右边的两张说明卡片，字的右边被切掉一点。</b>窗口宽 1650、右边开着 AI 时能看到。</li>
+    <li><b>RT-qPCR 图上的组名长了会叠在一起。</b></li>
+  </ul>
+</gx-page>
+</body>
+</html>

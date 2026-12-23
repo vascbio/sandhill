@@ -1241,15 +1241,20 @@ Seen and left alone, older than this work:
   refusal counts as a failed run, and `qpcr_draw_references` then keeps
   neither figure, though the Cq by group was drawn and saved. The page says
   nothing (the point above) and Draw the Figures stays. With three, both
-  show. Seen on Kerwin 2020's plates.
+  show. Seen on Kerwin 2020's plates. Fixed 2026-12-22 (Juanjose: “Do it”):
+  the step asks R only for the figures its genes can be drawn in
+  (`stability_skipped`), and one line says why the other was skipped.
 - **Compare groups in Immunofluorescence cuts off its figures' right side**
   when there are two measures, in a window 1650 points wide with the AI pane
-  open. The saved figures are whole.
+  open. The saved figures are whole. Fixed 2026-12-22 (Juanjose: “Do it”):
+  each figure is as wide as its half of the row, the rule every other
+  Guide's figures follow (Q920), and a name too long for it ends in ….
 - **Long group names run into each other** under RT-qPCR's figure by group.
 - **`app/tests/guide_ai_atac.rs` can fail when run whole**, for the reason
   above: its two tests share a process. Each passes on its own.
 
-Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html).
+Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html), and
+[the two fixes of 2026-12-22](ui/ai-guide/qpcr-references-if-width/index.html).
 
 ## Single-cell, in R and Python (Juanjose, 2026-12-22)
 
