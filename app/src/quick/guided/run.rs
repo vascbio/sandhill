@@ -473,7 +473,7 @@ impl Workbench {
             Begin::Go(begun) => begun,
             Begin::Again => {
                 let again = busy.to_string();
-                return self.guided_begin_again(move |wb| {
+                return self.guided_begin_again(step_id, move |wb| {
                     wb.guided_run(step_id, &again, requests, done);
                 });
             }
@@ -713,8 +713,12 @@ impl Workbench {
 
     /// The Guide's R or Python has stopped: it is started again, and
     /// `run` follows (`stopped`).
-    pub(super) fn guided_begin_again(&self, run: impl FnOnce(&Workbench) + 'static) {
-        if self.guided_start_again(run) {
+    pub(super) fn guided_begin_again(
+        &self,
+        step: Option<GuidedStepId>,
+        run: impl FnOnce(&Workbench) + 'static,
+    ) {
+        if self.guided_start_again(step, run) {
             return;
         }
         let waiting = if self.guide_is_python() {

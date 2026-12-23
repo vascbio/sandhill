@@ -203,7 +203,21 @@ impl AtWork {
 
 /// Tracked where it is read in a view.
 pub fn at_work(q: &Quick) -> Option<AtWork> {
+    let label = |id: GuidedStepId| match &q.analysis {
+        Some(analysis) => id.label_in(analysis.kind),
+        None => id.label(),
+    };
     let Some(work) = q.work.as_ref().filter(|work| work.session.is_some()) else {
+        // Run was pressed and R or Python is only starting: nobody else
+        // knows of it yet.
+        let waits = q.rerun.as_ref().filter(|_| q.busy.is_some());
+        if let Some(step) = waits.and_then(|waits| waits.step) {
+            return Some(AtWork {
+                name: label(step).into(),
+                step: true,
+                goes_on: false,
+            });
+        }
         // A typed table's comparison and a figure page say so themselves.
         let compares = q.measure.as_ref().filter(|(_, ui)| ui.running.get());
         let words = compares.and_then(|(name, _)| {
@@ -220,10 +234,6 @@ pub fn at_work(q: &Quick) -> Option<AtWork> {
             step: false,
             goes_on: false,
         });
-    };
-    let label = |id: GuidedStepId| match &q.analysis {
-        Some(analysis) => id.label_in(analysis.kind),
-        None => id.label(),
     };
     Some(AtWork {
         name: work
@@ -282,6 +292,7 @@ pub fn running_step(q: &Quick) -> Option<(GuidedStepId, i64)> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::stopped::Rerun;
     use super::*;
     use nsh_core::prelude::{IntoElement, component, text, untracked};
     use proptest::prelude::*;
@@ -432,6 +443,19 @@ mod tests {
         assert_eq!(work(Some(GuidedStepId::Report), None, "Writing…"), None);
         assert_eq!(work(None, None, "Reading your tables…"), None);
         assert_eq!(at_work(&Quick::default()), None);
+        // But a step that waits for R to start is lost with the window.
+        let waits = |busy: Option<&str>| Quick {
+            busy: busy.map(Into::into),
+            rerun: Some(Rerun::new(Some(GuidedStepId::CompareGroups), |_| ())),
+            ..Quick::default()
+        };
+        assert_eq!(
+            at_work(&waits(Some("Starting R…")))
+                .unwrap()
+                .closing("PBMC"),
+            "Compare groups is running. Closing stops it, and it will need to run again."
+        );
+        assert_eq!(at_work(&waits(None)), None);
     }
 
     /// What closing says of a figure page before and while it is drawn.

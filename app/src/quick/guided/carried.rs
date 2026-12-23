@@ -202,7 +202,8 @@ impl Workbench {
             Begin::Go(begun) => begun,
             Begin::Again => {
                 let again = busy.to_string();
-                return self.guided_begin_again(move |wb| wb.guided_carry(step, &again, requests));
+                return self
+                    .guided_begin_again(step, move |wb| wb.guided_carry(step, &again, requests));
             }
             Begin::No => return,
         };

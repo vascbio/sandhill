@@ -513,6 +513,36 @@ fn closing_leaves_the_step_in_every_guide_with_an_r() {
     }
 }
 
+/// Run pressed while R is only starting, in the Guides that need it for few
+/// steps: the background program doesn't have the step yet, so the question
+/// says that closing stops it, and nothing of it runs later.
+#[test]
+fn closing_says_that_a_step_waiting_for_r_stops() {
+    let _alone = alone();
+    let Some(w) = qpcr_world("codex") else { return };
+    r_holds(&w, "eval(held)");
+    std::fs::write(hold(&w), "").unwrap();
+    let mut app = open(&w);
+    let compare = GuidedStepId::CompareGroups;
+    open_step(&mut app, &w.project, compare, "id:guided-continue");
+    let before = stands(&w, compare);
+    app.press("id:guided-continue").unwrap();
+    wait_for(&mut app, "text:Starting R…");
+    let asked = answers(&mut app, "Close");
+    press_close(&mut app, &w);
+    welcome_back(&mut app, LONG);
+    assert_eq!(
+        asked.lock().unwrap()[0].1,
+        "Compare groups is running. Closing stops it, and it will need to run again."
+    );
+    std::fs::remove_file(hold(&w)).unwrap();
+    app.wait(Duration::from_secs(8)).unwrap();
+    assert_eq!(stands(&w, compare), before);
+    open_again(&mut app, &w);
+    wait_for(&mut app, "id:guided-continue");
+    close(app, w);
+}
+
 /// The Console's Restart on the Guide's R makes it an R of its own again:
 /// the tables are read into it, and it ends with the project, unasked.
 #[test]

@@ -130,11 +130,18 @@ type Run = Box<dyn FnOnce(&Workbench)>;
 
 /// A guided run waiting for the Guide's kernel to start again.
 #[derive(Clone)]
-pub struct Rerun(Rc<RefCell<Option<Run>>>);
+pub struct Rerun {
+    pub step: Option<GuidedStepId>,
+    run: Rc<RefCell<Option<Run>>>,
+}
 
 impl Rerun {
-    fn new(run: impl FnOnce(&Workbench) + 'static) -> Self {
-        Rerun(Rc::new(RefCell::new(Some(Box::new(run)))))
+    pub fn new(step: Option<GuidedStepId>, run: impl FnOnce(&Workbench) + 'static) -> Self {
+        let run: Run = Box::new(run);
+        Rerun {
+            step,
+            run: Rc::new(RefCell::new(Some(run))),
+        }
     }
 }
 
@@ -253,14 +260,18 @@ impl Workbench {
     /// A run with the Guide's kernel stopped: starts it again in the
     /// project, as the Guide first started it, and runs `rerun` once it is
     /// ready. False while it is still starting for the first time.
-    pub(crate) fn guided_start_again(&self, rerun: impl FnOnce(&Workbench) + 'static) -> bool {
+    pub(crate) fn guided_start_again(
+        &self,
+        step: Option<GuidedStepId>,
+        rerun: impl FnOnce(&Workbench) + 'static,
+    ) -> bool {
         if !self
             .with_quick_untracked(|q| q.stopped.is_some())
             .unwrap_or(false)
         {
             return false;
         }
-        let rerun = Rerun::new(rerun);
+        let rerun = Rerun::new(step, rerun);
         self.update_quick(|q| {
             q.stopped = None;
             q.error = None;
@@ -277,8 +288,13 @@ impl Workbench {
 
     /// Runs `run` once the Guide's R is ready, starting it when `start`
     /// (RT-qPCR's R starts once Replicates and blanks is done).
-    pub(crate) fn guided_start_r_then(&self, run: impl FnOnce(&Workbench) + 'static, start: bool) {
-        let rerun = Rerun::new(run);
+    pub(crate) fn guided_start_r_then(
+        &self,
+        step: GuidedStepId,
+        run: impl FnOnce(&Workbench) + 'static,
+        start: bool,
+    ) {
+        let rerun = Rerun::new(Some(step), run);
         self.update_quick(|q| q.rerun = Some(rerun));
         if start {
             self.quick_start_r();
@@ -290,7 +306,7 @@ impl Workbench {
     pub(crate) fn guided_resume(&self) -> bool {
         let rerun = self.with_quick_untracked(|q| q.rerun.clone()).flatten();
         self.update_quick(|q| q.rerun = None);
-        let Some(run) = rerun.and_then(|r| r.0.borrow_mut().take()) else {
+        let Some(run) = rerun.and_then(|r| r.run.borrow_mut().take()) else {
             return false;
         };
         run(self);

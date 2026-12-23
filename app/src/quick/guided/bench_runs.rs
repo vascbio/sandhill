@@ -200,7 +200,7 @@ fn compare_of(analysis: &GuidedAnalysis) -> Compare {
 impl Workbench {
     /// Runs `run` in the Guide's R, starting it first when it isn't yet or
     /// has stopped. What went wrong before goes as it starts.
-    fn bench_in_r(&self, run: impl FnOnce(&Workbench) + 'static) {
+    fn bench_in_r(&self, step: GuidedStepId, run: impl FnOnce(&Workbench) + 'static) {
         let Some((ready, starting, stopped)) = self.with_quick_untracked(|q| {
             (
                 q.loaded_in.is_some(),
@@ -214,10 +214,10 @@ impl Workbench {
             return run(self);
         }
         if stopped {
-            self.guided_start_again(run);
+            self.guided_start_again(Some(step), run);
         } else {
             self.update_quick(|q| q.error = None);
-            self.guided_start_r_then(run, !starting);
+            self.guided_start_r_then(step, run, !starting);
         }
         self.update_quick(|q| {
             if q.not_ready {
@@ -251,7 +251,7 @@ impl Workbench {
         {
             return;
         }
-        self.bench_in_r(move |wb| {
+        self.bench_in_r(id, move |wb| {
             let Some(analysis) = wb.guided_analysis() else {
                 return;
             };
@@ -271,7 +271,7 @@ impl Workbench {
             // Kept until a run saves it.
             q.tried = chosen.clone().or(q.tried.take());
         });
-        self.bench_in_r(move |wb| {
+        self.bench_in_r(GuidedStepId::CompareGroups, move |wb| {
             let Some(analysis) = wb.guided_analysis() else {
                 return;
             };
