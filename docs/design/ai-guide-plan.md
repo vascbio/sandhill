@@ -1450,14 +1450,32 @@ from joining the two:
   waiting card goes out of date by that line. The bench Guides' rule, a line
   only for what an agent may ask for, stays theirs.
 
-The full suites ran again after joining them, with the same two failures. The
-checks that need a real OmicVerse did not: its environment was already
-deleted.
+The full suites ran again after joining them, with the same two failures. So
+did the checks that need a real OmicVerse, in an environment made again for
+them:
+
+- `guided_python` (22), `environments` (4) and the seven app tests of the
+  Python Guide passed. In the shared run one of the 22,
+  `python_clusters_the_local_pbmc3k_copy`, ran out of time while seven test
+  programs ran at once; alone it passed in 72 seconds. `geo` has the one
+  failure above.
+- In a test app, a fresh copy of the four Kang 2018 samples: one Run took
+  Quality check to Marker genes, and one more took Compare conditions and
+  Pathways, whose gene sets were already in place this time. Against the copy
+  run by hand before the joining, 90 of the 97 files are again the same byte
+  for byte. The other seven are the ones named above, and differ in the same
+  way. Saving the names again turned a waiting card's Run off, with “The
+  Guide changed since Codex asked.”
+- In the same copy, a notebook the agent asked for loaded the markers and the
+  named cells with the loading code all Guides now share, and drew the
+  interferon genes. Changing a name marked it out of date, Run All cleared the
+  mark, and the figure added with Add to Report… is in `report.qmd`.
 
 **Q1701** (asked 2026-12-22; Juanjose, the same day: "可以装"): may a throwaway
 OmicVerse environment be made for the real-Python checks? Yes. It was made
 from Sandhill's own pinned list in a temporary folder, 2.4 GB with its
-downloads, and deleted after the checks.
+downloads, and deleted after the checks; and once more, the same way, for the
+checks after joining the bench Guides.
 
 Seen on the way and left alone, being older than this work: a Quarto page
 loses its chunks' Run bars and results when another tab is shown and it is
@@ -1466,7 +1484,9 @@ screen locked); and a step still running when the analyst switches projects
 is in `steps.R` but not in the Guide. In Python's Guide the step's title has no
 Ask AI, the Report step's preview of the Methods lacks the sentence on the AI
 that `report.qmd` has, and Pathways' line on its gene sets runs past the right
-edge.
+edge. A figure added after the report was written is listed under “Also in the
+report” at once, and the step still says “Report written”, but the figure
+reaches `report.qmd` only with Write Again (`add_figure` is as it was).
 
 Another is in what every Guide shares, since phase B: **a result can be lost
 when the agent stops waiting early.** The daemon goes on holding the request

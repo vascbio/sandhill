@@ -178,11 +178,12 @@
       <li>我检查测试环境时，误把真的 Claude Code 和 Codex 各启动了一次，只问了版本号，没有登录，也没有发消息。整套测试当时已经在旧的隔离里开始，不到一分钟就被我停掉。换了更严的隔离后，我从头重跑。</li>
       <li>有两个自带测试（own_lock 和 own_environment）在隔离里跑不了，是在隔离外单独通过的。其中一个会下载并安装一套小的 Python 环境，只装在它自己的临时文件夹里。</li>
       <li>整套测试还有两条不通过，都和这次的改动无关：一条是装着的 thisplot 里没有 scop 要用的 DimDataPlot，另一条是 PubOmixR 的源代码文件夹停在 0.3.5，测试要 0.3.9。</li>
-      <li>RT-qPCR、Western blot 和免疫荧光向导的同类改动先合进了 main。两边合到一起后，整套测试又跑了一遍，没通过的还是上面这两条。需要真 OmicVerse 的检查没有重跑，因为临时环境已经删掉。</li>
+      <li>RT-qPCR、Western blot 和免疫荧光向导的同类改动先合进了 main。两边合到一起后，整套测试又跑了一遍，没通过的还是上面这两条。</li>
+      <li>合并后，我又装了一次临时的 OmicVerse 环境，把需要它的检查重跑了一遍，Kang 2018 也从 Quality check 重走到报告。结果和合并前一样：97 个文件里还是 90 个逐字节相同，另外 7 个也还是上面那几个。笔记本和 Add to Report… 是比较以后才走的，也正常。有一条测试在很多测试同时跑时超时，单独跑通过。</li>
       <li>没有用真的 AI 试过。</li>
       <li>由 AI 请求的去批次（Harmony）没有跑过。Python 的 scCODA 和 SCSA 也没有。</li>
       <li>有了 OmicVerse 环境，一直被跳过的 Python 测试也跑了。其中一条从 GEO 开始的测试没过：测试自己的保护把它要用的检查脚本清掉了，和 Sandhill 本身无关。我没有动它。</li>
-      <li>临时环境连下载一共 2.4 GB，检查完已经删掉。你自己的 Python 环境没有变。</li>
+      <li>临时环境连下载一共 2.4 GB，前后装过两次，每次检查完都删掉了。你自己的 Python 环境没有变。</li>
     </ul>
   </div>
 
@@ -193,6 +194,7 @@
     <li>Python 向导的标题旁没有 Ask AI 按钮，R 版有。</li>
     <li>Python 的 Report 页面预览 Methods 时，少了关于 AI 的那句话。写出来的 report.qmd 里有。</li>
     <li>Python 的 Pathways 页面上，基因集那一行太长，伸出了右边。</li>
+    <li>报告写好以后再加图，Report 页会马上列出它，但要再按一次 Write Again，图才真的进 report.qmd。</li>
     <li>AI 那头如果在运行结束前断开，它收不到这次的结果，下一条消息也不会补上。所有向导都这样。结果本身已经存好，AI 可以再去看。</li>
   </ul>
 </gx-page>
