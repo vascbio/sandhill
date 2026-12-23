@@ -255,8 +255,10 @@ differs, this wins.
     analysis is closed is told how it ended, not that the analysis was
     closed (Juanjose, 2026-12-23, Q1804 A,
     `docs/design/guide-background-plan.md`): in the single-cell and
-    Immunofluorescence Guides since its phase 2, built the same day, in
-    the others as their steps come to go on (its phases 3 and 4). The
+    Immunofluorescence Guides since its phase 2, in the others since its
+    phase 3, both built the same day, for the steps that go on. Find
+    changed genes and Pathways stop with the window until its phase 4, and
+    the agent is told so. The
     card's later steps wait until the analysis is open, and the agent is
     told so. From its phase 6 on, an agent can also ask while the analysis
     is closed: the card waits there for the user's Run, and nothing starts

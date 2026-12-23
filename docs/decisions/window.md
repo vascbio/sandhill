@@ -393,11 +393,12 @@ differs, this wins.
   the same plan) says what becomes of the step; the buttons stay, Close
   the default. For a step that the window carries: "Quality check is
   running. Closing stops it, and it will need to run again." For one that
-  the daemon carries (the single-cell Guide's since phase 2, built on
-  2026-12-23; the other Guides' steps with one result from phase 3, Find
-  changed genes, Pathways and the rest from phase 4): "Quality check is
+  the daemon carries (the single-cell Guide's since phase 2 and the other
+  Guides' steps with one result since phase 3, both built on 2026-12-23;
+  Find changed genes, Pathways and the rest from phase 4): "Quality check is
   running and goes on after you close. Its result will be here when you
-  open PBMC again."
+  open PBMC again." A run that still waits for R to start stops with the
+  window, and is named so.
   Choosing folders (Juanjose, 2026-11-14): on this Mac, the system's folder
   window; folders dragged from Finder onto Welcome open as projects on
   this Mac and tables open in Explore a Table; folders dropped anywhere
@@ -684,7 +685,8 @@ differs, this wins.
   History (Juanjose, 2026-12-22).
   A step that went on without its window (Juanjose, 2026-12-23, Q1801 A,
   `docs/design/guide-background-plan.md`; the single-cell Guide's since
-  its phase 2, built the same day, the others' with its phases 3 and 4):
+  its phase 2, the other Guides' steps with one result since its phase 3,
+  both built the same day, the rest with its phase 4):
   opening the project while it runs shows its page as if it had never been
   left, with the mark, the time so far and Stop. Opened after it ended,
   the page has its results, and the footer "Finished at 22:14, while this

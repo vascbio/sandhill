@@ -10,7 +10,10 @@ Protocol version 2 removes the built-in guides from `list_skills` and
 retires the three requests for guide-based analysis records and checks.
 Version 3 gives single-cell's steps to the daemon (`start_step_run`,
 "A Guide's step, to its end" below): an app that sends them one request at a
-time would write the result a second time. An app and a daemon of different
+time would write the result a second time.
+Version 4 does the same for the other Guides' steps with one result, and has
+the daemon keep every Guide's approved cards (`approved_step_ended` replaces
+`approved_step_failed`). An app and a daemon of different
 versions don't work together: the app puts its own daemon in place, or says
 which of the two to update.
 
@@ -3435,9 +3438,11 @@ divided by its own average, and `qpcr.fixed`. Normalise's figures are
 ### A Guide's step, to its end
 
 The daemon carries a run of a step, whether a window follows it or not
-(`docs/design/guide-background-plan.md`). Single-cell's steps, in R and
-Python, and the reading of its samples; the other Guides' windows still send
-`quick_run` themselves.
+(`docs/design/guide-background-plan.md`): single-cell's steps, in R and
+Python, and the reading of its samples; Quality check, Nearby genes and
+Motifs in the Bulk Guides; and everything RT-qPCR and Western blot ask R. For
+Find changed genes or regions, Pathways and figures drawn again, the window
+still sends each request itself (`guide_run_template`).
 
 | Method | Params | Result |
 |---|---|---|
@@ -3451,9 +3456,11 @@ Python, and the reading of its samples; the other Guides' windows still send
 `StepRun` is `{id, session, step?, words, elapsed_ms, stopping?, requests?,
 end?}`. `requests` is what was asked for, only in the answer to
 `current_step_run`: a window that joins shows those choices. `end` is
-`{how, ago_ms, took_ms, error?, problem?, tables?, unwritten?}` with
+`{how, ago_ms, took_ms, error?, problem?, tables?, unwritten?, blot_figure?}` with
 `how` one of `finished` (also with a failed check), `failed`, `stopped`,
-`kernel_ended` and `unfinished`. `end` is there once the result is in the
+`kernel_ended` and `unfinished`. `blot_figure` says why the blot for a figure
+could not be cut again after a Western blot's Compare groups, which the daemon
+does itself. `end` is there once the result is in the
 project. `unwritten` says why it can't be put there now: the disk is full, or
 the project's drive is gone. The daemon tries again when it starts and when a
 window asks for the project's run.
@@ -3486,17 +3493,15 @@ can hear of its end before it has the answer to `start_step_run`.
 ### An agent's steps, once the analyst pressed Run
 
 An agent asks for a run with the MCP tool `guide_run`, and the project's
-window shows its card. In single-cell and Immunofluorescence the daemon keeps
-the card from Run on, so that the agent hears what came of it also when the
-project is closed. In the other Guides the window keeps it, and gives the
-answer itself (`guide_run_answer`).
+window shows its card. The daemon keeps the card from Run on, so that the
+agent hears what came of it also when the project is closed.
 
 | Method | Params | Result |
 |---|---|---|
 | `approve_guide_run` | `project`, `request`, `card`, `changes?` | `GuideApproved`; refused while the project has another. This window may start the first step |
 | `approved_guide_run` | `project` | `GuideApproved` or null, for a window that opens the project |
 | `take_approved_step` | `project`, `approved`, `step` | true for the one window that may start the next step, until it closes the project |
-| `approved_step_failed` | `project`, `approved`, `step`, `why` | null; the step can't start: the agent is told why, and the steps after it are left out |
+| `approved_step_ended` | `project`, `approved`, `step`, `why?` | null; the step can't start, or was one that the window runs itself and has ended: with its result in the record, or with `why` it has none. Then the agent is told, and the steps after it are left out |
 
 `GuideApproved` is `{id, card, changes?, runs?, waits?}`: the step that runs,
 and those after it. The project's windows get each change as a
@@ -3505,7 +3510,11 @@ answer.
 
 - The step itself starts as any other, with the card's author
   (`start_step_run`, `check_images`, `find_image_cells`,
-  `compare_image_groups`). The daemon knows it by that, and sees how it ends.
+  `compare_image_groups`, or the first `guide_run_template` of a step that the
+  window runs itself). The daemon knows it by that. It sees how a step ends
+  that it carries; of the window's own it hears with `approved_step_ended`, or
+  as that window closes the project or the daemon starts again: then the step
+  is over, and the agent is told that the analysis was closed.
 - With the project open, the agent gets one answer once every step has ended.
   With the project closed, it is told as the step that runs ends, with
   `status: "waiting"` and the steps that still wait; they go on, and have an
