@@ -24,6 +24,9 @@ use crate::workbench::{Workbench, now_ms};
 
 /// How soon a record that is being changed is read once more.
 const READ_AGAIN: Duration = Duration::from_millis(50);
+/// How soon a Stop pressed right after Run looks again whether the
+/// background program has the run yet.
+const NUMBER_AGAIN: Duration = Duration::from_millis(20);
 
 /// What the window knows of the runs that the background program carries.
 #[derive(Clone, Debug, Default)]
@@ -641,8 +644,11 @@ impl Workbench {
                     if daemon.call::<Value>(stop).await.is_ok() {
                         return;
                     }
+                    timer(super::stopped::STOP_AGAIN).await;
+                } else {
+                    // A short step would be done before a longer wait is.
+                    timer(NUMBER_AGAIN).await;
                 }
-                timer(super::stopped::STOP_AGAIN).await;
             }
         });
     }
