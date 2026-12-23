@@ -12,6 +12,7 @@ use sandhill_proto::{
     StepRun, StepRunHow, StepRunStart, StepRunStarted,
 };
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::watch;
 
 use super::guide_request::{Checked, Ready, keep_gene_table, send};
 use super::step_stop::{STOPPED, StepStop};
@@ -29,6 +30,64 @@ const FOUND_DEAD: Duration = Duration::from_millis(2500);
 
 /// The connection a carried run belongs to: no window's.
 const NO_WINDOW: u64 = 0;
+
+/// The runs that one window has asked for and that aren't there yet.
+///
+/// Requests are answered side by side, and a project closed, or a window
+/// gone, right after Run would overtake the run's start and have it
+/// refused, though the window has just said that the step goes on.
+#[derive(Clone, Default)]
+pub(super) struct Starts(Arc<watch::Sender<usize>>);
+
+/// Where a request stands among its window's starts.
+pub(super) enum Order {
+    Start(Starting),
+    AfterStarts(Starts),
+    Any,
+}
+
+pub(super) struct Starting(Starts);
+
+impl Starts {
+    /// Asked in the order in which the requests came.
+    pub fn order(&self, call: &Call) -> Order {
+        match call {
+            Call::StartStepRun { .. } => {
+                self.0.send_modify(|starts| *starts += 1);
+                Order::Start(Starting(self.clone()))
+            }
+            Call::CloseProject { .. } => Order::AfterStarts(self.clone()),
+            _ => Order::Any,
+        }
+    }
+
+    /// Every start has been answered.
+    pub async fn made(&self) {
+        // The sender is `self`'s own, so it can't be gone.
+        let _ = self.0.subscribe().wait_for(|starts| *starts == 0).await;
+    }
+}
+
+impl Order {
+    /// Waits for the request's turn, before it takes any lock. What this
+    /// gives is kept until the request has been answered.
+    pub async fn turn(self) -> Option<Starting> {
+        match self {
+            Self::Start(starting) => Some(starting),
+            Self::AfterStarts(starts) => {
+                starts.made().await;
+                None
+            }
+            Self::Any => None,
+        }
+    }
+}
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        self.0.0.send_modify(|starts| *starts -= 1);
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct StepRuns {
@@ -507,7 +566,9 @@ impl Daemon {
             run.change(|file| file.closed = false)?;
         }
         self.retry(&run).await;
-        Ok(serde_json::to_value(run.state())?)
+        let mut state = run.state();
+        state.requests = run.file.lock().unwrap().start.requests.clone();
+        Ok(serde_json::to_value(state)?)
     }
 
     pub(super) fn stop_step_run(&self, project: &str, id: &str) -> Result<Value> {

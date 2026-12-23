@@ -506,6 +506,102 @@ async fn a_step_goes_on_when_its_project_is_closed() {
     }
 }
 
+/// Run, and the project closed or the window gone in the same moment: the
+/// window has said that the step goes on, so it does.
+#[tokio::test]
+async fn a_step_begun_as_its_window_closes_goes_on() {
+    for world in worlds().await {
+        // Another window has the project open, so R stays.
+        let window = world.first().await;
+        let mut last = None;
+        for n in 0..40 {
+            let client = world.client().await;
+            let started = client.call::<StepRunStarted>(Call::StartStepRun {
+                project: world.project.clone(),
+                run: Box::new(world.start(&window)),
+            });
+            if n % 2 == 0 {
+                let project = world.project.clone();
+                let closed = client.call::<Value>(Call::CloseProject { project });
+                let (started, closed) = tokio::join!(started, closed);
+                closed.unwrap();
+                let run = started.unwrap_or_else(|err| panic!("start {n}: {err}")).run;
+                assert!(run.is_some());
+            } else {
+                // Sent, and its answer never read.
+                let sent = tokio::time::timeout(Duration::from_millis(1), started).await;
+                drop((sent, client));
+                let before = Instant::now();
+                while world.current(&window.client).await.map(|run| run.id) == last {
+                    assert!(before.elapsed() < SOON, "start {n} was lost");
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            }
+            let run = world.opened_after().await;
+            assert_eq!(how(&run), StepRunHow::Finished);
+            assert_ne!(Some(&run.id), last.as_ref());
+            last = Some(run.id);
+        }
+        world.has(&[false; 40]);
+        // None of the windows that went holds the project open.
+        let session = window.session.clone();
+        assert_eq!(world.close(window).await, [session]);
+    }
+}
+
+/// The window puts the sample table into R as it starts: a step asked for
+/// meanwhile waits for that, as it takes no time. It doesn't wait for the
+/// analyst's own long code, and a request of the window's own never waits.
+#[tokio::test]
+async fn a_step_waits_for_short_work_in_its_session() {
+    for world in worlds().await {
+        let mut window = world.first().await;
+        let sleeps = |seconds: u32| match world.language {
+            GuidedLanguage::R => format!("Sys.sleep({seconds})"),
+            GuidedLanguage::Python => format!("import time; time.sleep({seconds})"),
+        };
+        let session = window.session.clone();
+        let execute = |code: String| Call::Execute {
+            session: session.clone(),
+            code,
+            cell: None,
+            quiet: false,
+            by: Some("Sandhill".into()),
+            quarto_text: None,
+        };
+        let short: Value = window.client.call(execute(sleeps(1))).await.unwrap();
+        assert!(short["run"].is_string());
+        world.run(&window).await;
+        assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+        world.has(&[false]);
+
+        // A request that the window sends itself is refused at once: what
+        // runs may be the sample sheet, whose groups it was made without.
+        let _: Value = window.client.call(execute(sleeps(1))).await.unwrap();
+        let start = world.start(&window);
+        let asked = window.client.call::<Value>(Call::QuickRun {
+            session: start.session,
+            project: world.project.clone(),
+            request: start.requests[0].clone(),
+            guided_step: start.step,
+        });
+        let why = asked.await.unwrap_err().to_string();
+        assert!(why.contains("busy running code"), "{why}");
+        world.run(&window).await;
+        assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+        world.has(&[false, false]);
+
+        let long = execute(sleeps(30));
+        window.client.call::<Value>(long).await.unwrap();
+        world.run(&window).await;
+        let run = window.ended().await;
+        assert_eq!(how(&run), StepRunHow::Failed);
+        let why = run.end.unwrap().error.unwrap();
+        assert!(why.contains("busy running code"), "{why}");
+        world.has(&[false, false]);
+    }
+}
+
 /// The daemon killed before the request is sent, while R is at it, after
 /// its answer and while the result is written: the next one ends the run
 /// the same, and asks R once.

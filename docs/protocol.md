@@ -3448,8 +3448,10 @@ Python, and the reading of its samples; the other Guides' windows still send
 | `seen_step_run` | `project`, `run` | null; the run is forgotten, unless its result still waits to be written |
 | `close_project` | `project` | the sessions that ended with it |
 
-`StepRun` is `{id, session, step?, words, elapsed_ms, stopping?, end?}`, and
-`end` is `{how, ago_ms, took_ms, error?, problem?, tables?, unwritten?}` with
+`StepRun` is `{id, session, step?, words, elapsed_ms, stopping?, requests?,
+end?}`. `requests` is what was asked for, only in the answer to
+`current_step_run`: a window that joins shows those choices. `end` is
+`{how, ago_ms, took_ms, error?, problem?, tables?, unwritten?}` with
 `how` one of `finished` (also with a failed check), `failed`, `stopped`,
 `kernel_ended` and `unfinished`. `end` is there once the result is in the
 project. `unwritten` says why it can't be put there now: the disk is full, or
@@ -3461,6 +3463,10 @@ The project's windows get each change as a `step_run` request with the
 can hear of its end before it has the answer to `start_step_run`.
 
 - One run at a time in a project; a second is refused.
+- A start counts from when the daemon reads it: a `close_project` sent after
+  it, or the end of the connection, waits until the run is there.
+- The run waits up to five seconds for what else runs in its session, and is
+  then refused as busy.
 - The run file, `state/step-runs/<id>/run.json`, is written before each part.
   R and Python leave every answer in a file beside it, so one that came while
   no daemon listened is there for the next daemon.

@@ -56,6 +56,11 @@ pub struct StepRun {
     pub elapsed_ms: u64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stopping: bool,
+    /// What it was asked for, in the answer to
+    /// [`crate::Call::CurrentStepRun`] only: the step's page shows the
+    /// choices it runs with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<QuickRequest>,
     /// Once its result is in the project, or can't be put there now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<StepRunEnd>,

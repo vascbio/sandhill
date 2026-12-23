@@ -442,6 +442,7 @@ impl RunFile {
             words: self.start.words.clone(),
             elapsed_ms: since(self.started_ms),
             stopping: self.stop && end.is_none(),
+            requests: Vec::new(),
             end: end.map(|end| StepRunEnd {
                 how: end.how,
                 ago_ms: since(end.at_ms),

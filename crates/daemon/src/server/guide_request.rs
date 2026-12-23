@@ -21,6 +21,10 @@ use crate::quick::{folder, guide_workbook, guided, guided_python, python_run, ru
 /// Guide step that the daemon carries has no limit.
 const RUN_TIMEOUT: Duration = Duration::from_secs(600);
 
+/// How long a step that the daemon carries waits for what else runs in its
+/// session.
+const SHORT_WORK: Duration = Duration::from_secs(5);
+
 /// [`RUN_TIMEOUT`], or a test's own.
 fn run_timeout() -> Duration {
     std::env::var("SANDHILL_TEST_REQUEST_LIMIT_MS")
@@ -192,6 +196,7 @@ impl Daemon {
         token: &str,
         answer: Option<&Path>,
     ) -> Result<Checked> {
+        let carried = answer.is_some();
         let root = root.to_owned();
         self.trusted(vec![root.clone()], "explore tables").await?;
         if let Some(problem) = crate::quick::differential_design::request_problem(request) {
@@ -322,6 +327,7 @@ impl Daemon {
                 )
             });
         if let Some((step, packages)) = preflight.filter(|(_, packages)| !packages.is_empty()) {
+            self.idle_soon(carried, session, stop).await?;
             let printed = self
                 .quietly_for(
                     session,
@@ -408,6 +414,7 @@ impl Daemon {
         // of the templates: sending all 606 KB of them for R to read and
         // set aside cost 34 ms of every request, and Python's 150 KB cost
         // 98 ms (docs/design/performance-plan.md, section 4 and phase 3).
+        self.idle_soon(carried, session, stop).await?;
         let defined = self
             .quietly_for(session, set_up, Duration::from_secs(60), |_| {
                 Some(if python {
@@ -422,6 +429,7 @@ impl Daemon {
             == if python { "True" } else { "TRUE" };
         stop.check()?;
         if !defined {
+            self.idle_soon(carried, session, stop).await?;
             self.quietly_for(session, set_up, Duration::from_secs(60), |_| {
                 Some(if python {
                     python_run::define_code()
@@ -488,6 +496,28 @@ impl Daemon {
             }
         }
         Ok(Said::Reply(run::reply(&stdout, token)?))
+    }
+}
+
+impl Daemon {
+    /// A carried step waits a moment for what else runs in the session: the
+    /// sample table, which the window puts there as R starts, takes a few
+    /// milliseconds and once cost a step its run. Longer work is refused as
+    /// busy, and so is any for a request that a window sends: it may be the
+    /// sample sheet that the Guide reads, whose groups the request was made
+    /// without.
+    async fn idle_soon(&self, carried: bool, session: &str, stop: &StepStop) -> Result<()> {
+        if !carried {
+            return Ok(());
+        }
+        let started = std::time::Instant::now();
+        while self.session_info(session)?.pending_runs > 0 && started.elapsed() < SHORT_WORK {
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_millis(20)) => {}
+                () = stop.asked() => break,
+            }
+        }
+        stop.check()
     }
 }
 

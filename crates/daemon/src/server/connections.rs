@@ -19,6 +19,7 @@ impl Daemon {
         let tunnels = Tunnels::new(out.clone());
         let map_transfers = Arc::new(cellmap_calls::MapTransfers::open());
         let connection = self.next_connection.fetch_add(1, Ordering::Relaxed);
+        let starts = step_runs::Starts::default();
         let mut lines = BufReader::new(reader).lines();
         while let Ok(Some(line)) = lines.next_line().await {
             if line.trim().is_empty() {
@@ -87,7 +88,9 @@ impl Daemon {
             let stop_reply = stop_reply.clone();
             let map_transfers = map_transfers.clone();
             let id = request.id;
+            let order = starts.order(&request.call);
             let handler = tokio::spawn(async move {
+                let _start = order.turn().await;
                 daemon
                     .handle(
                         request,
@@ -121,6 +124,7 @@ impl Daemon {
         }
         drop(tunnels);
         map_transfers.disconnect();
+        starts.made().await;
         self.windows.disconnected(connection);
         self.language_servers.disconnected(connection).await;
         drop(out);
