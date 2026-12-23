@@ -298,7 +298,7 @@ fn draw_named(
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<Page>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(window.0), px(window.1 + 24.0));
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::quick::guided::fading_tables::start(config);
     app.wait_for_within("id:guide-samples-table", LIMIT)
         .unwrap();
     (app, turn)

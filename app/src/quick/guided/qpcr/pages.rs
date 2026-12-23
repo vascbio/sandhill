@@ -23,7 +23,9 @@ use crate::quick::guided::copying::{copied, typed, yes_no};
 use crate::quick::guided::images::view::{
     Act, Do, Mark, bar, card, cell, cell_text, dropdown, mark_line, muted, plain_bar, split, tile,
 };
-use crate::quick::guided::reads::view::{table_box, table_row, tick, title};
+use crate::quick::guided::reads::view::{
+    scrolling_table, sideways, table_box, table_row, tick, title,
+};
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
 use crate::quick::view::{field, gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
@@ -455,21 +457,25 @@ fn swap_box(page: &Page, d: &Do) -> Option<View> {
 fn files_table(page: &Page, d: &Do) -> View {
     let q = page.qpcr;
     let pending = !swap_pending(q, page.g).is_empty();
-    let mut table = table_box().w_full().max_w(px(1000.0)).child(
-        table_row(true, false)
-            .child(cell(None, bold("File")))
-            .child(cell(Some(150.0), bold("Read as")))
-            .child(cell(Some(80.0), bold("Wells")))
-            .child(cell(
-                Some(180.0),
-                bold(if pending {
-                    "The Target column holds"
-                } else {
-                    "Targets"
-                }),
-            ))
-            .child(cell(Some(200.0), bold("Target on this plate"))),
-    );
+    let mut table = table_box()
+        .w_full()
+        .test_id("qpcr-files")
+        .max_w(px(1000.0))
+        .child(
+            table_row(true, false)
+                .child(cell(None, bold("File")))
+                .child(cell(Some(150.0), bold("Read as")))
+                .child(cell(Some(80.0), bold("Wells")))
+                .child(cell(
+                    Some(180.0),
+                    bold(if pending {
+                        "The Target column holds"
+                    } else {
+                        "Targets"
+                    }),
+                ))
+                .child(cell(Some(200.0), bold("Target on this plate"))),
+        );
     for (i, plate) in q.plates.iter().enumerate() {
         let targets: Vec<String> = {
             let mut seen: Vec<String> = Vec::new();
@@ -523,7 +529,7 @@ fn files_table(page: &Page, d: &Do) -> View {
         };
         table = table.child(r);
     }
-    table
+    scrolling_table(table, 750.0)
 }
 
 fn plate_pills(page: &Page, d: &Do) -> View {
@@ -619,8 +625,7 @@ fn plate_grid(page: &Page, plate: &QpcrPlate, d: &Do) -> View {
     column()
         .gap(px(look::GAP_6))
         .child(
-            scroll()
-                .horizontal()
+            sideways()
                 .w_full()
                 .child(grid_rows(page, plate, d, rows, cols, w, h, &keys)),
         )
@@ -1192,7 +1197,7 @@ fn table_chooser(page: &Page, plate: &QpcrPlate, table: &QpcrTable, d: &Do) -> V
                 .child(cell(None, cell_text(target))),
         );
     }
-    v = v.child(rows);
+    v = v.child(scrolling_table(rows, 670.0));
     if answer.layout == QpcrTableLayout::PerReplicate {
         let cqs: Vec<String> = answer
             .columns
@@ -1284,7 +1289,7 @@ fn table_chooser(page: &Page, plate: &QpcrPlate, table: &QpcrTable, d: &Do) -> V
         }
         v = v
             .child(muted("Rows with the same sample are its wells, measured again. The first wells, as Sandhill reads them:"))
-            .child(first);
+            .child(scrolling_table(first, 510.0));
     }
     let (confirm, aside) = (id.clone(), id);
     v.child(
@@ -1455,14 +1460,18 @@ fn calibration_view(page: &Page, d: &Do) -> Option<View> {
             }
         }
     }
-    let mut table = table_box().w_full().max_w(px(1000.0)).child(
-        table_row(true, false)
-            .child(cell(Some(110.0), bold("Target")))
-            .child(cell(None, bold("Shared sample")))
-            .child(cell(Some(130.0), bold("Mean Cq, first")))
-            .child(cell(Some(130.0), bold("Mean Cq, later")))
-            .child(cell(Some(130.0), bold("Later − first"))),
-    );
+    let mut table = table_box()
+        .w_full()
+        .test_id("qpcr-calibrated")
+        .max_w(px(1000.0))
+        .child(
+            table_row(true, false)
+                .child(cell(Some(110.0), bold("Target")))
+                .child(cell(None, bold("Shared sample")))
+                .child(cell(Some(130.0), bold("Mean Cq, first")))
+                .child(cell(Some(130.0), bold("Mean Cq, later")))
+                .child(cell(Some(130.0), bold("Later − first"))),
+        );
     for c in &q.calibration {
         for (i, s) in c.shared.iter().enumerate() {
             table = table.child(
@@ -1520,7 +1529,7 @@ fn calibration_view(page: &Page, d: &Do) -> Option<View> {
                         shared.join(", ")
                     ))),
             )
-            .child(table),
+            .child(scrolling_table(table, 700.0)),
     )
 }
 
@@ -1622,13 +1631,17 @@ pub fn targets_body(page: &Page, d: &Do) -> View {
     if let Some(error) = &page.g.error {
         results = results.child(line(error.clone(), gp().err).max_w(px(760.0)));
     }
-    let mut table = table_box().w_full().max_w(px(1000.0)).child(
-        table_row(true, false)
-            .child(cell(Some(110.0), bold("Target")))
-            .child(cell(Some(320.0), bold("It is")))
-            .child(cell(Some(130.0), bold("Measured in")))
-            .child(cell(None, bold("Efficiency"))),
-    );
+    let mut table = table_box()
+        .w_full()
+        .test_id("qpcr-targets")
+        .max_w(px(1000.0))
+        .child(
+            table_row(true, false)
+                .child(cell(Some(110.0), bold("Target")))
+                .child(cell(Some(320.0), bold("It is")))
+                .child(cell(Some(130.0), bold("Measured in")))
+                .child(cell(None, bold("Efficiency"))),
+        );
     for (i, r) in page.g.targets.iter().enumerate() {
         let saved = q.targets.iter().find(|t| t.target == r.target);
         let mut kinds = row().gap(px(look::GAP_2));
@@ -1695,7 +1708,7 @@ pub fn targets_body(page: &Page, d: &Do) -> View {
                 .child(cell(None, eff.select_none()).child(copied(efficiency_word(r)))),
         );
     }
-    results = results.child(table);
+    results = results.child(scrolling_table(table, 860.0));
     let assumed: Vec<&str> = page
         .g
         .targets
@@ -1820,14 +1833,18 @@ pub fn samples_body(page: &Page, d: &Do) -> View {
             .child(t("One sample is"))
             .child(units),
     );
-    let mut table = table_box().w_full().max_w(px(900.0)).child(
-        table_row(true, false)
-            .child(cell(Some(60.0), bold("Keep")))
-            .child(cell(Some(180.0), bold("Sample")))
-            .child(cell(Some(140.0), bold("Wells")))
-            .child(cell(Some(180.0), bold("Group")))
-            .child(cell(None, bold("Experiment"))),
-    );
+    let mut table = table_box()
+        .w_full()
+        .test_id("qpcr-samples")
+        .max_w(px(900.0))
+        .child(
+            table_row(true, false)
+                .child(cell(Some(60.0), bold("Keep")))
+                .child(cell(Some(180.0), bold("Sample")))
+                .child(cell(Some(140.0), bold("Wells")))
+                .child(cell(Some(180.0), bold("Group")))
+                .child(cell(None, bold("Experiment"))),
+        );
     for (i, r) in page.g.samples.iter().enumerate() {
         let saved = q.samples.rows.iter().find(|s| s.sample == r.sample);
         let wells = saved.map_or_else(String::new, |s| {
@@ -1877,7 +1894,7 @@ pub fn samples_body(page: &Page, d: &Do) -> View {
                 ),
         );
     }
-    results = results.child(table);
+    results = results.child(scrolling_table(table, 730.0));
     let checks: Vec<GuidedCheck> = q
         .samples
         .checks
@@ -2038,17 +2055,21 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
             )
         })
         .collect();
-    let mut table = table_box().w_full().max_w(px(1100.0)).child(
-        table_row(true, false)
-            .child(cell(Some(64.0), bold("Plate")))
-            .child(cell(Some(56.0), bold("Well")))
-            .child(cell(Some(90.0), bold("Holds")))
-            .child(cell(Some(80.0), bold("Target")))
-            .child(cell(Some(60.0), bold("Cq")))
-            .child(cell(Some(190.0), bold("Beside it")))
-            .child(cell(None, bold("Why it is listed")))
-            .child(cell(Some(230.0), bold("In the results"))),
-    );
+    let mut table = table_box()
+        .w_full()
+        .test_id("qpcr-findings")
+        .max_w(px(1100.0))
+        .child(
+            table_row(true, false)
+                .child(cell(Some(64.0), bold("Plate")))
+                .child(cell(Some(56.0), bold("Well")))
+                .child(cell(Some(90.0), bold("Holds")))
+                .child(cell(Some(80.0), bold("Target")))
+                .child(cell(Some(60.0), bold("Cq")))
+                .child(cell(Some(190.0), bold("Beside it")))
+                .child(cell(None, bold("Why it is listed")))
+                .child(cell(Some(230.0), bold("In the results"))),
+        );
     for (i, f) in listed.iter().enumerate() {
         let well = f.wells.first().cloned().unwrap_or_default();
         let left = q
@@ -2128,7 +2149,9 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
             view().child(muted("Counted"))
         };
         // Leave Out a Well…: asked in the well's own row, which keeps its
-        // height, with its reason (UI rules).
+        // height, with its reason (UI rules). The question and its reason
+        // are by the buttons, where a table scrolled to its last column
+        // shows them.
         if let Some((_, _, reason)) = page
             .g
             .leave_out
@@ -2146,17 +2169,17 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
                 table_row(false, i % 2 == 1)
                     .gap(px(look::GAP_8))
                     .test_id("qpcr-leave-out")
-                    .child(bold(format!("Leave out {well}?")))
-                    .child(
-                        field(*reason, "Why")
-                            .w(px(320.0))
-                            .test_id("qpcr-leave-out-reason")
-                            .on_submit(move |_: &str| submit()),
-                    )
                     .child(muted(
                         "It stays in wells.tsv with your reason; the report lists it.",
                     ))
                     .child(view().flex_1())
+                    .child(bold(format!("Leave out {well}?")).test_id("qpcr-leave-out-question"))
+                    .child(
+                        field(*reason, "Why")
+                            .w(px(200.0))
+                            .test_id("qpcr-leave-out-reason")
+                            .on_submit(move |_: &str| submit()),
+                    )
                     .child(button(
                         "Cancel",
                         Kind::Plain,
@@ -2190,7 +2213,7 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
         );
     }
     if !listed.is_empty() {
-        results = results.child(table);
+        results = results.child(scrolling_table(table, 1000.0));
     }
     let mut notes = column()
         .gap(px(look::GAP_6))

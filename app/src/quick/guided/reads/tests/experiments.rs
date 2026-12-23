@@ -720,3 +720,16 @@ fn recent_names_a_run_of_several_and_its_experiments_analyses() {
     };
     assert_eq!(word(one), None);
 }
+
+/// The table at the window's first size: Make Analysis and Into the Plan…
+/// were past its edge, with no way there.
+#[component]
+fn FirstSize() -> impl IntoElement {
+    step_drawing("first", Some(counted_run()), true, |_| {}).w(default_table_viewport())
+}
+
+#[test]
+fn the_experiments_table_scrolls_to_its_buttons() {
+    let mut app = headless::<FirstSize>(3000.0);
+    goes_on(&mut app, "id:experiments-table");
+}

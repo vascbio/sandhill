@@ -18,6 +18,7 @@ use sandhill_proto::{
 
 use super::view::{COMPARE_CHANGED, CompareActions, ComparePage, section};
 use super::*;
+use crate::quick::guided::fading_tables::goes_on;
 use crate::quick::guided::reads::ReadsGuide;
 
 const LIMIT: Duration = Duration::from_secs(10);
@@ -328,7 +329,7 @@ where
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1100.0), px(height));
-    Headless::start(config).unwrap()
+    crate::quick::guided::fading_tables::start(config)
 }
 
 fn has(app: &Headless, query: &str) -> bool {
@@ -599,4 +600,16 @@ fn the_tables_copy_a_cell_under_each_column_name() {
     let differ = whole_table(&mut app, "id:before >> id:compare-differ");
     assert_eq!(differ[0], "Gene | Quick count | Full pipeline | Why");
     assert_eq!(differ[4], "SNORD3A | 5,120 | 1,830 | Not known.");
+}
+
+#[component]
+fn Narrow() -> impl IntoElement {
+    let both = Box::leak(Box::new(drawn()));
+    view().w(px(480.0)).child(section(page(both), &actions()))
+}
+
+#[test]
+fn the_samples_table_scrolls_on_a_narrow_page() {
+    let mut app = headless::<Narrow>(3000.0);
+    goes_on(&mut app, "id:compare-samples");
 }

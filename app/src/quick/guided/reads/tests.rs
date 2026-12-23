@@ -18,6 +18,7 @@ use super::view::{self, CountActions, CountPage, ReadsActions, ReadsPage};
 use super::words::tests::plan;
 use super::words::{self, Device};
 use super::{Choices, ReadsGuide, match_sheet, unexplained};
+use crate::quick::guided::fading_tables::goes_on;
 
 const GIB: u64 = 1 << 30;
 const LIMIT: Duration = Duration::from_secs(10);
@@ -262,7 +263,7 @@ where
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1100.0), px(height));
-    Headless::start(config).unwrap()
+    crate::quick::guided::fading_tables::start(config)
 }
 
 fn has(app: &Headless, query: &str) -> bool {
@@ -1250,4 +1251,37 @@ fn the_tables_copy_a_cell_under_each_column_name() {
         ]
     );
     assert_eq!(running[5], "WT_5 | Counting |  | ");
+}
+
+#[component]
+fn NarrowReads() -> impl IntoElement {
+    let selection = run42();
+    let guide = ReadsGuide::default();
+    let page = reads_page(&selection, &guide, true, signal(String::new()));
+    view()
+        .w(px(600.0))
+        .child(view::reads_body(&page, &reads_actions()))
+}
+
+#[test]
+fn bulks_reads_scroll_on_a_narrow_page() {
+    let mut app = headless::<NarrowReads>(3000.0);
+    goes_on(&mut app, "id:reads-row-0");
+}
+
+#[component]
+fn NarrowCells() -> impl IntoElement {
+    let mut review = reviewing(plan(64 * GIB, 16, ReadsIndex::SingleCell));
+    review.single_cell = true;
+    let selection = run42();
+    let page = reads_page(&selection, &review, true, signal(String::new()));
+    view()
+        .w(px(480.0))
+        .child(view::reads_body(&page, &reads_actions()))
+}
+
+#[test]
+fn single_cells_reads_scroll_on_a_narrow_page() {
+    let mut app = headless::<NarrowCells>(3000.0);
+    goes_on(&mut app, "id:reads-row-0");
 }

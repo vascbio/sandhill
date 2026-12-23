@@ -1417,14 +1417,11 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
         }
         study = Some(study_table);
     }
-    let columns = name_w + group_w + control_w + state_w + widths.iter().sum::<f32>();
-    let fit = |table: View| {
-        if is_atac {
-            scrolling_table(table, columns)
-        } else {
-            table
-        }
-    };
+    let mut columns = name_w + group_w + control_w + state_w + widths.iter().sum::<f32>();
+    if !is_atac {
+        columns += aligned_w;
+    }
+    let fit = |table: View| scrolling_table(table, columns);
     match study {
         Some(study) => view()
             .gap(px(look::GAP_12))

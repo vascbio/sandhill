@@ -282,7 +282,7 @@ fn texts_with(
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1500.), px(1000.));
-    let mut app = nsh_testing::Headless::start(config).unwrap();
+    let mut app = crate::quick::guided::fading_tables::start(config);
     app.wait_for_within(wait, std::time::Duration::from_secs(5))
         .unwrap();
     app.screen().texts().iter().map(|t| t.to_string()).collect()
@@ -300,7 +300,7 @@ fn shown_app(
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1500.), px(1000.));
-    let mut app = nsh_testing::Headless::start(config).unwrap();
+    let mut app = crate::quick::guided::fading_tables::start(config);
     app.wait_for_within(wait, std::time::Duration::from_secs(5))
         .unwrap();
     (one, app)
@@ -400,10 +400,7 @@ fn a_drag_across_the_plate_selects_the_rectangle_it_spans() {
     assert!(screen.selected("label:Select column 3").is_ok());
 }
 
-/// Q1161: a gene tied between two plates shows under the plate, with On
-/// and Off and the shared samples' Cq; switched off, Off is the one on.
-#[test]
-fn calibrating_between_plates_shows_its_samples_and_switch() {
+fn calibrated() -> GuidedQpcr {
     let mut q = swapped_record();
     q.calibration = vec![sandhill_proto::QpcrCalibration {
         target: "KLK3".into(),
@@ -424,6 +421,14 @@ fn calibrating_between_plates_shows_its_samples_and_switch() {
         offset: 0.365,
         spread: 0.05,
     }];
+    q
+}
+
+/// Q1161: a gene tied between two plates shows under the plate, with On
+/// and Off and the shared samples' Cq; switched off, Off is the one on.
+#[test]
+fn calibrating_between_plates_shows_its_samples_and_switch() {
+    let q = calibrated();
     let texts = texts(q, |_| {}, GuidedStepId::Plates, "id:qpcr-calibration");
     let has = |s: &str| texts.iter().any(|t| t.contains(s));
     assert!(has("Calibrating between plates"));
@@ -551,8 +556,8 @@ fn a_table_with_a_column_for_each_replicate_asks_what_they_are() {
     assert!(has("Confirm how qPCR_by_experiment.csv is laid out."));
 }
 
-#[test]
-fn replicates_and_blanks_lists_the_far_well_with_leave_out() {
+/// A plate with one well far from its two partners.
+fn far_well() -> (GuidedQpcr, QpcrFinding) {
     let mut qpcr = swapped_record();
     for p in &mut qpcr.plates {
         p.swap = None;
@@ -587,6 +592,12 @@ fn replicates_and_blanks_lists_the_far_well_with_leave_out() {
             text: far.text.clone(),
         }],
     });
+    (qpcr, far)
+}
+
+#[test]
+fn replicates_and_blanks_lists_the_far_well_with_leave_out() {
+    let (qpcr, far) = far_well();
     assert_eq!(why(&far), "9.7 cycles or more from both");
     let texts = texts(qpcr, |_| {}, GuidedStepId::WellChecks, "id:qpcr-spread");
     let has = |s: &str| texts.iter().any(|t| t.contains(s));
@@ -599,10 +610,8 @@ fn replicates_and_blanks_lists_the_far_well_with_leave_out() {
     assert!(has("1 warning: look at it, then continue."));
 }
 
-#[test]
-fn targets_warn_about_one_reference_gene_and_100_percent() {
-    let mut qpcr = swapped_record();
-    qpcr.targets = vec![
+fn klk3_and_gapdh() -> Vec<QpcrTarget> {
+    vec![
         QpcrTarget {
             target: "KLK3".into(),
             kind: QpcrTargetKind::Interest,
@@ -621,7 +630,13 @@ fn targets_warn_about_one_reference_gene_and_100_percent() {
             wells: 9,
             samples: 3,
         },
-    ];
+    ]
+}
+
+#[test]
+fn targets_warn_about_one_reference_gene_and_100_percent() {
+    let mut qpcr = swapped_record();
+    qpcr.targets = klk3_and_gapdh();
     let texts = texts(
         qpcr,
         |g| {
@@ -1073,7 +1088,7 @@ fn compare_groups_table_shows_every_column_and_every_name_whole() {
             let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
             config.environment.os = nsh_core::platform::Os::MacOs;
             config.viewport = nsh_core::geometry::size(px(1650.), px(1400.));
-            let mut app = nsh_testing::Headless::start(config).unwrap();
+            let mut app = crate::quick::guided::fading_tables::start(config);
             let ready = app.wait_for_within("id:qpcr-fold", std::time::Duration::from_secs(5));
             *ROOM.lock().unwrap() = None;
             ready.unwrap();
@@ -1179,5 +1194,128 @@ fn the_tables_copy_a_cell_under_each_column_name() {
             "KLK3 | Gene of interest |  | 100%",
             "GAPDH | Reference gene |  | 95%",
         ]
+    );
+}
+
+/// At the window's first size every step's table is wider than its page,
+/// and scrolls to its last column (Juanjose, 2026-12-23): what a target's
+/// efficiency is, a sample's experiment, Leave out and Use were past the
+/// edge, with no way there.
+#[test]
+fn every_steps_table_scrolls_to_its_last_column() {
+    use GuidedStepId as Id;
+    for (qpcr, step, table) in [
+        (swapped_record(), Id::Plates, "id:qpcr-files"),
+        (calibrated(), Id::Plates, "id:qpcr-calibrated"),
+        (swapped_record(), Id::Targets, "id:qpcr-targets"),
+        (swapped_record(), Id::Samples, "id:qpcr-samples"),
+        (far_well().0, Id::WellChecks, "id:qpcr-findings"),
+        (referenced(), Id::ReferenceGenes, "id:qpcr-references"),
+    ] {
+        at_the_last_column(qpcr, |_| {}, step, table);
+    }
+}
+
+/// `table` in a window of the first size, scrolled to its last column.
+fn at_the_last_column(
+    qpcr: GuidedQpcr,
+    set: fn(&mut QpcrGuide),
+    step: GuidedStepId,
+    table: &str,
+) -> nsh_testing::Headless {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    *SHOW.lock().unwrap() = Some((qpcr, set, |_| {}, step));
+    let room = crate::quick::guided::view::step_beside_ai(1470.0);
+    *ROOM.lock().unwrap() = Some((room, Vec::new()));
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1470.), px(2000.));
+    let mut app = crate::quick::guided::fading_tables::start(config);
+    let ready = app.wait_for_within(table, std::time::Duration::from_secs(5));
+    *ROOM.lock().unwrap() = None;
+    ready.unwrap();
+    crate::quick::guided::fading_tables::goes_on(&mut app, table);
+    app
+}
+
+/// Leave out is pressed with the table scrolled to its last column: the
+/// question and its reason are in sight there, beside the buttons.
+#[test]
+fn leaving_a_well_out_is_asked_where_the_last_column_shows() {
+    let app = at_the_last_column(
+        far_well().0,
+        |g| {
+            let plate = g.qpcr.as_ref().unwrap().plates[0].id.clone();
+            g.leave_out = Some((plate, "C9".into(), signal("A pipetting slip".into())));
+        },
+        GuidedStepId::WellChecks,
+        "id:qpcr-findings",
+    );
+    let screen = app.screen();
+    let of = |view: &str| screen.layout(view).unwrap().unwrap().bounds;
+    let confirm = of("id:qpcr-leave-out-confirm");
+    let end = confirm.origin.x + confirm.size.width;
+    let room = px(crate::quick::guided::view::step_beside_ai(1470.0));
+    assert!(end <= room, "Leave Out ends at {end:?} of {room:?}");
+    for view in ["id:qpcr-leave-out-question", "id:qpcr-leave-out-reason"] {
+        let start = of(view).origin.x;
+        assert!(start >= px(0.0), "{view} starts at {start:?}");
+    }
+}
+
+/// Targets in the Guide itself, in a narrow window: what a press
+/// redraws is what it redraws in the app.
+#[component]
+fn AtTargets() -> impl IntoElement {
+    let mut qpcr = swapped_record();
+    qpcr.targets = klk3_and_gapdh();
+    let mut analysis = analysis(&qpcr);
+    for step in &mut analysis.steps {
+        if step.id == GuidedStepId::Plates {
+            step.status = GuidedStatus::Done;
+        }
+    }
+    let wb = crate::workbench::Workbench::new("local".into());
+    wb.layout.window.set((800.0, 900.0));
+    wb.guide.qpcr.set(QpcrGuide {
+        targets: super::run::target_rows(&qpcr),
+        qpcr: Some(qpcr),
+        ..QpcrGuide::default()
+    });
+    wb.quick.set(Some(crate::quick::Quick {
+        analysis: Some(analysis),
+        step_open: Some(GuidedStepId::Targets),
+        inputs: Some(crate::quick::Inputs::new()),
+        ..crate::quick::Quick::default()
+    }));
+    // The Guide drawn a second time in the turn of a change, as when the
+    // record is read again after a save.
+    let again = wb.clone();
+    effect(move || {
+        again.guide.qpcr.with(|_| ());
+        untracked(|| again.guide.links.update(|_| {}));
+    });
+    view()
+        .size_full()
+        .child(crate::quick::guided::view::guided(&wb))
+}
+
+/// The efficiency is the last column: a press there draws the page again,
+/// and the table stays where it was scrolled, with the field that the press
+/// opened.
+#[test]
+fn a_table_scrolled_to_its_last_column_stays_there_when_pressed() {
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtTargets>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(800.), px(900.));
+    let mut app = crate::quick::guided::fading_tables::start(config);
+    let table = "id:qpcr-targets";
+    crate::quick::guided::fading_tables::goes_on(&mut app, table);
+    app.press("id:qpcr-targets >> text:Typed in >> nth=0")
+        .unwrap();
+    app.wait_for("id:qpcr-percent-0").unwrap();
+    assert_eq!(
+        crate::quick::guided::fading_tables::edges(&app, table),
+        (1.0, 0.0)
     );
 }

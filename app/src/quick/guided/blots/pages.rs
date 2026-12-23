@@ -466,15 +466,19 @@ fn only_picture(page: &Page, d: &Do) -> Option<View> {
 
 fn antibodies_box(page: &Page, d: &Do) -> Option<View> {
     let rows = page.g.antibodies.as_ref()?;
-    let mut table = table_box().w_full().max_w(px(1000.0)).child(
-        table_row(true, false)
-            .child(cell(Some(120.0), bold("Protein")))
-            .child(cell(Some(160.0), bold("Maker")))
-            .child(cell(Some(150.0), bold("Catalogue number")))
-            .child(cell(Some(120.0), bold("Lot")))
-            .child(cell(Some(150.0), bold("RRID")))
-            .child(cell(None, bold("Dilution"))),
-    );
+    let mut table = table_box()
+        .w_full()
+        .test_id("blots-antibodies-table")
+        .max_w(px(1000.0))
+        .child(
+            table_row(true, false)
+                .child(cell(Some(120.0), bold("Protein")))
+                .child(cell(Some(160.0), bold("Maker")))
+                .child(cell(Some(150.0), bold("Catalogue number")))
+                .child(cell(Some(120.0), bold("Lot")))
+                .child(cell(Some(150.0), bold("RRID")))
+                .child(cell(None, bold("Dilution"))),
+        );
     for (i, r) in rows.iter().enumerate() {
         table = table.child(
             table_row(false, i % 2 == 1)
@@ -505,7 +509,7 @@ fn antibodies_box(page: &Page, d: &Do) -> Option<View> {
             .child(muted(
                 "For the methods, as journals ask: “catalog, lot and RRID numbers where appropriate”.",
             ))
-            .child(table)
+            .child(scrolling_table(table, 810.0))
             .child(
                 row()
                     .gap(px(look::GAP_8))
@@ -715,14 +719,18 @@ pub fn samples_body(page: &Page, d: &Do) -> View {
             .child(t("One sample is"))
             .child(units),
     );
-    let mut table = table_box().w_full().max_w(px(900.0)).child(
-        table_row(true, false)
-            .child(cell(Some(60.0), bold("Keep")))
-            .child(cell(Some(180.0), bold("Sample")))
-            .child(cell(Some(100.0), bold("Lanes")))
-            .child(cell(Some(180.0), bold("Group")))
-            .child(cell(None, bold("Experiment"))),
-    );
+    let mut table = table_box()
+        .w_full()
+        .test_id("blots-samples")
+        .max_w(px(900.0))
+        .child(
+            table_row(true, false)
+                .child(cell(Some(60.0), bold("Keep")))
+                .child(cell(Some(180.0), bold("Sample")))
+                .child(cell(Some(100.0), bold("Lanes")))
+                .child(cell(Some(180.0), bold("Group")))
+                .child(cell(None, bold("Experiment"))),
+        );
     for (i, r) in page.g.samples.iter().enumerate() {
         let lanes = b
             .samples
@@ -774,7 +782,7 @@ pub fn samples_body(page: &Page, d: &Do) -> View {
                 ),
         );
     }
-    results = results.child(table);
+    results = results.child(scrolling_table(table, 690.0));
     let checks: Vec<GuidedCheck> = b
         .samples
         .checks

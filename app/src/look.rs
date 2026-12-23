@@ -640,6 +640,9 @@ pub const ROW_HOVER: f32 = 6.0;
 /// A row in a pane's list pointed at (the Data Explorer's columns).
 pub const LIST_HOVER: f32 = 7.0;
 pub const BUTTON_HOVER: f32 = 8.0;
+/// How far in from its edge a Guide's wide table fades out where more of it
+/// lies beyond (Juanjose, 2026-12-23): under half its narrowest column.
+pub const TABLE_FADE: f32 = 28.0;
 /// The widest a plot shows under a cell.
 pub const PLOT_MAX_WIDTH: f32 = 720.0;
 /// Outputs taller than this scroll under their cell.

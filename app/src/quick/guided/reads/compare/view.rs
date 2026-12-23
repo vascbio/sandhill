@@ -16,7 +16,7 @@ use crate::look;
 use crate::quick::guided::reads::pipeline::Way;
 use crate::quick::guided::reads::pipeline::view::busy_line;
 use crate::quick::guided::reads::view::{
-    Act, act, card, cell, cell_text, mark_line, table_box, table_row,
+    Act, act, card, cell, cell_text, mark_line, scrolling_table, table_box, table_row,
 };
 use crate::quick::guided::view::{bold, column, plot_grid, row, t, text_tile};
 use crate::quick::view::{gp, line, small_button};
@@ -148,9 +148,8 @@ fn sample_table(c: &ReadsComparison) -> View {
         }
         boxed = boxed.child(r);
     }
-    view()
-        .max_w(relative(1.0))
-        .child(scroll().horizontal().child(boxed))
+    let widths = columns.iter().map(|(_, width, _)| row_h * width);
+    scrolling_table(boxed, name_w + widths.sum::<f32>())
 }
 
 /// A table row as tall as its wrapped words.

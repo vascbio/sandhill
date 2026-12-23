@@ -27,6 +27,8 @@ pub mod stopped;
 pub mod view;
 
 #[cfg(test)]
+mod fading_tables;
+#[cfg(test)]
 mod notes_column_tests;
 #[cfg(test)]
 mod running_tests;

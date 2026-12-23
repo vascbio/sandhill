@@ -15,6 +15,7 @@ use sandhill_proto::{
 };
 
 use super::{QualityActions, QualityPage, body, footer};
+use crate::quick::guided::fading_tables::goes_on;
 
 const LIMIT: Duration = Duration::from_secs(10);
 
@@ -189,7 +190,7 @@ where
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1100.0), px(height));
-    Headless::start(config).unwrap()
+    crate::quick::guided::fading_tables::start(config)
 }
 
 fn has(app: &Headless, query: &str) -> bool {
@@ -329,4 +330,18 @@ fn the_table_copies_a_cell_under_each_column_name() {
             "WT_1 | 30.8 M | 97.8% | 92% | 47% | 2.0% | 4.1% | 87% | 9% | 4%"
         ]
     );
+}
+
+#[component]
+fn Narrow() -> impl IntoElement {
+    let quick = Box::leak(Box::new(quick_quality()));
+    view()
+        .w(px(480.0))
+        .child(body(page(ReadsRoute::Quick, Some(quick)), &actions()))
+}
+
+#[test]
+fn the_table_scrolls_on_a_narrow_page() {
+    let mut app = headless::<Narrow>(3000.0);
+    goes_on(&mut app, "id:quality-table");
 }

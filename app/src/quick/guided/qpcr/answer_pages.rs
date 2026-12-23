@@ -18,7 +18,7 @@ use crate::quick::guided::copying::yes_no;
 use crate::quick::guided::images::view::{
     Act, Do, Mark, bar, card, cell, cell_text, comparisons_table, dropdown, mark_line, muted, split,
 };
-use crate::quick::guided::reads::view::{table_box, table_row, tick, title};
+use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
 use crate::quick::guided::{finished, step};
 use crate::quick::view::{gp, line, pill, small_button};
@@ -270,7 +270,11 @@ pub fn references_body(page: &Page, d: &Do, figures: Option<View>, drawing: bool
     header = header
         .child(cell(Some(110.0), bold("Stability (M)").text_right()))
         .child(cell(Some(50.0), bold("Use")));
-    let mut table = table_box().w_full().max_w(px(1100.0)).child(header);
+    let mut table = table_box()
+        .test_id("qpcr-references")
+        .w_full()
+        .max_w(px(1100.0))
+        .child(header);
     for (i, g) in r.genes.iter().enumerate() {
         let mut line_row = table_row(false, i % 2 == 1)
             .test_id(&format!("qpcr-reference-{i}"))
@@ -316,7 +320,8 @@ pub fn references_body(page: &Page, d: &Do, figures: Option<View>, drawing: bool
             );
         table = table.child(line_row);
     }
-    results = results.child(table);
+    let columns = 400.0 + 140.0 * others.len() as f32;
+    results = results.child(scrolling_table(table, columns));
     if r.genes.len() >= 2 {
         results = results.child(muted(format!(
             "Shift: how far the gene’s Cq moves between {reference} and the group, measured against the other {} reference {}, in cycles.",

@@ -150,7 +150,7 @@ fn shown(make: fn() -> Case, wait: &str) -> (Headless, std::sync::MutexGuard<'st
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<Page>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1600.0), px(1600.0));
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::quick::guided::fading_tables::start(config);
     app.wait_for_within(wait, LIMIT).unwrap();
     (app, turn)
 }

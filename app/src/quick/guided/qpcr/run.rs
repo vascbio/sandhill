@@ -792,7 +792,7 @@ fn plate_fields(qpcr: &GuidedQpcr) -> Vec<(String, Signal<String>)> {
         .collect()
 }
 
-fn target_rows(qpcr: &GuidedQpcr) -> Vec<TargetRow> {
+pub(super) fn target_rows(qpcr: &GuidedQpcr) -> Vec<TargetRow> {
     qpcr.targets
         .iter()
         .map(|t| {

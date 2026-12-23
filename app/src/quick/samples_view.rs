@@ -20,7 +20,7 @@ use super::{
 };
 use crate::icons::icon;
 use crate::look;
-use crate::quick::guided::count;
+use crate::quick::guided::{count, reads::view::sideways};
 use crate::quick::view::{GUIDE_FORM_FIELD, gp, line, small_button};
 use crate::quick::{Edit, Quick, factors, sheet_columns};
 use crate::welcome::widgets::{self, Kind, Tip as _};
@@ -894,7 +894,7 @@ fn sample_table(
                 .unwrap_or_default();
             copy_menu(&copied, samples, e.page_position);
         })
-        .child(sideways(wb, guided).child(if guided {
+        .child(table_scroller(wb, guided).child(if guided {
             // As wide as the column, or its columns' width and scrolling
             // sideways in a narrower one.
             view().w_full().min_w(px(width)).child(header).child(body)
@@ -996,15 +996,17 @@ fn set_level(wb: &Workbench, factor: &str, targets: &[String], level: Option<Str
     }
 }
 
-/// The table's sideways scroll view. In the Guide it starts where it was
-/// scrolled: the page's content drawn anew made it start at its left.
-fn sideways(wb: &Workbench, guided: bool) -> Scroll {
-    let view = scroll().horizontal().w_full();
+/// The table's sideways scroll view. In the Guide it is the Guide's own, and
+/// starts where it was scrolled: the page's content drawn anew made it start
+/// at its left.
+fn table_scroller(wb: &Workbench, guided: bool) -> Scroll {
     if !guided {
-        return view;
+        return scroll().horizontal().w_full();
     }
     let at = wb.guide.samples_x;
-    view.content_offset(point(px(at.get_untracked()), px(0.0)))
+    sideways()
+        .w_full()
+        .content_offset(point(px(at.get_untracked()), px(0.0)))
         .on_scroll(move |e: &ScrollEvent| at.set(e.offset.x.0))
 }
 

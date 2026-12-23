@@ -587,7 +587,7 @@ fn look_now<T>(
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(width), px(height));
-    let mut app = nsh_testing::Headless::start(config).unwrap();
+    let mut app = crate::quick::guided::fading_tables::start(config);
     app.wait_for_within("id:guided-footer", std::time::Duration::from_secs(5))
         .unwrap();
     look(&mut app)

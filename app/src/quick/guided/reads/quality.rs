@@ -17,7 +17,9 @@ use sandhill_proto::{
 use super::pipeline::Way;
 use super::pipeline::view::{line_button, pills};
 use super::pipeline::words::curly;
-use super::view::{Act, act, cell, cell_text, footer_bar, mark_line, table_box, table_row, title};
+use super::view::{
+    Act, act, cell, cell_text, footer_bar, mark_line, scrolling_table, table_box, table_row, title,
+};
 use crate::look;
 use crate::quick::guided::view::{
     beside_notes, bold, column, look_at_note, plot_grid, prose, row, t, text_tile,
@@ -450,9 +452,7 @@ fn table(quality: &ReadsQuality, route: ReadsRoute, experiments: &[(String, Vec<
         }
         boxed = boxed.child(r);
     }
-    view()
-        .max_w(relative(1.0))
-        .child(scroll().horizontal().child(boxed))
+    scrolling_table(boxed, whole_w)
 }
 
 /// The tiles under the summary.

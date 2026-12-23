@@ -5,6 +5,7 @@
 
 use std::rc::Rc;
 
+use nsh_core::FadingEdge;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     GuidedOutcome, ReadsOrganism, ReadsSample, ReadsSampleProgress, ReadsSampleStage,
@@ -172,13 +173,24 @@ pub(crate) fn table_frame() -> View {
         .overflow_hidden()
 }
 
+/// A Guide's sideways scroller, for a table or a plate that may be wider than
+/// the page: where more of it lies beyond an edge, it fades out there, so it
+/// shows that it goes on (Juanjose, 2026-12-23). The Mac masks what is drawn:
+/// nothing lies over the table to take a click, nothing is drawn again as it
+/// scrolls, and one that fits has no fade.
+pub(crate) fn sideways() -> Scroll {
+    scroll()
+        .horizontal()
+        .fading_edge_length(|| FadingEdge::both(px(look::TABLE_FADE)))
+}
+
 pub(crate) fn scrolling_table(table: View, columns_width: f32) -> View {
     // Include the row insets and the table's border in the scrollable width.
     let width = columns_width + 2.0 * look::GAP_8 + look::GAP_2;
     view()
         .w_full()
         .min_w(px(0.0))
-        .child(scroll().horizontal().w_full().child(table.min_w(px(width))))
+        .child(sideways().w_full().child(table.min_w(px(width))))
 }
 
 /// A tick with no words, named for the screen reader; a dash when some
@@ -578,13 +590,17 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
                 .child(cell(more_w).child(menu)),
         );
     }
-    if single_cell {
-        view()
-            .max_w(relative(1.0))
-            .child(scroll().horizontal().child(table))
+    let mut columns = tick_w + name_w + files_w + size_w + more_w;
+    columns += if single_cell {
+        // The sample's name, its runs and lanes, and its kit.
+        name_w + row_h * 13.0
     } else {
-        table
+        reads_w
+    };
+    if experiments {
+        columns += experiment_w;
     }
+    scrolling_table(table, columns)
 }
 
 /// The quiet button under the table: Several Experiments… adds the
@@ -1776,7 +1792,11 @@ fn sample_rows(
                 })),
         );
     }
-    table
+    let mut columns = name_w + state_w + reads_w + counted_w;
+    if single_cell {
+        columns += row_h * 5.5;
+    }
+    scrolling_table(table, columns)
 }
 
 /// The reference's line once it is ready.

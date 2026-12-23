@@ -581,6 +581,7 @@ fn frame(bar_row: View, body: View, start: Option<(String, f32)>) -> View {
             scroll()
                 .horizontal()
                 .w_full()
+                .test_id("blots-picture-across")
                 .element_ref(&scroller)
                 .on_scroll(move |e: &ScrollEvent| {
                     if let Some(key) = &key {

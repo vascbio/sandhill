@@ -132,7 +132,7 @@ where
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1100.0), px(height));
-    Headless::start(config).unwrap()
+    crate::quick::guided::fading_tables::start(config)
 }
 
 fn has(app: &Headless, query: &str) -> bool {

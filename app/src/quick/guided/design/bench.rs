@@ -15,7 +15,7 @@ use sandhill_proto::{
 };
 
 use super::super::images::view::{Mark, card, mark_line, split};
-use super::super::reads::view::{footer_bar, tick};
+use super::super::reads::view::{footer_bar, sideways, tick};
 use super::super::view::{Shown, bold, column, look_at_note, prose, row, t};
 use super::DesignGuide;
 use super::view::{choices, groups_table, organism_question, pills, question, suggestions, title};
@@ -582,7 +582,7 @@ fn plate_layout(wb: &Workbench, d: &DesignGuide, layout: &BenchLayout, pdf: bool
             );
         }
         section = section
-            .child(scroll().horizontal().w_full().child(grid))
+            .child(sideways().w_full().child(grid))
             .child(legend)
             .child(line(
                 "Paler: a blank, NTC (water) or No-RT (RNA never copied into DNA).",

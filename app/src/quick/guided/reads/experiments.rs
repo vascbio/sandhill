@@ -18,7 +18,8 @@ mod phase_three;
 pub use phase_three::{PlanPanel, SimilarityPanel};
 
 use super::view::{
-    Act, act, cell, cell_text, footer_bar, mark_line, muted, table_box, table_row, title,
+    Act, act, cell, cell_text, footer_bar, mark_line, muted, scrolling_table, table_box, table_row,
+    title,
 };
 use crate::look;
 use crate::quick::guided::copying::typed;
@@ -341,7 +342,7 @@ fn table(page: &ExperimentsPage, state: &ReadsExperiments, a: &ExperimentsAction
                 .child(cell(made_w).child(cell_text("In no analysis").text_color(p.muted))),
         );
     }
-    table
+    scrolling_table(table, name_w + n_w + names_w + made_w)
 }
 
 /// The step's page.
@@ -536,7 +537,10 @@ pub fn counted_body(
         .test_id("counted-in-page")
         .child(title("Count the reads"))
         .child(counted_line(counted_in, rows.len(), open_run))
-        .child(table)
+        .child(scrolling_table(
+            table,
+            name_w + reads_w + counted_w + type_w,
+        ))
         .child(muted(if pipeline {
             format!(
                 "The FASTQ files stay where they were, and the run keeps its counting and the full pipeline’s alignments. This analysis has its own copies of these samples’ Salmon results and quality measurements, and {} adds them up again.",

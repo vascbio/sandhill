@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::*;
 
 use super::pages::{self, Page};
-use super::{BlotsGuide, LaneRow, SampleRow, answer, answer_pages, blot, run};
+use super::{AntibodyRow, BlotsGuide, LaneRow, SampleRow, answer, answer_pages, blot, run};
 use crate::quick::guided::images::view::Do;
 use crate::quick::guided::whole_tables;
 
@@ -403,7 +403,7 @@ fn texts(
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1500.), px(1200.));
-    let mut app = nsh_testing::Headless::start(config).unwrap();
+    let mut app = crate::quick::guided::fading_tables::start(config);
     app.wait_for_within(wait, std::time::Duration::from_secs(5))
         .unwrap();
     app.screen().texts().iter().map(|t| t.to_string()).collect()
@@ -1207,7 +1207,7 @@ fn the_blot_figures_options_is_a_dialog_that_draws_nothing_until_preview() {
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtCompareGroups>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1400.), px(600.));
-    let mut app = nsh_testing::Headless::start(config).unwrap();
+    let mut app = crate::quick::guided::fading_tables::start(config);
     let open = "id:blots-figure-options";
     app.wait_for_within(open, wait).unwrap();
     app.scroll("id:guide-page", px(260.0))
@@ -1251,7 +1251,7 @@ fn copied_table(blots: GuidedBlots, step: GuidedStepId, inside: &str) -> Vec<Str
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1500.), px(1200.));
-    let mut app = nsh_testing::Headless::start(config).unwrap();
+    let mut app = crate::quick::guided::fading_tables::start(config);
     app.wait_for_within(inside, std::time::Duration::from_secs(5))
         .unwrap();
     crate::quick::guided::copying::whole_table(&mut app, inside)
@@ -1334,7 +1334,7 @@ fn look_in(
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1650.), px(2000.));
-    let mut app = nsh_testing::Headless::start(config).unwrap();
+    let mut app = crate::quick::guided::fading_tables::start(config);
     let ready = app.wait_for_within("id:guide-step-middle", std::time::Duration::from_secs(5));
     *ROOM.lock().unwrap() = None;
     *COMPARED.lock().unwrap() = None;
@@ -1452,5 +1452,39 @@ fn the_lines_beside_the_blot_figures_buttons_stay_in_their_column() {
                 );
             }
         });
+    }
+}
+
+/// At the window's first size the samples' and the antibodies' tables are
+/// wider than their page, and scroll to their last column (Juanjose,
+/// 2026-12-23): the experiment and the dilution were past the edge.
+#[test]
+fn the_samples_and_the_antibodies_scroll_to_their_last_column() {
+    let antibodies: fn(&mut BlotsGuide) = |g| {
+        g.antibodies = Some(vec![AntibodyRow {
+            protein: "PSA".into(),
+            maker: signal(String::new()),
+            catalogue: signal(String::new()),
+            lot: signal(String::new()),
+            rrid: signal(String::new()),
+            dilution: signal(String::new()),
+        }]);
+    };
+    let nothing: fn(&mut BlotsGuide) = |_| {};
+    for (set, step, table) in [
+        (nothing, GuidedStepId::Samples, "id:blots-samples"),
+        (antibodies, GuidedStepId::Blots, "id:blots-antibodies-table"),
+    ] {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        *SHOW.lock().unwrap() = Some((record(), set, step));
+        *ROOM.lock().unwrap() = Some(crate::quick::guided::view::step_beside_ai(1470.0));
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(1470.), px(2000.));
+        let mut app = crate::quick::guided::fading_tables::start(config);
+        let ready = app.wait_for_within(table, std::time::Duration::from_secs(5));
+        *ROOM.lock().unwrap() = None;
+        ready.unwrap();
+        crate::quick::guided::fading_tables::goes_on(&mut app, table);
     }
 }

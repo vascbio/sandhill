@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 use nsh_engine::EngineConfig;
-use nsh_testing::Headless;
 use sandhill_proto::{
     BenchLayout, BlotControl, BlotImager, BlotPlan, DesignAdvice, DesignAnswers, DesignGroup,
     DesignOrganism, DesignSamples, DesignSheet, DesignStart, DesignSuggestion, GuidedAnalysis,
@@ -160,7 +159,7 @@ fn draw(make: fn() -> Case, wait: &str) -> String {
     let mut config = EngineConfig::new(nsh_testing::windowed_root::<Page>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1400.0), px(1400.0));
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::quick::guided::fading_tables::start(config);
     app.wait_for_within(wait, LIMIT).unwrap();
     app.screen().texts().join("|")
 }

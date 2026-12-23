@@ -23,7 +23,7 @@ use crate::quick::guided::reads::{
     pipeline::words::listed,
     view::{
         Act, ReadsActions, act, card, cell, cell_text, footer_bar, mark_line, muted, ok_line,
-        table_box, table_row, tick, title,
+        sideways, table_box, table_row, tick, title,
     },
     words,
 };
@@ -1203,7 +1203,7 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
         let mut count = 0;
         table = rows_of(true, table, &mut count);
     }
-    view().child(scroll().horizontal().w_full().child(table.min_w(px(use_w
+    view().child(sideways().w_full().child(table.min_w(px(use_w
         + sample_w
         + group_w
         + replicate_w
