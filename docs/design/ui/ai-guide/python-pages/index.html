@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Python 单细胞向导的三处补齐</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · 单细胞 · Python</span>
+    <h1>Python 单细胞向导的三处补齐</h1>
+    <p class="gx-lede">Ask AI、报告里关于 AI 的那句话、Pathways 的基因集说明，现在都跟 R 的向导一样完整。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">没有装 OmicVerse</span>
+    </div>
+  </header>
+
+  <h2>每一步的标题旁边都有 Ask AI</h2>
+  <p>按一下，这一步就放进右边的对话框，你接着写问题。九个步骤都有。没有登录 AI，或者右边那一栏收起来时，它不出现，跟 R 的向导一样。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="ask-before-light.jpg" alt="修之前，浅色：Quality check 标题旁边没有 Ask AI"></figure>
+    </section>
+    <section data-tab="修之后">
+      <figure class="gx-figure"><img src="ask-after-light.jpg" alt="修之后，浅色：Quality check 标题那一行的右端有 Ask AI"></figure>
+    </section>
+    <section data-tab="修之前，深色">
+      <figure class="gx-figure"><img src="ask-before-dark.jpg" alt="修之前，深色：标题旁边没有 Ask AI"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="ask-after-dark.jpg" alt="修之后，深色：标题那一行的右端有 Ask AI"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>Report 里的方法预览，跟报告写的一样</h2>
+  <p>AI 帮过忙的步骤，报告的方法里会写一句。以前这一页的预览漏了它，现在有了，写着是哪一步、哪个 AI、经过你同意。报告里加了笔记本的图时，那句说明也会一起显示。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="report-before-light.jpg" alt="修之前，浅色：方法预览里只有一句，没有提到 AI"></figure>
+    </section>
+    <section data-tab="修之后">
+      <figure class="gx-figure"><img src="report-after-light.jpg" alt="修之后，浅色：方法预览里多了一句，写着 Quality check 由 Claude Code 帮忙，经过分析者同意"></figure>
+    </section>
+    <section data-tab="修之前，深色">
+      <figure class="gx-figure"><img src="report-before-dark.jpg" alt="修之前，深色：方法预览里没有提到 AI"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="report-after-dark.jpg" alt="修之后，深色：方法预览里有关于 AI 的那句话"></figure>
+    </section>
+  </gx-tabs>
+  <p>已经写好的报告不会自己变。按 Write Again 以后，预览才会补上这句。</p>
+
+  <h2>Pathways 的基因集说明不再被切掉</h2>
+  <p>这行字现在会在自己那一栏里换行，一个字都不少，小图标也回到了字的旁边。窗口窄的时候也一样。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="pathways-before-light.jpg" alt="修之前，浅色：说明行的右边被切掉，图标单独占一行"></figure>
+    </section>
+    <section data-tab="修之后">
+      <figure class="gx-figure"><img src="pathways-after-light.jpg" alt="修之后，浅色：说明分成两行，都完整，图标在字的左边"></figure>
+    </section>
+    <section data-tab="修之前，深色">
+      <figure class="gx-figure"><img src="pathways-before-dark.jpg" alt="修之前，深色：说明行的右边被切掉"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="pathways-after-dark.jpg" alt="修之后，深色：说明分成两行，都完整"></figure>
+    </section>
+  </gx-tabs>
+  <p>Name the clusters 里 SCSA 数据库的那行说明，用的是同一个写法，窗口窄的时候也会被切掉，也一起改好了。</p>
+
+  <h2>这些图是怎么来的</h2>
+  <p>图里的分析记录是为测试写的，所以细胞数是 0，还有红字说缺 omicverse。这三处本身不需要它，画面都是 Sandhill 真的画出来的。</p>
+
+  <h2>这次看到、没有动的</h2>
+  <ul>
+    <li><b>ATAC-seq、ChIP-seq、CUT&amp;RUN、CUT&amp;Tag、RT-qPCR 和 Western blot 的 Report 预览，也漏了关于 AI 的那句话。</b>报告文件里有，只是预览没有。建议修。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
