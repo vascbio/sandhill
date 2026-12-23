@@ -120,7 +120,9 @@ impl Workbench {
     /// Compare Conditions (or Show Cell Shares with a condition of one
     /// sample): PyDESeq2 on each sample's added-up counts.
     pub fn py_run_compare(&self) {
-        if self.py_blocked(GuidedStepId::Compare) {
+        if self.py_blocked(GuidedStepId::Compare)
+            || self.guided_starts_again(Some(GuidedStepId::Compare), Self::py_run_compare)
+        {
             return;
         }
         let Some(settings) = self

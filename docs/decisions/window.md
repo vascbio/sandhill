@@ -1512,6 +1512,15 @@ differs, this wins.
   "isn't ready in Python yet" line, Python's start and wait lines, the
   own-environment and repair lines on R and Python, and the Quality
   check's corrected rules line), on 2026-11-27.
+  No step starts before the sample sheet has been read (Juanjose,
+  2026-12-23, `docs/design/guide-background-plan.md`, phase 3), so that no
+  comparison runs on groups guessed from the samples' names. In every
+  Guide with a sample sheet, Run in the footer and on an agent's card is
+  off while the footer says "Reading the sample sheet…", and an approved
+  card's next step waits. With R stopped, Run starts it, reads the sheet
+  again and only then makes the step's request. If the sheet can't be read
+  and the groups are still that guess, Quality check and Find changed
+  genes stay off and say so, until the groups are set in Your samples.
   The Guide keeps the R its tables were read into while that R runs,
   as it keeps its Python: when the Console moves to a notebook's or
   script's own kernel, or to another session picked in its kernel

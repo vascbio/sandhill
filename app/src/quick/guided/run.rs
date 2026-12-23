@@ -729,6 +729,27 @@ impl Workbench {
         self.update_quick(|q| run_failed(q, waiting.into()));
     }
 
+    /// Run on a step whose R or Python has stopped: that starts again, and
+    /// `run` then makes the step's requests from the tables and groups as
+    /// they are read there. Until then the groups may be a guess, or what
+    /// the sample sheet said last time.
+    pub(crate) fn guided_starts_again(
+        &self,
+        step: Option<GuidedStepId>,
+        run: impl FnOnce(&Workbench) + 'static,
+    ) -> bool {
+        let stopped = self.with_quick_untracked(|q| {
+            q.stopped.is_some()
+                && q.loaded_in.is_none()
+                && q.busy.is_none()
+                && q.guide_draft.is_none()
+                && !q.closing
+        });
+        stopped == Some(true)
+            && self.guide.links.with_untracked(|l| l.locating.is_none())
+            && self.guided_start_again(step, run)
+    }
+
     /// Why `step` doesn't start on the groups there are (`groups_problem`).
     pub(super) fn guided_groups_problem(&self, step: GuidedStepId) -> Option<&'static str> {
         matches!(step, GuidedStepId::Quality | GuidedStepId::Changed)
@@ -933,6 +954,9 @@ impl Workbench {
     /// Step 2: library sizes, count distribution, PCA, the heatmaps,
     /// and their checks.
     pub fn guided_run_quality(&self) {
+        if self.guided_starts_again(Some(GuidedStepId::Quality), Self::guided_run_quality) {
+            return;
+        }
         let Some((mut requests, table)) = self.guided_load_counts() else {
             return self.quick_fail("The count table hasn't loaded yet.");
         };
@@ -1031,6 +1055,9 @@ impl Workbench {
 
     /// Step 3: Find Changed Genes, then draw the plots for each comparison.
     pub fn guided_run_changed(&self) {
+        if self.guided_starts_again(Some(GuidedStepId::Changed), Self::guided_run_changed) {
+            return;
+        }
         let Some((mut requests, table)) = self.guided_load_counts() else {
             return self.quick_fail("The count table hasn't loaded yet.");
         };
@@ -1510,6 +1537,9 @@ impl Workbench {
     /// Step 4: Find Enriched Pathways for each comparison's results, with
     /// the choices on the card, then draw each result's plots.
     pub fn guided_run_pathways(&self) {
+        if self.guided_starts_again(Some(GuidedStepId::Pathways), Self::guided_run_pathways) {
+            return;
+        }
         let results = self.guided_results();
         if results.is_empty() {
             return self.quick_fail("Find changed genes first.");

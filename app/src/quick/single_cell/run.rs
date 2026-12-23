@@ -157,6 +157,9 @@ impl Workbench {
     }
 
     pub fn sc_read(&self) {
+        if self.guided_starts_again(None, Self::sc_read) {
+            return;
+        }
         let Some(samples) = self
             .with_quick_untracked(|q| analysis(q).map(|a| samples(a, factors(&q.card))))
             .flatten()
@@ -577,6 +580,9 @@ impl Workbench {
     }
 
     pub fn sc_run_compare(&self) {
+        if self.guided_starts_again(Some(GuidedStepId::Compare), Self::sc_run_compare) {
+            return;
+        }
         let Some(settings) = self.sc().compare.map(|f| f.settings) else {
             return;
         };
