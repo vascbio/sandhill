@@ -252,6 +252,25 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<String>,
     },
+    /// The R or Python of `project`'s Guide or explored table (Juanjose,
+    /// 2026-12-23, `docs/design/guide-background-plan.md`): the running one
+    /// that an earlier call started with the same `kernel`, else a new one.
+    /// Only these ever end by themselves ([`Call::CloseProject`]). Returns
+    /// [`SessionInfo`].
+    GuideSession {
+        project: String,
+        kernel: String,
+    },
+    /// This connection's window has closed `project`, or Sandhill quits:
+    /// stops what the window still ran in the project's sessions for a Guide
+    /// or an explored table, then ends each session that
+    /// [`Call::GuideSession`] started, unless another window has the project
+    /// open, or something else ran in it or still does. An explored table
+    /// that isn't kept ends with all its sessions. Answered once they have
+    /// ended. Returns the ids of those that did.
+    CloseProject {
+        project: String,
+    },
     /// Returns `Vec<SessionInfo>`, including ended sessions.
     ListSessions,
     /// Kernel-native completion; never executes code or changes history.

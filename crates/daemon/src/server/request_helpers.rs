@@ -174,6 +174,9 @@ impl Daemon {
             Call::StartSession { cwd, project, .. } => {
                 (paths([cwd.as_ref(), project.as_ref()]), "start R or Python")
             }
+            Call::GuideSession { project, .. } => {
+                (paths([Some(project), None]), "start R or Python")
+            }
             Call::LspStart { project, .. } => (paths([Some(project), None]), "check code"),
             Call::StartTerminal {
                 kind, cwd, project, ..

@@ -8,29 +8,40 @@ use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{Call, CellRef, EVENT_RUN_FINISHED, RunStarted};
 use tokio::net::UnixListener;
+use tokio::task::JoinHandle;
 
 const RUN_TIMEOUT: Duration = Duration::from_secs(90);
 
 pub struct TestDaemon {
-    _daemon: Arc<Daemon>,
+    daemon: Arc<Daemon>,
     socket: PathBuf,
+    server: JoinHandle<()>,
 }
 
 impl TestDaemon {
     pub async fn start(state: &Path) -> Self {
         let daemon = Daemon::open(StateDir::new(state)).await.unwrap();
         let socket = state.join("test.sock");
+        let _ = std::fs::remove_file(&socket);
         let listener = UnixListener::bind(&socket).unwrap();
-        tokio::spawn({
+        let server = tokio::spawn({
             let daemon = daemon.clone();
             async move {
                 let _ = daemon.serve(listener).await;
             }
         });
         Self {
-            _daemon: daemon,
+            daemon,
             socket,
+            server,
         }
+    }
+
+    /// As if its process had ended: the kernels go on, for the next one
+    /// started on the same folder.
+    pub fn leave_kernels(self) {
+        self.server.abort();
+        self.daemon.detach_all();
     }
 
     pub async fn client(&self) -> Client {

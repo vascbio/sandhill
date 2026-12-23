@@ -14,6 +14,7 @@ use sandhill_proto::{
 };
 use tokio::sync::broadcast::error::RecvError;
 
+use super::step_stop::{STOPPED, StepStop};
 use super::*;
 use crate::quick::geo;
 use crate::quick::{
@@ -549,7 +550,7 @@ impl Daemon {
     }
 
     /// Sandhill's storage for sessions not kept yet.
-    fn explore_dir(&self) -> PathBuf {
+    pub(super) fn explore_dir(&self) -> PathBuf {
         self.state.root().join("explore")
     }
 
@@ -1084,11 +1085,33 @@ impl Daemon {
         .await
     }
 
+    /// Runs the request until it ends, is stopped or is given up.
+    pub(super) async fn quick_run(
+        &self,
+        session: String,
+        project: String,
+        request: QuickRequest,
+        guided_step: Option<GuidedStepId>,
+        author: Option<sandhill_proto::GuideAuthor>,
+        connection: u64,
+    ) -> Result<Value> {
+        let step = guided_step.is_some();
+        let stop = self.step_stops.start(&session, connection, step);
+        // One that its window sent just before it closed the project.
+        let root = projects::normalize(&project)?;
+        ensure!(!self.windows.has_closed(connection, &root), STOPPED);
+        tokio::select! {
+            result = self.quick_request(&stop, session, project, request, guided_step, author) => result,
+            () = stop.given_up() => bail!(STOPPED),
+        }
+    }
+
     /// Defines the templates quietly, then runs the request as one visible
     /// line, shown as run by Sandhill: its plot shows in the Console, and
     /// the app opens a pressed button's plot in the plot window.
-    pub(super) async fn quick_run(
+    async fn quick_request(
         &self,
+        stop: &StepStop<'_>,
         session: String,
         project: String,
         request: QuickRequest,
@@ -1098,11 +1121,10 @@ impl Daemon {
         // Where this request's time goes, kept however it ends
         // (`crate::timings`; docs/design/performance-plan.md, phase 0).
         let mut stages = self.timings.start(run::timing_name(&request));
-        // Heard from here to the end: between the parts of a Guide step's
+        // `stop` is heard from here to the end: between the parts of the
         // request, while it waits, and by its own code once that is sent.
         // The set-up's own runs end by themselves, so the kernel is free
         // again when this returns.
-        let stop = self.step_stops.start(&session, guided_step.is_some());
         let root = PathBuf::from(projects::normalize(&project)?);
         self.trusted(vec![root.clone()], "explore tables").await?;
         if let Some(problem) = crate::quick::differential_design::request_problem(&request) {

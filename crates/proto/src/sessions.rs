@@ -185,6 +185,13 @@ pub struct SessionInfo {
     /// The language's version as the kernel reports it, like "4.4.1" for R.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language_version: Option<String>,
+    /// Started for a Guide or an explored table ([`Call::GuideSession`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guide: bool,
+    /// The user or an agent ran something in it. What Sandhill ran for a
+    /// step, also one an agent asked for, and its quiet lookups don't count.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub used: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

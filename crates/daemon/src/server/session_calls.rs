@@ -52,11 +52,13 @@ impl Daemon {
         Ok(serde_json::to_value(started)?)
     }
 
+    /// `guide`: it is a Guide's or an explored table's own.
     pub(super) async fn start_session(
         &self,
         kernel: String,
         cwd: Option<String>,
         project: Option<String>,
+        guide: bool,
     ) -> Result<Value> {
         let cwd = match cwd {
             Some(cwd) => PathBuf::from(cwd),
@@ -78,7 +80,11 @@ impl Daemon {
             &self.state.kernels_dir(),
             &kernel,
             &cwd,
-            session::Start { project, env },
+            session::Start {
+                project,
+                env,
+                guide,
+            },
         )
         .await?;
         let id = handle.id.clone();

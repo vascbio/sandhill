@@ -5,7 +5,7 @@
 //! window, so they land in the editor (and its undo history) rather than
 //! under it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -70,8 +70,21 @@ const LATE: &str = "The wait ended. If the analyst answers the Run card later, S
 struct Connection {
     out: mpsc::UnboundedSender<ServerMessage>,
     projects: HashMap<String, WindowFocus>,
+    /// Those its window has closed: what it still asked for them came late.
+    closed: HashSet<String>,
 }
 
+impl Connection {
+    fn new(out: &mpsc::UnboundedSender<ServerMessage>) -> Self {
+        Self {
+            out: out.clone(),
+            projects: HashMap::new(),
+            closed: HashSet::new(),
+        }
+    }
+}
+
+#[derive(Default)]
 struct WindowFocus {
     open: Vec<PathBuf>,
     explore: bool,
@@ -88,17 +101,66 @@ impl Windows {
         focus.ts_ms = now_ms();
         let open = focus.open.iter().map(|p| normalize(Path::new(p))).collect();
         let explore = focus.explore;
-        self.connections
-            .lock()
-            .unwrap()
+        let mut connections = self.connections.lock().unwrap();
+        let window = connections
             .entry(connection)
-            .or_insert_with(|| Connection {
-                out: out.clone(),
-                projects: HashMap::new(),
-            })
-            .projects
-            .insert(project.clone(), WindowFocus { open, explore });
+            .or_insert_with(|| Connection::new(out));
+        if !window.closed.contains(&project) {
+            window
+                .projects
+                .insert(project.clone(), WindowFocus { open, explore });
+        }
+        drop(connections);
         self.focus.lock().unwrap().insert(project, focus);
+    }
+
+    /// The window on `connection` has `project` open, which it may not have
+    /// said with its focus yet; `false` when it has closed it since.
+    pub fn opened(
+        &self,
+        connection: u64,
+        out: &mpsc::UnboundedSender<ServerMessage>,
+        project: &str,
+    ) -> bool {
+        let mut connections = self.connections.lock().unwrap();
+        let window = connections
+            .entry(connection)
+            .or_insert_with(|| Connection::new(out));
+        if window.closed.contains(project) {
+            return false;
+        }
+        window.projects.entry(project.to_owned()).or_default();
+        true
+    }
+
+    /// The window on `connection` has closed `project`.
+    pub fn closed(
+        &self,
+        connection: u64,
+        out: &mpsc::UnboundedSender<ServerMessage>,
+        project: &str,
+    ) {
+        let mut connections = self.connections.lock().unwrap();
+        let window = connections
+            .entry(connection)
+            .or_insert_with(|| Connection::new(out));
+        window.projects.remove(project);
+        window.closed.insert(project.to_owned());
+    }
+
+    pub fn has_closed(&self, connection: u64, project: &str) -> bool {
+        let connections = self.connections.lock().unwrap();
+        connections
+            .get(&connection)
+            .is_some_and(|c| c.closed.contains(project))
+    }
+
+    /// Whether any window has `project` open, on this Mac or another.
+    pub fn open(&self, project: &str) -> bool {
+        let connections = self.connections.lock().unwrap();
+        connections
+            .values()
+            .any(|c| c.projects.contains_key(project))
     }
 
     pub fn focus(&self, project: &str) -> Option<Focus> {
@@ -155,13 +217,9 @@ impl Windows {
 
     /// The step open in the Guide of a window that has `project` open now.
     pub fn guide_step(&self, project: &str) -> Option<sandhill_proto::GuidedStepId> {
-        let open = self
-            .connections
-            .lock()
-            .unwrap()
-            .values()
-            .any(|c| c.projects.contains_key(project));
-        open.then(|| self.focus(project)?.guide_step).flatten()
+        self.open(project)
+            .then(|| self.focus(project)?.guide_step)
+            .flatten()
     }
 
     /// Tells every window that has `project` open, without waiting for an

@@ -106,7 +106,13 @@ const MIGRATIONS: &[&str] = &[
      CREATE INDEX IF NOT EXISTS file_versions_by_file ON file_versions(project, path, id DESC);
      CREATE INDEX IF NOT EXISTS file_versions_by_hash ON file_versions(sha256);",
     "ALTER TABLE runs ADD COLUMN quarto_source TEXT;",
+    // 9: the sessions that a Guide or an explored table started for itself
+    // (`Call::GuideSession`).
+    "CREATE TABLE guide_sessions (session_id TEXT PRIMARY KEY);",
 ];
+
+/// Who ran a run that Sandhill made for a Guide or an explored table.
+pub const SANDHILL: &str = "Sandhill";
 
 #[derive(Debug, thiserror::Error)]
 pub enum JournalError {
@@ -260,7 +266,7 @@ impl Journal {
         };
         let transaction = conn.transaction()?;
         // Old guide checks can still refer to runs in an existing journal.
-        transaction.execute_batch("DELETE FROM analysis_checks; DELETE FROM analyses; DELETE FROM events; DELETE FROM runs; DELETE FROM sessions; DELETE FROM file_versions;")?;
+        transaction.execute_batch("DELETE FROM analysis_checks; DELETE FROM analyses; DELETE FROM events; DELETE FROM runs; DELETE FROM guide_sessions; DELETE FROM sessions; DELETE FROM file_versions;")?;
         transaction.commit()?;
         conn.execute_batch(
             "PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
@@ -406,7 +412,38 @@ impl Journal {
                 _ => self.unfinished_run_count(&record.id)?,
             },
             language_version: record.language_version.clone(),
+            guide: self.guide_session(&record.id)?,
+            used: self.used_session(&record.id)?,
         })
+    }
+
+    /// Marks a session as a Guide's or an explored table's own.
+    pub fn mark_guide_session(&self, id: &str) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "INSERT OR IGNORE INTO guide_sessions (session_id) VALUES (?1)",
+            [id],
+        )?;
+        Ok(())
+    }
+
+    fn guide_session(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.lock().unwrap().query_row(
+            "SELECT EXISTS (SELECT 1 FROM guide_sessions WHERE session_id = ?1)",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Whether the user or an agent ran something in a session: its runs
+    /// name nobody for the user and the agent for an agent's. A tool's quiet
+    /// run names nobody either.
+    fn used_session(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.lock().unwrap().query_row(
+            "SELECT EXISTS (SELECT 1 FROM runs
+                            WHERE session_id = ?1 AND quiet = 0 AND origin IS NOT ?2)",
+            [id, SANDHILL],
+            |row| row.get(0),
+        )?)
     }
 
     /// Records that `path` was opened as a project and returns its saved state.
@@ -1009,6 +1046,12 @@ mod tests {
         tagged.project = Some("/w/a".into());
         j.insert_session(&tagged).unwrap();
         assert_eq!(j.sessions().unwrap()[1].project.as_deref(), Some("/w/a"));
+        // One from before the Guide marked its own has no mark, so closing
+        // its project never ends it.
+        let info = |n: usize| j.session_info(&j.sessions().unwrap()[n]).unwrap();
+        assert!(!info(0).guide);
+        j.mark_guide_session("new").unwrap();
+        assert!(info(1).guide && !info(0).guide);
         // Opening again doesn't run the migrations twice.
         drop(j);
         journal(dir.path());

@@ -125,6 +125,8 @@ pub struct Start {
     pub project: Option<String>,
     /// Variables from the project's env files.
     pub env: Vec<(String, String)>,
+    /// Started for a Guide or an explored table ([`sandhill_proto::Call::GuideSession`]).
+    pub guide: bool,
 }
 
 /// Handle held by the daemon. Dropping it does not stop the kernel.
@@ -209,6 +211,10 @@ impl SessionHandle {
             project: start.project,
             language_version: None,
         };
+        // Before it is listed, so that nobody sees it without its mark.
+        if start.guide {
+            journal.mark_guide_session(&id)?;
+        }
         // Reserve the journal row before spawning so even a failed write
         // leaves no kernel outside the resource inventory.
         journal.insert_session(&record)?;

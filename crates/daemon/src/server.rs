@@ -42,6 +42,7 @@ mod connections;
 mod document_calls;
 mod figure_calls;
 mod file_history;
+mod guide_sessions;
 mod help_calls;
 mod image_calls;
 mod install_calls;
@@ -83,8 +84,9 @@ pub struct Daemon {
     /// Variable lists being read from a kernel, by session and path
     /// (`Daemon::list_variables`).
     variable_reads: Mutex<HashMap<(String, Vec<String>), table_calls::VariableRead>>,
-    /// Stop for the Guide steps' requests going on.
+    /// Stop for the requests of Guides and explored tables going on.
     step_stops: step_stop::StepStops,
+    guide_sessions: guide_sessions::GuideSessions,
     pub(crate) terminals: Terminals,
     windows: Windows,
     pages: Pages,
@@ -230,6 +232,7 @@ impl Daemon {
             stop: Arc::default(),
             lifecycle_gate: tokio::sync::RwLock::new(()),
             step_stops: step_stop::StepStops::default(),
+            guide_sessions: Default::default(),
             timings: Arc::default(),
             maintenance: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
@@ -475,25 +478,6 @@ impl Daemon {
                 Value::Null
             }
             Call::SaveQuickCard { project, card } => self.save_quick_card(project, card).await?,
-            Call::QuickRun {
-                session,
-                project,
-                request,
-                guided_step,
-            } => {
-                self.quick_run(session, project, request, guided_step, None)
-                    .await?
-            }
-            Call::GuideRunTemplate {
-                session,
-                project,
-                step,
-                request,
-                author,
-            } => {
-                self.quick_run(session, project, request, Some(step), Some(author))
-                    .await?
-            }
             Call::GuidedFigureDraw {
                 session,
                 project,
@@ -1079,7 +1063,7 @@ impl Daemon {
                 kernel,
                 cwd,
                 project,
-            } => self.start_session(kernel, cwd, project).await?,
+            } => self.start_session(kernel, cwd, project, false).await?,
             Call::ListSessions => {
                 let infos = self
                     .journal
@@ -1983,6 +1967,10 @@ impl Daemon {
             | Call::UnsubscribeTerminal { .. }
             | Call::QuickAgent { .. }
             | Call::GuideAgent { .. }
+            | Call::GuideSession { .. }
+            | Call::CloseProject { .. }
+            | Call::QuickRun { .. }
+            | Call::GuideRunTemplate { .. }
             | Call::SetFocus { .. } => unreachable!("handled earlier"),
         })
     }

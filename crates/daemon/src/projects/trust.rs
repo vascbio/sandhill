@@ -155,6 +155,7 @@ mod tests {
             let conn = rusqlite::Connection::open(&db).unwrap();
             conn.execute_batch(
                 "DROP TABLE trusted_folders;
+                 DROP TABLE guide_sessions;
                  ALTER TABLE runs DROP COLUMN quarto_source;
                  PRAGMA user_version = 5;",
             )
