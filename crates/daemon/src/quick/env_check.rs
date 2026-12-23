@@ -481,7 +481,7 @@ async fn check_kernel(record_path: &Path, env: &Environment) -> Result<()> {
     let identity = uuid::Uuid::new_v4().to_string();
     let (tx, mut rx) = tokio::sync::mpsc::channel(128);
     let handshake = async {
-        let mut conn = crate::kernel::connect(&launch.connection_info, &identity, tx).await?;
+        let mut conn = crate::kernel::connect(&launch.connection_info, &identity, None, tx).await?;
         crate::session::wait_until_ready(&mut conn, &mut rx).await?;
         Ok::<_, anyhow::Error>(conn)
     };

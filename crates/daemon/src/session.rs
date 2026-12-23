@@ -238,7 +238,7 @@ impl SessionHandle {
             // ports nobody listens on can take a long time to fail.
             let mut conn = loop {
                 let attempt =
-                    kernel::connect(&launched.connection_info, &client_session, tx.clone());
+                    kernel::connect(&launched.connection_info, &client_session, None, tx.clone());
                 let connected = tokio::select! {
                     connected = attempt => connected,
                     status = child.wait() => bail!("kernel exited during startup ({})", status?),
@@ -331,7 +331,10 @@ impl SessionHandle {
             anyhow::ensure!(identity.alive(), "kernel process {} is gone", identity.pid);
             let saved = kernel::read_saved_connection(&record.connection_file)?;
             let info = saved.info;
-            if !kernel::heartbeat(&info, Duration::from_secs(5)).await {
+            // IRkernel answers nothing, its heartbeat neither, while it runs
+            // code: the process above is it, and its run ends in its time.
+            let runs_code = !journal.unfinished_runs(&record.id)?.is_empty();
+            if !runs_code && !kernel::heartbeat(&info, Duration::from_secs(5)).await {
                 bail!("kernel does not answer its heartbeat");
             }
             let ark = match saved.sandhill_kernel {
@@ -345,7 +348,14 @@ impl SessionHandle {
                 }
             };
             let (tx, rx) = mpsc::channel(1024);
-            let conn = kernel::connect(&info, &record.client_session, tx).await?;
+            let mut before = None;
+            if ark {
+                let now = uuid::Uuid::new_v4().to_string();
+                journal.set_client_session(&record.id, &now)?;
+                before = Some(std::mem::replace(&mut record.client_session, now));
+            }
+            let conn =
+                kernel::connect(&info, &record.client_session, before.as_deref(), tx).await?;
             // Give the IOPub subscription a moment to take effect so output
             // from a cell that is still running is not missed.
             tokio::time::sleep(Duration::from_millis(300)).await;
@@ -373,7 +383,14 @@ impl SessionHandle {
                 }
                 let mut runs = HashMap::new();
                 let unfinished = journal.unfinished_runs(&record.id)?;
-                for run in &unfinished {
+                for (at, run) in unfinished.iter().enumerate() {
+                    // The kernel is in the oldest, which it took up before
+                    // this daemon listened: Stop reaches that one's code. A
+                    // later one says so itself.
+                    let stop = Stopping {
+                        busy: (at == 0).then(tokio::time::Instant::now),
+                        ..Stopping::default()
+                    };
                     runs.insert(
                         run.msg_id.clone(),
                         RunState {
@@ -383,7 +400,7 @@ impl SessionHandle {
                             idle: false,
                             recovered: true,
                             quiet: false,
-                            stop: Stopping::default(),
+                            stop,
                         },
                     );
                 }

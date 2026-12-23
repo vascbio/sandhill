@@ -340,6 +340,15 @@ impl Journal {
         Ok(())
     }
 
+    /// The name this daemon goes by to the session's kernel from now on.
+    pub(crate) fn set_client_session(&self, id: &str, client_session: &str) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "UPDATE sessions SET client_session = ?2 WHERE id = ?1",
+            params![id, client_session],
+        )?;
+        Ok(())
+    }
+
     pub(crate) fn set_session_pid(&self, id: &str, pid: u32) -> Result<()> {
         self.conn.lock().unwrap().execute(
             "UPDATE sessions SET pid = ?2 WHERE id = ?1",

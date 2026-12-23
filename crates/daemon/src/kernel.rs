@@ -367,10 +367,14 @@ impl Drop for KernelConnection {
 /// Connects to a running kernel. `client_session` doubles as the ZeroMQ
 /// identity of the shell socket: reconnecting with the same value after a
 /// daemon restart lets replies to requests sent before the restart reach the
-/// new daemon.
+/// new daemon. Ark needs another value then: busy, it notices the old
+/// connection's end and the new one's start together, takes the new one for
+/// a duplicate and never hears it. A question of code from before goes to
+/// `before`, the value until now.
 pub async fn connect(
     info: &ConnectionInfo,
     client_session: &str,
+    before: Option<&str>,
     tx: mpsc::Sender<KernelMsg>,
 ) -> Result<KernelConnection> {
     let mut iopub = create_client_iopub_connection(info, "", client_session).await?;
@@ -385,13 +389,19 @@ pub async fn connect(
         create_client_stdin_connection_with_identity(info, client_session, identity).await?;
     let (shell_send, mut shell_recv) = shell.split();
     let (control_send, mut control_recv) = control.split();
-    let (stdin_send, mut stdin_recv) = stdin.split();
+    let (stdin_send, stdin_recv) = stdin.split();
+    let mut questions = vec![(None, stdin_recv)];
+    if let Some(before) = before {
+        let identity = peer_identity_for_session(before)?;
+        let old = create_client_stdin_connection_with_identity(info, before, identity).await?;
+        let (send, recv) = old.split();
+        questions.push((Some(send), recv));
+    }
 
     let iopub_tx = tx.clone();
     let shell_tx = tx.clone();
-    let stdin_tx = tx.clone();
     let (shutdown_tx, shutdown_reply) = watch::channel(None);
-    let readers = vec![
+    let mut readers = vec![
         tokio::spawn(async move {
             loop {
                 match crate::quirks::read(&mut iopub).await {
@@ -440,11 +450,15 @@ pub async fn connect(
                 }
             }
         }),
-        tokio::spawn(async move {
+    ];
+    for (keeps_open, mut recv) in questions {
+        let tx = tx.clone();
+        readers.push(tokio::spawn(async move {
+            let _keeps_open = keeps_open;
             loop {
-                match crate::quirks::read(&mut stdin_recv).await {
+                match crate::quirks::read(&mut recv).await {
                     Ok(msg) => {
-                        if stdin_tx.send(KernelMsg::Stdin(msg)).await.is_err() {
+                        if tx.send(KernelMsg::Stdin(msg)).await.is_err() {
                             break;
                         }
                     }
@@ -454,8 +468,8 @@ pub async fn connect(
                     Err(_) => break,
                 }
             }
-        }),
-    ];
+        }));
+    }
     Ok(KernelConnection {
         shell: shell_send,
         control: control_send,
@@ -473,8 +487,8 @@ fn skippable(err: &jupyter_zmq_client::RuntimeError) -> bool {
     !matches!(err, jupyter_zmq_client::RuntimeError::ZmqError(_))
 }
 
-/// True if the kernel answers on its heartbeat socket. This works even while
-/// the kernel is busy running code.
+/// True if the kernel answers on its heartbeat socket. Ark and ipykernel do
+/// also while they run code; IRkernel only between runs.
 pub async fn heartbeat(info: &ConnectionInfo, timeout: std::time::Duration) -> bool {
     let attempt = async {
         let mut hb = create_client_heartbeat_connection(info).await?;

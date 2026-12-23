@@ -161,3 +161,42 @@ async fn stop_ends_a_run_in_python_at_any_moment() {
         stops(&name, long, stubborn, "time.sleep(3)").await;
     }
 }
+
+/// A daemon that starts again takes the kernel back in the middle of a run
+/// that the one before it sent. Stop ends that run too, though this daemon
+/// never saw it begin, and the kernel hears what comes after it: Ark took
+/// the new connection for a copy of the old one, and never answered again.
+async fn goes_on_after_a_restart(name: &str, code: &str, stop: bool) {
+    eprintln!("testing {name}, stopped: {stop}");
+    let mut kernel = Kernel::start(name).await;
+    kernel.works("1 + 1").await;
+    let (run, _) = kernel.execute(code).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    kernel.session.detach();
+    let sessions = kernel.journal.sessions().unwrap();
+    let mine = sessions.into_iter().find(|r| r.id == kernel.session.id);
+    let again = SessionHandle::reattach(kernel.journal.clone(), mine.unwrap()).await;
+    kernel.session = again.unwrap();
+    let mut events = kernel.session.subscribe();
+    if stop {
+        kernel.session.stop_run(&run).await.unwrap();
+    }
+    ended(&run, &mut events).await;
+    kernel.works("1 + 1").await;
+}
+
+#[tokio::test]
+async fn r_goes_on_after_a_restart_in_the_middle_of_a_run() {
+    for name in kernels("r").await {
+        goes_on_after_a_restart(&name, "Sys.sleep(60)", true).await;
+        goes_on_after_a_restart(&name, "Sys.sleep(4)", false).await;
+    }
+}
+
+#[tokio::test]
+async fn python_goes_on_after_a_restart_in_the_middle_of_a_run() {
+    for name in kernels("python").await {
+        goes_on_after_a_restart(&name, "import time; time.sleep(60)", true).await;
+        goes_on_after_a_restart(&name, "import time; time.sleep(4)", false).await;
+    }
+}
