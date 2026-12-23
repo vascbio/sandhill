@@ -10,7 +10,7 @@
 use nsh_core::prelude::*;
 use nsh_testing::Headless;
 
-use super::images::view::card;
+use super::images::view::{Do, card, explore_this_table};
 use super::reads::view::{ok_line, samples_bar, top};
 use super::view::{
     GUIDE_NOTES_SHARE, GUIDE_RESULT_SPLIT, beside_notes, column, figure_cell, notes_beside,
@@ -76,7 +76,7 @@ fn asked(id: &str, width: f32) -> View {
 
 /// One finished step: a title, the long line, a missing input with
 /// Locate…, two figures, and a warning in the notes; a card in the middle
-/// and two in the notes.
+/// and two in the notes; Explore This Table with the line beside it.
 fn step_view(case: &Case) -> View {
     let p = gp();
     let head = column()
@@ -104,7 +104,15 @@ fn step_view(case: &Case) -> View {
                 .map(|n| figure_cell().child(figures::frame().test_id(&format!("figure-{n}"))))
                 .collect(),
         ))
-        .child(asked("card-620", 620.0));
+        .child(asked("card-620", 620.0))
+        .child(view().test_id("explore").children(explore_this_table(
+            &Do(None),
+            &serde_json::json!({"explore_file": "samples.csv"}),
+            "results/qpcr",
+            "RT-qPCR",
+            "Relative expression",
+            10,
+        )));
     let notes = view()
         .min_w(px(0.0))
         .gap(px(look::GAP_8))
@@ -209,6 +217,43 @@ fn a_card_is_never_wider_than_its_column() {
                 "{name}: {id}'s text leaves it"
             );
         }
+    }
+}
+
+/// The line beside Explore This Table was cut off at the right in a window
+/// 1650 wide with the AI open (Juanjose, 2026-12-22): it wraps inside its
+/// column at every width, and its button stays whole.
+#[test]
+fn the_line_beside_explore_this_table_stays_in_its_column() {
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Steps>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(2400.0), px(12000.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for_within(
+        "id:if-760 >> id:first-note",
+        std::time::Duration::from_secs(10),
+    )
+    .unwrap();
+    for case in cases() {
+        let name = case.name;
+        let middle = if notes_beside(case.step) {
+            case.step * 0.7 - look::GAP_12
+        } else {
+            case.step
+        };
+        let (step, _) = place(&app, name, "");
+        let (button, cut) = place(&app, name, "guide-explore-table");
+        assert!(!cut && button.w > 100.0, "{name}: the button is cut");
+        let selector = format!("id:{name} >> id:explore >> text:/^Opens these 10 samples /");
+        let line = app.screen().layout(&selector).unwrap().unwrap();
+        let right = line.bounds.origin.x.0 + line.bounds.size.width.0;
+        assert!(!line.clipped, "{name}: the line is cut");
+        assert!(
+            right <= step.x + middle + 0.5,
+            "{name}: the line ends {} past its column",
+            right - step.x - middle
+        );
+        assert!(line.bounds.origin.x.0 >= button.right(), "{name}");
     }
 }
 

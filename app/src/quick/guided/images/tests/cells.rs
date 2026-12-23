@@ -11,7 +11,7 @@ use sandhill_proto::{
 
 use super::super::ImagesGuide;
 use super::super::facts::{CellProgress, Failure, ProgressField};
-use super::{analysis, draw, draw_on, draw_with, imaging};
+use super::{analysis, draw, draw_on, draw_with, imaging, look_on};
 
 /// The first four steps done.
 fn ready(a: &mut GuidedAnalysis) {
@@ -1476,6 +1476,41 @@ fn compared_groups_show_each_result_with_its_bleed_through() {
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+}
+
+/// The line beside Explore This Table wraps inside its column (Juanjose,
+/// 2026-12-22), as in RT-qPCR and Western blot.
+#[test]
+fn the_line_beside_explore_this_table_stays_in_its_column() {
+    let mut a = compared_ready();
+    let s = step(&mut a, GuidedStepId::CompareGroups);
+    s.status = GuidedStatus::Done;
+    s.facts = json!({
+        "tests": [{"label": "CD31+ cells", "test": "paired", "comparison": "T vs N", "p_value": 0.0001, "p_holm": 0.0001,
+                   "sentence": "CD31+ cells: 14.9% of cells in T against 8.4% in N.", "measure": "positive_1"}],
+        "selected_measures": ["positive_1"],
+        "explore_table": "results/tables/image-compare-1/explore.csv",
+    });
+    look_on(
+        imaging(),
+        a,
+        GuidedStepId::CompareGroups,
+        |_| {},
+        false,
+        |app| {
+            let place = |selector: &str| {
+                let bounds = app.screen().layout(selector).unwrap().unwrap().bounds;
+                (bounds.origin.x.0, bounds.origin.x.0 + bounds.size.width.0)
+            };
+            let (_, column) = place("id:guide-step-middle");
+            let (_, button) = place("id:compare-explore");
+            let (left, right) = place("text:/^Opens these .* in Explore a Table/");
+            assert!(
+                left >= button && right <= column + 0.5,
+                "{right} past {column}"
+            );
+        },
+    );
 }
 
 /// Phase 2 on the engine: each measure's comparisons read as one line

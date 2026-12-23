@@ -1041,17 +1041,24 @@ pub fn explore_this_table(
         wb.explore_from_guide(format!("{project}/{folder}/{file}"), f);
     });
     Some(
-        view()
-            .flex_row()
-            .items_center()
-            .gap(px(look::GAP_8))
-            .max_w(px(1100.0))
-            .child(
-                small_button("Explore This Table", Kind::Plain, true, move || explore())
-                    .test_id("guide-explore-table"),
-            )
-            .child(muted(format!(
+        explore_row(
+            small_button("Explore This Table", Kind::Plain, true, move || explore())
+                .test_id("guide-explore-table"),
+            format!(
                 "Opens these {samples} samples in Explore a Table, one column for each target, with the groups and the test filled in. This step’s result stays as it is."
-            ))),
+            ),
+        )
+        .max_w(px(1100.0)),
     )
+}
+
+/// Explore This Table and what it does, beside it: the line wraps in what
+/// the button leaves of the column.
+pub(super) fn explore_row(button: View, does: String) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .child(button.flex_shrink_0())
+        .child(muted(does).flex_shrink(1.0).min_w(px(0.0)))
 }

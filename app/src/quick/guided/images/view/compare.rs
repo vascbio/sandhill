@@ -1299,16 +1299,15 @@ fn results(
             wb.explore_from_guide(format!("{project}/{table}"), facts);
         });
         res = res.child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_8))
-                .max_w(px(WIDE))
-                .child(small_button("Explore This Table", Kind::Plain, true, move || explore()).test_id("compare-explore"))
-                .child(muted(format!(
+            super::explore_row(
+                small_button("Explore This Table", Kind::Plain, true, move || explore())
+                    .test_id("compare-explore"),
+                format!(
                     "Opens these {} in Explore a Table, with the groups and the test filled in, to try another test or figure. This step’s result stays as it is.",
                     words::n(groups(page).0, "sample", "samples")
-                ))),
+                ),
+            )
+            .max_w(px(WIDE)),
         );
     }
     // The tables in Finder, as drawn: samples.csv, comparisons.csv and the
