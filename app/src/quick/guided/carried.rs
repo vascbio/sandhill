@@ -10,8 +10,8 @@ use nsh_core::prelude::timer;
 use sandhill_daemon::quick::approved::{SESSION_ENDED, STOPPED};
 use sandhill_daemon::quick::{card, step_result};
 use sandhill_proto::{
-    Call, GuidedAnalysis, GuidedStepId, QuickProblem, QuickRequest, QuickTable, StepRun,
-    StepRunEnd, StepRunHow, StepRunStart, StepRunStarted,
+    Call, GuidedAnalysis, GuidedStepId, QuickRequest, QuickTable, StepRun, StepRunEnd, StepRunHow,
+    StepRunStart, StepRunStarted,
 };
 use serde_json::Value;
 
@@ -44,6 +44,9 @@ pub struct Runs {
     pub after: Option<String>,
     /// How this one ended is still to be shown: the Guide isn't in front.
     unseen: Option<String>,
+    /// Why the last one left no result. The project's tables are read after
+    /// it, which leaves this on the page.
+    failed: Option<String>,
 }
 
 impl Runs {
@@ -52,8 +55,15 @@ impl Runs {
     pub fn restart(&mut self) {
         *self = Self {
             id: self.id.take(),
+            failed: self.failed.take(),
             ..Self::default()
         };
+    }
+
+    /// The run failed, and the tables are read after this: the project is
+    /// opening, or they waited for the run.
+    fn keeps(&mut self, error: &str, opened: bool) {
+        self.failed = (opened || self.load_owed).then(|| error.to_string());
     }
 
     /// Whether `run` says nothing new of a run that has ended.
@@ -72,25 +82,20 @@ impl Runs {
     }
 }
 
-/// How a step ended while the project was closed: said in the footer until
-/// something else is done.
+/// A step that finished while the project was closed: said in the footer
+/// until something else is done.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Back {
     pub step: GuidedStepId,
     pub at_ms: i64,
-    /// Why it failed, with what the page offers for it.
-    pub failed: Option<(String, Option<QuickProblem>)>,
 }
 
 impl Back {
-    /// The footer's line on the step that finished.
-    pub fn finished(&self) -> Option<String> {
-        self.failed.is_none().then(|| {
-            format!(
-                "Finished {}, while this project was closed.",
-                at(self.at_ms)
-            )
-        })
+    pub fn finished(&self) -> String {
+        format!(
+            "Finished {}, while this project was closed.",
+            at(self.at_ms)
+        )
     }
 }
 
@@ -118,7 +123,13 @@ pub(super) fn clear_words(q: &mut Quick) {
     q.missing_packages.clear();
     q.problem = None;
     q.sentence = None;
+    moved_on(q);
+}
+
+/// Something else is done in the Guide: how the last run ended goes.
+pub(super) fn moved_on(q: &mut Quick) {
     q.back = None;
+    q.runs.failed = None;
 }
 
 /// The Guide's R or Python is starting; a step that the project joined
@@ -146,11 +157,10 @@ pub(crate) fn still_busy(q: &Quick) -> Option<String> {
     Some(work.words.clone())
 }
 
-/// Why the step failed while the project was closed, once the tables have
-/// been read in its place.
-pub(crate) fn failed_while_closed(q: &Quick) -> Option<String> {
-    let (error, _) = q.back.as_ref()?.failed.as_ref()?;
-    Some(error.clone())
+/// Why the last run left no result, which the page goes on saying while
+/// the project's tables are read and after.
+pub(crate) fn why_failed(q: &Quick) -> Option<String> {
+    q.runs.failed.clone()
 }
 
 /// The record as the step's page shows it when the project opens: with
@@ -436,6 +446,7 @@ impl Workbench {
                     q.step_open = Some(place);
                 }
                 q.error = Some(error.clone());
+                q.runs.keeps(&error, opened);
             });
             if let Some(id) = id {
                 ai_work::failed(self, id, &error);
@@ -467,11 +478,7 @@ impl Workbench {
                         .map_or(Ok(()), |a| step_result::ended(&a, id));
                     match ended {
                         Ok(()) if opened => self.update_quick(|q| {
-                            q.back = Some(Back {
-                                step: id,
-                                at_ms,
-                                failed: None,
-                            });
+                            q.back = Some(Back { step: id, at_ms });
                         }),
                         Ok(()) => {
                             let name = ai_work::name_in(self, id);
@@ -502,11 +509,7 @@ impl Workbench {
                         .unwrap_or_default();
                     q.problem = end.problem.clone();
                     q.error = Some(error.clone());
-                    q.back = opened.then(|| Back {
-                        step: place,
-                        at_ms,
-                        failed: Some((error.clone(), end.problem.clone())),
-                    });
+                    q.runs.keeps(&error, opened);
                 });
                 if let Some(id) = id {
                     ai_work::failed(self, id, &error);
@@ -732,16 +735,14 @@ mod tests {
         assert!(shown.starts_with("at ") && shown.len() == "at 22:14".len());
         let earlier = at(now - 3 * 24 * 3_600_000);
         assert!(earlier.contains(" on "), "{earlier}");
-        let back = |failed| Back {
+        let back = Back {
             step: GuidedStepId::Quality,
             at_ms: now,
-            failed,
         };
         assert_eq!(
-            back(None).finished(),
-            Some(format!("Finished {shown}, while this project was closed."))
+            back.finished(),
+            format!("Finished {shown}, while this project was closed.")
         );
-        assert_eq!(back(Some(("No genes.".into(), None))).finished(), None);
     }
 
     /// A step that joined says what goes on; R's start is said after it.

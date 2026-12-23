@@ -280,7 +280,7 @@ use sandhill_proto::{
 use serde_json::json;
 
 use super::archive::{ArchivePicker, TABLE_TYPES};
-use super::guided::carried::{failed_while_closed, started, starts, still_busy};
+use super::guided::carried::{started, starts, still_busy, why_failed};
 use super::guided::running::Stop;
 use super::{
     GeoSymbols, KeepReason, Keeping, TableLoad, add_differential_table, apply_colour,
@@ -588,7 +588,7 @@ impl Workbench {
                 }
                 .into(),
             );
-            q.error = failed_while_closed(q);
+            q.error = why_failed(q);
         });
         let mut taken: Vec<String> = quick.card.tables.iter().map(|t| t.name.clone()).collect();
         let mut known: Vec<_> = quick
@@ -910,7 +910,7 @@ impl Workbench {
             quick.busy = still_busy(quick);
             quick.error = (!problems.is_empty())
                 .then(|| problems.join("\n"))
-                .or_else(|| failed_while_closed(quick));
+                .or_else(|| why_failed(quick));
             for (table, symbols) in loaded {
                 merge(&mut quick.card, &table);
                 if let Some(GeoSymbols { column, package }) = symbols {

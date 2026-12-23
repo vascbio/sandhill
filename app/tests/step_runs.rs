@@ -371,6 +371,28 @@ fn a_step_that_failed_meanwhile_says_why() {
     close(app, w);
 }
 
+/// The same when the project was opened before it failed: the tables that
+/// waited for the step are read after it, and leave what it said.
+#[test]
+fn a_joined_step_that_fails_says_why_too() {
+    let _alone = alone();
+    let Some((w, mut app, _)) = held() else {
+        return;
+    };
+    close_project(&mut app, &w, "Close");
+    let results = Path::new(&w.project).join("results");
+    std::fs::rename(&results, w.home.join("results")).unwrap();
+    open_again(&mut app, &w);
+    wait_for(&mut app, BUSY);
+    release(&w);
+    wait_for(&mut app, "id:guide-error");
+    ready(&mut app);
+    app.wait(Duration::from_secs(2)).unwrap();
+    wait_for(&mut app, "id:guide-error");
+    assert_eq!(stands(&w, QUALITY), (GuidedStatus::NotRun, 0));
+    close(app, w);
+}
+
 fn samples(w: &World) -> Vec<ScSample> {
     vec![ScSample {
         name: "lab".into(),

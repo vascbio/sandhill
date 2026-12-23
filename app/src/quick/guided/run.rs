@@ -273,7 +273,7 @@ impl Workbench {
             q.step_open = Some(id);
             q.guide_choices = None;
             q.error = None;
-            q.back = None;
+            super::carried::moved_on(q);
         });
         if id == GuidedStepId::Report
             && self
@@ -342,7 +342,7 @@ impl Workbench {
         self.update_quick(|q| {
             q.step_open = q.analysis.as_ref().and_then(|a| next_step(a, id));
             q.guide_choices = None;
-            q.back = None;
+            super::carried::moved_on(q);
             next = q.step_open;
         });
         if let Some(next) = next {
