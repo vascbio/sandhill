@@ -1066,6 +1066,11 @@ impl Daemon {
         // Where this request's time goes, kept however it ends
         // (`crate::timings`; docs/design/performance-plan.md, phase 0).
         let mut stages = self.timings.start(run::timing_name(&request));
+        // Heard from here to the end: between the parts of a Guide step's
+        // request, while it waits, and by its own code once that is sent.
+        // The set-up's own runs end by themselves, so the kernel is free
+        // again when this returns.
+        let stop = self.step_stops.start(&session, guided_step.is_some());
         let root = PathBuf::from(projects::normalize(&project)?);
         self.trusted(vec![root.clone()], "explore tables").await?;
         if let Some(problem) = crate::quick::differential_design::request_problem(&request) {
@@ -1219,6 +1224,7 @@ impl Daemon {
                     |_| Some(crate::quick::guide_r_packages::check_code(&packages)),
                 )
                 .await?;
+            stop.check()?;
             if let Some(problem) =
                 crate::quick::guide_r_packages::problem(&printed.stdout, &packages, step)
             {
@@ -1269,19 +1275,23 @@ impl Daemon {
         let gene_table = if matches!(request, QuickRequest::AtacNearby { .. }) {
             use crate::quick::reads::pipeline::atac_guide;
             let project = root.clone();
-            Some(
-                blocking(move || {
-                    let paths = atac_guide::paths(&project)?;
-                    let lock = atac_guide::gene_table_lock(&paths.gene_table)
-                        .context("Could not lock the gene table in the reference folder.")?;
-                    atac_guide::clear_stale(&paths)?;
-                    Ok((paths, lock))
-                })
-                .await?,
-            )
+            let locked = blocking(move || {
+                let paths = atac_guide::paths(&project)?;
+                let lock = atac_guide::gene_table_lock(&paths.gene_table)
+                    .context("Could not lock the gene table in the reference folder.")?;
+                atac_guide::clear_stale(&paths)?;
+                Ok((paths, lock))
+            });
+            // Another analysis can hold the lock for minutes. Once stopped,
+            // a lock that comes later is let go again at once.
+            tokio::select! {
+                locked = locked => Some(locked?),
+                () = stop.asked() => None,
+            }
         } else {
             None
         };
+        stop.check()?;
         stages.mark("checked");
         let set_up = if python {
             "set up the Python Guide"
@@ -1304,6 +1314,7 @@ impl Daemon {
             .stdout
             .trim()
             == if python { "True" } else { "TRUE" };
+        stop.check()?;
         if !defined {
             self.quietly_for(&session, set_up, Duration::from_secs(60), |_| {
                 Some(if python {
@@ -1341,6 +1352,7 @@ impl Daemon {
         } else {
             run::visible_code(&resolved, &token, &root, figures.as_ref())?
         };
+        stop.check()?;
         let name = language.label();
         let handle = self.live(&session)?;
         let mut events = handle.subscribe();
@@ -1360,8 +1372,17 @@ impl Daemon {
             )
             .await?;
         let finished = async {
+            let mut stopping = false;
             loop {
-                match events.recv().await {
+                let event = tokio::select! {
+                    event = events.recv() => event,
+                    () = stop.asked(), if !stopping => {
+                        stopping = true;
+                        handle.stop_run(&started.run).await?;
+                        continue;
+                    }
+                };
+                match event {
                     Ok(event) if event.run.as_deref() == Some(started.run.as_str()) => {
                         if event.msg_type == EVENT_RUN_FINISHED {
                             return Ok(());
@@ -1376,6 +1397,9 @@ impl Daemon {
             Ok(result) => result?,
             Err(_) => bail!("This took too long; the {name} session may still be busy"),
         }
+        // Also when the code ended just before the interrupt: the step says
+        // that it was stopped, so `steps.R` doesn't have it either.
+        stop.check()?;
         drop(staged_sheet);
         stages.mark("ran");
         let mut stdout = String::new();

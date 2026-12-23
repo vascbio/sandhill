@@ -56,6 +56,7 @@ mod reads_calls;
 mod request_helpers;
 mod session_calls;
 mod session_helpers;
+mod step_stop;
 mod system_calls;
 mod table_calls;
 mod terminal_calls;
@@ -82,6 +83,8 @@ pub struct Daemon {
     /// Variable lists being read from a kernel, by session and path
     /// (`Daemon::list_variables`).
     variable_reads: Mutex<HashMap<(String, Vec<String>), table_calls::VariableRead>>,
+    /// Stop for the Guide steps' requests going on.
+    step_stops: step_stop::StepStops,
     pub(crate) terminals: Terminals,
     windows: Windows,
     pages: Pages,
@@ -226,6 +229,7 @@ impl Daemon {
             askers: Mutex::default(),
             stop: Arc::default(),
             lifecycle_gate: tokio::sync::RwLock::new(()),
+            step_stops: step_stop::StepStops::default(),
             timings: Arc::default(),
             maintenance: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
@@ -1407,7 +1411,10 @@ impl Daemon {
                 .await?
             }
             Call::Interrupt { session } => {
-                self.live(&session)?.interrupt().await?;
+                // A Guide step's request ends itself, wherever it is.
+                if !self.step_stops.ask(&session) {
+                    self.live(&session)?.interrupt().await?;
+                }
                 Value::Null
             }
             Call::Input { session, value } => {

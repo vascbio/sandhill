@@ -8,7 +8,6 @@
 #![cfg(target_os = "macos")]
 
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use sandhill_proto::{GUIDE_SUGGESTIONS, GuidedStepId};
@@ -20,31 +19,10 @@ mod support;
 
 use support::guide_peaks::{call, open_step, pick_claude, step, texts, wait_for, wait_record};
 use support::guide_world::{claude_world, record};
-use support::recovery;
+use support::recovery::{self, signal_r};
 
 const COMPLETED: &str = r"text:/status\W+completed/";
 const STOPPED: &str = r"text:/status\W+stopped/";
-
-/// Holds the test's own R still, or lets it go on.
-fn signal_r(root: &Path, signal: &str) {
-    let listed = Command::new("/bin/ps")
-        .args(["-ww", "-axo", "pid=,command="])
-        .output()
-        .unwrap();
-    let root = root.to_string_lossy();
-    let found: Vec<String> = String::from_utf8_lossy(&listed.stdout)
-        .lines()
-        .filter(|line| line.contains(&*root) && line.contains("IRkernel::main()"))
-        .filter_map(|line| line.split_whitespace().next().map(str::to_string))
-        .collect();
-    assert!(!found.is_empty(), "the test's R is not running");
-    let sent = Command::new("/bin/kill")
-        .arg(signal)
-        .args(&found)
-        .status()
-        .unwrap();
-    assert!(sent.success());
-}
 
 #[test]
 fn a_step_that_ran_is_in_history_whatever_else_went_wrong() {

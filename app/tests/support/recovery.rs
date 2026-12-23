@@ -7,7 +7,7 @@
 //! `HOME` is its own process's.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use nsh_testing::Headless;
@@ -195,10 +195,7 @@ pub fn stop_and_run_again(app: &mut Headless, socket: &Path, project: &str, lang
                 .is_some_and(|run| run.finished_ms.is_none() && run.code.contains("sc_quality"))
     });
     let pid = running.pid.expect("the kernel's process").to_string();
-    let killed = std::process::Command::new("kill")
-        .args(["-9", &pid])
-        .status()
-        .unwrap();
+    let killed = Command::new("kill").args(["-9", &pid]).status().unwrap();
     assert!(killed.success(), "kill -9 {pid}");
 
     let footer = format!("text:{language} stopped, so this step didn't finish.");
@@ -237,4 +234,26 @@ pub fn stop_and_run_again(app: &mut Headless, socket: &Path, project: &str, lang
     }
     let again = wait_session(app, socket, project, "after Run", |_| true);
     assert_ne!(again.id, running.id);
+}
+
+/// Signals the test's own R: `-STOP` holds it still, `-CONT` lets it go on,
+/// `-KILL` ends it.
+pub fn signal_r(root: &Path, signal: &str) {
+    let listed = Command::new("/bin/ps")
+        .args(["-ww", "-axo", "pid=,command="])
+        .output()
+        .unwrap();
+    let root = root.canonicalize().unwrap().to_string_lossy().into_owned();
+    let found: Vec<String> = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter(|line| line.contains(&root) && line.contains("IRkernel::main()"))
+        .filter_map(|line| line.split_whitespace().next().map(str::to_string))
+        .collect();
+    assert!(!found.is_empty(), "the test's R is not running");
+    let sent = Command::new("/bin/kill")
+        .arg(signal)
+        .args(&found)
+        .status()
+        .unwrap();
+    assert!(sent.success());
 }

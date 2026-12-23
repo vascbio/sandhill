@@ -987,6 +987,7 @@ mod tests {
                 author: None,
                 changes: Vec::new(),
                 made_from: None,
+                stopped_ms: None,
             });
             fs::write(
                 root.join(sandhill_proto::GUIDED_RECORD),

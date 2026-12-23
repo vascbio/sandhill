@@ -2000,6 +2000,8 @@ pub(super) fn assisted_method(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -
                 .history
                 .iter()
                 .rev()
+                // A stopped run left nothing in the results.
+                .filter(|entry| entry.stopped_ms.is_none())
                 .find_map(|entry| entry.author.as_ref())?;
             let agent = match author.model.as_deref() {
                 Some(model) if !model.is_empty() => {
@@ -3918,6 +3920,7 @@ mod tests {
             }),
             changes: Vec::new(),
             made_from: None,
+            stopped_ms: None,
         };
         for (kind, name) in [
             (GuidedKind::BulkRnaseq, "Find changed genes"),
@@ -3942,6 +3945,11 @@ mod tests {
                 said.contains(&format!("for {name} by Codex, with")),
                 "{said}"
             );
+            // A run asked for and stopped is in no result.
+            let mut stopped = entry(Some("Codex"));
+            (stopped.elapsed_ms, stopped.stopped_ms) = (None, Some(1));
+            analysis.steps[2].history = vec![entry(None), stopped];
+            assert_eq!(sentence(&analysis), None);
         }
     }
 

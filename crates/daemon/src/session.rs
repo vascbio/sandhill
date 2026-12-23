@@ -49,6 +49,12 @@ const SHUTDOWN_EXIT_GRACE: Duration = Duration::from_secs(15);
 /// How long a kernel has to stop of itself before a run in it is interrupted.
 const SHUTDOWN_INTERRUPT: Duration = Duration::from_secs(1);
 const LIVENESS_INTERVAL: Duration = Duration::from_secs(2);
+/// How long after the kernel took a run up its Stop interrupts it: an
+/// interrupt between the two ends IRkernel instead of the run.
+const STOP_AFTER: Duration = Duration::from_millis(500);
+/// How long a stopped run has to end before it is interrupted again: R
+/// drops an interrupt while a program it started runs.
+const STOP_AGAIN: Duration = Duration::from_secs(2);
 const COMPLETION_TIMEOUT: Duration = Duration::from_secs(2);
 const IS_COMPLETE_TIMEOUT: Duration = Duration::from_secs(1);
 /// A checked question's bound: the kernel's second, then the checker's own
@@ -93,6 +99,10 @@ enum Command {
     },
     Interrupt {
         reply: oneshot::Sender<Result<()>>,
+    },
+    Stop {
+        run: String,
+        reply: oneshot::Sender<()>,
     },
     Input {
         value: String,
@@ -367,6 +377,7 @@ impl SessionHandle {
                             idle: false,
                             recovered: true,
                             quiet: false,
+                            stop: Stopping::default(),
                         },
                     );
                 }
@@ -595,6 +606,17 @@ impl SessionHandle {
         rx.await.map_err(|_| ended())?
     }
 
+    /// Stops `run`, one of this session's, at any moment of it: also when
+    /// the kernel hasn't taken it up yet, when it would drop an interrupt.
+    /// Returns at once; the run then ends as any does. Nothing happens to
+    /// a run that has ended, or to the ones after it.
+    pub async fn stop_run(&self, run: &str) -> Result<()> {
+        let (reply, rx) = oneshot::channel();
+        let run = run.to_owned();
+        self.send(Command::Stop { run, reply }).await?;
+        rx.await.map_err(|_| ended())
+    }
+
     /// Answers the question the running code asked.
     pub async fn input(&self, value: String) -> Result<()> {
         let (reply, rx) = oneshot::channel();
@@ -678,6 +700,35 @@ struct RunState {
     recovered: bool,
     /// A tool's run: a question from it is answered by interrupting it.
     quiet: bool,
+    stop: Stopping,
+}
+
+/// What stopping a run (`SessionHandle::stop_run`) goes by.
+#[derive(Default)]
+struct Stopping {
+    asked: bool,
+    /// When the kernel took the run up (`status: busy`), and when it was
+    /// done with it (`status: idle`).
+    busy: Option<tokio::time::Instant>,
+    idle: Option<tokio::time::Instant>,
+    interrupted: Option<tokio::time::Instant>,
+}
+
+impl Stopping {
+    /// When something is next to be done for a run being stopped that has
+    /// not answered: the interrupt, once the kernel is in its code; or the
+    /// run's end, as ipykernel gives no answer to a run whose interrupt
+    /// came right before or after its code.
+    fn due(&self) -> Option<tokio::time::Instant> {
+        if !self.asked {
+            return None;
+        }
+        match (self.idle, self.interrupted) {
+            (Some(idle), _) => Some(idle + STOP_AGAIN),
+            (None, Some(last)) => Some(last + STOP_AGAIN),
+            (None, None) => Some(self.busy? + STOP_AFTER),
+        }
+    }
 }
 
 /// The error of code holding a NUL character (pasted, or in a file), for an R
@@ -854,6 +905,7 @@ impl Actor {
                 .chain(self.lsp_starts.values().map(|pending| pending.deadline))
                 .min()
                 .unwrap_or_else(|| tokio::time::Instant::now() + STARTUP_TIMEOUT);
+            let stop_due = self.stop_due();
             tokio::select! {
                 Some(msg) = self.kernel_rx.recv() => self.on_kernel_message(msg).await,
                 command = self.command_rx.recv() => match command {
@@ -878,6 +930,12 @@ impl Actor {
                     None => return,
                 },
                 _ = tokio::time::sleep_until(language_deadline) => self.expire_language_requests(),
+                () = async {
+                    match stop_due {
+                        Some(due) => tokio::time::sleep_until(due).await,
+                        None => std::future::pending().await,
+                    }
+                } => self.stop_runs().await,
                 _ = liveness.tick() => {
                     if !self.kernel_alive() {
                         self.finish("kernel process exited");
@@ -1054,6 +1112,12 @@ impl Actor {
             Command::Interrupt { reply } => {
                 let _ = reply.send(self.interrupt().await);
             }
+            Command::Stop { run, reply } => {
+                if let Some(run) = self.runs.values_mut().find(|r| r.run_id == run) {
+                    run.stop.asked = true;
+                }
+                let _ = reply.send(());
+            }
             Command::Input { value, reply } => {
                 let _ = reply.send(self.answer(value).await);
             }
@@ -1190,6 +1254,7 @@ impl Actor {
                 idle: false,
                 recovered: false,
                 quiet,
+                stop: Stopping::default(),
             },
         );
         let mut started = json!({ "code": code, "cell": cell });
@@ -1216,6 +1281,41 @@ impl Actor {
             run: run_id,
             msg_id,
         })
+    }
+
+    /// When a run being stopped is next to be seen to, if one is.
+    fn stop_due(&self) -> Option<tokio::time::Instant> {
+        self.runs
+            .values()
+            .filter(|run| run.reply.is_none())
+            .filter_map(|run| run.stop.due())
+            .min()
+    }
+
+    /// Sees to the runs being stopped whose time has come (`Stopping::due`).
+    async fn stop_runs(&mut self) {
+        let now = tokio::time::Instant::now();
+        let due: Vec<String> = self
+            .runs
+            .iter()
+            .filter(|(_, run)| run.reply.is_none())
+            .filter(|(_, run)| run.stop.due().is_some_and(|due| due <= now))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in due {
+            let Some(run) = self.runs.get_mut(&id) else {
+                continue;
+            };
+            if run.idle {
+                run.reply = Some(("aborted".into(), None));
+                self.maybe_finish_run(&id);
+                continue;
+            }
+            run.stop.interrupted = Some(now);
+            if let Err(err) = self.interrupt().await {
+                tracing::warn!("cannot interrupt the run to stop: {err:#}");
+            }
+        }
     }
 
     async fn interrupt(&mut self) -> Result<()> {
@@ -1468,6 +1568,9 @@ impl Actor {
                     self.finish_recovered_runs();
                 }
                 self.busy = parent.clone();
+                if let Some(run) = parent.as_deref().and_then(|p| self.runs.get_mut(p)) {
+                    run.stop.busy = Some(tokio::time::Instant::now());
+                }
             } else if status.execution_state == ExecutionState::Idle && self.busy == parent {
                 self.busy = None;
             }
@@ -1478,6 +1581,7 @@ impl Actor {
                 && let Some(run) = parent.as_deref().and_then(|p| self.runs.get_mut(p))
             {
                 run.idle = true;
+                run.stop.idle = Some(tokio::time::Instant::now());
                 self.maybe_finish_run(parent.as_deref().unwrap());
             }
             return;

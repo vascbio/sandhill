@@ -18,7 +18,6 @@
 #![cfg(target_os = "macos")]
 
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use nsh_testing::Headless;
@@ -32,30 +31,9 @@ use support::guide_peaks::{
     come_back, go_elsewhere, open_elsewhere, step, texts, wait_for, wait_record,
 };
 use support::guide_world::{World, cells_world, record};
-use support::recovery;
+use support::recovery::{self, signal_r};
 
 const RUN: &str = "id:guided-run";
-
-/// Signals the test's own R.
-fn signal_r(root: &Path, signal: &str) {
-    let listed = Command::new("/bin/ps")
-        .args(["-ww", "-axo", "pid=,command="])
-        .output()
-        .unwrap();
-    let root = root.to_string_lossy();
-    let found: Vec<String> = String::from_utf8_lossy(&listed.stdout)
-        .lines()
-        .filter(|line| line.contains(&*root) && line.contains("IRkernel::main()"))
-        .filter_map(|line| line.split_whitespace().next().map(str::to_string))
-        .collect();
-    assert!(!found.is_empty(), "the test's R is not running");
-    let sent = Command::new("/bin/kill")
-        .arg(signal)
-        .args(&found)
-        .status()
-        .unwrap();
-    assert!(sent.success());
-}
 
 /// The step's Run is on: the Guide has read what it needs.
 fn wait_run(app: &mut Headless) {
@@ -117,13 +95,15 @@ fn a_running_step_is_told_truly_after_another_project_was_in_front() {
     wait_for(app, "text:Stopping…");
     signal_r(&root, "-CONT");
     wait_for(app, "text:/^Stopped after /");
-    assert_eq!(quality(&w), (GuidedStatus::NotRun, 0));
+    wait_record(app, &w, "the stop's line in History", |_| {
+        quality(&w) == (GuidedStatus::NotRun, 1)
+    });
 
     // Done while away.
     start_and_leave(app, &w, &root);
     signal_r(&root, "-CONT");
     wait_record(app, &w, "Quality check while away", |analysis| {
-        step(analysis, GuidedStepId::Quality).history.len() == 1
+        step(analysis, GuidedStepId::Quality).history.len() == 2
     });
     assert!(app.screen().layout("id:guide-header").unwrap().is_none());
     come_back(app, &w);
@@ -137,11 +117,11 @@ fn a_running_step_is_told_truly_after_another_project_was_in_front() {
     app.wait(Duration::from_secs(3)).unwrap();
     come_back(app, &w);
     wait_for(app, "text:R stopped, so this step didn't finish.");
-    assert_eq!(quality(&w).1, 1);
+    assert_eq!(quality(&w).1, 2);
     wait_run(app);
     app.press(RUN).unwrap();
     wait_record(app, &w, "Quality check after R stopped", |analysis| {
-        step(analysis, GuidedStepId::Quality).history.len() == 2
+        step(analysis, GuidedStepId::Quality).history.len() == 3
     });
 
     let _ = w.serve.kill();

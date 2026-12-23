@@ -324,6 +324,7 @@ pub(crate) fn work_for(
                 _ => Vec::new(),
             },
             made_from: None,
+            stopped_ms: None,
         });
     }
     super::guided::save_record(project, &analysis)

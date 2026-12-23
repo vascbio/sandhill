@@ -69,7 +69,8 @@ pub struct GuideRunCard {
     pub author: GuideAuthor,
 }
 
-/// A successful run or an applied suggestion. Older records have no history.
+/// A successful run, a stopped one, or an applied suggestion. Older records
+/// have no history.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct GuideHistory {
     pub at_ms: i64,
@@ -83,6 +84,10 @@ pub struct GuideHistory {
     /// several: the run's name ("Made from Run 2026-12-15").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made_from: Option<String>,
+    /// The analyst stopped the run after so long; it has no `elapsed_ms`,
+    /// which is a finished run's (Juanjose, 2026-12-22).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_ms: Option<u64>,
 }
 
 /// A result file loaded by a notebook's first chunk.

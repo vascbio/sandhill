@@ -1386,6 +1386,7 @@ fn reads_steps(
                     author: None,
                     changes: change.iter().cloned().collect(),
                     made_from: Some(run_name.clone()),
+                    stopped_ms: None,
                 });
             }
             _ => {}

@@ -137,7 +137,7 @@ fn run_ended(q: &Quick, id: GuidedStepId) -> Result<(), String> {
 /// confirms those steps. In single-cell the analyst's own steps run too
 /// (the names saved, Python's samples read again), and a card asked for
 /// before such a run goes out of date by its line.
-fn keeps_history(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
+pub(super) fn keeps_history(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
     analysis.kind == GuidedKind::SingleCell || analysis.agent_steps().contains(&id)
 }
 
@@ -584,12 +584,10 @@ impl Workbench {
                 wb.with_quick_untracked(|q| q.stop == Stop::Stopping)
                     .unwrap_or(false)
             };
-            let mut halted = false;
             if !blocked {
                 for (at, request) in requests.iter().enumerate() {
                     // Stop between two requests: the next doesn't start.
                     if stopping(&wb) {
-                        halted = true;
                         break;
                     }
                     // What the requests count by themselves (Pathways'
@@ -654,7 +652,8 @@ impl Workbench {
                         .unwrap_or(false)
             };
             // Its kernel stopped: the step says so instead of the
-            // daemon's error, unless the session's end already did.
+            // daemon's error, unless the session's end already did. A stop
+            // that ended R says that it was stopped (`guided_stopped`).
             if failed.is_some() && wb.guided_session_gone(&session).await {
                 if ours(&wb) {
                     let step = wb
@@ -668,9 +667,9 @@ impl Workbench {
                 return;
             }
             // Stopped from the footer: the interrupted request came back
-            // as an error, or the next one never started. The step says
-            // it was stopped, not the error.
-            if (halted || failed.is_some()) && stopping(&wb) {
+            // as an error, the next one never started, or the last ended
+            // just before. The step says it was stopped.
+            if stopping(&wb) {
                 wb.guided_halted();
                 return;
             }
@@ -725,6 +724,13 @@ impl Workbench {
                     if wb.project_path().as_deref() != Some(&project) {
                         return;
                     }
+                    // Stop as the results were being kept.
+                    if stopping(&wb)
+                        && wb.with_quick_untracked(|q| q.running.is_none()) == Some(true)
+                    {
+                        wb.guided_halted();
+                        return;
+                    }
                     let mut ended = None;
                     wb.update_quick(|q| {
                         // A completion can already have started drawing its
@@ -767,6 +773,7 @@ impl Workbench {
                                             author: author.clone(),
                                             changes: changes.clone(),
                                             made_from: None,
+                                            stopped_ms: None,
                                         });
                                     }
                                 }

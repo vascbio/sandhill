@@ -8,12 +8,19 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
+use nsh_core::prelude::timer;
 use sandhill_proto::{
     Call, EVENT_SESSION_ENDED, Event, GuidedLanguage, GuidedStepId, SessionInfo, SessionStatus,
 };
+use serde_json::Value;
 
+use super::running::Stop;
 use crate::workbench::Workbench;
+
+/// How often a Stop is sent again while its run goes on.
+const STOP_AGAIN: Duration = Duration::from_millis(500);
 
 /// The Guide's kernel stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,6 +162,24 @@ impl Workbench {
     /// running, which didn't finish and now says so instead of the
     /// daemon's error.
     pub(crate) fn guided_stopped(&self, step: Option<GuidedStepId>) {
+        // Stop can end R itself instead of the step's code. The step was
+        // stopped all the same, and its next Run starts R again.
+        if step.is_some()
+            && self.with_quick_untracked(|q| {
+                q.stop == Stop::Stopping && q.work.as_ref().is_some_and(|w| w.step == step)
+            }) == Some(true)
+        {
+            let language = self.guided_language();
+            self.update_quick(|q| {
+                q.loaded_in = None;
+                q.rerun = None;
+                q.stopped = Some(Stopped {
+                    language,
+                    step: None,
+                });
+            });
+            return self.guided_halted();
+        }
         if let Some(id) = step {
             super::ai_work::failed(
                 self,
@@ -169,6 +194,9 @@ impl Workbench {
         self.update_quick(|q| {
             q.loaded_in = None;
             q.running = None;
+            // The step's next run counts its own time.
+            q.work = None;
+            q.stop = Stop::No;
             if q.guide_draft.is_none() {
                 q.busy = None;
             }
@@ -236,17 +264,19 @@ impl Workbench {
     pub fn guided_stop_ask(&self, asked: bool) {
         self.update_quick(|q| {
             if asked && q.work.as_ref().is_some_and(super::running::Work::stoppable) {
-                q.stop = super::running::Stop::Asked;
-            } else if q.stop == super::running::Stop::Asked {
+                q.stop = Stop::Asked;
+            } else if q.stop == Stop::Asked {
                 q.stop = super::running::Stop::No;
             }
         });
     }
 
-    /// The question's red Stop: interrupts the step's request in the
-    /// Guide's R or Python ("Stopping…" until it answers); the run then
-    /// ends as stopped (`guided_halted`), and a step's next run doesn't
-    /// start.
+    /// The question's red Stop: stops the step's request in the Guide's R
+    /// or Python ("Stopping…" until it answers); the run then ends as
+    /// stopped (`guided_halted`), and a step's next run doesn't start. The
+    /// background program stops the request wherever it is, once it has
+    /// it: it is told again until the run has ended, so that a Stop
+    /// arriving with the request, or before it, counts too.
     pub fn guided_stop(&self) {
         let Some(session) = self
             .with_quick_untracked(|q| {
@@ -259,15 +289,27 @@ impl Workbench {
         else {
             return;
         };
-        self.update_quick(|q| q.stop = super::running::Stop::Stopping);
-        if let Some(daemon) = self.daemon() {
-            daemon.fire(Call::Interrupt { session });
-        }
+        self.update_quick(|q| q.stop = Stop::Stopping);
+        let Some(daemon) = self.daemon() else { return };
+        let wb = self.clone();
+        self.task(async move {
+            let going = || {
+                wb.with_quick_untracked(|q| {
+                    let running = q.running.as_ref().is_some_and(|(id, _)| *id == session);
+                    q.stop == Stop::Stopping && running
+                }) == Some(true)
+            };
+            while going() {
+                let session = session.clone();
+                let _ = daemon.call::<Value>(Call::Interrupt { session }).await;
+                timer(STOP_AGAIN).await;
+            }
+        });
     }
 
     /// A step's run ended because of Stop: it says "Stopped after 1m
-    /// 12s", and it is out of date, with the steps after it, since some of
-    /// its files may be new (`Halted`).
+    /// 12s", with a line in History, and it is out of date, with the steps
+    /// after it, since some of its files may be new (`Halted`).
     pub(crate) fn guided_halted(&self) {
         let now = crate::workbench::now_ms();
         let mut halted = None;
@@ -277,26 +319,36 @@ impl Workbench {
             q.running = None;
             q.progress = None;
             q.phase = None;
-            q.stop = super::running::Stop::No;
+            q.stop = Stop::No;
             q.error = None;
             q.problem = None;
             q.missing_packages.clear();
             if let Some(work) = work
                 && let Some(step) = work.step
             {
-                q.halted = Some(Halted {
-                    step,
-                    after_ms: now - work.started_ms,
-                });
-                halted = Some(step);
+                let after_ms = now - work.started_ms;
+                q.halted = Some(Halted { step, after_ms });
+                halted = Some((step, after_ms, work.run));
             }
         });
-        let Some(id) = halted else {
+        let Some((id, after_ms, own_run)) = halted else {
             return;
         };
+        let author = super::ai_work::attribution(self, id).0;
         super::ai_work::failed(self, id, "The analyst stopped the step.");
         self.guide.figures.invalidate(id);
         self.guided_update(|analysis| {
+            let kept = own_run && super::run::keeps_history(analysis, id);
+            if let Some(step) = super::step_mut(analysis, id).filter(|_| kept) {
+                step.history.push(sandhill_proto::GuideHistory {
+                    at_ms: now,
+                    elapsed_ms: None,
+                    author: author.clone(),
+                    changes: Vec::new(),
+                    made_from: None,
+                    stopped_ms: Some(after_ms.max(0) as u64),
+                });
+            }
             // Only its figures were being drawn: its numbers aren't R's,
             // and Compare groups stands on them.
             if super::bench_runs::figures_only(analysis, id) {

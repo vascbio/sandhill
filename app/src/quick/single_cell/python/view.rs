@@ -174,7 +174,7 @@ fn stopped(s: &Shown, id: GuidedStepId, doublets: bool) -> Option<View> {
     let p = gp();
     let q = &s.q;
     // Stopped with Stop (`guided::stopped::Halted`): no error, in grey.
-    if q.stopped.is_none()
+    if !q.stopped.is_some_and(|stopped| stopped.shows_on(id))
         && let Some(halted) = q.halted.filter(|halted| halted.shows_on(id))
     {
         return Some(

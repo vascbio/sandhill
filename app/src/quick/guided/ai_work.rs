@@ -1169,7 +1169,15 @@ fn history_line(entry: &GuideHistory) -> View {
         .single()
         .map(|at| at.format("%b %-d %H:%M").to_string())
         .unwrap_or_default();
+    let stopped = entry.stopped_ms.map(|ms| {
+        let after = crate::units::duration(ms as i64);
+        entry.author.as_ref().map_or_else(
+            || format!("Stopped by you after {after}"),
+            |author| format!("Run for {}, stopped by you after {after}", author.agent),
+        )
+    });
     let description = match (&entry.author, entry.elapsed_ms) {
+        _ if stopped.is_some() => stopped.unwrap_or_default(),
         // An experiment's analysis made from a run of several.
         _ if entry.made_from.is_some() => {
             format!(

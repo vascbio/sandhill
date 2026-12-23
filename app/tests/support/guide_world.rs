@@ -533,6 +533,7 @@ fn cells_analysis(
                     elapsed_ms: Some(4700),
                     changes: Vec::new(),
                     made_from: None,
+                    stopped_ms: None,
                 }];
             }
         }

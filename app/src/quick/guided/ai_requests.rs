@@ -38,7 +38,10 @@ impl Revision {
                 .steps
                 .iter()
                 .map(|step| {
-                    let ran = step.history.last().map(|entry| entry.at_ms);
+                    // A stopped run changed no results of its own.
+                    let mut ran = step.history.iter().rev();
+                    let ran = ran.find(|entry| entry.stopped_ms.is_none());
+                    let ran = ran.map(|entry| entry.at_ms);
                     (step.id, step.status, ran)
                 })
                 .collect(),

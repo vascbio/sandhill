@@ -654,6 +654,9 @@ differs, this wins.
   changed genes? It will need to run again.", Cancel, then the red
   Stop), then "Stopping…" until R or Python answers, then "Stopped
   after 1m 12s. Run it again to continue.", the step out of date.
+  Stop ends the step at any moment, also before R or Python has taken it
+  up, and leaves the line "Stopped by you after 1m 12s" in the step's
+  History (Juanjose, 2026-12-22).
   Where the work can be counted, a thin bar counts one named phase
   ("Choosing a resolution", the bar, "9 of 14") and goes when that
   phase ends, never a whole step's share (Q927). The end notice says
