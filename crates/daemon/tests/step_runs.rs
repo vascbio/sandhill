@@ -5,9 +5,12 @@
 //! is there, and writes a small table. What a run leaves in the project,
 //! wherever it is cut off, is a property test in `src/quick/step_run.rs`;
 //! `app/tests/step_runs.rs` runs real steps through the window. Missing
-//! kernels skip with a message.
+//! kernels skip with a message. `step_runs/tables.rs` has the steps of
+//! several requests, which are real here too (phase 3).
 
 mod common;
+#[path = "step_runs/tables.rs"]
+mod tables;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -67,6 +70,14 @@ async fn worlds() -> Vec<World> {
 
 impl World {
     async fn new(language: GuidedLanguage, kernel: &str) -> Self {
+        Self::with(language, kernel, |root| analysis(root, language)).await
+    }
+
+    async fn with(
+        language: GuidedLanguage,
+        kernel: &str,
+        analysis: impl FnOnce(&Path) -> String,
+    ) -> Self {
         eprintln!("testing {kernel}");
         let dir = common::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
@@ -76,7 +87,7 @@ impl World {
         std::fs::create_dir_all(root.join("state")).unwrap();
         let spec = serde_json::to_vec(&spec).unwrap();
         std::fs::write(kernels.join("kernel.json"), spec).unwrap();
-        let project = analysis(&root, language);
+        let project = analysis(&root);
         let world = Self {
             language,
             kernel: kernel.to_owned(),
@@ -148,15 +159,21 @@ impl World {
 
     /// The first window, with the stand-in for the step in its session.
     async fn first(&self) -> Window {
-        let mut window = self.window().await;
-        // Defines the Guide's code; there is no real matrix to read.
-        let request = QuickRequest::ScRead {
+        // There is no real matrix to read.
+        let read = QuickRequest::ScRead {
             samples: vec![sandhill_proto::ScSample {
                 name: "ctrl".into(),
                 path: "data/ctrl/filtered_feature_bc_matrix".into(),
                 condition: None,
             }],
         };
+        self.window_with(read, &self.stand_in()).await
+    }
+
+    /// A window whose session has the Guide's code, which `request` puts
+    /// there, and then `code`.
+    async fn window_with(&self, request: QuickRequest, code: &str) -> Window {
+        let mut window = self.window().await;
         // A session that is starting refuses it as busy.
         loop {
             self.idle(&window).await;
@@ -174,10 +191,9 @@ impl World {
         // It ends in an error, after this daemon's short limit on a busy
         // Mac, and IRkernel drops what waits behind an error.
         self.idle(&window).await;
-        let code = self.stand_in();
         let session = window.session.clone();
         let ran =
-            common::daemon::run(&mut window.client, &session, &code, None, Some("Sandhill")).await;
+            common::daemon::run(&mut window.client, &session, code, None, Some("Sandhill")).await;
         assert_eq!(ran, "ok");
         window
     }
