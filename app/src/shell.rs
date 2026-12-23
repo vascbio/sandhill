@@ -709,6 +709,8 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
     welcome::project_window_opened(&wb);
     let current = shell.current;
     let id = entry.id;
+    let behind = wb.behind;
+    effect(move || behind.set(current.get() != Some(id)));
     let body = view()
         .absolute()
         .inset_0()

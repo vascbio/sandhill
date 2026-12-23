@@ -572,6 +572,7 @@ pub(crate) fn set_colouring(wb: &Workbench, choice: Option<&str>) {
     }
     let target = wb.notebook;
     let flag = wb.dirty;
+    wb.editors_made_again();
     target.set(None);
     // The project's owner: emptying the notebook draws again what asked
     // (`crate::tasks`).

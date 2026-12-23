@@ -105,6 +105,14 @@ impl Notebook {
         self.path.rsplit('/').next().unwrap_or(&self.path)
     }
 
+    /// The document's file is at `path` now.
+    pub(crate) fn moved_to(&mut self, path: &str) {
+        self.path = path.to_string();
+        if let Original::Source(notebook) = &mut self.original {
+            notebook.moved_to(path);
+        }
+    }
+
     /// The folder the document is in, where its code runs.
     pub fn folder(&self) -> &str {
         match self.path.rfind('/') {

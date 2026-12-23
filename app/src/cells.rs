@@ -169,35 +169,31 @@ pub fn editor_pane(wb: &Workbench) -> View {
         )
 }
 
-/// The document's editor gives the keyboard up while something covers the
-/// document (its history, the Guide, a diff, a table), so that what is typed
-/// over it doesn't change it unseen, and has it again after.
+/// The document's editor gives the keyboard up while the document is out of
+/// sight ([`Workbench::document_covered`]), so that what is typed then
+/// doesn't change it unseen, and has it again after, unless something else
+/// took it.
 fn rest_while_covered(wb: &Workbench) {
+    wb.follow_keyboard(use_context::<crate::panes::side::data::WindowFocus>().map(|f| f.0));
     let wb = wb.clone();
     let covered_wb = wb.clone();
     let covered = computed(move || covered_wb.document_covered());
     let had = std::cell::Cell::new(None);
     effect(move || {
         if covered.get() {
+            // Also when an editor takes the keyboard while it is covered:
+            // it was being given back as this began.
+            wb.find.focus_ticks.get();
             if let Some(order) = wb.find.focused_order()
                 && let Some((api, _)) = wb.find.editor(order)
             {
                 had.set(Some((wb.document_load(), order)));
                 api.blur();
             }
-        } else if let Some((load, order)) = had.take() {
-            let wb = wb.clone();
-            // Once it is on screen again.
-            spawn(async move {
-                timer(std::time::Duration::ZERO).await;
-                if wb.document_load() == load
-                    && !untracked(|| wb.document_covered())
-                    && wb.find.focused_order().is_none()
-                    && let Some((api, _)) = wb.find.editor(order)
-                {
-                    api.focus();
-                }
-            });
+        } else if let Some((load, order)) = had.take()
+            && load == wb.document_load()
+        {
+            wb.give_keyboard(order);
         }
     });
 }

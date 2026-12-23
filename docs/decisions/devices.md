@@ -63,6 +63,10 @@ where an older plan differs, this wins.
   stopping their daemons (Juanjose, 2026-11-08). Save edits first; failures keep the
   app open. Never force-kill remaining processes without a separate confirmation.
   Ordinary Disconnect/Reconnect and daemon upgrades retain independent processes.
+  Disconnect, Reconnect and restarting the daemon save every tab's unsaved
+  changes first. What can't be saved then (the connection is gone) stays in
+  its tab with its text, caret and undo, and is there once the project is
+  open again; a notebook keeps its running kernel (Juanjose, 2026-12-23).
   For a Guide (Juanjose, 2026-12-23,
   [the background plan](../design/guide-background-plan.md)): from that
   plan's phase 1 on, quitting ends the idle R or Python that a Guide or a

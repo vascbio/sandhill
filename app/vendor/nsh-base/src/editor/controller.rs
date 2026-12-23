@@ -1470,20 +1470,24 @@ impl Ed {
             return;
         }
         let blink = self.blink;
-        let task = set_interval(Duration::from_millis(530), move || {
-            blink.update(|b| *b = !*b);
-        });
-        *self.blink_task.borrow_mut() = Some(task);
-        if os() == Os::Linux {
-            let blinking = self.blink_task.clone();
-            let stop = set_timeout(BLINK_TIMEOUT, move || {
-                if let Some(task) = blinking.borrow_mut().take() {
-                    task.cancel();
-                }
-                blink.set(true);
+        // Sandhill: under the editor's owner, not the caller's, which can
+        // outlive the editor: the blink then wrote its disposed signal.
+        self.owner.run(|| {
+            let task = set_interval(Duration::from_millis(530), move || {
+                blink.update(|b| *b = !*b);
             });
-            *self.blink_stop.borrow_mut() = Some(stop);
-        }
+            *self.blink_task.borrow_mut() = Some(task);
+            if os() == Os::Linux {
+                let blinking = self.blink_task.clone();
+                let stop = set_timeout(BLINK_TIMEOUT, move || {
+                    if let Some(task) = blinking.borrow_mut().take() {
+                        task.cancel();
+                    }
+                    blink.set(true);
+                });
+                *self.blink_stop.borrow_mut() = Some(stop);
+            }
+        });
     }
 
     // The ref's other methods.

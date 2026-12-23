@@ -45,6 +45,8 @@ pub enum Session {
     Failed(String),
 }
 
+mod kept;
+
 /// A kernel of the project that runs.
 struct ProjectKernel {
     id: String,
@@ -319,6 +321,8 @@ pub struct Workbench {
     pub images: crate::images::Images,
     /// Markdown shows rendered rather than as source.
     pub markdown_rendered: Signal<bool>,
+    /// Another project shows in front of this one in its window.
+    pub behind: Signal<bool>,
     /// Bumped when the Wrap button changes a file type's choice, so open
     /// editors read it again.
     pub wrap_changes: Signal<u64>,
@@ -428,6 +432,13 @@ struct Inner {
     /// `NotebookHistoryEdits`): what each restore replaced.
     restore_undo: RefCell<Vec<Shape>>,
     restore_redo: RefCell<Vec<Shape>>,
+    /// The editors of the open Quarto document's other shape (one page, or
+    /// cells), when it was shown so before.
+    other_shape: RefCell<Option<kept::OtherShape>>,
+    /// The last event seen of each kernel, to follow it from there again.
+    seen: RefCell<HashMap<String, i64>>,
+    /// Whether anything in the window has the keyboard.
+    keyboard: std::cell::Cell<Option<Signal<bool>>>,
     /// What the close card's ticks stop, once the file has closed.
     on_closed: RefCell<Option<Box<dyn FnOnce()>>>,
 }
@@ -473,6 +484,7 @@ struct Parked {
     /// What ⌘Z and ⇧⌘Z take back of the versions restored in a notebook.
     restore_undo: Vec<Shape>,
     restore_redo: Vec<Shape>,
+    other_shape: Option<kept::OtherShape>,
 }
 
 impl Parked {
@@ -539,6 +551,7 @@ impl Workbench {
             h5ad: signal(None),
             images: crate::images::Images::new(),
             markdown_rendered: signal(false),
+            behind: signal(false),
             wrap_changes: signal(0),
             notebook: signal(None),
             doc_error: signal(None),
@@ -588,6 +601,9 @@ impl Workbench {
                 parked: RefCell::default(),
                 restore_undo: RefCell::default(),
                 restore_redo: RefCell::default(),
+                other_shape: RefCell::default(),
+                seen: RefCell::default(),
+                keyboard: std::cell::Cell::default(),
                 on_closed: RefCell::default(),
             }),
         }
@@ -898,11 +914,10 @@ impl Workbench {
             self.files.reset();
             self.setup.set(None);
             self.viewer.reset();
+            // Every open tab goes too, but for unsaved ones; Connect opens
+            // the shown one again.
+            self.keep_unsaved_tabs();
             self.close_notebook();
-            // Every open tab goes too; Connect opens the shown one again.
-            self.tabs.set(Vec::new());
-            self.parked_dirty.set(HashSet::new());
-            self.inner.parked.borrow_mut().clear();
             self.images.reset();
             self.folders.set(HashMap::new());
             self.open_folders.set(HashSet::new());
@@ -983,16 +998,16 @@ impl Workbench {
                 wb.files.reset();
                 wb.setup.set(None);
                 wb.viewer.reset();
+                // Those kept as its connection went, or typed in since.
+                wb.keep_unsaved_tabs();
                 wb.close_notebook();
-                wb.tabs.set(Vec::new());
-                wb.parked_dirty.set(HashSet::new());
-                wb.inner.parked.borrow_mut().clear();
                 wb.images.reset();
                 wb.folders.set(HashMap::new());
                 wb.open_folders.set(HashSet::new());
                 wb.project.set(Some(info));
             });
             wb.device.project_opened();
+            wb.follow_kept(daemon);
             wb.agents.opened(&wb);
             crate::panes::kernels::watch_memory(&wb);
             wb.read_folder(String::new());
@@ -1177,6 +1192,7 @@ impl Workbench {
         self.inner.runs.borrow_mut().clear();
         self.inner.restore_undo.borrow_mut().clear();
         self.inner.restore_redo.borrow_mut().clear();
+        self.inner.other_shape.take();
     }
 
     /// Opens a document from the tree, or shows its tab when it is open:
@@ -1251,6 +1267,7 @@ impl Workbench {
             selected_cell: self.selected_cell.get_untracked(),
             restore_undo: std::mem::take(&mut *self.inner.restore_undo.borrow_mut()),
             restore_redo: std::mem::take(&mut *self.inner.restore_redo.borrow_mut()),
+            other_shape: self.inner.other_shape.take(),
         };
         if parked.dirty {
             self.parked_dirty.update(|d| {
@@ -1281,6 +1298,7 @@ impl Workbench {
         *self.inner.runs.borrow_mut() = parked.runs;
         *self.inner.restore_undo.borrow_mut() = parked.restore_undo;
         *self.inner.restore_redo.borrow_mut() = parked.restore_redo;
+        self.inner.other_shape.replace(parked.other_shape);
         self.page.come_back(parked.place);
         self.find.come_back(parked.editors);
         self.page_scroll.come_back(parked.page_scroll);
@@ -2056,6 +2074,7 @@ impl Workbench {
         // Replay can arrive as soon as Subscribe answers. Route it to the
         // notebook now, before the Run button can send any new work.
         self.session.set(Session::Ready(session.clone()));
+        self.saw(&session, since);
         let subscribed = daemon
             .call::<Subscribed>(Call::Subscribe {
                 session: session.clone(),
@@ -2292,14 +2311,7 @@ impl Workbench {
                 cell.source = text;
             }
         }
-        batch(|| {
-            self.find.clear();
-            self.notebook.set(Some(nb));
-            self.dirty.set(true);
-            self.agents
-                .editor_changes
-                .update(|rev| *rev = rev.wrapping_add(1));
-        });
+        self.cells_changed(nb);
         for (id, text) in cells {
             self.edited(id, text);
         }
@@ -2493,13 +2505,15 @@ impl Workbench {
     /// page, or as cells), its text, unsaved edits and runs kept: what was
     /// last saved is read in the new shape, so it is unsaved only if it was.
     pub(crate) fn reshape(&self, nb: Notebook) {
+        let saved_so = self.swap_shape();
         let saved_text = self.notebook.with_untracked(|old| {
             old.as_ref()
                 .and_then(|old| old.render(&self.inner.saved.borrow()).ok())
         });
         let sources: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
-        let saved = saved_text
-            .and_then(|text| {
+        let mut saved = saved_so
+            .or_else(|| {
+                let text = saved_text?;
                 if nb.single_editor() {
                     return Some(vec![text]);
                 }
@@ -2515,13 +2529,16 @@ impl Workbench {
                 all.insert(cell.id.clone(), cell.source.clone());
             }
         }
-        let dirty = sources != saved;
+        // As it was: a change outside every cell (a chunk's options) shows
+        // in no cell's text, and must not count as saved.
+        let dirty = self.dirty.get_untracked();
+        if dirty == (sources == saved) {
+            saved = if dirty { Vec::new() } else { sources };
+        }
         *self.inner.saved.borrow_mut() = saved;
         batch(|| {
-            self.find.clear();
             self.focused_cell.set(None);
             self.notebook.set(Some(nb));
-            self.dirty.set(dirty);
         });
     }
 
@@ -2658,6 +2675,11 @@ impl Workbench {
     /// written stays unsaved.
     fn write_edit(&self, write: Call, edit: Edit, asks: bool, done: Box<dyn FnOnce(Saved)>) {
         let Some(daemon) = self.daemon() else {
+            // An unsaved tab kept as the connection went.
+            if asks {
+                self.notice
+                    .problem("Not saved: the device isn’t connected. Connect, then save.");
+            }
             return done(Saved::Failed);
         };
         self.saving.set(true);
@@ -3000,15 +3022,18 @@ impl Workbench {
                     return;
                 }
             };
-            if let Err(err) = daemon
+            match daemon
                 .call::<Subscribed>(Call::Subscribe {
                     session: info.id.clone(),
                     since_seq: None,
                 })
                 .await
             {
-                failed(&wb, format!("{err:#}"));
-                return;
+                Ok(followed) => wb.saw(&info.id, followed.from_seq),
+                Err(err) => {
+                    failed(&wb, format!("{err:#}"));
+                    return;
+                }
             }
             if wb.open_file.get_untracked() != rel {
                 // Its tab was left while it started: the kernel is the
@@ -3179,6 +3204,7 @@ impl Workbench {
     /// A session event: rebuilds the outputs of the run it belongs to with
     /// the daemon's own output rules (`OutputBuilder`).
     fn on_event(&self, event: sandhill_proto::Event) {
+        self.saw(&event.session, event.seq);
         self.bottom.session_event(self, &event);
         self.side.event(self, &event);
         crate::missing_packages::event(self, &event);

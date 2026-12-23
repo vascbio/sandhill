@@ -51,6 +51,7 @@
 //!   `agent-edit CODE`: an agent's `add_cell` with CODE in the shown
 //!   document, unsaved, logged `agent-edit: added CELL` or
 //!   `agent-edit: refused: WHY`;
+//!   `agent-delete ID`: an agent's `delete_cell` of cell ID, logged so too;
 //! - `scroll Y`: scroll the cells to Y points from their top;
 //! - `window`: Window → New Window (Welcome); `close`: close the
 //!   project (its capsule's ×); `projects`: log the main window's
@@ -219,6 +220,11 @@ pub(crate) async fn hold_notebook_restore() {
 /// (`tests/open_file_on_disk.rs`).
 pub(crate) async fn hold_disk_change() {
     hold("hold-disk-change").await;
+}
+
+/// Lets a test type while a file is renamed (`tests/editors_made_again.rs`).
+pub(crate) async fn hold_rename() {
+    hold("hold-rename").await;
 }
 
 /// Waits here while the checks folder holds the file `name` (10 s at most),
@@ -419,6 +425,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "document"
             | "autosave"
             | "agent-edit"
+            | "agent-delete"
             | "run"
             | "scroll"
             | "close"
@@ -675,16 +682,21 @@ async fn run(dir: &std::path::Path, line: &str) {
             let written = rx.await.unwrap_or(false);
             log(dir, &format!("autosave: written={written}"));
         }
-        "agent-edit" => {
+        "agent-edit" | "agent-delete" => {
             let wb = wb();
             let file = wb
                 .notebook
                 .get_untracked()
                 .map(|nb| nb.path)
                 .unwrap_or_default();
-            let params = serde_json::json!({"file": file, "code": arg, "by": "Codex"});
-            let said = match crate::agents::make_edit(&wb, "add_cell", &params) {
-                Ok((cell, _)) => format!("added {cell}"),
+            let mut params = serde_json::json!({"file": file, "by": "Codex"});
+            let (method, field, did) = match cmd {
+                "agent-edit" => ("add_cell", "code", "added"),
+                _ => ("delete_cell", "cell_id", "deleted"),
+            };
+            params[field] = arg.clone().into();
+            let said = match crate::agents::make_edit(&wb, method, &params) {
+                Ok((cell, _)) => format!("{did} {cell}"),
                 Err(err) => format!("refused: {err:#}"),
             };
             log(dir, &format!("agent-edit: {said}"));

@@ -196,11 +196,16 @@ impl Workbench {
             || self.side.data.shown()
     }
 
-    /// Something shows in the open document's place: a file's history, the
-    /// Guide, a Git diff, the Signal, the pipeline's map or a table
-    /// (tracked). The document stays behind it as it is.
+    /// The open document's editors are out of sight (tracked): a file's
+    /// history, the Guide, a Git diff, the Signal, the pipeline's map, a
+    /// table, its own rendered page or another project shows in their place,
+    /// or their column is hidden. They stay as they are.
     pub fn document_covered(&self) -> bool {
-        self.history.file.with(Option::is_some)
+        self.behind.get()
+            || !self.layout.visible(Panel::Editor)
+            || self.layout.collapsed(Panel::Editor)
+            || self.markdown_rendered.get()
+            || self.history.file.with(Option::is_some)
             || self.git.diff_shown.get()
             || self.signal.inner().shown.get()
             || self.pipeline_map.shown.get()

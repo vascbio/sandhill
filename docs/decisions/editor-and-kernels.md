@@ -85,6 +85,16 @@ by sentence); where an older plan differs, this wins.
   A file changed on disk meanwhile follows the rules in `files.md`, its
   change one more step of undo. Closing a tab forgets all of it, and so
   does quitting.
+- A document also stays as it is, in the same way, when it is coloured as
+  another kind of file, when a Quarto document is shown as cells and as a
+  page again, when its file or folder is renamed, and when an agent adds,
+  changes or deletes a cell of a notebook: the other cells keep their
+  caret, folds and undo (Juanjose, 2026-12-23).
+- While a document is out of sight (its history, the Guide, a Git diff, a
+  table, the Signal, the pipeline's map, its rendered page or another
+  project in front, or its column hidden), what is typed does not reach
+  it. Its editor has the keyboard again when it is back, unless something
+  else has it by then (Juanjose, 2026-12-23).
 - When two Quarto chunks would share an id, each gets its own internal
   id and keeps its own results. The document text stays as written.
   Sandhill asks for a rerun when it cannot identify the owner of an

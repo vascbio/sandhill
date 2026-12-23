@@ -166,6 +166,12 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   nsh editor starts with none of these; its ref can set the selections,
   folds and scroll, but not read or set the undo. The undo and folds are
   taken only by an editor of the same text.
+- `src/editor/controller.rs`: the caret's blink runs under the editor's
+  own owner, as its other tasks do, not under whatever called in
+  (2026-12-23). A blink begun under an owner that outlives the editor went
+  on after it was gone and wrote a disposed signal, which panics: seen when
+  a file being typed in was coloured as another kind, which makes its
+  editor again. The released 0.10.0 still does this.
 
 ## What 0.10.0 already provides
 

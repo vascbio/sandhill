@@ -92,6 +92,12 @@ wins.
   history in front writes the text last typed. Picking a file's tab closes
   the history and shows the file. A version restored over unsaved text is
   one step of undo, which brings that text back (Juanjose, 2026-12-23).
+- Renaming a file or folder in Files takes its open tabs along: they show
+  the new name, keep their place and undo, and save under it. A file or
+  folder with unsaved changes in any tab, the one shown or one behind it,
+  is not renamed or deleted: Files says to save or close it first
+  (Juanjose, 2026-12-23). A file renamed to another kind (`.txt` to `.md`)
+  opens anew.
 
 - Microscope files (Juanjose, 2026-12-01, questions 477, 490 and 491):
   `.czi`, `.lif`, `.nd2`, `.oir`, OME-TIFF, ImageJ hyperstacks, and

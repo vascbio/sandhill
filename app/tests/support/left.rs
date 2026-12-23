@@ -362,6 +362,7 @@ pub fn start(
     let serve = super::start_daemon(
         super::daemon_command(exe, &state)
             .env("HOME", &home)
+            .env("JUPYTER_PATH", home.join("jupyter"))
             .envs(crate::common::daemon_env(dir.path(), false))
             .stdin(Stdio::null())
             .stderr(Stdio::null()),
@@ -370,6 +371,7 @@ pub fn start(
     // SAFETY: a test of these is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
+        std::env::set_var("JUPYTER_PATH", home.join("jupyter"));
         std::env::set_var("SANDHILL_CHECKS", &checks);
         super::set_daemon(dir, exe, &state, false);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");

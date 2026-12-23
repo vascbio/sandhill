@@ -1,0 +1,349 @@
+//! What a document keeps when its editors are made again, or its tab goes
+//! somewhere else, for a reason other than another tab showing
+//! ([`super::Parked`]): its cells changed, it shows in another shape, its
+//! file was renamed, its connection dropped (Juanjose, 2026-12-23,
+//! `docs/decisions/editor-and-kernels.md`).
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use nsh_base::editor::EditorKept;
+use nsh_core::prelude::*;
+use sandhill_proto::{Call, SessionInfo, SessionStatus, Subscribed};
+
+use super::{Parked, Session, Workbench};
+use crate::daemon::Daemon;
+use crate::notebook::{self, Notebook};
+
+/// What a document's editors hold beside their text, by their order, and
+/// where its page was.
+struct Editors {
+    kept: HashMap<usize, EditorKept>,
+    scroll: f32,
+    place: Option<crate::quarto_page::Place>,
+}
+
+/// A Quarto document's shape not shown now: its editors, and its cells'
+/// text as saved when it was left, with the time of that save.
+pub(super) struct OtherShape {
+    editors: Editors,
+    saved: Vec<String>,
+    mtime_ms: i64,
+}
+
+/// `path` is `folder`, or inside it.
+fn within(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// A document at `from` is the same kind of document at `to`: its editor,
+/// colours and kernel stay.
+fn same_kind(from: &str, to: &str) -> bool {
+    let kind = |path: &str| {
+        let extension = std::path::Path::new(path)
+            .extension()
+            .map(|e| e.to_ascii_lowercase());
+        (notebook::format_of(path), extension)
+    };
+    kind(from) == kind(to)
+}
+
+impl Workbench {
+    fn leave_editors(&self) -> Editors {
+        Editors {
+            // First: it moves the results of chunks typed a moment ago.
+            place: self.page.leave(self),
+            kept: self.find.leave(),
+            scroll: self.page_scroll.leave(),
+        }
+    }
+
+    fn come_back(&self, editors: Editors) {
+        self.page.come_back(editors.place);
+        self.find.come_back(editors.kept);
+        self.page_scroll.come_back(editors.scroll);
+    }
+
+    /// The open document's editors are about to be made again with the same
+    /// text: they come back as they are.
+    pub(crate) fn editors_made_again(&self) {
+        self.come_back(self.leave_editors());
+    }
+
+    /// The open notebook is now `nb`, a cell of it added, changed or taken
+    /// out: its editors are made again, those of the other cells as they
+    /// were, the keyboard in the one that had it. Unsaved until it is saved.
+    pub(crate) fn cells_changed(&self, nb: Notebook) {
+        let now: HashMap<usize, usize> = self.notebook.with_untracked(|old| {
+            let old = old.iter().flat_map(|old| old.cells.iter().enumerate());
+            old.filter_map(|(ix, cell)| {
+                let now = nb.cells.iter().position(|c| c.id == cell.id)?;
+                Some((ix, now))
+            })
+            .collect()
+        });
+        let focused = self
+            .find
+            .focused_order()
+            .and_then(|ix| now.get(&ix).copied());
+        let page = |nb: &Option<Notebook>| nb.as_ref().is_some_and(Notebook::quarto_source);
+        if self.notebook.with_untracked(page) && !nb.quarto_source() {
+            self.swap_shape();
+        } else {
+            let mut editors = self.leave_editors();
+            editors.kept = editors
+                .kept
+                .into_iter()
+                .filter_map(|(ix, kept)| Some((*now.get(&ix)?, kept)))
+                .collect();
+            self.find.clear();
+            self.come_back(editors);
+        }
+        batch(|| {
+            self.notebook.set(Some(nb));
+            self.dirty.set(true);
+            self.agents
+                .editor_changes
+                .update(|rev| *rev = rev.wrapping_add(1));
+        });
+        if let Some(ix) = focused {
+            self.give_keyboard(ix);
+        }
+    }
+
+    /// `focus` says whether anything in the window has the keyboard.
+    pub(crate) fn follow_keyboard(&self, focus: Option<Signal<bool>>) {
+        self.inner.keyboard.set(focus);
+    }
+
+    /// The document's `order`th editor has the keyboard again once it is on
+    /// screen, unless something else has it by then.
+    pub(crate) fn give_keyboard(&self, order: usize) {
+        let (wb, load) = (self.clone(), self.document_load());
+        self.task(async move {
+            // The window hears a frame or so later who has the keyboard now,
+            // and who no longer has it.
+            for _ in 0..5 {
+                timer(std::time::Duration::from_millis(20)).await;
+                if wb.document_load() != load || untracked(|| wb.document_covered()) {
+                    return;
+                }
+                let taken = wb.inner.keyboard.get();
+                if !taken.is_some_and(|focus| focus.get_untracked()) {
+                    if let Some((api, _)) = wb.find.editor(order) {
+                        api.focus();
+                    }
+                    return;
+                }
+            }
+        });
+    }
+
+    /// The open document is about to show in its other shape (a Quarto
+    /// document as one page, or as cells): this one's editors are kept for
+    /// when it shows so again, and the other's come back if it did, with
+    /// the text saved in that shape when nothing was saved since.
+    pub(super) fn swap_shape(&self) -> Option<Vec<String>> {
+        let mtime_ms = self.inner.mtime_ms.get();
+        let left = OtherShape {
+            editors: self.leave_editors(),
+            saved: self.inner.saved.borrow().clone(),
+            mtime_ms,
+        };
+        let back = self.inner.other_shape.borrow_mut().replace(left);
+        self.find.clear();
+        let back = back?;
+        self.come_back(back.editors);
+        (back.mtime_ms == mtime_ms).then_some(back.saved)
+    }
+
+    /// The name of a document open from `path` (or from inside it), in any
+    /// tab, that has unsaved changes.
+    pub(crate) fn unsaved_within(&self, path: &str) -> Option<String> {
+        let mut unsaved = self.unsaved_tabs().into_iter();
+        let rel = unsaved.find(|rel| self.join(rel).is_some_and(|open| within(&open, path)))?;
+        Some(crate::welcome::base_name(&rel).to_string())
+    }
+
+    /// What was at `from` in the project (a file, or a folder) is at `to`
+    /// now: the tabs of the files in it go there too, each document as it
+    /// was, its kernel and results too. One renamed to another kind of file
+    /// opens anew as that. Where a tab of the new name (its file was gone)
+    /// has unsaved text by now, both stay: this one says its file is gone.
+    pub(crate) fn moved(&self, from: &str, to: &str) {
+        let Some(root) = self.join("") else { return };
+        let rel = |path: &str| {
+            let rel = path.strip_prefix(root.trim_end_matches('/'))?;
+            Some(rel.trim_start_matches('/').to_string())
+        };
+        let (Some(from), Some(to)) = (rel(from), rel(to)) else {
+            return;
+        };
+        let history = self.history.file.get_untracked();
+        if history.is_some_and(|(_, rel)| within(&rel, &from)) {
+            self.history.close();
+        }
+        let stale = |rel: &String| within(rel, &to) && !within(rel, &from);
+        let unsaved = self.unsaved_tabs();
+        let gone: Vec<(String, String)> = self.tabs.with_untracked(|tabs| {
+            tabs.iter()
+                .filter(|tab| within(tab, &from))
+                .map(|tab| (tab.clone(), format!("{to}{}", &tab[from.len()..])))
+                .filter(|(_, new)| !(stale(new) && unsaved.contains(new)))
+                .collect()
+        });
+        // A tab whose file was deleted before, now another file's name.
+        let shown = self.open_file.get_untracked();
+        if shown.is_some_and(|rel| stale(&rel) && !unsaved.contains(&rel)) {
+            self.close_shown();
+        }
+        let shown = self.open_file.get_untracked();
+        let shown = gone.iter().find(|(old, _)| shown.as_ref() == Some(old));
+        if shown.is_some() {
+            self.park();
+        }
+        for (old, new) in &gone {
+            let parked = self.inner.parked.borrow_mut().remove(old);
+            if let Some(mut doc) = parked
+                && (doc.dirty || same_kind(old, new))
+                && let Some(nb) = &mut doc.notebook
+                && let Some(path) = self.join(new)
+            {
+                nb.moved_to(&path);
+                self.inner.parked.borrow_mut().insert(new.clone(), doc);
+            }
+        }
+        batch(|| {
+            self.parked_dirty.update(|dirty| {
+                for (old, new) in &gone {
+                    if dirty.remove(old) {
+                        dirty.insert(new.clone());
+                    }
+                }
+            });
+            self.tabs.update(|tabs| {
+                for (old, new) in &gone {
+                    tabs.retain(|tab| tab != new);
+                    if let Some(tab) = tabs.iter_mut().find(|tab| *tab == old) {
+                        tab.clone_from(new);
+                    }
+                }
+            });
+        });
+        if let Some((_, new)) = shown {
+            self.show_tab(new.clone());
+        }
+    }
+
+    /// Before the window is emptied (Disconnect, Reconnect) or its project
+    /// opens again: its tabs go, but for those with unsaved changes, which
+    /// nothing on disk holds. The connection dropped, or their save was
+    /// refused.
+    pub(super) fn keep_unsaved_tabs(&self) {
+        if self.dirty.get_untracked() {
+            self.park();
+        }
+        let mut parked = self.inner.parked.borrow_mut();
+        parked.retain(|_, doc| doc.dirty);
+        for doc in parked.values_mut() {
+            // What waited for a kernel to start doesn't run by itself later.
+            doc.waiting.clear();
+            if doc.session == Session::Starting {
+                doc.session = Session::None;
+            }
+        }
+        let left: HashSet<String> = parked.keys().cloned().collect();
+        drop(parked);
+        self.tabs
+            .update(|tabs| tabs.retain(|tab| left.contains(tab)));
+        self.parked_dirty.set(left);
+    }
+
+    /// The kernels of the tabs kept as the connection went are followed
+    /// again, from the last event seen of each.
+    pub(super) fn follow_kept(&self, daemon: Rc<Daemon>) {
+        let kernel = |doc: &Parked| match &doc.session {
+            Session::Ready(id) => Some(id.clone()),
+            _ => None,
+        };
+        let kernels: HashSet<String> = {
+            let parked = self.inner.parked.borrow();
+            parked.values().filter_map(kernel).collect()
+        };
+        if kernels.is_empty() {
+            return;
+        }
+        let wb = self.clone();
+        self.task(async move {
+            let Ok(all) = daemon.call::<Vec<SessionInfo>>(Call::ListSessions).await else {
+                return;
+            };
+            for id in kernels {
+                let runs = all
+                    .iter()
+                    .any(|s| s.id == id && s.status == SessionStatus::Running);
+                let since = wb.inner.seen.borrow().get(&id).copied();
+                let followed = runs
+                    && daemon
+                        .call::<Subscribed>(Call::Subscribe {
+                            session: id.clone(),
+                            since_seq: since,
+                        })
+                        .await
+                        .is_ok();
+                if !wb.is_current_daemon(&daemon) {
+                    return;
+                }
+                if !followed {
+                    wb.kernel_went(&id);
+                }
+            }
+        });
+    }
+
+    /// Kernel `id` no longer runs, as the document it ran for says.
+    fn kernel_went(&self, id: &str) {
+        let of = |session: &Session| matches!(session, Session::Ready(s) if s == id);
+        let went = || Session::Failed("The kernel stopped".into());
+        if self.session.with_untracked(of) {
+            self.session.set(went());
+        }
+        let mut parked = self.inner.parked.borrow_mut();
+        for doc in parked.values_mut().filter(|doc| of(&doc.session)) {
+            doc.session = went();
+        }
+    }
+
+    /// Event `seq` of kernel `session` was seen, or everything before it is
+    /// known already.
+    pub(super) fn saw(&self, session: &str, seq: i64) {
+        let mut seen = self.inner.seen.borrow_mut();
+        match seen.get_mut(session) {
+            Some(last) => *last = seq.max(*last),
+            None => drop(seen.insert(session.to_string(), seq)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{same_kind, within};
+
+    #[test]
+    fn a_renamed_document_stays_what_it_is_or_opens_anew() {
+        assert!(same_kind("scripts/de.R", "scripts/de2.r"));
+        assert!(same_kind("notes.md", "methods.md"));
+        assert!(!same_kind("de.R", "de.py"));
+        assert!(!same_kind("report.qmd", "report.Rmd"));
+        assert!(!same_kind("sizes.txt", "sizes.csv"));
+        assert!(!same_kind("Makefile", "README"));
+    }
+
+    #[test]
+    fn a_folder_holds_what_is_under_it_only() {
+        assert!(within("scripts/de.R", "scripts"));
+        assert!(within("scripts", "scripts"));
+        assert!(!within("scripts2/de.R", "scripts"));
+    }
+}

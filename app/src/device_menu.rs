@@ -603,13 +603,15 @@ fn blocked(host: &str) -> bool {
     crate::devices::devices().resources.blocked(host)
 }
 
-/// `then` once the open document is saved, when it has unsaved changes
-/// and can be (today's `forget_connection` saves them first). Cancel on a
-/// linked data file's card, or a refused Save Original, keeps the edit, so
-/// nothing goes on (`crate::linked_save`).
+/// `then` once the open documents, in every tab, are saved, when they have
+/// unsaved changes and can be (today's `forget_connection` saves them
+/// first). Cancel on a linked data file's card, or a refused Save Original,
+/// keeps the edit, so nothing goes on (`crate::linked_save`). What could
+/// not be saved keeps its tab and its text through the connection
+/// (Juanjose, 2026-12-23).
 fn after_saving(wb: &Workbench, then: impl FnOnce() + 'static) {
-    if wb.dirty.get_untracked() && wb.link.get_untracked() == Link::Ready {
-        wb.save_asking(move |saved| {
+    if wb.any_unsaved() && wb.link.get_untracked() == Link::Ready {
+        save_all(wb, move |saved| {
             if saved != Saved::Kept {
                 then();
             }
@@ -617,6 +619,21 @@ fn after_saving(wb: &Workbench, then: impl FnOnce() + 'static) {
     } else {
         then();
     }
+}
+
+/// Saves every unsaved tab, each shown for it; the one shown now shows
+/// again before `done`.
+fn save_all(wb: &Workbench, done: impl FnOnce(Saved) + 'static) {
+    let shown = wb.open_file.get_untracked();
+    let again = wb.clone();
+    wb.save_all_asking(move |saved| {
+        if let Some(shown) = shown
+            && saved != Saved::Kept
+        {
+            again.show_tab(shown);
+        }
+        done(saved);
+    });
 }
 
 /// Connects again, reopening the project and the document open now.
@@ -692,9 +709,9 @@ pub fn restart_daemon(wb: &Workbench) {
             }
         });
     };
-    if wb.dirty.get_untracked() {
-        wb.save_then(move |saved| {
-            if saved {
+    if wb.any_unsaved() {
+        save_all(wb, move |saved| {
+            if saved == Saved::Written {
                 restart();
             }
         });

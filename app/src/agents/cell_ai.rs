@@ -230,11 +230,7 @@ fn undo_delete(wb: &Workbench, n: usize) {
             other.ix += 1;
         }
     });
-    batch(|| {
-        wb.find.clear();
-        wb.notebook.set(Some(nb));
-        wb.dirty.set(true);
-    });
+    wb.cells_changed(nb);
     wb.autosave();
 }
 

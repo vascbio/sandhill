@@ -370,13 +370,12 @@ pub fn commit_name(wb: &Workbench) {
             }
             let from = join_path(&project, &rel);
             let to = join_path(&parent_of(&from), &value);
-            let closed = match release(wb, &from) {
-                Ok(closed) => closed,
-                Err(why) => {
-                    wb.files.error.set(Some(why));
-                    return;
-                }
-            };
+            // Also a tab of that name whose file was deleted.
+            let unsaved = wb.unsaved_within(&from).or_else(|| wb.unsaved_within(&to));
+            if let Some(name) = unsaved {
+                wb.files.error.set(Some(save_first(&name)));
+                return;
+            }
             let moved = daemon.call::<FileWritten>(Call::MovePath {
                 from: from.clone(),
                 to: to.clone(),
@@ -384,15 +383,11 @@ pub fn commit_name(wb: &Workbench) {
             let wb = wb.clone();
             wb.clone().task(async move {
                 let moved = moved.await;
-                let reopen_paths: Vec<String> = match &moved {
-                    Ok(_) => closed
-                        .iter()
-                        .map(|p| format!("{to}{}", &p[from.len()..]))
-                        .collect(),
-                    Err(_) => closed.clone(),
-                };
+                crate::checks::hold_rename().await;
                 match moved {
                     Ok(_) => {
+                        // Its open files go with it, as they are.
+                        wb.moved(&from, &to);
                         let new_rel = to[project.len()..].trim_start_matches('/').to_string();
                         let old = rel.clone();
                         batch(|| {
@@ -425,46 +420,15 @@ pub fn commit_name(wb: &Workbench) {
                             .set(Some(problem(&err, &value, &parent_of(&rel))));
                     }
                 }
-                reopen(&wb, reopen_paths);
             });
         }
     }
 }
 
-/// Closes the document open from `path` (or from inside it) before it is
-/// renamed or deleted, and returns its path; a reason when it has unsaved
-/// changes.
-fn release(wb: &Workbench, path: &str) -> Result<Vec<String>, String> {
-    let Some(project) = wb.project_path() else {
-        return Ok(Vec::new());
-    };
-    let Some(open) = wb
-        .open_file
-        .get_untracked()
-        .map(|rel| join_path(&project, &rel))
-        .filter(|open| within(open, path))
-    else {
-        return Ok(Vec::new());
-    };
-    if wb.dirty.get_untracked() {
-        return Err(format!(
-            "{} has unsaved changes: save or close it first",
-            base_name(&open)
-        ));
-    }
-    wb.close_file();
-    Ok(vec![open])
-}
-
-fn reopen(wb: &Workbench, paths: Vec<String>) {
-    let Some(project) = wb.project_path() else {
-        return;
-    };
-    for path in paths {
-        if let Some(rel) = path.strip_prefix(&format!("{project}/")) {
-            wb.open_file(rel.to_string());
-        }
-    }
+/// Why the file `name`, open in a tab, isn't renamed or deleted, nor the
+/// folder it is in.
+fn save_first(name: &str) -> String {
+    format!("{name} has unsaved changes: save or close it first")
 }
 
 /// Duplicate: a copy beside it, "name copy" (then "name copy 2"…).
@@ -533,13 +497,10 @@ fn delete_path(wb: &Workbench, rel: String, remote: bool) {
         return;
     };
     let path = join_path(&project, &rel);
-    let closed = match release(wb, &path) {
-        Ok(closed) => closed,
-        Err(why) => {
-            wb.notice.problem(why);
-            return;
-        }
-    };
+    if let Some(name) = wb.unsaved_within(&path) {
+        wb.notice.problem(save_first(&name));
+        return;
+    }
     let deleted = daemon.call::<Deleted>(Call::DeletePath {
         path: path.clone(),
         trash: !remote,
@@ -557,9 +518,19 @@ fn delete_path(wb: &Workbench, rel: String, remote: bool) {
                 }
                 wb.open_folders.update(|o| o.retain(|p| !within(p, &rel)));
                 refresh(&wb);
+                let shown = wb.open_file.get_untracked();
+                if shown.is_some_and(|open| within(&open, &rel)) {
+                    wb.close_file();
+                }
+                if wb
+                    .history
+                    .file
+                    .with_untracked(|h| h.as_ref().is_some_and(|(_, file)| within(file, &rel)))
+                {
+                    wb.history.close();
+                }
             }
             Err(err) => {
-                reopen(&wb, closed);
                 let verb = if remote {
                     "delete"
                 } else {

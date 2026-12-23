@@ -403,14 +403,7 @@ pub(crate) fn make_edit(
     if method != "delete_cell" {
         wb.edited(&id, code);
     }
-    batch(|| {
-        wb.find.clear();
-        wb.notebook.set(Some(nb));
-        wb.dirty.set(true);
-        wb.agents
-            .editor_changes
-            .update(|rev| *rev = rev.wrapping_add(1));
-    });
+    wb.cells_changed(nb);
     Ok((id, lang))
 }
 
