@@ -86,6 +86,9 @@ struct Drawn {
     focus: bool,
     /// The table changed since the result was worked out.
     behind: bool,
+    /// Each kept change makes the page again, as Explore does when a
+    /// result comes with it.
+    remakes: bool,
 }
 
 impl Drawn {
@@ -100,6 +103,7 @@ impl Drawn {
             typed: String::new(),
             focus: false,
             behind: false,
+            remakes: false,
         }
     }
 }
@@ -148,9 +152,17 @@ fn Shown() -> impl IntoElement {
         *now = Some((grid, typed, changes));
     });
     let mut a = Actions::none();
+    // Explore makes the page again whenever the session changes: a press
+    // here does the same, twice in one turn, as Keep's answer changes the
+    // session more than once (nsh #6188's case).
+    let remake = signal(0u32);
+    let remakes = s.remakes;
     a.changed = std::rc::Rc::new(move || {
         if let Some(now) = NOW.lock().unwrap().as_mut() {
             now.2 += 1;
+        }
+        if remakes {
+            remake.update(|n| *n += 1);
         }
     });
     CALLS.lock().unwrap().clear();
@@ -180,10 +192,6 @@ fn Shown() -> impl IntoElement {
     // window mounts it.
     let (od, oa) = (std::rc::Rc::new(s.d.clone()), a.clone());
     let open = computed(move || ui.options.with(Option::is_some));
-    // Explore makes the page again whenever the session changes: a press
-    // here does the same, twice in one turn, as Keep's answer changes the
-    // session more than once (nsh #6188's case).
-    let remake = signal(0u32);
     let (pd, pa) = (s.d.clone(), a);
     view()
         .size_full()
@@ -2482,5 +2490,382 @@ fn a_scrolled_table_stays_where_it_is_as_the_page_is_made_again() {
         app.press("id:remake-page").unwrap();
         app.wait_for("id:measure-cell-1-12").unwrap();
         assert_eq!(frame(app, "id:measure-cell-1-12"), before);
+    });
+}
+
+// ---- Only a move scrolls the table (Juanjose, 2026-12-23) ------------------
+
+/// Where the grid's cells show, under the columns' names.
+fn cells_box(app: &nsh_testing::Headless) -> nsh_core::geometry::Bounds<Points> {
+    let mut all = frame(app, "id:measure-grid");
+    let names = px(crate::look::row());
+    all.origin.y += names;
+    all.size.height -= names;
+    all
+}
+
+/// A cell's frame while the table makes it.
+fn cell_at(app: &nsh_testing::Headless, pos: Pos) -> Option<nsh_core::geometry::Bounds<Points>> {
+    let id = format!("id:measure-cell-{}-{}", pos.row, pos.col);
+    Some(app.screen().layout(&id).ok()??.bounds)
+}
+
+/// How far the table is scrolled, by where a cell it shows is.
+fn place(app: &nsh_testing::Headless) -> (f32, f32) {
+    // Most often the one found the last time, or near it.
+    static LAST: Mutex<Pos> = Mutex::new(Pos { row: 1, col: 1 });
+    let start = cells_box(app).origin;
+    let mut last = LAST.lock().unwrap();
+    let mut all: Vec<Pos> = {
+        let g = now().0;
+        (1..=g.rows())
+            .flat_map(|row| (1..=g.cols()).map(move |col| Pos::new(row, col)))
+            .collect()
+    };
+    all.sort_by_key(|pos| pos.row.abs_diff(last.row) + pos.col.abs_diff(last.col));
+    let (pos, at) = all
+        .into_iter()
+        .find_map(|pos| Some((pos, cell_at(app, pos)?)))
+        .expect("a cell");
+    *last = pos;
+    let row = crate::look::row();
+    (
+        (start.x - at.origin.x).0 + 110.0 + 98.0 * (pos.col - 1) as f32,
+        (start.y - at.origin.y).0 + row * (pos.row - 1) as f32,
+    )
+}
+
+/// The parts of a cell out of view: left, right, over and under.
+fn hidden(app: &nsh_testing::Headless, pos: Pos) -> [f32; 4] {
+    hidden_in(cells_box(app).size, place(app), pos)
+}
+
+fn hidden_in(seen: Size<Points>, (x, y): (f32, f32), pos: Pos) -> [f32; 4] {
+    let left = 110.0 + 98.0 * (pos.col - 1) as f32 - x;
+    let top = crate::look::row() * (pos.row - 1) as f32 - y;
+    [
+        -left,
+        left + 98.0 - seen.width.0,
+        -top,
+        top + crate::look::row() - seen.height.0,
+    ]
+    .map(|part| if part < 0.5 { 0.0 } else { part })
+}
+
+/// The cells that show whole, in reading order.
+fn whole(app: &nsh_testing::Headless) -> Vec<Pos> {
+    let (seen, at) = (cells_box(app).size, place(app));
+    let (rows, cols) = {
+        let g = now().0;
+        (g.rows(), g.cols())
+    };
+    (1..=rows)
+        .flat_map(|row| (1..=cols).map(move |col| Pos::new(row, col)))
+        .filter(|&pos| hidden_in(seen, at, pos) == [0.0; 4])
+        .collect()
+}
+
+fn press_cell(app: &mut nsh_testing::Headless, pos: Pos) {
+    app.press(&format!("id:measure-cell-{}-{}", pos.row, pos.col))
+        .unwrap();
+    assert_eq!(now().0.active, pos);
+}
+
+fn near(a: (f32, f32), b: (f32, f32)) -> bool {
+    (a.0 - b.0).abs() <= 0.5 && (a.1 - b.1).abs() <= 0.5
+}
+
+/// 40 rows and 40 groups, scrolled both ways to the middle of a cell.
+fn in_the_middle(remakes: bool, look: impl FnOnce(&mut nsh_testing::Headless)) {
+    let mut s = wide_grid(40, 40);
+    s.remakes = remakes;
+    look_at(s, |app| {
+        app.wait_for("id:measure-cell-box").unwrap();
+        app.type_text("id:measure-cell-box", "").unwrap();
+        app.wheel("id:measure-grid", point(px(655.0), px(301.0)))
+            .unwrap();
+        assert!(near(place(app), (655.0, 301.0)), "{:?}", place(app));
+        look(app);
+    });
+}
+
+#[test]
+fn a_press_on_a_cell_in_view_never_scrolls() {
+    in_the_middle(false, |app| {
+        let shown = whole(app);
+        let (first, last) = (shown[0], *shown.last().unwrap());
+        assert!(last.row - first.row >= 8 && last.col - first.col >= 6);
+        let first_place = place(app);
+        for pos in [
+            last,
+            first,
+            Pos::new(first.row, last.col),
+            Pos::new(last.row, first.col),
+            Pos::new(first.row + 6, first.col + 5),
+            last,
+        ] {
+            press_cell(app, pos);
+            assert_eq!(place(app), first_place, "{pos:?}");
+            // It has its box, and what is typed there is kept as another
+            // cell is pressed.
+            app.type_text("id:measure-cell-box", "7").unwrap();
+            assert_eq!(place(app), first_place, "typing in {pos:?}");
+        }
+        assert_eq!(now().0.text(first), "7");
+    });
+}
+
+#[test]
+fn a_press_on_a_cell_partly_hidden_moves_by_that_part_alone() {
+    in_the_middle(false, |app| {
+        let shown = whole(app);
+        let (first, last) = (shown[0], *shown.last().unwrap());
+        let middle = Pos::new(first.row + 6, first.col + 5);
+        for pos in [
+            Pos::new(middle.row, first.col - 1),
+            Pos::new(middle.row, last.col + 1),
+            Pos::new(first.row - 1, middle.col),
+            Pos::new(last.row + 1, middle.col),
+        ] {
+            let before = place(app);
+            let [left, right, over, under] = hidden(app, pos);
+            // A press on what shows of it.
+            let at = cell_at(app, pos).unwrap();
+            let on = point(
+                px((left + at.size.width.0 - right) / 2.0),
+                px((over + at.size.height.0 - under) / 2.0),
+            );
+            assert!(left + right + over + under > 1.0, "{pos:?} shows whole");
+            let id = format!("id:measure-cell-{}-{}", pos.row, pos.col);
+            app.press_at(&id, on).unwrap();
+            assert_eq!(now().0.active, pos);
+            let want = (before.0 - left + right, before.1 - over + under);
+            assert!(near(place(app), want), "{pos:?}: {:?}", place(app));
+            // The second click of two, where the first was, is on it too.
+            let under_pointer = at.origin + on - cell_at(app, pos).unwrap().origin;
+            app.press_at(&id, under_pointer).unwrap();
+            assert_eq!(now().0.active, pos);
+            assert!(near(place(app), want), "{pos:?} again");
+            app.press_key("escape").unwrap();
+            app.wheel(
+                "id:measure-grid",
+                point(px(before.0 - want.0), px(before.1 - want.1)),
+            )
+            .unwrap();
+            assert!(near(place(app), before));
+        }
+    });
+}
+
+/// The keys move the table by what of the next cell doesn't show: a row at
+/// a time down and up, and sideways clear of the edge that fades.
+#[test]
+fn the_keys_bring_the_next_cell_in_by_no_more_than_that_takes() {
+    in_the_middle(false, |app| {
+        let shown = whole(app);
+        let (first, last) = (shown[0], *shown.last().unwrap());
+        let fade = crate::look::TABLE_FADE;
+        let (low, right) = (last.row, last.col);
+        for (from, key, steps) in [
+            (Pos::new(low - 1, right - 1), "down", 4),
+            (Pos::new(low, right - 1), "enter", 2),
+            (Pos::new(first.row + 1, first.col + 1), "up", 4),
+            (Pos::new(first.row, first.col + 1), "shift+enter", 2),
+            (Pos::new(low - 3, right - 1), "tab", 4),
+            (Pos::new(low - 3, right), "right", 2),
+            (Pos::new(low - 3, first.col + 1), "left", 4),
+            (Pos::new(low - 3, first.col), "shift+tab", 2),
+        ] {
+            // Back in the middle, from a cell at the edge the key goes to.
+            let now_at = place(app);
+            app.wheel(
+                "id:measure-grid",
+                point(px(655.0 - now_at.0), px(301.0 - now_at.1)),
+            )
+            .unwrap();
+            press_cell(app, from);
+            let start = place(app);
+            assert!(near(start, (655.0, 301.0)), "{key}: {start:?}");
+            for step in 0..steps {
+                let (before, was) = (place(app), now().0.active);
+                let next = match key {
+                    "down" | "enter" => Pos::new(was.row + 1, was.col),
+                    "up" | "shift+enter" => Pos::new(was.row - 1, was.col),
+                    "tab" | "right" => Pos::new(was.row, was.col + 1),
+                    _ => Pos::new(was.row, was.col - 1),
+                };
+                let [left, right, over, under] = hidden(app, next);
+                app.press_key(key).unwrap();
+                assert_eq!(now().0.active, next, "{key} {step}");
+                let clear = |part: f32| if part > 0.0 { part + fade } else { 0.0 };
+                let want = (
+                    before.0 - clear(left) + clear(right),
+                    before.1 - over + under,
+                );
+                assert!(near(place(app), want), "{key} {step}: {:?}", place(app));
+                app.wait_for("id:measure-cell-box").unwrap();
+            }
+            assert_ne!(place(app), start, "{key} went past the edge");
+        }
+    });
+}
+
+#[test]
+fn typing_pasting_and_undo_leave_the_table_where_it_is() {
+    for remakes in [false, true] {
+        in_the_middle(remakes, |app| {
+            let shown = whole(app);
+            let (first, last) = (shown[0], *shown.last().unwrap());
+            let at = place(app);
+            press_cell(app, last);
+            app.type_text("id:measure-cell-box", "12").unwrap();
+            assert_eq!(place(app), at, "typing");
+            app.press_key("escape").unwrap();
+            app.set_clipboard(Some("1\t2\r\n3\t4".into()));
+            app.press_key("mod+v").unwrap();
+            assert_eq!(now().0.text(last), "1");
+            assert!(near(place(app), at), "paste: {:?}", place(app));
+            app.press_key("mod+z").unwrap();
+            assert_eq!(now().0.text(last), "");
+            assert!(near(place(app), at), "undo: {:?}", place(app));
+            app.press_key("shift+mod+z").unwrap();
+            assert_eq!(now().0.text(last), "1");
+            assert!(near(place(app), at), "redo: {:?}", place(app));
+            app.press_key("backspace").unwrap();
+            assert_eq!(now().0.text(last), "");
+            assert!(near(place(app), at), "delete: {:?}", place(app));
+            // A value kept by a press on another cell.
+            app.type_text("id:measure-cell-box", "9").unwrap();
+            press_cell(app, first);
+            assert_eq!(now().0.text(last), "9");
+            assert!(near(place(app), at), "press: {:?}", place(app));
+        });
+    }
+}
+
+/// ⌘Z picks the cell it changed: out of view, it stays there, and ⌘Z goes
+/// on undoing, then the arrows bring the cell beside it into view.
+#[test]
+fn undo_goes_on_with_its_cell_out_of_view() {
+    for remakes in [false, true] {
+        in_the_middle(remakes, |app| {
+            let last = *whole(app).last().unwrap();
+            press_cell(app, last);
+            for value in ["1", "2"] {
+                app.type_text("id:measure-cell-box", value).unwrap();
+                app.press_key("up").unwrap();
+            }
+            app.wheel("id:measure-grid", point(px(-5000.0), px(-5000.0)))
+                .unwrap();
+            assert!(near(place(app), (0.0, 0.0)));
+            press_cell(app, Pos::new(2, 2));
+            app.type_text("id:measure-cell-box", "3").unwrap();
+            app.press_key("enter").unwrap();
+            for (left, undone) in [(2, "3"), (1, "2"), (0, "1")] {
+                app.press_key("mod+z").unwrap();
+                let texts = now()
+                    .0
+                    .cells
+                    .iter()
+                    .flatten()
+                    .filter(|c| !c.is_empty())
+                    .count();
+                assert_eq!(texts, left, "{undone} undone");
+                assert!(near(place(app), (0.0, 0.0)), "{:?}", place(app));
+                app.wait(Duration::from_millis(400)).unwrap();
+            }
+            assert_eq!(now().0.active, last);
+            assert_eq!(cell_at(app, last), None);
+            // Nothing is emptied or pasted over unseen.
+            app.press_key("shift+mod+z").unwrap();
+            assert_eq!(now().0.text(last), "1");
+            app.press_key("backspace").unwrap();
+            app.press_key("mod+v").unwrap();
+            assert_eq!(now().0.text(last), "1");
+            let next = Pos::new(now().0.active.row - 1, last.col);
+            app.press_key("up").unwrap();
+            assert_eq!(now().0.active, next);
+            app.wait_for("id:measure-cell-box").unwrap();
+            assert_eq!(hidden(app, next), [0.0; 4]);
+        });
+    }
+}
+
+/// A value typed in the spare column or row makes the table larger as the
+/// cell beside it is picked: that one comes into view too.
+#[test]
+fn a_table_that_grows_shows_the_cell_picked_in_its_new_part() {
+    for (rows, remakes) in [(6, false), (40, false), (6, true), (40, true)] {
+        let mut s = wide_grid(rows, 40);
+        s.remakes = remakes;
+        look_at(s, |app| {
+            app.type_text("id:measure-cell-box", "").unwrap();
+            app.wheel("id:measure-grid", point(px(5000.0), px(5000.0)))
+                .unwrap();
+            let last = *whole(app).last().unwrap();
+            press_cell(app, last);
+            assert_eq!(last, Pos::new(rows, 40));
+            for (key, by) in [("tab", (0, 1)), ("enter", (1, 0))] {
+                for _ in 0..4 {
+                    let was = now().0.active;
+                    app.type_text("id:measure-cell-box", "5").unwrap();
+                    app.press_key(key).unwrap();
+                    let next = Pos::new(was.row + by.0, was.col + by.1);
+                    assert_eq!(now().0.active, next);
+                    app.wait_for("id:measure-cell-box").unwrap();
+                    let box_at = frame(app, "id:measure-cell-box");
+                    let all = cells_box(app);
+                    assert!(
+                        box_at.left() >= all.left()
+                            && box_at.left() + px(40.0) <= all.right() + px(0.5)
+                            && box_at.top() >= all.top() - px(0.5)
+                            && box_at.bottom() <= all.bottom() + px(0.5),
+                        "{rows} {remakes} {next:?}: {box_at:?} in {all:?}"
+                    );
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn a_table_scrolled_away_from_its_picked_cell_stays_as_the_page_is_made_again() {
+    in_the_middle(false, |app| {
+        assert_eq!(now().0.active, Pos::new(1, 1));
+        let at = place(app);
+        for _ in 0..2 {
+            app.press("id:remake-page").unwrap();
+            app.wait(Duration::from_millis(200)).unwrap();
+            assert!(near(place(app), at), "{:?}", place(app));
+        }
+    });
+}
+
+/// The edge a cell was picked at shows it whole, and fades again once the
+/// table is scrolled.
+#[test]
+fn a_cell_picked_under_the_fade_is_read_where_it_is() {
+    in_the_middle(false, |app| {
+        let ends = |app: &nsh_testing::Headless| {
+            let mask = mask(app);
+            (mask[0].0, mask[3].0)
+        };
+        assert_eq!(ends(app), (0.0, 0.0));
+        // Both ends of the table show part of a cell: 50 more and the last
+        // whole one is under the fade.
+        let all = cells_box(app);
+        let last = *whole(app).last().unwrap();
+        let gap = (all.right() - cell_at(app, last).unwrap().right()).0;
+        app.wheel("id:measure-grid", point(px(10.0 - gap), px(0.0)))
+            .unwrap();
+        press_cell(app, Pos::new(last.row, last.col - 3));
+        assert_eq!(ends(app), (0.0, 0.0));
+        press_cell(app, last);
+        assert_eq!(ends(app), (0.0, 1.0));
+        app.type_text("id:measure-cell-box", "1").unwrap();
+        assert_eq!(ends(app), (0.0, 1.0));
+        app.wheel("id:measure-grid", point(px(5.0), px(0.0)))
+            .unwrap();
+        assert_eq!(ends(app), (0.0, 0.0));
     });
 }

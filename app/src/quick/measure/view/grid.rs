@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_base::{
-    DataTable, DataTableAlign, DataTableApi, DataTableCell, DataTableColumn, DataTableColumnPress,
+    DataTable, DataTableAlign, DataTableCell, DataTableColumn, DataTableColumnPress,
     DataTableHeaderCell, DataTablePress, DataTableRows, data_table,
 };
 use nsh_core::keymap::{OverFocused, When};
@@ -81,6 +81,18 @@ fn pos_of(row: Option<u32>, def: u32) -> Pos {
     }
 }
 
+/// The picked cell's place in the table: its data row, none for the groups'
+/// names, and its column's key.
+fn picked_cell(grid: &Grid) -> look::wide::CellAt {
+    let column = match grid.active.col {
+        0 => "name".to_string(),
+        c if c > grid.cols() => "add".to_string(),
+        c => format!("g{}", c - 1),
+    };
+    let row = grid.active.row.checked_sub(1).map(|row| row as u32);
+    (row, column)
+}
+
 /// The group colours shown over the columns: the card's, else Sandhill's.
 pub fn group_colour(facts: &MeasureFacts, group: &str, index: usize) -> AdaptiveColor {
     let code = facts
@@ -107,31 +119,43 @@ struct Moves {
 }
 
 impl Moves {
-    /// Keeps what the box holds, then moves by `rows` and `cols`.
+    /// Keeps what the box holds, then moves by `rows` and `cols`, to a cell
+    /// brought in clear of the edge that fades.
     fn keep_and_step(&self, rows: isize, cols: isize) {
         let changed = self.ui.keep();
         self.ui.wants_focus.set(true);
         self.ui.grid.update(|g| g.step(rows, cols));
+        self.show(look::TABLE_FADE);
         if changed {
             (self.a.changed)();
         }
     }
 
     /// Picks `pos`: what was typed is kept first; two clicks open the
-    /// cell's text to change part of it.
+    /// cell's text to change part of it. One partly out of view comes in by
+    /// that part alone, so the second click finds it under the pointer.
     fn pick(&self, pos: Pos, clicks: u32) {
         self.ui.wants_focus.set(true);
         let here = self.ui.grid.with_untracked(|g| g.active == pos);
+        let changed = !here && self.ui.keep();
         if !here {
-            let changed = self.ui.keep();
             self.ui.grid.update(|g| g.go(pos));
-            if changed {
-                (self.a.changed)();
-            }
+        }
+        self.show(0.0);
+        if changed {
+            (self.a.changed)();
         }
         if clicks >= 2 && pos != Pos::new(0, 0) {
             self.part();
         }
+    }
+
+    /// Brings the picked cell into view, `clear` of an edge its column was
+    /// past. A press and the keys that move do; typing, a paste and an undo
+    /// leave the table where it is (Juanjose, 2026-12-23).
+    fn show(&self, clear: f32) {
+        let cell = self.ui.grid.with_untracked(picked_cell);
+        self.ui.kept.show(cell, clear);
     }
 
     /// Opens the picked cell's text in the box, the caret at its end.
@@ -209,6 +233,8 @@ fn bind_keys(moves: &Moves) {
         }
         let part = ui.part.get();
         let typing = typing.get();
+        // The picked cell is out of view: nothing is changed there unseen.
+        let unseen = !ui.kept.made();
         let once = KeyOptions {
             when: When::Always,
             repeat: false,
@@ -238,14 +264,16 @@ fn bind_keys(moves: &Moves) {
             bind("down", held, step(1, 0));
             bind("left", held, step(0, -1));
             bind("right", held, step(0, 1));
-            let m = moves.clone();
-            bind("mod+v", once, Rc::new(move || m.paste_clipboard()));
+            if !unseen {
+                let m = moves.clone();
+                bind("mod+v", once, Rc::new(move || m.paste_clipboard()));
+            }
         }
         if typing {
             let m = moves.clone();
             bind("mod+z", once, Rc::new(move || m.escape()));
         } else {
-            for key in ["backspace", "delete"] {
+            for key in ["backspace", "delete"].into_iter().filter(|_| !unseen) {
                 let m = moves.clone();
                 bind(key, held, Rc::new(move || m.clear_cell()));
             }
@@ -576,24 +604,16 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
         (moves.clone(), moves.clone(), facts.clone(), facts.clone());
     let (press, column_press) = (moves.clone(), moves.clone());
     let row_h = look::row();
-    // The picked cell is kept in view, so its box is made and keeps the
-    // keyboard as Return, Tab and the arrows move past the edges.
     let table_ref = component_ref::<DataTable>();
+    let picked = computed(move || ui.grid.with(picked_cell));
+    // The picked cell out of view (scrolled away, or picked again by an
+    // undo) has no box: this holds the keyboard for it, so that ⌘Z and the
+    // arrows go on.
+    let stand_in = element_ref();
     effect(move || {
-        let (active, groups) = ui.grid.with(|g| (g.active, g.cols()));
-        let Some(api) = table_ref.api::<DataTableApi>() else {
-            return;
-        };
-        if active.row >= 1 {
-            api.scroll_to_row(active.row as u32 - 1, Some(false));
+        if editable && ui.wants_focus.get() && !ui.keyboard.get() && !ui.kept.made() {
+            stand_in.focus();
         }
-        let key = match active.col {
-            0 => "name".to_string(),
-            c if c > groups => "add".to_string(),
-            c => format!("g{}", c - 1),
-        };
-        // Clear of the edge that fades, and no further than that takes.
-        api.reveal_column(&key, px(look::TABLE_FADE));
     });
     let table = data_table()
         .component_ref(&table_ref)
@@ -804,6 +824,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
         .rounded(px(look::CONTROL_RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
+        .relative()
         .overflow_hidden()
         // A table wider than the page scrolls inside its frame.
         .max_w(relative(1.0))
@@ -811,6 +832,22 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
             let spare = if editable { 0.0 } else { SPARE_W };
             px(width - spare + GROUP_W * cols.get() as f32 + 1.0)
         })
+        .child(
+            view()
+                .element_ref(&stand_in)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size(px(1.0))
+                .focusable(move || editable && !ui.kept.made())
+                .on_blur(move || {
+                    // The keyboard went elsewhere, not to the box made again.
+                    if !ui.kept.made() {
+                        ui.wants_focus.set(false);
+                    }
+                })
+                .test_id("measure-grid-keys"),
+        )
         .child(bar(&facts_name(name), &moves, editable))
         .child(
             view()
@@ -819,7 +856,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                     px(row_h * (rows.get().min(MOST_ROWS) + 1 + usize::from(editable)) as f32)
                 })
                 .child(
-                    look::wide::fading(table.size_full(), table_ref, ui.scrolled)
+                    look::wide::fading(table.size_full(), table_ref, ui.kept, picked)
                         .test_id("measure-grid-across"),
                 ),
         )

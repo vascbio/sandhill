@@ -1210,7 +1210,7 @@ impl Dt {
         }
     }
 
-    fn reveal_row(&self, row: usize) {
+    pub(crate) fn reveal_row(&self, row: usize) {
         let g = untracked(|| self.geo());
         let top = row as f64 * g.row_height as f64;
         let to = g.y.reveal(g.cy, top, top + g.row_height as f64);
@@ -1219,41 +1219,80 @@ impl Dt {
         }
     }
 
-    /// Sandhill's: the column `key` in view, `margin` clear of both edges.
-    pub(crate) fn reveal_column_key(&self, key: &str, margin: Points) {
-        let def = self.st.borrow().defs.iter().position(|c| c.key == key);
-        if let Some(def) = def
-            && untracked(|| self.geo()).x.viewport > 0.0
-        {
-            self.reveal_column_clear(def, f64::from(margin.0));
-        }
-    }
-
     fn reveal_column(&self, def: usize) {
-        self.reveal_column_clear(def, 0.0);
-    }
-
-    fn reveal_column_clear(&self, def: usize, margin: f64) {
         let g = untracked(|| self.geo());
-        let target = {
-            let st = self.st.borrow();
-            let Some(display) = st.columns.display_of(def) else {
-                return;
-            };
-            // Fixed columns never scroll out.
-            if st.columns.is_fixed(display) {
-                return;
-            }
-            let start = st.columns.start(display) - st.columns.fixed_width();
-            (
-                (start - margin).max(0.0),
-                (start + st.columns.display_width(display) as f64 + margin).min(g.x.total),
-            )
+        let Some((start, end)) = self.column_span(def) else {
+            return;
         };
-        let to = g.x.reveal(g.cx, target.0, target.1);
+        let to = g.x.reveal(g.cx, start, end);
         if to != g.cx {
             self.scroll_columns_to(&g, to, false);
         }
+    }
+
+    /// Where a scrolling column starts and ends, from the scrolling
+    /// columns' start; none for a fixed one, which never scrolls out.
+    fn column_span(&self, def: usize) -> Option<(f64, f64)> {
+        let st = self.st.borrow();
+        let display = st.columns.display_of(def)?;
+        if st.columns.is_fixed(display) {
+            return None;
+        }
+        let start = st.columns.start(display) - st.columns.fixed_width();
+        Some((start, start + st.columns.display_width(display) as f64))
+    }
+
+    /// Sandhill's: the same by the column's key (tracked).
+    pub(crate) fn span_of_key(&self, key: &str) -> Option<(f64, f64)> {
+        self.layout_rev.get();
+        let def = self.st.borrow().defs.iter().position(|c| c.key == key)?;
+        self.column_span(def)
+    }
+
+    /// Sandhill's: the place nearest to `from` that shows the row and the
+    /// column whole.
+    pub(crate) fn place_showing(
+        &self,
+        from: Point<Points>,
+        row: Option<usize>,
+        column: &str,
+        clear: Points,
+    ) -> Point<Points> {
+        let g = untracked(|| self.geo());
+        let mut to = from;
+        if let Some(row) = row
+            && g.y.viewport > 0.0
+        {
+            let top = row as f64 * g.row_height as f64;
+            to.y = Points(g.y.reveal(from.y.0.into(), top, top + g.row_height as f64) as f32);
+        }
+        if let Some((start, end)) = untracked(|| self.span_of_key(column))
+            && g.x.viewport > 0.0
+        {
+            let (at, clear) = (f64::from(from.x.0), f64::from(clear.0));
+            if g.x.reveal(at, start, end) != at {
+                let (start, end) = ((start - clear).max(0.0), (end + clear).min(g.x.total));
+                to.x = Points(g.x.reveal(at, start, end) as f32);
+            }
+        }
+        to
+    }
+
+    /// Sandhill's: the columns and the rows scrolled to `place`.
+    pub(crate) fn scroll_to_place(&self, place: Point<Points>) {
+        let g = untracked(|| self.geo());
+        self.scroll_rows_to(&g, place.y.0.into(), false);
+        self.scroll_columns_to(&g, place.x.0.into(), false);
+    }
+
+    /// Sandhill's: whether the cell is made (tracked): `row` none for the
+    /// header's.
+    pub(crate) fn makes(&self, row: Option<usize>, column: &str) -> bool {
+        let def = self.st.borrow().defs.iter().position(|c| c.key == column);
+        row.is_none_or(|row| self.row_window().contains(&row))
+            && def.is_some_and(|def| {
+                self.col_window().contains(&def) || self.column_span(def).is_none()
+            })
     }
 
     pub(crate) fn scroll_to_row(&self, row: usize, animated: bool) {
@@ -1387,7 +1426,7 @@ impl Dt {
 
     /// Scrolls the scrolling columns to content offset `content` at the
     /// start.
-    pub(crate) fn scroll_columns_to(&self, g: &Geo, content: f64, animated: bool) {
+    fn scroll_columns_to(&self, g: &Geo, content: f64, animated: bool) {
         self.wheel_x.set(None);
         let x = self.offset_to(&g.x, g.cx, content, animated, self.anchor_x, self.scroll_x);
         self.hscroll

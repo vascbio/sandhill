@@ -141,18 +141,21 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   `set_focus`, so the event follows them. Sandhill's own keys are bound
   over the table's (`OverFocused::Always`), as before.
 
-- `src/data_table/mod.rs` and `src/data_table/controller.rs`: three
+- `src/data_table/mod.rs` and `src/data_table/controller.rs`: seven
   `DataTableApi` methods, Rust only (not methods JS sees), for a table
-  wider than its page (2026-12-23, `app/src/look/wide.rs`).
-  `columns_scroll_tracked` gives the width in view, the columns' whole
-  width and how far they are scrolled, as signals: the table draws its
-  cells apart from the layer that scrolls, so nsh's own
+  that Sandhill masks and keeps the place of (2026-12-23,
+  `app/src/look/wide.rs`). `extent_tracked` (the size in view and the
+  whole size), `place_tracked` (how far it is scrolled) and
+  `column_tracked` (where a column starts and ends) are signals: the table
+  draws its cells apart from the layer that scrolls, so nsh's own
   `fading_edge_length` has nothing to fade, and Sandhill masks the table
-  from these numbers. `reveal_column` scrolls a column into view with a
-  margin beside it, so that the cell typed in is clear of the faded edge,
-  where `scroll_to_column` leaves it flush. `scroll_columns` scrolls to a
-  distance, to put a table made again back where it was. 0.10.0 has none
-  of them (checked 2026-12-23).
+  from these numbers. `makes_tracked` says whether a cell is made, as one
+  scrolled out of view isn't. `place_showing` works out the nearest place
+  that shows a cell whole, a column that has to move stopping clear of the
+  faded edge, and `scroll_to_place` goes there, or puts a table made again
+  back where it was. `reveal_row` is the table's own keys' way to a row:
+  one that shows stays where it is, where `scroll_to_row` brings it to the
+  top. 0.10.0 has none of them (checked 2026-12-23).
 
 - `src/editor/mod.rs` and `src/editor/display.rs`: Sandhill can read the
   current lines of its blocks after an edit. The Quarto page uses its run

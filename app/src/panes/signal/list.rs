@@ -571,3 +571,119 @@ fn table(wb: &Workbench, tab: &SignalTab) -> View {
         .relative()
         .child(grid_view)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+    use std::sync::Mutex;
+
+    use nsh_testing::Headless;
+    use sandhill_proto::SignalChange;
+
+    use super::super::changed::{Block, Head};
+    use super::*;
+
+    static PICKED: Mutex<Option<u32>> = Mutex::new(None);
+
+    /// 200 made-up regions of the human chr19, REGION000 on, in a list of
+    /// 300 points, with buttons for the ↑ and ↓ of the tab.
+    #[component]
+    fn Regions() -> impl IntoElement {
+        let (wb, tab) = (Workbench::new("local".into()), SignalTab::new());
+        let rows: Vec<SignalChange> = (0..200)
+            .map(|n| SignalChange {
+                id: format!("chr19:{n}000-{n}500"),
+                chromosome: "chr19".into(),
+                start: n * 1000,
+                end: n * 1000 + 500,
+                fold: 2.0,
+                padj: 0.01,
+                gene: format!("REGION{n:03}"),
+                place: "Promoter".into(),
+                distance: None,
+            })
+            .collect();
+        let changes = &tab.inner().changes;
+        changes.listed.set(Listed::Ready(Rc::new(Head {
+            total: 200,
+            ..Head::default()
+        })));
+        changes.block.set(Some(Block {
+            generation: 0,
+            offset: 0,
+            rows: Rc::new(rows),
+        }));
+        let picked = changes.picked;
+        effect(move || *PICKED.lock().unwrap() = picked.get());
+        let key = |id: &str, by: i64| {
+            let (wb, tab) = (wb.clone(), tab.clone());
+            let button = view().w(px(20.0)).h(px(20.0)).test_id(id);
+            button.on_press(move || tab.step(&wb, by))
+        };
+        let list = view().w(px(900.0)).h(px(300.0)).child(table(&wb, &tab));
+        view()
+            .child(key("up", -1))
+            .child(key("down", 1))
+            .child(list)
+    }
+
+    fn top(app: &Headless, row: u32) -> f32 {
+        let gene = format!("text:REGION{row:03}");
+        app.screen()
+            .layout(&gene)
+            .unwrap()
+            .unwrap()
+            .bounds
+            .origin
+            .y
+            .0
+    }
+
+    /// Pressing a region that shows leaves the list where it is, and ↑ and ↓
+    /// past an end move it by one row (Juanjose, 2026-12-23): each brought
+    /// the row chosen to the top.
+    #[test]
+    fn a_press_on_a_region_that_shows_leaves_the_list_where_it_is() {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Regions>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(1000.0), px(400.0));
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("text:REGION003").unwrap();
+        let row = look::dense_row();
+        assert_eq!(top(&app, 3) - top(&app, 2), row);
+        // Ten rows and a part of one down.
+        let first = top(&app, 0);
+        let start = row * 10.0 + 9.0;
+        app.wheel("text:REGION003", point(px(0.0), px(start)))
+            .unwrap();
+        let at = top(&app, 14);
+        assert_eq!(at, first + row * 14.0 - start);
+        let rows = (300.0 - (first - top_of_list(&app))) / row;
+        let last = (start / row + rows).floor() as u32 - 1;
+        for region in [14, 11, last, 16] {
+            app.press(&format!("text:REGION{region:03}")).unwrap();
+            assert_eq!(*PICKED.lock().unwrap(), Some(region));
+            assert_eq!(top(&app, 14), at, "after {region}");
+        }
+        app.press(&format!("text:REGION{last:03}")).unwrap();
+        let mut before = top(&app, last);
+        for step in 1..=4 {
+            app.press("id:down").unwrap();
+            assert_eq!(*PICKED.lock().unwrap(), Some(last + step));
+            let moved = before - top(&app, last);
+            assert!((0.0..=row + 0.5).contains(&moved), "{step}: {moved}");
+            before = top(&app, last);
+        }
+        assert!(first + last as f32 * row - before - start > row * 2.0);
+        for _ in 0..3 {
+            app.press("id:up").unwrap();
+            assert_eq!(top(&app, last), before);
+        }
+    }
+
+    /// Where the list's first row would be at its start: under its names.
+    fn top_of_list(app: &Headless) -> f32 {
+        let list = app.screen().layout("id:signal-list").unwrap().unwrap();
+        list.bounds.origin.y.0
+    }
+}

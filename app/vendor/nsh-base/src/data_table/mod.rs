@@ -737,30 +737,65 @@ impl DataTableApi {
 
 /// Sandhill's own, for Rust alone.
 impl DataTableApi {
-    /// The width the scrolling columns are seen in, their whole width and
-    /// how far they are scrolled, read so a reactive closure runs again as
-    /// any of them changes (Sandhill fades the edge they go on past).
-    pub fn columns_scroll_tracked(&self) -> (Points, Points, Points) {
+    /// The size the scrolling cells are seen in and their whole size, read
+    /// so a reactive closure runs again as either changes.
+    pub fn extent_tracked(&self) -> (Size<Points>, Size<Points>) {
         let g = self.dt.geo();
+        let size = |width: f64, height: f64| Size {
+            width: Points(width as f32),
+            height: Points(height as f32),
+        };
         (
-            Points(g.x.viewport as f32),
-            Points(g.x.total as f32),
-            Points(g.cx as f32),
+            size(g.x.viewport, g.y.viewport),
+            size(g.x.total, g.y.total),
         )
     }
 
-    /// Scrolls the column `key` into view, `margin` clear of both edges, by
-    /// no more than that takes: one already there stays where it is, and
-    /// nothing moves before the table is laid out.
-    pub fn reveal_column(&self, key: &str, margin: Points) {
-        self.dt.reveal_column_key(key, margin);
+    /// How far the columns and the rows are scrolled, read the same way.
+    pub fn place_tracked(&self) -> Point<Points> {
+        let g = self.dt.geo();
+        Point {
+            x: Points(g.cx as f32),
+            y: Points(g.cy as f32),
+        }
     }
 
-    /// Scrolls the columns to `offset`, as [`Self::columns_scroll_tracked`]
-    /// gives it (Sandhill puts a table made again back where it was).
-    pub fn scroll_columns(&self, offset: Points) {
-        let g = untracked(|| self.dt.geo());
-        self.dt.scroll_columns_to(&g, f64::from(offset.0), false);
+    /// Where the scrolling column `key` starts and ends, from the first
+    /// one's start, read the same way.
+    pub fn column_tracked(&self, key: &str) -> Option<(Points, Points)> {
+        let (start, end) = self.dt.span_of_key(key)?;
+        Some((Points(start as f32), Points(end as f32)))
+    }
+
+    /// Whether the cell is made, in view or just out of it (`row` none: the
+    /// header's), read the same way.
+    pub fn makes_tracked(&self, row: Option<u32>, column: &str) -> bool {
+        self.dt.makes(row.map(|row| row as usize), column)
+    }
+
+    /// The place nearest to `from` that shows the cell whole: `from` itself
+    /// when that does, and before the table is laid out. A column not whole
+    /// in view there comes in `clear` of the edge.
+    pub fn place_showing(
+        &self,
+        from: Point<Points>,
+        row: Option<u32>,
+        column: &str,
+        clear: Points,
+    ) -> Point<Points> {
+        let row = row.map(|row| row as usize);
+        self.dt.place_showing(from, row, column, clear)
+    }
+
+    /// Scrolls to `place`, as [`Self::place_tracked`] gives it.
+    pub fn scroll_to_place(&self, place: Point<Points>) {
+        self.dt.scroll_to_place(place);
+    }
+
+    /// Scrolls row `row` into view by no more than that takes, as the
+    /// table's own keys do: one that shows whole stays where it is.
+    pub fn reveal_row(&self, row: u32) {
+        self.dt.reveal_row(row as usize);
     }
 }
 

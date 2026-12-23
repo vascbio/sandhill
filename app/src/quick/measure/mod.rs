@@ -238,8 +238,8 @@ pub enum Layout {
 #[derive(Clone, Copy)]
 pub struct MeasureUi {
     pub grid: Signal<Grid>,
-    /// How far a wide grid is scrolled sideways, for a page made again.
-    pub scrolled: Signal<f32>,
+    /// How far the grid is scrolled, for a page made again.
+    pub kept: crate::look::wide::Kept,
     /// What the waiting text box holds: empty until something is typed.
     pub typed: Signal<String>,
     /// Part of a cell is being changed (after a double-click): the arrows
@@ -303,7 +303,7 @@ impl MeasureUi {
         let grid_copy = grid.clone();
         MeasureUi {
             grid: signal(grid),
-            scrolled: signal(0.0),
+            kept: crate::look::wide::Kept::default(),
             typed: signal(String::new()),
             part: signal(false),
             box_made: signal(0),

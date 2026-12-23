@@ -3,8 +3,9 @@
 //! 2026-12-23). The Guides', Welcome's and Explore a Table's tables share
 //! this.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use nsh_base::{DataTable, DataTableApi};
 use nsh_core::FadingEdge;
@@ -22,25 +23,147 @@ pub fn sideways() -> Scroll {
         .fading_edge_length(|| FadingEdge::both(px(TABLE_FADE)))
 }
 
+/// How long a table that grew may take to have its new size after a cell of
+/// it was asked for.
+const SETTLES: Duration = Duration::from_secs(1);
+
+/// What a page keeps of its `DataTable` while it makes the table again: how
+/// far it is scrolled, and a cell to bring into view when that is asked
+/// for. Nothing else moves the table (Juanjose, 2026-12-23).
+#[derive(Clone, Copy)]
+pub struct Kept {
+    place: Signal<Point<Points>>,
+    asked: Signal<Option<Asked>>,
+    /// Where the columns were as a cell was asked for.
+    rests: Signal<Option<Points>>,
+    made: Signal<bool>,
+}
+
+/// A cell's row, none for the header's, and its column.
+pub type CellAt = (Option<u32>, String);
+
+#[derive(Clone, PartialEq)]
+struct Asked {
+    cell: CellAt,
+    clear: Points,
+    until: Instant,
+}
+
+impl Default for Kept {
+    /// A table at its start, owned by the current owner.
+    fn default() -> Self {
+        Kept {
+            place: signal(Point::default()),
+            asked: signal(None),
+            rests: signal(None),
+            made: signal(true),
+        }
+    }
+}
+
+impl Kept {
+    /// Brings `cell` into view by no more than that takes: one that shows
+    /// whole stays where it is. A column that has to move stops `clear` of
+    /// the edge.
+    pub fn show(&self, cell: CellAt, clear: f32) {
+        self.asked.set(Some(Asked {
+            cell,
+            clear: px(clear),
+            until: Instant::now() + SETTLES,
+        }));
+    }
+
+    /// Whether the picked cell is made: one scrolled out of view isn't
+    /// (tracked).
+    pub fn made(&self) -> bool {
+        self.made.get()
+    }
+}
+
 /// The same fade for nsh's `DataTable`, which makes only the cells in view
 /// and draws them apart from the layer that scrolls, so its scroller has
 /// nothing to fade: the whole table is masked by where its columns are.
-/// `table` is the one `at` was given to, and fills this. How far it is
-/// scrolled is kept in `scrolled`, where one made again starts.
-pub fn fading(table: impl IntoElement, at: ComponentRef<DataTable>, scrolled: Signal<f32>) -> View {
+/// `table` is the one `at` was given to, and fills this; `picked` is its
+/// picked cell.
+pub fn fading(
+    table: impl IntoElement,
+    at: ComponentRef<DataTable>,
+    kept: Kept,
+    picked: Memo<CellAt>,
+) -> View {
     // The table answers once it is there.
-    let api = Rc::new(OnceCell::<Rc<DataTableApi>>::new());
+    let table_is = Rc::new(OnceCell::<Rc<DataTableApi>>::new());
     let (there, placed) = (signal(false), signal(false));
-    let (table_is, moved) = (api.clone(), api.clone());
-    let stops = computed(move || {
-        there.get();
-        api.get().map(|api| stops(api)).unwrap_or_default()
+    let api = {
+        let table_is = table_is.clone();
+        move || there.get().then(|| table_is.get().cloned()).flatten()
+    };
+    let once_placed = {
+        let api = api.clone();
+        move || placed.get().then(&api).flatten()
+    };
+    let stops = computed({
+        let api = api.clone();
+        move || {
+            api()
+                .map(|api| stops(&api, kept, &picked.get().1))
+                .unwrap_or_default()
+        }
+    });
+    // Where it is scrolled is kept, but for the start it is still at as it
+    // is sent to where the one before it was.
+    let sent = Rc::new(Cell::new(false));
+    let moved = computed({
+        let api = once_placed.clone();
+        move || api().map(|api| api.place_tracked())
+    });
+    effect({
+        let sent = sent.clone();
+        move || {
+            if let Some(place) = moved.get()
+                && !(sent.take() && place == Point::default())
+            {
+                // Scrolled by hand: the cell asked for may go out of view.
+                let to = kept.place.get_untracked();
+                if !near(place.x, to.x) || !near(place.y, to.y) {
+                    kept.asked.set(None);
+                }
+                kept.place.set(place);
+            }
+        }
+    });
+    let extent = computed({
+        let api = once_placed.clone();
+        move || api().map(|api| api.extent_tracked())
+    });
+    effect({
+        let api = once_placed.clone();
+        move || {
+            // Asked again as a table that grew has its new size.
+            extent.get();
+            let (Some(asked), Some(api)) = (kept.asked.get(), api()) else {
+                return;
+            };
+            if Instant::now() > asked.until {
+                return;
+            }
+            let (row, column) = &asked.cell;
+            let from = kept.place.get_untracked();
+            let to = api.place_showing(from, *row, column, asked.clear);
+            if to != from {
+                kept.place.set(to);
+                api.scroll_to_place(to);
+            }
+            kept.rests.set(Some(to.x));
+        }
     });
     effect(move || {
-        if placed.get()
-            && let Some(api) = moved.get()
-        {
-            scrolled.set(api.columns_scroll_tracked().2.0);
+        let made = once_placed().is_none_or(|api| {
+            let (row, column) = picked.get();
+            api.makes_tracked(row, &column)
+        });
+        if kept.made.get_untracked() != made {
+            kept.made.set(made);
         }
     });
     view()
@@ -54,11 +177,13 @@ pub fn fading(table: impl IntoElement, at: ComponentRef<DataTable>, scrolled: Si
             };
             let _ = table_is.set(api.clone());
             there.set(true);
+            let sent = sent.clone();
             // The Mac takes a place only once it has drawn the table.
             request_animation_frame(move |_| {
-                let to = scrolled.get_untracked();
-                if to > 0.0 {
-                    api.scroll_columns(px(to));
+                let place = kept.place.get_untracked();
+                if place != Point::default() {
+                    sent.set(true);
+                    api.scroll_to_place(place);
                 }
                 placed.set(true);
             });
@@ -67,12 +192,36 @@ pub fn fading(table: impl IntoElement, at: ComponentRef<DataTable>, scrolled: Si
         .child(table)
 }
 
+/// The same place, on a screen that keeps whole or half points.
+fn near(a: Points, b: Points) -> bool {
+    (a - b).abs() < px(1.0)
+}
+
 /// The mask over a table whose columns are where `api` has them, by the
-/// rule every scroller of nsh fades by: none when they all show.
-fn stops(api: &DataTableApi) -> Vec<ColorStop> {
-    let (viewport, total, offset) = api.columns_scroll_tracked();
-    let (left, right) =
-        nsh_core::scroll::fading_edges(FadingEdge::both(px(TABLE_FADE)), viewport, total, offset);
+/// rule every scroller of nsh fades by: none when they all show. An edge
+/// the picked cell was picked at doesn't fade until the table is scrolled,
+/// so that the cell is read and typed in where it is.
+fn stops(api: &DataTableApi, kept: Kept, picked: &str) -> Vec<ColorStop> {
+    let (viewport, total) = api.extent_tracked();
+    let (viewport, offset) = (viewport.width, api.place_tracked().x);
+    let (mut left, mut right) = nsh_core::scroll::fading_edges(
+        FadingEdge::both(px(TABLE_FADE)),
+        viewport,
+        total.width,
+        offset,
+    );
+    let rests = kept.rests.get();
+    if rests.is_some_and(|rests| near(rests, offset))
+        && let Some((start, end)) = api.column_tracked(picked)
+    {
+        let (start, end) = (start - offset, end - offset);
+        if start < left.length && end > px(0.0) {
+            left.strength = 0.0;
+        }
+        if end > viewport - right.length && start < viewport {
+            right.strength = 0.0;
+        }
+    }
     if !left.is_visible() && !right.is_visible() {
         return Vec::new();
     }

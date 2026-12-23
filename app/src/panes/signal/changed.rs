@@ -396,7 +396,7 @@ impl SignalTab {
     }
 
     /// Chooses row `at`: the view goes to its region, with the band on
-    /// it, and the list shows the row.
+    /// it, and the list shows the row, staying where it is if it does.
     pub fn pick(&self, wb: &Workbench, at: u32) {
         let c = self.changes();
         let Some(head) = c.head_untracked() else {
@@ -407,7 +407,7 @@ impl SignalTab {
         }
         c.picked.set(Some(at));
         if let Some(api) = c.grid.api::<nsh_base::DataTableApi>() {
-            api.scroll_to_row(at, Some(false));
+            api.reveal_row(at);
         }
         match c.row(at) {
             Some(row) => self.go_to_change(&row),

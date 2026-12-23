@@ -898,3 +898,48 @@ fn an_explored_tables_samples_fade_where_they_go_on() {
         }
     }
 }
+
+/// Explore a Table's page, on What we know's Sample factors.
+#[component]
+fn ExploredPage() -> impl IntoElement {
+    let wb = Workbench::new("local".into());
+    wb.layout.window.set((1300.0, 1400.0));
+    wb.layout.filled.set(Some(Panel::Editor));
+    let mut q = wide();
+    q.analysis = None;
+    q.card_read = true;
+    q.shown = Some("counts".into());
+    q.open = Some(crate::quick::Item::Groups);
+    q.inputs = Some(crate::quick::Inputs::new());
+    wb.quick.set(Some(q));
+    view()
+        .size_full()
+        .child(crate::quick::view::explored_guide(&wb))
+}
+
+/// A level set on a lower row, with the table scrolled down and sideways,
+/// leaves it where it is (Juanjose, 2026-12-23).
+#[test]
+fn an_explored_tables_samples_stay_where_they_are_as_a_level_is_set() {
+    let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<ExploredPage>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1300.0), px(1400.0));
+    let mut app = crate::quick::guided::fading_tables::start(config);
+    app.wait_for_within("id:guide-samples-table", LIMIT)
+        .unwrap();
+    let before = place(&app, "id:quick-factor-1-S16");
+    for by in [point(px(0.0), px(100.0)), point(px(30.0), px(0.0))] {
+        app.wheel("id:quick-factor-0-S08", by).unwrap();
+    }
+    let scrolled = place(&app, "id:quick-factor-1-S16");
+    assert!(
+        scrolled.0 < before.0 && scrolled.1 < before.1,
+        "scrolled both ways: {before:?} to {scrolled:?}"
+    );
+    for level in ["M1", "M2"] {
+        pick(&mut app, "S16", level);
+        app.wait(Duration::from_millis(200)).unwrap();
+        assert_eq!(place(&app, "id:quick-factor-1-S16"), scrolled, "{level}");
+    }
+}

@@ -1431,6 +1431,70 @@ mod tests {
         }
     }
 
+    /// Choose samples of a study of 20, drawn again as its answers change.
+    #[component]
+    fn ChooseManySamples() -> impl IntoElement {
+        let devices = Owner::detached().run(|| {
+            crate::devices::Devices::with_settings(
+                Vec::new(),
+                Default::default(),
+                Default::default(),
+            )
+        });
+        let w = crate::welcome::Welcome::new(devices);
+        w.geo.write(|d| {
+            let mut study = study();
+            study.samples = (1..=20)
+                .map(|n| {
+                    let treatment = if n % 2 == 0 { "DHT" } else { "Vehicle" };
+                    labelled(&format!("GSM{n}"), treatment, "Wildtype")
+                })
+                .collect();
+            study.labels = vec!["cell line".into(), "genotype".into(), "treatment".into()];
+            study.kind = GeoKind::Bulk;
+            *d = GeoData {
+                lookup: Some(("GSE1".into(), Ok(study))),
+                ..GeoData::default()
+            };
+            d.select_samples(SampleSource::Ready);
+            d.stage = Stage::Samples;
+        });
+        view()
+            .w(px(300.0))
+            .child(dynamic(move || view::section(&w)))
+    }
+
+    /// A tick on a lower row, with the table scrolled down and sideways,
+    /// leaves it where it is (Juanjose, 2026-12-23).
+    #[test]
+    fn the_samples_stay_where_they_are_as_one_is_ticked() {
+        let mut config =
+            nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<ChooseManySamples>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(1200.0), px(900.0));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for("id:geo-samples").unwrap();
+        let at = |app: &nsh_testing::Headless| {
+            let tick = app.screen().layout("id:geo-keep-GSM14").unwrap().unwrap();
+            (tick.bounds.origin.x.0, tick.bounds.origin.y.0)
+        };
+        let before = at(&app);
+        app.wheel("id:geo-keep-GSM4", point(px(0.0), px(200.0)))
+            .unwrap();
+        app.wheel("id:geo-keep-GSM12", point(px(12.0), px(0.0)))
+            .unwrap();
+        let scrolled = at(&app);
+        assert!(
+            scrolled.0 < before.0 && scrolled.1 < before.1,
+            "{before:?} to {scrolled:?}"
+        );
+        for _ in 0..2 {
+            app.press("id:geo-keep-GSM14").unwrap();
+            app.wait(std::time::Duration::from_millis(200)).unwrap();
+            assert_eq!(at(&app), scrolled);
+        }
+    }
+
     #[test]
     fn compare_names_the_reference_and_the_group_sizes() {
         let d = labelled_study();

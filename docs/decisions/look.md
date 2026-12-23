@@ -284,8 +284,17 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   scroller, and Explore a Table's grid, which draws only the cells in view,
   has the same mask from `look::wide::fading`. The grid now keeps to its
   page's width and scrolls sideways inside it (a grid with more groups was
-  cut off), stays where it was scrolled to when the page is made again, and
-  brings the cell picked or typed in clear of the faded edge.
+  cut off), and stays where it was scrolled to when the page is made again.
+  A click on a cell that can be seen never scrolls its table, up, down or
+  sideways, and one on a cell partly hidden moves it by the hidden part
+  alone; arrows, Tab and Return bring the next cell in by no more than that
+  takes; typing, pasting and undo leave the place alone (Juanjose,
+  2026-12-23; the grid and the Signal tab's list brought the row clicked to
+  the top). Chosen while building it: a cell clicked under the fade stays
+  where it is, and that edge stops fading until the table is scrolled; a
+  column the keys bring in stops clear of the fade; with the cell picked
+  scrolled out of view, the arrows and ⌘Z go on from it, while ⌘V and
+  Delete wait until it shows, so nothing is changed unseen.
   Chosen while building it: a membrane's picture, with the lanes' numbers
   under it in the same scroller, doesn't fade, as its greys are the result.
   The active project's capsule is not raised; its name is in the text colour,
