@@ -153,7 +153,10 @@ pub(super) fn block(wb: &Workbench, block: &EditorBlock) -> AnyElement {
 
 /// `content` at its own height in its block, which it reports once drawn
 /// (nsh lays the block's content out at the block's height, so it is
-/// measured inside, not as the block).
+/// measured inside, not as the block). Behind another tab or another
+/// project the page is laid out with no size: that is no height of the
+/// block's, and one kept at none would never be drawn again (Juanjose,
+/// 2026-12-22).
 fn measured(
     heights: Signal<HashMap<SharedString, f32>>,
     id: SharedString,
@@ -169,6 +172,9 @@ fn measured(
                 .left(px(0.0))
                 .right(px(0.0))
                 .on_layout(move |b: &Bounds<Points>| {
+                    if b.size.width.0 <= 0.0 {
+                        return;
+                    }
                     let h = b.size.height.0;
                     let differs = heights
                         .with_untracked(|m| m.get(&id).is_none_or(|old| (old - h).abs() > 0.5));

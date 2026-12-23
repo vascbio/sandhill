@@ -37,8 +37,10 @@ use std::time::Duration;
 
 use nsh_base::{
     EditorApi, EditorBlock, EditorCommand, EditorDecoration, EditorPosition, EditorRange,
+    EditorSelection,
 };
-use nsh_core::element::{Style, StyleRefinement};
+use nsh_core::element::{Style, StyleRefinement, after_render};
+use nsh_core::geometry::{Point, Points};
 use nsh_core::prelude::*;
 use sandhill_proto::Call;
 
@@ -77,6 +79,19 @@ struct Inner {
     /// back with their results, which wait in `Workbench::cell_runs` under
     /// a key of their own.
     graves: RefCell<Vec<Grave>>,
+    /// Where the page about to be made was left ([`Page::come_back`]).
+    place: RefCell<Option<Place>>,
+}
+
+/// Where a page was left when another file's tab was shown, so that it
+/// comes back as it was (Juanjose, 2026-12-22): its selections, how far it
+/// was scrolled, and its blocks' heights, without which the results above
+/// the view would be guessed at and the page would jump.
+pub struct Place {
+    selections: Vec<EditorSelection>,
+    scroll: Point<Points>,
+    keys: Vec<u64>,
+    heights: HashMap<SharedString, f32>,
 }
 
 struct Grave {
@@ -108,16 +123,49 @@ impl Page {
         key
     }
 
-    /// Starts from `text`: its chunks, each with a new key.
-    pub fn open(&self, text: &str) {
+    /// Starts from `text`: its chunks, each with a new key, or with those
+    /// it had where it was left (`place`), whose heights go by them.
+    fn open(&self, text: &str, place: Option<&Place>) {
         let found = chunks::read(text);
-        let keys: Vec<u64> = found.iter().map(|_| self.fresh_key()).collect();
+        let (keys, heights) = match place {
+            Some(place) if place.keys.len() == found.len() => {
+                (place.keys.clone(), place.heights.clone())
+            }
+            _ => (
+                found.iter().map(|_| self.fresh_key()).collect(),
+                HashMap::new(),
+            ),
+        };
         self.inner.graves.borrow_mut().clear();
         self.inner.read.set(self.inner.typed.get());
         batch(|| {
-            self.heights.set(HashMap::new());
+            self.heights.set(heights);
             self.chunks.set(chunks::keyed(&found, &keys));
         });
+    }
+
+    /// Where the page shown is left, before another file's tab takes its
+    /// editor. What was typed a moment ago is read first, so each result
+    /// goes with its chunk.
+    pub(crate) fn leave(&self, wb: &Workbench) -> Option<Place> {
+        let page = wb
+            .notebook
+            .with_untracked(|n| n.as_ref().is_some_and(Notebook::quarto_source));
+        let (editor, _) = wb.find.editor(0).filter(|_| page)?;
+        self.reread(wb);
+        Some(Place {
+            selections: editor.selections(),
+            scroll: editor.scroll_offset(),
+            keys: self
+                .chunks
+                .with_untracked(|c| c.iter().map(|c| c.key).collect()),
+            heights: self.heights.get_untracked(),
+        })
+    }
+
+    /// The page made next is one that was left at `place`.
+    pub(crate) fn come_back(&self, place: Option<Place>) {
+        *self.inner.place.borrow_mut() = place;
     }
 
     /// The text changed: the chunks are read again once typing pauses.
@@ -368,7 +416,8 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
     };
     let page = wb.page.clone();
     let start = text(wb);
-    page.open(&start);
+    let place = page.inner.place.take();
+    page.open(&start, place.as_ref());
     let edit_wb = wb.clone();
     let id = cell.id.clone();
     let typed_page = page.clone();
@@ -416,6 +465,14 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
         .on_blur(move || blur.blurred(0));
     let code = crate::editor::edit_menu::follow(wb, code, api, false);
     let code = wb.find.attach(code, api, 0);
+    if let Some(place) = place {
+        after_render(move || {
+            if let Some(editor) = api.api::<EditorApi>() {
+                editor.set_selections(place.selections);
+                editor.set_scroll_offset(place.scroll);
+            }
+        });
+    }
     bind_keys(wb);
     view()
         .flex_1()

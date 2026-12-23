@@ -440,6 +440,8 @@ struct Parked {
     markdown_rendered: bool,
     /// Cells sent to run while its kernel was starting.
     waiting: Vec<String>,
+    /// Where a Quarto page's caret and scroll were.
+    place: Option<crate::quarto_page::Place>,
 }
 
 impl Parked {
@@ -1189,6 +1191,8 @@ impl Workbench {
         let Some(rel) = self.open_file.get_untracked() else {
             return;
         };
+        // First: it moves the results of chunks typed a moment ago.
+        let place = self.page.leave(self);
         let parked = Parked {
             notebook: self.notebook.get_untracked(),
             sources: self.inner.sources.borrow().clone(),
@@ -1202,6 +1206,7 @@ impl Workbench {
             runs: std::mem::take(&mut *self.inner.runs.borrow_mut()),
             markdown_rendered: self.markdown_rendered.get_untracked(),
             waiting: self.waiting.get_untracked(),
+            place,
         };
         if parked.dirty {
             self.parked_dirty.update(|d| {
@@ -1230,6 +1235,7 @@ impl Workbench {
         *self.inner.saved.borrow_mut() = parked.saved;
         self.inner.mtime_ms.set(parked.mtime_ms);
         *self.inner.runs.borrow_mut() = parked.runs;
+        self.page.come_back(parked.place);
         let session = parked.session.clone();
         batch(|| {
             self.open_file.set(Some(rel));
