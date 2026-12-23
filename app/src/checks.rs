@@ -212,7 +212,19 @@ pub(crate) async fn hold_copy() {
 
 /// Lets the headless device test inspect a notebook mid-reopen.
 pub(crate) async fn hold_notebook_restore() {
-    let Some(hold) = folder().map(|dir| dir.join("hold-notebook-restore")) else {
+    hold("hold-notebook-restore").await;
+}
+
+/// Lets a test act between reading a file changed on disk and saying so
+/// (`tests/open_file_on_disk.rs`).
+pub(crate) async fn hold_disk_change() {
+    hold("hold-disk-change").await;
+}
+
+/// Waits here while the checks folder holds the file `name` (10 s at most),
+/// and says so in `name.waiting`.
+async fn hold(name: &str) {
+    let Some(hold) = folder().map(|dir| dir.join(name)) else {
         return;
     };
     if hold.is_file() {

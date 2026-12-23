@@ -160,7 +160,10 @@ async fn follow(wb: &Workbench, daemon: &Rc<Daemon>, path: &str, load: u64, base
     else {
         return;
     };
-    if !still(wb, path, load, base) {
+    crate::checks::hold_disk_change().await;
+    // "Save over?" asked while it was read stays until it is answered; the
+    // next check says the change, if it still holds.
+    if !still(wb, path, load, base) || said(wb, load) == Some(OnDisk::SaveOver) {
         return;
     }
     let changed = |text| {
@@ -294,7 +297,10 @@ fn reload(wb: &Workbench, path: String) {
     wb.task(async move {
         let read = read.await;
         let wb = wb2;
-        if wb.document_load() != load || wb.saving.get_untracked() {
+        if wb.document_load() != load
+            || wb.saving.get_untracked()
+            || said(&wb, load) == Some(OnDisk::SaveOver)
+        {
             return;
         }
         let name = crate::welcome::base_name(&path).to_string();

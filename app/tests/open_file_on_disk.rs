@@ -176,13 +176,30 @@ fn an_open_script_follows_its_file_on_disk() {
     });
     assert!(back.dirty);
 
-    // 3. Saving over a change asks in the same line.
+    // 3. Saving over a change asks in the same line, and the question stays
+    // until it is answered: also when the change was being read as the save
+    // was asked for, whose notice then came after it and took its place.
+    let hold = checks.join("hold-disk-change");
+    fs::write(&hold, "").unwrap();
     let fourth = third.replace("# row 70\n", "# row 70, checked\n");
     write_later(&script, &fourth, &mut at);
+    support::wait_outside(&mut app, "the change read", soon, || {
+        hold.with_extension("waiting").is_file()
+    });
     check(&checks, &mut sent, "save", "did: save");
     app.wait_for_within("text:/^Save over de.R\\?/", soon)
         .unwrap();
-    app.wait_for_within("id:on-disk-save-over", soon).unwrap();
+    fs::remove_file(&hold).unwrap();
+    // The held notice, then more checks, one a second.
+    let held = Instant::now() + Duration::from_millis(3500);
+    while Instant::now() < held {
+        app.wait(Duration::from_millis(100)).unwrap();
+        assert!(
+            app.screen().matches("id:on-disk-save-over").unwrap()
+                && !app.screen().matches("id:on-disk-reload").unwrap(),
+            "the notice took the question's place"
+        );
+    }
     app.press("id:on-disk-cancel").unwrap();
     app.wait_for_gone("id:on-disk-save-over", soon).unwrap();
     assert_eq!(fs::read_to_string(&script).unwrap(), fourth);

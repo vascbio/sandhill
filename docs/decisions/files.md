@@ -202,7 +202,10 @@ wins.
   gone at two checks in a row (git and editors delete and write again) says
   so the same way, with Close and Keep (kept, it is unsaved until a save
   writes it again). A save asked for over a change asks in the same line,
-  Cancel then the red Save Over; a save Sandhill makes by itself (an
+  Cancel then the red Save Over, and the question stays until it is
+  answered: the notice of a change waits for it. Asked with a file's
+  history or the Guide in front, the document comes forward (Juanjose,
+  2026-12-23). A save Sandhill makes by itself (an
   agent's edit) still refuses. Notebooks (`.ipynb`) and Quarto pages are
   left as they were: their outputs, runs and "edited since run" belong to
   their cells, and an AI's chunk edits stay unsaved on purpose (Q622).
