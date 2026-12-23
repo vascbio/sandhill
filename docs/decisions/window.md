@@ -1131,7 +1131,10 @@ differs, this wins.
   Read quality and the two countings included (question 829). A Guide
   figure's options go into its script as named arguments, written even
   when they are Sandhill's, and keeping a figure with new options puts the
-  Report out of date (Juanjose, 2026-12-07, question 864).
+  Report out of date (Juanjose, 2026-12-07, question 864). So does a
+  notebook's figure added to the report or removed from it (Juanjose,
+  2026-12-22). In every Guide the Report's footer then says "Write the
+  report again to finish." beside Write Again.
   Reopening the analysis never reads the Report's methods.txt, at the
   project's top, as a table, nor the sheet of reads: they are the
   Guide's own files, not tables to explore (Juanjose, 2026-12-07,

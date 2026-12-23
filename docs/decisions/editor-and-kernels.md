@@ -73,6 +73,9 @@ by sentence); where an older plan differs, this wins.
     in today's Source view, so he can look and undo before saving
     (Juanjose, 2026-12-04, Q622). This replaces the plan's "make the
     change, save" for the cell tools before phase 3.
+  - The page comes back as it was left when another tab or project was
+    in front: its unsaved text, the caret, the scrolling, the run lines
+    and the results (Juanjose, 2026-12-22).
 - When two Quarto chunks would share an id, each gets its own internal
   id and keeps its own results. The document text stays as written.
   Sandhill asks for a rerun when it cannot identify the owner of an

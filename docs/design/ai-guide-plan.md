@@ -405,7 +405,9 @@ different plot, another package), the agent works in a notebook.
   agent's words are offered, he can change them) and saves the picture
   as shown to `results/figures/extra-<name>.png`.
 - The Guide's Report step lists them under "Also in the report", each
-  with Remove (asked in its row: "Remove androgen-genes?").
+  with Remove (asked in its row: "Remove androgen-genes?"). Adding or
+  removing one once the report is written puts the Report out of date,
+  with Write Again (Juanjose, 2026-12-22; `docs/decisions/agents.md`).
 - **In the report** they come after the steps, under "Further analysis",
   each with its caption, the picture as saved (the report never runs
   it), and a line: "Made in notebooks/androgen-genes.qmd with code
@@ -1507,16 +1509,35 @@ from Sandhill's own pinned list in a temporary folder, 2.4 GB with its
 downloads, and deleted after the checks; and once more, the same way, for the
 checks after joining the bench Guides.
 
-Seen on the way and left alone, being older than this work: a Quarto page
-loses its chunks' Run bars and results when another tab is shown and it is
-shown again, until it is closed and opened (any `.qmd`; seen with the Mac's
-screen locked); and a step still running when the analyst switches projects
-is in `steps.R` but not in the Guide. In Python's Guide the step's title has no
-Ask AI, the Report step's preview of the Methods lacks the sentence on the AI
-that `report.qmd` has, and Pathways' line on its gene sets runs past the right
-edge. A figure added after the report was written is listed under “Also in the
-report” at once, and the step still says “Report written”, but the figure
-reaches `report.qmd` only with Write Again (`add_figure` is as it was).
+Seen on the way and left alone, being older than this work: in Python's
+Guide the step's title has no Ask AI, the Report step's preview of the Methods
+lacks the sentence on the AI that `report.qmd` has, and Pathways' line on its
+gene sets runs past the right edge.
+
+Three more were taken up the same day (Juanjose, 2026-12-22: “Do it”); pictures
+in `docs/design/ui/ai-guide/three-fixes/`:
+
+- **A Quarto page lost its Run lines and results** when another tab was shown
+  and it was shown again, screen locked or not. Fixed (`app/tests/quarto_tabs.rs`).
+- **A figure added after the report was written** left the step saying “Report
+  written”. It now goes out of date (`app/tests/guide_report.rs`).
+- **A step still running when the analyst switches projects** was reported here
+  as missing from the Guide. That was wrong: it came from the check aid's
+  `folder` command, which puts another folder into the same window body, and
+  nothing a person presses does that. Switching by the title bar keeps the run,
+  and the Guide shows it running, done, stopped or failed, with its line in
+  History (`app/tests/guide_away.rs`, and a run by hand in each Guide's own
+  screen test).
+
+What does lose a running step is **closing its project** with the kernels kept
+(and, from the code, quitting with them kept or losing the connection to a
+server): R finishes the request it has, and the Guide, opened again, shows the
+step as never run, with nothing in History. The app sends a step's requests one
+by one and writes the record when the last has ended, so with the project
+closed nobody does. Mending it means the daemon holds a step's whole run (its
+requests, choices, start and who asked), sends the requests itself and writes
+the record and History, and the app follows it, as Immunofluorescence's jobs
+already work. Not started.
 
 Another is in what every Guide shares, since phase B: **a result can be lost
 when the agent stops waiting early.** The daemon goes on holding the request

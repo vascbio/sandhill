@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>三个老问题的结果</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · 笔记本、向导和报告</span>
+    <h1>三个老问题：修好两个，一个是我报错了</h1>
+    <p class="gx-lede">.qmd 切走再切回来，结果还在。报告写好后再加图，会提醒你再写一次。切换项目时，向导本来就没有丢掉正在跑的步骤。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">公开的人类数据 Kang 2018</span>
+    </div>
+  </header>
+
+  <h2>1. .qmd 切走再切回来</h2>
+  <p>和锁屏无关，平时也会发生。现在 Run、结果、没保存的字、光标和滚动位置都会留着。切到向导、另一个文件或另一个项目都一样。</p>
+  <gx-tabs>
+    <section data-tab="以前">
+      <figure class="gx-figure"><img src="qmd-before-light.jpg" alt="以前，浅色：从向导切回来以后，代码下面的 Run 和柱状图都不见了"></figure>
+    </section>
+    <section data-tab="现在">
+      <figure class="gx-figure"><img src="qmd-after-light.jpg" alt="现在，浅色：切回来以后，两段代码下面的 Run 和柱状图都还在"></figure>
+    </section>
+    <section data-tab="以前，深色">
+      <figure class="gx-figure"><img src="qmd-before-dark.jpg" alt="以前，深色：Run 和柱状图不见了"></figure>
+    </section>
+    <section data-tab="现在，深色">
+      <figure class="gx-figure"><img src="qmd-after-dark.jpg" alt="现在，深色：Run 和柱状图都还在"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>2. 步骤还在跑时切换项目</h2>
+  <p>这一条我上次报错了。我当时用的是检查工具的一条命令，它在同一个窗口里换文件夹，你平时按不出来。用标题栏切换项目，旧版也是对的。</p>
+  <p>我给各个向导都加了测试：步骤在跑时切走，回来后显示的状态和 History 都对。Python 版单细胞共用同一段代码，但没有实际跑，因为需要临时的 OmicVerse 环境。Stop 和 R 中途退出是在单细胞向导里试的，也对。</p>
+  <div class="gx-callout" data-tone="warn">
+    <p><strong>真正会丢的是关掉项目。</strong>步骤还在跑时关掉项目、留着 R，再打开时，向导显示这一步没跑过，History 里也没有。</p>
+    <p>原因是一步里的几条命令由窗口一条条发出，窗口关了就没人接着发，也没人记录。要修好，得让后台自己跑完整个步骤并记下结果。这是大改动，我没有动。</p>
+  </div>
+
+  <h2>3. 报告写好以后再加图</h2>
+  <p>加图或移除图以后，Report 会像其他步骤一样标成过期，并指向 Write Again。按了以后，图进报告，标记消失。所有向导都一样。</p>
+  <gx-tabs>
+    <section data-tab="以前">
+      <figure class="gx-figure"><img src="report-before-light.jpg" alt="以前，浅色：加了一张图，步骤仍写着 Report written，其实报告里还没有这张图"></figure>
+    </section>
+    <section data-tab="现在">
+      <figure class="gx-figure"><img src="report-after-light.jpg" alt="现在，浅色：步骤写着 Out of date: run it again，底部写着 Write the report again to finish，Write Again 是主按钮"></figure>
+    </section>
+    <section data-tab="以前，深色">
+      <figure class="gx-figure"><img src="report-before-dark.jpg" alt="以前，深色：仍写着 Report written"></figure>
+    </section>
+    <section data-tab="现在，深色">
+      <figure class="gx-figure"><img src="report-after-dark.jpg" alt="现在，深色：Out of date，Write Again 是主按钮"></figure>
+    </section>
+  </gx-tabs>
+  <ul>
+    <li>以前写好的报告不会自己变过期。我用新版打开了一个旧版做的项目，它仍写着 Report written。</li>
+    <li>按 Add Figure 时，如果报告已经写过，提示会说 “Figure added. Write the report again to include it.”</li>
+    <li>免疫荧光向导里，过期时 Make the HTML 是灰的，要先按 Write Again。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

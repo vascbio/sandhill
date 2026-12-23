@@ -242,9 +242,12 @@ differs, this wins.
     notebook in `notebooks/`, in a tab beside the Guide, starting from
     the Guide's saved results (Q1327); a figure from it reaches the
     report one at a time by the user's Add to Report…, marked as made
-    outside the Guide's steps (Q1328). If the agent's wait ends before the
-    analyst answers or the step finishes, Sandhill sends the result with
-    the next message to that conversation.
+    outside the Guide's steps (Q1328). In every Guide, a figure added
+    or removed once the report is written puts the Report out of date,
+    with Write Again; opening an analysis never does, so reports written
+    before this stay as they were (Juanjose, 2026-12-22). If the agent's
+    wait ends before the analyst answers or the step finishes, Sandhill
+    sends the result with the next message to that conversation.
   - *Phase B in the Bulk ATAC-seq Guide* (Juanjose, 2026-12-22: "让 AI
     也能操作 Bulk ATAC-seq 的向导，可以开始"), by the same rules. An agent may
     ask to run Quality check, Nearby genes, Find changed regions, Motifs
