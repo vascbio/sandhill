@@ -719,12 +719,15 @@ fn sample_table(w: &Welcome, d: &GeoData, study: &GeoStudy, names: &HashMap<&str
         .overflow_hidden()
         .test_id("geo-samples")
         .child(
-            scroll().horizontal().child(
-                view().w(px(width)).child(header).child(
-                    scroll()
-                        .max_h(px(look::row() * VISIBLE_SAMPLE_ROWS as f32))
-                        .child(body),
-                ),
+            look::wide::sideways().child(
+                view()
+                    .w(px(width))
+                    .child(header.test_id("geo-samples-columns"))
+                    .child(
+                        scroll()
+                            .max_h(px(look::row() * VISIBLE_SAMPLE_ROWS as f32))
+                            .child(body),
+                    ),
             ),
         )
 }

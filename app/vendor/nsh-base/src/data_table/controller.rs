@@ -1219,7 +1219,21 @@ impl Dt {
         }
     }
 
+    /// Sandhill's: the column `key` in view, `margin` clear of both edges.
+    pub(crate) fn reveal_column_key(&self, key: &str, margin: Points) {
+        let def = self.st.borrow().defs.iter().position(|c| c.key == key);
+        if let Some(def) = def
+            && untracked(|| self.geo()).x.viewport > 0.0
+        {
+            self.reveal_column_clear(def, f64::from(margin.0));
+        }
+    }
+
     fn reveal_column(&self, def: usize) {
+        self.reveal_column_clear(def, 0.0);
+    }
+
+    fn reveal_column_clear(&self, def: usize, margin: f64) {
         let g = untracked(|| self.geo());
         let target = {
             let st = self.st.borrow();
@@ -1231,7 +1245,10 @@ impl Dt {
                 return;
             }
             let start = st.columns.start(display) - st.columns.fixed_width();
-            (start, start + st.columns.display_width(display) as f64)
+            (
+                (start - margin).max(0.0),
+                (start + st.columns.display_width(display) as f64 + margin).min(g.x.total),
+            )
         };
         let to = g.x.reveal(g.cx, target.0, target.1);
         if to != g.cx {
@@ -1370,7 +1387,7 @@ impl Dt {
 
     /// Scrolls the scrolling columns to content offset `content` at the
     /// start.
-    fn scroll_columns_to(&self, g: &Geo, content: f64, animated: bool) {
+    pub(crate) fn scroll_columns_to(&self, g: &Geo, content: f64, animated: bool) {
         self.wheel_x.set(None);
         let x = self.offset_to(&g.x, g.cx, content, animated, self.anchor_x, self.scroll_x);
         self.hscroll

@@ -11,7 +11,7 @@
   <header>
     <span class="gx-eyebrow">Sandhill · Guide</span>
     <h1>宽表格边上会淡出，Bulk 报告都有 Methods 预览</h1>
-    <p class="gx-lede">三件都改好了。算法和报告的内容都没有动。</p>
+    <p class="gx-lede">四件都改好了。算法和报告的内容都没有动。</p>
     <div class="gx-chips">
       <span class="gx-chip">已提交，没有推送</span>
       <span class="gx-chip">只用了公开的人类数据</span>
@@ -107,8 +107,20 @@
     </section>
   </gx-tabs>
 
+  <h2>4. Welcome 和 Explore a Table 的宽表也淡出</h2>
+  <p>上面是 Welcome 的 GEO 样本表，下面是 Explore a Table 的数字表，滚到中间。数字表以前会超出页面被切断，也不能左右滚；现在能滚，选中的格子不会落在淡出的边上。Explore a Table 的 Samples 表也一样会淡出。放得下的表没有变。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="tables-after-light.jpg" alt="浅色：GEO 样本表的右边缘淡出；数字表滚到中间，两边都淡出"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="tables-after-dark.jpg" alt="深色：GEO 样本表的右边缘淡出；数字表滚到中间，两边都淡出"></figure>
+    </section>
+  </gx-tabs>
+
   <h2>图里的数据</h2>
   <ul>
+    <li><b>GEO 样本表：</b>GSE52778。<b>数字表：</b>人外周血细胞 PBMC 3k（10x Genomics）前 24 个细胞的 16 个基因。</li>
     <li><b>RT-qPCR：</b>DU145 细胞的 PTEN（Kerwin 2020，eLife，CC BY 4.0）。</li>
     <li><b>Bulk RNA-seq：</b>人气道平滑肌细胞（GSE52778）。</li>
     <li><b>免疫荧光：</b>U2OS 细胞的 FKHR 照片（BBBC013，Broad Institute）。</li>

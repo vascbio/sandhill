@@ -1334,9 +1334,16 @@ Seen and left alone, older than this work:
   so were Your reads, Read quality's table and the two countings'. They
   scroll now, and Leave out's question and reason moved beside its buttons,
   in sight where the last column is.
+  The same day the fade came to Welcome's GEO samples and Explore a Table's
+  Samples and grid (Juanjose: “Do it”), and that grid, cut off on a page
+  narrower than its groups, scrolls inside its frame.
 - **Immunofluorescence's Compare groups wrote “A experiment's 4 fields”.**
   Fixed 2026-12-23 (Juanjose: “Do it”) for each word a sample can be. The
   report and the Methods file put no article there.
+  The same day the one function that puts the article (`with_article`)
+  learnt numbers and letters read by name, for Experiment design's
+  “A 8th plate” (Juanjose: “Do it”), and other places that wrote “a”
+  before a name or a number use it: “an R session”, “an 81-fold range”.
 
 Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html),
 [the two fixes of 2026-12-22](ui/ai-guide/qpcr-references-if-width/index.html),

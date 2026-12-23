@@ -1001,7 +1001,7 @@ fn set_level(wb: &Workbench, factor: &str, targets: &[String], level: Option<Str
 /// at its left.
 fn table_scroller(wb: &Workbench, guided: bool) -> Scroll {
     if !guided {
-        return scroll().horizontal().w_full();
+        return sideways().w_full();
     }
     let at = wb.guide.samples_x;
     sideways()

@@ -5,7 +5,6 @@
 
 use std::rc::Rc;
 
-use nsh_core::FadingEdge;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     GuidedOutcome, ReadsOrganism, ReadsSample, ReadsSampleProgress, ReadsSampleStage,
@@ -173,17 +172,9 @@ pub(crate) fn table_frame() -> View {
         .overflow_hidden()
 }
 
-/// A Guide's sideways scroller, for a table or a plate that may be wider than
-/// the page: where more of it lies beyond an edge, it fades out there, so it
-/// shows that it goes on (Juanjose, 2026-12-23). The Mac masks what is drawn:
-/// nothing lies over the table to take a click, nothing is drawn again as it
-/// scrolls, and one that fits has no fade.
-pub(crate) fn sideways() -> Scroll {
-    scroll()
-        .horizontal()
-        .fading_edge_length(|| FadingEdge::both(px(look::TABLE_FADE)))
-}
+pub(crate) use look::wide::sideways;
 
+/// A step's table in the one scroller for wide tables.
 pub(crate) fn scrolling_table(table: View, columns_width: f32) -> View {
     // Include the row insets and the table's border in the scrollable width.
     let width = columns_width + 2.0 * look::GAP_8 + look::GAP_2;

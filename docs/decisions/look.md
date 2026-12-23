@@ -278,7 +278,14 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   has no fade (Juanjose, 2026-12-23). It is nsh's own fade, a mask on what
   is drawn: it takes no click, and any row's tint shows through it in Light
   and Dark. Every Guide's table and plate scrolls in the one scroller that
-  has it (`guided::reads::view::sideways`; the page tests fail on another).
+  has it (`look::wide::sideways`; the page tests fail on another).
+  The same holds outside the Guides (Juanjose, 2026-12-23): Welcome's table
+  of a GEO study's samples and Explore a Table's Samples scroll in that
+  scroller, and Explore a Table's grid, which draws only the cells in view,
+  has the same mask from `look::wide::fading`. The grid now keeps to its
+  page's width and scrolls sideways inside it (a grid with more groups was
+  cut off), stays where it was scrolled to when the page is made again, and
+  brings the cell picked or typed in clear of the faded edge.
   Chosen while building it: a membrane's picture, with the lanes' numbers
   under it in the same scroller, doesn't fade, as its greys are the result.
   The active project's capsule is not raised; its name is in the text colour,

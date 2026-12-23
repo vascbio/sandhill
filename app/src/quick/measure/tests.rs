@@ -225,6 +225,11 @@ fn look_at<T>(s: Drawn, look: impl FnOnce(&mut nsh_testing::Headless) -> T) -> T
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1500.), px(1100.));
     let mut app = nsh_testing::Headless::start(config).unwrap();
+    MASKS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
+    app.observe(|_, batch| take_masks(batch));
     app.wait_for_within("id:guided-footer", Duration::from_secs(5))
         .unwrap();
     look(&mut app)
@@ -2339,4 +2344,143 @@ fn a_figure_page_asks_for_each_tables_drawn_figure() {
         ("docetaxel".to_string(), "Viability by dose".to_string())
     );
     assert_eq!(super::page::stem("Figure 2"), "figure-2");
+}
+
+// ---- A table wider than its page (`look::wide`) ----------------------------
+
+/// The masks the page's views were given since it opened, in order: how much
+/// shows at each stop, and where it is as a part of the width.
+type Masks = Vec<Vec<(f32, f32)>>;
+static MASKS: Mutex<Masks> = Mutex::new(Vec::new());
+
+fn take_masks(batch: &nsh_core::MountBatch) {
+    for item in &batch.items {
+        let nsh_core::MountItem::ViewStyle { style, .. } = item else {
+            continue;
+        };
+        for mask in style.effects.iter().flat_map(|e| &e.mask_images) {
+            let stops = mask.stops.iter().map(|stop| {
+                let Some(DefiniteLength::Fraction(Percentage(at))) = stop.position else {
+                    panic!("a stop at a part of the width: {stop:?}");
+                };
+                ((stop.color.0 & 0xff) as f32 / 255.0, at)
+            });
+            MASKS.lock().unwrap().push(stops.collect());
+        }
+    }
+}
+
+/// The mask the grid was given last, its places in points.
+fn mask(app: &nsh_testing::Headless) -> Vec<(f32, f32)> {
+    let width = frame(app, "id:measure-grid-across").size.width.0;
+    let masks = MASKS.lock().unwrap();
+    let last = masks.last().cloned().unwrap_or_default();
+    last.iter()
+        .map(|(shown, at)| (*shown, (at * width).round()))
+        .collect()
+}
+
+fn frame(app: &nsh_testing::Headless, id: &str) -> nsh_core::geometry::Bounds<Points> {
+    app.screen().layout(id).unwrap().unwrap().bounds
+}
+
+/// `groups` columns by `rows` rows, on Explore's page 1,500 points wide.
+fn wide_grid(rows: usize, groups: usize) -> Drawn {
+    let mut s = Drawn::new(
+        data(MeasureFacts::new(Vec::new(), true, true)),
+        Grid::new(groups, rows),
+    );
+    s.focus = true;
+    s
+}
+
+#[test]
+fn a_table_wider_than_the_page_scrolls_and_fades_where_it_goes_on() {
+    look_at(wide_grid(20, 40), |app| {
+        app.wait_for("id:measure-cell-3-1").unwrap();
+        // Inside the page, not past its edge, where it was cut off.
+        let page = frame(app, "id:measure-page");
+        let grid = frame(app, "id:measure-grid");
+        assert!(grid.right() <= page.right(), "{grid:?} in {page:?}");
+        let width = grid.size.width.0.round();
+        let fade = crate::look::TABLE_FADE;
+        let whole = |left: f32, right: f32| {
+            vec![
+                (left, 0.0),
+                (1.0, fade),
+                (1.0, width - fade),
+                (right, width),
+            ]
+        };
+        assert_eq!(mask(app), whole(1.0, 0.0));
+        let across = |app: &mut nsh_testing::Headless, by: f32| {
+            app.wheel("id:measure-grid", point(px(by), px(0.0)))
+                .unwrap();
+        };
+        across(app, 300.0);
+        assert_eq!(mask(app), whole(0.0, 0.0));
+        // Between the two ends, scrolling gives it no other mask.
+        let masks = MASKS.lock().unwrap().len();
+        for _ in 0..5 {
+            across(app, 60.0);
+        }
+        assert_eq!(MASKS.lock().unwrap().len(), masks);
+        // The last column is there, and nothing lies beyond it.
+        across(app, 5000.0);
+        assert_eq!(mask(app), whole(0.0, 1.0));
+        let last = frame(app, "id:measure-cell-3-40");
+        assert!(last.right() <= grid.right());
+        across(app, -5000.0);
+        assert_eq!(mask(app), whole(1.0, 0.0));
+    });
+}
+
+#[test]
+fn a_table_that_fits_has_no_fade_and_keeps_its_width() {
+    look_at(wide_grid(20, 5), |app| {
+        app.wait_for("id:measure-cell-3-5").unwrap();
+        assert_eq!(mask(app), []);
+        let width = frame(app, "id:measure-grid-across").size.width.0;
+        // The numbers, the names, five groups and the spare column.
+        assert!((width - (30.0 + 80.0 + 5.0 * 98.0 + 44.0)).abs() <= 1.0);
+    });
+}
+
+#[test]
+fn the_cell_typed_in_stays_clear_of_the_fade() {
+    look_at(wide_grid(6, 40), |app| {
+        app.type_text("id:measure-cell-box", "").unwrap();
+        let grid = frame(app, "id:measure-grid");
+        for _ in 0..19 {
+            app.press_key("tab").unwrap();
+        }
+        assert_eq!(now().0.active, Pos::new(1, 20));
+        let picked = frame(app, "id:measure-cell-1-20");
+        assert!(picked.right().0 <= grid.right().0 - crate::look::TABLE_FADE + 0.5);
+        // One already in view is picked where it is.
+        app.press("id:measure-cell-3-18").unwrap();
+        assert_eq!(now().0.active, Pos::new(3, 18));
+        assert_eq!(frame(app, "id:measure-cell-1-20"), picked);
+        // Back to the first: clear of the fade on the left.
+        for _ in 0..17 {
+            app.press_key("left").unwrap();
+        }
+        assert_eq!(now().0.active, Pos::new(3, 1));
+        let picked = frame(app, "id:measure-cell-3-1");
+        assert!(picked.origin.x.0 >= grid.origin.x.0 + crate::look::TABLE_FADE - 0.5);
+    });
+}
+
+#[test]
+fn a_scrolled_table_stays_where_it_is_as_the_page_is_made_again() {
+    look_at(wide_grid(6, 40), |app| {
+        app.wait_for("id:measure-cell-1-1").unwrap();
+        app.wheel("id:measure-grid", point(px(700.0), px(0.0)))
+            .unwrap();
+        let before = frame(app, "id:measure-cell-1-12");
+        // Explore makes the page again when a value is kept.
+        app.press("id:remake-page").unwrap();
+        app.wait_for("id:measure-cell-1-12").unwrap();
+        assert_eq!(frame(app, "id:measure-cell-1-12"), before);
+    });
 }

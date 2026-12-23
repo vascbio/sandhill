@@ -1188,6 +1188,9 @@ fn cancel(w: &Welcome) {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+    use std::sync::Mutex;
+
+    use nsh_core::prelude::*;
 
     use sandhill_proto::{
         GeoAuthorFile, GeoAvailability, GeoKind, GeoSample, GeoSkipped, GeoStudy, GeoTenx,
@@ -1197,8 +1200,8 @@ mod tests {
     use sandhill_proto::GuidedLanguage;
 
     use super::{
-        DownloadSize, GeoData, SampleSource, compare_detail, count, excerpt,
-        leaves_too_little_space, study_name, study_tenx_summary,
+        DownloadSize, GeoData, SampleSource, Stage, compare_detail, count, excerpt,
+        leaves_too_little_space, study_name, study_tenx_summary, view,
     };
 
     fn sample(gsm: &str) -> GeoSample {
@@ -1383,6 +1386,49 @@ mod tests {
         };
         d.select_samples(SampleSource::Ready);
         d
+    }
+
+    static PAGE_WIDTH: Mutex<f32> = Mutex::new(0.0);
+
+    /// Choose samples, on a page as wide as the test asks.
+    #[component]
+    fn ChooseSamples() -> impl IntoElement {
+        let width = *PAGE_WIDTH.lock().unwrap();
+        let devices = Owner::detached().run(|| {
+            crate::devices::Devices::with_settings(
+                Vec::new(),
+                Default::default(),
+                Default::default(),
+            )
+        });
+        let w = crate::welcome::Welcome::new(devices);
+        w.geo.write(|d| {
+            *d = labelled_study();
+            d.stage = Stage::Samples;
+        });
+        view().w(px(width)).child(view::section(&w))
+    }
+
+    /// The samples' table fades where more of it lies beyond the page
+    /// (Juanjose, 2026-12-23), and one that fits doesn't.
+    #[test]
+    fn a_wide_table_of_samples_fades_where_it_goes_on() {
+        use crate::quick::guided::fading_tables;
+        for (width, wide) in [(420.0, true), (1100.0, false)] {
+            *PAGE_WIDTH.lock().unwrap() = width;
+            let mut config =
+                nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<ChooseSamples>());
+            config.environment.os = nsh_core::platform::Os::MacOs;
+            config.viewport = nsh_core::geometry::size(px(1200.0), px(900.0));
+            let mut app = fading_tables::start(config);
+            app.wait_for("id:geo-samples").unwrap();
+            if wide {
+                fading_tables::goes_on(&mut app, "id:geo-samples-columns");
+            } else {
+                let edges = fading_tables::edges(&app, "id:geo-samples-columns");
+                assert_eq!(edges, (0.0, 0.0));
+            }
+        }
     }
 
     #[test]

@@ -592,7 +592,8 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
             c if c > groups => "add".to_string(),
             c => format!("g{}", c - 1),
         };
-        api.scroll_to_column(key, Some(false));
+        // Clear of the edge that fades, and no further than that takes.
+        api.reveal_column(&key, px(look::TABLE_FADE));
     });
     let table = data_table()
         .component_ref(&table_ref)
@@ -804,6 +805,8 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
         .border(px(look::HAIRLINE))
         .border_color(p.line)
         .overflow_hidden()
+        // A table wider than the page scrolls inside its frame.
+        .max_w(relative(1.0))
         .w(move || {
             let spare = if editable { 0.0 } else { SPARE_W };
             px(width - spare + GROUP_W * cols.get() as f32 + 1.0)
@@ -815,7 +818,10 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                 .h(move || {
                     px(row_h * (rows.get().min(MOST_ROWS) + 1 + usize::from(editable)) as f32)
                 })
-                .child(table.size_full()),
+                .child(
+                    look::wide::fading(table.size_full(), table_ref, ui.scrolled)
+                        .test_id("measure-grid-across"),
+                ),
         )
 }
 

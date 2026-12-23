@@ -735,6 +735,35 @@ impl DataTableApi {
     }
 }
 
+/// Sandhill's own, for Rust alone.
+impl DataTableApi {
+    /// The width the scrolling columns are seen in, their whole width and
+    /// how far they are scrolled, read so a reactive closure runs again as
+    /// any of them changes (Sandhill fades the edge they go on past).
+    pub fn columns_scroll_tracked(&self) -> (Points, Points, Points) {
+        let g = self.dt.geo();
+        (
+            Points(g.x.viewport as f32),
+            Points(g.x.total as f32),
+            Points(g.cx as f32),
+        )
+    }
+
+    /// Scrolls the column `key` into view, `margin` clear of both edges, by
+    /// no more than that takes: one already there stays where it is, and
+    /// nothing moves before the table is laid out.
+    pub fn reveal_column(&self, key: &str, margin: Points) {
+        self.dt.reveal_column_key(key, margin);
+    }
+
+    /// Scrolls the columns to `offset`, as [`Self::columns_scroll_tracked`]
+    /// gives it (Sandhill puts a table made again back where it was).
+    pub fn scroll_columns(&self, offset: Points) {
+        let g = untracked(|| self.dt.geo());
+        self.dt.scroll_columns_to(&g, f64::from(offset.0), false);
+    }
+}
+
 /// A table of rows and columns that scrolls both ways over any number of
 /// either; only the cells in view are made.
 #[component(methods = DataTableApi)]

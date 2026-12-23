@@ -10,6 +10,7 @@
 pub mod controls;
 pub mod data;
 pub mod motion;
+pub mod wide;
 use motion::Eases as _;
 use motion::Moves as _;
 
@@ -640,7 +641,7 @@ pub const ROW_HOVER: f32 = 6.0;
 /// A row in a pane's list pointed at (the Data Explorer's columns).
 pub const LIST_HOVER: f32 = 7.0;
 pub const BUTTON_HOVER: f32 = 8.0;
-/// How far in from its edge a Guide's wide table fades out where more of it
+/// How far in from its edge a wide table ([`wide`]) fades out where more of it
 /// lies beyond (Juanjose, 2026-12-23): under half its narrowest column.
 pub const TABLE_FADE: f32 = 28.0;
 /// The widest a plot shows under a cell.

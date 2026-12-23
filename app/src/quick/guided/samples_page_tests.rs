@@ -860,3 +860,41 @@ fn picked_rows_and_the_whole_table_copy() {
         Some("Yes\tS02\tdexamethasone\tM0")
     );
 }
+
+static EXPLORED_WIDTH: Mutex<f32> = Mutex::new(0.0);
+
+/// The samples of a table opened with Explore a Table, four factors each,
+/// as wide as the test asks.
+#[component]
+fn Explored() -> impl IntoElement {
+    let wb = Workbench::new("local".into());
+    let mut q = wide();
+    q.analysis = None;
+    q.inputs = Some(crate::quick::Inputs::new());
+    wb.quick.set(Some(q));
+    let table = wb.with_quick(|q| crate::quick::samples::view::sample_factors(&wb, q, &counts()));
+    view()
+        .w(px(*EXPLORED_WIDTH.lock().unwrap()))
+        .children(table)
+}
+
+/// Explore a Table's samples fade as a Guide's do (Juanjose, 2026-12-23).
+#[test]
+fn an_explored_tables_samples_fade_where_they_go_on() {
+    let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    for (width, wide) in [(420.0, true), (1500.0, false)] {
+        *EXPLORED_WIDTH.lock().unwrap() = width;
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<Explored>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(1600.0), px(900.0));
+        let mut app = crate::quick::guided::fading_tables::start(config);
+        let name = "id:quick-factor-menu-group";
+        app.wait_for_within(name, LIMIT).unwrap();
+        if wide {
+            crate::quick::guided::fading_tables::goes_on(&mut app, name);
+        } else {
+            let edges = crate::quick::guided::fading_tables::edges(&app, name);
+            assert_eq!(edges, (0.0, 0.0));
+        }
+    }
+}

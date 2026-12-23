@@ -141,6 +141,19 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
   `set_focus`, so the event follows them. Sandhill's own keys are bound
   over the table's (`OverFocused::Always`), as before.
 
+- `src/data_table/mod.rs` and `src/data_table/controller.rs`: three
+  `DataTableApi` methods, Rust only (not methods JS sees), for a table
+  wider than its page (2026-12-23, `app/src/look/wide.rs`).
+  `columns_scroll_tracked` gives the width in view, the columns' whole
+  width and how far they are scrolled, as signals: the table draws its
+  cells apart from the layer that scrolls, so nsh's own
+  `fading_edge_length` has nothing to fade, and Sandhill masks the table
+  from these numbers. `reveal_column` scrolls a column into view with a
+  margin beside it, so that the cell typed in is clear of the faded edge,
+  where `scroll_to_column` leaves it flush. `scroll_columns` scrolls to a
+  distance, to put a table made again back where it was. 0.10.0 has none
+  of them (checked 2026-12-23).
+
 - `src/editor/mod.rs` and `src/editor/display.rs`: Sandhill can read the
   current lines of its blocks after an edit. The Quarto page uses its run
   blocks to keep the results under the original when a chunk is copied.
@@ -163,7 +176,8 @@ uses those where it replaces the upstream snippet session. The rest of
 the completion, snippet and editor changes above still supply Rust hooks
 or rendering the release does not have. The release has no equivalent of
 the code-block and Markdown sizing hooks, the composer's Rust key and
-clipboard hooks, or the table focus event. The DataTable's own `copy`
+clipboard hooks, the table focus event, or the table's sideways scroll in
+Rust. The DataTable's own `copy`
 copies its own rectangle. Sandhill still needs the focus event to route
 its table commands separately from the editor and Console. Return to the
 crates.io release once nsh offers the same behavior.

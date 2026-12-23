@@ -1,9 +1,10 @@
 //! For the Guides' page tests: a table wider than its page fades out where
 //! more of it lies beyond an edge (Juanjose, 2026-12-23). A test starts its
 //! page with [`start`], which fails when the page has a sideways scroller
-//! that is not [`sideways`], the one every Guide's table scrolls in.
+//! that is not [`sideways`], the one every Guide's table scrolls in. The
+//! tests of Welcome's GEO samples and Explore a Table's Samples use it too.
 //!
-//! [`sideways`]: super::reads::view::sideways
+//! [`sideways`]: crate::look::wide::sideways
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
