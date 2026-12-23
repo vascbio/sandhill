@@ -834,7 +834,8 @@ pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> V
         if calm {
             row.child(name.flex_1().min_w(px(0.0)))
         } else {
-            row.justify_center().child(name.min_w(px(0.0)))
+            row.justify_center()
+                .child(name.flex_shrink(1.0).min_w(px(0.0)))
         }
     };
     match options {

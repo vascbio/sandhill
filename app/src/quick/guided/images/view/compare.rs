@@ -1190,6 +1190,7 @@ fn results(
                             .min_w(px(0.0))
                             .child(
                                 t(format!("{} by group", f.label))
+                                    .flex_shrink(1.0)
                                     .min_w(px(0.0))
                                     .number_of_lines(1)
                                     .text_overflow(nsh_core::EllipsizeMode::Tail),

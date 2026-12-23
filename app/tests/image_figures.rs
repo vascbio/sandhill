@@ -43,7 +43,7 @@ fn measure_a_second_area(folder: &Path) {
     let measures = areas["facts"]["measures"].as_array_mut().unwrap();
     let mut second = measures[0].clone();
     second["id"] = json!("area_fraction_2");
-    second["label"] = json!("PSMA-positive share of the vessels");
+    second["label"] = json!("PSMA-positive share of the vessels and the tissue around them");
     measures.push(second);
     std::fs::write(&path, serde_json::to_string(&analysis).unwrap()).unwrap();
     let table = folder.join(table);
@@ -91,16 +91,12 @@ fn both_measures_figures_show_whole_within_the_page() {
     wait_record(&mut app, &w, "the groups compared", |analysis| {
         step(analysis, COMPARE).figures.len() == 2
     });
-    let files: Vec<String> = step(&record(&w.project), COMPARE)
-        .figures
-        .iter()
-        .map(|figure| format!("id:guide-figure-{}", figure.file))
-        .collect();
-    for file in &files {
-        wait_for(&mut app, file);
-    }
+    let saved = step(&record(&w.project), COMPARE).figures.clone();
+    let shown = |n: usize| format!("id:guide-figure-{}", saved[n].file);
+    wait_for(&mut app, &shown(0));
+    wait_for(&mut app, &shown(1));
 
-    let (first, second) = (bounds(&app, &files[0]), bounds(&app, &files[1]));
+    let (first, second) = (bounds(&app, &shown(0)), bounds(&app, &shown(1)));
     // The notes start where the results' column ends.
     let notes = bounds(&app, "text:What to look at").origin.x.0;
     assert!(
@@ -111,10 +107,24 @@ fn both_measures_figures_show_whole_within_the_page() {
         right(second) <= notes,
         "the second figure is cut off at {notes}: {second:?}"
     );
-    for figure in [first, second] {
+    for (n, figure) in [first, second].into_iter().enumerate() {
         let (width, height) = (figure.size.width.0, figure.size.height.0);
         assert!(width > 200.0, "{figure:?}");
         assert!((width / height - 4.0 / 3.0).abs() < 0.02, "{figure:?}");
+        // A name too long for the row under it is shortened, and pushes
+        // neither itself nor its buttons past the figure's cell.
+        let cell = (figure.origin.x.0 - 5.0, right(figure) + 5.0);
+        for under in [
+            format!("text:{} by group", saved[n].label),
+            format!("id:compare-figure-options >> nth={n}"),
+            format!("id:guide-ask-figure-{}", saved[n].file),
+        ] {
+            let it = bounds(&app, &under);
+            assert!(
+                it.origin.x.0 >= cell.0 && right(it) <= cell.1,
+                "{under} is outside {cell:?}: {it:?}"
+            );
+        }
     }
 
     drop(app);
