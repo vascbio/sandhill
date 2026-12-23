@@ -414,6 +414,20 @@ impl Workbench {
             return;
         };
         let job = Job::new(info, log, work.title().to_string());
+        if work == Work::Compare {
+            // The comparison before went out of date as this one started
+            // (Juanjose, 2026-12-23): however it ends, the page never has it
+            // again.
+            self.update_quick(|q| {
+                let steps = q.analysis.iter_mut().flat_map(|a| a.steps.iter_mut());
+                let after = [GuidedStepId::CompareGroups, GuidedStepId::Report];
+                for step in steps.filter(|step| after.contains(&step.id)) {
+                    if step.status != GuidedStatus::NotRun {
+                        step.status = GuidedStatus::OutOfDate;
+                    }
+                }
+            });
+        }
         self.images_update(|g| {
             g.running = Some(Running {
                 work,

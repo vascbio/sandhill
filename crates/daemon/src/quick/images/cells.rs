@@ -22,7 +22,7 @@ use super::{Tools, Work, interpreter, run, temp_files};
 use crate::quick::guided::record_lock;
 
 pub(crate) use corrections::{apply_qupath, edit, undo};
-pub(super) use statistics::{compare, report};
+pub(super) use statistics::{compare, put_away, report};
 pub(crate) use statistics::{comparison_plan, preview_superplots};
 
 const CHANNELS: usize = 1;

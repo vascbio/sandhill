@@ -664,6 +664,20 @@ pub(crate) fn preview_superplots(
     Ok(drawn)
 }
 
+/// The comparison before goes out of date as another starts, and so does the
+/// report after it (Juanjose, 2026-12-23): in the record and before the job is
+/// there, since it can be stopped, or its program lost, at any moment after,
+/// with no window open. Only a run that ends well has a result to show. What
+/// the photographs gave stays, and so does the revision, which the job still
+/// answers to.
+pub(in super::super) fn put_away(project: &Path, expected: u64) -> Result<()> {
+    let _guard = record_lock(project)?;
+    let mut analysis = read(project)?;
+    revision(&analysis, expected)?;
+    invalidate(&mut analysis, COMPARE);
+    guided::save_record(project, &analysis)
+}
+
 pub(in super::super) fn compare(
     record: &Path,
     project: &Path,

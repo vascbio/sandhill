@@ -312,7 +312,7 @@ pub fn compare_body(page: &Page, a: &Actions, history: Option<View>) -> View {
             );
         }
     }
-    match &c.plan {
+    let body = match &c.plan {
         None => body.child(muted("Reading what can be compared…")),
         Some(Err(err)) => {
             let again = a.cells.act(|wb| wb.images_compare_plan());
@@ -352,7 +352,8 @@ pub fn compare_body(page: &Page, a: &Actions, history: Option<View>) -> View {
                 )
             )))
             .child(makes(MAKES)),
-    }
+    };
+    body.children(history)
 }
 
 /// The measures, ticked or not; a brightness measure asks first
@@ -1014,7 +1015,7 @@ fn failure(page: &Page, a: &Actions, log: &str) -> View {
                         .children(install),
                 )
                 .child(t(format!(
-                    "Install them in the R this analysis uses on {}, then compare again. Nothing already saved was changed.",
+                    "Install them in the R this analysis uses on {}, then compare again. What was measured in the images stays.",
                     page.device
                 )))
                 .children(progress)

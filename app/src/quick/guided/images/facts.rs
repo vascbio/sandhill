@@ -745,8 +745,19 @@ pub fn positive(a: &GuidedAnalysis) -> PositiveFacts {
     of(step_of(a, GuidedStepId::PositiveCells))
 }
 
+/// Out of date, only what was asked for: its numbers are of a run before
+/// the last, or of what an earlier step measured before (Q1334, and Juanjose,
+/// 2026-12-23).
 pub fn compare(a: &GuidedAnalysis) -> CompareFacts {
-    of(step_of(a, GuidedStepId::CompareGroups))
+    let step = step_of(a, GuidedStepId::CompareGroups);
+    let facts: CompareFacts = of(step);
+    if step.is_some_and(|step| crate::quick::guided::finished(step.status)) {
+        return facts;
+    }
+    CompareFacts {
+        comparison: facts.comparison,
+        ..CompareFacts::default()
+    }
 }
 
 pub fn report(a: &GuidedAnalysis) -> ReportFacts {

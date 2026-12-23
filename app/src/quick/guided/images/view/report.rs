@@ -143,10 +143,15 @@ pub fn report_body(page: &Page, a: &Actions) -> View {
     if let Some(error) = page.g.error.as_ref().or(page.html.error.as_ref()) {
         body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
     }
-    if !ready(page) {
-        return body.child(muted(
+    let ready = ready(page);
+    if !ready {
+        body = body.child(muted(
             "Compare the groups first: the report gathers every step.",
         ));
+        // The one already written can still be read.
+        if page.analysis.report_file.is_none() {
+            return body;
+        }
     }
     if page.g.running(Work::Report) {
         let progress = page
@@ -168,7 +173,7 @@ pub fn report_body(page: &Page, a: &Actions) -> View {
             ))
             .children((!log.is_empty()).then(|| muted(log.clone())));
     }
-    if c.choose.is_some() {
+    if ready && c.choose.is_some() {
         return body.child(choose(page, a));
     }
     let report = facts::report(page.analysis);
@@ -202,7 +207,8 @@ pub fn report_body(page: &Page, a: &Actions) -> View {
             body = body
                 .child(t(format!("Wrote {}.", file_name(&file))))
                 .child(buttons);
-            if let Some(methods) = methods_box(page) {
+            // Put together from the steps, which the comparison is out of now.
+            if let Some(methods) = methods_box(page).filter(|_| ready) {
                 body = body.child(methods);
             }
             for b in &report.bleed_through {
@@ -284,7 +290,9 @@ fn paper(page: &Page, a: &Actions, report: &ReportFacts) -> View {
             row()
                 .child(t("Pictures for the paper").font_weight(FontWeight::MEDIUM))
                 .child(
-                    small_button("Choose Other Fields…", Kind::Plain, !busy, move || choose())
+                    small_button("Choose Other Fields…", Kind::Plain, !busy && ready(page), move || {
+                        choose()
+                    })
                         .test_id("report-choose"),
                 ),
         )

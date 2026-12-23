@@ -1329,7 +1329,10 @@ impl Daemon {
         blocking({
             let project = project.clone();
             let task = task.clone();
-            move || images::can_run(&project, &task)
+            move || {
+                images::can_run(&project, &task)?;
+                images::starts(&project, &task)
+            }
         })
         .await?;
         self.quick_job(move |log| {

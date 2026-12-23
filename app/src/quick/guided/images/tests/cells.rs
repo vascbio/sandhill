@@ -1713,6 +1713,7 @@ fn the_superplots_options_is_a_dialog_that_draws_nothing_until_preview() {
 fn the_report_names_its_pictures_and_their_ranges() {
     let i = imaging();
     let mut a = compared_ready();
+    step(&mut a, GuidedStepId::CompareGroups).status = GuidedStatus::Done;
     step(&mut a, GuidedStepId::CompareGroups).facts = json!({"tests": [
         {"label": "CD31+ cells", "sentence": "Higher in T.", "measure": "positive_1"}
     ]});
@@ -1770,6 +1771,7 @@ fn the_report_names_its_pictures_and_their_ranges() {
 fn the_report_offers_vessel_outlines_and_the_html() {
     let i = imaging();
     let mut a = compared_ready();
+    step(&mut a, GuidedStepId::CompareGroups).status = GuidedStatus::Done;
     step(&mut a, GuidedStepId::CompareGroups).facts = json!({"tests": [
         {"label": "Vessels per mm²", "sentence": "Higher in T.", "measure": "vessels_1"}
     ]});

@@ -351,6 +351,14 @@ pub(crate) fn work(record: &Path, project: &Path, task: &Work) -> Result<()> {
     }
 }
 
+/// What of the record goes as a job starts, once it can run.
+pub(crate) fn starts(project: &Path, work: &Work) -> Result<()> {
+    match work {
+        Work::Compare(revision, _) => cells::put_away(project, *revision),
+        _ => Ok(()),
+    }
+}
+
 pub(crate) fn can_run(project: &Path, work: &Work) -> Result<()> {
     let stored = analysis::read(project)?;
     if matches!(work, Work::Quality) {
