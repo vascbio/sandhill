@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc c33a76aca67900a4fe64b1d174104036f0bc84b3f44e992d35a33be06e3c0621 # shrinks to runs = [[Next(No), Dies, Next(No), Fails]]
+cc d7656da2ea6b3219b29dea8c6657467c829bf470bc2d433c59768dd68c9a1a21 # shrinks to of = Bulk, runs = [[Next(No), Answers, Next(No), Next(No), Next(No), Fails]]

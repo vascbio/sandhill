@@ -384,6 +384,9 @@ impl RunFile {
         if missing || !figure {
             self.ends(StepRunHow::Failed, Some(problem), at_ms);
         } else if !self.stop {
+            if let Some(stage) = self.stage() {
+                stage.drop_halves();
+            }
             let result = QuickResult {
                 problem: Some(problem),
                 ..QuickResult::default()
@@ -1369,6 +1372,30 @@ mod tests {
         assert_eq!(step.history.len(), 1);
         assert!(step.requests.is_empty() && step.written.is_none());
         assert!(folder::card(sim.root()).unwrap().tables.is_empty());
+    }
+
+    /// R fails in the middle of a figure's file: the figures after it are
+    /// drawn all the same, and only that one is said.
+    #[test]
+    fn half_a_figure_is_no_reason_against_the_next() {
+        let mut sim = Sim::new(Of::Bulk);
+        assert!(sim.next(Killed::No));
+        sim.happens(Happens::Answers);
+        for _ in 0..3 {
+            assert!(sim.next(Killed::No));
+        }
+        sim.happens(Happens::Fails);
+        while sim.next(Killed::No) {
+            sim.happens(Happens::Answers);
+        }
+        let problems = |file: &RunFile| {
+            let answers = file.answers.iter();
+            answers.filter(|a| a.result.problem.is_some()).count()
+        };
+        assert_eq!((sim.file.answers.len(), problems(&sim.file)), (4, 1));
+        let end = sim.file.end.as_ref().unwrap();
+        assert_eq!(end.how, StepRunHow::Failed);
+        assert!(end.error.as_ref().unwrap().contains("no genes"));
     }
 
     /// A choice that another way changed, or an earlier step: the result is

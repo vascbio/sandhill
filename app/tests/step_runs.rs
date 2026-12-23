@@ -352,9 +352,7 @@ fn a_step_that_failed_meanwhile_says_why() {
         return;
     };
     close_project(&mut app, &w, "Close");
-    // Its results can't be put there any more.
-    let results = Path::new(&w.project).join("results");
-    std::fs::rename(&results, w.home.join("results")).unwrap();
+    lose_what_it_makes(&w);
     release(&w);
     app.wait(Duration::from_secs(10)).unwrap();
     assert_eq!(stands(&w, QUALITY), (GuidedStatus::NotRun, 0));
@@ -364,11 +362,17 @@ fn a_step_that_failed_meanwhile_says_why() {
     ready(&mut app);
     wait_for(&mut app, "id:guide-error");
     assert!(!said.contains("daemon error"), "{said}");
-    std::fs::rename(w.home.join("results"), &results).unwrap();
     app.press(RUN).unwrap();
     finished_once(&mut app, &w, 1);
     wait_for(&mut app, "text:Ready to continue");
     close(app, w);
+}
+
+/// The folder that R writes the step's new files into goes away, so that it
+/// can't save them.
+fn lose_what_it_makes(w: &World) {
+    let staged = Path::new(&w.project).join(".sandhill/staged");
+    std::fs::rename(staged, w.home.join("staged")).unwrap();
 }
 
 /// The same when the project was opened before it failed: the tables that
@@ -380,8 +384,7 @@ fn a_joined_step_that_fails_says_why_too() {
         return;
     };
     close_project(&mut app, &w, "Close");
-    let results = Path::new(&w.project).join("results");
-    std::fs::rename(&results, w.home.join("results")).unwrap();
+    lose_what_it_makes(&w);
     open_again(&mut app, &w);
     wait_for(&mut app, BUSY);
     release(&w);

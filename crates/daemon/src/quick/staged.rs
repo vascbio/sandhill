@@ -171,7 +171,7 @@ impl Stage {
         }
     }
 
-    /// Whether the results folder is a link to another disk, where nothing
+    /// Whether the results folder is a disk of its own, where nothing
     /// can be renamed from here: R writes straight there, as it always did.
     fn apart(&self) -> bool {
         let disk = |at: &Path| fs::metadata(at).ok().map(|at| at.dev());
@@ -206,7 +206,8 @@ impl Stage {
         }
         if let Some(figures) = figures {
             any = true;
-            if let Err(err) = self.unlocked(&figures.directory) {
+            let free = self.unlocked(&figures.directory);
+            if let Err(err) = free.and_then(|()| figures_free(figures)) {
                 // As R says it of a figure that it couldn't draw.
                 let label = figures.plot.as_ref().map(|(_, label)| label);
                 let label = label.map(|label| format!("{label} was not drawn. "));
@@ -364,6 +365,17 @@ impl Stage {
              changed. Make room, then run the step again."
                 .to_owned()
         })
+    }
+
+    /// A figure couldn't be drawn to its end: what there is of it goes, and
+    /// the step's others stay.
+    pub fn drop_halves(&self) {
+        for file in self.files().unwrap_or_default() {
+            let at = self.dir.join(file);
+            if !whole(&at, None).unwrap_or(false) {
+                let _ = fs::remove_file(at);
+            }
+        }
     }
 
     /// The files here, by their names in the project, in one order.
@@ -575,6 +587,29 @@ fn settled(new: &Path, to: &Path) -> Result<()> {
         Err(err) => return Err(err.into()),
     }
     file.sync_all()?;
+    Ok(())
+}
+
+/// Whether no folder has the name of a figure that is to be drawn.
+fn figures_free(figures: &FigureTarget) -> Result<()> {
+    let name = figures.plot.as_ref().map(|(name, _)| name);
+    let ours = |stem: &str| match (stem.strip_prefix(figures.prefix), name) {
+        (Some(rest), Some(name)) => rest.strip_prefix('-') == Some(name),
+        (Some(rest), None) => rest.starts_with('-'),
+        (None, _) => false,
+    };
+    for at in fs::read_dir(&figures.directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let at = at.path();
+        let stem = at.file_stem().and_then(|stem| stem.to_str());
+        if stem.is_some_and(ours) && at.is_dir() {
+            let file = at.file_name().unwrap_or_default().to_string_lossy();
+            bail!("Could not save the figure {file}: a folder has its name.");
+        }
+    }
     Ok(())
 }
 
@@ -975,6 +1010,33 @@ pub(super) mod tests {
             };
             let real = root.join("results/sc_named.rds");
             assert_eq!(said["sentence"], format!("Saved {}.", real.display()));
+            stage.discard();
+        }
+        // A folder that has a figure's name is in the way before R begins.
+        let stage = Stage::new(&root, &Stage::name(Path::new("/state"), ID));
+        std::fs::create_dir_all(root.join(FIGURES).join("quality-check-pca.png")).unwrap();
+        for (plot, free) in [("pca", false), ("library-sizes", true)] {
+            let mut figures = FigureTarget {
+                directory: root.join(FIGURES).to_string_lossy().into_owned(),
+                prefix: "quality-check",
+                plot: Some((plot.into(), "PCA".into())),
+                relative: None,
+                export: None,
+            };
+            let mut request = QuickRequest::Load {
+                file: "data/samples.csv".into(),
+                sheet: None,
+                name: "samples".into(),
+            };
+            let why = stage.redirect(&mut request, Some(&mut figures));
+            assert_eq!(why.is_ok(), free);
+            if let Err(why) = why {
+                let why = why.to_string();
+                assert!(
+                    why.starts_with("PCA was not drawn. Could not save"),
+                    "{why}"
+                );
+            }
             stage.discard();
         }
         // One that saves nothing has no folder.

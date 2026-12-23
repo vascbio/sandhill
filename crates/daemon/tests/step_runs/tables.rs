@@ -6,7 +6,7 @@
 //! the project ends the same as with both there.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use sandhill_daemon::quick::{folder, guided, step_result};
@@ -210,8 +210,14 @@ struct Disk(std::path::PathBuf);
 #[cfg(target_os = "macos")]
 impl Disk {
     fn new(root: &Path) -> Self {
-        let (image, disk) = (root.join("disk.dmg"), root.join("disk"));
+        let disk = root.join("disk");
         std::fs::create_dir(&disk).unwrap();
+        Self::at(root, disk)
+    }
+
+    /// One that is there in place of the folder `disk`, which it hides.
+    fn at(root: &Path, disk: PathBuf) -> Self {
+        let image = root.join("disk.dmg");
         let tool = |arguments: &[&str], at: &Path| {
             let ran = std::process::Command::new("/usr/bin/hdiutil")
                 .args(arguments)
@@ -718,11 +724,11 @@ async fn says_when_the_disk_is_full(kind: GuidedKind) {
     }
 }
 
-/// A results folder that is a link: on the same disk as ever, and on
-/// another one R writes there itself, as before.
+/// A results folder that is a disk of its own: nothing can be renamed into
+/// it from the project, so R writes there itself, as before.
 #[cfg(target_os = "macos")]
 #[tokio::test]
-async fn a_linked_results_folder_works_as_before() {
+async fn results_on_a_disk_of_their_own_are_written_as_before() {
     let kernels = common::list_kernels().await;
     let speaks_r = |k: &&sandhill_proto::KernelspecInfo| k.language.eq_ignore_ascii_case("r");
     let Some(kernel) = kernels.iter().find(speaks_r) else {
@@ -730,37 +736,30 @@ async fn a_linked_results_folder_works_as_before() {
         return;
     };
     let kind = GuidedKind::Rtqpcr;
-    for another in [false, true] {
-        let mut disk = None;
-        let linked = |root: &Path| {
-            let project = analysis(root, kind);
-            let there = if another {
-                disk.insert(Disk::new(root)).0.join("results")
-            } else {
-                root.join("results elsewhere")
-            };
-            let results = Path::new(&project).join("results");
-            let copied = std::process::Command::new("/bin/cp")
-                .arg("-R")
-                .args([&results, &there])
-                .status();
-            assert!(copied.unwrap().success());
-            std::fs::remove_dir_all(&results).unwrap();
-            std::os::unix::fs::symlink(&there, &results).unwrap();
-            project
-        };
-        let world = World::with(GuidedLanguage::R, &kernel.name, linked).await;
-        let mut it = Tables::new(world, kind);
-        it.disk = disk;
-        let mut window = it.window().await;
-        let (first, _) = it.undisturbed(&mut window).await;
-        it.other_numbers();
-        it.run(&window).await;
-        assert_eq!(how(&window.ended().await), StepRunHow::Finished);
-        assert_ne!(it.files(&first), first.files);
-        assert!(Path::new(&it.world.project).join("results").is_symlink());
-        assert!(!it.world.staged().exists());
-    }
+    let mut disk = None;
+    let world = World::with(GuidedLanguage::R, &kernel.name, |root| {
+        let project = analysis(root, kind);
+        let (results, aside) = (Path::new(&project).join("results"), root.join("aside"));
+        std::fs::rename(&results, &aside).unwrap();
+        std::fs::create_dir(&results).unwrap();
+        disk = Some(Disk::at(root, results.clone()));
+        let copied = std::process::Command::new("/bin/cp")
+            .arg("-R")
+            .args([aside.join("."), results])
+            .status();
+        assert!(copied.unwrap().success());
+        project
+    })
+    .await;
+    let mut it = Tables::new(world, kind);
+    it.disk = disk;
+    let mut window = it.window().await;
+    let (first, _) = it.undisturbed(&mut window).await;
+    it.other_numbers();
+    it.run(&window).await;
+    assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+    assert_ne!(it.files(&first), first.files);
+    assert!(!it.world.staged().exists());
 }
 
 /// The daemon killed as it puts the files in their places, one by one: the
