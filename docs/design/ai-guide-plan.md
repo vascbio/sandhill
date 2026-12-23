@@ -1529,15 +1529,20 @@ in `docs/design/ui/ai-guide/three-fixes/`:
   History (`app/tests/guide_away.rs`, and a run by hand in each Guide's own
   screen test).
 
-What does lose a running step is **closing its project** with the kernels kept
-(and, from the code, quitting with them kept or losing the connection to a
-server): R finishes the request it has, and the Guide, opened again, shows the
-step as never run, with nothing in History. The app sends a step's requests one
-by one and writes the record when the last has ended, so with the project
-closed nobody does. Mending it means the daemon holds a step's whole run (its
-requests, choices, start and who asked), sends the requests itself and writes
-the record and History, and the app follows it, as Immunofluorescence's jobs
-already work. Not started.
+What does lose a running step is **closing its project**. The question says
+“1 kernel is running.”, and Close should leave it running
+(`docs/decisions/window.md`), but a project with a Guide stops all its kernels
+as it closes, as an explored table does (`quick_end_session` in
+`app/src/quick/session.rs`). The step's run ends in an error, `steps.R` doesn't
+have it, and the Guide, opened again, shows the step as never run, with nothing
+in History (seen in a screen test with single-cell R). From the code, quitting
+with Keep Running and Quit takes the same way; it was not tried. Leaving R
+running is not enough: the app sends a step's requests one by one and writes
+the record when the last has ended, so with the project closed nobody does.
+Mending it means the daemon holds a step's whole run (its requests, choices,
+start and who asked), sends the requests itself and writes the record and
+History, and the app follows it, as Immunofluorescence's jobs already work.
+Not started.
 
 Another is in what every Guide shares, since phase B: **a result can be lost
 when the agent stops waiting early.** The daemon goes on holding the request

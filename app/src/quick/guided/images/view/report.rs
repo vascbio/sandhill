@@ -507,7 +507,8 @@ pub fn report_footer(page: &Page, a: &Actions) -> View {
     if page.analysis.report_file.is_some() {
         let make = a.cells.make_html();
         let making = page.html.making.is_some();
-        // Out of date, only Write Again: the HTML would be of the old one.
+        // Out of date, only Write Again: Make the HTML doesn't draw the
+        // pictures for the paper, and writes the report without them.
         let stale = page.status(GuidedStepId::Report) == GuidedStatus::OutOfDate;
         return bar(
             match (making, stale) {
