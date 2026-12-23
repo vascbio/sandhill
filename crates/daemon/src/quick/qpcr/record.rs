@@ -1428,7 +1428,7 @@ pub(super) fn plates_summary(qpcr: &GuidedQpcr) -> String {
         format!(
             "{n} {}, {wells} wells, from {}",
             if n == 1 { "plate" } else { "plates" },
-            qpcr_with_article(&machine)
+            with_article(&machine)
         )
     }
 }

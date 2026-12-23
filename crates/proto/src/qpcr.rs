@@ -882,18 +882,18 @@ pub fn qpcr_half_up(x: f64, places: usize) -> String {
     out
 }
 
-/// A machine's name after "from": "a Bio-Rad CFX", "an RDML file";
-/// a name that has its own article keeps it.
-pub fn qpcr_with_article(machine: &str) -> String {
-    let lower = machine.to_lowercase();
+/// A word or a name after its article: "an experiment", "a Bio-Rad CFX",
+/// "an RDML file"; a name that has its own article keeps it.
+pub fn with_article(name: &str) -> String {
+    let lower = name.to_lowercase();
     if ["a ", "an ", "the "].iter().any(|a| lower.starts_with(a)) {
-        return machine.to_string();
+        return name.to_string();
     }
     let vowel = lower
         .chars()
         .next()
         .is_some_and(|c| "aeio".contains(c) || (c == 'u' && !lower.starts_with("uni")));
-    format!("{} {machine}", if vowel { "an" } else { "a" })
+    format!("{} {name}", if vowel { "an" } else { "a" })
 }
 
 #[cfg(test)]
@@ -903,15 +903,15 @@ mod tests {
 
     #[test]
     fn a_machine_reads_with_its_article() {
-        assert_eq!(qpcr_with_article("Bio-Rad CFX"), "a Bio-Rad CFX");
-        assert_eq!(qpcr_with_article("ViiA 7"), "a ViiA 7");
-        assert_eq!(qpcr_with_article("the machine"), "the machine");
+        assert_eq!(with_article("Bio-Rad CFX"), "a Bio-Rad CFX");
+        assert_eq!(with_article("ViiA 7"), "a ViiA 7");
+        assert_eq!(with_article("the machine"), "the machine");
         assert_eq!(
-            qpcr_with_article("an Applied Biosystems machine"),
+            with_article("an Applied Biosystems machine"),
             "an Applied Biosystems machine"
         );
         assert_eq!(
-            qpcr_with_article("Applied Biosystems 7500"),
+            with_article("Applied Biosystems 7500"),
             "an Applied Biosystems 7500"
         );
     }

@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    GuidedCheck, GuidedOutcome, GuidedStepId, ImageGroupTest, ImageMeasureAdjustment,
+    GuidedCheck, GuidedOutcome, GuidedStepId, ImageGroupTest, ImageMeasureAdjustment, with_article,
 };
 
 use super::super::facts::{self, CompareFacts, ComparisonPlan, MeasureOption, TestRow};
@@ -624,6 +624,7 @@ fn choose_page(page: &Page, a: &Actions) -> View {
         return view();
     };
     let (unit1, units) = unit(page);
+    let one = with_article(unit1);
     let (by_group, blocks) = design(page);
     let names: Vec<String> = by_group.iter().map(|(n, _, _)| n.clone()).collect();
     let k = names.len();
@@ -846,7 +847,7 @@ fn choose_page(page: &Page, a: &Actions) -> View {
                         .test_id("compare-min-fields"),
                 )
                 .child(line(
-                    format!("a {unit1} needs at least; fewer gives a warning, never a silent drop"),
+                    format!("{one} needs at least; fewer gives a warning, never a silent drop"),
                     p.muted,
                 )),
         );
@@ -860,7 +861,7 @@ fn choose_page(page: &Page, a: &Actions) -> View {
                             .w(px(64.0))
                             .test_id("compare-min-cells"),
                     )
-                    .child(line(format!("a {unit1} needs at least"), p.muted)),
+                    .child(line(format!("{one} needs at least"), p.muted)),
             );
         }
     }
@@ -1066,14 +1067,16 @@ fn results(
             control_group(page).unwrap_or_else(|| "the first group".into())
         ),
     };
+    // At a sentence's start: "An experiment".
+    let one = with_article(unit1).replacen('a', "A", 1);
     let pooled = match by_group.first() {
         Some((_, n, fields)) if *n > 0 && (*fields as usize).is_multiple_of(*n) => format!(
-            " A {unit1}’s {} fields are pooled first, so a group of {n} {units} is {n} values.",
+            " {one}’s {} fields are pooled first, so a group of {n} {units} is {n} values.",
             *fields as usize / n
         ),
-        Some((_, n, _)) => format!(
-            " A {unit1}’s fields are pooled first, so a group of {n} {units} is {n} values."
-        ),
+        Some((_, n, _)) => {
+            format!(" {one}’s fields are pooled first, so a group of {n} {units} is {n} values.")
+        }
         None => String::new(),
     };
     res = res.child(

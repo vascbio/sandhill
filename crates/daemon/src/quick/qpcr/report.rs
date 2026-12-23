@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sandhill_proto::{
     GuidedAnalysis, GuidedQpcr, GuidedStatus, GuidedStepId, ImageSampleUnit, QpcrRole,
-    qpcr_half_up, qpcr_lasting_warnings, qpcr_with_article,
+    qpcr_half_up, qpcr_lasting_warnings, with_article,
 };
 
 use super::checks::plate_name;
@@ -96,7 +96,7 @@ fn machines(qpcr: &GuidedQpcr) -> Vec<String> {
             .machine
             .clone()
             .unwrap_or_else(|| plate.layout.label().to_string());
-        let machine = qpcr_with_article(&machine);
+        let machine = with_article(&machine);
         let text = match &plate.software {
             Some(software) => format!("{machine} ({software})"),
             None => machine,

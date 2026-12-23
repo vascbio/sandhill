@@ -346,7 +346,7 @@ fn summary_line(q: &GuidedQpcr) -> String {
         format!(
             "{n} {}, {wells} wells in use, from {}{}",
             if n == 1 { "plate" } else { "plates" },
-            sandhill_proto::qpcr_with_article(&machine),
+            sandhill_proto::with_article(&machine),
             // Phase 5: the wells took their names from the plate layout.
             if q.from_plan.is_empty() {
                 ""

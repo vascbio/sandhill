@@ -2,6 +2,8 @@
 //! the cells, Positive cells, Compare groups and the Report, drawn from a
 //! record and the Guide's state.
 
+use std::collections::BTreeMap;
+
 use serde_json::json;
 
 use sandhill_proto::{
@@ -1340,6 +1342,66 @@ fn qupath_offers_cells_only_once_found() {
     assert!(qupath_export_defaults(&a).cells);
     step(&mut a, GuidedStepId::Channels).facts["area_markers"][0]["vessels"] = json!(true);
     assert!(qupath_export_defaults(&a).vessels);
+}
+
+/// Whatever one sample is, its word stands after its own article, in the
+/// results' sentence and in Change: "An experiment's 4 fields" (Juanjose,
+/// 2026-12-23).
+#[test]
+fn compare_groups_writes_each_samples_word_after_its_own_article() {
+    let units = super::super::words::UNITS.map(Some);
+    let words = [
+        ("an animal", "animals"),
+        ("a person", "people"),
+        ("an experiment", "experiments"),
+        ("a sample", "samples"),
+    ];
+    for (unit, (one, many)) in units.into_iter().chain([None]).zip(words) {
+        for uneven in [false, true] {
+            let mut i = imaging();
+            i.samples.unit = unit;
+            i.samples.group_factor = Some("tissue".into());
+            i.samples.rows = ["P01_N", "P01_T", "P02_N", "P02_T"]
+                .iter()
+                .enumerate()
+                .map(|(at, sample)| sandhill_proto::ImageSample {
+                    sample: sample.to_string(),
+                    fields: 4,
+                    usable_fields: 4 - u32::from(uneven && at == 0),
+                    keep: true,
+                    factors: BTreeMap::from([("tissue".to_string(), sample[4..].to_string())]),
+                })
+                .collect();
+            let mut a = compared_ready();
+            let change: fn(&mut ImagesGuide) = |g| {
+                g.cells.plan = Some(Ok(plan()));
+                g.cells.measures = Some(vec!["positive_1".into()]);
+                open_change(g, sandhill_proto::ImageMeasureAdjustment::Holm);
+            };
+            let page = GuidedStepId::CompareGroups;
+            let mut texts = draw_with(i.clone(), a.clone(), page, change);
+            let s = step(&mut a, page);
+            s.status = GuidedStatus::Done;
+            s.facts = json!({
+                "tests": [{"label": "CD31+ cells", "test": "paired", "comparison": "T vs N",
+                           "p_value": 0.01, "p_holm": 0.01, "sentence": "CD31+ cells: more.",
+                           "measure": "positive_1"}],
+                "selected_measures": ["positive_1"],
+            });
+            texts.extend(draw(i, a, page));
+            let fields = if uneven { "" } else { " 4" };
+            let start = one.replacen('a', "A", 1);
+            for want in [
+                format!("{one} needs at least"),
+                format!("{one} needs at least; fewer gives a warning, never a silent drop"),
+                format!(
+                    "Each group with N, for each of the 1 measure. {start}’s{fields} fields are pooled first, so a group of 2 {many} is 2 values."
+                ),
+            ] {
+                assert!(texts.contains(&want), "{want}: {texts:?}");
+            }
+        }
+    }
 }
 
 /// Without cells (vessels only), Change asks only for the fields a sample
