@@ -1174,7 +1174,11 @@ fn results(
                 let open = a
                     .cells
                     .act(move |wb| wb.images_figure_options(Some(pressed.clone()), groups.clone()));
+                // As wide as its half of the row, however wide the figure
+                // or its name would be (Juanjose, 2026-12-22).
                 column()
+                    .w_full()
+                    .min_w(px(0.0))
                     .gap(px(look::GAP_4))
                     .child(a.cells.figure(GuidedStepId::CompareGroups, f))
                     .child(
@@ -1183,7 +1187,13 @@ fn results(
                             .items_center()
                             .justify_center()
                             .gap(px(look::GAP_6))
-                            .child(t(format!("{} by group", f.label)))
+                            .min_w(px(0.0))
+                            .child(
+                                t(format!("{} by group", f.label))
+                                    .min_w(px(0.0))
+                                    .number_of_lines(1)
+                                    .text_overflow(nsh_core::EllipsizeMode::Tail),
+                            )
                             .child(
                                 small_button("Options…", Kind::Plain, !busy, move || open())
                                     .test_id("compare-figure-options"),
