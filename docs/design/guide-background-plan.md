@@ -1,0 +1,520 @@
+# A Guide's step runs to its end in the background
+
+Written on 2026-12-22 for Juanjose, who said "Do it" to a plan first: let a
+step finish by itself in the background and write its result down, so that
+closing the project or quitting doesn't lose it. Status: **waiting for
+Juanjose's answers (Q1801–Q1804, section 13)**. Nothing is built.
+
+Drawings, light and dark, in
+[`ui/guide-background/`](ui/guide-background/), each as `-dark.png` and
+`-light.png`, and the page for Juanjose,
+[`background-page.html`](ui/guide-background/background-page.html) (Chinese).
+They are pictures of Sandhill itself, a test build with temporary code that
+was not kept. The data in them is real and human: six blood samples
+(GSE96583) and the airway cells (GSE52778). The projects' names, and the
+times in Recent and in the notifications, are made up. macOS's own question
+in light was brightened: pictured alone, its glass comes out grey.
+
+**Tried** marks what was done on 2026-12-22 in a test copy of Sandhill (main
+at 9980daff, a home folder of its own, R 4.6.2, no agents) with those two
+datasets. **From the code** marks what was only read.
+
+**Words used below.**
+- **Daemon:** Sandhill's background program (`sandhilld`), on this Mac or on a
+  server. It starts R and Python, and they go on without it.
+- **Window:** the Sandhill you see. It asks the daemon for everything.
+- **Step:** one page of a Guide, such as Quality check. **Run:** one time a
+  step is carried out, from Run to its result.
+- **Request:** one thing R or Python is asked to do. A run is one request or
+  several.
+- **Record:** the analysis's own file (`.sandhill/analysis.json`): each step's
+  state, choices, results and History.
+- **`steps.R`:** the script Sandhill keeps of what ran.
+- **Job:** work in a program of its own that goes on without the window and
+  without the daemon, as counting reads is.
+
+## In short
+
+1. **Today the window carries a step.** It sends the requests one by one and
+   writes the result after the last. With no window, nobody does.
+2. **Closing the project or quitting loses the step** (tried): R is stopped,
+   nothing is kept, and the Guide shows the step as never run. A crash, a lost
+   connection or a restarted daemon leaves R's tables on the disk and nothing
+   in the Guide.
+3. **The question on closing doesn't say so**, and a notebook's own R is
+   stopped with the Guide's.
+4. **Recommended (Q1801 A): the daemon carries the whole run**, in the same R
+   or Python as today, and writes the result. The window follows, and can join
+   in the middle. It borrows most of what Immunofluorescence's jobs already do.
+5. **R afterwards (Q1802):** it holds 1.3 to 3.6 GB. Recommended: it ends when
+   its step is done and the project is closed, unless you or an agent used it.
+6. **You are told (Q1803)** as when an agent finishes: a notification for a
+   step of a minute or more, and a word in Recent.
+7. **Six phases (Q1804).** The first is small: the question says what is true,
+   and closing leaves notebooks alone. From the second on, steps really go on.
+
+---
+
+## 1. What happens today
+
+### What was tried
+
+Find changed genes takes 19.6 s on the airway counts (8 samples); Quality
+check takes 54 to 58 s on the blood cells (6 samples, 11,694 cells). Left
+alone, both end as they should.
+
+| While a step ran | What happened |
+|---|---|
+| 1. The project was closed (Close) | R stopped about a second later. No table, nothing in `steps.R`, the step "not run", nothing in History. The question had said only "1 kernel is running." |
+| 2. Keep Running and Quit, three times | The same each time: R stopped about 1.5 s after the app had gone |
+| 3. The app was force-quit | R went on and wrote both tables and the line in `steps.R`. No figures; the Guide shows the step as never run |
+| 4. The connection to a server was cut (a stand-in server on this Mac) | "connection to the daemon closed". R finished there, tables and line in `steps.R` included; after Reconnect the step is still "not run" |
+| 5. The daemon was killed | R wrote its tables; no line in `steps.R`; the step "not run" |
+| 6. The app was force-quit during the single-cell Quality check | R finished and saved the filtered cells (14 MB). The step "not run". That R went on holding 3 to 3.6 GB |
+| 7. The project was opened again while R was still at it | A red "the session is busy running code; try again once it is idle", and Run could be pressed. After R had finished, the step was still "not run" |
+| 8. A newer Sandhill connected | It waited about 50 s without a project window, until R's request had ended |
+| 9. A project with a Guide and a notebook was closed | Both R's stopped, the notebook's in the middle of its run. On Keep Running and Quit only the first one did: which ones depends on timing |
+| 10. A kept explored table was closed | Its R stopped within a second |
+| 11. A step took more than ten minutes (R held still, the window open all the time) | "This took too long; the R session may still be busy", and the step "not run". R then wrote both tables |
+| 12. Stop All and Quit during the single-cell Quality check | "Stopping background work…" for 51 s, until the step had ended by itself. After 60 s it would have said that some work could not be stopped (from the code) |
+| 13. Opened again after a force-quit, with a newer notebook's R beside the Guide's | The Guide took the **notebook's** R and loaded its tables into it, under a name the notebook was using |
+| 14. A finished Find changed genes was run again with another design, and the app force-quit | The older result stayed, and is still right: the new tables lie beside it as `…_2.csv`. `steps.R` has the new run; the Guide says nothing of it |
+
+Not tried: the Mac asleep, the real lab server, Python steps (OmicVerse isn't
+installed), Pathways, the steps of ATAC-seq, ChIP-seq, RT-qPCR and Western
+blot (they go through the same code), agents' runs, and a step that really
+computes for more than ten minutes.
+
+### Which steps, Guide by Guide (from the code)
+
+| Guide | The window carries it, in R or Python | Runs without the window |
+|---|---|---|
+| Single-cell (R and Python) | Your samples' reading, Quality check, Normalise (Python), Clusters, Marker genes, Name the clusters, Compare conditions, Pathways. **One request each** | Counting |
+| Bulk RNA-seq | Quality check (several requests, **one result**). Find changed genes, Pathways (**two parts**: tables first, then figures made from them) | Counting, nf-core |
+| ATAC-seq; ChIP-seq, CUT&RUN and CUT&Tag | As Bulk RNA-seq, with Find changed regions; and Nearby genes, Motifs (one result) | nf-core and what follows it |
+| RT-qPCR | Reference genes' figures, Compare groups (one result) | The numbers of its first four steps |
+| Western blot | Normalise's figures, Compare groups (one result) | The numbers of its first four steps, the blot figure |
+| Immunofluorescence | – | All of it, as jobs |
+| All | New cutoffs, figures drawn again with other options, Signal figures | Experiment design, where there is one; Report; downloads of references, packages and tools |
+
+### What each kind loses
+
+| | A step the window carries | One call to the daemon (Report, RT-qPCR's numbers) | A job (counting, nf-core, Immunofluorescence, downloads) |
+|---|---|---|---|
+| Project closed | **all of it** (tried) | nothing | nothing |
+| Keep Running and Quit | **all of it** (tried) | nothing | nothing |
+| App crashed or force-quit | **its place in the Guide**, and every request after the one R was at (tried) | nothing | nothing |
+| Connection to a server lost | the same (tried) | nothing; the page has it after Reconnect | nothing |
+| Daemon stopped by a fault | the same, and its line in `steps.R` (tried) | the call; Report must be made again | nothing |
+| A newer Sandhill connects | as a crash, after a wait (tried) | it is waited for | nothing |
+| This Mac asleep | nothing: R stops where it is and goes on at waking. Nothing keeps the Mac awake for it | the same | it is kept awake; closing the lid still puts it to sleep |
+| Mac asleep, R on a server | as a lost connection | nothing | nothing |
+
+The last two columns are from the code and from those plans' own tests, and
+the rows on sleep are from the code; none of these were tried again.
+
+### Why
+
+- Each request goes from the window to the daemon, and the answer back
+  (`guided_run`). After the last one the window makes the step's result and
+  has the record saved. The daemon runs each request without knowing which
+  run it belongs to.
+- Closing a project with a Guide stops every R and Python of that project
+  (`quick_end_session`, `app/src/quick/session.rs`). The rule comes from
+  Explore's own window (2026-11-19: "Closing the window ends the session's
+  R"). The Guides took it over two days later, against `window.md`, which
+  says that kernels keep running. That window is gone since.
+- Quitting does the same and leaves without waiting for an answer.
+
+## 2. Three ways (Q1801)
+
+### A. The daemon carries the run, in the same R (recommended)
+
+Drawing: `back-running`.
+
+- **How:** the window works out the requests and hands them all over at once.
+  The daemon sends them to R one by one and writes the result.
+- **Good:** nothing is lost by closing, quitting, a crash, a lost connection
+  or an update. R, the Console and `steps.R` stay as they are, so after a step
+  you can go on with its objects. It fits every Guide.
+- **Costs:** the largest change. The code that makes a step's result out of
+  R's answers moves from the app to the daemon, Guide by Guide.
+
+### B. Each step is a job with an R of its own
+
+Drawing: `job`.
+
+- **How:** as counting: a program of its own, listed under Jobs.
+- **Good:** goes on even without the daemon, with what is there already.
+- **Costs:** each step starts an R, loads its packages and reads the data
+  again. Two R's are in memory at once: 2.9 GB for this step in the drawing,
+  beside the project's own. What a step made isn't in the Console afterwards.
+  The result still has to be written by someone other than the window, so the
+  move in A is needed as well.
+
+### C. Sandhill stays open, hidden, until the step is done
+
+Drawing: `quit-when-done`.
+
+- **How:** closing or quitting hides the windows; the app leaves by itself
+  when the step has ended.
+- **Good:** small. The step's code stays where it is.
+- **Costs:** "quit" no longer means quit, and the app can't be updated
+  meanwhile. A crash, a force-quit, a lost connection and a restarted daemon
+  lose the step as today, and the ten-minute limit stays.
+
+**Why A.** C still loses the step in a crash, a lost connection, a stopped
+daemon and an update. B needs the largest part of A anyway, someone other than
+the window to write the result, and gives up the project's own R for it. A is
+also what `devices.md` already asks for output: "Never make output delivery
+depend on a client being connected."
+
+## 3. How A works
+
+### The run file
+
+When you press Run, the window works out the requests from its forms, checks
+that the inputs are there, and hands the whole run to the daemon. Before
+anything goes to R, the daemon writes a **run file**:
+- the project, the step, when it began, and in which R or Python;
+- who asked (you, or which agent and model) and who approved it;
+- the requests in order, and the choices the figures need after the tables
+  (colours, text size, cutoffs);
+- how far it has got.
+
+It lies with the daemon's own files on that device, not in the project: a
+project can be copied to another machine in the middle of a run.
+
+### R's answers, on the disk
+
+R prints its answer and the daemon picks it up. What R prints while the daemon
+is away is lost (try 5). So R and Python also write each answer to a small
+**answer file** beside the run file. Where it goes is told in the hidden part
+of the call, so the Console and `steps.R` look as they do today.
+
+### One writer
+
+The daemon writes the result, holding the record's lock that is there
+already, and only what the run owns:
+- the step itself, with its line in History, who asked, and how long it took;
+- the steps after it, which are now out of date;
+- `steps.R`, and the new tables in the project's list (`quick.json`).
+
+The run file says how far the writing has got, so a daemon stopped in the
+middle of it goes on from there. A counter in the record goes up with each
+write. A window that saves the whole record without having seen the run can't
+wipe it out; counting's steps are protected that way today
+(`keep_reads_steps`).
+
+The code that turns R's answers into a step's result moves into the daemon's
+crate, and the app uses it from there, as it does for cell outputs
+(`outputs.rs`) and Quarto (`qmd.rs`).
+
+### The window follows
+
+It is told that something changed and reads again, as Immunofluorescence does
+(`images_follow`). It can join at any time. On opening a project it asks for
+runs first and loads tables into R after; the other way round is what fails in
+try 7. The daemon sends how long a run has taken, because a server's clock may
+differ from the Mac's.
+
+### Restarts and updates
+
+A daemon that starts reads the run files and takes R back, as it does today.
+It waits for the request R is at, reads the answer file, and sends the next. A
+run doesn't count as a request under way, so an update replaces the daemon at
+once (try 8), and Stop All ends the step instead of waiting for it (try 12).
+Without the answer files every update would lose the run it interrupts, so the
+two are built together.
+
+If the daemon isn't started again until you open Sandhill, R finishes the
+request it is at, and the others wait until then.
+
+### No ten-minute limit, and the Mac stays awake
+
+- A run has no limit (try 11). Stop is always there. Quick looks and Explore
+  keep theirs.
+- The Mac doesn't go to sleep by itself while a run is on, as for jobs;
+  closing the lid still puts it to sleep. R goes on living after its step, so
+  this is tied to the daemon and ended with the run. Tied to R, it could keep
+  the Mac awake for days.
+
+### What stays in the window, and why
+
+- **Working out the requests:** they come from the forms, and the forms are
+  there. Once handed over they don't change.
+- **Showing** the run, its figures and its tables.
+- **Looks that are written down nowhere:** Draw the Plot, opening a table,
+  SCSA's suggestion for the clusters' names.
+- **Explore a Table's own runs** (section 6).
+
+## 4. The awkward cases
+
+| Case | What happens |
+|---|---|
+| Stop | One call to the daemon: no more requests, then R is interrupted. The step says "Stopped after 1m 12s. Run it again to continue." and is out of date, as today |
+| Stop right after the start | The run exists before R is asked anything, so Stop always finds it: before the first request it simply ends |
+| Stop between the tables and the figures | The figures aren't drawn; the tables stay, the step is out of date, as today |
+| The same step, or another, while one runs | One run per project. The second is refused in plain words, as image jobs are today. No queue: the next step usually needs you to look at this one first |
+| A choice changed while it runs | The Guide's own forms are locked meanwhile, as today, also when you come back in the middle. A choice changed another way (the sample sheet as a file, another Mac): the result is kept, and the step is out of date at once |
+| An earlier step changed while it runs | The same |
+| Two windows (two Macs on one server) | Both show the same run; either can stop it; both are told how it ended |
+| A window and an agent | The agent is told that a run is on, as today. It has no way to stop one |
+| R stops | The settled words: "R stopped before this step finished. Nothing already saved was changed…". Kept until you have seen them or run the step again |
+| The Mac or the server restarts, or you sign out | R is gone. The next daemon sees it, and the step says so with the same words |
+| The daemon restarts | Section 3: it goes on |
+| The result can't be written (disk full, drive unplugged) | The answers stay beside the run file; the Guide says why, and tries again when the project is opened |
+| A late result | An older run never replaces the result of a newer one |
+| Analyses from older versions | Open as before; the record keeps its version, the new parts are optional |
+| An older Sandhill opens a newer analysis | It ignores what it doesn't know and drops it when it saves. Only the counter is lost, and starts again |
+| A newer app, an older daemon on the server | The app puts its own daemon there on connecting, as today. One installed by hand gives the settled update message |
+| An older app, a newer daemon | It puts its older daemon back, as today. R finishes; the answer waits, and the next newer daemon writes it, unless the step has been run again since |
+
+## 5. What you see
+
+| When | What it says | Drawing |
+|---|---|---|
+| Closing while a step runs | "Quality check is running and goes on after you close. Its result will be here when you open PBMC again." Close (default), Stop Kernels and Close, Cancel | `close-goes-on`, `airway-goes-on` |
+| The same, before a Guide's steps can go on | "Quality check is running. Closing stops it, and it will need to run again." | `close-stops`, `airway-stops` |
+| Quitting | One more short sentence in the card: "Quality check in PBMC goes on too." Before it can: "Quality check in PBMC can't: it stops, and will need to run again." | `quit-goes-on`, `quit-stops` |
+| Recent, while it runs | "Checking cell quality · 2m 10s", in the Running group | `recent` |
+| Recent, afterwards | "Find changed genes finished", or "Quality check didn't finish" with the waiting dot, until the project is opened | `recent` |
+| Coming back while it runs | The step's page as if you had never left: the running mark, the time, Stop | `back-running` |
+| Coming back after it finished | Its results, and "Finished at 22:14, while this project was closed." in the footer until you do something else | `back-finished` |
+| Coming back after it failed | "R stopped at 22:14, so this step didn't finish.", and the settled red words | `back-failed` |
+| A notification | "PBMC: quality check finished", "Ran on This Mac in 2m 10s." Or "PBMC: quality check didn't finish", "R stopped after 1m 12s. Nothing already saved was changed." | `notice-one`, `notice-failed` |
+
+A step that failed while you were away says so in the Guide from phase 2 on;
+Recent and the notifications come in phase 5.
+
+## 6. R after closing: the Guide, Explore a Table and notebooks
+
+**Notebooks and scripts.** Their R and Python stay when a project is closed,
+as `window.md` says; today a Guide in the same project stops them (try 9). The
+daemon already keeps what their cells print, so their runs go on and nothing
+else is needed. The Guide stops taking their R when a project is opened again
+(try 13): its own R gets a mark. If that R is gone, the Guide starts one.
+
+**The Guide's R, and a kept explored table's (Q1802).** After a step, R sits
+there with its data: 1.3 to 1.5 GB for the airway counts, 3 to 3.6 GB for the
+blood cells. The next step doesn't need it: each reads its input from the disk
+again (from the code).
+
+- **A. It stays until you stop it.** The rule as it is written. You can go on
+  in the Console. The memory stays taken for each project you close, and
+  every closing asks, because a kernel runs. Drawing: `recent-r-stays`.
+- **B. It ends when there is nothing left to do** (recommended): the project is
+  closed, no run is on, and nobody but Sandhill has run anything in it. If you
+  or an agent did, it stays, because there may be something of yours in it.
+  With an idle R of this kind, closing no longer asks (unsaved files still
+  do). Drawing: `recent-r-ends`.
+- **C. It stays for a day**, then ends. Drawing: `recent-r-day`.
+
+Only closing and quitting count as closing. After a crash or a lost
+connection R stays, whatever is chosen. The daemon knows who ran each line:
+the journal keeps it.
+
+**Explore a Table.** A kept table's R follows Q1802. One that isn't kept ends
+with its own question, "Keep the plots and steps from…?", as today. Its runs
+stay with the window: most take seconds, and there is no step page or History
+to write them into. Closing during one stops it, and the question says so from
+phase 1 on.
+
+## 7. The AI
+
+**Today (from the code).** An agent's request shows as a card in the window,
+which waits for your Run in every mode (Q1324). The window then starts the
+step, starts the ones the card names after it, and answers the agent, which
+waits up to 12 minutes. With the project closed the agent is told "Open this
+analysis in Sandhill first."
+
+**From phase 2 on,** a step you approved is carried like your own: close the
+project, and it finishes and is in History with the agent's name. The steps
+after it wait until the project is open, and the agent is told so.
+
+**Phase 6** moves the rest to the daemon:
+- **The request.** Asked with the project closed, it waits, and the card is
+  there when you open the project. The agent is told that it waits for you.
+  Only your Run in the window starts it, never the agent's own call.
+- **The steps after it.** Your one Run approved them, so they go on without the
+  window where the record alone says what to ask R. Where the window's form is
+  needed, they wait.
+- **The result.** It counts as delivered only once the agent's side has taken
+  it. Otherwise it is kept and goes with your next message, also after a
+  restart.
+
+**The two small fixes being made now** in today's code, by another thread:
+- "The result is lost when an agent stops waiting": the rule stays, and its
+  home moves from the window's memory to the run file.
+- "Stop right after the start sometimes does nothing": from phase 2 on, Stop
+  goes to a run that is there from the first moment (section 4). The fix stays
+  for steps that the window still carries, until phase 4.
+
+## 8. What the Slurm plan takes from this
+
+- **The writer:** one piece of code that writes a run's result under the lock,
+  and only its own steps.
+- **The start:** a daemon that starts reads the run files again. On a cluster
+  the daemon may be ended often.
+- **Who asked and who approved,** kept with the run.
+- **The window's side:** following, joining, Recent and the notification.
+- **Later R steps as Slurm jobs** (its phase 5): the run file holds every
+  request, so it can be handed to a job instead of to the project's R. That is
+  way B for one kind of machine, with the same writer.
+
+Not shared: the queue, the time limits and going on after an interruption.
+nf-core's runs keep their own worker and progress file. Each machine has its
+own state folder there, and run files lie in it.
+
+## 9. Phases (Q1804)
+
+Each ends with the usual checks, pictures light and dark, and a page for
+Juanjose. Human data only. The phases that change a Guide do section 1's tries
+again in a test copy.
+
+### Phase 1: closing and quitting do what they say (small)
+
+- **Changes.**
+  - The R that a Guide or an explored table starts gets a mark. Closing and
+    quitting end only that one, as Q1802 says; notebooks' and scripts' stay.
+    The Guide takes only its own back.
+  - The question and the card name the step that runs and say that it stops.
+    The step is then interrupted, so nothing half-made is written after you
+    have left.
+  - Quitting waits for the daemon's answer. Stop All interrupts the step first.
+- **Checked with a real R:** a project with a Guide and a notebook that is
+  running a cell. Closing and quitting leave the notebook's run going to its
+  end. Opened again, the Guide has its own R and the notebook its variables.
+  Stop All during a long step ends in seconds. A property test: whatever
+  sessions there are, one without the Guide's mark is never ended.
+- **What could go wrong:** a Guide and a notebook that shared one R after
+  opening have two now, which takes more memory. An R started by an older
+  version has no mark: it is treated as today, once.
+
+### Phase 2: the daemon carries a step; single-cell, R and Python (large)
+
+- **Why this Guide first:** its steps are the longest, and each is one request
+  with one result.
+- **Changes:** everything in section 3; Stop, joining, the words after a
+  failure and "Finished at…" in the Guide. The question has two wordings for a
+  while: "goes on" for these steps, "stops" for the others.
+- **Checked with a real R:**
+  - The main rule: the same step run with the window open and with it closed
+    leaves the same record, `steps.R` and files, times aside.
+  - The daemon killed before the first request, during it, after R's answer and
+    while writing: the same result each time, written once.
+  - A daemon of another build connects during a step: it is there at once, and
+    the step goes on.
+  - Stop before, during and after a request; R killed; a second run refused; a
+    whole-record save from a window that hasn't seen the run; a step longer
+    than the old limit (made short for the test).
+  - A property test: in any order of answers, stops, restarts and saves, a run
+    has one outcome, and an older one never replaces a newer.
+  - Python: the carrying is tested with the tests' own Python. The steps
+    themselves need OmicVerse, in a throwaway environment, if Juanjose allows
+    one then.
+- **What could go wrong:** two programs write the record (the counter and the
+  lock are for that). A run file left behind says "running" for ever, so each
+  is checked against its R at every start. The app and the daemon need the
+  same version from here on (their protocol number goes up): a daemon
+  installed by hand on a server must be updated.
+
+### Phase 3: the other steps with one result (medium)
+
+- **Changes:** Quality check in the Bulk Guides, Nearby genes, Motifs, RT-qPCR
+  and Western blot.
+- **Checked with a real R:** the main rule for each step, against the record
+  the app wrote before the move.
+- **What could go wrong:** small differences in a moved step, such as the order
+  of its figures or a word in a check. The comparison is there to find them.
+
+### Phase 4: the steps with tables, then figures (medium to large)
+
+- **Changes:** Find changed genes and regions, Pathways, new cutoffs, figures
+  drawn again, Signal figures. The code that works out the figures from the
+  tables moves too, with the options, colours and Signal views as they were at
+  the start. Afterwards every step goes on, and the question has one wording.
+- **Checked with a real R:** the main rule; closed, stopped and restarted
+  exactly between the tables and the figures.
+- **What could go wrong:** the most code moves here. The figures depend on
+  choices kept in three places, and one left out shows only in the picture, so
+  the figures are compared as files.
+
+### Phase 5: telling you (small to medium)
+
+- **Changes:** what Q1803 says: Recent's words, the notification, and the
+  step's name beside its R in the device menu.
+- **Checked:** with the recorder that counting's notifications are tested with,
+  which posts nothing. Each end is told once; one from before Sandhill was
+  opened shows in Recent only.
+- **What could go wrong:** too many notifications: hence the minute, and the
+  switch in General.
+
+### Phase 6: the AI without the window (medium to large)
+
+- **Changes:** section 7.
+- **Checked:** with stand-in agents only: asked with the project closed; closed
+  while it waits; an agent that stops waiting, before and after the end; the
+  daemon restarted with a card waiting. And from the agent's side: no call
+  starts a run without your Run.
+- **What could go wrong:** the approval. It stays in the window, and the
+  daemon starts an agent's run only with it.
+
+## 10. Settled rules this touches
+
+| Rule, where | With this plan |
+|---|---|
+| "Closing a project with… running kernels asks once: Save and Close (default, kernels keep running)…" (`window.md`) | True again for notebooks. For the Guide's R and a kept table's: A keeps the rule; B and C change it, **Q1802** |
+| The quit card has "one sentence naming the connected devices" (`devices.md`, 2026-11-13) | A second short sentence, only while a step runs. **Approved with Q1804**, or left out |
+| "Never make output delivery depend on a client being connected" (`devices.md`) | Now for a step's result too |
+| "Daemon upgrades retain independent processes" (`devices.md`) | Stays; and the step goes on, not only its R |
+| "A new connection never waits for work in progress unless it replaces the daemon" (`devices.md`, 2026-12-12) | Stays; replacing no longer waits for a step |
+| The Mac is kept awake for jobs and while sending files (`devices.md`) | Also for a run. The lid still puts it to sleep |
+| "The Guide keeps the R its tables were read into" (`window.md`, 2026-12-07) | Also after opening again |
+| Every run an agent asks for waits for Run (Q1324, `agents.md`) | Stays |
+| Agents' notifications: a minute or more, not on screen, once (`agents.md`, 2026-12-13) | The same rule for steps, **Q1803** |
+| The step's running look, Stop and its words (`window.md`, Q925) | Stay |
+| "Closing the window ends the session's R" (`quick-tools-plan.md`, 2026-11-19) | An old plan's rule for a window that is gone. Only for a table that isn't kept |
+
+## 11. What I settled myself
+
+Easy to change later, so not asked:
+- Close stays the button that Return presses, also while a step runs.
+- One run per project, and no queue.
+- The choices are those of the moment you pressed Run.
+- Run files lie with the daemon, not in the project. They go once the result
+  is written and you have seen it.
+- Only closing and quitting can end the Guide's R by themselves.
+- A notebook's R is never ended by closing.
+- Explore a Table's runs stay with the window.
+- Single-cell comes first.
+- An agent that asks with the project closed waits for you (phase 6).
+
+## 12. Left out
+
+A queue of steps. Going on in the middle of a stopped step: it starts over.
+Steps running with the lid closed. Explore a Table's runs without the window.
+A step of one project on several machines. R steps as Slurm jobs, which are
+the Slurm plan's.
+
+**Seen, and left alone:** in a low bottom pane, the second line of a job's row
+in the Jobs tab is cut off at its lower edge (`job`).
+
+## 13. Questions
+
+Asked on a page in Chinese
+([`background-page.html`](ui/guide-background/background-page.html)), each
+with choices, a recommendation and why.
+
+- **Q1801. Who carries a step to its end?** A: the daemon, in the same R. B: a
+  job with its own R for each step. C: Sandhill stays open, hidden, until it is
+  done. *Recommended: A.*
+- **Q1802. What about R once the project is closed and the step is done?** A:
+  it stays until you stop it. B: it ends, unless you or an agent used it. C: it
+  stays for a day. *Recommended: B. It changes a rule in `window.md`.*
+- **Q1803. How are you told that a step has finished?** A: a notification for a
+  step of a minute or more, and Recent. B: only Recent and the Guide. C: a
+  notification for every step. *Recommended: A.*
+- **Q1804. How much is built?** A: all six phases in order, each shown to you
+  before the next. B: phases 1 and 2, then you decide. C: phase 1 only.
+  *Recommended: A.*

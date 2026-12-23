@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>步骤在后台跑完：先看计划</title>
+<style>
+  figure.gx-figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; max-width: 100%; height: auto; box-sizing: border-box; }
+  figure.gx-figure figcaption { font-size: 13px; margin-top: 4px; }
+  img.lt { display: none !important; }
+  [data-gx-theme=light] img.lt { display: block !important; }
+  [data-gx-theme=light] img.dk { display: none !important; }
+  /* The pictures are twice their size on screen. */
+  img.ask { width: 261px; }
+  img.card { width: 405px; }
+  img.list { width: 776px; }
+  img.note { width: 408px; }
+  .ways { --gx-option-min: 640px; }
+  .marks { --gx-option-min: 440px; }
+  .pair { --gx-grid-min: 280px; margin-top: 12px; align-items: start; }
+  .stack { display: grid; gap: 12px; justify-items: start; }
+  /* A picture and what speaks for it, side by side where there is room. */
+  .side { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; margin-top: 12px; }
+  .side > figure { flex: 0 1 var(--pic, 660px); min-width: 0; }
+  .side > div { flex: 1 1 270px; min-width: 0; }
+  .side .gx-pc { margin-top: 14px; }
+  .side > div > .gx-pc:first-child { margin-top: 0; }
+  .opt .gx-pc { margin-top: 10px; }
+  p code, li code, small code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="发给代理">
+  <header>
+    <span class="gx-eyebrow">计划 · Guide</span>
+    <h1>步骤在后台跑完：先看计划</h1>
+    <p class="gx-lede">你说先写个计划：让步骤在后台自己跑完并记下结果，关掉项目或退出也不丢。现在会怎样，已经在测试版里试过；三种做法和新的画面也画好了。4 个问题（Q1801–Q1804）请你选。Sandhill 现在什么都没改。图里的结果是真的，项目名、Recent 和通知里的时间是编的。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>4</b> 个问题</span>
+      <span class="gx-chip">试过 <b>14</b> 种情况</span>
+      <span class="gx-chip">还没动手做</span>
+      <span class="gx-chip">图里的数据是真的</span>
+    </div>
+  </header>
+
+  <h2>先认几个词</h2>
+  <ul>
+    <li><b>步骤</b>：Guide 里的一页，比如 Quality check。按了 Run，Sandhill 就把要算的事一件一件交给 R 或 Python。</li>
+    <li><b>后台程序</b>：Sandhill 在背后开着的那部分，在这台 Mac 或服务器上。R 由它启动；你看到的窗口关了，它和 R 都还能活着。</li>
+    <li><b>记录</b>：步骤的结果、History，还有 <code>steps.R</code>（跑过的代码）。有了记录，Guide 才知道这一步做完了。</li>
+  </ul>
+
+  <h2>现在会怎样</h2>
+  <p>现在是窗口拿着步骤：它一件一件地叫 R 算，最后一件算完才写记录。窗口没了，就没人写。用公开的人类数据试了一遍：</p>
+  <div class="gx-grid pair">
+    <figure class="gx-figure"><img class="dk ask" src="close-today-dark.png" alt="现在关项目时的提问，只写着 1 kernel is running"><img class="lt ask" src="close-today-light.png" alt="现在关项目时的提问，只写着 1 kernel is running"><figcaption>现在的提问：没说有一步在跑，也没说关了会丢。</figcaption></figure>
+    <ul>
+      <li><b>关掉项目，或者选 Keep Running and Quit</b>：R 一两秒内被停掉，什么都没留下，Guide 显示这一步从没跑过。</li>
+      <li><b>Sandhill 崩溃、被强制退出、和服务器断线</b>：R 把手上这一段算完，表格留在文件夹里，Guide 里没有结果。</li>
+      <li><b>笔记本自己的 R</b> 也一起被停掉，哪怕它正在跑。</li>
+      <li><b>一步超过十分钟</b>：窗口一直开着，也算失败。</li>
+    </ul>
+  </div>
+  <p>数 reads、nf-core 流程、Immunofluorescence 的步骤本来就在后台跑，不受影响。</p>
+
+  <h2>Q1801：谁来把步骤跑完</h2>
+  <gx-wide><div class="gx-options ways">
+    <section class="opt" data-question="Q1801" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 后台程序拿着整次运行</h3>
+      <p>窗口把要算的事一次交清，后台程序一件件交给 R，再把记录写好。用的还是项目里的那个 R。</p>
+      <div class="side" style="--pic:640px">
+        <figure class="gx-figure"><img class="dk" src="back-running-dark.png" alt="做法 A：重新打开项目，Quality check 还在跑"><img class="lt" src="back-running-light.png" alt="做法 A：重新打开项目，Quality check 还在跑"><figcaption>关掉项目再打开：步骤还在跑，时间接着走，Stop 也能按。</figcaption></figure>
+        <div>
+      <div class="gx-stats">
+        <div class="gx-stat"><small>关项目、退出</small><b>接着跑</b></div>
+        <div class="gx-stat"><small>崩溃、断线、更新</small><b>接着跑</b></div>
+        <div class="gx-stat"><small>内存</small><b>和现在一样</b></div>
+      </div>
+      <ul class="gx-pc">
+        <li class="gx-pro">窗口怎么没的都不要紧，步骤会跑完，结果会写好。</li>
+        <li class="gx-pro">做完以后，Console 里照样能接着用它算出来的东西。</li>
+        <li class="gx-con">要做的最多：写记录的那部分程序，要一个 Guide 一个 Guide 地从窗口搬到后台。</li>
+        <li class="gx-con">电脑重启或者 R 自己崩溃，还是要重跑。Guide 会直说。</li>
+      </ul>
+        </div>
+      </div>
+    </section>
+    <section class="opt" data-question="Q1801" data-choice="B">
+      <h3>B. 每一步是一个单独的作业，自己开一个 R</h3>
+      <p>和数 reads 一样，列在 Jobs 里。</p>
+      <div class="side" style="--pic:640px">
+        <figure class="gx-figure"><img class="dk" src="job-dark.png" alt="做法 B：Quality check 列在 Jobs 里，用它自己的 R"><img class="lt" src="job-light.png" alt="做法 B：Quality check 列在 Jobs 里，用它自己的 R"><figcaption>最下面的 Jobs：这一步用它自己的 R，占 2.9 GB 内存。</figcaption></figure>
+        <div>
+      <div class="gx-stats">
+        <div class="gx-stat"><small>关项目、退出</small><b>接着跑</b></div>
+        <div class="gx-stat"><small>崩溃、断线、更新</small><b>接着跑</b></div>
+        <div class="gx-stat"><small>内存</small><b>两个 R</b></div>
+      </div>
+      <ul class="gx-pc">
+        <li class="gx-pro">步骤不丢，用的是已经有的一套办法。</li>
+        <li class="gx-con">每一步都要重新开 R、重新读数据。</li>
+        <li class="gx-con">算出来的东西不在 Console 里。</li>
+        <li class="gx-con">写记录的那部分照样要搬，省不下多少。</li>
+      </ul>
+        </div>
+      </div>
+    </section>
+    <section class="opt" data-question="Q1801" data-choice="C">
+      <h3>C. Sandhill 藏起来，等步骤跑完再退出</h3>
+      <p>关项目或退出时只关窗口，程序自己留着。</p>
+      <div class="side" style="--pic:405px">
+        <figure class="gx-figure"><img class="dk card" src="quit-when-done-dark.png" alt="做法 C：退出时的卡片，按钮是 Quit When Done"><img class="lt card" src="quit-when-done-light.png" alt="做法 C：退出时的卡片，按钮是 Quit When Done"><figcaption>退出时：先关窗口，步骤跑完才真的退出。</figcaption></figure>
+        <div>
+      <div class="gx-stats">
+        <div class="gx-stat"><small>关项目、退出</small><b>接着跑</b></div>
+        <div class="gx-stat"><small>崩溃、断线、更新</small><b>还是丢</b></div>
+        <div class="gx-stat"><small>内存</small><b>和现在一样</b></div>
+      </div>
+      <ul class="gx-pc">
+        <li class="gx-pro">要改的最少。</li>
+        <li class="gx-con">按了退出，却没有真的退出。</li>
+        <li class="gx-con">超过十分钟的步骤还是算失败。</li>
+      </ul>
+        </div>
+      </div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1801" title="步骤由谁来跑完？">
+    <p>推荐 A：步骤不丢，R 和 Console 还和现在一样。B 也不丢，但每一步多开一个 R，要搬的程序也没少；C 在崩溃和断线时还是会丢。</p>
+    <gx-choice value="A" recommended>A. 后台程序拿着整次运行</gx-choice>
+    <gx-choice value="B">B. 每一步是一个单独的作业，自己开一个 R</gx-choice>
+    <gx-choice value="C">C. Sandhill 藏起来，等步骤跑完再退出</gx-choice>
+  </gx-question>
+
+  <h2>选 A 的话，你会看到什么</h2>
+  <gx-wide><div class="gx-grid pair">
+    <figure class="gx-figure"><img class="dk ask" src="close-goes-on-dark.png" alt="关项目时说 Quality check 会接着跑"><img class="lt ask" src="close-goes-on-light.png" alt="关项目时说 Quality check 会接着跑"><figcaption>跑到一半关项目：告诉你它接着跑，结果会在这里等你。</figcaption></figure>
+    <figure class="gx-figure"><img class="dk card" src="quit-goes-on-dark.png" alt="退出时的卡片，说 PBMC 的 Quality check 也接着跑"><img class="lt card" src="quit-goes-on-light.png" alt="退出时的卡片，说 PBMC 的 Quality check 也接着跑"><figcaption>退出：多一句短的，说哪一步也接着跑。</figcaption></figure>
+  </div>
+  <div class="gx-grid pair" style="--gx-grid-min:440px">
+    <figure class="gx-figure"><img class="dk" src="back-finished-dark.png" alt="重新打开项目，步骤已经做完，底下写着几点完成的"><img class="lt" src="back-finished-light.png" alt="重新打开项目，步骤已经做完，底下写着几点完成的"><figcaption>跑完以后再打开：结果都在，最下面写着几点跑完的。</figcaption></figure>
+    <figure class="gx-figure"><img class="dk" src="back-failed-dark.png" alt="重新打开项目，步骤没有做完，写明 R 停了"><img class="lt" src="back-failed-light.png" alt="重新打开项目，步骤没有做完，写明 R 停了"><figcaption>没跑完：直说 R 几点停的，红字写着怎么办。</figcaption></figure>
+  </div></gx-wide>
+
+  <h2>Q1802：项目关了，步骤也完了，R 怎么办</h2>
+  <p>步骤跑完以后，R 还开着，占着内存：这次试的 8 个样本的 Bulk 表格占 1.3–1.5 GB，6 个样本的单细胞占 3–3.6 GB。下一步用不着它，因为每一步都从文件夹里重新读数据。笔记本自己的 R 不算在这题里：关项目时一直留着。</p>
+  <gx-wide><div class="gx-options ways">
+    <section class="opt" data-question="Q1802" data-choice="A">
+      <h3>A. 留着，直到你自己停</h3>
+      <div class="side" style="--pic:776px">
+        <figure class="gx-figure"><img class="dk list" src="recent-r-stays-dark.png" alt="Recent 里写着 Quality check finished，R running"><img class="lt list" src="recent-r-stays-light.png" alt="Recent 里写着 Quality check finished，R running"><figcaption>欢迎窗口的 Recent，写着 “Quality check finished · R running”。</figcaption></figure>
+        <div>
+      <ul class="gx-pc">
+        <li class="gx-pro">就是现在写定的规则。</li>
+        <li class="gx-pro">回来以后，Console 里马上能接着用。</li>
+        <li class="gx-con">每关一个项目，就多占着一份内存。</li>
+        <li class="gx-con">R 开着，所以每次关项目都要问你。</li>
+      </ul>
+        </div>
+      </div>
+    </section>
+    <section class="opt" data-question="Q1802" data-choice="B">
+      <span class="gx-ribbon">推荐</span>
+      <h3>B. 没事可做了，就自己结束</h3>
+      <div class="side" style="--pic:776px">
+        <figure class="gx-figure"><img class="dk list" src="recent-r-ends-dark.png" alt="Recent 里只写着 Quality check finished"><img class="lt list" src="recent-r-ends-light.png" alt="Recent 里只写着 Quality check finished"><figcaption>Recent 只写 “Quality check finished”，没有东西在跑。</figcaption></figure>
+        <div>
+      <ul class="gx-pc">
+        <li class="gx-pro">内存自己还回来。</li>
+        <li class="gx-pro">你或 agent 在里面跑过东西，它就留着。</li>
+        <li class="gx-pro">没有步骤在跑，关项目就不再问你（有没保存的文件还是会问）。</li>
+        <li class="gx-con">要改一条已定的规则：关项目时 R 留着。</li>
+        <li class="gx-con">回来想在 Console 里接着用，要重新开 R、重新读数据。</li>
+      </ul>
+        </div>
+      </div>
+    </section>
+    <section class="opt" data-question="Q1802" data-choice="C">
+      <h3>C. 留一天，再自己结束</h3>
+      <div class="side" style="--pic:776px">
+        <figure class="gx-figure"><img class="dk list" src="recent-r-day-dark.png" alt="Recent 里写着 R running until 22:14 tomorrow"><img class="lt list" src="recent-r-day-light.png" alt="Recent 里写着 R running until 22:14 tomorrow"><figcaption>Recent 写着 “R running until 22:14 tomorrow”。</figcaption></figure>
+        <div>
+      <ul class="gx-pc">
+        <li class="gx-pro">当天回来，还能接着用。</li>
+        <li class="gx-con">这一天里照样占内存。</li>
+        <li class="gx-con">也要改那条规则，还多一个时间要你记着。</li>
+      </ul>
+        </div>
+      </div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1802" title="步骤跑完、项目关着的时候，R 怎么办？">
+    <p>推荐 B：结果都在文件夹里，R 留着只是占内存；里面有你自己东西的 R 不会被结束。Explore a Table 里留下来（Keep）的表格也照这个办。崩溃或断线不算关项目，那时 R 都留着。</p>
+    <gx-choice value="A">A. 留着，直到你自己停</gx-choice>
+    <gx-choice value="B" recommended>B. 没事可做了，就自己结束<small>你或 agent 用过的留着</small></gx-choice>
+    <gx-choice value="C">C. 留一天，再自己结束</gx-choice>
+  </gx-question>
+
+  <h2>Q1803：跑完了，在哪里告诉你</h2>
+  <gx-wide><div class="gx-options marks">
+    <section class="opt" data-question="Q1803" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 一分钟以上的步骤发通知，Recent 里也写</h3>
+      <div class="stack">
+        <figure class="gx-figure"><img class="dk note" src="notice-one-dark.png" alt="通知：PBMC 的 quality check 做完了，用了 2 分 10 秒"><img class="lt note" src="notice-one-light.png" alt="通知：PBMC 的 quality check 做完了，用了 2 分 10 秒"><figcaption>做完了。</figcaption></figure>
+        <figure class="gx-figure"><img class="dk note" src="notice-failed-dark.png" alt="通知：PBMC 的 quality check 没做完，R 停了"><img class="lt note" src="notice-failed-light.png" alt="通知：PBMC 的 quality check 没做完，R 停了"><figcaption>没做完。</figcaption></figure>
+      </div>
+      <ul class="gx-pc">
+        <li class="gx-pro">和 agent 做完时的规矩一样，你正看着那一步就不发。</li>
+        <li class="gx-pro">几秒钟的步骤不打扰你。</li>
+        <li class="gx-con">Sandhill 退出以后没有通知，下次打开时看 Recent。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1803" data-choice="B">
+      <h3>B. 只写在 Recent 和 Guide 里</h3>
+      <figure class="gx-figure"><img class="dk list" src="recent-dark.png" alt="Recent：一个项目在跑，一个跑完了，一个没跑完"><img class="lt list" src="recent-light.png" alt="Recent：一个项目在跑，一个跑完了，一个没跑完"><figcaption>Recent：正在跑的、跑完的、没跑完的（黄点）。A 和 C 里也有这个。</figcaption></figure>
+      <ul class="gx-pc">
+        <li class="gx-pro">最安静。</li>
+        <li class="gx-con">要自己想起来回去看。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1803" data-choice="C">
+      <h3>C. 每一步都发通知，Recent 里也写</h3>
+      <figure class="gx-figure"><img class="dk note" src="notice-all-dark.png" alt="三个步骤的三条通知，用了 48 秒、19 秒和 5 秒"><img class="lt note" src="notice-all-light.png" alt="三个步骤的三条通知，用了 48 秒、19 秒和 5 秒"><figcaption>三个步骤，三条通知，最短的 5 秒。</figcaption></figure>
+      <ul class="gx-pc">
+        <li class="gx-pro">一条都不漏。</li>
+        <li class="gx-con">几秒钟的步骤也发，会很多。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1803" title="步骤跑完了，在哪里告诉你？">
+    <p>推荐 A：一分钟以上的步骤，你多半已经去做别的事了。不想要的话，在 General 里能关掉。</p>
+    <gx-choice value="A" recommended>A. 一分钟以上的步骤发通知，Recent 里也写</gx-choice>
+    <gx-choice value="B">B. 只写在 Recent 和 Guide 里</gx-choice>
+    <gx-choice value="C">C. 每一步都发通知，Recent 里也写</gx-choice>
+  </gx-question>
+
+  <h2>Q1804：做到哪一步</h2>
+  <p>分六个阶段，每个单独都有用，做完一个给你看一个：</p>
+  <ol>
+    <li><b>小</b>：关项目和退出时的话说真话；笔记本的 R 不再被停掉。</li>
+    <li><b>大</b>：单细胞的步骤（R 和 Python）能在后台跑完，也没有十分钟的限制。</li>
+    <li><b>中</b>：其他 Guide 里比较简单的步骤，比如 Quality check、Motifs、RT-qPCR 和 Western blot 的 Compare groups。</li>
+    <li><b>中到大</b>：先出表格、再画图的步骤：Find changed genes 和 Pathways。到这里，每一步都能接着跑。</li>
+    <li><b>小到中</b>：通知和 Recent 里的话（Q1803）。</li>
+    <li><b>中到大</b>：项目关着时，agent 的请求和结果也不丢。</li>
+  </ol>
+  <gx-wide><div class="gx-options" style="--gx-option-min:300px">
+    <section class="opt" data-question="Q1804" data-choice="A">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 六个阶段按顺序都做</h3>
+      <figure class="gx-figure"><img class="dk ask" src="airway-goes-on-dark.png" alt="关 Airway 时说 Find changed genes 会接着跑"><img class="lt ask" src="airway-goes-on-light.png" alt="关 Airway 时说 Find changed genes 会接着跑"><figcaption>最后，每个 Guide 的每一步都能接着跑。</figcaption></figure>
+      <ul class="gx-pc">
+        <li class="gx-pro">所有步骤都不丢，agent 要求的也一样。</li>
+        <li class="gx-con">要做的最多。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1804" data-choice="B">
+      <h3>B. 先做前两个，用过再定</h3>
+      <figure class="gx-figure"><img class="dk ask" src="airway-stops-dark.png" alt="关 Airway 时说 Find changed genes 会停，要重跑"><img class="lt ask" src="airway-stops-light.png" alt="关 Airway 时说 Find changed genes 会停，要重跑"><figcaption>单细胞的步骤接着跑；别的 Guide 还是会停，但会说清楚。</figcaption></figure>
+      <ul class="gx-pc">
+        <li class="gx-pro">最长的步骤先有着落。</li>
+        <li class="gx-con">同样是关项目，有的步骤接着跑，有的会停。</li>
+      </ul>
+    </section>
+    <section class="opt" data-question="Q1804" data-choice="C">
+      <h3>C. 只做第一个</h3>
+      <figure class="gx-figure"><img class="dk ask" src="close-stops-dark.png" alt="关 PBMC 时说 Quality check 会停，要重跑"><img class="lt ask" src="close-stops-light.png" alt="关 PBMC 时说 Quality check 会停，要重跑"><figcaption>每个 Guide 都这样：步骤会停，提问说清楚。</figcaption></figure>
+      <ul class="gx-pc">
+        <li class="gx-pro">最小，很快能用上。</li>
+        <li class="gx-con">关项目或退出，步骤还是会丢。</li>
+      </ul>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1804" title="这个计划做到哪一步？">
+    <p>推荐 A：每做完一个阶段你都会看到，想停随时可以停。不管选哪个，都会顺带改一条已定的规则：退出的卡片原来只有一句话，有步骤在跑时会多一句短的（像上面图里那样）。不同意就写在备注里。</p>
+    <gx-choice value="A" recommended>A. 六个阶段按顺序都做<small>每做完一个给你看</small></gx-choice>
+    <gx-choice value="B">B. 先做前两个，用过再定</gx-choice>
+    <gx-choice value="C">C. 只做第一个</gx-choice>
+  </gx-question>
+
+  <h2>我自己定的，不用你答</h2>
+  <p>都容易改回来。觉得哪条不对，写在最下面的框里。</p>
+  <ul>
+    <li>一个项目同时只跑一步。再按别的，会告诉你哪一步在跑，不排队。</li>
+    <li>按 Run 那一刻的选择算数。跑的时候样本表被改了：结果留着，标成过期。</li>
+    <li>关项目时，默认的按钮还是 Close。</li>
+    <li>步骤在跑的时候，Mac 不会自己睡着；合上盖子还是会睡。</li>
+    <li>agent 要跑的步骤，还是要你按 Run 才开始。</li>
+    <li>Explore a Table 里的运行还留在窗口里：大多几秒钟，关掉会停，提问会说清楚。</li>
+  </ul>
+
+  <h2>还没试过的</h2>
+  <ul>
+    <li>Mac 睡着的时候；真的服务器（断线是在这台 Mac 上用替身试的）；真的算了十分钟以上的步骤（试的时候是让 R 停住不动）。</li>
+    <li>Python 的步骤，因为没有装 OmicVerse；还有 agent 要求的运行。</li>
+    <li>ATAC-seq、ChIP-seq、RT-qPCR、Western blot 和 Pathways 的步骤。它们走同一段程序，从代码看结果一样。</li>
+  </ul>
+</gx-questions>
+</body>
+</html>
