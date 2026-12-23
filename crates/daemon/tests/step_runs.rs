@@ -1239,6 +1239,64 @@ async fn an_approved_card_outlives_its_window_and_its_daemon() {
     }
 }
 
+/// An approved step that a window runs itself, request by request, ends with
+/// that window, or with the daemon: its agent is told so, once, and what the
+/// card still had waiting is left out.
+#[tokio::test]
+async fn an_approved_step_of_a_window_ends_with_it() {
+    for mut world in worlds().await {
+        for killed in [false, true] {
+            let window = world.first().await;
+            let agent = Agent::new(&world).await;
+            world.hold();
+            let before = world.asked();
+            agent.approve(&world, &window).await.unwrap();
+            let run = world.start(&window);
+            let request = Call::GuideRunTemplate {
+                session: run.session,
+                project: world.project.clone(),
+                step: STEP,
+                request: run.requests[0].clone(),
+                author: Some(agent.card.author.clone()),
+            };
+            let sender = world.client().await;
+            // Asked on the window's own connection, and not waited for.
+            let asks = window.client.call::<Value>(request);
+            tokio::pin!(asks);
+            tokio::select! {
+                ended = &mut asks => panic!("it ended: {ended:?}"),
+                () = until("the window's request", || world.asked() > before) => {}
+            }
+            let card = left_of(&world, &sender).await.unwrap();
+            assert_eq!((card.runs, &card.waits[..]), (Some(STEP), &[LATER][..]));
+            assert!(world.current(&sender).await.is_none(), "not a carried run");
+            assert!(agent.told().is_empty());
+
+            if killed {
+                world.kill().await;
+                world.restart();
+                world.client().await;
+            } else {
+                let project = world.project.clone();
+                let close = Call::CloseProject { project };
+                window.client.call::<Value>(close).await.unwrap();
+            }
+            until("the agent's answer", || !agent.told().is_empty()).await;
+            world.release();
+            let [told] = &agent.told()[..] else {
+                panic!("{:?}", agent.told())
+            };
+            assert_eq!(told["status"], "stopped", "{told}");
+            assert_eq!(told["steps"], json!([]));
+            let why = told["problem"].as_str().unwrap();
+            assert!(why.contains("closed before the step ended"), "{why}");
+            assert!(left_of(&world, &world.client().await).await.is_none());
+            // What the closed window had asked for isn't in the record.
+            assert!(world.record().history.is_empty());
+        }
+    }
+}
+
 /// Two windows with the project open: one of them starts the card's next
 /// step, the other once that one has gone, and none after the analyst ran
 /// a step by hand instead.
