@@ -130,6 +130,7 @@ pub fn ran(analysis: &mut GuidedAnalysis, id: GuidedStepId, line: Line) {
             changes: line.changes,
             made_from: None,
             stopped_ms: None,
+            unsaved: None,
         });
     }
 }
@@ -151,6 +152,27 @@ pub fn stopped_line(
             changes: Vec::new(),
             made_from: None,
             stopped_ms: Some(after_ms.max(0) as u64),
+            unsaved: None,
+        });
+    }
+}
+
+/// A run that ended at `at_ms` after `took_ms`, and whose result `why` says
+/// isn't here: its line in History, once.
+pub fn unsaved_line(analysis: &mut GuidedAnalysis, id: GuidedStepId, line: Line, why: &str) {
+    let Some(step) = step_mut(analysis, id) else {
+        return;
+    };
+    let there = |old: &GuideHistory| old.at_ms == line.at_ms && old.unsaved.is_some();
+    if !step.history.iter().any(there) {
+        step.history.push(GuideHistory {
+            at_ms: line.at_ms,
+            elapsed_ms: None,
+            author: line.author,
+            changes: line.changes,
+            made_from: None,
+            stopped_ms: Some(line.took_ms.max(0) as u64),
+            unsaved: Some(why.to_owned()),
         });
     }
 }

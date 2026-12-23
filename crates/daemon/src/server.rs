@@ -154,6 +154,9 @@ struct Asker {
 /// How long git waits for someone to type a password.
 const CREDENTIAL_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
 
+/// How long the daemon's start waits for the disks its projects are on.
+const NAMING: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// How often conversations are copied to and from their projects.
 const CHAT_SYNC: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -246,6 +249,13 @@ impl Daemon {
             skills_gate: tokio::sync::Mutex::new(()),
             connectors: crate::connectors::Connectors::default(),
         });
+        // A server's disk may not answer.
+        let naming = daemon.clone();
+        let naming = tokio::task::spawn_blocking(move || naming.name_projects());
+        match tokio::time::timeout(NAMING, naming).await {
+            Ok(named) => named??,
+            Err(_) => tracing::warn!("a project's disk doesn't answer"),
+        }
         for record in journal.sessions()? {
             if record.status == SessionStatus::Ended {
                 continue;
@@ -263,6 +273,40 @@ impl Daemon {
         daemon.resume_approvals().await;
         daemon.start_history_tidy();
         Ok(daemon)
+    }
+
+    /// Every project with something going on goes by one path from here on:
+    /// that of its run, card or session. What an earlier daemon kept by
+    /// another path of it takes that one.
+    fn name_projects(&self) -> Result<()> {
+        let sessions = self.journal.sessions()?;
+        let sessions = sessions
+            .into_iter()
+            .filter(|s| s.status != SessionStatus::Ended);
+        let sessions: Vec<_> = sessions.filter_map(|s| Some((s.id, s.project?))).collect();
+        let runs = self.state.step_runs_dir();
+        let mut going = crate::quick::step_run::projects(&runs);
+        going.extend(crate::quick::approved::projects(&runs));
+        going.extend(sessions.iter().map(|(_, project)| project.clone()));
+        for project in going {
+            let _ = projects::normalize(&project);
+        }
+        for (id, project) in sessions {
+            let name = projects::known(&project);
+            if name != project {
+                self.journal.set_session_project(&id, &name)?;
+            }
+        }
+        for terminal in self.terminals.list() {
+            if let Some(project) = &terminal.project
+                && let Ok(name) = projects::normalize(project)
+                && name != *project
+                && let Err(err) = self.terminals.set_project(&terminal.id, &name)
+            {
+                tracing::warn!("{}: {err:#}", terminal.id);
+            }
+        }
+        Ok(())
     }
 
     pub fn state(&self) -> &StateDir {

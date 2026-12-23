@@ -107,6 +107,25 @@ impl Daemon {
         )?)
     }
 
+    /// Ends the Guide's own R or Python `id`, whatever runs in it: its result
+    /// has nowhere to go. One that the analyst or an agent used stays.
+    pub(super) fn end_left_over(&self, id: &str) {
+        let own = self.session_info(id).is_ok_and(|s| s.guide && !s.used);
+        if let Some(handle) = self.live(id).ok().filter(|_| own) {
+            tokio::spawn(async move {
+                let _ = handle.interrupt().await;
+                let ended = match handle.shutdown().await {
+                    // Nothing in it is anybody's.
+                    Err(_) => handle.force_stop().await,
+                    ended => ended,
+                };
+                if let Err(err) = ended {
+                    tracing::warn!("{} outlived its run: {err:#}", handle.id);
+                }
+            });
+        }
+    }
+
     /// Ends the sessions of `project` that nothing needs any more, unless a
     /// window has it open. `stopped`: those whose requests were just
     /// stopped, though their code may still run.

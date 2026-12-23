@@ -8,6 +8,7 @@
 
 pub mod envfiles;
 pub mod environments;
+mod names;
 pub mod notes;
 pub mod settings;
 pub mod trust;
@@ -26,8 +27,19 @@ use crate::kernelspecs::{self, Search};
 const RECENT_LIMIT: usize = 50;
 
 /// The form a project path is stored and compared in: absolute, `~`
-/// expanded, without `.` components or a trailing slash.
+/// expanded, without `.` components or a trailing slash, and the same by
+/// whichever path the folder is reached ([`names`]).
 pub fn normalize(path: &str) -> Result<String> {
+    Ok(names::of(written(path)?))
+}
+
+/// What the daemon wrote down goes by the name that `path` has now, without
+/// a look at the disk, which may not answer as the daemon starts.
+pub(crate) fn known(path: &str) -> String {
+    names::known(path.to_owned())
+}
+
+fn written(path: &str) -> Result<String> {
     let resolved = files::resolve(path)?;
     let clean: PathBuf = resolved
         .components()
@@ -52,6 +64,8 @@ pub fn recent(journal: &Journal) -> Result<Vec<ProjectInfo>> {
     journal
         .recent_projects()?
         .into_iter()
+        // One that was also opened by another path is there by its name.
+        .filter(|(path, _)| names::of(path.clone()) == *path)
         .take(RECENT_LIMIT)
         .map(|(path, opened_ms)| {
             let mut info = info(&path, opened_ms);

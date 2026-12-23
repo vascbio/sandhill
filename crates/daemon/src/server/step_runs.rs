@@ -279,6 +279,22 @@ impl Daemon {
         })?)
     }
 
+    /// `later` is there, a later run of the same analysis. One whose result
+    /// isn't in the project yet says so in History, and its R or Python
+    /// ends.
+    fn give_way(self: &Arc<Self>, run: &Carried, later: &Carried) {
+        if !run.settled() {
+            let file = run.file.lock().unwrap().clone();
+            if let Err(err) = file.gives_way() {
+                tracing::warn!("{}: {err:#}", file.project);
+            }
+            if later.file.lock().unwrap().start.session != file.start.session {
+                self.end_left_over(&file.start.session);
+            }
+        }
+        run.forget();
+    }
+
     /// The runs that an earlier daemon left, once the sessions are back.
     pub(super) fn resume_step_runs(self: &Arc<Self>) {
         let Ok(entries) = std::fs::read_dir(self.state.step_runs_dir()) else {
@@ -290,13 +306,14 @@ impl Daemon {
                 // An approved card (`approvals`).
                 continue;
             }
-            let file = match RunFile::read(&dir) {
+            let mut file = match RunFile::read(&dir) {
                 Ok(file) => file,
                 Err(err) => {
                     tracing::warn!("cannot go on with the run in {}: {err:#}", dir.display());
                     continue;
                 }
             };
+            file.project = projects::known(&file.project);
             let project = file.project.clone();
             if let Some(stage) = file.stage() {
                 stage.in_use(true);
@@ -307,10 +324,10 @@ impl Daemon {
             if let Some(other) = runs.get(&project) {
                 let newer = |run: &Carried| run.file.lock().unwrap().started_ms;
                 if newer(other) > newer(&run) {
-                    run.forget();
+                    self.give_way(&run, other);
                     continue;
                 }
-                other.forget();
+                self.give_way(other, &run);
             }
             runs.insert(project, run);
         }

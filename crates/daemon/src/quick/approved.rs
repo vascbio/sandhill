@@ -31,6 +31,12 @@ pub const SESSION_ENDED: &str = "The Guide’s session ended before the step fin
 pub(crate) const CLOSED: &str =
     "The analysis was closed before the step ended. guide_state says what came of it.";
 
+/// The projects of the cards in `dir`.
+pub(crate) fn projects(dir: &Path) -> Vec<String> {
+    let cards = Approved::read_all(dir).into_iter();
+    cards.map(|card| card.project).collect()
+}
+
 /// What the agent is told of a step that finished.
 pub fn finished(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<Value> {
     let step = step_result::step(analysis, id)?;

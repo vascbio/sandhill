@@ -69,7 +69,8 @@ pub struct GuideRunCard {
     pub author: GuideAuthor,
 }
 
-/// A successful run, a stopped one, or an applied suggestion. Older records
+/// A successful run, a stopped one, one whose result was lost, or an applied
+/// suggestion. Older records
 /// have no history.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct GuideHistory {
@@ -88,6 +89,11 @@ pub struct GuideHistory {
     /// which is a finished run's (Juanjose, 2026-12-22).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped_ms: Option<u64>,
+    /// Why the run's result isn't in the analysis, though it ran to its end
+    /// after `stopped_ms`: what an older Sandhill calls stopped (Juanjose,
+    /// 2026-12-23).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<String>,
 }
 
 /// What a report's Methods say of an AI, each sentence `None` where it had

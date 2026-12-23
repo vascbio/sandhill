@@ -1410,6 +1410,13 @@ fn history_line(entry: &GuideHistory) -> View {
         .unwrap_or_default();
     let stopped = entry.stopped_ms.map(|ms| {
         let after = crate::units::duration(ms as i64);
+        if let Some(why) = &entry.unsaved {
+            let ran = entry.author.as_ref().map_or_else(
+                || "Run by you".to_owned(),
+                |author| format!("Run for {}, approved by you", author.agent),
+            );
+            return format!("{ran} · {after} · result not saved: {why}");
+        }
         entry.author.as_ref().map_or_else(
             || format!("Stopped by you after {after}"),
             |author| format!("Run for {}, stopped by you after {after}", author.agent),

@@ -426,6 +426,15 @@ impl Journal {
         })
     }
 
+    /// Its project goes by another path now ([`crate::projects::normalize`]).
+    pub fn set_session_project(&self, id: &str, project: &str) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "UPDATE sessions SET project = ?2 WHERE id = ?1",
+            params![id, project],
+        )?;
+        Ok(())
+    }
+
     /// Marks a session as a Guide's or an explored table's own.
     pub fn mark_guide_session(&self, id: &str) -> Result<()> {
         self.conn.lock().unwrap().execute(

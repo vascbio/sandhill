@@ -133,9 +133,36 @@ pub(crate) struct End {
     /// were compared: the comparison stands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     blot_figure: Option<String>,
+    /// Why its result isn't in the project, though it finished: said on the
+    /// step's page and in its History.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unsaved: Option<String>,
     /// Its result is in the project, or there is nothing to put there.
     #[serde(default)]
     pub kept: bool,
+}
+
+/// Why the result of a run that finished isn't in the project: History's
+/// words, after "result not saved: ".
+const RAN_SINCE: &str = "the step had run again before this run ended, and that result stays";
+
+const TWO_AT_ONCE: &str =
+    "the project was open by two paths, and a run that began later went on in the other window";
+
+impl End {
+    /// How the windows and an agent hear of it.
+    fn shown(&self) -> StepRunHow {
+        match self.unsaved {
+            Some(_) => StepRunHow::Failed,
+            None => self.how,
+        }
+    }
+
+    /// The page's words for a result that isn't there.
+    fn lost(&self) -> Option<String> {
+        let why = self.unsaved.as_ref()?;
+        Some(format!("The result of this run was not saved: {why}."))
+    }
 }
 
 /// What a request's R or Python is at.
@@ -210,6 +237,30 @@ impl RunFile {
             bail!("it is from another version of Sandhill");
         }
         Ok(file)
+    }
+
+    /// It ran while another run of the analysis did, under an older Sandhill
+    /// that knew the folder by two paths: only the later one's result counts.
+    pub fn gives_way(&self) -> Result<()> {
+        let end = self.end.as_ref();
+        if end.is_some_and(|end| end.how != StepRunHow::Finished) {
+            return Ok(());
+        }
+        let at_ms = end.map_or_else(crate::journal::now_ms, |end| end.at_ms);
+        let line = step_result::Line {
+            at_ms,
+            took_ms: at_ms - self.started_ms,
+            author: self.start.author.clone(),
+            changes: Vec::new(),
+        };
+        guided::write_run(Path::new(&self.project), |analysis| {
+            step_result::unsaved_line(analysis, self.place(), line, TWO_AT_ONCE);
+            step_result::mark_written(analysis, self.place(), None, crate::journal::now_ms());
+            Ok(Change {
+                saves: true,
+                ..Change::none(())
+            })
+        })
     }
 
     pub fn save(&self, dir: &Path) -> Result<()> {
@@ -435,6 +486,7 @@ impl RunFile {
             error: problem.as_ref().map(|problem| problem.message.clone()),
             problem,
             blot_figure: None,
+            unsaved: None,
             kept: false,
         });
     }
@@ -458,10 +510,11 @@ impl RunFile {
     pub fn write(&mut self) -> Result<()> {
         let end = self.end.as_ref().context("the run goes on")?;
         let root = Path::new(&self.project);
-        let mut blot_figure = None;
+        let (mut blot_figure, mut unsaved) = (None, None);
         match end.how {
             StepRunHow::Finished => {
                 let number = self.write_step(end)?;
+                unsaved = number.is_none().then_some(RAN_SINCE);
                 let tables = self.tables();
                 if let Some(number) = number
                     && !tables.is_empty()
@@ -489,6 +542,7 @@ impl RunFile {
         }
         if let Some(end) = &mut self.end {
             end.blot_figure = blot_figure;
+            end.unsaved = unsaved.map(str::to_owned);
             end.kept = true;
         }
         // In their places, or not wanted.
@@ -511,7 +565,15 @@ impl RunFile {
             }
             let before = self.before.last().context("the run file has no step")?;
             if runs(now) > runs(before) || now.last_run_ms != before.last_run_ms {
-                return Ok(Change::none(None));
+                if end.how == StepRunHow::Finished {
+                    step_result::unsaved_line(analysis, place, self.line(end), RAN_SINCE);
+                    let now_ms = crate::journal::now_ms();
+                    step_result::mark_written(analysis, place, None, now_ms);
+                }
+                return Ok(Change {
+                    saves: end.how == StepRunHow::Finished,
+                    ..Change::none(None)
+                });
             }
             let mut files = None;
             // The numbers of such a step stand whatever R does.
@@ -531,13 +593,7 @@ impl RunFile {
                     if let Some(id) = self.start.step
                         && step_result::ended(analysis, id).is_ok()
                     {
-                        let line = step_result::Line {
-                            at_ms: end.at_ms,
-                            took_ms: self.took_ms(end),
-                            author: self.start.author.clone(),
-                            changes: self.changes(before),
-                        };
-                        step_result::ran(analysis, id, line);
+                        step_result::ran(analysis, id, self.line(end));
                     }
                     if outdated
                         && place != GuidedStepId::Samples
@@ -566,6 +622,17 @@ impl RunFile {
                 files,
             })
         })
+    }
+
+    /// The run in History.
+    fn line(&self, end: &End) -> step_result::Line {
+        let before = self.before.last();
+        step_result::Line {
+            at_ms: end.at_ms,
+            took_ms: self.took_ms(end),
+            author: self.start.author.clone(),
+            changes: before.map(|step| self.changes(step)).unwrap_or_default(),
+        }
     }
 
     /// What it has made, looked at once more: it goes into its place with
@@ -685,6 +752,7 @@ impl RunFile {
             error: None,
             problem: None,
             blot_figure: None,
+            unsaved: None,
             kept: false,
         };
         let end = match (&self.end, &unwritten) {
@@ -701,19 +769,19 @@ impl RunFile {
             stopping: self.stop && end.is_none(),
             // The page goes on showing what a run without a result was
             // asked for.
-            requests: if end.is_some_and(|end| end.how != StepRunHow::Finished) {
+            requests: if end.is_some_and(|end| end.shown() != StepRunHow::Finished) {
                 self.start.requests.clone()
             } else {
                 Vec::new()
             },
             end: end.map(|end| StepRunEnd {
-                how: end.how,
+                how: end.shown(),
                 ago_ms: since(end.at_ms),
                 took_ms: self.took_ms(end).max(0) as u64,
-                error: end.error.clone(),
+                error: end.lost().or_else(|| end.error.clone()),
                 problem: end.problem.clone(),
                 blot_figure: end.blot_figure.clone(),
-                tables: if end.how == StepRunHow::Finished {
+                tables: if end.shown() == StepRunHow::Finished {
                     self.tables()
                 } else {
                     Vec::new()
@@ -738,10 +806,17 @@ fn read_now(root: &Path, requests: &[QuickRequest]) -> BTreeMap<String, String> 
         .collect()
 }
 
+/// The projects of the runs whose files are in `dir`.
+pub(crate) fn projects(dir: &Path) -> Vec<String> {
+    let folders = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let files = folders.filter_map(|run| RunFile::read(&run.path()).ok());
+    files.map(|file| file.project).collect()
+}
+
 /// How many runs of a step its record tells of.
 fn runs(step: &GuidedStep) -> usize {
     let ran = |line: &&sandhill_proto::GuideHistory| {
-        line.elapsed_ms.is_some() || line.stopped_ms.is_some()
+        line.elapsed_ms.is_some() || line.stopped_ms.is_some() && line.unsaved.is_none()
     };
     step.history.iter().filter(ran).count()
 }
@@ -1369,8 +1444,12 @@ mod tests {
         assert_eq!(sim.file.end.as_ref().unwrap().how, StepRunHow::Finished);
         let record = guided::read(sim.root()).unwrap();
         let step = step_result::step(&record, Of::Cells.step()).unwrap();
-        assert_eq!(step.history.len(), 1);
-        assert!(step.requests.is_empty() && step.written.is_none());
+        // Its page and History say that its own isn't there.
+        assert_eq!(step.history.len(), 2);
+        assert_eq!(step.history[1].unsaved.as_deref(), Some(RAN_SINCE));
+        assert!(step.requests.is_empty());
+        assert!(step.written.as_ref().is_none_or(|w| w.run.is_none()));
+        assert_eq!(sim.file.state(9, None).end.unwrap().how, StepRunHow::Failed);
         assert!(folder::card(sim.root()).unwrap().tables.is_empty());
     }
 

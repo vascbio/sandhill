@@ -9,6 +9,8 @@
 //! several requests, which are real here too (phase 3).
 
 mod common;
+#[path = "step_runs/places.rs"]
+mod places;
 #[path = "step_runs/tables.rs"]
 mod tables;
 

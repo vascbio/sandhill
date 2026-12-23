@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use nsh_testing::Headless;
+use sandhill_daemon::quick::{guided, step_result};
 use sandhill_proto::{
     Call, GuidedLanguage, GuidedStatus, GuidedStepId, QuickRequest, ScPythonCutoffs, ScSample,
     StepRun, StepRunStart, StepRunStarted,
@@ -142,6 +143,68 @@ fn a_closed_projects_step_goes_on_and_is_joined() {
     ready(&mut app);
     assert!(running(&w, &guide), "the open project's R stays");
     assert!(!texts(&app).contains("while this project was closed"));
+    close(app, w);
+}
+
+/// The project's folder reached by a link to where it is, as a server's
+/// `~/data` is: the same analysis, with its one step and its one R.
+#[test]
+fn opened_by_a_link_the_step_is_joined_too() {
+    let _alone = alone();
+    let Some((w, mut app, guide)) = held() else {
+        return;
+    };
+    close_project(&mut app, &w, "Close");
+    let folder = Path::new(&w.project);
+    let link = w.home.join("Link");
+    std::os::unix::fs::symlink(folder.parent().unwrap(), &link).unwrap();
+    app.on_pick_paths(vec![link.join(folder.file_name().unwrap())])
+        .unwrap();
+    app.press_key("mod+o").unwrap();
+    wait_for(&mut app, &format!("id:project-capsule-{}", name(&w)));
+    wait_for(&mut app, BUSY);
+    assert!(!app.screen().enabled(RUN).unwrap_or(false));
+    assert_eq!(sessions(&w).len(), 1);
+    release(&w);
+    finished_once(&mut app, &w, 1);
+    wait_for(&mut app, "text:Ready to continue");
+    ready(&mut app);
+    assert_eq!(sessions(&w).len(), 1);
+    assert!(running(&w, &guide));
+    close(app, w);
+}
+
+/// The step has run again meanwhile, on another device or in an older
+/// Sandhill: that result stays, and the page and History say that this
+/// one's isn't there.
+#[test]
+fn a_result_that_gave_way_is_told() {
+    let _alone = alone();
+    let Some((w, mut app, _)) = held() else {
+        return;
+    };
+    close_project(&mut app, &w, "Close");
+    let mut newer = record(&w.project);
+    let line = step_result::Line {
+        at_ms: 1_700_000_000_000,
+        took_ms: 5_000,
+        ..Default::default()
+    };
+    step_result::ran(&mut newer, QUALITY, line);
+    guided::save(Path::new(&w.project), newer).unwrap();
+    release(&w);
+    wait_outside(&mut app, "the run's line in History", LONG, || {
+        step(&record(&w.project), QUALITY).history.len() == 2
+    });
+    open_again(&mut app, &w);
+    wait_for(&mut app, "id:guide-error");
+    let said = texts(&app);
+    let why = "The result of this run was not saved: the step had run again before this run ended";
+    assert!(said.contains(why), "{said}");
+    wait_for(
+        &mut app,
+        "id:guide-history >> text:/Run by you · .* · result not saved: the step had run again/",
+    );
     close(app, w);
 }
 

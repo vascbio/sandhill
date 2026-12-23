@@ -4023,6 +4023,7 @@ mod tests {
             changes: Vec::new(),
             made_from: None,
             stopped_ms: None,
+            unsaved: None,
         };
         for (kind, name) in [
             (GuidedKind::BulkRnaseq, "Find changed genes"),
@@ -4291,6 +4292,7 @@ mod tests {
                 changes: Vec::new(),
                 made_from: None,
                 stopped_ms: None,
+                unsaved: None,
             }];
             analysis.steps = vec![step, GuidedStep::new(GuidedStepId::Report)];
             let lock = record_lock(&project).unwrap();

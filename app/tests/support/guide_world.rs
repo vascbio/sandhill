@@ -545,6 +545,7 @@ fn cells_analysis(
                     changes: Vec::new(),
                     made_from: None,
                     stopped_ms: None,
+                    unsaved: None,
                 }];
             }
         }

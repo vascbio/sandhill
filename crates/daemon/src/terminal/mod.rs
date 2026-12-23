@@ -548,6 +548,14 @@ impl Terminals {
         crate::files::write_atomic(&paths.meta(), &serde_json::to_vec_pretty(&meta)?)
     }
 
+    /// Its project goes by another path now, and it stays where it is.
+    pub fn set_project(&self, id: &str, project: &str) -> Result<()> {
+        let paths = self.paths(id)?;
+        let mut meta: Meta = serde_json::from_slice(&std::fs::read(paths.meta())?)?;
+        meta.project = Some(project.to_string());
+        crate::files::write_atomic(&paths.meta(), &serde_json::to_vec_pretty(&meta)?)
+    }
+
     /// Sets one thing an agent reported, as which conversation it goes on with.
     pub fn set_report(&self, id: &str, key: &str, value: Value) -> Result<()> {
         let paths = self.paths(id)?;

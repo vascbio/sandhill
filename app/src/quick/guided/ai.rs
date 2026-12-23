@@ -345,6 +345,7 @@ impl Workbench {
                     changes: suggestion.rows.clone(),
                     made_from: None,
                     stopped_ms: None,
+                    unsaved: None,
                 });
             }
         });
