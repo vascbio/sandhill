@@ -10,6 +10,11 @@
 //! - Write Again puts the figure in the report and clears them, and so it
 //!   goes with a figure removed.
 //!
+//! The count table is read once R has started, a while after the project
+//! opens. R is held until a document is in front, opened by the agent or
+//! brought back with the project's tabs: the table's tab then opens behind
+//! it (Juanjose, 2026-12-23).
+//!
 //! Needs what `guide_ai.rs` needs, and skips with a message as it does.
 
 #![cfg(target_os = "macos")]
@@ -25,6 +30,7 @@ use serde_json::json;
 mod common;
 mod support;
 
+use support::guide_held::{hold, r_waits_to_start};
 use support::guide_peaks::{PNG, call, open_step, report, step, texts, wait_for, wait_record};
 use support::guide_world::{World, record, step_index, try_call, world};
 use support::recovery;
@@ -67,6 +73,18 @@ fn open(w: &World, daemon: &Path) -> Headless {
     app
 }
 
+/// R goes on (`go`) with the document in front: the count table read, its
+/// tab is there, and the document still in front.
+fn table_opens_behind(app: &mut Headless, go: impl FnOnce()) {
+    wait_for(app, "id:quarto-page");
+    assert!(!app.screen().matches("id:data-tabs").unwrap());
+    go();
+    wait_for(app, "id:data-tabs >> text:/_counts$/");
+    app.wait(Duration::from_millis(500)).unwrap();
+    let front = app.screen().matches("id:quarto-page").unwrap();
+    assert!(front, "the count table covers the document");
+}
+
 #[test]
 fn a_figure_added_after_the_report_puts_it_out_of_date() {
     let Some(mut w) = world(true) else {
@@ -74,6 +92,8 @@ fn a_figure_added_after_the_report_puts_it_out_of_date() {
     };
     assert!(!report(&w).contains(BEFORE));
     let daemon = w.dir.app_daemon(&w.exe).unwrap();
+    r_waits_to_start(&w);
+    std::fs::write(hold(&w), "").unwrap();
     let mut app = open(&w, &daemon);
     wait_for(&mut app, "id:agent-composer");
     call(
@@ -81,7 +101,7 @@ fn a_figure_added_after_the_report_puts_it_out_of_date() {
         "guide_notebook",
         &json!({"name": "comparison", "files": [TABLE]}),
     );
-    wait_for(&mut app, "id:quarto-page");
+    table_opens_behind(&mut app, || std::fs::remove_file(hold(&w)).unwrap());
     try_call(
         &w.socket,
         Call::GuideReportAdd {
@@ -105,8 +125,11 @@ fn a_figure_added_after_the_report_puts_it_out_of_date() {
         serde_json::to_vec_pretty(&earlier).unwrap(),
     )
     .unwrap();
+    // Its R answers nothing until the tabs are back.
+    recovery::signal_r(w.dir.path(), "-STOP");
     let mut app = open(&w, &daemon);
     let app = &mut app;
+    table_opens_behind(app, || recovery::signal_r(w.dir.path(), "-CONT"));
     let listed = format!("id:guide-report-figures >> text:{BEFORE}");
     app.press("id:guide-tab").unwrap();
     open_step(app, &w.project, REPORT, &listed);

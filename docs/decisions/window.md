@@ -458,7 +458,9 @@ differs, this wins.
   of files, notebooks and the Data Explorer, only in guided projects
   (Juanjose, 2026-11-22, `docs/design/guide-in-editor-plan.md`, replacing the
   first tab of the Variables group: the Guide was too small and hid
-  Variables). The Guide tab has no × (Juanjose, 2026-11-23: closed by
+  Variables). The project's own table is read a while after the project
+  opens; what was opened meanwhile stays in front, and the table's tab
+  opens behind it (Juanjose, 2026-12-23). The Guide tab has no × (Juanjose, 2026-11-23: closed by
   accident, it was hard to bring back); Close Guide and Show Guide stay in
   the project's menu. The left column starts hidden in the guided layout
   (Juanjose, 2026-11-23: the Guide shows the plots; the title bar's

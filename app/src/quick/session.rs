@@ -941,8 +941,13 @@ impl Workbench {
         }
         self.quick_save_card();
         if let Some(name) = shown.filter(|_| !read_nothing) {
-            if matches!(mode, TableLoad::New) || !relinked && !self.guide_selected() {
+            let front = untracked(|| self.body_open()) && !self.side.data.ended_in_front(&name);
+            if matches!(mode, TableLoad::New) || !relinked && !self.guide_selected() && !front {
                 self.quick_show(session.clone(), name);
+            } else if !relinked && !self.guide_selected() {
+                // The tables are read a while after the project opens: what
+                // was opened meanwhile stays in front (Juanjose, 2026-12-23).
+                self.quick_show_in(session.clone(), name, false);
             } else {
                 // At startup the table is one click away, but the Guide
                 // stays selected until the user opens another tab.
@@ -1136,6 +1141,11 @@ impl Workbench {
     /// Shows a table (or a made one) in the Data Explorer; a table typed in
     /// Sandhill shows in the Guide instead, its grid there.
     pub fn quick_show(&self, session: String, name: String) {
+        self.quick_show_in(session, name, true);
+    }
+
+    /// [`Self::quick_show`], in front or behind what is there.
+    fn quick_show_in(&self, session: String, name: String, front: bool) {
         self.update_quick(|quick| select_source(quick, &name));
         let typed = self
             .with_quick_untracked(|q| {
@@ -1148,7 +1158,11 @@ impl Workbench {
         if typed {
             return;
         }
-        self.side.data.open(self, session, vec![name]);
+        if front {
+            self.side.data.open(self, session, vec![name]);
+        } else {
+            self.side.data.open_behind(self, session, vec![name]);
+        }
     }
 
     /// Shows a table a template made, keeping the card on its source.

@@ -182,14 +182,18 @@ impl Workbench {
     /// The Guide fills the editor if picked, or if nothing else is open
     /// there (tracked).
     pub fn guide_active(&self) -> bool {
-        self.guide_tab_visible()
-            && (self.guide.selected.get()
-                || (self.open_file.with(Option::is_none)
-                    && !self.git.diff_shown.get()
-                    && !self.signal.inner().shown.get()
-                    && !self.pipeline_map.shown.get()
-                    && self.history.file.with(Option::is_none)
-                    && !self.side.data.shown()))
+        self.guide_tab_visible() && (self.guide.selected.get() || !self.body_open())
+    }
+
+    /// The editor shows a document, a table or another tab's body, or would
+    /// with the Guide not picked (tracked).
+    pub fn body_open(&self) -> bool {
+        self.open_file.with(Option::is_some)
+            || self.git.diff_shown.get()
+            || self.signal.inner().shown.get()
+            || self.pipeline_map.shown.get()
+            || self.history.file.with(Option::is_some)
+            || self.side.data.shown()
     }
 
     /// Picks the Guide tab, showing the editor if it was hidden or

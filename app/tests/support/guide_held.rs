@@ -44,6 +44,11 @@ pub fn slow_steps(w: &World) {
     );
 }
 
+/// R itself waits as it starts, before it answers anything.
+pub fn r_waits_to_start(w: &World) {
+    r_holds(w, "eval(held)");
+}
+
 /// `at` runs as R starts, with `held` to wait while the hold is there.
 pub fn r_holds(w: &World, at: &str) {
     let hold = hold(w);

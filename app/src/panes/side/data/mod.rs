@@ -180,17 +180,26 @@ impl Explorer {
     }
 
     pub fn open(&self, wb: &Workbench, session: String, path: Vec<String>) {
+        if let Some(id) = self.open_behind(wb, session, path) {
+            batch(|| {
+                self.active.set(Some(id));
+                wb.layout.reveal(Panel::Editor);
+            });
+        }
+    }
+
+    /// The table's tab, with what is in front left there: for one that comes
+    /// by itself, after something else was opened. Its id.
+    pub fn open_behind(&self, wb: &Workbench, session: String, path: Vec<String>) -> Option<u64> {
         if !wb.trusted() || path.is_empty() {
-            return;
+            return None;
         }
         if let Some(table) = self.tabs.with_untracked(|tabs| {
             tabs.iter()
                 .find(|t| t.0.session == session && t.0.path == path)
                 .cloned()
         }) {
-            self.active.set(Some(table.0.id));
-            wb.layout.reveal(Panel::Editor);
-            return;
+            return Some(table.0.id);
         }
         self.next.update(|id| *id += 1);
         let id = self.next.get_untracked();
@@ -240,12 +249,16 @@ impl Explorer {
             }))
         };
         let table = self.owner.as_ref().expect("the window owner").run(make);
-        batch(|| {
-            self.tabs.update(|tabs| tabs.push(table.clone()));
-            self.active.set(Some(id));
-            wb.layout.reveal(Panel::Editor);
-        });
+        self.tabs.update(|tabs| tabs.push(table.clone()));
         table.load(wb, true);
+        Some(id)
+    }
+
+    /// The table in front is `name` of a session that has ended: the same
+    /// table read again takes its place.
+    pub fn ended_in_front(&self, name: &str) -> bool {
+        self.active_table()
+            .is_some_and(|table| table.0.ended.get_untracked() && table.name() == name)
     }
 
     pub(crate) fn check_row(&self, row: u32) {
