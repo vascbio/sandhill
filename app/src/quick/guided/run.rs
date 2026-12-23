@@ -13,8 +13,8 @@ use sandhill_proto::{
     QuickCutoffs, QuickPlot, QuickRequest, QuickResult,
 };
 
+use sandhill_daemon::quick::step_result;
 use sandhill_daemon::quick::step_run::reads_input;
-use sandhill_daemon::quick::{step_kept, step_result};
 
 use super::links;
 use super::running::{Stop, Work};
@@ -34,6 +34,8 @@ pub(super) struct Begun {
     /// is dropped.
     pub run_no: u64,
     author: Option<sandhill_proto::GuideAuthor>,
+    /// Not a step's figures after its tables.
+    first_batch: bool,
 }
 
 /// Whether a run can begin.
@@ -444,19 +446,6 @@ impl Workbench {
         }
     }
 
-    /// Puts a finished run's results into the record.
-    pub(super) async fn guided_keep(
-        &self,
-        id: GuidedStepId,
-        requests: Vec<QuickRequest>,
-        results: Vec<QuickResult>,
-    ) {
-        self.guided_commit(|analysis| {
-            step_kept::keep(analysis, id, requests, results);
-        })
-        .await;
-    }
-
     pub(in crate::quick) fn guided_accept_samples(
         &self,
         change: impl FnOnce(&mut GuidedAnalysis) + 'static,
@@ -501,7 +490,11 @@ impl Workbench {
             session,
             run_no,
             author,
+            first_batch,
         } = begun;
+        if let Some(id) = step_id.filter(|_| first_batch) {
+            super::ai_work::sends(self, id);
+        }
         let wb = self.clone();
         self.task(async move {
             let inputs = if check_inputs {
@@ -540,15 +533,15 @@ impl Workbench {
                         wb.update_quick(|q| q.phase = Some(phase));
                     }
                     let figure = step_id.is_some() && matches!(request, QuickRequest::Plot { .. });
-                    let call = match (at, step_id, &author) {
-                        (0, Some(step), Some(author)) => Call::GuideRunTemplate {
+                    let call = match step_id.filter(|_| at == 0 && first_batch) {
+                        Some(step) => Call::GuideRunTemplate {
                             session: session.clone(),
                             project: project.clone(),
                             step,
                             request: request.clone(),
                             author: author.clone(),
                         },
-                        _ => Call::QuickRun {
+                        None => Call::QuickRun {
                             session: session.clone(),
                             project: project.clone(),
                             request: request.clone(),
@@ -637,13 +630,8 @@ impl Workbench {
             wb.update_quick(|q| q.made = true);
             if let Some(id) = step_id {
                 wb.guide.figures.invalidate(id);
-                if failed.is_some() {
-                    wb.guided_update(|analysis| {
-                        if figures_failed || !missing.is_empty() {
-                            incomplete_bulk_step(analysis, id);
-                        }
-                        step_kept::cut_short(analysis, id);
-                    });
+                if figures_failed || failed.is_some() && !missing.is_empty() {
+                    wb.guided_update(|analysis| incomplete_bulk_step(analysis, id));
                 }
             }
             match failed {
@@ -837,6 +825,7 @@ impl Workbench {
             session,
             run_no,
             author,
+            first_batch,
         })
     }
 
@@ -945,14 +934,10 @@ impl Workbench {
             .with_quick_untracked(|q| crate::quick::factors(&q.card).to_vec())
             .unwrap_or_default();
         super::figure_options::apply_factors_all(&mut requests, &factors);
-        self.guided_run(
+        self.guided_carry(
             Some(GuidedStepId::Quality),
             "Checking the samples…",
             requests,
-            async |wb, requests, results| {
-                wb.guided_keep(GuidedStepId::Quality, requests, results)
-                    .await;
-            },
         );
     }
 

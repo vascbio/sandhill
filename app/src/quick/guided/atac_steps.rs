@@ -554,7 +554,7 @@ impl Workbench {
                 directory: String::new(),
             }),
         });
-        self.guided_run(
+        self.guided_carry(
             Some(GuidedStepId::NearbyGenes),
             if chip {
                 "Finding each peak’s nearest gene…"
@@ -562,10 +562,6 @@ impl Workbench {
                 "Finding each region’s nearest gene…"
             },
             requests,
-            async |wb, requests, results| {
-                wb.guided_keep(GuidedStepId::NearbyGenes, requests, results)
-                    .await;
-            },
         );
     }
 
@@ -623,15 +619,7 @@ impl Workbench {
                 }),
             });
         }
-        self.guided_run(
-            Some(GuidedStepId::Motifs),
-            "Finding motifs…",
-            requests,
-            async |wb, requests, results| {
-                wb.guided_keep(GuidedStepId::Motifs, requests, results)
-                    .await;
-            },
-        );
+        self.guided_carry(Some(GuidedStepId::Motifs), "Finding motifs…", requests);
     }
 }
 

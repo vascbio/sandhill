@@ -4956,11 +4956,11 @@ async fn runs_again(
                 project: folder.clone(),
                 step: *step,
                 request: request.clone(),
-                author: sandhill_proto::GuideAuthor {
+                author: Some(sandhill_proto::GuideAuthor {
                     agent: agent.into(),
                     conversation: "one".into(),
                     model: Some("Test Model".into()),
-                },
+                }),
             }
         } else {
             Call::QuickRun {

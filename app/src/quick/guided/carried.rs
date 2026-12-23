@@ -371,14 +371,11 @@ impl Workbench {
             return false;
         };
         let place = run.step.unwrap_or(GuidedStepId::Samples);
-        let writes = match end.how {
-            StepRunHow::Finished => true,
-            StepRunHow::Stopped => run.step.is_some(),
-            _ => false,
-        };
-        if !writes || end.unwritten.is_some() {
+        if end.unwritten.is_some() {
             return true;
         }
+        // One that failed or lost its R may have put its old results away.
+        let result = matches!(end.how, StepRunHow::Finished | StepRunHow::Stopped);
         loop {
             let before = self.guided_analysis();
             if before
@@ -407,9 +404,12 @@ impl Workbench {
                     }
                     analysis.add_missing_steps();
                     crate::quick::single_cell::pathways::outdate_legacy(&mut analysis);
-                    self.update_quick(|q| q.analysis = Some(analysis));
+                    self.update_quick(|q| q.analysis = Some(analysis.clone()));
+                    self.qpcr_take(&analysis);
+                    self.blots_take(&analysis);
                     return true;
                 }
+                Err(_) if !result => return true,
                 Err(err) => {
                     self.update_quick(|q| {
                         over(q);
@@ -461,6 +461,7 @@ impl Workbench {
             }
         });
         self.guide.figures.invalidate(place);
+        let compared = (run.clone(), end.clone());
         match how {
             StepRunHow::Finished => {
                 if place == GuidedStepId::Samples {
@@ -542,6 +543,8 @@ impl Workbench {
         } else {
             self.guided_seen(run.id.clone());
         }
+        // Last: what follows it is a run of its own.
+        self.bench_compared(&compared.0, &compared.1);
     }
 
     /// The tables a run made, which are on the project's list already.
@@ -698,6 +701,7 @@ mod tests {
                 took_ms: 1000,
                 error: None,
                 problem: None,
+                blot_figure: None,
                 tables: Vec::new(),
                 unwritten: unwritten.map(str::to_owned),
             }),

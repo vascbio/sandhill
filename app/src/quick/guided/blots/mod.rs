@@ -256,6 +256,9 @@ pub struct BlotsGuide {
     pub normalise_change: bool,
     /// Compare groups' Change…, as being chosen.
     pub changing: Option<ImageComparison>,
+    /// It compares with another control group now: Normalise's figures
+    /// follow it.
+    pub redraw: bool,
     /// sandhill-imaging isn't on the device: its review is offered.
     pub needs_tools: bool,
     /// The pictures are being read.

@@ -356,7 +356,7 @@ impl Workbench {
             .filter(|r| reference(&analysis).as_ref() != Some(r));
         let settled = step(&analysis, GuidedStepId::Normalise).is_some_and(|s| finished(s.status));
         if control.is_none() && settled {
-            return self.blots_compare_now(chosen, false);
+            return self.blots_compare_now(chosen);
         }
         let redraw = control.is_some();
         self.blots_send_after(
@@ -369,26 +369,37 @@ impl Workbench {
                 confirm: true,
             },
             None,
-            Some(move |wb: &Workbench| wb.blots_compare_now(chosen, redraw)),
+            Some(move |wb: &Workbench| {
+                if redraw {
+                    // Normalise's figures too: their colours start from the
+                    // control group. They are of the one before until this
+                    // window has them drawn, after the comparison.
+                    wb.bench_clear_figures(GuidedStepId::Normalise);
+                    wb.blots_update(|g| g.redraw = true);
+                }
+                wb.blots_compare_now(chosen);
+            }),
         );
     }
 
-    /// `redraw`: Normalise's figures too, whose colours start from the
-    /// control group.
-    fn blots_compare_now(&self, chosen: Option<ImageComparison>, redraw: bool) {
+    fn blots_compare_now(&self, chosen: Option<ImageComparison>) {
         self.blots_update(|g| g.changing = None);
-        self.bench_compare(chosen, move |wb| {
-            wb.blots_reload_after(
-                None,
-                Some(move |wb: &Workbench| {
-                    wb.blots_make_figure_then(None, move |wb| {
-                        if redraw {
-                            wb.blots_draw_normalise();
-                        }
-                    });
-                }),
-            );
+        self.bench_compare(chosen);
+    }
+
+    /// Compare groups' run has ended. The background program made the blot
+    /// for a figure again with its result, or says why it couldn't.
+    pub(in crate::quick::guided) fn blots_compared(&self, ran: bool, figure: Option<&str>) {
+        let mut redraw = false;
+        self.blots_update(|g| {
+            redraw = std::mem::take(&mut g.redraw) && ran;
+            if let Some(why) = figure {
+                g.error = Some(why.to_owned());
+            }
         });
+        if redraw {
+            self.blots_draw_normalise();
+        }
     }
 
     /// Compare groups' Change…: the panel opens with the comparison as it
@@ -419,15 +430,6 @@ impl Workbench {
     /// The blot for a figure and the uncropped blots made again on the
     /// device as they were.
     pub fn blots_make_figure(&self, options: Option<BlotFigureOptions>) {
-        self.blots_make_figure_then(options, |_| {});
-    }
-
-    /// `after` whether or not the figure could be made.
-    fn blots_make_figure_then(
-        &self,
-        options: Option<BlotFigureOptions>,
-        after: impl FnOnce(&Workbench) + 'static,
-    ) {
         let options = options.unwrap_or_else(|| {
             self.guide.blots.with_untracked(|g| {
                 g.blots
@@ -437,14 +439,13 @@ impl Workbench {
                     .unwrap_or_default()
             })
         });
-        self.blots_send_ended(
+        self.blots_send(
             move |project, revision| Call::MakeBlotFigure {
                 project,
                 revision,
                 options,
             },
             None,
-            move |wb, _| after(wb),
         );
     }
 

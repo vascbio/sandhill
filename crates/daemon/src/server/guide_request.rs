@@ -45,7 +45,22 @@ pub(super) struct Ready {
     pub whose: Whose,
     /// The sheet of a workbook, as a file for Python to read.
     staged_sheet: Option<tempfile::NamedTempFile>,
-    pub gene_table: Option<(atac_guide::GuidePaths, std::fs::File)>,
+    pub gene_table: Option<HeldGeneTable>,
+}
+
+/// Where a release keeps its gene table, and the lock on it.
+pub(super) type HeldGeneTable = (atac_guide::GuidePaths, std::fs::File);
+
+/// Another analysis can hold the lock for minutes, which `wait` waits for.
+pub(super) fn hold_gene_table(project: &Path, wait: bool) -> Result<HeldGeneTable> {
+    let paths = atac_guide::paths(project)?;
+    let lock = if wait {
+        atac_guide::gene_table_lock(&paths.gene_table)
+    } else {
+        atac_guide::gene_table_lock_now(&paths.gene_table)
+    };
+    let lock = lock.context("Could not lock the gene table in the reference folder.")?;
+    Ok((paths, lock))
 }
 
 fn answered(message: String) -> Result<Checked> {
@@ -385,17 +400,13 @@ impl Daemon {
         // yet (question 788): the run holds the table's build lock, so a
         // second analysis waits rather than making it twice.
         let gene_table = if matches!(request, QuickRequest::AtacNearby { .. }) {
-            use crate::quick::reads::pipeline::atac_guide;
             let project = root.clone();
             let locked = blocking(move || {
-                let paths = atac_guide::paths(&project)?;
-                let lock = atac_guide::gene_table_lock(&paths.gene_table)
-                    .context("Could not lock the gene table in the reference folder.")?;
-                atac_guide::clear_stale(&paths)?;
-                Ok((paths, lock))
+                let held = hold_gene_table(&project, true)?;
+                atac_guide::clear_stale(&held.0)?;
+                Ok(held)
             });
-            // Another analysis can hold the lock for minutes. Once stopped,
-            // a lock that comes later is let go again at once.
+            // Once stopped, a lock that comes later is let go again at once.
             tokio::select! {
                 locked = locked => Some(locked?),
                 () = stop.asked() => None,
@@ -542,7 +553,7 @@ pub(super) async fn send(
 /// have it.
 pub(super) async fn keep_gene_table(
     root: &Path,
-    held: Option<(atac_guide::GuidePaths, std::fs::File)>,
+    held: Option<HeldGeneTable>,
     result: &QuickResult,
 ) -> Result<()> {
     let Some((paths, lock)) = held else {

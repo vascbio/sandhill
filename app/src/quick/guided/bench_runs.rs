@@ -10,7 +10,7 @@ use nsh_core::prelude::*;
 use sandhill_daemon::quick::step_kept;
 use sandhill_proto::{
     GuidedAnalysis, GuidedStatus, GuidedStep, GuidedStepId, ImageComparison, ImageGroupTest,
-    QuickRequest,
+    QuickRequest, StepRun, StepRunEnd, StepRunHow,
 };
 
 use super::blots::{self, is_blots};
@@ -227,6 +227,14 @@ impl Workbench {
         });
     }
 
+    pub(super) fn bench_clear_figures(&self, id: GuidedStepId) {
+        self.guided_update(|analysis| {
+            if let Some(step) = step_mut(analysis, id) {
+                step.set_figures(Vec::new());
+            }
+        });
+    }
+
     /// The figures of a step whose numbers are the background program's,
     /// drawn in R from its tables. The ones drawn before, of the numbers as
     /// they were, go first; with nothing measured to draw, R isn't asked.
@@ -236,11 +244,7 @@ impl Workbench {
         words: &'static str,
         requests: fn(&GuidedAnalysis) -> Vec<QuickRequest>,
     ) {
-        self.guided_update(|analysis| {
-            if let Some(step) = step_mut(analysis, id) {
-                step.set_figures(Vec::new());
-            }
-        });
+        self.bench_clear_figures(id);
         if self
             .guided_analysis()
             .is_none_or(|analysis| requests(&analysis).is_empty())
@@ -254,25 +258,14 @@ impl Workbench {
             let mut requests = requests(&analysis);
             let (earlier, colours) = wb.guided_figure_options_before(id);
             carry_options(&earlier, &mut requests, colours.as_ref());
-            wb.guided_run(
-                Some(id),
-                words,
-                requests,
-                async move |wb, requests, results| {
-                    wb.guided_keep(id, requests, results).await;
-                },
-            );
+            wb.guided_carry(Some(id), words, requests);
         });
     }
 
     /// Compare groups run in R with this comparison (none: the one last
     /// chosen, if its run failed, else the one it last ran, else
-    /// Sandhill's), then `after` once it is saved.
-    pub(super) fn bench_compare(
-        &self,
-        chosen: Option<ImageComparison>,
-        after: impl FnOnce(&Workbench) + 'static,
-    ) {
+    /// Sandhill's).
+    pub(super) fn bench_compare(&self, chosen: Option<ImageComparison>) {
         self.update_quick(|q| {
             q.step_open = Some(GuidedStepId::CompareGroups);
             // Kept until a run saves it.
@@ -287,18 +280,39 @@ impl Workbench {
             let mut requests = (guide.requests)(&analysis, chosen);
             let (earlier, colours) = wb.guided_figure_options_before(GuidedStepId::CompareGroups);
             carry_options(&earlier, &mut requests, colours.as_ref());
-            wb.guided_run(
+            wb.guided_carry(
                 Some(GuidedStepId::CompareGroups),
                 "Comparing the groups…",
                 requests,
-                async move |wb, requests, results| {
-                    wb.guided_keep(GuidedStepId::CompareGroups, requests, results)
-                        .await;
-                    wb.update_quick(|q| q.tried = None);
-                    after(wb);
-                },
             );
         });
+    }
+
+    /// Compare groups' run has ended, here or while the project was closed.
+    /// The comparison of one without a result is what Run Again takes and
+    /// Change… opens with, unless it is what they would take anyway.
+    pub(super) fn bench_compared(&self, run: &StepRun, end: &StepRunEnd) {
+        let Some(analysis) = self.guided_analysis().filter(is_bench) else {
+            return;
+        };
+        if run.step != Some(GuidedStepId::CompareGroups) || end.unwritten.is_some() {
+            return;
+        }
+        let ran = end.how == StepRunHow::Finished;
+        let guide = compare_of(&analysis);
+        let next = (guide.requests)(&analysis, (guide.comparison)(&analysis));
+        let asked = step_kept::compared(&run.requests);
+        let other = asked.filter(|asked| step_kept::compared(&next) != Some(*asked));
+        self.update_quick(|q| {
+            if ran {
+                q.tried = None;
+            } else if q.tried.is_none() {
+                q.tried = other.cloned();
+            }
+        });
+        if is_blots(&analysis) {
+            self.blots_compared(ran, end.blot_figure.as_deref());
+        }
     }
 
     /// The comparison Compare groups runs next: what Change… opens with.

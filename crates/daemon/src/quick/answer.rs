@@ -60,14 +60,18 @@ pub(crate) enum Said {
     Error(String),
 }
 
+pub(crate) fn in_words(message: String) -> QuickProblem {
+    QuickProblem {
+        message,
+        missing_packages: Vec::new(),
+        python_compatibility: None,
+        doublet_fallback: None,
+    }
+}
+
 pub(crate) fn problem(message: String) -> QuickResult {
     QuickResult {
-        problem: Some(QuickProblem {
-            message,
-            missing_packages: Vec::new(),
-            python_compatibility: None,
-            doublet_fallback: None,
-        }),
+        problem: Some(in_words(message)),
         ..QuickResult::default()
     }
 }

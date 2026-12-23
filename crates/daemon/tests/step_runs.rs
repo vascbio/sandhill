@@ -1198,11 +1198,11 @@ async fn an_approved_card_outlives_its_window_and_its_daemon() {
         let card = left_of(&world, &window.client).await.unwrap();
         assert_eq!(card.next(), Some(LATER));
         assert!(takes(&world, &window, &card).await);
-        let failed = Call::ApprovedStepFailed {
+        let failed = Call::ApprovedStepEnded {
             project: world.project.clone(),
             approved: card.id,
             step: LATER,
-            why: "Compare conditions needs two samples of each.".into(),
+            why: Some("Compare conditions needs two samples of each.".into()),
         };
         window.client.call::<Value>(failed).await.unwrap();
         let told = agent.told();

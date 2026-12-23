@@ -6,12 +6,12 @@
 
 use sandhill_proto::{
     ATAC_NEARBY_FILE, BLOT_DISPLAY_WARNING, BLOTS_COMPARE, GuidedAnalysis, GuidedCheck, GuidedKind,
-    GuidedOutcome, GuidedStatus, GuidedStepId, QPCR_FOLD_CHANGES, QuickComparison, QuickRequest,
-    QuickResult, qpcr_lasting_warnings,
+    GuidedOutcome, GuidedStatus, GuidedStepId, ImageComparison, QPCR_FOLD_CHANGES, QuickComparison,
+    QuickRequest, QuickResult, qpcr_lasting_warnings,
 };
 use serde_json::Value;
 
-use super::step_result::{check, facts_list, finished, outdate_after, step_mut};
+use super::step_result::{check, facts_list, outdate_after, step_mut};
 
 /// "GBM vs control": genes higher are higher in GBM.
 pub fn comparison_label(c: &QuickComparison) -> String {
@@ -38,19 +38,22 @@ pub fn compares(kind: GuidedKind, id: GuidedStepId) -> bool {
     kind.bench() && id == GuidedStepId::CompareGroups
 }
 
-/// Compare groups' run ended before its figures were drawn and saved: its
-/// tests may be new and its figures old, so nothing of it stands, nor the
-/// Report after it.
-pub fn cut_short(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
-    if !compares(analysis.kind, id) {
-        return;
+/// The comparison that these requests of a bench Guide's Compare groups
+/// ask for.
+pub fn compared(requests: &[QuickRequest]) -> Option<&ImageComparison> {
+    requests.iter().find_map(|request| match request {
+        QuickRequest::QpcrCompare { settings, .. } => Some(&settings.comparison),
+        _ => None,
+    })
+}
+
+/// Whether [`keep`] keeps this step's results.
+pub fn keeps(kind: GuidedKind, id: GuidedStepId) -> bool {
+    match id {
+        GuidedStepId::Quality => bulk(kind),
+        GuidedStepId::NearbyGenes | GuidedStepId::Motifs => kind.peaks(),
+        _ => figures_only(kind, id) || compares(kind, id),
     }
-    if let Some(step) = step_mut(analysis, id)
-        && finished(step.status)
-    {
-        step.status = GuidedStatus::OutOfDate;
-    }
-    outdate_after(analysis, id);
 }
 
 fn status(checks: &[GuidedCheck]) -> GuidedStatus {
@@ -70,16 +73,18 @@ pub fn keep(
     requests: Vec<QuickRequest>,
     results: Vec<QuickResult>,
 ) -> bool {
+    if !keeps(analysis.kind, id) {
+        return false;
+    }
     match id {
-        GuidedStepId::Quality if bulk(analysis.kind) => keep_quality(analysis, requests, results),
+        GuidedStepId::Quality => keep_quality(analysis, requests, results),
         GuidedStepId::NearbyGenes => keep_nearby(analysis, requests, results),
         GuidedStepId::Motifs => keep_motifs(analysis, requests, results),
-        _ if figures_only(analysis.kind, id) => {
+        GuidedStepId::CompareGroups => keep_compared(analysis, requests, results),
+        _ => {
             keep_figures(analysis, id, requests, results);
             return true;
         }
-        _ if compares(analysis.kind, id) => keep_compared(analysis, requests, results),
-        _ => return false,
     }
     outdate_after(analysis, id);
     true

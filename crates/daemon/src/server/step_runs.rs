@@ -8,16 +8,16 @@ use std::time::Duration;
 
 use anyhow::ensure;
 use sandhill_proto::{
-    EVENT_RUN_FINISHED, EVENT_SESSION_ENDED, Event, GuidedInputsStatus, GuidedStepId, STEP_RUN,
+    EVENT_RUN_FINISHED, EVENT_SESSION_ENDED, Event, GuidedInputsStatus, QuickRequest, STEP_RUN,
     StepRun, StepRunHow, StepRunStart, StepRunStarted,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
 
-use super::guide_request::{Checked, Ready, keep_gene_table, send};
+use super::guide_request::{Checked, HeldGeneTable, Ready, hold_gene_table, keep_gene_table, send};
 use super::step_stop::{STOPPED, StepStop};
 use super::*;
-use crate::quick::answer::Said;
+use crate::quick::answer::{Said, in_words};
 use crate::quick::approved::By;
 use crate::quick::guided;
 use crate::quick::step_run::{Kernel, Next, RunFile, Seen, reads_input};
@@ -56,7 +56,7 @@ impl Starts {
             Call::StartStepRun { .. }
             | Call::ApproveGuideRun { .. }
             | Call::TakeApprovedStep { .. }
-            | Call::ApprovedStepFailed { .. }
+            | Call::ApprovedStepEnded { .. }
             | Call::CheckImages { .. }
             | Call::FindImageCells { .. }
             | Call::CompareImageGroups { .. } => {
@@ -219,7 +219,7 @@ impl Daemon {
             if let Some(why) = state.end.and_then(|end| end.unwritten)
                 && state.step != start.step
             {
-                let step = state.step.unwrap_or(GuidedStepId::Samples).label();
+                let step = earlier.file.lock().unwrap().name();
                 bail!("{step} finished, but its result isn't saved yet: {why}");
             }
         }
@@ -350,7 +350,8 @@ impl Daemon {
         let mut events = self.listen(&session);
         let mut interrupted = false;
         let mut looked_again = false;
-        let mut ready: Option<Ready> = None;
+        // The lock on the release's gene table, while R makes it.
+        let mut gene_table = self.hold_gene_table(run, &root).await;
         // Where the request's time goes, as for one that a window waits for.
         let mut stages: Option<Stages> = None;
         let now = crate::journal::now_ms;
@@ -418,8 +419,12 @@ impl Daemon {
                         match checked {
                             Checked::Answered(result) => Ok(Some(*result)),
                             Checked::Ready(checked) => {
-                                let code = checked.code.clone();
-                                ready = Some(*checked);
+                                let Ready {
+                                    code,
+                                    gene_table: held,
+                                    ..
+                                } = *checked;
+                                gene_table = held;
                                 send(&*self.live(&session)?, &request, code).await?;
                                 Ok(None)
                             }
@@ -443,7 +448,8 @@ impl Daemon {
                             run.change(|file| file.token = None)?;
                         }
                         Err(err) => {
-                            run.change(|file| file.failed(said(&err), now()))?;
+                            let problem = in_words(format!("{err:#}"));
+                            run.change(|file| file.refused(problem, false, now()))?;
                         }
                     }
                 }
@@ -451,10 +457,13 @@ impl Daemon {
                     if let Some(stages) = &mut stages {
                         stages.mark("ran");
                     }
-                    run.change(|file| file.take(said, at_ms))??;
-                    let result = run.file.lock().unwrap().last_result();
-                    if let (Some(ready), Some(result)) = (ready.take(), result) {
-                        keep_gene_table(&root, ready.gene_table, &result).await?;
+                    let result = run.change(|file| file.take(said, at_ms))??;
+                    let held = gene_table.take();
+                    if let Some(result) = result
+                        && let Err(err) = keep_gene_table(&root, held, &result).await
+                    {
+                        // It is made again when it is needed next.
+                        tracing::warn!("cannot keep the gene table: {err:#}");
                     }
                     if let Some(stages) = &mut stages {
                         stages.mark("read back");
@@ -489,6 +498,23 @@ impl Daemon {
                 Next::Nothing => return Ok(()),
             }
         }
+    }
+
+    /// The lock that a daemon which has ended held for the run's Nearby
+    /// genes: R may be making the gene table still. Another analysis that
+    /// waited for it may have it by now.
+    async fn hold_gene_table(&self, run: &Carried, root: &Path) -> Option<HeldGeneTable> {
+        {
+            let file = run.file.lock().unwrap();
+            let nearby = matches!(file.request(), Some(QuickRequest::AtacNearby { .. }));
+            if file.token.is_none() || !nearby {
+                return None;
+            }
+        }
+        let project = root.to_owned();
+        let held = blocking(move || hold_gene_table(&project, false)).await;
+        held.map_err(|err| tracing::warn!("cannot hold the gene table: {err:#}"))
+            .ok()
     }
 
     /// What there is to see of the request that the run is at, with the
@@ -683,14 +709,4 @@ fn left_in(file: PathBuf) -> Option<(Said, i64)> {
         Left::Error(message) => Said::Error(message.trim().to_owned()),
     };
     Some((said, i64::try_from(at.as_millis()).ok()?))
-}
-
-/// An error in the words the window shows for a request's.
-fn said(err: &anyhow::Error) -> sandhill_proto::QuickProblem {
-    sandhill_proto::QuickProblem {
-        message: format!("{err:#}"),
-        missing_packages: Vec::new(),
-        python_compatibility: None,
-        doublet_fallback: None,
-    }
 }

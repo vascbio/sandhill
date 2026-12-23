@@ -9,12 +9,12 @@ use sandhill_proto::client::ClientError;
 use sandhill_proto::{
     AppRequest, Call, GuideApproved, GuideAuthor, GuideChangeRow, GuideHistory, GuideNotebook,
     GuideNotebookState, GuideReportFigure, GuideRunCard, GuidedAnalysis, GuidedKind, GuidedStatus,
-    GuidedStepId, ImageComparison, QuickDeSettings, QuickRequest,
+    GuidedStepId, QuickDeSettings,
 };
 use serde_json::{Value, json};
 
-use super::ai_requests::{Active, Next, Requests, Revision, Run};
-use super::{ai, atac_steps, images, step, view::t};
+use super::ai_requests::{Requests, Revision, Run};
+use super::{ai, atac_steps, images, view::t};
 use crate::look;
 use crate::quick::single_cell;
 use crate::quick::view::{gp, line};
@@ -24,8 +24,8 @@ use crate::workbench::{Workbench, now_ms};
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Work {
     requests: Requests,
-    /// The card whose steps the background program keeps, in the Guides
-    /// that go on without a window (`quick::approved`).
+    /// The card that the analyst pressed Run on: the background program
+    /// keeps it (`quick::approved`).
     approved: Option<GuideApproved>,
     takes: Takes,
     /// How often the background program has told of it.
@@ -38,7 +38,6 @@ pub(crate) struct Work {
     removing: Option<String>,
     notebook_run: Option<(String, Vec<String>, i64)>,
     before_changed: Option<QuickDeSettings>,
-    before_compared: Option<ImageComparison>,
 }
 
 /// Where this window is with the approved card's next step. Only one
@@ -51,6 +50,8 @@ enum Takes {
     Asks,
     /// The step is this window's to start.
     Starts(GuidedStepId),
+    /// This window sends the step's requests itself.
+    Sends(GuidedStepId),
     /// Another window's, or it couldn't start: nothing more until the
     /// background program says something new.
     Leaves,
@@ -59,17 +60,19 @@ enum Takes {
 impl Work {
     /// An agent's card is up, or an approved one has steps left.
     fn busy(&self) -> bool {
-        self.requests.busy() || self.approved.is_some() || self.takes == Takes::Asks
+        self.requests.pending().is_some() || self.approved.is_some() || self.takes == Takes::Asks
     }
 
     /// What the background program says of the approved card.
     fn hears(&mut self, card: Option<GuideApproved>) {
         self.heard += 1;
         let next = card.as_ref().and_then(GuideApproved::next);
+        let runs = card.as_ref().and_then(|card| card.runs);
         self.takes = match self.takes {
             // Its answer says more.
             Takes::Asks => Takes::Asks,
             Takes::Starts(step) if next == Some(step) => Takes::Starts(step),
+            Takes::Sends(step) if [next, runs].contains(&Some(step)) => Takes::Sends(step),
             _ => Takes::Nothing,
         };
         self.approved = card;
@@ -84,11 +87,10 @@ impl Work {
         Some((card.id.clone(), card.next()?))
     }
 
-    /// The approved step that is this window's to start.
+    /// The approved step that is this window's to start, or that it sends.
     fn starts(&self, step: GuidedStepId) -> Option<&GuideApproved> {
-        self.approved
-            .as_ref()
-            .filter(|_| self.takes == Takes::Starts(step))
+        let ours = [Takes::Starts(step), Takes::Sends(step)].contains(&self.takes);
+        self.approved.as_ref().filter(|_| ours)
     }
 }
 
@@ -154,6 +156,16 @@ fn cells_problem(wb: &Workbench, id: GuidedStepId) -> Option<String> {
     single_cell::agent::problem(&shown, id)
 }
 
+/// This window sends the requests of `step` itself: an approved card's step
+/// is its own until it says how that ended.
+pub(super) fn sends(wb: &Workbench, step: GuidedStepId) {
+    wb.guide.ai_work.update(|work| {
+        if work.takes == Takes::Starts(step) {
+            work.takes = Takes::Sends(step);
+        }
+    });
+}
+
 pub(super) fn before_run(wb: &Workbench, step: Option<GuidedStepId>) {
     if step == Some(GuidedStepId::Changed) {
         let previous = wb
@@ -163,23 +175,6 @@ pub(super) fn before_run(wb: &Workbench, step: Option<GuidedStepId>) {
             .ai_work
             .update(|work| work.before_changed = previous);
     }
-    if step == Some(GuidedStepId::CompareGroups) {
-        let previous = wb
-            .with_quick_untracked(|quick| quick.analysis.as_ref().and_then(compared))
-            .flatten();
-        wb.guide
-            .ai_work
-            .update(|work| work.before_compared = previous);
-    }
-}
-
-/// The comparison RT-qPCR's or Western blot's Compare groups last ran.
-fn compared(analysis: &GuidedAnalysis) -> Option<ImageComparison> {
-    let step = step(analysis, GuidedStepId::CompareGroups)?;
-    step.requests.iter().find_map(|request| match request {
-        QuickRequest::QpcrCompare { settings, .. } => Some(settings.comparison.clone()),
-        _ => None,
-    })
 }
 
 pub(super) fn history_changes(
@@ -187,18 +182,6 @@ pub(super) fn history_changes(
     step: GuidedStepId,
     chosen: Vec<GuideChangeRow>,
 ) -> Vec<GuideChangeRow> {
-    if step == GuidedStepId::CompareGroups {
-        let before = wb
-            .guide
-            .ai_work
-            .with_untracked(|work| work.before_compared.clone());
-        let after = wb
-            .with_quick_untracked(|quick| quick.analysis.as_ref().and_then(compared))
-            .flatten();
-        return before
-            .zip(after)
-            .map_or(chosen, |(before, after)| after.rows_since(&before));
-    }
     if step != GuidedStepId::Changed {
         return chosen;
     }
@@ -357,7 +340,7 @@ fn decide(wb: &Workbench, id: u64, run_it: bool) {
         return;
     }
     if !run_it {
-        if requests(wb, |requests| requests.decline(id)).is_some() {
+        if requests(wb, |requests| requests.take(id)).is_some() {
             crate::agents::notify::guide_changed(wb, &run.card.author.conversation);
             tell(wb, &run, declined(&run));
         }
@@ -374,22 +357,10 @@ fn decide(wb: &Workbench, id: u64, run_it: bool) {
     {
         return;
     }
-    let kind = wb.guided_analysis().map(|analysis| analysis.kind);
-    if kind.is_some_and(approved::keeps) {
-        if requests(wb, |requests| requests.hand_over(id)).is_some() {
-            crate::agents::notify::guide_changed(wb, &run.card.author.conversation);
-            approve(wb, run);
-        }
-        return;
+    if requests(wb, |requests| requests.take(id)).is_some() {
+        crate::agents::notify::guide_changed(wb, &run.card.author.conversation);
+        approve(wb, run);
     }
-    let Some(step) = requests(wb, |requests| requests.accept(id)) else {
-        return;
-    };
-    if step == GuidedStepId::Changed {
-        wb.update_quick(|q| ai::apply(&mut q.de, &run.card.request.changes));
-    }
-    crate::agents::notify::guide_changed(wb, &run.card.author.conversation);
-    start(wb, step);
 }
 
 /// The background program keeps the card from here on, and tells the agent
@@ -528,6 +499,17 @@ fn start(wb: &Workbench, step: GuidedStepId) {
     {
         return failed(wb, step, problem);
     }
+    // The card's choices, which its Run approved: in the form now, whichever
+    // window starts the step.
+    let chosen = wb.guide.ai_work.with_untracked(|work| {
+        let asked = &work.starts(step)?.card.request;
+        (asked.step == step).then(|| asked.changes.clone())
+    });
+    if step == GuidedStepId::Changed
+        && let Some(chosen) = chosen
+    {
+        wb.update_quick(|q| ai::apply(&mut q.de, &chosen));
+    }
     let cells = analysis.kind == GuidedKind::SingleCell;
     if cells {
         if let Some(problem) = untracked(|| cells_problem(wb, step)) {
@@ -606,11 +588,8 @@ pub(crate) fn r_settled(wb: &Workbench) {
     if wb.with_quick_untracked(|q| bench(q.analysis.as_ref())) != Some(true) {
         return;
     }
-    let step = wb
-        .guide
-        .ai_work
-        .with_untracked(|work| work.requests.active().map(|active| active.step));
-    if let Some(step) = step
+    let takes = wb.guide.ai_work.with_untracked(|work| work.takes);
+    if let Takes::Starts(step) = takes
         && !under_way(wb, step)
     {
         not_started(wb, step);
@@ -718,22 +697,7 @@ pub(super) fn attribution(
             let changes = if first { changes.clone() } else { Vec::new() };
             return (Some(card.author.clone()), changes);
         }
-        work.requests
-            .active()
-            .filter(|run| run.step == step)
-            .map_or_else(
-                || (None, Vec::new()),
-                |run| {
-                    (
-                        Some(run.run.card.author.clone()),
-                        if run.run.card.request.step == step {
-                            run.run.rows.clone()
-                        } else {
-                            Vec::new()
-                        },
-                    )
-                },
-            )
+        (None, Vec::new())
     })
 }
 
@@ -745,22 +709,17 @@ pub(super) fn finished(wb: &Workbench, id: GuidedStepId) {
     for file in notebooks {
         notebook_opened(wb, &file);
     }
-    let result = wb
-        .guided_analysis()
-        .and_then(|analysis| approved::finished(&analysis, id));
-    match requests(wb, |requests| requests.finished(id, result)) {
-        Some(Next::Start(step)) => start(wb, step),
-        Some(Next::Answer(active)) => complete(wb, *active, None),
-        None => {}
-    }
+    ended(wb, id, None);
 }
 
 pub(super) fn failed(wb: &Workbench, id: GuidedStepId, error: &str) {
-    if let Some(active) = requests(wb, |requests| requests.failed(id)) {
-        complete(wb, active, Some(error));
-    }
-    // The background program tells the agent of a step that began; of one
-    // that this window couldn't start it doesn't know.
+    ended(wb, id, Some(error));
+}
+
+/// The approved step that this window started has ended. The background
+/// program tells the agent: of a step that it carries it knows by itself,
+/// of one that couldn't start, or that this window ran, from here.
+fn ended(wb: &Workbench, id: GuidedStepId, why: Option<&str>) {
     let mut started = None;
     wb.guide.ai_work.update(|work| {
         started = work.starts(id).map(|card| card.id.clone());
@@ -768,20 +727,17 @@ pub(super) fn failed(wb: &Workbench, id: GuidedStepId, error: &str) {
             work.takes = Takes::Leaves;
         }
     });
-    if let (Some(approved), Some(daemon), Some(project)) = (started, wb.daemon(), wb.project_path())
-    {
-        let _sent = daemon.call_in_order::<Value>(Call::ApprovedStepFailed {
-            project,
-            approved,
-            step: id,
-            why: error.into(),
-        });
-    }
-}
-
-fn complete(wb: &Workbench, active: Active, error: Option<&str>) {
-    let result = approved::over(&active.run.card, &active.results, error);
-    tell(wb, &active.run, result);
+    let (Some(approved), Some(daemon), Some(project)) = (started, wb.daemon(), wb.project_path())
+    else {
+        return;
+    };
+    // After the record's own save, which has the step's result.
+    let _sent = daemon.call_in_order::<Value>(Call::ApprovedStepEnded {
+        project,
+        approved,
+        step: id,
+        why: why.map(Into::into),
+    });
 }
 
 fn declined(run: &Run) -> Value {
@@ -847,33 +803,25 @@ pub(crate) async fn tell_again(wb: &Workbench) {
 }
 
 /// What is still to be told when the analysis closes, oldest first: what
-/// the background program couldn't be told, then the card or run that is
-/// open. Of a card that the background program keeps it tells itself.
+/// the background program couldn't be told, then the card that is open. Of
+/// one that the analyst pressed Run on the background program tells.
 fn left(work: &mut Work) -> Vec<Told> {
     work.approved = None;
     work.takes = Takes::Nothing;
     let mut answers = std::mem::take(&mut work.untold);
     let open = std::mem::take(&mut work.requests).close();
-    answers.extend(open.map(|(run, approved, results)| {
-        let mut result = json!({
+    answers.extend(open.map(|run| {
+        let result = json!({
             "status": "not_answered", "asked_for": run.card.request.step,
             "problem": "The analysis was closed before the analyst answered.",
         });
-        if approved {
-            result["status"] = json!("closed");
-            result["approved_by"] = json!(ANALYST);
-            result["steps"] = json!(results);
-            result["problem"] = json!(
-                "The analysis was closed before the run ended. guide_state says what came of it."
-            );
-        }
         (run.id, run.card.author.conversation, result)
     }));
     answers
 }
 
-/// The analysis closes, or the window opens another: its card goes and its
-/// run is no longer followed, so what was asked for is answered now.
+/// The analysis closes, or the window opens another: its card goes, so what
+/// was asked for is answered now.
 pub(crate) fn closing(wb: &Workbench) {
     let mut answers = Vec::new();
     wb.guide.ai_work.update(|work| answers = left(work));
@@ -1532,6 +1480,14 @@ mod tests {
         // It began: a later run of the step by hand isn't the agent's.
         work.hears(Some(card(Some(clusters), &[])));
         assert!(work.starts(clusters).is_none() && work.busy());
+        // One that this window sends is the agent's until it has ended.
+        work.takes = Takes::Sends(clusters);
+        for card in [card(None, &[clusters]), card(Some(clusters), &[])] {
+            work.hears(Some(card));
+            assert!(work.starts(clusters).is_some() && work.next().is_none());
+        }
+        work.hears(Some(card(None, &[GuidedStepId::Markers])));
+        assert!(work.starts(clusters).is_none() && work.next().is_some());
         work.takes = Takes::Leaves;
         assert!(work.next().is_none(), "another window's");
         work.hears(Some(card(None, &[clusters])));
@@ -1541,31 +1497,26 @@ mod tests {
     }
 
     /// Closing tells everything not told yet, once and in order: what the
-    /// background program couldn't be told first, then the open card or run,
-    /// each to its own conversation.
+    /// background program couldn't be told first, then the open card, each
+    /// to its own conversation.
     #[test]
     fn closing_tells_what_is_left_once() {
         use super::super::ai_requests::request;
 
-        let step = GuidedStepId::Quality;
         let earlier: Told = (7, "another".into(), json!({"status": "completed"}));
-        for approved in [false, true] {
-            let mut work = Work::default();
-            work.untold.push(earlier.clone());
-            assert!(work.requests.ask(request(8, step, Vec::new())));
-            if approved {
-                assert_eq!(work.requests.accept(8), Some(step));
-            }
-            let answers = left(&mut work);
-            assert_eq!(answers[0], earlier);
-            let (id, conversation, result) = &answers[1];
-            assert_eq!((*id, conversation.as_str()), (8, "one"));
-            let status = if approved { "closed" } else { "not_answered" };
-            assert_eq!(result["status"], status);
-            assert_eq!(result.get("approved_by").is_some(), approved);
-            assert_eq!(answers.len(), 2);
-            assert!(left(&mut work).is_empty());
-        }
+        let mut work = Work::default();
+        work.untold.push(earlier.clone());
+        assert!(
+            work.requests
+                .ask(request(8, GuidedStepId::Quality, Vec::new()))
+        );
+        let answers = left(&mut work);
+        assert_eq!(answers[0], earlier);
+        let (id, conversation, result) = &answers[1];
+        assert_eq!((*id, conversation.as_str()), (8, "one"));
+        assert_eq!(result["status"], "not_answered");
+        assert_eq!(answers.len(), 2);
+        assert!(left(&mut work).is_empty());
     }
 
     /// History's row for how the regions were normalised: only when both

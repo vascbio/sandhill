@@ -7,6 +7,7 @@
 //! at any moment leaves the next one what it needs: which request R is at,
 //! the answers so far, how the run ended, and what is in the project.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -17,25 +18,31 @@ use sandhill_proto::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::answer::{Adds, Said, Whose, problem, read};
-use super::{card, folder, guided, step_choices, step_result};
+use super::answer::{Adds, Said, Whose, in_words, read};
+use super::{blots, card, folder, guided, record, step_choices, step_kept, step_result};
 use crate::files::write_atomic;
 
 const FILE: &str = "run.json";
 const VERSION: u32 = 1;
 
+/// R says so before it draws; the figures after it need them too.
+const MISSING: &str = "Missing R packages:";
+
 /// Whether the daemon carries `step` of an analysis of this kind; `None`
-/// is the reading of single-cell's samples. The windows carry the others
-/// (phases 3 and 4 of the plan).
+/// is the reading of single-cell's samples. The windows carry the others,
+/// with more than one part (phase 4 of the plan).
 pub fn carries(kind: GuidedKind, step: Option<GuidedStepId>) -> bool {
-    kind == GuidedKind::SingleCell
-        && step.is_none_or(|id| {
-            use GuidedStepId::*;
-            matches!(
-                id,
-                Samples | Quality | Normalise | Clusters | Markers | Names | Compare | Pathways
-            )
-        })
+    use GuidedStepId::*;
+    let Some(id) = step else {
+        return kind == GuidedKind::SingleCell;
+    };
+    match kind {
+        GuidedKind::SingleCell => matches!(
+            id,
+            Samples | Quality | Normalise | Clusters | Markers | Names | Compare | Pathways
+        ),
+        _ => step_kept::keeps(kind, id),
+    }
 }
 
 /// Whether `request` reads the original inputs, which may have moved.
@@ -52,16 +59,28 @@ pub fn reads_input(analysis: &GuidedAnalysis, request: &QuickRequest) -> bool {
     }
 }
 
+/// The one Guide whose runs were carried before the run file said whose
+/// they were.
+fn single_cell() -> GuidedKind {
+    GuidedKind::SingleCell
+}
+
 /// A run on the disk.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct RunFile {
     version: u32,
     pub id: String,
     pub project: String,
+    #[serde(default = "single_cell")]
+    kind: GuidedKind,
     pub started_ms: i64,
     pub start: StepRunStart,
     /// The steps up to this one as they were when Run was pressed.
     before: Vec<GuidedStep>,
+    /// A bench Guide's tables that the run reads, by what they held then:
+    /// the analyst's answers write them again without a run.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    reads: BTreeMap<String, String>,
     /// Stop was asked for: nothing more is sent.
     #[serde(default)]
     pub stop: bool,
@@ -84,6 +103,8 @@ pub(crate) struct RunFile {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Answer {
+    /// With a problem: a figure that couldn't be drawn. The ones after it
+    /// still are, and the run fails at its end with every reason.
     result: QuickResult,
     /// What it adds to `steps.R`, until it is there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -99,6 +120,10 @@ pub(crate) struct End {
     error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     problem: Option<QuickProblem>,
+    /// Why a Western blot's own figure couldn't be made after its groups
+    /// were compared: the comparison stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    blot_figure: Option<String>,
     /// Its result is in the project, or there is nothing to put there.
     #[serde(default)]
     pub kept: bool,
@@ -146,12 +171,19 @@ impl RunFile {
         if start.requests.is_empty() || !carries(analysis.kind, start.step) {
             bail!("{} can't run in the background yet.", id.label());
         }
+        let reads = if analysis.kind.bench() {
+            read_now(Path::new(&project), &start.requests)
+        } else {
+            BTreeMap::new()
+        };
         Ok(RunFile {
             version: VERSION,
             id: uuid::Uuid::new_v4().simple().to_string(),
             project,
+            kind: analysis.kind,
             started_ms: now_ms,
             start,
+            reads,
             before: analysis.steps[..=at].to_vec(),
             stop: false,
             closed: false,
@@ -234,49 +266,94 @@ impl RunFile {
         Next::End(StepRunHow::Unfinished)
     }
 
-    /// Reads what R or Python said to the request it was at: the next one's
-    /// turn, or the run's end when it says why it can't go on.
-    pub fn take(&mut self, said: Said, at_ms: i64) -> Result<()> {
-        let root = Path::new(&self.project);
-        let analysis = guided::read(root)?;
+    /// Its step as the Guide names it.
+    pub fn name(&self) -> &'static str {
+        self.place().label_in(self.kind)
+    }
+
+    /// The request that R or Python is at, or that is next.
+    pub fn request(&self) -> Option<&QuickRequest> {
+        self.start.requests.get(self.answers.len())
+    }
+
+    /// Reads what R or Python said to the request it was at, and gives its
+    /// result: the next one's turn, or the run's end when it says why it
+    /// can't go on.
+    pub fn take(&mut self, said: Said, at_ms: i64) -> Result<Option<QuickResult>> {
+        let analysis = guided::read(Path::new(&self.project))?;
         let whose = Whose::step_of(&analysis);
-        let request = &self.start.requests[self.answers.len()];
-        let result = read(request, whose, said).unwrap_or_else(|err| problem(format!("{err:#}")));
-        self.took(whose, result, at_ms)
+        let request = self.request().context("the run has no such request")?;
+        match read(request, whose, said) {
+            Ok(result) => self.took(whose, result, at_ms),
+            Err(err) => {
+                self.refused(in_words(format!("{err:#}")), false, at_ms);
+                Ok(None)
+            }
+        }
     }
 
     /// The same with a result that was known without asking.
     pub fn answered(&mut self, result: QuickResult, at_ms: i64) -> Result<()> {
         let analysis = guided::read(Path::new(&self.project))?;
-        self.took(Whose::step_of(&analysis), result, at_ms)
+        self.took(Whose::step_of(&analysis), result, at_ms)?;
+        Ok(())
     }
 
-    fn took(&mut self, whose: Whose, mut result: QuickResult, at_ms: i64) -> Result<()> {
+    fn took(
+        &mut self,
+        whose: Whose,
+        mut result: QuickResult,
+        at_ms: i64,
+    ) -> Result<Option<QuickResult>> {
         if let Some(problem) = result.problem {
-            self.failed(problem, at_ms);
-            return Ok(());
+            let missing = problem.message.starts_with(MISSING);
+            self.refused(problem, missing, at_ms);
+            return Ok(None);
         }
         if self.stop {
             // Its answer came just before the interrupt: it isn't in
             // `steps.R` either.
-            return Ok(());
+            return Ok(None);
         }
-        let request = &self.start.requests[self.answers.len()];
+        let request = self.request().context("the run has no such request")?;
+        // Said once, above the first of the run's lines.
+        let author = self.start.author.as_ref();
         let adds = Adds::of(
             Path::new(&self.project),
             request,
             whose,
             &mut result,
-            self.start.author.as_ref(),
+            author.filter(|_| self.answers.is_empty()),
             at_ms,
         )?;
+        self.goes_on(result.clone(), adds, at_ms);
+        Ok(Some(result))
+    }
+
+    /// The request it was at has its answer.
+    fn goes_on(&mut self, result: QuickResult, adds: Option<Adds>, at_ms: i64) {
         self.token = None;
         self.again = false;
         self.answers.push(Answer { result, adds });
         if self.answers.len() == self.start.requests.len() {
             self.ended(StepRunHow::Finished, at_ms);
         }
-        Ok(())
+    }
+
+    /// The request it was at couldn't be done. A step's figure leaves the
+    /// others to be drawn, unless they lack the same packages.
+    pub fn refused(&mut self, problem: QuickProblem, missing: bool, at_ms: i64) {
+        let figure =
+            self.start.step.is_some() && matches!(self.request(), Some(QuickRequest::Plot { .. }));
+        if missing || !figure {
+            self.ends(StepRunHow::Failed, Some(problem), at_ms);
+        } else if !self.stop {
+            let result = QuickResult {
+                problem: Some(problem),
+                ..QuickResult::default()
+            };
+            self.goes_on(result, None, at_ms);
+        }
     }
 
     /// Puts the last answer's lines into `steps.R`.
@@ -291,24 +368,42 @@ impl RunFile {
     }
 
     pub fn ended(&mut self, how: StepRunHow, at_ms: i64) {
-        self.end.get_or_insert(End {
-            how,
+        self.ends(how, None, at_ms);
+    }
+
+    /// Decided once. A figure that couldn't be drawn makes a run fail that
+    /// would have finished, but not one that was stopped or lost its R.
+    fn ends(&mut self, how: StepRunHow, problem: Option<QuickProblem>, at_ms: i64) {
+        if self.end.is_some() {
+            return;
+        }
+        let asked = matches!(how, StepRunHow::Finished | StepRunHow::Failed);
+        let undrawn = self.undrawn().filter(|_| asked).cloned();
+        let problem = undrawn.chain(problem).reduce(|mut all, next| {
+            all.message = format!("{} {}", all.message, next.message);
+            all.missing_packages.extend(next.missing_packages);
+            all.missing_packages.sort();
+            all.missing_packages.dedup();
+            all
+        });
+        self.end = Some(End {
+            how: if problem.is_some() {
+                StepRunHow::Failed
+            } else {
+                how
+            },
             at_ms: at_ms.max(self.started_ms),
-            error: None,
-            problem: None,
+            error: problem.as_ref().map(|problem| problem.message.clone()),
+            problem,
+            blot_figure: None,
             kept: false,
         });
     }
 
-    /// It can't go on: `problem` says why.
-    pub fn failed(&mut self, problem: QuickProblem, at_ms: i64) {
-        if self.end.is_none() {
-            self.ended(StepRunHow::Failed, at_ms);
-            if let Some(end) = &mut self.end {
-                end.error = Some(problem.message.clone());
-                end.problem = Some(problem);
-            }
-        }
+    /// The figures that couldn't be drawn.
+    fn undrawn(&self) -> impl Iterator<Item = &QuickProblem> {
+        let answers = self.answers.iter();
+        answers.filter_map(|answer| answer.result.problem.as_ref())
     }
 
     /// What was written from a copy of this file. Stop, or the project
@@ -318,22 +413,20 @@ impl RunFile {
         self.end = written.end;
     }
 
-    /// The result of the last request that has one.
-    pub fn last_result(&self) -> Option<QuickResult> {
-        self.answers.last().map(|answer| answer.result.clone())
-    }
-
     /// The one writer of the run's result: the step, its line in History
     /// and the steps after it; then the tables on the card. Each part is
     /// there once, however often this is asked again.
     pub fn write(&mut self) -> Result<()> {
         let end = self.end.as_ref().context("the run goes on")?;
         let root = Path::new(&self.project);
+        let mut blot_figure = None;
         match end.how {
             StepRunHow::Finished => {
                 let number = self.write_step(end)?;
                 let tables = self.tables();
-                if let Some(number) = number.filter(|_| !tables.is_empty()) {
+                if let Some(number) = number
+                    && !tables.is_empty()
+                {
                     folder::change_card(root, |mut card| {
                         for table in &tables {
                             card::merge(&mut card, table);
@@ -343,13 +436,20 @@ impl RunFile {
                     })?;
                 }
                 folder::mirror(root)?;
+                if number.is_some() {
+                    blot_figure = self.make_blot_figure();
+                }
             }
             StepRunHow::Stopped if self.start.step.is_some() => {
+                self.write_step(end)?;
+            }
+            _ if self.puts_away(end) => {
                 self.write_step(end)?;
             }
             _ => {}
         }
         if let Some(end) = &mut self.end {
+            end.blot_figure = blot_figure;
             end.kept = true;
         }
         Ok(())
@@ -370,33 +470,47 @@ impl RunFile {
             if runs(now) > runs(before) || now.last_run_ms != before.last_run_ms {
                 return Ok((None, false));
             }
-            let outdated = self.before.iter().any(|before| {
+            // The numbers of such a step stand whatever R does.
+            let figures_only = step_kept::figures_only(self.kind, place);
+            let changed = self.before.iter().any(|before| {
                 step_result::step(analysis, before.id)
                     .is_some_and(|now| step_result::changed(before, now))
             });
-            if end.how == StepRunHow::Stopped {
-                let author = self.start.author.clone();
-                step_result::stopped_line(analysis, place, end.at_ms, self.took_ms(end), author);
-                step_result::outdate_stopped(analysis, place);
-            } else {
-                self.keep(analysis)?;
-                if let Some(id) = self.start.step
-                    && step_result::ended(analysis, id).is_ok()
-                {
-                    let line = step_result::Line {
-                        at_ms: end.at_ms,
-                        took_ms: self.took_ms(end),
-                        author: self.start.author.clone(),
-                        changes: self.changes(before),
-                    };
-                    step_result::ran(analysis, id, line);
+            let outdated = changed || self.reads_changed();
+            match end.how {
+                // Drawn from what isn't there any more: the page offers to
+                // draw it anew.
+                StepRunHow::Finished if figures_only && outdated => {}
+                StepRunHow::Finished => {
+                    self.keep(analysis)?;
+                    if let Some(id) = self.start.step
+                        && step_result::ended(analysis, id).is_ok()
+                    {
+                        let line = step_result::Line {
+                            at_ms: end.at_ms,
+                            took_ms: self.took_ms(end),
+                            author: self.start.author.clone(),
+                            changes: self.changes(before),
+                        };
+                        step_result::ran(analysis, id, line);
+                    }
+                    if outdated
+                        && place != GuidedStepId::Samples
+                        && let Some(step) = step_result::step_mut(analysis, place)
+                        && step_result::finished(step.status)
+                    {
+                        step.status = GuidedStatus::OutOfDate;
+                    }
                 }
-                if outdated
-                    && place != GuidedStepId::Samples
-                    && let Some(step) = step_result::step_mut(analysis, place)
-                    && step_result::finished(step.status)
-                {
-                    step.status = GuidedStatus::OutOfDate;
+                StepRunHow::Stopped => {
+                    let (author, took) = (self.start.author.clone(), self.took_ms(end));
+                    step_result::stopped_line(analysis, place, end.at_ms, took, author);
+                    if !figures_only {
+                        step_result::outdate_stopped(analysis, place);
+                    }
+                }
+                StepRunHow::Failed | StepRunHow::KernelEnded | StepRunHow::Unfinished => {
+                    step_result::outdate_stopped(analysis, place);
                 }
             }
             let now_ms = crate::journal::now_ms();
@@ -408,29 +522,85 @@ impl RunFile {
     /// The step's result, as its Guide makes it.
     fn keep(&self, analysis: &mut GuidedAnalysis) -> Result<()> {
         let mut results = self.answers.iter().map(|answer| answer.result.clone());
-        let mut requests = self.start.requests.iter().cloned();
-        match (analysis.kind, requests.next(), results.next()) {
-            (GuidedKind::SingleCell, Some(request), Some(result)) => match self.place() {
-                GuidedStepId::Samples => {
-                    step_result::keep_samples_read(analysis, request, result);
-                }
-                id => step_result::keep_cells_step(analysis, id, request, result),
-            },
-            _ => bail!("This run has no result."),
+        if self.kind != GuidedKind::SingleCell {
+            let requests = self.start.requests.clone();
+            if !step_kept::keep(analysis, self.place(), requests, results.collect()) {
+                bail!("This run has no result.");
+            }
+            return Ok(());
+        }
+        let request = self.start.requests.first().cloned();
+        let (request, result) = request
+            .zip(results.next())
+            .context("This run has no result.")?;
+        match self.place() {
+            GuidedStepId::Samples => step_result::keep_samples_read(analysis, request, result),
+            id => step_result::keep_cells_step(analysis, id, request, result),
         }
         Ok(())
     }
 
-    /// History's rows: what this run was asked that the one before wasn't.
+    /// History's rows: what this run was asked that the one before wasn't,
+    /// or what the agent's card said.
     fn changes(&self, before: &GuidedStep) -> Vec<GuideChangeRow> {
-        match (before.requests.last(), self.start.requests.last()) {
-            (Some(before), Some(after)) => step_choices::changed_choices(before, after),
-            _ => self.start.changes.clone(),
+        let after = &self.start.requests;
+        let changed = if self.kind == GuidedKind::SingleCell {
+            let asked = before.requests.last().zip(after.last());
+            asked.map(|(before, after)| step_choices::changed_choices(before, after))
+        } else {
+            let compared = step_kept::compared(&before.requests).zip(step_kept::compared(after));
+            compared.map(|(before, after)| after.rows_since(before))
+        };
+        changed.unwrap_or_else(|| self.start.changes.clone())
+    }
+
+    /// Whether the analyst changed what it read since it began.
+    fn reads_changed(&self) -> bool {
+        let root = Path::new(&self.project);
+        self.kind.bench() && read_now(root, &self.start.requests) != self.reads
+    }
+
+    /// Whether what the step had before goes, when the run left no result:
+    /// some of its files may be new and others not. A bench Guide's groups
+    /// were compared again whatever came in between; a bulk step says it
+    /// when figures failed or packages are missing.
+    fn puts_away(&self, end: &End) -> bool {
+        let compared = step_kept::compares(self.kind, self.place());
+        match end.how {
+            StepRunHow::Finished | StepRunHow::Stopped => false,
+            StepRunHow::KernelEnded | StepRunHow::Unfinished => compared,
+            StepRunHow::Failed => {
+                let problem = end.problem.as_ref();
+                let undrawn = self.undrawn().next().is_some()
+                    || problem.is_some_and(|p| !p.missing_packages.is_empty());
+                compared || step_kept::bulk(self.kind) && undrawn
+            }
         }
     }
 
+    /// A Western blot's own figure and its uncropped blots, cut again once
+    /// its groups were compared. Why it couldn't be, when it couldn't.
+    fn make_blot_figure(&self) -> Option<String> {
+        let compared = step_kept::compares(self.kind, self.place());
+        if self.kind != GuidedKind::WesternBlot || !compared {
+            return None;
+        }
+        let root = Path::new(&self.project);
+        let made = guided::read(root).and_then(|analysis| {
+            let Some(blots) = analysis.blots else {
+                return Ok(());
+            };
+            let options = blots.figure.map(|figure| figure.options);
+            blots::make_figure(root, blots.revision, options.unwrap_or_default())?;
+            Ok(())
+        });
+        made.err().map(|err| format!("{err:#}"))
+    }
+
+    /// Those that the card gets: the other Guides' tables stay with their
+    /// steps.
     fn tables(&self) -> Vec<QuickTable> {
-        if self.place() == GuidedStepId::Samples {
+        if self.place() == GuidedStepId::Samples || self.kind != GuidedKind::SingleCell {
             return Vec::new();
         }
         let results = self.answers.iter().map(|answer| &answer.result);
@@ -453,6 +623,7 @@ impl RunFile {
             at_ms: now_ms.max(self.started_ms),
             error: None,
             problem: None,
+            blot_figure: None,
             kept: false,
         };
         let end = match (&self.end, &unwritten) {
@@ -467,13 +638,20 @@ impl RunFile {
             words: self.start.words.clone(),
             elapsed_ms: since(self.started_ms),
             stopping: self.stop && end.is_none(),
-            requests: Vec::new(),
+            // The page goes on showing what a run without a result was
+            // asked for.
+            requests: if end.is_some_and(|end| end.how != StepRunHow::Finished) {
+                self.start.requests.clone()
+            } else {
+                Vec::new()
+            },
             end: end.map(|end| StepRunEnd {
                 how: end.how,
                 ago_ms: since(end.at_ms),
                 took_ms: self.took_ms(end).max(0) as u64,
                 error: end.error.clone(),
                 problem: end.problem.clone(),
+                blot_figure: end.blot_figure.clone(),
                 tables: if end.how == StepRunHow::Finished {
                     self.tables()
                 } else {
@@ -483,6 +661,20 @@ impl RunFile {
             }),
         }
     }
+}
+
+/// The tables that `requests` load, by what they hold now.
+fn read_now(root: &Path, requests: &[QuickRequest]) -> BTreeMap<String, String> {
+    let loads = requests.iter().filter_map(|request| match request {
+        QuickRequest::Load { file, .. } => Some(file),
+        _ => None,
+    });
+    loads
+        .filter_map(|file| {
+            let held = std::fs::read(root.join(file)).ok()?;
+            Some((file.clone(), record::digest(&held)))
+        })
+        .collect()
 }
 
 /// How many runs of a step its record tells of.
@@ -496,34 +688,133 @@ fn runs(step: &GuidedStep) -> usize {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use sandhill_proto::GuidedLanguage;
+    use sandhill_proto::{GuidedLanguage, QuickPlot};
     use serde_json::json;
 
     use super::*;
 
-    const STEP: GuidedStepId = GuidedStepId::Markers;
     const TABLE: &str = "results/sc_markers.csv";
+    /// What a bench Guide's groups are compared from.
+    const SAMPLES: &str = "results/qpcr/samples.tsv";
 
-    fn analysis(dir: &Path) -> String {
-        let matrix = dir.join("ctrl/filtered_feature_bc_matrix");
-        std::fs::create_dir_all(&matrix).unwrap();
-        for file in ["barcodes.tsv", "features.tsv", "matrix.mtx"] {
-            std::fs::write(matrix.join(file), "as read by R\n").unwrap();
+    /// A step of each family: one request, one with figures before its
+    /// checks, and one that puts its old results away whatever ends it.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Of {
+        Cells,
+        Bulk,
+        Bench,
+    }
+
+    impl Of {
+        fn kind(self) -> GuidedKind {
+            match self {
+                Of::Cells => GuidedKind::SingleCell,
+                Of::Bulk => GuidedKind::BulkRnaseq,
+                Of::Bench => GuidedKind::Rtqpcr,
+            }
         }
-        let project = guided::create(
-            GuidedKind::SingleCell,
-            GuidedLanguage::R,
-            &dir.to_string_lossy(),
-            "PBMC",
-            &[matrix.to_string_lossy().into_owned()],
-            None,
-        )
+
+        fn step(self) -> GuidedStepId {
+            match self {
+                Of::Cells => GuidedStepId::Markers,
+                Of::Bulk => GuidedStepId::Quality,
+                Of::Bench => GuidedStepId::CompareGroups,
+            }
+        }
+
+        fn later(self) -> GuidedStepId {
+            match self {
+                Of::Cells => GuidedStepId::Names,
+                Of::Bulk => GuidedStepId::Changed,
+                Of::Bench => GuidedStepId::Report,
+            }
+        }
+
+        fn requests(self, run: usize) -> Vec<QuickRequest> {
+            let table = format!("run_{run}.rds");
+            let load = |file: &str| QuickRequest::Load {
+                file: file.into(),
+                sheet: None,
+                name: table.clone(),
+            };
+            let plot = |plot| QuickRequest::Plot {
+                plot,
+                table: table.clone(),
+                settings: Default::default(),
+                output: None,
+            };
+            match self {
+                Of::Cells => vec![QuickRequest::ScMarkers {
+                    input: format!("results/{table}"),
+                    table: "sc_markers".into(),
+                }],
+                Of::Bulk => vec![
+                    load("data/counts.tsv"),
+                    plot(QuickPlot::LibrarySizes),
+                    plot(QuickPlot::Pca),
+                    QuickRequest::Quality {
+                        table: table.clone(),
+                        settings: Default::default(),
+                    },
+                ],
+                Of::Bench => vec![
+                    load(SAMPLES),
+                    QuickRequest::QpcrCompare {
+                        table: table.clone(),
+                        settings: Box::new(sandhill_proto::QpcrCompareSettings {
+                            output: "fold_changes".into(),
+                            file: "results/qpcr/fold-changes.tsv".into(),
+                            comparison: Default::default(),
+                            group_levels: Vec::new(),
+                            blots: false,
+                        }),
+                    },
+                    plot(QuickPlot::Pca),
+                ],
+            }
+        }
+    }
+
+    fn analysis(of: Of, dir: &Path) -> String {
+        let project = match of {
+            Of::Cells => {
+                let matrix = dir.join("ctrl/filtered_feature_bc_matrix");
+                std::fs::create_dir_all(&matrix).unwrap();
+                for file in ["barcodes.tsv", "features.tsv", "matrix.mtx"] {
+                    std::fs::write(matrix.join(file), "as read by R\n").unwrap();
+                }
+                Some(matrix)
+            }
+            Of::Bulk => {
+                let counts = dir.join("counts.tsv");
+                std::fs::write(&counts, "gene\ta\tb\nTP53\t3\t4\n").unwrap();
+                Some(counts)
+            }
+            Of::Bench => None,
+        };
+        let parent = dir.to_string_lossy();
+        let project = match project {
+            Some(input) => guided::create(
+                of.kind(),
+                GuidedLanguage::R,
+                &parent,
+                "PBMC",
+                &[input.to_string_lossy().into_owned()],
+                None,
+            ),
+            None => guided::create_plan(of.kind(), &parent, "PBMC"),
+        }
         .unwrap();
-        std::fs::create_dir_all(project.join("results")).unwrap();
+        std::fs::create_dir_all(project.join("results/qpcr")).unwrap();
         std::fs::write(project.join(TABLE), "cluster,gene\n1,CD3E\n").unwrap();
+        std::fs::write(project.join(SAMPLES), "sample\tvalue\n1\t2\n").unwrap();
         guided::write_run(&project, |analysis| {
+            for id in [of.step(), of.later()] {
+                assert!(step_result::step(analysis, id).is_some(), "{id:?}");
+            }
             for step in &mut analysis.steps {
-                if step.id != GuidedStepId::Report {
+                if of == Of::Bench || step.id != GuidedStepId::Report {
                     step.status = GuidedStatus::Done;
                 }
             }
@@ -533,26 +824,35 @@ mod tests {
         project.to_string_lossy().into_owned()
     }
 
-    fn start(run: usize) -> StepRunStart {
+    fn start(of: Of, run: usize) -> StepRunStart {
         StepRunStart {
             session: "r".into(),
-            step: Some(STEP),
+            step: Some(of.step()),
             words: "Finding marker genes…".into(),
-            requests: vec![QuickRequest::ScMarkers {
-                input: format!("results/run_{run}.rds"),
-                table: "sc_markers".into(),
-            }],
-            author: None,
+            requests: of.requests(run),
+            author: Some(sandhill_proto::GuideAuthor {
+                agent: format!("agent{run}"),
+                model: None,
+                conversation: Default::default(),
+            }),
             changes: Vec::new(),
         }
     }
 
-    fn reply() -> Said {
-        Said::Reply(json!({
-            "facts": {"checks": [{"outcome": "pass", "text": "3 clusters."}]},
-            "table": {"name": "sc_markers", "rows": 1, "columns": []},
-            "sentence": "3 clusters have marker genes.",
-        }))
+    fn reply(request: &QuickRequest) -> Said {
+        let table = json!({"name": "sc_markers", "rows": 1, "columns": []});
+        Said::Reply(match request {
+            QuickRequest::Load { .. } => json!({ "table": table }),
+            QuickRequest::Plot { plot, .. } => {
+                let file = format!("results/figures/{plot:?}.png").to_lowercase();
+                json!({"figures": [{"file": file, "label": "A figure"}]})
+            }
+            _ => json!({
+                "facts": {"checks": [{"outcome": "pass", "text": "3 clusters."}]},
+                "table": table,
+                "sentence": "3 clusters have marker genes.",
+            }),
+        })
     }
 
     /// What R was sent, and what became of it.
@@ -564,6 +864,8 @@ mod tests {
         Answered,
         Stopped,
         Failed,
+        /// It lacks a package.
+        Lacks,
     }
 
     /// Where the daemon ends in the middle of what it does next.
@@ -585,6 +887,7 @@ mod tests {
         Next(Killed),
         Answers,
         Fails,
+        Lacks,
         Dies,
         Stop,
         Reads(usize),
@@ -592,22 +895,25 @@ mod tests {
     }
 
     struct Sim {
+        of: Of,
         dir: tempfile::TempDir,
         project: String,
         windows: [GuidedAnalysis; 2],
         file: RunFile,
-        sent: Vec<(String, Sent)>,
+        /// The request each was for, and what became of it.
+        sent: Vec<(String, usize, Sent)>,
         alive: bool,
         now: i64,
     }
 
     impl Sim {
-        fn new() -> Self {
+        fn new(of: Of) -> Self {
             let dir = tempfile::tempdir().unwrap();
-            let project = analysis(dir.path());
+            let project = analysis(of, dir.path());
             let record = guided::read(Path::new(&project)).unwrap();
-            let file = RunFile::new(project.clone(), start(0), 1).unwrap();
+            let file = RunFile::new(project.clone(), start(of, 0), 1).unwrap();
             let sim = Self {
+                of,
                 dir,
                 project,
                 windows: [record.clone(), record],
@@ -624,7 +930,7 @@ mod tests {
             self.now += 1;
             self.alive = true;
             self.sent.clear();
-            self.file = RunFile::new(self.project.clone(), start(run), self.now).unwrap();
+            self.file = RunFile::new(self.project.clone(), start(self.of, run), self.now).unwrap();
             self.save();
         }
 
@@ -638,13 +944,14 @@ mod tests {
 
         fn at(&mut self) -> Option<&mut Sent> {
             let token = self.file.token.as_ref()?;
-            let sent = self.sent.iter_mut().find(|(sent, _)| sent == token);
-            sent.map(|(_, state)| state)
+            let sent = self.sent.iter_mut().find(|(sent, ..)| sent == token);
+            sent.map(|(.., state)| state)
         }
 
         fn seen(&mut self) -> Seen {
             let (alive, now) = (self.alive, self.now);
             let at = self.at().copied();
+            let reply = self.file.request().map(reply);
             Seen {
                 kernel: match at {
                     _ if !alive => Kernel::Gone,
@@ -654,7 +961,12 @@ mod tests {
                 sent: at.is_some(),
                 begun: at.is_some_and(|at| at != Sent::Lost),
                 said: match at {
-                    Some(Sent::Answered) => Some((reply(), now)),
+                    Some(Sent::Answered) => reply.map(|reply| (reply, now)),
+                    Some(Sent::Lacks) => {
+                        let message = format!("{MISSING} ggrepel");
+                        let problem = json!({"message": message, "missing_packages": ["ggrepel"]});
+                        Some((Said::Reply(json!({ "problem": problem })), now))
+                    }
                     Some(Sent::Failed) => Some((Said::Error("Error: no genes".into()), now)),
                     _ => None,
                 },
@@ -678,20 +990,24 @@ mod tests {
                     }
                     Next::Send(_) => {
                         let token = format!("token-{now}");
+                        let which = self.file.answers.len();
                         self.file.sends(token.clone());
                         self.save();
                         match killed {
                             Killed::Between => {}
-                            Killed::Lost => self.sent.push((token, Sent::Lost)),
-                            _ => self.sent.push((token, Sent::Works)),
+                            Killed::Lost => self.sent.push((token, which, Sent::Lost)),
+                            _ => self.sent.push((token, which, Sent::Works)),
                         }
                     }
-                    Next::Take(said, at_ms) => self.file.take(said, at_ms).unwrap(),
+                    Next::Take(said, at_ms) => {
+                        self.file.take(said, at_ms).unwrap();
+                    }
                     Next::End(how) => self.file.ended(how, now),
                     Next::Record => self.file.record().unwrap(),
                     Next::Write if killed == Killed::Between => {
                         let end = self.file.end.clone().unwrap();
-                        if matches!(end.how, StepRunHow::Finished | StepRunHow::Stopped) {
+                        let shown = matches!(end.how, StepRunHow::Finished | StepRunHow::Stopped);
+                        if shown || self.file.puts_away(&end) {
                             self.file.write_step(&end).unwrap();
                         }
                     }
@@ -712,11 +1028,12 @@ mod tests {
                     self.next(killed);
                 }
                 // One that has died says nothing more.
-                Happens::Answers | Happens::Fails if !self.alive => {}
-                Happens::Answers | Happens::Fails => {
+                Happens::Answers | Happens::Fails | Happens::Lacks if !self.alive => {}
+                Happens::Answers | Happens::Fails | Happens::Lacks => {
                     if let Some(at) = self.at().filter(|at| **at == Sent::Works) {
                         *at = match event {
                             Happens::Answers => Sent::Answered,
+                            Happens::Lacks => Sent::Lacks,
                             _ => Sent::Failed,
                         };
                     }
@@ -751,8 +1068,9 @@ mod tests {
     fn happens() -> impl Strategy<Value = Happens> {
         prop_oneof![
             8 => killed().prop_map(Happens::Next),
-            3 => Just(Happens::Answers),
+            5 => Just(Happens::Answers),
             1 => Just(Happens::Fails),
+            1 => Just(Happens::Lacks),
             1 => Just(Happens::Dies),
             1 => Just(Happens::Stop),
             1 => (0..2usize).prop_map(Happens::Reads),
@@ -766,10 +1084,14 @@ mod tests {
         /// one way, and the project has that once.
         #[test]
         fn a_run_leaves_one_outcome_once(
-            runs in prop::collection::vec(prop::collection::vec(happens(), 0..12), 1..3),
+            of in prop_oneof![Just(Of::Cells), Just(Of::Bulk), Just(Of::Bench)],
+            runs in prop::collection::vec(prop::collection::vec(happens(), 0..16), 1..3),
         ) {
-            let mut sim = Sim::new();
-            let (mut lines, mut calls) = (Vec::new(), Vec::new());
+            let mut sim = Sim::new(of);
+            // History's lines, the runs whose result is there, the script's
+            // lines, and whether the step stands at the end.
+            let (mut lines, mut kept_runs, mut script) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut stands, mut later_stands) = (true, true);
             for (run, events) in runs.into_iter().enumerate() {
                 if run > 0 {
                     sim.again(run);
@@ -783,7 +1105,7 @@ mod tests {
                     prop_assert!(decided.is_none() || decided == end);
                     decided = end;
                 }
-                for _ in 0..20 {
+                for _ in 0..60 {
                     if !sim.next(Killed::No) {
                         break;
                     }
@@ -791,44 +1113,105 @@ mod tests {
                 }
                 let end = sim.file.end.clone().unwrap();
                 prop_assert!(end.kept);
-                let said = sim.at().copied();
-                prop_assert_eq!(end.how == StepRunHow::Failed, said == Some(Sent::Failed) && !sim.file.stop);
+
+                let requests = of.requests(run);
+                let figure = |which: usize| matches!(requests[which], QuickRequest::Plot { .. });
+                let became = |wanted: Sent| {
+                    let sent = sim.sent.iter().filter(move |(.., state)| *state == wanted);
+                    sent.map(|(_, which, _)| *which).collect::<Vec<_>>()
+                };
+                // R began each request once at most, and one is given up
+                // only when it was sent again and got lost once more.
+                let lost = became(Sent::Lost);
+                let mut begun: Vec<usize> = sim
+                    .sent
+                    .iter()
+                    .filter(|(.., state)| *state != Sent::Lost)
+                    .map(|(_, which, _)| *which)
+                    .collect();
+                let every = begun.len();
+                begun.dedup();
+                prop_assert_eq!(begun.len(), every);
+                prop_assert!(begun.is_sorted());
+                prop_assert!(end.how != StepRunHow::Unfinished || !lost.is_empty());
+
+                let undrawn: Vec<usize> =
+                    became(Sent::Failed).into_iter().filter(|which| figure(*which)).collect();
+                let answered = became(Sent::Answered);
                 match end.how {
                     StepRunHow::Finished => {
+                        prop_assert_eq!(&answered, &(0..requests.len()).collect::<Vec<_>>());
                         lines.push(false);
-                        calls.push(run);
+                        kept_runs.push(run);
+                        (stands, later_stands) = (true, false);
                     }
-                    StepRunHow::Stopped => lines.push(true),
-                    _ => {}
+                    StepRunHow::Stopped => {
+                        lines.push(true);
+                        (stands, later_stands) = (false, false);
+                    }
+                    StepRunHow::Failed => {
+                        let lacks = !became(Sent::Lacks).is_empty();
+                        let refused = became(Sent::Failed).iter().any(|which| !figure(*which));
+                        prop_assert!(lacks || refused || !undrawn.is_empty());
+                        // Every reason is said, once.
+                        let error = end.error.clone().unwrap();
+                        let said = error.matches("no genes").count();
+                        prop_assert_eq!(said, became(Sent::Failed).len());
+                        prop_assert_eq!(error.contains(MISSING), lacks);
+                        // Nothing else was left to draw.
+                        prop_assert!(
+                            lacks || refused || begun.len() == requests.len()
+                        );
+                        let away = match of {
+                            Of::Cells => false,
+                            Of::Bulk => lacks || !undrawn.is_empty(),
+                            Of::Bench => true,
+                        };
+                        if away {
+                            (stands, later_stands) = (false, false);
+                        }
+                    }
+                    StepRunHow::KernelEnded | StepRunHow::Unfinished => {
+                        if of == Of::Bench {
+                            (stands, later_stands) = (false, false);
+                        }
+                    }
                 }
-                // R began the request once at most, and one is given up
-                // only when it was sent again and got lost once more.
-                let lost = sim.sent.iter().filter(|(_, sent)| *sent == Sent::Lost).count();
-                prop_assert!(sim.sent.len() - lost <= 1);
-                prop_assert!(end.how != StepRunHow::Unfinished || lost > 0);
+                // An answer that came as Stop was pressed isn't taken.
+                let taken = sim.file.answers.iter().filter(|a| a.result.problem.is_none()).count();
+                prop_assert!(taken == answered.len() || end.how == StepRunHow::Stopped
+                    || end.how == StepRunHow::KernelEnded);
+                script.extend(
+                    answered
+                        .into_iter()
+                        .take(taken)
+                        .filter(|which| !matches!(requests[*which], QuickRequest::Quality { .. }))
+                        .map(|_| run),
+                );
             }
             let record = guided::read(sim.root()).unwrap();
-            let step = step_result::step(&record, STEP).unwrap();
+            let step = step_result::step(&record, of.step()).unwrap();
             let kept: Vec<bool> = step.history.iter().map(|l| l.stopped_ms.is_some()).collect();
             prop_assert_eq!(&kept, &lines);
-            let script = std::fs::read_to_string(sim.root().join("steps.R")).unwrap_or_default();
-            let written: Vec<usize> = script
+            let steps = std::fs::read_to_string(sim.root().join("steps.R")).unwrap_or_default();
+            let written: Vec<usize> = steps
                 .lines()
                 .filter_map(|line| line.split_once("run_")?.1.split_once(".rds")?.0.parse().ok())
                 .collect();
-            prop_assert_eq!(&written, &calls);
-            if let Some(last) = calls.last() {
-                let QuickRequest::ScMarkers { input, .. } = &step.requests[0] else {
-                    panic!("{:?}", step.requests);
-                };
-                prop_assert_eq!(input, &format!("results/run_{last}.rds"));
-                let card = folder::card(sim.root()).unwrap();
-                prop_assert_eq!(card.tables.len(), 1);
+            prop_assert_eq!(&written, &script);
+            // Who asked is said once, above a run's first line.
+            for run in 0..2 {
+                let said = steps.matches(&format!("by agent{run}, approved")).count();
+                prop_assert_eq!(said, usize::from(script.contains(&run)));
             }
-            let done = step.status == GuidedStatus::Done;
-            prop_assert_eq!(done, lines.last() != Some(&true));
-            let later = step_result::step(&record, GuidedStepId::Names).unwrap();
-            prop_assert_eq!(later.status == GuidedStatus::Done, lines.is_empty());
+            if let Some(last) = kept_runs.last() {
+                prop_assert_eq!(&step.requests, &of.requests(*last));
+                let card = folder::card(sim.root()).unwrap();
+                prop_assert_eq!(card.tables.len(), usize::from(of == Of::Cells));
+            }
+            prop_assert_eq!(step.status == GuidedStatus::Done, stands);
+            let later = step_result::step(&record, of.later()).unwrap();
+            prop_assert_eq!(later.status == GuidedStatus::Done, later_stands);
         }
     }
 
@@ -836,7 +1219,7 @@ mod tests {
     /// result stays.
     #[test]
     fn a_late_result_never_replaces_a_newer_one() {
-        let mut sim = Sim::new();
+        let mut sim = Sim::new(Of::Cells);
         assert!(sim.next(Killed::No));
         sim.happens(Happens::Answers);
         guided::write_run(sim.root(), |analysis| {
@@ -844,14 +1227,14 @@ mod tests {
                 at_ms: 5,
                 ..Default::default()
             };
-            step_result::ran(analysis, STEP, line);
+            step_result::ran(analysis, Of::Cells.step(), line);
             Ok(((), true))
         })
         .unwrap();
         while sim.next(Killed::No) {}
         assert_eq!(sim.file.end.as_ref().unwrap().how, StepRunHow::Finished);
         let record = guided::read(sim.root()).unwrap();
-        let step = step_result::step(&record, STEP).unwrap();
+        let step = step_result::step(&record, Of::Cells.step()).unwrap();
         assert_eq!(step.history.len(), 1);
         assert!(step.requests.is_empty() && step.written.is_none());
         assert!(folder::card(sim.root()).unwrap().tables.is_empty());
@@ -861,8 +1244,8 @@ mod tests {
     /// kept and out of date at once.
     #[test]
     fn a_result_on_changed_steps_is_out_of_date_at_once() {
-        for changed in [GuidedStepId::Clusters, STEP] {
-            let mut sim = Sim::new();
+        for changed in [GuidedStepId::Clusters, Of::Cells.step()] {
+            let mut sim = Sim::new(Of::Cells);
             guided::write_run(sim.root(), |analysis| {
                 step_result::outdate_run(analysis, changed);
                 Ok(((), true))
@@ -872,7 +1255,7 @@ mod tests {
                 sim.happens(Happens::Answers);
             }
             let record = guided::read(sim.root()).unwrap();
-            let step = step_result::step(&record, STEP).unwrap();
+            let step = step_result::step(&record, Of::Cells.step()).unwrap();
             assert_eq!(step.status, GuidedStatus::OutOfDate, "{changed:?}");
             assert_eq!((step.history.len(), step.requests.len()), (1, 1));
         }
@@ -882,7 +1265,7 @@ mod tests {
     /// written of one that R refused.
     #[test]
     fn only_a_finished_check_is_a_run() {
-        let mut sim = Sim::new();
+        let mut sim = Sim::new(Of::Cells);
         sim.next(Killed::No);
         sim.happens(Happens::Fails);
         while sim.next(Killed::No) {}
@@ -893,5 +1276,64 @@ mod tests {
         assert!(end.ago_ms >= 60_000 && end.unwritten.is_none());
         let before = &sim.windows[0].steps;
         assert_eq!(&guided::read(sim.root()).unwrap().steps, before);
+    }
+
+    /// The analyst's answers were saved while R compared the groups: what
+    /// it compared isn't what the project holds.
+    #[test]
+    fn a_result_from_changed_answers_is_out_of_date_at_once() {
+        for (table, stands) in [
+            ("sample\tvalue\n1\t2\n", true),
+            ("sample\tvalue\n1\t9\n", false),
+        ] {
+            let mut sim = Sim::new(Of::Bench);
+            sim.next(Killed::No);
+            std::fs::write(sim.root().join(SAMPLES), table).unwrap();
+            while sim.next(Killed::No) {
+                sim.happens(Happens::Answers);
+            }
+            let record = guided::read(sim.root()).unwrap();
+            let step = step_result::step(&record, Of::Bench.step()).unwrap();
+            assert_eq!(step.status == GuidedStatus::Done, stands, "{table}");
+            assert_eq!((step.history.len(), step.figures.len()), (1, 1));
+        }
+    }
+
+    /// Only the figures of Reference genes are R's: nothing is put away by
+    /// what becomes of them, and figures of other answers aren't kept.
+    #[test]
+    fn a_step_with_only_figures_stands_whatever_r_does() {
+        let id = GuidedStepId::ReferenceGenes;
+        let asked = || StepRunStart {
+            step: Some(id),
+            requests: {
+                let mut requests = Of::Bench.requests(0);
+                requests.remove(1);
+                requests
+            },
+            author: None,
+            ..start(Of::Bench, 0)
+        };
+        for (event, changes, figures) in [
+            (Happens::Answers, false, 1),
+            (Happens::Answers, true, 0),
+            (Happens::Fails, false, 0),
+            (Happens::Dies, false, 0),
+            (Happens::Stop, false, 0),
+        ] {
+            let mut sim = Sim::new(Of::Bench);
+            sim.file = RunFile::new(sim.project.clone(), asked(), 1).unwrap();
+            if changes {
+                std::fs::write(sim.root().join(SAMPLES), "sample\tvalue\n1\t9\n").unwrap();
+            }
+            while sim.next(Killed::No) {
+                sim.happens(event);
+            }
+            let record = guided::read(sim.root()).unwrap();
+            let step = step_result::step(&record, id).unwrap();
+            assert_eq!(step.figures.len(), figures, "{event:?}");
+            let done = |step: &GuidedStep| step.status == GuidedStatus::Done;
+            assert!(record.steps.iter().all(done), "{event:?}");
+        }
     }
 }

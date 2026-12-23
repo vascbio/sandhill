@@ -1,18 +1,19 @@
-//! The run requests of an agent, from the card to the answer, with no
-//! window, R or daemon in them (`docs/design/ai-guide-plan.md`, B1), so
-//! that the rules can be tested over every order of asks, clicks, stops
-//! and closed windows:
+//! The run requests of an agent while they wait for the analyst's Run, with
+//! no window, R or daemon in them (`docs/design/ai-guide-plan.md`, B1), so
+//! that the rules can be tested over every order of asks, clicks and closed
+//! windows:
 //!
-//! - a step starts only from Run on the card that lists it;
-//! - a request is answered once;
-//! - one card or run at a time.
+//! - one card at a time;
+//! - it goes to the background program only from its own Run;
+//! - a request is answered once.
+//!
+//! What follows Run is the background program's
+//! (`crates/daemon/src/quick/approved.rs`).
 
 use sandhill_proto::{
     ChipSpikeIn, GuideChangeRow, GuideRunCard, GuidedAnalysis, GuidedInputRole, GuidedStatus,
     GuidedStepId,
 };
-use serde_json::Value;
-
 /// What the Guide held when a request came. Anything else at Run, and the
 /// card says that the Guide changed since.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -75,28 +76,9 @@ pub(super) struct Run {
     pub revision: Revision,
 }
 
-/// An approved request: the step it is at, and what is left of it.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Active {
-    pub run: Run,
-    pub step: GuidedStepId,
-    remaining: Vec<GuidedStepId>,
-    pub results: Vec<Value>,
-}
-
-/// What follows a finished step of an approved request.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) enum Next {
-    /// The next step the card listed.
-    Start(GuidedStepId),
-    /// The request is over: its answer goes to the agent.
-    Answer(Box<Active>),
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Requests {
     pending: Option<Run>,
-    active: Option<Active>,
 }
 
 impl Requests {
@@ -104,79 +86,26 @@ impl Requests {
         self.pending.as_ref()
     }
 
-    pub fn active(&self) -> Option<&Active> {
-        self.active.as_ref()
-    }
-
-    /// A card is up or an approved request is running.
-    pub fn busy(&self) -> bool {
-        self.pending.is_some() || self.active.is_some()
-    }
-
     /// Puts a request up as the card. `false` while there is another: the
     /// caller refuses this one, and the card that is up stays.
     #[must_use]
     pub fn ask(&mut self, run: Run) -> bool {
-        if self.busy() {
+        if self.pending.is_some() {
             return false;
         }
         self.pending = Some(run);
         true
     }
 
-    fn take(&mut self, id: u64) -> Option<Run> {
+    /// Run or Don't Run on this card: it goes, to the background program or
+    /// answered as declined.
+    pub fn take(&mut self, id: u64) -> Option<Run> {
         self.pending.take_if(|run| run.id == id)
     }
 
-    /// Don't Run: the card goes, and its request is to be answered.
-    pub fn decline(&mut self, id: u64) -> Option<Run> {
-        self.take(id)
-    }
-
-    /// Run in a Guide whose approved cards the background program keeps:
-    /// the card goes there.
-    pub fn hand_over(&mut self, id: u64) -> Option<Run> {
-        self.take(id)
-    }
-
-    /// Run: the card goes, and its first step is to start.
-    pub fn accept(&mut self, id: u64) -> Option<GuidedStepId> {
-        let run = self.take(id)?;
-        let step = run.card.request.step;
-        self.active = Some(Active {
-            step,
-            remaining: run.card.request.then.clone(),
-            results: Vec::new(),
-            run,
-        });
-        Some(step)
-    }
-
-    /// `step` finished with `result`. `None` when it was the analyst's own
-    /// run, not the request's.
-    pub fn finished(&mut self, step: GuidedStepId, result: Option<Value>) -> Option<Next> {
-        let mut active = self.active.take_if(|active| active.step == step)?;
-        active.results.extend(result);
-        if active.remaining.is_empty() {
-            return Some(Next::Answer(Box::new(active)));
-        }
-        active.step = active.remaining.remove(0);
-        let next = active.step;
-        self.active = Some(active);
-        Some(Next::Start(next))
-    }
-
-    /// The analysis closes: the request that was open, whether it was
-    /// approved, and what its finished steps gave.
-    pub fn close(self) -> Option<(Run, bool, Vec<Value>)> {
-        let approved = self.active.map(|active| (active.run, true, active.results));
-        approved.or_else(|| self.pending.map(|run| (run, false, Vec::new())))
-    }
-
-    /// `step` failed or was stopped: the rest of the request doesn't run,
-    /// and it is to be answered.
-    pub fn failed(&mut self, step: GuidedStepId) -> Option<Active> {
-        self.active.take_if(|active| active.step == step)
+    /// The analysis closes: the request that was open.
+    pub fn close(self) -> Option<Run> {
+        self.pending
     }
 }
 
@@ -219,9 +148,7 @@ mod tests {
         Ask { from: usize, length: usize },
         /// Run or Don't Run on the request asked `back` requests ago: also
         /// one already answered, or refused.
-        Click { back: usize, run: bool },
-        /// A step ends, the request's own or one the analyst ran.
-        Ends { step: usize, well: bool },
+        Click { back: usize },
         /// The analysis closes: its state goes, and what was open is
         /// answered.
         Close,
@@ -230,8 +157,7 @@ mod tests {
     fn op() -> impl Strategy<Value = Op> {
         prop_oneof![
             3 => (0..5usize, 0..5usize).prop_map(|(from, length)| Op::Ask { from, length }),
-            4 => (0..3usize, any::<bool>()).prop_map(|(back, run)| Op::Click { back, run }),
-            6 => (0..5usize, prop::bool::weighted(0.8)).prop_map(|(step, well)| Op::Ends { step, well }),
+            4 => (0..3usize).prop_map(|back| Op::Click { back }),
             1 => Just(Op::Close),
         ]
     }
@@ -318,10 +244,9 @@ mod tests {
     }
 
     proptest! {
-        /// Over every order of asks, clicks, ended steps and closed
-        /// windows, in each Guide an agent can work: nothing starts
-        /// without Run on its own card, only the steps the card lists
-        /// start and in that order, and every request is answered once.
+        /// Over every order of asks, clicks and closed windows, in each
+        /// Guide an agent can work: nothing is handed over without Run on
+        /// its own card, and every request is answered or handed over once.
         #[test]
         fn nothing_runs_without_run_and_everything_is_answered_once(
             kind in prop::sample::select(vec![
@@ -336,13 +261,9 @@ mod tests {
             let mut requests = Requests::default();
             let mut last = 0_u64;
             let mut listed = BTreeMap::<u64, Vec<GuidedStepId>>::new();
-            let mut approved = BTreeSet::new();
-            let mut started = BTreeMap::<u64, Vec<GuidedStepId>>::new();
-            let mut answered = BTreeSet::new();
+            let mut over = BTreeSet::new();
             for op in ops {
                 let card = requests.pending().map(|run| run.id);
-                let running = requests.active().map(|active| (active.run.id, active.step));
-                prop_assert!(card.is_none() || running.is_none());
                 match op {
                     Op::Ask { from, length } => {
                         last += 1;
@@ -354,101 +275,38 @@ mod tests {
                             std::iter::once(steps[from]).chain(then.iter().copied()).collect(),
                         );
                         let taken = requests.ask(request(last, steps[from], then));
-                        prop_assert_eq!(taken, card.is_none() && running.is_none());
-                        if taken {
-                            prop_assert_eq!(requests.pending().map(|run| run.id), Some(last));
-                        } else {
-                            // Refused at once, which is its answer; the
-                            // card or run that is there stays.
-                            prop_assert!(answered.insert(last));
-                            prop_assert_eq!(requests.pending().map(|run| run.id), card);
+                        prop_assert_eq!(taken, card.is_none());
+                        if !taken {
+                            // Refused at once, which is its answer; the card
+                            // that is there stays.
+                            prop_assert!(over.insert(last));
                         }
+                        let up = if taken { Some(last) } else { card };
+                        prop_assert_eq!(requests.pending().map(|run| run.id), up);
                     }
-                    Op::Click { back, run } => {
+                    Op::Click { back } => {
                         let id = last.saturating_sub(back as u64);
-                        if run {
-                            let start = requests.accept(id);
-                            prop_assert_eq!(start.is_some(), card == Some(id) && id > 0);
-                            if let Some(step) = start {
-                                prop_assert!(approved.insert(id));
-                                started.entry(id).or_default().push(step);
-                            }
-                        } else {
-                            let gone = requests.decline(id);
-                            prop_assert_eq!(gone.is_some(), card == Some(id) && id > 0);
-                            if gone.is_some() {
-                                prop_assert!(answered.insert(id));
-                            }
-                        }
-                    }
-                    Op::Ends { step, well } => {
-                        let step = steps[step % steps.len()];
-                        let mine = running.filter(|(_, at)| *at == step);
-                        let over = if well {
-                            match requests.finished(step, Some(serde_json::json!({"step": step}))) {
-                                Some(Next::Start(next)) => {
-                                    let (id, _) = mine.expect("only the request's own step goes on");
-                                    started.entry(id).or_default().push(next);
-                                    None
-                                }
-                                Some(Next::Answer(active)) => {
-                                    let ran = &listed[&active.run.id];
-                                    prop_assert_eq!(&started[&active.run.id], ran);
-                                    prop_assert_eq!(active.results.len(), ran.len());
-                                    Some(*active)
-                                }
-                                None => {
-                                    prop_assert!(mine.is_none());
-                                    None
-                                }
-                            }
-                        } else {
-                            let stopped = requests.failed(step);
-                            prop_assert_eq!(stopped.is_some(), mine.is_some());
-                            stopped
-                        };
-                        if let Some(active) = over {
-                            prop_assert_eq!(Some(active.run.id), mine.map(|(id, _)| id));
-                            prop_assert!(answered.insert(active.run.id));
-                            prop_assert!(requests.active().is_none());
+                        let gone = requests.take(id);
+                        prop_assert_eq!(gone.is_some(), card == Some(id) && id > 0);
+                        if let Some(run) = gone {
+                            prop_assert!(over.insert(id));
+                            let asked = run.card.request;
+                            let steps: Vec<_> =
+                                std::iter::once(asked.step).chain(asked.then).collect();
+                            prop_assert_eq!(&steps, &listed[&id]);
                         }
                     }
                     Op::Close => {
-                        let open = std::mem::take(&mut requests).close();
-                        let was = card
-                            .map(|id| (id, false))
-                            .or(running.map(|(id, _)| (id, true)));
-                        prop_assert_eq!(open.as_ref().map(|(run, ran, _)| (run.id, *ran)), was);
-                        if let Some((run, ..)) = open {
-                            prop_assert!(answered.insert(run.id));
-                        }
+                        let open = std::mem::take(&mut requests).close().map(|run| run.id);
+                        prop_assert_eq!(open, card);
+                        prop_assert!(open.is_none_or(|id| over.insert(id)));
                     }
                 }
-                for (id, ran) in &started {
-                    prop_assert!(approved.contains(id));
-                    prop_assert!(listed[id].starts_with(ran));
-                }
             }
-            if let Some((run, ..)) = requests.close() {
-                prop_assert!(answered.insert(run.id));
+            if let Some(run) = requests.close() {
+                prop_assert!(over.insert(run.id));
             }
-            prop_assert_eq!(answered.len() as u64, last);
+            prop_assert_eq!(over.len() as u64, last);
         }
-    }
-
-    #[test]
-    fn a_later_step_runs_only_after_the_one_before_it_finished() {
-        use GuidedStepId::{Changed, Motifs, Pathways};
-        let mut requests = Requests::default();
-        assert!(requests.ask(request(7, Changed, vec![Motifs, Pathways])));
-        assert_eq!(requests.accept(6), None);
-        assert_eq!(requests.accept(7), Some(Changed));
-        assert_eq!(requests.accept(7), None);
-        // The analyst's own Quality check isn't the request's.
-        assert_eq!(requests.finished(GuidedStepId::Quality, None), None);
-        assert_eq!(requests.finished(Changed, None), Some(Next::Start(Motifs)));
-        assert_eq!(requests.failed(Motifs).unwrap().step, Motifs);
-        assert_eq!(requests.finished(Motifs, None), None);
-        assert!(!requests.busy());
     }
 }

@@ -7,7 +7,7 @@ use anyhow::ensure;
 use sandhill_proto::{GUIDE_APPROVED, GuideAuthor, GuidedStepId, StepRun, StepRunHow};
 
 use super::*;
-use crate::quick::approved::{Approved, By, Job, SESSION_ENDED, STOPPED, Tell, finished, keeps};
+use crate::quick::approved::{Approved, By, CLOSED, Job, SESSION_ENDED, STOPPED, Tell, finished};
 use crate::quick::{guided, step_result};
 use crate::terminal::late;
 
@@ -58,10 +58,6 @@ impl Daemon {
         let project = projects::normalize(&project)?;
         let root = PathBuf::from(&project);
         let analysis = blocking(move || guided::read(&root)).await?;
-        ensure!(
-            keeps(analysis.kind),
-            "The window keeps this Guide's cards itself."
-        );
         ensure!(
             self.windows.opened(connection, out, &project),
             "The project was closed."
@@ -120,25 +116,46 @@ impl Daemon {
         Ok(json!(taken))
     }
 
-    pub(super) async fn approved_step_failed(
+    /// The window on `connection` says that its step ended, or can't begin.
+    pub(super) async fn approved_step_over(
         &self,
         project: &str,
         approved: &str,
         step: GuidedStepId,
-        why: String,
+        why: Option<String>,
         connection: u64,
     ) -> Result<Value> {
         let project = projects::normalize(project)?;
+        let how = match why {
+            Some(why) => Err(why),
+            None => self.step_result(&project, step).await,
+        };
         self.change_approved(&project, |held| {
-            if held.card.id == approved
-                && held.card.next() == Some(step)
-                && held.window == Some(connection)
-            {
-                held.card.ended(Err(why));
+            let state = held.card.state();
+            let its_own = match held.card.by() {
+                None => how.is_err() && state.next() == Some(step),
+                Some(By::Window) => state.runs == Some(step),
+                Some(_) => false,
+            };
+            if its_own && held.card.id == approved && held.window == Some(connection) {
+                held.card.ended(how);
             }
         })
         .await;
         Ok(Value::Null)
+    }
+
+    /// A window sends the requests of `step` itself.
+    pub(super) async fn window_step_begins(
+        &self,
+        project: &str,
+        step: GuidedStepId,
+        author: Option<&GuideAuthor>,
+    ) {
+        if let Ok(project) = projects::normalize(project) {
+            self.approved_step_begins(&project, step, author, By::Window)
+                .await;
+        }
     }
 
     /// `step` is about to begin as `by`. With an author, it is the approved
@@ -168,7 +185,7 @@ impl Daemon {
                 None => held.card.ended(Err(format!(
                     "The analyst ran {} by hand before this request went on, so its other steps \
                      were left out.",
-                    step.label()
+                    held.card.name(step)
                 ))),
             }
         })
@@ -205,11 +222,17 @@ impl Daemon {
         let (Some(step), Some(end)) = (run.step, &run.end) else {
             return;
         };
+        let name = {
+            let cards = self.approvals.cards.lock().await;
+            cards.get(project).map(|held| held.card.name(step))
+        };
+        let Some(name) = name else {
+            return;
+        };
         let how = match (&end.unwritten, end.how) {
             (Some(why), _) => Err(format!(
-                "{} ended, but its result isn't saved yet: {why} Sandhill tries again when the \
-                 project is opened.",
-                step.label()
+                "{name} ended, but its result isn't saved yet: {why} Sandhill tries again when \
+                 the project is opened."
             )),
             (None, StepRunHow::Finished) => self.step_result(project, step).await,
             (None, StepRunHow::Stopped) => Err(STOPPED.into()),
@@ -343,7 +366,8 @@ impl Daemon {
     }
 
     /// The window on `connection` has closed `project`, or every project:
-    /// the step that it was to start can be another window's.
+    /// the step that it was to start can be another window's, and one that
+    /// it ran itself is over.
     pub(super) async fn approvals_released(&self, connection: u64, project: Option<&str>) {
         let projects: Vec<String> = {
             let cards = self.approvals.cards.lock().await;
@@ -360,6 +384,9 @@ impl Daemon {
         for project in projects {
             self.change_approved(&project, |held| {
                 if held.window == Some(connection) {
+                    if held.card.by() == Some(&By::Window) {
+                        held.card.ended(Err(CLOSED.into()));
+                    }
                     held.window = None;
                 }
             })
@@ -387,6 +414,11 @@ impl Daemon {
                     terminal: Some(terminal),
                     ..
                 })) => self.follow_approved_job(project, terminal),
+                Some(By::Window) => {
+                    let ours = |by: &By| *by == By::Window;
+                    self.approved_step_ended(&project, ours, Err(CLOSED.into()))
+                        .await;
+                }
                 Some(By::Job(_)) => {
                     // It may have started: whether it did, nobody wrote down.
                     let why = "Sandhill’s background program ended as the step began. \

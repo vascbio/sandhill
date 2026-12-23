@@ -99,11 +99,11 @@ async fn an_agents_python_runs_leave_the_same_as_by_hand() {
                     project: project.clone(),
                     step,
                     request,
-                    author: GuideAuthor {
+                    author: Some(GuideAuthor {
                         agent: agent.into(),
                         conversation: "one".into(),
                         model: None,
-                    },
+                    }),
                 });
                 let result = timeout(Duration::from_secs(620), run).await;
                 result.expect("the step didn't finish").unwrap()

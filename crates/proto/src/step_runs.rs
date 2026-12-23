@@ -57,8 +57,8 @@ pub struct StepRun {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stopping: bool,
     /// What it was asked for, in the answer to
-    /// [`crate::Call::CurrentStepRun`] only: the step's page shows the
-    /// choices it runs with.
+    /// [`crate::Call::CurrentStepRun`] and once it has ended without a
+    /// result: the step's page shows the choices it runs with.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requests: Vec<QuickRequest>,
     /// Once its result is in the project, or can't be put there now.
@@ -76,6 +76,10 @@ pub struct StepRunEnd {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<QuickProblem>,
+    /// Why a Western blot's own figure couldn't be made after its groups
+    /// were compared: the comparison stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blot_figure: Option<String>,
     /// The tables it made, which are on the card already.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tables: Vec<QuickTable>,

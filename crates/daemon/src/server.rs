@@ -1988,7 +1988,7 @@ impl Daemon {
             | Call::CurrentStepRun { .. }
             | Call::ApproveGuideRun { .. }
             | Call::TakeApprovedStep { .. }
-            | Call::ApprovedStepFailed { .. }
+            | Call::ApprovedStepEnded { .. }
             | Call::QuickRun { .. }
             | Call::GuideRunTemplate { .. }
             | Call::SetFocus { .. } => unreachable!("handled earlier"),

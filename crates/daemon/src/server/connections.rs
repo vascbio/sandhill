@@ -286,13 +286,13 @@ impl Daemon {
                 self.take_approved_step(&project, &approved, step, connection)
                     .await
             }
-            Call::ApprovedStepFailed {
+            Call::ApprovedStepEnded {
                 project,
                 approved,
                 step,
                 why,
             } => {
-                self.approved_step_failed(&project, &approved, step, why, connection)
+                self.approved_step_over(&project, &approved, step, why, connection)
                     .await
             }
             Call::QuickRun {
@@ -311,7 +311,8 @@ impl Daemon {
                 request,
                 author,
             } => {
-                let author = Some(author);
+                self.window_step_begins(&project, step, author.as_ref())
+                    .await;
                 self.quick_run(session, project, request, Some(step), author, connection)
                     .await
             }

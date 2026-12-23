@@ -27,16 +27,9 @@ pub const ANALYST: &str = "the analyst";
 /// ended.
 pub const STOPPED: &str = "The analyst stopped the step.";
 pub const SESSION_ENDED: &str = "The Guide’s session ended before the step finished.";
-
-/// Whether the daemon keeps the approved cards of this Guide: all its
-/// steps that an agent can ask for go on without a window. The windows
-/// keep the others' (phases 3 and 4 of the plan).
-pub fn keeps(kind: GuidedKind) -> bool {
-    matches!(
-        kind,
-        GuidedKind::SingleCell | GuidedKind::Immunofluorescence
-    )
-}
+/// And of one that a window ran, when that window or the daemon went.
+pub(crate) const CLOSED: &str =
+    "The analysis was closed before the step ended. guide_state says what came of it.";
 
 /// What the agent is told of a step that finished.
 pub fn finished(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<Value> {
@@ -95,6 +88,9 @@ pub(crate) enum By {
     Run(String),
     /// A job of its own: Immunofluorescence's.
     Job(Job),
+    /// The requests of the window that took it, which it doesn't outlive
+    /// (phase 4 of the plan).
+    Window,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -216,6 +212,11 @@ impl Approved {
         }
     }
 
+    /// `step` as the card's Guide names it.
+    pub fn name(&self, step: GuidedStepId) -> &'static str {
+        step.label_in(self.kind)
+    }
+
     pub fn author(&self) -> &GuideAuthor {
         &self.card.author
     }
@@ -232,7 +233,7 @@ impl Approved {
     pub fn job(&mut self) -> Option<&mut Job> {
         match &mut self.runs.as_mut()?.by {
             By::Job(job) => Some(job),
-            By::Run(_) => None,
+            By::Run(_) | By::Window => None,
         }
     }
 
@@ -278,7 +279,7 @@ impl Approved {
         if self.next().is_none() || self.told > 0 && self.results.is_empty() {
             return;
         }
-        let names: Vec<_> = self.waits.iter().map(|id| id.label_in(self.kind)).collect();
+        let names: Vec<_> = self.waits.iter().map(|id| self.name(*id)).collect();
         let (last, first) = names.split_last().expect("a step waits");
         let names = match first {
             [] => last.to_string(),

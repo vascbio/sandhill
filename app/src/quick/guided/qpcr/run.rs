@@ -44,7 +44,7 @@ impl Workbench {
         }
     }
 
-    fn qpcr_take(&self, analysis: &GuidedAnalysis) {
+    pub(crate) fn qpcr_take(&self, analysis: &GuidedAnalysis) {
         let Some(qpcr) = analysis.qpcr.as_deref().cloned() else {
             return;
         };

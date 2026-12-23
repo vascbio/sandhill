@@ -48,7 +48,7 @@ impl Workbench {
         }
     }
 
-    fn blots_take(&self, analysis: &GuidedAnalysis) {
+    pub(crate) fn blots_take(&self, analysis: &GuidedAnalysis) {
         let Some(blots) = analysis.blots.as_deref().cloned() else {
             return;
         };

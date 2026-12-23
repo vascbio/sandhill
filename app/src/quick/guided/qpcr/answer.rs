@@ -272,7 +272,7 @@ impl Workbench {
     /// last ran, else Sandhill's).
     pub fn qpcr_compare(&self, chosen: Option<ImageComparison>) {
         self.qpcr_update(|g| g.changing = None);
-        self.bench_compare(chosen, |_| {});
+        self.bench_compare(chosen);
     }
 
     /// Compare groups' Change…: the panel opens with the comparison as it

@@ -321,6 +321,7 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
         eprintln!("skipping: no R with {packages}");
         return None;
     };
+    let isolated_r = std::env::var_os("SANDHILL_TEST_R_LIBS");
     let library = match study {
         Study::Peaks(_) => Some(peaks_library(&r, &root, &home)?),
         Study::BulkRnaseq | Study::CellReads | Study::Bench(_) | Study::Cells(..) => None,
@@ -379,7 +380,6 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
             .env("CLAUDE_CONFIG_DIR", home.join("claude"))
             .env("JUPYTER_DATA_DIR", home.join("jupyter"))
             .env("JUPYTER_PATH", home.join("jupyter"))
-            .envs(library.map(|library| ("R_LIBS", library)))
             .env("IPYTHONDIR", home.join("ipython"))
             .env("MPLCONFIGDIR", home.join("matplotlib"))
             .env("NUMBA_CACHE_DIR", home.join("numba"))
@@ -387,6 +387,17 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
             .env("PYTHONNOUSERSITE", "1")
             .envs(omicverse.map(crate::common::pin_env))
             .envs(crate::common::daemon_env(&root, false))
+            // What a test puts into its R stays also with those of its own.
+            .envs(
+                isolated_r
+                    .as_ref()
+                    .map(|_| ("R_PROFILE_USER", home.join(".Rprofile"))),
+            )
+            .envs(library.map(|library| {
+                let all = [Some(library.into_os_string()), isolated_r];
+                let all = std::env::join_paths(all.into_iter().flatten()).unwrap();
+                ("R_LIBS", all)
+            }))
             .envs(reader)
             .stdin(Stdio::null())
             .stderr(log),
