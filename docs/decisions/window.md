@@ -1180,8 +1180,9 @@ differs, this wins.
   notebook's figure added to the report or removed from it (Juanjose,
   2026-12-22). In every Guide the Report's footer then says "Write the
   report again to finish." beside Write Again.
-  Where the Report step previews the Methods, the preview is what
-  report.qmd says, whole and word for word. Immunofluorescence's says where
+  Where the Report step previews the Methods (every Bulk RNA-seq since
+  2026-12-23, from a count table and the full pipeline too), the preview is
+  what report.qmd says, whole and word for word. Immunofluorescence's says where
   the rest is: how the pictures for the paper were made is in the Methods
   file only (Juanjose, 2026-12-23).
   Reopening the analysis never reads the Report's methods.txt, at the
@@ -2174,6 +2175,10 @@ Q1060; R starts once Replicates and blanks is done).
   group name is whole on one line, and what doesn't fit is reached by
   scrolling the table sideways, as in the other Guides' wide tables. A line
   beside a button wraps inside its column (Juanjose, 2026-12-23).
+- A Guide's table wider than its page scrolls, and its edge fades
+  (`look.md`): it is never cut off at the right with no way there. This
+  follows from the fade Juanjose asked for on 2026-12-23. A question asked in
+  such a table's row stands by its buttons, in sight at the last column.
 - The comparison tables of RT-qPCR, Western blot and Immunofluorescence are
   one table with the same rule. When room is short its columns first give up
   what their words don't need, so the p-values are in sight whenever they can

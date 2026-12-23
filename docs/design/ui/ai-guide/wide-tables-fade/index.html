@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>宽表格边上会淡出，Bulk 报告都有 Methods 预览</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · Guide</span>
+    <h1>宽表格边上会淡出，Bulk 报告都有 Methods 预览</h1>
+    <p class="gx-lede">三件都改好了。算法和报告的内容都没有动。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">只用了公开的人类数据</span>
+    </div>
+  </header>
+
+  <h2>1. 右边还有列时，表格的边会淡出</h2>
+  <p>以前，表格常常正好切在两列中间，看不出右边还有一列。现在哪边还有内容，哪边就淡出；滚到头就不淡了。放得下的表格没有淡出。</p>
+  <gx-tabs>
+    <section data-tab="改之前">
+      <figure class="gx-figure"><img src="qpcr-before-light.jpg" alt="改之前，浅色：表格停在 p (Dunnett’s) 这一列，看不出右边还有"></figure>
+    </section>
+    <section data-tab="改之后">
+      <figure class="gx-figure"><img src="qpcr-start-light.jpg" alt="改之后，浅色：右边缘淡出，字还读得出来"><figcaption>刚打开：右边还有。</figcaption></figure>
+      <figure class="gx-figure"><img src="qpcr-middle-light.jpg" alt="改之后，浅色：滚到中间，左右两边都淡出"><figcaption>滚到中间：两边都还有。</figcaption></figure>
+      <figure class="gx-figure"><img src="qpcr-end-light.jpg" alt="改之后，浅色：滚到最右边，只有左边淡出"><figcaption>滚到头：右边没有了，最后一列是校正后的 p 值。</figcaption></figure>
+    </section>
+    <section data-tab="改之前，深色">
+      <figure class="gx-figure"><img src="qpcr-before-dark.jpg" alt="改之前，深色：看不出右边还有一列"></figure>
+    </section>
+    <section data-tab="改之后，深色">
+      <figure class="gx-figure"><img src="qpcr-start-dark.jpg" alt="改之后，深色：右边缘淡出"></figure>
+      <figure class="gx-figure"><img src="qpcr-middle-dark.jpg" alt="改之后，深色：滚到中间，两边都淡出"></figure>
+      <figure class="gx-figure"><img src="qpcr-end-dark.jpg" alt="改之后，深色：滚到最右边，只有左边淡出"></figure>
+    </section>
+  </gx-tabs>
+  <ul>
+    <li><b>哪些表格有：</b>每个 Guide 的宽表格，还有 RT-qPCR 的孔板图，都用同一个做法。Western blot 的膜照片和它下面的泳道数字不淡出：照片的深浅就是结果。</li>
+    <li><b>不挡操作：</b>淡出的地方照样能点、能滚。</li>
+    <li><b>滚动：</b>300 行的长表，每一帧只多花不到 0.1 毫秒。这是单独量的画图时间；拍图时屏幕锁着，没有用手滚过。</li>
+  </ul>
+
+  <h3>有些表格以前根本滚不过去</h3>
+  <p>检查时发现的。窗口是刚打开时的大小时，RT-qPCR 的 Targets 看不到 Efficiency 这一列，也没有办法过去。现在能滚到了。</p>
+  <gx-tabs>
+    <section data-tab="改之前">
+      <figure class="gx-figure"><img src="targets-before-light.jpg" alt="改之前，浅色：Measured in 被切断，没有 Efficiency 列，也不能滚"></figure>
+    </section>
+    <section data-tab="改之后">
+      <figure class="gx-figure"><img src="targets-after-light.jpg" alt="改之后，浅色：右边缘淡出"></figure>
+      <figure class="gx-figure"><img src="targets-end-light.jpg" alt="改之后，浅色：滚到最右边，看得到 Efficiency 的选择"><figcaption>滚到最右边。</figcaption></figure>
+    </section>
+    <section data-tab="改之前，深色">
+      <figure class="gx-figure"><img src="targets-before-dark.jpg" alt="改之前，深色：没有 Efficiency 列"></figure>
+    </section>
+    <section data-tab="改之后，深色">
+      <figure class="gx-figure"><img src="targets-after-dark.jpg" alt="改之后，深色：右边缘淡出"></figure>
+      <figure class="gx-figure"><img src="targets-end-dark.jpg" alt="改之后，深色：滚到最右边，看得到 Efficiency 的选择"></figure>
+    </section>
+  </gx-tabs>
+  <p>同样修好的还有：</p>
+  <ul>
+    <li><b>RT-qPCR：</b>文件表、Your samples、Replicates and blanks、Reference genes。在 Replicates and blanks 按 Leave out 时，问句和理由现在紧挨着按钮，滚到最右边也看得见。</li>
+    <li><b>Western blot：</b>Your samples 和抗体表。</li>
+    <li><b>Bulk RNA-seq：</b>一个文件夹里有几个实验时的那张表。窗口更窄时，还有 Your reads、Read quality 和两种计数的对比表。</li>
+  </ul>
+
+  <h2>2. Bulk RNA-seq 的报告都有 Methods 预览</h2>
+  <p>从计数表开始的，和用完整流程的，以前写完报告看不到 Methods。现在有了，跟 report.qmd 一字不差。</p>
+  <gx-tabs>
+    <section data-tab="改之前">
+      <figure class="gx-figure"><img src="bulk-before-light.jpg" alt="改之前，浅色：报告写好了，页面上没有 Methods"></figure>
+    </section>
+    <section data-tab="改之后">
+      <figure class="gx-figure"><img src="bulk-after-light.jpg" alt="改之后，浅色：按钮下面是整段 Methods"></figure>
+    </section>
+    <section data-tab="改之前，深色">
+      <figure class="gx-figure"><img src="bulk-before-dark.jpg" alt="改之前，深色：页面上没有 Methods"></figure>
+    </section>
+    <section data-tab="改之后，深色">
+      <figure class="gx-figure"><img src="bulk-after-dark.jpg" alt="改之后，深色：按钮下面是整段 Methods"></figure>
+    </section>
+  </gx-tabs>
+  <ul>
+    <li><b>以前写好的报告：</b>按 Write Again 才会出现预览。</li>
+    <li><b>R 的单细胞：</b>还没有预览，等它那边的改动做完。</li>
+  </ul>
+
+  <h2>3. 免疫荧光：An experiment’s</h2>
+  <p>“A experiment’s 4 fields” 改成了 “An experiment’s 4 fields”。样本是动物、人、实验还是普通样本，前面的 a 或 an 都对了。报告和 Methods 文件里没有这个错。</p>
+  <gx-tabs>
+    <section data-tab="改之前">
+      <figure class="gx-figure"><img src="article-before-light.jpg" alt="改之前，浅色：A experiment’s 4 fields"></figure>
+    </section>
+    <section data-tab="改之后">
+      <figure class="gx-figure"><img src="article-after-light.jpg" alt="改之后，浅色：An experiment’s 4 fields"></figure>
+    </section>
+    <section data-tab="改之前，深色">
+      <figure class="gx-figure"><img src="article-before-dark.jpg" alt="改之前，深色：A experiment’s 4 fields"></figure>
+    </section>
+    <section data-tab="改之后，深色">
+      <figure class="gx-figure"><img src="article-after-dark.jpg" alt="改之后，深色：An experiment’s 4 fields"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>图里的数据</h2>
+  <ul>
+    <li><b>RT-qPCR：</b>DU145 细胞的 PTEN（Kerwin 2020，eLife，CC BY 4.0）。</li>
+    <li><b>Bulk RNA-seq：</b>人气道平滑肌细胞（GSE52778）。</li>
+    <li><b>免疫荧光：</b>U2OS 细胞的 FKHR 照片（BBBC013，Broad Institute）。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

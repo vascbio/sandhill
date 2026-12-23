@@ -1324,6 +1324,19 @@ Seen and left alone, older than this work:
   room first, and a table that still doesn't fit scrolls. The bold line
   wraps. In that window Western blot's table now fits; RT-qPCR's last p
   column, and both of Immunofluorescence's, are reached by scrolling.
+- **Nothing showed that a wide table goes on**: its last column in sight
+  looked like the last one. Fixed 2026-12-23 (Juanjose: “Do it”) for every
+  Guide's table at once: the edge fades where more lies beyond
+  (`docs/decisions/look.md`). Several tables could not be scrolled at all,
+  and were cut off at the window's first size: RT-qPCR's files, targets,
+  samples, listed wells and reference genes, Western blot's samples and
+  antibodies, and the experiments of one reads folder. In a narrower window
+  so were Your reads, Read quality's table and the two countings'. They
+  scroll now, and Leave out's question and reason moved beside its buttons,
+  in sight where the last column is.
+- **Immunofluorescence's Compare groups wrote “A experiment's 4 fields”.**
+  Fixed 2026-12-23 (Juanjose: “Do it”) for each word a sample can be. The
+  report and the Methods file put no article there.
 
 Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html),
 [the two fixes of 2026-12-22](ui/ai-guide/qpcr-references-if-width/index.html),
@@ -1331,9 +1344,11 @@ Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html),
 [Western blot's errors, its note and the Explore
 line](ui/ai-guide/blots-errors-note-line/index.html), [the control group,
 Immunofluorescence's errors and Normalise's
-table](ui/ai-guide/blots-control-if-errors-table/index.html) and [the
+table](ui/ai-guide/blots-control-if-errors-table/index.html), [the
 comparison tables and the whole
-Methods](ui/ai-guide/comparisons-and-whole-methods/index.html).
+Methods](ui/ai-guide/comparisons-and-whole-methods/index.html), and [the wide
+tables' fade, Bulk's Methods and the
+article](ui/ai-guide/wide-tables-fade/index.html).
 
 ## Single-cell, in R and Python (Juanjose, 2026-12-22)
 
@@ -1575,8 +1590,10 @@ and the preview take the sentences from one place (`ai_methods` in
 compares the two in each. ATAC-seq, ChIP-seq, CUT&RUN, CUT&Tag,
 Immunofluorescence and Bulk RNA-seq's quick counts lacked them on the page;
 RT-qPCR and Western blot, whose Report step shows no preview, lacked them in
-the text kept for it, which an agent reads. Single-cell in R and Bulk RNA-seq
-from a count table or the full pipeline have no preview. A report written
+the text kept for it, which an agent reads. Single-cell in R has no preview.
+Bulk RNA-seq from a count table or the full pipeline had none either, and has
+one since the same day (Juanjose: “Do it”; a picture in
+`docs/design/ui/ai-guide/wide-tables-fade/`). A report written
 before keeps its older preview until Write Again. Two differences seen then
 were mended after it, the same day (Juanjose: “Do it”; pictures in
 `docs/design/ui/ai-guide/comparisons-and-whole-methods/`), so that a preview is

@@ -272,6 +272,15 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   explored table's cards) has one look, `look::group()`: a hairline edge,
   12-point corners and no fill (2026-11-26; some were filled with the
   panel colour or a grey).
+  A Guide's table wider than its page fades out at the edge where more of
+  it lies beyond, over 28 points (`look::TABLE_FADE`): at the right until
+  it is scrolled to its end, at the left once it is scrolled. One that fits
+  has no fade (Juanjose, 2026-12-23). It is nsh's own fade, a mask on what
+  is drawn: it takes no click, and any row's tint shows through it in Light
+  and Dark. Every Guide's table and plate scrolls in the one scroller that
+  has it (`guided::reads::view::sideways`; the page tests fail on another).
+  Chosen while building it: a membrane's picture, with the lanes' numbers
+  under it in the same scroller, doesn't fade, as its greys are the result.
   The active project's capsule is not raised; its name is in the text colour,
   others' muted, semibold. Close buttons are one 16px circle with a muted
   (not faint) cross, readable in both themes: on the picked
