@@ -17,7 +17,7 @@ use sandhill_proto::{
 use serde::Deserialize;
 
 use super::download::{self, Download, Lens, Reviewed};
-use super::view::table_button;
+use super::view::{download_note, table_button};
 use crate::look;
 use crate::quick::guided::view::{
     Shown, bold, column, result_table, result_tiles, row, sample_checks, step_figures, t,
@@ -642,17 +642,7 @@ fn download_rows(s: &Shown) -> View {
         .and_then(download_line)
         .filter(|_| !d.running())
     {
-        v = v.child(
-            row()
-                .gap(px(look::GAP_6))
-                .child(crate::icons::icon(
-                    "doc.download",
-                    look::icon_small,
-                    p.muted,
-                ))
-                .child(t(words).max_w(|| px(look::reading_measure())))
-                .test_id("py-genesets-line"),
-        );
+        v = v.child(download_note(words).test_id("py-genesets-line"));
     }
     if d.reviewing
         && let Some(Ok(plan)) = &d.plan

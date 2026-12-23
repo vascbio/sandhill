@@ -17,7 +17,7 @@ use crate::look;
 use crate::quick::guided::copying::copies;
 use crate::quick::guided::view::{
     Shown, beside_notes, bold, column, input_problems, look_at_note, number_tile, preview, prose,
-    result_table, row, sample_checks, step_figures, t, text_tile,
+    result_table, row, sample_checks, step_figures, step_title, t, text_tile,
 };
 use crate::quick::guided::{ai_work, finished};
 use crate::quick::single_cell::{input_names, organism, read_samples, ready_before};
@@ -38,12 +38,7 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
     }
     let form = s.sc.py.clone();
     let doublets = form.as_ref().is_none_or(|f| f.cutoffs.doublets);
-    let mut page = column().child(
-        text(id.label())
-            .text_size(move || px(look::title()))
-            .line_height(look::title_line())
-            .font_weight(FontWeight::SEMIBOLD),
-    );
+    let mut page = column().child(step_title(s, id));
     // A step an agent asked to run waits here for the analyst's Run, on the
     // card its conversation shows too, as in R.
     page = page.children(ai_work::card(&s.wb, Some(id), None));
@@ -165,6 +160,30 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
         // Compare conditions onward: the footer says they aren't ready yet.
         _ => page,
     }
+}
+
+/// What a step downloads once, said before it does: folded inside the step.
+pub fn download_note(words: String) -> View {
+    view()
+        .flex_row()
+        .items_start()
+        .gap(px(look::GAP_6))
+        .child(
+            view()
+                .flex_none()
+                .mt(px(look::GAP_2))
+                .child(crate::icons::icon(
+                    "doc.download",
+                    look::icon_small,
+                    gp().muted,
+                )),
+        )
+        .child(
+            t(words)
+                .flex_1()
+                .min_w(px(0.0))
+                .max_w(|| px(look::reading_measure())),
+        )
 }
 
 /// Why the step stopped or can't run, under the title in red, and the way

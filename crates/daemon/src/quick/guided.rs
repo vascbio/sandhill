@@ -1101,13 +1101,22 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     let earlier = analysis.report_file.clone();
     analysis.report_sha256 = Some(hex(&Sha256::digest(text.as_bytes())));
     analysis.report_file = Some(file.clone());
-    let methods = (analysis.language == GuidedLanguage::Python
-        || analysis.kind.peaks()
-        || analysis.kind == GuidedKind::Rtqpcr
-        || analysis.kind == GuidedKind::WesternBlot)
-        .then(|| report_methods(&analysis, &completed_steps(&analysis)).join("\n\n"))
+    let done = completed_steps(&analysis);
+    let shown = if analysis.language == GuidedLanguage::Python {
+        // Python's Report step shows them, as the report has them.
+        let notebooks = (!further.is_empty()).then(|| super::guide_work::MORE_METHODS.to_owned());
+        let methods = methods_with(&analysis, &done, compared.as_deref());
+        notebooks.into_iter().chain(methods).collect()
+    } else if analysis.kind.peaks()
+        || matches!(analysis.kind, GuidedKind::Rtqpcr | GuidedKind::WesternBlot)
+    {
+        report_methods(&analysis, &done)
+    } else {
+        Vec::new()
+    };
+    let methods = Some(shown.join("\n\n"))
         .filter(|text| !text.is_empty())
-        .or_else(|| super::reads::summary::quick_methods(&analysis, &completed_steps(&analysis)));
+        .or_else(|| super::reads::summary::quick_methods(&analysis, &done));
     if let Some(step) = analysis
         .steps
         .iter_mut()
@@ -4139,6 +4148,84 @@ mod tests {
                 && methods[0].contains("CUT&RUN of AR in fresh cells"),
             "{methods:?}"
         );
+    }
+
+    /// The Python Guide's Report step shows the Methods it wrote, the AI's
+    /// part with them (Juanjose, 2026-12-22), as they are now: written again
+    /// after another run, nothing older stays.
+    #[test]
+    fn the_python_report_step_shows_the_methods_of_its_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = made(dir.path());
+        let cells = "results/sc_cells.csv";
+        std::fs::create_dir_all(project.join("results")).unwrap();
+        std::fs::write(project.join(cells), "cell\n1\n").unwrap();
+        let shown_now = || {
+            let analysis = read(&project).unwrap();
+            let report = analysis.steps.into_iter();
+            let mut report = report.filter(|step| step.id == GuidedStepId::Report);
+            report.next().unwrap().methods.unwrap()
+        };
+        let run_by = |agent: Option<&str>| {
+            let mut analysis = read(&project).unwrap();
+            analysis.kind = GuidedKind::SingleCell;
+            analysis.language = GuidedLanguage::Python;
+            let mut step = GuidedStep::new(GuidedStepId::Quality);
+            step.status = GuidedStatus::Done;
+            step.outputs = vec![cells.into()];
+            step.methods = Some("Python 3.12, CPU mode, with OmicVerse 2.4.3.".into());
+            step.history = vec![sandhill_proto::GuideHistory {
+                at_ms: 1,
+                elapsed_ms: Some(2),
+                author: agent.map(|agent| sandhill_proto::GuideAuthor {
+                    agent: agent.into(),
+                    conversation: "one".into(),
+                    model: None,
+                }),
+                changes: Vec::new(),
+                made_from: None,
+                stopped_ms: None,
+            }];
+            analysis.steps = vec![step, GuidedStep::new(GuidedStepId::Report)];
+            let lock = record_lock(&project).unwrap();
+            save_record(&project, &analysis).unwrap();
+            drop(lock);
+            let written = write_report(&project).unwrap();
+            let report = std::fs::read_to_string(project.join(written.file)).unwrap();
+            let shown = shown_now();
+            for paragraph in shown.split("\n\n") {
+                assert!(report.contains(paragraph), "{paragraph} in {report}");
+            }
+            assert_eq!(
+                shown.matches("AI assistance contributed").count(),
+                report.matches("AI assistance contributed").count()
+            );
+            shown
+        };
+        assert!(!run_by(None).contains("AI assistance"));
+        assert!(run_by(Some("Codex")).contains("run requests for Quality check by Codex"));
+        // With a figure from a notebook, the notebooks' sentence too.
+        let notebooks = super::super::guide_work::MORE_METHODS;
+        assert!(!shown_now().contains(notebooks));
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aPgAAAABJRU5ErkJggg==";
+        let author = sandhill_proto::GuideAuthor {
+            agent: "Codex".into(),
+            conversation: "one".into(),
+            model: None,
+        };
+        let wanted = serde_json::json!({"name": "cells", "files": [cells]});
+        let made = super::super::guide_work::create_notebook(
+            &project,
+            serde_json::from_value(wanted).unwrap(),
+            author,
+        )
+        .unwrap();
+        super::super::guide_work::add_figure(&project, &made.file, "Cells", "x = 1".into(), png)
+            .unwrap();
+        let again = run_by(Some("Claude Code"));
+        assert_eq!(again.matches(notebooks).count(), 1, "{again}");
+        assert!(again.contains("Quality check by Claude Code"), "{again}");
+        assert!(!again.contains("Codex"), "{again}");
     }
 
     #[test]

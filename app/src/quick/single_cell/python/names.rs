@@ -393,17 +393,7 @@ fn database_line_row(s: &Shown) -> View {
     match &d.plan {
         Some(Ok(plan)) => {
             if let Some(words) = database_line(plan).filter(|_| !d.running()) {
-                v = v.child(
-                    row()
-                        .gap(px(look::GAP_6))
-                        .child(crate::icons::icon(
-                            "doc.download",
-                            look::icon_small,
-                            p.muted,
-                        ))
-                        .child(t(words).max_w(|| px(look::reading_measure())))
-                        .test_id("py-database-line"),
-                );
+                v = v.child(super::view::download_note(words).test_id("py-database-line"));
             }
         }
         Some(Err(error)) => {

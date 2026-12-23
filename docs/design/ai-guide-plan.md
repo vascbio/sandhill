@@ -1534,10 +1534,14 @@ from Sandhill's own pinned list in a temporary folder, 2.4 GB with its
 downloads, and deleted after the checks; and once more, the same way, for the
 checks after joining the bench Guides.
 
-Seen on the way and left alone, being older than this work: in Python's
-Guide the step's title has no Ask AI, the Report step's preview of the Methods
-lacks the sentence on the AI that `report.qmd` has, and Pathways' line on its
-gene sets runs past the right edge.
+Seen on the way, being older than this work, and mended the same day (Juanjose,
+2026-12-22: “Do it”; pictures in `docs/design/ui/ai-guide/python-pages/`): in
+Python's Guide the step's title had no Ask AI, the Report step's preview of the
+Methods lacked the sentences on the AI that `report.qmd` has, and Pathways'
+line on its gene sets ran past the right edge, as SCSA's in Name the clusters
+could (`app/tests/guide_python_pages.rs`). The Report step's preview in ATAC-seq,
+ChIP-seq/CUT&RUN/CUT&Tag, RT-qPCR and Western blot lacks the same sentences:
+left alone.
 
 Three more were taken up the same day (Juanjose, 2026-12-22: “Do it”); pictures
 in `docs/design/ui/ai-guide/three-fixes/`:
@@ -1570,13 +1574,30 @@ History, and the app follows it, as Immunofluorescence's jobs already work.
 Not started. Since then it was tried (2026-12-22): quitting loses the step too.
 The plan is [`guide-background-plan.md`](guide-background-plan.md).
 
-Another is in what every Guide shares, since phase B: **a result can be lost
-when the agent stops waiting early.** The daemon goes on holding the request
-for its 12 minutes after the agent's side has closed. A run that ends in that
-time counts as delivered, so its result reaches neither the agent nor the next
-message. Seen when a stand-in gave up after 30 seconds; from the code, Stop in
-the conversation or an agent that quits during a run would do the same (not
-tried). The run itself is saved and in History, and `guide_state` reads it.
+Two more were in what every Guide shares, and are mended (Juanjose, 2026-12-22:
+“Do it”):
+
+- **A result was lost when the agent stopped waiting early.** The daemon went
+  on holding the request after the agent's side had closed, so a run that ended
+  then counted as delivered; Don't Run was never checked at all; and what did
+  wait for the next message was forgotten when the window opened another
+  project. Now the agent's tool server lets the call go when the agent cancels
+  it or quits, the daemon gives a result only to an agent that still waits (its
+  line open and its turn not over), and every other result waits in the
+  conversation's own folder (`terminal/late.rs`) until its next message, typed
+  in the pane or in Claude Code's own terminal, also after the agent or Sandhill
+  started again (`app/tests/guide_ai_late.rs`). Closing the analysis answers an
+  open card as “not answered”, and a run as “closed”: its record says how it
+  ended, since Immunofluorescence's jobs go on. Not covered: quitting Sandhill
+  while a run goes on, which belongs to `guide-background-plan.md`.
+- **Stop pressed right after Run did nothing.** The interrupt reached R or
+  Python before the step's code did, and both drop one that comes while they
+  are idle; the code then ran to its end, and the step said Done. The daemon now
+  keeps the Stop for the whole request (`server/step_stop.rs`), so its code is
+  not sent any more, or is interrupted until it ends. Every Guide whose steps
+  run in R or Python shares this; Immunofluorescence's jobs never had it: their
+  Stop ends the whole program (`crates/daemon/tests/guide_stop.rs`,
+  `app/tests/guide_stop.rs`).
 
 ## Answers (Juanjose, 2026-12-13)
 

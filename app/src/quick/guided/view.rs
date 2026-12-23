@@ -138,6 +138,24 @@ pub fn beside_notes(beside: bool, head: View, results: View, notes: View) -> Vie
     )
 }
 
+/// The open step's title, with Ask AI at the end of its line while an agent
+/// is signed in and the right column shows (`ai`, Q1320, Q1321).
+pub fn step_title(s: &Shown, id: GuidedStepId) -> View {
+    let title = text(id.label_in(s.analysis.kind))
+        .text_size(move || px(look::title()))
+        .line_height(look::title_line())
+        .font_weight(FontWeight::SEMIBOLD);
+    if !s.wb.guide_ai_shown() {
+        return view().child(title);
+    }
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .child(title.flex_1().min_w(px(0.0)))
+        .child(super::ai::ask_button(&s.wb, id))
+}
+
 /// What a step is for, on its line before it runs.
 fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
@@ -2050,23 +2068,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     }
     let id = step.id;
     let atac = super::atac_steps::is_atac(&s.analysis);
-    let title = text(id.label_in(s.analysis.kind))
-        .text_size(move || px(look::title()))
-        .line_height(look::title_line())
-        .font_weight(FontWeight::SEMIBOLD);
-    // Ask AI at the end of the title line, while an agent is signed in
-    // and the right column shows (`ai`, Q1320, Q1321).
-    let ask_ai = s.wb.guide_ai_shown();
-    let mut body = column().child(if ask_ai {
-        view()
-            .flex_row()
-            .items_center()
-            .gap(px(look::GAP_8))
-            .child(title.flex_1().min_w(px(0.0)))
-            .child(super::ai::ask_button(&s.wb, id))
-    } else {
-        view().child(title)
-    });
+    let mut body = column().child(step_title(s, id));
     // A change an agent suggested to this step, as a card at its top.
     body = body.children(super::ai::cards(s, step));
     body = body.children(super::ai_work::card(&s.wb, Some(id), None));
@@ -2286,7 +2288,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                     &s.wb,
                     step,
                     true,
-                    ask_ai,
+                    s.wb.guide_ai_shown(),
                     &repeated_checks(s, id),
                 ))
                 .children(notes.map(look_at_note))
