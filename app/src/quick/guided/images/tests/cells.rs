@@ -11,7 +11,7 @@ use sandhill_proto::{
 
 use super::super::ImagesGuide;
 use super::super::facts::{CellProgress, Failure, ProgressField};
-use super::{analysis, draw, draw_on, draw_with, imaging, look_on};
+use super::{analysis, draw, draw_on, draw_with, imaging, look_in};
 
 /// The first four steps done.
 fn ready(a: &mut GuidedAnalysis) {
@@ -1478,10 +1478,11 @@ fn compared_groups_show_each_result_with_its_bleed_through() {
     }
 }
 
-/// The line beside Explore This Table wraps inside its column (Juanjose,
-/// 2026-12-22), as in RT-qPCR and Western blot.
+/// The lines beside Explore This Table (Juanjose, 2026-12-22) and Show in
+/// Finder (2026-12-23) wrap inside their column, as in RT-qPCR and Western
+/// blot, in a window 1650 wide with the AI beside too.
 #[test]
-fn the_line_beside_explore_this_table_stays_in_its_column() {
+fn the_lines_beside_the_tables_buttons_stay_in_their_column() {
     let mut a = compared_ready();
     let s = step(&mut a, GuidedStepId::CompareGroups);
     s.status = GuidedStatus::Done;
@@ -1490,27 +1491,48 @@ fn the_line_beside_explore_this_table_stays_in_its_column() {
                    "sentence": "CD31+ cells: 14.9% of cells in T against 8.4% in N.", "measure": "positive_1"}],
         "selected_measures": ["positive_1"],
         "explore_table": "results/tables/image-compare-1/explore.csv",
+        "comparisons_table": "results/tables/image-compare-1/comparisons.csv",
     });
-    look_on(
-        imaging(),
-        a,
-        GuidedStepId::CompareGroups,
-        |_| {},
-        false,
-        |app| {
-            let place = |selector: &str| {
-                let bounds = app.screen().layout(selector).unwrap().unwrap().bounds;
-                (bounds.origin.x.0, bounds.origin.x.0 + bounds.size.width.0)
-            };
-            let (_, column) = place("id:guide-step-middle");
-            let (_, button) = place("id:compare-explore");
-            let (left, right) = place("text:/^Opens these .* in Explore a Table/");
-            assert!(
-                left >= button && right <= column + 0.5,
-                "{right} past {column}"
-            );
-        },
-    );
+    let step = GuidedStepId::CompareGroups;
+    // 760: the narrowest with its notes beside.
+    for width in [
+        1100.0,
+        crate::quick::guided::view::step_beside_ai(1650.0),
+        760.0,
+    ] {
+        look_in(
+            width,
+            imaging(),
+            a.clone(),
+            step,
+            |_| {},
+            false,
+            |app| {
+                let place = |selector: &str| {
+                    let bounds = app.screen().layout(selector).unwrap().unwrap().bounds;
+                    (bounds.origin.x.0, bounds.origin.x.0 + bounds.size.width.0)
+                };
+                let (_, column) = place("id:guide-step-middle");
+                for (button, line) in [
+                    (
+                        "id:compare-explore",
+                        "text:/^Opens these .* in Explore a Table/",
+                    ),
+                    (
+                        "id:compare-show-in-finder",
+                        "text:/^samples.csv, comparisons.csv, and each/",
+                    ),
+                ] {
+                    let (_, button) = place(button);
+                    let (left, right) = place(line);
+                    assert!(
+                        left >= button && right <= column + 0.5,
+                        "{line} in {width}: {right} past {column}"
+                    );
+                }
+            },
+        );
+    }
 }
 
 /// Phase 2 on the engine: each measure's comparisons read as one line

@@ -530,6 +530,19 @@ fn look_on<T>(
     server: bool,
     look: impl FnOnce(&mut nsh_testing::Headless) -> T,
 ) -> T {
+    look_in(1100.0, imaging, analysis, step, edit, server, look)
+}
+
+/// The same in a step `width` wide, its notes beside.
+fn look_in<T>(
+    width: f32,
+    imaging: GuidedImaging,
+    analysis: GuidedAnalysis,
+    step: GuidedStepId,
+    edit: fn(&mut ImagesGuide),
+    server: bool,
+    look: impl FnOnce(&mut nsh_testing::Headless) -> T,
+) -> T {
     let _turn = TURN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -539,7 +552,7 @@ fn look_on<T>(
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((imaging, analysis, step, edit));
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
-    config.viewport = nsh_core::geometry::size(px(1100.), px(1000.));
+    config.viewport = nsh_core::geometry::size(px(width), px(1000.));
     let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for_within("id:guided-footer", std::time::Duration::from_secs(5))
         .unwrap();

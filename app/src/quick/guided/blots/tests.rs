@@ -279,6 +279,8 @@ fn record() -> GuidedBlots {
 type Shows = (GuidedBlots, fn(&mut BlotsGuide), GuidedStepId);
 static SHOW: std::sync::Mutex<Option<Shows>> = std::sync::Mutex::new(None);
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// The step's width, when a test asks for one; else the whole window's.
+static ROOM: std::sync::Mutex<Option<f32>> = std::sync::Mutex::new(None);
 
 #[component]
 fn Shown() -> impl IntoElement {
@@ -321,10 +323,11 @@ fn Shown() -> impl IntoElement {
         ..BlotsGuide::default()
     };
     set(&mut g);
+    let room = *ROOM.lock().unwrap();
     let page = Page {
         blots: &blots,
         g: &g,
-        wide: true,
+        wide: room.is_none_or(crate::quick::guided::view::notes_beside),
         device: "This Mac".into(),
     };
     let d = Do(None);
@@ -353,7 +356,52 @@ fn Shown() -> impl IntoElement {
         }
         _ => (blot::bands_body(&page, &d), blot::bands_footer(&page, &d)),
     };
-    view().child(body).child(footer)
+    let shown = view().child(body).child(footer);
+    match room {
+        Some(room) => view().child(shown.w(px(room))).child(whole_words(&blots)),
+        None => shown,
+    }
+}
+
+/// The table's names and headings on their own, each as wide as it needs:
+/// what the widths in the table are measured against.
+fn whole_words(blots: &GuidedBlots) -> View {
+    let mut words = view().items_start();
+    for (i, (row, word)) in table_words(blots).into_iter().enumerate() {
+        let word = if row == HEADINGS {
+            crate::quick::guided::view::bold(word)
+        } else {
+            crate::quick::guided::view::t(word)
+        };
+        words = words.child(word.flex_shrink_0().test_id(&format!("whole-{i}")));
+    }
+    words
+}
+
+const HEADINGS: &str = "id:blots-normalised-headings";
+
+/// Normalise's table: its headings, then every row's sample and group, each
+/// with its row.
+fn table_words(blots: &GuidedBlots) -> Vec<(String, String)> {
+    let Some(n) = &blots.normalise else {
+        return Vec::new();
+    };
+    let control = n.reference.clone().unwrap_or_default();
+    let protein = &n.proteins[0];
+    let headings = [
+        "Lane".to_string(),
+        "Sample".into(),
+        "Group".into(),
+        protein.clone(),
+        "Total protein".into(),
+        format!("{protein} ÷ total protein × 1,000"),
+        format!("Fold of {control}"),
+    ];
+    let headings = headings.map(|word| (HEADINGS.to_string(), word));
+    let rows = n.rows.iter().enumerate().flat_map(|(i, r)| {
+        [&r.sample, &r.group].map(|word| (format!("id:blots-normalised-{i}"), word.clone()))
+    });
+    headings.into_iter().chain(rows).collect()
 }
 
 fn texts(
@@ -1073,13 +1121,8 @@ static DIALOG: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// A tiny picture for the blot for a figure.
 const PICTURE: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-/// A Western blot analysis open at Compare groups, its blot for a figure
-/// cut, in a window short enough that the page scrolls.
-#[component]
-fn AtCompareGroups() -> impl IntoElement {
-    use crate::quick::guided::view::guided;
-    let mut blots = normalised();
-    blots.figure = Some(BlotFigure {
+fn figure() -> BlotFigure {
+    BlotFigure {
         options: BlotFigureOptions::default(),
         membrane: 1,
         png: "results/figures/blot/blot-figure.png".into(),
@@ -1096,7 +1139,16 @@ fn AtCompareGroups() -> impl IntoElement {
         splits: Vec::new(),
         uncropped: "results/figures/blot/uncropped-blots.pdf".into(),
         originals: "results/figures/blot/originals.txt".into(),
-    });
+    }
+}
+
+/// A Western blot analysis open at Compare groups, its blot for a figure
+/// cut, in a window short enough that the page scrolls.
+#[component]
+fn AtCompareGroups() -> impl IntoElement {
+    use crate::quick::guided::view::guided;
+    let mut blots = normalised();
+    blots.figure = Some(figure());
     let kind = GuidedKind::WesternBlot;
     let steps = kind
         .steps_in(GuidedLanguage::R)
@@ -1275,4 +1327,105 @@ fn the_tables_copy_a_cell_under_each_column_name() {
             "PSA | R1881 against Vehicle | 7.3 | 6.3 to 8.4 | < 0.0001",
         ]
     );
+}
+
+/// A step of a blots page `room` wide, read with `look`.
+fn look_in(
+    room: f32,
+    blots: GuidedBlots,
+    step: GuidedStepId,
+    look: impl FnOnce(&mut nsh_testing::Headless),
+) {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    *SHOW.lock().unwrap() = Some((blots, |_| {}, step));
+    *ROOM.lock().unwrap() = Some(room);
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1650.), px(2000.));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    let ready = app.wait_for_within("id:guide-step-middle", std::time::Duration::from_secs(5));
+    *ROOM.lock().unwrap() = None;
+    ready.unwrap();
+    look(&mut app);
+}
+
+/// Normalise with the long names a lab gives, the longest of them the
+/// control.
+fn long_names() -> GuidedBlots {
+    let mut record = serde_json::to_string(&normalised()).unwrap();
+    let mut rename = |from: &str, to: &str| {
+        record = record.replace(&format!("\"{from}\""), &format!("\"{to}\""));
+    };
+    rename("Vehicle", "Vehicle (0.1% ethanol)");
+    rename("R1881", "R1881 1 nM");
+    rename("Enza", "R1881 1 nM + enzalutamide 10 µM");
+    rename("PSA", "phospho-AR (Ser81)");
+    for name in NAMES {
+        rename(name, &format!("LNCaP_{name}_2026-11-20"));
+    }
+    let mut blots: GuidedBlots = serde_json::from_str(&record).unwrap();
+    let n = blots.normalise.as_mut().unwrap();
+    n.reference = Some("R1881 1 nM + enzalutamide 10 µM".into());
+    blots
+}
+
+/// Every column of Normalise's table can be scrolled to, and every heading,
+/// sample and group is whole on one line (Juanjose, 2026-12-23): the last
+/// column was cut off, and long names ended in "…".
+#[test]
+fn normalises_table_shows_every_column_and_every_name_whole() {
+    for blots in [normalised(), long_names()] {
+        let words = table_words(&blots);
+        let room = crate::quick::guided::view::step_beside_ai(1650.0);
+        look_in(room, blots, GuidedStepId::Normalise, |app| {
+            let place = |app: &nsh_testing::Headless, at: &str| {
+                let found = app.screen().layout(at).unwrap();
+                found.unwrap_or_else(|| panic!("{at} is laid out"))
+            };
+            let mut unseen: Vec<String> = Vec::new();
+            for (i, (row, word)) in words.iter().enumerate() {
+                let at = format!("{row} >> text:{word}");
+                let has = place(app, &at).bounds.size.width.0;
+                let needs = place(app, &format!("id:whole-{i}")).bounds.size.width.0;
+                assert!(has + 0.5 >= needs, "{at} is {has} wide of {needs}");
+                unseen.push(at);
+            }
+            // From one end to the other, a little at a time.
+            for _ in 0..60 {
+                unseen.retain(|at| place(app, at).clipped);
+                if unseen.is_empty() || app.scroll(HEADINGS, px(40.0)).is_err() {
+                    break;
+                }
+            }
+            assert!(unseen.is_empty(), "never whole on screen: {unseen:?}");
+        });
+    }
+}
+
+/// The lines beside Save the Blot Figure… and Show the Uncropped Blots wrap
+/// inside their column (Juanjose, 2026-12-23), as Explore This Table's.
+#[test]
+fn the_lines_beside_the_blot_figures_buttons_stay_in_their_column() {
+    let mut blots = normalised();
+    blots.figure = Some(figure());
+    for room in [crate::quick::guided::view::step_beside_ai(1650.0), 760.0] {
+        look_in(room, blots.clone(), GuidedStepId::CompareGroups, |app| {
+            let place = |selector: &str| {
+                let bounds = app.screen().layout(selector).unwrap().unwrap().bounds;
+                (bounds.origin.x.0, bounds.origin.x.0 + bounds.size.width.0)
+            };
+            let (_, column) = place("id:guide-step-middle");
+            for (button, line) in [
+                ("id:blots-save-figure", answer_pages::FIGURE_SAVE),
+                ("id:blots-uncropped", answer_pages::UNCROPPED),
+            ] {
+                let (_, button) = place(button);
+                let (left, right) = place(&format!("text:{line}"));
+                assert!(
+                    left >= button && right <= column + 0.5,
+                    "{line}: {right} past {column}"
+                );
+            }
+        });
+    }
 }

@@ -5,8 +5,8 @@
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    BlotDivide, BlotFigureOptions, BlotLaneHolds, BlotShow, GuidedCheck, GuidedOutcome, GuidedStep,
-    ImageComparison, ImageGroupTest, NPG_GROUPS,
+    BlotDivide, BlotFigureOptions, BlotLaneHolds, BlotNormalised, BlotShow, GuidedCheck,
+    GuidedOutcome, GuidedStep, ImageComparison, ImageGroupTest, NPG_GROUPS,
 };
 
 use super::pages::{Page, button, check_lines, notes_head, warnings};
@@ -14,10 +14,12 @@ use super::thousands;
 use crate::look;
 use crate::quick::guided::finished;
 use crate::quick::guided::images::view::{
-    Act, Do, Mark, bar, card, cell, cell_text, dropdown, muted, split,
+    Act, Do, Mark, bar, button_row, card, cell, cell_text, dropdown, muted, split,
 };
 use crate::quick::guided::qpcr::answer_pages::{fold, fold_rows, p_value};
-use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
+use crate::quick::guided::reads::view::{
+    numeric_column_width, scrolling_table, table_box, table_row, tick, title,
+};
 use crate::quick::guided::view::{
     bold, column, look_at_note, plot_grid, prose, row, t, thumbnail_box,
 };
@@ -227,100 +229,95 @@ pub fn normalise_body(page: &Page, d: &Do, step: &GuidedStep, figures: Option<Vi
             format!("{protein} ÷ {by}")
         }
     };
-    let mut header = table_row(true, false);
+    let loaded = (n.divide != BlotDivide::Nothing || own_total).then_some(if own_total {
+        &divided_by
+    } else {
+        &control
+    });
+    let folds = (n.show == BlotShow::FoldOfReference).then(|| format!("Fold of {reference}"));
+    let volume = |r: &BlotNormalised| super::in_thousands(r.volume);
+    let loading = |r: &BlotNormalised| r.loading.map_or_else(|| "–".into(), super::in_thousands);
+    let ratio_words = |r: &BlotNormalised| {
+        r.ratio.map_or_else(
+            || "–".into(),
+            |x| {
+                if n.divide == BlotDivide::Nothing && !own_total {
+                    super::in_thousands(x)
+                } else {
+                    ratio(x * scale as f64)
+                }
+            },
+        )
+    };
+    let fold_words = |r: &BlotNormalised| r.fold.map_or_else(|| "–".into(), |f| format!("{f:.2}"));
+    // Each column holds its heading and every name in it whole (Juanjose,
+    // 2026-12-23), and is never narrower than drawn; a table wider than its
+    // room scrolls.
+    let fits = |drawn: f32, heading: &str, words: Vec<String>| {
+        numeric_column_width(heading, words.iter().map(String::as_str)).max(drawn)
+    };
+    let each = |words: &dyn Fn(&BlotNormalised) -> String| rows.iter().map(|r| words(r)).collect();
+    let membrane_w = if several { 70.0 } else { 0.0 };
+    let lane_w = 44.0;
+    let sample_w = fits(96.0, "Sample", each(&|r| r.sample.clone()));
+    // The dot and its gap come before a group's name.
+    let group_w = fits(96.0, "Group", each(&|r| r.group.clone())) + look::BUSY_DOT + look::GAP_4;
+    let volume_w = fits(70.0, &protein, each(&volume));
+    let loading_w = loaded.map_or(0.0, |control| fits(96.0, control, each(&loading)));
+    let ratio_w = fits(120.0, &ratio_head, each(&ratio_words));
+    let fold_w = folds
+        .as_ref()
+        .map_or(0.0, |folds| fits(96.0, folds, each(&fold_words)));
+    let mut header = table_row(true, false).test_id("blots-normalised-headings");
     if several {
-        header = header.child(cell(Some(70.0), bold("Membrane")));
+        header = header.child(cell(Some(membrane_w), bold("Membrane")));
     }
     header = header
-        .child(cell(Some(44.0), bold("Lane").text_right()))
-        .child(cell(Some(96.0), bold("Sample")))
-        .child(cell(Some(96.0), bold("Group")))
-        .child(cell(Some(70.0), bold(protein.clone()).text_right()));
-    if n.divide != BlotDivide::Nothing || own_total {
-        header = header.child(cell(
-            Some(96.0),
-            bold(if own_total {
-                divided_by.clone()
-            } else {
-                control.clone()
-            })
-            .text_right(),
-        ));
+        .child(cell(Some(lane_w), bold("Lane").text_right()))
+        .child(cell(Some(sample_w), bold("Sample")))
+        .child(cell(Some(group_w), bold("Group")))
+        .child(cell(Some(volume_w), bold(protein.clone()).text_right()));
+    if let Some(control) = loaded {
+        header = header.child(cell(Some(loading_w), bold(control.clone()).text_right()));
     }
-    header = header.child(cell(None, bold(ratio_head).text_right()));
-    if n.show == BlotShow::FoldOfReference {
-        header = header.child(cell(
-            Some(96.0),
-            bold(format!("Fold of {reference}")).text_right(),
-        ));
+    header = header.child(cell(None, bold(ratio_head.clone()).text_right()).min_w(px(ratio_w)));
+    if let Some(folds) = &folds {
+        header = header.child(cell(Some(fold_w), bold(folds.clone()).text_right()));
     }
     let mut table = table_box().w_full().max_w(px(1100.0)).child(header);
     for (i, r) in rows.iter().enumerate() {
         let mut line_row = table_row(false, i % 2 == 1).test_id(&format!("blots-normalised-{i}"));
         if several {
-            line_row = line_row.child(cell(Some(70.0), cell_text(r.membrane.to_string())));
+            line_row = line_row.child(cell(Some(membrane_w), cell_text(r.membrane.to_string())));
         }
         line_row = line_row
             .child(cell(
-                Some(44.0),
+                Some(lane_w),
                 cell_text((r.lane + 1).to_string()).text_right(),
             ))
-            .child(cell(Some(96.0), cell_text(r.sample.clone())))
+            .child(cell(Some(sample_w), cell_text(r.sample.clone())))
             .child(cell(
-                Some(96.0),
-                row()
+                Some(group_w),
+                view()
+                    .flex_row()
                     .gap(px(look::GAP_4))
                     .items_center()
-                    .child(group_dot(&levels, &r.group))
+                    .child(group_dot(&levels, &r.group).flex_shrink_0())
                     .child(cell_text(r.group.clone())),
             ))
-            .child(cell(
-                Some(70.0),
-                cell_text(super::in_thousands(r.volume)).text_right(),
-            ));
-        if n.divide != BlotDivide::Nothing || own_total {
-            line_row = line_row.child(cell(
-                Some(96.0),
-                cell_text(r.loading.map_or_else(|| "–".into(), super::in_thousands)).text_right(),
-            ));
+            .child(cell(Some(volume_w), cell_text(volume(r)).text_right()));
+        if loaded.is_some() {
+            line_row = line_row.child(cell(Some(loading_w), cell_text(loading(r)).text_right()));
         }
-        line_row = line_row.child(cell(
-            None,
-            cell_text(r.ratio.map_or_else(
-                || "–".into(),
-                |x| {
-                    if n.divide == BlotDivide::Nothing && !own_total {
-                        super::in_thousands(x)
-                    } else {
-                        ratio(x * scale as f64)
-                    }
-                },
-            ))
-            .text_right(),
-        ));
-        if n.show == BlotShow::FoldOfReference {
-            line_row = line_row.child(cell(
-                Some(96.0),
-                cell_text(r.fold.map_or_else(|| "–".into(), |f| format!("{f:.2}"))).text_right(),
-            ));
+        line_row =
+            line_row.child(cell(None, cell_text(ratio_words(r)).text_right()).min_w(px(ratio_w)));
+        if folds.is_some() {
+            line_row = line_row.child(cell(Some(fold_w), cell_text(fold_words(r)).text_right()));
         }
         table = table.child(line_row);
     }
-    let columns = if several { 70.0 } else { 0.0 }
-        + 44.0
-        + 96.0 * 2.0
-        + 70.0
-        + if n.divide != BlotDivide::Nothing || own_total {
-            96.0
-        } else {
-            0.0
-        }
-        + 170.0
-        + if n.show == BlotShow::FoldOfReference {
-            96.0
-        } else {
-            0.0
-        };
+    let columns =
+        membrane_w + lane_w + sample_w + group_w + volume_w + loading_w + ratio_w + fold_w;
     results = results.child(scrolling_table(table, columns));
     // The notes: the checks, why this control, what to look at.
     let mut notes = check_lines(
@@ -921,32 +918,26 @@ pub fn compare_body(
     }
     if let Some(f) = &page.blots.figure {
         results = results
-            .child(
-                row()
-                    .gap(px(look::GAP_8))
-                    .items_center()
-                    .child(button(
-                        "Save the Blot Figure…",
-                        Kind::Plain,
-                        true,
-                        "blots-save-figure",
-                        d.act(|wb| wb.blots_save_figure()),
-                    ))
-                    .child(muted(FIGURE_SAVE)),
-            )
-            .child(
-                row()
-                    .gap(px(look::GAP_8))
-                    .items_center()
-                    .child(button(
-                        "Show the Uncropped Blots",
-                        Kind::Plain,
-                        true,
-                        "blots-uncropped",
-                        d.open_file(f.uncropped.clone()),
-                    ))
-                    .child(muted(UNCROPPED)),
-            );
+            .child(button_row(
+                button(
+                    "Save the Blot Figure…",
+                    Kind::Plain,
+                    true,
+                    "blots-save-figure",
+                    d.act(|wb| wb.blots_save_figure()),
+                ),
+                FIGURE_SAVE,
+            ))
+            .child(button_row(
+                button(
+                    "Show the Uncropped Blots",
+                    Kind::Plain,
+                    true,
+                    "blots-uncropped",
+                    d.open_file(f.uncropped.clone()),
+                ),
+                UNCROPPED,
+            ));
     }
     let checks: Vec<GuidedCheck> = step.checks.clone();
     let mut notes = column().gap(px(look::GAP_6));

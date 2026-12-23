@@ -1041,7 +1041,7 @@ pub fn explore_this_table(
         wb.explore_from_guide(format!("{project}/{folder}/{file}"), f);
     });
     Some(
-        explore_row(
+        button_row(
             small_button("Explore This Table", Kind::Plain, true, move || explore())
                 .test_id("guide-explore-table"),
             format!(
@@ -1052,9 +1052,10 @@ pub fn explore_this_table(
     )
 }
 
-/// Explore This Table and what it does, beside it: the line wraps in what
-/// the button leaves of the column.
-pub(super) fn explore_row(button: View, does: String) -> View {
+/// A button and what it does, beside it (Explore This Table, Show in
+/// Finder, a blot's files): the line wraps in what the button leaves of the
+/// column.
+pub(in crate::quick::guided) fn button_row(button: View, does: impl Into<String>) -> View {
     view()
         .flex_row()
         .items_center()

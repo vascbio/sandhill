@@ -1300,7 +1300,7 @@ fn results(
             wb.explore_from_guide(format!("{project}/{table}"), facts);
         });
         res = res.child(
-            super::explore_row(
+            super::button_row(
                 small_button("Explore This Table", Kind::Plain, true, move || explore())
                     .test_id("compare-explore"),
                 format!(
@@ -1320,18 +1320,12 @@ fn results(
     {
         let reveal = a.cells.reveal(file);
         res = res.child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_8))
-                .max_w(px(WIDE))
-                .child(
-                    small_button("Show in Finder", Kind::Plain, true, move || reveal())
-                        .test_id("compare-show-in-finder"),
-                )
-                .child(muted(
-                    "samples.csv, comparisons.csv, and each measure laid out for Prism.",
-                )),
+            super::button_row(
+                small_button("Show in Finder", Kind::Plain, true, move || reveal())
+                    .test_id("compare-show-in-finder"),
+                "samples.csv, comparisons.csv, and each measure laid out for Prism.",
+            )
+            .max_w(px(WIDE)),
         );
     }
     // The warnings first, as in every Guide (Juanjose, 2026-12-07), then
