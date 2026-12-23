@@ -89,6 +89,16 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           SANDHILL_DAEMON="$GITHUB_WORKSPACE/target/release/sandhilld" cargo test --no-fail-fast
+      - name: Check that no test wrote into the real ~/.sandhill
+        # A new runner has none and the steps above make none, so whatever
+        # is there came from a test that didn't use its own home folder.
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -e "$HOME/.sandhill" ]; then
+            find "$HOME/.sandhill"
+            echo "::error::A test wrote into the real ~/.sandhill"
+            exit 1
+          fi
       - name: Build the Mac app
         working-directory: app
         env:

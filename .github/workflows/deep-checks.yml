@@ -91,6 +91,16 @@ jobs:
         run: cargo test --locked --no-fail-fast
         env:
           SANDHILL_DAEMON: ${{ github.workspace }}/target/release/sandhilld
+      - name: Check that no test wrote into the real ~/.sandhill
+        # A new runner has none and the steps above make none, so whatever
+        # is there came from a test that didn't use its own home folder.
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -e "$HOME/.sandhill" ]; then
+            find "$HOME/.sandhill"
+            echo "::error::A test wrote into the real ~/.sandhill"
+            exit 1
+          fi
 
   # The Kani trial (docs/design/property-tests-plan.md, sections 3.8 and
   # 4.2): weekly and by hand, never on pushes. One job per proof, each on

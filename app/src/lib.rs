@@ -47,6 +47,8 @@ pub mod screens;
 pub mod settings;
 pub mod shell;
 pub mod tasks;
+#[cfg(test)]
+mod test_home;
 pub mod title_tabs;
 pub mod tree;
 pub mod units;

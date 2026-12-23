@@ -119,6 +119,10 @@ its date.
   from a folder before deleting it: kernels outlive their daemon by design,
   and plain `tempfile` folders left 183 of them running (Juanjose,
   2026-11-14).
+  No test writes into the real `~/.sandhill`: the app's unit tests start
+  with a temporary `HOME` (`app/src/test_home.rs`), a screen test sets its
+  own, and GitHub's app checks fail if one is left there (Juanjose,
+  2026-12-22).
 - Property tests (Juanjose, 2026-12-05,
   `docs/design/property-tests-plan.md`): a fix to a function with a
   wide range of inputs (a parser, a format, a list of states) gets a

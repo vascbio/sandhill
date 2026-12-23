@@ -226,16 +226,10 @@ pub(crate) async fn hold_notebook_restore() {
     }
 }
 
-/// Whether the check aid may press a button that installs or writes
-/// outside a project (Set Up, Install…): only in a test home, never in this
-/// account's real one, and only for a folder inside that test home.
-pub fn may_install(folder: &std::path::Path) -> Result<(), String> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .and_then(|h| h.canonicalize().ok())
-        .ok_or("HOME isn't set")?;
+/// This account's own home folder, whatever `HOME` says.
+pub(crate) fn account_home() -> Option<PathBuf> {
     // SAFETY: getpwuid returns this process's own account entry or null.
-    let real = unsafe {
+    unsafe {
         let pw = libc::getpwuid(libc::getuid());
         (!pw.is_null()).then(|| {
             PathBuf::from(
@@ -246,7 +240,17 @@ pub fn may_install(folder: &std::path::Path) -> Result<(), String> {
         })
     }
     .and_then(|h| h.canonicalize().ok())
-    .ok_or("couldn't read this account's home")?;
+}
+
+/// Whether the check aid may press a button that installs or writes
+/// outside a project (Set Up, Install…): only in a test home, never in this
+/// account's real one, and only for a folder inside that test home.
+pub fn may_install(folder: &std::path::Path) -> Result<(), String> {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .and_then(|h| h.canonicalize().ok())
+        .ok_or("HOME isn't set")?;
+    let real = account_home().ok_or("couldn't read this account's home")?;
     if home == real || real.starts_with(&home) {
         return Err("the check aid installs only in a test home, not this account's".into());
     }
