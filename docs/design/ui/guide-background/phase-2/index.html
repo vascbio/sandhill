@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>单细胞的步骤，关掉以后会自己跑完</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · 步骤在后台跑 · 第 2 步，共 6 步</span>
+    <h1>单细胞的步骤，关掉以后会自己跑完</h1>
+    <p class="gx-lede">关掉项目或退出 Sandhill，正在跑的单细胞步骤会接着跑，跑完自己把结果写好。再打开项目，结果就在那里。R 和 Python 都一样。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">单细胞向导的每个 R 或 Python 步骤</span>
+      <span class="gx-chip">其他向导的 R 步骤还是会停</span>
+    </div>
+  </header>
+
+  <h2>关项目时，会说这一步接着跑</h2>
+  <p>想让它停，按 Stop Kernels and Close。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="close-light.jpg" alt="浅色。Close PBMC cells? Quality check is running and goes on after you close. Its result will be here when you open PBMC cells again. 按钮：Close、Stop Kernels and Close、Cancel。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="close-dark.jpg" alt="深色。Close PBMC cells? Quality check is running and goes on after you close. Its result will be here when you open PBMC cells again. 按钮：Close、Stop Kernels and Close、Cancel。"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>退出时也一样</h2>
+  <p>按 Keep Running and Quit，这一步接着跑。按 Stop All and Quit，它会停。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="quit-light.jpg" alt="浅色。Quit Sandhill? 最后一句是 Quality check in PBMC cells goes on too."></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="quit-dark.jpg" alt="深色。Quit Sandhill? 最后一句是 Quality check in PBMC cells goes on too."></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>回来时它还在跑</h2>
+  <p>就像没有离开过：时间接着算，Stop 也能用。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="running-light.jpg" alt="浅色。Quality check 的页面，左边写 Running，底部写 Checking cell quality，已经跑了 2m 22s，右边有 Stop。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="running-dark.jpg" alt="深色。Quality check 的页面，左边写 Running，底部写 Checking cell quality，已经跑了两分多钟，右边有 Stop。"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>回来时它已经跑完了</h2>
+  <p>图、表和 History 都在。底部写着它几点跑完的，你做了别的事以后这句就没了。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="finished-light.jpg" alt="浅色。Quality check 的结果，留下 546 个细胞。底部写 Finished at 08:36, while this project was closed."></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="finished-dark.jpg" alt="深色。Quality check 的结果，留下 546 个细胞。底部写 Finished at 08:36, while this project was closed."></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>回来时它没跑成</h2>
+  <p>底部写 R 是几点停的，红字说明已经保存的东西没有变。再跑一次就行。这张图里的 R 是我故意停掉的。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="failed-light.jpg" alt="浅色。Clusters 的页面，红字：R stopped before this step finished. Nothing already saved was changed. 底部写 R stopped at 08:38, so this step didn't finish."></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="failed-dark.jpg" alt="深色。Clusters 的页面，红字：R stopped before this step finished. Nothing already saved was changed. 底部写 R stopped at 08:38, so this step didn't finish."></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>还有这些变化</h2>
+  <ul>
+    <li><b>别的意外也不会丢。</b>Sandhill 崩溃、和服务器断线、后台程序重启或更新，这一步都会接着跑。</li>
+    <li><b>没有十分钟的限制了。</b>跑多久都行，随时可以按 Stop。</li>
+    <li><b>跑的时候 Mac 不会自己睡眠。</b>合上盖子还是会睡，打开以后接着跑。</li>
+    <li><b>AI 请你跑的步骤也一样。</b>你按了 Run 以后关掉项目，这一步会跑完，AI 会知道结果。同一张卡片上后面的步骤，等你再打开项目时自己接着跑。免疫荧光的卡片也是这样。</li>
+    <li><b>没有你按 Run，什么都不会开始。</b></li>
+  </ul>
+
+  <h2>哪些步骤现在能接着跑</h2>
+  <table>
+    <thead><tr><th>步骤</th><th>关掉以后</th></tr></thead>
+    <tbody>
+      <tr><td>单细胞在 R 或 Python 里跑的步骤</td><td><b>接着跑。</b>这次做的</td></tr>
+      <tr><td>数 reads、nf-core、免疫荧光，和所有向导的 Report</td><td><b>接着跑。</b>本来就是</td></tr>
+      <tr><td>Bulk RNA-seq、ATAC-seq、ChIP-seq/CUT&amp;RUN/CUT&amp;Tag、RT-qPCR 和 Western blot 里在 R 里跑的步骤，比如 Find changed genes 和 Pathways</td><td><b>还是会停，</b>关之前会告诉你。第 3 和第 4 步来做</td></tr>
+    </tbody>
+  </table>
+  <p>跑完以后的通知，和 Recent 里的提示，是第 5 步。</p>
+
+  <h2>怎么确认结果没有变</h2>
+  <p>我用 Kang 2018 的人类血细胞（6 位供者，对照和干扰素处理），把同样的步骤跑了几遍：窗口开着、窗口关着、后台程序中途被停掉。R 和 Python 都试了。除了时间，记录和表格都和以前的版本一样。有些文件每次跑出来都会差一点点，同一个版本跑两次也这样：.rds 和 .h5ad 文件，还有 Python 的三张火山图。每次重新打开项目，steps.R 会多几行读表的 load，也和以前一样。Python 的 Pathways 没有在真的基因集上试。</p>
+
+  <h2>要注意的</h2>
+  <p>如果某台服务器上的 Sandhill 后台程序是你自己手动装的，要一起更新，不然连不上，Sandhill 会告诉你要更新哪一边。平时由 Sandhill 自己装的，不用管。</p>
+
+  <h2>这些图是怎么来的</h2>
+  <p>都是 Sandhill 真的画出来的。数据是公开的 PBMC3k 里的 600 个细胞，那一步的 R 被故意拖慢。关项目的问题是 macOS 自己的窗口，它的底色是我补上的，按钮的颜色也比平时淡。</p>
+</gx-page>
+</body>
+</html>

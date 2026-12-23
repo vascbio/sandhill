@@ -251,15 +251,16 @@ differs, this wins.
     whether the step finished, was stopped or was declined, with who
     approved or declined it, and also when the analysis was closed first
     (Juanjose, 2026-12-22). A stopped run has its line in History, by
-    hand or for an agent. From phase 2 of
-    `docs/design/guide-background-plan.md` on (Juanjose, 2026-12-23,
-    Q1804 A), an agent whose approved step goes on after the analysis is
-    closed is told how it ended, not that the analysis was closed: from
-    phase 2 in the single-cell and Immunofluorescence Guides, in the others
-    as their steps come to go on (its phases 3 and 4). The card's later
-    steps wait until the analysis is open, and the agent is told so. From
-    its phase 6 on, an agent can also ask while the analysis is closed: the
-    card waits there for the user's Run, and nothing starts without it.
+    hand or for an agent. An agent whose approved step goes on after the
+    analysis is closed is told how it ended, not that the analysis was
+    closed (Juanjose, 2026-12-23, Q1804 A,
+    `docs/design/guide-background-plan.md`): in the single-cell and
+    Immunofluorescence Guides since its phase 2, built the same day, in
+    the others as their steps come to go on (its phases 3 and 4). The
+    card's later steps wait until the analysis is open, and the agent is
+    told so. From its phase 6 on, an agent can also ask while the analysis
+    is closed: the card waits there for the user's Run, and nothing starts
+    without it.
   - *Phase B in the Bulk ATAC-seq Guide* (Juanjose, 2026-12-22: "让 AI
     也能操作 Bulk ATAC-seq 的向导，可以开始"), by the same rules. An agent may
     ask to run Quality check, Nearby genes, Find changed regions, Motifs

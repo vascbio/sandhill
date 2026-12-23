@@ -389,14 +389,15 @@ differs, this wins.
   asked: a project is closed once no window has it open, another Mac's
   included; a step an agent asked for, and what Sandhill looks up quietly,
   don't count as use.
-  Closing while a step runs (Juanjose, 2026-12-23, Q1801 A and Q1804 A, the
-  same plan) says what becomes of the step; the buttons stay, Close the
-  default. From its phase 1 on: "Quality check is running. Closing stops it,
-  and it will need to run again." Once the daemon carries the step (the
-  single-cell Guide's from phase 2, the other Guides' steps with one result
-  from phase 3, Find changed genes, Pathways and the rest from phase 4):
-  "Quality check is running and goes on after you close. Its result will be
-  here when you open PBMC again."
+  Closing while a step runs (Juanjose, 2026-12-23, Q1801 A and Q1804 A,
+  the same plan) says what becomes of the step; the buttons stay, Close
+  the default. For a step that the window carries: "Quality check is
+  running. Closing stops it, and it will need to run again." For one that
+  the daemon carries (the single-cell Guide's since phase 2, built on
+  2026-12-23; the other Guides' steps with one result from phase 3, Find
+  changed genes, Pathways and the rest from phase 4): "Quality check is
+  running and goes on after you close. Its result will be here when you
+  open PBMC again."
   Choosing folders (Juanjose, 2026-11-14): on this Mac, the system's folder
   window; folders dragged from Finder onto Welcome open as projects on
   this Mac and tables open in Explore a Table; folders dropped anywhere
@@ -680,13 +681,13 @@ differs, this wins.
   up, and leaves the line "Stopped by you after 1m 12s" in the step's
   History (Juanjose, 2026-12-22).
   A step that went on without its window (Juanjose, 2026-12-23, Q1801 A,
-  `docs/design/guide-background-plan.md`; it takes effect Guide by Guide
-  with that plan's phases 2 to 4): opening the project while it runs shows
-  its page as if it had never been left, with the mark, the time so far and
-  Stop. Opened after it ended, the page has its results, and the footer
-  "Finished at 22:14, while this project was closed." until something else
-  is done; or "R stopped at 22:14, so this step didn't finish.", with the
-  settled words in red.
+  `docs/design/guide-background-plan.md`; the single-cell Guide's since
+  its phase 2, built the same day, the others' with its phases 3 and 4):
+  opening the project while it runs shows its page as if it had never been
+  left, with the mark, the time so far and Stop. Opened after it ended,
+  the page has its results, and the footer "Finished at 22:14, while this
+  project was closed." until something else is done; or "R stopped at
+  22:14, so this step didn't finish.", with the settled words in red.
   How a finished step is told (Juanjose, 2026-12-23, Q1803 A, the same plan;
   it takes effect when its phase 5 is built): a macOS notification when a
   run of a minute or more ends, finished or not, while the step isn't on

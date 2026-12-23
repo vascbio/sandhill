@@ -19,11 +19,11 @@ where an older plan differs, this wins.
 - Every kernel output is journaled by the daemon so clients can disconnect and
   replay. Never make output delivery depend on a client being connected.
 - The daemon carries a Guide's step (Juanjose, 2026-12-23, Q1801 A,
-  [the background plan](../design/guide-background-plan.md); it takes effect
-  with that plan's phase 2 for the single-cell Guide, phase 3 for the other
-  Guides' steps with one result and phase 4 for the rest; until then the
-  window carries a step, and closing the project, quitting, a crash or a
-  lost connection loses its run). The window hands the whole run over. The
+  [the background plan](../design/guide-background-plan.md); the single-cell
+  Guide's since that plan's phase 2, built the same day; from phase 3 the
+  other Guides' steps with one result, from phase 4 the rest; until then the
+  window carries those, and closing the project, quitting, a crash or a
+  lost connection loses the run). The window hands the whole run over. The
   daemon sends its requests to the project's own R or Python one by one and
   writes the result, History and `steps.R` itself, with or without a window;
   an update replaces the daemon at once, and the run goes on. One run per
@@ -69,7 +69,8 @@ where an older plan differs, this wins.
   kept explored table started, when only Sandhill has used it, also with
   Keep Running and Quit (Q1802 B; `window.md`, "The Guide's own R or
   Python"). A step that runs is background work like any other once the
-  daemon carries it (its phases 2 to 4); until then quitting stops it.
+  daemon carries it (single-cell's since phase 2, the others with phases 3
+  and 4); until then quitting stops it.
   Closing a project alone still returns to Welcome when it is the last;
   closing the main window (its red button, File → Close Window ⇧⌘W)
   closes its projects one by one, asking as each one's × does, and brings

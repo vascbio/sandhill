@@ -4,9 +4,9 @@ Written on 2026-12-22 for Juanjose, who said "Do it" to a plan first: let a
 step finish by itself in the background and write its result down, so that
 closing the project or quitting doesn't lose it. Status: **approved by Juanjose
 on 2026-12-23**: Q1801 A, Q1802 B, Q1803 A and Q1804 A (section 13), so all six
-phases, in order, each shown to him before the next. **Phase 1 was built the
-same day** (section 9); phases 2 to 6 are open. The rules this changes are in `docs/decisions/`, each with the phase
-from which it holds.
+phases, in order, each shown to him before the next. **Phases 1 and 2
+were built the same day** (section 9); phases 3 to 6 are open. The rules this changes
+are in `docs/decisions/`, each with the phase from which it holds.
 
 Drawings, light and dark, in
 [`ui/guide-background/`](ui/guide-background/), each as `-dark.png` and
@@ -524,6 +524,81 @@ later phases build on, and what came out differently:
   is checked against its R at every start. The app and the daemon need the
   same version from here on (their protocol number goes up): a daemon
   installed by hand on a server must be updated.
+
+**Built on 2026-12-23.** The page for Juanjose is
+[`phase-2/index.html`](ui/guide-background/phase-2/index.html) (Chinese), with
+pictures of closing, quitting and coming back. The tests are
+`crates/daemon/tests/step_runs.rs` and `app/tests/step_runs.rs`; the property
+tests are in `crates/daemon/src/quick/step_run.rs` (a run cut off anywhere has
+one outcome, written once) and `step_result.rs` (a window never puts an older
+step back). The calls are in `docs/protocol.md`, "A Guide's step, to its end".
+
+**The main rule, on Kang 2018** (GSE96583, 6 donors, control and stimulated),
+in R and in Python with a real OmicVerse 2.4.3 from an environment that was
+deleted afterwards (Juanjose, 2026-12-23): with the window open, with it
+closed, and with the daemon killed in the middle of the steps, the record,
+`quick.json`, `steps.R` and the files are those of the version before, times
+aside. What still differs also differs between two runs of the old version, or
+between two with the window open: the checksums of the `.rds` and `.h5ad` files
+(inside the `.h5ad` only OmicVerse's own log of times) and of three volcano
+pictures in Python. `steps.R` has one more `load` line for each opening, as
+before. The Python run left out Pathways.
+
+What came out differently from sections 3 and 4:
+- **The check of the inputs** is made by the daemon as part of the start, not
+  by the window before it: one call, and nothing can change in between.
+- **A request can be lost on its way.** A daemon killed as it sent one had
+  noted it as sent, and R never got it; the step then said that it hadn't
+  finished. R and Python now leave a mark as they begin (`.begun`), and the
+  next daemon sends a request without one again, once.
+- **Closing in the same moment as Run** could overtake the start, and ended R
+  before the run was there. A start now counts from when the daemon reads it.
+- **Short work in the same R** (the sample table being put there) made a start
+  fail as busy. A carried step waits up to five seconds now; what a window
+  sends itself is still refused at once.
+- **An error after a restart** is worded as R itself says it, whichever way it
+  reached the daemon.
+- **An image job that ended with its daemon** is never told to the agent with
+  the result of an earlier run: it has no result.
+- **An approved card's steps** are kept beside the run files
+  (`card-<id>.json`), for Immunofluorescence too, not in the run file: a card
+  outlives its first run.
+- **The older app and the older daemon:** the protocol number is 3. Each says
+  which side to update.
+
+Three old faults were in the way and are mended: after the daemon was started
+again in the middle of a step, Stop didn't reach the step; Ark (one of the two
+R programs) stayed deaf for good; and IRkernel was given up at once. The
+property test also found that a window saving an older copy could bring back
+Name the clusters as finished after Quality check had run again; it can't now.
+
+**For phases 3 and 4.** The shared part is ready; what a Guide adds:
+- **Which steps:** `step_run::carries`. The result: `RunFile::keep` calls
+  `step_result::keep_cells_step` for single-cell; each new step's making of a
+  result moves from the app to beside it, with History's rows (`changes`) and
+  the tables for the project's list (`tables`).
+- **Several requests in one run** (a Bulk Quality check) are sent one after
+  the other already (`next`), and Stop holds between them. The result is
+  written once, after the last. Tables that must stay when the figures are
+  stopped (phase 4) need a second place where it is written.
+- **In the window:** `guided_carry` starts a run, `guided_follow` and
+  `guided_join` follow it, `guided_show_end` tells its end (all in
+  `app/src/quick/guided/carried.rs`). The question and the quit card go by the
+  run itself (`Work.carried`), so their words turn by themselves for a step
+  that starts with `guided_carry`.
+- **An agent's card:** `approved::keeps` says for which Guides the daemon has
+  it. Until a Guide's every step is carried, a card may mix the two kinds; the
+  window must then tell the daemon how a step ended that it carried itself.
+- **Run before the sample sheet is read:** in the Bulk Guides, a Run pressed
+  in the first second after opening is made with the groups guessed from the
+  samples' names. Only the refusal as busy stops it today, and a carried step
+  isn't refused: when these steps move, the window must hold Run until the
+  sheet is read, as single-cell's does (`sheet_loading`).
+  `app/tests/pathways_page.rs` fails without that.
+- **The comparison** in the main rule needs the record from before the move,
+  so keep a build of the last version first.
+- **Phase 6:** a card nobody has answered is still told "not answered" when the
+  project closes.
 
 ### Phase 3: the other steps with one result (medium)
 
