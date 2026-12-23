@@ -1,6 +1,6 @@
 //! Nobody can press Run until the sample sheet has been read, by hand, on
-//! an agent's card or with Run Again, so that no step starts on the groups that Sandhill
-//! guesses from the samples' names (Juanjose, 2026-12-23,
+//! an agent's card or with Run Again, so that no step starts on the groups
+//! that Sandhill guesses from the samples' names (Juanjose, 2026-12-23,
 //! `docs/design/guide-background-plan.md`, phase 3). On nsh's headless
 //! driver with real R, which waits in the middle of reading the sheet while
 //! a file of the test's is on the disk.
@@ -27,6 +27,7 @@ mod common;
 mod support;
 
 use support::airway::{r_has_deseq2, r_has_pinned_pubomixr};
+use support::guide_bench::alone;
 use support::guide_held::{
     LONG, answers, close, hold, open, open_again, press_close, r_holds, runs, sessions, stands,
 };
@@ -166,6 +167,7 @@ fn ran_with_the_sheets_groups(app: &mut Headless, w: &World, id: GuidedStepId, t
 /// Run starts R again, and the step waits for the sheet once more.
 #[test]
 fn run_waits_for_the_sample_sheet() {
+    let _alone = alone();
     let Some(w) = world(&[GuidedStepId::Samples], across) else {
         return;
     };
@@ -198,6 +200,7 @@ fn run_waits_for_the_sample_sheet() {
 /// An agent's card: its Run is off until the sheet is read, and the step
 /// then takes the sheet's groups.
 fn a_card_waits_for_the_sample_sheet(id: GuidedStepId) {
+    let _alone = alone();
     let before = [GuidedStepId::Samples, QUALITY];
     let before = if id == CHANGED {
         &before[..]
@@ -239,6 +242,7 @@ fn an_agents_card_for_changed_genes_waits_for_the_sample_sheet() {
 /// and says what to do.
 #[test]
 fn a_sheet_that_cant_be_read_leaves_run_off() {
+    let _alone = alone();
     // Vehicle_1 twice.
     let twice = |i: usize, sample: &str| {
         let again = if i == 0 {
@@ -262,6 +266,7 @@ fn a_sheet_that_cant_be_read_leaves_run_off() {
 /// check does, each time the analysis opens.
 #[test]
 fn find_changed_genes_and_pathways_wait_for_the_sample_sheet() {
+    let _alone = alone();
     let before = [GuidedStepId::Samples, QUALITY];
     let Some(w) = world(&before, across).filter(finds_genes) else {
         return;
@@ -292,6 +297,7 @@ fn find_changed_genes_and_pathways_wait_for_the_sample_sheet() {
 /// guess: Run Again starts R, and the step takes the sheet's groups once
 /// they are read.
 fn run_again_takes_the_sheets_groups(id: GuidedStepId) {
+    let _alone = alone();
     let before = [GuidedStepId::Samples, QUALITY];
     let before = if id == CHANGED {
         &before[..]
