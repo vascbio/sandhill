@@ -1235,7 +1235,12 @@ Seen here, older than this work, and fixed the same day (Juanjose, 2026-12-22,
 Seen and left alone, older than this work:
 
 - **RT-qPCR's page shows no error** when a run fails for another reason than
-  a missing R package; Western blot's does.
+  a missing R package; Western blot's does. Fixed 2026-12-22 (Juanjose: “Do
+  it”): Reference genes and Compare groups say it in the footer in Western
+  blot's words, R's own message after them and whole under the pointer; also
+  when R stops, is stopped or isn't there. Older figures used to stay
+  on the page as if they were new; now they go (`docs/decisions/window.md`,
+  Reference genes and Compare groups).
 - **Reference genes shows no figure with one or two reference genes.** The
   stability figure needs three (`stability` in `assets/quick/qpcr.R`), its
   refusal counts as a failed run, and `qpcr_draw_references` then keeps
@@ -1250,11 +1255,31 @@ Seen and left alone, older than this work:
   each figure is as wide as its half of the row, the rule every other
   Guide's figures follow (Q920), and a name too long for it ends in ….
 - **Long group names run into each other** under RT-qPCR's figure by group.
+  Fixed 2026-12-22 (Juanjose: “Do it”), in the drawing itself
+  (`draw_by_group` in `assets/quick/qpcr.R`): names that fit side by side are
+  drawn as before, byte for byte; others stand at 45°, as the other Guides'
+  sample names do, a very long one on two lines. No name is shortened.
+  Western blot's figure by group is the same drawing.
+- **The two cards beside Reference genes were cut off at the right**, in a
+  window 1650 points wide with the AI pane open: a card had a fixed width,
+  wider than its column. Fixed 2026-12-22 (Juanjose: “Do it”) in the one
+  `card` that RT-qPCR, Western blot, Immunofluorescence and Experiment design
+  share.
 - **`app/tests/guide_ai_atac.rs` can fail when run whole**, for the reason
-  above: its two tests share a process. Each passes on its own.
+  above: its two tests share a process. Each passes on its own. Fixed
+  2026-12-22 (Juanjose: “Do it”): they take turns, as the bench Guides' do.
+- **Western blot after a failed draw** still shows its older figures, its
+  footer has no button to run the step again, and it says nothing when R
+  stops by itself.
+- **Western blot's figure by group cuts off its caption at the left** with
+  one protein and a fixed point: the caption is one line, longer than the
+  figure is wide. The saved figure too.
+- **The line beside Explore This Table is cut off at the right** on Compare
+  groups' page, in a window 1650 points wide with the AI pane open.
 
-Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html), and
-[the two fixes of 2026-12-22](ui/ai-guide/qpcr-references-if-width/index.html).
+Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html),
+[the two fixes of 2026-12-22](ui/ai-guide/qpcr-references-if-width/index.html)
+and [the errors, names and cards](ui/ai-guide/qpcr-errors-names-cards/index.html).
 
 ## Single-cell, in R and Python (Juanjose, 2026-12-22)
 

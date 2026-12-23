@@ -2074,7 +2074,9 @@ Q1060; R starts once Replicates and blanks is done).
   unticks one. With one reference gene the warning stays in Compare
   groups and the report (Q1028). With one or two, the Cq by group is
   still drawn, and a line under it says why the stability figure was
-  skipped: it needs three (Juanjose, 2026-12-22).
+  skipped: it needs three (Juanjose, 2026-12-22). The figures drawn before
+  go as a new draw starts; the numbers are Sandhill's own and stand
+  whatever R does.
 - Compare groups (as drawn in `fold-change`): each target by group,
   every sample a dot with the mean and its 95% interval on a doubling
   scale, bars as an option in Options… (Q1031), and every fold change
@@ -2083,7 +2085,19 @@ Q1060; R starts once Replicates and blanks is done).
   assumed (Q1027). The p-values are adjusted by Holm across every
   comparison shown. Change… chooses the reference group, matched
   samples (pairs or blocks) and each group against the reference
-  (Dunnett's) or every pair (Tukey's).
+  (Dunnett's) or every pair (Tukey's). A run that fails or is stopped
+  leaves the step out of date, and Run Again runs the comparison last
+  chosen. While it is out of date, from that or from a change in an
+  earlier step, its older sentence, figures and table are not shown, as
+  in the other Guides (Q1334) (Juanjose, 2026-12-22).
+- When R can't draw a figure, stops, is stopped or isn't there, the footer
+  of Reference genes and Compare groups says so, a figure not drawn in
+  Western blot's words with R's own message, whole under the pointer
+  (Juanjose, 2026-12-22).
+- Group names under these two steps' figures stand side by side while they
+  fit, else at 45° as in the other Guides, a very long one on two lines;
+  none is shortened, on screen or in the saved figure (Juanjose,
+  2026-12-22).
 - The Report is the Bulk Guides' own, with slides and scripts, the
   plates' methods with each target's threshold (Q1026), the wells left
   out and the MIQE 2.0 list, the rows only the bench can answer left

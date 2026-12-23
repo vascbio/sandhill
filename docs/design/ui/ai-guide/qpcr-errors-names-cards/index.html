@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>RT-qPCR 画图出错会说原因，长组名和说明卡片都完整</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · RT-qPCR</span>
+    <h1>画图出错会说原因，长组名和说明卡片都完整</h1>
+    <p class="gx-lede">三处都修好了。只改了页面和图的样子，算出来的数字没有动。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">只用了公开的人类数据</span>
+    </div>
+  </header>
+
+  <h2>图没画成时，页面会说</h2>
+  <p>以前图没画成，页面一句话不说，还显示着旧图，看起来像新的。现在页面最下面写出哪张图没画成，后面是 R 的原话，跟 Western blot 一样。话太长时，把鼠标停在上面就能看全。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="compare-before-dark.jpg" alt="修之前，深色：新图没画成，页面还显示旧图和旧表，没有任何提示"><figcaption>重跑时图没画成，页面还是旧图旧表。</figcaption></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="compare-after-dark.jpg" alt="修之后，深色：旧图和旧表收起，最下面写着哪张图没画成和 R 的原话，右边是 Run Again"></figure>
+    </section>
+    <section data-tab="修之前，浅色">
+      <figure class="gx-figure"><img src="compare-before-light.jpg" alt="修之前，浅色：没有任何提示"></figure>
+    </section>
+    <section data-tab="修之后，浅色">
+      <figure class="gx-figure"><img src="compare-after-light.jpg" alt="修之后，浅色：最下面有原因，右边是 Run Again"></figure>
+    </section>
+    <section data-tab="内参，深色">
+      <figure class="gx-figure"><img src="references-after-dark.jpg" alt="修之后的 Reference genes，深色：旧图不见了，数字还在，最下面有原因"><figcaption>修之后。画图按钮还在，可以再试。</figcaption></figure>
+    </section>
+    <section data-tab="内参，浅色">
+      <figure class="gx-figure"><img src="references-after-light.jpg" alt="修之后的 Reference genes：旧图不见了，数字还在，最下面有原因"><figcaption>修之后。画图按钮还在，可以再试。</figcaption></figure>
+    </section>
+  </gx-tabs>
+  <ul>
+    <li><b>Compare groups：</b>旧图、旧表和旧结论都收起来，这一步标成过期。按 Run Again 重跑，会用你刚选的比较方式。改了前面的步骤、这一步过期时，旧结果也一样收起来，跟别的向导一致。</li>
+    <li><b>Reference genes：</b>只收起旧图。表里的数字不是 R 算的，照样有效。</li>
+    <li>R 自己停了、你按了 Stop、或者电脑上没有 R，也都会说。</li>
+  </ul>
+  <p>这个错是我故意弄出来的：把测试项目放图的文件夹设成只读。</p>
+
+  <h2>长组名不再叠在一起</h2>
+  <p>名字横着放得下，就跟以前一模一样。放不下时斜着放，跟别的向导一样；特别长的分成两行。名字一个字都不省，保存下来的图也是这样。Western blot 按组的图用同一段画法，也一起好了。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="names-before-dark.jpg" alt="修之前，深色：五个组名叠在一起，读不出来"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="names-after-dark.jpg" alt="修之后，深色：五个组名斜着放，都完整"></figure>
+    </section>
+    <section data-tab="修之前，浅色">
+      <figure class="gx-figure"><img src="names-before-light.jpg" alt="修之前，浅色：组名叠在一起"></figure>
+    </section>
+    <section data-tab="修之后，浅色">
+      <figure class="gx-figure"><img src="names-after-light.jpg" alt="修之后，浅色：组名斜着放，都完整"></figure>
+    </section>
+  </gx-tabs>
+  <p>数据：DU145 细胞，敲低 PTEN 和 PTENP1（Kerwin 2020，eLife，CC BY 4.0）。</p>
+
+  <h2>右边的说明卡片不再被切掉</h2>
+  <p>卡片的宽度是写死的，比那一栏还宽，所以右边的字被切掉。现在卡片最宽只到那一栏的边。Western blot、免疫荧光和实验设计用的是同一种卡片，改一处就都好了。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="cards-before-dark.jpg" alt="修之前，深色：两张卡片右边的字被切掉"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="cards-after-dark.jpg" alt="修之后，深色：两张卡片都完整"></figure>
+    </section>
+    <section data-tab="修之前，浅色">
+      <figure class="gx-figure"><img src="cards-before-light.jpg" alt="修之前，浅色：右边的字被切掉"></figure>
+    </section>
+    <section data-tab="修之后，浅色">
+      <figure class="gx-figure"><img src="cards-after-light.jpg" alt="修之后，浅色：两张卡片都完整"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>这次看到、没有动的</h2>
+  <p>都是以前就有的。要不要修，你说了算。</p>
+  <ul>
+    <li><b>Western blot 出错后还显示旧图，最下面也没有重跑按钮；R 自己停了时不说。</b>建议修，做成跟 RT-qPCR 一样。</li>
+    <li><b>Western blot 只有一个蛋白、又用了固定点时，图最下面那行说明的左边被切掉。</b>保存的图也一样。</li>
+    <li><b>Explore This Table 旁边那行字，右边被切掉。</b>在 Compare groups 的最下面，窗口宽 1650、开着 AI 时能看到。</li>
+  </ul>
+</gx-page>
+</body>
+</html>
