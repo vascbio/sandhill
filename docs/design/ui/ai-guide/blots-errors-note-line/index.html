@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Western blot 出错会说清楚，图注和说明行都完整</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · Western blot</span>
+    <h1>Western blot 出错会说清楚，图注和说明行都完整</h1>
+    <p class="gx-lede">三处都修好了。算出来的数字没有动。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">只用了公开的人类数据</span>
+    </div>
+  </header>
+
+  <h2>出错以后，跟 RT-qPCR 一样</h2>
+  <p>以前重跑没成功，页面还留着旧图、旧表和旧结论，步骤还打着勾，也没有重跑按钮。现在旧结果收起来，步骤标成过期，最下面写着原因，旁边是 Run Again。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="error-before-dark.jpg" alt="修之前，深色：新图没画成，旧图、旧表和旧结论还在，步骤还打着勾，没有重跑按钮"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="error-after-dark.jpg" alt="修之后，深色：旧结果收起，步骤标成过期，最下面有原因、Change 和 Run Again"></figure>
+    </section>
+    <section data-tab="修之前，浅色">
+      <figure class="gx-figure"><img src="error-before-light.jpg" alt="修之前，浅色：旧结果还在，没有重跑按钮"></figure>
+    </section>
+    <section data-tab="修之后，浅色">
+      <figure class="gx-figure"><img src="error-after-light.jpg" alt="修之后，浅色：旧结果收起，最下面有原因和 Run Again"></figure>
+    </section>
+  </gx-tabs>
+  <ul>
+    <li><b>Compare groups：</b>Run Again 会用你刚选的比较方式。想换一种，按 Change…。</li>
+    <li><b>Normalise：</b>只收起旧图。数字不是 R 算的，都留着，步骤也还是完成。按 Draw the Figure 可以再画，Continue 照样能用。</li>
+    <li>R 自己停了、你按了 Stop、或者电脑上没有 R，这两页也都会说。</li>
+  </ul>
+  <figure class="gx-figure"><img src="normalise-after-light.jpg" alt="修之后的 Normalise，浅色：最下面写着哪张图没画成，右边是 Change、Draw the Figure 和 Continue"><figcaption>修之后，Normalise 的最下面一行。</figcaption></figure>
+  <figure class="gx-figure"><img src="normalise-after-dark.jpg" alt="修之后的 Normalise，深色：同一行"></figure>
+  <p>RT-qPCR 也补上一个漏洞：R 存不了结果表时，它以前也留着旧结果，现在一样会收起来。</p>
+  <p>这个错是我故意弄出来的：把测试项目放图的文件夹设成只读。</p>
+
+  <h2>图最下面的注释不再被切掉</h2>
+  <p>注释太长时分成两行，图跟着高一点，画的部分不变小。页面上和保存下来的图都是这样。原来就放得下的图，每个字节都没变。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="note-before.jpg" alt="修之前：图下面的注释左边被切掉，开头读不到"></figure>
+    </section>
+    <section data-tab="修之后">
+      <figure class="gx-figure"><img src="note-after.jpg" alt="修之后：注释分成两行，都完整"></figure>
+    </section>
+  </gx-tabs>
+  <p>图在深色和浅色里都是白底，所以只放一张。数据：DU145 细胞的 PTEN，除以 HSP90，五次重复（Kerwin 2020，eLife，CC BY 4.0）。</p>
+
+  <h2>Explore This Table 旁边的字不再被切掉</h2>
+  <p>这行字现在会在自己那一栏里换行。RT-qPCR、Western blot 和免疫荧光用的是同一个写法，都好了。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="line-before-dark.jpg" alt="修之前，深色：说明行右边被切掉"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="line-after-dark.jpg" alt="修之后，深色：说明行换行，都完整"></figure>
+    </section>
+    <section data-tab="修之前，浅色">
+      <figure class="gx-figure"><img src="line-before-light.jpg" alt="修之前，浅色：说明行右边被切掉"></figure>
+    </section>
+    <section data-tab="修之后，浅色">
+      <figure class="gx-figure"><img src="line-after-light.jpg" alt="修之后，浅色：说明行都完整"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>这次看到、没有动的</h2>
+  <p>都是以前就有的。要不要修，你说了算。</p>
+  <ul>
+    <li><b>免疫荧光的 Compare groups 出错后，旧结果也还留着，步骤还算完成。</b>它会说出错，也有重跑按钮。它不走这次共用的代码，所以没有动。建议修。</li>
+    <li><b>Western blot 的 Normalise 表格，窗口宽 1650、开着 AI 时最后一列被切掉，长组名也不完整。</b></li>
+  </ul>
+</gx-page>
+</body>
+</html>

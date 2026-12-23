@@ -2097,10 +2097,16 @@ Q1060; R starts once Replicates and blanks is done).
   of Reference genes and Compare groups says so, a figure not drawn in
   Western blot's words with R's own message, whole under the pointer
   (Juanjose, 2026-12-22).
+- Western blot's Normalise and Compare groups keep the same rules, from the
+  same code: a run that fails or is stopped leaves Compare groups out of
+  date with nothing older shown but the blot for a figure, which R doesn't
+  make; Normalise keeps its numbers and stays done, and Draw the Figure is
+  in its footer while it has none (Juanjose, 2026-12-22).
 - Group names under these two steps' figures stand side by side while they
   fit, else at 45° as in the other Guides, a very long one on two lines;
   none is shortened, on screen or in the saved figure (Juanjose,
-  2026-12-22).
+  2026-12-22). The note at the bottom takes a second line when it is wider
+  than the figure, which grows by it.
 - The Report is the Bulk Guides' own, with slides and scripts, the
   plates' methods with each target's threshold (Q1026), the wells left
   out and the MIQE 2.0 list, the rows only the bench can answer left

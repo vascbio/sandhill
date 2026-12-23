@@ -1270,18 +1270,36 @@ Seen and left alone, older than this work:
 - **`app/tests/guide_ai_atac.rs` can fail when run whole**, for the reason
   above: its two tests share a process. Each passes on its own. Fixed
   2026-12-22 (Juanjose: “Do it”): they take turns, as the bench Guides' do.
-- **Western blot after a failed draw** still shows its older figures, its
-  footer has no button to run the step again, and it says nothing when R
-  stops by itself.
-- **Western blot's figure by group cuts off its caption at the left** with
-  one protein and a fixed point: the caption is one line, longer than the
-  figure is wide. The saved figure too.
-- **The line beside Explore This Table is cut off at the right** on Compare
-  groups' page, in a window 1650 points wide with the AI pane open.
+- **Western blot after a failed draw** still showed its older figures, its
+  footer had no button to run the step again, and it said nothing when R
+  stopped by itself. Fixed 2026-12-22 (Juanjose: “Do it”): it behaves as
+  RT-qPCR does, from the same code
+  (`app/src/quick/guided/bench_runs.rs`). RT-qPCR had a gap of its own,
+  closed with it: a run whose table could not be saved left the older
+  results on the page and the step done.
+- **Western blot's figure by group cut off its caption at the left** with
+  a fixed point and one or two proteins (with more, at a large text size or
+  on a narrow paper): the caption was one line, longer than the figure is
+  wide. The saved figure too. Fixed 2026-12-22 (Juanjose: “Do it”) in the
+  drawing: the caption takes a second line and the figure is that much
+  taller. A figure whose caption fitted is the same, byte for byte.
+- **The line beside Explore This Table was cut off at the right** on Compare
+  groups' page, in a window 1650 points wide with the AI pane open. Fixed
+  2026-12-22 (Juanjose: “Do it”) in one row that RT-qPCR, Western blot and
+  Immunofluorescence share.
+- **Immunofluorescence's Compare groups after a failed run** says so and
+  offers to run again, but still shows the older results and stays done. It
+  is a background job, which the bench Guides' shared code doesn't reach.
+  Left alone.
+- **Western blot's Normalise table** has its last column cut off at the
+  right, and a long group name broken under its dot, in a window 1650
+  points wide with the AI pane open. Left alone.
 
 Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html),
-[the two fixes of 2026-12-22](ui/ai-guide/qpcr-references-if-width/index.html)
-and [the errors, names and cards](ui/ai-guide/qpcr-errors-names-cards/index.html).
+[the two fixes of 2026-12-22](ui/ai-guide/qpcr-references-if-width/index.html),
+[the errors, names and cards](ui/ai-guide/qpcr-errors-names-cards/index.html)
+and [Western blot's errors, its note and the Explore
+line](ui/ai-guide/blots-errors-note-line/index.html).
 
 ## Single-cell, in R and Python (Juanjose, 2026-12-22)
 
