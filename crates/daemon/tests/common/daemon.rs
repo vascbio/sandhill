@@ -68,7 +68,7 @@ pub async fn run(
     code: &str,
     cell: Option<CellRef>,
     by: Option<&str>,
-) {
+) -> String {
     client.subscribe(session, None).await.unwrap();
     let started: RunStarted = client
         .call(Call::Execute {
@@ -81,7 +81,7 @@ pub async fn run(
         })
         .await
         .unwrap();
-    loop {
+    let status = loop {
         let event = tokio::time::timeout(RUN_TIMEOUT, client.next_event())
             .await
             .expect("timed out waiting for the run")
@@ -89,8 +89,9 @@ pub async fn run(
         if event.run.as_deref() == Some(started.run.as_str())
             && event.msg_type == EVENT_RUN_FINISHED
         {
-            break;
+            break event.content["status"].as_str().unwrap_or("").to_string();
         }
-    }
+    };
     client.unsubscribe(session).await.unwrap();
+    status
 }

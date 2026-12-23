@@ -157,19 +157,43 @@ impl World {
                 condition: None,
             }],
         };
-        let _ = window
-            .client
-            .call::<Value>(Call::QuickRun {
+        // A session that is starting refuses it as busy.
+        loop {
+            self.idle(&window).await;
+            let defines = Call::QuickRun {
                 session: window.session.clone(),
                 project: self.project.clone(),
-                request,
+                request: request.clone(),
                 guided_step: None,
-            })
-            .await;
+            };
+            let ended = window.client.call::<Value>(defines).await;
+            if !ended.is_err_and(|why| why.to_string().contains("busy running code")) {
+                break;
+            }
+        }
+        // It ends in an error, after this daemon's short limit on a busy
+        // Mac, and IRkernel drops what waits behind an error.
+        self.idle(&window).await;
         let code = self.stand_in();
         let session = window.session.clone();
-        common::daemon::run(&mut window.client, &session, &code, None, Some("Sandhill")).await;
+        let ran =
+            common::daemon::run(&mut window.client, &session, &code, None, Some("Sandhill")).await;
+        assert_eq!(ran, "ok");
         window
+    }
+
+    /// Waits until nothing runs in the window's session.
+    async fn idle(&self, window: &Window) {
+        let started = Instant::now();
+        loop {
+            let all: Vec<SessionInfo> = window.client.call(Call::ListSessions).await.unwrap();
+            let session = all.iter().find(|session| session.id == window.session);
+            if session.unwrap().pending_runs == 0 {
+                return;
+            }
+            assert!(started.elapsed() < Duration::from_secs(60));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     fn stand_in(&self) -> String {
@@ -971,17 +995,15 @@ async fn what_can_not_start_is_refused() {
         assert!(missing.run.is_none());
         assert!(!missing.inputs.unwrap().missing.is_empty());
 
+        // Its window has closed the project.
         let project = world.project.clone();
+        let close = Call::CloseProject {
+            project: project.clone(),
+        };
+        other.client.call::<Value>(close).await.unwrap();
         let run = Box::new(world.start(&other));
-        let (closed, late) = tokio::join!(
-            other.client.call::<Value>(Call::CloseProject {
-                project: project.clone()
-            }),
-            other
-                .client
-                .call::<Value>(Call::StartStepRun { project, run }),
-        );
-        closed.unwrap();
+        let late = Call::StartStepRun { project, run };
+        let late = other.client.call::<Value>(late).await;
         assert!(late.unwrap_err().to_string().contains("stopped"));
         world.has(&[false]);
         assert_eq!(world.asked(), 1);
