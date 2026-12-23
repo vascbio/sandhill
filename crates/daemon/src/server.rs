@@ -42,6 +42,7 @@ mod connections;
 mod document_calls;
 mod figure_calls;
 mod file_history;
+mod guide_request;
 mod guide_sessions;
 mod help_calls;
 mod image_calls;

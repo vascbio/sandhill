@@ -121,9 +121,13 @@ pub(crate) fn visible_code(
     token: &str,
     context: Option<&RunContext>,
     figures: Option<&FigureTarget>,
+    answer: Option<&Path>,
 ) -> Result<String> {
+    let answer = answer.map_or_else(String::new, |file| {
+        format!(", {}", literal(&file.to_string_lossy()))
+    });
     Ok(format!(
-        "_sandhill_quick_py({}, {}, {}, {})",
+        "_sandhill_quick_py({}, {}, {}, {}{answer})",
         literal(&serde_json::to_string(request)?),
         literal(token),
         literal(&serde_json::to_string(&context)?),

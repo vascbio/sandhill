@@ -98,7 +98,7 @@ impl Daemon {
         )
         .await?;
         let token = uuid::Uuid::new_v4().simple().to_string();
-        let code = run::visible_code(resolved, &token, root, Some(target))?;
+        let code = run::visible_code(resolved, &token, root, Some(target), None)?;
         let stdout = self.run_quietly(session, code).await?;
         // The figure is checked here: the preview's place isn't a saved
         // figure's.
@@ -327,7 +327,7 @@ impl Daemon {
         )
         .await?;
         let token = uuid::Uuid::new_v4().simple().to_string();
-        let code = run::visible_code(&resolved, &token, &root, None)?;
+        let code = run::visible_code(&resolved, &token, &root, None, None)?;
         let stdout = self.run_quietly(&session, code).await?;
         let reply = run::reply(&stdout, &token)?;
         if let Some(problem) = reply["problem"]["message"].as_str() {

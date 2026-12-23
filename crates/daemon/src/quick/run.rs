@@ -37,11 +37,63 @@ pub const SCRIPT: &str = concat!(
     include_str!("../../assets/quick/quick.R"),
 );
 
+/// What a visible line calls: it runs the request and prints the answer
+/// after its token. With `answer`, a file, the answer lies there too, for
+/// a daemon that wasn't there to hear it (`server/guide_runs.rs`).
+const CALL: &str = r#"function(json, token, directory = NULL, figures = NULL, answer = NULL) {
+  keep <- function(name, value) {
+    if (is.null(answer)) return(invisible(NULL))
+    value <- structure(list(value), names = name)
+    try(suppressWarnings({
+      new <- paste0(answer, ".new")
+      connection <- base::file(new, "wb")
+      tryCatch(
+        writeLines(enc2utf8(to_json(value)), connection, useBytes = TRUE),
+        finally = close(connection)
+      )
+      file.rename(new, answer)
+    }), silent = TRUE)
+    invisible(NULL)
+  }
+  to_json <- function(value) {
+    as.character(jsonlite::toJSON(value, auto_unbox = TRUE, null = "null", na = "null", digits = NA))
+  }
+  request <- jsonlite::fromJSON(json, simplifyVector = FALSE)
+  if (!is.null(directory)) request$directory <- directory
+  if (!is.null(figures)) {
+    request$figure_directory <- figures$directory
+    request$figure_prefix <- figures$prefix
+    request$figure_name <- figures$name
+    request$figure_label <- figures$label
+    request$figure_relative <- figures$relative
+    request$figure_quiet <- figures$quiet
+    request$figure_format <- figures$format
+    request$figure_width <- figures$width
+    request$figure_height <- figures$height
+    request$figure_dpi <- figures$dpi
+  }
+  result <- tryCatch(
+    withCallingHandlers(sandhill_quick(request), error = function(e) {
+      if (!inherits(e, "sandhill_missing_packages")) keep("error", conditionMessage(e))
+    }),
+    sandhill_missing_packages = function(e) {
+      list(problem = list(message = conditionMessage(e), missing_packages = I(e$packages)))
+    }
+  )
+  keep("reply", result)
+  text <- to_json(result)
+  cat("\nSANDHILL_QUICK_", token, ":", text, "\n", sep = "")
+  invisible(NULL)
+}"#;
+
 fn digest() -> String {
     // Worked out once: it is asked for with every request.
     static DIGEST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     DIGEST
-        .get_or_init(|| hex(&Sha256::digest(SCRIPT.as_bytes()))[..16].to_string())
+        .get_or_init(|| {
+            let digest = Sha256::new().chain_update(SCRIPT).chain_update(CALL);
+            hex(&digest.finalize())[..16].to_string()
+        })
         .clone()
 }
 
@@ -97,28 +149,7 @@ pub fn define_code() -> String {
         r#"if (!identical(get0(".sandhill_quick_digest", envir = globalenv(), inherits = FALSE), "{digest}")) {{
   assign(".sandhill_quick", local({{
     eval(parse(text = {script}))
-    function(json, token, directory = NULL, figures = NULL) {{
-      request <- jsonlite::fromJSON(json, simplifyVector = FALSE)
-      if (!is.null(directory)) request$directory <- directory
-      if (!is.null(figures)) {{
-        request$figure_directory <- figures$directory
-        request$figure_prefix <- figures$prefix
-        request$figure_name <- figures$name
-        request$figure_label <- figures$label
-        request$figure_relative <- figures$relative
-        request$figure_quiet <- figures$quiet
-        request$figure_format <- figures$format
-        request$figure_width <- figures$width
-        request$figure_height <- figures$height
-        request$figure_dpi <- figures$dpi
-      }}
-      result <- tryCatch(sandhill_quick(request), sandhill_missing_packages = function(e) {{
-        list(problem = list(message = conditionMessage(e), missing_packages = I(e$packages)))
-      }})
-      text <- as.character(jsonlite::toJSON(result, auto_unbox = TRUE, null = "null", na = "null", digits = NA))
-      cat("\nSANDHILL_QUICK_", token, ":", text, "\n", sep = "")
-      invisible(NULL)
-    }}
+    {CALL}
   }}), envir = globalenv())
   assign(".sandhill_quick_digest", "{digest}", envir = globalenv())
 }}"#,
@@ -1555,6 +1586,7 @@ pub(crate) fn visible_code(
     token: &str,
     folder: &Path,
     figures: Option<&FigureTarget>,
+    answer: Option<&Path>,
 ) -> Result<String> {
     let json = serde_json::to_string(request)?;
     let directory = match request {
@@ -1595,8 +1627,11 @@ pub(crate) fn visible_code(
         args.push(')');
         args
     });
+    let answer = answer.map_or_else(String::new, |file| {
+        format!(", answer = {}", r_string(&file.to_string_lossy()))
+    });
     Ok(format!(
-        ".sandhill_quick({}, {}{directory}{figures})",
+        ".sandhill_quick({}, {}{directory}{figures}{answer})",
         r_single(&json),
         r_single(token)
     ))
@@ -2160,14 +2195,15 @@ fn left_out(facts: &Value) -> String {
 /// Adds a run to the session's `steps.R`, which with `.sandhill/quick.R`
 /// repeats the session in plain R.
 pub fn record_step(folder: &Path, request: &QuickRequest) -> Result<()> {
-    record_step_with_note(folder, request, None)
+    match step_lines(request, None)? {
+        Some(lines) => record_lines(folder, &lines),
+        None => Ok(()),
+    }
 }
 
-pub(crate) fn record_step_with_note(
-    folder: &Path,
-    request: &QuickRequest,
-    note: Option<&str>,
-) -> Result<()> {
+/// What a run of `request` adds to `steps.R`, under `note`; `None` for one
+/// that only looks at something.
+pub(crate) fn step_lines(request: &QuickRequest, note: Option<&str>) -> Result<Option<String>> {
     if matches!(
         request,
         QuickRequest::Sheets { .. }
@@ -2177,31 +2213,34 @@ pub(crate) fn record_step_with_note(
             | QuickRequest::Quality { .. }
             | QuickRequest::ScRead { .. }
     ) {
-        return Ok(());
+        return Ok(None);
     }
+    let mut lines = String::new();
+    if integrates(request) {
+        lines.push_str(INTEGRATION_COMMENT);
+    }
+    if let Some(note) = note {
+        lines.push_str(&format!("# {note}\n"));
+    }
+    lines.push_str(&recorded_line(request)?);
+    lines.push('\n');
+    Ok(Some(lines))
+}
+
+pub(crate) fn record_lines(folder: &Path, lines: &str) -> Result<()> {
     write_templates(folder)?;
     let steps = folder.join("steps.R");
-    let new = !steps.exists();
+    let head = if steps.exists() { "" } else { STEPS_HEAD };
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
         .open(&steps)
         .context("cannot write steps.R")?;
-    if new {
-        writeln!(
-            file,
-            "# What Sandhill ran in this folder, in order. Run it in R from this folder\n# to repeat the session; it needs the packages for exploring tables.\nsource(\".sandhill/quick.R\")\n"
-        )?;
-    }
-    if integrates(request) {
-        write!(file, "{INTEGRATION_COMMENT}")?;
-    }
-    if let Some(note) = note {
-        writeln!(file, "# {note}")?;
-    }
-    writeln!(file, "{}", recorded_line(request)?)?;
+    file.write_all(format!("{head}{lines}").as_bytes())?;
     Ok(())
 }
+
+const STEPS_HEAD: &str = "# What Sandhill ran in this folder, in order. Run it in R from this folder\n# to repeat the session; it needs the packages for exploring tables.\nsource(\".sandhill/quick.R\")\n\n";
 
 /// Whether the request is the single-cell Guide's Clusters step with its
 /// samples integrated.
@@ -2599,7 +2638,7 @@ mod tests {
             sheet: None,
             name: "de_results".into(),
         };
-        let line = visible_code(&request, "abc", Path::new("/tmp"), None).unwrap();
+        let line = visible_code(&request, "abc", Path::new("/tmp"), None, None).unwrap();
         assert_eq!(
             line,
             r#".sandhill_quick('{"action":"load","file":"/tmp/it\'s.csv","name":"de_results"}', 'abc')"#
@@ -2746,7 +2785,7 @@ mod tests {
             assert!(resolve(&project, &markers(table)).is_err(), "{table}");
         }
         let resolved = resolve(&project, &markers("markers")).unwrap();
-        let live = visible_code(&resolved, "r1", &project, None).unwrap();
+        let live = visible_code(&resolved, "r1", &project, None, None).unwrap();
         assert!(live.contains("directory = "), "{live}");
         assert!(
             !recorded_line(&markers("markers"))

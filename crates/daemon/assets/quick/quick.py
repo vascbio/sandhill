@@ -297,7 +297,17 @@ def run_guide(request, context, figures, source=None):
     raise GuideProblem("This step is not available in Python yet.")
 
 
-def sandhill_quick(request_json, token, context_json, figures_json="null"):
+def keep_answer(answer, text):
+    """Leaves the answer in a file too, for a daemon that wasn't there to hear it."""
+    try:
+        new = Path(answer + ".new")
+        new.write_text(text, encoding="utf-8")
+        new.replace(answer)
+    except OSError:
+        pass
+
+
+def sandhill_quick(request_json, token, context_json, figures_json="null", answer=None):
     try:
         result = run_guide(json.loads(request_json), json.loads(context_json), json.loads(figures_json))
         if "methods" in result.get("facts", {}):
@@ -313,4 +323,7 @@ def sandhill_quick(request_json, token, context_json, figures_json="null"):
             result = {"problem": {"message": str(error)}}
     except Exception as error:
         result = {"problem": {"message": str(error) or type(error).__name__}}
-    print(f"\nSANDHILL_QUICK_{token}:" + json.dumps(result, allow_nan=False), flush=True)
+    text = json.dumps(result, allow_nan=False)
+    if answer:
+        keep_answer(answer, json.dumps({"reply": result}))
+    print(f"\nSANDHILL_QUICK_{token}:" + text, flush=True)
