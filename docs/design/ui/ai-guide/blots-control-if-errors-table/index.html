@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>对照组只有一个，旧结果会收起，表格能看全</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · Western blot 和免疫荧光</span>
+    <h1>对照组只有一个，旧结果会收起，表格能看全</h1>
+    <p class="gx-lede">三处都修好了。算法没有动。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">只用了公开的人类数据</span>
+    </div>
+  </header>
+
+  <h2>Western blot：两页用同一个对照组</h2>
+  <p>以前在 Normalise 换了对照组，Compare groups 还是跟旧的比，页面上看不出来。现在在哪一页换都一样，以最后选的为准，两页都写着它的名字。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="control-before-normalise-light.jpg" alt="修之前，浅色：Normalise 写着 Fold of untransfected"><figcaption>Normalise：对照组已经换成 untransfected。</figcaption></figure>
+      <figure class="gx-figure"><img src="control-before-light.jpg" alt="修之前，浅色：Compare groups 还是跟 siLuc 比，步骤算完成"><figcaption>Compare groups：还在跟 siLuc 比，也没有提醒。</figcaption></figure>
+    </section>
+    <section data-tab="修之后">
+      <figure class="gx-figure"><img src="control-after-light.jpg" alt="修之后，浅色：Compare groups 标成过期，写着上次跟 siLuc 比，要重新比较"><figcaption>同一个分析用新版打开：标成过期，旧结果收起，写明上次是跟 siLuc 比的。</figcaption></figure>
+      <figure class="gx-figure"><img src="control-again-light.jpg" alt="修之后，浅色：重新比较，每组都跟 untransfected 比"><figcaption>按 Compare the Groups 以后：每组都跟 untransfected 比。</figcaption></figure>
+    </section>
+    <section data-tab="修之前，深色">
+      <figure class="gx-figure"><img src="control-before-normalise-dark.jpg" alt="修之前，深色：Normalise 写着 Fold of untransfected"></figure>
+      <figure class="gx-figure"><img src="control-before-dark.jpg" alt="修之前，深色：Compare groups 还是跟 siLuc 比"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="control-after-dark.jpg" alt="修之后，深色：Compare groups 标成过期"></figure>
+      <figure class="gx-figure"><img src="control-again-dark.jpg" alt="修之后，深色：重新比较，每组都跟 untransfected 比"></figure>
+    </section>
+  </gx-tabs>
+  <ul>
+    <li><b>数字对过了：</b>用真的 R，先比较、再换对照组重算，跟一开始就用这个对照组的新分析完全一样。三种检验都试了。</li>
+    <li><b>换了对照组：</b>旧结果收起，写好的报告也标成过期。以前手选的比较对会清掉，检验方法留着。</li>
+    <li><b>旧版存下的分析：</b>两页对照组不一样的，打开时标成过期。只是打开，不会改文件。</li>
+    <li><b>RT-qPCR 和免疫荧光没有这个问题：</b>它们的对照组只在一个地方选。RT-qPCR 有个相近的错，一起修了：对照组改名以后，它会悄悄换成名单里的第一组；现在换成 Reference genes 用的那一组。</li>
+  </ul>
+
+  <h2>免疫荧光：比较没做完，旧结果会收起</h2>
+  <p>出错、按 Stop、程序突然没了，都一样：旧的图、表和结论收起，Compare groups 和报告标成过期。照片里量好的数都留着，写好的报告也还能打开。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="images-before-light.jpg" alt="修之前，浅色：按了 Stop，旧结果还在，步骤还打着勾"></figure>
+    </section>
+    <section data-tab="修之后">
+      <figure class="gx-figure"><img src="images-after-light.jpg" alt="修之后，浅色：按了 Stop，旧结果收起，步骤标成过期"></figure>
+    </section>
+    <section data-tab="修之前，深色">
+      <figure class="gx-figure"><img src="images-before-dark.jpg" alt="修之前，深色：按了 Stop，旧结果还在，步骤还打着勾"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="images-after-dark.jpg" alt="修之后，深色：按了 Stop，旧结果收起，步骤标成过期"></figure>
+    </section>
+  </gx-tabs>
+  <p>这几张是重跑时按了 Stop。</p>
+
+  <h2>Normalise 的表格：名字完整，每一列都能看到</h2>
+  <p>每列按最长的字定宽，名字不再断开或缩短。放不下的列，在表格上左右滑就能看到，跟别的 Guide 的宽表格一样。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="table-before-light.jpg" alt="修之前，浅色：组名掉到圆点下面，siPTEN + siPTENP1 少了后面的字，最后一列看不到"></figure>
+    </section>
+    <section data-tab="修之后">
+      <figure class="gx-figure"><img src="table-after-light.jpg" alt="修之后，浅色：样品名和组名都完整，在一行里"></figure>
+      <figure class="gx-figure"><img src="table-end-light.jpg" alt="修之后，浅色：表格滑到最右边，最后一列完整"><figcaption>滑到最右边。屏幕当时锁着，是用程序滑的，没有用手试。</figcaption></figure>
+    </section>
+    <section data-tab="修之前，深色">
+      <figure class="gx-figure"><img src="table-before-dark.jpg" alt="修之前，深色：组名断开，最后一列看不到"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="table-after-dark.jpg" alt="修之后，深色：样品名和组名都完整"></figure>
+      <figure class="gx-figure"><img src="table-end-dark.jpg" alt="修之后，深色：表格滑到最右边，最后一列完整"></figure>
+    </section>
+  </gx-tabs>
+  <p>三个按钮旁边的说明也量了，窗口宽 1650、开着 AI：</p>
+  <ul>
+    <li><b>Show the Uncropped Blots：</b>右边被切掉一点。</li>
+    <li><b>Save the Blot Figure…：</b>没有被切。</li>
+    <li><b>Show in Finder：</b>这个宽度没有被切，窗口再窄一些会切。</li>
+  </ul>
+  <p>三处都换成了 Explore 那一行的写法，现在会自己换行。</p>
+
+  <h2>图里的数据</h2>
+  <ul>
+    <li><b>Western blot：</b>DU145 细胞的 PTEN，除以 HSP90，五次重复（Kerwin 2020，eLife，CC BY 4.0）。用的是论文公布的条带数值，所以写着 0 pictures。表格以千为单位，论文的数太小，我都乘了 1000，比值不变。</li>
+    <li><b>免疫荧光：</b>U2OS 细胞的 FKHR 照片（BBBC013，Broad Institute）。</li>
+  </ul>
+
+  <h2>这次看到、没有动的</h2>
+  <p>都是以前就有的。要不要修，你说了算。</p>
+  <ul>
+    <li><b>Western blot 的 Compare groups 表格：</b>比较的名字太长时会缩短，比如“untransfected against…”。建议修。</li>
+    <li><b>免疫荧光的 Compare groups：</b>窗口宽 1650、开着 AI 时，写检验方法的那行粗体字右边被切掉。建议修。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

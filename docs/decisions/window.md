@@ -1999,6 +1999,11 @@ across the experiment, with groups hidden by default. The double-positive
 share starts with the first marker's positive cells as its base (Q513).
 Comparisons use samples as the unit and show fields and samples in
 SuperPlots. The Report keeps the methods and same-brightness paper panels.
+A comparison that starts puts the one before away: Compare groups and the
+Report are out of date until one runs to its end, so after an error, Stop or
+a lost program no older result shows, as in RT-qPCR and Western blot (Q1334).
+What was measured in the images stays, and a report already written can
+still be opened (Juanjose, 2026-12-23).
 
 Phase 2 screen answers (Juanjose, 2026-12-01, Q501–Q517).
 
@@ -2151,6 +2156,20 @@ Q1060; R starts once Replicates and blanks is done).
   date with nothing older shown but the blot for a figure, which R doesn't
   make; Normalise keeps its numbers and stays done, and Draw the Figure is
   in its footer while it has none (Juanjose, 2026-12-22).
+- A Western blot has one control group: the group Normalise's folds are of is
+  the one Compare groups compares with, and both pages name it. Change… on
+  either page sets it for both; the newest choice wins. Another control puts
+  the older comparison away and leaves it and the report out of date; pairs
+  picked for the control before are cleared, and the test and blocks stay.
+  An analysis an older version saved with two controls opens with its
+  comparison out of date and says which group it was with; opening it changes
+  nothing in the file. RT-qPCR's control is chosen in Compare groups only, and
+  Immunofluorescence's is the first group in Your samples (Juanjose,
+  2026-12-23).
+- Western blot's Normalise table is as wide as its words: every sample and
+  group name is whole on one line, and what doesn't fit is reached by
+  scrolling the table sideways, as in the other Guides' wide tables. A line
+  beside a button wraps inside its column (Juanjose, 2026-12-23).
 - Group names under these two steps' figures stand side by side while they
   fit, else at 45° as in the other Guides, a very long one on two lines;
   none is shortened, on screen or in the saved figure. The note at the

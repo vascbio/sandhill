@@ -1291,22 +1291,37 @@ Seen and left alone, older than this work:
 - **Immunofluorescence's Compare groups after a failed run** says so and
   offers to run again, but still shows the older results and stays done. It
   is a background job, which the bench Guides' shared code doesn't reach.
-  Left alone.
+  Fixed 2026-12-23 (Juanjose: “Do it”): the daemon puts the older comparison
+  away as the job starts, before anything can end it
+  (`app/tests/images_compare_errors.rs`).
 - **Western blot's Normalise table** has its last column cut off at the
   right, and a long group name broken under its dot, in a window 1650
-  points wide with the AI pane open. Left alone.
+  points wide with the AI pane open. Fixed 2026-12-23 (Juanjose: “Do it”):
+  the columns are as wide as their words, and the table scrolls sideways to
+  the last one, as the other Guides' wide tables do.
 - **A reference group changed in Western blot's Normalise** after Compare
   groups has run once doesn't reach Compare groups: it takes the last run's
-  (`blots::answer::comparison`), until Change… there. Left alone.
+  (`blots::answer::comparison`), until Change… there. Fixed 2026-12-23
+  (Juanjose: “Do it”): the analysis has one control
+  (`docs/decisions/window.md`). With real R, the numbers after changing it in
+  Normalise are those of a fresh analysis with that control
+  (`app/tests/blots_control.rs`). RT-qPCR, whose control is chosen in one
+  place, had a fault beside it: a reference group renamed away gave way to
+  the first group in the list, not to the one Reference genes uses.
 - **The lines beside Save the Blot Figure…, Show the Uncropped Blots and
   Immunofluorescence's Show in Finder** are laid out as the Explore line was
-  and may be cut off too: not measured. Left alone.
+  and may be cut off too: not measured. Measured 2026-12-23 in the same
+  window: only Show the Uncropped Blots' was cut off there. The other two fit,
+  and Show in Finder's is cut off in a narrower one. All three use the
+  Explore line's row now (Juanjose: “Do it”).
 
 Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html),
 [the two fixes of 2026-12-22](ui/ai-guide/qpcr-references-if-width/index.html),
-[the errors, names and cards](ui/ai-guide/qpcr-errors-names-cards/index.html)
-and [Western blot's errors, its note and the Explore
-line](ui/ai-guide/blots-errors-note-line/index.html).
+[the errors, names and cards](ui/ai-guide/qpcr-errors-names-cards/index.html),
+[Western blot's errors, its note and the Explore
+line](ui/ai-guide/blots-errors-note-line/index.html) and [the control group,
+Immunofluorescence's errors and Normalise's
+table](ui/ai-guide/blots-control-if-errors-table/index.html).
 
 ## Single-cell, in R and Python (Juanjose, 2026-12-22)
 
@@ -1539,9 +1554,21 @@ Seen on the way, being older than this work, and mended the same day (Juanjose,
 Python's Guide the step's title had no Ask AI, the Report step's preview of the
 Methods lacked the sentences on the AI that `report.qmd` has, and Pathways'
 line on its gene sets ran past the right edge, as SCSA's in Name the clusters
-could (`app/tests/guide_python_pages.rs`). The Report step's preview in ATAC-seq,
-ChIP-seq/CUT&RUN/CUT&Tag, RT-qPCR and Western blot lacks the same sentences:
-left alone.
+could (`app/tests/guide_python_pages.rs`).
+
+The other Guides' previews were mended the next day (Juanjose: “Do it”; a
+picture in `docs/design/ui/ai-guide/report-preview/`), once for all: the report
+and the preview take the sentences from one place (`ai_methods` in
+`crates/daemon/src/quick/guided.rs`), and `app/tests/guide_report_methods.rs`
+compares the two in each. ATAC-seq, ChIP-seq, CUT&RUN, CUT&Tag,
+Immunofluorescence and Bulk RNA-seq's quick counts lacked them on the page;
+RT-qPCR and Western blot, whose Report step shows no preview, lacked them in
+the text kept for it, which an agent reads. Single-cell in R and Bulk RNA-seq
+from a count table or the full pipeline have no preview. A report written
+before keeps its older preview until Write Again. Seen and left alone: Bulk's
+preview has the counting's paragraph only, and Immunofluorescence's says how
+the paper panels were made, which `report.qmd` doesn't and its Methods file
+does.
 
 Three more were taken up the same day (Juanjose, 2026-12-22: “Do it”); pictures
 in `docs/design/ui/ai-guide/three-fixes/`:

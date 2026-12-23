@@ -2442,7 +2442,9 @@ exposures. Why it fails:
 - **Normalise** shows its table one protein at a time ("Table of" pills)
   and, with more than one membrane, a Membrane column; its Change…
   chooses the group the folds are of. Each fold is of the reference
-  group's geometric mean on the same membrane.
+  group's geometric mean on the same membrane. Since 2026-12-23 (Juanjose)
+  that group is Compare groups' control too, whichever page it is chosen on
+  (`docs/decisions/window.md`).
 - **Exposures:** among pictures of one protein on one membrane,
   Normalise uses the longest exposure whose bands of that protein hold
   no saturated pixel (phase 3 chose by the whole picture), and says so.
