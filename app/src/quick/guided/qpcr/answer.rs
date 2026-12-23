@@ -6,9 +6,8 @@
 //! done: the first four steps need none.
 
 use sandhill_proto::{
-    GuidedAnalysis, GuidedCheck, GuidedOutcome, GuidedStepId, ImageComparison, QPCR_REFERENCE_CQ,
-    QPCR_SAMPLES, QPCR_STABILITY, QpcrCompareSettings, QpcrPlotSettings, QpcrReferences, QuickPlot,
-    QuickRequest, QuickSettings, qpcr_lasting_warnings,
+    GuidedAnalysis, GuidedStepId, ImageComparison, QPCR_REFERENCE_CQ, QPCR_SAMPLES, QPCR_STABILITY,
+    QpcrCompareSettings, QpcrPlotSettings, QpcrReferences, QuickPlot, QuickRequest, QuickSettings,
 };
 
 use super::QpcrGuide;
@@ -201,56 +200,6 @@ pub fn compare_requests(
             output: None,
         },
     ]
-}
-
-/// Compare groups' checks: the warnings that stay (Q1027, Q1028), then
-/// R's, then the wells left out.
-pub fn compare_checks(analysis: &GuidedAnalysis, from_r: Vec<GuidedCheck>) -> Vec<GuidedCheck> {
-    let Some(qpcr) = analysis.qpcr.as_deref() else {
-        return from_r;
-    };
-    let mut checks: Vec<GuidedCheck> = qpcr_lasting_warnings(qpcr)
-        .into_iter()
-        .map(|text| GuidedCheck {
-            outcome: GuidedOutcome::Warning,
-            text,
-        })
-        .collect();
-    let (warnings, passes): (Vec<GuidedCheck>, Vec<GuidedCheck>) = from_r
-        .into_iter()
-        .partition(|c| c.outcome != GuidedOutcome::Pass);
-    checks.extend(warnings);
-    checks.extend(passes);
-    let left: Vec<String> = qpcr
-        .left_out
-        .iter()
-        .map(|l| {
-            let plate = qpcr
-                .plates
-                .iter()
-                .position(|p| p.id == l.plate)
-                .map_or_else(|| l.plate.clone(), |i| format!("plate {}", i + 1));
-            format!("{plate}, {}", l.well)
-        })
-        .collect();
-    match left.len() {
-        0 => {}
-        1 => checks.push(GuidedCheck {
-            outcome: GuidedOutcome::Pass,
-            text: format!(
-                "1 well left out ({}). The reason is in the report.",
-                left[0]
-            ),
-        }),
-        n => checks.push(GuidedCheck {
-            outcome: GuidedOutcome::Pass,
-            text: format!(
-                "{n} wells left out ({}). The reasons are in the report.",
-                left.join("; ")
-            ),
-        }),
-    }
-    checks
 }
 
 impl Workbench {

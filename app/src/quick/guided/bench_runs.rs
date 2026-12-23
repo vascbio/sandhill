@@ -7,16 +7,17 @@
 //! before R starts, so that they never show as the new ones.
 
 use nsh_core::prelude::*;
+use sandhill_daemon::quick::step_kept;
 use sandhill_proto::{
-    GuidedAnalysis, GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId,
-    ImageComparison, ImageGroupTest, QuickRequest,
+    GuidedAnalysis, GuidedStatus, GuidedStep, GuidedStepId, ImageComparison, ImageGroupTest,
+    QuickRequest,
 };
 
 use super::blots::{self, is_blots};
 use super::figure_options::carry_options;
 use super::qpcr::{self, is_qpcr};
 use super::view::Shown;
-use super::{finished, outdate_after, step_mut};
+use super::{finished, step_mut};
 use crate::quick::view::small_button;
 use crate::welcome::widgets::Kind;
 use crate::workbench::Workbench;
@@ -27,11 +28,7 @@ pub fn is_bench(analysis: &GuidedAnalysis) -> bool {
 
 /// The step of which only the figures are R's.
 pub fn figures_only(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
-    match id {
-        GuidedStepId::ReferenceGenes => is_qpcr(analysis),
-        GuidedStepId::Normalise => is_blots(analysis),
-        _ => false,
-    }
+    step_kept::figures_only(analysis.kind, id)
 }
 
 /// Whether that step's numbers are there: its Continue needs no R.
@@ -63,21 +60,6 @@ pub fn guide_footer(s: &Shown, id: GuidedStepId) -> bool {
             || s.q.error.is_some()
             || s.q.stopped.is_some_and(|stopped| stopped.shows_on(id))
             || s.q.halted.is_some_and(|halted| halted.shows_on(id)))
-}
-
-/// Compare groups' run ended before its figures were drawn and saved: its
-/// tests may be new and its figures old, so nothing of it stands, nor the
-/// Report after it.
-pub fn cut_short(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
-    if !is_bench(analysis) || id != GuidedStepId::CompareGroups {
-        return;
-    }
-    if let Some(step) = step_mut(analysis, id)
-        && finished(step.status)
-    {
-        step.status = GuidedStatus::OutOfDate;
-    }
-    outdate_after(analysis, id);
 }
 
 /// The comparison chosen in Change… whose run hasn't saved it yet, while the
@@ -197,8 +179,6 @@ struct Compare {
     /// One chosen earlier, with the control group as it is now.
     settle: fn(&GuidedAnalysis, ImageComparison) -> ImageComparison,
     requests: fn(&GuidedAnalysis, ImageComparison) -> Vec<QuickRequest>,
-    checks: fn(&GuidedAnalysis, Vec<GuidedCheck>) -> Vec<GuidedCheck>,
-    output: &'static str,
 }
 
 fn compare_of(analysis: &GuidedAnalysis) -> Compare {
@@ -207,17 +187,12 @@ fn compare_of(analysis: &GuidedAnalysis) -> Compare {
             comparison: qpcr::answer::comparison,
             settle: qpcr::answer::settle,
             requests: qpcr::answer::compare_requests,
-            checks: qpcr::answer::compare_checks,
-            // Its input, samples.tsv, is Reference genes'.
-            output: sandhill_proto::QPCR_FOLD_CHANGES,
         }
     } else {
         Compare {
             comparison: blots::answer::comparison,
             settle: blots::answer::settle,
             requests: blots::answer::compare_requests,
-            checks: blots::answer::compare_checks,
-            output: sandhill_proto::BLOTS_COMPARE,
         }
     }
 }
@@ -284,17 +259,7 @@ impl Workbench {
                 words,
                 requests,
                 async move |wb, requests, results| {
-                    let figures = results
-                        .into_iter()
-                        .flat_map(|result| result.figures)
-                        .collect();
-                    wb.guided_commit(|analysis| {
-                        if let Some(step) = step_mut(analysis, id) {
-                            step.requests = requests;
-                            step.set_figures(figures);
-                        }
-                    })
-                    .await;
+                    wb.guided_keep(id, requests, results).await;
                 },
             );
         });
@@ -326,37 +291,9 @@ impl Workbench {
                 Some(GuidedStepId::CompareGroups),
                 "Comparing the groups…",
                 requests,
-                async move |wb, requests, mut results| {
-                    let figures = results
-                        .iter_mut()
-                        .skip(2)
-                        .flat_map(|result| std::mem::take(&mut result.figures))
-                        .collect();
-                    let compared = results.into_iter().nth(1).unwrap_or_default();
-                    let from_r: Vec<GuidedCheck> =
-                        serde_json::from_value(compared.facts["checks"].clone())
-                            .unwrap_or_default();
-                    wb.guided_commit(|analysis| {
-                        let checks = (guide.checks)(analysis, from_r);
-                        let warned = checks.iter().any(|c| c.outcome != GuidedOutcome::Pass);
-                        if let Some(step) = step_mut(analysis, GuidedStepId::CompareGroups) {
-                            step.status = if warned {
-                                GuidedStatus::Warning
-                            } else {
-                                GuidedStatus::Done
-                            };
-                            step.requests = requests;
-                            step.checks = checks;
-                            step.sentence = compared.sentence.clone();
-                            step.methods = compared.facts["methods"].as_str().map(str::to_string);
-                            step.facts = compared.facts.clone();
-                            step.outputs = vec![guide.output.into()];
-                            step.figures.clear();
-                            step.set_figures(figures);
-                        }
-                        outdate_after(analysis, GuidedStepId::CompareGroups);
-                    })
-                    .await;
+                async move |wb, requests, results| {
+                    wb.guided_keep(GuidedStepId::CompareGroups, requests, results)
+                        .await;
                     wb.update_quick(|q| q.tried = None);
                     after(wb);
                 },

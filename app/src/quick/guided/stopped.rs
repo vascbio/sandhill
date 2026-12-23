@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::prelude::timer;
-use sandhill_daemon::quick::{approved, step_result};
+use sandhill_daemon::quick::{approved, step_kept, step_result};
 use sandhill_proto::{
     Call, EVENT_SESSION_ENDED, Event, GuidedLanguage, GuidedStepId, SessionInfo, SessionStatus,
 };
@@ -225,7 +225,7 @@ impl Workbench {
             super::ai_work::failed(self, id, approved::SESSION_ENDED);
         }
         if let Some(id @ GuidedStepId::CompareGroups) = step {
-            self.guided_update(|analysis| super::bench_runs::cut_short(analysis, id));
+            self.guided_update(|analysis| step_kept::cut_short(analysis, id));
         }
         let language = self.guided_language();
         self.update_quick(|q| {
@@ -414,7 +414,7 @@ impl Workbench {
             }
             // Only its figures were being drawn: its numbers aren't R's,
             // and Compare groups stands on them.
-            if super::bench_runs::figures_only(analysis, id) {
+            if step_kept::figures_only(analysis.kind, id) {
                 return;
             }
             step_result::outdate_stopped(analysis, id);

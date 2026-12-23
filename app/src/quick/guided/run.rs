@@ -13,8 +13,8 @@ use sandhill_proto::{
     QuickCutoffs, QuickPlot, QuickRequest, QuickResult,
 };
 
-use sandhill_daemon::quick::step_result;
 use sandhill_daemon::quick::step_run::reads_input;
+use sandhill_daemon::quick::{step_kept, step_result};
 
 use super::links;
 use super::running::{Stop, Work};
@@ -444,6 +444,19 @@ impl Workbench {
         }
     }
 
+    /// Puts a finished run's results into the record.
+    pub(super) async fn guided_keep(
+        &self,
+        id: GuidedStepId,
+        requests: Vec<QuickRequest>,
+        results: Vec<QuickResult>,
+    ) {
+        self.guided_commit(|analysis| {
+            step_kept::keep(analysis, id, requests, results);
+        })
+        .await;
+    }
+
     pub(in crate::quick) fn guided_accept_samples(
         &self,
         change: impl FnOnce(&mut GuidedAnalysis) + 'static,
@@ -629,7 +642,7 @@ impl Workbench {
                         if figures_failed || !missing.is_empty() {
                             incomplete_bulk_step(analysis, id);
                         }
-                        super::bench_runs::cut_short(analysis, id);
+                        step_kept::cut_short(analysis, id);
                     });
                 }
             }
@@ -936,32 +949,9 @@ impl Workbench {
             Some(GuidedStepId::Quality),
             "Checking the samples…",
             requests,
-            async |wb, requests, mut results| {
-                let quality = results.pop().unwrap_or_default();
-                let checks: Vec<GuidedCheck> =
-                    serde_json::from_value(quality.facts["checks"].clone()).unwrap_or_default();
-                let warning = checks.iter().any(|c| c.outcome != GuidedOutcome::Pass);
-                let figures = results
-                    .into_iter()
-                    .flat_map(|result| result.figures)
-                    .collect();
-                wb.guided_commit(|analysis| {
-                    if let Some(step) = step_mut(analysis, GuidedStepId::Quality) {
-                        step.status = if warning {
-                            GuidedStatus::Warning
-                        } else {
-                            GuidedStatus::Done
-                        };
-                        step.requests = requests;
-                        step.set_figures(figures);
-                        step.checks = checks;
-                        step.sentence = quality.sentence;
-                        step.methods = quality.facts["methods"].as_str().map(str::to_string);
-                        step.facts = quality.facts;
-                    }
-                    outdate_after(analysis, GuidedStepId::Quality);
-                })
-                .await;
+            async |wb, requests, results| {
+                wb.guided_keep(GuidedStepId::Quality, requests, results)
+                    .await;
             },
         );
     }

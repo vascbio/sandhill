@@ -824,7 +824,7 @@ fn compare_groups_starts_from_the_samples_table_with_the_reference_first() {
         Some(super::answer::FOLD_CHANGES)
     );
     // The warnings that stay come first, then R's, then the wells left out.
-    let checks = super::answer::compare_checks(
+    let checks = sandhill_daemon::quick::step_kept::compare_checks(
         &a,
         vec![GuidedCheck {
             outcome: GuidedOutcome::Pass,

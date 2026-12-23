@@ -58,6 +58,7 @@ pub mod setup;
 pub(crate) mod sources;
 mod space;
 pub mod step_choices;
+pub mod step_kept;
 pub mod step_result;
 pub mod step_run;
 mod undo;

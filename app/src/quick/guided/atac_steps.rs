@@ -6,13 +6,13 @@
 use nsh_core::prelude::*;
 use sandhill_proto::{
     ATAC_LIBRARY_SIZES, AtacMotifSettings, AtacNearbySettings, GuidedAnalysis, GuidedKind,
-    GuidedStatus, GuidedStep, GuidedStepId, QuickNormalise, QuickRequest, QuickResult,
+    GuidedStep, GuidedStepId, QuickNormalise, QuickRequest,
 };
 
 use super::view::{
     Shown, bold, column, plot_grid, prose, result_table, row, t, text_tile, thumbnail,
 };
-use super::{DirectionalCounts, comparison_label, count, finished, outdate_after, step, step_mut};
+use super::{DirectionalCounts, count, finished, step};
 use crate::look;
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
@@ -20,7 +20,7 @@ use crate::workbench::Workbench;
 
 /// Nearby genes' table, as the R step saves and assigns it.
 pub(crate) const NEARBY_TABLE: &str = "regions_nearby";
-pub(crate) const NEARBY_FILE: &str = "results/nearby/regions_nearby.csv";
+pub(crate) use sandhill_proto::ATAC_NEARBY_FILE as NEARBY_FILE;
 /// The columns Nearby genes adds to the results: the nearest gene's symbol
 /// labels regions, its Ensembl ID gives Pathways its genes.
 pub(crate) const NEAREST_GENE: &str = "nearest_gene";
@@ -562,21 +562,9 @@ impl Workbench {
                 "Finding each region’s nearest gene…"
             },
             requests,
-            async |wb, requests, mut results| {
-                let found: QuickResult = results.pop().unwrap_or_default();
-                wb.guided_commit(|analysis| {
-                    if let Some(step) = step_mut(analysis, GuidedStepId::NearbyGenes) {
-                        step.status = GuidedStatus::Done;
-                        step.requests = requests;
-                        step.outputs = vec![NEARBY_FILE.into()];
-                        step.set_figures(found.figures);
-                        step.sentence = found.sentence;
-                        step.methods = found.facts["methods"].as_str().map(str::to_owned);
-                        step.facts = found.facts;
-                    }
-                    outdate_after(analysis, GuidedStepId::NearbyGenes);
-                })
-                .await;
+            async |wb, requests, results| {
+                wb.guided_keep(GuidedStepId::NearbyGenes, requests, results)
+                    .await;
             },
         );
     }
@@ -640,57 +628,8 @@ impl Workbench {
             "Finding motifs…",
             requests,
             async |wb, requests, results| {
-                let mut facts = Vec::new();
-                let mut figures = Vec::new();
-                let mut outputs = Vec::new();
-                let mut sentence = None;
-                let mut methods = None;
-                for (request, result) in requests.iter().zip(results) {
-                    let QuickRequest::AtacMotifs { settings, .. } = request else {
-                        continue;
-                    };
-                    // The bins' table; none when only the genome was
-                    // compared (fewer than 10 changed, Q1232).
-                    let main = result.table.as_ref().map(|table| table.file.clone());
-                    outputs.extend(main.clone());
-                    // Motifs against the genome's table (Q903-Q908).
-                    let genome: Vec<String> = result
-                        .tables
-                        .iter()
-                        .map(|table| table.file.clone())
-                        .collect();
-                    outputs.extend(genome.iter().cloned());
-                    figures.extend(result.figures);
-                    sentence = sentence.or(result.sentence);
-                    if methods.is_none() {
-                        methods = result.facts["methods"].as_str().map(str::to_owned);
-                    }
-                    let mut entry = result.facts;
-                    entry["table"] = serde_json::Value::String(settings.output.clone());
-                    if let Some(c) = &settings.comparison {
-                        entry["comparison"] = serde_json::Value::String(comparison_label(c));
-                    }
-                    if let Some(file) = main {
-                        entry["file"] = serde_json::Value::String(file);
-                    }
-                    if let Some(file) = genome.first() {
-                        entry["genome_file"] = serde_json::Value::String(file.clone());
-                    }
-                    facts.push(entry);
-                }
-                wb.guided_commit(|analysis| {
-                    if let Some(step) = step_mut(analysis, GuidedStepId::Motifs) {
-                        step.status = GuidedStatus::Done;
-                        step.requests = requests;
-                        step.outputs = outputs;
-                        step.set_figures(figures);
-                        step.sentence = sentence;
-                        step.methods = methods;
-                        step.facts = serde_json::json!({ "comparisons": facts });
-                    }
-                    outdate_after(analysis, GuidedStepId::Motifs);
-                })
-                .await;
+                wb.guided_keep(GuidedStepId::Motifs, requests, results)
+                    .await;
             },
         );
     }
@@ -1215,7 +1154,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::quick::guided::reads;
+    use crate::quick::guided::{reads, step_mut};
 
     /// A Bulk ATAC-seq analysis whose peaks are found or not, with the
     /// region counts as its counts input or not.

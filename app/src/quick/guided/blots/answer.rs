@@ -9,8 +9,8 @@
 use nsh_core::prelude::*;
 use sandhill_proto::{
     BLOTS_LOADING, BLOTS_SAMPLES, BlotDivide, BlotFigureOptions, BlotShow, Call, GuidedAnalysis,
-    GuidedCheck, GuidedOutcome, GuidedStepId, ImageComparison, ImageGroupTest, QpcrCompareSettings,
-    QpcrPlotSettings, QuickPlot, QuickRequest, QuickSettings,
+    GuidedStepId, ImageComparison, ImageGroupTest, QpcrCompareSettings, QpcrPlotSettings,
+    QuickPlot, QuickRequest, QuickSettings,
 };
 
 use super::BlotsGuide;
@@ -288,28 +288,6 @@ pub fn compare_requests(
             output: None,
         },
     ]
-}
-
-/// Compare groups' checks: the warning that stays on a display copy, then
-/// R's, warnings first.
-pub fn compare_checks(analysis: &GuidedAnalysis, from_r: Vec<GuidedCheck>) -> Vec<GuidedCheck> {
-    let mut checks = Vec::new();
-    if analysis
-        .blots
-        .as_deref()
-        .is_some_and(|b| b.edits.only_picture)
-    {
-        checks.push(GuidedCheck {
-            outcome: GuidedOutcome::Warning,
-            text: sandhill_proto::BLOT_DISPLAY_WARNING.into(),
-        });
-    }
-    let (warnings, passes): (Vec<GuidedCheck>, Vec<GuidedCheck>) = from_r
-        .into_iter()
-        .partition(|c| c.outcome != GuidedOutcome::Pass);
-    checks.extend(warnings);
-    checks.extend(passes);
-    checks
 }
 
 impl Workbench {

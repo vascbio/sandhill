@@ -9,6 +9,8 @@ pub const ATAC_REGIONS: &str = "results/peaks/regions.bed";
 pub const ATAC_LIBRARY_SIZES: &str = "results/peaks/library_sizes.tsv";
 /// Nearby genes' table of each region's nearest gene.
 pub const ATAC_NEARBY_DIR: &str = "results/nearby";
+/// Its table there: each region's nearest gene.
+pub const ATAC_NEARBY_FILE: &str = "results/nearby/regions_nearby.csv";
 /// Motifs' tables, one folder per comparison, and JASPAR's database.
 pub const ATAC_MOTIFS_DIR: &str = "results/motifs";
 /// Nearby genes' gene table, in the reference release folder beside BWA's

@@ -46,6 +46,7 @@ use sandhill_proto::{
     QuickValues,
 };
 
+pub use sandhill_daemon::quick::step_kept::comparison_label;
 pub use sandhill_daemon::quick::step_result::{check, finished, outdate_after, step, step_mut};
 
 use super::pathways::enrich_runs;
@@ -651,11 +652,6 @@ fn put_plots(step: &mut GuidedStep, requests: Vec<QuickRequest>) {
     step.requests
         .retain(|r| !matches!(r, QuickRequest::Plot { .. }));
     step.requests.extend(requests);
-}
-
-/// "GBM vs control": genes higher are higher in GBM.
-pub fn comparison_label(c: &QuickComparison) -> String {
-    format!("{} vs {}", c.higher, c.lower)
 }
 
 /// "a", "a and b", "a, b and c".
