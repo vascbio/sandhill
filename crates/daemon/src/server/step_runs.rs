@@ -366,10 +366,16 @@ impl Daemon {
                         }
                     }
                 }
+                // It may still be on its way to R or Python, from a daemon
+                // that has just ended.
+                Next::Send(_) if sent.is_some() && !looked_again => {
+                    looked_again = true;
+                    tokio::time::sleep(FOUND_DEAD).await;
+                }
                 Next::Send(request) => {
                     let token = uuid::Uuid::new_v4().simple().to_string();
                     let answer = run.change(|file| {
-                        file.token = Some(token.clone());
+                        file.sends(token.clone());
                         file.answer_file(&run.dir)
                     })?;
                     let step = run.file.lock().unwrap().start.step;
@@ -493,6 +499,8 @@ impl Daemon {
                 .map(|said| (said, at_ms.unwrap_or_else(crate::journal::now_ms))),
             _ => None,
         };
+        let begun = answer.as_deref().map(RunFile::begun_file);
+        let begun = begun.is_some_and(|file| file.exists());
         // Written before R prints it, so it is there also when nobody
         // listened, and tells when R was done.
         let left = answer.filter(|_| kernel != Kernel::Busy).and_then(left_in);
@@ -503,6 +511,7 @@ impl Daemon {
         let seen = Seen {
             kernel,
             sent: sent.is_some(),
+            begun,
             said,
         };
         Ok((sent.map(|(id, _)| id), seen))

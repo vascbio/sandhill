@@ -3469,7 +3469,10 @@ can hear of its end before it has the answer to `start_step_run`.
   then refused as busy.
 - The run file, `state/step-runs/<id>/run.json`, is written before each part.
   R and Python leave every answer in a file beside it, so one that came while
-  no daemon listened is there for the next daemon.
+  no daemon listened is there for the next daemon. An empty file named like the
+  answer's with `.begun` after it says that R or Python has the request. A
+  daemon that finds a request noted as sent and no such file sends it again,
+  once.
 - The daemon alone writes the step, its line in History, the steps after it
   (out of date), `steps.R` and the card's tables. Each part is there once,
   wherever a daemon ended in between. `written` on a step says which run wrote

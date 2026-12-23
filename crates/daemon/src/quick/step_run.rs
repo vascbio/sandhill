@@ -72,6 +72,9 @@ pub(crate) struct RunFile {
     /// sent: it is in the code that was sent, and in the answer file's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    /// It was sent once before, and didn't get there.
+    #[serde(default)]
+    again: bool,
     /// The finished requests' results, in order.
     #[serde(default)]
     answers: Vec<Answer>,
@@ -113,8 +116,10 @@ pub(crate) enum Kernel {
 /// What there is to see of the request that [`RunFile::token`] names.
 pub(crate) struct Seen {
     pub kernel: Kernel,
-    /// It reached the session.
+    /// The session was given it.
     pub sent: bool,
+    /// R or Python began it.
+    pub begun: bool,
     /// Its answer, and when it was there.
     pub said: Option<(Said, i64)>,
 }
@@ -151,6 +156,7 @@ impl RunFile {
             stop: false,
             closed: false,
             token: None,
+            again: false,
             answers: Vec::new(),
             end: None,
         })
@@ -172,6 +178,20 @@ impl RunFile {
     pub fn answer_file(&self, dir: &Path) -> Option<PathBuf> {
         let token = self.token.as_ref()?;
         Some(dir.join(format!("answer-{token}.json")))
+    }
+
+    /// The file beside the answer's that is there once R or Python has
+    /// begun the request.
+    pub fn begun_file(answer: &Path) -> PathBuf {
+        let mut name = answer.as_os_str().to_owned();
+        name.push(".begun");
+        name.into()
+    }
+
+    /// The request that is next goes out under `token`.
+    pub fn sends(&mut self, token: String) {
+        self.again = self.token.is_some();
+        self.token = Some(token);
     }
 
     /// The step whose place in the record the run has.
@@ -204,7 +224,11 @@ impl RunFile {
         if seen.kernel == Kernel::Gone {
             return Next::End(StepRunHow::KernelEnded);
         }
-        if self.token.is_none() || !seen.sent {
+        // A daemon that ended as it sent the request may have noted it
+        // without R or Python ever getting it. Once: where the mark that
+        // it began can't be written, nothing goes round for ever.
+        let lost = !seen.begun && !self.again;
+        if self.token.is_none() || !seen.sent || lost {
             return Next::Send(request.clone());
         }
         Next::End(StepRunHow::Unfinished)
@@ -247,6 +271,7 @@ impl RunFile {
             at_ms,
         )?;
         self.token = None;
+        self.again = false;
         self.answers.push(Answer { result, adds });
         if self.answers.len() == self.start.requests.len() {
             self.ended(StepRunHow::Finished, at_ms);
@@ -533,6 +558,8 @@ mod tests {
     /// What R was sent, and what became of it.
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Sent {
+        /// The session was given it, and R never got it.
+        Lost,
         Works,
         Answered,
         Stopped,
@@ -547,6 +574,8 @@ mod tests {
         Before,
         /// When it was half done.
         Between,
+        /// As R was to get the request.
+        Lost,
         /// Before the run file said that it was done.
         After,
     }
@@ -623,6 +652,7 @@ mod tests {
                     _ => Kernel::Free,
                 },
                 sent: at.is_some(),
+                begun: at.is_some_and(|at| at != Sent::Lost),
                 said: match at {
                     Some(Sent::Answered) => Some((reply(), now)),
                     Some(Sent::Failed) => Some((Said::Error("Error: no genes".into()), now)),
@@ -648,10 +678,12 @@ mod tests {
                     }
                     Next::Send(_) => {
                         let token = format!("token-{now}");
-                        self.file.token = Some(token.clone());
+                        self.file.sends(token.clone());
                         self.save();
-                        if killed != Killed::Between {
-                            self.sent.push((token, Sent::Works));
+                        match killed {
+                            Killed::Between => {}
+                            Killed::Lost => self.sent.push((token, Sent::Lost)),
+                            _ => self.sent.push((token, Sent::Works)),
                         }
                     }
                     Next::Take(said, at_ms) => self.file.take(said, at_ms).unwrap(),
@@ -679,6 +711,8 @@ mod tests {
                 Happens::Next(killed) => {
                     self.next(killed);
                 }
+                // One that has died says nothing more.
+                Happens::Answers | Happens::Fails if !self.alive => {}
                 Happens::Answers | Happens::Fails => {
                     if let Some(at) = self.at().filter(|at| **at == Sent::Works) {
                         *at = match event {
@@ -709,6 +743,7 @@ mod tests {
             4 => Just(Killed::No),
             1 => Just(Killed::Before),
             1 => Just(Killed::Between),
+            1 => Just(Killed::Lost),
             1 => Just(Killed::After),
         ]
     }
@@ -766,8 +801,11 @@ mod tests {
                     StepRunHow::Stopped => lines.push(true),
                     _ => {}
                 }
-                // At most one request reached R with an answer.
-                prop_assert!(sim.sent.len() <= 1 || end.how != StepRunHow::Unfinished);
+                // R began the request once at most, and one is given up
+                // only when it was sent again and got lost once more.
+                let lost = sim.sent.iter().filter(|(_, sent)| *sent == Sent::Lost).count();
+                prop_assert!(sim.sent.len() - lost <= 1);
+                prop_assert!(end.how != StepRunHow::Unfinished || lost > 0);
             }
             let record = guided::read(sim.root()).unwrap();
             let step = step_result::step(&record, STEP).unwrap();

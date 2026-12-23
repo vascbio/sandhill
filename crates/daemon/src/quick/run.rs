@@ -39,8 +39,10 @@ pub const SCRIPT: &str = concat!(
 
 /// What a visible line calls: it runs the request and prints the answer
 /// after its token. With `answer`, a file, the answer lies there too, for
-/// a daemon that wasn't there to hear it (`server/guide_runs.rs`).
+/// a daemon that wasn't there to hear it, and one beside it (`BEGUN`) says
+/// that the request got here at all (`server/guide_runs.rs`).
 const CALL: &str = r#"function(json, token, directory = NULL, figures = NULL, answer = NULL) {
+  if (!is.null(answer)) try(suppressWarnings(file.create(paste0(answer, ".begun"))), silent = TRUE)
   keep <- function(name, value) {
     if (is.null(answer)) return(invisible(NULL))
     value <- structure(list(value), names = name)

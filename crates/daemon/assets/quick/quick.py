@@ -308,6 +308,12 @@ def keep_answer(answer, text):
 
 
 def sandhill_quick(request_json, token, context_json, figures_json="null", answer=None):
+    if answer:
+        # The request got here, whatever becomes of it.
+        try:
+            Path(answer + ".begun").touch()
+        except OSError:
+            pass
     try:
         result = run_guide(json.loads(request_json), json.loads(context_json), json.loads(figures_json))
         if "methods" in result.get("facts", {}):
