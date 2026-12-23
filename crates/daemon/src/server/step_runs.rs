@@ -618,6 +618,12 @@ impl Daemon {
         }
     }
 
+    /// A run goes on there, or its result isn't in the project yet.
+    pub(super) fn step_run_unsettled(&self, project: &str) -> bool {
+        let run = self.step_runs.of(project);
+        run.is_some_and(|run| !run.settled())
+    }
+
     pub(super) fn step_run_state(&self, project: &str) -> Option<StepRun> {
         self.step_runs.of(project).map(|run| run.state())
     }

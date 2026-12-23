@@ -495,7 +495,7 @@ async fn until_gone(it: &Tables) {
 }
 
 /// Stop as each request runs, a figure that can't be drawn, and R killed:
-/// what the step had is out of date, as its files may be new, and a run
+/// what the step had is out of date, with its files as they were, and a run
 /// afterwards makes it whole again. A figure's error leaves the others to
 /// be drawn and is told.
 async fn ends_early(kind: GuidedKind) {
@@ -715,6 +715,51 @@ async fn says_when_the_disk_is_full(kind: GuidedKind) {
         for (file, bytes) in it.left().files {
             assert_ne!(Some(&bytes), first.files.get(&file), "{file} is new");
         }
+    }
+}
+
+/// A results folder that is a link: on the same disk as ever, and on
+/// another one R writes there itself, as before.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_linked_results_folder_works_as_before() {
+    let kernels = common::list_kernels().await;
+    let speaks_r = |k: &&sandhill_proto::KernelspecInfo| k.language.eq_ignore_ascii_case("r");
+    let Some(kernel) = kernels.iter().find(speaks_r) else {
+        eprintln!("skipping: no Jupyter kernel for R");
+        return;
+    };
+    let kind = GuidedKind::Rtqpcr;
+    for another in [false, true] {
+        let mut disk = None;
+        let linked = |root: &Path| {
+            let project = analysis(root, kind);
+            let there = if another {
+                disk.insert(Disk::new(root)).0.join("results")
+            } else {
+                root.join("results elsewhere")
+            };
+            let results = Path::new(&project).join("results");
+            let copied = std::process::Command::new("/bin/cp")
+                .arg("-R")
+                .args([&results, &there])
+                .status();
+            assert!(copied.unwrap().success());
+            std::fs::remove_dir_all(&results).unwrap();
+            std::os::unix::fs::symlink(&there, &results).unwrap();
+            project
+        };
+        let world = World::with(GuidedLanguage::R, &kernel.name, linked).await;
+        let mut it = Tables::new(world, kind);
+        it.disk = disk;
+        let mut window = it.window().await;
+        let (first, _) = it.undisturbed(&mut window).await;
+        it.other_numbers();
+        it.run(&window).await;
+        assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+        assert_ne!(it.files(&first), first.files);
+        assert!(Path::new(&it.world.project).join("results").is_symlink());
+        assert!(!it.world.staged().exists());
     }
 }
 

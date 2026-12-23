@@ -222,6 +222,7 @@ fn a_stopped_step_says_after_how_long() {
         halted: Some(Halted {
             step: GuidedStepId::Changed,
             after_ms: 72_000,
+            carried: false,
         }),
         ..changed_running(0)
     });

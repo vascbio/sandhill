@@ -556,7 +556,7 @@ impl RunFile {
                 }
             }
             let now_ms = crate::journal::now_ms();
-            let number = step_result::mark_written(analysis, place, &self.id, now_ms);
+            let number = step_result::mark_written(analysis, place, Some(&self.id), now_ms);
             Ok(Change {
                 made: Some(number),
                 saves: true,
@@ -618,8 +618,8 @@ impl RunFile {
         self.kind.bench() && read_now(root, &self.start.requests) != self.reads
     }
 
-    /// Whether what the step had before goes, when the run left no result:
-    /// some of its files may be new and others not. A bench Guide's groups
+    /// Whether what the step had before goes, when the run left no result.
+    /// Its files are as they were, and it is out of date. A bench Guide's groups
     /// were compared again whatever came in between; a bulk step says it
     /// when figures failed or packages are missing.
     fn puts_away(&self, end: &End) -> bool {

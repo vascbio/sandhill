@@ -11,8 +11,10 @@
 //! nothing that was saved has changed.
 
 use std::collections::BTreeSet;
+use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -169,6 +171,14 @@ impl Stage {
         }
     }
 
+    /// Whether the results folder is a link to another disk, where nothing
+    /// can be renamed from here: R writes straight there, as it always did.
+    fn apart(&self) -> bool {
+        let disk = |at: &Path| fs::metadata(at).ok().map(|at| at.dev());
+        let results = disk(&self.root.join(RESULTS));
+        results.is_some() && results != disk(&self.root.join(".sandhill"))
+    }
+
     /// Has `request`, with full names, and its figures written here.
     /// Whether there is anything to write; the reason when the disk clearly
     /// has no room for it beside what is there.
@@ -178,6 +188,10 @@ impl Stage {
         figures: Option<&mut FigureTarget>,
     ) -> Result<bool> {
         let mut any = false;
+        self.storage()?;
+        if self.apart() {
+            return Ok(false);
+        }
         if let Some(writes) = writes(request) {
             any = true;
             let there: u64 = writes.replaces.iter().map(|at| size(Path::new(at))).sum();
@@ -186,17 +200,43 @@ impl Stage {
             // little: only half of them is counted on.
             self.room(if there > 0 { there } else { cells / 2 })?;
             for to in writes.to {
+                self.unlocked(to)?;
                 self.put(to);
             }
         }
         if let Some(figures) = figures {
             any = true;
+            if let Err(err) = self.unlocked(&figures.directory) {
+                // As R says it of a figure that it couldn't draw.
+                let label = figures.plot.as_ref().map(|(_, label)| label);
+                let label = label.map(|label| format!("{label} was not drawn. "));
+                bail!("{}{err}", label.unwrap_or_default());
+            }
             self.put(&mut figures.directory);
         }
         if any {
             self.begin()?;
         }
         Ok(any)
+    }
+
+    /// Whether what goes to `to` can be put there. R isn't asked otherwise.
+    fn unlocked(&self, to: &str) -> Result<()> {
+        let to = Path::new(to);
+        let folder = to.ancestors().find(|at| at.is_dir());
+        let locked = [Some(to).filter(|to| to.is_file()), folder]
+            .into_iter()
+            .flatten()
+            .find(|at| !writable(at));
+        if let Some(locked) = locked {
+            let inside = locked.strip_prefix(&self.root).unwrap_or(locked);
+            bail!(
+                "Sandhill could not write to {}: it is locked, or not yours to change. Nothing \
+                 already saved was changed. Unlock it, then run the step again.",
+                inside.display()
+            );
+        }
+        Ok(())
     }
 
     /// Whether `bytes` still fit on the disk.
@@ -235,20 +275,24 @@ impl Stage {
         self.dir.is_dir()
     }
 
-    pub(super) fn begin(&self) -> Result<()> {
+    /// The analysis's own folder. A project that is gone isn't made again.
+    fn storage(&self) -> Result<()> {
         let storage = self.root.join(".sandhill");
-        fs::create_dir_all(&storage)?;
-        let real = real_folder(&storage)?.context("The analysis's own folder is missing.")?;
-        if let Some(results) = real_folder(&self.root.join(RESULTS))? {
-            ensure!(
-                results.dev() == real.dev(),
-                "The results folder is on another disk than the analysis. Keep it in the \
-                 analysis's folder."
-            );
+        match fs::create_dir(&storage) {
+            Err(err) if err.kind() != ErrorKind::AlreadyExists => {
+                Err(err).context("The analysis's folder can't be written to")
+            }
+            _ => real_folder(&storage).map(|_| ()),
         }
+    }
+
+    pub(super) fn begin(&self) -> Result<()> {
+        self.storage()?;
         self.in_use(true);
         real_folder(&self.root.join(STAGED))?;
         fs::create_dir_all(self.dir.join(FIGURES)).context("cannot make room for the results")?;
+        // Nobody's git takes it along in the meantime.
+        let _ = fs::write(self.dir.join(".gitignore"), "*\n");
         // Where Python keeps its lock beside the results.
         fs::create_dir_all(self.dir.join(".sandhill"))?;
         Ok(())
@@ -276,6 +320,9 @@ impl Stage {
     /// nothing when the disk was full as it closed a small file or drew a
     /// figure.
     pub fn check(&self, request: &QuickRequest, result: &QuickResult) -> Result<()> {
+        if self.apart() {
+            return Ok(());
+        }
         let mut made: Vec<(&str, Option<u64>)> = result
             .figures
             .iter()
@@ -499,13 +546,19 @@ fn real_folder(at: &Path) -> Result<Option<fs::Metadata>> {
 fn settled(new: &Path, to: &Path) -> Result<()> {
     let above = to.parent().context("no folder")?;
     fs::create_dir_all(above)?;
+    let there = fs::metadata(above)?;
     ensure!(
-        real_folder(above)?.is_some_and(|at| !at.permissions().readonly()),
+        there.is_dir() && !there.permissions().readonly(),
         "{} can't be written to.",
         above.display()
     );
     step()?;
     let file = File::open(new)?;
+    ensure!(
+        file.metadata()?.dev() == there.dev(),
+        "{} is on another disk than the analysis.",
+        above.display()
+    );
     match fs::symlink_metadata(to) {
         Ok(old) if old.is_file() => {
             // One that is locked or read-only is kept, as when R wrote on it.
@@ -515,12 +568,22 @@ fn settled(new: &Path, to: &Path) -> Result<()> {
                 .with_context(|| format!("{} can't be written to.", to.display()))?;
             file.set_permissions(old.permissions())?;
         }
+        // The link goes, and what it led to stays.
+        Ok(link) if link.is_symlink() && !to.is_dir() => {}
         Ok(_) => bail!("{} isn't a file.", to.display()),
         Err(err) if err.kind() == ErrorKind::NotFound => {}
         Err(err) => return Err(err.into()),
     }
     file.sync_all()?;
     Ok(())
+}
+
+fn writable(at: &Path) -> bool {
+    let Ok(at) = CString::new(at.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: the path ends in a NUL, and nothing is kept of it.
+    unsafe { libc::access(at.as_ptr(), libc::W_OK) == 0 }
 }
 
 fn list(dir: &Path, at: &Path, files: &mut Vec<String>) -> Result<()> {
@@ -761,14 +824,49 @@ pub(super) mod tests {
         let why = format!("{:#}", stage.publish(Some(b"new")).unwrap_err());
         assert!(why.contains("summary.csv isn't a file"), "{why}");
         assert_eq!(held(&root), before);
-        // A file that the analyst has locked stays, too.
+        // What a link led to stays as it is.
         fs::remove_dir(root.join(NAMES[4])).unwrap();
+        fs::write(root.join("elsewhere.csv"), "old").unwrap();
+        std::os::unix::fs::symlink(root.join("elsewhere.csv"), root.join(NAMES[4])).unwrap();
+        settled(&stage.dir.join(NAMES[4]), &root.join(NAMES[4])).unwrap();
+        fs::remove_file(root.join("elsewhere.csv")).unwrap();
+        // A file that the analyst has locked stays, too.
+        fs::remove_file(root.join(NAMES[4])).unwrap();
         let mut locked = fs::metadata(root.join(NAMES[0])).unwrap().permissions();
         locked.set_readonly(true);
         fs::set_permissions(root.join(NAMES[0]), locked).unwrap();
         stage.publish(Some(b"new")).unwrap_err();
         assert_eq!(held(&root), before);
         stage.discard();
+        assert!(!root.join(STAGED).exists());
+    }
+
+    #[test]
+    fn a_locked_file_or_folder_is_said_before_anything_runs() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, root) = project(&[NAMES[0]]);
+        let stage = Stage::new(&root, &Stage::name(Path::new("/state"), ID));
+        let output = root.join(NAMES[0]).to_string_lossy().into_owned();
+        let mut request = QuickRequest::ScNames {
+            input: "results/sc_clustered.rds".into(),
+            output: output.clone(),
+            names: Default::default(),
+        };
+        let mode = |at: &Path, mode| {
+            fs::set_permissions(at, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let folder = root.join(NAMES[0]).parent().unwrap().to_owned();
+        for (at, shut, open) in [(root.join(NAMES[0]), 0o444, 0o644), (folder, 0o555, 0o755)] {
+            mode(&at, shut);
+            let why = stage.redirect(&mut request, None).unwrap_err().to_string();
+            mode(&at, open);
+            let name = at.strip_prefix(&root).unwrap().display().to_string();
+            assert!(
+                why.starts_with(&format!("Sandhill could not write to {name}:")),
+                "{why}"
+            );
+        }
+        assert!(matches!(&request, QuickRequest::ScNames { output: same, .. } if *same == output));
         assert!(!root.join(STAGED).exists());
     }
 
@@ -909,7 +1007,7 @@ pub(super) mod tests {
             ),
             "{why}"
         );
-        assert!(why.contains("Nothing was started."), "{why}");
+        assert!(why.contains("Nothing already saved was changed."), "{why}");
         assert!(!root.join(STAGED).exists());
     }
 }

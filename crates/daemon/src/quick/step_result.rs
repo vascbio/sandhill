@@ -155,8 +155,8 @@ pub fn stopped_line(
     }
 }
 
-/// Some of a stopped step's files may be new and others not: it and the
-/// steps after it are out of date.
+/// A stopped step and the ones after it are out of date until it has run
+/// again: the analyst wanted another result than the one that is there.
 pub fn outdate_stopped(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
     if let Some(step) = step_mut(analysis, id)
         && finished(step.status)
@@ -167,24 +167,21 @@ pub fn outdate_stopped(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
 }
 
 /// Gives `id`'s step and those after it, which `run` wrote, the number of
-/// this write; `id`'s step says the run. A later step was perhaps out of
+/// this write; `id`'s step says the run, if one wrote it. A later step was perhaps out of
 /// date already, which an older copy of the record may not know either. The
 /// number is over every one before it, also when an older Sandhill has
 /// dropped those from the record.
 pub fn mark_written(
     analysis: &mut GuidedAnalysis,
     id: GuidedStepId,
-    run: &str,
+    run: Option<&str>,
     now_ms: i64,
 ) -> u64 {
     let last = analysis.steps.iter().map(written).max().unwrap_or_default();
     let number = (now_ms.max(0) as u64).max(last + 1);
     for step in analysis.steps.iter_mut().skip_while(|step| step.id != id) {
-        let run = if step.id == id {
-            Some(run.to_owned())
-        } else {
-            step.written.take().and_then(|written| written.run)
-        };
+        let new = run.filter(|_| step.id == id).map(str::to_owned);
+        let run = new.or_else(|| step.written.take()?.run);
         step.written = Some(GuidedWritten { number, run });
     }
     number
@@ -411,7 +408,7 @@ mod tests {
                         stored.steps[at].status = GuidedStatus::Done;
                         outdate_after(&mut stored, id);
                         ran(&mut stored, id, Line { at_ms: now, ..Line::default() });
-                        mark_written(&mut stored, id, &now.to_string(), 0);
+                        mark_written(&mut stored, id, Some(&now.to_string()), 0);
                         runs.push((at, now));
                     }
                     Happens::Reads(window) => windows[window] = stored.clone(),
@@ -449,7 +446,7 @@ mod tests {
         let mut stored = old.clone();
         outdate_run(&mut stored, Names);
         outdate_after(&mut stored, Quality);
-        mark_written(&mut stored, Quality, "a", 1);
+        mark_written(&mut stored, Quality, Some("a"), 1);
         outdate_run(&mut old, Markers);
         keep_written(&mut old, &stored);
         assert_eq!(step(&old, Names).unwrap().status, GuidedStatus::OutOfDate);
@@ -470,15 +467,15 @@ mod tests {
 
         let id = GuidedStepId::Quality;
         let mut wrote = stored.clone();
-        let number = mark_written(&mut wrote, id, "a", 5000);
+        let number = mark_written(&mut wrote, id, Some("a"), 5000);
         assert_eq!(number, 5000);
         let mut dropped = wrote.clone();
         for step in &mut dropped.steps {
             step.written = None;
         }
-        assert_eq!(mark_written(&mut dropped, id, "b", 5001), 5001);
+        assert_eq!(mark_written(&mut dropped, id, Some("b"), 5001), 5001);
         // Two in the same moment, or a clock set back.
-        assert_eq!(mark_written(&mut dropped, id, "c", 10), 5002);
+        assert_eq!(mark_written(&mut dropped, id, Some("c"), 10), 5002);
     }
 
     #[test]

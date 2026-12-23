@@ -90,15 +90,17 @@ impl Stopped {
 
 /// A step stopped with the footer's Stop (Juanjose, 2026-12-07, Q925): an
 /// interrupted run comes back as an error, which this tells apart. The
-/// step's scripts write each file whole (to a temporary, then renamed),
-/// but one after another, so a stop can leave some of its files new and
-/// others old: the step is out of date, and nothing says the last results
-/// were kept.
+/// step is out of date until it has run again. One that the background
+/// program carries has its files put in place together at the end, so the
+/// ones before are as they were (Juanjose, 2026-12-23); of one that the
+/// window runs, request by request, some may be new and others not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Halted {
     pub step: GuidedStepId,
     /// How long it had run, in milliseconds.
     pub after_ms: i64,
+    /// The background program carried it.
+    pub carried: bool,
 }
 
 impl Halted {
@@ -117,9 +119,15 @@ impl Halted {
 
     /// The step's page: what stopping did to its files.
     pub fn page(self) -> String {
+        let files = if self.carried {
+            "Nothing already saved was changed. What it had made before counts as out of \
+             date until you run it again."
+        } else {
+            "Some of its files may already be new and others not, so run it again before \
+             using its results."
+        };
         format!(
-            "You stopped this step after {}, before it finished. Some of its files may \
-             already be new and others not, so run it again before using its results.",
+            "You stopped this step after {}, before it finished. {files}",
             crate::units::duration(self.after_ms)
         )
     }
@@ -367,7 +375,7 @@ impl Workbench {
 
     /// A step's run ended because of Stop: it says "Stopped after 1m
     /// 12s", with a line in History, and it is out of date, with the steps
-    /// after it, since some of its files may be new (`Halted`).
+    /// after it (`Halted`).
     pub(crate) fn guided_halted(&self) {
         if let Some(id) = self.guided_halt() {
             super::ai_work::failed(self, id, approved::STOPPED);
@@ -413,7 +421,11 @@ impl Workbench {
                 && let Some(step) = work.step
             {
                 let after_ms = now - work.started_ms;
-                q.halted = Some(Halted { step, after_ms });
+                q.halted = Some(Halted {
+                    step,
+                    after_ms,
+                    carried: false,
+                });
                 halted = Some((step, after_ms, work.run));
             }
         });
@@ -518,6 +530,7 @@ mod tests {
         let halted = Halted {
             step: GuidedStepId::Changed,
             after_ms: 72_000,
+            carried: false,
         };
         assert_eq!(
             halted.footer(),
@@ -528,7 +541,15 @@ mod tests {
             "You stopped this step after 1m 12s, before it finished. Some of its files may \
              already be new and others not, so run it again before using its results."
         );
-        assert!(!halted.page().contains("Nothing already saved was changed"));
+        let carried = Halted {
+            carried: true,
+            ..halted
+        };
+        assert_eq!(
+            carried.page(),
+            "You stopped this step after 1m 12s, before it finished. Nothing already saved \
+             was changed. What it had made before counts as out of date until you run it again."
+        );
         assert!(halted.shows_on(GuidedStepId::Changed));
         assert!(!halted.shows_on(GuidedStepId::Pathways));
     }

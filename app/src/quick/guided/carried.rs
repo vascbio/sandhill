@@ -498,7 +498,12 @@ impl Workbench {
             StepRunHow::Stopped => {
                 if let Some(step) = id {
                     let after_ms = end.took_ms as i64;
-                    self.update_quick(|q| q.halted = Some(Halted { step, after_ms }));
+                    let halted = Halted {
+                        step,
+                        after_ms,
+                        carried: true,
+                    };
+                    self.update_quick(|q| q.halted = Some(halted));
                     ai_work::failed(self, step, STOPPED);
                 }
             }

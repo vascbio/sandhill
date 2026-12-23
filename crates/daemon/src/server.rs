@@ -1674,9 +1674,18 @@ impl Daemon {
             Call::OpenProject { path } => {
                 let journal = self.journal.clone();
                 let mine = self.stage_name("");
+                let daemon = self.clone();
                 let open = move || {
                     let info = projects::open(&journal, &path)?;
-                    crate::quick::staged::opened(Path::new(&info.path), &mine);
+                    let root = Path::new(&info.path);
+                    crate::quick::staged::opened(root, &mine);
+                    // A run from before an update still writes where it goes.
+                    if !daemon.step_run_unsettled(&info.path)
+                        && root.join(sandhill_proto::GUIDED_RECORD).is_file()
+                        && let Err(err) = crate::quick::mixed::opened(root)
+                    {
+                        tracing::warn!("{}: {err:#}", info.path);
+                    }
                     Ok(info)
                 };
                 let info = blocking(open).await?;
