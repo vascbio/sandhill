@@ -232,14 +232,13 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
             sheet: Some(sheet.to_string_lossy().into_owned()),
         },
     );
-    // The pin's kernel for the project, refusing the network before the
-    // Guide's first step: the Guide finds this session and uses it.
+    // The Guide's own session in the pin's kernel, refusing the network
+    // before its first step: the app finds this session and uses it.
     let session: SessionInfo = call(
         &socket,
-        Call::StartSession {
+        Call::GuideSession {
+            project: project.clone(),
             kernel: kernel.clone(),
-            cwd: Some(project.clone()),
-            project: Some(project.clone()),
         },
     );
     execute(&socket, &session.id, OFFLINE);
