@@ -1,0 +1,329 @@
+//! The Report step's Methods are the report's own, word for word, with what
+//! an AI did in them and nothing about one when none took part (Juanjose,
+//! 2026-12-23). A test for each Guide whose Report step has them, on nsh's
+//! headless driver with the Codex stand-in; Python's single-cell Guide has
+//! its own (`guide_python_pages.rs`). RT-qPCR's and Western blot's Report
+//! step keeps them in the record, where an agent reads them, and shows no
+//! card.
+//!
+//! No step runs: the record says they ran. Needs what `guide_ai_atac.rs`
+//! and `guide_ai_images.rs` need, and skips with a message as they do.
+
+#![cfg(target_os = "macos")]
+
+use std::path::Path;
+use std::time::Duration;
+
+use nsh_testing::Headless;
+use sandhill_proto::{
+    ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GUIDED_RECORD, GuidedStatus, GuidedStepId,
+    READS_COUNTS,
+};
+use serde_json::{Value, json};
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+use support::bench_errors::{close, open, open_with, press_once_on};
+use support::guide_bench::{alone, areas_world, blots_world, qpcr_world};
+use support::guide_peaks::{open_step, report, step, texts, wait_for, wait_record};
+use support::guide_world::{World, atac_world, chip_world, record, world};
+
+const REPORT: GuidedStepId = GuidedStepId::Report;
+const HEADING: &str = "Methods, as the report writes them";
+/// Where the daemon keeps the figures chosen for the report.
+const FIGURES: &str = ".sandhill/further-analysis.json";
+const ASSISTED: &str = "AI assistance contributed to the choices or run requests for";
+const NOTEBOOKS: &str =
+    "Further analyses are in notebooks/ and were prepared with an AI assistant.";
+
+/// `step` ran as the record says, for `agent` when one is named.
+fn ran(w: &World, id: &str, agent: Option<&str>) {
+    edit(w, |record| {
+        let steps = record["steps"].as_array_mut().unwrap();
+        let step = steps.iter_mut().find(|step| step["id"] == id).unwrap();
+        step["status"] = json!("done");
+        if step["methods"].is_null() {
+            step["methods"] = json!("Everything measured in this step was compared.");
+        }
+        let author = agent.map(|agent| json!({"agent": agent, "conversation": "one"}));
+        step["history"] = json!([{"at_ms": 1, "elapsed_ms": 2, "author": author}]);
+    });
+}
+
+fn edit(w: &World, change: impl FnOnce(&mut Value)) {
+    let file = Path::new(&w.project).join(GUIDED_RECORD);
+    let mut record: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    change(&mut record);
+    std::fs::write(&file, serde_json::to_vec(&record).unwrap()).unwrap();
+}
+
+/// The Methods of `report.qmd`: its paragraphs up to the next heading.
+fn methods_of(report: &str) -> Vec<String> {
+    let (_, rest) = report.split_once("\n## Methods\n\n").unwrap();
+    let end = rest.find("\n## ").unwrap_or(rest.len());
+    let paragraphs = rest[..end].split("\n\n").map(str::trim);
+    paragraphs
+        .filter(|p| !p.is_empty())
+        .map(Into::into)
+        .collect()
+}
+
+/// What the Report step's page says under its heading.
+fn shown(app: &mut Headless, w: &World) -> String {
+    open_step(app, &w.project, REPORT, &format!("text:{HEADING}"));
+    let screen = app.screen();
+    let texts = screen.texts();
+    let at = texts.iter().position(|text| *text == HEADING).unwrap();
+    texts[at + 1].to_owned()
+}
+
+/// The words with nothing between them but single spaces, as a page may
+/// run paragraphs together.
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The sentences about an AI that `text` has.
+fn about_ai(text: &str) -> Vec<bool> {
+    let all = [ASSISTED, NOTEBOOKS];
+    for sentence in all {
+        assert!(text.matches(sentence).count() < 2, "{text}");
+    }
+    all.map(|sentence| text.contains(sentence)).into()
+}
+
+/// A figure from a notebook made with the AI, added to the report: as
+/// `guide_report.rs` checks it is kept.
+fn add_figure(w: &World) {
+    let file = "results/figures/extra-more-1.png";
+    let folder = Path::new(&w.project);
+    std::fs::create_dir_all(folder.join("results/figures")).unwrap();
+    std::fs::write(folder.join(file), "").unwrap();
+    std::fs::create_dir_all(folder.join("notebooks")).unwrap();
+    std::fs::write(folder.join("notebooks/more.qmd"), "# More\n").unwrap();
+    let figures = json!([{
+        "file": file, "caption": "Every sample’s value", "code": "hist(1:3)",
+        "notebook": {"file": "notebooks/more.qmd", "inputs": [],
+                     "author": {"agent": "Codex", "conversation": "one"}},
+    }]);
+    std::fs::write(folder.join(FIGURES), figures.to_string()).unwrap();
+}
+
+/// Without an AI, with one, and with its notebook's figure too: the page
+/// says what the report says. `whole` when it shows every paragraph.
+fn says_what_the_report_says(w: World, whole: bool) {
+    let daemon = w.dir.app_daemon(&w.exe).unwrap();
+    let said = |w: &World| {
+        let written = methods_of(&report(w));
+        let mut app = open_with(w, &daemon);
+        let shown = shown(&mut app, w);
+        drop(app);
+        let all = written.join("\n\n");
+        assert_eq!(about_ai(&shown), about_ai(&all), "{shown}\n---\n{all}");
+        for paragraph in shown.split("\n\n") {
+            assert!(
+                written.iter().any(|p| p == paragraph),
+                "{paragraph}\n---\n{all}"
+            );
+        }
+        if whole {
+            assert_eq!(shown, all);
+        }
+        shown
+    };
+    ran(&w, "quality", None);
+    assert_eq!(about_ai(&said(&w)), [false, false]);
+    ran(&w, "quality", Some("Claude Code"));
+    let by = format!("{ASSISTED} Quality check by Claude Code, with the analyst’s approval");
+    assert!(said(&w).contains(&by));
+    add_figure(&w);
+    assert_eq!(about_ai(&said(&w)), [true, true]);
+    // Written again after a run by hand, nothing older stays.
+    ran(&w, "quality", None);
+    assert_eq!(about_ai(&said(&w)), [false, true]);
+    let mut w = w;
+    let _ = w.serve.kill();
+    let _ = w.serve.wait();
+}
+
+#[test]
+fn atac_seqs_report_step() {
+    let _alone = alone();
+    let Some(w) = atac_world("codex") else {
+        return;
+    };
+    says_what_the_report_says(w, true);
+}
+
+fn chip(method: ChipMethod) {
+    let _alone = alone();
+    let choice = ChipChoice {
+        method,
+        antibody: "H3K27ac".into(),
+        target: ChipTarget::SharpMark,
+        spike_in: ChipSpikeIn::None,
+    };
+    let Some(w) = chip_world("codex", choice) else {
+        return;
+    };
+    says_what_the_report_says(w, true);
+}
+
+#[test]
+fn chip_seqs_report_step() {
+    chip(ChipMethod::ChipSeq);
+}
+
+#[test]
+fn cut_and_runs_report_step() {
+    chip(ChipMethod::CutRun);
+}
+
+#[test]
+fn cut_and_tags_report_step() {
+    chip(ChipMethod::CutTag);
+}
+
+/// Bulk RNA-seq shows them after its quick count only, and only the
+/// counting's own paragraph of them.
+#[test]
+fn bulk_rna_seqs_report_step_after_a_quick_count() {
+    let _alone = alone();
+    let Some(w) = world(true) else {
+        return;
+    };
+    edit(&w, |record| {
+        let table = Path::new(&w.project).join(READS_COUNTS);
+        std::fs::create_dir_all(table.parent().unwrap()).unwrap();
+        let input = record["inputs"][0].clone();
+        let input = Path::new(&w.project).join(input["file"].as_str().unwrap());
+        std::fs::copy(input, table).unwrap();
+        record["inputs"][0] = json!({"role": "counts", "file": READS_COUNTS, "sha256": "",
+                                     "source": READS_COUNTS, "bytes": 0});
+        record["reads"] = json!({
+            "selection": {"organism": "human", "sample_sheet": null, "samples": []},
+            "reference": {"organism": "human", "release": "50", "genome": "GRCh38.p14",
+                          "index": "small", "folder": "", "salmon_version": "2.12.0"},
+            "tools": [{"name": "fastp", "version": "1.0.1"}, {"name": "Salmon", "version": "2.12.0"},
+                      {"name": "tximport", "version": "1.38.0"}],
+        });
+        let quality = sandhill_proto::ReadsQuality {
+            samples: vec![sandhill_proto::ReadsQualitySample {
+                sample: "Vehicle_1".into(),
+                ..Default::default()
+            }],
+            ..serde_json::from_value(json!({
+                "summary": "", "samples": [], "median_reads": null,
+                "median_percent_counted": null, "warning_count": 0, "checks": [],
+                "table": "results/read_quality.csv", "figures": [], "figure_notes": [],
+                "multiqc_report": null
+            }))
+            .unwrap()
+        };
+        let steps = record["steps"].as_array_mut().unwrap();
+        for (at, id) in ["reads", "count-reads", "read-quality"].iter().enumerate() {
+            let facts = (*id == "read-quality").then_some(&quality);
+            steps.insert(at, json!({"id": id, "status": "done", "facts": facts}));
+        }
+    });
+    says_what_the_report_says(w, false);
+}
+
+/// The record keeps them, and the page shows no card.
+fn keeps_what_the_report_says(w: World) {
+    let kept = |w: &World| {
+        let written = methods_of(&report(w)).join("\n\n");
+        let kept = step(&record(&w.project), REPORT).methods.clone().unwrap();
+        assert_eq!(kept, written);
+        kept
+    };
+    ran(&w, "compare-groups", None);
+    assert_eq!(about_ai(&kept(&w)), [false, false]);
+    ran(&w, "compare-groups", Some("Codex"));
+    assert!(kept(&w).contains(&format!("{ASSISTED} Compare groups by Codex")));
+    add_figure(&w);
+    assert_eq!(about_ai(&kept(&w)), [true, true]);
+    let mut app = open(&w);
+    open_step(&mut app, &w.project, REPORT, "id:guide-report-figures");
+    assert!(!app.screen().shows(HEADING), "{}", texts(&app));
+    close(app, w);
+}
+
+#[test]
+fn rt_qpcrs_report_step() {
+    let _alone = alone();
+    let Some(w) = qpcr_world("codex") else {
+        return;
+    };
+    keeps_what_the_report_says(w);
+}
+
+#[test]
+fn western_blots_report_step() {
+    let _alone = alone();
+    let Some(w) = blots_world("codex") else {
+        return;
+    };
+    keeps_what_the_report_says(w);
+}
+
+/// Immunofluorescence writes its report in a job of its own and runs the
+/// paragraphs together on its page.
+#[test]
+fn immunofluorescences_report_step() {
+    let _alone = alone();
+    let Some(w) = areas_world("codex") else {
+        return;
+    };
+    edit(&w, |record| {
+        let steps = record["steps"].as_array_mut().unwrap();
+        let compare = steps.iter_mut().find(|step| step["id"] == "compare-groups");
+        compare.unwrap()["facts"] = json!({
+            "tests": [{"label": "PSMA-positive area share", "test": "Welch's t-test",
+                       "comparison": "R1881 - Vehicle", "p_value": 0.01, "p_holm": 0.01,
+                       "sentence": "PSMA-positive area share: higher.", "measure": "area_fraction_1"}],
+            "selected_measures": ["area_fraction_1"]
+        });
+    });
+    ran(&w, "compare-groups", None);
+    let daemon = w.dir.app_daemon(&w.exe).unwrap();
+    let mut app = open_with(&w, &daemon);
+    let write = |app: &mut Headless| {
+        open_step(app, &w.project, REPORT, "id:report-write");
+        let before = record(&w.project).imaging.unwrap().revision;
+        press_once_on(app, "id:report-write");
+        wait_record(app, &w, "the report", |now| {
+            now.imaging.as_ref().unwrap().revision > before
+                && step(now, REPORT).status == GuidedStatus::Done
+        });
+        wait_for(app, "id:report-open");
+        app.wait_until("its Methods", Duration::from_secs(60), |screen| {
+            screen.enabled("id:report-write").unwrap_or(false) && screen.shows(HEADING)
+        })
+        .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
+        let file = record(&w.project).report_file.unwrap();
+        let written = std::fs::read_to_string(Path::new(&w.project).join(file)).unwrap();
+        let written = words(&methods_of(&written).join(" "));
+        let shown = words(&shown(app, &w));
+        // The page says how the paper's pictures were made too, which the
+        // report file does not and its Methods file does.
+        let rest = shown.strip_prefix(&written).unwrap_or_else(|| {
+            panic!("the page: {shown}\nthe report: {written}");
+        });
+        assert!(rest.starts_with(" Paper panels were made from"), "{rest}");
+        shown
+    };
+    assert_eq!(about_ai(&write(&mut app)), [false, false]);
+    drop(app);
+    ran(&w, "compare-groups", Some("Claude Code"));
+    let mut app = open_with(&w, &daemon);
+    let said = write(&mut app);
+    assert!(said.contains(&format!("{ASSISTED} Compare groups by Claude Code")));
+    drop(app);
+    add_figure(&w);
+    let mut app = open_with(&w, &daemon);
+    assert_eq!(about_ai(&write(&mut app)), [true, true]);
+    close(app, w);
+}

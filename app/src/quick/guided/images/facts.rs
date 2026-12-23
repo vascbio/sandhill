@@ -724,6 +724,8 @@ pub struct ReportFacts {
     pub representative_measure: Option<String>,
     pub methods_file: Option<String>,
     pub bleed_through: Vec<Bleed>,
+    /// As the report just written has them; an older one has none here.
+    pub ai_methods: sandhill_proto::AiMethods,
 }
 
 /// The analysis's facts for each phase 2 step.

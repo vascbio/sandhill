@@ -14,9 +14,9 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
-    DesignStart, GUIDED_RECORD, GeneIds, GeoMatchMethod, GuidedAnalysis, GuidedAuthorCounts,
-    GuidedDesign, GuidedDownload, GuidedFigure, GuidedInput, GuidedInputRole, GuidedInputsStatus,
-    GuidedKind, GuidedLanguage, GuidedMissingInput, GuidedOutcome, GuidedReads,
+    AiMethods, DesignStart, GUIDED_RECORD, GeneIds, GeoMatchMethod, GuidedAnalysis,
+    GuidedAuthorCounts, GuidedDesign, GuidedDownload, GuidedFigure, GuidedInput, GuidedInputRole,
+    GuidedInputsStatus, GuidedKind, GuidedLanguage, GuidedMissingInput, GuidedOutcome, GuidedReads,
     GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, QuickCard, QuickPlot,
     QuickRequest, hex,
 };
@@ -1102,21 +1102,8 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     analysis.report_sha256 = Some(hex(&Sha256::digest(text.as_bytes())));
     analysis.report_file = Some(file.clone());
     let done = completed_steps(&analysis);
-    let shown = if analysis.language == GuidedLanguage::Python {
-        // Python's Report step shows them, as the report has them.
-        let notebooks = (!further.is_empty()).then(|| super::guide_work::MORE_METHODS.to_owned());
-        let methods = methods_with(&analysis, &done, compared.as_deref());
-        notebooks.into_iter().chain(methods).collect()
-    } else if analysis.kind.peaks()
-        || matches!(analysis.kind, GuidedKind::Rtqpcr | GuidedKind::WesternBlot)
-    {
-        report_methods(&analysis, &done)
-    } else {
-        Vec::new()
-    };
-    let methods = Some(shown.join("\n\n"))
-        .filter(|text| !text.is_empty())
-        .or_else(|| super::reads::summary::quick_methods(&analysis, &done));
+    let methods = shown_methods(&analysis, &done, compared.as_deref(), !further.is_empty());
+    let ai = ai_methods(&analysis, &done, !further.is_empty());
     if let Some(step) = analysis
         .steps
         .iter_mut()
@@ -1127,6 +1114,10 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
             step.outputs
                 .retain(|old| earlier.as_ref() != Some(old) && !old.ends_with(".html"));
             step.outputs.push(file.clone());
+            // Its page puts the steps' own Methods together.
+            if step.facts.is_object() {
+                step.facts[AI_METHODS] = serde_json::json!(ai);
+            }
         } else {
             step.outputs = vec![file.clone()];
             step.outputs.extend(beside);
@@ -2049,6 +2040,48 @@ fn methods_with(
         methods.insert(at.min(methods.len()), paragraph.to_owned());
     }
     methods
+}
+
+/// The key of [`AiMethods`] in the facts of Immunofluorescence's Report
+/// step, whose page reads them.
+pub(super) const AI_METHODS: &str = "ai_methods";
+
+/// What the report's Methods say of an AI: the notebooks' sentence, which
+/// comes first in the file, and the runs', which comes last.
+pub(super) fn ai_methods(
+    analysis: &GuidedAnalysis,
+    done: &[&GuidedStep],
+    notebooks: bool,
+) -> AiMethods {
+    AiMethods {
+        notebooks: notebooks.then(|| super::guide_work::MORE_METHODS.to_owned()),
+        assisted: assisted_method(analysis, done),
+    }
+}
+
+/// The Methods the Report step keeps, for its page and for an agent, as the
+/// report just written has them, with what an AI did in them (Juanjose,
+/// 2026-12-22 for Python's single-cell Guide, 2026-12-23 for every other).
+/// Bulk RNA-seq keeps them after its quick count only, and of the steps only
+/// the counting's own paragraph. The single-cell Guide in R shows none.
+fn shown_methods(
+    analysis: &GuidedAnalysis,
+    done: &[&GuidedStep],
+    compared: Option<&str>,
+    notebooks: bool,
+) -> Option<String> {
+    let ai = ai_methods(analysis, done, notebooks);
+    let whole = analysis.language == GuidedLanguage::Python
+        || analysis.kind.peaks()
+        || matches!(analysis.kind, GuidedKind::Rtqpcr | GuidedKind::WesternBlot);
+    let methods = if whole {
+        methods_with(analysis, done, compared)
+    } else {
+        let counting = super::reads::summary::quick_methods(analysis, done)?;
+        std::iter::once(counting).chain(ai.assisted).collect()
+    };
+    let all: Vec<String> = ai.notebooks.into_iter().chain(methods).collect();
+    (!all.is_empty()).then(|| all.join("\n\n"))
 }
 
 /// Each methods paragraph with the slide title it goes under: the step it
@@ -4150,11 +4183,24 @@ mod tests {
         );
     }
 
-    /// The Python Guide's Report step shows the Methods it wrote, the AI's
-    /// part with them (Juanjose, 2026-12-22), as they are now: written again
-    /// after another run, nothing older stays.
+    /// The Report step shows the Methods it wrote, the AI's part with them
+    /// (Juanjose, 2026-12-22 for Python's Guide, 2026-12-23 for the others),
+    /// as they are now: written again after another run, nothing older stays.
     #[test]
-    fn the_python_report_step_shows_the_methods_of_its_report() {
+    fn a_report_step_shows_the_methods_of_its_report() {
+        use GuidedKind::*;
+        for (kind, language) in [
+            (SingleCell, GuidedLanguage::Python),
+            (BulkAtacseq, GuidedLanguage::R),
+            (ChipCut, GuidedLanguage::R),
+            (Rtqpcr, GuidedLanguage::R),
+            (WesternBlot, GuidedLanguage::R),
+        ] {
+            shows_the_methods_of_its_report(kind, language);
+        }
+    }
+
+    fn shows_the_methods_of_its_report(kind: GuidedKind, language: GuidedLanguage) {
         let dir = tempfile::tempdir().unwrap();
         let project = made(dir.path());
         let cells = "results/sc_cells.csv";
@@ -4168,8 +4214,8 @@ mod tests {
         };
         let run_by = |agent: Option<&str>| {
             let mut analysis = read(&project).unwrap();
-            analysis.kind = GuidedKind::SingleCell;
-            analysis.language = GuidedLanguage::Python;
+            analysis.kind = kind;
+            analysis.language = language;
             let mut step = GuidedStep::new(GuidedStepId::Quality);
             step.status = GuidedStatus::Done;
             step.outputs = vec![cells.into()];

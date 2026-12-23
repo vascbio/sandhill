@@ -23,14 +23,18 @@ pub const SAID: &str = "text:/ was not drawn. /";
 pub const R_STOPPED: &str = "text:R stopped, so this step didn't finish.";
 pub const HALTED: &str = "text:/^Stopped after /";
 pub const NO_R: &str = "text:Sandhill found no R to run this step in.";
+/// A Western blot's groups were compared and what follows is over: the blot
+/// for a figure is cut again, which the stand-in can't.
+pub const BLOTS_SETTLED: &str = "text:/The stand-in reader has no figure/";
 
 pub fn open(w: &World) -> Headless {
-    let mut app = recovery::open(
-        &w.dir.app_daemon(&w.exe).unwrap(),
-        &w.home,
-        &w.state,
-        &w.project,
-    );
+    open_with(w, &w.dir.app_daemon(&w.exe).unwrap())
+}
+
+/// The same with the daemon made for the app before, for a test that opens
+/// it more than once.
+pub fn open_with(w: &World, daemon: &Path) -> Headless {
+    let mut app = recovery::open(daemon, &w.home, &w.state, &w.project);
     wait_for(&mut app, "id:guide-header");
     app
 }
@@ -151,7 +155,7 @@ impl End {
 
 /// Presses a button that is off for a moment: a Western blot's figure is cut
 /// again once its groups are compared.
-fn press_once_on(app: &mut Headless, button: &str) {
+pub fn press_once_on(app: &mut Headless, button: &str) {
     for _ in 0..300 {
         if app.screen().enabled(button).unwrap_or(false) && app.press(button).is_ok() {
             return;

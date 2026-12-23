@@ -14,7 +14,8 @@ mod common;
 mod support;
 
 use support::bench_errors::{
-    Bench, COMPARE, End, FIGURES, NO_R, SAID, close, compare_groups_ends, drawn, on_page, open,
+    BLOTS_SETTLED, Bench, COMPARE, End, FIGURES, NO_R, SAID, close, compare_groups_ends, drawn,
+    on_page, open,
 };
 use support::guide_bench::{alone, blots_measured_world, blots_to_normalise_world};
 use support::guide_peaks::{open_step, step, texts, wait_for, wait_record};
@@ -33,8 +34,7 @@ const BLOTS: Bench = Bench {
     world: blots_measured_world,
     name: "blots",
     earlier: (NORMALISE, FIRST_LANE),
-    // The blot for a figure is cut again, which the stand-in can't.
-    settled: "text:/The stand-in reader has no figure/",
+    settled: BLOTS_SETTLED,
     stays: BLOT_FIGURE,
     choose: (
         "blots-change-test",

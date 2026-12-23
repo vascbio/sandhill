@@ -77,13 +77,25 @@ fn makes_for(page: &Page) -> View {
 
 /// Every finished step's methods, in order, as the report writes them:
 /// with phase 3 the corrections, tissue, areas, vessels, regions and the
-/// gain caution too.
+/// gain caution too. What an AI did is said where the report just written
+/// says it: its notebooks first, its runs after the other steps' (Juanjose,
+/// 2026-12-23).
 pub fn methods_text(analysis: &sandhill_proto::GuidedAnalysis) -> String {
-    analysis
-        .steps
-        .iter()
-        .filter(|s| crate::quick::guided::finished(s.status))
-        .filter_map(|s| s.methods.as_deref().map(str::trim))
+    let ai = facts::report(analysis).ai_methods;
+    let of = |report: bool| {
+        let own = move |s: &&sandhill_proto::GuidedStep| {
+            (s.id == GuidedStepId::Report) == report && crate::quick::guided::finished(s.status)
+        };
+        analysis
+            .steps
+            .iter()
+            .filter(own)
+            .filter_map(|s| s.methods.as_deref())
+    };
+    let all = ai.notebooks.as_deref().into_iter().chain(of(false));
+    all.chain(ai.assisted.as_deref())
+        .chain(of(true))
+        .map(str::trim)
         .filter(|m| !m.is_empty())
         .collect::<Vec<_>>()
         .join(" ")

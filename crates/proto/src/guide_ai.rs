@@ -90,6 +90,16 @@ pub struct GuideHistory {
     pub stopped_ms: Option<u64>,
 }
 
+/// What a report's Methods say of an AI, each sentence `None` where it had
+/// no part: the figures from its notebooks, and the runs it asked for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct AiMethods {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notebooks: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assisted: Option<String>,
+}
+
 /// A result file loaded by a notebook's first chunk.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct GuideNotebookInput {

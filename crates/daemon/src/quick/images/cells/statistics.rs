@@ -1215,9 +1215,13 @@ pub(in super::super) fn report(
         }
     }
     let further = crate::quick::guide_work::report_figures(project)?;
-    let assisted = guided::assisted_method(&analysis, &guided::completed_steps(&analysis));
-    let notebooks = (!further.is_empty()).then(|| crate::quick::guide_work::MORE_METHODS.into());
-    for sentence in assisted.into_iter().chain(notebooks) {
+    let ai = guided::ai_methods(
+        &analysis,
+        &guided::completed_steps(&analysis),
+        !further.is_empty(),
+    );
+    analysis.steps[REPORT].facts[guided::AI_METHODS] = json!(ai);
+    for sentence in ai.assisted.into_iter().chain(ai.notebooks) {
         text.push_str(&sentence);
         text.push_str("\n\n");
     }
