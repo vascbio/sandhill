@@ -46,7 +46,7 @@ pub use completion::{
     EditorCompletionRequest, EditorCompletionTrigger, EditorInlineCompletionRequest,
     EditorSnippetBlank, EditorSnippetKey, EditorSnippetKeys, EditorSnippetWalk,
 };
-pub use controller::EditorReadOnlyTyping;
+pub use controller::{EditorKept, EditorReadOnlyTyping};
 pub use data::{
     EditorBlock, EditorBlockPlacement, EditorDecoration, EditorDiagnostic,
     EditorDiagnosticCodeDescription, EditorDiagnosticRelatedInformation, EditorDiagnosticSeverity,
@@ -567,6 +567,19 @@ impl EditorApi {
             .block_lines()
             .map(|(item, line)| (st.block_items[item].id.clone(), line))
             .collect()
+    }
+
+    /// What this editor, about to go, holds beside its text: its undo
+    /// history (moved out of it), selections, folds and scroll.
+    pub fn leave(&self) -> EditorKept {
+        self.ed.leave()
+    }
+
+    /// Takes what an earlier editor of the same text held. The text has to
+    /// be the same for its undo and folds; its selections and scroll are
+    /// taken as near as another text has them.
+    pub fn come_back(&self, kept: EditorKept) {
+        self.ed.come_back(kept);
     }
 
     /// The blanks being walked; `None` while no snippet is.

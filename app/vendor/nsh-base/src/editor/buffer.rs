@@ -89,6 +89,14 @@ struct Step {
     kind: EditKind,
 }
 
+/// Sandhill: the steps undo and redo replay, out of their buffer
+/// ([`Buffer::take_history`]).
+#[derive(Debug, Default)]
+pub(crate) struct History {
+    undo: VecDeque<Step>,
+    redo: Vec<Step>,
+}
+
 /// The text of an editor, with its undo history.
 pub(crate) struct Buffer {
     rope: Rope,
@@ -500,6 +508,24 @@ impl Buffer {
         let selections = step.after.clone();
         self.undo.push_back(step);
         Some((changes, selections))
+    }
+
+    /// Sandhill: the undo history, taken out of the buffer, for another
+    /// buffer of the same text ([`Self::put_history`]).
+    pub(crate) fn take_history(&mut self) -> History {
+        self.open = false;
+        History {
+            undo: std::mem::take(&mut self.undo),
+            redo: std::mem::take(&mut self.redo),
+        }
+    }
+
+    /// Sandhill: `history` in place of the buffer's own. Its steps replay
+    /// by offset, so the text must be the one it was taken with.
+    pub(crate) fn put_history(&mut self, history: History) {
+        self.undo = history.undo;
+        self.redo = history.redo;
+        self.open = false;
     }
 
     /// Whether there is a step to undo.
@@ -1186,6 +1212,32 @@ mod tests {
         assert_eq!(buffer.text(), "a\nb");
         assert_eq!(selections, carets(&[1, 3]));
         assert!(!buffer.can_undo());
+    }
+
+    /// Sandhill: a history put in another buffer of the same text steps
+    /// back and forth as in its own, and typing on starts a step.
+    #[test]
+    fn a_history_moves_to_another_buffer_of_its_text() {
+        let mut buffer = Buffer::new("");
+        type_text(&mut buffer, 0, "TP53");
+        buffer.break_undo_group();
+        type_text(&mut buffer, 4, "EGFR");
+        buffer.undo();
+        let history = buffer.take_history();
+        assert!(!buffer.can_undo() && !buffer.can_redo());
+
+        let mut next = Buffer::new(&buffer.text());
+        next.put_history(history);
+        type_text(&mut next, 4, "MYC");
+        assert_eq!(next.text(), "TP53MYC");
+        next.undo();
+        assert_eq!(next.text(), "TP53");
+        next.undo();
+        assert_eq!(next.text(), "");
+        assert!(!next.can_undo());
+        next.redo();
+        next.redo();
+        assert_eq!(next.text(), "TP53MYC");
     }
 
     #[test]

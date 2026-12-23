@@ -168,6 +168,7 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
         pinned_header(api, source, sep)
     });
     let rendered = wb.markdown_rendered;
+    let page_scroll = wb.page_scroll.clone();
     let (images_wb, folder) = (wb.clone(), nb.folder().to_string());
     let truncated = nb.truncated.then(|| truncated_note(wb, nb.path.clone()));
     // A script or text file follows its file on disk (`crate::on_disk`).
@@ -194,7 +195,7 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
             move || {
                 // Lines fill the column up to GitHub's width, the page
                 // centred once there's room left over (Juanjose, 2026-11-29).
-                scroll().flex_1().child(
+                page_scroll.follow(scroll(), element_ref()).flex_1().child(
                     view()
                         .px(px(24.0))
                         .py(px(16.0))

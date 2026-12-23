@@ -5,6 +5,7 @@
 pub mod airway;
 pub mod bench_errors;
 pub mod data_grid;
+pub mod document;
 pub mod guide_bench;
 pub mod guide_held;
 pub mod guide_peaks;

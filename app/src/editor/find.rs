@@ -13,10 +13,13 @@
 
 use crate::look::FieldLook as _;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
+use nsh_base::editor::EditorKept;
 use nsh_base::{EditorApi, EditorPosition, EditorSearch, EditorSelection};
+use nsh_core::element::after_render;
 use nsh_core::prelude::*;
 use regex::RegexBuilder;
 
@@ -101,6 +104,9 @@ pub struct Find {
     /// their own keys), so the editor keys follow.
     pub focus_ticks: Signal<u64>,
     query_input: ElementRef,
+    /// What the editors about to be made were left with, by their order,
+    /// until each has taken it ([`Self::come_back`]).
+    kept: Rc<RefCell<HashMap<usize, EditorKept>>>,
 }
 
 impl Default for Find {
@@ -126,7 +132,26 @@ impl Find {
             has_focus: Rc::default(),
             focus_ticks: signal(0),
             query_input: element_ref(),
+            kept: Rc::default(),
         }
+    }
+
+    /// What each editor of the document holds beside its text (its undo,
+    /// selections, folds and scroll), by its order, as another document
+    /// takes its place. Every editor of a document is made anew when its
+    /// tab shows again, and all of them come through [`Self::attach`].
+    pub fn leave(&self) -> HashMap<usize, EditorKept> {
+        // One left again before it was drawn holds nothing yet.
+        let mut kept = std::mem::take(&mut *self.kept.borrow_mut());
+        for (order, editor) in self.apis() {
+            kept.entry(order).or_insert_with(|| editor.leave());
+        }
+        kept
+    }
+
+    /// The editors attached next are those left with `kept`.
+    pub fn come_back(&self, kept: HashMap<usize, EditorKept>) {
+        *self.kept.borrow_mut() = kept;
     }
 
     /// What each editor highlights: the query while the bar is open.
@@ -165,6 +190,16 @@ impl Find {
             });
             targets.sort_by_key(|t| t.order);
         }
+        let waiting = self.kept.clone();
+        after_render(move || {
+            let Some(editor) = api.api::<EditorApi>() else {
+                return;
+            };
+            let kept = waiting.borrow_mut().remove(&order);
+            if let Some(kept) = kept {
+                editor.come_back(kept);
+            }
+        });
         let this = self.clone();
         view()
             .flex_1()
@@ -223,6 +258,7 @@ impl Find {
     /// Forgets the editors (another document opened).
     pub fn clear(&self) {
         self.targets.borrow_mut().clear();
+        self.kept.borrow_mut().clear();
         self.focused.set(None);
         // The editors went without telling they lost the keyboard: the
         // editor keys unbind.
@@ -615,6 +651,96 @@ pub fn find_bar(find: &Find) -> AnyElement {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    /// A script's editor left with its caret at line 40, then made again:
+    /// by its tab, or by a link to one of its lines in the Terminal.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_editor_comes_back_as_left_and_a_link_to_a_line_goes_to_the_line() {
+        use nsh_testing::Headless;
+        use std::time::Duration;
+
+        #[component]
+        fn Tabs() -> impl IntoElement {
+            let wb = crate::workbench::Workbench::new("local".into());
+            let script: String = (1..=300).map(|n| format!("counts_{n} <- {n}\n")).collect();
+            let script = crate::notebook::parse("de.R", &script).unwrap();
+            wb.open_file.set(Some("de.R".into()));
+            wb.notebook.set(Some(script));
+            let shown = signal(true);
+            let said = signal(String::new());
+            let left = Rc::new(RefCell::new(HashMap::new()));
+            let press = |name: &str, run: Box<dyn Fn()>| {
+                view()
+                    .test_id(name)
+                    .child(text(name.to_string()))
+                    .on_press(run)
+            };
+            let find = wb.find.clone();
+            let line_40 = move || {
+                let (editor, _) = find.editor(0).unwrap();
+                let caret = EditorPosition::new(39, 3);
+                editor.set_selections(vec![EditorSelection::caret(caret)]);
+            };
+            let (find, kept) = (wb.find.clone(), left.clone());
+            let leave = move || {
+                *kept.borrow_mut() = find.leave();
+                find.clear();
+                shown.set(false);
+            };
+            let (find, kept) = (wb.find.clone(), left.clone());
+            let back = move || {
+                find.come_back(kept.take());
+                shown.set(true);
+            };
+            let link = wb.side.editor_link;
+            let to_200 = move || link.set(Some(("de.R".into(), 200, 1)));
+            let find = wb.find.clone();
+            let ask = move || {
+                let (editor, _) = find.editor(0).unwrap();
+                let line = editor.selections()[0].head.line + 1;
+                let waiting = find.kept.borrow().len();
+                said.set(format!("line {line}, {waiting} waiting"));
+            };
+            let page = wb.clone();
+            view()
+                .size_full()
+                .child(press("caret", Box::new(line_40)))
+                .child(press("leave", Box::new(leave)))
+                .child(press("back", Box::new(back)))
+                .child(press("link", Box::new(to_200)))
+                .child(press("ask", Box::new(ask)))
+                .child(text(move || said.get()))
+                .child(dynamic(move || {
+                    if shown.get() {
+                        crate::viewers::document_view(&page)
+                    } else {
+                        text("Another tab").into_element()
+                    }
+                }))
+        }
+
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Tabs>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(700.0), px(600.0));
+        let _ = crate::daemon::init_runtime();
+        let mut app = Headless::start(config).unwrap();
+        let soon = Duration::from_secs(5);
+        app.wait_for_within("id:document", soon).unwrap();
+        let mut go = |presses: &[&str], says: Option<&str>| {
+            for name in presses {
+                app.press(&format!("id:{name}")).unwrap();
+                app.wait(Duration::from_millis(100)).unwrap();
+            }
+            if let Some(says) = says {
+                app.wait_for_within(&format!("text:{says}"), soon).unwrap();
+            }
+        };
+        go(&["caret", "leave"], Some("Another tab"));
+        go(&["back", "ask"], Some("line 40, 0 waiting"));
+        go(&["leave"], Some("Another tab"));
+        go(&["link", "back", "ask"], Some("line 200, 0 waiting"));
+    }
 
     proptest! {
         #[test]

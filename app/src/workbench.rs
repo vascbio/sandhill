@@ -365,6 +365,8 @@ pub struct Workbench {
     pub history: crate::editor::history::History,
     /// The cells' scroll view.
     pub cells_scroll: ElementRef,
+    /// How far it, or a rendered Markdown page, is scrolled.
+    pub page_scroll: crate::editor::page_scroll::PageScroll,
     /// Each code cell's view, by cell id, for following the AI's edits.
     pub cell_refs: Rc<RefCell<HashMap<String, ElementRef>>>,
     /// The cell an agent just added or changed, lit up for a moment.
@@ -441,7 +443,9 @@ pub struct Shape {
 }
 
 /// A document open in a tab while another shows. Its kernel keeps
-/// running; its outputs are read again from the daemon when it shows.
+/// running; its outputs are read again from the daemon when it shows. Each
+/// is moved out of the window and back, so it is held once however often
+/// tabs change, and goes with its tab.
 struct Parked {
     /// `None` for a preview or a summary: it is opened again.
     notebook: Option<Notebook>,
@@ -457,8 +461,16 @@ struct Parked {
     markdown_rendered: bool,
     /// Cells sent to run while its kernel was starting.
     waiting: Vec<String>,
-    /// Where a Quarto page's caret and scroll were.
+    /// What its editors held beside their text (undo, selections, folds,
+    /// scroll), by their order; how far the page around them was scrolled;
+    /// a Quarto page's chunks (Juanjose, 2026-12-23).
+    editors: HashMap<usize, nsh_base::editor::EditorKept>,
+    page_scroll: f32,
     place: Option<crate::quarto_page::Place>,
+    selected_cell: Option<String>,
+    /// What ⌘Z and ⇧⌘Z take back of the versions restored in a notebook.
+    restore_undo: Vec<Shape>,
+    restore_redo: Vec<Shape>,
 }
 
 impl Parked {
@@ -550,6 +562,7 @@ impl Workbench {
             outline: crate::editor::outline::Outline::default(),
             history: crate::editor::history::History::default(),
             cells_scroll: element_ref(),
+            page_scroll: crate::editor::page_scroll::PageScroll::default(),
             cell_refs: Rc::default(),
             lit_cell: signal(None),
             window: Rc::default(),
@@ -1149,6 +1162,8 @@ impl Workbench {
         self.preview.reset();
         self.inner.media_file.borrow_mut().take();
         self.find.clear();
+        self.page_scroll.clear();
+        self.page.come_back(None);
         self.outline.clear();
         self.language.hover.close();
         self.language.diagnostics.clear();
@@ -1213,6 +1228,8 @@ impl Workbench {
         // First: it moves the results of chunks typed a moment ago.
         let place = self.page.leave(self);
         let parked = Parked {
+            editors: self.find.leave(),
+            page_scroll: self.page_scroll.leave(),
             notebook: self.notebook.get_untracked(),
             sources: self.inner.sources.borrow().clone(),
             saved: self.inner.saved.borrow().clone(),
@@ -1226,6 +1243,9 @@ impl Workbench {
             markdown_rendered: self.markdown_rendered.get_untracked(),
             waiting: self.waiting.get_untracked(),
             place,
+            selected_cell: self.selected_cell.get_untracked(),
+            restore_undo: std::mem::take(&mut *self.inner.restore_undo.borrow_mut()),
+            restore_redo: std::mem::take(&mut *self.inner.restore_redo.borrow_mut()),
         };
         if parked.dirty {
             self.parked_dirty.update(|d| {
@@ -1254,7 +1274,11 @@ impl Workbench {
         *self.inner.saved.borrow_mut() = parked.saved;
         self.inner.mtime_ms.set(parked.mtime_ms);
         *self.inner.runs.borrow_mut() = parked.runs;
+        *self.inner.restore_undo.borrow_mut() = parked.restore_undo;
+        *self.inner.restore_redo.borrow_mut() = parked.restore_redo;
         self.page.come_back(parked.place);
+        self.find.come_back(parked.editors);
+        self.page_scroll.come_back(parked.page_scroll);
         let session = parked.session.clone();
         batch(|| {
             self.open_file.set(Some(rel));
@@ -1267,6 +1291,7 @@ impl Workbench {
             self.cell_runs.set(parked.cell_runs);
             self.restored_quarto.set(parked.restored_quarto);
             self.markdown_rendered.set(parked.markdown_rendered);
+            self.selected_cell.set(parked.selected_cell);
             self.notebook.set(Some(nb.clone()));
         });
         // Its kernel's events went on gathering while it was parked; the

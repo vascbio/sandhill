@@ -15,6 +15,7 @@ pub mod jump;
 pub mod keys;
 pub mod language;
 pub mod outline;
+pub mod page_scroll;
 pub mod popups;
 pub mod rainbow;
 pub mod run;

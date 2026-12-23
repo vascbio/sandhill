@@ -9,6 +9,7 @@
 //! - another file's tab, which takes the editor itself;
 //! - another project, whose window body covers this one's.
 //!
+//! A chunk deleted before it was left comes back, with its result, by ⌘Z.
 //! The results were saved by an earlier run, so no kernel is needed. Skips
 //! (with a message) without `sandhilld`.
 
@@ -229,6 +230,29 @@ fn a_quarto_page_is_as_it_was_left_after_another_tab() {
         std::fs::read_to_string(folder.join("long.qmd")).unwrap(),
         page()
     );
+
+    // A chunk deleted before the page was left: ⌘Z brings it back with its
+    // result (Juanjose, 2026-12-23).
+    let result = "text:/EGFR counted in sample 5/ >> nth=0";
+    // The caret is on the second of the five rows EGFR's text wraps to.
+    for _ in 0..5 {
+        app.press_key("down").unwrap();
+    }
+    app.press_key("mod+left").unwrap();
+    for _ in 0..4 {
+        app.press_key("shift+down").unwrap();
+    }
+    app.press_key("backspace").unwrap();
+    app.wait_for_gone(result, LONG).unwrap();
+    app.wait(Duration::from_millis(1200)).unwrap();
+    app.press("id:file-tab-short.qmd").unwrap();
+    wait_for(app, "text:Nothing here.");
+    app.press(file).unwrap();
+    wait_for(app, "id:run-line-GAPDH");
+    assert!(!app.screen().matches(result).unwrap());
+    app.type_text("id:quarto-page", "").unwrap();
+    app.press_key("mod+z").unwrap();
+    wait_for(app, result);
 
     let _ = serve.kill();
     let _ = serve.wait();

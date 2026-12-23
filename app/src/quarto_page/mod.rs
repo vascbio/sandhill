@@ -37,10 +37,8 @@ use std::time::Duration;
 
 use nsh_base::{
     EditorApi, EditorBlock, EditorCommand, EditorDecoration, EditorPosition, EditorRange,
-    EditorSelection,
 };
-use nsh_core::element::{Style, StyleRefinement, after_render};
-use nsh_core::geometry::{Point, Points};
+use nsh_core::element::{Style, StyleRefinement};
 use nsh_core::prelude::*;
 use sandhill_proto::Call;
 
@@ -83,15 +81,15 @@ struct Inner {
     place: RefCell<Option<Place>>,
 }
 
-/// Where a page was left when another file's tab was shown, so that it
-/// comes back as it was (Juanjose, 2026-12-22): its selections, how far it
-/// was scrolled, and its blocks' heights, without which the results above
-/// the view would be guessed at and the page would jump.
+/// What a page left when another file's tab was shown, so that it comes
+/// back as it was (Juanjose, 2026-12-22): its chunks' keys, its blocks'
+/// heights, without which the results above the view would be guessed at
+/// and the page would jump, and the chunks deleted, whose results ⌘Z still
+/// brings back. Its editor keeps the rest (`Find::leave`).
 pub struct Place {
-    selections: Vec<EditorSelection>,
-    scroll: Point<Points>,
     keys: Vec<u64>,
     heights: HashMap<SharedString, f32>,
+    graves: Vec<Grave>,
 }
 
 struct Grave {
@@ -125,18 +123,19 @@ impl Page {
 
     /// Starts from `text`: its chunks, each with a new key, or with those
     /// it had where it was left (`place`), whose heights go by them.
-    fn open(&self, text: &str, place: Option<&Place>) {
+    fn open(&self, text: &str, place: Option<Place>) {
         let found = chunks::read(text);
-        let (keys, heights) = match place {
+        let (keys, heights, graves) = match place {
             Some(place) if place.keys.len() == found.len() => {
-                (place.keys.clone(), place.heights.clone())
+                (place.keys, place.heights, place.graves)
             }
             _ => (
                 found.iter().map(|_| self.fresh_key()).collect(),
                 HashMap::new(),
+                Vec::new(),
             ),
         };
-        self.inner.graves.borrow_mut().clear();
+        *self.inner.graves.borrow_mut() = graves;
         self.inner.read.set(self.inner.typed.get());
         batch(|| {
             self.heights.set(heights);
@@ -148,18 +147,22 @@ impl Page {
     /// editor. What was typed a moment ago is read first, so each result
     /// goes with its chunk.
     pub(crate) fn leave(&self, wb: &Workbench) -> Option<Place> {
+        // Left again before it was drawn: as it was left.
+        let waiting = self.inner.place.take();
+        if waiting.is_some() {
+            return waiting;
+        }
         let page = wb
             .notebook
             .with_untracked(|n| n.as_ref().is_some_and(Notebook::quarto_source));
-        let (editor, _) = wb.find.editor(0).filter(|_| page)?;
+        wb.find.editor(0).filter(|_| page)?;
         self.reread(wb);
         Some(Place {
-            selections: editor.selections(),
-            scroll: editor.scroll_offset(),
             keys: self
                 .chunks
                 .with_untracked(|c| c.iter().map(|c| c.key).collect()),
             heights: self.heights.get_untracked(),
+            graves: self.inner.graves.take(),
         })
     }
 
@@ -417,7 +420,7 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
     let page = wb.page.clone();
     let start = text(wb);
     let place = page.inner.place.take();
-    page.open(&start, place.as_ref());
+    page.open(&start, place);
     let edit_wb = wb.clone();
     let id = cell.id.clone();
     let typed_page = page.clone();
@@ -465,14 +468,6 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
         .on_blur(move || blur.blurred(0));
     let code = crate::editor::edit_menu::follow(wb, code, api, false);
     let code = wb.find.attach(code, api, 0);
-    if let Some(place) = place {
-        after_render(move || {
-            if let Some(editor) = api.api::<EditorApi>() {
-                editor.set_selections(place.selections);
-                editor.set_scroll_offset(place.scroll);
-            }
-        });
-    }
     bind_keys(wb);
     view()
         .flex_1()

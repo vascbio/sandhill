@@ -75,7 +75,16 @@ by sentence); where an older plan differs, this wins.
     change, save" for the cell tools before phase 3.
   - The page comes back as it was left when another tab or project was
     in front: its unsaved text, the caret, the scrolling, the run lines
-    and the results (Juanjose, 2026-12-22).
+    and the results (Juanjose, 2026-12-22). So does every file with the
+    code editor, below (Juanjose, 2026-12-23).
+- Scripts, Markdown, every other text file, Quarto pages and notebooks
+  come back as they were left when another tab or project was in front:
+  the unsaved text, the caret and what is selected, the scrolling, folded
+  code, and all that ⌘Z and ⇧⌘Z step through; a notebook also its
+  selected cell, and rendered Markdown its place (Juanjose, 2026-12-23).
+  A file changed on disk meanwhile follows the rules in `files.md`, its
+  change one more step of undo. Closing a tab forgets all of it, and so
+  does quitting.
 - When two Quarto chunks would share an id, each gets its own internal
   id and keeps its own results. The document text stays as written.
   Sandhill asks for a rerun when it cannot identify the owner of an

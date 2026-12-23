@@ -383,10 +383,10 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
         });
     }
     list = list.child(crate::agents::cell_ai::deleted_lines(wb, nb.cells.len()));
-    scroll()
+    wb.page_scroll
+        .follow(scroll(), wb.cells_scroll)
         .flex_1()
         .test_id("cells")
-        .element_ref(&wb.cells_scroll)
         .child(list)
 }
 
@@ -536,6 +536,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
         .pl(px(18.0))
         .child(
             view()
+                .test_id(&format!("cell-frame-{index}"))
                 .bg(p.chunk)
                 .border_1()
                 .border_color(move || {

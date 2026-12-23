@@ -144,6 +144,15 @@ Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
 - `src/editor/mod.rs` and `src/editor/display.rs`: Sandhill can read the
   current lines of its blocks after an edit. The Quarto page uses its run
   blocks to keep the results under the original when a chunk is copied.
+- `src/editor/buffer.rs`, `src/editor/controller.rs` and
+  `src/editor/mod.rs`: `EditorApi::leave` takes out what an editor holds
+  beside its text (`EditorKept`: its undo and redo steps, moved and not
+  copied, its selections, folds and scroll) and `EditorApi::come_back`
+  gives it to the next editor (2026-12-23). Sandhill makes a document's
+  editors anew each time its tab shows (`app/src/editor/find.rs`), and an
+  nsh editor starts with none of these; its ref can set the selections,
+  folds and scroll, but not read or set the undo. The undo and folds are
+  taken only by an editor of the same text.
 
 ## What 0.10.0 already provides
 

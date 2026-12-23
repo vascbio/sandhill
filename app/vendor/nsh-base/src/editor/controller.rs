@@ -12,6 +12,7 @@ use nsh_core::{element::Os, keymap::When, prelude::*};
 use super::{
     EditorCommand, EditorContextMenuEvent, EditorEvent, EditorFoldRange, EditorPosition,
     EditorProps, EditorSelection,
+    buffer::History,
     commands::{Case, Command, EditOptions, Outcome},
     diagnostics,
     fold::FoldRange,
@@ -41,6 +42,19 @@ fn echo_key(text: &str) -> (usize, u64) {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut h);
     (text.len(), h.finish())
+}
+
+/// Sandhill: what an editor holds beside its text (its undo history,
+/// selections, folds and scroll), for the next editor of the same text:
+/// `EditorApi::leave` and `EditorApi::come_back`.
+#[derive(Debug)]
+pub struct EditorKept {
+    /// The text it goes with, as [`echo_key`].
+    text: (usize, u64),
+    history: History,
+    selections: Vec<EditorSelection>,
+    folds: Vec<EditorFoldRange>,
+    scroll: Point<Points>,
 }
 
 /// How long a forward move of the sink's own caret waits for the text it
@@ -1509,6 +1523,38 @@ impl Ed {
 
     pub(crate) fn can_redo(&self) -> bool {
         self.st.borrow().buffer.can_redo()
+    }
+
+    /// Sandhill: what the editor holds beside its text, taken out of it as
+    /// it goes ([`EditorKept`]).
+    pub(crate) fn leave(&self) -> EditorKept {
+        let selections = self.selections();
+        let folds = self.folds();
+        let mut st = self.st.borrow_mut();
+        EditorKept {
+            text: echo_key(&st.buffer.text()),
+            history: st.buffer.take_history(),
+            selections,
+            folds,
+            scroll: self.scroll_offset(),
+        }
+    }
+
+    /// Sandhill: takes `kept`, an earlier editor's. In another text only
+    /// the selections and the scroll, as near as it has them.
+    pub(crate) fn come_back(&self, kept: EditorKept) {
+        let same = echo_key(&self.text()) == kept.text;
+        if same {
+            self.st.borrow_mut().buffer.put_history(kept.history);
+            self.set_folds(&kept.folds);
+        }
+        self.set_selections(&kept.selections);
+        // ⌘U goes back to none from before it was given them.
+        self.sel_history
+            .borrow_mut()
+            .reset(&self.st.borrow().selections);
+        // After the selections, which scroll to the caret.
+        self.set_scroll_offset(kept.scroll);
     }
 
     // Search.
