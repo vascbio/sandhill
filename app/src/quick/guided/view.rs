@@ -2261,10 +2261,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             .children(super::ai_work::figures(&s.wb))
             // RT-qPCR's raw curves as RDES tables (phase 5, Q1163).
             .children(super::qpcr::guide::raw_curves(s))
-            .children(
-                ran.then(|| quick_count_methods(&s.analysis, step))
-                    .flatten(),
-            ),
+            .children(ran.then(|| reads_methods(&s.analysis, step)).flatten()),
         _ => body,
     };
     // A figure's Options… is a dialog over the window (Juanjose,
@@ -3483,12 +3480,11 @@ pub(crate) fn peak_tools(analysis: &GuidedAnalysis) -> &'static [&'static str] {
     }
 }
 
-fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<View> {
+/// The report's Methods in Bulk RNA-seq, from a count table, the quick count
+/// or the full pipeline, and in the peaks' Guides.
+fn reads_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<View> {
     let atac = analysis.kind.peaks();
-    if !atac
-        && (analysis.kind != GuidedKind::BulkRnaseq
-            || analysis.reads_counts() != Some(sandhill_proto::READS_COUNTS))
-    {
+    if !atac && analysis.kind != GuidedKind::BulkRnaseq {
         return None;
     }
     let methods = step.methods.as_ref()?;
@@ -3509,13 +3505,18 @@ fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<V
             .collect();
         return Some(methods_card(methods, &citations));
     }
-    // Bulk RNA-seq: what its References list for these Methods.
+    // Bulk RNA-seq: what its References list for these Methods, the genes'
+    // source too after the quick count, whose paragraph names it.
     let named = sandhill_daemon::quick::guided::cited(methods);
     let mut citations: Vec<String> = named.into_iter().map(Into::into).collect();
-    if let Some(reference) = analysis
-        .reads
-        .as_ref()
-        .and_then(|reads| reads.reference.as_ref())
+    let quick = methods
+        .split("\n\n")
+        .any(|paragraph| paragraph.starts_with("Counting the reads."));
+    if quick
+        && let Some(reference) = analysis
+            .reads
+            .as_ref()
+            .and_then(|reads| reads.reference.as_ref())
     {
         use sandhill_proto::ReadsReferenceOrigin::*;
         citations.extend(match reference.origin {
@@ -3541,10 +3542,12 @@ fn methods_card(methods: &str, citations: &[String]) -> View {
         .test_id("reads-report-methods")
         .child(bold("Methods, as the report writes them"))
         .child(line(methods.to_owned(), p.muted))
-        .child(line(
-            format!("With the citations {} ask for.", listed(citations)),
-            p.muted,
-        ))
+        .children((!citations.is_empty()).then(|| {
+            line(
+                format!("With the citations {} ask for.", listed(citations)),
+                p.muted,
+            )
+        }))
 }
 
 // ---- What a step makes -----------------------------------------------------------

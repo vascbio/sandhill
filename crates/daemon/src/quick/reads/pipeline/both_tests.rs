@@ -286,6 +286,19 @@ fn sandhills_files_say_which_analyses_use_the_images_and_the_pipelines() {
     assert_eq!(list.images.as_ref().unwrap().releases, [rnaseq]);
 }
 
+/// The Methods the Report step keeps for its page are the report's own, the
+/// two countings' paragraph with them, word for word (Juanjose, 2026-12-23).
+fn the_report_steps_methods_are_the_reports(project: &Path, compared: &str) {
+    let report = guided::write_report(project).unwrap();
+    let text = std::fs::read_to_string(project.join(report.file)).unwrap();
+    let (_, rest) = text.split_once("\n## Methods\n\n").expect(&text);
+    let written = rest.split("\n## ").next().unwrap().trim();
+    let analysis = guided::read(project).unwrap();
+    let kept = step(&analysis, GuidedStepId::Report).methods.as_deref();
+    assert_eq!(kept, Some(written));
+    assert!(written.contains(compared), "{written}");
+}
+
 #[test]
 fn both_counts_are_compared_once_both_ways_have_counted() {
     use crate::quick::reads::compare;
@@ -357,6 +370,7 @@ fn both_counts_are_compared_once_both_ways_have_counted() {
         1,
         "{report}"
     );
+    the_report_steps_methods_are_the_reports(&project, &paragraph);
 
     // Use These Counts turns the cards round.
     let quick_way = quick::handed(&project).unwrap().unwrap();
@@ -373,4 +387,5 @@ fn both_counts_are_compared_once_both_ways_have_counted() {
         ),
         "{paragraph}"
     );
+    the_report_steps_methods_are_the_reports(&project, &paragraph);
 }

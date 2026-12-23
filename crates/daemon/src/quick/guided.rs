@@ -2089,7 +2089,7 @@ pub(super) fn ai_methods(
 /// report just written has them, with what an AI did in them (Juanjose,
 /// 2026-12-22 for Python's single-cell Guide, 2026-12-23 for every other),
 /// every step's in the report's order. None in the single-cell Guide in R,
-/// nor in Bulk RNA-seq without its quick count: their pages show none.
+/// whose page shows none.
 fn shown_methods(
     analysis: &GuidedAnalysis,
     done: &[&GuidedStep],
@@ -2098,8 +2098,10 @@ fn shown_methods(
 ) -> Option<String> {
     let keeps = analysis.language == GuidedLanguage::Python
         || analysis.kind.peaks()
-        || matches!(analysis.kind, GuidedKind::Rtqpcr | GuidedKind::WesternBlot)
-        || super::reads::summary::quick_methods(analysis, done).is_some();
+        || matches!(
+            analysis.kind,
+            GuidedKind::BulkRnaseq | GuidedKind::Rtqpcr | GuidedKind::WesternBlot
+        );
     if !keeps {
         return None;
     }

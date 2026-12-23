@@ -17,7 +17,7 @@ use std::time::Duration;
 use nsh_testing::Headless;
 use sandhill_proto::{
     ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GUIDED_RECORD, GuidedLanguage, GuidedStatus,
-    GuidedStepId, READS_COUNTS,
+    GuidedStepId, PIPELINE_COUNTS, READS_COUNTS,
 };
 use serde_json::{Value, json};
 
@@ -215,47 +215,17 @@ fn python_single_cells_report_step() {
     says_what_the_report_says(w, "id:py-report-methods");
 }
 
-/// Bulk RNA-seq shows them after its quick count only: the counting's own
-/// paragraph, then every later step's, and the packages they cite.
-#[test]
-fn bulk_rna_seqs_report_step_after_a_quick_count() {
-    let _alone = alone();
-    let Some(w) = world(true) else {
-        return;
-    };
+/// Bulk RNA-seq with its own analysis steps' paragraphs, from the count table
+/// it was made with or, with `counts`, from reads counted into that table:
+/// the reads steps ran, by the quick count and, for its table, by the full
+/// pipeline.
+fn bulk(counts: Option<&str>) -> Option<World> {
+    let w = world(true)?;
     edit(&w, |record| {
-        let table = Path::new(&w.project).join(READS_COUNTS);
-        std::fs::create_dir_all(table.parent().unwrap()).unwrap();
-        let input = record["inputs"][0].clone();
-        let input = Path::new(&w.project).join(input["file"].as_str().unwrap());
-        std::fs::copy(input, table).unwrap();
-        record["inputs"][0] = json!({"role": "counts", "file": READS_COUNTS, "sha256": "",
-                                     "source": READS_COUNTS, "bytes": 0});
-        record["reads"] = json!({
-            "selection": {"organism": "human", "sample_sheet": null, "samples": []},
-            "reference": {"organism": "human", "release": "50", "genome": "GRCh38.p14",
-                          "index": "small", "folder": "", "salmon_version": "2.12.0"},
-            "tools": [{"name": "fastp", "version": "1.0.1"}, {"name": "Salmon", "version": "2.12.0"},
-                      {"name": "tximport", "version": "1.38.0"}],
-        });
-        let quality = sandhill_proto::ReadsQuality {
-            samples: vec![sandhill_proto::ReadsQualitySample {
-                sample: "Vehicle_1".into(),
-                ..Default::default()
-            }],
-            ..serde_json::from_value(json!({
-                "summary": "", "samples": [], "median_reads": null,
-                "median_percent_counted": null, "warning_count": 0, "checks": [],
-                "table": "results/read_quality.csv", "figures": [], "figure_notes": [],
-                "multiqc_report": null
-            }))
-            .unwrap()
-        };
-        let steps = record["steps"].as_array_mut().unwrap();
-        for (at, id) in ["reads", "count-reads", "read-quality"].iter().enumerate() {
-            let facts = (*id == "read-quality").then_some(&quality);
-            steps.insert(at, json!({"id": id, "status": "done", "facts": facts}));
+        if let Some(file) = counts {
+            counted(&w, record, file);
         }
+        let steps = record["steps"].as_array_mut().unwrap();
         let mut say = |id: &str, words: &str| {
             let step = steps.iter_mut().find(|step| step["id"] == id).unwrap();
             step["methods"] = json!(words);
@@ -266,20 +236,129 @@ fn bulk_rna_seqs_report_step_after_a_quick_count() {
             "GO terms were tested with clusterProfiler 4.18.1.",
         );
     });
-    let methods = says_what_the_report_says(w, READS_CARD);
-    let at = |words: &str| methods.find(words).unwrap();
-    assert!(at("Salmon 2.12.0") < at("DESeq2 1.50.2"));
+    Some(w)
+}
+
+/// The record says the reads were counted into `file`.
+fn counted(w: &World, record: &mut Value, file: &str) {
+    let table = Path::new(&w.project).join(file);
+    std::fs::create_dir_all(table.parent().unwrap()).unwrap();
+    let input = record["inputs"][0].clone();
+    let input = Path::new(&w.project).join(input["file"].as_str().unwrap());
+    std::fs::copy(input, table).unwrap();
+    record["inputs"][0] =
+        json!({"role": "counts", "file": file, "sha256": "", "source": file, "bytes": 0});
+    let reference = json!({"organism": "human", "release": "50", "genome": "GRCh38.p14",
+                           "index": "small", "folder": "", "salmon_version": "2.12.0"});
+    let pipeline = file == PIPELINE_COUNTS;
+    let pipeline_record = pipeline.then(|| {
+        json!({
+            "name": "nf-core/rnaseq", "release": "3.28.0",
+            "commit": "1c2d3e4f5a6b7c8d", "nextflow_version": "25.10.2",
+            "java_version": "17.0.15",
+            "container": {"kind": "docker", "version": "28.5.1", "path": "", "usable": true, "note": null},
+            "reference": reference, "gencode": true, "star_index": null,
+            "star_built_here": false, "counts": file, "samples": ["Vehicle_1"],
+        })
+    });
+    record["reads"] = json!({
+        "selection": {"organism": "human", "sample_sheet": null, "samples": []},
+        "reference": reference,
+        "tools": [{"name": "fastp", "version": "1.0.1"}, {"name": "Salmon", "version": "2.12.0"},
+                  {"name": "tximport", "version": "1.38.0"}],
+        "counts": file, "pipeline": pipeline_record,
+    });
+    let quality = sandhill_proto::ReadsQuality {
+        samples: vec![sandhill_proto::ReadsQualitySample {
+            sample: "Vehicle_1".into(),
+            ..Default::default()
+        }],
+        ..serde_json::from_value(json!({
+            "route": if pipeline { "pipeline" } else { "quick" },
+            "summary": "", "samples": [], "median_reads": null,
+            "median_percent_counted": null, "warning_count": 0, "checks": [],
+            "table": "results/read_quality.csv", "figures": [], "figure_notes": [],
+            "multiqc_report": null
+        }))
+        .unwrap()
+    };
+    let steps = record["steps"].as_array_mut().unwrap();
+    for (at, id) in ["reads", "count-reads", "read-quality"].iter().enumerate() {
+        let facts = (*id == "read-quality").then_some(&quality);
+        steps.insert(at, json!({"id": id, "status": "done", "facts": facts}));
+    }
+}
+
+/// `first` names what counted, then every later step's paragraph stands in
+/// order; the packages they cite are `cited`, as the page lists them.
+fn bulk_says(methods: &str, first: &str, cited: &[&str]) {
+    let at = |words: &str| {
+        let found = methods.find(words);
+        found.unwrap_or_else(|| panic!("{words}: {methods}"))
+    };
+    assert!(at(first) <= at("Changed genes were found with DESeq2 1.50.2."));
     assert!(at("DESeq2 1.50.2") < at("clusterProfiler 4.18.1"));
-    assert_eq!(
-        sandhill_daemon::quick::guided::cited(&methods),
-        [
-            "fastp",
-            "Salmon",
-            "tximport",
-            "DESeq2",
-            "clusterProfiler",
-            "Gene Ontology"
-        ]
+    assert_eq!(sandhill_daemon::quick::guided::cited(methods), cited);
+}
+
+/// After its quick count: the counting's own paragraph, then every later
+/// step's.
+#[test]
+fn bulk_rna_seqs_report_step_after_a_quick_count() {
+    let _alone = alone();
+    let Some(w) = bulk(Some(READS_COUNTS)) else {
+        return;
+    };
+    let cites = [
+        "fastp",
+        "Salmon",
+        "tximport",
+        "DESeq2",
+        "clusterProfiler",
+        "Gene Ontology",
+    ];
+    bulk_says(
+        &says_what_the_report_says(w, READS_CARD),
+        "Salmon 2.12.0",
+        &cites,
+    );
+}
+
+/// From a count table, whose report has no counting (Juanjose, 2026-12-23,
+/// with the full pipeline's).
+#[test]
+fn bulk_rna_seqs_report_step_from_a_count_table() {
+    let _alone = alone();
+    let Some(w) = bulk(None) else {
+        return;
+    };
+    let methods = says_what_the_report_says(w, READS_CARD);
+    bulk_says(
+        &methods,
+        "What the step “quality” did.",
+        &["DESeq2", "clusterProfiler", "Gene Ontology"],
+    );
+    assert!(!methods.contains("Reads were"), "{methods}");
+}
+
+/// After the full pipeline: its own paragraph, with nf-core's version.
+#[test]
+fn bulk_rna_seqs_report_step_after_the_full_pipeline() {
+    let _alone = alone();
+    let Some(w) = bulk(Some(PIPELINE_COUNTS)) else {
+        return;
+    };
+    let cites = [
+        "Salmon",
+        "tximport",
+        "DESeq2",
+        "clusterProfiler",
+        "Gene Ontology",
+    ];
+    bulk_says(
+        &says_what_the_report_says(w, READS_CARD),
+        "Reads were processed with nf-core/rnaseq 3.28.0 (commit 1c2d3e4)",
+        &cites,
     );
 }
 
