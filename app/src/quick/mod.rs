@@ -335,6 +335,8 @@ pub struct Quick {
     pub run_no: u64,
     /// The next table loaded was imported as a sample sheet.
     pub sheet_wanted: bool,
+    /// The sample sheet, being read into the groups.
+    pub sheet: SheetRead,
     /// A signed-in AI helper is ready for this session.
     pub ai_ready: bool,
     pub archive_picker: Option<ArchivePicker>,
@@ -383,6 +385,79 @@ pub enum TableLoad {
     All,
     New,
     Relinked(String, GuidedInputRole),
+}
+
+/// Whether the groups are the sample sheet's yet. No step starts while it
+/// is being read, by a Guide's Run or by an agent's card: until then they
+/// are a guess from the samples' names, or what the sheet said last time.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SheetRead {
+    /// Counts the readings: only the last one says how it ended.
+    turn: u64,
+    reading: bool,
+    failed: bool,
+}
+
+impl SheetRead {
+    pub fn reading(&self) -> bool {
+        self.reading
+    }
+
+    pub(crate) fn begins(&mut self) -> u64 {
+        self.turn += 1;
+        self.reading = true;
+        self.turn
+    }
+
+    /// The reading of `turn` ended. `read`: whether it gave the groups;
+    /// none when it had nothing to say of them.
+    pub(crate) fn ends(&mut self, turn: u64, read: Option<bool>) {
+        if self.turn == turn {
+            self.reading = false;
+            if let Some(read) = read {
+                self.failed = !read;
+            }
+        }
+    }
+
+    /// R, Python or the connection is gone, and the reading with it.
+    pub(crate) fn forget(&mut self) {
+        self.turn += 1;
+        self.reading = false;
+    }
+}
+
+pub const SHEET_READING: &str = "Reading the sample sheet…";
+/// The sample sheet can't be read, and the groups are from the names.
+pub const GROUPS_GUESSED: &str = "The sample sheet can’t be read, and the groups are only a guess \
+                                  from the sample names. Set them in Your samples.";
+
+/// The table that the analysis was given as its sample sheet.
+fn supplied_sheet(quick: &Quick) -> Option<&str> {
+    let inputs = &quick.analysis.as_ref()?.inputs;
+    let sheet = inputs
+        .iter()
+        .find(|i| i.role == GuidedInputRole::SampleSheet)?;
+    Some(&sheet.file)
+}
+
+/// Why no comparison starts yet: the analysis has a sample sheet that
+/// couldn't be read, and its groups are still the guess that the reading
+/// of the counts made (`merge`). Groups that the analyst set are theirs.
+pub fn groups_problem(quick: &Quick) -> Option<&'static str> {
+    let known = quick.card.factors.as_ref()?;
+    let guess = |table: &QuickTable| {
+        let groups = &table.recognition.groups;
+        !groups.is_empty()
+            && known.value == [QuickFactor::from_pairs("group".into(), groups.clone())]
+    };
+    // With R stopped, Run starts it and reads the sheet again.
+    (quick.sheet.failed
+        && quick.loaded_in.is_some()
+        && known.from == QuickFrom::Found
+        && supplied_sheet(quick).is_some()
+        && quick.tables.iter().any(guess))
+    .then_some(GROUPS_GUESSED)
 }
 
 pub struct GeoSymbols {
@@ -1070,16 +1145,7 @@ pub fn methods(card: &QuickCard) -> String {
 
 /// Pickable sample sheets and their sample-name columns.
 pub fn sheet_columns(quick: &Quick) -> Vec<(&QuickTable, String)> {
-    let supplied = quick
-        .analysis
-        .as_ref()
-        .and_then(|analysis| {
-            analysis
-                .inputs
-                .iter()
-                .find(|i| i.role == GuidedInputRole::SampleSheet)
-        })
-        .map(|input| input.file.as_str());
+    let supplied = supplied_sheet(quick);
     quick
         .card
         .tables
@@ -1925,5 +1991,64 @@ mod tests {
         // Not the daemon's: as `{err:#}` says it.
         let closed = anyhow::Error::from(ClientError::Disconnected).context("Saving didn't work");
         assert_eq!(super::plain_error(&closed), format!("{closed:#}"));
+    }
+
+    /// Groups that the counts' reading guessed stop a comparison only when
+    /// the analysis's own sheet couldn't be read: not the analyst's, not
+    /// the sheet's, and not with R stopped, whose next Run reads it again.
+    #[test]
+    fn guessed_groups_stop_a_comparison_only_after_a_failed_sheet() {
+        let mut counts = table("counts", QuickTableKind::Counts);
+        let pairs = |levels: [&str; 2]| {
+            let samples = ["Vehicle_1", "R1881_1"].into_iter().zip(levels);
+            samples
+                .map(|(sample, level)| (sample.to_string(), level.to_string()))
+                .collect::<Vec<_>>()
+        };
+        counts.recognition.groups = pairs(["Vehicle", "R1881"]);
+        let mut q = super::Quick::default();
+        merge(&mut q.card, &counts);
+        q.tables = vec![counts];
+        q.loaded_in = Some("r".into());
+        q.analysis = serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": "bulk-rnaseq", "language": "r", "name": "LNCaP",
+            "inputs": [{"role": "sample-sheet", "file": "data/samples.csv", "sha256": "",
+                        "source": "samples.csv"}],
+            "steps": [],
+        }))
+        .unwrap();
+        let problem = super::groups_problem;
+        assert_eq!(problem(&q), None);
+        let turn = q.sheet.begins();
+        assert!(q.sheet.reading());
+        q.sheet.ends(turn, Some(false));
+        assert!(!q.sheet.reading());
+        assert_eq!(problem(&q), Some(super::GROUPS_GUESSED));
+
+        q.loaded_in = None;
+        assert_eq!(problem(&q), None, "Run starts R and reads the sheet again");
+        q.loaded_in = Some("r".into());
+        let guess = q.card.factors.clone();
+        q.card.factors = guess.clone().map(|known| Known::told(known.value));
+        assert_eq!(problem(&q), None, "the analyst set them");
+        let sheets = QuickFactor::from_pairs("treatment".into(), pairs(["none", "androgen"]));
+        q.card.factors = Some(Known::found(vec![sheets]));
+        assert_eq!(problem(&q), None, "the sheet's, from an earlier reading");
+        q.card.factors = guess;
+        let inputs = std::mem::take(&mut q.analysis.as_mut().unwrap().inputs);
+        assert_eq!(problem(&q), None, "it has no sheet");
+        q.analysis.as_mut().unwrap().inputs = inputs;
+
+        // Of two readings only the later one says how it ended, and one
+        // with nothing to say of the sheet leaves what was known.
+        let first = q.sheet.begins();
+        let second = q.sheet.begins();
+        q.sheet.ends(first, Some(true));
+        assert!(q.sheet.reading());
+        q.sheet.ends(second, None);
+        assert!(!q.sheet.reading() && problem(&q).is_some());
+        let turn = q.sheet.begins();
+        q.sheet.ends(turn, Some(true));
+        assert_eq!(problem(&q), None);
     }
 }

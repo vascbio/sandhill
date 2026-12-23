@@ -38,7 +38,6 @@ const COMPARED: &str = "results/sc_compared.rds";
 /// (`Guide::sc`). Text fields are signals made under the window's owner.
 #[derive(Clone, Default)]
 pub struct ScGuide {
-    pub sheet_loading: bool,
     pub sheet_error: Option<String>,
     pub form: Option<ScForm>,
     /// A Python analysis's choices (`python::PyForm`).

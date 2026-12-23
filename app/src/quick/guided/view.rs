@@ -27,7 +27,7 @@ use crate::look::{self, Palette};
 use crate::quick::pathways::enrich_runs;
 use crate::quick::single_cell::{self as sc, ScGuide};
 use crate::quick::view::{GUIDE_FOLD, GUIDE_FORM_FIELD, field, gp, line, small_button};
-use crate::quick::{Item, Quick};
+use crate::quick::{Item, Quick, SHEET_READING, groups_problem};
 use crate::welcome::widgets::{self, Kind, Size};
 use crate::workbench::Workbench;
 
@@ -66,6 +66,7 @@ impl Shown {
     /// isn't busy: Run starts it again (`guided::stopped`).
     pub fn busy(&self) -> bool {
         self.q.busy.is_some()
+            || self.q.sheet.reading()
             || self.q.guide_draft.is_some()
             || self.q.loaded_in.is_none() && self.q.stopped.is_none()
             || self.links.locating.is_some()
@@ -1848,7 +1849,7 @@ pub(crate) fn input_problems(s: &Shown) -> Option<View> {
     if s.links.status_error.is_none() && !s.links.has_missing() {
         return None;
     }
-    let busy = s.q.busy.is_some() || s.sc.sheet_loading || s.links.locating.is_some();
+    let busy = s.q.busy.is_some() || s.q.sheet.reading() || s.links.locating.is_some();
     let mut body = view().gap(px(look::GAP_4));
     if let Some(error) = &s.links.status_error {
         body = body.child(line(error.clone(), p.err).max_w(|| px(look::reading_measure())));
@@ -2037,7 +2038,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 &rows,
                 None,
                 true,
-                q.busy.is_some() || s.sc.sheet_loading || s.links.locating.is_some(),
+                q.busy.is_some() || s.q.sheet.reading() || s.links.locating.is_some(),
                 s.step_width(),
             );
         }
@@ -2495,7 +2496,7 @@ fn bulk_samples_while_counting(s: &Shown) -> View {
         .into_iter()
         .map(|name| (name, None))
         .collect();
-    let busy = s.q.busy.is_some() || s.sc.sheet_loading || s.links.locating.is_some();
+    let busy = s.q.busy.is_some() || s.q.sheet.reading() || s.links.locating.is_some();
     crate::quick::samples::view::your_samples_with(
         &s.wb,
         &s.q,
@@ -4015,6 +4016,9 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             GuidedStepId::Changed | GuidedStepId::Quality if counts_table(q).is_none() => {
                 Some("Reading the count table.")
             }
+            GuidedStepId::Changed | GuidedStepId::Quality if groups_problem(q).is_some() => {
+                groups_problem(q)
+            }
             // The reason is on the page, above the designs (F6): once.
             GuidedStepId::Changed if design_problem.is_some() => Some(if q.de.own {
                 "Your formula can’t run with these samples: see why above."
@@ -4071,6 +4075,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     } else {
         q.busy.clone()
     };
+    let busy_line = busy_line.or_else(|| q.sheet.reading().then(|| SHEET_READING.into()));
     let stopped = q
         .stopped
         .filter(|stopped| stopped.shows_on(id))
@@ -4666,8 +4671,8 @@ fn samples_problem(s: &Shown) -> Option<String> {
     if python && let Some(blocked) = sc::python::block(&q.python, GuidedStepId::Samples, true) {
         return Some(blocked.text());
     }
-    if s.sc.sheet_loading {
-        return Some("Reading the sample sheet...".into());
+    if q.sheet.reading() {
+        return Some(SHEET_READING.into());
     }
     if q.loaded_in.is_none() {
         return Some(if python {

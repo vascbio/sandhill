@@ -725,6 +725,12 @@ impl Workbench {
         self.update_quick(|q| run_failed(q, waiting.into()));
     }
 
+    /// Why `step` doesn't start on the groups there are (`groups_problem`).
+    pub(super) fn guided_groups_problem(&self, step: GuidedStepId) -> Option<&'static str> {
+        matches!(step, GuidedStepId::Quality | GuidedStepId::Changed)
+            .then(|| self.with_quick_untracked(crate::quick::groups_problem))??
+    }
+
     /// The Guide turns to a run, unless something else goes on: `carried`
     /// by the background program, or sent by this window.
     pub(super) fn guided_begin(
@@ -742,7 +748,7 @@ impl Workbench {
         let Some((loaded, running, stopping)) = self.with_quick_untracked(|q| {
             (
                 q.loaded_in.clone(),
-                q.busy.is_some() || q.guide_draft.is_some() || q.closing,
+                q.busy.is_some() || q.sheet.reading() || q.guide_draft.is_some() || q.closing,
                 // Stop came between a step's runs (its tables saved, its
                 // figures next): the next one doesn't start.
                 q.stop == Stop::Stopping
@@ -762,6 +768,10 @@ impl Workbench {
         let Some(session) = loaded else {
             return Begin::Again;
         };
+        if let Some(problem) = step_id.and_then(|id| self.guided_groups_problem(id)) {
+            self.update_quick(|q| run_failed(q, problem.into()));
+            return Begin::No;
+        }
         let busy = busy.to_string();
         let now = crate::workbench::now_ms();
         let first_batch = self

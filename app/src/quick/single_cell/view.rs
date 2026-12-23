@@ -208,7 +208,7 @@ pub fn samples(s: &Shown, step: &GuidedStep, busy: bool, mut body: View) -> View
     if read.is_empty() {
         return if s.q.not_ready {
             body.child(line("Set up R to read the Cell Ranger samples.", p.muted))
-        } else if busy || s.sc.sheet_loading {
+        } else if busy {
             body.child(line("Reading the Cell Ranger samples...", p.muted))
         } else {
             let wb = s.wb.clone();

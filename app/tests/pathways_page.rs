@@ -69,22 +69,22 @@ fn the_pathways_choices_are_menus_with_their_help_beside() {
     app.wait_for_within(&rail, wait).unwrap();
     app.press(&rail).unwrap();
     app.wait_for_within("id:de-designs", wait).unwrap();
-    // The session reads the counts first and refuses a run until it is
-    // idle, with no mark on the page for it: a refused Run is pressed again.
-    let long = Duration::from_secs(600);
-    for _ in 0..15 {
-        app.press("id:guided-run").unwrap();
-        app.wait_until("Find changed genes to finish or stop", long, |screen| {
+    // Off until the counts and the sample sheet are read.
+    app.wait_until("Run to be on", wait, |screen| {
+        screen.enabled("id:guided-run").unwrap_or(false)
+    })
+    .unwrap();
+    app.press("id:guided-run").unwrap();
+    app.wait_until(
+        "Find changed genes to finish or stop",
+        Duration::from_secs(600),
+        |screen| {
             screen.matches("id:guided-change").unwrap()
                 || screen.matches("id:de-error").unwrap()
                 || screen.matches("id:guide-error").unwrap()
-        })
-        .unwrap();
-        if !shows(&app, "text:/session is busy/") {
-            break;
-        }
-        std::thread::sleep(Duration::from_secs(2));
-    }
+        },
+    )
+    .unwrap();
     if !shows(&app, "id:guided-change") {
         eprintln!(
             "skipping the Pathways page: Find changed genes didn't finish: {:?}",

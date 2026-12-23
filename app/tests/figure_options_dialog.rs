@@ -82,25 +82,19 @@ fn options_is_a_dialog_that_keeps_the_keyboard_and_the_page() {
     app.wait_for_within(&rail, wait).unwrap();
     app.press(&rail).unwrap();
     app.wait_for_within("id:de-designs", wait).unwrap();
-    // R starts its session as the project opens: Run once it is free (a
-    // run asked while it is busy is refused, and asked again).
+    // Off until the counts and the sample sheet are read.
+    app.wait_until("Run to be on", wait, |screen| {
+        screen.enabled("id:guided-run").unwrap_or(false)
+    })
+    .unwrap();
+    app.press("id:guided-run").unwrap();
     let long = Duration::from_secs(600);
-    for _ in 0..10 {
-        app.press("id:guided-run").unwrap();
-        app.wait_until("Find changed genes to finish or stop", long, |screen| {
-            screen.matches("id:guided-change").unwrap()
-                || screen.matches("id:de-error").unwrap()
-                || screen.matches("id:guide-error").unwrap()
-        })
-        .unwrap();
-        if !app
-            .screen()
-            .shows("the session is busy running code; try again once it is idle")
-        {
-            break;
-        }
-        std::thread::sleep(Duration::from_secs(2));
-    }
+    app.wait_until("Find changed genes to finish or stop", long, |screen| {
+        screen.matches("id:guided-change").unwrap()
+            || screen.matches("id:de-error").unwrap()
+            || screen.matches("id:guide-error").unwrap()
+    })
+    .unwrap();
     if !shows(&app, "id:guided-change") {
         if shows(&app, "id:de-error-message") {
             app.press("id:de-error-message").unwrap();

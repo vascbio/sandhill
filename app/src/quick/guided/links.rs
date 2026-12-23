@@ -78,12 +78,9 @@ impl Workbench {
         };
         let links = self.guide.links;
         let busy = self
-            .with_quick_untracked(|q| q.busy.is_some())
+            .with_quick_untracked(|q| q.busy.is_some() || q.sheet.reading())
             .unwrap_or(true);
-        if busy
-            || self.guide.sc.with_untracked(|sc| sc.sheet_loading)
-            || links.with_untracked(|l| l.locating.is_some())
-        {
+        if busy || links.with_untracked(|l| l.locating.is_some()) {
             return;
         }
         let Some(input) =

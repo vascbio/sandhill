@@ -305,7 +305,7 @@ fn samples(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         let blocked = block(&s.q.python, GuidedStepId::Samples, true).is_some();
         return if blocked || s.q.not_ready {
             body
-        } else if busy || s.sc.sheet_loading {
+        } else if busy {
             body.child(line("Reading the Cell Ranger samples...", p.muted))
         } else {
             let wb = s.wb.clone();

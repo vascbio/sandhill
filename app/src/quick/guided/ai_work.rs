@@ -475,7 +475,7 @@ pub(crate) fn go_on(wb: &Workbench) {
         }
         // The sample sheet may have begun to be read since it asked: the
         // step takes its groups from it.
-        while wb.guide.sc.with_untracked(|sc| sc.sheet_loading) {
+        while wb.with_quick_untracked(|q| q.sheet.reading()) == Some(true) {
             timer(SHEET_AGAIN).await;
         }
         if wb.project_path().as_deref() == Some(&project)
@@ -496,6 +496,7 @@ fn start(wb: &Workbench, step: GuidedStepId) {
     if let Some(problem) = analysis
         .agent_problem(step)
         .or_else(|| window_problem(wb, step))
+        .or_else(|| wb.guided_groups_problem(step))
     {
         return failed(wb, step, problem);
     }
@@ -652,7 +653,8 @@ fn free(wb: &Workbench, step: GuidedStepId) -> bool {
 /// no choice of the step is open and unsaved, which the run would not use.
 fn ready(wb: &Workbench, step: GuidedStepId) -> bool {
     let session = wb.with_quick(|q| {
-        let idle = q.busy.is_none() && q.guide_draft.is_none();
+        // The groups are the sample sheet's, once it is read.
+        let idle = q.busy.is_none() && !q.sheet.reading() && q.guide_draft.is_none();
         (
             idle,
             q.loaded_in.is_some(),
@@ -663,8 +665,6 @@ fn ready(wb: &Workbench, step: GuidedStepId) -> bool {
         return false;
     };
     match kind {
-        // The groups are the sample sheet's, once it is read.
-        Some(GuidedKind::SingleCell) => loaded && !wb.guide.sc.with(|sc| sc.sheet_loading),
         Some(GuidedKind::Rtqpcr) => wb.guide.qpcr.with(|g| !g.sending && g.changing.is_none()),
         Some(GuidedKind::WesternBlot) => {
             wb.guide.blots.with(|g| !g.sending && g.changing.is_none())

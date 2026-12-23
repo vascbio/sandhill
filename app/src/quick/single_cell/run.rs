@@ -134,7 +134,6 @@ impl Workbench {
             return;
         }
         let links = self.guide.links.get_untracked();
-        let sheet_loading = self.guide.sc.with_untracked(|sc| sc.sheet_loading);
         let wanted = self.with_quick_untracked(|q| {
             let waiting_for_reads = analysis(q).is_some_and(|a| {
                 crate::quick::guided::reads::is_cell_reads(a)
@@ -143,7 +142,7 @@ impl Workbench {
             !(waiting_for_reads
                 || q.loaded_in.is_none()
                 || q.busy.is_some()
-                || sheet_loading
+                || q.sheet.reading()
                 || links.locating.is_some()
                 || links.has_missing()
                 || !links.reread_matrices

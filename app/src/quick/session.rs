@@ -343,6 +343,7 @@ impl Workbench {
             quick.card_read = false;
             quick.loaded_in = None;
             quick.busy = None;
+            quick.sheet.forget();
             // A run that it followed over a connection now lost is joined
             // again below.
             quick.runs.restart();
@@ -906,8 +907,12 @@ impl Workbench {
             crate::agents::quick::add_explore_tables(self, loaded.iter().map(|(table, _)| table));
         }
         let mut shown = None;
+        let mut sheet = 0;
         self.update_quick(|quick| {
             quick.busy = still_busy(quick);
+            // From here, not after: a step that waits for the tables
+            // starts as soon as nothing is busy.
+            sheet = quick.sheet.begins();
             quick.error = (!problems.is_empty())
                 .then(|| problems.join("\n"))
                 .or_else(|| why_failed(quick));
@@ -1000,13 +1005,22 @@ impl Workbench {
                 self.quick_save_card();
             }
             self.quick_factors_from(table, key, from);
-        } else if wanted {
-            self.quick_fail(
-                "A sample sheet needs a column with sample names and at least one other column for a factor.",
-            );
-        } else if relinked {
-            // A relinked count table: the sample table in R follows.
-            self.guided_sync_samples(false);
+        } else {
+            self.update_quick(|q| {
+                // Groups that the analyst set need no sheet.
+                let told = |known: &Known<_>| known.from == QuickFrom::Told;
+                let read = !q.card.factors.as_ref().is_some_and(told)
+                    && super::supplied_sheet(q).is_some();
+                q.sheet.ends(sheet, all.then_some(!read));
+            });
+            if wanted {
+                self.quick_fail(
+                    "A sample sheet needs a column with sample names and at least one other column for a factor.",
+                );
+            } else if relinked {
+                // A relinked count table: the sample table in R follows.
+                self.guided_sync_samples(false);
+            }
         }
         if relinked {
             self.side.variables.refresh(self);
@@ -1015,8 +1029,10 @@ impl Workbench {
         if matches!(mode, TableLoad::All) {
             self.measure_again();
         }
-        // A run that waited for R to start again goes first.
-        if matches!(mode, TableLoad::All) && self.guided_resume() {
+        // A run that waited for R to start again goes first, once its groups
+        // are the sample sheet's.
+        let reading = self.with_quick_untracked(|q| q.sheet.reading()) == Some(true);
+        if matches!(mode, TableLoad::All) && !reading && self.guided_resume() {
             return;
         }
         self.sc_maybe_read();
@@ -1024,21 +1040,20 @@ impl Workbench {
 
     /// Reads sample factors from a sheet in the order they were written.
     pub fn quick_factors_from(&self, table: String, key: String, from: QuickFrom) {
-        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
-            return;
+        let session = self.with_quick_untracked(|q| q.loaded_in.clone()).flatten();
+        let (Some(daemon), Some(project), Some(session)) =
+            (self.daemon(), self.project_path(), session)
+        else {
+            return self.update_quick(|q| q.sheet.forget());
         };
-        let Some(Some(session)) = self.with_quick_untracked(|q| q.loaded_in.clone()) else {
-            return;
-        };
+        let mut turn = 0;
+        self.update_quick(|q| turn = q.sheet.begins());
         // A single-cell analysis's sheet says so in Your samples.
         let single_cell = self
             .with_quick_untracked(|q| super::single_cell::analysis(q).is_some())
             .unwrap_or(false);
         if single_cell {
-            self.guide.sc.update(|sc| {
-                sc.sheet_loading = true;
-                sc.sheet_error = None;
-            });
+            self.guide.sc.update(|sc| sc.sheet_error = None);
         }
         let read = daemon.call::<QuickResult>(Call::QuickRun {
             session,
@@ -1054,6 +1069,7 @@ impl Workbench {
             }
             let mut save = false;
             let mut sheet_error = None;
+            let gave = read.as_ref().is_ok_and(|sheet| !sheet.factors.is_empty());
             wb.update_quick(|quick| match read {
                 Ok(result) if !result.factors.is_empty() => {
                     let matches_sample = |sample: &String| {
@@ -1119,15 +1135,18 @@ impl Workbench {
                 }
             });
             if single_cell {
-                wb.guide.sc.update(|sc| {
-                    sc.sheet_loading = false;
-                    sc.sheet_error = sheet_error;
-                });
+                wb.guide.sc.update(|sc| sc.sheet_error = sheet_error);
             }
             if save {
                 wb.quick_save_card();
                 wb.sc_conditions_changed();
                 wb.guided_sync_samples(false);
+            }
+            // Last: what waited for the groups starts now.
+            wb.update_quick(|q| q.sheet.ends(turn, Some(gave)));
+            let reading = wb.with_quick_untracked(|q| q.sheet.reading()) == Some(true);
+            if reading || wb.guided_resume() {
+                return;
             }
             wb.sc_maybe_read();
         });

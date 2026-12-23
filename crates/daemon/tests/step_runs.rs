@@ -675,7 +675,7 @@ async fn a_step_begun_as_its_window_closes_goes_on() {
 
 /// The window puts the sample table into R as it starts: a step asked for
 /// meanwhile waits for that, as it takes no time. It doesn't wait for the
-/// analyst's own long code, and a request of the window's own never waits.
+/// analyst's own long code.
 #[tokio::test]
 async fn a_step_waits_for_short_work_in_its_session() {
     for world in worlds().await {
@@ -699,18 +699,26 @@ async fn a_step_waits_for_short_work_in_its_session() {
         assert_eq!(how(&window.ended().await), StepRunHow::Finished);
         world.has(&[false]);
 
-        // A request that the window sends itself is refused at once: what
-        // runs may be the sample sheet, whose groups it was made without.
-        let _: Value = window.client.call(execute(sleeps(1))).await.unwrap();
+        // So does a step that the window sends itself, as no window starts
+        // one before the sample sheet is read. What it asks beside a step
+        // is refused at once.
         let start = world.start(&window);
-        let asked = window.client.call::<Value>(Call::QuickRun {
-            session: start.session,
-            project: world.project.clone(),
-            request: start.requests[0].clone(),
-            guided_step: start.step,
-        });
-        let why = asked.await.unwrap_err().to_string();
-        assert!(why.contains("busy running code"), "{why}");
+        for step in [start.step, None] {
+            let _: Value = window.client.call(execute(sleeps(1))).await.unwrap();
+            let asked = window.client.call::<Value>(Call::QuickRun {
+                session: start.session.clone(),
+                project: world.project.clone(),
+                request: start.requests[0].clone(),
+                guided_step: step,
+            });
+            match (step, asked.await) {
+                (Some(_), answer) => assert!(answer.is_ok(), "{answer:?}"),
+                (None, answer) => {
+                    let why = answer.unwrap_err().to_string();
+                    assert!(why.contains("busy running code"), "{why}");
+                }
+            }
+        }
         world.run(&window).await;
         assert_eq!(how(&window.ended().await), StepRunHow::Finished);
         world.has(&[false, false]);

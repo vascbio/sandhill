@@ -21,8 +21,7 @@ use crate::quick::{folder, guide_workbook, guided, guided_python, python_run, ru
 /// Guide step that the daemon carries has no limit.
 const RUN_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// How long a step that the daemon carries waits for what else runs in its
-/// session.
+/// How long a Guide's step waits for what else runs in its session.
 const SHORT_WORK: Duration = Duration::from_secs(5);
 
 /// [`RUN_TIMEOUT`], or a test's own.
@@ -211,7 +210,7 @@ impl Daemon {
         token: &str,
         answer: Option<&Path>,
     ) -> Result<Checked> {
-        let carried = answer.is_some();
+        let waits = answer.is_some() || guided_step.is_some();
         let root = root.to_owned();
         self.trusted(vec![root.clone()], "explore tables").await?;
         if let Some(problem) = crate::quick::differential_design::request_problem(request) {
@@ -342,7 +341,7 @@ impl Daemon {
                 )
             });
         if let Some((step, packages)) = preflight.filter(|(_, packages)| !packages.is_empty()) {
-            self.idle_soon(carried, session, stop).await?;
+            self.idle_soon(waits, session, stop).await?;
             let printed = self
                 .quietly_for(
                     session,
@@ -425,7 +424,7 @@ impl Daemon {
         // of the templates: sending all 606 KB of them for R to read and
         // set aside cost 34 ms of every request, and Python's 150 KB cost
         // 98 ms (docs/design/performance-plan.md, section 4 and phase 3).
-        self.idle_soon(carried, session, stop).await?;
+        self.idle_soon(waits, session, stop).await?;
         let defined = self
             .quietly_for(session, set_up, Duration::from_secs(60), |_| {
                 Some(if python {
@@ -440,7 +439,7 @@ impl Daemon {
             == if python { "True" } else { "TRUE" };
         stop.check()?;
         if !defined {
-            self.idle_soon(carried, session, stop).await?;
+            self.idle_soon(waits, session, stop).await?;
             self.quietly_for(session, set_up, Duration::from_secs(60), |_| {
                 Some(if python {
                     python_run::define_code()
@@ -511,14 +510,12 @@ impl Daemon {
 }
 
 impl Daemon {
-    /// A carried step waits a moment for what else runs in the session: the
-    /// sample table, which the window puts there as R starts, takes a few
-    /// milliseconds and once cost a step its run. Longer work is refused as
-    /// busy, and so is any for a request that a window sends: it may be the
-    /// sample sheet that the Guide reads, whose groups the request was made
-    /// without.
-    async fn idle_soon(&self, carried: bool, session: &str, stop: &StepStop) -> Result<()> {
-        if !carried {
+    /// A Guide's step (`waits`) waits a moment for what else runs in the
+    /// session: the sample table, which the window puts there once it has
+    /// read the sample sheet, takes a few milliseconds and once cost a step
+    /// its run. Longer work is refused as busy.
+    async fn idle_soon(&self, waits: bool, session: &str, stop: &StepStop) -> Result<()> {
+        if !waits {
             return Ok(());
         }
         let started = std::time::Instant::now();
