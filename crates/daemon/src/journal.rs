@@ -663,6 +663,23 @@ impl Journal {
         Ok(())
     }
 
+    /// The latest run of a session whose code holds `token`, and when it
+    /// finished.
+    pub fn run_with(&self, session_id: &str, token: &str) -> Result<Option<(String, Option<i64>)>> {
+        Ok(self
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT id, finished_ms FROM runs
+                 WHERE session_id = ?1 AND instr(code, ?2) > 0
+                 ORDER BY started_ms DESC LIMIT 1",
+                [session_id, token],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
     pub fn run_by_msg_id(&self, msg_id: &str) -> Result<Option<RunRecord>> {
         Ok(self
             .conn

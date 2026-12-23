@@ -1,0 +1,600 @@
+//! Carries a Guide's step to its end (Juanjose, 2026-12-23, Q1801 A,
+//! `docs/design/guide-background-plan.md`): sends its requests to the
+//! project's R or Python, waits as long as it takes, and has the result
+//! written (`crate::quick::step_run`). Windows follow; none is needed. A
+//! daemon that starts again finds the run files and goes on.
+
+use std::time::Duration;
+
+use anyhow::ensure;
+use sandhill_proto::{
+    EVENT_RUN_FINISHED, EVENT_SESSION_ENDED, Event, GuidedInputsStatus, GuidedStepId, STEP_RUN,
+    StepRun, StepRunHow, StepRunStart, StepRunStarted,
+};
+use tokio::sync::broadcast::error::RecvError;
+
+use super::guide_request::{Checked, Ready, keep_gene_table, send};
+use super::step_stop::{STOPPED, StepStop};
+use super::*;
+use crate::quick::answer::Said;
+use crate::quick::guided;
+use crate::quick::step_run::{Kernel, Next, RunFile, Seen, reads_input};
+use crate::timings::Stages;
+
+/// How often a waiting run looks for itself, should an event be missed.
+const LOOK: Duration = Duration::from_secs(2);
+/// How long a session whose request ended without an answer has to be found
+/// dead: its process is looked at every two seconds.
+const FOUND_DEAD: Duration = Duration::from_millis(2500);
+
+/// The connection a carried run belongs to: no window's.
+const NO_WINDOW: u64 = 0;
+
+#[derive(Default)]
+pub(crate) struct StepRuns {
+    /// By project: the run going on, or the last one until it was seen.
+    runs: Mutex<HashMap<String, Arc<Carried>>>,
+    tasks: Mutex<Vec<tokio::task::AbortHandle>>,
+}
+
+struct Carried {
+    dir: PathBuf,
+    file: Mutex<RunFile>,
+    /// Why it can't go on now: its result, or how far it has got, can't be
+    /// written. It is tried again when the project is opened and when the
+    /// daemon starts.
+    stuck: Mutex<Option<String>>,
+    /// This daemon has let go of it: the next one goes on from the file.
+    left: AtomicBool,
+}
+
+impl Carried {
+    fn new(dir: PathBuf, file: RunFile) -> Arc<Self> {
+        Arc::new(Self {
+            dir,
+            file: Mutex::new(file),
+            stuck: Mutex::default(),
+            left: AtomicBool::new(false),
+        })
+    }
+
+    /// Changes the run and writes it down before anything follows from it.
+    fn change<T>(&self, change: impl FnOnce(&mut RunFile) -> T) -> Result<T> {
+        let mut file = self.file.lock().unwrap();
+        ensure!(
+            !self.left.load(Ordering::Acquire),
+            "This daemon is leaving."
+        );
+        let made = change(&mut file);
+        file.save(&self.dir)
+            .context("Sandhill couldn't write down how far the step has got.")?;
+        Ok(made)
+    }
+
+    fn state(&self) -> StepRun {
+        let file = self.file.lock().unwrap();
+        file.state(crate::journal::now_ms(), self.stuck.lock().unwrap().clone())
+    }
+
+    /// It runs, or its result is being written.
+    fn goes_on(&self) -> bool {
+        !self.settled() && self.stuck.lock().unwrap().is_none()
+    }
+
+    /// Its end is decided, and its result in the project if it has one.
+    fn settled(&self) -> bool {
+        let file = self.file.lock().unwrap();
+        file.end.as_ref().is_some_and(|end| end.kept)
+    }
+
+    fn forget(&self) {
+        if let Err(err) = std::fs::remove_dir_all(&self.dir) {
+            tracing::warn!("cannot remove {}: {err}", self.dir.display());
+        }
+    }
+}
+
+impl StepRuns {
+    fn of(&self, project: &str) -> Option<Arc<Carried>> {
+        self.runs.lock().unwrap().get(project).cloned()
+    }
+
+    fn take(&self, project: &str) -> Option<Arc<Carried>> {
+        self.runs.lock().unwrap().remove(project)
+    }
+
+    /// Whether a run goes on, or its result still has a project to go to.
+    pub fn unsettled(&self) -> bool {
+        let runs = self.runs.lock().unwrap();
+        runs.iter()
+            .any(|(project, run)| !run.settled() && Path::new(project).is_dir())
+    }
+
+    /// The run files are gone (Clean Up).
+    pub fn clear(&self) {
+        self.runs.lock().unwrap().clear();
+    }
+
+    /// Lets go of every run where it is, as when the daemon exits.
+    pub fn leave(&self) {
+        for run in self.runs.lock().unwrap().values() {
+            let _file = run.file.lock().unwrap();
+            run.left.store(true, Ordering::Release);
+        }
+        for task in self.tasks.lock().unwrap().drain(..) {
+            task.abort();
+        }
+    }
+}
+
+impl Daemon {
+    pub(super) async fn start_step_run(
+        self: &Arc<Self>,
+        project: String,
+        start: StepRunStart,
+        connection: u64,
+        out: &mpsc::UnboundedSender<ServerMessage>,
+    ) -> Result<Value> {
+        let project = projects::normalize(&project)?;
+        self.trusted(vec![PathBuf::from(&project)], "run a step")
+            .await?;
+        // Closing the project waits for this start, or refuses it.
+        let turn = self.guide_sessions.turn(&project);
+        let _turn = turn.lock().await;
+        ensure!(self.windows.opened(connection, out, &project), STOPPED);
+        let earlier = self.step_runs.of(&project);
+        if let Some(earlier) = &earlier {
+            self.retry(earlier).await;
+            ensure!(
+                !earlier.goes_on(),
+                "A step is running in this analysis. Wait for it, or stop it first."
+            );
+            let state = earlier.state();
+            if let Some(why) = state.end.and_then(|end| end.unwritten)
+                && state.step != start.step
+            {
+                let step = state.step.unwrap_or(GuidedStepId::Samples).label();
+                bail!("{step} finished, but its result isn't saved yet: {why}");
+            }
+        }
+        let session = self.session_info(&start.session)?;
+        ensure!(
+            session.project.as_deref() == Some(&project) && self.live(&session.id).is_ok(),
+            "This analysis's {} isn't running.",
+            session.language
+        );
+        let root = PathBuf::from(&project);
+        let (file, inputs) = blocking(move || {
+            let analysis = guided::read(&root)?;
+            let read = start.requests.iter().any(|r| reads_input(&analysis, r));
+            let inputs: Option<GuidedInputsStatus> =
+                read.then(|| guided::inputs_status(&root)).transpose()?;
+            let project = root.to_string_lossy().into_owned();
+            let file = RunFile::new(project, start, crate::journal::now_ms())?;
+            Ok((file, inputs))
+        })
+        .await?;
+        if inputs.as_ref().is_some_and(|i| !i.missing.is_empty()) {
+            return Ok(serde_json::to_value(StepRunStarted { run: None, inputs })?);
+        }
+        let run = Carried::new(self.state.step_runs_dir().join(&file.id), file);
+        run.change(|_| ()).inspect_err(|_| run.forget())?;
+        if let Some(earlier) = earlier {
+            earlier.forget();
+        }
+        self.step_runs
+            .runs
+            .lock()
+            .unwrap()
+            .insert(project, run.clone());
+        let state = run.state();
+        self.tell_step_run(&run);
+        self.carry(run);
+        Ok(serde_json::to_value(StepRunStarted {
+            run: Some(state),
+            inputs,
+        })?)
+    }
+
+    /// The runs that an earlier daemon left, once the sessions are back.
+    pub(super) fn resume_step_runs(self: &Arc<Self>) {
+        let Ok(entries) = std::fs::read_dir(self.state.step_runs_dir()) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            let file = match RunFile::read(&dir) {
+                Ok(file) => file,
+                Err(err) => {
+                    tracing::warn!("cannot go on with the run in {}: {err:#}", dir.display());
+                    continue;
+                }
+            };
+            let project = file.project.clone();
+            let run = Carried::new(dir, file);
+            let mut runs = self.step_runs.runs.lock().unwrap();
+            // Ended between a new run's file and the old one's removal.
+            if let Some(other) = runs.get(&project) {
+                let newer = |run: &Carried| run.file.lock().unwrap().started_ms;
+                if newer(other) > newer(&run) {
+                    run.forget();
+                    continue;
+                }
+                other.forget();
+            }
+            runs.insert(project, run);
+        }
+        let runs: Vec<_> = self
+            .step_runs
+            .runs
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|run| !run.settled() || run.file.lock().unwrap().closed)
+            .cloned()
+            .collect();
+        for run in runs {
+            self.carry(run);
+        }
+    }
+
+    fn carry(self: &Arc<Self>, run: Arc<Carried>) {
+        let session = run.file.lock().unwrap().start.session.clone();
+        // Heard from now on, before whoever asked for the run knows of it.
+        let stop = self.step_stops.start(&session, NO_WINDOW, true);
+        let daemon = self.clone();
+        let task = tokio::spawn(async move {
+            let awake = crate::jobs::stay_awake();
+            let carried = daemon.carry_on(&run, &stop).await;
+            drop((stop, awake));
+            if let Err(err) = carried {
+                tracing::error!("a step's run can't be written down: {err:#}");
+                *run.stuck.lock().unwrap() = Some(format!("{err:#}"));
+            }
+            daemon.step_run_ended(&run).await;
+        });
+        let mut tasks = self.step_runs.tasks.lock().unwrap();
+        tasks.retain(|task| !task.is_finished());
+        tasks.push(task.abort_handle());
+    }
+
+    /// Goes on until the run has ended and its result is in the project, or
+    /// can't be put there now.
+    async fn carry_on(&self, run: &Arc<Carried>, stop: &StepStop) -> Result<()> {
+        let (project, session) = {
+            let file = run.file.lock().unwrap();
+            (file.project.clone(), file.start.session.clone())
+        };
+        let root = PathBuf::from(&project);
+        // From before the first look, so that nothing falls in between.
+        let mut events = self.listen(&session);
+        let mut interrupted = false;
+        let mut looked_again = false;
+        let mut ready: Option<Ready> = None;
+        // Where the request's time goes, as for one that a window waits for.
+        let mut stages: Option<Stages> = None;
+        let now = crate::journal::now_ms;
+        loop {
+            if stop.check().is_err() && !run.file.lock().unwrap().stop {
+                let stopping = run.change(|file| {
+                    file.stop = true;
+                    file.end.is_none()
+                })?;
+                if stopping {
+                    self.tell_step_run(run);
+                }
+            }
+            let (sent, seen) = self.look(run, &session)?;
+            let next = run.file.lock().unwrap().next(seen);
+            match next {
+                Next::Wait => {
+                    let stopping = run.file.lock().unwrap().stop;
+                    if stopping && !interrupted {
+                        interrupted = true;
+                        if let (Some(sent), Ok(handle)) = (&sent, self.live(&session))
+                            && let Err(err) = handle.stop_run(sent).await
+                        {
+                            tracing::warn!("cannot stop {sent}: {err:#}");
+                        }
+                    }
+                    tokio::select! {
+                        () = heard(&mut events, sent.as_deref()) => {}
+                        () = tokio::time::sleep(LOOK) => {}
+                        () = stop.asked(), if !stopping => {}
+                        // Stop All waits no longer: R itself is stopped.
+                        () = stop.given_up() => {
+                            run.change(|file| file.ended(StepRunHow::Stopped, now()))?;
+                        }
+                    }
+                }
+                Next::Send(request) => {
+                    let token = uuid::Uuid::new_v4().simple().to_string();
+                    let answer = run.change(|file| {
+                        file.token = Some(token.clone());
+                        file.answer_file(&run.dir)
+                    })?;
+                    let step = run.file.lock().unwrap().start.step;
+                    let name = crate::quick::run::timing_name(&request);
+                    let stages = stages.insert(self.timings.start(name));
+                    let sending = async {
+                        let checked = self
+                            .check_request(
+                                stop,
+                                stages,
+                                &session,
+                                &root,
+                                &request,
+                                step,
+                                &token,
+                                answer.as_deref(),
+                            )
+                            .await?;
+                        match checked {
+                            Checked::Answered(result) => Ok(Some(*result)),
+                            Checked::Ready(checked) => {
+                                let code = checked.code.clone();
+                                ready = Some(*checked);
+                                send(&*self.live(&session)?, &request, code).await?;
+                                Ok(None)
+                            }
+                        }
+                    };
+                    let sending = tokio::select! {
+                        sending = sending => sending,
+                        () = stop.given_up() => Err(anyhow!(STOPPED)),
+                    };
+                    match sending {
+                        Ok(None) => {}
+                        Ok(Some(result)) => {
+                            run.change(|file| file.answered(result, now()))??;
+                        }
+                        // The next round says that it was stopped.
+                        Err(_) if stop.check().is_err() => {
+                            run.change(|file| file.token = None)?;
+                        }
+                        // The next round says that R or Python has ended.
+                        Err(_) if self.look(run, &session)?.1.kernel == Kernel::Gone => {
+                            run.change(|file| file.token = None)?;
+                        }
+                        Err(err) => {
+                            run.change(|file| file.failed(said(&err), now()))?;
+                        }
+                    }
+                }
+                Next::Take(said, at_ms) => {
+                    if let Some(stages) = &mut stages {
+                        stages.mark("ran");
+                    }
+                    run.change(|file| file.take(said, at_ms))??;
+                    let result = run.file.lock().unwrap().last_result();
+                    if let (Some(ready), Some(result)) = (ready.take(), result) {
+                        keep_gene_table(&root, ready.gene_table, &result).await?;
+                    }
+                    if let Some(stages) = &mut stages {
+                        stages.mark("read back");
+                    }
+                }
+                Next::End(StepRunHow::Unfinished) if !looked_again => {
+                    looked_again = true;
+                    tokio::time::sleep(FOUND_DEAD).await;
+                }
+                Next::End(StepRunHow::KernelEnded) => {
+                    let record = self.session_record(&session)?;
+                    let at = record.and_then(|s| s.ended_ms).unwrap_or_else(now);
+                    run.change(|file| file.ended(StepRunHow::KernelEnded, at))?;
+                }
+                Next::End(how) => run.change(|file| file.ended(how, now()))?,
+                Next::Record | Next::Write => {
+                    let writing = run.clone();
+                    let record = matches!(next, Next::Record);
+                    let written = blocking(move || {
+                        let mut file = writing.file.lock().unwrap().clone();
+                        let written = if record { file.record() } else { file.write() };
+                        Ok((file, written))
+                    });
+                    let (file, written) = written.await?;
+                    // Stop and closing may have been noted meanwhile.
+                    run.change(|now| now.keep_from(file))?;
+                    written?;
+                    if let Some(stages) = stages.as_mut().filter(|_| record) {
+                        stages.mark("recorded");
+                    }
+                }
+                Next::Nothing => return Ok(()),
+            }
+        }
+    }
+
+    /// What there is to see of the request that the run is at, with the
+    /// session's run it became.
+    fn look(&self, run: &Carried, session: &str) -> Result<(Option<String>, Seen)> {
+        let (token, answer) = {
+            let file = run.file.lock().unwrap();
+            (file.token.clone(), file.answer_file(&run.dir))
+        };
+        let record = self.session_record(session)?;
+        let gone = !self.sessions.lock().unwrap().contains_key(session)
+            || record
+                .as_ref()
+                .is_none_or(|s| s.status == SessionStatus::Ended);
+        let name = record.as_ref().map_or("R", |s| s.language.as_str());
+        let sent = match &token {
+            Some(token) => self.journal.run_with(session, token)?,
+            None => None,
+        };
+        let kernel = match &sent {
+            _ if gone => Kernel::Gone,
+            Some((_, None)) => Kernel::Busy,
+            _ => Kernel::Free,
+        };
+        let said = match (&sent, &token) {
+            (Some((id, at_ms)), Some(token)) if kernel != Kernel::Busy => self
+                .said(id, token, name)
+                .ok()
+                .map(|said| (said, at_ms.unwrap_or_else(crate::journal::now_ms))),
+            _ => None,
+        };
+        // Written before R prints it, so it is there also when nobody
+        // listened, and tells when R was done.
+        let left = answer.filter(|_| kernel != Kernel::Busy).and_then(left_in);
+        let said = match (said, left) {
+            (Some((said, _)), Some((_, at_ms))) => Some((said, at_ms)),
+            (said, left) => said.or(left),
+        };
+        let seen = Seen {
+            kernel,
+            sent: sent.is_some(),
+            said,
+        };
+        Ok((sent.map(|(id, _)| id), seen))
+    }
+
+    fn session_record(&self, session: &str) -> Result<Option<crate::journal::SessionRecord>> {
+        let sessions = self.journal.sessions()?;
+        Ok(sessions.into_iter().find(|s| s.id == session))
+    }
+
+    fn listen(&self, session: &str) -> Option<broadcast::Receiver<Event>> {
+        let sessions = self.sessions.lock().unwrap();
+        sessions.get(session).map(|handle| handle.subscribe())
+    }
+
+    fn tell_step_run(&self, run: &Carried) {
+        let project = run.file.lock().unwrap().project.clone();
+        if let Ok(state) = serde_json::to_value(run.state()) {
+            self.windows.tell(&project, STEP_RUN, state);
+        }
+    }
+
+    /// Tries again to write what couldn't be written, and gives it a moment.
+    async fn retry(self: &Arc<Self>, run: &Arc<Carried>) {
+        if run.stuck.lock().unwrap().take().is_none() {
+            return;
+        }
+        self.carry(run.clone());
+        for _ in 0..100 {
+            if !run.goes_on() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    async fn step_run_ended(&self, run: &Carried) {
+        let (project, closed) = {
+            let file = run.file.lock().unwrap();
+            (file.project.clone(), file.closed && file.end.is_some())
+        };
+        self.tell_step_run(run);
+        if closed && let Err(err) = self.end_unused(&project, &HashSet::new()).await {
+            tracing::warn!("cannot end the sessions of {project}: {err:#}");
+        }
+    }
+
+    /// The window that opens a project joins its run here.
+    pub(super) async fn current_step_run(
+        self: &Arc<Self>,
+        project: String,
+        connection: u64,
+        out: &mpsc::UnboundedSender<ServerMessage>,
+    ) -> Result<Value> {
+        let project = projects::normalize(&project)?;
+        self.windows.opened(connection, out, &project);
+        let Some(run) = self.step_runs.of(&project) else {
+            return Ok(Value::Null);
+        };
+        if run.file.lock().unwrap().closed {
+            run.change(|file| file.closed = false)?;
+        }
+        self.retry(&run).await;
+        Ok(serde_json::to_value(run.state())?)
+    }
+
+    pub(super) fn stop_step_run(&self, project: &str, id: &str) -> Result<Value> {
+        let project = projects::normalize(project)?;
+        let run = self.step_runs.of(&project);
+        if let Some(run) = run.filter(|run| run.state().id == id && run.goes_on()) {
+            // In the file first: a daemon that starts again knows it too.
+            let session = run.change(|file| {
+                file.stop = true;
+                file.start.session.clone()
+            });
+            let known = run.file.lock().unwrap().start.session.clone();
+            self.step_stops.ask(&known);
+            session?;
+            self.tell_step_run(&run);
+        }
+        Ok(Value::Null)
+    }
+
+    pub(super) fn seen_step_run(&self, project: &str, id: &str) -> Result<Value> {
+        let project = projects::normalize(project)?;
+        let run = self.step_runs.of(&project);
+        if run.is_some_and(|run| run.state().id == id && run.settled())
+            && let Some(run) = self.step_runs.take(&project)
+        {
+            run.forget();
+        }
+        Ok(Value::Null)
+    }
+
+    /// Every window has closed `project`: its R or Python ends once the run
+    /// that goes on there has.
+    pub(super) fn step_run_closed(&self, project: &str) {
+        if let Some(run) = self.step_runs.of(project)
+            && let Err(err) = run.change(|file| file.closed = true)
+        {
+            tracing::warn!("{err:#}");
+        }
+    }
+}
+
+/// Waits for an event that may end the wait for `sent`; for good without a
+/// session to listen to.
+async fn heard(events: &mut Option<broadcast::Receiver<Event>>, sent: Option<&str>) {
+    let Some(from) = events else {
+        return std::future::pending().await;
+    };
+    loop {
+        match from.recv().await {
+            Ok(event) if event.msg_type == EVENT_SESSION_ENDED => return,
+            Ok(event) if event.msg_type == EVENT_RUN_FINISHED && event.run.as_deref() == sent => {
+                return;
+            }
+            Ok(_) => {}
+            Err(RecvError::Lagged(_)) => return,
+            Err(RecvError::Closed) => {
+                *events = None;
+                return;
+            }
+        }
+    }
+}
+
+/// The answer in the file that R or Python left, and when it did.
+fn left_in(file: PathBuf) -> Option<(Said, i64)> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Left {
+        Reply(Value),
+        Error(String),
+    }
+    let left = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
+    let at = file.metadata().ok()?.modified().ok()?;
+    let at = at.duration_since(std::time::UNIX_EPOCH).ok()?;
+    let said = match left {
+        Left::Reply(reply) => Said::Reply(reply),
+        Left::Error(message) => Said::Error(message),
+    };
+    Some((said, i64::try_from(at.as_millis()).ok()?))
+}
+
+/// An error in the words the window shows for a request's.
+fn said(err: &anyhow::Error) -> sandhill_proto::QuickProblem {
+    sandhill_proto::QuickProblem {
+        message: format!("{err:#}"),
+        missing_packages: Vec::new(),
+        python_compatibility: None,
+        doublet_fallback: None,
+    }
+}

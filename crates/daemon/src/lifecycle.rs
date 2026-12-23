@@ -640,7 +640,7 @@ impl Daemon {
     }
 
     fn storage_entries(&self) -> Result<Vec<Value>> {
-        let stopped = self.resources()?.is_empty();
+        let stopped = self.resources()?.is_empty() && !self.step_runs.unsettled();
         let root = self.state.root();
         let mut entries = Vec::new();
         for (id, category, path, removable, reason) in [
@@ -706,6 +706,13 @@ impl Daemon {
                 self.state.terminals_dir(),
                 stopped,
                 "Terminal and agent conversations; project copies are preserved",
+            ),
+            (
+                "step_runs",
+                "history",
+                self.state.step_runs_dir(),
+                stopped,
+                "How the Guides' last steps went, until their projects are opened",
             ),
             (
                 "page_key",
@@ -835,6 +842,11 @@ impl Daemon {
         if !self.resources()?.is_empty() {
             bail!("stop all resources before cleaning storage");
         }
+        if self.step_runs.unsettled() {
+            bail!(
+                "a step's result is not saved in its project yet; open the project before cleaning storage"
+            );
+        }
         if selected.is_empty() {
             return Ok(
                 json!({"success":true,"results":[],"entries":self.storage_entries()?,"errors":[]}),
@@ -874,6 +886,7 @@ impl Daemon {
                 journal_cleared = result.is_ok();
                 if journal_cleared {
                     self.sessions.lock().unwrap().clear();
+                    self.step_runs.clear();
                 }
                 result
             } else if id == "daemon_log" {

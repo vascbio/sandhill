@@ -165,6 +165,7 @@ impl Daemon {
                 // Stop is heard also while another client waits to stop or
                 // clean up everything, which waits for the step to end.
                 | Call::Interrupt { .. }
+                | Call::StopStepRun { .. }
                 // The meters answer whatever else is waiting.
                 | Call::Timings { .. }
         );
@@ -187,10 +188,13 @@ impl Daemon {
         } else if let Call::StopResources { .. } | Call::RunUninstall { .. } = request.call {
             // Stopping everything stops the steps first, also those of
             // another Mac's window: it waits for their requests to end.
-            tokio::select! {
-                write = self.lifecycle_gate.write() => (None, Some(write)),
+            let write = tokio::select! {
+                write = self.lifecycle_gate.write() => write,
                 () = self.step_stops.end_all() => unreachable!("stops until it is dropped"),
-            }
+            };
+            // The steps that the daemon carries don't hold the gate.
+            self.step_stops.end_these().await;
+            (None, Some(write))
         } else if exclusive {
             (None, Some(self.lifecycle_gate.write().await))
         } else if without_lifecycle_gate {
@@ -254,6 +258,12 @@ impl Daemon {
                 self.guide_session(project, kernel, connection, &out).await
             }
             Call::CloseProject { project } => self.close_project(project, connection, &out).await,
+            Call::StartStepRun { project, run } => {
+                self.start_step_run(project, *run, connection, &out).await
+            }
+            Call::CurrentStepRun { project } => {
+                self.current_step_run(project, connection, &out).await
+            }
             Call::QuickRun {
                 session,
                 project,

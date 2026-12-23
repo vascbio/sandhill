@@ -8,6 +8,11 @@ Types live in `crates/proto`; this page is the overview.
 
 Protocol version 2 removes the built-in guides from `list_skills` and
 retires the three requests for guide-based analysis records and checks.
+Version 3 gives single-cell's steps to the daemon (`start_step_run`,
+"A Guide's step, to its end" below): an app that sends them one request at a
+time would write the result a second time. An app and a daemon of different
+versions don't work together: the app puts its own daemon in place, or says
+which of the two to update.
 
 ## Requests and responses
 
@@ -3426,6 +3431,48 @@ tests each group's log ratios against 0. Its figure is `qpcr_by_group`
 with `qpcr.measure` (`"Band ÷ total protein"`), which shows each blot
 divided by its own average, and `qpcr.fixed`. Normalise's figures are
 `blot_loading` and `blot_housekeeping`, drawn from `loading.tsv`.
+
+### A Guide's step, to its end
+
+The daemon carries a run of a step, whether a window follows it or not
+(`docs/design/guide-background-plan.md`). Single-cell's steps, in R and
+Python, and the reading of its samples; the other Guides' windows still send
+`quick_run` themselves.
+
+| Method | Params | Result |
+|---|---|---|
+| `guide_session` | `project`, `kernel` | `SessionInfo` of the Guide's own R or Python, started if there is none |
+| `start_step_run` | `project`, `run: {session, step?, words, requests, author?, changes?}` | `{run?: StepRun, inputs?}` as soon as the run is written down; `run` is missing when an input is, and nothing started |
+| `current_step_run` | `project` | `StepRun` or null: the run going on, or the last one until a window has shown how it ended |
+| `stop_step_run` | `project`, `run` | null; one that has ended stays as it is |
+| `seen_step_run` | `project`, `run` | null; the run is forgotten, unless its result still waits to be written |
+| `close_project` | `project` | the sessions that ended with it |
+
+`StepRun` is `{id, session, step?, words, elapsed_ms, stopping?, end?}`, and
+`end` is `{how, ago_ms, took_ms, error?, problem?, tables?, unwritten?}` with
+`how` one of `finished` (also with a failed check), `failed`, `stopped`,
+`kernel_ended` and `unfinished`. `end` is there once the result is in the
+project. `unwritten` says why it can't be put there now: the disk is full, or
+the project's drive is gone. The daemon tries again when it starts and when a
+window asks for the project's run.
+
+The project's windows get each change as a `step_run` request with the
+`StepRun` as its parameters, which needs no answer. The one that started a run
+can hear of its end before it has the answer to `start_step_run`.
+
+- One run at a time in a project; a second is refused.
+- The run file, `state/step-runs/<id>/run.json`, is written before each part.
+  R and Python leave every answer in a file beside it, so one that came while
+  no daemon listened is there for the next daemon.
+- The daemon alone writes the step, its line in History, the steps after it
+  (out of date), `steps.R` and the card's tables. Each part is there once,
+  wherever a daemon ended in between. `written` on a step says which run wrote
+  it, and a window that saves an older copy of the record doesn't undo it.
+- Nothing limits how long a run takes. `quick_run` keeps its ten minutes. The
+  Mac doesn't go to sleep by itself meanwhile.
+- `interrupt` on the run's session stops the run, as `stop_step_run` does.
+  `stop_resources` stops it first. `prepare_attach` doesn't wait for it.
+- `clean_storage` is refused while a result still waits to be written.
 
 ## Windows and agents' edits
 

@@ -2,6 +2,7 @@
 //! What we know card, the R packages it needs, and its fixed R templates.
 //! See `docs/design/quick-tools-plan.md`.
 
+pub(crate) mod answer;
 pub(crate) mod archive;
 pub(crate) mod blots;
 pub mod card;
@@ -57,6 +58,7 @@ pub(crate) mod sources;
 mod space;
 pub mod step_choices;
 pub mod step_result;
+pub mod step_run;
 mod undo;
 mod upgrades;
 

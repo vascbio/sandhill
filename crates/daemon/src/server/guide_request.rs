@@ -1,19 +1,19 @@
 //! One request to a session's R or Python, in the parts that a request a
 //! window waits for shares with a run the daemon carries
-//! (`guide_runs`): checked and set up, sent, its answer read, and what it
+//! (`step_runs`): checked and set up, sent, its answer read, and what it
 //! adds to `steps.R`.
 
 use std::time::Duration;
 
 use anyhow::ensure;
 use sandhill_proto::{
-    EVENT_RUN_FINISHED, GuideAuthor, GuidedLanguage, GuidedStepId, QuickProblem, QuickRequest,
-    QuickResult,
+    EVENT_RUN_FINISHED, GuideAuthor, GuidedLanguage, GuidedStepId, QuickRequest, QuickResult,
 };
 use tokio::sync::broadcast::error::RecvError;
 
 use super::step_stop::{STOPPED, StepStop};
 use super::*;
+use crate::quick::answer::{Adds, Said, Whose, problem, proposes, read};
 use crate::quick::reads::pipeline::atac_guide;
 use crate::quick::{folder, guide_workbook, guided, guided_python, python_run, run};
 
@@ -21,33 +21,12 @@ use crate::quick::{folder, guide_workbook, guided, guided_python, python_run, ru
 /// Guide step that the daemon carries has no limit.
 const RUN_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// Whose request it is, which decides how its answer is read and kept.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Whose {
-    /// An analysis's, not an explored table's.
-    guide: bool,
-    python: bool,
-    /// A sample sheet, which Python's Guide reads as R's does.
-    python_sheet: bool,
-    /// An agent proposes choices in this Guide; in others it asks for the
-    /// run alone.
-    proposed: bool,
-}
-
-impl Whose {
-    fn language(self) -> &'static str {
-        let python = GuidedLanguage::Python.label();
-        if self.python {
-            python
-        } else {
-            GuidedLanguage::R.label()
-        }
-    }
-}
-
-/// RT-qPCR, Western blot and single-cell ask for the run alone.
-fn proposes(analysis: Option<&sandhill_proto::GuidedAnalysis>) -> bool {
-    analysis.is_none_or(|analysis| analysis.agent_steps().contains(&GuidedStepId::Changed))
+/// [`RUN_TIMEOUT`], or a test's own.
+fn run_timeout() -> Duration {
+    std::env::var("SANDHILL_TEST_REQUEST_LIMIT_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map_or(RUN_TIMEOUT, Duration::from_millis)
 }
 
 pub(super) enum Checked {
@@ -62,29 +41,11 @@ pub(super) struct Ready {
     pub whose: Whose,
     /// The sheet of a workbook, as a file for Python to read.
     staged_sheet: Option<tempfile::NamedTempFile>,
-    gene_table: Option<(atac_guide::GuidePaths, std::fs::File)>,
-}
-
-/// What R or Python said at the end of a request.
-pub(super) enum Said {
-    Reply(Value),
-    Error(String),
+    pub gene_table: Option<(atac_guide::GuidePaths, std::fs::File)>,
 }
 
 fn answered(message: String) -> Result<Checked> {
     Ok(Checked::Answered(Box::new(problem(message))))
-}
-
-fn problem(message: String) -> QuickResult {
-    QuickResult {
-        problem: Some(QuickProblem {
-            message,
-            missing_packages: Vec::new(),
-            python_compatibility: None,
-            doublet_fallback: None,
-        }),
-        ..QuickResult::default()
-    }
 }
 
 impl Daemon {
@@ -114,7 +75,7 @@ impl Daemon {
     /// the app opens a pressed button's plot in the plot window.
     async fn quick_request(
         &self,
-        stop: &StepStop<'_>,
+        stop: &StepStop,
         session: String,
         project: String,
         request: QuickRequest,
@@ -172,7 +133,7 @@ impl Daemon {
                 }
             }
         };
-        match tokio::time::timeout(RUN_TIMEOUT, finished).await {
+        match tokio::time::timeout(run_timeout(), finished).await {
             Ok(result) => result?,
             Err(_) => bail!("This took too long; the {name} session may still be busy"),
         }
@@ -222,7 +183,7 @@ impl Daemon {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn check_request(
         &self,
-        stop: &StepStop<'_>,
+        stop: &StepStop,
         stages: &mut crate::timings::Stages,
         session: &str,
         root: &Path,
@@ -547,21 +508,9 @@ pub(super) async fn send(
         .await
 }
 
-/// The result in what R or Python said. A Guide's step shows a problem in
-/// its page, and Python's errors too.
-pub(super) fn read(request: &QuickRequest, whose: Whose, said: Said) -> Result<QuickResult> {
-    match said {
-        Said::Reply(reply) => run::result(request, reply),
-        Said::Error(message) if whose.python && !whose.python_sheet => Ok(problem(message)),
-        Said::Error(message) => {
-            bail!("{}", message.strip_prefix("Error: ").unwrap_or(&message))
-        }
-    }
-}
-
 /// Keeps the gene table that Nearby genes made, and lets the next analysis
 /// have it.
-async fn keep_gene_table(
+pub(super) async fn keep_gene_table(
     root: &Path,
     held: Option<(atac_guide::GuidePaths, std::fs::File)>,
     result: &QuickResult,
@@ -579,105 +528,4 @@ async fn keep_gene_table(
         Ok(())
     })
     .await
-}
-
-/// What a finished request adds to the project beside its step: its lines
-/// in `steps.R`, and the package that named a GEO table's genes.
-pub(super) struct Adds {
-    /// As asked, with names relative to the folder, so `steps.R` still
-    /// runs after the folder moves; a GMT file from elsewhere by its copy
-    /// in `data/`.
-    step: QuickRequest,
-    lines: Option<String>,
-    symbol_package: Option<String>,
-}
-
-impl Adds {
-    /// `None` when there is nothing to run again: Python's steps (the Guide
-    /// saves their request and facts with the step), a Quality check that
-    /// failed, and a comparison of one condition.
-    pub(super) fn of(
-        root: &Path,
-        request: &QuickRequest,
-        whose: Whose,
-        result: &mut QuickResult,
-        author: Option<&GuideAuthor>,
-        now_ms: i64,
-    ) -> Result<Option<Self>> {
-        let failed = matches!(request, QuickRequest::ScQuality { .. })
-            && result.facts["checks"]
-                .as_array()
-                .is_some_and(|checks| checks.iter().any(|check| check["outcome"] == "fail"));
-        let one_condition =
-            matches!(request, QuickRequest::ScCompare { .. }) && result.table.is_none();
-        if whose.python || failed || one_condition {
-            return Ok(None);
-        }
-        let step = run::recorded(root, request)?;
-        if let QuickRequest::Enrich { settings, .. } = &step
-            && settings.choices.sets == sandhill_proto::QuickGeneSets::Gmt
-            && let Some(gmt) = &settings.choices.gmt
-        {
-            result.facts["gmt"] = Value::String(gmt.clone());
-        }
-        let symbol_package = match step {
-            QuickRequest::LoadGeoCounts { .. } | QuickRequest::Symbols { .. } => {
-                result.facts["package"].as_str().map(str::to_owned)
-            }
-            _ => None,
-        };
-        // A live Compare Groups is not a step: the one the person ran is,
-        // and a typed table's first result (Q1125). A figure page is drawn
-        // from its panels' steps; its own script is Script and Methods….
-        let live = matches!(
-            request,
-            QuickRequest::CompareGroups {
-                live: true,
-                record: false,
-                ..
-            } | QuickRequest::FigurePage { .. }
-        );
-        let note = author
-            .map(|author| note(author, whose, now_ms))
-            .transpose()?;
-        let lines = if live {
-            None
-        } else {
-            run::step_lines(&step, note.as_deref())?
-        };
-        Ok(Some(Self {
-            step,
-            lines,
-            symbol_package,
-        }))
-    }
-
-    pub(super) fn write(&self, root: &Path) -> Result<()> {
-        if let Some(lines) = &self.lines {
-            run::record_lines(root, lines)?;
-        }
-        if let Some(package) = &self.symbol_package {
-            guided::record_geo_symbol_package(root, &self.step, package)?;
-        }
-        folder::mirror(root)
-    }
-}
-
-/// The line above a step in `steps.R` that an agent asked for.
-fn note(author: &GuideAuthor, whose: Whose, now_ms: i64) -> Result<String> {
-    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let model = author.model.as_deref();
-    let model = model.map_or_else(String::new, |model| format!(" ({})", words(model)));
-    Ok(format!(
-        "{} · {} by {}{model}, approved in Sandhill",
-        chrono::DateTime::from_timestamp_millis(now_ms)
-            .context("The system clock could not be read.")?
-            .format("%Y-%m-%d %H:%M UTC"),
-        if whose.proposed {
-            "choices proposed"
-        } else {
-            "run asked for"
-        },
-        words(&author.agent)
-    ))
 }

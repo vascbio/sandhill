@@ -1,0 +1,931 @@
+//! A Guide's step that the daemon carries, with real R and Python kernels
+//! and a daemon that is killed (Juanjose, 2026-12-23, Q1801 A,
+//! `docs/design/guide-background-plan.md`, phase 2). The step itself is a
+//! stand-in put into the Guide's code in the session: it waits while a file
+//! is there, and writes a small table. What a run leaves in the project,
+//! wherever it is cut off, is a property test in `src/quick/step_run.rs`;
+//! `app/tests/step_runs.rs` runs real steps through the window. Missing
+//! kernels skip with a message.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use sandhill_daemon::quick::{folder, guided, step_result};
+use sandhill_proto::client::{Client, ClientError};
+use sandhill_proto::{
+    AppRequest, Call, GuideAuthor, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus,
+    GuidedStep, GuidedStepId, KernelspecInfo, QuickRequest, STEP_RUN, SessionInfo, SessionStatus,
+    StepRun, StepRunHow, StepRunStart, StepRunStarted,
+};
+use serde_json::{Value, json};
+use tokio::process::Child;
+use tokio::sync::mpsc::UnboundedReceiver;
+
+const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
+const SOON: Duration = Duration::from_secs(30);
+const STEP: GuidedStepId = GuidedStepId::Markers;
+const TABLE: &str = "results/sc_markers.csv";
+
+struct World {
+    language: GuidedLanguage,
+    kernel: String,
+    project: String,
+    root: PathBuf,
+    child: Child,
+    _dir: common::TempDir,
+}
+
+/// A window that has the project open.
+struct Window {
+    client: Client,
+    told: UnboundedReceiver<AppRequest>,
+    session: String,
+}
+
+/// One world for each of the test's kernels: IRkernel and Ark both run R.
+async fn worlds() -> Vec<World> {
+    let mut worlds = Vec::new();
+    let kernels = common::list_kernels().await;
+    for language in [GuidedLanguage::R, GuidedLanguage::Python] {
+        let speaks = |k: &&KernelspecInfo| k.language.eq_ignore_ascii_case(language.label());
+        let before = worlds.len();
+        for kernel in kernels.iter().filter(speaks) {
+            worlds.push(World::new(language, &kernel.name).await);
+        }
+        if worlds.len() == before {
+            eprintln!("skipping {}: no Jupyter kernel for it", language.label());
+        }
+    }
+    worlds
+}
+
+impl World {
+    async fn new(language: GuidedLanguage, kernel: &str) -> Self {
+        eprintln!("testing {kernel}");
+        let dir = common::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let spec = common::find_kernel(kernel, None).await.unwrap().kernelspec;
+        let kernels = root.join("home/jupyter/kernels").join(kernel);
+        std::fs::create_dir_all(&kernels).unwrap();
+        std::fs::create_dir_all(root.join("state")).unwrap();
+        let spec = serde_json::to_vec(&spec).unwrap();
+        std::fs::write(kernels.join("kernel.json"), spec).unwrap();
+        let project = analysis(&root, language);
+        let world = Self {
+            language,
+            kernel: kernel.to_owned(),
+            project,
+            child: daemon(&root),
+            root,
+            _dir: dir,
+        };
+        let path = world.project.clone();
+        let client = world.client().await;
+        client
+            .call::<Value>(Call::TrustFolder { path })
+            .await
+            .unwrap();
+        world
+    }
+
+    async fn client(&self) -> Client {
+        let socket = self.root.join("state/sandhilld.sock");
+        common::subprocess::connect_when_ready(&socket, Duration::from_millis(20))
+            .await
+            .expect("test daemon didn't start")
+    }
+
+    /// Ends the daemon without a word, wherever it is.
+    async fn kill(&mut self) {
+        self.child.start_kill().unwrap();
+        self.child.wait().await.unwrap();
+    }
+
+    fn restart(&mut self) {
+        self.child = daemon(&self.root);
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+
+    fn hold(&self) {
+        std::fs::write(self.path("hold"), "").unwrap();
+    }
+
+    fn release(&self) {
+        std::fs::remove_file(self.path("hold")).unwrap();
+    }
+
+    /// How many requests reached R or Python.
+    fn asked(&self) -> usize {
+        let calls = std::fs::read_to_string(self.path("calls"));
+        calls.unwrap_or_default().lines().count()
+    }
+
+    async fn window(&self) -> Window {
+        let mut client = self.client().await;
+        let told = client.take_requests().unwrap();
+        let session: SessionInfo = client
+            .call(Call::GuideSession {
+                project: self.project.clone(),
+                kernel: self.kernel.clone(),
+            })
+            .await
+            .unwrap();
+        Window {
+            client,
+            told,
+            session: session.id,
+        }
+    }
+
+    /// The first window, with the stand-in for the step in its session.
+    async fn first(&self) -> Window {
+        let mut window = self.window().await;
+        // Defines the Guide's code; there is no real matrix to read.
+        let request = QuickRequest::ScRead {
+            samples: vec![sandhill_proto::ScSample {
+                name: "ctrl".into(),
+                path: "data/ctrl/filtered_feature_bc_matrix".into(),
+                condition: None,
+            }],
+        };
+        let _ = window
+            .client
+            .call::<Value>(Call::QuickRun {
+                session: window.session.clone(),
+                project: self.project.clone(),
+                request,
+                guided_step: None,
+            })
+            .await;
+        let code = self.stand_in();
+        let session = window.session.clone();
+        common::daemon::run(&mut window.client, &session, &code, None, Some("Sandhill")).await;
+        window
+    }
+
+    fn stand_in(&self) -> String {
+        let quoted = |name: &str| json!(self.path(name)).to_string();
+        let (calls, hold, fail) = (quoted("calls"), quoted("hold"), quoted("fail"));
+        let stubborn = quoted("stubborn");
+        let table = json!(Path::new(&self.project).join(TABLE)).to_string();
+        match self.language {
+            GuidedLanguage::R => format!(
+                r#"local({{
+  e <- environment(get("sandhill_quick", environment(.sandhill_quick)))
+  e$run_request <- function(request, ...) {{
+    cat(request$action, "\n", file = {calls}, append = TRUE)
+    while (file.exists({hold})) {{
+      suspendInterrupts(while (file.exists({stubborn})) Sys.sleep(0.05))
+      Sys.sleep(0.05)
+    }}
+    if (file.exists({fail})) stop("no genes")
+    writeLines(c("cluster,gene", "1,CD3E"), {table})
+    list(facts = list(checks = I(list(list(outcome = "pass", text = "One cluster.")))),
+         table = list(name = "sc_markers", rows = 1, columns = I(list())),
+         sentence = "One cluster has marker genes.")
+  }}
+}})"#
+            ),
+            GuidedLanguage::Python => format!(
+                r#"def _stand_in(request, context, figures, source=None):
+    import os, time
+    with open({calls}, "a") as calls:
+        calls.write(request["action"] + "\n")
+    while os.path.exists({hold}):
+        try:
+            time.sleep(0.05)
+        except KeyboardInterrupt:
+            if not os.path.exists({stubborn}):
+                raise
+    if os.path.exists({fail}):
+        raise ValueError("no genes")
+    with open({table}, "w") as table:
+        table.write("cluster,gene\n1,CD3E\n")
+    return {{"facts": {{"checks": [{{"outcome": "pass", "text": "One cluster."}}], "outputs": ["{TABLE}"]}},
+            "table": {{"name": "sc_markers", "rows": 1, "columns": []}},
+            "sentence": "One cluster has marker genes."}}
+_sandhill_quick_py.__globals__["run_guide"] = _stand_in
+"#
+            ),
+        }
+    }
+
+    fn start(&self, window: &Window) -> StepRunStart {
+        let request = match self.language {
+            GuidedLanguage::R => QuickRequest::ScMarkers {
+                input: "results/sc_clustered.rds".into(),
+                table: "sc_markers".into(),
+            },
+            GuidedLanguage::Python => QuickRequest::ScMarkersPython {
+                input: sandhill_proto::SC_PYTHON_CLUSTERED.into(),
+            },
+        };
+        StepRunStart {
+            session: window.session.clone(),
+            step: Some(STEP),
+            words: "Finding marker genes…".into(),
+            requests: vec![request],
+            author: None,
+            changes: Vec::new(),
+        }
+    }
+
+    async fn try_run(&self, window: &Window) -> Result<StepRunStarted, ClientError> {
+        let run = Box::new(self.start(window));
+        let project = self.project.clone();
+        window
+            .client
+            .call(Call::StartStepRun { project, run })
+            .await
+    }
+
+    async fn run(&self, window: &Window) -> StepRun {
+        let run = self.try_run(window).await.unwrap().run.unwrap();
+        assert!(run.end.is_none() && !run.stopping);
+        run
+    }
+
+    /// The same once R or Python is at it.
+    async fn run_until_asked(&self, window: &Window) -> StepRun {
+        let before = self.asked();
+        let run = self.run(window).await;
+        let started = Instant::now();
+        while self.asked() == before {
+            let now = self.current(&window.client).await.unwrap();
+            assert!(now.end.is_none() && started.elapsed() < SOON, "{now:?}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        run
+    }
+
+    async fn current(&self, client: &Client) -> Option<StepRun> {
+        let project = self.project.clone();
+        client.call(Call::CurrentStepRun { project }).await.unwrap()
+    }
+
+    /// Opens the project again once its run has ended.
+    async fn opened_after(&self) -> StepRun {
+        let client = self.client().await;
+        let started = Instant::now();
+        loop {
+            let run = self.current(&client).await.expect("the run is there");
+            if run.end.is_some() {
+                return run;
+            }
+            assert!(started.elapsed() < SOON, "still going: {run:?}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    async fn stop(&self, client: &Client, run: &StepRun) {
+        let (project, run) = (self.project.clone(), run.id.clone());
+        let stop = Call::StopStepRun { project, run };
+        client.call::<Value>(stop).await.unwrap();
+    }
+
+    async fn close(&self, window: Window) -> Vec<String> {
+        let project = self.project.clone();
+        let close = Call::CloseProject { project };
+        window.client.call(close).await.unwrap()
+    }
+
+    async fn pid(&self) -> u32 {
+        let client = self.client().await;
+        let all: Vec<SessionInfo> = client.call(Call::ListSessions).await.unwrap();
+        let own = all.iter().find(|s| s.status == SessionStatus::Running);
+        own.and_then(|s| s.pid).unwrap()
+    }
+
+    fn record(&self) -> GuidedStep {
+        let analysis = guided::read(Path::new(&self.project)).unwrap();
+        step_result::step(&analysis, STEP).unwrap().clone()
+    }
+
+    /// The project has the step's runs, in this order (`true`: a stopped
+    /// one), each once.
+    fn has(&self, stopped: &[bool]) {
+        let step = self.record();
+        let lines: Vec<bool> = step
+            .history
+            .iter()
+            .map(|l| l.stopped_ms.is_some())
+            .collect();
+        assert_eq!(lines, stopped);
+        let done = stopped.iter().filter(|stopped| !**stopped).count();
+        let script = std::fs::read_to_string(Path::new(&self.project).join("steps.R"));
+        let calls = script.unwrap_or_default().matches("\"sc_markers\"").count();
+        // Python's steps are run again from the record.
+        let expected = if self.language == GuidedLanguage::R {
+            done
+        } else {
+            0
+        };
+        assert_eq!(calls > 0, expected > 0);
+        assert_eq!(calls % expected.max(1), 0);
+        let card = folder::card(Path::new(&self.project)).unwrap();
+        assert_eq!(card.tables.len(), done.min(1));
+        let status = match stopped.last() {
+            Some(true) | None => GuidedStatus::OutOfDate,
+            Some(false) => GuidedStatus::Done,
+        };
+        if !stopped.is_empty() {
+            assert_eq!(step.status, status);
+        }
+        if let Some(false) = stopped.last() {
+            assert_eq!(
+                step.sentence.as_deref(),
+                Some("One cluster has marker genes.")
+            );
+            assert_eq!(step.outputs, [TABLE]);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl World {
+    /// Whether the daemon keeps the Mac from going to sleep.
+    fn stays_awake(&self) -> bool {
+        let daemon = self.child.id().unwrap().to_string();
+        let found = std::process::Command::new("/usr/bin/pgrep")
+            .args(["-P", &daemon, "caffeinate"])
+            .stdout(Stdio::null())
+            .status();
+        found.unwrap().success()
+    }
+}
+
+impl Window {
+    /// How the run ended, as the daemon tells the window.
+    async fn ended(&mut self) -> StepRun {
+        let ended = async {
+            loop {
+                let told = self.told.recv().await.expect("the daemon is there");
+                if told.method == STEP_RUN {
+                    let run: StepRun = serde_json::from_value(told.params).unwrap();
+                    if run.end.is_some() {
+                        return run;
+                    }
+                }
+            }
+        };
+        tokio::time::timeout(SOON, ended)
+            .await
+            .expect("the run ends")
+    }
+}
+
+fn daemon(root: &Path) -> Child {
+    let log = std::fs::File::options()
+        .create(true)
+        .append(true)
+        .open(root.join("daemon.log"))
+        .unwrap();
+    let home = root.join("home");
+    let path = std::env::var_os("PATH").unwrap();
+    common::subprocess::isolated_daemon(DAEMON, &root.join("state"), &home)
+        .envs(common::daemon_env(root, true))
+        .env("JUPYTER_DATA_DIR", home.join("jupyter"))
+        .env("IPYTHONDIR", home.join("ipython"))
+        .env("PATH", path)
+        .env("SANDHILL_TEST_REQUEST_LIMIT_MS", "4000")
+        .stdin(Stdio::null())
+        .stderr(Stdio::from(log))
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap()
+}
+
+/// An analysis whose steps up to this one have run.
+fn analysis(root: &Path, language: GuidedLanguage) -> String {
+    let matrix = root.join("ctrl/filtered_feature_bc_matrix");
+    std::fs::create_dir_all(&matrix).unwrap();
+    for file in ["barcodes.tsv", "features.tsv", "matrix.mtx"] {
+        std::fs::write(matrix.join(file), "no real matrix\n").unwrap();
+    }
+    let project = guided::create(
+        GuidedKind::SingleCell,
+        language,
+        &root.to_string_lossy(),
+        "PBMC",
+        &[matrix.to_string_lossy().into_owned()],
+        None,
+    )
+    .unwrap();
+    std::fs::create_dir_all(project.join("results")).unwrap();
+    for file in [
+        "results/sc_clustered.rds",
+        sandhill_proto::SC_PYTHON_CLUSTERED,
+    ] {
+        std::fs::write(project.join(file), "no real cells\n").unwrap();
+    }
+    let mut analysis = guided::read(&project).unwrap();
+    for step in &mut analysis.steps {
+        step.status = GuidedStatus::Done;
+        if step.id == STEP {
+            step.status = GuidedStatus::OutOfDate;
+        }
+    }
+    guided::save(&project, analysis).unwrap();
+    project.to_string_lossy().into_owned()
+}
+
+async fn until(what: &str, mut there: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !there() {
+        assert!(started.elapsed() < SOON, "{what} never came");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn how(run: &StepRun) -> StepRunHow {
+    eprintln!("ended: {:?}", run.end);
+    run.end.as_ref().unwrap().how
+}
+
+/// The project closed in the middle: the step finishes, R or Python ends
+/// after it, and whoever opens the project next is told once.
+#[tokio::test]
+async fn a_step_goes_on_when_its_project_is_closed() {
+    for world in worlds().await {
+        let window = world.first().await;
+        world.hold();
+        let mut start = world.start(&window);
+        let author = GuideAuthor {
+            agent: "Claude Code".into(),
+            conversation: "one".into(),
+            model: Some("Opus 5.6".into()),
+        };
+        start.author = Some(author.clone());
+        let before = world.asked();
+        let started: StepRunStarted = window
+            .client
+            .call(Call::StartStepRun {
+                project: world.project.clone(),
+                run: Box::new(start),
+            })
+            .await
+            .unwrap();
+        until("the request", || world.asked() > before).await;
+        let session = window.session.clone();
+        assert!(world.close(window).await.is_empty(), "nothing ends yet");
+        world.release();
+
+        let client = world.client().await;
+        let gone = async {
+            loop {
+                let all: Vec<SessionInfo> = client.call(Call::ListSessions).await.unwrap();
+                let own = all.iter().find(|s| s.id == session).unwrap();
+                if own.status == SessionStatus::Ended {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(SOON, gone)
+            .await
+            .expect("R ends after its step");
+        world.has(&[false]);
+        assert_eq!(world.record().history[0].author, Some(author));
+
+        let run = world.opened_after().await;
+        assert_eq!(how(&run), StepRunHow::Finished);
+        assert_eq!(run.end.as_ref().unwrap().tables.len(), 1);
+        assert_eq!(Some(&run.id), started.run.as_ref().map(|run| &run.id));
+        let (project, run) = (world.project.clone(), run.id);
+        let seen = Call::SeenStepRun { project, run };
+        client.call::<Value>(seen).await.unwrap();
+        assert_eq!(world.current(&client).await, None);
+        let left = std::fs::read_dir(world.path("state/step-runs")).unwrap();
+        assert_eq!(left.count(), 0);
+    }
+}
+
+/// The daemon killed before the request is sent, while R is at it, after
+/// its answer and while the result is written: the next one ends the run
+/// the same, and asks R once.
+#[tokio::test]
+async fn a_step_outlives_its_daemon() {
+    for mut world in worlds().await {
+        let window = world.first().await;
+        let mut done = Vec::new();
+
+        world.run(&window).await;
+        world.kill().await;
+        world.restart();
+        assert_eq!(how(&world.opened_after().await), StepRunHow::Finished);
+        done.push(false);
+        world.has(&done);
+        assert_eq!(world.asked(), 1);
+
+        let window = world.window().await;
+        world.hold();
+        world.run_until_asked(&window).await;
+        world.kill().await;
+        world.restart();
+        // Opened while it runs: the window joins it.
+        let mut window = world.window().await;
+        let joined = world.current(&window.client).await.unwrap();
+        assert!(joined.end.is_none() && joined.words == "Finding marker genes…");
+        world.release();
+        assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+        done.push(false);
+        world.has(&done);
+
+        for fails in [false, true] {
+            world.hold();
+            world.run_until_asked(&window).await;
+            world.kill().await;
+            if fails {
+                std::fs::write(world.path("fail"), "").unwrap();
+            }
+            world.release();
+            let runs = world.path("state/step-runs");
+            until("the answer", || answered(&runs)).await;
+            world.restart();
+            let run = world.opened_after().await;
+            if fails {
+                assert_eq!(how(&run), StepRunHow::Failed);
+                assert_eq!(run.end.unwrap().error.as_deref(), Some("no genes"));
+                std::fs::remove_file(world.path("fail")).unwrap();
+            } else {
+                assert_eq!(how(&run), StepRunHow::Finished);
+                done.push(false);
+            }
+            world.has(&done);
+            window = world.window().await;
+        }
+
+        // Its record is locked while the daemon wants to write into it.
+        let asked = world.asked();
+        let lock = world.record_lock();
+        world.run_until_asked(&window).await;
+        let runs = world.path("state/step-runs");
+        until("the answer", || answered(&runs)).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        world.kill().await;
+        drop(lock);
+        world.restart();
+        assert_eq!(how(&world.opened_after().await), StepRunHow::Finished);
+        done.push(false);
+        world.has(&done);
+        assert_eq!(world.asked(), asked + 1);
+    }
+}
+
+/// Whether R or Python has left an answer beside a run file.
+fn answered(runs: &Path) -> bool {
+    let folders = std::fs::read_dir(runs).into_iter().flatten().flatten();
+    folders
+        .filter_map(|folder| std::fs::read_dir(folder.path()).ok())
+        .flat_map(|files| files.flatten())
+        .any(|file| {
+            let name = file.file_name().to_string_lossy().into_owned();
+            name.starts_with("answer-") && name.ends_with(".json")
+        })
+}
+
+impl World {
+    fn record_lock(&self) -> std::fs::File {
+        let lock = Path::new(&self.project).join(".sandhill/.analysis-record.lock");
+        let lock = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(lock)
+            .unwrap();
+        lock.lock().unwrap();
+        lock
+    }
+}
+
+/// Another build's app replaces the daemon at once, though a step is on.
+#[tokio::test]
+async fn an_update_does_not_wait_for_a_step() {
+    for mut world in worlds().await {
+        let window = world.first().await;
+        world.hold();
+        world.run_until_asked(&window).await;
+        let started = Instant::now();
+        let build = "another".into();
+        let replaced: Value = window
+            .client
+            .call(Call::PrepareAttach { build })
+            .await
+            .unwrap();
+        assert_eq!(replaced["restart"], true);
+        let ended = tokio::time::timeout(SOON, world.child.wait()).await;
+        assert!(ended.unwrap().unwrap().success());
+        assert!(started.elapsed() < Duration::from_secs(3));
+        world.restart();
+        world.release();
+        assert_eq!(how(&world.opened_after().await), StepRunHow::Finished);
+        world.has(&[false]);
+    }
+}
+
+/// Stop before the request is sent, while it runs, from another window,
+/// from the Console, just before the daemon is killed, and after the end.
+#[tokio::test]
+async fn a_stopped_step_stays_stopped() {
+    for mut world in worlds().await {
+        let mut window = world.first().await;
+        world.hold();
+        let run = world.run(&window).await;
+        world.stop(&window.client, &run).await;
+        assert_eq!(how(&window.ended().await), StepRunHow::Stopped);
+        let mut stopped = vec![true];
+        world.has(&stopped);
+
+        let mut other = world.window().await;
+        let run = world.run_until_asked(&window).await;
+        assert_eq!(world.current(&other.client).await.unwrap().id, run.id);
+        world.stop(&other.client, &run).await;
+        for window in [&mut window, &mut other] {
+            let ended = window.ended().await;
+            assert_eq!((how(&ended), &ended.id), (StepRunHow::Stopped, &run.id));
+        }
+        stopped.push(true);
+        world.has(&stopped);
+
+        world.run_until_asked(&window).await;
+        window.client.interrupt(&window.session).await.unwrap();
+        assert_eq!(how(&window.ended().await), StepRunHow::Stopped);
+        stopped.push(true);
+        world.has(&stopped);
+
+        // The next daemon goes on with the Stop, not with the step.
+        let stubborn = world.path("stubborn");
+        std::fs::write(&stubborn, "").unwrap();
+        let run = world.run_until_asked(&window).await;
+        world.stop(&window.client, &run).await;
+        world.kill().await;
+        world.restart();
+        let client = world.client().await;
+        assert!(world.current(&client).await.unwrap().stopping);
+        std::fs::remove_file(&stubborn).unwrap();
+        assert_eq!(how(&world.opened_after().await), StepRunHow::Stopped);
+        stopped.push(true);
+        world.has(&stopped);
+
+        // One that has ended stays as it is.
+        world.release();
+        let mut window = world.window().await;
+        let run = world.run(&window).await;
+        assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+        world.stop(&window.client, &run).await;
+        let after = world.current(&window.client).await.unwrap();
+        assert_eq!(how(&after), StepRunHow::Finished);
+        stopped.push(false);
+        world.has(&stopped);
+    }
+}
+
+fn signal(signal: &str, pid: u32) {
+    let sent = std::process::Command::new("/bin/kill")
+        .args([signal, &pid.to_string()])
+        .status();
+    assert!(sent.unwrap().success());
+}
+
+/// R or Python killed in the middle, with the daemon there and without it:
+/// the project stays as it was, and says so until somebody has seen it.
+#[tokio::test]
+async fn a_step_whose_kernel_ends_says_so() {
+    for mut world in worlds().await {
+        let before = world.record();
+        for away in [false, true] {
+            let mut window = world.first().await;
+            world.hold();
+            world.run_until_asked(&window).await;
+            let pid = world.pid().await;
+            if away {
+                world.kill().await;
+            }
+            signal("-KILL", pid);
+            let run = if away {
+                world.restart();
+                world.opened_after().await
+            } else {
+                window.ended().await
+            };
+            assert_eq!(how(&run), StepRunHow::KernelEnded);
+            assert_eq!(world.record(), before);
+            world.release();
+        }
+    }
+}
+
+/// One run at a time in a project; the refused one leaves nothing behind.
+/// And nothing starts from a window that has closed the project, in another
+/// project's session, or without the inputs.
+#[tokio::test]
+async fn what_can_not_start_is_refused() {
+    for world in worlds().await {
+        let mut window = world.first().await;
+        let other = world.window().await;
+        world.hold();
+        let run = world.run_until_asked(&window).await;
+        for refused in [&window, &other] {
+            let error = world.try_run(refused).await.unwrap_err().to_string();
+            assert!(
+                error.contains("A step is running in this analysis."),
+                "{error}"
+            );
+        }
+        assert_eq!(world.current(&other.client).await.unwrap().id, run.id);
+        world.release();
+        assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+
+        let mut start = world.start(&window);
+        start.session = "not-there".into();
+        let project = world.project.clone();
+        let run = Box::new(start);
+        let refused = window
+            .client
+            .call::<Value>(Call::StartStepRun { project, run })
+            .await;
+        assert!(refused.is_err());
+
+        let mut start = world.start(&window);
+        start.step = None;
+        start.requests = vec![QuickRequest::ScRead {
+            samples: Vec::new(),
+        }];
+        std::fs::rename(world.path("ctrl"), world.path("moved")).unwrap();
+        let project = world.project.clone();
+        let run = Box::new(start);
+        let missing: StepRunStarted = window
+            .client
+            .call(Call::StartStepRun { project, run })
+            .await
+            .unwrap();
+        assert!(missing.run.is_none());
+        assert!(!missing.inputs.unwrap().missing.is_empty());
+
+        let project = world.project.clone();
+        let run = Box::new(world.start(&other));
+        let (closed, late) = tokio::join!(
+            other.client.call::<Value>(Call::CloseProject {
+                project: project.clone()
+            }),
+            other
+                .client
+                .call::<Value>(Call::StartStepRun { project, run }),
+        );
+        closed.unwrap();
+        assert!(late.unwrap_err().to_string().contains("stopped"));
+        world.has(&[false]);
+        assert_eq!(world.asked(), 1);
+    }
+}
+
+/// A window that hasn't heard of the run saves the whole record as it knew
+/// it: the run stays.
+#[tokio::test]
+async fn an_older_copy_of_the_record_does_not_undo_a_run() {
+    for world in worlds().await {
+        let mut window = world.first().await;
+        let project = world.project.clone();
+        let old: GuidedAnalysis = window
+            .client
+            .call(Call::GuidedRead {
+                project: project.clone(),
+            })
+            .await
+            .unwrap();
+        world.run(&window).await;
+        assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+        let save = Call::GuidedSave {
+            project,
+            analysis: Box::new(old),
+        };
+        window.client.call::<Value>(save).await.unwrap();
+        world.has(&[false]);
+    }
+}
+
+/// What a window waits for has a limit, here of four seconds; a step that
+/// the daemon carries has none.
+#[tokio::test]
+async fn a_step_takes_as_long_as_it_takes() {
+    for world in worlds().await {
+        let mut window = world.first().await;
+        world.hold();
+        world.run_until_asked(&window).await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert!(world.current(&window.client).await.unwrap().end.is_none());
+        #[cfg(target_os = "macos")]
+        assert!(world.stays_awake());
+        world.release();
+        let run = window.ended().await;
+        #[cfg(target_os = "macos")]
+        until("sleep", || !world.stays_awake()).await;
+        assert_eq!(how(&run), StepRunHow::Finished);
+        assert!(run.end.unwrap().took_ms > 5000);
+
+        world.hold();
+        let request = world.start(&window).requests.remove(0);
+        let waited = window
+            .client
+            .call::<Value>(Call::QuickRun {
+                session: window.session.clone(),
+                project: world.project.clone(),
+                request,
+                guided_step: Some(STEP),
+            })
+            .await;
+        assert!(waited.unwrap_err().to_string().contains("too long"));
+        world.release();
+    }
+}
+
+/// Stop All ends the step instead of waiting for it.
+#[tokio::test]
+async fn stop_all_stops_a_step() {
+    for world in worlds().await {
+        let window = world.first().await;
+        world.hold();
+        world.run_until_asked(&window).await;
+        let started = Instant::now();
+        let force = false;
+        let stopped: Value = window
+            .client
+            .call(Call::StopResources { force })
+            .await
+            .unwrap();
+        assert_eq!(stopped["stopped"], true, "{stopped}");
+        assert!(started.elapsed() < Duration::from_secs(20));
+        world.has(&[true]);
+    }
+}
+
+/// A result that can't be put into the project waits beside the run file,
+/// over a restart too; Clean Up leaves it, and opening the project tries
+/// again. So does a run whose own file can't be written.
+#[tokio::test]
+async fn a_result_that_can_not_be_written_waits() {
+    use std::os::unix::fs::PermissionsExt;
+    let allow = |folder: &Path, mode: u32| {
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for mut world in worlds().await {
+        let mut window = world.first().await;
+        let record = Path::new(&world.project).join(".sandhill");
+        world.hold();
+        world.run_until_asked(&window).await;
+        allow(&record, 0o500);
+        world.release();
+        let run = window.ended().await;
+        let end = run.end.as_ref().unwrap();
+        assert_eq!(end.how, StepRunHow::Finished);
+        assert!(end.unwritten.is_some(), "{end:?}");
+
+        // Seen or not, it isn't forgotten.
+        let project = world.project.clone();
+        let seen = Call::SeenStepRun {
+            project,
+            run: run.id.clone(),
+        };
+        window.client.call::<Value>(seen).await.unwrap();
+        world.close(window).await;
+        world.kill().await;
+        world.restart();
+        let client = world.client().await;
+        let still = world.opened_after().await;
+        assert!(still.end.unwrap().unwritten.is_some());
+        let stop = Call::StopResources { force: true };
+        client.call::<Value>(stop).await.unwrap();
+        let clean = Call::CleanStorage {
+            categories: vec!["history".into()],
+        };
+        let refused = client.call::<Value>(clean).await.unwrap_err().to_string();
+        assert!(refused.contains("not saved in its project"), "{refused}");
+
+        allow(&record, 0o700);
+        world.kill().await;
+        world.restart();
+        let run = world.opened_after().await;
+        let end = run.end.unwrap();
+        assert_eq!((end.how, end.unwritten), (StepRunHow::Finished, None));
+        world.has(&[false]);
+
+        let mut window = world.first().await;
+        world.hold();
+        let run = world.run_until_asked(&window).await;
+        let folder = world.path("state/step-runs").join(&run.id);
+        allow(&folder, 0o500);
+        world.release();
+        let run = window.ended().await;
+        assert!(run.end.unwrap().unwritten.is_some());
+        allow(&folder, 0o700);
+        let run = world.current(&window.client).await.unwrap();
+        assert_eq!(run.end.unwrap().unwritten, None);
+        world.has(&[false, false]);
+    }
+}

@@ -36,6 +36,7 @@ mod rules;
 mod sessions;
 mod signal;
 mod skills;
+mod step_runs;
 mod system;
 mod tables;
 mod terminals;
@@ -71,6 +72,7 @@ pub use reads::*;
 pub use sessions::*;
 pub use signal::*;
 pub use skills::*;
+pub use step_runs::*;
 pub use system::*;
 pub use tables::*;
 pub use terminals::*;
@@ -80,7 +82,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Bumped whenever a change is not backwards compatible.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 pub const EVENT_RUN_STARTED: &str = "sandhill.run_started";
 pub const EVENT_RUN_FINISHED: &str = "sandhill.run_finished";
@@ -270,6 +272,34 @@ pub enum Call {
     /// ended. Returns the ids of those that did.
     CloseProject {
         project: String,
+    },
+    /// Runs a step of `project`'s Guide to its end, whether this window
+    /// stays or not. Answered as soon as the run is written down, before
+    /// anything is asked of R or Python; refused while another run goes on
+    /// in the project. Its windows are told how it goes ([`STEP_RUN`]).
+    /// Returns [`StepRunStarted`].
+    StartStepRun {
+        project: String,
+        run: Box<StepRunStart>,
+    },
+    /// The run going on in `project`, or the last one until a window has
+    /// shown how it ended ([`Call::SeenStepRun`]): `Option<StepRun>`. Asked
+    /// by a window that opens the project; a result that couldn't be written
+    /// is tried again first.
+    CurrentStepRun {
+        project: String,
+    },
+    /// Stops a run for good, also once the daemon has started again. One
+    /// that has ended stays as it is.
+    StopStepRun {
+        project: String,
+        run: String,
+    },
+    /// A window has shown how the run ended: it is forgotten, unless its
+    /// result still waits to be written.
+    SeenStepRun {
+        project: String,
+        run: String,
     },
     /// Returns `Vec<SessionInfo>`, including ended sessions.
     ListSessions,
@@ -3612,6 +3642,33 @@ mod tests {
                 outcome: Outcome::Result(json!([1, 2]))
             }
         );
+    }
+
+    #[test]
+    fn a_step_run_says_only_what_there_is() {
+        let run: StepRunStart = serde_json::from_value(json!({
+            "session": "r", "step": "markers", "words": "Finding marker genes…",
+            "requests": [{"action": "sc_markers", "input": "results/a.rds", "table": "m"}],
+        }))
+        .unwrap();
+        let call = Call::StartStepRun {
+            project: "/data/PBMC".into(),
+            run: Box::new(run),
+        };
+        assert_eq!(
+            serde_json::to_value(&call).unwrap(),
+            json!({"method": "start_step_run", "params": {"project": "/data/PBMC", "run": {
+                "session": "r", "step": "markers", "words": "Finding marker genes…",
+                "requests": [{"action": "sc_markers", "input": "results/a.rds", "table": "m"}],
+            }}})
+        );
+        let going = json!({"id": "1", "session": "r", "words": "Reading…", "elapsed_ms": 5});
+        let state: StepRun = serde_json::from_value(going.clone()).unwrap();
+        assert!(state.step.is_none() && !state.stopping && state.end.is_none());
+        assert_eq!(serde_json::to_value(&state).unwrap(), going);
+        let end = json!({"how": "kernel_ended", "ago_ms": 9, "took_ms": 5});
+        let ended: StepRunEnd = serde_json::from_value(end.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&ended).unwrap(), end);
     }
 
     #[test]

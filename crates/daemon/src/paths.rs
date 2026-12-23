@@ -170,6 +170,11 @@ impl StateDir {
     }
 
     /// Connection files and kernel logs.
+    /// The Guides' steps that go on or whose end nobody has seen yet.
+    pub fn step_runs_dir(&self) -> PathBuf {
+        self.root.join("step-runs")
+    }
+
     pub fn kernels_dir(&self) -> PathBuf {
         self.root.join("kernels")
     }

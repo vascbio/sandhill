@@ -49,6 +49,23 @@ pub fn keep_awake(pid: u32) {
     }
 }
 
+/// Keeps the Mac from going to sleep, as [`keep_awake`] does, until this is
+/// dropped or the daemon ends.
+pub(crate) fn stay_awake() -> Option<tokio::process::Child> {
+    if !Path::new(CAFFEINATE).exists() {
+        return None;
+    }
+    tokio::process::Command::new(CAFFEINATE)
+        .args(["-i", "-s", "-w", &std::process::id().to_string()])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .inspect_err(|err| tracing::warn!("cannot keep the Mac awake for a step: {err}"))
+        .ok()
+}
+
 /// The terminal to run `job` in. Quarto always runs from the document's
 /// folder, allowing Quarto to discover the enclosing project itself.
 /// Other jobs use `cwd`, then the project folder, then the script's folder.

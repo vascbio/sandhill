@@ -44,18 +44,18 @@ struct Going {
 }
 
 #[derive(Default)]
-pub(super) struct StepStops(Mutex<Vec<Going>>);
+pub(super) struct StepStops(Arc<Mutex<Vec<Going>>>);
 
 /// One request's Stop, from its start to its end.
-pub(super) struct StepStop<'a> {
-    stops: &'a StepStops,
+pub(super) struct StepStop {
+    stops: Arc<Mutex<Vec<Going>>>,
     sender: Arc<watch::Sender<Asked>>,
     asked: watch::Receiver<Asked>,
 }
 
 impl StepStops {
     /// A request starts in `session`, from the window on `connection`.
-    pub fn start(&self, session: &str, connection: u64, step: bool) -> StepStop<'_> {
+    pub fn start(&self, session: &str, connection: u64, step: bool) -> StepStop {
         let (sender, asked) = watch::channel(Asked::Nothing);
         let sender = Arc::new(sender);
         self.0.lock().unwrap().push(Going {
@@ -65,7 +65,7 @@ impl StepStops {
             asked: sender.clone(),
         });
         StepStop {
-            stops: self,
+            stops: self.0.clone(),
             sender,
             asked,
         }
@@ -93,9 +93,15 @@ impl StepStops {
     /// Stops every request, also those that start meanwhile, until dropped.
     pub async fn end_all(&self) {
         loop {
-            self.end(|_| true).await;
+            self.end_these().await;
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+    }
+
+    /// Stops every request there is now, and returns once none is left:
+    /// also the steps that the daemon carries, which no window waits for.
+    pub async fn end_these(&self) {
+        self.end(|_| true).await;
     }
 
     async fn end(&self, which: impl Fn(&Going) -> bool) -> HashSet<String> {
@@ -131,7 +137,7 @@ impl StepStops {
     }
 }
 
-impl StepStop<'_> {
+impl StepStop {
     /// An error once Stop was asked.
     pub fn check(&self) -> Result<()> {
         ensure!(*self.asked.borrow() == Asked::Nothing, STOPPED);
@@ -154,9 +160,9 @@ impl StepStop<'_> {
     }
 }
 
-impl Drop for StepStop<'_> {
+impl Drop for StepStop {
     fn drop(&mut self) {
-        let mut going = self.stops.0.lock().unwrap();
+        let mut going = self.stops.lock().unwrap();
         going.retain(|going| !Arc::ptr_eq(&going.asked, &self.sender));
     }
 }

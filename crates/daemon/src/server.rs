@@ -58,6 +58,7 @@ mod reads_calls;
 mod request_helpers;
 mod session_calls;
 mod session_helpers;
+mod step_runs;
 mod step_stop;
 mod system_calls;
 mod table_calls;
@@ -88,6 +89,7 @@ pub struct Daemon {
     /// Stop for the requests of Guides and explored tables going on.
     step_stops: step_stop::StepStops,
     guide_sessions: guide_sessions::GuideSessions,
+    pub(crate) step_runs: step_runs::StepRuns,
     pub(crate) terminals: Terminals,
     windows: Windows,
     pages: Pages,
@@ -234,6 +236,7 @@ impl Daemon {
             lifecycle_gate: tokio::sync::RwLock::new(()),
             step_stops: step_stop::StepStops::default(),
             guide_sessions: Default::default(),
+            step_runs: Default::default(),
             timings: Arc::default(),
             maintenance: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
@@ -253,6 +256,7 @@ impl Daemon {
                 Err(err) => tracing::warn!("session {id} could not be reattached: {err:#}"),
             }
         }
+        daemon.resume_step_runs();
         daemon.start_history_tidy();
         Ok(daemon)
     }
@@ -264,6 +268,7 @@ impl Daemon {
     /// Stops managing every kernel but leaves them running, as happens when
     /// the daemon exits. Used for restarts and in tests.
     pub fn detach_all(&self) {
+        self.step_runs.leave();
         for session in self.sessions.lock().unwrap().values() {
             session.detach();
         }
@@ -335,6 +340,8 @@ impl Daemon {
                 serde_json::to_value(self.run_uninstall(choice, app_pid).await?)?
             }
             Call::Ping => self.ping()?,
+            Call::StopStepRun { project, run } => self.stop_step_run(&project, &run)?,
+            Call::SeenStepRun { project, run } => self.seen_step_run(&project, &run)?,
             Call::ListKernelspecs => {
                 serde_json::to_value(crate::kernel::list_scoped(None, self.own_folder()).await)?
             }
@@ -1970,6 +1977,8 @@ impl Daemon {
             | Call::GuideAgent { .. }
             | Call::GuideSession { .. }
             | Call::CloseProject { .. }
+            | Call::StartStepRun { .. }
+            | Call::CurrentStepRun { .. }
             | Call::QuickRun { .. }
             | Call::GuideRunTemplate { .. }
             | Call::SetFocus { .. } => unreachable!("handled earlier"),

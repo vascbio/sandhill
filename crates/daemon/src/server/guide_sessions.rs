@@ -21,7 +21,7 @@ pub(super) struct GuideSessions {
 }
 
 impl GuideSessions {
-    fn turn(&self, project: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(super) fn turn(&self, project: &str) -> Arc<tokio::sync::Mutex<()>> {
         let mut turns = self.turns.lock().unwrap();
         turns.entry(project.to_owned()).or_default().clone()
     }
@@ -93,15 +93,36 @@ impl Daemon {
         // From here on this window starts nothing more in it.
         self.windows.closed(connection, out, &project);
         let stopped = self.step_stops.end_window(connection).await;
-        let turn = self.guide_sessions.turn(&project);
+        {
+            // One that is just starting is there after this.
+            let turn = self.guide_sessions.turn(&project);
+            let _turn = turn.lock().await;
+            if !self.windows.open(&project) {
+                self.step_run_closed(&project);
+            }
+        }
+        Ok(serde_json::to_value(
+            self.end_unused(&project, &stopped).await?,
+        )?)
+    }
+
+    /// Ends the sessions of `project` that nothing needs any more, unless a
+    /// window has it open. `stopped`: those whose requests were just
+    /// stopped, though their code may still run.
+    pub(super) async fn end_unused(
+        &self,
+        project: &str,
+        stopped: &HashSet<String>,
+    ) -> Result<Vec<String>> {
+        let turn = self.guide_sessions.turn(project);
         let turn = turn.lock().await;
         // Those of an explored table in Sandhill's own storage go with its
         // folder, unless it was kept.
         let explore = std::fs::canonicalize(self.explore_dir()).ok();
-        let scratch = explore.is_some() && Path::new(&project).parent() == explore.as_deref();
-        let sessions = self.project_sessions(&project)?;
-        let open = self.windows.open(&project);
-        let handles: Vec<_> = ending(&sessions, &project, open, scratch, |s| {
+        let scratch = explore.is_some() && Path::new(project).parent() == explore.as_deref();
+        let sessions = self.project_sessions(project)?;
+        let open = self.windows.open(project);
+        let handles: Vec<_> = ending(&sessions, project, open, scratch, |s| {
             // Code that this window's request was given up in may still run.
             !stopped.contains(&s.id) && (s.pending_runs > 0 || self.step_stops.going(&s.id))
         })
@@ -139,7 +160,7 @@ impl Daemon {
             }
         }
         leaving(false);
-        Ok(serde_json::to_value(ended)?)
+        Ok(ended)
     }
 }
 

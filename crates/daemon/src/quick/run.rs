@@ -3,7 +3,7 @@
 //! shows, its result, the plain sentence about a plot, and `steps.R`.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -2196,7 +2196,7 @@ fn left_out(facts: &Value) -> String {
 /// repeats the session in plain R.
 pub fn record_step(folder: &Path, request: &QuickRequest) -> Result<()> {
     match step_lines(request, None)? {
-        Some(lines) => record_lines(folder, &lines),
+        Some(lines) => record_lines(folder, &lines, steps_length(folder)),
         None => Ok(()),
     }
 }
@@ -2227,16 +2227,39 @@ pub(crate) fn step_lines(request: &QuickRequest, note: Option<&str>) -> Result<O
     Ok(Some(lines))
 }
 
-pub(crate) fn record_lines(folder: &Path, lines: &str) -> Result<()> {
+pub(crate) fn steps_length(folder: &Path) -> u64 {
+    folder
+        .join("steps.R")
+        .metadata()
+        .map_or(0, |file| file.len())
+}
+
+/// Adds `lines` to `steps.R`, which was `after` bytes long before, unless
+/// they are there: a daemon that ended in between asks again.
+pub(crate) fn record_lines(folder: &Path, lines: &str, after: u64) -> Result<()> {
     write_templates(folder)?;
-    let steps = folder.join("steps.R");
-    let head = if steps.exists() { "" } else { STEPS_HEAD };
+    let after = after.min(steps_length(folder));
+    let head = if after == 0 { STEPS_HEAD } else { "" };
+    let lines = format!("{head}{lines}");
     let mut file = OpenOptions::new()
         .create(true)
+        .read(true)
         .append(true)
-        .open(&steps)
+        .open(folder.join("steps.R"))
         .context("cannot write steps.R")?;
-    file.write_all(format!("{head}{lines}").as_bytes())?;
+    let mut since = Vec::new();
+    file.seek(SeekFrom::Start(after))?;
+    file.read_to_end(&mut since)?;
+    if since
+        .windows(lines.len())
+        .any(|there| there == lines.as_bytes())
+    {
+        return Ok(());
+    }
+    if !since.is_empty() && lines.as_bytes().starts_with(&since) {
+        file.set_len(after)?;
+    }
+    file.write_all(lines.as_bytes())?;
     Ok(())
 }
 

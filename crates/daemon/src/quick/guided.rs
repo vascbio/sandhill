@@ -917,32 +917,7 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
             run::listed(&labels)
         );
     }
-    for output in analysis.steps.iter().flat_map(|step| &step.outputs) {
-        if inside(project, output).is_err() {
-            bail!("{output} isn't a file in the analysis folder.");
-        }
-    }
-    for step in &analysis.steps {
-        if step
-            .figures
-            .iter()
-            .any(|figure| !run::figure_file(&figure.file) || !step.outputs.contains(&figure.file))
-        {
-            bail!(
-                "A figure in {} isn't a step output in results/figures.",
-                step.id.label()
-            );
-        }
-    }
-    for request in analysis
-        .steps
-        .iter_mut()
-        .flat_map(|step| step.requests.iter_mut())
-    {
-        if let Ok(kept) = run::recorded(project, request) {
-            *request = kept;
-        }
-    }
+    settle_steps(project, &mut analysis.steps)?;
     if stored.kind == GuidedKind::Immunofluorescence {
         bail!("Use the imaging requests to save this analysis.");
     }
@@ -984,6 +959,55 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
             ..analysis
         },
     )
+}
+
+/// Checks that the steps' files lie in the project, and keeps their
+/// requests with names relative to it.
+fn settle_steps(project: &Path, steps: &mut [GuidedStep]) -> Result<()> {
+    for output in steps.iter().flat_map(|step| &step.outputs) {
+        if inside(project, output).is_err() {
+            bail!("{output} isn't a file in the analysis folder.");
+        }
+    }
+    for step in &*steps {
+        if step
+            .figures
+            .iter()
+            .any(|figure| !run::figure_file(&figure.file) || !step.outputs.contains(&figure.file))
+        {
+            bail!(
+                "A figure in {} isn't a step output in results/figures.",
+                step.id.label()
+            );
+        }
+    }
+    for request in steps.iter_mut().flat_map(|step| step.requests.iter_mut()) {
+        if let Ok(kept) = run::recorded(project, request) {
+            *request = kept;
+        }
+    }
+    Ok(())
+}
+
+/// Changes the record for a run that the daemon carries. `change` says
+/// whether there is anything to save.
+pub(super) fn write_run<T>(
+    project: &Path,
+    change: impl FnOnce(&mut GuidedAnalysis) -> Result<(T, bool)>,
+) -> Result<T> {
+    let _lock = record_lock(project)?;
+    let mut analysis = read(project)?;
+    anyhow::ensure!(
+        analysis.version == VERSION,
+        "This analysis is from another version of Sandhill (version {}), so it can't be saved.",
+        analysis.version
+    );
+    let (made, changed) = change(&mut analysis)?;
+    if changed {
+        settle_steps(project, &mut analysis.steps)?;
+        save_record(project, &analysis)?;
+    }
+    Ok(made)
 }
 
 /// Records a successful organism-package lookup for a downloaded count table.
