@@ -45,7 +45,7 @@
   <p>这个错是我故意弄出来的：把测试项目放图的文件夹设成只读。</p>
 
   <h2>图最下面的注释不再被切掉</h2>
-  <p>注释太长时分成两行，图跟着高一点，画的部分不变小。页面上和保存下来的图都是这样。原来就放得下的图，每个字节都没变。</p>
+  <p>注释太长时会换行，页面上和保存下来的图都是这样。图是默认大小时，会跟着高一点，画的部分不变小；你自己选了纸张大小时，图还是那么大。原来就放得下的图，每个字节都没变。</p>
   <gx-tabs>
     <section data-tab="修之前">
       <figure class="gx-figure"><img src="note-before.jpg" alt="修之前：图下面的注释左边被切掉，开头读不到"></figure>
@@ -54,7 +54,7 @@
       <figure class="gx-figure"><img src="note-after.jpg" alt="修之后：注释分成两行，都完整"></figure>
     </section>
   </gx-tabs>
-  <p>图在深色和浅色里都是白底，所以只放一张。数据：DU145 细胞的 PTEN，除以 HSP90，五次重复（Kerwin 2020，eLife，CC BY 4.0）。</p>
+  <p>图在深色和浅色里都是白底，所以只放一张。数据：DU145 细胞的 PTEN，除以 HSP90，五次重复（Kerwin 2020，eLife，CC BY 4.0）。用的是论文公布的条带数值，没有用印迹图片，所以页面上写着 0 pictures。</p>
 
   <h2>Explore This Table 旁边的字不再被切掉</h2>
   <p>这行字现在会在自己那一栏里换行。RT-qPCR、Western blot 和免疫荧光用的是同一个写法，都好了。</p>
@@ -78,6 +78,8 @@
   <ul>
     <li><b>免疫荧光的 Compare groups 出错后，旧结果也还留着，步骤还算完成。</b>它会说出错，也有重跑按钮。它不走这次共用的代码，所以没有动。建议修。</li>
     <li><b>Western blot 的 Normalise 表格，窗口宽 1650、开着 AI 时最后一列被切掉，长组名也不完整。</b></li>
+    <li><b>Western blot 比较过一次以后，在 Normalise 换对照组，Compare groups 还是跟上次的对照组比。</b>要到那一页的 Change… 里再换一次。建议修。</li>
+    <li><b>Save the Blot Figure…、Show the Uncropped Blots 和 Show in Finder 旁边的说明，写法跟以前的 Explore 那行一样。</b>可能也会被切掉，我没有量。</li>
   </ul>
 </gx-page>
 </body>

@@ -1281,8 +1281,9 @@ Seen and left alone, older than this work:
   a fixed point and one or two proteins (with more, at a large text size or
   on a narrow paper): the caption was one line, longer than the figure is
   wide. The saved figure too. Fixed 2026-12-22 (Juanjose: “Do it”) in the
-  drawing: the caption takes a second line and the figure is that much
-  taller. A figure whose caption fitted is the same, byte for byte.
+  drawing: the caption takes another line, and a figure at its own size is
+  that much taller (on a paper size the person chose, it keeps the paper's).
+  A figure whose caption fitted is the same, byte for byte.
 - **The line beside Explore This Table was cut off at the right** on Compare
   groups' page, in a window 1650 points wide with the AI pane open. Fixed
   2026-12-22 (Juanjose: “Do it”) in one row that RT-qPCR, Western blot and
@@ -1294,6 +1295,12 @@ Seen and left alone, older than this work:
 - **Western blot's Normalise table** has its last column cut off at the
   right, and a long group name broken under its dot, in a window 1650
   points wide with the AI pane open. Left alone.
+- **A reference group changed in Western blot's Normalise** after Compare
+  groups has run once doesn't reach Compare groups: it takes the last run's
+  (`blots::answer::comparison`), until Change… there. Left alone.
+- **The lines beside Save the Blot Figure…, Show the Uncropped Blots and
+  Immunofluorescence's Show in Finder** are laid out as the Explore line was
+  and may be cut off too: not measured. Left alone.
 
 Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html),
 [the two fixes of 2026-12-22](ui/ai-guide/qpcr-references-if-width/index.html),
