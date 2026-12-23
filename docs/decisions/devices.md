@@ -18,6 +18,17 @@ where an older plan differs, this wins.
   Python, Ark for R; IRkernel also works).
 - Every kernel output is journaled by the daemon so clients can disconnect and
   replay. Never make output delivery depend on a client being connected.
+- The daemon carries a Guide's step (Juanjose, 2026-12-23, Q1801 A,
+  [the background plan](../design/guide-background-plan.md); it takes effect
+  with that plan's phase 2 for the single-cell Guide, phase 3 for the other
+  Guides' steps with one result and phase 4 for the rest; until then the
+  window carries a step, and closing the project, quitting, a crash or a
+  lost connection loses its run). The window hands the whole run over. The
+  daemon sends its requests to the project's own R or Python one by one and
+  writes the result, History and `steps.R` itself, with or without a window;
+  an update replaces the daemon at once, and the run goes on. One run per
+  project, no queue and no time limit. The Mac is kept awake meanwhile, as
+  for jobs. Explore a Table's own runs stay with the window.
 - A new connection never waits for work in progress unless it replaces
   the daemon (Juanjose, 2026-12-12, `docs/design/performance-plan.md`,
   phase 1): its first request (`PrepareAttach`) holds the daemon's
@@ -52,6 +63,13 @@ where an older plan differs, this wins.
   stopping their daemons (Juanjose, 2026-11-08). Save edits first; failures keep the
   app open. Never force-kill remaining processes without a separate confirmation.
   Ordinary Disconnect/Reconnect and daemon upgrades retain independent processes.
+  For a Guide (Juanjose, 2026-12-23,
+  [the background plan](../design/guide-background-plan.md)): from that
+  plan's phase 1 on, quitting ends the idle R or Python that a Guide or a
+  kept explored table started, when only Sandhill has used it, also with
+  Keep Running and Quit (Q1802 B; `window.md`, "The Guide's own R or
+  Python"). A step that runs is background work like any other once the
+  daemon carries it (its phases 2 to 4); until then quitting stops it.
   Closing a project alone still returns to Welcome when it is the last;
   closing the main window (its red button, File → Close Window ⇧⌘W)
   closes its projects one by one, asking as each one's × does, and brings
@@ -62,7 +80,11 @@ where an older plan differs, this wins.
   main window while it is open, else in Welcome; closing Welcome while
   the main window is open only hides it. The quit question (Juanjose,
   2026-11-13) is a 380px card: the crane and "Quit Sandhill?" on one row,
-  one sentence naming the connected devices, then full-width buttons stacked:
+  one sentence naming the connected devices [and, from phase 1 of the
+  background plan on, a second short one while a Guide's step runs
+  (Juanjose, 2026-12-23, Q1804 A): "Quality check in PBMC can't: it stops,
+  and will need to run again.", or "Quality check in PBMC goes on too." once
+  the daemon carries that step], then full-width buttons stacked:
   Keep Running and Quit (default), Stop All and Quit, Cancel. A stop failure
   shows one red line, per-device reasons behind "Show details", and Force
   Stop and Quit in place of Stop All. No paragraph or keyboard hint.

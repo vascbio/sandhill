@@ -205,6 +205,6 @@ The plans are history: where they differ from this file or
 - `docs/design/ai-pane-start-plan.md`: the AI pane's new conversation page, and the Guided | Full capsule. Finished screens: `docs/design/ui/ai-pane-start/built/`.
 - `docs/design/brightfield-plan.md`: the Brightfield Guide for DAB and H&E. Paused at phase 1 until automatic nucleus finding improves.
 - `docs/design/slurm-plan.md`: the nf-core pipelines on a cluster with Slurm: Nextflow in a small job of its own, each step a job. Open: all of it, which waits on a cluster account (Q1642).
-- `docs/design/guide-background-plan.md`: a Guide's step runs to its end in the background: the daemon carries the run and writes its result. Open: all of it, which waits on Juanjose's answers (Q1801–Q1804).
+- `docs/design/guide-background-plan.md`: a Guide's step runs to its end in the background: the daemon carries the run and writes its result. Open: phases 1 to 6, in order.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand, and each plan's drawings.
 - `docs/design/done/`: plans that have been built, kept as history.

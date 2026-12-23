@@ -1571,8 +1571,8 @@ the record when the last has ended, so with the project closed nobody does.
 Mending it means the daemon holds a step's whole run (its requests, choices,
 start and who asked), sends the requests itself and writes the record and
 History, and the app follows it, as Immunofluorescence's jobs already work.
-Not started. Since then it was tried (2026-12-22): quitting loses the step too.
-The plan is [`guide-background-plan.md`](guide-background-plan.md).
+Since then it was tried (2026-12-22): quitting loses the step too. The plan,
+approved on 2026-12-23, is [`guide-background-plan.md`](guide-background-plan.md).
 
 Two more were in what every Guide shares, and are mended (Juanjose, 2026-12-22:
 “Do it”):

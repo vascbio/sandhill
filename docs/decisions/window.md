@@ -271,7 +271,9 @@ differs, this wins.
   alone, on Recent, or on Start an Analysis when nothing is recent and no
   page was picked. The projects open at the last quit appear first in
   their Recent groups, one click away, and their kernels keep running if
-  Keep Running was chosen (Juanjose, 2026-11-25); reopening one brings
+  Keep Running was chosen (Juanjose, 2026-11-25; from phase 1 of
+  `docs/design/guide-background-plan.md` on, all but the Guide's own idle
+  one, Q1802: "The Guide's own R or Python", below); reopening one brings
   back its files and tabs (question 446). Projects on a server Sandhill
   was uninstalled from, or one under maintenance, stay first in Recent,
   saying Not connected, and a press opens the server's page in Welcome,
@@ -375,6 +377,24 @@ differs, this wins.
   Closing a project with unsaved files or running kernels asks once: Save
   and Close (default, kernels keep running), Save, Stop Kernels and Close,
   or Cancel. Removing an open project from the list asks to close it first.
+  The Guide's own R or Python (Juanjose, 2026-12-23, Q1802 B,
+  `docs/design/guide-background-plan.md`; it takes effect when that plan's
+  phase 1 is built; until then closing a project with a Guide, or quitting,
+  can stop all its kernels, a notebook's too): the kernel that a Guide or a
+  kept explored table started for itself ends once its project is closed in
+  every window, no step runs, and only Sandhill has run anything in it. One
+  that the user or an agent used stays, as notebooks' and scripts' kernels
+  do. Quitting counts as closing, also with Keep Running and Quit; a crash
+  or a lost connection doesn't. When such an idle kernel is all that runs,
+  closing doesn't ask; unsaved files still do.
+  Closing while a step runs (Juanjose, 2026-12-23, Q1801 A and Q1804 A, the
+  same plan) says what becomes of the step; the buttons stay, Close the
+  default. From its phase 1 on: "Quality check is running. Closing stops it,
+  and it will need to run again." Once the daemon carries the step (the
+  single-cell Guide's from phase 2, the other Guides' steps with one result
+  from phase 3, Find changed genes, Pathways and the rest from phase 4):
+  "Quality check is running and goes on after you close. Its result will be
+  here when you open PBMC again."
   Choosing folders (Juanjose, 2026-11-14): on this Mac, the system's folder
   window; folders dragged from Finder onto Welcome open as projects on
   this Mac and tables open in Explore a Table; folders dropped anywhere
@@ -657,6 +677,25 @@ differs, this wins.
   Stop ends the step at any moment, also before R or Python has taken it
   up, and leaves the line "Stopped by you after 1m 12s" in the step's
   History (Juanjose, 2026-12-22).
+  A step that went on without its window (Juanjose, 2026-12-23, Q1801 A,
+  `docs/design/guide-background-plan.md`; it takes effect Guide by Guide
+  with that plan's phases 2 to 4): opening the project while it runs shows
+  its page as if it had never been left, with the mark, the time so far and
+  Stop. Opened after it ended, the page has its results, and the footer
+  "Finished at 22:14, while this project was closed." until something else
+  is done; or "R stopped at 22:14, so this step didn't finish.", with the
+  settled words in red.
+  How a finished step is told (Juanjose, 2026-12-23, Q1803 A, the same plan;
+  it takes effect when its phase 5 is built): a macOS notification when a
+  run of a minute or more ends, finished or not, while the step isn't on
+  screen ("PBMC: quality check finished", "Ran on This Mac in 2m 10s.";
+  "PBMC: quality check didn't finish", "R stopped after 1m 12s. Nothing
+  already saved was changed."). Each end is told once, only while Sandhill
+  runs, by the rule agents' turns have (`agents.md`), and General can turn
+  it off. Recent says what runs ("Checking cell quality · 2m 10s") and,
+  until the project is opened, how it ended ("Find changed genes finished",
+  or "Quality check didn't finish" with the waiting mark), also for a
+  shorter run and for one that ended while Sandhill was quit.
   Where the work can be counted, a thin bar counts one named phase
   ("Choosing a resolution", the bar, "9 of 14") and goes when that
   phase ends, never a whole step's share (Q927). The end notice says
@@ -1469,6 +1508,10 @@ differs, this wins.
   analysis used to move the Guide to the notebook's R while the cell
   ran, where the count table couldn't be read, and left a table tab
   saying "no variable named" (fixed at Juanjose's request, 2026-12-07).
+  From phase 1 of `docs/design/guide-background-plan.md` on (Juanjose,
+  2026-12-23, Q1804 A) this also holds when a project is opened again: the
+  Guide takes back only the R or Python it started itself, never a
+  notebook's, and starts one when its own is gone.
   Python calculations (Juanjose, 2026-11-27): Quality check starts
   at 500 counts, 250 genes and 20% mitochondrial, with Python
   scDblFinder per sample. Hemoglobin and ribosomal percentages are

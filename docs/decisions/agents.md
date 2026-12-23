@@ -251,7 +251,12 @@ differs, this wins.
     whether the step finished, was stopped or was declined, with who
     approved or declined it, and also when the analysis was closed first
     (Juanjose, 2026-12-22). A stopped run has its line in History, by
-    hand or for an agent.
+    hand or for an agent. Once the daemon carries a step (phases 2 to 4 of
+    `docs/design/guide-background-plan.md`; Juanjose, 2026-12-23, Q1804 A),
+    one the user approved goes on when the analysis is closed, and the agent
+    is told how it ended, not that the analysis was closed. From that plan's
+    phase 6 on, an agent can also ask while the analysis is closed: its card
+    waits there for the user's Run, and nothing starts without it.
   - *Phase B in the Bulk ATAC-seq Guide* (Juanjose, 2026-12-22: "让 AI
     也能操作 Bulk ATAC-seq 的向导，可以开始"), by the same rules. An agent may
     ask to run Quality check, Nearby genes, Find changed regions, Motifs
@@ -675,8 +680,11 @@ differs, this wins.
   once, at the first message sent to an agent in a run, never at launch
   and never while the switch is off. Settings → General, AI agents:
   "Notify when an agent waits or finishes", on by default (Q1307). Only
-  while Sandhill runs. Tests and the check aid record what would show and
-  never post or ask. Exporting a conversation (from
+  while Sandhill runs. From phase 5 of
+  `docs/design/guide-background-plan.md` on, a Guide's step is told by the
+  same rule (Juanjose, 2026-12-23, Q1803 A; `window.md`, "How a finished
+  step is told"). Tests and the check aid record what would show and never
+  post or ask. Exporting a conversation (from
   `docs/design/agents-v2-plan.md`) is not planned.
 - Stop, then edit and send again (Juanjose, 2026-12-16, E1 B, E2 A, E3 A,
   E4 A, E5 A; `docs/design/agent-stop-edit-plan.md`). Stop leaves the
