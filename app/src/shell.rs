@@ -614,7 +614,12 @@ pub fn main_window(tabs: Vec<Opening>, front: usize) -> impl IntoElement {
     provide_context(crate::editor::code_highlighter());
     // Find's keys act on the project in front.
     let front = shell.clone();
-    crate::editor::find::bind_keys(move || front.front().map(|wb| wb.find.clone()));
+    // Not on a document behind its history, whose caret stays.
+    crate::editor::find::bind_keys(move || {
+        let wb = front.front()?;
+        let covered = wb.history.file.with_untracked(Option::is_some);
+        (!covered).then(|| wb.find.clone())
+    });
 
     // The title bar is Sandhill's own: AppKit's is hidden, the traffic
     // lights 12 from the left and centred on the title bar's capsules, as

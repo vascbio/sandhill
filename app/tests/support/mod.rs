@@ -10,6 +10,7 @@ pub mod guide_bench;
 pub mod guide_held;
 pub mod guide_peaks;
 pub mod guide_world;
+pub mod left;
 pub mod menu_bar;
 pub mod recovery;
 

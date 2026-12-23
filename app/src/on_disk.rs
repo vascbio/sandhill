@@ -219,18 +219,26 @@ fn parsed(wb: &Workbench, path: &str, text: &str) -> Option<Notebook> {
 /// and taking it up then would leave the old text on screen counted as the
 /// new, for the next save to write over the change.
 fn take_up(wb: &Workbench, again: Notebook, mtime_ms: i64) -> bool {
-    let Some((api, _)) = wb.find.editor(0) else {
+    let Some(api) = holding(wb, 0) else {
         return false;
     };
-    let holds = wb.source_text(&again.cells[0].id).as_deref().map(lines);
-    if holds.as_deref() != Some(api.value().as_str()) {
-        return false;
-    }
     let text = again.cells[0].source.clone();
     // What saves compare with first, so the editor's change is not unsaved.
     wb.took_up(again, mtime_ms);
     replace_keeping_place(&api, &text);
     true
+}
+
+/// The editor of the open document's cell `index`, once it holds the cell's
+/// text (a tab just shown may not have its editor yet, or still the last
+/// tab's).
+pub(crate) fn holding(wb: &Workbench, index: usize) -> Option<Rc<EditorApi>> {
+    let (api, _) = wb.find.editor(index)?;
+    let id = wb
+        .notebook
+        .with_untracked(|nb| nb.as_ref()?.cells.get(index).map(|c| c.id.clone()))?;
+    let text = wb.source_text(&id)?;
+    (api.value() == lines(&text)).then_some(api)
 }
 
 /// Makes the editor's text `text` by one edit of the part that differs:

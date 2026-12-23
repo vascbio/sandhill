@@ -196,6 +196,18 @@ impl Workbench {
             || self.side.data.shown()
     }
 
+    /// Something shows in the open document's place: a file's history, the
+    /// Guide, a Git diff, the Signal, the pipeline's map or a table
+    /// (tracked). The document stays behind it as it is.
+    pub fn document_covered(&self) -> bool {
+        self.history.file.with(Option::is_some)
+            || self.git.diff_shown.get()
+            || self.signal.inner().shown.get()
+            || self.pipeline_map.shown.get()
+            || self.side.data.shown()
+            || self.guide_active()
+    }
+
     /// Picks the Guide tab, showing the editor if it was hidden or
     /// collapsed.
     pub fn select_guide(&self) {

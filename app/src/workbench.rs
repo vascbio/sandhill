@@ -440,6 +440,8 @@ pub struct Shape {
     cell_runs: HashMap<String, RunView>,
     dirty: bool,
     expected: Vec<String>,
+    /// What its editors held beside their text, by their order.
+    editors: HashMap<usize, nsh_base::editor::EditorKept>,
 }
 
 /// A document open in a tab while another shows. Its kernel keeps
@@ -1144,6 +1146,8 @@ impl Workbench {
             .document_load
             .set(self.inner.document_load.get() + 1);
         self.open_file.set(None);
+        // Another tab, or none: its document shows, not a file's history.
+        self.history.close();
         self.notebook.set(None);
         self.doc_error.set(None);
         self.session.set(Session::None);
@@ -1181,6 +1185,7 @@ impl Workbench {
     pub fn open_file(&self, rel: String) {
         self.layout.reveal_middle();
         self.side.data.document();
+        self.history.close();
         if self
             .open_file
             .with_untracked(|f| f.as_deref() == Some(rel.as_str()))
@@ -1457,13 +1462,23 @@ impl Workbench {
             cell_runs: self.cell_runs.get_untracked(),
             dirty: self.dirty.get_untracked(),
             expected: Vec::new(),
+            editors: HashMap::new(),
         })
+    }
+
+    /// The shown notebook as it is, its editors about to go for those of
+    /// another version of it, on the same place of its page.
+    fn shape_left(&self) -> Option<Shape> {
+        let mut shape = self.shape_now()?;
+        shape.editors = self.find.leave();
+        self.page_scroll.come_back(self.page_scroll.leave());
+        Some(shape)
     }
 
     /// Before a notebook version is restored: the notebook as it is, for
     /// ⌘Z. The restore then calls [`Self::restored`].
     pub(crate) fn before_restore(&self) -> Option<Shape> {
-        self.shape_now()
+        self.shape_left()
     }
 
     /// After a restore that showed `sources`: `before` goes on the undo
@@ -1490,7 +1505,7 @@ impl Workbench {
             stack.borrow_mut().push(top);
             return false;
         }
-        let Some(mut back) = self.shape_now() else {
+        let Some(mut back) = self.shape_left() else {
             stack.borrow_mut().push(top);
             return false;
         };
@@ -1518,6 +1533,7 @@ impl Workbench {
         let target = self.notebook;
         let dirty = self.dirty;
         let notebook = top.notebook;
+        self.find.come_back(top.editors);
         target.set(None);
         // The project's owner: emptying the notebook draws again the cell
         // whose key asked (`crate::tasks`).
@@ -2678,6 +2694,11 @@ impl Workbench {
                 if asks && still_open && crate::on_disk::follows(&edit.nb) {
                     wb.on_disk
                         .set(Some((wb.document_load(), crate::on_disk::OnDisk::SaveOver)));
+                    // Asked where it is seen, not behind a history or the
+                    // Guide.
+                    if let Some(rel) = wb.open_file.get_untracked() {
+                        crate::window::show_file(&wb, rel);
+                    }
                 } else {
                     wb.notice.problem(
                         "Not saved: the file changed on disk. Reopen it to see the change.",

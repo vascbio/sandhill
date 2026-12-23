@@ -85,6 +85,13 @@ wins.
   follow renames. The defaults are 30 days, 100 versions per file, 2 MB
   per version and 500 MB on each computer. Identical text is stored once.
   Uninstall removes history only when asked to delete backend data.
+  Opening a history, looking around in it and closing it leaves the
+  document as it was: its unsaved text, the caret and what is selected,
+  the scrolling, folded code and undo. The document stays open behind the
+  history, and no key typed over the history reaches it. Saving with the
+  history in front writes the text last typed. Picking a file's tab closes
+  the history and shows the file. A version restored over unsaved text is
+  one step of undo, which brings that text back (Juanjose, 2026-12-23).
 
 - Microscope files (Juanjose, 2026-12-01, questions 477, 490 and 491):
   `.czi`, `.lif`, `.nd2`, `.oir`, OME-TIFF, ImageJ hyperstacks, and

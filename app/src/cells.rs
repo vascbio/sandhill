@@ -15,6 +15,7 @@ use crate::workbench::{Picture, RunView, Session, Workbench};
 pub fn editor_pane(wb: &Workbench) -> View {
     let wb2 = wb.clone();
     let wb3 = wb.clone();
+    let history_wb = wb.clone();
     let p = palette();
     let nb = wb.notebook;
     let err = wb.doc_error;
@@ -27,7 +28,6 @@ pub fn editor_pane(wb: &Workbench) -> View {
     // What the pane shows: rebuilt only when another document opens.
     #[derive(Clone, PartialEq)]
     enum Shows {
-        History(String),
         Error(String),
         Preview(String),
         H5ad(String),
@@ -41,11 +41,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
         Opening,
         Nothing,
     }
-    let history = wb.history.file;
     let shows = computed(move || {
-        if let Some((path, _)) = history.get() {
-            return Shows::History(path);
-        }
         if let Some(e) = err.get() {
             return Shows::Error(e);
         }
@@ -69,13 +65,20 @@ pub fn editor_pane(wb: &Workbench) -> View {
             None => Shows::Nothing,
         }
     });
+    // A file's history covers the document, which stays as it is behind it
+    // (Juanjose, 2026-12-23).
+    let file = wb.history.file;
+    let history = computed(move || file.with(|f| f.as_ref().map(|(path, _)| path.clone())));
+    rest_while_covered(wb);
     // The missing-packages bar, under the strip, over a notebook or script.
     let bar_wb = wb.clone();
     let barred = computed(move || {
-        matches!(
-            shows.get(),
-            Shows::Cells(_, _) | Shows::Document(_) | Shows::Page(_)
-        ) && crate::missing_packages::bar_shown(&bar_wb)
+        history.with(Option::is_none)
+            && matches!(
+                shows.get(),
+                Shows::Cells(_, _) | Shows::Document(_) | Shows::Page(_)
+            )
+            && crate::missing_packages::bar_shown(&bar_wb)
     });
     // Notebooks' strip floats over their cells, solid (Juanjose after
     // stage 3, question 380), as today's does;
@@ -84,10 +87,12 @@ pub fn editor_pane(wb: &Workbench) -> View {
     // from the Guide, which the strip would cover.
     let bar_wb = wb.clone();
     let floating = computed(move || {
-        matches!(
-            shows.get(),
-            Shows::Cells(_, _) | Shows::Nothing | Shows::Opening
-        ) && !barred.get()
+        history.with(Option::is_none)
+            && matches!(
+                shows.get(),
+                Shows::Cells(_, _) | Shows::Nothing | Shows::Opening
+            )
+            && !barred.get()
             && !crate::quick::guided::ai_work::notebook_is_open(&bar_wb)
     });
     let bar_wb = wb.clone();
@@ -128,21 +133,73 @@ pub fn editor_pane(wb: &Workbench) -> View {
                     move || l.collapsed(crate::layout::Panel::Editor),
                     |s| s.hidden(),
                 )
-                .child(dynamic(move || match shows.get() {
-                    Shows::History(_) => crate::editor::history::history_view(&wb2),
-                    Shows::Error(e) => {
-                        empty(&format!("The file could not be read: {e}"), p.err).into_element()
-                    }
-                    Shows::Preview(_) => crate::viewers::media_view(&wb2),
-                    Shows::H5ad(_) => crate::h5ad::summary(&wb2),
-                    Shows::Image => crate::images::image_view(&wb2),
-                    Shows::Document(_) => crate::viewers::document_view(&wb2),
-                    Shows::Page(_) => crate::quarto_page::page_view(&wb2),
-                    Shows::Cells(_, _) => cell_list(&wb2).into_element(),
-                    Shows::Opening => opening(&wb2).into_element(),
-                    Shows::Nothing => welcome_note(&wb3).into_element(),
+                .child(
+                    view()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .style_when(move || history.with(Option::is_some), |s| s.hidden())
+                        .child(dynamic(move || match shows.get() {
+                            Shows::Error(e) => {
+                                empty(&format!("The file could not be read: {e}"), p.err)
+                                    .into_element()
+                            }
+                            Shows::Preview(_) => crate::viewers::media_view(&wb2),
+                            Shows::H5ad(_) => crate::h5ad::summary(&wb2),
+                            // It has keys of its own, and its tab keeps
+                            // how it was looked at.
+                            Shows::Image => {
+                                let wb = wb2.clone();
+                                when(
+                                    move || history.with(Option::is_none),
+                                    move || crate::images::image_view(&wb),
+                                )
+                                .into_element()
+                            }
+                            Shows::Document(_) => crate::viewers::document_view(&wb2),
+                            Shows::Page(_) => crate::quarto_page::page_view(&wb2),
+                            Shows::Cells(_, _) => cell_list(&wb2).into_element(),
+                            Shows::Opening => opening(&wb2).into_element(),
+                            Shows::Nothing => welcome_note(&wb3).into_element(),
+                        })),
+                )
+                .child(dynamic(move || {
+                    history.get()?;
+                    Some(crate::editor::history::history_view(&history_wb))
                 })),
         )
+}
+
+/// The document's editor gives the keyboard up while something covers the
+/// document (its history, the Guide, a diff, a table), so that what is typed
+/// over it doesn't change it unseen, and has it again after.
+fn rest_while_covered(wb: &Workbench) {
+    let wb = wb.clone();
+    let covered_wb = wb.clone();
+    let covered = computed(move || covered_wb.document_covered());
+    let had = std::cell::Cell::new(None);
+    effect(move || {
+        if covered.get() {
+            if let Some(order) = wb.find.focused_order()
+                && let Some((api, _)) = wb.find.editor(order)
+            {
+                had.set(Some((wb.document_load(), order)));
+                api.blur();
+            }
+        } else if let Some((load, order)) = had.take() {
+            let wb = wb.clone();
+            // Once it is on screen again.
+            spawn(async move {
+                timer(std::time::Duration::ZERO).await;
+                if wb.document_load() == load
+                    && !untracked(|| wb.document_covered())
+                    && wb.find.focused_order().is_none()
+                    && let Some((api, _)) = wb.find.editor(order)
+                {
+                    api.focus();
+                }
+            });
+        }
+    });
 }
 
 /// While a document opens: a thin still line across the pane's top and

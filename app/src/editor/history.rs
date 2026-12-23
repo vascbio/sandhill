@@ -303,19 +303,20 @@ fn restore_into(wb: &Workbench, comparison: &Comparison) {
         return;
     }
     if nb.single_editor() {
-        // One edit in the script's editor (⌘Z takes it back), once the
-        // editor shows again in place of the history (at most 2 s).
+        // One edit in the script's editor, over whatever it holds (⌘Z
+        // takes it back). A document that was behind another tab has its
+        // editor first, holding its text (at most 2 s).
         wb.history.close();
         let (wb, text) = (wb.clone(), comparison.text.clone());
         wb.clone().task(async move {
             for _ in 0..40 {
-                timer(std::time::Duration::from_millis(50)).await;
-                if let Some((api, _)) = wb.find.editor(0) {
+                if let Some(api) = crate::on_disk::holding(&wb, 0) {
                     if api.value() != text {
                         api.set_value(text);
                     }
                     return;
                 }
+                timer(std::time::Duration::from_millis(50)).await;
             }
             wb.notice
                 .problem("Could not restore this version: the editor did not open.");
