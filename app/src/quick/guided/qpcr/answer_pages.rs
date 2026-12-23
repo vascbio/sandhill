@@ -7,7 +7,7 @@
 use nsh_core::prelude::*;
 use sandhill_proto::{
     GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStepId, ImageComparison, ImageGroupTest,
-    QpcrEfficiency, QpcrReferences, QpcrTargetKind, qpcr_half_up,
+    QpcrEfficiency, QpcrReferences, QpcrTargetKind, QuickPlot, qpcr_half_up,
 };
 use serde_json::Value;
 
@@ -19,6 +19,7 @@ use crate::quick::guided::images::view::{
     Act, Do, Mark, bar, card, cell, cell_text, dropdown, mark_line, muted, split,
 };
 use crate::quick::guided::reads::view::{table_box, table_row, tick, title};
+use crate::quick::guided::step;
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
 use crate::quick::view::{gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
@@ -27,6 +28,9 @@ pub const REFERENCES_EXPLAINED: &str = "A reference gene shows how much RNA each
 pub const GUARDS: &str = "If the treatment changes a reference gene, every target looks changed the other way. One reference gene can’t show that it moved; two or more can, because they would have to move together.";
 pub const ONE_GENE: &str = "Sandhill goes on, with a warning carried into Compare groups and the report, and shows that gene’s Cq by group so a shift can at least be seen.";
 pub const REFERENCES_LOOK: &str = "in the left figure, a group that sits higher in every panel only had less RNA, which is what reference genes are for. A group that steps up or down in one panel alone means that gene answers to the treatment: untick it.";
+/// The same with one reference gene, which has one panel and nothing to be
+/// told apart from.
+pub const ONE_REFERENCE_LOOK: &str = "in the figure, a group that sits higher had less RNA, or the treatment changes this gene. One gene alone can’t tell which.";
 pub const COMPARE_LOOK: &str = "the dots before the p-value: three samples that agree are worth more than a small p. On this scale each step up is a doubling. The reference group’s own dots show how much samples differ before any treatment.";
 
 fn button(label: &str, kind: Kind, on: bool, id: &str, act: Act) -> View {
@@ -210,7 +214,19 @@ pub fn references_body(page: &Page, d: &Do, figures: Option<View>) -> View {
         );
     };
     results = results.child(t(references_sentence(r)).max_w(px(760.0)));
-    let skipped = stability_skipped(r);
+    // One drawn while there were three stays until the figures are drawn
+    // again.
+    let drawn = step(page.analysis, GuidedStepId::ReferenceGenes).is_some_and(|step| {
+        let mut figures = step.figures.iter();
+        figures.any(|f| f.plot == Some(QuickPlot::QpcrStability))
+    });
+    let skipped = stability_skipped(r).filter(|_| !drawn);
+    let look = match (&skipped, r.genes.len()) {
+        (None, _) => REFERENCES_LOOK.to_string(),
+        (_, 1) => ONE_REFERENCE_LOOK.to_string(),
+        // The only figure there is.
+        _ => REFERENCES_LOOK.replacen("in the left figure", "in the figure", 1),
+    };
     match figures {
         Some(figures) => results = results.child(figures),
         None => {
@@ -312,12 +328,7 @@ pub fn references_body(page: &Page, d: &Do, figures: Option<View>) -> View {
     notes = check_lines(notes, &r.checks)
         .child(card("What this guards against", 460.0).child(line(GUARDS, p.muted)))
         .child(card("With only one reference gene", 460.0).child(line(ONE_GENE, p.muted)))
-        .child(look_at_note(if stability_skipped(r).is_some() {
-            // The only figure there is.
-            REFERENCES_LOOK.replacen("in the left figure", "in the figure", 1)
-        } else {
-            REFERENCES_LOOK.to_string()
-        }));
+        .child(look_at_note(look));
     split(page.wide, head, results, notes)
 }
 

@@ -844,26 +844,50 @@ fn reference_genes_asks_only_for_the_figures_it_can_draw() {
     let three = referenced();
     let both = [QuickPlot::QpcrReferenceCq, QuickPlot::QpcrStability];
     assert_eq!(figures(&three), both);
-    for (genes, m, here) in [
-        (1, None, "there is one here."),
+    for (genes, m, here, look) in [
+        (1, None, "there is one here.", "One gene alone can’t tell"),
         // With two, M is the spread of their difference.
-        (2, Some(0.31), "there are two here."),
+        (
+            2,
+            Some(0.31),
+            "there are two here.",
+            "In the figure, a group",
+        ),
     ] {
         let mut qpcr = three.clone();
         let references = &mut qpcr.references.as_mut().unwrap().genes;
         references.truncate(genes);
         references.iter_mut().for_each(|gene| gene.m = m);
         assert_eq!(figures(&qpcr), [QuickPlot::QpcrReferenceCq], "{genes}");
-        let texts = texts(
-            qpcr,
-            |_| {},
-            GuidedStepId::ReferenceGenes,
-            "id:qpcr-reference-0",
-        );
-        let has = |s: &str| texts.iter().any(|t| t.contains(s));
-        assert!(has(here), "{texts:?}");
+        let page = |edit: fn(&mut GuidedAnalysis)| {
+            texts_with(
+                qpcr.clone(),
+                |_| {},
+                edit,
+                GuidedStepId::ReferenceGenes,
+                "id:qpcr-reference-0",
+            )
+        };
+        let shown = page(|_| {});
+        let has = |s: &str| shown.iter().any(|t| t.contains(s));
+        assert!(has(here), "{shown:?}");
         assert!(has("Draw the Figure") && !has("Draw the Figures"));
-        assert!(has("In the figure, a group") && !has("the left figure"));
+        assert!(has(look) && !has("the left figure"), "{shown:?}");
+        // Drawn while there were three, and still on the page.
+        let earlier = page(|analysis| {
+            analysis
+                .steps
+                .iter_mut()
+                .find(|step| step.id == GuidedStepId::ReferenceGenes)
+                .unwrap()
+                .figures = vec![GuidedFigure {
+                file: "results/figures/reference-genes-stability.png".into(),
+                label: "Stability".into(),
+                plot: Some(QuickPlot::QpcrStability),
+                table: None,
+            }];
+        });
+        assert!(!earlier.iter().any(|t| t.contains("skipped because")));
     }
 }
 
