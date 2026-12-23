@@ -37,7 +37,10 @@ exit 3
 async fn start(state: &Path) -> (Arc<Daemon>, Client) {
     let socket = state.join("test.sock");
     let options = DaemonOptions {
-        executable: env!("CARGO_BIN_EXE_sandhilld").into(),
+        executable: common::subprocess::sandhilld_with_own_home(
+            env!("CARGO_BIN_EXE_sandhilld"),
+            state,
+        ),
         socket: socket.clone(),
         started_by: String::new(),
     };

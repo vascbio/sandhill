@@ -297,7 +297,7 @@ impl TestDaemon {
     async fn start(state: &Path) -> TestDaemon {
         let socket = state.join("test.sock");
         let options = DaemonOptions {
-            executable: sandhilld().into(),
+            executable: common::subprocess::sandhilld_with_own_home(sandhilld(), state),
             socket: socket.clone(),
             started_by: String::new(),
         };

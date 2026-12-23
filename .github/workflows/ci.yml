@@ -62,6 +62,18 @@ jobs:
         env:
           # Ark as the app installs it on servers (crates/daemon/tests/ark.rs).
           SANDHILL_TEST_ARK: /tmp/ark/ark
+      - name: Check that no test left a shell history in the real home folder
+        # The login shells that tests start write one as they close. Only
+        # what changed since the checkout counts.
+        if: ${{ !cancelled() }}
+        run: |
+          left=$(find "$HOME" -maxdepth 1 -newer Cargo.toml \
+            \( -name '.*_history' -o -name '.*_sessions' -o -name .Rhistory \))
+          if [ -n "$left" ]; then
+            echo "$left"
+            echo "::error::A test left a shell history in the real home folder"
+            exit 1
+          fi
 
   macos:
     name: macOS (Apple silicon, Python)
@@ -79,3 +91,15 @@ jobs:
           python -m pip install ipykernel
           echo "SANDHILL_TEST_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
       - run: cargo test --workspace --no-fail-fast
+      - name: Check that no test left a shell history in the real home folder
+        # The login shells that tests start write one as they close. Only
+        # what changed since the checkout counts.
+        if: ${{ !cancelled() }}
+        run: |
+          left=$(find "$HOME" -maxdepth 1 -newer Cargo.toml \
+            \( -name '.*_history' -o -name '.*_sessions' -o -name .Rhistory \))
+          if [ -n "$left" ]; then
+            echo "$left"
+            echo "::error::A test left a shell history in the real home folder"
+            exit 1
+          fi

@@ -123,6 +123,10 @@ its date.
   with a temporary `HOME` (`app/src/test_home.rs`), a screen test sets its
   own, and GitHub's app checks fail if one is left there (Juanjose,
   2026-12-22).
+  A test that opens a terminal or runs a job from a daemon inside its own
+  program gives that daemon `common::subprocess::sandhilld_with_own_home`,
+  so that the login shell leaves no history in the real home folder
+  (Juanjose, 2026-12-22).
 - Property tests (Juanjose, 2026-12-05,
   `docs/design/property-tests-plan.md`): a fix to a function with a
   wide range of inputs (a parser, a format, a list of states) gets a

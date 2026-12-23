@@ -1,7 +1,8 @@
 //! Setup for a test daemon running in a separate process.
 
 use std::ffi::OsStr;
-use std::path::Path;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use sandhill_proto::client::Client;
@@ -23,6 +24,31 @@ pub fn isolated_daemon(executable: impl AsRef<OsStr>, state: &Path, home: &Path)
         .env("HOME", home)
         .env("PATH", "/usr/bin:/bin");
     command
+}
+
+/// `sandhilld` for a daemon that runs inside the test program: the shells
+/// of its terminals and jobs get a home folder beside `state`. Otherwise
+/// they have the test program's own, usually the real one, and leave their
+/// history there (`.zsh_history`, `.zsh_sessions`, `.bash_history`).
+/// It drops `ZDOTDIR`, so it doesn't suit a test of Sandhill's own
+/// environment in a zsh terminal.
+pub fn sandhilld_with_own_home(executable: impl AsRef<Path>, state: &Path) -> PathBuf {
+    let root = state.parent().unwrap_or(state);
+    let home = root.join("shell-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let quoted = |path: &Path| sandhill_proto::shell_quote(&path.to_string_lossy());
+    let script = root.join("sandhilld-with-own-home");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nunset ZDOTDIR HISTFILE\nexport HOME={}\nexec {} \"$@\"\n",
+            quoted(&home),
+            quoted(executable.as_ref()),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    script
 }
 
 /// Connects when the child's socket is ready, within ten seconds.

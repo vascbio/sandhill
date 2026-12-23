@@ -25,7 +25,10 @@ async fn start_daemon(state: &Path) -> (Arc<Daemon>, PathBuf) {
     std::fs::create_dir_all(state).unwrap();
     let socket = state.join("test.sock");
     let options = DaemonOptions {
-        executable: Path::new(env!("CARGO_BIN_EXE_sandhilld")).into(),
+        executable: common::subprocess::sandhilld_with_own_home(
+            env!("CARGO_BIN_EXE_sandhilld"),
+            state,
+        ),
         socket: socket.clone(),
         started_by: String::new(),
     };
