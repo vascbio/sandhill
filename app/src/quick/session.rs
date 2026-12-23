@@ -275,11 +275,13 @@ impl Workbench {
 use sandhill_proto::{
     DirEntry, EntryKind, GuidedAnalysis, GuidedInputRole, Known, QuickArchiveCounts,
     QuickArchiveOpened, QuickArchiveSelection, QuickCard, QuickFrom, QuickPlot, QuickPlotBatch,
-    QuickTable, QuickTableKind, quick_archive_stem, quick_table_stem,
+    QuickTable, QuickTableKind, StepRun, quick_archive_stem, quick_table_stem,
 };
 use serde_json::json;
 
 use super::archive::{ArchivePicker, TABLE_TYPES};
+use super::guided::carried::{failed_while_closed, started, starts, still_busy};
+use super::guided::running::Stop;
 use super::{
     GeoSymbols, KeepReason, Keeping, TableLoad, add_differential_table, apply_colour,
     colour_factor, file_safe, is_archive, is_excel, is_table, methods, missing, plot_label,
@@ -341,6 +343,14 @@ impl Workbench {
             quick.card_read = false;
             quick.loaded_in = None;
             quick.busy = None;
+            // A run that it followed over a connection now lost is joined
+            // again below.
+            quick.runs.restart();
+            if quick.work.as_ref().is_some_and(|work| work.carried) {
+                quick.work = None;
+                quick.running = None;
+                quick.stop = Stop::No;
+            }
         });
         // A guided analysis's record says whether it runs in R or Python:
         // read for the first time, its kernel starts once it is.
@@ -362,10 +372,16 @@ impl Workbench {
             Some(true) => self.py_start(),
             _ => self.quick_start_r(),
         }
+        // The project's run first, and then the record: one that ended
+        // before the first answer has its result in the second.
         let analysis = (record == GuideRecord::Analysis).then(|| {
-            daemon.call::<GuidedAnalysis>(Call::GuidedRead {
+            let run = daemon.call_in_order::<Option<StepRun>>(Call::CurrentStepRun {
                 project: project.clone(),
-            })
+            });
+            let analysis = daemon.call_in_order::<GuidedAnalysis>(Call::GuidedRead {
+                project: project.clone(),
+            });
+            async move { (run.await, analysis.await) }
         });
         let read = daemon.call::<QuickCard>(Call::QuickCard {
             project: project.clone(),
@@ -407,13 +423,18 @@ impl Workbench {
                 wb.quick_apply_guide();
             }
             // A guided analysis's record, and where its linked inputs are.
-            if let Some(analysis) = analysis {
+            if let Some((run, analysis)) = analysis {
                 let atac = analysis.as_ref().is_ok_and(no_r_yet);
                 let python = analysis
                     .as_ref()
                     .is_ok_and(super::single_cell::python::is_python);
-                wb.sc_load_record(analysis);
+                let run = run.unwrap_or_else(|err| {
+                    tracing::warn!("cannot ask for the project's run: {err:#}");
+                    None
+                });
+                wb.sc_load_asked(analysis, run.as_ref());
                 wb.guided_check_links();
+                wb.guided_join(run);
                 if start_later && !atac {
                     if python {
                         wb.py_start();
@@ -434,7 +455,7 @@ impl Workbench {
             Some(kernel) => {
                 self.update_quick(|quick| {
                     quick.not_ready = false;
-                    quick.busy = Some(STARTING_R.into());
+                    starts(quick, STARTING_R);
                 });
                 self.bottom.console.guide_kernel(self, kernel);
             }
@@ -484,8 +505,7 @@ impl Workbench {
         let Some((session, _)) = current else {
             if let Some(err) = failed {
                 self.update_quick(|quick| {
-                    if quick.busy.as_deref() == Some(STARTING_R) {
-                        quick.busy = None;
+                    if started(quick, STARTING_R) {
                         quick.error = Some(format!("R didn't start: {err}"));
                         quick.rerun = None;
                     }
@@ -499,15 +519,14 @@ impl Workbench {
         }
         if loaded_in.as_deref() == Some(&session) {
             self.update_quick(|quick| {
-                if quick.busy.as_deref() == Some(STARTING_R) {
-                    quick.busy = None;
-                }
+                started(quick, STARTING_R);
             });
             return;
         }
         self.update_quick(|quick| {
             quick.loaded_in = Some(session.clone());
-            quick.stopped = None;
+            quick.runs.after = None;
+            quick.stopped = quick.stopped.filter(|stopped| stopped.at_ms.is_some());
         });
         self.quick_load(session, TableLoad::All);
     }
@@ -517,6 +536,9 @@ impl Workbench {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
+        if matches!(mode, TableLoad::All) && self.guided_load_later() {
+            return;
+        }
         // RT-qPCR and Western blot read no table into R when it starts:
         // the machine's exports and the imager's pictures aren't tables,
         // and each step reads what it uses.
@@ -565,7 +587,7 @@ impl Workbench {
                 }
                 .into(),
             );
-            q.error = None;
+            q.error = failed_while_closed(q);
         });
         let mut taken: Vec<String> = quick.card.tables.iter().map(|t| t.name.clone()).collect();
         let mut known: Vec<_> = quick
@@ -884,8 +906,10 @@ impl Workbench {
         }
         let mut shown = None;
         self.update_quick(|quick| {
-            quick.busy = None;
-            quick.error = (!problems.is_empty()).then(|| problems.join("\n"));
+            quick.busy = still_busy(quick);
+            quick.error = (!problems.is_empty())
+                .then(|| problems.join("\n"))
+                .or_else(|| failed_while_closed(quick));
             for (table, symbols) in loaded {
                 merge(&mut quick.card, &table);
                 if let Some(GeoSymbols { column, package }) = symbols {
@@ -2061,8 +2085,7 @@ impl Workbench {
         });
     }
 
-    /// What runs in its own R or Python, which closing the project stops
-    /// (tracked).
+    /// What runs in its own R or Python as the project closes (tracked).
     pub fn quick_at_work(&self) -> Option<super::guided::running::AtWork> {
         self.quick
             .with(|q| q.as_ref().and_then(super::guided::running::at_work))
@@ -2126,9 +2149,9 @@ impl Workbench {
         });
     }
 
-    /// The project closes, or everything is stopped (Stop All): the step
-    /// that runs is kept as stopped, then the agent that asked for it, or
-    /// for one not answered yet, is told. Each is on its way to the
+    /// The project closes, or everything is stopped (Stop All): a step that
+    /// this window runs is kept as stopped, then the agent that asked for
+    /// it, or for one not answered yet, is told. Each is on its way to the
     /// background program, in this order, when this returns.
     pub(crate) fn quick_leave(&self) {
         self.update_quick(|quick| quick.closing = true);

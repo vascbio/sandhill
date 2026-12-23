@@ -863,6 +863,7 @@ impl Workbench {
             if current(&wb) {
                 wb.link
                     .set(Link::Failed("The connection to sandhilld ended".into()));
+                wb.guided_connection_lost();
             }
         });
     }
@@ -2792,13 +2793,13 @@ impl Workbench {
             .collect()
     }
 
-    /// What closing the project would stop, leave running or save.
+    /// What closing the project would leave running, stop or save.
     pub fn closing(&self) -> crate::shell::rules::Closing {
         let mut kernels = self.project_kernels();
         kernels.retain(ProjectKernel::stays);
         crate::shell::rules::Closing {
             unsaved: self.unsaved_tabs().len(),
-            stops: untracked(|| self.quick_at_work()).map(|work| work.closing()),
+            runs: untracked(|| Some(self.quick_at_work()?.closing(&self.closing_name()))),
             kernels: kernels.len(),
             own_stays: kernels.iter().any(|k| k.own),
             scratch: self

@@ -10,10 +10,9 @@
 //!   it stops; it then says so in History, and nothing half-made is left;
 //! - quitting waits for the daemon; Stop All ends a long step in seconds.
 //!
-//! A step is made long by its R: `file.rename`, with which the steps put
-//! each finished file in its place, waits there while a file of the test's
-//! is on the disk; an explored table's plot waits as ggplot2 loads.
-//! Stop reaches it as it reaches any other R code.
+//! `support/guide_held.rs` makes a step long; an explored table's plot
+//! waits as ggplot2 loads. A single-cell step goes on instead
+//! (`step_runs.rs`).
 //!
 //! Needs what `guide_stop.rs` needs, and skips with a message as it does.
 //! R's installed libraries are only read.
@@ -21,13 +20,12 @@
 #![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use nsh_testing::{DialogAnswer, Headless};
+use nsh_testing::Headless;
 use sandhill_proto::{
     Call, ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GuidedLanguage, GuidedStatus,
-    GuidedStepId, SessionInfo, SessionRun, SessionRuns, SessionStatus, Variables,
+    GuidedStepId, SessionInfo, Variables,
 };
 use serde_json::json;
 
@@ -36,98 +34,19 @@ mod common;
 mod support;
 
 use support::guide_bench::{alone, blots_world, qpcr_world};
-use support::guide_peaks::{call as agent_call, open_step, saved, step, texts, wait_for};
+use support::guide_held::{
+    LONG, answers, close, ends_soon, hold, name, omicverse_in_name, open, open_again, press_close,
+    r_holds, running, runs, sessions, slow_steps, stands, start_step, steps_r, wait_quit,
+};
+use support::guide_peaks::{open_step, saved, step, texts, wait_for};
 use support::guide_world::{World, atac_world, cells_world, chip_world, claude_world, record};
 use support::{recovery, wait_outside, welcome_back};
 
 const RUN: &str = "id:guided-run";
 const QUALITY: GuidedStepId = GuidedStepId::Quality;
-const LONG: Duration = Duration::from_secs(120);
 /// What the Guide calls its count table in R.
 const TABLE: &str = "LNCaP_R1881_counts";
 const STOPS: &str = "Closing stops it, and it will need to run again.";
-
-/// Each question asked: its title, its words and its buttons.
-type Asked = Arc<Mutex<Vec<(String, String, Vec<String>)>>>;
-
-fn name(w: &World) -> String {
-    let name = Path::new(&w.project).file_name().unwrap();
-    name.to_string_lossy().into_owned()
-}
-
-/// The world's R waits in `file.rename` while this file is there.
-fn hold(w: &World) -> PathBuf {
-    w.dir.path().canonicalize().unwrap().join("hold")
-}
-
-/// Made before the app opens: R reads it as it starts.
-fn slow_steps(w: &World) {
-    r_holds(
-        w,
-        "library(methods)\n  invisible(suppressMessages(trace(\"file.rename\", held, \
-         print = FALSE, where = baseenv())))",
-    );
-}
-
-/// `at` runs as R starts, with `held` to wait while the hold is there.
-fn r_holds(w: &World, at: &str) {
-    let hold = hold(w);
-    std::fs::write(
-        w.home.join(".Rprofile"),
-        format!(
-            "local({{\n  held <- bquote(while (file.exists(.({:?}))) Sys.sleep(0.1))\n  {at}\n}})\n",
-            hold.to_string_lossy()
-        ),
-    )
-    .unwrap();
-}
-
-fn open(w: &World) -> Headless {
-    let mut app = recovery::open(
-        &w.dir.app_daemon(&w.exe).unwrap(),
-        &w.home,
-        &w.state,
-        &w.project,
-    );
-    wait_for(&mut app, "id:guide-header");
-    app
-}
-
-/// Answers every question with `button`, and keeps what was asked.
-fn answers(app: &mut Headless, button: &str) -> Asked {
-    let asked = Asked::default();
-    let (seen, button) = (asked.clone(), button.to_string());
-    app.on_dialog(move |dialog| {
-        seen.lock().unwrap().push((
-            dialog.title.clone().unwrap_or_default(),
-            dialog.message.clone().unwrap_or_default(),
-            dialog.buttons.iter().map(|b| b.text.clone()).collect(),
-        ));
-        DialogAnswer::Press(button.clone())
-    });
-    asked
-}
-
-fn press_close(app: &mut Headless, w: &World) {
-    app.press(&format!("id:close-project-{}", name(w))).unwrap();
-}
-
-/// The project's running sessions, oldest first.
-fn sessions(w: &World) -> Vec<SessionInfo> {
-    let all: Vec<SessionInfo> = recovery::call(&w.socket, Call::ListSessions);
-    let mut found: Vec<_> = all
-        .into_iter()
-        .filter(|s| s.status == SessionStatus::Running && s.project.as_deref() == Some(&w.project))
-        .collect();
-    found.sort_by_key(|s| s.created_ms);
-    found
-}
-
-fn runs(w: &World, session: &str) -> Vec<SessionRun> {
-    let limit = Some(20);
-    let session = session.to_string();
-    recovery::call::<SessionRuns>(&w.socket, Call::SessionRuns { session, limit }).runs
-}
 
 /// The names of `session`'s variables, once it is idle.
 fn variables(w: &World, session: &str) -> Vec<String> {
@@ -224,42 +143,6 @@ fn cell_finishes(w: &World, notebook: &str) {
     }
 }
 
-fn running(w: &World, session: &str) -> bool {
-    sessions(w).iter().any(|s| s.id == session)
-}
-
-fn ends_soon(app: &mut Headless, w: &World, session: &str) {
-    let soon = Duration::from_secs(20);
-    wait_outside(app, "the Guide's R ending", soon, || !running(w, session));
-}
-
-/// Quality check, or `id`, run by hand and held in the middle.
-fn start_step(app: &mut Headless, w: &World, id: GuidedStepId, button: &str) -> String {
-    std::fs::write(hold(w), "").unwrap();
-    app.wait_until("the step to be ready", LONG, |screen| {
-        screen.enabled(button).unwrap_or(false)
-    })
-    .unwrap_or_else(|err| panic!("{id:?}: {err}\n{}", texts(app)));
-    app.press(button).unwrap();
-    let mut found = None;
-    wait_outside(app, "the step's code running", LONG, || {
-        found = sessions(w)
-            .into_iter()
-            .filter(|s| s.pending_runs > 0)
-            .map(|s| s.id)
-            .find(|id| {
-                runs(w, id).last().is_some_and(|run| {
-                    run.finished_ms.is_none() && run.by.as_deref() == Some("Sandhill")
-                })
-            });
-        found.is_some()
-    });
-    // Into its files, where it waits.
-    app.wait(Duration::from_secs(2)).unwrap();
-    wait_for(app, "id:guided-stop");
-    found.unwrap()
-}
-
 /// The step says that it was stopped, in History's last line.
 fn says_stopped(w: &World, id: GuidedStepId, before: (GuidedStatus, usize)) {
     let analysis = record(&w.project);
@@ -270,42 +153,6 @@ fn says_stopped(w: &World, id: GuidedStepId, before: (GuidedStatus, usize)) {
     };
     assert_eq!((step.status, step.history.len()), (after, before.1 + 1));
     assert!(step.history.last().unwrap().stopped_ms.is_some());
-}
-
-fn stands(w: &World, id: GuidedStepId) -> (GuidedStatus, usize) {
-    let analysis = record(&w.project);
-    let step = step(&analysis, id);
-    (step.status, step.history.len())
-}
-
-/// What `steps.R` says of the steps: not that they read the tables again.
-fn steps_r(w: &World) -> Vec<String> {
-    let all = std::fs::read_to_string(Path::new(&w.project).join("steps.R")).unwrap_or_default();
-    all.lines()
-        .filter(|line| !line.contains(r#""action":"load""#))
-        .map(str::to_string)
-        .collect()
-}
-
-fn wait_quit(app: &mut Headless, limit: Duration) {
-    let start = Instant::now();
-    while !app.quit() {
-        assert!(start.elapsed() < limit, "quitting took {limit:?}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-fn close(app: Headless, mut w: World) {
-    drop(app);
-    let _ = w.serve.kill();
-    let _ = w.serve.wait();
-}
-
-/// The project opened again from Welcome, or beside another.
-fn open_again(app: &mut Headless, w: &World) {
-    app.on_pick_paths(vec![PathBuf::from(&w.project)]).unwrap();
-    app.press_key("mod+o").unwrap();
-    wait_for(app, &format!("id:project-capsule-{}", name(w)));
 }
 
 #[test]
@@ -574,75 +421,6 @@ fn closing_and_opening_quickly_leaves_one_r() {
     close(app, w);
 }
 
-#[test]
-fn closing_stops_an_agents_step_under_its_name() {
-    an_agents_step_stops(false);
-}
-
-#[test]
-fn quitting_stops_an_agents_step_and_tells_the_agent_first() {
-    an_agents_step_stops(true);
-}
-
-/// An agent's run that the analyst approved: closing or quitting stops it,
-/// it keeps the agent's name in History, and the agent, which still waits,
-/// is told that it was closed.
-fn an_agents_step_stops(quit: bool) {
-    let _alone = alone();
-    let Some(w) = cells_world("codex", GuidedLanguage::R) else {
-        return;
-    };
-    slow_steps(&w);
-    let mut app = open(&w);
-    wait_for(&mut app, "text:Every sample has raw counts.");
-    wait_for(&mut app, "text:Ready to continue");
-    app.press("id:guided-continue").unwrap();
-    wait_for(&mut app, "id:agent-composer");
-    agent_call(&mut app, "guide_run", &json!({"step": QUALITY}));
-    let run = "id:guide >> id:guide-run-yes";
-    wait_for(&mut app, run);
-    let guide = start_step(&mut app, &w, QUALITY, run);
-    if quit {
-        app.quit_request().unwrap();
-        wait_for(&mut app, "id:quit-card");
-        app.press("id:quit-keep-running-and-quit").unwrap();
-        wait_quit(&mut app, Duration::from_secs(20));
-        assert!(!running(&w, &guide), "Sandhill left before the Guide's R");
-    } else {
-        let asked = answers(&mut app, "Close");
-        press_close(&mut app, &w);
-        welcome_back(&mut app, LONG);
-        assert_eq!(
-            asked.lock().unwrap()[0].1,
-            format!("Quality check is running. {STOPS}")
-        );
-        ends_soon(&mut app, &w, &guide);
-    }
-    let told = "The analysis was closed before the run ended.";
-    wait_outside(&mut app, "the agent's answer", LONG, || {
-        kept_in(&w.state, told)
-    });
-    says_stopped(&w, QUALITY, (GuidedStatus::NotRun, 0));
-    let analysis = record(&w.project);
-    let line = &step(&analysis, QUALITY).history[0];
-    assert_eq!(line.author.as_ref().unwrap().agent, "Codex");
-    close(app, w);
-}
-
-/// Whether a file of the background program's says `words`.
-fn kept_in(folder: &Path, words: &str) -> bool {
-    std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .any(|entry| match entry.file_type() {
-            Ok(kind) if kind.is_dir() => kept_in(&entry.path(), words),
-            Ok(kind) if kind.is_file() => std::fs::read(entry.path())
-                .is_ok_and(|all| String::from_utf8_lossy(&all).contains(words)),
-            _ => false,
-        })
-}
-
 /// Quitting in the moment after closing, when no project is open any more:
 /// it still waits until the Guide's R has ended.
 #[test]
@@ -895,16 +673,7 @@ fn a_python_guides_own_python_ends_and_a_notebooks_stays() {
     let Some(w) = cells_world("claude", GuidedLanguage::Python) else {
         return;
     };
-    let modules = w.home.join("modules");
-    std::fs::create_dir_all(modules.join("omicverse")).unwrap();
-    std::fs::write(modules.join("omicverse/__init__.py"), "").unwrap();
-    let info = modules.join("omicverse-2.4.3.dist-info");
-    std::fs::create_dir_all(&info).unwrap();
-    std::fs::write(
-        info.join("METADATA"),
-        "Metadata-Version: 2.1\nName: omicverse\nVersion: 2.4.3\n",
-    )
-    .unwrap();
+    omicverse_in_name(&w);
     let notebooks: SessionInfo = recovery::call(
         &w.socket,
         Call::StartSession {

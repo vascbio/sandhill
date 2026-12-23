@@ -14,6 +14,7 @@ use sandhill_proto::{
 };
 
 use sandhill_daemon::quick::step_result;
+use sandhill_daemon::quick::step_run::reads_input;
 
 use super::links;
 use super::running::{Stop, Work};
@@ -23,6 +24,26 @@ use crate::quick::pathways::{
 };
 use crate::quick::{add_differential_table, factors};
 use crate::workbench::Workbench;
+
+/// A run about to go to the Guide's R or Python.
+pub(super) struct Begun {
+    pub daemon: Rc<crate::daemon::Daemon>,
+    pub project: String,
+    pub session: String,
+    /// The Guide's latest run, by number: what comes back of an earlier one
+    /// is dropped.
+    pub run_no: u64,
+    author: Option<sandhill_proto::GuideAuthor>,
+}
+
+/// Whether a run can begin.
+pub(super) enum Begin {
+    Go(Begun),
+    /// The Guide's R or Python has stopped, or is still starting
+    /// ([`Workbench::guided_begin_again`]).
+    Again,
+    No,
+}
 
 struct Recut {
     cutoffs: QuickCutoffs,
@@ -252,6 +273,7 @@ impl Workbench {
             q.step_open = Some(id);
             q.guide_choices = None;
             q.error = None;
+            q.back = None;
         });
         if id == GuidedStepId::Report
             && self
@@ -320,6 +342,7 @@ impl Workbench {
         self.update_quick(|q| {
             q.step_open = q.analysis.as_ref().and_then(|a| next_step(a, id));
             q.guide_choices = None;
+            q.back = None;
             next = q.step_open;
         });
         if let Some(next) = next {
@@ -444,111 +467,28 @@ impl Workbench {
         requests: Vec<QuickRequest>,
         done: impl AsyncFnOnce(&Workbench, Vec<QuickRequest>, Vec<QuickResult>) + 'static,
     ) {
-        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
-            return;
-        };
-        if self.guide.links.with_untracked(|l| l.locating.is_some()) {
-            return;
-        }
-        let Some((loaded, running, check_inputs, stopping)) = self.with_quick_untracked(|q| {
-            (
-                q.loaded_in.clone(),
-                q.busy.is_some() || q.guide_draft.is_some() || q.closing,
-                q.analysis
-                    .as_ref()
-                    .is_some_and(|a| requests.iter().any(|r| reads_input(a, r))),
-                // Stop came between a step's runs (its tables saved, its
-                // figures next): the next one doesn't start.
-                q.stop == Stop::Stopping
-                    && step_id.is_some()
-                    && q.work.as_ref().is_some_and(|w| w.step == step_id),
-            )
-        }) else {
-            return;
-        };
-        if stopping {
-            self.guided_halted();
-            return;
-        }
-        if running {
-            return;
-        }
-        let Some(session) = loaded else {
-            // Its R or Python stopped: started again, the run follows
-            // (`stopped`).
-            let again = busy.to_string();
-            if self.guided_start_again(move |wb| wb.guided_run(step_id, &again, requests, done)) {
-                return;
+        let begun = match self.guided_begin(step_id, busy, false) {
+            Begin::Go(begun) => begun,
+            Begin::Again => {
+                let again = busy.to_string();
+                return self.guided_begin_again(move |wb| {
+                    wb.guided_run(step_id, &again, requests, done);
+                });
             }
-            let waiting = if self.guide_is_python() {
-                crate::quick::single_cell::python::WAITING
-            } else {
-                "R isn't ready yet. Wait for the tables to load."
-            };
-            self.update_quick(|q| run_failed(q, waiting.into()));
-            return;
+            Begin::No => return,
         };
-        let busy = busy.to_string();
-        let now = crate::workbench::now_ms();
-        let first_batch = self
-            .with_quick_untracked(|q| !q.work.as_ref().is_some_and(|w| w.step == step_id))
-            == Some(true);
-        let author = step_id
-            .filter(|_| first_batch)
-            .and_then(|id| super::ai_work::attribution(self, id).0);
-        if first_batch {
-            super::ai_work::before_run(self, step_id);
-        }
-        let mut run_no = 0;
-        self.update_quick(|q| {
-            q.run_no += 1;
-            run_no = q.run_no;
-            // A step's next run (its figures after its tables) keeps the
-            // step's start and words; anything else starts anew.
-            match q.work.as_mut() {
-                Some(work) if step_id.is_some() && work.step == step_id => {
-                    work.session = Some(session.clone());
-                }
-                _ => {
-                    q.work = Some(Work {
-                        step: step_id,
-                        started_ms: now,
-                        words: busy.clone(),
-                        session: Some(session.clone()),
-                        run: true,
-                    });
-                    q.stop = Stop::No;
-                }
-            }
-            q.halted = None;
-            q.phase = None;
-            q.busy = Some(busy);
-            q.running = Some((session.clone(), step_id.or(q.step_open)));
-            // A step that runs again makes its figures anew: its figure's
-            // options dialog closes rather than keep a preview of the old.
-            let running = step_id.or(q.step_open);
-            if self
-                .guide
-                .options
-                .with_untracked(|o| o.as_ref().is_some_and(|p| Some(p.step) == running))
-            {
-                self.guide.options.set(None);
-            }
-            q.stopped = None;
-            q.progress = None;
-            q.error = None;
-            q.run_error = None;
-            q.missing_packages.clear();
-            q.problem = None;
-            q.sentence = None;
-        });
-        // What the step's Install said goes with its run (`missing_packages`).
-        if let Some(step) = self
-            .with_quick_untracked(|q| q.running.as_ref().and_then(|(_, step)| *step))
-            .flatten()
-        {
-            crate::missing_packages::guide_ran(self, step);
-        }
+        let check_inputs = self.with_quick_untracked(|q| {
+            q.analysis
+                .as_ref()
+                .is_some_and(|a| requests.iter().any(|r| reads_input(a, r)))
+        }) == Some(true);
+        let Begun {
+            daemon,
+            project,
+            session,
+            run_no,
+            author,
+        } = begun;
         let wb = self.clone();
         self.task(async move {
             let inputs = if check_inputs {
@@ -768,6 +708,123 @@ impl Workbench {
                 }
             }
         });
+    }
+
+    /// The Guide's R or Python has stopped: it is started again, and
+    /// `run` follows (`stopped`).
+    pub(super) fn guided_begin_again(&self, run: impl FnOnce(&Workbench) + 'static) {
+        if self.guided_start_again(run) {
+            return;
+        }
+        let waiting = if self.guide_is_python() {
+            crate::quick::single_cell::python::WAITING
+        } else {
+            "R isn't ready yet. Wait for the tables to load."
+        };
+        self.update_quick(|q| run_failed(q, waiting.into()));
+    }
+
+    /// The Guide turns to a run, unless something else goes on: `carried`
+    /// by the background program, or sent by this window.
+    pub(super) fn guided_begin(
+        &self,
+        step_id: Option<GuidedStepId>,
+        busy: &str,
+        carried: bool,
+    ) -> Begin {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return Begin::No;
+        };
+        if self.guide.links.with_untracked(|l| l.locating.is_some()) {
+            return Begin::No;
+        }
+        let Some((loaded, running, stopping)) = self.with_quick_untracked(|q| {
+            (
+                q.loaded_in.clone(),
+                q.busy.is_some() || q.guide_draft.is_some() || q.closing,
+                // Stop came between a step's runs (its tables saved, its
+                // figures next): the next one doesn't start.
+                q.stop == Stop::Stopping
+                    && step_id.is_some()
+                    && q.work.as_ref().is_some_and(|w| w.step == step_id),
+            )
+        }) else {
+            return Begin::No;
+        };
+        if stopping {
+            self.guided_halted();
+            return Begin::No;
+        }
+        if running {
+            return Begin::No;
+        }
+        let Some(session) = loaded else {
+            return Begin::Again;
+        };
+        let busy = busy.to_string();
+        let now = crate::workbench::now_ms();
+        let first_batch = self
+            .with_quick_untracked(|q| !q.work.as_ref().is_some_and(|w| w.step == step_id))
+            == Some(true);
+        let author = step_id
+            .filter(|_| first_batch)
+            .and_then(|id| super::ai_work::attribution(self, id).0);
+        if first_batch {
+            super::ai_work::before_run(self, step_id);
+        }
+        let mut run_no = 0;
+        self.update_quick(|q| {
+            q.run_no += 1;
+            run_no = q.run_no;
+            // A step's next run (its figures after its tables) keeps the
+            // step's start and words; anything else starts anew.
+            match q.work.as_mut() {
+                Some(work) if step_id.is_some() && work.step == step_id => {
+                    work.session = Some(session.clone());
+                }
+                _ => {
+                    q.work = Some(Work {
+                        step: step_id,
+                        started_ms: now,
+                        words: busy.clone(),
+                        session: Some(session.clone()),
+                        run: true,
+                        carried,
+                    });
+                    q.stop = Stop::No;
+                }
+            }
+            super::carried::clear_words(q);
+            if carried {
+                q.runs.id = None;
+            }
+            q.busy = Some(busy);
+            q.running = Some((session.clone(), step_id.or(q.step_open)));
+            // A step that runs again makes its figures anew: its figure's
+            // options dialog closes rather than keep a preview of the old.
+            let running = step_id.or(q.step_open);
+            if self
+                .guide
+                .options
+                .with_untracked(|o| o.as_ref().is_some_and(|p| Some(p.step) == running))
+            {
+                self.guide.options.set(None);
+            }
+        });
+        // What the step's Install said goes with its run (`missing_packages`).
+        if let Some(step) = self
+            .with_quick_untracked(|q| q.running.as_ref().and_then(|(_, step)| *step))
+            .flatten()
+        {
+            crate::missing_packages::guide_ran(self, step);
+        }
+        Begin::Go(Begun {
+            daemon,
+            project,
+            session,
+            run_no,
+            author,
+        })
     }
 
     /// Loads the count table again from `data/`, so a step never works on
@@ -1619,6 +1676,7 @@ impl Workbench {
                 words: words.into(),
                 session: None,
                 run: false,
+                carried: false,
             });
             q.halted = None;
         });
@@ -1816,6 +1874,7 @@ mod tests {
                 words: "Checking the samples…".into(),
                 session: None,
                 run: true,
+                carried: false,
             };
             let mut q = Quick {
                 analysis: Some(analysis),

@@ -27,6 +27,9 @@ pub struct Work {
     /// Started by the step's own Run, so its time is the step's "last
     /// time"; not for its figures drawn again after Change…
     pub run: bool,
+    /// The background program carries it to its end, whether the project
+    /// stays open or not (`carried`).
+    pub carried: bool,
 }
 
 impl Work {
@@ -162,29 +165,39 @@ pub(crate) fn begin(q: &mut Quick, session: &str, words: impl Into<String>) {
         words,
         session: Some(session.to_owned()),
         run: false,
+        carried: false,
     });
 }
 
-/// What runs in the Guide's or explored table's own R or Python, and stops
-/// when its project closes or Sandhill quits (Juanjose, 2026-12-23,
-/// `docs/design/guide-background-plan.md`): not the report or the images'
-/// jobs, which go on, nor the tables being read.
+/// What runs in the Guide's or explored table's own R or Python (Juanjose,
+/// 2026-12-23, `docs/design/guide-background-plan.md`): when its project
+/// closes or Sandhill quits, it goes on where the background program
+/// carries it, and stops otherwise. Not the report or the images' jobs,
+/// which always go on, nor the tables being read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AtWork {
     /// "Quality check", or an explored table's "Finding changed genes".
     pub name: String,
     step: bool,
+    pub goes_on: bool,
 }
 
 impl AtWork {
-    /// What the question that closing asks says of it.
-    pub fn closing(&self) -> String {
+    /// What the question that closing `project` asks says of it.
+    pub fn closing(&self, project: &str) -> String {
         let what = if self.step {
             format!("{} is running", self.name)
         } else {
             format!("Sandhill is {}", lower_first(&self.name))
         };
-        format!("{what}. Closing stops it, and it will need to run again.")
+        if self.goes_on {
+            format!(
+                "{what} and goes on after you close. Its result will be here when you open \
+                 {project} again."
+            )
+        } else {
+            format!("{what}. Closing stops it, and it will need to run again.")
+        }
     }
 }
 
@@ -205,6 +218,7 @@ pub fn at_work(q: &Quick) -> Option<AtWork> {
         return Some(AtWork {
             name: name.into(),
             step: false,
+            goes_on: false,
         });
     };
     let label = |id: GuidedStepId| match &q.analysis {
@@ -217,6 +231,7 @@ pub fn at_work(q: &Quick) -> Option<AtWork> {
             .map_or(plain(&work.words), |id| label(id))
             .to_string(),
         step: work.step.is_some(),
+        goes_on: work.carried,
     })
 }
 
@@ -244,6 +259,7 @@ pub fn follow_busy(q: &mut Quick, now_ms: i64) {
                 words: q.busy.clone().unwrap_or_default(),
                 session: None,
                 run: false,
+                carried: false,
             });
         }
         Some(work) if !working && work.step.is_none() => q.work = None,
@@ -371,7 +387,7 @@ mod tests {
 
     #[test]
     fn closing_names_what_runs_in_the_guides_session() {
-        let work = |step, session: Option<&str>, words: &str| {
+        let runs = |step, session: Option<&str>, words: &str, carried| {
             at_work(&Quick {
                 work: Some(Work {
                     step,
@@ -379,19 +395,36 @@ mod tests {
                     words: words.into(),
                     session: session.map(str::to_owned),
                     run: step.is_some(),
+                    carried,
                 }),
                 ..Quick::default()
             })
         };
+        let work = |step, session, words| runs(step, session, words, false);
         let quality = Some(GuidedStepId::Quality);
         assert_eq!(
-            work(quality, Some("s"), "Checking…").unwrap().closing(),
+            work(quality, Some("s"), "Checking…")
+                .unwrap()
+                .closing("PBMC"),
             "Quality check is running. Closing stops it, and it will need to run again."
+        );
+        assert_eq!(
+            runs(quality, Some("s"), "Checking…", true)
+                .unwrap()
+                .closing("PBMC"),
+            "Quality check is running and goes on after you close. Its result will be here when \
+             you open PBMC again."
+        );
+        let reads = "Reading the Cell Ranger matrices…";
+        assert_eq!(
+            runs(None, Some("s"), reads, true).unwrap().closing("PBMC"),
+            "Sandhill is reading the Cell Ranger matrices and goes on after you close. Its \
+             result will be here when you open PBMC again."
         );
         let genes = work(None, Some("s"), "Finding changed genes…").unwrap();
         assert_eq!(genes.name, "Finding changed genes");
         assert_eq!(
-            genes.closing(),
+            genes.closing("PBMC"),
             "Sandhill is finding changed genes. Closing stops it, and it will need to run again."
         );
         // The report's writing goes on; R starting and tables being read
@@ -409,7 +442,8 @@ mod tests {
             page: Some(("Figure 1".into(), ui)),
             ..Quick::default()
         };
-        let said = || untracked(|| at_work(&shown)).map_or("nothing".into(), |at| at.closing());
+        let said =
+            || untracked(|| at_work(&shown)).map_or("nothing".into(), |at| at.closing("PBMC"));
         let before = said();
         ui.running.set(true);
         text(format!("{before}; {}", said()))
@@ -435,6 +469,7 @@ mod tests {
             words: String::new(),
             session: session.map(str::to_owned),
             run: true,
+            carried: false,
         };
         assert!(work(Some(GuidedStepId::Changed), Some("s")).stoppable());
         assert!(!work(None, Some("s")).stoppable());

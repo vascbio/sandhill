@@ -32,6 +32,14 @@ pub fn pbmc3k() -> Option<PathBuf> {
 
 /// One call to the test's daemon, on a connection of its own.
 pub fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {
+    try_call(socket, request).unwrap()
+}
+
+/// The same for a request that the daemon may refuse.
+pub fn try_call<T: serde::de::DeserializeOwned>(
+    socket: &Path,
+    request: Call,
+) -> Result<T, client::ClientError> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -44,7 +52,6 @@ pub fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {
             .await
             .expect("the test daemon didn't answer within two minutes")
         })
-        .unwrap()
 }
 
 /// The test daemon, seeing only the test's home and optional pinned Python. Its

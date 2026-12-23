@@ -21,7 +21,7 @@ use super::running::Stop;
 use crate::workbench::Workbench;
 
 /// How often a Stop is sent again while its run goes on.
-const STOP_AGAIN: Duration = Duration::from_millis(500);
+pub(super) const STOP_AGAIN: Duration = Duration::from_millis(500);
 
 /// The Guide's kernel stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +30,11 @@ pub struct Stopped {
     /// The step that was running and didn't finish; `None` when the kernel
     /// stopped between steps, which needs no words: the next Run starts it.
     pub step: Option<GuidedStepId>,
+    /// When, if that was while the project was closed.
+    pub at_ms: Option<i64>,
+    /// It was interrupted while the background program was away: the step
+    /// left no answer, though the kernel may still be there (`carried`).
+    pub lost: bool,
 }
 
 impl Stopped {
@@ -41,17 +46,35 @@ impl Stopped {
     /// The footer's line on the step that was running.
     pub fn footer(self) -> String {
         let language = self.language.label();
-        if self.step == Some(GuidedStepId::Samples) {
-            format!("{language} stopped, so your samples weren't read.")
+        let stopped = if self.lost {
+            "was interrupted"
         } else {
-            format!("{language} stopped, so this step didn't finish.")
+            "stopped"
+        };
+        let at = self.at_ms.map(|ms| format!(" {}", super::carried::at(ms)));
+        let at = at.unwrap_or_default();
+        if self.step == Some(GuidedStepId::Samples) {
+            format!("{language} {stopped}{at}, so your samples weren't read.")
+        } else {
+            format!("{language} {stopped}{at}, so this step didn't finish.")
         }
     }
 
     /// The whole reason, on the page of the step that was running.
     pub fn page(self) -> String {
         let language = self.language.label();
-        if self.step == Some(GuidedStepId::Samples) {
+        let samples = self.step == Some(GuidedStepId::Samples);
+        if self.lost {
+            let (what, again) = if samples {
+                ("your samples were read", "Read them again.")
+            } else {
+                ("this step finished", "Run the step again.")
+            };
+            format!(
+                "{language} was interrupted before {what}, and left no result. Nothing already \
+                 saved was changed. {again}"
+            )
+        } else if samples {
             format!(
                 "{language} stopped before your samples were read. Nothing already saved was \
                  changed. Read Again starts {language} and reads them."
@@ -130,7 +153,7 @@ pub fn ended<'a>(
 }
 
 impl Workbench {
-    fn guided_language(&self) -> GuidedLanguage {
+    pub(super) fn guided_language(&self) -> GuidedLanguage {
         if self.guide_is_python() {
             GuidedLanguage::Python
         } else {
@@ -139,23 +162,38 @@ impl Workbench {
     }
 
     /// A session event (`on_event`): the Guide's session ending means its
-    /// kernel stopped, during the step that was running in it, if any.
+    /// kernel stopped, during the step that was running in it, if any. How
+    /// a step that the background program carries ended is its to say.
     pub fn guided_session_ended(&self, event: &Event) {
         if event.msg_type != EVENT_SESSION_ENDED {
             return;
         }
-        let Some(Some(running)) = self.with_quick_untracked(|q| {
+        let Some(Some((running, carried))) = self.with_quick_untracked(|q| {
             (q.analysis.is_some() && q.loaded_in.as_deref() == Some(event.session.as_str())).then(
                 || {
-                    q.running
+                    let step = q
+                        .running
                         .as_ref()
                         .filter(|(session, _)| *session == event.session)
-                        .and_then(|(_, step)| *step)
+                        .and_then(|(_, step)| *step);
+                    (step, q.work.as_ref().is_some_and(|work| work.carried))
                 },
             )
         }) else {
             return;
         };
+        if carried {
+            let language = self.guided_language();
+            return self.update_quick(|q| {
+                q.loaded_in = None;
+                q.stopped = Some(Stopped {
+                    language,
+                    step: None,
+                    at_ms: None,
+                    lost: false,
+                });
+            });
+        }
         self.guided_stopped(running);
     }
 
@@ -177,6 +215,8 @@ impl Workbench {
                 q.stopped = Some(Stopped {
                     language,
                     step: None,
+                    at_ms: None,
+                    lost: false,
                 });
             });
             return self.guided_halted();
@@ -208,7 +248,12 @@ impl Workbench {
                 q.problem = None;
                 q.missing_packages.clear();
             }
-            q.stopped = Some(Stopped { language, step });
+            q.stopped = Some(Stopped {
+                language,
+                step,
+                at_ms: None,
+                lost: false,
+            });
         });
     }
 
@@ -291,6 +336,9 @@ impl Workbench {
             return;
         };
         self.update_quick(|q| q.stop = Stop::Stopping);
+        if self.with_quick_untracked(|q| super::carried::still_busy(q).is_some()) == Some(true) {
+            return self.guided_stop_carried();
+        }
         let Some(daemon) = self.daemon() else { return };
         let wb = self.clone();
         self.task(async move {
@@ -321,16 +369,18 @@ impl Workbench {
     /// `docs/design/guide-background-plan.md`): kept as stopped now, since
     /// nobody is here any more when the background program has stopped it.
     /// One whose results were being kept counts as stopped too: its next
-    /// run (its figures) doesn't come.
+    /// run (its figures) doesn't come. A step that the background program
+    /// carries goes on.
     pub(crate) fn guided_leave(&self) {
         self.update_quick(|q| {
             if let Some(draft) = q.guide_draft.take() {
                 q.analysis = Some(draft.borrow().clone());
             }
         });
-        if self
-            .with_quick_untracked(|q| q.work.as_ref().is_some_and(super::running::Work::stoppable))
-            == Some(true)
+        if self.with_quick_untracked(|q| {
+            let work = q.work.as_ref().filter(|work| !work.carried);
+            work.is_some_and(super::running::Work::stoppable)
+        }) == Some(true)
         {
             self.guided_halt();
         }
@@ -399,6 +449,8 @@ mod tests {
         Stopped {
             language,
             step: Some(step),
+            at_ms: None,
+            lost: false,
         }
     }
 
@@ -420,6 +472,40 @@ mod tests {
             r.page(),
             "R stopped before this step finished. Nothing already saved was changed. \
              Run the step again to start R and finish it."
+        );
+    }
+
+    #[test]
+    fn a_step_says_when_its_kernel_stopped_while_the_project_was_closed() {
+        let now = crate::workbench::now_ms();
+        let at = super::super::carried::at(now);
+        let r = Stopped {
+            at_ms: Some(now),
+            ..stopped(GuidedLanguage::R, GuidedStepId::Quality)
+        };
+        assert_eq!(
+            r.footer(),
+            format!("R stopped {at}, so this step didn't finish.")
+        );
+        assert!(r.page().starts_with("R stopped before this step finished."));
+        let lost = Stopped { lost: true, ..r };
+        assert_eq!(
+            lost.footer(),
+            format!("R was interrupted {at}, so this step didn't finish.")
+        );
+        assert_eq!(
+            lost.page(),
+            "R was interrupted before this step finished, and left no result. Nothing already \
+             saved was changed. Run the step again."
+        );
+        let samples = Stopped {
+            step: Some(GuidedStepId::Samples),
+            ..lost
+        };
+        assert_eq!(
+            samples.page(),
+            "R was interrupted before your samples were read, and left no result. Nothing \
+             already saved was changed. Read them again."
         );
     }
 
@@ -465,6 +551,8 @@ mod tests {
         let between = Stopped {
             language: GuidedLanguage::R,
             step: None,
+            at_ms: None,
+            lost: false,
         };
         assert!(!between.shows_on(GuidedStepId::Quality));
     }

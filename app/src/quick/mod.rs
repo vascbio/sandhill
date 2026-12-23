@@ -307,6 +307,10 @@ pub struct Quick {
     pub stop: guided::running::Stop,
     /// The step stopped with Stop, and after how long (`guided::stopped`).
     pub halted: Option<guided::stopped::Halted>,
+    /// The runs that the background program carries (`guided::carried`).
+    pub runs: guided::carried::Runs,
+    /// How a step ended while the project was closed.
+    pub back: Option<guided::carried::Back>,
     /// A counted phase of the running step, with its thin bar.
     pub phase: Option<guided::running::Phase>,
     /// The Python a Python analysis runs in (`single_cell::python`).

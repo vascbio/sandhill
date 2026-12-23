@@ -12,7 +12,7 @@ use sandhill_proto::{
 use serde::Deserialize;
 
 use sandhill_daemon::quick::step_result::{
-    self, ReadSample, facts_list, outdate_run, read_checks, run_status,
+    ReadSample, facts_list, outdate_run, read_checks, run_status,
 };
 
 use super::guided::{finished, groups_text, outdate_after, step, step_mut};

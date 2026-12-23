@@ -207,8 +207,17 @@ pub fn runs_the_same(
     let entry = ran.history.pop().unwrap();
     assert_eq!(entry.author.unwrap().agent, agent);
     assert!(entry.elapsed_ms.is_some());
-    // Everything else is the run by hand's, but how long it took.
+    // Everything else is the run by hand's, but how long it took, which run
+    // it was, and the report made above, which a step that the background
+    // program writes puts out of date.
     ran.last_run_ms = step(&by_hand.0, id).last_run_ms;
+    for step in &mut after.steps {
+        let first = self::step(&by_hand.0, step.id);
+        if step.id == GuidedStepId::Report {
+            step.clone_from(first);
+        }
+        step.written.clone_from(&first.written);
+    }
     after.report_file.clone_from(&by_hand.0.report_file);
     after.report_sha256.clone_from(&by_hand.0.report_sha256);
     let after: GuidedAnalysis =

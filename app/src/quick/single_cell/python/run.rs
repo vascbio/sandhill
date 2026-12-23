@@ -15,6 +15,7 @@ use super::{
     PyCutoffFields, PyForm, PythonUse, STARTING, ask_pin, block, choose, is_python,
     last_clustering, last_cutoffs, last_normalisation, probe_order, probe_pythons, progress_line,
 };
+use crate::quick::guided::carried::{started, starts};
 use crate::quick::guided::{finished, step};
 use crate::quick::single_cell::{analysis, outdate_run};
 use crate::workbench::Workbench;
@@ -43,7 +44,7 @@ impl Workbench {
         let order = probe_order(&self.kernels.get_untracked());
         self.update_quick(|q| {
             q.not_ready = false;
-            q.busy = Some(STARTING.into());
+            starts(q, STARTING);
             q.python = PythonUse::default();
         });
         let wb = self.clone();
@@ -79,7 +80,7 @@ impl Workbench {
                 // Nothing starts: the page and the footer say why, with
                 // Open R and Python.
                 Err(refusal) => wb.update_quick(|q| {
-                    q.busy = None;
+                    started(q, STARTING);
                     q.rerun = None;
                     q.not_ready = true;
                     q.python.unusable = Some(refusal);
@@ -112,8 +113,7 @@ impl Workbench {
         if !ours {
             if let Some(err) = failed {
                 self.update_quick(|q| {
-                    if q.busy.as_deref() == Some(STARTING) {
-                        q.busy = None;
+                    if started(q, STARTING) {
                         q.error = Some(format!("Python didn't start: {err}"));
                         q.rerun = None;
                     }
@@ -129,10 +129,8 @@ impl Workbench {
         }
         self.update_quick(|q| {
             q.loaded_in = Some(session.clone());
-            q.stopped = None;
-            if q.busy.as_deref() == Some(STARTING) {
-                q.busy = None;
-            }
+            q.stopped = q.stopped.filter(|stopped| stopped.at_ms.is_some());
+            started(q, STARTING);
         });
         if loaded_in.as_deref() == Some(&session) {
             return;

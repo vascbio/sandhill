@@ -8,6 +8,20 @@ use super::pathways::{PathwaysForm, outdate_choices, recorded_settings, source};
 use super::*;
 use sandhill_proto::ScCompareSettings;
 
+/// The names that Name the clusters was asked to save.
+fn names_in(request: &QuickRequest) -> Option<Vec<ScClusterName>> {
+    match request {
+        QuickRequest::ScNames { names, .. } | QuickRequest::ScNamesPython { names, .. } => {
+            Some(names.clone())
+        }
+        _ => None,
+    }
+}
+
+fn asked_names(run: &sandhill_proto::StepRun) -> Option<Vec<ScClusterName>> {
+    run.requests.iter().find_map(names_in)
+}
+
 impl Workbench {
     /// The single-cell forms, untracked.
     fn sc(&self) -> ScGuide {
@@ -18,13 +32,24 @@ impl Workbench {
     /// its forms. Explore a Table's `quick_start` calls it with the
     /// daemon's answer to `GuidedRead`.
     pub fn sc_load_record(&self, read: anyhow::Result<GuidedAnalysis>) {
+        self.sc_load_asked(read, None);
+    }
+
+    /// The same as the project opens; the forms say what its `run` was
+    /// asked for, which the record says only once the run has finished.
+    pub(crate) fn sc_load_asked(
+        &self,
+        read: anyhow::Result<GuidedAnalysis>,
+        run: Option<&sandhill_proto::StepRun>,
+    ) {
         match read {
             Ok(mut analysis) => {
                 analysis.add_missing_steps();
                 pathways::outdate_legacy(&mut analysis);
+                let shown = crate::quick::guided::carried::as_asked(&analysis, run);
                 if analysis.kind == GuidedKind::SingleCell {
-                    let settings = last_cluster_settings(&analysis);
-                    let cutoffs = last_cutoffs(&analysis);
+                    let settings = last_cluster_settings(&shown);
+                    let cutoffs = last_cutoffs(&shown);
                     let python = python::is_python(&analysis);
                     let (form, py, compare, pathways, py_pathways) = self.in_window(|| {
                         (
@@ -35,10 +60,10 @@ impl Workbench {
                                 resolution: field(settings.resolution.to_string()),
                                 integrate: settings.integrate,
                             },
-                            python.then(|| python::PyForm::new(&analysis)),
-                            CompareForm::new(&analysis),
-                            PathwaysForm::new(&analysis),
-                            python.then(|| python::pathways::PyPathwaysForm::new(&analysis)),
+                            python.then(|| python::PyForm::new(&shown)),
+                            CompareForm::new(&shown),
+                            PathwaysForm::new(&shown),
+                            python.then(|| python::pathways::PyPathwaysForm::new(&shown)),
                         )
                     });
                     self.guide.sc.update(|sc| {
@@ -92,7 +117,7 @@ impl Workbench {
                 {
                     self.blots_open(&analysis);
                 }
-                self.sc_fill_names();
+                self.sc_fill_names(run.and_then(asked_names));
                 if python {
                     self.py_check_references(None);
                 }
@@ -144,21 +169,10 @@ impl Workbench {
         }
         // Python reads them as the Your samples step (`guided_step: samples`).
         let python = self.guide_is_python();
-        self.guided_run(
+        self.guided_carry(
             python.then_some(GuidedStepId::Samples),
             "Reading the Cell Ranger matrices…",
             vec![QuickRequest::ScRead { samples }],
-            async move |wb, mut requests, mut results| {
-                let (request, read) = (requests.remove(0), results.remove(0));
-                if wb
-                    .guided_commit(|a| step_result::keep_samples_read(a, request, read))
-                    .await
-                {
-                    wb.guide.links.update(|l| l.reread_matrices = false);
-                    // The samples just read, with their cells and genes, in R.
-                    wb.guided_sync_samples(false);
-                }
-            },
         );
     }
 
@@ -389,18 +403,16 @@ impl Workbench {
     }
 
     /// A name field for each cluster, filled with the names last saved.
-    fn sc_fill_names(&self) {
+    fn sc_fill_names(&self, asked: Option<Vec<ScClusterName>>) {
         let Some(found) = self
             .with_quick_untracked(|q| {
                 let a = analysis(q)?;
-                let saved = step(a, GuidedStepId::Names)
-                    .filter(|s| finished(s.status))
-                    .and_then(|s| s.requests.last())
-                    .and_then(|r| match r {
-                        QuickRequest::ScNames { names, .. }
-                        | QuickRequest::ScNamesPython { names, .. } => Some(names.clone()),
-                        _ => None,
-                    });
+                let saved = asked.or_else(|| {
+                    step(a, GuidedStepId::Names)
+                        .filter(|s| finished(s.status))
+                        .and_then(|s| s.requests.last())
+                        .and_then(names_in)
+                });
                 Some(
                     clusters(a)
                         .into_iter()
@@ -492,32 +504,17 @@ impl Workbench {
         {
             return;
         }
-        self.guided_run(
-            Some(id),
-            busy,
-            vec![request],
-            async move |wb, mut requests, mut results| {
-                let (request, result) = (requests.remove(0), results.remove(0));
-                let made = result.tables.iter().cloned().chain(result.table.clone());
-                let made: Vec<_> = made.collect();
-                if !wb
-                    .guided_commit(|a| step_result::keep_cells_step(a, id, request, result))
-                    .await
-                {
-                    return;
-                }
-                if id == GuidedStepId::Markers {
-                    wb.sc_fill_names();
-                }
-                // What the next Python step needs from this one's files.
-                if wb.guide_is_python() {
-                    wb.py_check_references(Some(id));
-                }
-                if !made.is_empty() {
-                    wb.quick_add_tables(made);
-                }
-            },
-        );
+        self.guided_carry(Some(id), busy, vec![request]);
+    }
+
+    /// What the next step needs from the one that just ran.
+    pub(crate) fn sc_step_kept(&self, id: GuidedStepId) {
+        if id == GuidedStepId::Markers {
+            self.sc_fill_names(None);
+        }
+        if self.guide_is_python() {
+            self.py_check_references(Some(id));
+        }
     }
 
     /// Ask AI: the AI pane opens for the helper to suggest cluster names

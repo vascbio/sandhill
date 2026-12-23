@@ -68,6 +68,7 @@ fn changed_running(since_ms: i64) -> Quick {
             words: "Finding changed genes…".into(),
             session: Some(SESSION.into()),
             run: true,
+            carried: false,
         }),
         ..Quick::default()
     }
@@ -245,6 +246,7 @@ fn work_of_no_step_has_no_stop() {
             words: "Starting R…".into(),
             session: None,
             run: false,
+            carried: false,
         }),
         ..changed_running(72_000)
     });

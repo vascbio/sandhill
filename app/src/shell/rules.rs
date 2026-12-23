@@ -87,9 +87,9 @@ pub fn close(entries: &[Entry], used: &HashMap<u64, u64>, id: u64) -> (Vec<Entry
 pub struct Closing {
     /// Files not saved yet.
     pub unsaved: usize,
-    /// What runs for its Guide or explored table, which closing stops, in
-    /// words (`AtWork::closing`).
-    pub stops: Option<String>,
+    /// What runs for its Guide or explored table, and whether it goes on
+    /// or stops, in words (`AtWork::closing`).
+    pub runs: Option<String>,
     /// Kernels that closing leaves running: all but the Guide's or explored
     /// table's own, unless you or an agent used that one too.
     pub kernels: usize,
@@ -116,7 +116,7 @@ impl Closing {
             1 => Some("1 unsaved file will be saved.".to_string()),
             n => Some(format!("{n} unsaved files will be saved.")),
         };
-        let other = if self.stops.is_some() && !self.own_stays {
+        let other = if self.runs.is_some() && !self.own_stays {
             "other "
         } else {
             ""
@@ -130,7 +130,7 @@ impl Closing {
             let what = if self.kernels == 1 { "it" } else { "them" };
             format!("Closing stops {what}.")
         });
-        let said: Vec<String> = [files, self.stops.clone(), kernels, ends]
+        let said: Vec<String> = [files, self.runs.clone(), kernels, ends]
             .into_iter()
             .flatten()
             .collect();
@@ -142,7 +142,7 @@ impl Closing {
         } else {
             ("Close", "Stop Kernels and Close")
         };
-        let can_stop = !self.scratch && (self.kernels > 0 || self.stops.is_some());
+        let can_stop = !self.scratch && (self.kernels > 0 || self.runs.is_some());
         Some(CloseQuestion {
             detail: said.join(" "),
             keep,
@@ -174,7 +174,7 @@ mod tests {
         let close = vec!["Close", "Stop Kernels and Close"];
         assert_eq!(
             asked(Closing {
-                stops: stops.clone(),
+                runs: stops.clone(),
                 ..Closing::default()
             }),
             Some((STOPS.into(), close.clone()))
@@ -190,7 +190,7 @@ mod tests {
         let (kernels, own_stays) = (1, false);
         assert_eq!(
             asked(Closing {
-                stops: stops.clone(),
+                runs: stops.clone(),
                 kernels,
                 ..Closing::default()
             }),
@@ -198,7 +198,7 @@ mod tests {
         );
         assert_eq!(
             asked(Closing {
-                stops,
+                runs: stops,
                 kernels,
                 own_stays: !own_stays,
                 ..Closing::default()

@@ -1,0 +1,204 @@
+//! A Guide whose step the test holds in the middle, and the project closed,
+//! quit and opened around it (`guide_closing.rs`, `step_runs.rs`).
+//!
+//! A step is made long by its R: `file.rename`, with which the steps put
+//! each finished file in its place, waits there while a file of the test's
+//! is on the disk. Stop reaches it as it reaches any other R code.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use nsh_testing::{DialogAnswer, Headless};
+use sandhill_proto::{
+    Call, GuidedStatus, GuidedStepId, SessionInfo, SessionRun, SessionRuns, SessionStatus,
+};
+
+use super::guide_peaks::{step, texts, wait_for};
+use super::guide_world::{World, record};
+use super::{recovery, wait_outside};
+
+pub const LONG: Duration = Duration::from_secs(120);
+
+/// Each question asked: its title, its words and its buttons.
+pub type Asked = Arc<Mutex<Vec<(String, String, Vec<String>)>>>;
+
+pub fn name(w: &World) -> String {
+    let name = Path::new(&w.project).file_name().unwrap();
+    name.to_string_lossy().into_owned()
+}
+
+/// The world's R waits in `file.rename` while this file is there.
+pub fn hold(w: &World) -> PathBuf {
+    w.dir.path().canonicalize().unwrap().join("hold")
+}
+
+/// Made before the app opens: R reads it as it starts.
+pub fn slow_steps(w: &World) {
+    r_holds(
+        w,
+        "library(methods)\n  invisible(suppressMessages(trace(\"file.rename\", held, \
+         print = FALSE, where = baseenv())))",
+    );
+}
+
+/// `at` runs as R starts, with `held` to wait while the hold is there.
+pub fn r_holds(w: &World, at: &str) {
+    let hold = hold(w);
+    std::fs::write(
+        w.home.join(".Rprofile"),
+        format!(
+            "local({{\n  held <- bquote(while (file.exists(.({:?}))) Sys.sleep(0.1))\n  {at}\n}})\n",
+            hold.to_string_lossy()
+        ),
+    )
+    .unwrap();
+}
+
+pub fn open(w: &World) -> Headless {
+    let mut app = recovery::open(
+        &w.dir.app_daemon(&w.exe).unwrap(),
+        &w.home,
+        &w.state,
+        &w.project,
+    );
+    wait_for(&mut app, "id:guide-header");
+    app
+}
+
+/// Answers every question with `button`, and keeps what was asked.
+pub fn answers(app: &mut Headless, button: &str) -> Asked {
+    let asked = Asked::default();
+    let (seen, button) = (asked.clone(), button.to_string());
+    app.on_dialog(move |dialog| {
+        seen.lock().unwrap().push((
+            dialog.title.clone().unwrap_or_default(),
+            dialog.message.clone().unwrap_or_default(),
+            dialog.buttons.iter().map(|b| b.text.clone()).collect(),
+        ));
+        DialogAnswer::Press(button.clone())
+    });
+    asked
+}
+
+pub fn press_close(app: &mut Headless, w: &World) {
+    app.press(&format!("id:close-project-{}", name(w))).unwrap();
+}
+
+/// The project's running sessions, oldest first.
+pub fn sessions(w: &World) -> Vec<SessionInfo> {
+    let all: Vec<SessionInfo> = recovery::call(&w.socket, Call::ListSessions);
+    let mut found: Vec<_> = all
+        .into_iter()
+        .filter(|s| s.status == SessionStatus::Running && s.project.as_deref() == Some(&w.project))
+        .collect();
+    found.sort_by_key(|s| s.created_ms);
+    found
+}
+
+pub fn runs(w: &World, session: &str) -> Vec<SessionRun> {
+    let limit = Some(20);
+    let session = session.to_string();
+    recovery::call::<SessionRuns>(&w.socket, Call::SessionRuns { session, limit }).runs
+}
+
+pub fn running(w: &World, session: &str) -> bool {
+    sessions(w).iter().any(|s| s.id == session)
+}
+
+pub fn ends_soon(app: &mut Headless, w: &World, session: &str) {
+    let soon = Duration::from_secs(20);
+    wait_outside(app, "the Guide's R ending", soon, || !running(w, session));
+}
+
+/// Quality check, or `id`, run by hand and held in the middle.
+pub fn start_step(app: &mut Headless, w: &World, id: GuidedStepId, button: &str) -> String {
+    std::fs::write(hold(w), "").unwrap();
+    app.wait_until("the step to be ready", LONG, |screen| {
+        screen.enabled(button).unwrap_or(false)
+    })
+    .unwrap_or_else(|err| panic!("{id:?}: {err}\n{}", texts(app)));
+    app.press(button).unwrap();
+    let mut found = None;
+    wait_outside(app, "the step's code running", LONG, || {
+        found = sessions(w)
+            .into_iter()
+            .filter(|s| s.pending_runs > 0)
+            .map(|s| s.id)
+            .find(|id| {
+                runs(w, id).last().is_some_and(|run| {
+                    run.finished_ms.is_none() && run.by.as_deref() == Some("Sandhill")
+                })
+            });
+        found.is_some()
+    });
+    // Into its files, where it waits.
+    app.wait(Duration::from_secs(2)).unwrap();
+    wait_for(app, "id:guided-stop");
+    found.unwrap()
+}
+
+pub fn stands(w: &World, id: GuidedStepId) -> (GuidedStatus, usize) {
+    let analysis = record(&w.project);
+    let step = step(&analysis, id);
+    (step.status, step.history.len())
+}
+
+/// What `steps.R` says of the steps: not that they read the tables again.
+pub fn steps_r(w: &World) -> Vec<String> {
+    let all = std::fs::read_to_string(Path::new(&w.project).join("steps.R")).unwrap_or_default();
+    all.lines()
+        .filter(|line| !line.contains(r#""action":"load""#))
+        .map(str::to_string)
+        .collect()
+}
+
+pub fn wait_quit(app: &mut Headless, limit: Duration) {
+    let start = Instant::now();
+    while !app.quit() {
+        assert!(start.elapsed() < limit, "quitting took {limit:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+pub fn close(app: Headless, mut w: World) {
+    drop(app);
+    let _ = w.serve.kill();
+    let _ = w.serve.wait();
+}
+
+/// The project opened again from Welcome, or beside another.
+pub fn open_again(app: &mut Headless, w: &World) {
+    app.on_pick_paths(vec![PathBuf::from(&w.project)]).unwrap();
+    app.press_key("mod+o").unwrap();
+    wait_for(app, &format!("id:project-capsule-{}", name(w)));
+}
+
+/// Whether a file of the background program's says `words`.
+pub fn kept_in(folder: &Path, words: &str) -> bool {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => kept_in(&entry.path(), words),
+            Ok(kind) if kind.is_file() => std::fs::read(entry.path())
+                .is_ok_and(|all| String::from_utf8_lossy(&all).contains(words)),
+            _ => false,
+        })
+}
+
+/// The test's Python passes for one with OmicVerse, whose steps don't run
+/// in it. Made before the app opens.
+pub fn omicverse_in_name(w: &World) {
+    let modules = w.home.join("modules");
+    std::fs::create_dir_all(modules.join("omicverse")).unwrap();
+    std::fs::write(modules.join("omicverse/__init__.py"), "").unwrap();
+    let info = modules.join("omicverse-2.4.3.dist-info");
+    std::fs::create_dir_all(&info).unwrap();
+    std::fs::write(
+        info.join("METADATA"),
+        "Metadata-Version: 2.1\nName: omicverse\nVersion: 2.4.3\n",
+    )
+    .unwrap();
+}

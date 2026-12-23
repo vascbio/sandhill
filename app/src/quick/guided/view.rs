@@ -4171,6 +4171,15 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             "step.done",
             p.ok,
         )
+    } else if ready
+        && let Some(back) = q.back.as_ref().filter(|back| back.step == id)
+        && let Some(line) = back.finished()
+    {
+        // Under the step's warnings no green mark, here either (Q1335).
+        match warnings_footer(step) {
+            Some(_) => (line, "warning", p.warn),
+            None => (line, "step.done", p.ok),
+        }
     } else if ready && let Some(line) = warnings_footer(step) {
         // The step's warnings, not a green "Ready to continue" under them
         // (Juanjose, 2026-12-14, Q1335).

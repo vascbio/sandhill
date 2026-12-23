@@ -205,6 +205,7 @@ impl Workbench {
             self.pipeline_map.shown.set(false);
             self.side.data.document();
         });
+        self.guided_now_seen();
     }
 
     /// Close Guide and Show Guide in the ☰ menu: the tab goes or comes

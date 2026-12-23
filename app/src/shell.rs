@@ -362,7 +362,12 @@ impl Shell {
                 }
             };
             let go_on = move |shell: Shell, wb: Workbench| {
-                let stops = stop.then(|| (wb.kernels_that_stay(), wb.daemon()));
+                let stops = stop.then(|| {
+                    let mut kernels = wb.kernels_that_stay();
+                    let own = wb.guided_stop_and_leave();
+                    kernels.extend(own.filter(|own| !kernels.contains(own)));
+                    (kernels, wb.daemon())
+                });
                 shell.close_answered.borrow_mut().insert(id);
                 let closed = shell.close_then(id, all);
                 // After the step that ran, which stops first.

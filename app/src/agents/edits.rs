@@ -100,6 +100,15 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
         }
         return;
     }
+    // The step that the daemon carries began, is stopping or has ended.
+    if request.method == sandhill_proto::STEP_RUN {
+        if wb.project_path().as_deref() == Some(&request.project)
+            && let Ok(run) = serde_json::from_value(request.params)
+        {
+            wb.guided_follow(run);
+        }
+        return;
+    }
     // The daemon kept or decided a suggestion to a step: the Guide reads
     // them again (`docs/design/ai-guide-plan.md`).
     if request.method == sandhill_proto::GUIDE_SUGGESTED {

@@ -12,6 +12,7 @@ pub(crate) mod ai_work;
 pub mod atac_steps;
 pub(crate) mod bench_runs;
 pub mod blots;
+pub mod carried;
 pub(crate) mod copying;
 pub mod design;
 pub mod figure_options;
@@ -734,20 +735,6 @@ pub fn pathways_comparisons(
     }
 }
 
-/// Whether a request reads one of the original inputs, not a saved result.
-fn reads_input(analysis: &GuidedAnalysis, request: &QuickRequest) -> bool {
-    match request {
-        QuickRequest::Load { file, .. } | QuickRequest::Sheets { file } => {
-            analysis.inputs.iter().any(|input| input.file == *file)
-        }
-        QuickRequest::LoadGeoCounts { .. } => true,
-        QuickRequest::ScRead { .. }
-        | QuickRequest::ScQuality { .. }
-        | QuickRequest::ScQualityPython { .. } => true,
-        _ => false,
-    }
-}
-
 fn left_out_after_quality(analysis: &GuidedAnalysis) -> Vec<String> {
     let mut samples = Vec::new();
     for entry in [GuidedStepId::Samples, GuidedStepId::Quality]
@@ -956,9 +943,10 @@ mod tests {
     use super::{
         changed_request, check, comparisons_line, comparisons_text, counts_requests, cutoffs_line,
         cutoffs_text, groups_text, left_out_after_quality, load_geo_counts_request, open_step,
-        outdate_after, pathways_comparisons, put_plots, quality_requests, reads_input, recut,
-        reference_hint, sample_checks, set_samples_kept, step, step_mut, step_summary,
+        outdate_after, pathways_comparisons, put_plots, quality_requests, recut, reference_hint,
+        sample_checks, set_samples_kept, step, step_mut, step_summary,
     };
+    use sandhill_daemon::quick::step_run::reads_input;
     use sandhill_proto::{
         GEO_SYMBOL_COLUMN, GeneIds, GuidedAnalysis, GuidedAuthorCounts, GuidedCheck,
         GuidedDownload, GuidedInput, GuidedInputRole, GuidedKind, GuidedLeftOut, GuidedOutcome,

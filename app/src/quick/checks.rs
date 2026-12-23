@@ -1179,6 +1179,7 @@ pub fn guided_running_session() -> Quick {
             words,
             session: Some(session),
             run: true,
+            carried: false,
         }),
         ..Quick::default()
     }

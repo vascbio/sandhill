@@ -13,7 +13,7 @@
 //! device's reason behind Show details, and Force Stop and Quit in place
 //! of Stop All.
 //!
-//! While a Guide's step runs, the card names it: it can't keep running
+//! While a Guide's step runs, the card names it: it goes on too, or can't
 //! (Juanjose, 2026-12-23, `docs/design/guide-background-plan.md`). Each
 //! open project then closes as its × closes it, and Sandhill leaves once
 //! the background program has answered ([`waits_for`]), or after [`LEAVE`].
@@ -78,25 +78,32 @@ pub fn device_list(mut names: Vec<String>) -> Option<String> {
     })
 }
 
-/// The card's sentence on the steps that can't keep running, each "Quality
-/// check in PBMC".
-fn stops(steps: Vec<String>) -> Option<String> {
-    let ends = if steps.len() == 1 {
-        "it stops"
-    } else {
-        "they stop"
+/// The card's sentences on the steps that run, each "Quality check in
+/// PBMC", and whether it goes on: those that do, then those that can't.
+fn steps_after(steps: Vec<(String, bool)>) -> Option<String> {
+    let (on, stop): (Vec<_>, Vec<_>) = steps.into_iter().partition(|(_, goes_on)| *goes_on);
+    let named = |steps: Vec<(String, bool)>, one: &str, more: &str| {
+        let end = if steps.len() == 1 { one } else { more };
+        let steps = steps.into_iter().map(|(step, _)| step).collect();
+        device_list(steps).map(|steps| format!("{steps} {end}"))
     };
-    device_list(steps).map(|steps| format!("{steps} can’t: {ends}, and will need to run again."))
+    let on = named(on, "goes on too.", "go on too.");
+    let stop = named(
+        stop,
+        "can’t: it stops, and will need to run again.",
+        "can’t: they stop, and will need to run again.",
+    );
+    let said: Vec<_> = [on, stop].into_iter().flatten().collect();
+    (!said.is_empty()).then(|| said.join(" "))
 }
 
-/// What runs in the open projects' own R or Python (tracked).
-fn steps_at_work() -> Vec<String> {
+/// What runs in the open projects' own R or Python, and whether it goes on
+/// (tracked).
+fn steps_at_work() -> Vec<(String, bool)> {
     let running = |wb: Workbench| {
-        Some(format!(
-            "{} in {}",
-            wb.quick_at_work()?.name,
-            wb.closing_name()
-        ))
+        let work = wb.quick_at_work()?;
+        let name = format!("{} in {}", work.name, wb.closing_name());
+        Some((name, work.goes_on))
     };
     open_workbenches().into_iter().filter_map(running).collect()
 }
@@ -509,7 +516,7 @@ fn card_view(s: &State) -> View {
     let last = std::cell::RefCell::new(None);
     let named = computed(move || {
         if matches!(phase.get(), Phase::Asking | Phase::StopFailed) {
-            last.replace(stops(steps_at_work()));
+            last.replace(steps_after(steps_at_work()));
         }
         last.borrow().clone()
     });
@@ -639,7 +646,7 @@ fn card_view(s: &State) -> View {
 
 #[cfg(test)]
 mod tests {
-    use super::{Answer, Phase, device_list, every_device, stops};
+    use super::{Answer, Phase, device_list, every_device, steps_after};
 
     #[test]
     fn the_question_finds_every_connected_device_once() {
@@ -693,22 +700,31 @@ mod tests {
     }
 
     #[test]
-    fn the_steps_that_stop_are_named_in_one_sentence() {
-        assert_eq!(stops(vec![]), None);
+    fn the_steps_that_run_are_named_by_what_becomes_of_them() {
+        let said = |steps: &[(&str, bool)]| {
+            let steps = steps.iter().map(|(step, on)| (step.to_string(), *on));
+            steps_after(steps.collect()).unwrap_or_default()
+        };
+        let (quality, clusters) = ("Quality check in PBMC", "Clusters in Kang");
+        let genes = "Find changed genes in Airway";
+        assert_eq!(said(&[]), "");
         assert_eq!(
-            stops(vec!["Quality check in PBMC".into()]).as_deref(),
-            Some("Quality check in PBMC can’t: it stops, and will need to run again.")
+            said(&[(quality, true)]),
+            "Quality check in PBMC goes on too."
         );
         assert_eq!(
-            stops(vec![
-                "Quality check in PBMC".into(),
-                "Clusters in Airway".into()
-            ])
-            .as_deref(),
-            Some(
-                "Quality check in PBMC and Clusters in Airway can’t: they stop, and will need \
-                 to run again."
-            )
+            said(&[(genes, false)]),
+            "Find changed genes in Airway can’t: it stops, and will need to run again."
+        );
+        assert_eq!(
+            said(&[(quality, false), (genes, false)]),
+            "Quality check in PBMC and Find changed genes in Airway can’t: they stop, and will \
+             need to run again."
+        );
+        assert_eq!(
+            said(&[(quality, true), (genes, false), (clusters, true)]),
+            "Quality check in PBMC and Clusters in Kang go on too. Find changed genes in Airway \
+             can’t: it stops, and will need to run again."
         );
     }
 

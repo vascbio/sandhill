@@ -31,15 +31,13 @@ pub(crate) struct Work {
     notebook_run: Option<(String, Vec<String>, i64)>,
     before_changed: Option<QuickDeSettings>,
     before_compared: Option<ImageComparison>,
-    /// What a single-cell step last ran with, as it runs again.
-    before_cells: Option<QuickRequest>,
 }
 
 /// What came of a request: its number, its conversation and the result.
 type Told = (u64, String, Value);
 
 /// A step as this analysis's Guide names it ("Find changed regions").
-fn name_in(wb: &Workbench, id: GuidedStepId) -> &'static str {
+pub(super) fn name_in(wb: &Workbench, id: GuidedStepId) -> &'static str {
     wb.with_quick_untracked(|quick| quick.analysis.as_ref().map(|analysis| analysis.kind))
         .flatten()
         .map_or_else(|| id.label(), |kind| id.label_in(kind))
@@ -90,17 +88,6 @@ fn revision(wb: &Workbench) -> Revision {
         .unwrap_or_default()
 }
 
-/// What a single-cell step last ran with; `None` in the other Guides.
-fn cells_ran_with(wb: &Workbench, id: GuidedStepId) -> Option<QuickRequest> {
-    wb.with_quick_untracked(|quick| {
-        let analysis = quick.analysis.as_ref()?;
-        (analysis.kind == GuidedKind::SingleCell)
-            .then(|| step(analysis, id)?.requests.last().cloned())
-            .flatten()
-    })
-    .flatten()
-}
-
 /// Why single-cell's step can't run with what its page shows, if it can't
 /// (tracked). The other Guides' steps say it as they start.
 fn cells_problem(wb: &Workbench, id: GuidedStepId) -> Option<String> {
@@ -109,8 +96,6 @@ fn cells_problem(wb: &Workbench, id: GuidedStepId) -> Option<String> {
 }
 
 pub(super) fn before_run(wb: &Workbench, step: Option<GuidedStepId>) {
-    let cells = step.and_then(|id| cells_ran_with(wb, id));
-    wb.guide.ai_work.update(|work| work.before_cells = cells);
     if step == Some(GuidedStepId::Changed) {
         let previous = wb
             .with_quick_untracked(|quick| quick.analysis.as_ref().and_then(ai::ran_with).cloned())
@@ -154,13 +139,6 @@ pub(super) fn history_changes(
         return before
             .zip(after)
             .map_or(chosen, |(before, after)| after.rows_since(&before));
-    }
-    let before = wb
-        .guide
-        .ai_work
-        .with_untracked(|work| work.before_cells.clone());
-    if let (Some(before), Some(after)) = (before, cells_ran_with(wb, step)) {
-        return sandhill_daemon::quick::step_choices::changed_choices(&before, &after);
     }
     if step != GuidedStepId::Changed {
         return chosen;
