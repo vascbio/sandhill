@@ -148,6 +148,14 @@ impl Moves {
         if clicks >= 2 && pos != Pos::new(0, 0) {
             self.part();
         }
+        // The press takes the keyboard to the table, told before this or
+        // just after. Another cell's box is made with it; the box of the one
+        // pressed again takes it back.
+        let pressed = self.ui.pressed;
+        pressed.set(true);
+        set_timeout(Duration::from_millis(FOCUS_GRACE_MS), move || {
+            pressed.set(false);
+        });
     }
 
     /// Brings the picked cell into view, `clear` of an edge its column was
@@ -297,6 +305,7 @@ fn waiting_box(ui: MeasureUi, a: &Actions) -> nsh_core::element::Input {
         computed(move || ui.part.get() || ui.composing.get() || ui.typed.with(|t| !t.is_empty()));
     let initial = ui.typed.get_untracked();
     let mut field = nsh_core::element::input()
+        .element_ref(&ui.cell_box)
         .default_value(initial.clone())
         .on_change(move |text: &str| {
             ui.typed.set(text.to_string());
@@ -611,8 +620,13 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
     // arrows go on.
     let stand_in = element_ref();
     effect(move || {
-        if editable && ui.wants_focus.get() && !ui.keyboard.get() && !ui.kept.made() {
+        if !editable || !ui.wants_focus.get() || ui.keyboard.get() {
+            return;
+        }
+        if !ui.kept.made() {
             stand_in.focus();
+        } else if ui.pressed.get() {
+            ui.cell_box.focus();
         }
     });
     let table = data_table()

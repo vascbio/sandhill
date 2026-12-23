@@ -247,6 +247,10 @@ pub struct MeasureUi {
     pub part: Signal<bool>,
     /// Made again when the box's text is taken back or kept.
     pub box_made: Signal<u64>,
+    /// The box in the picked cell now.
+    pub cell_box: ElementRef,
+    /// A cell was pressed a moment ago.
+    pub pressed: Signal<bool>,
     /// The keyboard is in the grid.
     pub keyboard: Signal<bool>,
     /// A box made next takes the keyboard.
@@ -307,6 +311,8 @@ impl MeasureUi {
             typed: signal(String::new()),
             part: signal(false),
             box_made: signal(0),
+            cell_box: element_ref(),
+            pressed: signal(false),
             keyboard: signal(false),
             wants_focus: signal(false),
             outcome: signal(None),

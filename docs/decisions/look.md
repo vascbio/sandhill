@@ -294,7 +294,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   where it is, and that edge stops fading until the table is scrolled; a
   column the keys bring in stops clear of the fade; with the cell picked
   scrolled out of view, the arrows and ⌘Z go on from it, while ⌘V and
-  Delete wait until it shows, so nothing is changed unseen.
+  Delete wait until it shows, so nothing is changed unseen; a cell clicked
+  again keeps the keyboard, and a double-click opens its text.
   Chosen while building it: a membrane's picture, with the lanes' numbers
   under it in the same scroller, doesn't fade, as its greys are the result.
   The active project's capsule is not raised; its name is in the text colour,

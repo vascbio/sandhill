@@ -231,6 +231,8 @@ fn look_at<T>(s: Drawn, look: impl FnOnce(&mut nsh_testing::Headless) -> T) -> T
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(s);
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
+    // A Mac's press takes the keyboard from the box it is outside of.
+    config.environment.idiom = nsh_core::platform::Idiom::Desktop;
     config.viewport = nsh_core::geometry::size(px(1500.), px(1100.));
     let mut app = nsh_testing::Headless::start(config).unwrap();
     MASKS
@@ -2612,6 +2614,38 @@ fn a_press_on_a_cell_in_view_never_scrolls() {
             assert_eq!(place(app), first_place, "typing in {pos:?}");
         }
         assert_eq!(now().0.text(first), "7");
+    });
+}
+
+/// The table stays where it is, so a second press finds the same cell: it
+/// keeps the keyboard, and two quick ones open its text.
+#[test]
+fn a_cell_pressed_again_still_takes_the_keys() {
+    in_the_middle(false, |app| {
+        let shown = whole(app);
+        let pos = shown[shown.len() / 2];
+        let cell = format!("id:measure-cell-{}-{}", pos.row, pos.col);
+        // Longer than two presses that count as a double one.
+        let settle = |app: &mut nsh_testing::Headless| {
+            app.wait(Duration::from_millis(700)).unwrap();
+        };
+        press_cell(app, pos);
+        settle(app);
+        press_cell(app, pos);
+        settle(app);
+        app.press_key("down").unwrap();
+        assert_eq!(now().0.active, Pos::new(pos.row + 1, pos.col));
+        // Two quick presses on a cell not picked before open its text, and
+        // Return goes down from it.
+        let on = point(px(20.0), px(crate::look::row() / 2.0));
+        app.press_at(&cell, on).unwrap();
+        app.press_at(&cell, on).unwrap();
+        settle(app);
+        assert_eq!(now().0.active, pos);
+        app.press_key("right").unwrap();
+        assert_eq!(now().0.active, pos, "the caret's in its text");
+        app.press_key("enter").unwrap();
+        assert_eq!(now().0.active, Pos::new(pos.row + 1, pos.col));
     });
 }
 
