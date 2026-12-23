@@ -57,6 +57,21 @@ const CALL: &str = r#"function(json, token, directory = NULL, figures = NULL, an
     }), silent = TRUE)
     invisible(NULL)
   }
+  # As the kernel itself says it (IRkernel, or Ark with and without rlang),
+  # so that an error reads the same whoever heard of it.
+  words <- function(e) {
+    tryCatch(
+      if ("IRkernel" %in% loadedNamespaces()) {
+        toString(e)
+      } else if (requireNamespace("rlang", quietly = TRUE)) {
+        if (!inherits(e, "rlang_error")) e <- rlang::catch_cnd(rlang::entrace(e))
+        rlang::cnd_message(e, prefix = TRUE)
+      } else {
+        paste0("Error:\n", conditionMessage(e))
+      },
+      error = function(unsaid) conditionMessage(e)
+    )
+  }
   to_json <- function(value) {
     as.character(jsonlite::toJSON(value, auto_unbox = TRUE, null = "null", na = "null", digits = NA))
   }
@@ -76,7 +91,7 @@ const CALL: &str = r#"function(json, token, directory = NULL, figures = NULL, an
   }
   result <- tryCatch(
     withCallingHandlers(sandhill_quick(request), error = function(e) {
-      if (!inherits(e, "sandhill_missing_packages")) keep("error", conditionMessage(e))
+      if (!inherits(e, "sandhill_missing_packages")) keep("error", words(e))
     }),
     sandhill_missing_packages = function(e) {
       list(problem = list(message = conditionMessage(e), missing_packages = I(e$packages)))

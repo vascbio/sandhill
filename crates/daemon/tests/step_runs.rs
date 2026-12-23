@@ -733,6 +733,13 @@ async fn a_step_outlives_its_daemon() {
         done.push(false);
         world.has(&done);
 
+        // What a failure says with nothing in its way.
+        std::fs::write(world.path("fail"), "").unwrap();
+        world.run(&window).await;
+        let failed = window.ended().await.end.unwrap().error.unwrap();
+        assert!(failed.contains("no genes"), "{failed}");
+        std::fs::remove_file(world.path("fail")).unwrap();
+
         for fails in [false, true] {
             world.hold();
             world.run_until_asked(&window).await;
@@ -747,7 +754,7 @@ async fn a_step_outlives_its_daemon() {
             let run = world.opened_after().await;
             if fails {
                 assert_eq!(how(&run), StepRunHow::Failed);
-                assert_eq!(run.end.unwrap().error.as_deref(), Some("no genes"));
+                assert_eq!(run.end.unwrap().error.as_deref(), Some(&*failed));
                 std::fs::remove_file(world.path("fail")).unwrap();
             } else {
                 assert_eq!(how(&run), StepRunHow::Finished);
@@ -1162,6 +1169,7 @@ async fn an_approved_card_outlives_its_window_and_its_daemon() {
         assert_eq!(told["steps"][0]["summary"], "One cluster has marker genes.");
         assert_eq!(told["waiting"], json!([LATER]));
         world.has(&[false]);
+        assert_eq!(world.asked(), 1, "the step ran once");
         let line = &world.record().history[0];
         assert_eq!(line.author.as_ref(), Some(&agent.card.author));
 

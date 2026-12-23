@@ -680,7 +680,7 @@ fn left_in(file: PathBuf) -> Option<(Said, i64)> {
     let at = at.duration_since(std::time::UNIX_EPOCH).ok()?;
     let said = match left {
         Left::Reply(reply) => Said::Reply(reply),
-        Left::Error(message) => Said::Error(message),
+        Left::Error(message) => Said::Error(message.trim().to_owned()),
     };
     Some((said, i64::try_from(at.as_millis()).ok()?))
 }
