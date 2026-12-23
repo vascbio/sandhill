@@ -14,7 +14,8 @@ use sandhill_proto::{
 };
 
 use super::BlotsGuide;
-use crate::quick::guided::step;
+use crate::quick::guided::bench_runs::against;
+use crate::quick::guided::{finished, step};
 use crate::workbench::Workbench;
 
 /// The R names the steps' tables are read in under.
@@ -76,7 +77,9 @@ pub fn groups_of(blots: &sandhill_proto::GuidedBlots, reference: Option<&str>) -
     levels
 }
 
-/// The group the folds are of: Normalise's.
+/// The control group, which the folds are of and which Compare groups
+/// compares with: Normalise keeps it, whichever page it was chosen on
+/// (Juanjose, 2026-12-23).
 pub fn reference(analysis: &GuidedAnalysis) -> Option<String> {
     analysis
         .blots
@@ -99,8 +102,21 @@ pub fn measure(analysis: &GuidedAnalysis) -> String {
     }
 }
 
-/// The comparison Compare groups last ran, else Sandhill's: Normalise's
-/// reference group; with more than one blot, each blot a block (Q1024).
+/// A comparison chosen earlier, with the control group as it is now.
+pub fn settle(analysis: &GuidedAnalysis, chosen: ImageComparison) -> ImageComparison {
+    against(chosen, reference(analysis), &groups(analysis, None).0)
+}
+
+/// The control group of the comparison Compare groups last ran.
+pub fn last_reference(step: &sandhill_proto::GuidedStep) -> Option<&str> {
+    step.requests.iter().find_map(|r| match r {
+        QuickRequest::QpcrCompare { settings, .. } => settings.comparison.reference.as_deref(),
+        _ => None,
+    })
+}
+
+/// The comparison Compare groups last ran, else Sandhill's: with more than
+/// one blot, each blot a block (Q1024). Its reference group is Normalise's.
 pub fn comparison(analysis: &GuidedAnalysis) -> ImageComparison {
     let earlier = step(analysis, GuidedStepId::CompareGroups).and_then(|s| {
         s.requests.iter().find_map(|r| match r {
@@ -108,14 +124,13 @@ pub fn comparison(analysis: &GuidedAnalysis) -> ImageComparison {
             _ => None,
         })
     });
-    earlier.unwrap_or_else(|| {
+    let chosen = earlier.unwrap_or_else(|| {
         let several = analysis
             .blots
             .as_deref()
             .and_then(|b| b.normalise.as_ref())
             .is_some_and(|n| n.several);
         ImageComparison {
-            reference: reference(analysis),
             test: if several {
                 ImageGroupTest::Blocked
             } else {
@@ -123,7 +138,8 @@ pub fn comparison(analysis: &GuidedAnalysis) -> ImageComparison {
             },
             ..ImageComparison::default()
         }
-    })
+    });
+    settle(analysis, chosen)
 }
 
 /// Whether there is anything to take out between the samples: an experiment
@@ -307,10 +323,6 @@ impl Workbench {
         confirm: bool,
     ) {
         let draw = show.is_none() || divide.is_some() || reference.is_some();
-        if reference.is_some() {
-            // Chosen after the comparison whose run failed.
-            self.update_quick(|q| q.tried = None);
-        }
         self.blots_send_after(
             move |project, revision| Call::SaveBlotNormalise {
                 project,
@@ -353,10 +365,51 @@ impl Workbench {
 
     /// Compare groups run in R with this comparison (none: the one it
     /// last ran, else Sandhill's), then the blot for a figure made again.
+    /// Another control group is Normalise's first (Juanjose, 2026-12-23), and
+    /// a Normalise that changed since it was settled is settled as it is
+    /// shown: its numbers are what R compares.
     pub fn blots_compare(&self, chosen: Option<ImageComparison>) {
+        let Some(analysis) = self.guided_analysis() else {
+            return;
+        };
+        let control = chosen
+            .as_ref()
+            .and_then(|c| c.reference.clone())
+            .filter(|r| reference(&analysis).as_ref() != Some(r));
+        let settled = step(&analysis, GuidedStepId::Normalise).is_some_and(|s| finished(s.status));
+        if control.is_none() && settled {
+            return self.blots_compare_now(chosen, false);
+        }
+        let redraw = control.is_some();
+        self.blots_send_after(
+            move |project, revision| Call::SaveBlotNormalise {
+                project,
+                revision,
+                divide: None,
+                show: None,
+                reference: control,
+                confirm: true,
+            },
+            None,
+            Some(move |wb: &Workbench| wb.blots_compare_now(chosen, redraw)),
+        );
+    }
+
+    /// `redraw`: Normalise's figures too, whose colours start from the
+    /// control group.
+    fn blots_compare_now(&self, chosen: Option<ImageComparison>, redraw: bool) {
         self.blots_update(|g| g.changing = None);
-        self.bench_compare(chosen, |wb| {
-            wb.blots_reload_after(None, Some(|wb: &Workbench| wb.blots_make_figure(None)));
+        self.bench_compare(chosen, move |wb| {
+            wb.blots_reload_after(
+                None,
+                Some(move |wb: &Workbench| {
+                    wb.blots_make_figure_then(None, move |wb| {
+                        if redraw {
+                            wb.blots_draw_normalise();
+                        }
+                    });
+                }),
+            );
         });
     }
 
@@ -388,6 +441,15 @@ impl Workbench {
     /// The blot for a figure and the uncropped blots made again on the
     /// device as they were.
     pub fn blots_make_figure(&self, options: Option<BlotFigureOptions>) {
+        self.blots_make_figure_then(options, |_| {});
+    }
+
+    /// `after` whether or not the figure could be made.
+    fn blots_make_figure_then(
+        &self,
+        options: Option<BlotFigureOptions>,
+        after: impl FnOnce(&Workbench) + 'static,
+    ) {
         let options = options.unwrap_or_else(|| {
             self.guide.blots.with_untracked(|g| {
                 g.blots
@@ -397,13 +459,14 @@ impl Workbench {
                     .unwrap_or_default()
             })
         });
-        self.blots_send(
+        self.blots_send_ended(
             move |project, revision| Call::MakeBlotFigure {
                 project,
                 revision,
                 options,
             },
             None,
+            move |wb, _| after(wb),
         );
     }
 

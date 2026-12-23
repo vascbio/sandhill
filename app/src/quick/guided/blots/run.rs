@@ -157,6 +157,21 @@ impl Workbench {
         then: Option<GuidedStepId>,
         after: Option<impl FnOnce(&Workbench) + 'static>,
     ) {
+        self.blots_send_ended(call, then, move |wb, sent| {
+            if let (true, Some(after)) = (sent, after) {
+                after(wb);
+            }
+        });
+    }
+
+    /// `ended` once the record is read again, with whether the change was
+    /// taken.
+    pub(super) fn blots_send_ended(
+        &self,
+        call: impl FnOnce(String, u64) -> Call,
+        then: Option<GuidedStepId>,
+        ended: impl FnOnce(&Workbench, bool) + 'static,
+    ) {
         let (Some(daemon), Some(project), Some(revision)) = (
             self.daemon(),
             self.project_path(),
@@ -180,11 +195,11 @@ impl Workbench {
             }
             wb.blots_update(|g| g.sending = false);
             match sent {
-                Ok(_) => wb.blots_reload_after(then, after),
+                Ok(_) => wb.blots_reload_after(then, Some(|wb: &Workbench| ended(wb, true))),
                 Err(err) => {
                     super::live().set(None);
                     wb.blots_update(|g| g.error = Some(format!("{err:#}")));
-                    wb.blots_reload(None);
+                    wb.blots_reload_after(None, Some(|wb: &Workbench| ended(wb, false)));
                 }
             }
         });

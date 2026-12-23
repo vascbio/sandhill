@@ -81,21 +81,35 @@ pub fn cut_short(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
 }
 
 /// The comparison chosen in Change… whose run hasn't saved it yet, while the
-/// analysis still has its groups, and blots to take out if it does that.
+/// analysis still has blots to take out if it does that.
 fn tried(tried: &Option<ImageComparison>, analysis: &GuidedAnalysis) -> Option<ImageComparison> {
-    let levels = match analysis.blots.as_deref() {
-        Some(blots) => blots::answer::groups_of(blots, None),
-        None => qpcr::answer::groups(analysis, None).0,
-    };
     let blocks = analysis
         .blots
         .as_deref()
         .is_none_or(blots::answer::can_block);
-    tried.clone().filter(|c| {
-        let mut groups = c.reference.iter().chain(c.pairs.iter().flatten());
-        groups.all(|group| levels.contains(group))
-            && (blocks || !matches!(c.test, ImageGroupTest::Blocked | ImageGroupTest::Fixed))
-    })
+    tried
+        .clone()
+        .filter(|c| blocks || !matches!(c.test, ImageGroupTest::Blocked | ImageGroupTest::Fixed))
+}
+
+/// A comparison made earlier with the control group as it is now (Juanjose,
+/// 2026-12-23). Another control starts from every group against it, as
+/// choosing one in Change… does: pairs picked for the one before would leave
+/// it out. Of the pairs that stay, none is of a group with itself or of a
+/// group the analysis no longer has.
+pub fn against(
+    mut comparison: ImageComparison,
+    control: Option<String>,
+    groups: &[String],
+) -> ImageComparison {
+    if comparison.reference != control {
+        comparison.reference = control;
+        comparison.pairs.clear();
+    }
+    comparison
+        .pairs
+        .retain(|[a, b]| a != b && groups.contains(a) && groups.contains(b));
+    comparison
 }
 
 /// Whether Change… is open, and whether a change is on its way to the
@@ -180,6 +194,8 @@ pub fn change(s: &Shown, id: GuidedStepId) -> Option<View> {
 /// What is a Guide's own in Compare groups.
 struct Compare {
     comparison: fn(&GuidedAnalysis) -> ImageComparison,
+    /// One chosen earlier, with the control group as it is now.
+    settle: fn(&GuidedAnalysis, ImageComparison) -> ImageComparison,
     requests: fn(&GuidedAnalysis, ImageComparison) -> Vec<QuickRequest>,
     checks: fn(&GuidedAnalysis, Vec<GuidedCheck>) -> Vec<GuidedCheck>,
     output: &'static str,
@@ -189,6 +205,7 @@ fn compare_of(analysis: &GuidedAnalysis) -> Compare {
     if is_qpcr(analysis) {
         Compare {
             comparison: qpcr::answer::comparison,
+            settle: qpcr::answer::settle,
             requests: qpcr::answer::compare_requests,
             checks: qpcr::answer::compare_checks,
             // Its input, samples.tsv, is Reference genes'.
@@ -197,6 +214,7 @@ fn compare_of(analysis: &GuidedAnalysis) -> Compare {
     } else {
         Compare {
             comparison: blots::answer::comparison,
+            settle: blots::answer::settle,
             requests: blots::answer::compare_requests,
             checks: blots::answer::compare_checks,
             output: sandhill_proto::BLOTS_COMPARE,
@@ -348,8 +366,72 @@ impl Workbench {
 
     /// The comparison Compare groups runs next: what Change… opens with.
     pub(super) fn bench_comparison(&self, analysis: &GuidedAnalysis) -> ImageComparison {
+        let guide = compare_of(analysis);
         self.with_quick_untracked(|q| tried(&q.tried, analysis))
             .flatten()
-            .unwrap_or_else(|| (compare_of(analysis).comparison)(analysis))
+            .map(|tried| (guide.settle)(analysis, tried))
+            .unwrap_or_else(|| (guide.comparison)(analysis))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    const GROUPS: [&str; 4] = ["Vehicle", "R1881", "Enza", "R1881 + Enza"];
+
+    fn chosen(reference: Option<&str>, pairs: &[[&str; 2]]) -> ImageComparison {
+        ImageComparison {
+            reference: reference.map(Into::into),
+            pairs: pairs.iter().map(|pair| pair.map(Into::into)).collect(),
+            test: ImageGroupTest::Blocked,
+            ..ImageComparison::default()
+        }
+    }
+
+    /// Enza as the new control leaves no pair picked for Vehicle, "Enza
+    /// against Enza" least of all; the test stays.
+    #[test]
+    fn another_control_starts_from_every_group_against_it() {
+        let groups = GROUPS.map(String::from);
+        let before = chosen(
+            Some("Vehicle"),
+            &[["Enza", "Vehicle"], ["R1881", "Vehicle"]],
+        );
+        let now = against(before.clone(), Some("Enza".into()), &groups);
+        assert_eq!(now, chosen(Some("Enza"), &[]));
+        // The same control leaves the pairs of groups that are still there.
+        let same = against(before, Some("Vehicle".into()), &groups[..2]);
+        assert_eq!(same, chosen(Some("Vehicle"), &[["R1881", "Vehicle"]]));
+    }
+
+    fn group() -> impl Strategy<Value = String> {
+        // Now and then one that the analysis no longer has.
+        prop_oneof![4 => prop::sample::select(&GROUPS[..]), 1 => Just("DHT")].prop_map(Into::into)
+    }
+
+    proptest! {
+        #[test]
+        fn a_comparison_has_the_control_given_and_no_pair_without_sense(
+            before in prop::option::of(group()),
+            pairs in prop::collection::vec([group(), group()], 0..6),
+            control in prop::option::of(group()),
+            kept in 0..=GROUPS.len(),
+        ) {
+            let groups: Vec<String> = GROUPS[..kept].iter().map(|g| (*g).into()).collect();
+            let earlier = ImageComparison { reference: before, pairs, ..chosen(None, &[]) };
+            let now = against(earlier.clone(), control.clone(), &groups);
+            prop_assert_eq!(&now.reference, &control);
+            for [a, b] in &now.pairs {
+                prop_assert!(a != b && groups.contains(a) && groups.contains(b));
+                prop_assert!(earlier.reference == control);
+            }
+            // Everything else stays, and doing it again changes nothing.
+            let rest = |c: &ImageComparison| against(c.clone(), None, &[]);
+            prop_assert_eq!(rest(&now), rest(&earlier));
+            prop_assert_eq!(against(now.clone(), control, &groups), now);
+        }
     }
 }

@@ -15,8 +15,8 @@ use anyhow::{Result, ensure};
 use sandhill_proto::{
     BLOT_LINEAR_R2, BLOT_LINEAR_SLOPE, BLOTS_LINEAR, BLOTS_LOADING, BLOTS_NORMALISED,
     BLOTS_SAMPLES, BlotDivide, BlotLaneHolds, BlotLaneLoading, BlotLinear, BlotNormalise,
-    BlotNormalised, BlotRole, BlotShow, GuidedBlots, GuidedCheck, GuidedOutcome, GuidedStatus,
-    GuidedStepId, blot_band_names, blot_housekeeping,
+    BlotNormalised, BlotRole, BlotShow, GuidedAnalysis, GuidedBlots, GuidedCheck, GuidedOutcome,
+    GuidedStatus, GuidedStepId, QuickRequest, blot_band_names, blot_housekeeping,
 };
 
 use super::record::{
@@ -1456,6 +1456,33 @@ fn linear_methods(n: &BlotNormalise) -> String {
     )
 }
 
+/// An analysis has one control group, Normalise's, and Compare groups ran
+/// with it (Juanjose, 2026-12-23). A version before kept one for each: its
+/// comparison with another group is out of date, and so is the report after
+/// it. Told as the record is read; nothing in it is changed.
+pub(in crate::quick) fn one_control(analysis: &mut GuidedAnalysis) {
+    let blots = analysis.blots.as_deref();
+    let normalise = blots.and_then(|b| b.normalise.as_ref());
+    let Some(control) = normalise.and_then(|n| n.reference.clone()) else {
+        return;
+    };
+    let Ok(at) = index(analysis, GuidedStepId::CompareGroups) else {
+        return;
+    };
+    let step = &mut analysis.steps[at];
+    let asked = step.requests.iter().find_map(|request| match request {
+        QuickRequest::QpcrCompare { settings, .. } => settings.comparison.reference.as_deref(),
+        _ => None,
+    });
+    let with = asked.or_else(|| step.facts["reference"].as_str());
+    if matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
+        && with.is_some_and(|with| with != control)
+    {
+        step.status = GuidedStatus::OutOfDate;
+        downstream(analysis, at);
+    }
+}
+
 /// Normalise saved with this choice (none: as it was, else Sandhill's);
 /// Continue (`confirm`) settles the step.
 pub(crate) fn save_normalise(
@@ -1486,16 +1513,23 @@ pub(crate) fn save_normalise(
         !n.proteins.is_empty(),
         "Measure a protein of interest in Bands first: only loading controls were measured."
     );
-    let changed = blots
-        .normalise
-        .as_ref()
-        .is_none_or(|old| old.divide != n.divide || old.rows != n.rows);
+    let control = |n: &BlotNormalise| n.reference.clone();
+    let another = blots.normalise.as_ref().map(control) != Some(control(&n));
+    let changed = another
+        || blots
+            .normalise
+            .as_ref()
+            .is_none_or(|old| old.divide != n.divide || old.rows != n.rows);
     write_tables(project, blots, &n)?;
     let words = sentence(&n);
     let method = methods(blots, &n);
     let checks = n.checks.clone();
     blots.normalise = Some(n);
     let step = &mut analysis.steps[at];
+    if another {
+        // R drew them with the group before first: they are drawn again.
+        step.set_figures(Vec::new());
+    }
     step.checks = checks.clone();
     step.sentence = Some(words);
     step.methods = Some(method);

@@ -716,6 +716,7 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
     // copy, which is the one the Guide's step lookup already used.
     let mut seen = HashSet::new();
     analysis.steps.retain(|step| seen.insert(step.id));
+    super::blots::one_control(&mut analysis);
     if analysis.kind == GuidedKind::Immunofluorescence
         && let Some(step) = analysis
             .steps

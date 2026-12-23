@@ -32,6 +32,7 @@ use serde_json::Value;
 use super::guided;
 
 pub(crate) use figure::{make_figure, preview_figure};
+pub(in crate::quick) use normalise::one_control;
 pub(crate) use normalise::save_normalise;
 pub(crate) use record::{
     add_pictures, find_lanes, measure_bands, read_profile, read_project, save_blots, save_lanes,

@@ -12,6 +12,7 @@ use sandhill_proto::{
 };
 
 use super::QpcrGuide;
+use crate::quick::guided::bench_runs::against;
 use crate::quick::guided::step;
 use crate::workbench::Workbench;
 
@@ -51,6 +52,22 @@ pub fn groups(
     (levels, pairs)
 }
 
+/// A comparison chosen earlier, as the groups are now: a reference group
+/// that Your samples no longer has gives way to the one Reference genes
+/// guessed, as before any was chosen (Juanjose, 2026-12-23).
+pub fn settle(analysis: &GuidedAnalysis, chosen: ImageComparison) -> ImageComparison {
+    let (levels, _) = groups(analysis, None);
+    let kept = chosen.reference.clone().filter(|r| levels.contains(r));
+    let control = kept.or_else(|| guessed(analysis));
+    against(chosen, control, &levels)
+}
+
+/// The reference group Reference genes guessed.
+fn guessed(analysis: &GuidedAnalysis) -> Option<String> {
+    let references = analysis.qpcr.as_deref()?.references.as_ref()?;
+    references.reference_group.clone()
+}
+
 /// The comparison Compare groups last ran, else Sandhill's: the
 /// reference group Reference genes guessed, Welch or Dunnett, Holm.
 pub fn comparison(analysis: &GuidedAnalysis) -> ImageComparison {
@@ -60,14 +77,7 @@ pub fn comparison(analysis: &GuidedAnalysis) -> ImageComparison {
             _ => None,
         })
     });
-    earlier.unwrap_or_else(|| ImageComparison {
-        reference: analysis
-            .qpcr
-            .as_deref()
-            .and_then(|q| q.references.as_ref())
-            .and_then(|r| r.reference_group.clone()),
-        ..ImageComparison::default()
-    })
+    settle(analysis, earlier.unwrap_or_default())
 }
 
 fn plot_settings(

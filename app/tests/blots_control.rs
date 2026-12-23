@@ -1,0 +1,353 @@
+//! Western blot has one control group (Juanjose, 2026-12-23): the one chosen
+//! last, in Normalise or in Compare groups' Change…, is on both pages and is
+//! what R compares with. A comparison made with another is out of date and
+//! shows nothing, and so is the report after it.
+//!
+//! Compare groups runs in real R. Needs what `qpcr_figures.rs` needs, and
+//! skips with a message as it does.
+
+#![cfg(target_os = "macos")]
+
+use std::path::Path;
+
+use nsh_testing::Headless;
+use sandhill_proto::{
+    BLOTS_COMPARE, GUIDED_RECORD, GuidedAnalysis, GuidedStatus, GuidedStepId, ImageComparison,
+    ImageGroupTest, QuickRequest,
+};
+use serde_json::{Value, json};
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+use support::bench_errors::{
+    BLOTS_SETTLED, COMPARE, End, close, drawn, on_page, open, open_with, press_once_on,
+};
+use support::guide_bench::{alone, blots_measured_world};
+use support::guide_peaks::{open_step, report, step, texts, wait_for, wait_record};
+use support::guide_world::{World, record};
+
+const NORMALISE: GuidedStepId = GuidedStepId::Normalise;
+const REPORT: GuidedStepId = GuidedStepId::Report;
+const FIRST_LANE: &str = "id:blots-normalised-0";
+const FIRST_ROW: &str = "id:blots-fold-0";
+const FIXED: &str = "Fixed point: each blot divided by its control lanes";
+const WELCH: &str = "Independent samples (Welch’s t-test or ANOVA)";
+
+fn finished(status: GuidedStatus) -> bool {
+    matches!(status, GuidedStatus::Done | GuidedStatus::Warning)
+}
+
+/// The control Normalise keeps.
+fn control(analysis: &GuidedAnalysis) -> String {
+    let normalise = analysis.blots.as_ref().unwrap().normalise.as_ref();
+    normalise.unwrap().reference.clone().unwrap()
+}
+
+/// What Compare groups last ran with, and the group R compared with.
+fn compared(analysis: &GuidedAnalysis) -> (ImageComparison, String) {
+    let step = step(analysis, COMPARE);
+    let asked = step.requests.iter().find_map(|request| match request {
+        QuickRequest::QpcrCompare { settings, .. } => Some(settings.comparison.clone()),
+        _ => None,
+    });
+    let with = step.facts["reference"].as_str().unwrap().to_owned();
+    (asked.unwrap(), with)
+}
+
+/// Compare groups' first run, from Normalise's control as it is.
+fn compare_first(app: &mut Headless, w: &World) -> Vec<String> {
+    open_step(app, &w.project, COMPARE, "id:guided-continue");
+    app.press("id:guided-continue").unwrap();
+    let figures = drawn(app, w, COMPARE);
+    wait_for(app, FIRST_ROW);
+    wait_for(app, BLOTS_SETTLED);
+    figures
+}
+
+/// Another control in Normalise's Change….
+fn normalise_with(app: &mut Headless, w: &World, group: &str) {
+    open_step(app, &w.project, NORMALISE, FIRST_LANE);
+    press_once_on(app, "id:blots-normalise-change-open");
+    wait_for(app, "id:blots-normalise-change");
+    app.press("id:blots-normalise-reference").unwrap();
+    app.choose_menu_item(group).unwrap();
+    wait_record(app, w, "the control saved", |now| control(now) == group);
+    wait_for(app, &format!("text:Fold of {group}"));
+}
+
+/// Change… in Compare groups: a control, a test or both, then Compare Again.
+fn change(app: &mut Headless, control: Option<&str>, test: Option<&str>) {
+    press_once_on(app, "id:blots-change-open");
+    wait_for(app, "id:blots-change");
+    for (list, choice) in [
+        ("id:blots-change-reference", control),
+        ("id:blots-change-test", test),
+    ] {
+        if let Some(choice) = choice {
+            app.press(list).unwrap();
+            app.choose_menu_item(choice).unwrap();
+        }
+    }
+    press_once_on(app, "id:blots-compare-again");
+}
+
+/// Compare groups run to its end with this control.
+fn runs_with(app: &mut Headless, w: &World, group: &str) {
+    wait_record(app, w, "the groups compared again", |now| {
+        let step = step(now, COMPARE);
+        finished(step.status) && step.facts["reference"] == group
+    });
+    drawn(app, w, COMPARE);
+    wait_for(app, FIRST_ROW);
+    wait_for(app, BLOTS_SETTLED);
+    both_pages_show(app, w, group);
+}
+
+/// The record and both pages have this one control.
+fn both_pages_show(app: &mut Headless, w: &World, group: &str) {
+    assert_eq!(control(&record(&w.project)), group);
+    open_step(app, &w.project, NORMALISE, &format!("text:Fold of {group}"));
+    let against = format!("text:/Each group is compared with {group}/");
+    open_step(app, &w.project, COMPARE, &against);
+}
+
+/// Compare groups has nothing of an older result, in its record or page.
+fn put_away(app: &mut Headless, w: &World, older: &[String]) {
+    wait_record(app, w, "Compare groups out of date", |now| {
+        step(now, COMPARE).status == GuidedStatus::OutOfDate
+    });
+    open_step(app, &w.project, COMPARE, "id:blots-figure");
+    assert!(!on_page(app, older), "{}", texts(app));
+    assert!(!app.screen().matches(FIRST_ROW).unwrap(), "{}", texts(app));
+}
+
+/// The numbers R made: the step's rows and sentence, and every table.
+fn numbers(w: &World) -> Value {
+    let now = record(&w.project);
+    let step = step(&now, COMPARE);
+    let folder = Path::new(&w.project);
+    let read = |file: &str| std::fs::read_to_string(folder.join(file)).unwrap();
+    let explore = step.facts["explore_file"].as_str();
+    let explore = explore.map(|file| {
+        let beside = Path::new(BLOTS_COMPARE).parent().unwrap().join(file);
+        let file = if folder.join(file).is_file() {
+            Path::new(file)
+        } else {
+            &beside
+        };
+        read(file.to_str().unwrap())
+    });
+    json!({
+        "facts": step.facts, "sentence": step.sentence, "methods": step.methods,
+        "checks": step.checks, "comparison": compared(&now).0,
+        "table": read(BLOTS_COMPARE), "explore": explore,
+        "normalised": now.blots.as_ref().unwrap().normalise,
+        "loading": self::step(&now, NORMALISE).requests,
+    })
+}
+
+/// The numbers of an analysis whose control is Enza from the start.
+fn fresh(test: Option<&str>) -> Option<Value> {
+    let _alone = alone();
+    let w = blots_measured_world("codex")?;
+    let mut app = open(&w);
+    normalise_with(&mut app, &w, "Enza");
+    drawn(&mut app, &w, NORMALISE);
+    press_once_on(&mut app, "id:guided-continue");
+    runs_with(&mut app, &w, "Enza");
+    if test.is_some() {
+        change(&mut app, None, test);
+        wait_record(&mut app, &w, "the other test", |now| {
+            compared(now).0.test != ImageGroupTest::Blocked && finished(step(now, COMPARE).status)
+        });
+        runs_with(&mut app, &w, "Enza");
+    }
+    let numbers = numbers(&w);
+    close(app, w);
+    Some(numbers)
+}
+
+/// The numbers after the groups were compared with Vehicle, with `test`, and
+/// the control was changed to Enza in Normalise.
+fn changed(test: Option<&str>) -> Option<Value> {
+    let _alone = alone();
+    let w = blots_measured_world("codex")?;
+    let mut app = open(&w);
+    compare_first(&mut app, &w);
+    if test.is_some() {
+        change(&mut app, None, test);
+        wait_record(&mut app, &w, "the other test", |now| {
+            compared(now).0.test != ImageGroupTest::Blocked && finished(step(now, COMPARE).status)
+        });
+    }
+    assert_eq!(compared(&record(&w.project)).1, "Vehicle");
+    normalise_with(&mut app, &w, "Enza");
+    drawn(&mut app, &w, NORMALISE);
+    press_once_on(&mut app, "id:guided-continue");
+    runs_with(&mut app, &w, "Enza");
+    let numbers = numbers(&w);
+    close(app, w);
+    Some(numbers)
+}
+
+fn the_same_as_from_the_start(test: Option<&str>) {
+    let (Some(changed), Some(fresh)) = (changed(test), fresh(test)) else {
+        return;
+    };
+    let rows = fresh["facts"]["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(
+        rows.iter().all(|row| row["reference"] == "Enza"),
+        "{rows:?}"
+    );
+    assert_eq!(changed, fresh);
+}
+
+/// Each blot a block, as Sandhill compares three blots.
+#[test]
+fn a_control_changed_in_normalise_gives_a_fresh_analysiss_numbers() {
+    the_same_as_from_the_start(None);
+}
+
+#[test]
+fn so_it_does_with_the_fixed_point() {
+    the_same_as_from_the_start(Some(FIXED));
+}
+
+#[test]
+fn so_it_does_with_welchs_anova() {
+    the_same_as_from_the_start(Some(WELCH));
+}
+
+/// The control picked last wins, whichever page it was picked on; the
+/// comparison with the one before is put away, with the report after it.
+#[test]
+fn the_control_picked_last_is_on_both_pages() {
+    let _alone = alone();
+    let Some(w) = blots_measured_world("codex") else {
+        return;
+    };
+    let mut app = open(&w);
+    let older = compare_first(&mut app, &w);
+    both_pages_show(&mut app, &w, "Vehicle");
+
+    // In Compare groups' Change…: Normalise follows, and stays done.
+    change(&mut app, Some("R1881"), None);
+    runs_with(&mut app, &w, "R1881");
+    let now = record(&w.project);
+    assert!(finished(step(&now, NORMALISE).status));
+    // Its figures' colours follow the control: drawn again with it first.
+    open_step(&mut app, &w.project, NORMALISE, FIRST_LANE);
+    drawn(&mut app, &w, NORMALISE);
+    let drawn_with = step(&record(&w.project), NORMALISE).requests.clone();
+    let levels = drawn_with.iter().find_map(|request| match request {
+        QuickRequest::Plot { settings, .. } => Some(settings.group_levels.clone()),
+        _ => None,
+    });
+    assert_eq!(levels.unwrap(), ["R1881", "Vehicle", "Enza"]);
+    open_step(&mut app, &w.project, COMPARE, FIRST_ROW);
+    let newer = drawn(&mut app, &w, COMPARE);
+
+    assert!(report(&w).contains("R1881"));
+    wait_record(&mut app, &w, "the report written", |now| {
+        step(now, REPORT).status == GuidedStatus::Done
+    });
+
+    // Then in Normalise: the comparison and the report are out of date.
+    normalise_with(&mut app, &w, "Enza");
+    put_away(&mut app, &w, &[older, newer].concat());
+    both_pages_show(&mut app, &w, "Enza");
+    wait_for(&mut app, "text:/The last comparison was with R1881/");
+    let now = record(&w.project);
+    assert_eq!(step(&now, REPORT).status, GuidedStatus::OutOfDate);
+
+    // Running this page's comparison takes it, and Change… opens with it.
+    press_once_on(&mut app, "id:guided-continue");
+    runs_with(&mut app, &w, "Enza");
+    press_once_on(&mut app, "id:blots-change-open");
+    wait_for(&mut app, "id:blots-change-reference >> text:Enza");
+    app.press("id:blots-change-cancel").unwrap();
+    app.wait_for_gone("id:blots-change", std::time::Duration::from_secs(15))
+        .unwrap();
+    // Normalise's numbers were compared, so its methods are in the report.
+    let now = record(&w.project);
+    assert!(finished(step(&now, NORMALISE).status), "{now:?}");
+    assert!(report(&w).contains("divided by its own lane's total protein"));
+    close(app, w);
+}
+
+/// A run that ends early leaves the control chosen for it on both pages, and
+/// the test chosen with it stays for the next run, whatever control that has.
+#[test]
+fn a_control_whose_run_failed_is_kept() {
+    let _alone = alone();
+    let Some(w) = blots_measured_world("codex") else {
+        return;
+    };
+    let mut app = open(&w);
+    let older = compare_first(&mut app, &w);
+    End::Shut(BLOTS_COMPARE).before(&w);
+    change(&mut app, Some("R1881"), Some(FIXED));
+    End::Shut(BLOTS_COMPARE).now(&mut app, &w);
+    put_away(&mut app, &w, &older);
+    both_pages_show(&mut app, &w, "R1881");
+    End::Shut(BLOTS_COMPARE).over(&w);
+
+    normalise_with(&mut app, &w, "Enza");
+    press_once_on(&mut app, "id:guided-continue");
+    runs_with(&mut app, &w, "Enza");
+    let (asked, with) = compared(&record(&w.project));
+    assert_eq!((asked.test, with.as_str()), (ImageGroupTest::Fixed, "Enza"));
+    close(app, w);
+}
+
+/// An analysis saved with one control in Normalise and another in its
+/// comparison opens with the comparison out of date and says so; opening it
+/// changes nothing in the file.
+#[test]
+fn an_older_analysis_with_two_controls_opens_out_of_date() {
+    let _alone = alone();
+    let Some(w) = blots_measured_world("codex") else {
+        return;
+    };
+    let daemon = w.dir.app_daemon(&w.exe).unwrap();
+    let mut app = open_with(&w, &daemon);
+    let older = compare_first(&mut app, &w);
+    report(&w);
+    drop(app);
+    // As the version before wrote it: Compare groups' Change… had taken
+    // another control for its own.
+    let file = Path::new(&w.project).join(GUIDED_RECORD);
+    let mut kept: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    kept["blots"]["normalise"]["reference"] = json!("R1881");
+    let saved = serde_json::to_vec_pretty(&kept).unwrap();
+    std::fs::write(&file, &saved).unwrap();
+
+    let mut app = open_with(&w, &daemon);
+    open_step(&mut app, &w.project, COMPARE, "id:blots-figure");
+    wait_for(&mut app, "text:/The last comparison was with Vehicle/");
+    assert!(!on_page(&app, &older), "{}", texts(&app));
+    assert!(!app.screen().matches(FIRST_ROW).unwrap());
+    wait_for(&mut app, "text:/Each group is compared with R1881/");
+    open_step(&mut app, &w.project, NORMALISE, "text:Fold of R1881");
+    assert_eq!(std::fs::read(&file).unwrap(), saved);
+
+    let read: GuidedAnalysis = support::recovery::call(
+        &w.socket,
+        sandhill_proto::Call::GuidedRead {
+            project: w.project.clone(),
+        },
+    );
+    assert_eq!(step(&read, COMPARE).status, GuidedStatus::OutOfDate);
+    assert_eq!(step(&read, REPORT).status, GuidedStatus::OutOfDate);
+    assert!(finished(step(&read, NORMALISE).status));
+    // What was compared is told as it was.
+    assert_eq!(compared(&read).1, "Vehicle");
+
+    open_step(&mut app, &w.project, COMPARE, "id:guided-continue");
+    press_once_on(&mut app, "id:guided-continue");
+    runs_with(&mut app, &w, "R1881");
+    close(app, w);
+}

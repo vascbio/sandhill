@@ -809,6 +809,44 @@ fn compare_groups_starts_from_the_samples_table_with_the_reference_first() {
     assert_eq!(checks.last().unwrap().text, "3 samples in each group.");
 }
 
+/// The reference group picked in Change… stays while Your samples has it.
+/// Once that group has another name, Reference genes' guess is the one
+/// again, never the first group in the list (Juanjose, 2026-12-23).
+#[test]
+fn a_reference_group_that_is_gone_gives_way_to_the_guess() {
+    let mut qpcr = referenced();
+    qpcr.samples.group_factor = Some("group".into());
+    let rows = |groups: [&str; 3]| {
+        let row = |group: &&str| ImageSample {
+            sample: format!("{group}_1"),
+            fields: 3,
+            usable_fields: 3,
+            keep: true,
+            factors: [("group".to_string(), group.to_string())].into(),
+        };
+        groups.iter().map(row).collect::<Vec<_>>()
+    };
+    qpcr.samples.rows = rows(["R1881", "Vehicle", "Enza"]);
+    let mut a = analysis(&qpcr);
+    let mut picked = super::answer::comparison(&a);
+    assert_eq!(picked.reference.as_deref(), Some("Vehicle"));
+    picked.reference = Some("Enza".into());
+    let ran = super::answer::compare_requests(&a, picked);
+    let step = a.steps.iter_mut();
+    let step = step.filter(|step| step.id == GuidedStepId::CompareGroups);
+    step.for_each(|step| step.requests = ran.clone());
+    let now = super::answer::comparison(&a).reference;
+    assert_eq!(now.as_deref(), Some("Enza"));
+
+    a.qpcr.as_mut().unwrap().samples.rows = rows(["R1881", "Vehicle", "Enzalutamide"]);
+    let next = super::answer::compare_requests(&a, super::answer::comparison(&a));
+    let QuickRequest::QpcrCompare { settings, .. } = &next[1] else {
+        panic!("the tests second");
+    };
+    assert_eq!(settings.comparison.reference.as_deref(), Some("Vehicle"));
+    assert_eq!(settings.group_levels, ["Vehicle", "R1881", "Enzalutamide"]);
+}
+
 #[test]
 fn reference_genes_page_shows_each_gene_with_its_tick() {
     let texts = texts(

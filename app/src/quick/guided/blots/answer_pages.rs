@@ -377,6 +377,7 @@ fn normalise_change(page: &Page, d: &Do, reference: &str) -> View {
                     items,
                 )),
         )
+        .child(muted("Compare groups compares with this group too."))
         .child(row().child(view().flex_1()).child(button(
             "Cancel",
             Kind::Plain,
@@ -769,6 +770,7 @@ fn change_panel(page: &Page, d: &Do, chosen: &ImageComparison) -> View {
                     groups,
                 )),
         )
+        .child(muted("Normalise’s folds are of this group too."))
         .child(
             row()
                 .gap(px(look::GAP_8))
@@ -825,18 +827,34 @@ pub fn compare_body(
     history: Option<View>,
 ) -> View {
     let p = gp();
-    let head = column()
-        .gap(px(look::GAP_8))
-        .child(title("Compare groups"))
-        .child(prose(COMPARE_EXPLAINED));
-    let mut results = column().gap(px(look::GAP_8));
-    if let Some(error) = &page.g.error {
-        results = results.child(line(error.clone(), p.err).max_w(px(760.0)));
-    }
     // Out of date, what R made before goes: its last run ended before its
     // figure was drawn, or an earlier step changed. The blot for a figure is
     // the device's and stays.
     let ran = !step.requests.is_empty() && finished(step.status);
+    let control = page.blots.normalise.as_ref();
+    let control = control.and_then(|n| n.reference.clone());
+    let explained = control.as_ref().map_or_else(
+        || COMPARE_EXPLAINED.to_string(),
+        |control| {
+            format!("{COMPARE_EXPLAINED} Each group is compared with {control}, the group Normalise’s folds are of.")
+        },
+    );
+    let head = column()
+        .gap(px(look::GAP_8))
+        .child(title("Compare groups"))
+        .child(prose(explained));
+    let mut results = column().gap(px(look::GAP_8));
+    if let Some(error) = &page.g.error {
+        results = results.child(line(error.clone(), p.err).max_w(px(760.0)));
+    }
+    let last = super::answer::last_reference(step).filter(|_| !ran);
+    if let (Some(last), Some(control)) = (last, &control)
+        && last != control
+    {
+        results = results.child(muted(format!(
+            "The last comparison was with {last}. Compare the groups again to see them against {control}."
+        )));
+    }
     if let Some(sentence) = step.sentence.clone().filter(|_| ran) {
         results = results.child(t(sentence).max_w(px(960.0)));
     }
