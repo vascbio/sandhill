@@ -16,7 +16,7 @@ use super::pages::Page;
 use crate::look;
 use crate::quick::guided::copying::yes_no;
 use crate::quick::guided::images::view::{
-    Act, Do, Mark, bar, card, cell, cell_text, dropdown, mark_line, muted, split,
+    Act, Do, Mark, bar, card, cell, cell_text, comparisons_table, dropdown, mark_line, muted, split,
 };
 use crate::quick::guided::reads::view::{table_box, table_row, tick, title};
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
@@ -411,6 +411,24 @@ pub struct FoldRow {
     pub adjusted: Option<f64>,
 }
 
+/// The fold a table shows, or a dash.
+pub fn fold_or_dash(x: Option<f64>) -> String {
+    x.map_or_else(|| "–".into(), fold)
+}
+
+/// Its 95% interval, "25 to 42", or a dash.
+pub fn fold_interval(r: &FoldRow) -> String {
+    match (r.low, r.high) {
+        (Some(l), Some(h)) => format!("{} to {}", fold(l), fold(h)),
+        _ => "–".into(),
+    }
+}
+
+/// The p a table shows, or a dash.
+pub fn p_or_dash(p: Option<f64>) -> String {
+    p.map_or_else(|| "–".into(), p_value)
+}
+
 /// The p columns' heads from the tests that ran: "p (Dunnett’s)" and
 /// "p, 3 targets (Holm’s)".
 pub fn p_heads(facts: Option<&Value>, what: (&str, &str)) -> (String, String) {
@@ -548,48 +566,30 @@ pub fn compare_body(page: &Page, d: &Do, figures: Option<View>, history: Option<
         // target, then Holm's across the targets.
         let facts = step.map(|s| &s.facts);
         let (within, across) = p_heads(facts, ("target", "targets"));
-        let mut table = table_box().w_full().max_w(px(1100.0)).child(
-            table_row(true, false)
-                .child(cell(Some(120.0), bold("Target")))
-                .child(cell(None, bold("Comparison")))
-                .child(cell(Some(90.0), bold("Doublings").text_right()))
-                .child(cell(Some(100.0), bold("Fold change").text_right()))
-                .child(cell(Some(120.0), bold("95% interval").text_right()))
-                .child(cell(Some(110.0), bold(within).text_right()))
-                .child(cell(Some(170.0), bold(across).text_right())),
-        );
-        for (i, r) in rows.iter().enumerate() {
-            table = table.child(
-                table_row(false, i % 2 == 1)
-                    .test_id(&format!("qpcr-fold-{i}"))
-                    .child(cell(Some(120.0), cell_text(r.target.clone())))
-                    .child(cell(None, cell_text(r.comparison.clone())))
-                    .child(cell(
-                        Some(90.0),
-                        cell_text(r.doublings.map_or_else(|| "–".into(), signed)).text_right(),
-                    ))
-                    .child(cell(
-                        Some(100.0),
-                        cell_text(r.fold.map_or_else(|| "–".into(), fold)).text_right(),
-                    ))
-                    .child(cell(
-                        Some(120.0),
-                        cell_text(match (r.low, r.high) {
-                            (Some(l), Some(h)) => format!("{} to {}", fold(l), fold(h)),
-                            _ => "–".into(),
-                        })
-                        .text_right(),
-                    ))
-                    .child(cell(
-                        Some(110.0),
-                        cell_text(r.p.map_or_else(|| "–".into(), p_value)).text_right(),
-                    ))
-                    .child(cell(
-                        Some(170.0),
-                        cell_text(r.adjusted.map_or_else(|| "–".into(), p_value)).text_right(),
-                    )),
-            );
-        }
+        let words: Vec<Vec<String>> = rows
+            .iter()
+            .map(|r| {
+                vec![
+                    r.target.clone(),
+                    r.comparison.clone(),
+                    r.doublings.map_or_else(|| "–".into(), signed),
+                    fold_or_dash(r.fold),
+                    fold_interval(r),
+                    p_or_dash(r.p),
+                    p_or_dash(r.adjusted),
+                ]
+            })
+            .collect();
+        let columns = [
+            ("Target".to_string(), 120.0),
+            ("Comparison".into(), 120.0),
+            ("Doublings".into(), 90.0),
+            ("Fold change".into(), 100.0),
+            ("95% interval".into(), 120.0),
+            (within, 110.0),
+            (across, 170.0),
+        ];
+        let table = comparisons_table("qpcr-fold", 1100.0, &columns, &words);
         results = results.child(table);
         if let Some(s) = step {
             let folder = sandhill_proto::QPCR_FOLD_CHANGES

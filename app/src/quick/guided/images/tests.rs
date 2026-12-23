@@ -12,6 +12,7 @@ use sandhill_proto::{
 
 use super::view::{self as pages, Actions, Page};
 use super::{ImagesGuide, words};
+use crate::quick::guided::whole_tables;
 
 mod cells;
 
@@ -369,6 +370,8 @@ static STATE: std::sync::Mutex<Option<Drawn>> = std::sync::Mutex::new(None);
 /// The analysis is on a server ("lab-server") rather than This Mac.
 static ON_SERVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub(super) static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// A table's words to measure, for the next drawing only.
+static WORDS: std::sync::Mutex<whole_tables::Words> = std::sync::Mutex::new(Vec::new());
 
 #[component]
 fn Shown() -> impl IntoElement {
@@ -431,9 +434,10 @@ fn Shown() -> impl IntoElement {
             pages::images_footer(&page, &a),
         ),
     };
-    view()
+    let shown = view()
         .child(scroll().h(px(900.0)).child(body))
-        .child(footer)
+        .child(footer);
+    whole_tables::below(shown, &WORDS.lock().unwrap())
 }
 
 fn draw(imaging: GuidedImaging, analysis: GuidedAnalysis, step: GuidedStepId) -> Vec<String> {
@@ -547,12 +551,42 @@ fn look_in<T>(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     ON_SERVER.store(server, std::sync::atomic::Ordering::SeqCst);
+    look_now((width, 1000.0), (imaging, analysis, step, edit), look)
+}
+
+/// Compare groups in a step `width` wide, Holm's across its measures, with
+/// `words` to measure.
+fn look_at_words(
+    width: f32,
+    analysis: GuidedAnalysis,
+    words: whole_tables::Words,
+    look: impl FnOnce(&mut nsh_testing::Headless),
+) {
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *WORDS.lock().unwrap() = words;
+    let edit = |g: &mut ImagesGuide| {
+        g.cells.adjustment = sandhill_proto::ImageMeasureAdjustment::Holm;
+    };
+    let drawn = (imaging(), analysis, GuidedStepId::CompareGroups, edit as _);
+    look_now((width, 1400.0), drawn, |app| {
+        WORDS.lock().unwrap().clear();
+        look(app);
+    });
+}
+
+fn look_now<T>(
+    (width, height): (f32, f32),
+    drawn: Drawn,
+    look: impl FnOnce(&mut nsh_testing::Headless) -> T,
+) -> T {
     *STATE
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((imaging, analysis, step, edit));
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(drawn);
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
-    config.viewport = nsh_core::geometry::size(px(width), px(1000.));
+    config.viewport = nsh_core::geometry::size(px(width), px(height));
     let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for_within("id:guided-footer", std::time::Duration::from_secs(5))
         .unwrap();

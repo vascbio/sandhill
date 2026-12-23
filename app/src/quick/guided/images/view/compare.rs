@@ -24,7 +24,6 @@ use super::{
     Act, Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer, split,
 };
 use crate::look;
-use crate::quick::guided::copying::copies;
 use crate::quick::guided::reads::view::{tick, title, top};
 use crate::quick::guided::view::{
     bold, check_line, column, look_at_note, plot_grid, prose, row, t,
@@ -1145,14 +1144,21 @@ fn results(
     res = res.child(
         view()
             .flex_row()
-            .flex_wrap()
             .items_center()
             .gap(px(look::GAP_8))
             .max_w(px(WIDE))
-            .child(line("Test", gp().muted))
-            .child(bold(test_words(page, done)).test_id("compare-test-words"))
+            .child(line("Test", gp().muted).flex_shrink_0())
+            // Wraps in what Test and Change… leave of the column (Juanjose,
+            // 2026-12-23).
+            .child(
+                bold(test_words(page, done))
+                    .flex_shrink(1.0)
+                    .min_w(px(0.0))
+                    .test_id("compare-test-words"),
+            )
             .child(
                 small_button("Change…", Kind::Plain, !busy, move || open())
+                    .flex_shrink_0()
                     .test_id("compare-test-change"),
             ),
     );
@@ -1705,7 +1711,6 @@ fn comparisons_table(page: &Page, done: &CompareFacts) -> Option<View> {
     if rows.is_empty() {
         return None;
     }
-    let p = gp();
     let measures = rows
         .iter()
         .map(|t| t.label.as_str())
@@ -1726,58 +1731,20 @@ fn comparisons_table(page: &Page, done: &CompareFacts) -> Option<View> {
     } else {
         "p".to_string()
     };
-    let widths = [150.0, 0.0, 110.0, 120.0, 110.0, 170.0];
-    let cell = |s: String, i: usize, head: bool| {
-        let mut x = t(s).number_of_lines(1);
-        if head {
-            x = x.font_weight(FontWeight::SEMIBOLD);
-        }
-        if i == 1 {
-            view().flex_1().min_w(px(0.0)).child(x)
-        } else if i == 0 {
-            view().w(px(widths[0])).flex_none().child(x)
-        } else {
-            view()
-                .w(px(widths[i]))
-                .flex_none()
-                .items_end()
-                .child(x.tabular_nums())
-        }
-    };
-    let row_of = |cells: Vec<String>, head: bool| {
-        let mut r = view()
-            .flex_row()
-            .items_center()
-            .px(px(look::GAP_6))
-            .h(move || px(look::row()));
-        for (i, c) in cells.into_iter().enumerate() {
-            r = r.child(cell(c, i, head));
-        }
-        if head {
-            r.bg(p.ink(look::ROW_HOVER))
-        } else {
-            r.border_t(px(look::HAIRLINE)).border_t_color(p.line)
-        }
-    };
-    let mut head = vec![
-        "Measure".to_string(),
-        "Comparison".to_string(),
-        if ratios { "Ratio" } else { "Difference" }.to_string(),
-        "95% interval".to_string(),
-        p_head,
+    let mut columns = vec![
+        ("Measure".to_string(), 150.0),
+        ("Comparison".into(), 120.0),
+        (
+            if ratios { "Ratio" } else { "Difference" }.to_string(),
+            110.0,
+        ),
+        ("95% interval".into(), 120.0),
+        (p_head, 110.0),
     ];
     if holm {
-        head.push(format!("p, {measures} measures (Holm’s)"));
+        columns.push((format!("p, {measures} measures (Holm’s)"), 170.0));
     }
-    let mut table = copies(view())
-        .w_full()
-        .max_w(px(WIDE))
-        .rounded(px(look::CONTROL_RADIUS))
-        .border(px(look::HAIRLINE))
-        .border_color(p.line)
-        .overflow_hidden()
-        .test_id("compare-comparisons")
-        .child(row_of(head, true));
+    let mut lines = Vec::new();
     let mut last: Option<&str> = None;
     for r in rows {
         let scale = if is_share(&r.measure) && !ratios {
@@ -1830,9 +1797,14 @@ fn comparisons_table(page: &Page, done: &CompareFacts) -> Option<View> {
         if holm {
             cells.push(r.p_holm.map_or(String::new(), p_value));
         }
-        table = table.child(row_of(cells, false));
+        lines.push(cells);
     }
-    Some(table)
+    Some(super::comparisons_table(
+        "compare-comparisons",
+        WIDE,
+        &columns,
+        &lines,
+    ))
 }
 
 /// A test's sentence without the measure's name it starts with: the name

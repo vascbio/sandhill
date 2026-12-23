@@ -9,6 +9,7 @@ use super::answer_pages;
 use super::pages::{self, Page, parse_layout, parse_layout_on, selection_line, why};
 use super::{Asking, QpcrGuide};
 use crate::quick::guided::images::view::Do;
+use crate::quick::guided::whole_tables;
 
 #[test]
 fn a_selection_reads_as_a_run_or_a_list() {
@@ -201,6 +202,9 @@ type Shows = (
 );
 static SHOW: std::sync::Mutex<Option<Shows>> = std::sync::Mutex::new(None);
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// The step's width and the table's words to measure, when a test asks for
+/// them; else the step is the whole window.
+static ROOM: std::sync::Mutex<Option<(f32, whole_tables::Words)>> = std::sync::Mutex::new(None);
 
 #[component]
 fn Shown() -> impl IntoElement {
@@ -222,11 +226,14 @@ fn Shown() -> impl IntoElement {
         ..QpcrGuide::default()
     };
     set(&mut g);
+    let room = ROOM.lock().unwrap().clone();
     let page = Page {
         analysis: &analysis,
         qpcr: &qpcr,
         g: &g,
-        wide: true,
+        wide: room
+            .as_ref()
+            .is_none_or(|(room, _)| crate::quick::guided::view::notes_beside(*room)),
     };
     let d = Do(None);
     let (body, footer) = match step {
@@ -252,7 +259,11 @@ fn Shown() -> impl IntoElement {
         ),
         _ => (pages::wells_body(&page, &d), pages::wells_footer(&page, &d)),
     };
-    view().child(body).child(footer)
+    let shown = view().child(body).child(footer);
+    match room {
+        Some((room, words)) => whole_tables::below(shown.w(px(room)), &words),
+        None => shown,
+    }
 }
 
 fn texts(qpcr: GuidedQpcr, set: fn(&mut QpcrGuide), step: GuidedStepId, wait: &str) -> Vec<String> {
@@ -998,6 +1009,77 @@ fn compare_groups_shows_the_table_and_its_warning() {
         "1 target compared across 3 groups. 1 warning: the efficiency is assumed."
     ));
     assert!(has("Change…"));
+}
+
+/// Every column of Compare groups' table can be scrolled to, and every
+/// target, comparison and heading is whole on one line (Juanjose,
+/// 2026-12-23): long comparisons ended in "…", and beside the AI the last
+/// columns were cut off.
+#[test]
+fn compare_groups_table_shows_every_column_and_every_name_whole() {
+    fn compared(a: &mut GuidedAnalysis, target: &str, first: &str, second: &str) {
+        let mut steps = a.steps.iter_mut();
+        let step = steps.find(|s| s.id == GuidedStepId::CompareGroups).unwrap();
+        step.status = GuidedStatus::Done;
+        step.requests = vec![QuickRequest::Load {
+            file: QPCR_SAMPLES.into(),
+            sheet: None,
+            name: "qpcr_samples".into(),
+        }];
+        step.facts = serde_json::json!({
+            "reference": "Vehicle",
+            "rows": [
+                {"target": target, "comparison": first, "doublings": 5.01, "test": "ANOVA, Dunnett",
+                 "fold_change": 32.2, "fold_low": 25.1, "fold_high": 41.6, "p": 0.002, "p_adjusted": 0.004},
+                {"target": target, "comparison": second, "doublings": 2.15, "test": "ANOVA, Dunnett",
+                 "fold_change": 4.44, "fold_low": 3.4, "fold_high": 5.7, "p": 0.0301, "p_adjusted": 0.0602}
+            ],
+        });
+    }
+    type Edit = fn(&mut GuidedAnalysis);
+    let headings = "Target | Comparison | Doublings | Fold change | 95% interval | p (Dunnett’s) | p, 1 target (Holm’s)";
+    let drawn: Edit = |a| compared(a, "KLK3", "R1881 against Vehicle", "Enza against Vehicle");
+    let long: Edit = |a| {
+        compared(
+            a,
+            "TMPRSS2-ERG fusion, exon 1 to 4",
+            "R1881 1 nM + enzalutamide 10 µM against Vehicle (0.1% ethanol)",
+            "R1881 1 nM against Vehicle (0.1% ethanol)",
+        );
+    };
+    for (edit, lines) in [
+        (
+            drawn,
+            [
+                headings,
+                "KLK3 | R1881 against Vehicle | +5.01 | 32 | 25 to 42 | 0.0020 | 0.0040",
+                "KLK3 | Enza against Vehicle | +2.15 | 4.4 | 3.4 to 5.7 | 0.030 | 0.060",
+            ],
+        ),
+        (
+            long,
+            [
+                headings,
+                "TMPRSS2-ERG fusion, exon 1 to 4 | R1881 1 nM + enzalutamide 10 µM against Vehicle (0.1% ethanol) | +5.01 | 32 | 25 to 42 | 0.0020 | 0.0040",
+                "TMPRSS2-ERG fusion, exon 1 to 4 | R1881 1 nM against Vehicle (0.1% ethanol) | +2.15 | 4.4 | 3.4 to 5.7 | 0.030 | 0.060",
+            ],
+        ),
+    ] {
+        let words = whole_tables::of_comparisons("qpcr-fold", &lines);
+        for room in [crate::quick::guided::view::step_beside_ai(1650.0), 760.0] {
+            let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+            *SHOW.lock().unwrap() = Some((referenced(), |_| {}, edit, GuidedStepId::CompareGroups));
+            *ROOM.lock().unwrap() = Some((room, words.clone()));
+            let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
+            config.environment.os = nsh_core::platform::Os::MacOs;
+            config.viewport = nsh_core::geometry::size(px(1650.), px(1400.));
+            let mut app = nsh_testing::Headless::start(config).unwrap();
+            let ready = app.wait_for_within("id:qpcr-fold", std::time::Duration::from_secs(5));
+            *ROOM.lock().unwrap() = None;
+            ready.unwrap();
+            whole_tables::check(&mut app, &words);
+        }
+    }
 }
 
 /// The step drawn, then the table around `inside` copied whole.

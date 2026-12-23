@@ -33,6 +33,8 @@ mod running_tests;
 mod samples_page_tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod whole_tables;
 
 use sandhill_proto::{
     GEO_SYMBOL_COLUMN, GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedKind, GuidedLeftOut,

@@ -42,7 +42,10 @@ pub use samples::{samples_body, samples_footer};
 use super::{Detail, ImagesGuide};
 use crate::icons::icon;
 use crate::look;
-use crate::quick::guided::view::t;
+use crate::quick::guided::reads::view::{
+    numeric_column_width, scrolling_table, table_box, table_row,
+};
+use crate::quick::guided::view::{bold, t};
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
 
@@ -832,6 +835,54 @@ pub fn cell_text(s: impl Into<String>) -> Text {
     t(s.into())
         .number_of_lines(1)
         .text_overflow(nsh_core::EllipsizeMode::Tail)
+}
+
+/// A bench Guide's comparisons, "R1881 against Vehicle" with its numbers:
+/// what was measured, the comparison, then the numbers, right-aligned. Each
+/// column is given with the width it was drawn with. Its heading and its
+/// words are always whole (Juanjose, 2026-12-23): a column gives up its spare
+/// room first, so the p-values stay in sight, and only a table whose words
+/// don't fit scrolls sideways. `id` names the table, and with `-headings` or
+/// a number its rows.
+pub(in crate::quick::guided) fn comparisons_table(
+    id: &str,
+    widest: f32,
+    columns: &[(String, f32)],
+    rows: &[Vec<String>],
+) -> View {
+    let least: Vec<f32> = columns
+        .iter()
+        .enumerate()
+        .map(|(i, (heading, _))| {
+            numeric_column_width(heading, rows.iter().map(|r| r[i].as_str())) + look::GAP_8
+        })
+        .collect();
+    let cells = |row: View, words: Vec<Text>| {
+        words.into_iter().enumerate().fold(row, |row, (i, word)| {
+            let word = if i > 1 { word.text_right() } else { word };
+            let cell = match i {
+                1 => cell(None, word),
+                _ => cell(Some(columns[i].1.max(least[i])), word).flex_shrink(1.0),
+            };
+            row.child(cell.min_w(px(least[i])))
+        })
+    };
+    let headings = columns.iter().map(|(heading, _)| bold(heading)).collect();
+    let mut table = table_box()
+        .w_full()
+        .max_w(px(widest))
+        .test_id(id)
+        .child(cells(table_row(true, false), headings).test_id(&format!("{id}-headings")));
+    for (i, row) in rows.iter().enumerate() {
+        table = table.child(
+            cells(
+                table_row(false, i % 2 == 1),
+                row.iter().map(cell_text).collect(),
+            )
+            .test_id(&format!("{id}-{i}")),
+        );
+    }
+    scrolling_table(table, least.iter().sum())
 }
 
 /// A number cell's text, right-aligned.

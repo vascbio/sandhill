@@ -9,6 +9,7 @@ use sandhill_proto::*;
 use super::pages::{self, Page};
 use super::{BlotsGuide, LaneRow, SampleRow, answer, answer_pages, blot, run};
 use crate::quick::guided::images::view::Do;
+use crate::quick::guided::whole_tables;
 
 #[test]
 fn numbers_read_in_thousands() {
@@ -281,6 +282,9 @@ static SHOW: std::sync::Mutex<Option<Shows>> = std::sync::Mutex::new(None);
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// The step's width, when a test asks for one; else the whole window's.
 static ROOM: std::sync::Mutex<Option<f32>> = std::sync::Mutex::new(None);
+/// With it, the table's words to measure, and Compare groups as it ran.
+static WORDS: std::sync::Mutex<whole_tables::Words> = std::sync::Mutex::new(Vec::new());
+static COMPARED: std::sync::Mutex<Option<GuidedStep>> = std::sync::Mutex::new(None);
 
 #[component]
 fn Shown() -> impl IntoElement {
@@ -348,7 +352,8 @@ fn Shown() -> impl IntoElement {
             )
         }
         GuidedStepId::CompareGroups => {
-            let step = compared_step();
+            let step = COMPARED.lock().unwrap().clone();
+            let step = step.unwrap_or_else(compared_step);
             (
                 answer_pages::compare_body(&page, &d, &step, Vec::new(), None),
                 answer_pages::compare_footer(&page, &d, &step),
@@ -358,34 +363,17 @@ fn Shown() -> impl IntoElement {
     };
     let shown = view().child(body).child(footer);
     match room {
-        Some(room) => view().child(shown.w(px(room))).child(whole_words(&blots)),
+        Some(room) => whole_tables::below(shown.w(px(room)), &WORDS.lock().unwrap()),
         None => shown,
     }
-}
-
-/// The table's names and headings on their own, each as wide as it needs:
-/// what the widths in the table are measured against.
-fn whole_words(blots: &GuidedBlots) -> View {
-    let mut words = view().items_start();
-    for (i, (row, word)) in table_words(blots).into_iter().enumerate() {
-        let word = if row == HEADINGS {
-            crate::quick::guided::view::bold(word)
-        } else {
-            crate::quick::guided::view::t(word)
-        };
-        words = words.child(word.flex_shrink_0().test_id(&format!("whole-{i}")));
-    }
-    words
 }
 
 const HEADINGS: &str = "id:blots-normalised-headings";
 
 /// Normalise's table: its headings, then every row's sample and group, each
 /// with its row.
-fn table_words(blots: &GuidedBlots) -> Vec<(String, String)> {
-    let Some(n) = &blots.normalise else {
-        return Vec::new();
-    };
+fn table_words(blots: &GuidedBlots) -> whole_tables::Words {
+    let n = blots.normalise.as_ref().unwrap();
     let control = n.reference.clone().unwrap_or_default();
     let protein = &n.proteins[0];
     let headings = [
@@ -1329,22 +1317,27 @@ fn the_tables_copy_a_cell_under_each_column_name() {
     );
 }
 
-/// A step of a blots page `room` wide, read with `look`.
+/// A step of a blots page `room` wide, with `words` to measure, read with
+/// `look`.
 fn look_in(
     room: f32,
     blots: GuidedBlots,
-    step: GuidedStepId,
+    step: GuidedStep,
+    words: whole_tables::Words,
     look: impl FnOnce(&mut nsh_testing::Headless),
 ) {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    *SHOW.lock().unwrap() = Some((blots, |_| {}, step));
+    *SHOW.lock().unwrap() = Some((blots, |_| {}, step.id));
     *ROOM.lock().unwrap() = Some(room);
+    *WORDS.lock().unwrap() = words;
+    *COMPARED.lock().unwrap() = (step.id == GuidedStepId::CompareGroups).then_some(step);
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1650.), px(2000.));
     let mut app = nsh_testing::Headless::start(config).unwrap();
     let ready = app.wait_for_within("id:guide-step-middle", std::time::Duration::from_secs(5));
     *ROOM.lock().unwrap() = None;
+    *COMPARED.lock().unwrap() = None;
     ready.unwrap();
     look(&mut app);
 }
@@ -1377,28 +1370,60 @@ fn normalises_table_shows_every_column_and_every_name_whole() {
     for blots in [normalised(), long_names()] {
         let words = table_words(&blots);
         let room = crate::quick::guided::view::step_beside_ai(1650.0);
-        look_in(room, blots, GuidedStepId::Normalise, |app| {
-            let place = |app: &nsh_testing::Headless, at: &str| {
-                let found = app.screen().layout(at).unwrap();
-                found.unwrap_or_else(|| panic!("{at} is laid out"))
-            };
-            let mut unseen: Vec<String> = Vec::new();
-            for (i, (row, word)) in words.iter().enumerate() {
-                let at = format!("{row} >> text:{word}");
-                let has = place(app, &at).bounds.size.width.0;
-                let needs = place(app, &format!("id:whole-{i}")).bounds.size.width.0;
-                assert!(has + 0.5 >= needs, "{at} is {has} wide of {needs}");
-                unseen.push(at);
-            }
-            // From one end to the other, a little at a time.
-            for _ in 0..60 {
-                unseen.retain(|at| place(app, at).clipped);
-                if unseen.is_empty() || app.scroll(HEADINGS, px(40.0)).is_err() {
-                    break;
-                }
-            }
-            assert!(unseen.is_empty(), "never whole on screen: {unseen:?}");
+        let step = GuidedStep::new(GuidedStepId::Normalise);
+        look_in(room, blots, step, words.clone(), |app| {
+            whole_tables::check(app, &words);
         });
+    }
+}
+
+/// So it is in Compare groups' table, whose long comparisons ended in "…".
+#[test]
+fn compare_groups_table_shows_every_column_and_every_name_whole() {
+    let mut long = compared_step();
+    long.facts["rows"][0]["target"] = "phospho-AR (Ser81), 110 kDa".into();
+    long.facts["rows"][0]["comparison"] =
+        "R1881 1 nM + enzalutamide 10 µM against Vehicle (0.1% ethanol)".into();
+    long.facts["rows"][1]["comparison"] = "R1881 1 nM against Vehicle (0.1% ethanol)".into();
+    let headings = "Protein | Comparison | Fold | 95% interval | p";
+    // Names a little longer than their column: the others make room, and the
+    // p-values are on screen without scrolling.
+    let mut fits = compared_step();
+    fits.facts["rows"][0]["target"] = "PTEN".into();
+    fits.facts["rows"][0]["comparison"] = "siPTEN + siPTENP1 against siLuc".into();
+    let lines = [
+        headings,
+        "PTEN | siPTEN + siPTENP1 against siLuc | 7.3 | 6.3 to 8.4 | < 0.0001",
+    ];
+    let words = whole_tables::of_comparisons("blots-fold", &lines);
+    let room = crate::quick::guided::view::step_beside_ai(1650.0);
+    look_in(room, normalised(), fits, words.clone(), |app| {
+        assert!(!whole_tables::check(app, &words), "the table scrolls");
+    });
+    for (step, lines) in [
+        (
+            compared_step(),
+            [
+                headings,
+                "PSA | R1881 against Vehicle | 7.3 | 6.3 to 8.4 | < 0.0001",
+                "PSA | Enza against Vehicle | 2.8 | 2.4 to 3.2 | < 0.0001",
+            ],
+        ),
+        (
+            long,
+            [
+                headings,
+                "phospho-AR (Ser81), 110 kDa | R1881 1 nM + enzalutamide 10 µM against Vehicle (0.1% ethanol) | 7.3 | 6.3 to 8.4 | < 0.0001",
+                "PSA | R1881 1 nM against Vehicle (0.1% ethanol) | 2.8 | 2.4 to 3.2 | < 0.0001",
+            ],
+        ),
+    ] {
+        let words = whole_tables::of_comparisons("blots-fold", &lines);
+        for room in [crate::quick::guided::view::step_beside_ai(1650.0), 760.0] {
+            look_in(room, normalised(), step.clone(), words.clone(), |app| {
+                whole_tables::check(app, &words);
+            });
+        }
     }
 }
 
@@ -1409,7 +1434,7 @@ fn the_lines_beside_the_blot_figures_buttons_stay_in_their_column() {
     let mut blots = normalised();
     blots.figure = Some(figure());
     for room in [crate::quick::guided::view::step_beside_ai(1650.0), 760.0] {
-        look_in(room, blots.clone(), GuidedStepId::CompareGroups, |app| {
+        look_in(room, blots.clone(), compared_step(), Vec::new(), |app| {
             let place = |selector: &str| {
                 let bounds = app.screen().layout(selector).unwrap().unwrap().bounds;
                 (bounds.origin.x.0, bounds.origin.x.0 + bounds.size.width.0)

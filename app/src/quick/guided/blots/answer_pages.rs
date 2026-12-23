@@ -14,9 +14,10 @@ use super::thousands;
 use crate::look;
 use crate::quick::guided::finished;
 use crate::quick::guided::images::view::{
-    Act, Do, Mark, bar, button_row, card, cell, cell_text, dropdown, muted, split,
+    Act, Do, Mark, bar, button_row, card, cell, cell_text, comparisons_table, dropdown, muted,
+    split,
 };
-use crate::quick::guided::qpcr::answer_pages::{fold, fold_rows, p_value};
+use crate::quick::guided::qpcr::answer_pages::{fold_interval, fold_or_dash, fold_rows, p_or_dash};
 use crate::quick::guided::reads::view::{
     numeric_column_width, scrolling_table, table_box, table_row, tick, title,
 };
@@ -865,39 +866,26 @@ pub fn compare_body(
     results = results.child(plot_grid(cells));
     let rows = fold_rows(&step.facts);
     if ran && !rows.is_empty() {
-        let mut table = table_box().w_full().max_w(px(1100.0)).child(
-            table_row(true, false)
-                .child(cell(Some(140.0), bold("Protein")))
-                .child(cell(None, bold("Comparison")))
-                .child(cell(Some(90.0), bold("Fold").text_right()))
-                .child(cell(Some(130.0), bold("95% interval").text_right()))
-                .child(cell(Some(100.0), bold("p").text_right())),
-        );
-        for (i, r) in rows.iter().enumerate() {
-            let shown_p = r.adjusted.or(r.p);
-            table = table.child(
-                table_row(false, i % 2 == 1)
-                    .test_id(&format!("blots-fold-{i}"))
-                    .child(cell(Some(140.0), cell_text(r.target.clone())))
-                    .child(cell(None, cell_text(r.comparison.clone())))
-                    .child(cell(
-                        Some(90.0),
-                        cell_text(r.fold.map_or_else(|| "–".into(), fold)).text_right(),
-                    ))
-                    .child(cell(
-                        Some(130.0),
-                        cell_text(match (r.low, r.high) {
-                            (Some(l), Some(h)) => format!("{} to {}", fold(l), fold(h)),
-                            _ => "–".into(),
-                        })
-                        .text_right(),
-                    ))
-                    .child(cell(
-                        Some(100.0),
-                        cell_text(shown_p.map_or_else(|| "–".into(), p_value)).text_right(),
-                    )),
-            );
-        }
+        let words: Vec<Vec<String>> = rows
+            .iter()
+            .map(|r| {
+                vec![
+                    r.target.clone(),
+                    r.comparison.clone(),
+                    fold_or_dash(r.fold),
+                    fold_interval(r),
+                    p_or_dash(r.adjusted.or(r.p)),
+                ]
+            })
+            .collect();
+        let columns = [
+            ("Protein".to_string(), 140.0),
+            ("Comparison".into(), 120.0),
+            ("Fold".into(), 90.0),
+            ("95% interval".into(), 130.0),
+            ("p".into(), 100.0),
+        ];
+        let table = comparisons_table("blots-fold", 1100.0, &columns, &words);
         results = results.child(table);
         // Explore This Table (Q1150), as RT-qPCR's.
         let folder = sandhill_proto::BLOTS_COMPARE

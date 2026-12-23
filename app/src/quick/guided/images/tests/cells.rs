@@ -11,7 +11,8 @@ use sandhill_proto::{
 
 use super::super::ImagesGuide;
 use super::super::facts::{CellProgress, Failure, ProgressField};
-use super::{analysis, draw, draw_on, draw_with, imaging, look_in};
+use super::{analysis, draw, draw_on, draw_with, imaging, look_at_words, look_in};
+use crate::quick::guided::whole_tables;
 
 /// The first four steps done.
 fn ready(a: &mut GuidedAnalysis) {
@@ -1532,6 +1533,56 @@ fn the_lines_beside_the_tables_buttons_stay_in_their_column() {
                 }
             },
         );
+    }
+}
+
+/// Every column of the comparisons' table can be scrolled to, and every
+/// measure, comparison and heading is whole on one line; the line naming the
+/// test wraps between Test and Change… (Juanjose, 2026-12-23).
+#[test]
+fn compare_groups_table_and_its_test_line_are_whole() {
+    let mut a = compared_ready();
+    let s = step(&mut a, GuidedStepId::CompareGroups);
+    s.status = GuidedStatus::Done;
+    let row = |label: &str, comparison: &str, p: f64, holm: f64| {
+        json!({"label": label, "test": "Dunnett", "comparison": comparison, "p_value": p, "p_holm": holm,
+               "difference": 0.062, "ci_low": 0.021, "ci_high": 0.103,
+               "sentence": format!("{label}: higher."), "measure": "positive_1"})
+    };
+    s.facts = json!({
+        "tests": [
+            {"label": "CD31+ cells", "test": "One-way ANOVA", "comparison": "", "p_value": 0.002,
+             "overall": "F(2, 9) = 11.2, p = 0.002", "sentence": "The groups differ.", "measure": "positive_1"},
+            row("CD31+ cells", "Tumour, treated 24 h - Normal, adjacent tissue", 0.013, 0.026),
+            row("Vessels per mm², in the tumour region", "Tumour - Normal", 0.031, 0.062),
+        ],
+        "selected_measures": ["positive_1"],
+    });
+    let words = whole_tables::of_comparisons(
+        "compare-comparisons",
+        &[
+            "Measure | Comparison | Difference | 95% interval | p (Dunnett’s) | p, 2 measures (Holm’s)",
+            "CD31+ cells | Tumour, treated 24 h with Normal, adjacent tissue | +6.2 points | 2.1 to 10.3 | 0.01 | 0.03",
+            "Vessels per mm², in the tumour region | Tumour with Normal | +6.2 points | 2.1 to 10.3 | 0.03 | 0.06",
+        ],
+    );
+    for width in [crate::quick::guided::view::step_beside_ai(1650.0), 760.0] {
+        look_at_words(width, a.clone(), words.clone(), |app| {
+            whole_tables::check(app, &words);
+            let place = |selector: &str| {
+                let bounds = app.screen().layout(selector).unwrap().unwrap().bounds;
+                (bounds.origin.x.0, bounds.origin.x.0 + bounds.size.width.0)
+            };
+            let (_, column) = place("id:guide-step-middle");
+            let (_, words) = place("id:compare-test-words");
+            let (change, right) = place("id:compare-test-change");
+            assert!(
+                words <= change && right <= column + 0.5,
+                "in {width}: the words to {words}, Change… {change} to {right}, past {column}"
+            );
+            let whole = "text:For each measure, one-way ANOVA, then Dunnett’s test; Holm’s across the measures";
+            assert!(app.screen().matches(whole).unwrap());
+        });
     }
 }
 
