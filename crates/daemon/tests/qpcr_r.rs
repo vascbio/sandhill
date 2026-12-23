@@ -419,6 +419,57 @@ stopifnot(is.null(grDevices::dev.list()))
     run_r(dir.path(), &code, "qpcr long group names");
 }
 
+/// The note under a figure by group was cut off at its left with one or two
+/// targets and the fixed point, in the saved figure too (Juanjose,
+/// 2026-12-22): it takes another line where one is too narrow for it, at the
+/// figure's own size, a paper's and a large text size, and stays on one
+/// where it fits.
+#[test]
+fn the_note_under_a_figure_by_group_stays_inside_it() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{GEOMETRY}{}",
+        r##"
+q <- function(request) sandhill_quick(request)
+dir.create("figures")
+note <- function(targets, groups, name, fixed = TRUE, figure = NULL, paper = NULL, bars = FALSE) {
+  tab <- expand.grid(block = 1:3, g = seq_along(groups), t = seq_len(targets))
+  tab <- data.frame(sample = paste0("S", tab$g, tab$block), group = groups[tab$g], block = tab$block, blot = paste("blot", tab$block),
+                    target = c("PSA", "FKBP5", "NKX3-1")[tab$t], relative_log2 = 2 * tab$g + tab$block + 0.1 * (tab$g * tab$block) %% 3)
+  assign("made", tab, envir = .GlobalEnv)
+  figure <- c(figure, if (bars) list(bars = TRUE))
+  r <- q(c(list(action = "plot", plot = "qpcr_by_group", table = "made",
+                settings = list(group_levels = as.list(groups), figure = figure,
+                                qpcr = list(reference = groups[1L], measure = "Band ÷ total protein", fixed = fixed)),
+                figure_directory = file.path(getwd(), "figures"), figure_prefix = "f", figure_name = name, figure_label = name,
+                figure_relative = "results/figures", figure_quiet = TRUE),
+           if (!is.null(paper)) list(figure_width = paper[1L], figure_height = paper[2L], figure_dpi = 300)))
+  if (!is.null(r$problem)) stop(r$problem$message)
+  want <- paste0("Dots: 3 experiments. ", if (bars) "Bar" else "Line", ": their mean on this scale. Whisker: its 95% interval.",
+                 if (fixed) paste0(" ", groups[1L], " is 1 on every blot by the fixed point, so it has no spread."))
+  drawn <- inside(file.path("figures", paste0("f-", name, ".png")), if (is.null(paper)) 200 else 300)
+  said <- Filter(function(t) whole(t) == want, drawn)
+  if (length(said) != 1L) stop(name, ": the note isn't whole")
+  lengths(strsplit(said[[1L]]$label, "\n", fixed = TRUE))
+}
+short <- c("Vehicle", "R1881", "Enza")
+long <- c("DU145 siPTEN + siPTENP1 vehicle 48 h", "R1881")
+small <- list(text_size = 7); large <- list(text_size = 20); paper <- c(3.35, 2.5)
+for (targets in 1:3) for (groups in list(short, long)) for (bars in c(FALSE, TRUE)) {
+  note(targets, groups, "own", bars = bars)
+  note(targets, groups, "large", figure = large, bars = bars)
+  note(targets, groups, "paper", figure = small, paper = paper, bars = bars)
+  note(targets, groups, "plain-large", fixed = FALSE, figure = large, bars = bars)
+  note(targets, groups, "plain-paper", fixed = FALSE, figure = small, paper = paper, bars = bars)
+}
+# On one line where it fits.
+stopifnot(note(1L, short, "fits", fixed = FALSE) == 1, note(3L, short, "fits") == 1, note(1L, short, "folded") == 2)
+stopifnot(is.null(grDevices::dev.list()))
+"##
+    );
+    run_r(dir.path(), &code, "qpcr figure note");
+}
+
 /// A Western blot's samples (`results/blots/samples.tsv`, phase 4): three
 /// blots, each one experiment holding every group, with its own level
 /// (0, +3 and -2 doublings). Worked out beforehand: within each blot

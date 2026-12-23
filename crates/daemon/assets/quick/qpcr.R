@@ -451,7 +451,7 @@ sandhill_qpcr <- function(env) local({
     }, character(1))
     if (anyDuplicated(folded) && !anyDuplicated(labels)) labels else folded
   }
-  # An axis's title on one line while it fits `room` points, else broken
+  # An axis's title or a note on one line while it fits `room` points, else broken
   # between its `parts` first, then as `fold_lines` breaks a name.
   axis_title <- function(parts, text, room) {
     whole <- paste(parts, collapse = " ")
@@ -466,8 +466,9 @@ sandhill_qpcr <- function(env) local({
   # side while they fit, else at an angle, as sample names stand in the
   # other Guides' figures (`plot_theme`), with the room they need at the
   # left and below. `y` is the y axis's title in the parts it can be broken
-  # between: it names a group too.
-  draw_by_group <- function(p, names, panels, y, render, s, width, height, angled = FALSE) {
+  # between: it names a group too, and so may `note`, the lines under the
+  # figure.
+  draw_by_group <- function(p, names, panels, y, render, s, width, height, angled = FALSE, note = NULL) {
     size <- figure_points(render, width, height)
     theme <- plot_theme(legend = "none", s = s)
     text <- ggplot2::calc_element("axis.text.x", theme)
@@ -501,6 +502,20 @@ sandhill_qpcr <- function(env) local({
         height <- as.integer(height + round((rise - 5 * text$size) * 200 / 72))
         size <- figure_points(render, width, height)
       }
+    }
+    if (!is.null(note)) {
+      # It ends where the panels do: what it has before the left edge.
+      font <- ggplot2::calc_element("plot.caption", theme)
+      right <- grid::convertWidth(ggplot2::calc_element("plot.margin", theme)[2L], "bigpts", valueOnly = TRUE)
+      said <- axis_title(note, font, size[[1L]] - right)
+      more <- (lengths(strsplit(said, "\n", fixed = TRUE)) - 1L) * 1.2 * font$size
+      # Its other lines are room of their own too, but on a paper.
+      if (more > 0 && is.null(attr(render, "inches"))) {
+        height <- as.integer(height + round(more * 200 / 72))
+        size <- figure_points(render, width, height)
+      }
+      rise <- rise + more
+      p <- p + ggplot2::labs(caption = said)
     }
     # Its title stands on the panel's middle: what it has before the edge.
     y <- axis_title(y, title, size[[2L]] - rise - 3 * text$size)
@@ -595,13 +610,13 @@ sandhill_qpcr <- function(env) local({
     }
     n <- unique(means$n)
     unit <- if (is.null(measure)) "samples" else "experiments"
-    caption <- paste0("Dots: ", if (length(n) == 1L) paste(n, unit) else paste("the", unit),
-                      if (bars) ". Bar: their mean on this scale" else ". Line: their mean on this scale",
-                      ". Whisker: its 95% interval.",
-                      if (fixed) paste0(" ", reference, " is 1 on every blot by the fixed point, so it has no spread.") else "")
-    p <- titled(p + ggplot2::labs(caption = caption), s)
+    note <- c(paste0("Dots: ", if (length(n) == 1L) paste(n, unit) else paste("the", unit),
+                     if (bars) ". Bar: their mean on this scale" else ". Line: their mean on this scale",
+                     ". Whisker: its 95% interval."),
+              if (fixed) paste(reference, "is 1 on every blot by the fixed point, so it has no spread."))
+    p <- titled(p, s)
     width <- as.integer(max(1600L, min(3200L, 520L * length(targets) + 300L)))
-    draw_by_group(p, levels(tab$group), length(targets), y, render, s, width, 1200L)
+    draw_by_group(p, levels(tab$group), length(targets), y, render, s, width, 1200L, note = note)
     list(facts = list(targets = I(targets), bars = bars))
   }
 
