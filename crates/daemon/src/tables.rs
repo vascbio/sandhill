@@ -92,7 +92,9 @@ const R: &str = r#"local({
 __WALK__
   .found <- .find(.path)
   .x <- .found$x
-  if (!.is_table(.x)) stop("a ", class(.x)[1], " can't be shown as a table")
+  if (!.is_table(.x)) stop(
+    if (grepl("^[aeiou]", class(.x)[1], ignore.case = TRUE)) "an " else "a ",
+    class(.x)[1], " can't be shown as a table")
   .rn <- if (is.matrix(.x) || inherits(.x, "DataFrame")) rownames(.x) else
     if (!inherits(.x, c("tbl_df", "data.table")) && .row_names_info(.x) > 0) rownames(.x) else NULL
   if (inherits(.x, "DataFrame")) .x <- as.data.frame(.x)
@@ -305,7 +307,9 @@ const PYTHON: &str = r#"def _sandhill_table(path, mode, sort, filters, offset, l
 __WALK__
     v, code = walk(path)
     if not is_table(v):
-        raise TypeError(f"a {type(v).__name__} can't be shown as a table")
+        name = type(v).__name__
+        article = "an" if name[0] in "AEIOUaeiou" else "a"
+        raise TypeError(f"{article} {name} can't be shown as a table")
     import numpy as np
     import pandas as pd
     t = v if type(v).__name__ == "DataFrame" else pd.DataFrame(v)

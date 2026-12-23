@@ -447,7 +447,8 @@ pub(super) fn build(
         .arg("--tmp-dir")
         .arg(&sort);
     println!(
-        "Building the single-cell index with {threads} threads and a {sort_memory} GiB sort limit."
+        "Building the single-cell index with {threads} threads and {} sort limit.",
+        sandhill_proto::with_article(&format!("{sort_memory} GiB"))
     );
     let status = super::super::cells::wait(&mut start, check)?;
     if !status.success() {

@@ -41,13 +41,14 @@ pub fn choose(wanted: Option<&str>) -> Result<(&'static str, PathBuf)> {
 pub fn prompt(language: &str, cells: &[String], output: &str) -> String {
     let fence = fence_language(language);
     let mut text = format!(
-        "You suggest the next cell of a {language} notebook for data analysis, as an assistant \
+        "You suggest the next cell of {} notebook for data analysis, as an assistant \
          looking over the analyst's shoulder would. Below are its last cells, oldest first, and \
          what the last one, just run, showed. Reply with only the next cell's code in one \
          ```{fence} block: one small, useful next step that follows from what they are doing, \
          at most about 15 lines, using the names already defined. Don't repeat a cell, don't \
          install packages, and write nothing outside the block. If there is no sensible next \
-         step, reply with just NONE.\n"
+         step, reply with just NONE.\n",
+        sandhill_proto::with_article(language)
     );
     let skip = cells.len().saturating_sub(MAX_CELLS);
     for (i, cell) in cells.iter().enumerate().skip(skip) {

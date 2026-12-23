@@ -43,8 +43,12 @@ impl Daemon {
         code: impl FnOnce(&str) -> Option<String>,
     ) -> Result<variables::Printed> {
         let info = self.session_info(session)?;
-        let code = code(&info.language)
-            .with_context(|| format!("cannot {what} in a {} session", info.language))?;
+        let code = code(&info.language).with_context(|| {
+            format!(
+                "cannot {what} in {} session",
+                sandhill_proto::with_article(&info.language)
+            )
+        })?;
         if info.pending_runs > 0 {
             bail!("the session is busy running code; try again once it is idle");
         }

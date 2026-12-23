@@ -127,7 +127,8 @@ fn question_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
             guess.clone(),
             format!("{guess}: {}. {other}: {tick} when last seen", w.happened),
             format!(
-                "A {other} is a person followed for {unit} without it: they count until then, then drop out of the curve (a tick on it)."
+                "{} is a person followed for {unit} without it: they count until then, then drop out of the curve (a tick on it).",
+                crate::quick::guided::reads::pipeline::words::capital(&sandhill_proto::with_article(&other))
             ),
         ),
         (
@@ -375,7 +376,8 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     }
     let look_at = other.map(|o| {
         format!(
-            "the people with a {o}. They {} when last seen, not cured: the curve counts them until then, which a test of the {} alone cannot do.",
+            "the people with {}. They {} when last seen, not cured: the curve counts them until then, which a test of the {} alone cannot do.",
+            sandhill_proto::with_article(&o),
             w.without,
             if s.time_unit.is_empty() { "times".to_string() } else { s.time_unit.clone() }
         )

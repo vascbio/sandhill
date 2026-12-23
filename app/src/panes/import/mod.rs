@@ -1032,8 +1032,8 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
                 move || code.get().1,
                 move || {
                     text(format!(
-                        "That isn't a {} variable name",
-                        language_name(&language)
+                        "That isn't {} variable name",
+                        sandhill_proto::with_article(language_name(&language))
                     ))
                     .text_color(p.err)
                 },

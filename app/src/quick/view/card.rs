@@ -1429,7 +1429,9 @@ fn xy_facts(
                 (
                     match k.value {
                         sandhill_proto::OneRowIs::Repeat => "The same one again".to_string(),
-                        _ => format!("A {row}"),
+                        _ => crate::quick::guided::reads::pipeline::words::capital(
+                            &sandhill_proto::with_article(&row),
+                        ),
                     },
                     k.from,
                 )

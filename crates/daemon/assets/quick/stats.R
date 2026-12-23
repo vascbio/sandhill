@@ -1864,8 +1864,9 @@ sandhill_xy <- local({
     span <- if (any(pos)) max(x[pos]) / min(x[pos]) else 1
     if (r2 >= 0.995 || span < 30) list(model = "standard_line", why = sprintf(
       "The standards lie on a straight line (R² %.3f), so the line is suggested.", r2)) else list(model = "standard4", why = sprintf(
-      "The standards make an S over a %s-fold range (a straight line explains only R² %.3f), so the four-number curve is suggested.",
-      num(span, 2L), r2))
+      "The standards make an S over %s %s-fold range (a straight line explains only R² %.3f), so the four-number curve is suggested.",
+      # An 81-fold, an 11,000-fold: as the number is said.
+      if (grepl("^(8|1[18]([.]|(,...)+$|$))", num(span, 2L))) "an" else "a", num(span, 2L), r2))
   }
   read_back <- function(fit, y) {
     p <- fit$p

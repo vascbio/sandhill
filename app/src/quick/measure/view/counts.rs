@@ -683,11 +683,11 @@ fn result_notes(ui: MeasureUi) -> Option<View> {
         let hi = totals.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
         match none {
             Some(row) => format!(
-                "{}. It differs from none of the others: with {} to {} {cw} a {}, only the largest gaps show.",
+                "{}. It differs from none of the others: with {} to {} {cw} {}, only the largest gaps show.",
                 lower_first(row),
                 words::num(lo),
                 words::num(hi),
-                ct.rows_word.clone().unwrap_or_else(|| "row".into())
+                sandhill_proto::with_article(ct.rows_word.as_deref().unwrap_or("row"))
             ),
             None => "each pair’s interval of shares: with a few in each row, only large gaps show."
                 .into(),

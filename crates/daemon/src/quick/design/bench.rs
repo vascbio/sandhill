@@ -14,7 +14,7 @@ use sandhill_proto::{
     GuidedKind, GuidedOutcome, LOADING_ORDER, LOADING_ORDER_COLUMNS, PLATE_LAYOUT,
     PLATE_LAYOUT_COLUMNS, PlannedHolds, PlannedLane, PlannedPlate, PlannedWell, QpcrChemistry,
     QpcrPlan, QpcrPlanEfficiency, QpcrRole, SAMPLE_LOAD_UG, SERIES_UG, WELLS_EACH,
-    design_sample_names, plate_shape,
+    design_sample_names, plate_shape, with_article,
 };
 
 use super::{markdown_table, md_escape, wire};
@@ -627,17 +627,17 @@ pub(crate) fn words(
         out.push(("plates", plural(sample_plates, "plate", "plates")));
         let efficiency = layout.plates.iter().filter(|p| p.efficiency).count() as u32;
         let next = sample_plates as u32 + 1;
-        let (long, short) = match efficiency {
-            0 => (String::new(), String::new()),
-            1 => (
-                format!("A {} plate", ordinal(next)),
-                format!("a {}", ordinal(next)),
-            ),
-            2 => (
-                format!("A {} and a {} plate", ordinal(next), ordinal(next + 1)),
-                format!("a {} and a {}", ordinal(next), ordinal(next + 1)),
-            ),
-            n => (format!("{n} more plates"), format!("{n} more")),
+        let nth = |n: u32| with_article(&ordinal(n));
+        let short = match efficiency {
+            0 => String::new(),
+            1 => nth(next),
+            2 => format!("{} and {}", nth(next), nth(next + 1)),
+            n => format!("{n} more"),
+        };
+        let long = match efficiency {
+            0 => String::new(),
+            1 | 2 => format!("{} plate", short.replacen('a', "A", 1)),
+            _ => format!("{short} plates"),
         };
         out.push(("efficiency_plates", long));
         out.push(("efficiency_short", short));

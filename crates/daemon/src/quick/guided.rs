@@ -912,8 +912,8 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
             .map(|id| id.label().to_string())
             .collect();
         bail!(
-            "The steps of a {} analysis are {}, in that order.",
-            kind.label(),
+            "The steps of {} analysis are {}, in that order.",
+            sandhill_proto::with_article(kind.label()),
             run::listed(&labels)
         );
     }

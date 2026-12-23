@@ -659,7 +659,7 @@ async fn r_tables_are_read_filtered_sorted_and_exported() {
     run(
         &mut client,
         &session,
-        "meta <- data.frame(cell = c('a', 'b\tB', 'c', 'd', 'e'), cluster = factor(c('0', '1', '0', '2', '1')), n_genes = c(812L, 1043L, 655L, NA, 990L), pct = c(1.5, 4.25, 0.5, 2, 7.75), row.names = paste0('AAAC-', 1:5))\nm <- matrix(1:6, 2)\nfit <- list(tab = data.frame(x = 1:3))\nwide <- as.data.frame(matrix(seq_len(3600) - 1L, 3, byrow = TRUE))",
+        "meta <- data.frame(cell = c('a', 'b\tB', 'c', 'd', 'e'), cluster = factor(c('0', '1', '0', '2', '1')), n_genes = c(812L, 1043L, 655L, NA, 990L), pct = c(1.5, 4.25, 0.5, 2, 7.75), row.names = paste0('AAAC-', 1:5))\nm <- matrix(1:6, 2)\nfit <- list(tab = data.frame(x = 1:3), n = 3L)\nwide <- as.data.frame(matrix(seq_len(3600) - 1L, 3, byrow = TRUE))",
         None,
         None,
     )
@@ -696,11 +696,11 @@ async fn r_tables_are_read_filtered_sorted_and_exported() {
     );
     let part = rows(&client, &session, &["fit", "tab"], 0, &[], &[]).await;
     assert_eq!((part.code.as_str(), part.rows), ("fit$tab", 3));
-    assert!(
-        rows_error(&client, &session, &["fit"])
-            .await
-            .contains("can't be shown as a table")
-    );
+    for (path, name) in [(&["fit"][..], "a list"), (&["fit", "n"], "an integer")] {
+        let error = rows_error(&client, &session, path).await;
+        let said = format!("{name} can't be shown as a table");
+        assert!(error.contains(&said), "{error}");
+    }
     check_wide(&client, &session, "V1200").await;
     check_search(&mut client, &session, "r").await;
     check_numeric_tails(&mut client, &session, true).await;
@@ -769,7 +769,7 @@ async fn python_tables_are_read_filtered_sorted_and_exported() {
     run(
         &mut client,
         &session,
-        "import numpy as np\nmeta = pd.DataFrame({'cell': ['a', 'b\\tB', 'c', 'd', 'e'], 'cluster': pd.Categorical(['0', '1', '0', '2', '1']), 'n_genes': pd.array([812, 1043, 655, None, 990], dtype='Int64'), 'pct': [1.5, 4.25, 0.5, 2, 7.75]}, index=[f'AAAC-{i}' for i in range(1, 6)])\nm = np.arange(1, 7).reshape(3, 2).T\nfit = {'tab': pd.DataFrame({'x': [1, 2, 3]})}\nwide = pd.DataFrame(np.arange(3600).reshape(3, 1200))",
+        "import numpy as np\nmeta = pd.DataFrame({'cell': ['a', 'b\\tB', 'c', 'd', 'e'], 'cluster': pd.Categorical(['0', '1', '0', '2', '1']), 'n_genes': pd.array([812, 1043, 655, None, 990], dtype='Int64'), 'pct': [1.5, 4.25, 0.5, 2, 7.75]}, index=[f'AAAC-{i}' for i in range(1, 6)])\nm = np.arange(1, 7).reshape(3, 2).T\nfit = {'tab': pd.DataFrame({'x': [1, 2, 3]}), 'n': 3}\nwide = pd.DataFrame(np.arange(3600).reshape(3, 1200))",
         None,
         None,
     )
@@ -827,11 +827,11 @@ async fn python_tables_are_read_filtered_sorted_and_exported() {
     );
     let part = rows(&client, &session, &["fit", "tab"], 0, &[], &[]).await;
     assert_eq!((part.code.as_str(), part.rows), ("fit['tab']", 3));
-    assert!(
-        rows_error(&client, &session, &["fit"])
-            .await
-            .contains("can't be shown as a table")
-    );
+    for (path, name) in [(&["fit"][..], "a dict"), (&["fit", "n"], "an int")] {
+        let error = rows_error(&client, &session, path).await;
+        let said = format!("{name} can't be shown as a table");
+        assert!(error.contains(&said), "{error}");
+    }
     check_wide(&client, &session, "1199").await;
     check_search(&mut client, &session, "python").await;
     check_numeric_tails(&mut client, &session, false).await;

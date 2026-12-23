@@ -882,18 +882,49 @@ pub fn qpcr_half_up(x: f64, places: usize) -> String {
     out
 }
 
-/// A word or a name after its article: "an experiment", "a Bio-Rad CFX",
-/// "an RDML file"; a name that has its own article keeps it.
+/// A word, a name or a number after its article, as it is said: "an
+/// experiment", "a Bio-Rad CFX", "an RDML file", "an R session", "an 8th";
+/// a name that has its own article keeps it.
 pub fn with_article(name: &str) -> String {
     let lower = name.to_lowercase();
     if ["a ", "an ", "the "].iter().any(|a| lower.starts_with(a)) {
         return name.to_string();
     }
-    let vowel = lower
-        .chars()
+    let word = lower
+        .split(|c: char| !c.is_alphanumeric())
         .next()
-        .is_some_and(|c| "aeio".contains(c) || (c == 'u' && !lower.starts_with("uni")));
+        .unwrap_or_default();
+    let vowel = match word {
+        // Read letter by letter.
+        "rt" | "rna" | "rdml" => true,
+        "f" | "h" | "l" | "m" | "n" | "r" | "s" | "x" => true,
+        "u" => false,
+        _ if word.starts_with(|c: char| c.is_ascii_digit()) => said_with_a_vowel(&lower),
+        _ if word.starts_with("uni") => not_one(word),
+        _ => word.starts_with(['a', 'e', 'i', 'o', 'u']),
+    };
     format!("{} {name}", if vowel { "an" } else { "a" })
+}
+
+/// Whether a word in "uni" is one with "un" before it, "an uninfected
+/// culture", and not one of the "unit", "unique", "universal" family.
+fn not_one(word: &str) -> bool {
+    let un = ["unid", "unim", "unin", "unir"];
+    let one = ["unidir", "unidim", "unimod", "unimol", "uninuc"];
+    un.iter().any(|w| word.starts_with(w)) && !one.iter().any(|w| word.starts_with(w))
+}
+
+/// Whether the number `text` starts with begins with a vowel when said:
+/// eight, eleven, eighteen, the eighties, and their hundreds and thousands
+/// (8, 11, 18, 80, 800, 8,000, 11,000; but not 110 or 1,100).
+fn said_with_a_vowel(text: &str) -> bool {
+    let whole: String = text
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == ',')
+        .filter(char::is_ascii_digit)
+        .collect();
+    whole.starts_with('8')
+        || (whole.len() % 3 == 2 && (whole.starts_with("11") || whole.starts_with("18")))
 }
 
 #[cfg(test)]
@@ -917,6 +948,67 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_or_a_number_has_the_article_it_is_said_with() {
+        for name in [
+            "R session",
+            "r script",
+            "RT-qPCR",
+            "RDML file",
+            "X",
+            "8",
+            "8th",
+            "8.5",
+            "11th",
+            "18-fold",
+            "80",
+            "81st",
+            "89th",
+            "800",
+            "8,000",
+            "11,000",
+            "18000",
+            "81,300",
+            "uninfected",
+            "Uninduced control",
+            "unimmunised",
+            "unirradiated",
+            "unidentified",
+            "untreated",
+        ] {
+            assert_eq!(with_article(name), format!("an {name}"));
+        }
+        for name in [
+            "Python session",
+            "Rotor-Gene Q",
+            "ROX dye",
+            "t test",
+            "U",
+            "unit",
+            "universal reference",
+            "unidirectional",
+            "unimodal",
+            "0",
+            "0.8",
+            "1",
+            "1.8",
+            "7th",
+            "10th",
+            "12th",
+            "28th",
+            "78",
+            "90th",
+            "100",
+            "110",
+            "180",
+            "1,100",
+            "1800",
+            "118,000",
+        ] {
+            assert_eq!(with_article(name), format!("a {name}"));
+        }
+    }
+
+    #[test]
     fn exact_halves_round_up_as_papers_print_them() {
         // Livak and Schmittgen's Table 1 (phase 0): the computer's own
         // formatting shows 30.48.
@@ -934,7 +1026,66 @@ mod tests {
         assert_eq!(qpcr_half_up(12.0, 0), "12");
     }
 
+    /// The first word of `n` as it is said.
+    fn first_word(mut n: u64) -> &'static str {
+        while n >= 1000 {
+            n /= 1000;
+        }
+        if n >= 100 {
+            n /= 100;
+        }
+        if n >= 20 {
+            return [
+                "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+            ][n as usize / 10 - 2];
+        }
+        [
+            "zero",
+            "one",
+            "two",
+            "three",
+            "four",
+            "five",
+            "six",
+            "seven",
+            "eight",
+            "nine",
+            "ten",
+            "eleven",
+            "twelve",
+            "thirteen",
+            "fourteen",
+            "fifteen",
+            "sixteen",
+            "seventeen",
+            "eighteen",
+            "nineteen",
+        ][n as usize]
+    }
+
+    fn with_commas(n: u64) -> String {
+        if n < 1000 {
+            return n.to_string();
+        }
+        format!("{},{:03}", with_commas(n / 1000), n % 1000)
+    }
+
     proptest! {
+        /// A number has the article of the word it begins with when said
+        /// ("one" has the sound of a w), written with commas or without,
+        /// alone, as a place in a row or before a word.
+        #[test]
+        fn a_number_has_the_article_of_its_first_word(
+            n in prop_oneof![0u64..100, 0u64..20_000, any::<u64>()],
+            after in prop_oneof![Just(""), Just("th"), Just("-fold"), Just(".5"), Just(" GiB")],
+        ) {
+            let article = if first_word(n).starts_with('e') { "an" } else { "a" };
+            for written in [n.to_string(), with_commas(n)] {
+                let name = format!("{written}{after}");
+                prop_assert_eq!(with_article(&name), format!("{} {}", article, name));
+            }
+        }
+
         /// Whatever the value, the shown number is within half a unit of
         /// the last place, and a value already at that many places shows
         /// as itself.

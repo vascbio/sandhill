@@ -119,7 +119,12 @@ impl Daemon {
                 .context("invalid cell map scratch path")?,
             &read,
         )
-        .with_context(|| format!("cannot read a cell map in a {} session", info.language))?;
+        .with_context(|| {
+            format!(
+                "cannot read a cell map in {} session",
+                sandhill_proto::with_article(&info.language)
+            )
+        })?;
         let printed = variables::read_map_quietly(&handle, &self.journal, code).await?;
         if let Some(error) = &printed.error {
             bail!("could not read the cell map: {error}");

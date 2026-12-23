@@ -685,7 +685,8 @@ pub(crate) fn at_caret(
         .is_none_or(|(_, lang)| !lang.eq_ignore_ascii_case(language))
     {
         wb.notice.problem(format!(
-            "Choose a {language} kernel in the Console to read Help."
+            "Choose {} kernel in the Console to read Help.",
+            sandhill_proto::with_article(language)
         ));
         return;
     }

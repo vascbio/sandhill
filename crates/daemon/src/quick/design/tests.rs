@@ -1378,6 +1378,45 @@ fn a_narrow_gel_moves_whole_experiments_and_warns_of_a_split() {
     );
 }
 
+/// "An 8th plate", as the number is said (Juanjose, 2026-12-23).
+#[test]
+fn the_efficiency_plates_have_the_article_of_their_number() {
+    for (wells, samples, targets, short, long) in [
+        (96, 14, 7, "an 8th and a 9th", "An 8th and a 9th plate: "),
+        (384, 90, 6, "a 7th", "A 7th plate: "),
+        (384, 90, 7, "an 8th", "An 8th plate: "),
+        (384, 90, 10, "an 11th", "An 11th plate: "),
+        (384, 90, 17, "an 18th", "An 18th plate: "),
+        (
+            384,
+            90,
+            24,
+            "a 25th and a 26th",
+            "A 25th and a 26th plate: ",
+        ),
+    ] {
+        let mut answers = lncap_qpcr();
+        answers.groups = vec![
+            DesignGroup::new("Veh", samples / 2),
+            DesignGroup::new("R1881", samples / 2),
+        ];
+        let plan = answers.qpcr.as_mut().unwrap();
+        plan.plate = Some(wells);
+        plan.genes = (1..targets).map(|n| format!("GENE{n}")).collect();
+        plan.references = vec!["GAPDH".into()];
+        let advice = advise(&answers);
+        let end = format!(": {} plates, and {short} for efficiency", targets);
+        assert!(advice.summary.ends_with(&end), "{}", advice.summary);
+        assert!(
+            advice
+                .suggestions
+                .iter()
+                .any(|s| s.suggest.starts_with(long)),
+            "{long}"
+        );
+    }
+}
+
 #[test]
 fn the_drawn_qpcr_plan_gets_the_drawn_plates() {
     let answers = lncap_qpcr();

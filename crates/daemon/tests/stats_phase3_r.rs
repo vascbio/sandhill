@@ -266,7 +266,16 @@ stopifnot(all(abs(inside$sample / made - 1) < 0.05), all(abs(inside$sample - ins
 stopifnot(all(r$xy$standards$percent > 80 & r$xy$standards$percent < 120),
           any(grepl("Each standard read back from the curve is", r$checks$text, fixed = TRUE)),
           any(grepl("Patient 7 is above the highest standard", r$checks$text, fixed = TRUE)),
-          any(grepl("never as 0", r$checks$text, fixed = TRUE)))
+          any(grepl("never as 0", r$checks$text, fixed = TRUE)),
+          any(grepl("make an S over a 130-fold range", r$checks$text, fixed = TRUE)))
+# The range has the article its number is said with.
+eighty <- c(729, 243, 81, 27, 9)
+writeLines(c("Sample\tIL-6 (pg/mL)\tWell 1\tWell 2",
+             vapply(seq_along(eighty), function(i) paste(c(sprintf("Standard %d", i), eighty[i], w(f4(eighty[i]), i)), collapse = "\t"), ""),
+             paste(c("Patient 1", "", w(f4(50), 11)), collapse = "\t")), "eighty.tsv")
+s8 <- s; s8$table <- "eighty.tsv"; s8$figure <- NULL; s8$output <- NULL
+r8 <- sandhill_compare$run(s8)
+if (!any(grepl("make an S over an 81-fold range", r8$checks$text, fixed = TRUE))) stop(paste(r8$checks$text, collapse = " | "))
 stopifnot(startsWith(r$sentence, "6 of the 8 samples are inside the standards"), file.exists("std.png"), file.exists("out/unknowns.tsv"))
 # A standard read back outside 80 to 120% is named.
 bad <- readLines("il6.tsv"); bad[4] <- sub("\t[0-9.]+\t[0-9.]+$", "\t1.40\t1.42", bad[4]); writeLines(bad, "bad.tsv")

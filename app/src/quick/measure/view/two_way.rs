@@ -531,8 +531,9 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
     if outcome.spec.inside.unwrap_or_default() == sandhill_proto::Inside::Rows && rows > 0 {
         oks.push(check(
             format!(
-                "{m} comparisons, {} in each {row}. Dunnett’s test keeps the chance of a false alarm at 5% inside a {row}; Holm’s adjustment keeps it at 5% across the {rows}.",
-                m / rows.max(1)
+                "{m} comparisons, {} in each {row}. Dunnett’s test keeps the chance of a false alarm at 5% inside {}; Holm’s adjustment keeps it at 5% across the {rows}.",
+                m / rows.max(1),
+                sandhill_proto::with_article(&row)
             ),
             false,
         ));

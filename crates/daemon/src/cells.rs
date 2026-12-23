@@ -80,7 +80,10 @@ pub fn add_cell_to_text(
         Kind::Notebook => add_notebook_cell(text, code, language, after, path)?,
         Kind::Script(own) => {
             if let Some(language) = language.filter(|l| l != own) {
-                bail!("{path} is a {own} script; it can't hold {language} code");
+                bail!(
+                    "{path} is {} script; it can't hold {language} code",
+                    sandhill_proto::with_article(own)
+                );
             }
             let edited = Edited {
                 cell_id: String::new(),
@@ -308,7 +311,10 @@ fn add_notebook_cell(
     let own = notebook_language(&nb);
     let language = match (language, own) {
         (Some(asked), Some(own)) if asked != own => {
-            bail!("{path} is a {own} notebook; it can't hold {asked} code")
+            bail!(
+                "{path} is {} notebook; it can't hold {asked} code",
+                sandhill_proto::with_article(&own)
+            )
         }
         (Some(language), _) | (None, Some(language)) => language,
         (None, None) => "python".into(),
