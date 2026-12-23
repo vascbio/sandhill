@@ -6,14 +6,16 @@ use std::collections::HashMap;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedKind, GuidedOutcome, GuidedStatus,
-    GuidedStep, GuidedStepId, Known, QuickCard, QuickFactor, QuickRequest, QuickResult,
-    ScClusterName, ScClusterSettings, ScCutoffs, ScSample,
+    GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedKind, GuidedStep, GuidedStepId, Known,
+    QuickCard, QuickFactor, QuickRequest, ScClusterName, ScClusterSettings, ScCutoffs, ScSample,
 };
 use serde::Deserialize;
-use serde_json::Value;
 
-use super::guided::{check, finished, groups_text, outdate_after, step, step_mut};
+use sandhill_daemon::quick::step_result::{
+    self, ReadSample, facts_list, outdate_run, read_checks, run_status,
+};
+
+use super::guided::{finished, groups_text, outdate_after, step, step_mut};
 use super::{Quick, factors};
 use crate::workbench::Workbench;
 
@@ -31,9 +33,6 @@ const CLUSTERED: &str = "results/sc_clustered.rds";
 const MARKERS: &str = "sc_markers";
 const NAMED: &str = "results/sc_named.rds";
 const COMPARED: &str = "results/sc_compared.rds";
-const NAMES_CSV: &str = "results/sc_cluster_names.csv";
-const REPLICATES: &str =
-    "Clusters describe cell types; comparing conditions needs several samples per condition.";
 
 /// The single-cell Guide's forms and what is being read, kept per window
 /// (`Guide::sc`). Text fields are signals made under the window's owner.
@@ -98,15 +97,6 @@ pub struct NameField {
 }
 
 #[derive(Deserialize)]
-pub struct ReadSample {
-    pub sample: String,
-    pub cells: u64,
-    pub genes: u64,
-    raw: bool,
-    mito_genes: u64,
-}
-
-#[derive(Deserialize)]
 pub struct QualitySample {
     pub sample: String,
     pub cells: u64,
@@ -146,10 +136,6 @@ pub struct Cluster {
     pub cluster: String,
     pub cells: u64,
     pub genes: Vec<String>,
-}
-
-fn facts_list<T: serde::de::DeserializeOwned>(value: &Value) -> Vec<T> {
-    Vec::deserialize(value).unwrap_or_default()
 }
 
 pub fn analysis(quick: &Quick) -> Option<&GuidedAnalysis> {
@@ -234,35 +220,6 @@ fn capitalized(word: &str) -> String {
         .next()
         .map(|first| first.to_uppercase().chain(chars).collect())
         .unwrap_or_default()
-}
-
-fn sample_checks(read: &[ReadSample], samples: &[ScSample]) -> Vec<GuidedCheck> {
-    if read.is_empty() {
-        return Vec::new();
-    }
-    if read.iter().any(|s| !s.raw) {
-        return vec![check(
-            GuidedOutcome::Fail,
-            "These look normalized. Cell Ranger's filtered_feature_bc_matrix has the raw counts.",
-        )];
-    }
-    let mut checks = vec![check(GuidedOutcome::Pass, "Every sample has raw counts.")];
-    if samples.len() == 1 {
-        checks.push(check(GuidedOutcome::Pass,
-            "One sample: clusters describe its cell types; comparing conditions needs several samples per condition."));
-    } else {
-        let mut sizes = HashMap::new();
-        for condition in samples.iter().filter_map(|s| s.condition.as_deref()) {
-            *sizes.entry(condition).or_insert(0) += 1;
-        }
-        if sizes.values().any(|&n| n == 1) {
-            checks.push(check(
-                GuidedOutcome::Warning,
-                format!("A condition has only one sample. {REPLICATES}"),
-            ));
-        }
-    }
-    checks
 }
 
 pub fn ready_before(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
@@ -369,26 +326,9 @@ fn last_cluster_settings(analysis: &GuidedAnalysis) -> ScClusterSettings {
     }
 }
 
-fn outdate_run(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
-    if let Some(current) = step_mut(analysis, id).filter(|s| finished(s.status)) {
-        current.status = GuidedStatus::OutOfDate;
-        outdate_after(analysis, id);
-    }
-}
-
 fn change_cutoffs(analysis: &mut GuidedAnalysis, cutoffs: ScCutoffs) {
     if last_cutoffs(analysis) != cutoffs {
         outdate_run(analysis, GuidedStepId::Quality);
-    }
-}
-
-fn run_status(checks: &[GuidedCheck]) -> GuidedStatus {
-    if checks.iter().any(|c| c.outcome == GuidedOutcome::Fail) {
-        GuidedStatus::NotRun
-    } else if checks.iter().any(|c| c.outcome == GuidedOutcome::Warning) {
-        GuidedStatus::Warning
-    } else {
-        GuidedStatus::Done
     }
 }
 
@@ -487,13 +427,12 @@ impl NameField {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cluster, CutoffValues, ReadSample, change_cutoffs, names_request, sample_checks,
-        sample_condition_factor, samples, validate_suggestion,
+        Cluster, CutoffValues, change_cutoffs, names_request, sample_condition_factor, samples,
+        validate_suggestion,
     };
     use sandhill_proto::{
-        GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedKind, GuidedLanguage, GuidedOutcome,
-        GuidedStatus, GuidedStep, GuidedStepId, QuickFactor, QuickRequest, ScClusterName,
-        ScCutoffs, ScSample,
+        GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedKind, GuidedLanguage, GuidedStatus,
+        GuidedStep, GuidedStepId, QuickFactor, QuickRequest, ScClusterName, ScCutoffs, ScSample,
     };
 
     fn analysis() -> GuidedAnalysis {
@@ -623,43 +562,6 @@ mod tests {
                 Some("donor")
             );
         }
-    }
-
-    #[test]
-    fn sample_checks_distinguish_a_single_sample_from_a_condition_of_one() {
-        let mut read = vec![ReadSample {
-            sample: "pbmc".into(),
-            cells: 100,
-            genes: 400,
-            raw: true,
-            mito_genes: 4,
-        }];
-        let mut samples = samples(&analysis(), &[]);
-        let checks = sample_checks(&read, &samples[..1]);
-        assert!(
-            checks
-                .iter()
-                .any(|c| c.outcome == GuidedOutcome::Pass && c.text.starts_with("One sample:"))
-        );
-        read.push(ReadSample {
-            sample: "pbmc2".into(),
-            cells: 100,
-            genes: 400,
-            raw: true,
-            mito_genes: 4,
-        });
-        samples[0].condition = Some("control".into());
-        samples[1].condition = Some("treated".into());
-        assert!(
-            sample_checks(&read, &samples)
-                .iter()
-                .any(|c| c.outcome == GuidedOutcome::Warning)
-        );
-        read[1].raw = false;
-        assert_eq!(
-            sample_checks(&read, &samples)[0].outcome,
-            GuidedOutcome::Fail
-        );
     }
 
     fn clusters() -> Vec<Cluster> {

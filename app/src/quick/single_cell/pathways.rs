@@ -14,15 +14,7 @@ use crate::quick::guided::{finished, step, step_mut};
 
 pub const RERUN_COMPARE: &str =
     "Run Compare conditions again to make the saved results that Pathways now needs.";
-pub const DATABASES: [(&str, &str); 7] = [
-    ("GO_BP", "GO biological process"),
-    ("GO_CC", "GO cellular component"),
-    ("GO_MF", "GO molecular function"),
-    ("KEGG", "KEGG"),
-    ("Reactome", "Reactome"),
-    ("WikiPathway", "WikiPathways"),
-    ("TRRUST", "TRRUST (human only)"),
-];
+pub use sandhill_daemon::quick::step_choices::DATABASES;
 
 #[derive(Clone)]
 pub struct PathwaysForm {

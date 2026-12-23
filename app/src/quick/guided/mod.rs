@@ -43,6 +43,8 @@ use sandhill_proto::{
     QuickValues,
 };
 
+pub use sandhill_daemon::quick::step_result::{check, finished, outdate_after, step, step_mut};
+
 use super::pathways::enrich_runs;
 use super::{Quick, replay_symbols_request, settings};
 
@@ -102,19 +104,6 @@ fn counts_requests(
         },
     );
     std::iter::once(load).chain(symbols).collect()
-}
-
-pub fn step(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&GuidedStep> {
-    analysis.steps.iter().find(|s| s.id == id)
-}
-
-pub fn step_mut(analysis: &mut GuidedAnalysis, id: GuidedStepId) -> Option<&mut GuidedStep> {
-    analysis.steps.iter_mut().find(|s| s.id == id)
-}
-
-/// Done, with or without a warning.
-pub fn finished(status: GuidedStatus) -> bool {
-    matches!(status, GuidedStatus::Done | GuidedStatus::Warning)
 }
 
 #[derive(Clone, Copy)]
@@ -305,18 +294,6 @@ pub fn open_step(analysis: &GuidedAnalysis, asked: Option<GuidedStepId>) -> Opti
         .or_else(|| analysis.steps.last().map(|step| step.id))
 }
 
-/// A step changed: the steps after it that ran are out of date.
-pub fn outdate_after(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
-    let Some(at) = analysis.steps.iter().position(|s| s.id == id) else {
-        return;
-    };
-    for later in &mut analysis.steps[at + 1..] {
-        if finished(later.status) {
-            later.status = GuidedStatus::OutOfDate;
-        }
-    }
-}
-
 /// The footer of a report that is out of date, beside Write Again.
 pub(crate) const REPORT_AGAIN: &str = "Write the report again to finish.";
 
@@ -369,13 +346,6 @@ pub fn pathways_skipped_page(analysis: &GuidedAnalysis) -> String {
 /// (Q1232): passed over on the way to the Report; a press still opens it.
 pub fn pathways_passed_over(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
     id == GuidedStepId::Pathways && analysis.pathways_skipped().is_some()
-}
-
-pub fn check(outcome: GuidedOutcome, text: impl Into<String>) -> GuidedCheck {
-    GuidedCheck {
-        outcome,
-        text: text.into(),
-    }
 }
 
 /// The checks of the first step: raw counts, at least two samples in each

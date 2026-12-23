@@ -887,7 +887,7 @@ impl Workbench {
             quick.busy = None;
             quick.error = (!problems.is_empty()).then(|| problems.join("\n"));
             for (table, symbols) in loaded {
-                super::merge(&mut quick.card, &table);
+                merge(&mut quick.card, &table);
                 if let Some(GeoSymbols { column, package }) = symbols {
                     if let Some(known) = quick.card.tables.iter_mut().find(|t| t.name == table.name)
                     {

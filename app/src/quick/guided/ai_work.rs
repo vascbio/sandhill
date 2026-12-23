@@ -160,7 +160,7 @@ pub(super) fn history_changes(
         .ai_work
         .with_untracked(|work| work.before_cells.clone());
     if let (Some(before), Some(after)) = (before, cells_ran_with(wb, step)) {
-        return single_cell::agent::changed_choices(&before, &after);
+        return sandhill_daemon::quick::step_choices::changed_choices(&before, &after);
     }
     if step != GuidedStepId::Changed {
         return chosen;

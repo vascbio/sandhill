@@ -4,6 +4,7 @@
 
 pub(crate) mod archive;
 pub(crate) mod blots;
+pub mod card;
 mod cell_ranger;
 pub mod compare_script;
 pub mod design;
@@ -54,6 +55,8 @@ pub mod session_file;
 pub mod setup;
 pub(crate) mod sources;
 mod space;
+pub mod step_choices;
+pub mod step_result;
 mod undo;
 mod upgrades;
 

@@ -17,6 +17,7 @@ use sandhill_proto::{
 };
 
 use nsh_core::prelude::*;
+use sandhill_daemon::quick::card;
 
 pub mod archive;
 pub mod checks;
@@ -33,6 +34,7 @@ pub mod view;
 pub mod welcome;
 
 use archive::ArchivePicker;
+use card::merge;
 
 /// The project file that gives it a Guide, before its contents are read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -453,65 +455,12 @@ fn variable_name_with_limit(
     candidate
 }
 
-/// A table's facts as recognised, all marked Found.
-pub fn card_table(table: &QuickTable) -> QuickCardTable {
-    let r = &table.recognition;
-    let found = |v: &Option<String>| v.clone().map(Known::found);
-    QuickCardTable {
-        name: table.name.clone(),
-        file: table.file.clone(),
-        sheet: table.sheet.clone(),
-        kind: Known::found(r.kind),
-        measure: None,
-        gene: found(&r.gene),
-        gene_ids: r.gene_ids.map(Known::found),
-        fc: found(&r.fc),
-        padj: found(&r.padj),
-        mean: found(&r.mean),
-        mean_log: r.mean_log,
-        samples: (!r.samples.is_empty()).then(|| Known::found(r.samples.clone())),
-        values: r.values.map(Known::found),
-        term: found(&r.term),
-        count: found(&r.count),
-        ratio: found(&r.ratio),
-        labels: None,
-        differential: None,
-        dates: r.dates,
-        question: r.question.clone(),
-    }
-}
-
-/// Adds a loaded table to the card, keeping what the card already says
-/// about it.
-pub fn merge(card: &mut QuickCard, table: &QuickTable) {
-    match card
-        .tables
-        .iter_mut()
-        .find(|t| t.file == table.file && t.sheet == table.sheet)
-    {
-        Some(known) => known.name = table.name.clone(),
-        None => card.tables.push(card_table(table)),
-    }
-    let r = &table.recognition;
-    if card.organism.is_none()
-        && let Some(organism) = &r.organism
-    {
-        card.organism = Some(Known::found(organism.clone()));
-    }
-    if card.factors.is_none() && !r.groups.is_empty() {
-        card.factors = Some(Known::found(vec![QuickFactor::from_pairs(
-            "group".into(),
-            r.groups.clone(),
-        )]));
-    }
-}
-
 pub fn add_differential_table(
     quick: &mut Quick,
     output: QuickDifferentialTable,
     gene_ids: Option<GeneIds>,
 ) {
-    let mut card = card_table(&output.table);
+    let mut card = card::card_table(&output.table);
     card.gene = Some(Known::found(output.gene));
     card.gene_ids = gene_ids.map(Known::found).or(card.gene_ids);
     card.labels = output.label.map(Known::found);

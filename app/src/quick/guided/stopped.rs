@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::prelude::timer;
+use sandhill_daemon::quick::step_result;
 use sandhill_proto::{
     Call, EVENT_SESSION_ENDED, Event, GuidedLanguage, GuidedStepId, SessionInfo, SessionStatus,
 };
@@ -361,28 +362,16 @@ impl Workbench {
         let author = super::ai_work::attribution(self, id).0;
         self.guide.figures.invalidate(id);
         self.guided_update(|analysis| {
-            let kept = own_run && super::run::keeps_history(analysis, id);
-            if let Some(step) = super::step_mut(analysis, id).filter(|_| kept) {
-                step.history.push(sandhill_proto::GuideHistory {
-                    at_ms: now,
-                    elapsed_ms: None,
-                    author: author.clone(),
-                    changes: Vec::new(),
-                    made_from: None,
-                    stopped_ms: Some(after_ms.max(0) as u64),
-                });
+            if own_run {
+                let author = author.clone();
+                step_result::stopped_line(analysis, id, now, after_ms, author);
             }
             // Only its figures were being drawn: its numbers aren't R's,
             // and Compare groups stands on them.
             if super::bench_runs::figures_only(analysis, id) {
                 return;
             }
-            if let Some(step) = super::step_mut(analysis, id)
-                && super::finished(step.status)
-            {
-                step.status = sandhill_proto::GuidedStatus::OutOfDate;
-            }
-            super::outdate_after(analysis, id);
+            step_result::outdate_stopped(analysis, id);
         });
         Some(id)
     }

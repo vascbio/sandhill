@@ -148,21 +148,10 @@ impl Workbench {
             python.then_some(GuidedStepId::Samples),
             "Reading the Cell Ranger matrices…",
             vec![QuickRequest::ScRead { samples }],
-            async move |wb, requests, mut results| {
-                let result = results.remove(0);
-                let [QuickRequest::ScRead { samples }] = requests.as_slice() else {
-                    return;
-                };
-                let checks = read_checks(&result.facts, samples, python);
+            async move |wb, mut requests, mut results| {
+                let (request, read) = (requests.remove(0), results.remove(0));
                 if wb
-                    .guided_commit(|a| {
-                        if let Some(s) = step_mut(a, GuidedStepId::Samples) {
-                            s.requests = requests;
-                            s.facts = result.facts;
-                            s.checks = checks;
-                            s.sentence = result.sentence;
-                        }
-                    })
+                    .guided_commit(|a| step_result::keep_samples_read(a, request, read))
                     .await
                 {
                     wb.guide.links.update(|l| l.reread_matrices = false);
@@ -507,65 +496,12 @@ impl Workbench {
             Some(id),
             busy,
             vec![request],
-            async move |wb, requests, mut results| {
-                let QuickResult {
-                    sentence,
-                    facts,
-                    table,
-                    tables,
-                    figures,
-                    ..
-                } = results.remove(0);
-                let checks = facts_list(&facts["checks"]);
-                let status = if id == GuidedStepId::Compare
-                    && table.is_some()
-                    && checks
-                        .iter()
-                        .any(|c: &GuidedCheck| c.outcome == GuidedOutcome::Fail)
-                {
-                    // A shares-only run still makes a figure and summary.
-                    GuidedStatus::Warning
-                } else {
-                    run_status(&checks)
-                };
-                let outputs = if finished(status) {
-                    match &requests[0] {
-                        QuickRequest::ScQuality { output, .. }
-                        | QuickRequest::ScCluster { output, .. } => vec![output.clone()],
-                        QuickRequest::ScMarkers { .. } => {
-                            table.iter().map(|t| t.file.clone()).collect()
-                        }
-                        QuickRequest::ScNames { output, .. } => {
-                            vec![output.clone(), NAMES_CSV.into()]
-                        }
-                        QuickRequest::ScCompare { .. }
-                        | QuickRequest::ScPathways { .. }
-                        | QuickRequest::ScQualityPython { .. }
-                        | QuickRequest::ScNormalisePython { .. }
-                        | QuickRequest::ScClusterPython { .. }
-                        | QuickRequest::ScMarkersPython { .. }
-                        | QuickRequest::ScNamesPython { .. }
-                        | QuickRequest::ScComparePython { .. }
-                        | QuickRequest::ScPathwaysPython { .. } => facts_list(&facts["outputs"]),
-                        _ => Vec::new(),
-                    }
-                } else {
-                    Vec::new()
-                };
+            async move |wb, mut requests, mut results| {
+                let (request, result) = (requests.remove(0), results.remove(0));
+                let made = result.tables.iter().cloned().chain(result.table.clone());
+                let made: Vec<_> = made.collect();
                 if !wb
-                    .guided_commit(|a| {
-                        if let Some(s) = step_mut(a, id) {
-                            s.status = status;
-                            s.requests = requests;
-                            s.outputs = outputs;
-                            s.set_figures(figures);
-                            s.checks = checks;
-                            s.sentence = sentence;
-                            s.methods = facts["methods"].as_str().map(str::to_owned);
-                            s.facts = facts;
-                        }
-                        outdate_after(a, id);
-                    })
+                    .guided_commit(|a| step_result::keep_cells_step(a, id, request, result))
                     .await
                 {
                     return;
@@ -577,8 +513,8 @@ impl Workbench {
                 if wb.guide_is_python() {
                     wb.py_check_references(Some(id));
                 }
-                if table.is_some() || !tables.is_empty() {
-                    wb.quick_add_tables(tables.into_iter().chain(table));
+                if !made.is_empty() {
+                    wb.quick_add_tables(made);
                 }
             },
         );
@@ -754,16 +690,4 @@ pub fn sc_sample_checks_of(q: &Quick) -> Vec<GuidedCheck> {
         &samples(a, factors(&q.card)),
         python::is_python(a),
     )
-}
-
-/// What reading the samples found: R's checks of the matrices and the
-/// conditions, and in Python the background program's own (`facts.checks`:
-/// which OmicVerse runs, and a launcher that may drop the privacy block),
-/// word for word.
-fn read_checks(facts: &Value, samples: &[ScSample], python: bool) -> Vec<GuidedCheck> {
-    let mut checks = sample_checks(&facts_list(&facts["samples"]), samples);
-    if python && !checks.is_empty() {
-        checks.extend(facts_list::<GuidedCheck>(&facts["checks"]));
-    }
-    checks
 }
