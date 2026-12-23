@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>比较表格的字都完整，Methods 预览就是报告原文</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · Guide</span>
+    <h1>比较表格的字都完整，Methods 预览就是报告原文</h1>
+    <p class="gx-lede">两件都改好了。算法和报告的内容都没有动。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">只用了公开的人类数据</span>
+    </div>
+  </header>
+
+  <h2>比较表格：名字不再缩短</h2>
+  <p>三个 Guide 都有这个毛病，现在共用一张表。地方不够时，空着的列先让位；还是放不下，就在表格上左右滑。图都是窗口宽 1650、开着 AI 时拍的。</p>
+
+  <h3>Western blot</h3>
+  <p>名字完整了，p 值也还在眼前，不用滑。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="blots-before-light.jpg" alt="修之前，浅色：untransfected against 后面的字被省略"></figure>
+    </section>
+    <section data-tab="修之后">
+      <figure class="gx-figure"><img src="blots-after-light.jpg" alt="修之后，浅色：每个比较的名字都完整，p 值都看得到"></figure>
+    </section>
+    <section data-tab="修之前，深色">
+      <figure class="gx-figure"><img src="blots-before-dark.jpg" alt="修之前，深色：untransfected against 后面的字被省略"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="blots-after-dark.jpg" alt="修之后，深色：每个比较的名字都完整，p 值都看得到"></figure>
+    </section>
+  </gx-tabs>
+
+  <h3>RT-qPCR</h3>
+  <p>以前更糟：两列 p 值都在右边界外面，也滑不过去。现在第一列 p 值直接看得到，校正后的 p 值滑一下就到。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="qpcr-before-light.jpg" alt="修之前，浅色：名字被省略，p 值看不到"></figure>
+    </section>
+    <section data-tab="修之后">
+      <figure class="gx-figure"><img src="qpcr-after-light.jpg" alt="修之后，浅色：名字完整，第一列 p 值看得到"></figure>
+      <figure class="gx-figure"><img src="qpcr-end-light.jpg" alt="修之后，浅色：滑到最右边，两列 p 值都完整"><figcaption>滑到最右边。</figcaption></figure>
+    </section>
+    <section data-tab="修之前，深色">
+      <figure class="gx-figure"><img src="qpcr-before-dark.jpg" alt="修之前，深色：名字被省略，p 值看不到"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="qpcr-after-dark.jpg" alt="修之后，深色：名字完整，第一列 p 值看得到"></figure>
+      <figure class="gx-figure"><img src="qpcr-end-dark.jpg" alt="修之后，深色：滑到最右边，两列 p 值都完整"></figure>
+    </section>
+  </gx-tabs>
+
+  <h3>免疫荧光</h3>
+  <p>以前“谁和谁比”那一列整个没显示，分不清哪行是哪个比较。现在有了，写检验方法的粗体字也会换行。两列 p 值要滑过去看；上面的结论和图里也写着 p 值。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="images-before-light.jpg" alt="修之前，浅色：粗体字右边被切掉，表格里没有比较的名字"></figure>
+    </section>
+    <section data-tab="修之后">
+      <figure class="gx-figure"><img src="images-after-light.jpg" alt="修之后，浅色：粗体字换行，表格里每行都写着比较的名字"></figure>
+      <figure class="gx-figure"><img src="images-end-light.jpg" alt="修之后，浅色：表格滑到最右边，两列 p 值都完整"><figcaption>滑到最右边。</figcaption></figure>
+    </section>
+    <section data-tab="修之前，深色">
+      <figure class="gx-figure"><img src="images-before-dark.jpg" alt="修之前，深色：粗体字右边被切掉，表格里没有比较的名字"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="images-after-dark.jpg" alt="修之后，深色：粗体字换行，表格里每行都写着比较的名字"></figure>
+      <figure class="gx-figure"><img src="images-end-dark.jpg" alt="修之后，深色：表格滑到最右边，两列 p 值都完整"></figure>
+    </section>
+  </gx-tabs>
+  <p>拍图时屏幕锁着，“滑到最右边”是用程序滑的，没有用手试。</p>
+
+  <h2>报告的 Methods 预览：跟 report.qmd 一字不差</h2>
+
+  <h3>Bulk RNA-seq，从 reads 开始</h3>
+  <p>以前只有数 reads 那一段，现在每一步都有，顺序跟报告一样。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="bulk-before-light.jpg" alt="修之前，浅色：预览只有数 reads 那一段"></figure>
+    </section>
+    <section data-tab="修之后">
+      <figure class="gx-figure"><img src="bulk-after-light.jpg" alt="修之后，浅色：预览有每一步的段落"></figure>
+    </section>
+    <section data-tab="修之前，深色">
+      <figure class="gx-figure"><img src="bulk-before-dark.jpg" alt="修之前，深色：预览只有数 reads 那一段"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="bulk-after-dark.jpg" alt="修之后，深色：预览有每一步的段落"></figure>
+    </section>
+  </gx-tabs>
+
+  <h3>免疫荧光</h3>
+  <p>预览里去掉了论文图片怎么做的那一段，因为报告里没有它。它还在单独的 Methods 文件里，按钮下面写着去哪找。</p>
+  <gx-tabs>
+    <section data-tab="修之前">
+      <figure class="gx-figure"><img src="images-report-before-light.jpg" alt="修之前，浅色：预览最后多了一段论文图片怎么做的"></figure>
+    </section>
+    <section data-tab="修之后">
+      <figure class="gx-figure"><img src="images-report-after-light.jpg" alt="修之后，浅色：预览跟报告一样，按钮下面写着论文图片的做法在 Methods 文件里"></figure>
+    </section>
+    <section data-tab="修之前，深色">
+      <figure class="gx-figure"><img src="images-report-before-dark.jpg" alt="修之前，深色：预览最后多了一段论文图片怎么做的"></figure>
+    </section>
+    <section data-tab="修之后，深色">
+      <figure class="gx-figure"><img src="images-report-after-dark.jpg" alt="修之后，深色：预览跟报告一样，按钮下面写着论文图片的做法在 Methods 文件里"></figure>
+    </section>
+  </gx-tabs>
+  <ul>
+    <li><b>有预览的 Guide 都比过全文：</b>自动测试拿整段预览跟写好的 report.qmd 比，差一个字就不通过。</li>
+    <li><b>还没有预览的两种：</b>R 的单细胞，还有从计数表或完整流程开始的 Bulk RNA-seq。这次没有加。</li>
+    <li><b>以前写好的 Bulk 报告：</b>预览还是旧的，按 Write Again 才会更新。</li>
+    <li><b>免疫荧光的报告过期以后：</b>预览会收起，重写后再出现，免得跟旧报告对不上。</li>
+  </ul>
+
+  <h2>图里的数据</h2>
+  <ul>
+    <li><b>Western blot 和 RT-qPCR：</b>DU145 细胞的 PTEN（Kerwin 2020，eLife，CC BY 4.0）。Western blot 用论文公布的条带数值，乘了 1000，比值不变；有一次重复少了一个条带，没有用，所以是四次。</li>
+    <li><b>免疫荧光：</b>U2OS 细胞的 FKHR 照片（BBBC013，Broad Institute）。</li>
+    <li><b>Bulk RNA-seq：</b>人气道平滑肌细胞（GSE52778），后面几步是真的 R 跑的。数 reads 那一步没有真跑，记录是为了拍图补的，所以写着 input depth unavailable。</li>
+  </ul>
+
+  <h2>要你定的</h2>
+  <p><b>要不要给宽表格加个“右边还有”的提示？</b>现在滑动条只在滑的时候出现。像上面 RT-qPCR 那样正好切在两列中间时，看不出右边还有一列。所有 Guide 的宽表格都这样，建议加，比如让右边缘淡出。</p>
+</gx-page>
+</body>
+</html>

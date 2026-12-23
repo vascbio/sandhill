@@ -1314,14 +1314,26 @@ Seen and left alone, older than this work:
   window: only Show the Uncropped Blots' was cut off there. The other two fit,
   and Show in Finder's is cut off in a narrower one. All three use the
   Explore line's row now (Juanjose: “Do it”).
+- **The comparison tables shortened their names** in the same window:
+  Western blot's (“untransfected against…”), and RT-qPCR's, whose p-values
+  were past the right edge too, with no way to scroll there.
+  Immunofluorescence's had no room left for the comparison at all, so its
+  rows couldn't be told apart, and the bold line naming its test was cut off.
+  Fixed 2026-12-23 (Juanjose: “Do it”) in one table the three share
+  (`comparisons_table`): every word is whole, a column gives up its spare
+  room first, and a table that still doesn't fit scrolls. The bold line
+  wraps. In that window Western blot's table now fits; RT-qPCR's last p
+  column, and both of Immunofluorescence's, are reached by scrolling.
 
 Pictures: [the proof page](ui/ai-guide/bench-phase-b-proof/index.html),
 [the two fixes of 2026-12-22](ui/ai-guide/qpcr-references-if-width/index.html),
 [the errors, names and cards](ui/ai-guide/qpcr-errors-names-cards/index.html),
 [Western blot's errors, its note and the Explore
-line](ui/ai-guide/blots-errors-note-line/index.html) and [the control group,
+line](ui/ai-guide/blots-errors-note-line/index.html), [the control group,
 Immunofluorescence's errors and Normalise's
-table](ui/ai-guide/blots-control-if-errors-table/index.html).
+table](ui/ai-guide/blots-control-if-errors-table/index.html) and [the
+comparison tables and the whole
+Methods](ui/ai-guide/comparisons-and-whole-methods/index.html).
 
 ## Single-cell, in R and Python (Juanjose, 2026-12-22)
 
@@ -1565,10 +1577,14 @@ Immunofluorescence and Bulk RNA-seq's quick counts lacked them on the page;
 RT-qPCR and Western blot, whose Report step shows no preview, lacked them in
 the text kept for it, which an agent reads. Single-cell in R and Bulk RNA-seq
 from a count table or the full pipeline have no preview. A report written
-before keeps its older preview until Write Again. Seen and left alone: Bulk's
-preview has the counting's paragraph only, and Immunofluorescence's says how
-the paper panels were made, which `report.qmd` doesn't and its Methods file
-does.
+before keeps its older preview until Write Again. Two differences seen then
+were mended after it, the same day (Juanjose: “Do it”; pictures in
+`docs/design/ui/ai-guide/comparisons-and-whole-methods/`), so that a preview is
+what `report.qmd` says, word for word: Bulk's had the counting's paragraph
+only, and has every step's; Immunofluorescence's said how the paper panels were
+made, which `report.qmd` doesn't. That paragraph is in the Methods file alone,
+and a line under Open the Methods says so. The test compares the whole text in
+every Guide that writes one.
 
 Three more were taken up the same day (Juanjose, 2026-12-22: “Do it”); pictures
 in `docs/design/ui/ai-guide/three-fixes/`:
