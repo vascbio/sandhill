@@ -381,12 +381,15 @@ differs, this wins.
   `docs/design/guide-background-plan.md`; it takes effect when that plan's
   phase 1 is built; until then closing a project with a Guide, or quitting,
   can stop all its kernels, a notebook's too): the kernel that a Guide or a
-  kept explored table started for itself ends once its project is closed in
-  every window, no step runs, and only Sandhill has run anything in it. One
-  that the user or an agent used stays, as notebooks' and scripts' kernels
-  do. Quitting counts as closing, also with Keep Running and Quit; a crash
-  or a lost connection doesn't. When such an idle kernel is all that runs,
-  closing doesn't ask; unsaved files still do.
+  kept explored table started for itself ends once its project is closed, no
+  step runs, and only Sandhill has run anything in it. One that the user or
+  an agent used stays, as notebooks' and scripts' kernels do. Quitting
+  counts as closing, also with Keep Running and Quit; a crash or a lost
+  connection doesn't. When such an idle kernel is all that runs, closing
+  doesn't ask; unsaved files still do. Settled by the plan (section 6), not
+  asked: a project is closed once no window has it open, another Mac's
+  included; a step an agent asked for, and what Sandhill looks up quietly,
+  don't count as use.
   Closing while a step runs (Juanjose, 2026-12-23, Q1801 A and Q1804 A, the
   same plan) says what becomes of the step; the buttons stay, Close the
   default. From its phase 1 on: "Quality check is running. Closing stops it,

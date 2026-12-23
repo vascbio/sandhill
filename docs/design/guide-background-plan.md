@@ -186,7 +186,8 @@ that the inputs are there, and hands the whole run to the daemon. Before
 anything goes to R, the daemon writes a **run file**:
 - the project, the step, when it began, and in which R or Python;
 - who asked (you, or which agent, with its model and conversation) and who
-  approved it;
+  approved it; for an agent's, the whole card, with its later steps and what
+  the finished ones gave;
 - the requests in order, and the choices the figures need after the tables
   (colours, text size, cutoffs);
 - how far it has got, and whether you pressed Stop.
@@ -328,12 +329,15 @@ again (from the code).
 after it too. A crash or a lost connection doesn't count: R stays.
 
 **Closed** means closed in every window: another Mac may have the project open
-on the same server. After a step that went on, the daemon ends R once the
-result is written, unless the project is open again by then.
+on the same server. The window says so as it closes, and a run that goes on
+keeps it in its run file; without that, closing would look like a crash. After
+a step that went on past closing or quitting, the daemon ends R once the result
+is written, unless the project is open again by then.
 
 **Used or not:** the journal keeps who ran each line: Sandhill, an agent, or
-nobody named, which is you. What Sandhill looks up quietly, such as the
-Variables list, names nobody either, but is marked as quiet and doesn't count.
+nobody named, which is you. A step an agent asked for is Sandhill's line, so it
+doesn't count as use. What Sandhill looks up quietly, such as the Variables
+list, names nobody either, but is marked as quiet and doesn't count.
 
 **Explore a Table.** A kept table's R follows Q1802. One that isn't kept ends
 with its own question, "Keep the plots and steps from…?", as today. Its runs
@@ -354,7 +358,8 @@ in Sandhill first."
 
 **From phase 2 on,** a step you approved is carried like your own: close the
 project, and it finishes and is in History with the agent's name. The steps
-after it wait until the project is open, and the agent is told so.
+after it wait until the project is open, and the agent is told so. Closing
+empties the window's own list, so the run file keeps the whole card.
 
 **Phase 6** moves the rest to the daemon:
 - **The request.** Asked with the project closed, it waits, and the card is
@@ -379,11 +384,15 @@ window's part.
   this too.
 - **Phase 2:** when a step the daemon carries ends and no window is there, the
   daemon makes the answer itself and gives it to the same code
-  (`guide_run_answer`). The run file notes that it was told, so it is told once.
+  (`guide_run_answer`). The answer says how the step ended and names the steps
+  that still wait; those go on once the project is open, and get an answer of
+  their own. The run file notes what was told, so each step is told once.
   Closing the project then no longer answers such a run as "closed", and the
-  agent's wait no longer ends when the window goes. After a restart nobody
-  waits any more: the result is kept for the conversation the run file names,
-  not for the request's number, since a new daemon counts from 1 again.
+  agent's wait no longer ends when the window goes. Immunofluorescence's steps
+  get the same: they are jobs and go on already, but closing answers them as
+  "closed" too. After a restart nobody waits any more: the result is kept for
+  the conversation the run file names, not for the request's number, since a
+  new daemon counts from 1 again.
 - **Phase 6:** closing no longer answers a card as "not answered": it waits in
   the daemon.
 
@@ -392,9 +401,11 @@ keeps a Stop for one request, in its memory, looks at it between the request's
 parts, and interrupts the code until it ends (`SessionHandle::stop_run`). The
 window sends Stop again every half second until the run has ended, and writes
 the line in History.
-- **Phase 1:** Stop All asks for this Stop before anything else. Once it waits
-  to have the daemon to itself, a Stop queues behind it and isn't heard until
-  the step has ended (from the code).
+- **Phase 1:** Stop All asks for this Stop before anything else, and the daemon
+  does so itself as the call arrives (`StopResources`). Once that call waits to
+  have the daemon to itself, a Stop queues behind it and isn't heard until the
+  step has ended (from the code); one sent by the window could land behind it,
+  and the quit card doesn't know of a step started from another Mac.
 - **Phase 2:** a carried run has one such Stop from its start until its result
   is written, also between two requests, and it is in the run file too: a
   daemon that starts again doesn't go on with a run you stopped. The daemon
@@ -455,9 +466,9 @@ again in a test copy.
   with one result.
 - **Changes:** everything in section 3; Stop, joining, the words after a
   failure and "Finished at…" in the Guide; the answer to an agent whose step it
-  was (section 7); and R's end after a step that went on (section 6). The
-  question has two wordings for a while: "goes on" for these steps, "stops" for
-  the others.
+  was, also for Immunofluorescence's jobs (section 7); and R's end after a step
+  that went on (section 6). The question has two wordings for a while: "goes
+  on" for these steps, "stops" for the others.
 - **Checked with a real R:**
   - The main rule: the same step run with the window open and with it closed
     leaves the same record, `steps.R` and files, times aside.
@@ -469,8 +480,9 @@ again in a test copy.
     killed; R killed; a second run refused; a whole-record save from a window
     that hasn't seen the run; a step longer than the old limit (made short for
     the test).
-  - A step a stand-in agent asked for, the project closed before it ends: the
-    agent is told once, how it ended.
+  - A step a stand-in agent asked for, with a later one on its card, and the
+    project closed before the first ends: the agent is told how that one ended;
+    the later one runs once the project is open; each is told once.
   - A property test: in any order of answers, stops, restarts and saves, a run
     has one outcome, and an older one never replaces a newer.
   - Python: the carrying is tested with the tests' own Python. The steps
@@ -539,7 +551,7 @@ holds. A rule that stays as it is has no phase.
 | "Daemon upgrades retain independent processes" (`devices.md`) | Stays; and the step goes on, not only its R | 2 to 4 |
 | "A new connection never waits for work in progress unless it replaces the daemon" (`devices.md`, 2026-12-12) | Stays; replacing no longer waits for a step | 2 to 4 |
 | The Mac is kept awake for jobs and while sending files (`devices.md`) | Also for a run. The lid still puts it to sleep | 2 to 4 |
-| An agent is told once what came of its run, "also when the analysis was closed first" (`agents.md`, 2026-12-22) | Stays; told how the step ended, not that the analysis was closed. Asking with the analysis closed | 2 to 4; asking from 6 |
+| An agent is told once what came of its run, "also when the analysis was closed first" (`agents.md`, 2026-12-22) | Stays; told how the step ended, not that the analysis was closed. Asking with the analysis closed | 2 to 4 (Immunofluorescence from 2); asking from 6 |
 | Agents' notifications: a minute or more, not on screen, once (`agents.md`, 2026-12-13) | The same rule for steps: **Q1803 A** | 5 |
 | Every run an agent asks for waits for Run (Q1324, `agents.md`) | Stays | |
 | The step's running look, Stop and its words (`window.md`, Q925) | Stay | |
@@ -554,8 +566,9 @@ Easy to change later, so not asked:
 - Run files lie with the daemon, not in the project. They go once the result
   is written and you have seen it.
 - Only closing and quitting can end the Guide's R by themselves. It stays while
-  another window has the project open, and what Sandhill looks up quietly
-  doesn't count as use (added with the answers, section 6).
+  another window has the project open; a step an agent asked for, and what
+  Sandhill looks up quietly, don't count as use (added with the answers,
+  section 6).
 - A notebook's R is never ended by closing.
 - Explore a Table's runs stay with the window.
 - Single-cell comes first.
