@@ -1338,7 +1338,11 @@ impl Daemon {
         .await?;
         let path = project.to_string_lossy().into_owned();
         let named = path.clone();
-        let by = By::Job(Job::default());
+        let mut job = Job::default();
+        if let Some(step) = task.run_of() {
+            job.before = self.step_runs_in(&named, step).await;
+        }
+        let by = By::Job(job);
         if let Some(step) = task.run_of() {
             self.approved_step_begins(&named, step, author.as_ref(), by.clone())
                 .await;

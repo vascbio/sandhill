@@ -236,6 +236,15 @@ impl Daemon {
         finished(&analysis, step).ok_or_else(|| "The step is gone.".into())
     }
 
+    /// How many runs the step's History has.
+    pub(super) async fn step_runs_in(&self, project: &str, step: GuidedStepId) -> usize {
+        let root = PathBuf::from(project);
+        let analysis = blocking(move || guided::read(&root)).await;
+        let steps = analysis.map(|analysis| analysis.steps).unwrap_or_default();
+        let step = steps.iter().find(|s| s.id == step);
+        step.map_or(0, |step| step.history.len())
+    }
+
     /// The approved step's job has started, or was going when this daemon
     /// did: its end is waited for.
     pub(super) async fn approved_job_started(
@@ -268,10 +277,10 @@ impl Daemon {
                 let info = daemon.terminals.info(&terminal);
                 if !info.as_ref().is_ok_and(|info| info.running) {
                     // Removed from the list once it had ended: then the
-                    // record alone says how.
-                    let well = info.map_or(true, |info| {
-                        info.exit.is_some_and(|exit| exit.code == Some(0))
-                    });
+                    // step's History alone says how.
+                    let well = info
+                        .ok()
+                        .map(|info| info.exit.is_some_and(|exit| exit.code == Some(0)));
                     return daemon.approved_job_ended(&project, &terminal, well).await;
                 }
                 drop(daemon);
@@ -280,7 +289,7 @@ impl Daemon {
         });
     }
 
-    async fn approved_job_ended(&self, project: &str, terminal: &str, well: bool) {
+    async fn approved_job_ended(&self, project: &str, terminal: &str, well: Option<bool>) {
         let (step, job) = {
             let mut cards = self.approvals.cards.lock().await;
             let Some(held) = cards.get_mut(project) else {
@@ -293,14 +302,22 @@ impl Daemon {
             };
             (step, job.clone())
         };
+        let well = match well {
+            Some(well) => well,
+            None => self.step_runs_in(project, step).await > job.before,
+        };
         let how = if well {
             self.step_result(project, step).await
         } else if job.stopped {
             Err(STOPPED.into())
         } else {
             let text = blocking(move || Ok(std::fs::read(&job.log)?)).await;
-            let text = text.unwrap_or_default();
-            Err(last_lines(&String::from_utf8_lossy(&text)))
+            let text = last_lines(&String::from_utf8_lossy(&text.unwrap_or_default()));
+            Err(if text.is_empty() {
+                "The step ended without a result.".into()
+            } else {
+                text
+            })
         };
         let ours = |by: &By| matches!(by, By::Job(job) if is(job, terminal));
         self.approved_step_ended(project, ours, how).await;

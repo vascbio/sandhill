@@ -246,6 +246,11 @@ pub fn stop_and_run_again(app: &mut Headless, socket: &Path, project: &str, lang
 /// Signals the test's own R: `-STOP` holds it still, `-CONT` lets it go on,
 /// `-KILL` ends it.
 pub fn signal_r(root: &Path, signal: &str) {
+    signal_those(root, "IRkernel::main()", signal);
+}
+
+/// The same for each of the test's own programs with `words` in its command.
+pub fn signal_those(root: &Path, words: &str, signal: &str) {
     let listed = Command::new("/bin/ps")
         .args(["-ww", "-axo", "pid=,command="])
         .output()
@@ -253,10 +258,10 @@ pub fn signal_r(root: &Path, signal: &str) {
     let root = root.canonicalize().unwrap().to_string_lossy().into_owned();
     let found: Vec<String> = String::from_utf8_lossy(&listed.stdout)
         .lines()
-        .filter(|line| line.contains(&root) && line.contains("IRkernel::main()"))
+        .filter(|line| line.contains(&root) && line.contains(words))
         .filter_map(|line| line.split_whitespace().next().map(str::to_string))
         .collect();
-    assert!(!found.is_empty(), "the test's R is not running");
+    assert!(!found.is_empty(), "nothing of the test's runs {words}");
     let sent = Command::new("/bin/kill")
         .arg(signal)
         .args(&found)

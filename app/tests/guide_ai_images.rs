@@ -336,6 +336,96 @@ fn the_ais_card_goes_on_after_closing() {
     let _ = w.serve.wait();
 }
 
+/// The daemon killed while the images are checked again for the agent. The
+/// job goes on without it, and the next daemon tells the agent how it
+/// ended: with its own result, or, when the Mac took the job down too, that
+/// there is none. The result from before isn't given for it, not even once
+/// the job is off the list.
+fn the_next_daemon_tells(dies: bool, listed: bool) {
+    let _alone = alone();
+    let Some(mut w) = cells_world("codex") else {
+        return;
+    };
+    let check = Call::CheckImages {
+        project: w.project.clone(),
+        allow_scheduler_node: false,
+        author: None,
+    };
+    by_hand(&w, QUALITY, &check);
+    let mut app = open(&w);
+    open_step(&mut app, &w.project, QUALITY, "id:guided-footer");
+    let hold = w.dir.path().join("hold-images");
+    std::fs::write(&hold, "").unwrap();
+    call(&mut app, "guide_run", &json!({"step": QUALITY}));
+    approve(&mut app, "guide");
+    wait_for(&mut app, "id:images-stop");
+    let gives_up = w.messages.with_file_name("give-up");
+    std::fs::write(&gives_up, "silent").unwrap();
+    wait_outside(&mut app, "the agent to stop waiting", LONG, || {
+        !gives_up.exists()
+    });
+
+    w.serve.kill().unwrap();
+    w.serve.wait().unwrap();
+    assert!(told(&w).is_empty());
+    let runs = std::fs::read_dir(w.state.join("step-runs")).unwrap();
+    let card = runs
+        .flatten()
+        .find(|file| file.file_name().to_string_lossy().starts_with("card-"))
+        .unwrap();
+    let card: Value = serde_json::from_slice(&std::fs::read(card.path()).unwrap()).unwrap();
+    let job = card["runs"]["by"]["job"]["terminal"].as_str().unwrap();
+    if dies {
+        recovery::signal_those(w.dir.path(), job, "-KILL");
+    }
+    if !listed {
+        std::fs::remove_dir_all(w.state.join("terminals").join(job)).unwrap();
+    }
+    std::fs::remove_file(&hold).unwrap();
+    if !dies {
+        wait_record(&mut app, &w, "the job's result", |analysis| {
+            step(analysis, QUALITY).history.len() == 2
+        });
+    }
+    w.serve = recovery::serve(&w.exe, &w.home, &w.state, None);
+    wait_outside(&mut app, "the agent's answer", LONG, || {
+        !told(&w).is_empty()
+    });
+    app.wait(Duration::from_secs(1)).unwrap();
+    let all = told(&w);
+    assert_eq!(all.len(), 1, "{all:?}");
+    let ran = step(&record(&w.project), QUALITY).history.len();
+    if dies {
+        assert_eq!((&all[0]["status"], ran), (&json!("stopped"), 1), "{all:?}");
+        assert_eq!(all[0]["steps"], json!([]));
+        assert!(!all[0]["problem"].as_str().unwrap().is_empty());
+    } else {
+        assert_eq!(
+            (&all[0]["status"], ran),
+            (&json!("completed"), 2),
+            "{all:?}"
+        );
+    }
+    drop(app);
+    let _ = w.serve.kill();
+    let _ = w.serve.wait();
+}
+
+#[test]
+fn the_ais_job_goes_on_without_its_daemon() {
+    the_next_daemon_tells(false, true);
+}
+
+#[test]
+fn the_ais_job_that_died_with_its_daemon_has_no_result() {
+    the_next_daemon_tells(true, true);
+}
+
+#[test]
+fn the_ais_job_that_is_off_the_list_has_no_result() {
+    the_next_daemon_tells(true, false);
+}
+
 /// - Compare groups in real R for the agent leaves the tables, figures and
 ///   record the run by hand before it left, plus its line in History.
 /// - The report's methods name the AI only once it has run.

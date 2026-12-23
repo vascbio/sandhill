@@ -103,6 +103,10 @@ pub(crate) struct Job {
     pub terminal: Option<String>,
     #[serde(default)]
     pub log: PathBuf,
+    /// How many runs the step's History had before it: a job adds its line
+    /// only when it ends well.
+    #[serde(default)]
+    pub before: usize,
     /// The analyst stopped it.
     #[serde(default)]
     pub stopped: bool,
