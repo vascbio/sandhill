@@ -19,8 +19,8 @@ use crate::quick::guided::images::view::{
     Act, Do, Mark, bar, card, cell, cell_text, dropdown, mark_line, muted, split,
 };
 use crate::quick::guided::reads::view::{table_box, table_row, tick, title};
-use crate::quick::guided::step;
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
+use crate::quick::guided::{finished, step};
 use crate::quick::view::{gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
 
@@ -195,7 +195,7 @@ fn capital(s: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn references_body(page: &Page, d: &Do, figures: Option<View>) -> View {
+pub fn references_body(page: &Page, d: &Do, figures: Option<View>, drawing: bool) -> View {
     let p = gp();
     let head = column()
         .gap(px(look::GAP_8))
@@ -230,7 +230,7 @@ pub fn references_body(page: &Page, d: &Do, figures: Option<View>) -> View {
     match figures {
         Some(figures) => results = results.child(figures),
         None => {
-            let running = page.g.sending;
+            let running = page.g.sending || drawing;
             let (drawn, draw) = if skipped.is_some() {
                 ("The figure is drawn in R.", "Draw the Figure")
             } else {
@@ -509,7 +509,9 @@ pub fn compare_body(page: &Page, d: &Do, figures: Option<View>, history: Option<
     if let Some(error) = &page.g.error {
         results = results.child(line(error.clone(), p.err).max_w(px(760.0)));
     }
-    let ran = step.is_some_and(|s| !s.requests.is_empty());
+    // Out of date, its older figures and numbers go: its last run ended
+    // before its figures were drawn, or an earlier step changed.
+    let ran = step.is_some_and(|s| !s.requests.is_empty() && finished(s.status));
     if let Some(sentence) = step.and_then(|s| s.sentence.clone()).filter(|_| ran) {
         results = results.child(t(sentence).max_w(px(960.0)));
     }
@@ -537,7 +539,7 @@ pub fn compare_body(page: &Page, d: &Do, figures: Option<View>, history: Option<
     if let Some(chosen) = page.g.changing.as_ref() {
         results = results.child(change_panel(page, d, chosen));
     }
-    if let Some(figures) = figures {
+    if let Some(figures) = figures.filter(|_| ran) {
         results = results.child(figures);
     }
     let rows = step.map(|s| fold_rows(&s.facts)).unwrap_or_default();
@@ -611,9 +613,9 @@ pub fn compare_body(page: &Page, d: &Do, figures: Option<View>, history: Option<
     let mut notes = column().gap(px(look::GAP_6));
     if ran {
         notes = check_lines(notes.child(notes_head(&checks)), &checks)
-            .child(look_at_note(COMPARE_LOOK))
-            .children(history);
+            .child(look_at_note(COMPARE_LOOK));
     }
+    notes = notes.children(history);
     split(page.wide, head, results, notes)
 }
 

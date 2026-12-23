@@ -4195,7 +4195,9 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             || bulk_problem.is_some()
             || blocked.is_some()
             || stopped_for_python,
-        open_ready: blocked.is_some() || stopped_for_python,
+        open_ready: blocked.is_some()
+            || stopped_for_python
+            || super::qpcr::is_qpcr(analysis) && q.not_ready,
     }
 }
 
@@ -4505,14 +4507,31 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     } else {
         view().child(icon(mark, look::icon_small, color))
     };
-    let mut bar = footer_frame().child(mark).child(
-        t(message)
-            .number_of_lines(1)
-            .text_overflow(nsh_core::EllipsizeMode::Tail)
-            .flex_1()
-            .min_w(px(0.0))
-            .test_id("guided-footer-message"),
-    );
+    // RT-qPCR's and Western blot's pages show R's message only here: a long
+    // one is whole under the pointer.
+    let whole = (s.q.error.is_some()
+        && matches!(
+            s.analysis.kind,
+            GuidedKind::Rtqpcr | GuidedKind::WesternBlot
+        ))
+    .then(|| message.clone());
+    let said = t(message)
+        .number_of_lines(1)
+        .text_overflow(nsh_core::EllipsizeMode::Tail)
+        .flex_1()
+        .min_w(px(0.0))
+        .test_id("guided-footer-message");
+    let mut bar = footer_frame().child(mark);
+    bar = match whole {
+        Some(whole) => bar.child(
+            row()
+                .flex_1()
+                .min_w(px(0.0))
+                .tooltip(crate::panes::git::tip_lines(whole))
+                .child(said),
+        ),
+        None => bar.child(said),
+    };
     if ready_before && let Some(change) = change_button(s, step, busy) {
         bar = bar.child(change);
     }
@@ -4553,6 +4572,8 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
                     GuidedStepId::Samples if single_cell => wb.sc_continue_samples(),
                     GuidedStepId::Samples => wb.guided_continue_samples(),
                     GuidedStepId::Compare if skip => wb.guided_open(GuidedStepId::Report),
+                    // RT-qPCR's, which goes on to run Compare groups.
+                    GuidedStepId::ReferenceGenes => wb.qpcr_continue_references(),
                     _ => wb.guided_open_next(id),
                 },
             )
@@ -4675,6 +4696,9 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
             small_button("Read Again", Kind::Primary, !blocked, move || wb.sc_read())
                 .test_id("guided-run"),
         );
+    }
+    if step.id == Step::CompareGroups && super::qpcr::is_qpcr(&s.analysis) {
+        return Some(super::qpcr::guide::run_again(s, step));
     }
     type Run = fn(&Workbench);
     let (label, run, invalid): (&str, Run, bool) = match step.id {

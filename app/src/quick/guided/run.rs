@@ -692,7 +692,10 @@ impl Workbench {
             if let Some(id) = step_id {
                 wb.guide.figures.invalidate(id);
                 if figures_failed || !missing.is_empty() {
-                    wb.guided_update(|analysis| incomplete_bulk_step(analysis, id));
+                    wb.guided_update(|analysis| {
+                        incomplete_bulk_step(analysis, id);
+                        super::qpcr::answer::cut_short(analysis, id);
+                    });
                 }
             }
             match failed {

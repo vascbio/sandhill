@@ -245,22 +245,63 @@ pub fn compare_checks(analysis: &GuidedAnalysis, from_r: Vec<GuidedCheck>) -> Ve
     checks
 }
 
+/// Compare groups' run ended before its figures were drawn and saved: its
+/// tests may be new and its figures old, so nothing of it stands, nor the
+/// Report after it (Juanjose, 2026-12-22). Reference genes' numbers are the
+/// background program's and stand whatever R does: its older figures go
+/// before R starts (`qpcr_draw_references`).
+pub fn cut_short(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
+    if !super::is_qpcr(analysis) || id != GuidedStepId::CompareGroups {
+        return;
+    }
+    if let Some(step) = step_mut(analysis, id)
+        && crate::quick::guided::finished(step.status)
+    {
+        step.status = GuidedStatus::OutOfDate;
+    }
+    outdate_after(analysis, id);
+}
+
+/// The comparison chosen in Change… whose run failed, while its groups are
+/// still there: Run Again and Compare the Groups run it.
+fn tried(g: &QpcrGuide, analysis: &GuidedAnalysis) -> Option<ImageComparison> {
+    let (levels, _) = groups(analysis, None);
+    g.tried.clone().filter(|c| {
+        c.reference
+            .iter()
+            .chain(c.pairs.iter().flatten())
+            .all(|group| levels.contains(group))
+    })
+}
+
 impl Workbench {
-    /// Runs `run` in the Guide's R, starting it first when it isn't yet.
+    /// Runs `run` in the Guide's R, starting it first when it isn't yet or
+    /// has stopped. What went wrong before goes as it starts.
     fn qpcr_in_r(&self, run: impl FnOnce(&Workbench) + 'static) {
-        let Some((ready, starting)) = self.with_quick_untracked(|q| {
+        let Some((ready, starting, stopped)) = self.with_quick_untracked(|q| {
             (
                 q.loaded_in.is_some(),
                 q.busy.as_deref() == Some("Starting R…"),
+                q.stopped.is_some(),
             )
         }) else {
             return;
         };
         if ready {
-            run(self);
+            return run(self);
+        }
+        if stopped {
+            self.guided_start_again(run);
         } else {
+            self.update_quick(|q| q.error = None);
             self.guided_start_r_then(run, !starting);
         }
+        self.update_quick(|q| {
+            if q.not_ready {
+                q.error = Some(crate::quick::guided::ai_work::NO_R.into());
+                q.rerun = None;
+            }
+        });
     }
 
     /// Reference genes saved with these ticks (none: Sandhill's, every
@@ -305,8 +346,15 @@ impl Workbench {
         self.qpcr_references(Some(used), false);
     }
 
-    /// Reference genes' figures, drawn in R from its tables.
+    /// Reference genes' figures, drawn in R from its tables. The ones drawn
+    /// before, of the wells as they were, go first: whatever stops R, they
+    /// never show as the new ones.
     pub fn qpcr_draw_references(&self) {
+        self.guided_update(|analysis| {
+            if let Some(step) = step_mut(analysis, GuidedStepId::ReferenceGenes) {
+                step.set_figures(Vec::new());
+            }
+        });
         self.qpcr_in_r(|wb| {
             let Some(analysis) = wb.guided_analysis() else {
                 return;
@@ -343,7 +391,7 @@ impl Workbench {
             .and_then(|a| step(&a, GuidedStepId::CompareGroups).map(|s| s.status))
             .is_some_and(crate::quick::guided::finished);
         if fresh {
-            self.update_quick(|q| q.step_open = Some(GuidedStepId::CompareGroups));
+            self.guided_open(GuidedStepId::CompareGroups);
         } else {
             self.qpcr_compare(None);
         }
@@ -353,12 +401,18 @@ impl Workbench {
     /// last ran, else Sandhill's).
     pub fn qpcr_compare(&self, chosen: Option<ImageComparison>) {
         self.update_quick(|q| q.step_open = Some(GuidedStepId::CompareGroups));
-        self.qpcr_update(|g| g.changing = None);
+        self.qpcr_update(|g| {
+            g.changing = None;
+            // Kept until a run saves it.
+            g.tried = chosen.clone().or(g.tried.take());
+        });
         self.qpcr_in_r(move |wb| {
             let Some(analysis) = wb.guided_analysis() else {
                 return;
             };
-            let chosen = chosen.unwrap_or_else(|| comparison(&analysis));
+            let chosen = chosen
+                .or_else(|| wb.guide.qpcr.with_untracked(|g| tried(g, &analysis)))
+                .unwrap_or_else(|| comparison(&analysis));
             let mut requests = compare_requests(&analysis, chosen);
             let (earlier, colours) = wb.guided_figure_options_before(GuidedStepId::CompareGroups);
             carry_options(&earlier, &mut requests, colours.as_ref());
@@ -398,6 +452,7 @@ impl Workbench {
                         outdate_after(analysis, GuidedStepId::CompareGroups);
                     })
                     .await;
+                    wb.qpcr_update(|g| g.tried = None);
                 },
             );
         });

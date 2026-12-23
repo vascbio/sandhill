@@ -411,14 +411,12 @@ fn under_way(wb: &Workbench, step: GuidedStepId) -> bool {
         }) == Some(true)
 }
 
+/// A step that needs R on a device without it.
+pub(crate) const NO_R: &str = "Sandhill found no R to run this step in.";
+
 fn not_started(wb: &Workbench, step: GuidedStepId) {
     let error = wb
-        .with_quick_untracked(|q| {
-            q.error.clone().or_else(|| {
-                q.not_ready
-                    .then(|| "Sandhill found no R to run this step in.".into())
-            })
-        })
+        .with_quick_untracked(|q| q.error.clone().or_else(|| q.not_ready.then(|| NO_R.into())))
         .flatten()
         .or_else(|| wb.guide.images.with_untracked(|g| g.error.clone()))
         .unwrap_or_else(|| "This step could not start. Check its choices in the Guide.".into());

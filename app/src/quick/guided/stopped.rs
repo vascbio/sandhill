@@ -162,6 +162,9 @@ impl Workbench {
                 "The Guide’s session ended before the step finished.",
             );
         }
+        if let Some(id @ GuidedStepId::CompareGroups) = step {
+            self.guided_update(|analysis| super::qpcr::answer::cut_short(analysis, id));
+        }
         let language = self.guided_language();
         self.update_quick(|q| {
             q.loaded_in = None;
@@ -294,6 +297,11 @@ impl Workbench {
         super::ai_work::failed(self, id, "The analyst stopped the step.");
         self.guide.figures.invalidate(id);
         self.guided_update(|analysis| {
+            // RT-qPCR's Reference genes had only its figures drawn: its
+            // numbers aren't R's, and Compare groups stands on them.
+            if id == GuidedStepId::ReferenceGenes {
+                return;
+            }
             if let Some(step) = super::step_mut(analysis, id)
                 && super::finished(step.status)
             {

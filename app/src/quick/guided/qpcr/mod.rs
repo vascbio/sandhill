@@ -107,6 +107,8 @@ pub struct QpcrGuide {
     pub leave_out: Option<(String, String, Signal<String>)>,
     /// Compare groups' Change…, open with the comparison being chosen.
     pub changing: Option<sandhill_proto::ImageComparison>,
+    /// The comparison last chosen there, until a run saves it.
+    pub tried: Option<sandhill_proto::ImageComparison>,
     /// A change is on its way to the device.
     pub sending: bool,
     pub error: Option<String>,

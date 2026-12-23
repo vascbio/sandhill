@@ -243,7 +243,7 @@ fn Shown() -> impl IntoElement {
             pages::samples_footer(&page, &d),
         ),
         GuidedStepId::ReferenceGenes => (
-            answer_pages::references_body(&page, &d, None),
+            answer_pages::references_body(&page, &d, None, false),
             answer_pages::references_footer(&page, &d),
         ),
         GuidedStepId::CompareGroups => (
