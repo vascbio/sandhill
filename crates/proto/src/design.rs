@@ -388,6 +388,37 @@ impl DesignAnswers {
         }
     }
 
+    /// Each group's name as a sentence says it: "Group 2", as the page
+    /// first calls it, for one without.
+    pub fn group_names(&self) -> Vec<String> {
+        self.groups
+            .iter()
+            .enumerate()
+            .map(|(ix, group)| match group.name.trim() {
+                "" => format!("Group {}", ix + 1),
+                name => name.to_owned(),
+            })
+            .collect()
+    }
+
+    /// The groups with their samples: "Control 3", "Treated 3".
+    pub fn groups_counted(&self) -> Vec<String> {
+        self.group_names()
+            .iter()
+            .zip(&self.groups)
+            .map(|(name, group)| format!("{name} {}", group.samples))
+            .collect()
+    }
+
+    /// What a blot's dilution series is made from: "equal parts of the 6
+    /// samples".
+    pub fn pooled_from(&self) -> String {
+        match self.total_samples() {
+            1 => "the one sample".into(),
+            n => format!("equal parts of the {n} samples"),
+        }
+    }
+
     /// How many batches the samples are spread over: set, and collected
     /// in batches; never more than there are people or samples to spread.
     pub fn batch_count(&self) -> Option<u32> {

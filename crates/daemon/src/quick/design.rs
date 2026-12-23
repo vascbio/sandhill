@@ -21,6 +21,7 @@ use serde::Deserialize;
 
 use crate::files::write_atomic;
 
+use self::bench::plural;
 use super::guided::{read, record_lock, save_record};
 
 /// The rules, read once.
@@ -716,6 +717,21 @@ fn lower_first(text: &str) -> String {
     }
 }
 
+/// "6 samples in 2 groups (Control 3, Treated 3)".
+fn samples_in_groups(answers: &DesignAnswers) -> String {
+    format!(
+        "{} in {} ({})",
+        plural(answers.total_samples() as usize, "sample", "samples"),
+        plural(answers.groups.len(), "group", "groups"),
+        answers.groups_counted().join(", ")
+    )
+}
+
+/// "3 batches", "1 batch".
+fn batches_words(n: u32) -> String {
+    plural(n as usize, "batch", "batches")
+}
+
 /// "frozen tissue from 6 people, normal and tumour from each, in batches".
 fn samples_words(answers: &DesignAnswers) -> String {
     let kind = match answers.samples {
@@ -734,24 +750,13 @@ fn samples_words(answers: &DesignAnswers) -> String {
         }
         None => "samples".into(),
     };
-    let groups: Vec<String> = answers
-        .groups
-        .iter()
-        .map(|g| format!("{} {}", g.name.trim(), g.samples))
-        .collect();
-    let mut out = format!(
-        "{kind}, {} samples in {} groups ({})",
-        answers.total_samples(),
-        answers.groups.len(),
-        groups.join(", ")
-    );
+    let mut out = format!("{kind}, {}", samples_in_groups(answers));
     if answers.paired {
         out.push_str(", paired");
     }
     match answers.batch_count() {
-        Some(n) => {
-            write!(out, ", collected in {n} batches").expect("writing to a string cannot fail")
-        }
+        Some(n) => write!(out, ", collected in {}", batches_words(n))
+            .expect("writing to a string cannot fail"),
         None if answers.collected == Some(DesignCollected::InBatches) => {
             out.push_str(", collected in batches");
         }
@@ -841,29 +846,31 @@ impl<'a> Sheet<'a> {
         }
         let a = self.answers;
         let mut number = format!("{} (", a.total_samples());
-        let groups: Vec<String> = a
-            .groups
-            .iter()
-            .map(|g| format!("{} {}", g.name.trim(), g.samples))
-            .collect();
+        let groups = a.groups_counted();
         number.push_str(&groups.join(", "));
         number.push(')');
         if a.paired {
             let people = a.groups.iter().map(|g| g.samples).max().unwrap_or(0);
-            let who = if a.organism == Some(sandhill_proto::DesignOrganism::Human) {
-                "people"
+            let (one, many) = if a.organism == Some(sandhill_proto::DesignOrganism::Human) {
+                ("person", "people")
             } else {
-                "animals"
+                ("animal", "animals")
             };
             write!(
                 number,
-                "; paired: one of each group from each of {people} {who}"
+                "; paired: one of each group from {}{}",
+                if people == 1 { "" } else { "each of " },
+                plural(people as usize, one, many)
             )
             .expect("writing to a string cannot fail");
         }
         if let Some(n) = a.batch_count() {
-            write!(number, "; collected in {n} batches, as in the table below")
-                .expect("writing to a string cannot fail");
+            write!(
+                number,
+                "; collected in {}, as in the table below",
+                batches_words(n)
+            )
+            .expect("writing to a string cannot fail");
         }
         let kind = {
             let what = match a.samples {
@@ -969,15 +976,15 @@ impl<'a> Sheet<'a> {
     /// The samples line: how many, by group, and the batches.
     fn number(&self) -> String {
         let a = self.answers;
-        let groups: Vec<String> = a
-            .groups
-            .iter()
-            .map(|g| format!("{} {}", g.name.trim(), g.samples))
-            .collect();
+        let groups = a.groups_counted();
         let mut number = format!("{} ({})", a.total_samples(), groups.join(", "));
         if let Some(n) = a.batch_count() {
-            write!(number, "; collected in {n} batches, as in the table below")
-                .expect("writing to a string cannot fail");
+            write!(
+                number,
+                "; collected in {}, as in the table below",
+                batches_words(n)
+            )
+            .expect("writing to a string cannot fail");
         }
         number
     }
@@ -1227,11 +1234,7 @@ impl<'a> Sheet<'a> {
                 a.quality.map(|q| q.label().to_owned()),
             );
         }
-        let groups: Vec<String> = a
-            .groups
-            .iter()
-            .map(|g| format!("{} {}", g.name.trim(), g.samples))
-            .collect();
+        let groups = a.groups_counted();
         answer("Groups", Some(groups.join(", ")));
         if !a.atac() && !a.chip_cut() {
             answer("Paired", Some(if a.paired { "yes" } else { "no" }.into()));
@@ -1676,11 +1679,7 @@ pub fn write_as_sequenced(
         text.truncate(at + 1);
     }
     let shown = |setting: &str| design.suggestions.iter().find(|s| s.setting == setting);
-    let groups: Vec<String> = answers
-        .groups
-        .iter()
-        .map(|g| format!("{} {}", g.name.trim(), g.samples))
-        .collect();
+    let groups = answers.groups_counted();
     let mut arrived = format!("{} arrived", sequenced.samples);
     if !sequenced.named() {
         arrived.push_str(", none named as planned");
@@ -1788,5 +1787,7 @@ mod chip;
 
 pub(crate) use bench::amount as bench_amount;
 
+#[cfg(test)]
+mod sentence_tests;
 #[cfg(test)]
 mod tests;

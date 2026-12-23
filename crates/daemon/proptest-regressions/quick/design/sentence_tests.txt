@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc bc7be386e8b4986c5c4ba4c2bfb82973bb529bad869d09f767cf0aaee9c20f3d # shrinks to answers = DesignAnswers { kind: WesternBlot, samples: Some(Cells), kept: None, rich_in_blood: false, collected_in: None, organism: Some(Human), find: None, rna: None, amount: None, quality: None, groups: [DesignGroup { name: "A0", samples: 1 }, DesignGroup { name: "Aa", samples: 1 }, DesignGroup { name: "A0", samples: 1 }], paired: false, collected: None, batches: None, work_it_out: None, cells: None, mito_rich: false, blot: Some(BlotPlan { protein: "PSA", modified: false, imager: Some(Film), control: Some(TotalProtein), lanes: Some(3), series: false, own_experiments: false }), qpcr: None, chip: None }

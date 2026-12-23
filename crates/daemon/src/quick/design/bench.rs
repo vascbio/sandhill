@@ -48,7 +48,7 @@ fn fail(text: String) -> GuidedCheck {
     }
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
+pub(super) fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
@@ -254,10 +254,11 @@ fn gel_checks(
         )));
     }
     for (experiment, on) in split {
-        let groups = layout
-            .lanes
+        // The lanes name their experiment only when each sample is its own.
+        let groups = answers
+            .groups
             .iter()
-            .filter(|l| l.experiment == Some(*experiment))
+            .filter(|g| g.samples >= *experiment)
             .count();
         let on: Vec<String> = on.iter().map(ToString::to_string).collect();
         let what = if plan.own_experiments {
@@ -267,7 +268,7 @@ fn gel_checks(
         };
         checks.push(warn(format!(
             "{what} fit one gel of {per_gel} lanes: they are split over gels {}, and can’t all be compared within a gel. Choose more lanes, or fewer groups.",
-            on.join(" and ")
+            super::chip::and_list(&on)
         )));
     }
     if split.is_empty() {
@@ -276,10 +277,11 @@ fn gel_checks(
         // Groups with fewer samples than the others aren't in every
         // experiment (Starost's one starved lane, say).
         let fewer: Vec<String> = answers
-            .groups
+            .group_names()
             .iter()
-            .filter(|g| (g.samples as usize) < most)
-            .map(|g| format!("{} is in {} of them", g.name.trim(), g.samples))
+            .zip(&answers.groups)
+            .filter(|(_, g)| (g.samples as usize) < most)
+            .map(|(name, g)| format!("{name} is in {} of them", g.samples))
             .collect();
         checks.push(pass(
             if plan.own_experiments && most > 1 && fewer.is_empty() {
@@ -322,6 +324,24 @@ fn genes_per_plate(size: u32, bands: u32) -> u32 {
         .unwrap_or(0)
 }
 
+/// How many genes' tenfold steps an efficiency plate holds side by side,
+/// and in all.
+fn efficiency_room(size: u32) -> (u32, u32) {
+    let (rows, cols) = plate_shape(size);
+    let across = (cols / EFFICIENCY_STEPS).max(1);
+    (across, (across * (rows / WELLS_EACH)).max(1))
+}
+
+/// The efficiency plates a plan takes: as many for its genes whether or not
+/// its samples fit.
+fn efficiency_plates(plan: &QpcrPlan) -> u32 {
+    if plan.efficiency != Some(QpcrPlanEfficiency::Measure) {
+        return 0;
+    }
+    let (_, room) = efficiency_room(plan.plate.unwrap_or(96));
+    (plan.targets().len() as u32).div_ceil(room)
+}
+
 /// Every sample of a gene on one plate (qBase's sample maximisation):
 /// each sample's three wells down a column, the genes of interest and
 /// then the reference genes in the order typed, NTC and No-RT for every
@@ -329,7 +349,7 @@ fn genes_per_plate(size: u32, bands: u32) -> u32 {
 /// tenfold steps when it is measured here.
 pub(crate) fn plates(answers: &DesignAnswers, plan: &QpcrPlan) -> BenchLayout {
     let size = plan.plate.unwrap_or(96);
-    let (rows, cols) = plate_shape(size);
+    let (_, cols) = plate_shape(size);
     let targets = plan.targets();
     let samples: Vec<String> = design_sample_names(&answers.groups, false)
         .into_iter()
@@ -390,8 +410,7 @@ pub(crate) fn plates(answers: &DesignAnswers, plan: &QpcrPlan) -> BenchLayout {
         }
     }
     if plan.efficiency == Some(QpcrPlanEfficiency::Measure) {
-        let across = (cols / EFFICIENCY_STEPS).max(1);
-        let per_plate = (across * (rows / WELLS_EACH)).max(1);
+        let (across, per_plate) = efficiency_room(size);
         let after = layout.plates.len() as u32;
         for (pi, on) in targets.chunks(per_plate as usize).enumerate() {
             let plate = after + pi as u32 + 1;
@@ -625,20 +644,20 @@ pub(crate) fn words(
             format!("{} to a plate", plural(most, "gene", "genes")),
         ));
         out.push(("plates", plural(sample_plates, "plate", "plates")));
-        let efficiency = layout.plates.iter().filter(|p| p.efficiency).count() as u32;
         let next = sample_plates as u32 + 1;
         let nth = |n: u32| with_article(&ordinal(n));
-        let short = match efficiency {
-            0 => String::new(),
-            1 => nth(next),
-            2 => format!("{} and {}", nth(next), nth(next + 1)),
-            n => format!("{n} more"),
+        // Numbered after the samples' plates; how many of those there are
+        // isn't known while a gene's samples don't fit one.
+        let numbered = match efficiency_plates(plan) {
+            1 if layout.fits => Ok(nth(next)),
+            2 if layout.fits => Ok(format!("{} and {}", nth(next), nth(next + 1))),
+            n => Err(n),
         };
-        let long = match efficiency {
-            0 => String::new(),
-            1 | 2 => format!("{} plate", short.replacen('a', "A", 1)),
-            _ => format!("{short} plates"),
+        let long = match &numbered {
+            Ok(nth) => format!("{} plate", nth.replacen('a', "A", 1)),
+            Err(n) => plural(*n as usize, "more plate", "more plates"),
         };
+        let short = numbered.unwrap_or_else(|n| format!("{n} more"));
         out.push(("efficiency_plates", long));
         out.push(("efficiency_short", short));
     }
@@ -893,8 +912,8 @@ fn loading_order_qmd(
     if plan.series {
         writeln!(
             out,
-            "The series: one pooled lysate made from equal parts of the {} samples.\n",
-            answers.total_samples()
+            "The series: one pooled lysate made from {}.\n",
+            answers.pooled_from()
         )
         .expect("writing to a string cannot fail");
     }
@@ -1064,17 +1083,7 @@ pub(crate) fn plate_layout_qmd(
 /// What was planned and suggested, for the report.
 pub(crate) fn methods(answers: &DesignAnswers, advice: &DesignAdvice) -> String {
     let date = super::super::report_bulk::long_date(&advice.rules_checked);
-    let groups: Vec<String> = answers
-        .groups
-        .iter()
-        .map(|g| format!("{} {}", g.name.trim(), g.samples))
-        .collect();
-    let samples = format!(
-        "{} samples in {} groups ({})",
-        answers.total_samples(),
-        answers.groups.len(),
-        groups.join(", ")
-    );
+    let samples = super::samples_in_groups(answers);
     let find = |setting: &str| {
         advice
             .suggestions
@@ -1110,14 +1119,15 @@ pub(crate) fn methods(answers: &DesignAnswers, advice: &DesignAdvice) -> String 
                 "gene of interest",
                 "genes of interest"
             ),
-            plural(
-                plan.references
-                    .iter()
-                    .filter(|g| !g.trim().is_empty())
-                    .count(),
-                "reference gene",
-                "reference genes"
-            ),
+            match plan
+                .references
+                .iter()
+                .filter(|g| !g.trim().is_empty())
+                .count()
+            {
+                0 => "no reference gene".to_string(),
+                n => plural(n, "reference gene", "reference genes"),
+            },
             plural(plates, "plate", "plates"),
             plan.plate.unwrap_or(96),
             if efficiency > 0 {

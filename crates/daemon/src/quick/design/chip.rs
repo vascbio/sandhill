@@ -71,18 +71,13 @@ pub(super) fn words(answers: &DesignAnswers) -> Vec<(&'static str, String)> {
     let Some(chip) = answers.chip.as_ref() else {
         return Vec::new();
     };
-    let groups: Vec<String> = answers
-        .groups
-        .iter()
-        .map(|g| g.name.trim().to_owned())
-        .collect();
     let mut out = vec![
         ("antibody", chip.antibody().to_owned()),
         (
             "libraries",
             design_chip_libraries(answers).len().to_string(),
         ),
-        ("groups", and_list(&groups)),
+        ("groups", and_list(&answers.group_names())),
     ];
     if let Some(method) = chip.decided() {
         out.push(("method", method.label().to_owned()));
@@ -94,7 +89,7 @@ pub(super) fn words(answers: &DesignAnswers) -> Vec<(&'static str, String)> {
         out.push(("cells", cells.words().to_owned()));
     }
     if let Some(n) = answers.batch_count() {
-        out.push(("batches", n.to_string()));
+        out.push(("batches", super::batches_words(n)));
     }
     out
 }
@@ -193,11 +188,7 @@ pub(super) fn lines(answers: &DesignAnswers, advice: &DesignAdvice) -> Vec<(&'st
     let method = chip.decided().map(ChipMethod::label).unwrap_or_default();
     let libraries = design_chip_libraries(answers);
     let controls = libraries.iter().filter(|l| l.is_control()).count();
-    let groups: Vec<String> = answers
-        .groups
-        .iter()
-        .map(|g| format!("{} {}", g.name.trim(), g.samples))
-        .collect();
+    let groups = answers.groups_counted();
     let mut first = format!(
         "{} {method} libraries from {}",
         libraries.len(),
@@ -230,8 +221,12 @@ pub(super) fn lines(answers: &DesignAnswers, advice: &DesignAdvice) -> Vec<(&'st
         .expect("writing to a string cannot fail");
     }
     if let Some(n) = answers.batch_count() {
-        write!(first, "; collected in {n} batches, as in the table below")
-            .expect("writing to a string cannot fail");
+        write!(
+            first,
+            "; collected in {}, as in the table below",
+            super::batches_words(n)
+        )
+        .expect("writing to a string cannot fail");
     }
     let pick = |setting: &str| suggestion(advice, setting).map(|s| s.suggest.clone());
     let mut out = vec![
@@ -388,26 +383,19 @@ pub(super) fn methods(answers: &DesignAnswers, when: &str, date: &str) -> String
     if let Some(cells) = short_of(answers, "cells") {
         write!(what, ", {cells}").expect("writing to a string cannot fail");
     }
-    let names: Vec<String> = answers
-        .groups
-        .iter()
-        .map(|g| g.name.trim().to_owned())
-        .collect();
     let same = answers
         .groups
         .windows(2)
         .all(|pair| pair[0].samples == pair[1].samples);
     let groups = match answers.groups.first() {
         Some(first) if same && answers.groups.len() > 1 => {
-            format!("{}, {} of each", and_list(&names), first.samples)
+            format!(
+                "{}, {} of each",
+                and_list(&answers.group_names()),
+                first.samples
+            )
         }
-        _ => and_list(
-            &answers
-                .groups
-                .iter()
-                .map(|g| format!("{} {}", g.name.trim(), g.samples))
-                .collect::<Vec<_>>(),
-        ),
+        _ => and_list(&answers.groups_counted()),
     };
     write!(what, ", {groups}").expect("writing to a string cannot fail");
     let mut kept: Vec<String> = Vec::new();

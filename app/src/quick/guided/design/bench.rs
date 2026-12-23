@@ -431,8 +431,8 @@ fn loading_order(a: &DesignAnswers, layout: &BenchLayout, pdf: bool) -> View {
     if a.blot.as_ref().is_some_and(|b| b.series) {
         section = section.child(line(
             format!(
-                "Shaded: the dilution series, one pooled lysate made from equal parts of the {} samples.",
-                a.total_samples()
+                "Shaded: the dilution series, one pooled lysate made from {}.",
+                a.pooled_from()
             ),
             p.muted,
         ));

@@ -451,8 +451,12 @@ pub(super) fn groups_table(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> Vie
                     .px(px(look::GAP_6))
                     .min_h(move || px(look::row()))
                     .child(t(format!(
-                        "Remove {}? Its {} samples leave the plan.",
-                        group.name, group.samples
+                        "Remove {}? Its {} the plan.",
+                        a.group_names()[ix],
+                        match group.samples {
+                            1 => "1 sample leaves".to_string(),
+                            n => format!("{n} samples leave"),
+                        }
                     )))
                     .child(
                         small_button("Cancel", Kind::Plain, true, move || {

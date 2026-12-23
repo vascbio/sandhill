@@ -491,12 +491,12 @@ pub fn batches_line(a: &DesignAnswers) -> Option<String> {
     let batches: Vec<String> = (1..=n)
         .map(|batch| {
             let groups: Vec<String> = a
-                .groups
+                .group_names()
                 .iter()
                 .zip(&numbers)
-                .filter_map(|(group, numbers)| {
+                .filter_map(|(name, numbers)| {
                     let count = numbers.iter().filter(|&&b| b == batch).count();
-                    (count > 0).then(|| format!("{} {count}", group.name.trim()))
+                    (count > 0).then(|| format!("{name} {count}"))
                 })
                 .collect();
             format!("Batch {batch}: {}", groups.join(", "))

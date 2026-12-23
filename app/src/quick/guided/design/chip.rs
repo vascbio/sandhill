@@ -451,10 +451,11 @@ fn notes(s: &Shown, d: &DesignGuide, a: &DesignAnswers, made: bool) -> View {
             }
             if let Some(n) = a.batch_count().filter(|n| *n > 1) {
                 let short: Vec<String> = a
-                    .groups
-                    .iter()
-                    .filter(|g| g.samples < n)
-                    .map(|g| g.name.trim().to_owned())
+                    .group_names()
+                    .into_iter()
+                    .zip(&a.groups)
+                    .filter(|(_, g)| g.samples < n)
+                    .map(|(name, _)| name)
                     .collect();
                 if short.is_empty() {
                     checks.push((Mark::Ok, "Every group is in each batch.".into()));

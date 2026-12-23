@@ -1545,7 +1545,7 @@
       "when": [{"method": ["chip-seq"], "collected": ["in-batches"], "batches-set": ["yes"]}],
       "suggest": "{groups} in each batch, each with its Input, written in the sample sheet",
       "why": "Otherwise a batch’s effect can’t be told from the groups’; ENCODE makes a control from every batch of sheared chromatin.",
-      "short": "in {batches} batches", "sources": ["C3", "S5"], "rule_of_thumb": false, "checked": "2026-12-11"
+      "short": "in {batches}", "sources": ["C3", "S5"], "rule_of_thumb": false, "checked": "2026-12-11"
     },
     {
       "id": "chip-batches-chipseq", "kind": "chip-cut", "setting": "batches",
@@ -1559,7 +1559,7 @@
       "when": [{"method": ["cut-run", "cut-tag"], "collected": ["in-batches"], "batches-set": ["yes"]}],
       "suggest": "{groups} in each batch, each with its {control}, written in the sample sheet",
       "why": "Otherwise a batch’s effect can’t be told from the groups’.",
-      "short": "in {batches} batches", "sources": ["S5"], "rule_of_thumb": false, "checked": "2026-12-11"
+      "short": "in {batches}", "sources": ["S5"], "rule_of_thumb": false, "checked": "2026-12-11"
     },
     {
       "id": "chip-batches-cut", "kind": "chip-cut", "setting": "batches",
