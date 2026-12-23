@@ -4,8 +4,8 @@ Written on 2026-12-22 for Juanjose, who said "Do it" to a plan first: let a
 step finish by itself in the background and write its result down, so that
 closing the project or quitting doesn't lose it. Status: **approved by Juanjose
 on 2026-12-23**: Q1801 A, Q1802 B, Q1803 A and Q1804 A (section 13), so all six
-phases, in order, each shown to him before the next. Phase 1 was started the
-same day. The rules this changes are in `docs/decisions/`, each with the phase
+phases, in order, each shown to him before the next. **Phase 1 was built the
+same day** (section 9); phases 2 to 6 are open. The rules this changes are in `docs/decisions/`, each with the phase
 from which it holds.
 
 Drawings, light and dark, in
@@ -459,6 +459,37 @@ again in a test copy.
   opening have two now, which takes more memory. An R started by an older
   version has no mark: it stays until you stop it, and the Guide starts its
   own.
+
+**Built on 2026-12-23.** The page for Juanjose is
+[`phase-1/index.html`](ui/guide-background/phase-1/index.html) (Chinese), with
+the questions before and after. The tests are
+`crates/daemon/tests/close_project.rs` and `app/tests/guide_closing.rs`, and
+the property test is in `crates/daemon/src/server/guide_sessions.rs`. What the
+later phases build on, and what came out differently:
+- **One place decides when R ends:** `ending` in `guide_sessions.rs`, asked by
+  the call `CloseProject`. Phase 2 adds a run that is carried there: R stays
+  while it goes on, and ends after it.
+- **Who has a project open** is known from each connection's focus
+  (`server/windows.rs`). A connection that is lost closes nothing.
+- **Stop** (`server/step_stop.rs`) keeps one entry a request, with the
+  connection it came on; closing stops those of its own connection. A carried
+  run's must not belong to a window's.
+- **"Stop queues behind Stop All" was tried** and is so: on the old program the
+  Stop was heard only when the step had ended by itself, 21 s later. Stop All
+  now stops the steps as it arrives and takes about 2 s. An Interrupt is also
+  heard while a clean-up waits.
+  It still waits for a report that is being written, which no Stop reaches.
+- **R that ignores Stop for 4 s** is given up on: it is asked to shut down, and
+  ends once it hears that.
+- **Quitting** waits for everything registered with `quit::waits_for`, 15 s at
+  most.
+- **The words** come from `AtWork::closing` (the question) and `quit::stops`
+  (the card), which phase 2 turns into "goes on".
+- **The Guide has only its own R.** It no longer follows the one the Console
+  shows, and neither does an explored table.
+- **Not named in the question:** the Report step and Immunofluorescence's jobs,
+  which go on; and, in RT-qPCR and Western blot, a run pressed in the seconds
+  while R still starts.
 
 ### Phase 2: the daemon carries a step; single-cell, R and Python (large)
 

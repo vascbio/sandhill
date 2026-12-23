@@ -378,9 +378,8 @@ differs, this wins.
   and Close (default, kernels keep running), Save, Stop Kernels and Close,
   or Cancel. Removing an open project from the list asks to close it first.
   The Guide's own R or Python (Juanjose, 2026-12-23, Q1802 B,
-  `docs/design/guide-background-plan.md`; it takes effect when that plan's
-  phase 1 is built; until then closing a project with a Guide, or quitting,
-  can stop all its kernels, a notebook's too): the kernel that a Guide or a
+  `docs/design/guide-background-plan.md`, whose phase 1 built it the same
+  day): the kernel that a Guide or a
   kept explored table started for itself ends once its project is closed, no
   step runs, and only Sandhill has run anything in it. One that the user or
   an agent used stays, as notebooks' and scripts' kernels do. Quitting

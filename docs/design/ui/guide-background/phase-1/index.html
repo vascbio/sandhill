@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>关项目和退出，都先说清楚会停什么</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · 步骤在后台跑 · 第 1 步，共 6 步</span>
+    <h1>关项目和退出，都先说清楚会停什么</h1>
+    <p class="gx-lede">笔记本的 R 和 Python 不再跟着向导一起停。向导正在跑的那一步，这一阶段还是会停，但会先告诉你是哪一步。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">R 和 Python 一样</span>
+      <span class="gx-chip">所有用 R 或 Python 的向导</span>
+    </div>
+  </header>
+
+  <h2>关项目时的问题，会写出正在跑的那一步</h2>
+  <p>每张图左边是以前，右边是现在。以前只说有一个 kernel（R 或 Python）在跑，看不出关掉会丢什么。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="close-light.jpg" alt="浅色。左边以前：1 kernel is running。右边现在：Quality check is running. Closing stops it, and it will need to run again."></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="close-dark.jpg" alt="深色。左边以前：1 kernel is running。右边现在：Quality check is running. Closing stops it, and it will need to run again."></figure>
+    </section>
+  </gx-tabs>
+  <p>没有步骤在跑、也没有没保存的东西时，关项目不再为向导自己的 R 问你。笔记本的 R 还开着时，照旧会问。</p>
+
+  <h2>退出时多一句，说哪一步不能接着跑</h2>
+  <p>只有步骤在跑时才有这一句。同时开着几个项目，会一起列出来。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="quit-light.jpg" alt="浅色。左边以前只说 kernels、agents 和 jobs 可以接着跑。右边现在多了一句：Quality check in LNCaP R1881 can’t: it stops, and will need to run again."></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="quit-dark.jpg" alt="深色。左边以前只说 kernels、agents 和 jobs 可以接着跑。右边现在多了一句：Quality check in LNCaP R1881 can’t: it stops, and will need to run again."></figure>
+    </section>
+  </gx-tabs>
+  <ul>
+    <li><b>Keep Running and Quit</b> 等后台程序确认向导的 R 已经结束，才退出，最多等 15 秒。以前不等。</li>
+    <li><b>Stop All and Quit</b> 先停正在跑的步骤，几秒就退出。以前要等那一步自己跑完。Report 正在写的时候停不了它，还是要等它写完。</li>
+  </ul>
+
+  <h2>关项目或退出以后，R 和 Python 会怎样</h2>
+  <table>
+    <thead><tr><th>哪一个</th><th>现在</th></tr></thead>
+    <tbody>
+      <tr><td>向导自己开的，只有向导用过</td><td><b>结束。</b>再打开项目时，向导会重新开一个</td></tr>
+      <tr><td>向导自己开的，你或 AI 在里面跑过东西</td><td><b>留着。</b>再打开时，向导接着用它</td></tr>
+      <tr><td>笔记本或脚本用的</td><td><b>留着。</b>正在跑的格子会跑完，变量都在</td></tr>
+      <tr><td>项目在另一个窗口或另一台 Mac 上还开着</td><td><b>留着，</b>等最后一个窗口也关掉</td></tr>
+      <tr><td>Explore 的表，已经保留</td><td>跟向导一样</td></tr>
+      <tr><td>Explore 的表，没有保留</td><td>做出过图或结果的，照旧先问要不要保留。不保留就一起结束</td></tr>
+      <tr><td>旧版 Sandhill 开的</td><td><b>留着，</b>要你自己停。向导会另开一个</td></tr>
+      <tr><td>Sandhill 崩溃或断线</td><td><b>留着</b></td></tr>
+    </tbody>
+  </table>
+  <p>Stop Kernels and Close 会把这个项目里留着的也停掉。只有一个例外：项目在别的窗口还开着时，向导自己的 R 不动。Stop All and Quit 停掉所有连着的设备上的全部。</p>
+
+  <h2>停掉的那一步，再打开时会照实说</h2>
+  <ul>
+    <li>以前跑完过的，会写 Out of date: run it again。没跑完过的，还是没跑过的样子。两种都会在 History 里记下它停了。</li>
+    <li>你离开以后，不会再写进做到一半的结果。</li>
+    <li>如果是 AI 请你跑的，它会知道这次运行被关掉了。</li>
+  </ul>
+
+  <h2>Welcome 底下的那行字也改了</h2>
+  <ul>
+    <li><b>以前：</b>Kernels keep running after you close a project. Reopening it reattaches to them and restores your tabs.</li>
+    <li><b>现在：</b>Kernels keep running after you close a project, except an R or Python that only a Guide or an explored table used. Reopening it reattaches to them and restores your tabs.</li>
+  </ul>
+
+  <h2>你会注意到的变化</h2>
+  <ul>
+    <li><b>内存会多用一些。</b>向导和笔记本以前可能共用一个 R，现在各有各的。</li>
+    <li><b>Report 和图片分析的步骤关掉后照样跑完，</b>所以问题里不会提到它们。</li>
+  </ul>
+
+  <h2>这些图是怎么来的</h2>
+  <p>都是 Sandhill 真的画出来的，左边是改之前的程序，右边是改之后的。项目是测试用的，那一步的 R 被故意拖慢。关项目的问题是 macOS 自己的窗口，它的底色是我补上的，按钮的颜色也比平时淡。</p>
+</gx-page>
+</body>
+</html>
