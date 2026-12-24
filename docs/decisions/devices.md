@@ -27,8 +27,14 @@ where an older plan differs, this wins.
   daemon sends its requests to the project's own R or Python one by one and
   writes the result, History and `steps.R` itself, with or without a window;
   an update replaces the daemon at once, and the run goes on. One run per
-  project, no queue and no time limit. The Mac is kept awake meanwhile, as
-  for jobs. Explore a Table's own runs stay with the window.
+  project, no queue and no time limit. Nothing saved changes until all of the
+  new results are there: they are made in a folder of their own in the project
+  and put in place together with the record (Juanjose, 2026-12-23, the same
+  plan, "Old results stay whole"). An analysis is known by its real folder,
+  whichever path opened it, and by a number kept in it: where the two don't
+  match, a result is written nowhere, and that is said. The Mac is kept
+  awake meanwhile, as for jobs. Explore a Table's own runs stay with the
+  window.
 - A new connection never waits for work in progress unless it replaces
   the daemon (Juanjose, 2026-12-12, `docs/design/performance-plan.md`,
   phase 1): its first request (`PrepareAttach`) holds the daemon's

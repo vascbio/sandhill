@@ -682,7 +682,13 @@ differs, this wins.
   after 1m 12s. Run it again to continue.", the step out of date.
   Stop ends the step at any moment, also before R or Python has taken it
   up, and leaves the line "Stopped by you after 1m 12s" in the step's
-  History (Juanjose, 2026-12-22).
+  History (Juanjose, 2026-12-22). Whatever ends a run early, the step's older
+  files stay as they were (Juanjose, 2026-12-23,
+  `docs/design/guide-background-plan.md`, "Old results stay whole"); when the
+  disk clearly has no room for the new ones beside them, the step says so
+  before it begins. A run that finished but whose result couldn't be kept
+  (the folder was renamed, or a newer run came first) says so on the page and
+  in History: "Run by you · 2 s · result not saved: …".
   A step that went on without its window (Juanjose, 2026-12-23, Q1801 A,
   `docs/design/guide-background-plan.md`; the single-cell Guide's since
   its phase 2, the other Guides' steps with one result since its phase 3,
@@ -1967,7 +1973,10 @@ differs, this wins.
   a Guide keeps the setting and results of its last run. If apeglm cannot
   shrink a displayed comparison, the step keeps the unshrunk fold changes
   and says so. The test's p-values are retained, including for LRT.
-  The exact run is in `steps.R`; methods include the design, test, batch
+  The exact run is in `steps.R`, which names each table's reading once,
+  however often the project is opened, and again only when what is read has
+  changed; it runs from top to bottom in a fresh R (Juanjose, 2026-12-23).
+  Methods include the design, test, batch
   handling and package versions. The packages install on demand from
   Getting Ready into the library the user picks.
   Compressed tables (Juanjose, 2026-11-19; `docs/design/find-changed-genes-plan.md`):
@@ -2181,7 +2190,10 @@ Q1060; R starts once Replicates and blanks is done).
   picked for the control before are cleared, and the test and blocks stay.
   An analysis an older version saved with two controls opens with its
   comparison out of date and says which group it was with; opening it changes
-  nothing in the file. RT-qPCR's control is chosen in Compare groups only, and
+  nothing in the file. Normalise's figure goes as another control is chosen
+  and is drawn with it after the comparison, or as the project opens when it
+  was closed meanwhile: a figure of the control before never looks current.
+  RT-qPCR's control is chosen in Compare groups only, and
   Immunofluorescence's is the first group in Your samples (Juanjose,
   2026-12-23).
 - Western blot's Normalise table is as wide as its words: every sample and

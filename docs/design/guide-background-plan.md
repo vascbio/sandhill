@@ -5,7 +5,8 @@ step finish by itself in the background and write its result down, so that
 closing the project or quitting doesn't lose it. Status: **approved by Juanjose
 on 2026-12-23**: Q1801 A, Q1802 B, Q1803 A and Q1804 A (section 13), so all six
 phases, in order, each shown to him before the next. **Phases 1, 2 and 3
-were built the same day** (section 9); phases 4 to 6 are open. The rules this
+were built the same day** (section 9), and then what keeps old results whole;
+phases 4 to 6 are open. The rules this
 changes are in `docs/decisions/`, each with the phase from which it holds.
 
 Drawings, light and dark, in
@@ -633,9 +634,10 @@ killed). These are the same but for two things. `steps.R` has one more
 compared with another control group while the project is closed has its
 comparison, but Normalise's figure isn't drawn again for that control: the
 page offers Draw the Figure. That is a second run, which only a window
-starts. Once each, an agent's model name was missing from its line in
-History, and the conversation's own files from `.sandhill`: both depend on
-when the test's stand-in agent was cut off, not on the step.
+starts. (Both have changed since: "Old results stay whole", 4 and 5.) Once
+each, an agent's model name was missing from its line in History, and the
+conversation's own files from `.sandhill`: both depend on when the test's
+stand-in agent was cut off, not on the step.
 
 What came out differently:
 - **The protocol number is 4.** An older app would send these steps' requests
@@ -680,14 +682,131 @@ What came out differently:
   "Closing stops it" wording (but not for a run that waits for R), and
   `RUN_TIMEOUT` for the Guides.
 - **A follow-up run with no window**, such as Normalise's figure for another
-  control, needs a run that has two steps' results. Leave it to the window
-  unless Juanjose asks.
+  control, needs a run that has two steps' results. The window does it when
+  the project opens.
 - **Build a copy of main before starting**: the main rule needs the version
   before the move, and on the lab server both must be built for Linux.
 - **Not tested for the sample sheet's rule:** Pathways on an agent's card and
   with Run Again, and ATAC-seq and ChIP-seq, which share the code.
 - **An agent's card with R stopped** stays off in the Bulk Guides until the
   step's own Run has started R. It was so before.
+
+### Old results stay whole (between phases 3 and 4)
+
+Juanjose said "Do it" to three findings of a review of phase 2, to one more
+about a Western blot's figure, and to `steps.R`'s repeated lines. **Built on
+2026-12-23.** The page is
+[`whole-results/index.html`](ui/guide-background/whole-results/index.html)
+(Chinese).
+
+**1. Nothing saved changes before the new results are complete**
+(`crates/daemon/src/quick/staged.rs`).
+- What a run writes goes into a folder of its own in the project,
+  `.sandhill/staged/<daemon>-<run>/results/…`. The daemon looks whether every
+  file is there and whole, writes the new record there too, and says that it
+  is ready. Then each file is renamed into its place, the record last. Whoever
+  next takes the record's lock finishes what was stopped in between, so files
+  and record never tell of two runs.
+- R killed, a full disk, Stop, or a daemon that ends: what was saved is as it
+  was. What is left of the run goes at the next start; a daemon clears away
+  only folders with its own name.
+- Room for the old and the new together is needed meanwhile. When there
+  clearly isn't enough, the step says so before it begins, with both numbers.
+  A locked file or folder, or a folder that has a figure's name, is said
+  before R begins as well.
+- After Stop the page now says "Nothing already saved was changed." The step
+  is out of date still, as settled.
+- **Told when opened** (`mixed.rs`): single-cell cells newer than their record,
+  as an older Sandhill could leave them. It is told by the files' times, and
+  only where another step's files show that the times are the project's own;
+  with one step run it can't be told.
+
+Who wrote straight over a saved file until now: in R, Find changed genes'
+table, Pathways' tables and object, every single-cell object and table, the
+comparison's archive, Nearby genes, Motifs, the workbook, RT-qPCR's and
+Western blot's fold changes and their files for Prism, and Compare Groups on
+an explored table; in Python, a Western blot's figure and its uncropped blots.
+Already right: every R figure, combined counts, the gene table, downloaded
+gene sets, all of Python's single-cell steps, SCSA's suggestions (it saves
+nothing), the bulk reads' quality figures, and Immunofluorescence, whose
+comparisons get new names. Not changed: the figures of single-cell reads'
+quality (`read-quality-cells.R`), which are drawn over the older ones as the
+counting job ends.
+
+Still file by file:
+- What a window sends itself (Find changed genes, Pathways, new cutoffs,
+  figures drawn again, Signal figures) is put in place request by request, not
+  as one step. Tables have new names each time, so none is written over.
+- A `results` folder that is a disk of its own, where nothing can be renamed
+  into place, is written straight, as before.
+- `steps.R` run by hand writes straight into `results/`.
+
+A power cut wasn't tried. Every file is forced onto the disk before the daemon
+says that all is ready, so it should end as a killed daemon does.
+
+**2. One analysis is one analysis, whichever path opened it**
+(`projects/names.rs`). A folder has one name in the daemon, the path it was
+opened by first. A result that gives way to a newer one says so on the page,
+in History ("result not saved: …") and to the agent.
+
+**3. An analysis has a number** (`quick/number.rs`), in
+`.sandhill/analysis-number`, made at the first run, card or Guide's R. Where
+path and number don't both match, nothing is written, and it is said:
+
+| What happened during the run | What becomes of the result |
+|---|---|
+| Renamed or moved, then opened there | Lost, said on the page and in History; older results stay; R ends |
+| Renamed, and back before anybody opened it elsewhere | Written after all |
+| Deleted, and a new analysis made under its name | The new one gets nothing, and an R of its own |
+| Copied (Duplicate) | The copy is an analysis of its own, by its path |
+| No number: started by an older Sandhill | Known by its path, as before |
+
+`analysis.json` is not touched, and an older Sandhill doesn't mind the file.
+Not covered: a copy, which has the same number, moved into the place of the
+deleted original while a step runs.
+
+**4. A Western blot's figure of an old control never looks current.** It goes
+as the new control is chosen, and is drawn with the new one after the
+comparison, now also when the project was closed meanwhile: as it opens.
+
+**5. `steps.R` names each table's reading once** (`quick/readings.rs`), and
+again only for another file, new contents, other options, or after a step put
+something else in its place. What the script has read is kept in
+`.sandhill/steps-tables.json`. Lines that are there stay. A script changed by
+hand names its readings once more.
+
+**Compared with phase 3** on the same public human data: Bulk RNA-seq, RT-qPCR
+and Western blot with everything below but a Western blot's own figure being
+put aside first, and ATAC-seq's three steps on the lab server with 1 and 2
+only. Records, tables
+and figures are the same; `steps.R` has fewer repeated lines. The test folder
+on the server is deleted.
+
+**Tests.** `crates/daemon/tests/step_runs/` (real Ark, IRkernel and Python: killed
+right after saving, killed between two files, a disk image of a few MB that
+fills up, a results folder on its own disk; `places.rs` for 2 and 3),
+`app/tests/step_runs.rs`, `blots_control.rs`, and `guide_closing.rs`, which
+opens a project three times, runs two steps, opens it twice more and has a
+fresh R run the whole script: the same tables, byte for byte. Property tests
+hold the two rules: all of the old or all of the new wherever the daemon ends,
+and a script that reads what R had. The first found that R failing halfway
+through one figure's file kept the step's next good figure from being saved; R's own
+code never leaves such a file. It is fixed, with a test of its own.
+
+**For phase 4.**
+- Staging is there for any run that the daemon carries: `RunFile.staged`, then
+  `Stage::publish` with the record. A run that keeps its tables and then its
+  figures needs two such moments, each with a record of its own.
+- `Stage::publish` is called with the record's lock held and after
+  `Stage::check`. `staged::writes` names every request, so the compiler asks
+  what a new one writes.
+- Every new place that writes for a run goes through `write_step`, which looks
+  whether the analysis is still the same (`number::there`). Imaging's jobs and
+  what a window sends itself still go by the path alone.
+- `Adds` carries what `steps.R` has read. Its lines are worked out when the
+  answer is there and written before the next request, in that order.
+- Whether a stopped step's older results must still count as out of date is a
+  question for Juanjose: the reason was that some files could be new.
 
 ### Phase 4: the steps with tables, then figures (medium to large)
 

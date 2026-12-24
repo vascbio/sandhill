@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>步骤出错时，旧结果原样保留</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · 步骤在后台跑 · 第 3 步和第 4 步之间</span>
+    <h1>步骤出错时，旧结果原样保留</h1>
+    <p class="gx-lede">这次修了几个老问题，没有加新功能。平时用起来和以前一样，差别只在出错、改文件夹名字这些时候。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">第 4 步还没有开始</span>
+    </div>
+  </header>
+
+  <h2>1. 跑到一半出错，旧结果会怎样</h2>
+  <p>以前，R 一边算一边直接写进旧文件。中途停掉，细胞可能是新的，表和图还是旧的。现在新结果先放在旁边，全部做好、检查过，才一起换上去。</p>
+  <table>
+    <thead><tr><th>出了什么事</th><th>旧的细胞、表和图</th></tr></thead>
+    <tbody>
+      <tr><td>R 停了，或者 Sandhill 的后台程序停了</td><td><b>原样保留</b></td></tr>
+      <tr><td>磁盘满了</td><td><b>原样保留，</b>页面会说是磁盘满了</td></tr>
+      <tr><td>你按了 Stop</td><td><b>文件原样保留，</b>页面上先不显示</td></tr>
+      <tr><td>正在换文件的那一刻断掉</td><td><b>不会新旧混在一起。</b>下次启动时会把剩下的换完</td></tr>
+    </tbody>
+  </table>
+  <p>下面这张图里，Quality check 第二次跑到一半，R 被我故意停掉了。上一次的五张图都还在，照样能用。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="lost-light.jpg" alt="浅色。Quality check 的页面。红字写 R stopped before this step finished. Nothing already saved was changed. Run the step again to start R and finish it. 下面是上一次的五张图。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="lost-dark.jpg" alt="深色。Quality check 的页面。红字写 R stopped before this step finished. Nothing already saved was changed. Run the step again to start R and finish it. 下面是上一次的五张图。"></figure>
+    </section>
+  </gx-tabs>
+  <p>有两种情况，文件还在，但页面上先不显示旧结果，要再跑一次。这和以前一样：</p>
+  <ul>
+    <li><b>你自己按了 Stop。</b>这一步会标成 out of date。现在页面会多写一句：已经保存的东西没有变。</li>
+    <li><b>RT-qPCR 和 Western blot 的 Compare groups，</b>不管是出错还是按了 Stop。</li>
+  </ul>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="stop-light.jpg" alt="浅色。按了 Stop 以后的 Quality check 页面。写着 You stopped this step after 35s, before it finished. Nothing already saved was changed. What it had made before counts as out of date until you run it again."></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="stop-dark.jpg" alt="深色。按了 Stop 以后的 Quality check 页面。写着 You stopped this step after 35s, before it finished. Nothing already saved was changed. What it had made before counts as out of date until you run it again."></figure>
+    </section>
+  </gx-tabs>
+  <p>还有三点：</p>
+  <ul>
+    <li><b>要多一点空间。</b>新旧结果会同时在磁盘上放一会儿。如果明显不够，开始算之前就会告诉你。</li>
+    <li><b>以前留下的坏状态，</b>单细胞项目打开时会认出来，把那一步标成 out of date。只跑过一步的项目认不出来。</li>
+    <li><b>Bulk 向导的 Find changed genes 和 Pathways</b> 的表每次都用新名字，旧表不会被盖掉。它们重画的图还是一张一张换，第 4 步会改。</li>
+  </ul>
+
+  <h2>2. 同一个项目，不会再被当成两个</h2>
+  <p>一个文件夹可以从两个地方打开，比如它自己和一个指向它的链接。以前这样能让同一步同时跑两次，其中一次的结果会不声不响地丢掉。现在不管从哪里打开，都是同一个项目，一次只跑一步。</p>
+
+  <h2>3. 步骤在跑的时候，改了项目文件夹的名字</h2>
+  <p>以前结果会不声不响地丢掉。现在页面和 History 都会说结果没有保存、为什么，旧结果还在，再跑一次就行。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="moved-light.jpg" alt="浅色。改名以后的 Quality check 页面。红字写 The result of this run was not saved: the analysis’s folder was renamed or moved while the step ran. 右边的 History 也这样写。上一次的五张图还在。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="moved-dark.jpg" alt="深色。改名以后的 Quality check 页面。红字写 The result of this run was not saved: the analysis’s folder was renamed or moved while the step ran. 右边的 History 也这样写。上一次的五张图还在。"></figure>
+    </section>
+  </gx-tabs>
+  <table>
+    <thead><tr><th>你做了什么</th><th>这次的结果</th></tr></thead>
+    <tbody>
+      <tr><td>改名或移走，再打开</td><td>没有保存，页面会说</td></tr>
+      <tr><td>改名后，打开之前又改了回来</td><td>照常保存</td></tr>
+      <tr><td>删掉，又建了一个同名的新项目</td><td>不会写进新项目</td></tr>
+      <tr><td>在 Finder 里复制了一份</td><td>只写进原来那份</td></tr>
+    </tbody>
+  </table>
+
+  <h2>4. Western blot 换了对照组，Normalise 的图会自己重画</h2>
+  <p>换对照组以后，旧图马上拿掉。就算比较的时候关掉了项目，回来时也会自己按新的对照组画好，不用按 Draw the Figure。</p>
+
+  <h2>5. steps.R 不再重复写读表的那几行</h2>
+  <p>以前每打开一次项目，每张表就多一行 load。现在每张表只写一次，表的内容或选项变了才再写。旧项目里已经有的行不动，打开后最多再多一次。</p>
+  <p>我用真的 R 试过：打开三次，跑 Quality check 和 Find changed genes，再打开两次，每张表都只有一行。整个文件在新开的 R 里从头跑到尾，写出的表一个字节都不差。</p>
+
+  <h2>要注意的</h2>
+  <ul>
+    <li><b>自己在 R 里跑 steps.R，</b>还是直接写进 results 文件夹，会盖掉旧文件。</li>
+    <li><b>results 文件夹如果单独在另一块磁盘上，</b>也还是直接写，和以前一样。</li>
+    <li><b>突然断电没有试过。</b>新文件会先完整写进磁盘再换，所以应该和后台程序停掉时一样。</li>
+    <li><b>项目的 .sandhill 文件夹里多了两个小文件，</b>一个是项目自己的编号，一个记着 steps.R 读过哪些表。旧版 Sandhill 会忽略它们，照样能打开项目。</li>
+  </ul>
+
+  <h2>怎么试的</h2>
+  <p>都用真的 R 和 Python：刚存完就杀掉、换两个文件中间杀掉、用一块很小的磁盘写满。又用公开的人类数据，把 Bulk RNA-seq、RT-qPCR 和 Western blot 的步骤跑了一遍，和改之前比：记录、表和图都一样，steps.R 只少了重复的行。ATAC-seq 在实验室服务器上也比过，那是在加项目编号和改 steps.R 之前。</p>
+  <p>图是 Sandhill 真的画出来的，数据是 GSE52778，气道细胞，8 个样品。</p>
+</gx-page>
+</body>
+</html>
