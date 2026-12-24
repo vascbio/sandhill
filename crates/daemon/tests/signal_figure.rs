@@ -41,7 +41,7 @@ use sandhill_daemon::signal::{self, changed};
 use sandhill_proto::{
     QuickColours, QuickComparison, QuickCutoffs, QuickFigure, QuickPlot, QuickRequest,
     QuickSettings, QuickSignal, QuickSignalTrack, SignalChangeFilter, SignalChangeOrder,
-    SignalPlace, decode_signal, signal_detail, signal_region_view, signal_scale_top,
+    SignalGene, SignalPlace, decode_signal, signal_detail, signal_region_view, signal_scale_top,
 };
 use serde_json::{Value, json};
 
@@ -738,6 +738,168 @@ fn signal_figure_trial() {
     );
     std::fs::write(dir.join("report.txt"), &report).unwrap();
     println!("{report}");
+}
+
+/// Genes of every length on either strand, in views from 300 bases to the
+/// tab's far view, in Groups and Every sample. A figure stopped at a gene
+/// of which less than a sixtieth of the view showed (FKBP5's 218 kb).
+#[test]
+fn signal_figures_draw_genes_of_every_length() {
+    let Some(rscript) = rscript() else {
+        eprintln!("skipping the Signal's genes: R is needed");
+        return;
+    };
+    let track = fixtures()
+        .join("k562-chrX-48-50Mb.bigWig")
+        .to_string_lossy()
+        .into_owned();
+    let tracks =
+        [("Vehicle", "Vehicle_1"), ("R1881", "R1881_1")].map(|(group, sample)| QuickSignalTrack {
+            group: group.into(),
+            sample: Some(sample.into()),
+            path: track.clone(),
+            control: None,
+            scale: None,
+        });
+    let study = Study {
+        tracks: tracks.to_vec(),
+        left_out: Vec::new(),
+        levels: vec!["Vehicle".into(), "R1881".into()],
+        comparison: QuickComparison {
+            higher: "R1881".into(),
+            lower: "Vehicle".into(),
+        },
+        columns: ["region", "log2FoldChange", "padj", "nearest_gene"].map(String::from),
+        cutoffs: QuickCutoffs {
+            padj: 0.05,
+            lfc: 1.0,
+        },
+    };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("results.csv"),
+        "region,log2FoldChange,padj,nearest_gene\n\
+         chrX:48786001-48786800,3.2,1e-10,GATA1\n",
+    )
+    .unwrap();
+    // Made-up genes, one after another and out over both edges of the view.
+    let genes = |start: u32, end: u32| -> Vec<SignalGene> {
+        let width = f64::from(end - start);
+        let part = |share: f64| (width * share) as u32;
+        let shares = [
+            (-0.2, 0.21),
+            (0.02, 1e-6),
+            (0.05, 1e-3),
+            (0.1, 1.0 / 61.0),
+            (0.2, 1.0 / 59.0),
+            (0.3, 0.2),
+            (0.55, 0.01),
+            (0.995, 0.4),
+        ];
+        let made = shares.iter().enumerate().flat_map(|(at, &(from, long))| {
+            ["+", "-", "."].map(|strand| {
+                let from = (f64::from(start) + width * from) as u32;
+                let to = from + part(long).max(1);
+                SignalGene {
+                    name: format!("MADE{at}{strand}"),
+                    id: format!("ENSG0000000000{at}"),
+                    kind: "protein_coding".into(),
+                    start: from,
+                    end: to,
+                    strand: strand.into(),
+                    exons: vec![(from, to)],
+                    coding: (to - from > 3).then_some((from + 1, to - 1)),
+                }
+            })
+        });
+        made.collect()
+    };
+    let mut requests = Vec::new();
+    for width in [300u32, 5_000, 44_000, 218_000, 1_900_000, 2_100_000] {
+        for every in [false, true] {
+            let (start, end) = (48_000_000, 48_000_000 + width);
+            let place = SignalPlace {
+                chromosome: "chrX".into(),
+                start,
+                end,
+                detail: signal_detail(f64::from(width) / TAB_POINTS),
+            };
+            let mut request = study.view(QuickColours::sandhill(), place, every);
+            if let QuickRequest::Plot { settings, .. } = &mut request {
+                settings.signal.as_mut().unwrap().genes = genes(start, end);
+            }
+            requests.push((format!("genes-{width}-{every}"), request));
+        }
+    }
+    if run_in_r(&rscript, dir.path(), &requests).is_none() {
+        return;
+    }
+    for (name, _) in &requests {
+        let picture = (dir.path()).join(format!("figures/find-changed-regions-{name}.png"));
+        assert!(picture.is_file(), "{}", picture.display());
+    }
+}
+
+/// The arrowheads along a gene, in 20,000 made-up genes and views: on its
+/// drawn line, pointing the way it reads, a thirtieth of the view apart as
+/// they always were, and one in the middle of a line too short for that.
+#[test]
+fn a_genes_arrowheads_lie_on_its_line_the_way_it_reads() {
+    let Some(rscript) = rscript() else {
+        eprintln!("skipping the Signal's arrowheads: R is needed");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("quick.R"),
+        sandhill_daemon::quick::run::SCRIPT,
+    )
+    .unwrap();
+    let code = r#"
+source("quick.R")
+heads <- environment(sandhill_quick)$signal_heads
+set.seed(5)
+short <- 0L
+for (i in seq_len(20000L)) {
+  width <- floor(10^runif(1, 1, 8.39))
+  start <- floor(runif(1, 0, 2.5e8 - width))
+  # What shows of the gene: any length up to the view's, at any place.
+  length <- max(1, floor(width * 10^runif(1, -7, 0)))
+  from <- start + floor(runif(1, 0, width - length + 1))
+  to <- from + length
+  strand <- c("+", "-")[1L + i %% 2L]
+  h <- heads(from, to, width, strand)
+  step <- width / 30
+  stopifnot(nrow(h) >= 1L, all(is.finite(h$x)), all(h$xend >= from), all(h$xend <= to),
+            all(sign(h$xend - h$x) == if (strand == "+") 1 else -1))
+  before <- tryCatch(seq(from + step / 2, to, by = step), error = function(e) NULL)
+  if (is.null(before)) {
+    short <- short + 1L
+    stopifnot(to - from < step / 2, identical(h$xend, (from + to) / 2))
+  } else {
+    way <- if (strand == "+") 1 else -1
+    stopifnot(identical(h$xend, before), identical(h$x, before - way * width * 1e-4))
+  }
+}
+stopifnot(short > 5000L, short < 15000L)
+# The very edge between the two, and a gene with no strand.
+stopifnot(identical(heads(100, 105, 300, "+")$xend, 105), identical(heads(100, 104, 300, "-")$xend, 102),
+          is.null(heads(100, 200, 300, ".")))
+cat("DONE\n")
+"#;
+    std::fs::write(dir.path().join("heads.R"), code).unwrap();
+    let out = Command::new(rscript)
+        .args(["--vanilla", "heads.R"])
+        .current_dir(dir.path())
+        .env("R_PROFILE_USER", "/dev/null")
+        .env("R_ENVIRON_USER", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success() && String::from_utf8_lossy(&out.stdout).contains("DONE"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 /// ChIP-seq's controls in the Signal's figures (`docs/design/chip-cut-plan.md`,

@@ -1317,7 +1317,9 @@ On screen, with LNCaP:
   both figures, as the tab's arrows: Sandhill's closed blue is close to
   the first group's blue, and Colour-blind safe gives both the same blue.
 - **Arrowheads, not "→".** A gene's direction is drawn as arrowheads along
-  its line: R's PDF fonts have no arrow character.
+  its line: R's PDF fonts have no arrow character. There is one every
+  thirtieth of the view, and one in the middle of a gene that shows less
+  than half of that, which stopped the whole figure until 2026-12-24.
 - **The genes travel with the figure.** A saved figure's request holds the
   genes the tab drew, so neither the figure nor its script needs the gene
   file.

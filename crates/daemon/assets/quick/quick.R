@@ -5838,6 +5838,17 @@ sandhill_quick <- local({
     genes
   }
 
+  # The arrowheads along the part of a gene that shows, the way it reads:
+  # one every thirtieth of the view, or one in the middle of a part too
+  # short for the first of those. None for a gene without a strand.
+  signal_heads <- function(from, to, width, strand) {
+    if (!isTRUE(strand %in% c("+", "-"))) return(NULL)
+    step <- width / 30
+    at <- if (from + step / 2 <= to) seq(from + step / 2, to, by = step) else (from + to) / 2
+    way <- if (strand == "+") 1 else -1
+    data.frame(x = at - way * width * 1e-4, xend = at)
+  }
+
   # Opened and closed: the project's two change colours, a triangle up and
   # a triangle down, in one legend.
   signal_change_scales <- function(kinds, palette) {
@@ -6009,14 +6020,8 @@ sandhill_quick <- local({
           if (ca < cb) boxes[[length(boxes) + 1L]] <- data.frame(xmin = ca, xmax = max(cb, ca + width * 0.0005), ymin = y - 0.2, ymax = y + 0.2)
         }
       }
-      if (g$strand %in% c("+", "-")) {
-        step <- width / 30
-        at <- seq(from + step / 2, to, by = step)
-        if (length(at)) {
-          way <- if (g$strand == "+") 1 else -1
-          heads[[length(heads) + 1L]] <- data.frame(x = at - way * width * 1e-4, xend = at, y = y)
-        }
-      }
+      along <- signal_heads(from, to, width, g$strand)
+      if (!is.null(along)) heads[[length(heads) + 1L]] <- data.frame(along, y = y)
       if (names_on && lanes$named[i] && nzchar(g$name)) {
         labels[[length(labels) + 1L]] <- data.frame(x = from, y = y - 0.3, label = g$name)
       }
