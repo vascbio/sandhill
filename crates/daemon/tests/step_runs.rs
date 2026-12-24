@@ -11,6 +11,8 @@
 mod common;
 #[path = "step_runs/figures.rs"]
 mod figures;
+#[path = "step_runs/followed.rs"]
+mod followed;
 #[path = "step_runs/places.rs"]
 mod places;
 #[path = "step_runs/tables.rs"]

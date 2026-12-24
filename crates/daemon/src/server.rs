@@ -2065,6 +2065,7 @@ impl Daemon {
             | Call::CloseProject { .. }
             | Call::StartStepRun { .. }
             | Call::CurrentStepRun { .. }
+            | Call::FollowStepRuns
             | Call::GuidedSave { .. }
             | Call::ApproveGuideRun { .. }
             | Call::TakeApprovedStep { .. }

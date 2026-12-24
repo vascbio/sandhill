@@ -501,6 +501,11 @@ proptest! {
             };
             let (was, now) = (step(&before), step(&record));
             let first = sim.file.first.is_some();
+            // Those without the project hear which part is there.
+            let left = sim.file.news(end.at_ms, None).end.unwrap().left.unwrap();
+            let whole = end.how == StepRunHow::Finished;
+            prop_assert_eq!(left == StepRunLeft::Result, whole);
+            prop_assert_eq!(left == StepRunLeft::Tables, first && !whole);
             // Only a step's own run is in History, once.
             let line = asks.is_step()
                 && matches!(end.how, StepRunHow::Finished | StepRunHow::Stopped);

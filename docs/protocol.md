@@ -13,7 +13,11 @@ Version 3 gives single-cell's steps to the daemon (`start_step_run`,
 time would write the result a second time.
 Version 4 does the same for the other Guides' steps with one result, and has
 the daemon keep every Guide's approved cards (`approved_step_ended` replaces
-`approved_step_failed`). An app and a daemon of different
+`approved_step_failed`).
+Version 5 gives the daemon the rest of the steps: tables with the figures
+after them, new cutoffs, and figures drawn again.
+Version 6 tells of the runs outside their project (`follow_step_runs`).
+An app and a daemon of different
 versions don't work together: the app puts its own daemon in place, or says
 which of the two to update.
 
@@ -3472,10 +3476,9 @@ divided by its own average, and `qpcr.fixed`. Normalise's figures are
 
 The daemon carries a run of a step, whether a window follows it or not
 (`docs/design/guide-background-plan.md`): single-cell's steps, in R and
-Python, and the reading of its samples; Quality check, Nearby genes and
-Motifs in the Bulk Guides; and everything RT-qPCR and Western blot ask R. For
-Find changed genes or regions, Pathways and figures drawn again, the window
-still sends each request itself (`guide_run_template`).
+Python, and the reading of its samples; every step of the Bulk Guides, their
+new cutoffs, and figures drawn again or saved from the Signal; and everything
+RT-qPCR and Western blot ask R.
 
 | Method | Params | Result |
 |---|---|---|
@@ -3484,6 +3487,7 @@ still sends each request itself (`guide_run_template`).
 | `current_step_run` | `project` | `StepRun` or null: the run going on, or the last one until a window has shown how it ended |
 | `stop_step_run` | `project`, `run` | null; one that has ended stays as it is |
 | `seen_step_run` | `project`, `run` | null; the run is forgotten, unless its result still waits to be written |
+| `follow_step_runs` | none | `[StepRunNews]`: every project's run, the ended ones until a window has shown them. From then on this connection is told each change |
 | `close_project` | `project` | the sessions that ended with it |
 
 `StepRun` is `{id, session, step?, words, elapsed_ms, stopping?, requests?,
@@ -3501,6 +3505,22 @@ window asks for the project's run.
 The project's windows get each change as a `step_run` request with the
 `StepRun` as its parameters, which needs no answer. The one that started a run
 can hear of its end before it has the answer to `start_step_run`.
+
+Recent, the notifications and the device menu tell of runs whose project may
+be closed. They follow them all with `follow_step_runs`, which opens no
+project, and get each change as a `step_run_news` request that needs no
+answer: `{project, run, session?, guide, language?, step?, kind?, words,
+started_ms, elapsed_ms, end?, gone?}`. `started_ms` is by the device's clock,
+which can differ: it only tells which of two runs is the newer. `end` is `{how, took_ms, ago_ms, left?, why?,
+unwritten?}`. `left` says what the run left in the project, which nobody there
+has open: `result`; `stale` (its result, out of date at once); `check` (only a
+failed check, with its words in `why`); `lost` (it finished, and its result had
+no place to go, `why`); `tables` (without all the figures after them); `nothing`;
+`earlier` (the results of the run before stand); `out_of_date` (they are there
+and count as out of date); `mixed` (an older daemon had R write straight over
+its files). `gone` is the last word on a run: a window has shown its end, or its
+analysis isn't there. The end of a run whose project is closed comes twice, the
+second time once its R or Python has ended.
 
 - One run at a time in a project; a second is refused.
 - A start counts from when the daemon reads it: a `close_project` sent after

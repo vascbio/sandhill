@@ -171,6 +171,9 @@ impl Daemon {
                 // clean up everything, which waits for the step to end.
                 | Call::Interrupt { .. }
                 | Call::StopStepRun { .. }
+                // Read as every device's connection opens; nothing waits
+                // on it, and it waits for nothing.
+                | Call::FollowStepRuns
                 // The meters answer whatever else is waiting.
                 | Call::Timings { .. }
         );
@@ -269,6 +272,7 @@ impl Daemon {
             Call::CurrentStepRun { project } => {
                 self.current_step_run(project, connection, &out).await
             }
+            Call::FollowStepRuns => self.follow_step_runs(connection, &out),
             Call::GuidedSave { project, analysis } => {
                 self.guided_save(project, *analysis, connection).await
             }

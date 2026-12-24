@@ -41,6 +41,9 @@ pub struct Windows {
     /// Per connection: where to send it messages, and the files each of its
     /// project windows has open.
     connections: Mutex<HashMap<u64, Connection>>,
+    /// The connections that follow the device's runs. They have no project
+    /// open by it.
+    followers: Mutex<HashMap<u64, mpsc::UnboundedSender<ServerMessage>>>,
     pending: Mutex<HashMap<u64, Waiting>>,
     next_request: AtomicU64,
 }
@@ -53,6 +56,7 @@ impl Default for Windows {
         Self {
             focus: Mutex::default(),
             connections: Mutex::default(),
+            followers: Mutex::default(),
             pending: Mutex::default(),
             next_request: AtomicU64::new(first),
         }
@@ -226,6 +230,7 @@ impl Windows {
     /// them that nobody answered, and what an agent on it waited for.
     pub fn disconnected(&self, connection: u64) {
         self.connections.lock().unwrap().remove(&connection);
+        self.followers.lock().unwrap().remove(&connection);
         let mut pending = self.pending.lock().unwrap();
         pending.retain(|_, waiting| {
             waiting.asks.as_ref().is_none_or(|asks| {
@@ -275,6 +280,28 @@ impl Windows {
             .filter(|c| c.projects.contains_key(project))
             .map(|c| c.out.clone())
             .collect();
+        self.say(outs, project, method, params);
+    }
+
+    /// From now on `connection` is told of every project's runs
+    /// ([`Self::tell_followers`]).
+    pub fn follow(&self, connection: u64, out: &mpsc::UnboundedSender<ServerMessage>) {
+        let mut followers = self.followers.lock().unwrap();
+        followers.insert(connection, out.clone());
+    }
+
+    pub fn tell_followers(&self, project: &str, method: &str, params: Value) {
+        let outs = self.followers.lock().unwrap().values().cloned().collect();
+        self.say(outs, project, method, params);
+    }
+
+    fn say(
+        &self,
+        outs: Vec<mpsc::UnboundedSender<ServerMessage>>,
+        project: &str,
+        method: &str,
+        params: Value,
+    ) {
         for out in outs {
             let id = self.next_request.fetch_add(1, Ordering::Relaxed) + 1;
             let _ = out.send(ServerMessage::Request {

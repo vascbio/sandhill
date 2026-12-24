@@ -84,7 +84,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Bumped whenever a change is not backwards compatible.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 
 pub const EVENT_RUN_STARTED: &str = "sandhill.run_started";
 pub const EVENT_RUN_FINISHED: &str = "sandhill.run_finished";
@@ -303,6 +303,10 @@ pub enum Call {
         project: String,
         run: String,
     },
+    /// The runs of every project on the device, the ended ones until a
+    /// window has shown how they did: `Vec<StepRunNews>`. From now on this
+    /// connection is told each change to them ([`STEP_RUN_NEWS`]).
+    FollowStepRuns,
     /// Returns `Vec<SessionInfo>`, including ended sessions.
     ListSessions,
     /// Kernel-native completion; never executes code or changes history.

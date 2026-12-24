@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::ensure;
 use sandhill_proto::{
     EVENT_RUN_FINISHED, EVENT_SESSION_ENDED, Event, GuidedInputsStatus, QuickRequest, STEP_RUN,
-    StepRun, StepRunHow, StepRunStart, StepRunStarted,
+    STEP_RUN_NEWS, StepRun, StepRunHow, StepRunNews, StepRunStart, StepRunStarted,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
@@ -147,6 +147,11 @@ impl Carried {
         file.state(crate::journal::now_ms(), self.stuck.lock().unwrap().clone())
     }
 
+    fn news(&self) -> StepRunNews {
+        let file = self.file.lock().unwrap();
+        file.news(crate::journal::now_ms(), self.stuck.lock().unwrap().clone())
+    }
+
     /// It runs, or its result is being written.
     fn goes_on(&self) -> bool {
         !self.settled() && self.stuck.lock().unwrap().is_none()
@@ -183,13 +188,6 @@ impl StepRuns {
         let runs = self.runs.lock().unwrap();
         runs.iter()
             .any(|(project, run)| !run.settled() && Path::new(project).is_dir())
-    }
-
-    /// The run files are gone (Clean Up).
-    pub fn clear(&self) {
-        for (_, run) in self.runs.lock().unwrap().drain() {
-            run.forget();
-        }
     }
 
     /// Lets go of every run where it is, as when the daemon exits.
@@ -289,6 +287,18 @@ impl Daemon {
         })?)
     }
 
+    /// The run files go (Clean Up).
+    pub(crate) fn clear_step_runs(&self) {
+        let runs: Vec<_> = {
+            let mut runs = self.step_runs.runs.lock().unwrap();
+            runs.drain().map(|(_, run)| run).collect()
+        };
+        for run in runs {
+            self.tell_gone(&run);
+            run.forget();
+        }
+    }
+
     /// `later` is there, a later run of the same analysis. One whose result
     /// isn't in the project yet says so in History, and its R or Python
     /// ends.
@@ -329,6 +339,7 @@ impl Daemon {
             }
             tracing::warn!("a step of {at} has no result: {why}");
             self.end_left_over(&file.start.session);
+            self.tell_gone(&run);
             run.forget();
             if why != MOVED || !file.asked_for() {
                 continue;
@@ -348,8 +359,11 @@ impl Daemon {
             if let Err(err) = told.change(|_| ()) {
                 tracing::warn!("{err:#}");
             }
-            let mut runs = self.step_runs.runs.lock().unwrap();
-            runs.entry(project.to_owned()).or_insert(told);
+            {
+                let mut runs = self.step_runs.runs.lock().unwrap();
+                runs.entry(project.to_owned()).or_insert(told.clone());
+            }
+            self.tell_followers(&told);
         }
     }
 
@@ -700,6 +714,40 @@ impl Daemon {
         if let Ok(state) = serde_json::to_value(run.state()) {
             self.windows.tell(&project, STEP_RUN, state);
         }
+        self.tell_followers(run);
+    }
+
+    /// Those who follow the device's runs hear of this one as it is now,
+    /// also when another has taken its place meanwhile.
+    fn tell_followers(&self, run: &Carried) {
+        self.send_news(&run.news());
+    }
+
+    fn tell_gone(&self, run: &Carried) {
+        let news = run.news();
+        self.send_news(&StepRunNews { gone: true, ..news });
+    }
+
+    fn send_news(&self, news: &StepRunNews) {
+        if let Ok(value) = serde_json::to_value(news) {
+            let project = &news.project;
+            self.windows.tell_followers(project, STEP_RUN_NEWS, value);
+        }
+    }
+
+    pub(super) fn follow_step_runs(
+        &self,
+        connection: u64,
+        out: &mpsc::UnboundedSender<ServerMessage>,
+    ) -> Result<Value> {
+        // First, so that nothing falls in between.
+        self.windows.follow(connection, out);
+        let runs: Vec<_> = {
+            let runs = self.step_runs.runs.lock().unwrap();
+            runs.values().cloned().collect()
+        };
+        let news: Vec<StepRunNews> = runs.iter().map(|run| run.news()).collect();
+        Ok(serde_json::to_value(news)?)
     }
 
     /// Tries again to write what couldn't be written, and gives it a moment.
@@ -726,11 +774,12 @@ impl Daemon {
         if !file.asks_more() && file.there() == There::Gone {
             self.end_left_over(&file.start.session);
         }
-        if ended
-            && file.closed
-            && let Err(err) = self.end_unused(project, &HashSet::new()).await
-        {
-            tracing::warn!("cannot end the sessions of {project}: {err:#}");
+        if ended && file.closed {
+            if let Err(err) = self.end_unused(project, &HashSet::new()).await {
+                tracing::warn!("cannot end the sessions of {project}: {err:#}");
+            }
+            // Its R or Python isn't there any more.
+            self.tell_followers(run);
         }
     }
 
@@ -793,6 +842,7 @@ impl Daemon {
         if run.is_some_and(|run| run.state().id == id && run.settled())
             && let Some(run) = self.step_runs.take(&project)
         {
+            self.tell_gone(&run);
             run.forget();
         }
         Ok(Value::Null)

@@ -4,13 +4,19 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    GeneIds, GuideAuthor, GuideChangeRow, GuidedCheck, GuidedInputsStatus, GuidedStepId, QuickCard,
-    QuickColours, QuickCutoffs, QuickDifferentialTable, QuickProblem, QuickRequest, QuickTable,
+    GeneIds, GuideAuthor, GuideChangeRow, GuidedCheck, GuidedInputsStatus, GuidedKind,
+    GuidedLanguage, GuidedStepId, QuickCard, QuickColours, QuickCutoffs, QuickDifferentialTable,
+    QuickProblem, QuickRequest, QuickTable,
 };
 
 /// The daemon's message to a project's windows that its run began, is being
 /// stopped or has ended: a [`StepRun`].
 pub const STEP_RUN: &str = "step_run";
+
+/// The daemon's message to whoever follows the device's runs
+/// ([`crate::Call::FollowStepRuns`]) that one began, went on or ended, or
+/// is forgotten: a [`StepRunNews`].
+pub const STEP_RUN_NEWS: &str = "step_run_news";
 
 /// What a run does with what its requests make.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
@@ -211,4 +217,82 @@ pub enum StepRunHow {
     KernelEnded,
     /// It stopped halfway while nobody listened, and left no answer.
     Unfinished,
+}
+
+/// A run as it is told outside its project: in Recent, in a notification
+/// and beside its R in the device menu.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct StepRunNews {
+    pub project: String,
+    /// The run's id.
+    pub run: String,
+    /// The R or Python it runs in; none for a job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    pub guide: GuidedKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<GuidedLanguage>,
+    /// The step whose page it is on; none for figures of several steps, or
+    /// one from the Signal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<GuidedStepId>,
+    #[serde(default, skip_serializing_if = "StepRunKind::is_step")]
+    pub kind: StepRunKind,
+    /// By the device's clock, which can differ from the app's: only to tell
+    /// which of two runs is the newer.
+    #[serde(default)]
+    pub started_ms: i64,
+    /// What it is at: "Checking cell quality…".
+    pub words: String,
+    pub elapsed_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<StepRunEnded>,
+    /// A window has shown how it ended, or its analysis is gone: there is
+    /// nothing more to say of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gone: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct StepRunEnded {
+    pub how: StepRunHow,
+    pub took_ms: u64,
+    pub ago_ms: u64,
+    /// None in a run that an older daemon ended, and while its result can't
+    /// be written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<StepRunLeft>,
+    /// The words of the check that failed, or why its result isn't kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// Why its result isn't in the project yet, as in [`StepRunEnd`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unwritten: Option<String>,
+}
+
+/// What a run left in its project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepRunLeft {
+    /// Its result.
+    Result,
+    /// Its result, out of date at once: a step before it, or its settings,
+    /// changed meanwhile.
+    Stale,
+    /// Only a check that failed.
+    Check,
+    /// Nothing, though it finished: its result had no place to go.
+    Lost,
+    /// Its new tables (or cutoffs, or a bench step's numbers), without all
+    /// of the figures after them.
+    Tables,
+    /// Nothing, where nothing finished was before.
+    Nothing,
+    /// The results of the run before it, which still stand.
+    Earlier,
+    /// The results of the run before it, which count as out of date now.
+    OutOfDate,
+    /// Some of its files may be new and others not: an older daemon had R
+    /// write straight over them.
+    Mixed,
 }

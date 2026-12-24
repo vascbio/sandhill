@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use sandhill_proto::{
-    GuideChangeRow, GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStep, GuidedStepId,
-    QuickProblem, QuickRequest, QuickResult, QuickTable, StepRun, StepRunEnd, StepRunHow,
-    StepRunKind, StepRunStart, StepRunWork,
+    GuideChangeRow, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep,
+    GuidedStepId, QuickProblem, QuickRequest, QuickResult, QuickTable, StepRun, StepRunEnd,
+    StepRunHow, StepRunKind, StepRunStart, StepRunWork,
 };
 use serde::{Deserialize, Serialize};
 
@@ -26,8 +26,10 @@ use super::{blots, card, folder, guided, record, run, step_choices, step_kept, s
 use crate::files::write_atomic;
 
 mod parts;
+mod told;
 
 use parts::First;
+use told::Told;
 
 const FILE: &str = "run.json";
 /// 2: what a run makes is kept beside the results until its end (`staged`).
@@ -87,6 +89,8 @@ pub(crate) struct RunFile {
     pub number: Option<String>,
     #[serde(default = "single_cell")]
     kind: GuidedKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    language: Option<GuidedLanguage>,
     pub started_ms: i64,
     pub start: StepRunStart,
     /// The steps up to this one, or to the last one whose figures it draws
@@ -154,6 +158,9 @@ pub(crate) struct End {
     /// step's page and in its History.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unsaved: Option<String>,
+    /// What it left, for those who don't have the project open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    told: Option<Told>,
     /// Its result is in the project, or there is nothing to put there.
     #[serde(default)]
     pub kept: bool,
@@ -178,6 +185,7 @@ impl End {
             problem: None,
             blot_figure: None,
             unsaved: None,
+            told: None,
             kept: false,
         }
     }
@@ -244,6 +252,7 @@ impl RunFile {
             number: number::of(Path::new(&project)),
             project,
             kind: analysis.kind,
+            language: Some(analysis.language),
             started_ms: now_ms,
             start,
             reads,
@@ -565,6 +574,8 @@ impl RunFile {
                 end.unsaved = Some(why.to_owned());
             }
             end.kept = true;
+            let told = self.told();
+            self.end = self.end.take().map(|end| End { told, ..end });
         }
         if let Some(first) = &mut self.first {
             first.kept = true;
@@ -682,6 +693,10 @@ impl RunFile {
         if let Some(end) = &mut self.end {
             end.blot_figure = blot_figure;
             end.unsaved = unsaved.map(str::to_owned);
+        }
+        let told = self.told();
+        if let Some(end) = &mut self.end {
+            end.told = told;
             end.kept = true;
         }
         // In their places, or not wanted.
@@ -1006,7 +1021,7 @@ fn runs(step: &GuidedStep) -> usize {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use sandhill_proto::{GuidedLanguage, QuickPlot};
+    use sandhill_proto::{QuickPlot, StepRunLeft};
     use serde_json::json;
 
     use super::super::staged;
@@ -1518,6 +1533,31 @@ mod tests {
                 }
                 let end = sim.file.end.clone().unwrap();
                 prop_assert!(end.kept);
+                // Those without the project hear what its record says.
+                let news = sim.file.news(end.at_ms, None);
+                let told = news.end.unwrap();
+                let stood = sim.file.itself().unwrap().status == GuidedStatus::Done;
+                let record = guided::read(sim.root()).unwrap();
+                let now = step_result::step(&record, of.step()).unwrap().status;
+                prop_assert_eq!(told.how, end.how);
+                match told.left.unwrap() {
+                    StepRunLeft::Result => {
+                        prop_assert_eq!((end.how, now), (StepRunHow::Finished, GuidedStatus::Done));
+                    }
+                    StepRunLeft::Earlier => {
+                        prop_assert!(stood && end.how != StepRunHow::Finished);
+                        prop_assert_eq!(now, GuidedStatus::Done);
+                    }
+                    StepRunLeft::OutOfDate => {
+                        prop_assert!(stood && end.how != StepRunHow::Finished);
+                        prop_assert_eq!(now, GuidedStatus::OutOfDate);
+                    }
+                    StepRunLeft::Nothing => {
+                        prop_assert!(!stood && end.how != StepRunHow::Finished);
+                        prop_assert_ne!(now, GuidedStatus::Done);
+                    }
+                    other => prop_assert!(false, "{:?}", other),
+                }
 
                 let requests = of.requests(run);
                 let figure = |which: usize| matches!(requests[which], QuickRequest::Plot { .. });
@@ -1720,6 +1760,46 @@ mod tests {
         assert!(end.ago_ms >= 60_000 && end.unwritten.is_none());
         let before = &sim.windows[0].steps;
         assert_eq!(&guided::read(sim.root()).unwrap().steps, before);
+    }
+
+    /// What a run that finished is told as, where nobody sees its page: the
+    /// check that failed, a result that is out of date at once, or one that
+    /// isn't kept.
+    #[test]
+    fn a_finish_without_a_standing_result_says_why() {
+        let told = |sim: &Sim| {
+            let end = sim.file.news(sim.now, None).end.unwrap();
+            (end.how, end.left.unwrap(), end.why)
+        };
+        let mut sim = Sim::new(Of::Cells);
+        sim.next(Killed::No);
+        let nothing = QuickResult {
+            facts: json!({"checks": [{"outcome": "fail", "text": "No cell passes."}]}),
+            ..QuickResult::default()
+        };
+        sim.file.answered(nothing, sim.now).unwrap();
+        while sim.next(Killed::No) {}
+        let (how, left, why) = told(&sim);
+        assert_eq!((how, left), (StepRunHow::Finished, StepRunLeft::Check));
+        assert_eq!(why.as_deref(), Some("No cell passes."));
+
+        let mut sim = Sim::new(Of::Cells);
+        guided::write_run(sim.root(), |analysis| {
+            step_result::outdate_run(analysis, GuidedStepId::Clusters);
+            Ok(saves())
+        })
+        .unwrap();
+        while sim.next(Killed::No) {
+            sim.happens(Happens::Answers);
+        }
+        assert_eq!(told(&sim).1, StepRunLeft::Stale);
+
+        let mut sim = Sim::new(Of::Cells);
+        sim.next(Killed::No);
+        sim.file.strayed(MOVED, sim.now);
+        let (how, left, why) = told(&sim);
+        assert_eq!((how, left), (StepRunHow::Failed, StepRunLeft::Lost));
+        assert!(why.unwrap().contains(MOVED));
     }
 
     /// The analyst's answers were saved while R compared the groups: what

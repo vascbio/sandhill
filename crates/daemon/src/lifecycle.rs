@@ -887,7 +887,7 @@ impl Daemon {
                 journal_cleared = result.is_ok();
                 if journal_cleared {
                     self.sessions.lock().unwrap().clear();
-                    self.step_runs.clear();
+                    self.clear_step_runs();
                     self.approvals.clear().await;
                 }
                 result
