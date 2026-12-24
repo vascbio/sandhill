@@ -13,126 +13,18 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedFigure, GuidedStepId, QuickCard, QuickFigure, QuickPlot,
-    QuickRequest, QuickResult, QuickSettings, QuickSignal, QuickSignalTrack, SIGNAL_TOP_REGIONS,
-    SignalGene, SignalPlace, signal_tracks,
+    QuickRequest, QuickResult, QuickSettings, QuickSignal, SignalGene, SignalPlace,
 };
 
-use super::figure_options::{project_colours, same_request};
+use super::figure_options::project_colours;
 use super::{finished, report_out_of_date, step, step_mut};
 use crate::guide::figures::{self, Thumbnail};
 use crate::workbench::Workbench;
+use sandhill_daemon::quick::step_figures::{signal_settings, top_request};
+use sandhill_daemon::quick::step_kept::add_figure;
 
 /// How often a figure waiting for R looks whether R is free.
 const WAIT: Duration = Duration::from_millis(400);
-
-/// The levels the Signal orders its groups by, as the tab does: the first
-/// factor's levels that hold every track's group.
-pub fn levels_for(card: &QuickCard, tracks: &[QuickSignalTrack]) -> Vec<String> {
-    crate::quick::factors(card)
-        .iter()
-        .map(|f| f.levels.clone())
-        .find(|levels| tracks.iter().all(|t| levels.contains(&t.group)))
-        .unwrap_or_default()
-}
-
-/// A comparison's plot `settings` as a Signal figure's: the run's tracks,
-/// the samples left out and the groups in the tab's order, with `signal`'s
-/// own stretch and genes.
-pub fn signal_settings(
-    analysis: &GuidedAnalysis,
-    card: &QuickCard,
-    settings: &QuickSettings,
-    signal: QuickSignal,
-) -> QuickSettings {
-    let (tracks, left_out) = signal_tracks(analysis);
-    let mut settings = settings.clone();
-    settings.figure = None;
-    settings.colours = None;
-    let levels = levels_for(card, &tracks);
-    if !levels.is_empty() {
-        settings.group_levels = levels;
-    }
-    settings.signal = Some(Box::new(QuickSignal {
-        tracks,
-        left_out,
-        ..signal
-    }));
-    settings
-}
-
-/// The step's own picture for the comparison `table`, drawn with the
-/// comparison's plot `settings`; none when the run kept no tracks.
-pub fn top_request(
-    analysis: &GuidedAnalysis,
-    card: &QuickCard,
-    table: &str,
-    settings: &QuickSettings,
-) -> Option<QuickRequest> {
-    if signal_tracks(analysis).0.is_empty() {
-        return None;
-    }
-    let signal = QuickSignal {
-        regions: Some(SIGNAL_TOP_REGIONS),
-        ..Default::default()
-    };
-    Some(QuickRequest::Plot {
-        plot: QuickPlot::SignalTop,
-        table: table.to_string(),
-        settings: Box::new(signal_settings(analysis, card, settings, signal)),
-        output: None,
-    })
-}
-
-/// The figures saved from the Signal before the step ran again, to draw
-/// again with it: each with the fresh settings of its comparison (whose
-/// table can change with the method), the run's tracks, and its own
-/// stretch, genes and options. A comparison that is gone takes its
-/// figures with it.
-pub fn carried_views(
-    analysis: &GuidedAnalysis,
-    card: &QuickCard,
-    earlier: &[QuickRequest],
-    fresh: &[(QuickRequest, String)],
-) -> Vec<(QuickRequest, String)> {
-    let mut out = Vec::new();
-    for request in earlier {
-        let QuickRequest::Plot {
-            plot: QuickPlot::SignalView,
-            settings,
-            ..
-        } = request
-        else {
-            continue;
-        };
-        let Some(signal) = settings.signal.as_deref() else {
-            continue;
-        };
-        let Some((table, base, label)) = fresh.iter().find_map(|(r, label)| match r {
-            QuickRequest::Plot {
-                plot: QuickPlot::Volcano,
-                table,
-                settings: s,
-                ..
-            } if s.comparison == settings.comparison => Some((table, s, label)),
-            _ => None,
-        }) else {
-            continue;
-        };
-        let mut carried = signal_settings(analysis, card, base, signal.clone());
-        carried.figure.clone_from(&settings.figure);
-        carried.colours = analysis.figure_colours.clone().or(settings.colours.clone());
-        out.push((
-            QuickRequest::Plot {
-                plot: QuickPlot::SignalView,
-                table: table.clone(),
-                settings: Box::new(carried),
-                output: None,
-            },
-            label.clone(),
-        ));
-    }
-    out
-}
 
 /// The first comparison's table and plot settings, which a figure saved
 /// from the Signal is drawn with (the Signal's list is that comparison's):
@@ -195,26 +87,6 @@ pub fn view_request(
         settings: Box::new(settings),
         output: None,
     })
-}
-
-/// Records one figure drawn for Find changed regions on its own, the
-/// others left as they are: its request and picture replace any of the
-/// same figure (a figure saved again under the same name), and the Report
-/// is out of date.
-pub fn add_figure(analysis: &mut GuidedAnalysis, request: QuickRequest, figure: GuidedFigure) {
-    let Some(step) = step_mut(analysis, GuidedStepId::Changed) else {
-        return;
-    };
-    step.requests.retain(|r| !same_request(r, &request));
-    step.requests.push(request);
-    let mut figures = step.figures.clone();
-    figures.retain(|f| {
-        f.file != figure.file
-            && !(f.plot == figure.plot && f.table == figure.table && f.label == figure.label)
-    });
-    figures.push(figure);
-    step.set_figures(figures);
-    report_out_of_date(analysis);
 }
 
 /// Remove: a figure saved from the Signal leaves the step, and so the
@@ -436,6 +308,8 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
+    use sandhill_daemon::quick::step_figures::{self, carried_views};
+
     use super::*;
     use sandhill_proto::{
         GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep, QuickComparison, QuickDeOutput,
@@ -629,31 +503,25 @@ mod tests {
             settings.comparison = Some(comparison("DHT"));
             settings.signal.as_mut().unwrap().name = "TMPRSS2".into();
         }
-        let fresh = vec![(
-            plot(
-                QuickPlot::Volcano,
-                "regions_edger_R1881_vs_Vehicle",
-                "R1881",
-            ),
-            "R1881 vs Vehicle".to_string(),
+        let fresh = [plot(
+            QuickPlot::Volcano,
+            "regions_edger_R1881_vs_Vehicle",
+            "R1881",
         )];
         let carried = carried_views(&analysis, &card, &[klk3, gone], &fresh);
         assert_eq!(carried.len(), 1);
-        let (
-            QuickRequest::Plot {
-                plot,
-                table,
-                settings,
-                ..
-            },
-            label,
-        ) = &carried[0]
+        let QuickRequest::Plot {
+            plot,
+            table,
+            settings,
+            ..
+        } = &carried[0]
         else {
             unreachable!()
         };
         assert_eq!(*plot, QuickPlot::SignalView);
         assert_eq!(table, "regions_edger_R1881_vs_Vehicle");
-        assert_eq!(label, "R1881 vs Vehicle");
+        assert_eq!(step_figures::shows(&carried[0]), "R1881 vs Vehicle");
         let signal = settings.signal.as_ref().unwrap();
         assert_eq!(signal.name, "KLK3");
         assert_eq!(signal.place.as_ref().unwrap().start, 50_840_000);

@@ -20,10 +20,8 @@ use crate::workbench::Workbench;
 
 /// Nearby genes' table, as the R step saves and assigns it.
 pub(crate) const NEARBY_TABLE: &str = "regions_nearby";
+pub(crate) use sandhill_daemon::quick::step_figures::{NEAREST_GENE, nearby_ran};
 pub(crate) use sandhill_proto::ATAC_NEARBY_FILE as NEARBY_FILE;
-/// The columns Nearby genes adds to the results: the nearest gene's symbol
-/// labels regions, its Ensembl ID gives Pathways its genes.
-pub(crate) const NEAREST_GENE: &str = "nearest_gene";
 pub(crate) const NEAREST_GENE_ID: &str = "nearest_gene_id";
 pub(crate) const PLACE: &str = "place";
 
@@ -42,10 +40,6 @@ fn chip(kind: GuidedKind) -> bool {
 
 fn ran(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
     step(analysis, id).is_some_and(|s| finished(s.status))
-}
-
-pub(crate) fn nearby_ran(analysis: &GuidedAnalysis) -> bool {
-    ran(analysis, GuidedStepId::NearbyGenes)
 }
 
 // ---- Words -------------------------------------------------------------------
@@ -498,20 +492,6 @@ pub(crate) fn changed_settings(
     settings.normalise = Some(normalise);
     if nearby {
         settings.annotation_file = Some(NEARBY_FILE.into());
-        settings.label = Some(NEAREST_GENE.into());
-    }
-}
-
-/// The result plots' settings for regions: opened and closed, labelled by
-/// the nearest gene.
-pub(crate) fn plot_settings(
-    settings: &mut sandhill_proto::QuickSettings,
-    nearby: bool,
-    kind: GuidedKind,
-) {
-    settings.regions = true;
-    settings.chip = chip(kind);
-    if nearby {
         settings.label = Some(NEAREST_GENE.into());
     }
 }
@@ -1141,6 +1121,8 @@ mod tests {
         GuidedAnalysis, GuidedStatus, GuidedStepId, QuickDeSettings, QuickNormalise, QuickSettings,
     };
 
+    use sandhill_daemon::quick::step_figures;
+
     use super::*;
     use crate::quick::guided::{reads, step_mut};
 
@@ -1634,7 +1616,7 @@ mod tests {
             "{json}"
         );
         let mut plot = QuickSettings::default();
-        plot_settings(&mut plot, true, GuidedKind::ChipCut);
+        step_figures::plot_settings(&mut plot, true, GuidedKind::ChipCut);
         assert!(plot.chip);
     }
 
@@ -1675,7 +1657,7 @@ mod tests {
         assert_eq!(changed.label.as_deref(), Some(NEAREST_GENE));
 
         let mut plot = QuickSettings::default();
-        plot_settings(&mut plot, true, GuidedKind::BulkAtacseq);
+        step_figures::plot_settings(&mut plot, true, GuidedKind::BulkAtacseq);
         assert!(plot.regions);
         assert_eq!(plot.label.as_deref(), Some(NEAREST_GENE));
     }

@@ -4,10 +4,11 @@
 //! and the guided Pathways step share them; `view::quick::pathways` draws
 //! the choices.
 
+pub use sandhill_daemon::quick::step_figures::{found_any, plot_request, result_plots};
+pub use sandhill_daemon::quick::step_kept::enrich_runs;
 use sandhill_proto::{
     GeneIds, Known, QuickCard, QuickCardTable, QuickEnrichChoices, QuickEnrichMethod,
-    QuickEnrichSettings, QuickGeneSets, QuickPlot, QuickRequest, QuickResult, QuickSettings,
-    QuickTable,
+    QuickEnrichSettings, QuickGeneSets, QuickPlot, QuickRequest, QuickResult, QuickTable,
 };
 
 use super::{comparison, plot_label, usable, variable_name};
@@ -334,20 +335,6 @@ fn validate_choices(choices: &QuickEnrichChoices) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// A result's plots: the first is drawn after the run, the others are a
-/// click away.
-pub fn result_plots(method: QuickEnrichMethod) -> &'static [QuickPlot] {
-    if method.is_gsea() {
-        &[
-            QuickPlot::GseaVolcano,
-            QuickPlot::GseaRidge,
-            QuickPlot::GseaBar,
-        ]
-    } else {
-        &[QuickPlot::EnrichmentDot, QuickPlot::EnrichmentBar]
-    }
-}
-
 /// A result's plot on its button.
 pub fn plot_button(plot: QuickPlot) -> &'static str {
     match plot {
@@ -356,40 +343,6 @@ pub fn plot_button(plot: QuickPlot) -> &'static str {
         QuickPlot::GseaRidge => "Ridge Plot",
         _ => "Bar Plot",
     }
-}
-
-/// Draws `plot` of a result, from its object (or `results/<object>.rds`
-/// after a restart), titled by what it compares.
-pub fn plot_request(plot: QuickPlot, settings: &QuickEnrichSettings) -> QuickRequest {
-    QuickRequest::Plot {
-        plot,
-        table: settings.object.clone(),
-        settings: Box::new(QuickSettings {
-            comparison: settings.comparison.clone(),
-            // Regions' panels say "More open in" (the figure's options).
-            regions: settings.regions.is_some(),
-            ..QuickSettings::default()
-        }),
-        output: None,
-    }
-}
-
-/// Whether a result found terms or gene sets to plot.
-pub fn found_any(result: &QuickResult) -> bool {
-    ["up", "down"]
-        .into_iter()
-        .any(|side| result.facts[side].as_u64().is_some_and(|n| n > 0))
-}
-
-/// The results among `requests`: each Find Enriched Pathways run's table
-/// and settings.
-pub fn enrich_runs(
-    requests: &[QuickRequest],
-) -> impl Iterator<Item = (&String, &QuickEnrichSettings)> {
-    requests.iter().filter_map(|request| match request {
-        QuickRequest::Enrich { table, settings } => Some((table, &**settings)),
-        _ => None,
-    })
 }
 
 /// A result as Explore lists it: "GO biological process, GSEA".

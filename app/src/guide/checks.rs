@@ -54,6 +54,8 @@
 //!   Server card);
 //! - `leave SAMPLE REASON`: Leave Out a Sample… with its reason typed;
 //! - `figure N`: the open step's figure thumbnail N (from 1), pressed;
+//! - `cutoffs PADJ LFC`: Find changed genes' cutoffs saved, as their Save
+//!   does;
 //! - `scroll Y`: the open step's page scrolled to Y points from its top;
 //! - `comparison N`: the open step's Nth comparison (from 1) opened or
 //!   folded, as a click on its row (Pathways, Find changed genes);
@@ -384,6 +386,13 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 (GuidedStepId::Motifs, _) => wb.guided_run_motifs(),
                 (GuidedStepId::Report, _) => wb.guided_report(false),
             }
+        }
+        "cutoffs" => {
+            let mut numbers = arg.split_whitespace().map(str::parse::<f64>);
+            let (Some(Ok(padj)), Some(Ok(lfc))) = (numbers.next(), numbers.next()) else {
+                return Err("cutoffs PADJ LFC".into());
+            };
+            wb.guided_change_cutoffs(sandhill_proto::QuickCutoffs { padj, lfc });
         }
         "render" => wb.guided_report(true),
         "sc-integrate" if wb.guide_is_python() => wb.py_set_integration(arg == "on"),

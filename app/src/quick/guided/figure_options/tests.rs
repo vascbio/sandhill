@@ -4,6 +4,8 @@ use sandhill_proto::{
     QuickRequest, QuickSettings,
 };
 
+use sandhill_daemon::quick::figure_choices::{apply_factors, apply_factors_all, carry_options};
+
 use super::view::{look_alike_line, set_colour};
 use super::*;
 

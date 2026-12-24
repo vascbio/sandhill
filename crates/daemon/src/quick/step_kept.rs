@@ -5,13 +5,16 @@
 //! `step_result.rs` has single-cell's.
 
 use sandhill_proto::{
-    ATAC_NEARBY_FILE, BLOT_DISPLAY_WARNING, BLOTS_COMPARE, GuidedAnalysis, GuidedCheck, GuidedKind,
-    GuidedOutcome, GuidedStatus, GuidedStepId, ImageComparison, QPCR_FOLD_CHANGES, QuickComparison,
-    QuickRequest, QuickResult, qpcr_lasting_warnings,
+    ATAC_NEARBY_FILE, BLOT_DISPLAY_WARNING, BLOTS_COMPARE, GuidedAnalysis, GuidedCheck,
+    GuidedFigure, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId,
+    ImageComparison, QPCR_FOLD_CHANGES, QuickComparison, QuickCutoffs, QuickDifferentialTable,
+    QuickEnrichSettings, QuickPlot, QuickRequest, QuickResult, qpcr_lasting_warnings,
 };
 use serde_json::Value;
 
-use super::step_result::{check, facts_list, outdate_after, step_mut};
+use super::figure_choices::same_request;
+use super::step_figures::shows;
+use super::step_result::{check, facts_list, finished, outdate_after, step_mut};
 
 /// "GBM vs control": genes higher are higher in GBM.
 pub fn comparison_label(c: &QuickComparison) -> String {
@@ -218,6 +221,292 @@ fn keep_compared(
         step.figures.clear();
         step.set_figures(figures);
     }
+}
+
+/// Find changed genes' or regions' tables, before the figures drawn from
+/// them: `result` is the last request's, and `checks` are the samples'.
+pub fn keep_changed(
+    analysis: &mut GuidedAnalysis,
+    requests: Vec<QuickRequest>,
+    result: QuickResult,
+    checks: Vec<GuidedCheck>,
+) {
+    if let Some(step) = step_mut(analysis, GuidedStepId::Changed) {
+        step.requests = requests;
+        step.outputs = result
+            .differential
+            .iter()
+            .map(|d| d.table.file.clone())
+            .collect();
+        step.set_figures(Vec::new());
+        step.sentence = result.sentence;
+        step.methods = result.facts["methods"].as_str().map(str::to_owned);
+        step.facts = result.facts;
+        step.checks = checks;
+    }
+    outdate_after(analysis, GuidedStepId::Changed);
+}
+
+/// The results tables of Find changed genes, one per comparison; not the
+/// normalized one.
+pub fn compared_tables(result: &QuickResult) -> Vec<String> {
+    let compared = |d: &&QuickDifferentialTable| {
+        let comparison = d.info.comparison.as_ref();
+        comparison.is_some_and(|c| c.usable().is_some())
+    };
+    let tables = result.differential.iter().filter(compared);
+    tables.map(|d| d.table.name.clone()).collect()
+}
+
+/// Pathways' results, a comparison after the other, before their figures.
+pub fn keep_enriched(
+    analysis: &mut GuidedAnalysis,
+    requests: Vec<QuickRequest>,
+    results: &[QuickResult],
+) {
+    let mut said = Vec::new();
+    let mut outputs = Vec::new();
+    let mut facts = Vec::new();
+    let mut methods = None;
+    for (request, result) in requests.iter().zip(results) {
+        let QuickRequest::Enrich { table, settings } = request else {
+            continue;
+        };
+        if let Some(sentence) = &result.sentence {
+            let comparison = settings.comparison.as_ref();
+            let label = comparison.map_or_else(|| table.clone(), comparison_label);
+            said.push(format!("{label}: {sentence}"));
+        }
+        outputs.extend(result.tables.iter().map(|t| t.file.clone()));
+        outputs.push(format!("{}/{}.rds", settings.directory, settings.object));
+        if methods.is_none() {
+            methods = result.facts["methods"].as_str().map(str::to_owned);
+        }
+        facts.push(serde_json::json!({"table": settings.object, "counts": result.facts}));
+    }
+    if let Some(step) = step_mut(analysis, GuidedStepId::Pathways) {
+        step.requests = requests;
+        step.outputs = outputs;
+        step.set_figures(Vec::new());
+        step.sentence = (!said.is_empty()).then(|| said.join(" "));
+        step.methods = methods;
+        step.facts = serde_json::json!({ "comparisons": facts });
+    }
+    outdate_after(analysis, GuidedStepId::Pathways);
+}
+
+/// The results among `requests`: each Find Enriched Pathways run's table
+/// and settings.
+pub fn enrich_runs(
+    requests: &[QuickRequest],
+) -> impl Iterator<Item = (&String, &QuickEnrichSettings)> {
+    requests.iter().filter_map(|request| match request {
+        QuickRequest::Enrich { table, settings } => Some((table, &**settings)),
+        _ => None,
+    })
+}
+
+/// The analysis's own copy of the gene sets that Pathways was given, which
+/// later runs use.
+pub fn kept_gmt(results: &[QuickResult]) -> Option<String> {
+    let mut kept = results.iter().filter_map(|r| r.facts["gmt"].as_str());
+    kept.next_back().map(str::to_owned)
+}
+
+/// A step's figures drawn from its tables, and what they count.
+pub struct Drawn {
+    requests: Vec<QuickRequest>,
+    figures: Vec<GuidedFigure>,
+    /// Find changed genes' counts at the cutoffs, by its results tables.
+    counts: Vec<Value>,
+    /// What they say in words.
+    pub said: Option<String>,
+}
+
+impl Drawn {
+    pub fn of(id: GuidedStepId, requests: Vec<QuickRequest>, results: Vec<QuickResult>) -> Self {
+        let mut said = Vec::new();
+        let mut counts = Vec::new();
+        let mut figures = Vec::new();
+        let changed = id == GuidedStepId::Changed;
+        for (request, result) in requests.iter().zip(results) {
+            figures.extend(result.figures);
+            let QuickRequest::Plot { plot, table, .. } = request else {
+                continue;
+            };
+            if changed && *plot != QuickPlot::Volcano {
+                continue;
+            }
+            if let Some(sentence) = result.sentence {
+                said.push(format!("{}: {sentence}", shows(request)));
+            }
+            if changed {
+                counts.push(serde_json::json!({"table": table, "counts": result.facts}));
+            }
+        }
+        Self {
+            requests,
+            figures,
+            counts,
+            said: (!said.is_empty()).then(|| said.join(" ")),
+        }
+    }
+
+    fn put(self, step: &mut GuidedStep) {
+        let changed = step.id == GuidedStepId::Changed;
+        put_plots(step, self.requests);
+        step.set_figures(self.figures);
+        if changed {
+            step.facts["comparisons"] = Value::Array(self.counts);
+        }
+    }
+}
+
+/// The figures of `id` from its tables, which finish it.
+pub fn keep_drawn(analysis: &mut GuidedAnalysis, id: GuidedStepId, drawn: Drawn) {
+    if let Some(step) = step_mut(analysis, id) {
+        step.status = GuidedStatus::Done;
+        drawn.put(step);
+    }
+}
+
+/// New cutoffs of Find changed genes or regions, with its figures drawn
+/// again. Its open tables of changed genes were made again with them; they
+/// are no part of the record.
+pub fn keep_recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs, mut drawn: Drawn) {
+    recut(analysis, cutoffs);
+    let table = |r: &QuickRequest| {
+        matches!(
+            r,
+            QuickRequest::Plot {
+                plot: QuickPlot::TopGenes,
+                ..
+            }
+        )
+    };
+    drawn.requests.retain(|r| !table(r));
+    if let Some(step) = step_mut(analysis, GuidedStepId::Changed) {
+        let first = drawn.counts.first();
+        if let Some(method) = first.and_then(|f| f["counts"]["cutoff_method"].as_str()) {
+            update_cutoff_method(&mut step.methods, method);
+        }
+        if drawn.said.is_some() {
+            step.sentence.clone_from(&drawn.said);
+        }
+        drawn.put(step);
+    }
+}
+
+/// What the report is made of changed: once written, it is out of date.
+pub fn report_out_of_date(analysis: &mut GuidedAnalysis) {
+    if let Some(report) = step_mut(analysis, GuidedStepId::Report)
+        && finished(report.status)
+    {
+        report.status = GuidedStatus::OutOfDate;
+    }
+}
+
+/// New cutoffs once Find Changed Genes ran, without running DESeq2 again:
+/// its recorded Differential and plot requests take them; returns the
+/// plots to draw again. Pathways is out of date when it ran
+/// over-representation (GSEA ranks every gene, cutoffs or not), and the
+/// report when it was written.
+pub fn recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs) -> Vec<QuickRequest> {
+    let Some(changed) = step_mut(analysis, GuidedStepId::Changed).filter(|s| finished(s.status))
+    else {
+        return Vec::new();
+    };
+    for request in &mut changed.requests {
+        match request {
+            QuickRequest::Differential { settings, .. } => settings.cutoffs = cutoffs,
+            // The Signal's figures show the changed regions too.
+            QuickRequest::Plot {
+                plot:
+                    QuickPlot::Volcano
+                    | QuickPlot::Ma
+                    | QuickPlot::ResultsHeatmap
+                    | QuickPlot::SignalTop
+                    | QuickPlot::SignalView,
+                settings,
+                ..
+            } => settings.cutoffs = cutoffs,
+            _ => {}
+        }
+    }
+    // Every figure of the step is drawn again: they are put back together,
+    // so one left out would be lost.
+    let plots = changed
+        .requests
+        .iter()
+        .filter(|r| {
+            matches!(
+                r,
+                QuickRequest::Plot {
+                    plot: QuickPlot::Volcano
+                        | QuickPlot::Ma
+                        | QuickPlot::ResultsHeatmap
+                        | QuickPlot::SignalTop
+                        | QuickPlot::SignalView,
+                    ..
+                }
+            )
+        })
+        .cloned()
+        .collect();
+    if let Some(pathways) = step_mut(analysis, GuidedStepId::Pathways)
+        && finished(pathways.status)
+        && enrich_runs(&pathways.requests).any(|(_, s)| !s.choices.method.is_gsea())
+    {
+        pathways.status = GuidedStatus::OutOfDate;
+    }
+    report_out_of_date(analysis);
+    plots
+}
+
+/// A step's `plot` requests become `requests`: drawn again, they replace
+/// the ones recorded rather than add to them.
+fn put_plots(step: &mut GuidedStep, requests: Vec<QuickRequest>) {
+    step.requests
+        .retain(|r| !matches!(r, QuickRequest::Plot { .. }));
+    step.requests.extend(requests);
+}
+
+fn update_cutoff_method(methods: &mut Option<String>, cutoff: &str) {
+    let text = methods.get_or_insert_with(String::new);
+    let start = ["Genes", "Regions", "Peaks"]
+        .iter()
+        .find_map(|kind| text.rfind(&format!("{kind} with an adjusted p below ")));
+    let suffix = " were counted as changed.";
+    if let Some(start) = start
+        && let Some(end) = text[start..].find(suffix)
+    {
+        text.replace_range(start..start + end + suffix.len(), cutoff);
+    } else {
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(cutoff);
+    }
+}
+
+/// Records one figure drawn for Find changed regions on its own, the
+/// others left as they are: its request and picture replace any of the
+/// same figure (a figure saved again under the same name), and the Report
+/// is out of date.
+pub fn add_figure(analysis: &mut GuidedAnalysis, request: QuickRequest, figure: GuidedFigure) {
+    let Some(step) = step_mut(analysis, GuidedStepId::Changed) else {
+        return;
+    };
+    step.requests.retain(|r| !same_request(r, &request));
+    step.requests.push(request);
+    let mut figures = step.figures.clone();
+    figures.retain(|f| {
+        f.file != figure.file
+            && !(f.plot == figure.plot && f.table == figure.table && f.label == figure.label)
+    });
+    figures.push(figure);
+    step.set_figures(figures);
+    report_out_of_date(analysis);
 }
 
 /// Compare groups' checks: the warnings that stay (RT-qPCR's Q1027 and

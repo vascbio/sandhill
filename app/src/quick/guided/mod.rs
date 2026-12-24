@@ -46,10 +46,9 @@ use sandhill_proto::{
     QuickValues,
 };
 
-pub use sandhill_daemon::quick::step_kept::comparison_label;
+pub use sandhill_daemon::quick::step_kept::{comparison_label, recut, report_out_of_date};
 pub use sandhill_daemon::quick::step_result::{check, finished, outdate_after, step, step_mut};
 
-use super::pathways::enrich_runs;
 use super::{Quick, replay_symbols_request, settings};
 
 /// The GEO annotation kept beside the ready count table, when available.
@@ -300,15 +299,6 @@ pub fn open_step(analysis: &GuidedAnalysis, asked: Option<GuidedStepId>) -> Opti
 
 /// The footer of a report that is out of date, beside Write Again.
 pub(crate) const REPORT_AGAIN: &str = "Write the report again to finish.";
-
-/// What the report is made of changed: once written, it is out of date.
-pub(crate) fn report_out_of_date(analysis: &mut GuidedAnalysis) {
-    if let Some(report) = step_mut(analysis, GuidedStepId::Report)
-        && finished(report.status)
-    {
-        report.status = GuidedStatus::OutOfDate;
-    }
-}
 
 /// The first applicable step that comes after `id`.
 fn next_step(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<GuidedStepId> {
@@ -587,71 +577,6 @@ pub fn nothing_changed_footer(analysis: &GuidedAnalysis) -> Option<&'static str>
     } else {
         "0 changed genes. Ready to continue."
     })
-}
-
-/// New cutoffs once Find Changed Genes ran, without running DESeq2 again:
-/// its recorded Differential and plot requests take them; returns the
-/// plots to draw again. Pathways is out of date when it ran
-/// over-representation (GSEA ranks every gene, cutoffs or not), and the
-/// report when it was written.
-pub fn recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs) -> Vec<QuickRequest> {
-    let Some(changed) = step_mut(analysis, GuidedStepId::Changed).filter(|s| finished(s.status))
-    else {
-        return Vec::new();
-    };
-    for request in &mut changed.requests {
-        match request {
-            QuickRequest::Differential { settings, .. } => settings.cutoffs = cutoffs,
-            // The Signal's figures show the changed regions too.
-            QuickRequest::Plot {
-                plot:
-                    QuickPlot::Volcano
-                    | QuickPlot::Ma
-                    | QuickPlot::ResultsHeatmap
-                    | QuickPlot::SignalTop
-                    | QuickPlot::SignalView,
-                settings,
-                ..
-            } => settings.cutoffs = cutoffs,
-            _ => {}
-        }
-    }
-    // Every figure of the step is drawn again: they are put back together,
-    // so one left out would be lost.
-    let plots = changed
-        .requests
-        .iter()
-        .filter(|r| {
-            matches!(
-                r,
-                QuickRequest::Plot {
-                    plot: QuickPlot::Volcano
-                        | QuickPlot::Ma
-                        | QuickPlot::ResultsHeatmap
-                        | QuickPlot::SignalTop
-                        | QuickPlot::SignalView,
-                    ..
-                }
-            )
-        })
-        .cloned()
-        .collect();
-    if let Some(pathways) = step_mut(analysis, GuidedStepId::Pathways)
-        && finished(pathways.status)
-        && enrich_runs(&pathways.requests).any(|(_, s)| !s.choices.method.is_gsea())
-    {
-        pathways.status = GuidedStatus::OutOfDate;
-    }
-    report_out_of_date(analysis);
-    plots
-}
-
-/// A step's `plot` requests become `requests`: drawn again, they replace
-/// the ones recorded rather than add to them.
-fn put_plots(step: &mut GuidedStep, requests: Vec<QuickRequest>) {
-    step.requests
-        .retain(|r| !matches!(r, QuickRequest::Plot { .. }));
-    step.requests.extend(requests);
 }
 
 /// "a", "a and b", "a, b and c".
@@ -941,9 +866,10 @@ mod tests {
     use super::{
         changed_request, check, comparisons_line, comparisons_text, counts_requests, cutoffs_line,
         cutoffs_text, groups_text, left_out_after_quality, load_geo_counts_request, open_step,
-        outdate_after, pathways_comparisons, put_plots, quality_requests, recut, reference_hint,
+        outdate_after, pathways_comparisons, quality_requests, recut, reference_hint,
         sample_checks, set_samples_kept, step, step_mut, step_summary,
     };
+    use sandhill_daemon::quick::step_kept;
     use sandhill_daemon::quick::step_run::reads_input;
     use sandhill_proto::{
         GEO_SYMBOL_COLUMN, GeneIds, GuidedAnalysis, GuidedAuthorCounts, GuidedCheck,
@@ -1637,8 +1563,9 @@ mod tests {
             assert_eq!(now, cutoffs);
         }
         // Drawn again, the plots replace the recorded ones.
-        let changed = step_mut(&mut ora, GuidedStepId::Changed).unwrap();
-        put_plots(changed, plots);
+        let drawn = step_kept::Drawn::of(GuidedStepId::Changed, plots, Vec::new());
+        step_kept::keep_drawn(&mut ora, GuidedStepId::Changed, drawn);
+        let changed = step(&ora, GuidedStepId::Changed).unwrap();
         assert_eq!(changed.requests.len(), recorded);
         assert_eq!(status(&ora, GuidedStepId::Changed), GuidedStatus::Done);
         assert_eq!(

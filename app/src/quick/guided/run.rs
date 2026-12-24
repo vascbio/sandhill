@@ -13,15 +13,14 @@ use sandhill_proto::{
     QuickCutoffs, QuickPlot, QuickRequest, QuickResult,
 };
 
-use sandhill_daemon::quick::step_result;
+use sandhill_daemon::quick::figure_choices::{apply_factors_all, carry_options};
 use sandhill_daemon::quick::step_run::reads_input;
+use sandhill_daemon::quick::{step_figures, step_kept, step_result};
 
 use super::links;
 use super::running::{Stop, Work};
 use super::*;
-use crate::quick::pathways::{
-    enrich_request, enrich_runs, found_any, plot_request, result_plots, typed_choices,
-};
+use crate::quick::pathways::{enrich_request, enrich_runs, typed_choices};
 use crate::quick::{add_differential_table, factors};
 use crate::workbench::Workbench;
 
@@ -51,24 +50,6 @@ struct Recut {
     cutoffs: QuickCutoffs,
     panel: Option<figure_options::Panel>,
     elsewhere: Vec<(GuidedStepId, QuickRequest)>,
-}
-
-fn update_cutoff_method(methods: &mut Option<String>, cutoff: &str) {
-    let text = methods.get_or_insert_with(String::new);
-    let start = ["Genes", "Regions", "Peaks"]
-        .iter()
-        .find_map(|kind| text.rfind(&format!("{kind} with an adjusted p below ")));
-    let suffix = " were counted as changed.";
-    if let Some(start) = start
-        && let Some(end) = text[start..].find(suffix)
-    {
-        text.replace_range(start..start + end + suffix.len(), cutoff);
-    } else {
-        if !text.is_empty() {
-            text.push(' ');
-        }
-        text.push_str(cutoff);
-    }
 }
 
 /// Refresh Changed genes tables that are already open or were made in
@@ -897,10 +878,7 @@ impl Workbench {
             settings.colours = Some(colours);
         }
         self.with_quick_untracked(|q| {
-            super::figure_options::apply_factors_all(
-                std::slice::from_mut(&mut request),
-                factors(&q.card),
-            );
+            apply_factors_all(std::slice::from_mut(&mut request), factors(&q.card));
         });
         let Some((mut requests, _)) = self.guided_load_counts() else {
             return self.quick_fail("The count table hasn't loaded yet.");
@@ -966,12 +944,12 @@ impl Workbench {
         requests.extend(quality);
         // Its figures keep their options and the project's colours.
         let (earlier, colours) = self.guided_figure_options_before(GuidedStepId::Quality);
-        super::figure_options::carry_options(&earlier, &mut requests, colours.as_ref());
+        carry_options(&earlier, &mut requests, colours.as_ref());
         // And the factors their options colour and shape by (Q1363).
         let factors = self
             .with_quick_untracked(|q| crate::quick::factors(&q.card).to_vec())
             .unwrap_or_default();
-        super::figure_options::apply_factors_all(&mut requests, &factors);
+        apply_factors_all(&mut requests, &factors);
         self.guided_carry(
             Some(GuidedStepId::Quality),
             "Checking the samples…",
@@ -1093,74 +1071,50 @@ impl Workbench {
         let gene_ids = usable(&table.gene_ids);
         // The figures' options, before the run replaces the requests
         // (`figure_options::carry_options`).
-        let (earlier, colours) = self.guided_figure_options_before(GuidedStepId::Changed);
+        let (earlier, _) = self.guided_figure_options_before(GuidedStepId::Changed);
         self.guided_run(
             Some(GuidedStepId::Changed),
             "Finding changed genes…",
             requests,
             async move |wb, requests, mut results| {
                 let result = results.pop().unwrap_or_default();
-                let outputs: Vec<String> = result
-                    .differential
-                    .iter()
-                    .map(|d| d.table.file.clone())
-                    .collect();
-                // The results tables, one per comparison; not the normalized one.
-                let compared: Vec<(String, String)> = result
-                    .differential
-                    .iter()
-                    .filter_map(|d| {
-                        let c = d.info.comparison.as_ref()?.usable()?;
-                        Some((d.table.name.clone(), comparison_label(c)))
-                    })
-                    .collect();
-                let methods = result.facts["methods"].as_str().map(str::to_string);
+                let compared = step_kept::compared_tables(&result);
+                let made = result.differential.clone();
                 let checks = wb.guided_sample_checks();
                 if !wb
                     .guided_commit(|analysis| {
+                        step_kept::keep_changed(analysis, requests, result, checks);
+                        // The step finishes when its figures are ready.
                         if let Some(step) = step_mut(analysis, GuidedStepId::Changed) {
-                            // The tables are ready. The step finishes when its figures are ready.
                             step.status = GuidedStatus::NotRun;
-                            step.requests = requests;
-                            step.outputs = outputs;
-                            step.set_figures(Vec::new());
-                            step.sentence = result.sentence;
-                            step.methods = methods;
-                            step.facts = result.facts;
-                            step.checks = checks;
                         }
-                        outdate_after(analysis, GuidedStepId::Changed);
                     })
                     .await
                 {
                     return;
                 }
                 wb.update_quick(|q| {
-                    for output in result.differential {
+                    for output in made {
                         add_differential_table(q, output, gene_ids);
                     }
                 });
                 wb.quick_save_card();
-                let mut plots = wb.guided_changed_plots(compared);
-                carry_plot_options(&earlier, &mut plots, colours.as_ref());
-                // The figures saved from the Signal, drawn again with the step.
-                let views = wb
+                let plots = wb
                     .with_quick_untracked(|q| {
                         let analysis = q.analysis.as_ref()?;
-                        Some(super::signal_figures::carried_views(
-                            analysis, &q.card, &earlier, &plots,
+                        Some(step_figures::changed_figures(
+                            analysis, &q.card, &earlier, &compared,
                         ))
                     })
                     .flatten()
                     .unwrap_or_default();
-                plots.extend(views);
                 if plots.is_empty() {
                     wb.update_quick(|q| {
                         run_failed(q, "No figures could be prepared for the comparison.".into());
                     });
                     return;
                 }
-                wb.guided_plots_into(GuidedStepId::Changed, plots, false, true);
+                wb.guided_plots_into(GuidedStepId::Changed, plots, true);
             },
         );
     }
@@ -1184,93 +1138,28 @@ impl Workbench {
         .unwrap_or_default()
     }
 
-    /// Plot requests for each results table that was made.
-    fn guided_changed_plots(&self, tables: Vec<(String, String)>) -> Vec<(QuickRequest, String)> {
-        self.with_quick_untracked(|q| {
-            let mut plots = Vec::new();
-            let atac = q
-                .analysis
-                .as_ref()
-                .filter(|a| super::atac_steps::is_atac(a));
-            for (table, label) in tables {
-                let Some(card_table) = q.card.tables.iter().find(|t| t.name == table) else {
-                    continue;
-                };
-                let mut settings = settings(&q.card, card_table, "");
-                // Regions: the MA plot first, said as opened and closed.
-                let order = if let Some(analysis) = atac {
-                    super::atac_steps::plot_settings(
-                        &mut settings,
-                        super::atac_steps::nearby_ran(analysis),
-                        analysis.kind,
-                    );
-                    [QuickPlot::Ma, QuickPlot::Volcano, QuickPlot::ResultsHeatmap]
-                } else {
-                    [QuickPlot::Volcano, QuickPlot::Ma, QuickPlot::ResultsHeatmap]
-                };
-                for plot in order {
-                    if plot == QuickPlot::Ma && settings.mean.is_none() {
-                        continue;
-                    }
-                    plots.push((
-                        QuickRequest::Plot {
-                            plot,
-                            settings: Box::new(settings.clone()),
-                            table: table.clone(),
-                            output: None,
-                        },
-                        label.clone(),
-                    ));
-                }
-                // Regions: the signal at the most changed ones, from the
-                // run's tracks (genome-browser-plan, section 6).
-                if let Some(analysis) = atac
-                    && let Some(top) =
-                        super::signal_figures::top_request(analysis, &q.card, &table, &settings)
-                {
-                    plots.push((top, label.clone()));
-                }
-            }
-            plots
-        })
-        .unwrap_or_default()
-    }
-
-    /// Draws each `(plot request, what it shows)` and records them as the
+    /// Draws each plot request and records them as the
     /// step's `plot` requests, so the report draws them too; with
     /// `step_sentence`, what they say becomes the step's sentence. One run
     /// for them all: a second can't start while the first draws.
     pub fn guided_plots_into(
         &self,
         id: GuidedStepId,
-        plots: Vec<(QuickRequest, String)>,
-        step_sentence: bool,
+        requests: Vec<QuickRequest>,
         finish_step: bool,
     ) {
-        self.guided_plots_into_run(id, plots, step_sentence, finish_step, None);
+        self.guided_plots_into_run(id, requests, finish_step, None);
     }
 
     fn guided_plots_into_run(
         &self,
         id: GuidedStepId,
-        plots: Vec<(QuickRequest, String)>,
-        step_sentence: bool,
+        requests: Vec<QuickRequest>,
         finish_step: bool,
         cutoff_edit: Option<Recut>,
     ) {
-        let (mut requests, labels): (Vec<QuickRequest>, Vec<String>) = plots.into_iter().unzip();
         if requests.is_empty() {
             return;
-        }
-        if id == GuidedStepId::Changed {
-            self.with_quick_untracked(|q| {
-                super::figure_options::apply_factors_all(&mut requests, factors(&q.card));
-            });
-        }
-        for request in &mut requests {
-            if let QuickRequest::Plot { plot, settings, .. } = request {
-                super::figure_options::use_current_label_rule(*plot, settings);
-            }
         }
         // Figures drawn again after Change… (`finish_step` off) start no
         // step run of their own: the step's "last time" stays its Run's.
@@ -1286,65 +1175,18 @@ impl Workbench {
                 "Drawing the plots…"
             },
             requests,
-            async move |wb, mut requests, results| {
-                let mut said = Vec::new();
-                let mut facts = Vec::new();
-                let mut figures = Vec::new();
-                for ((request, label), result) in requests.iter().zip(labels).zip(results) {
-                    figures.extend(result.figures);
-                    let QuickRequest::Plot { plot, table, .. } = request else {
-                        continue;
-                    };
-                    if id != GuidedStepId::Changed || *plot == QuickPlot::Volcano {
-                        if let Some(sentence) = result.sentence {
-                            said.push(format!("{label}: {sentence}"));
-                        }
-                        if id == GuidedStepId::Changed {
-                            facts.push(serde_json::json!({"table": table, "counts": result.facts}));
-                        }
-                    }
-                }
-                let said = (!said.is_empty()).then(|| said.join(" "));
-                let shown = said.clone();
-                if cutoff_edit.is_some() {
-                    requests.retain(|r| {
-                        !matches!(
-                            r,
-                            QuickRequest::Plot {
-                                plot: QuickPlot::TopGenes,
-                                ..
-                            }
-                        )
-                    });
-                }
+            async move |wb, requests, results| {
+                let drawn = step_kept::Drawn::of(id, requests, results);
+                let shown = drawn.said.clone();
                 if wb
                     .guided_commit(|analysis| {
-                        if let Some(edit) = &cutoff_edit {
-                            if let Some(panel) = &edit.panel {
-                                figure_options::prepare_cutoff_options(analysis, panel);
-                            }
-                            recut(analysis, edit.cutoffs);
+                        let Some(edit) = &cutoff_edit else {
+                            return step_kept::keep_drawn(analysis, id, drawn);
+                        };
+                        if let Some(panel) = &edit.panel {
+                            figure_options::prepare_cutoff_options(analysis, panel);
                         }
-                        if let Some(step) = step_mut(analysis, id) {
-                            if finish_step {
-                                step.status = GuidedStatus::Done;
-                            }
-                            put_plots(step, requests);
-                            step.set_figures(figures);
-                            if id == GuidedStepId::Changed {
-                                if cutoff_edit.is_some()
-                                    && let Some(method) = facts
-                                        .first()
-                                        .and_then(|f| f["counts"]["cutoff_method"].as_str())
-                                {
-                                    update_cutoff_method(&mut step.methods, method);
-                                }
-                                step.facts["comparisons"] = serde_json::Value::Array(facts);
-                            }
-                            if step_sentence && said.is_some() {
-                                step.sentence = said;
-                            }
-                        }
+                        step_kept::keep_recut(analysis, edit.cutoffs, drawn);
                     })
                     .await
                 {
@@ -1423,25 +1265,11 @@ impl Workbench {
         if let Some(tables) = self.with_quick_untracked(|q| cutoff_tables(&requests, &q.outputs)) {
             requests.extend(tables);
         }
-        let plots = requests
-            .into_iter()
-            .map(|request| {
-                let label = match &request {
-                    QuickRequest::Plot {
-                        table, settings, ..
-                    } => settings
-                        .comparison
-                        .as_ref()
-                        .map_or_else(|| table.clone(), comparison_label),
-                    _ => String::new(),
-                };
-                (request, label)
-            })
-            .collect();
+        step_figures::label_as_now(&mut requests);
+        self.with_quick_untracked(|q| apply_factors_all(&mut requests, factors(&q.card)));
         self.guided_plots_into_run(
             GuidedStepId::Changed,
-            plots,
-            true,
+            requests,
             false,
             Some(Recut {
                 cutoffs,
@@ -1563,7 +1391,6 @@ impl Workbench {
             });
             requests.push(enrich);
         }
-        let comparisons: Vec<QuickComparison> = results.into_iter().map(|(_, c)| c).collect();
         // Run closes the choices and the cutoffs: while it runs the page
         // says in one line what runs (pathways-plan, as Find changed genes'
         // F2). One update, so the step is drawn once.
@@ -1575,69 +1402,27 @@ impl Workbench {
                 q.open = None;
             }
         });
-        let (earlier, colours) = self.guided_figure_options_before(GuidedStepId::Pathways);
+        let (earlier, _) = self.guided_figure_options_before(GuidedStepId::Pathways);
         self.guided_run(
             Some(GuidedStepId::Pathways),
             "Finding enriched pathways…",
             requests,
             async move |wb, requests, results| {
-                let mut said = Vec::new();
-                let mut outputs = Vec::new();
-                let mut facts = Vec::new();
-                let mut plots = Vec::new();
-                let mut methods = None;
-                let mut tables = Vec::new();
-                let mut gmt = None;
-                let enriched = requests
-                    .iter()
-                    .zip(results)
-                    .filter_map(|(request, result)| match request {
-                        QuickRequest::Enrich { settings, .. } => Some((settings, result)),
-                        _ => None,
-                    });
-                for ((settings, result), c) in enriched.zip(&comparisons) {
-                    let label = comparison_label(c);
-                    if let Some(sentence) = &result.sentence {
-                        said.push(format!("{label}: {sentence}"));
-                    }
-                    outputs.extend(result.tables.iter().map(|t| t.file.clone()));
-                    outputs.push(format!("{}/{}.rds", settings.directory, settings.object));
-                    if methods.is_none() {
-                        methods = result.facts["methods"].as_str().map(str::to_string);
-                    }
-                    // After a run, the GMT file is the folder's copy, which
-                    // later runs and the record use.
-                    if let Some(kept) = result.facts["gmt"].as_str() {
-                        gmt = Some(kept.to_string());
-                    }
-                    if found_any(&result) {
-                        plots.extend(
-                            result_plots(settings.choices.method)
-                                .iter()
-                                .map(|&plot| (plot_request(plot, settings), label.clone())),
-                        );
-                    }
-                    facts.push(
-                        serde_json::json!({"table": settings.object, "counts": result.facts}),
-                    );
-                    tables.extend(result.tables);
-                }
+                let plots = wb
+                    .guided_analysis()
+                    .map(|a| step_figures::pathway_figures(&a, &earlier, &requests, &results))
+                    .unwrap_or_default();
+                let gmt = step_kept::kept_gmt(&results);
                 if !wb
                     .guided_commit(|analysis| {
+                        step_kept::keep_enriched(analysis, requests, &results);
                         if let Some(step) = step_mut(analysis, GuidedStepId::Pathways) {
                             step.status = if plots.is_empty() {
                                 GuidedStatus::Done
                             } else {
                                 GuidedStatus::NotRun
                             };
-                            step.requests = requests;
-                            step.outputs = outputs;
-                            step.set_figures(Vec::new());
-                            step.sentence = (!said.is_empty()).then(|| said.join(" "));
-                            step.methods = methods;
-                            step.facts = serde_json::json!({"comparisons": facts});
                         }
-                        outdate_after(analysis, GuidedStepId::Pathways);
                     })
                     .await
                 {
@@ -1646,9 +1431,8 @@ impl Workbench {
                 if let Some(gmt) = gmt {
                     wb.update_quick(|q| q.card.enrichment.gmt = Some(gmt));
                 }
-                wb.quick_add_tables(tables);
-                carry_plot_options(&earlier, &mut plots, colours.as_ref());
-                wb.guided_plots_into(GuidedStepId::Pathways, plots, false, true);
+                wb.quick_add_tables(results.into_iter().flat_map(|r| r.tables));
+                wb.guided_plots_into(GuidedStepId::Pathways, plots, true);
             },
         );
     }
@@ -1781,20 +1565,6 @@ pub fn results_of(q: &Quick) -> Vec<(QuickCardTable, QuickComparison)> {
             Some((table.clone(), c.clone()))
         })
         .collect()
-}
-
-/// The options of the earlier figures of the same kind and comparison,
-/// and the project's colours, on freshly made plot requests.
-pub(crate) fn carry_plot_options(
-    earlier: &[QuickRequest],
-    plots: &mut [(QuickRequest, String)],
-    colours: Option<&sandhill_proto::QuickColours>,
-) {
-    let mut requests: Vec<QuickRequest> = plots.iter().map(|(r, _)| r.clone()).collect();
-    super::figure_options::carry_options(earlier, &mut requests, colours);
-    for ((request, _), carried) in plots.iter_mut().zip(requests) {
-        *request = carried;
-    }
 }
 
 #[cfg(test)]

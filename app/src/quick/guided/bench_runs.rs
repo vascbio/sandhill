@@ -14,13 +14,13 @@ use sandhill_proto::{
 };
 
 use super::blots::{self, is_blots};
-use super::figure_options::carry_options;
 use super::qpcr::{self, is_qpcr};
 use super::view::Shown;
 use super::{finished, step_mut};
 use crate::quick::view::small_button;
 use crate::welcome::widgets::Kind;
 use crate::workbench::Workbench;
+use sandhill_daemon::quick::figure_choices::carry_options;
 
 pub fn is_bench(analysis: &GuidedAnalysis) -> bool {
     is_qpcr(analysis) || is_blots(analysis)
