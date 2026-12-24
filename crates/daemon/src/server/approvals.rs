@@ -1,5 +1,5 @@
 //! An agent's approved card while its steps run (`quick::approved`,
-//! `docs/design/guide-background-plan.md`, section 7): which run or job
+//! `docs/design/done/guide-background-plan.md`, section 7): which run or job
 //! each step is, which window may start the next one, and the answer to the
 //! agent, which this alone gives.
 
@@ -563,3 +563,6 @@ fn last_lines(log: &str) -> String {
     let lines: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();
     lines[lines.len().saturating_sub(LINES)..].join("\n")
 }
+
+#[cfg(test)]
+mod tests;

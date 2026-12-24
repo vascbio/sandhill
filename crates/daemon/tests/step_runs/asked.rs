@@ -1,5 +1,5 @@
 //! An agent's card while it waits for the analyst (Juanjose, 2026-12-11,
-//! Q1324; `docs/design/guide-background-plan.md`, phase 6): nothing that an
+//! Q1324; `docs/design/done/guide-background-plan.md`, phase 6): nothing that an
 //! agent asks for begins before Run on its card in a window. Asked through
 //! the agent's own tool, with a daemon that is killed. No step is run here,
 //! so R and Python never start.
@@ -303,6 +303,49 @@ async fn a_waiting_agent_hears_once() {
     world.restart();
     assert!(asked(&world.client().await, &world.project).await.is_none());
     assert_eq!(agent.told().len(), 1);
+}
+
+/// Another build's app replaces the daemon at once, though a card is up and
+/// its agent waits. The next daemon has the same card, asked again or not,
+/// and nothing has begun. Its answer reaches the agent, once.
+#[tokio::test]
+async fn an_update_keeps_the_card() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let agent = agent(&world, "Codex").await;
+    let tools = agent.client().await;
+    let shows = window(&world).await;
+    let (cut, card) = tokio::join!(agent.tool(&tools, Run, wants(&[FIRST])), async {
+        let card = loop {
+            let card = asked(&shows, &world.project).await;
+            if let Some(card) = card.filter(|card| card.waits) {
+                break card;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        let build = "another".into();
+        let replaced: Value = shows.call(Call::PrepareAttach { build }).await.unwrap();
+        assert_eq!(replaced["restart"], true);
+        card
+    });
+    assert!(cut.is_err(), "{cut:?}");
+    let ended = tokio::time::timeout(SOON, world.child.wait()).await;
+    assert!(ended.unwrap().unwrap().success());
+
+    world.restart();
+    only_waits(&world, &world.client().await, &card).await;
+    let tools = agent.client().await;
+    let again = agent.tool(&tools, Run, wants(&[FIRST])).await.unwrap();
+    assert_eq!(again["status"], "waiting", "{again}");
+    only_waits(&world, &world.client().await, &card).await;
+    assert!(agent.told().is_empty(), "{:?}", agent.told());
+    let window = window(&world).await;
+    decline(&window, &world.project, &card.id).await.unwrap();
+    let [told] = &agent.told()[..] else {
+        panic!("{:?}", agent.told())
+    };
+    assert_eq!(told["status"], "declined", "{told}");
 }
 
 /// A connection that follows the device's runs, with no project open.
