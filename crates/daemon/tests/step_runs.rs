@@ -1409,7 +1409,9 @@ async fn an_approved_step_of_a_newer_sandhill_waits_for_it() {
         world.kill().await;
         let files = |folder: &Path| {
             let files = std::fs::read_dir(folder).unwrap().flatten();
-            let files = files.map(|file| file.path());
+            // Killed as it saves, a daemon can leave half a file there.
+            let whole = |path: &PathBuf| path.extension().is_none_or(|kind| kind != "tmp");
+            let files = files.map(|file| file.path()).filter(whole);
             files.partition::<Vec<_>, _>(|path| path.is_dir())
         };
         let (runs, cards) = files(&world.path("state/step-runs"));
