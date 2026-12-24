@@ -1229,16 +1229,17 @@ from the plan above, and what was checked:
   was given: how many, where, in what order, the colour of each and which
   are picked. In the real program on PBMC3k: AnnData by group, by a gene
   from `raw` and from `X`, by a number, zoomed with a hidden group, with
-  names, with cells picked, with the object's own colours; Seurat by cell type, by a gene from `data` and
-  from `counts`, zoomed with a hidden group and names, with cells picked;
-  SingleCellExperiment by cell type, by a gene, with cells picked; Seurat
-  again on Ark, by a gene, and by cell type with names. Then
-  100,000 and 2,000,000 cells from Python and R. Every place and order was
-  the same; colours were the same for groups and at most 3 shades of 255
-  apart for numbers (the map's own scale has 256 steps). The tests in
-  `crates/daemon/tests/cell_map/figures.rs` do the same on Ark, IRkernel and
-  Python with values and positions missing, a group without a name, genes
-  that share a name, another assay, and names with quotes and dollar signs.
+  names, with cells picked, with the object's own colours; Seurat by cell
+  type, by a gene from `data` and from `counts`, zoomed with a hidden group
+  and names, with cells picked; SingleCellExperiment by cell type, by a
+  gene, with cells picked; Seurat again on Ark, by a gene, and by cell type
+  with names. Then 100,000 and 2,000,000 cells from Python and R. Every
+  place and order was the same; colours were the same for groups and at most
+  3 shades of 255 apart for numbers (the map's own scale has 256 steps). The
+  tests in `crates/daemon/tests/cell_map/figures.rs` do the same on Ark,
+  IRkernel and Python with values and positions missing, a group without a
+  name, genes that share a name, another assay, and names with quotes and
+  dollar signs.
 
 PBMC3k, and its cells repeated to 100,000 and 2,000,000, release build, on
 this Mac (Apple M1 Ultra). One run each, or the range over the figures
