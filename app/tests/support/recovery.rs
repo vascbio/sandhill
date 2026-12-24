@@ -88,6 +88,20 @@ pub fn serve(exe: &Path, home: &Path, state: &Path, python: Option<&Path>) -> Ch
 /// The app on the headless driver with the test's home and daemon, and
 /// `project` opened.
 pub fn open(exe: &Path, home: &Path, state: &Path, project: &str) -> Headless {
+    set_env(exe, home, state);
+    super::settings_already_asked(home, Path::new(project));
+    sandhill::init().unwrap();
+    let config = super::app_config(1650.0, 962.0);
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for_within("id:welcome-sidebar", Duration::from_secs(120))
+        .unwrap();
+    app.on_pick_paths(vec![PathBuf::from(project)]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app
+}
+
+/// The app this process starts next finds the test's home and daemon.
+pub fn set_env(exe: &Path, home: &Path, state: &Path) {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", home);
@@ -111,15 +125,6 @@ pub fn open(exe: &Path, home: &Path, state: &Path, project: &str) -> Headless {
             std::env::remove_var(name);
         }
     }
-    super::settings_already_asked(home, Path::new(project));
-    sandhill::init().unwrap();
-    let config = super::app_config(1650.0, 962.0);
-    let mut app = Headless::start(config).unwrap();
-    app.wait_for_within("id:welcome-sidebar", Duration::from_secs(120))
-        .unwrap();
-    app.on_pick_paths(vec![PathBuf::from(project)]).unwrap();
-    app.press_key("mod+o").unwrap();
-    app
 }
 
 /// The project's running session, when `accept` matches it.

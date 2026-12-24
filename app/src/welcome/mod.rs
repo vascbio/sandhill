@@ -951,16 +951,18 @@ pub fn cell_reads_word(state: &sandhill_proto::ReadsRunState) -> Option<(String,
 }
 
 /// What runs in each project folder: its live kernels and its running
-/// agents (not shells or jobs).
+/// agents (not shells or jobs). Not the kernels `at_work` on a Guide's step,
+/// which says so itself.
 pub fn project_work(
     sessions: &[SessionInfo],
     terminals: &[TerminalInfo],
+    at_work: &std::collections::HashSet<String>,
 ) -> BTreeMap<String, Work> {
     let mut work: BTreeMap<String, Work> = BTreeMap::new();
     let mut sessions: Vec<&SessionInfo> = sessions.iter().collect();
     sessions.sort_by_key(|s| s.created_ms);
     for session in sessions {
-        if session.status == SessionStatus::Ended {
+        if session.status == SessionStatus::Ended || at_work.contains(&session.id) {
             continue;
         }
         let Some(project) = &session.project else {
@@ -1817,6 +1819,7 @@ mod tests {
                 agent("claude", "Claude Code", "busy", "/p"),
                 agent("codex", "Codex", "idle", "/r"),
             ],
+            &Default::default(),
         );
         let p = &work["/p"];
         assert!(p.waiting());
@@ -1828,6 +1831,10 @@ mod tests {
         assert!(!work["/q"].waiting());
         assert_eq!(work["/r"].words(), "Codex ready");
         assert!(Work::default().words().is_empty());
+        // The R that a Guide's step runs in isn't said beside the step.
+        let step = ["d".to_string()].into();
+        let work = project_work(&[session("d", "r", 1, "/q")], &[], &step);
+        assert!(work.is_empty());
     }
 
     #[test]

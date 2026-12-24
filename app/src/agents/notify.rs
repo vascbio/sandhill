@@ -331,6 +331,13 @@ pub(crate) fn guide_changed(wb: &Workbench, conversation: &str) {
 /// minimised, its project in front, the AI tab showing and that
 /// conversation open (Q1306).
 fn seen(wb: &Workbench, conversation: &str) -> bool {
+    let showing = || wb.layout.showing(RightTab::Ai) && wb.agents.shows(conversation);
+    in_front(wb) && untracked(showing)
+}
+
+/// Whether `wb`'s project is the one in front, in a main window that is in
+/// front and not minimised.
+pub(crate) fn in_front(wb: &Workbench) -> bool {
     untracked(|| {
         let window = wb
             .window
@@ -343,7 +350,7 @@ fn seen(wb: &Workbench, conversation: &str) -> bool {
                 .id_of(wb)
                 .is_none_or(|id| shell.current.get_untracked() == Some(id))
         });
-        window && project && wb.layout.showing(RightTab::Ai) && wb.agents.shows(conversation)
+        window && project
     })
 }
 

@@ -243,6 +243,9 @@ impl Workbench {
             work,
         } = handed;
         let own = step.filter(|_| kind.is_step());
+        if own.is_some_and(|id| id != GuidedStepId::Samples) {
+            crate::step_news::ask_once();
+        }
         let (author, changes) =
             own.map_or_else(Default::default, |id| ai_work::attribution(self, id));
         // What the figures after a step's tables are prepared from.

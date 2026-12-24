@@ -16,6 +16,7 @@ use super::{
 };
 use crate::icons::{icon, picture};
 use crate::look::{self, motion::Eases as _};
+use crate::step_news::{self, Run, Runs};
 
 /// How many projects Recent lists under Opened before.
 const RECENTLY: usize = 8;
@@ -37,6 +38,8 @@ struct Entry {
     open: bool,
     /// What runs there, for the quiet state words.
     work: Work,
+    /// Its last run of a Guide's step: one that goes on, or how it ended.
+    run: Option<Run>,
     /// Its full pipeline's job runs now.
     pipeline: bool,
     pinned: bool,
@@ -282,17 +285,24 @@ pub(crate) fn row_close(shown: bool, tip: &str) -> View {
 }
 
 /// The quiet state words at a row's right (idea C): Folder not found,
-/// what runs there ("Codex waiting for you", with the waiting mark; "R
-/// running"), Open, or when it was opened.
+/// what runs there ("Codex waiting for you", with the waiting mark;
+/// "Checking cell quality · 2m 10s"; "R running"), how a Guide's step ended,
+/// Open, or when it was opened.
 fn status(
     exists: bool,
     open: bool,
     work: &Work,
+    run: Option<&Run>,
     opened_ms: i64,
     pipeline: Option<(String, bool)>,
 ) -> View {
     let p = wp();
-    let (words, waiting) = state_words(exists, open, work, opened_ms, pipeline);
+    let State {
+        words,
+        waiting,
+        since_ms,
+    } = state_words(exists, open, work, run, opened_ms, pipeline);
+    let color = if exists { p.muted } else { p.warn };
     view()
         .flex_row()
         .items_center()
@@ -300,27 +310,95 @@ fn status(
         .flex_shrink_0()
         .test_id("project-state")
         .child(waiting.then(|| look::dot(p.warn)))
-        .child(widgets::small(words, if exists { p.muted } else { p.warn }))
+        .child(
+            view()
+                .flex_row()
+                .child(widgets::small(words, color))
+                .child(since_ms.map(|since| {
+                    look::motion::time_since(move || Some(since), |t| format!(" · {t}"))
+                        .text_size(move || px(look::small()))
+                        .text_color(color)
+                })),
+        )
 }
 
-/// [`status`]'s words, and whether the waiting mark goes before them.
+/// A row's quiet state words.
+#[derive(Debug, PartialEq)]
+struct State {
+    words: String,
+    /// The waiting mark goes before them.
+    waiting: bool,
+    /// A Guide's step runs since then: its time goes after them.
+    since_ms: Option<i64>,
+}
+
+/// [`status`]'s words: who waits for the user first, then what runs, and
+/// how a step ended until its project is opened (Juanjose, 2026-12-23,
+/// Q1803 A).
 fn state_words(
     exists: bool,
     open: bool,
     work: &Work,
+    run: Option<&Run>,
     opened_ms: i64,
     pipeline: Option<(String, bool)>,
-) -> (String, bool) {
+) -> State {
+    let state = |words: String, waiting: bool| State {
+        words,
+        waiting,
+        since_ms: None,
+    };
     if !exists {
-        ("Folder not found".into(), false)
-    } else if let Some((words, waiting)) = pipeline {
-        (words, waiting)
+        return state("Folder not found".into(), false);
+    }
+    let going = run.filter(|run| run.goes_on());
+    let counts = |words: &str| {
+        ["Counting:", "Full pipeline:", "Finding peaks:"]
+            .iter()
+            .any(|start| words.starts_with(start))
+    };
+    let pipeline = match pipeline {
+        Some((words, waiting)) if going.is_none() && counts(&words) => {
+            return state(words, waiting);
+        }
+        other => other,
+    };
+    if let Some(run) = going {
+        // Its own R or Python isn't among the work: the step says it.
+        let mut words = work.words();
+        if !words.is_empty() {
+            words.push_str(" · ");
+        }
+        words.push_str(&step_news::words::going(&run.news));
+        return State {
+            words,
+            waiting: work.waiting(),
+            since_ms: Some(run.since_ms),
+        };
+    }
+    let ended = run.filter(|_| !open && !work.waiting());
+    if let Some(run) = ended
+        && let Some(end) = &run.news.end
+    {
+        let (mut words, waiting) = step_news::words::ended(&run.news, end);
+        // An agent goes on there; the step's R ends with it.
+        let agents = Work {
+            languages: Vec::new(),
+            agents: work.agents.clone(),
+        };
+        if !agents.is_empty() {
+            words = format!("{words} · {}", agents.words());
+        }
+        return state(words, waiting);
+    }
+    if let Some((words, waiting)) = pipeline {
+        state(words, waiting)
     } else if !work.is_empty() {
-        (work.words(), work.waiting())
+        state(work.words(), work.waiting())
     } else if open {
-        ("Open".into(), false)
+        state("Open".into(), false)
     } else {
-        (opened_ago(opened_ms, chrono::Local::now()), false)
+        state(opened_ago(opened_ms, chrono::Local::now()), false)
     }
 }
 
@@ -482,6 +560,7 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
                 e.exists,
                 e.open,
                 &e.work,
+                e.run.as_ref(),
                 e.opened_ms,
                 w.recent_cell_reads(&e.host, &e.path)
                     .or_else(|| w.pipeline_line(&e.host, &e.path, e.pipeline)),
@@ -636,6 +715,7 @@ impl RecentGroups {
 /// quit. Those on a server `blocked` (Sandhill was uninstalled from it, or
 /// it is under maintenance) and not connected come first in Opened before,
 /// listed though their device isn't (question 445).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn recent_groups(
     hosts: &[String],
     machines: &std::collections::HashMap<String, super::Machine>,
@@ -643,8 +723,10 @@ pub(crate) fn recent_groups(
     pins_all: &prefs::ProjectPins,
     explored: &[String],
     last_open: &[prefs::Place],
+    runs: &Runs,
     blocked: &dyn Fn(&str) -> bool,
 ) -> RecentGroups {
+    let run_of = |host: &str, path: &str| runs.get(&(host.to_owned(), path.to_owned())).cloned();
     let explored_here =
         |host: &str, path: &str| host == sandhill_link::LOCAL && explored.iter().any(|e| e == path);
     let mut pinned: Vec<Entry> = Vec::new();
@@ -670,6 +752,7 @@ pub(crate) fn recent_groups(
                             exists: true,
                             open: false,
                             work: Work::default(),
+                            run: None,
                             pipeline: false,
                             pinned: false,
                             away: true,
@@ -681,11 +764,18 @@ pub(crate) fn recent_groups(
         };
         let counts = kernel_counts(&machine.sessions);
         let agents = agent_counts(&machine.terminals);
-        let work = project_work(&machine.sessions, &machine.terminals);
+        let at_work = step_news::sessions_at_work(runs, host);
+        let work = project_work(&machine.sessions, &machine.terminals, &at_work);
         let pipelines = super::pipeline_jobs(&machine.terminals);
+        let steps: BTreeSet<String> = runs
+            .iter()
+            .filter(|((on, _), run)| on == host && run.goes_on())
+            .map(|((_, project), _)| project.clone())
+            .collect();
         kernels_total += counts
             .keys()
             .chain(agents.keys())
+            .chain(&steps)
             .collect::<BTreeSet<_>>()
             .len();
         let recent: &[ProjectInfo] = match &machine.recent {
@@ -703,6 +793,7 @@ pub(crate) fn recent_groups(
                 exists: info.is_none_or(|i| i.exists),
                 open: open.iter().any(|(h, op)| h == host && op == path),
                 work: work.get(path).cloned().unwrap_or_default(),
+                run: run_of(host, path),
                 pipeline: pipelines.contains(path),
                 pinned: pins.is_some_and(|pins| pins.contains(path)),
                 away: false,
@@ -718,6 +809,7 @@ pub(crate) fn recent_groups(
             .keys()
             .chain(agents.keys())
             .chain(pipelines.iter())
+            .chain(&steps)
             .collect();
         running.extend(
             busy.into_iter()
@@ -757,8 +849,12 @@ pub(crate) fn recent_groups(
                 exists: info.is_none_or(|i| i.exists),
                 open: true,
                 work: machine
-                    .and_then(|m| project_work(&m.sessions, &m.terminals).remove(path))
+                    .and_then(|m| {
+                        let at_work = step_news::sessions_at_work(runs, h);
+                        project_work(&m.sessions, &m.terminals, &at_work).remove(path)
+                    })
                     .unwrap_or_default(),
+                run: run_of(h, path),
                 pipeline: machine
                     .is_some_and(|m| super::pipeline_jobs(&m.terminals).contains(path)),
                 pinned: false,
@@ -784,7 +880,12 @@ pub(crate) fn recent_groups(
     pinned.sort_by_key(|e| !was_open(e));
     running.sort_by_key(|e| !was_open(e));
     recently.sort_by_key(|e| (!was_open(e), std::cmp::Reverse(e.opened_ms)));
-    recently.truncate(recent_limit);
+    // One whose step has ended stays, however long ago it was opened.
+    let mut place = 0;
+    recently.retain(|e| {
+        place += 1;
+        place <= recent_limit || e.run.is_some()
+    });
     // Open at the last quit, on a server left alone: first.
     let some_listed = !away.is_empty();
     recently.splice(0..0, away);
@@ -807,6 +908,7 @@ pub(crate) fn recent_now(w: &Welcome) -> RecentGroups {
     let open = w.open.get();
     let pins = w.pinned.get();
     let machines = w.machines.get();
+    let runs = w.runs.get();
     recent_groups(
         &w.hosts(),
         &machines,
@@ -814,6 +916,7 @@ pub(crate) fn recent_now(w: &Welcome) -> RecentGroups {
         &pins,
         &prefs::quick_sessions(),
         crate::last_open_projects(),
+        &runs,
         &|host| w.resources.blocked(host),
     )
 }
@@ -1026,7 +1129,10 @@ pub fn device_page(w: &Welcome) -> AnyElement {
         }
         Some(Ok(recent)) => {
             let machine = machine.clone().expect("connected");
-            let work = project_work(&machine.sessions, &machine.terminals);
+            let runs = w.runs.get();
+            let in_window = w.open.get();
+            let at_work = step_news::sessions_at_work(&runs, &host);
+            let work = project_work(&machine.sessions, &machine.terminals, &at_work);
             let pipelines = super::pipeline_jobs(&machine.terminals);
             let ordered = pinned_order(&recent, pins.get(&host));
             let count = ordered.len();
@@ -1039,6 +1145,11 @@ pub fn device_page(w: &Welcome) -> AnyElement {
                     opened_ms: project.opened_ms,
                     exists: project.exists,
                     open: false,
+                    run: {
+                        let at = (host.clone(), project.path.clone());
+                        let run = runs.get(&at).cloned();
+                        run.filter(|run| run.goes_on() || !in_window.contains(&at))
+                    },
                     work: work.get(&project.path).cloned().unwrap_or_default(),
                     pipeline: pipelines.contains(&project.path),
                     pinned: pins
@@ -1256,7 +1367,7 @@ pub fn icon_dialog(w: &Welcome, host: String, path: String) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{pinned_order, recent_groups};
+    use super::{RECENTLY, RecentGroups, Run, Work, pinned_order, recent_groups, state_words};
 
     #[test]
     fn the_line_says_other_projects_once_some_of_those_devices_are_listed() {
@@ -1315,6 +1426,7 @@ mod tests {
             &Default::default(),
             &[],
             &last,
+            &Default::default(),
             &|h| h == "cluster",
         );
         let at = |host: &str, path: &str| (host.to_string(), path.to_string());
@@ -1405,6 +1517,7 @@ mod tests {
             &pins,
             &["/explored".to_string()],
             &last,
+            &Default::default(),
             &|_| false,
         );
         let at = |host: &str, path: &str| (host.to_string(), path.to_string());
@@ -1438,6 +1551,7 @@ mod tests {
             &Default::default(),
             &[],
             &[],
+            &Default::default(),
             &|_| false,
         );
         assert!(none.is_empty());
@@ -1446,6 +1560,150 @@ mod tests {
             "Nothing open, running, pinned or explored yet"
         );
         assert_eq!(none.unconnected, 3);
+    }
+
+    /// A run of Quality check in `/pbmc`: how it ended, or none while it
+    /// goes on.
+    fn quality(end: Option<sandhill_proto::StepRunHow>) -> Run {
+        use sandhill_proto::{StepRunEnded, StepRunHow, StepRunLeft, StepRunNews};
+        Run {
+            news: StepRunNews {
+                project: "/pbmc".into(),
+                run: "a".into(),
+                session: Some("r1".into()),
+                guide: sandhill_proto::GuidedKind::SingleCell,
+                language: None,
+                step: Some(sandhill_proto::GuidedStepId::Quality),
+                kind: Default::default(),
+                started_ms: 0,
+                words: "Checking cell quality…".into(),
+                elapsed_ms: 0,
+                end: end.map(|how| StepRunEnded {
+                    how,
+                    took_ms: 5_000,
+                    ago_ms: 0,
+                    left: Some(match how {
+                        StepRunHow::Finished => StepRunLeft::Result,
+                        _ => StepRunLeft::Nothing,
+                    }),
+                    why: None,
+                    unwritten: None,
+                }),
+                gone: false,
+            },
+            since_ms: 7,
+        }
+    }
+
+    #[test]
+    fn a_row_says_who_waits_then_what_runs_then_how_a_step_ended() {
+        use sandhill_proto::StepRunHow::{Finished, KernelEnded};
+        let work = |languages: &[&str], agent: Option<&str>| Work {
+            languages: languages.iter().map(|l| l.to_string()).collect(),
+            agents: agent
+                .map(|state| ("Codex".to_string(), Some(state.to_string())))
+                .into_iter()
+                .collect(),
+        };
+        let nothing = work(&[], None);
+        let (going, done, lost) = (
+            quality(None),
+            quality(Some(Finished)),
+            quality(Some(KernelEnded)),
+        );
+        let says = |open: bool, work: &Work, run: &Run, counts: Option<(&str, bool)>| {
+            let counts = counts.map(|(words, waiting)| (words.to_string(), waiting));
+            let state = state_words(true, open, work, Some(run), 0, counts);
+            let mark = if state.waiting { "● " } else { "" };
+            let time = if state.since_ms == Some(7) {
+                " · time"
+            } else {
+                ""
+            };
+            format!("{mark}{}{time}", state.words)
+        };
+        let ready = Some(("Counts ready", false));
+        assert_eq!(
+            says(false, &nothing, &going, ready),
+            "Checking cell quality · time"
+        );
+        assert_eq!(
+            says(true, &nothing, &going, None),
+            "Checking cell quality · time"
+        );
+        assert_eq!(
+            says(true, &work(&["Python"], Some("waiting")), &going, None),
+            "● Codex waiting for you · Python running · Checking cell quality · time"
+        );
+        assert_eq!(
+            says(false, &nothing, &done, ready),
+            "Quality check finished"
+        );
+        assert_eq!(
+            says(false, &nothing, &lost, None),
+            "● Quality check didn’t finish"
+        );
+        // The R that is still ending isn't said, an agent at work is.
+        assert_eq!(
+            says(false, &work(&["R"], Some("busy")), &done, None),
+            "Quality check finished · Codex working"
+        );
+        assert_eq!(
+            says(false, &work(&[], Some("waiting")), &lost, None),
+            "● Codex waiting for you"
+        );
+        // A count that goes on, and a project that is open, which says how
+        // the step ended itself.
+        let counting = Some(("Counting: sample 5 of 16", false));
+        assert_eq!(
+            says(false, &nothing, &done, counting),
+            "Counting: sample 5 of 16"
+        );
+        assert_eq!(says(true, &nothing, &lost, None), "Open");
+        let gone = state_words(false, false, &nothing, Some(&lost), 0, None);
+        assert_eq!(gone.words, "Folder not found");
+    }
+
+    #[test]
+    fn a_projects_step_lists_it_under_running_and_keeps_it_listed_after() {
+        use crate::devices::{Link, Machine};
+        let local = sandhill_link::LOCAL.to_string();
+        let mut here = Machine::new(Link::Ready, 1);
+        // Twelve opened before, /pbmc the first of them.
+        let mut recent = vec![project("pbmc", 0)];
+        recent.extend((1..12).map(|i| project(&format!("p{i}"), i)));
+        here.recent = Some(Ok(recent));
+        let machines: std::collections::HashMap<String, Machine> = [(local.clone(), here)].into();
+        let groups = |run: Run| {
+            let at = (local.clone(), "/pbmc".to_string());
+            recent_groups(
+                std::slice::from_ref(&local),
+                &machines,
+                &[],
+                &Default::default(),
+                &[],
+                &[],
+                &[(at, run)].into(),
+                &|_| false,
+            )
+        };
+        let listed = |groups: &RecentGroups, title: &str| -> Vec<String> {
+            let all = groups.listed().into_iter();
+            all.filter(|(group, _)| *group == title)
+                .flat_map(|(_, rows)| rows.into_iter().map(|(_, path)| path))
+                .collect()
+        };
+        // Its R isn't on the list yet: the step alone says that it runs.
+        let going = groups(quality(None));
+        assert_eq!(listed(&going, "Running"), ["/pbmc"]);
+        assert_eq!(going.summary(), "1 running");
+        assert_eq!(listed(&going, "Opened before").len(), RECENTLY);
+
+        let done = groups(quality(Some(sandhill_proto::StepRunHow::Finished)));
+        assert!(listed(&done, "Running").is_empty());
+        let before = listed(&done, "Opened before");
+        assert_eq!(before.len(), RECENTLY + 1);
+        assert_eq!(before.last().unwrap(), "/pbmc");
     }
 
     fn project(name: &str, opened_ms: i64) -> sandhill_proto::ProjectInfo {

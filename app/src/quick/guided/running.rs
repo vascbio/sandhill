@@ -142,7 +142,7 @@ pub fn progress_phase(text: &str) -> Option<Phase> {
 }
 
 /// A busy line without its dots: "Finding changed genes…".
-fn plain(words: &str) -> &str {
+pub(crate) fn plain(words: &str) -> &str {
     words
         .trim()
         .trim_end_matches('…')
@@ -151,7 +151,7 @@ fn plain(words: &str) -> &str {
         .trim()
 }
 
-fn lower_first(words: &str) -> String {
+pub(crate) fn lower_first(words: &str) -> String {
     let mut chars = words.chars();
     chars.next().map_or_else(String::new, |first| {
         first.to_lowercase().chain(chars).collect()

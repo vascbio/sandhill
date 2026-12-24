@@ -826,6 +826,8 @@ impl Workbench {
             wb.link.set(Link::Ready);
             let ping = daemon.call::<sandhill_proto::PingReply>(Call::Ping);
             let kernels = daemon.call::<Vec<KernelspecInfo>>(Call::ListKernelspecs);
+            // The list of devices may have no link of its own to this one.
+            crate::step_news::follow(&crate::devices::devices(), &wb.host, &daemon);
             drop(daemon);
             let pending = wb.inner.pending_folder.borrow_mut().take();
             if let Some(folder) = pending {
@@ -867,6 +869,10 @@ impl Workbench {
                     while let Some(request) = requests.recv().await {
                         if !current(&request_wb) {
                             break;
+                        }
+                        let devices = crate::devices::devices();
+                        if crate::step_news::heard(&devices, &request_wb.host, &request) {
+                            continue;
                         }
                         if request.method == "git_credential"
                             && request_wb.project_path().as_deref() == Some(&request.project)

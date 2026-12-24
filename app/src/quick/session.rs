@@ -436,6 +436,7 @@ impl Workbench {
                 wb.sc_load_asked(analysis, run.as_ref());
                 wb.guided_check_links();
                 wb.guided_join(run);
+                crate::step_news::show_pressed(&wb);
                 super::guided::ai_work::read_approved(&wb);
                 if start_later && !atac {
                     if python {
@@ -2175,11 +2176,21 @@ impl Workbench {
             project: project.clone(),
         });
         let gone = scratch.then(|| daemon.call_in_order::<Value>(Call::QuickDiscard { project }));
-        crate::quit::waits_for(async move {
+        let host = self.host.clone();
+        let devices = crate::devices::devices();
+        let (done, waited) = tokio::sync::oneshot::channel::<()>();
+        devices.clone().task(async move {
+            // It answers once the R or Python has ended, which Recent, back
+            // on screen by now, still counts.
             let _ = closed.await;
+            devices.fetch_soon(&host);
             if let Some(gone) = gone {
                 let _ = gone.await;
             }
+            let _ = done.send(());
+        });
+        crate::quit::waits_for(async move {
+            let _ = waited.await;
         });
     }
 

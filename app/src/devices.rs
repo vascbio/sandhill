@@ -17,7 +17,7 @@
 //! 4 it starts as Welcome first opens, as Welcome's links did.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -72,6 +72,9 @@ impl Machine {
     }
 }
 
+/// How long the reasons to read a device again are gathered for.
+const FETCH_SOON: Duration = Duration::from_millis(200);
+
 /// Where a problem met by work the list runs is said: the page that
 /// started it, while it is still that visit.
 pub type Report = Rc<dyn Fn(String)>;
@@ -97,6 +100,10 @@ pub struct Devices {
     /// the Run in its ⋯ menu) and a run's experiments' analyses made (its
     /// Delete Folder… says they keep their counts), by device and project.
     pub reads_runs: Signal<HashMap<String, (Option<String>, usize)>>,
+    /// Each project's last run of a Guide's step, on every connected device
+    /// (`crate::step_news`).
+    pub runs: Signal<crate::step_news::Runs>,
+    run_memory: Rc<RefCell<crate::step_news::Memory>>,
     /// Resources and Storage, with the maintenance guard (devices being
     /// stopped, and those not to be reconnected by themselves).
     pub resources: resources::Resources,
@@ -118,6 +125,8 @@ struct Inner {
     daemons: RefCell<HashMap<String, (u64, Rc<Daemon>)>>,
     attempt: Cell<u64>,
     started: Cell<bool>,
+    /// Devices to be read again in a moment ([`Devices::fetch_soon`]).
+    to_fetch: RefCell<HashSet<String>>,
 }
 
 thread_local! {
@@ -162,6 +171,8 @@ impl Devices {
             pipeline_words: signal(HashMap::new()),
             pipeline_asked: Rc::default(),
             reads_runs: signal(HashMap::new()),
+            runs: signal(HashMap::new()),
+            run_memory: Rc::default(),
             resources: resources::Resources::new(),
             footprint: footprint::FootprintPage::new(),
             ready: ready::Ready::new(),
@@ -173,6 +184,7 @@ impl Devices {
                 daemons: RefCell::default(),
                 attempt: Cell::default(),
                 started: Cell::default(),
+                to_fetch: RefCell::default(),
             }),
         }
     }
@@ -198,6 +210,8 @@ impl Devices {
         if self.inner.started.replace(true) {
             return;
         }
+        // A step's notification may be pressed with no project open.
+        crate::notifications::listen();
         let d = self.clone();
         self.inner.owner.run(|| {
             effect(move || {
@@ -357,6 +371,20 @@ impl Devices {
             }
         }
         self.fetch(host.clone());
+        if let Some(daemon) = self.daemon(&host) {
+            crate::step_news::follow(self, &host, &daemon);
+        }
+        if let Some(mut requests) = streams.requests {
+            let (d, host) = (self.clone(), host.clone());
+            self.task(async move {
+                while let Some(request) = requests.recv().await {
+                    if d.machine_attempt(&host) != Some(attempt) {
+                        break;
+                    }
+                    crate::step_news::heard(&d, &host, &request);
+                }
+            });
+        }
         let mut terminals = streams.terminals;
         let terminal_d = self.clone();
         let terminal_host = host.clone();
@@ -483,6 +511,24 @@ impl Devices {
         for host in hosts {
             self.fetch(host);
         }
+    }
+
+    /// [`Devices::fetch`] in a moment, once for all that ask meanwhile.
+    pub(crate) fn fetch_soon(&self, host: &str) {
+        if !self.inner.to_fetch.borrow_mut().insert(host.to_owned()) {
+            return;
+        }
+        let (d, host) = (self.clone(), host.to_owned());
+        self.task(async move {
+            timer(FETCH_SOON).await;
+            d.inner.to_fetch.borrow_mut().remove(&host);
+            d.fetch(host);
+        });
+    }
+
+    /// What was heard of the Guides' steps since Sandhill was opened.
+    pub(crate) fn run_memory(&self) -> std::cell::RefMut<'_, crate::step_news::Memory> {
+        self.run_memory.borrow_mut()
     }
 
     /// Reads a connected device's home, recent projects, kernels and

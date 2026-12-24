@@ -269,10 +269,11 @@ pub fn page(w: &Welcome) -> AnyElement {
                     now.use_pubomixr_for_ai_plots,
                     flag(prefs::USE_PUBOMIXR_FOR_AI_PLOTS),
                 ),
-                // Juanjose, 2026-12-13, Q1305–Q1307: on by default.
+                // Juanjose, 2026-12-13, Q1305–Q1307: on by default. A
+                // Guide's step too (Juanjose, 2026-12-23, Q1803 A).
                 widgets::switch_row(
-                    "Notify when an agent waits or finishes",
-                    "A macOS notification when an agent asks you something, or a turn of a minute or more ends, while its conversation isn't on screen.",
+                    "Notify when an agent or a Guide's step finishes",
+                    "A macOS notification when an agent asks you something, or when its turn or a step of a minute or more ends, while it isn't on screen.",
                     now.agent_notifications,
                     flag(prefs::AGENT_NOTIFICATIONS),
                 ),

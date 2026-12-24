@@ -110,7 +110,7 @@ pub(crate) fn listen() {
 /// A notification was pressed: what it is about comes to the front.
 /// Whether it opens anything (the read counting's don't).
 pub fn pressed(id: &str) -> bool {
-    crate::agents::notify::pressed(id)
+    crate::step_news::pressed(id) || crate::agents::notify::pressed(id)
 }
 
 #[cfg(test)]

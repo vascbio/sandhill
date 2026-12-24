@@ -47,6 +47,7 @@ pub mod quit;
 pub mod screens;
 pub mod settings;
 pub mod shell;
+pub mod step_news;
 pub mod tasks;
 #[cfg(test)]
 mod test_home;

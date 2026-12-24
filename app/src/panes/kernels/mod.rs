@@ -303,19 +303,42 @@ fn others_on_device(wb: &Workbench) -> Vec<(u64, Workbench)> {
         .collect()
 }
 
-/// What uses a session (the device menu lists the whole device's): this
-/// window's document and Console by name, another open project on the
-/// device by the project's name. Empty: nothing open uses it.
+/// What uses a session (the device menu lists the whole device's): the
+/// Guide's step that runs in it, this window's document and Console by name,
+/// another open project on the device by the project's name. Empty: nothing
+/// uses it.
 pub(crate) fn used_by(wb: &Workbench, session: &str) -> Vec<String> {
+    let here = wb.project_path();
+    let step = crate::step_news::step_in(&crate::devices::devices(), &wb.host, session);
     let mut names = used_in(wb, session);
     for (_, other) in others_on_device(wb) {
-        if !used_in(&other, session).is_empty()
+        // The step says whose it is.
+        let said = step
+            .as_ref()
+            .is_some_and(|step| other.project_path().as_ref() == Some(&step.project));
+        if !said
+            && !used_in(&other, session).is_empty()
             && let Some(name) = other.project.with(|p| p.as_ref().map(|p| p.name.clone()))
         {
             names.push(name);
         }
     }
+    if let Some(step) = step {
+        with_step(&mut names, step, here.as_deref());
+    }
     names
+}
+
+/// "Quality check" in the place of this project's Guide (Juanjose,
+/// 2026-12-23, Q1803 A), and "Quality check in PBMC" of another project's,
+/// open or closed.
+fn with_step(names: &mut Vec<String>, step: crate::step_news::StepIn, here: Option<&str>) {
+    if here == Some(&*step.project) {
+        names.retain(|name| name != "Guide");
+        names.insert(0, step.words);
+    } else {
+        names.insert(0, format!("{} in {}", step.words, step.project_name));
+    }
 }
 
 /// The open project a session belongs to, this window's first: where a
@@ -892,7 +915,7 @@ pub(crate) fn checks(
 
 #[cfg(test)]
 mod tests {
-    use super::{grouped, recommendation_reason, unused_sessions};
+    use super::{grouped, recommendation_reason, unused_sessions, with_step};
     use sandhill_proto::{KernelspecInfo, SessionInfo, SessionStatus};
 
     fn session(id: &str, project: Option<&str>, pending_runs: u32) -> SessionInfo {
@@ -933,6 +956,24 @@ mod tests {
         assert_eq!(unused_sessions(&sessions, Some("/p/pbmc"), used), ["idle"]);
         assert_eq!(unused_sessions(&sessions, Some("/p/atac"), used), ["other"]);
         assert!(unused_sessions(&sessions, Some("/p/rnaseq"), used).is_empty());
+    }
+
+    #[test]
+    fn a_running_step_is_named_beside_its_kernel() {
+        let step = |project: &str| crate::step_news::StepIn {
+            words: "Quality check".into(),
+            project: project.into(),
+            project_name: "PBMC".into(),
+        };
+        let row = |names: &[&str], project: &str| {
+            let mut names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+            with_step(&mut names, step(project), Some("/p/pbmc"));
+            names.join(", ")
+        };
+        assert_eq!(row(&["Guide"], "/p/pbmc"), "Quality check");
+        assert_eq!(row(&["Console"], "/p/pbmc"), "Quality check, Console");
+        // Another project's, open or closed.
+        assert_eq!(row(&[], "/p/other"), "Quality check in PBMC");
     }
 
     fn spec(name: &str, language: &str) -> KernelspecInfo {
