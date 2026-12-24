@@ -57,6 +57,9 @@ pub struct Runs {
     /// Why the last one left no result. The project's tables are read after
     /// it, which leaves this on the page.
     failed: Option<String>,
+    /// Why the background program doesn't say what goes on in the project,
+    /// as when a newer Sandhill began its step.
+    refused: Option<String>,
 }
 
 impl Runs {
@@ -170,7 +173,7 @@ pub(crate) fn still_busy(q: &Quick) -> Option<String> {
 /// Why the last run left no result, which the page goes on saying while
 /// the project's tables are read and after.
 pub(crate) fn why_failed(q: &Quick) -> Option<String> {
-    q.runs.failed.clone()
+    q.runs.failed.clone().or_else(|| q.runs.refused.clone())
 }
 
 /// The record as the step's page shows it when the project opens: with
@@ -348,6 +351,15 @@ impl Workbench {
         if let Some(run) = Runs::later(run, told) {
             self.guided_take(run, true);
         }
+    }
+
+    /// The background program doesn't say what goes on in the project, for
+    /// the reason `why`.
+    pub(crate) fn guided_refused(&self, why: String) {
+        self.update_quick(|q| {
+            q.runs.refused = Some(why.clone());
+            q.error = Some(why);
+        });
     }
 
     fn guided_take(&self, run: StepRun, opening: bool) {

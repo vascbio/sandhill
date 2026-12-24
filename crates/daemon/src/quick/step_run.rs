@@ -78,6 +78,39 @@ fn single_cell() -> GuidedKind {
     GuidedKind::SingleCell
 }
 
+/// What this Sandhill reads of a run that a newer one began. These keep
+/// their names and what they mean in every version, and so does the run's
+/// id, as its folder's name and in that of what it makes (`Stage::name`).
+#[derive(Deserialize)]
+pub(crate) struct Newer {
+    version: u32,
+    #[serde(skip)]
+    pub id: String,
+    pub project: String,
+    #[serde(default)]
+    number: Option<String>,
+}
+
+impl Newer {
+    /// `None` for a run that is no newer Sandhill's.
+    pub fn read(dir: &Path) -> Option<Self> {
+        let run: Self = serde_json::from_slice(&std::fs::read(dir.join(FILE)).ok()?).ok()?;
+        let id = dir.file_name()?.to_str()?.to_owned();
+        (run.version > VERSION).then_some(Self { id, ..run })
+    }
+
+    /// Whether it is of the analysis at `project`, which may have moved
+    /// there since, and whose number is `now`.
+    pub fn is_of(&self, project: &str, now: Option<&str>) -> bool {
+        let there = number::there(Path::new(&self.project), self.number.as_deref());
+        if self.project == project {
+            there != There::Another
+        } else {
+            self.number.is_some() && self.number.as_deref() == now && there != There::Same
+        }
+    }
+}
+
 /// A run on the disk.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct RunFile {
@@ -1040,8 +1073,11 @@ fn read_now(root: &Path, requests: &[QuickRequest]) -> BTreeMap<String, String> 
 /// The projects of the runs whose files are in `dir`.
 pub(crate) fn projects(dir: &Path) -> Vec<String> {
     let folders = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    let files = folders.filter_map(|run| RunFile::read(&run.path()).ok());
-    files.map(|file| file.project).collect()
+    let project = |dir: PathBuf| match RunFile::read(&dir) {
+        Ok(file) => Some(file.project),
+        Err(_) => Newer::read(&dir).map(|run| run.project),
+    };
+    folders.filter_map(|run| project(run.path())).collect()
 }
 
 /// How many runs of a step its record tells of.

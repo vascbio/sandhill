@@ -85,11 +85,19 @@ fn two_minutes_older(w: &mut World) {
 
 /// The same with the file that says when the run began.
 fn older_in(w: &mut World, file: &Path) {
+    changed_in(w, file, |run| {
+        let began = run["started_ms"].as_i64().unwrap();
+        run["started_ms"] = (began - 120_000).into();
+    });
+}
+
+/// The background program ends, and finds the run's `file` changed as it
+/// starts again.
+fn changed_in(w: &mut World, file: &Path, change: impl FnOnce(&mut Value)) {
     w.serve.kill().unwrap();
     w.serve.wait().unwrap();
     let mut run: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
-    let began = run["started_ms"].as_i64().unwrap();
-    run["started_ms"] = (began - 120_000).into();
+    change(&mut run);
     std::fs::write(file, run.to_string()).unwrap();
     w.serve = recovery::serve(&w.exe, &w.home, &w.state, None);
     // It has the step's R again before it answers.
@@ -391,5 +399,44 @@ fn an_image_step_is_told_as_the_others_are() {
     close_project(&mut app, &w);
     nothing_to_say(&mut app, &w);
     assert_eq!(told(&w).len(), 1);
+    close(app, w);
+}
+
+/// A step that a newer Sandhill began, in one that is older again: the page
+/// says so as the project opens, and Run doesn't go over it. The newer one
+/// has its result.
+#[test]
+fn a_newer_sandhills_step_is_said_on_its_page() {
+    let _alone = begin();
+    let Some((mut w, mut app, _)) = held() else {
+        return;
+    };
+    close_project(&mut app, &w);
+    quit(&mut app);
+    drop(app);
+    let file = run_file(&w);
+    let version = |run: &mut Value, more: i64| {
+        run["version"] = (run["version"].as_i64().unwrap() + more).into();
+    };
+    changed_in(&mut w, &file, |run| version(run, 1));
+    let newer = std::fs::read(&file).unwrap();
+
+    let mut app = open(&w);
+    let said = "text:/^A newer Sandhill began a step of this analysis/";
+    wait_for(&mut app, said);
+    wait_for(&mut app, RUN);
+    app.wait(Duration::from_secs(1)).unwrap();
+    app.press(RUN).unwrap();
+    app.wait(Duration::from_secs(1)).unwrap();
+    wait_for(&mut app, said);
+    assert_eq!(std::fs::read(&file).unwrap(), newer);
+    assert_eq!(stands(&w, QUALITY).1, 0);
+    drop(app);
+
+    changed_in(&mut w, &file, |run| version(run, -1));
+    release(&w);
+    let mut app = open(&w);
+    finishes(&mut app, &w, 1);
+    wait_for(&mut app, "text:Cells kept");
     close(app, w);
 }

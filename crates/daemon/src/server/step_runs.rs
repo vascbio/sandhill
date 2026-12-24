@@ -22,8 +22,9 @@ use crate::quick::answer::{Said, in_words};
 use crate::quick::approved::By;
 use crate::quick::guided;
 use crate::quick::number::{self, There};
+use crate::quick::staged::{self, NEWER, Stage};
 use crate::quick::step_run::{
-    Kernel, MOVED, Next, REPLACED, RunFile, Seen, TWO_AT_ONCE, reads_input,
+    Kernel, MOVED, Newer, Next, REPLACED, RunFile, Seen, TWO_AT_ONCE, reads_input,
 };
 use crate::timings::Stages;
 
@@ -104,6 +105,8 @@ impl Drop for Starting {
 pub(crate) struct StepRuns {
     /// By project: the run going on, or the last one until it was seen.
     runs: Mutex<HashMap<String, Arc<Carried>>>,
+    /// Those that a newer Sandhill began, which are left as they are.
+    newer: Mutex<Vec<Newer>>,
     tasks: Mutex<Vec<tokio::task::AbortHandle>>,
 }
 
@@ -186,8 +189,17 @@ impl StepRuns {
     /// Whether a run goes on, or its result still has a project to go to.
     pub fn unsettled(&self) -> bool {
         let runs = self.runs.lock().unwrap();
+        let newer = self.newer.lock().unwrap();
         runs.iter()
-            .any(|(project, run)| !run.settled() && Path::new(project).is_dir())
+            .filter(|(_, run)| !run.settled())
+            .map(|(project, _)| project)
+            .chain(newer.iter().map(|run| &run.project))
+            .any(|project| Path::new(project).is_dir())
+    }
+
+    /// Whether `id` is a newer Sandhill's run.
+    pub fn is_newer(&self, id: &str) -> bool {
+        self.newer.lock().unwrap().iter().any(|run| run.id == id)
     }
 
     /// Lets go of every run where it is, as when the daemon exits.
@@ -218,6 +230,7 @@ impl Daemon {
         let turn = self.guide_sessions.turn(&project);
         let _turn = turn.lock().await;
         ensure!(self.windows.opened(connection, out, &project), STOPPED);
+        self.no_newer_run(&project)?;
         let earlier = self.step_runs.of(&project);
         if let Some(earlier) = &earlier {
             let waited = self.retry(earlier).await;
@@ -243,6 +256,7 @@ impl Daemon {
         let root = PathBuf::from(&project);
         let (step, author) = (start.step, start.author.clone());
         let (mut file, inputs) = blocking(move || {
+            staged::known(&root)?;
             let analysis = guided::read(&root)?;
             let read = start.requests.iter().any(|r| reads_input(&analysis, r));
             let inputs: Option<GuidedInputsStatus> =
@@ -286,6 +300,8 @@ impl Daemon {
 
     /// The run files go (Clean Up).
     pub(crate) fn clear_step_runs(&self) {
+        // Of projects that aren't there any more.
+        self.step_runs.newer.lock().unwrap().clear();
         let runs: Vec<_> = {
             let mut runs = self.step_runs.runs.lock().unwrap();
             runs.drain().map(|(_, run)| run).collect()
@@ -373,6 +389,14 @@ impl Daemon {
             let dir = entry.path();
             if !dir.is_dir() {
                 // An approved card (`approvals`).
+                continue;
+            }
+            if let Some(mut run) = Newer::read(&dir) {
+                run.project = projects::known(&run.project);
+                tracing::warn!("a newer Sandhill's run in {} stays", run.project);
+                let stage = Stage::new(Path::new(&run.project), &self.stage_name(&run.id));
+                stage.in_use(true);
+                self.step_runs.newer.lock().unwrap().push(run);
                 continue;
             }
             let mut file = match RunFile::read(&dir) {
@@ -786,7 +810,21 @@ impl Daemon {
     /// A run goes on there, or its result isn't in the project yet.
     pub(super) fn step_run_unsettled(&self, project: &str) -> bool {
         let run = self.step_runs.of(project);
-        run.is_some_and(|run| !run.settled())
+        run.is_some_and(|run| !run.settled()) || self.no_newer_run(project).is_err()
+    }
+
+    /// Refuses what would go over a step that a newer Sandhill began in the
+    /// analysis at `project`.
+    pub(super) fn no_newer_run(&self, project: &str) -> Result<()> {
+        let newer = self.step_runs.newer.lock().unwrap();
+        if !newer.is_empty() {
+            let now = number::read(Path::new(project)).ok().flatten();
+            ensure!(
+                !newer.iter().any(|run| run.is_of(project, now.as_deref())),
+                NEWER
+            );
+        }
+        Ok(())
     }
 
     pub(super) fn step_run_state(&self, project: &str) -> Option<StepRun> {
@@ -808,7 +846,9 @@ impl Daemon {
             self.image_run_seen(&project);
         }
         self.settle_place(&project).await;
+        self.no_newer_run(&project)?;
         let Some(run) = self.step_runs.of(&project) else {
+            blocking(move || staged::known(Path::new(&project))).await?;
             return Ok(Value::Null);
         };
         if run.file.lock().unwrap().closed {

@@ -151,6 +151,10 @@ impl Daemon {
         project: &str,
         stopped: &HashSet<String>,
     ) -> Result<Vec<String>> {
+        // A newer Sandhill's step may be at work in them.
+        if self.no_newer_run(project).is_err() {
+            return Ok(Vec::new());
+        }
         let turn = self.guide_sessions.turn(project);
         let turn = turn.lock().await;
         // Those of an explored table in Sandhill's own storage go with its

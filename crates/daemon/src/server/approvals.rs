@@ -413,6 +413,10 @@ impl Daemon {
     /// The cards that an earlier daemon left, once its runs are there.
     pub(super) async fn resume_approvals(self: &Arc<Self>) {
         for mut card in Approved::read_all(&self.state.step_runs_dir()) {
+            if matches!(card.by(), Some(By::Run(id)) if self.step_runs.is_newer(id)) {
+                // It goes on with its run, where that can be read.
+                continue;
+            }
             card.project = projects::known(&card.project);
             let project = card.project.clone();
             let by = card.by().cloned();

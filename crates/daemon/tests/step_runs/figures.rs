@@ -11,8 +11,8 @@ use std::path::Path;
 
 use sandhill_daemon::quick::{folder, guided, step_result};
 use sandhill_proto::{
-    GuidedKind, GuidedStatus, GuidedStepId, QuickCutoffs, QuickRequest, StepRunHow, StepRunStart,
-    StepRunWork, draws_figure,
+    Call, GuidedKind, GuidedStatus, GuidedStepId, QuickCutoffs, QuickRequest, StepRunHow,
+    StepRunStart, StepRunWork, draws_figure,
 };
 use serde_json::{Value, json};
 
@@ -833,6 +833,96 @@ async fn what_was_lost_isnt_told_as_saved() {
                 (true, StepRunHow::Finished)
             );
             assert_eq!(cutoffs_of(&it), (NEW, vec![NEW; THEN.len()]));
+        }
+    }
+}
+
+/// A run that a newer Sandhill began, and an older one put back in its
+/// place: it leaves the run's file, its folder and its R alone, starts
+/// nothing over them and says which Sandhill it takes. Back with the newer
+/// one, the run goes on to its end.
+#[tokio::test]
+async fn a_newer_sandhills_run_is_left_alone() {
+    for mut it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        for (round, name) in ["differential", THEN[1]].into_iter().enumerate() {
+            eprintln!("{name}");
+            let old = all_files(&it);
+            it.other_numbers();
+            let run = it.held(&window, name).await;
+            let r = it.world.pid().await;
+            it.world.kill().await;
+            // Nothing but these few names is sure to be in it.
+            let file = it
+                .world
+                .path("state/step-runs")
+                .join(&run.id)
+                .join("run.json");
+            let ours = std::fs::read(&file).unwrap();
+            let run: Value = serde_json::from_slice(&ours).unwrap();
+            let mut newer = json!({"start": "said in another way"});
+            for name in ["project", "number"] {
+                newer[name] = run[name].clone();
+            }
+            newer["version"] = json!(run["version"].as_i64().unwrap() + 1);
+            let newer = newer.to_string();
+            std::fs::write(&file, &newer).unwrap();
+            let between = (all_files(&it), it.record());
+            let staged = it.world.staged();
+            let folders = || {
+                let all = std::fs::read_dir(&staged).into_iter().flatten();
+                all.flatten().map(|dir| dir.file_name()).collect::<Vec<_>>()
+            };
+            let folder = folders();
+            assert_eq!(folder.len(), 1);
+
+            it.world.restart();
+            let older = it.world.window().await;
+            let project = it.world.project.clone();
+            let says = |said: Result<Value, sandhill_proto::client::ClientError>| {
+                let said = said.unwrap_err().to_string();
+                assert!(said.contains("A newer Sandhill began a step"), "{said}");
+            };
+            let open = Call::OpenProject {
+                path: project.clone(),
+            };
+            older.client.call::<Value>(open).await.unwrap();
+            let current = Call::CurrentStepRun {
+                project: project.clone(),
+            };
+            says(older.client.call(current).await);
+            for start in [it.start(&older), recut(&it, &older, NEW)] {
+                let run = Box::new(start);
+                let project = project.clone();
+                says(older.client.call(Call::StartStepRun { project, run }).await);
+            }
+            it.remove("hold");
+            until("R is through", || {
+                let run = std::fs::read_dir(file.parent().unwrap()).unwrap().flatten();
+                let names = run.map(|file| file.file_name().to_string_lossy().into_owned());
+                names
+                    .filter(|name| name.starts_with("answer-") && name.ends_with(".json"))
+                    .count()
+                    > 0
+            })
+            .await;
+            it.world.idle(&older).await;
+            assert!(it.world.close(older).await.is_empty(), "R stays");
+            // SAFETY: signal 0 only asks whether the process is there.
+            assert_eq!(unsafe { libc::kill(r as i32, 0) }, 0, "R stays");
+            assert_eq!((all_files(&it), it.record()), between);
+            assert_eq!(folders(), folder);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
+
+            it.world.kill().await;
+            std::fs::write(&file, ours).unwrap();
+            it.world.restart();
+            assert_eq!(how(&it.world.opened_after().await), StepRunHow::Finished);
+            assert_eq!(as_one(&it, &old, &all_files(&it)), "new");
+            assert_eq!(it.history(), (2 + round, false));
+            assert!(!it.leftover());
+            window = it.world.window().await;
         }
     }
 }

@@ -272,6 +272,7 @@ impl Workbench {
 
 // ---- Starting, reading tables -----------------------------------------------
 
+use sandhill_proto::client::ClientError;
 use sandhill_proto::{
     DirEntry, EntryKind, GuidedAnalysis, GuidedInputRole, Known, QuickArchiveCounts,
     QuickArchiveOpened, QuickArchiveSelection, QuickCard, QuickFrom, QuickPlot, QuickPlotBatch,
@@ -429,13 +430,21 @@ impl Workbench {
                 let python = analysis
                     .as_ref()
                     .is_ok_and(super::single_cell::python::is_python);
+                let mut refused = None;
                 let run = run.unwrap_or_else(|err| {
                     tracing::warn!("cannot ask for the project's run: {err:#}");
+                    let said = err.downcast_ref::<ClientError>();
+                    refused = said
+                        .is_some_and(|err| matches!(err, ClientError::Remote(_)))
+                        .then(|| super::plain_error(&err));
                     None
                 });
                 wb.sc_load_asked(analysis, run.as_ref());
                 wb.guided_check_links();
-                wb.guided_join(run);
+                match refused {
+                    Some(why) => wb.guided_refused(why),
+                    None => wb.guided_join(run),
+                }
                 crate::step_news::show_pressed(&wb);
                 super::guided::ai_work::read_approved(&wb);
                 if start_later && !atac {

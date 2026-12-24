@@ -1393,6 +1393,52 @@ async fn an_approved_card_outlives_its_window_and_its_daemon() {
     }
 }
 
+/// The card's step is a newer Sandhill's: the agent hears nothing of it
+/// from an older one, as if its step had never begun, and the card goes on
+/// where the run does.
+#[tokio::test]
+async fn an_approved_step_of_a_newer_sandhill_waits_for_it() {
+    for mut world in worlds().await {
+        let window = world.first().await;
+        let agent = Agent::new(&world).await;
+        world.hold();
+        agent.approve(&world, &window).await.unwrap();
+        agent.starts(&world, &window).await;
+        until("the request", || world.asked() == 1).await;
+        world.close(window).await;
+        world.kill().await;
+        let files = |folder: &Path| {
+            let files = std::fs::read_dir(folder).unwrap().flatten();
+            let files = files.map(|file| file.path());
+            files.partition::<Vec<_>, _>(|path| path.is_dir())
+        };
+        let (runs, cards) = files(&world.path("state/step-runs"));
+        let ([run], [card]) = (&runs[..], &cards[..]) else {
+            panic!("{runs:?} {cards:?}");
+        };
+        let run = run.join("run.json");
+        let (ours, approved) = (std::fs::read(&run).unwrap(), std::fs::read(card).unwrap());
+        let mut newer: Value = serde_json::from_slice(&ours).unwrap();
+        newer["version"] = json!(newer["version"].as_i64().unwrap() + 1);
+        std::fs::write(&run, newer.to_string()).unwrap();
+
+        world.restart();
+        let client = world.client().await;
+        assert!(left_of(&world, &client).await.is_none());
+        assert_eq!(std::fs::read(card).unwrap(), approved);
+        assert!(agent.told().is_empty(), "{:?}", agent.told());
+
+        world.kill().await;
+        std::fs::write(&run, ours).unwrap();
+        world.restart();
+        world.client().await;
+        world.release();
+        until("the agent's answer", || !agent.told().is_empty()).await;
+        assert_eq!(agent.told()[0]["status"], "waiting");
+        world.has(&[false]);
+    }
+}
+
 /// A card that a daemon before phase 4 of the plan left while a window sent
 /// its step's requests itself: that step ended with the daemon. Its agent is
 /// told so, once, and what the card still had waiting is left out.

@@ -46,11 +46,22 @@ const READY: &str = "ready.json";
 /// The new record, among them.
 const RECORD: &str = "analysis.json";
 
+/// The one of [`Ready`]. What a newer Sandhill has ready stays for it.
+const VERSION: u32 = 1;
+
+/// Said of an analysis in which a newer Sandhill has begun something.
+pub(crate) const NEWER: &str = "A newer Sandhill began a step of this analysis, and this Sandhill \
+     can't read what it left. Open the analysis with the newer one, or update this one. Nothing \
+     was changed.";
+
 /// The folders that a run or a request of this daemon still has.
 static IN_USE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 #[derive(Serialize, Deserialize)]
 struct Ready {
+    /// None before there was one.
+    #[serde(default)]
+    version: u32,
     files: Vec<String>,
     /// The project's own that go: they show what `files` replaces.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -592,6 +603,7 @@ impl Stage {
             None => None,
         };
         let ready = Ready {
+            version: VERSION,
             files: files.into_iter().map(|(file, _)| file).collect(),
             takes,
             record: before,
@@ -752,12 +764,29 @@ fn put(from: &Path, to: &Path) -> Result<()> {
 /// Finishes what was ready in the project at `root`. For whoever has just
 /// taken the record's lock.
 pub(crate) fn recover(root: &Path) -> Result<()> {
-    for dir in folders(root) {
-        if dir.join(READY).is_file() {
-            settle(root, &dir).context("The last step's results couldn't be put in place.")?;
-        }
+    let ready = known(root)?;
+    for dir in ready {
+        settle(root, &dir).context("The last step's results couldn't be put in place.")?;
     }
     Ok(())
+}
+
+/// The folders that are ready in the project at `root`: refused when one is
+/// a newer Sandhill's, whatever else it says.
+pub(crate) fn known(root: &Path) -> Result<Vec<PathBuf>> {
+    #[derive(Deserialize)]
+    struct Of {
+        #[serde(default)]
+        version: u32,
+    }
+    let mut ready = folders(root);
+    ready.retain(|dir| dir.join(READY).is_file());
+    for dir in &ready {
+        let of = fs::read(dir.join(READY)).ok();
+        let of = of.and_then(|of| serde_json::from_slice::<Of>(&of).ok());
+        ensure!(of.is_none_or(|of| of.version <= VERSION), NEWER);
+    }
+    Ok(ready)
 }
 
 /// The project at `root` has been opened: what a daemon that ended left in
@@ -1468,6 +1497,47 @@ pub(super) mod tests {
         recover(&root).unwrap();
         assert_eq!(held(&root)[NAMES[0]], "new");
         assert_eq!(held(&root)[GUIDED_RECORD], "an older daemon's record");
+    }
+
+    /// Results that a newer Sandhill was putting in place, and says more of
+    /// than this one knows: nothing is moved, and nothing that was saved
+    /// changes until that Sandhill is back.
+    #[test]
+    fn a_newer_sandhills_results_are_left_to_it() {
+        let (_dir, root) = project(&NAMES[..2]);
+        let stage = Stage::new(&root, &name());
+        stage.begin().unwrap();
+        for name in &NAMES[..2] {
+            write(&stage.dir.join(name), "new");
+        }
+        // Said to be ready, and nothing moved.
+        LEFT.set(5);
+        let stopped = stage.publish(Some(b"the new record"), Vec::new());
+        LEFT.set(usize::MAX);
+        stopped.unwrap_err();
+        stage.in_use(false);
+        let at = stage.dir.join(READY);
+        let ours = fs::read(&at).unwrap();
+        let mut newer: Value = serde_json::from_slice(&ours).unwrap();
+        let version = newer["version"].as_u64().unwrap_or_default();
+        newer["version"] = json!(version + 1);
+        newer["packed"] = json!("in a way that this one has never heard of");
+        fs::write(&at, newer.to_string()).unwrap();
+        let before = held(&root);
+        assert_eq!(before[NAMES[0]], "old");
+        let why = format!("{:#}", recover(&root).unwrap_err());
+        assert!(why.starts_with("A newer Sandhill began a step"), "{why}");
+        opened(&root, &name());
+        assert_eq!(held(&root), before);
+        for name in &NAMES[..2] {
+            assert_eq!(fs::read_to_string(stage.dir.join(name)).unwrap(), "new");
+        }
+        fs::write(&at, ours).unwrap();
+        recover(&root).unwrap();
+        let now = held(&root);
+        assert_eq!((&*now[NAMES[0]], &*now[NAMES[1]]), ("new", "new"));
+        assert_eq!(now[GUIDED_RECORD], "the new record");
+        assert!(!root.join(STAGED).exists());
     }
 
     #[test]

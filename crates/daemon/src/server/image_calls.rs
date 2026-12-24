@@ -1309,6 +1309,7 @@ impl Daemon {
         let project = self
             .reads_project(path, "process images in this project")
             .await?;
+        self.no_newer_run(&project.to_string_lossy())?;
         let _gate = self.imaging_tools_gate.lock().await;
         let running = self.running_image_jobs(&project)?;
         if !running.is_empty() {
