@@ -1084,7 +1084,8 @@ that failed before.
 **When what waited can be saved in the very moment something else is asked
 for** (6), it is saved, and the page asks to look and try again: the window
 prepared its request from the record before, so a figure drawn again would
-have had the older cutoffs beside the new ones.
+have had the older cutoffs beside the new ones. If it turns out to be lost in
+that moment, the page says that instead.
 
 **An older Sandhill after a newer one** (2 and 5), as when an earlier version
 is put back.

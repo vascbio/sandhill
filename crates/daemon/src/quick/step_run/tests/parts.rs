@@ -590,3 +590,60 @@ fn a_first_part_is_told_only_where_it_is() {
         }
     }
 }
+
+/// What waited to be saved, and was tried again as something else was asked
+/// for, is said to be saved only where it is.
+#[test]
+fn what_waited_is_said_to_be_there_only_where_it_is() {
+    const SAVED: &str = "only just been saved";
+    const LOST: &str = "was not saved";
+    for asks in [Asks::Changed, Asks::Cutoffs, Asks::Redraw] {
+        for (event, elsewhere, said) in [
+            (Happens::Answers, false, Some(SAVED)),
+            (Happens::Answers, true, Some(LOST)),
+            (Happens::Fails, false, None),
+            (Happens::Stop, false, None),
+            (Happens::Dies, false, None),
+        ] {
+            let mut sim = world();
+            let start = start(asks, 2, sim.root()).unwrap();
+            sim.starts(2, start);
+            assert!(sim.next(Killed::No));
+            if elsewhere {
+                // As an older Sandhill, which knows nothing of the run.
+                guided::write_run(sim.root(), |analysis| {
+                    for step in &mut analysis.steps {
+                        step.last_run_ms = Some(step.last_run_ms.unwrap_or_default() + 1);
+                        step.requests.truncate(1);
+                    }
+                    Ok(saves())
+                })
+                .unwrap();
+            }
+            sim.happens(event);
+            while sim.next(Killed::No) {
+                sim.happens(event);
+            }
+            let what = format!("{asks:?}, {event:?}, elsewhere: {elsewhere}");
+            let told = sim.file.first_this(None);
+            let as_said = match (&told, said) {
+                (Some(told), Some(said)) => told.contains(said),
+                (told, said) => told.is_none() && said.is_none(),
+            };
+            assert!(as_said, "{what}: {told:?}");
+            let waits = sim.file.first_this(Some("it is locked.")).unwrap();
+            assert!(waits.ends_with("saved yet: it is locked."), "{waits}");
+        }
+    }
+    // One figure that couldn't be drawn doesn't hide the others.
+    let mut sim = world();
+    let start = start(Asks::Redraw, 2, sim.root()).unwrap();
+    sim.starts(2, start);
+    assert!(sim.next(Killed::No));
+    sim.happens(Happens::Fails);
+    while sim.next(Killed::No) {
+        sim.happens(Happens::Answers);
+    }
+    assert_eq!(sim.file.end.as_ref().unwrap().how, StepRunHow::Failed);
+    assert!(sim.file.first_this(None).unwrap().contains(SAVED));
+}

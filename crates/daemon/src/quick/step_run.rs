@@ -456,25 +456,34 @@ impl RunFile {
         }
     }
 
-    /// Why nothing else begins while what it made waits to be saved, or in
-    /// the moment that it was: whoever asks hasn't seen it yet.
-    pub fn first_this(&self, unwritten: Option<&str>) -> String {
+    /// Why nothing else begins now that saving what waited was tried again:
+    /// it still waits (`unwritten` says why), or it has just come into the
+    /// project or been lost, and whoever asks hasn't seen that yet. `None`
+    /// for a run that made nothing.
+    pub fn first_this(&self, unwritten: Option<&str>) -> Option<String> {
         let (what, many) = match self.work() {
             StepRunKind::Step => (format!("The result of {}", self.name()), false),
             StepRunKind::Cutoffs => ("The new cutoffs and their figures".to_owned(), true),
             StepRunKind::Redraw => ("The figures drawn again".to_owned(), true),
             StepRunKind::Figure => ("The figure from the Signal".to_owned(), false),
         };
-        match (unwritten, many) {
-            (Some(why), true) => format!("{what} aren't saved yet: {why}"),
-            (Some(why), false) => format!("{what} isn't saved yet: {why}"),
-            (None, true) => {
-                format!("{what} have only just been saved. Look at them, then try again.")
-            }
-            (None, false) => {
-                format!("{what} has only just been saved. Look at it, then try again.")
-            }
+        if let Some(why) = unwritten {
+            let not = if many { "aren't" } else { "isn't" };
+            return Some(format!("{what} {not} saved yet: {why}"));
         }
+        let end = self.end.as_ref();
+        if let Some(lost) = end.and_then(End::lost) {
+            return Some(lost);
+        }
+        let came = end.is_some_and(|end| end.how == StepRunHow::Finished)
+            || self.first_kept().is_some()
+            || !self.drawn().is_empty();
+        let (have, it) = if many {
+            ("have", "them")
+        } else {
+            ("has", "it")
+        };
+        came.then(|| format!("{what} {have} only just been saved. Look at {it}, then try again."))
     }
 
     /// Its step as the Guide names it.
@@ -1891,6 +1900,50 @@ mod tests {
             assert_eq!(step.status == GuidedStatus::Done, stands, "{table}");
             assert_eq!((step.history.len(), step.figures.len()), (1, 1));
         }
+    }
+
+    /// What a newer Sandhill began holds back its own analysis, also at a new
+    /// place, and no other: not one made anew under its name, nor a copy.
+    #[test]
+    fn a_newer_sandhills_run_is_of_one_analysis() {
+        let dir = tempfile::tempdir().unwrap();
+        let made = |name: &str, number: Option<&str>| {
+            let at = dir.path().join(name);
+            std::fs::create_dir_all(at.join(".sandhill")).unwrap();
+            if let Some(number) = number {
+                std::fs::write(at.join(".sandhill/analysis-number"), number).unwrap();
+            }
+            at.to_string_lossy().into_owned()
+        };
+        let (project, copy) = (made("Blood", Some("1")), made("Blood copy", Some("1")));
+        let run = dir.path().join("0123");
+        std::fs::create_dir(&run).unwrap();
+        let begun = |version: u32, number: Option<&str>| {
+            let file = json!({"version": version, "project": project, "number": number,
+                "start": "said in another way"});
+            std::fs::write(run.join(FILE), file.to_string()).unwrap();
+            Newer::read(&run)
+        };
+        assert!(begun(VERSION, Some("1")).is_none());
+        let newer = begun(VERSION + 1, Some("1")).unwrap();
+        assert_eq!(newer.id, "0123");
+        assert_eq!(projects(dir.path()), [&*project]);
+        assert!(newer.is_of(&project, Some("1")));
+        assert!(!newer.is_of(&copy, Some("1")), "the original is there");
+        assert!(!newer.is_of(&made("Lung", Some("2")), Some("2")));
+        assert!(!newer.is_of(&made("Old", None), None));
+        // Moved away, and then an analysis made anew under its name.
+        let moved = dir.path().join("Blood, donor 1");
+        std::fs::rename(&project, &moved).unwrap();
+        assert!(newer.is_of(&moved.to_string_lossy(), Some("1")));
+        assert!(newer.is_of(&project, None), "its disk may come back");
+        made("Blood", Some("3"));
+        assert!(!newer.is_of(&project, Some("3")));
+        assert!(newer.is_of(&moved.to_string_lossy(), Some("1")));
+        // Without a number it is known by its path.
+        let newer = begun(VERSION + 1, None).unwrap();
+        assert!(newer.is_of(&project, Some("3")));
+        assert!(!newer.is_of(&moved.to_string_lossy(), Some("1")));
     }
 
     /// Only the figures of Reference genes are R's: nothing is put away by

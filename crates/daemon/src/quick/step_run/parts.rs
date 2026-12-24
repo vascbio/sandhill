@@ -436,7 +436,7 @@ impl RunFile {
     }
 
     /// The figures drawn again that are there.
-    fn drawn(&self) -> Vec<(GuidedStepId, &QuickRequest, &QuickResult)> {
+    pub(super) fn drawn(&self) -> Vec<(GuidedStepId, &QuickRequest, &QuickResult)> {
         let from = match self.work() {
             StepRunKind::Redraw => 0,
             StepRunKind::Cutoffs if self.first.is_some() => self.start.requests.len(),

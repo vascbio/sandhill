@@ -240,10 +240,12 @@ impl Daemon {
             );
             let unwritten = earlier.stuck.lock().unwrap().clone();
             let file = earlier.file.lock().unwrap();
-            ensure!(
-                !waited || file.asked_again(&start),
-                file.first_this(unwritten.as_deref())
-            );
+            if waited
+                && !file.asked_again(&start)
+                && let Some(why) = file.first_this(unwritten.as_deref())
+            {
+                bail!(why);
+            }
         }
         let session = self.session_info(&start.session)?;
         ensure!(

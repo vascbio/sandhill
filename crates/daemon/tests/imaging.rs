@@ -1350,6 +1350,52 @@ async fn an_image_job_stays_with_its_analysis() {
     assert!(!at.exists());
 }
 
+/// A step that a newer Sandhill began holds back the image steps of its
+/// analysis, and Clean Up; another analysis is free.
+#[tokio::test]
+async fn a_newer_sandhills_step_holds_back_the_image_steps() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let images = root.join("images");
+    fs::create_dir(&images).unwrap();
+    fs::write(images.join("P01_T_field01.png"), b"not read yet").unwrap();
+    let (client, mut child) = daemon(&root, false).await;
+    let mut projects = Vec::new();
+    for name in ["Tumours", "Kidneys"] {
+        let made = Call::CreateImaging {
+            parent: root.to_string_lossy().into(),
+            name: name.into(),
+            folder: images.to_string_lossy().into(),
+            sheet: None,
+        };
+        projects.push(client.call::<String>(made).await.unwrap());
+    }
+    child.kill().await.unwrap();
+    let run = root.join("state/step-runs/0123456789abcdef0123456789abcdef");
+    fs::create_dir_all(&run).unwrap();
+    let newer = serde_json::json!({"version": 1000, "project": projects[0]}).to_string();
+    fs::write(run.join("run.json"), &newer).unwrap();
+
+    let (client, _daemon) = daemon(&root, false).await;
+    let refused = async |call| client.call::<Value>(call).await.unwrap_err().to_string();
+    let check = |project: &String| Call::CheckImages {
+        project: project.clone(),
+        allow_scheduler_node: true,
+        author: None,
+    };
+    let why = refused(check(&projects[0])).await;
+    assert!(why.contains("A newer Sandhill began a step"), "{why}");
+    let other = client.call::<Value>(check(&projects[1])).await;
+    let other = other.map_or_else(|why| why.to_string(), |_| String::new());
+    assert!(!other.contains("newer Sandhill"), "{other}");
+    let clean = Call::CleanStorage {
+        categories: vec!["history".into()],
+    };
+    let why = refused(clean).await;
+    assert!(why.contains("not saved in its project"), "{why}");
+    assert_eq!(fs::read_to_string(run.join("run.json")).unwrap(), newer);
+}
+
 fn readers(python: &Path) -> bool {
     let modules = common::python_command(python)
         .args([

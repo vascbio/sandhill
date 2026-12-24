@@ -441,9 +441,9 @@ impl Workbench {
                 });
                 wb.sc_load_asked(analysis, run.as_ref());
                 wb.guided_check_links();
-                match refused {
-                    Some(why) => wb.guided_refused(why),
-                    None => wb.guided_join(run),
+                wb.guided_join(run);
+                if let Some(why) = refused {
+                    wb.guided_refused(why);
                 }
                 crate::step_news::show_pressed(&wb);
                 super::guided::ai_work::read_approved(&wb);
