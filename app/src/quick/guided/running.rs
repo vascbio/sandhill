@@ -178,7 +178,8 @@ pub(crate) fn begin(q: &mut Quick, session: &str, words: impl Into<String>) {
 /// 2026-12-23, `docs/design/guide-background-plan.md`): when its project
 /// closes or Sandhill quits, a Guide's step goes on in the background
 /// program. What stops is an explored table's own work, a plot that is
-/// only shown, and a step that still waits for R or Python to start. Not
+/// only shown, and a step that still waits for R or Python to start,
+/// unless Run was on an agent's card, which the program has. Not
 /// the report or the images' jobs, which always go on, nor the tables
 /// being read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -216,13 +217,13 @@ pub fn at_work(q: &Quick) -> Option<AtWork> {
     };
     let Some(work) = q.work.as_ref().filter(|work| work.session.is_some()) else {
         // Run was pressed and R or Python is only starting: nobody else
-        // knows of it yet.
+        // knows of it yet, unless it was on an agent's card.
         let waits = q.rerun.as_ref().filter(|_| q.busy.is_some());
-        if let Some(step) = waits.and_then(|waits| waits.step) {
+        if let Some((waits, step)) = waits.and_then(|waits| Some((waits, waits.step?))) {
             return Some(AtWork {
                 name: label(step).into(),
                 step: true,
-                goes_on: false,
+                goes_on: waits.goes_on,
             });
         }
         // A typed table's comparison and a figure page say so themselves.
@@ -447,12 +448,20 @@ mod tests {
         assert_eq!(work(Some(GuidedStepId::Report), None, "Writing…"), None);
         assert_eq!(work(None, None, "Reading your tables…"), None);
         assert_eq!(at_work(&Quick::default()), None);
-        // But a step that waits for R to start is lost with the window.
+        // But a step that waits for R to start is lost with the window,
+        // unless the background program has it from an agent's card.
         let waits = |busy: Option<&str>| Quick {
             busy: busy.map(Into::into),
             rerun: Some(Rerun::new(Some(GuidedStepId::CompareGroups), |_| ())),
             ..Quick::default()
         };
+        let mut approved = waits(Some("Starting R…"));
+        approved.rerun.as_mut().unwrap().goes_on = true;
+        let said = at_work(&approved).unwrap().closing("PBMC");
+        assert!(
+            said.contains("Compare groups is running and goes on after"),
+            "{said}"
+        );
         assert_eq!(
             at_work(&waits(Some("Starting R…")))
                 .unwrap()

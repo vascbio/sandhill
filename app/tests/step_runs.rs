@@ -7,9 +7,9 @@
 //!   finished, failed or lost its R while the project was closed;
 //! - Stop Kernels and Close, and Stop All, stop it;
 //! - a daemon that is killed under an open window loses nothing;
-//! - a step that an agent asked for keeps its name, the agent is told how
-//!   it ended, and what else its card runs goes on once the project is
-//!   open again.
+//! - a step that an agent asked for keeps its name, what else its card
+//!   runs goes on with the project closed, or once it is open again when a
+//!   choice was changed since, and the agent is told how each ended.
 //!
 //! What a run leaves in the project wherever it is cut off is tested in the
 //! daemon's crate (`crates/daemon/tests/step_runs.rs`).
@@ -23,7 +23,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use nsh_testing::Headless;
-use sandhill_daemon::quick::{guided, step_result};
+use sandhill_daemon::quick::{folder, guided, step_result};
 use sandhill_proto::{
     Call, GuidedLanguage, GuidedStatus, GuidedStepId, QuickRequest, ScPythonCutoffs, StepRun,
     StepRunStart, StepRunStarted,
@@ -581,21 +581,59 @@ fn said(w: &World, words: &str) -> usize {
     count(&w.state.join("terminals"), words)
 }
 
-/// What the agent hears of Quality check when the project was closed as it
-/// ended: with Clusters still to run.
+/// What the agent hears of Quality check when Clusters has to wait for a
+/// window.
 const WAITS: &str = "Still to run: Clusters";
 
-/// The project was closed as `approved` left it. The agent, which still
-/// waits for its request, hears of Quality check; Clusters runs once the
-/// project is open again, and what came of it waits for the next message.
-fn goes_on_for_the_agent(w: &World, opened: impl FnOnce() -> Headless) {
-    assert_eq!(said(w, WAITS), 0);
-    release(w);
+fn until(what: &str, there: impl Fn() -> bool) {
     let start = std::time::Instant::now();
-    while said(w, WAITS) == 0 {
-        assert!(start.elapsed() < LONG, "the agent was never told");
+    while !there() {
+        assert!(start.elapsed() < LONG, "{what} never came");
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+fn ran_for_the_agent(w: &World) {
+    let analysis = record(&w.project);
+    for id in [QUALITY, GuidedStepId::Clusters] {
+        let [line] = &step(&analysis, id).history[..] else {
+            panic!("{id:?} ran more than once, or never");
+        };
+        assert_eq!(line.author.as_ref().unwrap().agent, "Codex", "{id:?}");
+    }
+}
+
+/// The project was closed as `approved` left it. Both steps run to their
+/// end, in the R that they began in, and the agent, which still waits for
+/// its request, hears of both.
+fn goes_on_while_closed(w: &World, guide: &str) {
+    release(w);
+    until("the card's end", || {
+        stands(w, GuidedStepId::Clusters) == (GuidedStatus::Done, 1)
+    });
+    ran_for_the_agent(w);
+    let analysis = record(&w.project);
+    let result = step(&analysis, GuidedStepId::Clusters).sentence.clone();
+    let result = result.unwrap();
+    until("the agent's answer", || said(w, &result) > 0);
+    until("the end of its R", || sessions(w).is_empty());
+    assert!(!running(w, guide));
+    assert_eq!(said(w, WAITS), 0);
+    // Its request had the answer: none waits for the next message.
+    assert_eq!(told(w), [] as [serde_json::Value; 0]);
+}
+
+/// The same, but another choice was made since Run: Clusters waits, the
+/// agent hears of Quality check, and Clusters runs once the project is open
+/// again. What came of it waits for the next message.
+fn waits_for_a_window(w: &World, opened: impl FnOnce() -> Headless) {
+    assert_eq!(said(w, WAITS), 0);
+    let root = Path::new(&w.project);
+    let mut card = folder::card(root).unwrap();
+    card.cutoffs.lfc += 0.5;
+    folder::save_card(root, &card).unwrap();
+    release(w);
+    until("the agent's answer", || said(w, WAITS) > 0);
     assert_eq!(stands(w, QUALITY), (GuidedStatus::Done, 1));
     // Nothing more runs while it is closed.
     std::thread::sleep(Duration::from_secs(3));
@@ -614,32 +652,27 @@ fn goes_on_for_the_agent(w: &World, opened: impl FnOnce() -> Headless) {
     assert_eq!(all[0]["steps"].as_array().unwrap().len(), 1);
     assert_eq!(all[0]["steps"][0]["step"], json!(GuidedStepId::Clusters));
     assert_eq!(said(w, WAITS), once, "told once");
-    let analysis = record(&w.project);
-    for id in [QUALITY, GuidedStepId::Clusters] {
-        let line = &step(&analysis, id).history[0];
-        assert_eq!(line.author.as_ref().unwrap().agent, "Codex", "{id:?}");
-    }
+    ran_for_the_agent(w);
 }
 
 #[test]
 fn an_agents_card_goes_on_after_closing() {
     let _alone = alone();
-    let Some((w, mut app, _)) = approved() else {
+    let Some((w, mut app, guide)) = approved() else {
         return;
     };
     let (words, _) = close_project(&mut app, &w, "Close");
     assert!(words.contains("goes on after you close"), "{words}");
-    goes_on_for_the_agent(&w, || {
-        open_again(&mut app, &w);
-        app
-    });
-    let mut w = w;
-    let _ = w.serve.kill();
-    let _ = w.serve.wait();
+    goes_on_while_closed(&w, &guide);
+    open_again(&mut app, &w);
+    app.wait(Duration::from_secs(2)).unwrap();
+    ran_for_the_agent(&w);
+    assert!(!app.screen().shows("id:guided-stop"));
+    close(app, w);
 }
 
 #[test]
-fn an_agents_card_goes_on_after_quitting() {
+fn an_agents_card_waits_for_the_window_once_a_choice_changed() {
     let _alone = alone();
     let Some((w, mut app, guide)) = approved() else {
         return;
@@ -650,7 +683,7 @@ fn an_agents_card_goes_on_after_quitting() {
     wait_quit(&mut app, Duration::from_secs(20));
     assert!(running(&w, &guide), "quitting ended the step's R");
     drop(app);
-    goes_on_for_the_agent(&w, || open(&w));
+    waits_for_a_window(&w, || open(&w));
     let mut w = w;
     let _ = w.serve.kill();
     let _ = w.serve.wait();

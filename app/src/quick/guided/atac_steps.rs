@@ -9,11 +9,13 @@ use sandhill_proto::{
     GuidedStep, GuidedStepId, QuickNormalise, QuickRequest,
 };
 
+use super::run::{Asks, counts_loaded};
 use super::view::{
     Shown, bold, column, plot_grid, prose, result_table, row, t, text_tile, thumbnail,
 };
 use super::{DirectionalCounts, count, finished, step};
 use crate::look;
+use crate::quick::Quick;
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
 use crate::workbench::Workbench;
@@ -490,48 +492,43 @@ fn motif_output(table: &str) -> String {
     format!("motifs_{base}")
 }
 
+/// Nearby genes: each consensus region's nearest gene, with ChIPseeker and
+/// the release's gene table, made once.
+pub(super) fn nearby_asks(q: &Quick) -> Result<Asks, String> {
+    let (mut requests, table) = counts_loaded(q).ok_or("The region counts haven't loaded yet.")?;
+    let gene = table.gene.as_ref().and_then(|g| g.usable().cloned());
+    let gene = gene.ok_or("The region counts have no region ID column.")?;
+    let analysis = q.analysis.as_ref();
+    let chip = analysis.is_some_and(|a| chip(a.kind));
+    requests.push(QuickRequest::AtacNearby {
+        table: table.name.clone(),
+        settings: Box::new(AtacNearbySettings {
+            chip,
+            wide: chip && analysis.is_some_and(|a| !a.chip_target().narrow()),
+            gene,
+            promoter: sandhill_proto::ATAC_PROMOTER,
+            output: NEARBY_TABLE.into(),
+            regions: String::new(),
+            gtf: String::new(),
+            gene_table: String::new(),
+            directory: String::new(),
+        }),
+    });
+    Ok(Asks {
+        words: if chip {
+            "Finding each peak’s nearest gene…"
+        } else {
+            "Finding each region’s nearest gene…"
+        },
+        requests,
+    })
+}
+
 impl Workbench {
-    /// Nearby genes: each consensus region's nearest gene, with ChIPseeker
-    /// and the release's gene table, made once.
     pub fn guided_run_nearby(&self) {
-        let Some((mut requests, table)) = self.guided_load_counts() else {
-            return self.quick_fail("The region counts haven't loaded yet.");
-        };
-        let Some(gene) = table.gene.as_ref().and_then(|g| g.usable().cloned()) else {
-            return self.quick_fail("The region counts have no region ID column.");
-        };
-        let (chip, wide) = self
-            .with_quick_untracked(|q| {
-                q.analysis.as_ref().map(|a| {
-                    let chip = a.kind == GuidedKind::ChipCut;
-                    (chip, chip && !a.chip_target().narrow())
-                })
-            })
-            .flatten()
-            .unwrap_or_default();
-        requests.push(QuickRequest::AtacNearby {
-            table: table.name.clone(),
-            settings: Box::new(AtacNearbySettings {
-                chip,
-                wide,
-                gene,
-                promoter: sandhill_proto::ATAC_PROMOTER,
-                output: NEARBY_TABLE.into(),
-                regions: String::new(),
-                gtf: String::new(),
-                gene_table: String::new(),
-                directory: String::new(),
-            }),
-        });
-        self.guided_carry(
-            Some(GuidedStepId::NearbyGenes),
-            if chip {
-                "Finding each peak’s nearest gene…"
-            } else {
-                "Finding each region’s nearest gene…"
-            },
-            requests,
-        );
+        if let Some(asks) = self.guided_asks(nearby_asks) {
+            self.guided_carry(Some(GuidedStepId::NearbyGenes), asks.words, asks.requests);
+        }
     }
 
     /// Motifs: monaLisa on each comparison's changed regions.

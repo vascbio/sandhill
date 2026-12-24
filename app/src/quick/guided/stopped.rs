@@ -175,6 +175,9 @@ type Run = Box<dyn FnOnce(&Workbench)>;
 #[derive(Clone)]
 pub struct Rerun {
     pub step: Option<GuidedStepId>,
+    /// With the project closed the background program starts it (an
+    /// approved step of an agent's).
+    pub goes_on: bool,
     run: Rc<RefCell<Option<Run>>>,
 }
 
@@ -183,6 +186,7 @@ impl Rerun {
         let run: Run = Box::new(run);
         Rerun {
             step,
+            goes_on: false,
             run: Rc::new(RefCell::new(Some(run))),
         }
     }

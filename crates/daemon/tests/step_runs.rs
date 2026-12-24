@@ -8,6 +8,8 @@
 //! kernels skip with a message. `step_runs/tables.rs` has the steps of
 //! several requests, which are real here too (phase 3).
 
+#[path = "step_runs/alone.rs"]
+mod alone;
 #[path = "step_runs/asked.rs"]
 mod asked;
 mod common;

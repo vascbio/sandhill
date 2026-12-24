@@ -126,6 +126,11 @@ impl GuideHolds {
         }
     }
 
+    /// Whether the steps would be asked for with other choices in `now`.
+    pub fn other_choices(&self, now: &Self) -> bool {
+        self.choices != now.choices
+    }
+
     /// What is different in `now`, in the Guide's words: "Quality check ran
     /// again, and the cutoffs changed".
     pub fn changed(&self, now: &Self, kind: GuidedKind) -> Option<String> {

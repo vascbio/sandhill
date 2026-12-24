@@ -25,6 +25,7 @@ pub mod compare;
 pub mod pathways;
 pub mod python;
 mod run;
+pub(crate) use run::asks;
 #[cfg(test)]
 mod state_tests;
 pub mod view;

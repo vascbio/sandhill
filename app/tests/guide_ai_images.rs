@@ -280,8 +280,9 @@ fn the_ai_checks_the_images_and_finds_the_cells() {
 }
 
 /// The project closed while the images are being checked: the check goes on
-/// for the agent, and the cells are found once the project is open again.
-/// The agent hears of each as it ends.
+/// for the agent, and so does Find the cells after it, whose settings are
+/// those at Run. The agent hears of both in one answer, and the project has
+/// both when it opens again.
 #[test]
 fn the_ais_card_goes_on_after_closing() {
     let _alone = alone();
@@ -310,19 +311,14 @@ fn the_ais_card_goes_on_after_closing() {
     assert!(told(&w).is_empty(), "the check still runs");
 
     std::fs::remove_file(&hold).unwrap();
-    wait_outside(&mut app, "the first answer", LONG, || !told(&w).is_empty());
-    let first = &told(&w)[0];
-    assert_eq!(first["status"], "waiting", "{first}");
-    assert_eq!(first["steps"][0]["step"], json!(QUALITY));
-    assert_eq!(first["waiting"], json!([FIND]));
-    app.wait(Duration::from_secs(2)).unwrap();
-    assert!(step(&record(&w.project), FIND).history.is_empty());
+    wait_outside(&mut app, "the answer", LONG, || !told(&w).is_empty());
+    let answer = &told(&w)[0];
+    assert_eq!(answer["status"], "completed", "{answer}");
+    let steps = answer["steps"].as_array().unwrap();
+    let steps: Vec<_> = steps.iter().map(|step| &step["step"]).collect();
+    assert_eq!(steps, [&json!(QUALITY), &json!(FIND)]);
 
     open_again(&mut app, &w);
-    wait_outside(&mut app, "the second answer", LONG, || told(&w).len() == 2);
-    let second = &told(&w)[1];
-    assert_eq!(second["status"], "completed", "{second}");
-    assert_eq!(second["steps"][0]["step"], json!(FIND));
     let after = record(&w.project);
     for id in [QUALITY, FIND] {
         let ran = step(&after, id);
@@ -330,7 +326,7 @@ fn the_ais_card_goes_on_after_closing() {
         assert_eq!(ran.history[0].author.as_ref().unwrap().agent, "Codex");
     }
     app.wait(Duration::from_secs(1)).unwrap();
-    assert_eq!(told(&w).len(), 2);
+    assert_eq!(told(&w).len(), 1);
     drop(app);
     let _ = w.serve.kill();
     let _ = w.serve.wait();

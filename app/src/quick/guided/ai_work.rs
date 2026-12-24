@@ -4,15 +4,16 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use nsh_core::prelude::*;
+use sandhill_daemon::quick::approved::STOPPED;
 use sandhill_daemon::quick::asked::changed_since;
 use sandhill_proto::{
     AppRequest, Call, GuideApproved, GuideAsked, GuideAuthor, GuideChangeRow, GuideHistory,
-    GuideHolds, GuideNotebook, GuideNotebookState, GuideReportFigure, GuideRunCard, GuidedAnalysis,
-    GuidedKind, GuidedStatus, GuidedStepId,
+    GuideHolds, GuideNotebook, GuideNotebookState, GuideReportFigure, GuideRunCard, GuideStepPlan,
+    GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStepId,
 };
 use serde_json::Value;
 
-use super::{ai, atac_steps, images, view::t};
+use super::{ai, ai_plans, atac_steps, images, view::t};
 use crate::look;
 use crate::quick::single_cell;
 use crate::quick::view::{gp, line};
@@ -26,6 +27,9 @@ pub(crate) struct Work {
     waits: Option<Waits>,
     /// The card that the analyst pressed Run on.
     approved: Option<GuideApproved>,
+    /// What Run in this window settled for its steps, and what the Guide
+    /// held then.
+    planned: Option<(GuideHolds, Vec<GuideStepPlan>)>,
     takes: Takes,
     /// How often the background program has told of each.
     heard: (u32, u32),
@@ -313,11 +317,15 @@ fn decide(wb: &Workbench, id: &str, run_it: bool) {
     {
         return;
     }
-    let Some((_, rows)) = waits.shown else {
+    let (Some((_, rows)), Some((holds, _))) = (waits.shown, untracked(|| holds(wb))) else {
         return;
     };
+    let plans = ai_plans::plans(wb, &waits.asked.card);
     answered(wb, id, None);
-    state.update(|work| work.takes = Takes::Asks);
+    state.update(|work| {
+        work.takes = Takes::Asks;
+        work.planned = Some((holds, plans.clone()));
+    });
     // The background program keeps the card from here on, and tells the
     // agent what came of it (`docs/design/guide-background-plan.md`,
     // section 7). This window starts the first step.
@@ -325,6 +333,7 @@ fn decide(wb: &Workbench, id: &str, run_it: bool) {
         project: project.clone(),
         asked,
         rows,
+        plans,
     });
     let (wb, id) = (wb.clone(), id.to_owned());
     wb.clone().task(async move {
@@ -696,6 +705,44 @@ pub(super) fn attribution(
     })
 }
 
+/// Whether `step`, which this window is about to start, goes on when its
+/// project closes first.
+pub(super) fn goes_on(wb: &Workbench, step: GuidedStepId) -> bool {
+    let work = wb.guide.ai_work;
+    work.with_untracked(|work| work.starts(step).is_some_and(|card| card.settled))
+}
+
+/// Stop Kernels and Close: an approved step that this window has and that
+/// hasn't begun doesn't begin later.
+pub(super) fn stopped_on_leaving(wb: &Workbench) {
+    let taken = wb.guide.ai_work.with_untracked(|work| {
+        let ours = matches!(work.takes, Takes::Asks | Takes::Starts(_));
+        let card = work.approved.as_ref().filter(|_| ours)?;
+        Some((card.id.clone(), card.next()?))
+    });
+    if let (Some((approved, step)), Some(daemon), Some(project)) =
+        (taken, wb.daemon(), wb.project_path())
+    {
+        let _sent = daemon.call_in_order::<Value>(Call::ApprovedStepEnded {
+            project,
+            approved,
+            step,
+            why: Some(STOPPED.into()),
+        });
+    }
+}
+
+/// Whether an approved step that this window starts asks for what Run
+/// settled: the background program starts it with that when no window is
+/// there. Choices changed since are another matter.
+pub(super) fn as_planned(wb: &Workbench, same: impl FnOnce(&[GuideStepPlan]) -> bool) -> bool {
+    let now = untracked(|| holds(wb));
+    wb.guide.ai_work.with_untracked(|work| {
+        let planned = work.planned.as_ref().zip(now);
+        planned.is_none_or(|((was, plans), (now, _))| was.other_choices(&now) || same(plans))
+    })
+}
+
 pub(super) fn finished(wb: &Workbench, id: GuidedStepId) {
     let notebooks = wb
         .guide
@@ -741,6 +788,7 @@ pub(crate) fn closing(wb: &Workbench) {
     wb.guide.ai_work.update(|work| {
         work.waits = None;
         work.approved = None;
+        work.planned = None;
         work.takes = Takes::Nothing;
     });
 }
@@ -1116,6 +1164,20 @@ pub(crate) fn figures(wb: &Workbench) -> Option<View> {
     Some(body)
 }
 
+/// The later steps of a card that don't go on with the project closed.
+fn needs_window(analysis: &GuidedAnalysis, then: &[GuidedStepId]) -> Option<String> {
+    let kind = analysis.kind;
+    let waits = then.iter().skip_while(|step| kind.goes_on_alone(**step));
+    let waits: Vec<_> = waits.map(|step| step.label_in(kind)).collect();
+    let (last, first) = waits.split_last()?;
+    Some(if first.is_empty() {
+        format!("With the project closed, {last} waits until you open it again.")
+    } else {
+        let first = first.join(", ");
+        format!("With the project closed, {first} and {last} wait until you open it again.")
+    })
+}
+
 pub(crate) fn card(
     wb: &Workbench,
     step: Option<GuidedStepId>,
@@ -1154,6 +1216,7 @@ pub(crate) fn card(
         body = body.child(line(format!("Then runs {then}."), p.muted));
     }
     if let Some(analysis) = wb.guided_analysis() {
+        body = body.children(needs_window(&analysis, &req.then).map(|words| line(words, p.muted)));
         // Run allows this download as the step's own button does
         // ("Download and Find Motifs").
         if req.step == GuidedStepId::Motifs || req.then.contains(&GuidedStepId::Motifs) {
@@ -1428,6 +1491,7 @@ mod tests {
             changes: Vec::new(),
             runs,
             waits: waits.to_vec(),
+            settled: false,
         };
         let mut work = Work::default();
         work.hears(Some(card(Some(quality), &[clusters])));

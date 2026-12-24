@@ -7,6 +7,7 @@ use anyhow::ensure;
 use sandhill_proto::{GUIDE_APPROVED, GuideAuthor, GuidedStepId, StepRun, StepRunHow};
 
 use super::places::strayed;
+use super::step_runs::NO_WINDOW;
 use super::*;
 use crate::quick::approved::{Approved, By, CLOSED, Job, SESSION_ENDED, STOPPED, Tell, finished};
 use crate::quick::asked::Asked;
@@ -35,7 +36,9 @@ pub(crate) struct Approvals {
     /// the order in which it happened.
     pub(super) cards: tokio::sync::Mutex<Cards>,
     /// This daemon has let go of them: the next one goes on from the disk.
-    left: AtomicBool,
+    pub(super) left: AtomicBool,
+    /// A step may begin without a window (`server/alone.rs`).
+    pub(super) goes_on: Arc<tokio::sync::Notify>,
 }
 
 /// A project has one of each at most: an agent asks for more once the
@@ -50,7 +53,7 @@ pub(super) struct Cards {
 pub(super) struct Held {
     pub card: Approved,
     /// The connection of the window that may start the next step, or
-    /// started the one that runs.
+    /// started the one that runs; [`NO_WINDOW`] when it is this daemon.
     pub window: Option<u64>,
 }
 
@@ -71,6 +74,13 @@ impl Approvals {
     /// Their files are gone (Clean Up).
     pub async fn clear(&self) {
         *self.cards.lock().await = Cards::default();
+    }
+}
+
+impl Drop for Approvals {
+    fn drop(&mut self) {
+        // Whoever waits for a step to begin ends with this daemon.
+        self.goes_on.notify_one();
     }
 }
 
@@ -467,12 +477,19 @@ impl Daemon {
         let before = held.card.state();
         let window = held.window;
         change(held);
-        if !self.windows.open(project) {
+        let open = self.windows.open(project);
+        // Any window can go on with it, or this daemon. A step that didn't
+        // begin after all is still whose it was: they say why.
+        let over = before.runs.is_some() && held.card.by().is_none();
+        let over = over && held.card.next() != before.runs;
+        if over || !open && held.window != Some(NO_WINDOW) {
             held.window = None;
+        }
+        if !open {
             held.card.unattended();
-        } else if held.card.by().is_none() && before.runs.is_some() {
-            // Any window can go on with it.
-            held.window = None;
+            if held.window.is_none() && held.card.plan().is_some() {
+                self.approvals.goes_on.notify_one();
+            }
         }
         let dir = self.state.step_runs_dir();
         let save = |card: &Approved| {

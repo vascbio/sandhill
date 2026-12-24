@@ -282,8 +282,9 @@ impl Daemon {
                 project,
                 asked,
                 rows,
+                plans,
             } => {
-                self.approve_guide_run(project, &asked, rows, connection)
+                self.approve_guide_run(project, &asked, rows, &plans, connection)
                     .await
             }
             Call::DeclineGuideRun { project, asked } => {

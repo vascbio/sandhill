@@ -6,6 +6,7 @@
 use super::compare::{CompareEditor, CompareForm, condition_factor, condition_levels, design};
 use super::pathways::{PathwaysForm, recorded_settings, source};
 use super::*;
+use crate::quick::guided::run::Asks;
 use sandhill_proto::ScCompareSettings;
 
 /// The names that Name the clusters was asked to save.
@@ -22,9 +23,61 @@ fn asked_names(run: &sandhill_proto::StepRun) -> Option<Vec<ScClusterName>> {
     run.requests.iter().find_map(names_in)
 }
 
+/// What the steps between the samples and their names ask for, in R or
+/// Python: the choices on their pages, and the files that the step before
+/// each saves. `None` while a step before it hasn't run, or a number can't
+/// be read.
+pub(crate) fn asks(q: &Quick, sc: &ScGuide, id: GuidedStepId) -> Option<Asks> {
+    let analysis = analysis(q).filter(|a| ready_before(a, id))?;
+    let samples = || match step(analysis, GuidedStepId::Samples)?.requests.last() {
+        Some(QuickRequest::ScRead { samples }) => Some(samples.clone()),
+        _ => None,
+    };
+    let (words, request) = if python::is_python(analysis) {
+        let form = sc.py.as_ref();
+        let doublets = form.is_none_or(|form| form.cutoffs.doublets);
+        if python::block(&q.python, id, doublets).is_some() {
+            return None;
+        }
+        python::run::asks(form, samples, id)?
+    } else {
+        let form = sc.form.as_ref();
+        match id {
+            GuidedStepId::Quality => {
+                let request = QuickRequest::ScQuality {
+                    samples: samples()?,
+                    cutoffs: form?.cutoffs,
+                    output: FILTERED.into(),
+                };
+                ("Checking cell quality…", request)
+            }
+            GuidedStepId::Clusters => {
+                let request = QuickRequest::ScCluster {
+                    input: FILTERED.into(),
+                    settings: untracked(|| form?.cluster_settings())?,
+                    output: CLUSTERED.into(),
+                };
+                ("Finding clusters…", request)
+            }
+            GuidedStepId::Markers => {
+                let request = QuickRequest::ScMarkers {
+                    input: CLUSTERED.into(),
+                    table: MARKERS.into(),
+                };
+                ("Finding marker genes…", request)
+            }
+            _ => return None,
+        }
+    };
+    Some(Asks {
+        words,
+        requests: vec![request],
+    })
+}
+
 impl Workbench {
     /// The single-cell forms, untracked.
-    fn sc(&self) -> ScGuide {
+    pub(crate) fn sc(&self) -> ScGuide {
         self.guide.sc.get_untracked()
     }
 
@@ -309,30 +362,15 @@ impl Workbench {
     }
 
     pub fn sc_run_quality(&self) {
-        let Some(cutoffs) = self.sc().form.map(|f| f.cutoffs) else {
-            return;
-        };
-        let Some(samples) = self
-            .with_quick_untracked(|q| {
-                let a = analysis(q).filter(|a| ready_before(a, GuidedStepId::Quality))?;
-                match step(a, GuidedStepId::Samples).and_then(|s| s.requests.last()) {
-                    Some(QuickRequest::ScRead { samples }) => Some(samples.clone()),
-                    _ => None,
-                }
-            })
-            .flatten()
-        else {
-            return;
-        };
-        self.sc_run_step(
-            GuidedStepId::Quality,
-            "Checking cell quality…",
-            QuickRequest::ScQuality {
-                samples,
-                cutoffs,
-                output: FILTERED.into(),
-            },
-        );
+        self.sc_run_asks(GuidedStepId::Quality);
+    }
+
+    /// Runs a step whose page says all that it asks for ([`asks`]).
+    pub(super) fn sc_run_asks(&self, id: GuidedStepId) {
+        let sc = self.sc();
+        if let Some(Some(asks)) = self.with_quick_untracked(|q| asks(q, &sc, id)) {
+            self.guided_carry(Some(id), asks.words, asks.requests);
+        }
     }
 
     /// The clusters' choices changed: a finished Find clusters is out of
@@ -365,41 +403,11 @@ impl Workbench {
     }
 
     pub fn sc_run_clusters(&self) {
-        let ready = self
-            .with_quick_untracked(|q| {
-                analysis(q).is_some_and(|a| ready_before(a, GuidedStepId::Clusters))
-            })
-            .unwrap_or(false);
-        let Some(settings) = self
-            .sc()
-            .form
-            .and_then(|f| untracked(|| f.cluster_settings()))
-        else {
-            return;
-        };
-        if !ready {
-            return;
-        }
-        self.sc_run_step(
-            GuidedStepId::Clusters,
-            "Finding clusters…",
-            QuickRequest::ScCluster {
-                input: FILTERED.into(),
-                settings,
-                output: CLUSTERED.into(),
-            },
-        );
+        self.sc_run_asks(GuidedStepId::Clusters);
     }
 
     pub fn sc_run_markers(&self) {
-        self.sc_run_step(
-            GuidedStepId::Markers,
-            "Finding marker genes…",
-            QuickRequest::ScMarkers {
-                input: CLUSTERED.into(),
-                table: MARKERS.into(),
-            },
-        );
+        self.sc_run_asks(GuidedStepId::Markers);
     }
 
     /// A name field for each cluster, filled with the names last saved.

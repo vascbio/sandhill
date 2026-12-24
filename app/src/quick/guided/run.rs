@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use nsh_core::prelude::Signal;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedCheck, GuidedKind, GuidedLeftOut, GuidedOutcome,
     GuidedReportWritten, GuidedStatus, GuidedStepId, Known, QuickCardTable, QuickComparison,
@@ -66,6 +67,103 @@ fn cutoff_tables(plots: &[QuickRequest], outputs: &[(String, String)]) -> Vec<Qu
             })
         })
         .collect()
+}
+
+/// What a step asks the Guide's R or Python for, and what its page says
+/// meanwhile. Made from the Guide alone, so that a card's Run can settle it
+/// for a step that begins later (`ai_work::plans`).
+#[derive(Debug, PartialEq)]
+pub(crate) struct Asks {
+    pub words: &'static str,
+    pub requests: Vec<QuickRequest>,
+}
+
+const UNREAD: &str = "The count table hasn't loaded yet.";
+
+/// Loads the count table again from `data/`, so a step never works on what
+/// the Console changed, and restores the labels saved on the card.
+pub(super) fn counts_loaded(q: &Quick) -> Option<(Vec<QuickRequest>, QuickCardTable)> {
+    let table = counts_table(q)?.clone();
+    let organism = q.card.organism.as_ref().and_then(Known::usable);
+    let requests = counts_requests(&table, q.analysis.as_ref()?, organism.map(String::as_str));
+    Some((requests, table))
+}
+
+/// A step's requests as last run and the project's colours, for the
+/// figures' options to carry over when it runs again.
+pub(super) fn options_before(
+    q: &Quick,
+    id: GuidedStepId,
+) -> (Vec<QuickRequest>, Option<sandhill_proto::QuickColours>) {
+    let before = q.analysis.as_ref().map(|analysis| {
+        let step = step(analysis, id).map(|s| s.requests.clone());
+        (step.unwrap_or_default(), analysis.figure_colours.clone())
+    });
+    before.unwrap_or_default()
+}
+
+pub(super) fn quality_asks(q: &Quick) -> Result<Asks, String> {
+    let (mut requests, table) = counts_loaded(q).ok_or(UNREAD)?;
+    requests.extend(quality_requests(q, &table));
+    // Its figures keep their options and the project's colours.
+    let (earlier, colours) = options_before(q, GuidedStepId::Quality);
+    carry_options(&earlier, &mut requests, colours.as_ref());
+    // And the factors their options colour and shape by (Q1363).
+    apply_factors_all(&mut requests, factors(&q.card));
+    Ok(Asks {
+        words: "Checking the samples…",
+        requests,
+    })
+}
+
+fn typed(q: &Quick, pick: fn(&crate::quick::Inputs) -> Signal<String>) -> String {
+    let typed = q.inputs.map(|inputs| pick(&inputs).get_untracked());
+    typed.unwrap_or_default()
+}
+
+fn design_problem(q: &Quick, table: &QuickCardTable) -> Option<String> {
+    let mut samples = usable(&table.samples)?;
+    let excluded = left_out(q);
+    samples.retain(|sample| !excluded.contains(sample));
+    let (formula, reduced) = (typed(q, |i| i.formula), typed(q, |i| i.reduced));
+    (q.de).selected_problem(&q.card, table, &formula, &reduced, &samples)
+}
+
+fn filter_problem(q: &Quick, table: &QuickCardTable) -> Option<&'static str> {
+    let excluded = left_out(q);
+    let samples = usable(&table.samples)?;
+    let included = samples.iter().filter(|sample| !excluded.contains(sample));
+    low_expression_filter(q, included.count()).err()
+}
+
+fn changed_with(
+    q: &Quick,
+    table: &QuickCardTable,
+    taken: &mut Vec<String>,
+) -> Option<QuickRequest> {
+    let (formula, reduced) = (typed(q, |i| i.formula), typed(q, |i| i.reduced));
+    changed_request(q, table, &formula, &reduced, &left_out(q), taken)
+}
+
+/// Its plots for each comparison follow (`step_figures`).
+pub(super) fn changed_asks(q: &Quick) -> Result<Asks, String> {
+    let (mut requests, table) = counts_loaded(q).ok_or(UNREAD)?;
+    if let Some(problem) = design_problem(q, &table) {
+        return Err(problem);
+    }
+    if let Some(problem) = filter_problem(q, &table) {
+        return Err(problem.into());
+    }
+    let tables = q.card.tables.iter().map(|t| t.name.clone());
+    let mut taken = tables
+        .chain(q.outputs.iter().map(|(n, _)| n.clone()))
+        .collect();
+    let request = changed_with(q, &table, &mut taken);
+    requests.push(request.ok_or("Choose at least one comparison first.")?);
+    Ok(Asks {
+        words: "Finding changed genes…",
+        requests,
+    })
 }
 
 fn save_request(project: &str, analysis: GuidedAnalysis) -> Call {
@@ -633,17 +731,20 @@ impl Workbench {
         })
     }
 
-    /// Loads the count table again from `data/`, so a step never works on
-    /// what the Console changed, and restores the labels saved on the card.
+    /// See [`counts_loaded`].
     pub(crate) fn guided_load_counts(&self) -> Option<(Vec<QuickRequest>, QuickCardTable)> {
-        self.with_quick_untracked(|q| {
-            let table = counts_table(q)?.clone();
-            let analysis = q.analysis.as_ref()?;
-            let organism = q.card.organism.as_ref().and_then(Known::usable);
-            let requests = counts_requests(&table, analysis, organism.map(String::as_str));
-            Some((requests, table))
-        })
-        .flatten()
+        self.with_quick_untracked(counts_loaded).flatten()
+    }
+
+    /// What `asks` says of the Guide as it is now; a problem shows on the
+    /// step's page.
+    pub(super) fn guided_asks(
+        &self,
+        asks: impl FnOnce(&Quick) -> Result<Asks, String>,
+    ) -> Option<Asks> {
+        self.with_quick_untracked(asks)?
+            .map_err(|problem| self.quick_fail(&problem))
+            .ok()
     }
 
     /// Replays one quality plot without changing the recorded result.
@@ -723,26 +824,9 @@ impl Workbench {
         if self.guided_starts_again(Some(GuidedStepId::Quality), Self::guided_run_quality) {
             return;
         }
-        let Some((mut requests, table)) = self.guided_load_counts() else {
-            return self.quick_fail("The count table hasn't loaded yet.");
-        };
-        let Some(quality) = self.with_quick_untracked(|q| quality_requests(q, &table)) else {
-            return;
-        };
-        requests.extend(quality);
-        // Its figures keep their options and the project's colours.
-        let (earlier, colours) = self.guided_figure_options_before(GuidedStepId::Quality);
-        carry_options(&earlier, &mut requests, colours.as_ref());
-        // And the factors their options colour and shape by (Q1363).
-        let factors = self
-            .with_quick_untracked(|q| crate::quick::factors(&q.card).to_vec())
-            .unwrap_or_default();
-        apply_factors_all(&mut requests, &factors);
-        self.guided_carry(
-            Some(GuidedStepId::Quality),
-            "Checking the samples…",
-            requests,
-        );
+        if let Some(asks) = self.guided_asks(quality_asks) {
+            self.guided_carry(Some(GuidedStepId::Quality), asks.words, asks.requests);
+        }
     }
 
     /// Leaves a sample out of the steps after the quality check, with the
@@ -787,36 +871,18 @@ impl Workbench {
         table: &QuickCardTable,
         taken: &mut Vec<String>,
     ) -> Option<QuickRequest> {
-        let formula = self.quick_input(|i| i.formula);
-        let reduced = self.quick_input(|i| i.reduced);
-        self.with_quick_untracked(|q| {
-            changed_request(q, table, &formula, &reduced, &left_out(q), taken)
-        })
-        .flatten()
+        self.with_quick_untracked(|q| changed_with(q, table, taken))
+            .flatten()
     }
 
     pub fn guided_design_problem(&self, table: &QuickCardTable) -> Option<String> {
-        let formula = self.quick_input(|i| i.formula);
-        let reduced = self.quick_input(|i| i.reduced);
-        self.with_quick_untracked(|q| {
-            let mut samples = usable(&table.samples)?;
-            let excluded = left_out(q);
-            samples.retain(|sample| !excluded.contains(sample));
-            q.de.selected_problem(&q.card, table, &formula, &reduced, &samples)
-        })
-        .flatten()
+        self.with_quick_untracked(|q| design_problem(q, table))
+            .flatten()
     }
 
     pub fn guided_filter_problem(&self, table: &QuickCardTable) -> Option<&'static str> {
-        self.with_quick_untracked(|q| {
-            let excluded = left_out(q);
-            let included = usable(&table.samples)?
-                .iter()
-                .filter(|sample| !excluded.contains(sample))
-                .count();
-            low_expression_filter(q, included).err()
-        })
-        .flatten()
+        self.with_quick_untracked(|q| filter_problem(q, table))
+            .flatten()
     }
 
     /// Step 3: Find Changed Genes; its plots for each comparison follow.
@@ -824,29 +890,9 @@ impl Workbench {
         if self.guided_starts_again(Some(GuidedStepId::Changed), Self::guided_run_changed) {
             return;
         }
-        let Some((mut requests, table)) = self.guided_load_counts() else {
-            return self.quick_fail("The count table hasn't loaded yet.");
+        let Some(asks) = self.guided_asks(changed_asks) else {
+            return;
         };
-        if let Some(problem) = self.guided_design_problem(&table) {
-            return self.quick_fail(&problem);
-        }
-        if let Some(problem) = self.guided_filter_problem(&table) {
-            return self.quick_fail(problem);
-        }
-        let mut taken: Vec<String> = self
-            .with_quick_untracked(|q| {
-                q.card
-                    .tables
-                    .iter()
-                    .map(|t| t.name.clone())
-                    .chain(q.outputs.iter().map(|(n, _)| n.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let Some(request) = self.guided_changed_request(&table, &mut taken) else {
-            return self.quick_fail("Choose at least one comparison first.");
-        };
-        requests.push(request);
         // Run closes the choices and the cutoffs (Juanjose, 2026-12-15, F2):
         // while it runs the page says in one line what runs. One update, so
         // the step is drawn once.
@@ -856,11 +902,7 @@ impl Workbench {
                 q.open = None;
             }
         });
-        self.guided_carry(
-            Some(GuidedStepId::Changed),
-            "Finding changed genes…",
-            requests,
-        );
+        self.guided_carry(Some(GuidedStepId::Changed), asks.words, asks.requests);
     }
 
     /// A step's requests as last run and the project's colours, for the
@@ -869,17 +911,8 @@ impl Workbench {
         &self,
         id: GuidedStepId,
     ) -> (Vec<QuickRequest>, Option<sandhill_proto::QuickColours>) {
-        self.with_quick_untracked(|q| {
-            let analysis = q.analysis.as_ref()?;
-            Some((
-                step(analysis, id)
-                    .map(|s| s.requests.clone())
-                    .unwrap_or_default(),
-                analysis.figure_colours.clone(),
-            ))
-        })
-        .flatten()
-        .unwrap_or_default()
+        self.with_quick_untracked(|q| options_before(q, id))
+            .unwrap_or_default()
     }
 
     /// New cutoffs from the Changed genes step: kept on the card for the

@@ -15,11 +15,11 @@ use sandhill_proto::{
 };
 use serde_json::Value;
 
-use super::ai_work;
 use super::run::{Begin, finished_notice};
 use super::running::{Phase, Stop, Work};
 use super::signal_figures::{Asked, Saving};
 use super::stopped::{Halted, Stopped};
+use super::{ai_plans, ai_work};
 use crate::quick::{Quick, TableLoad, plain_error};
 use crate::workbench::{Workbench, now_ms};
 
@@ -262,22 +262,28 @@ impl Workbench {
         } else {
             Vec::new()
         };
+        let run = Box::new(StepRunStart {
+            session: begun.session.clone(),
+            step,
+            words,
+            work,
+            requests,
+            card: card.flatten(),
+            checks,
+            author,
+            changes,
+        });
+        debug_assert!(
+            run.author.is_none()
+                || ai_work::as_planned(self, |plans| ai_plans::as_planned(plans, &run)),
+            "an approved step asks for something else than its plan: {run:?}"
+        );
         // After the record's own saves, and before the project's closing.
         let started = begun
             .daemon
             .call_in_order::<StepRunStarted>(Call::StartStepRun {
                 project: begun.project.clone(),
-                run: Box::new(StepRunStart {
-                    session: begun.session.clone(),
-                    step,
-                    words,
-                    work,
-                    requests,
-                    card: card.flatten(),
-                    checks,
-                    author,
-                    changes,
-                }),
+                run,
             });
         let wb = self.clone();
         self.task(async move {
@@ -861,6 +867,7 @@ impl Workbench {
     /// (returned) ends. On its way, in order, when this returns.
     pub(crate) fn guided_stop_and_leave(&self) -> Option<String> {
         let (daemon, project) = (self.daemon()?, self.project_path()?);
+        ai_work::stopped_on_leaving(self);
         let (session, run) = self
             .with_quick_untracked(|q| {
                 let work = q.work.as_ref().filter(|work| work.carried)?;

@@ -162,6 +162,7 @@ pub async fn press_run(
             project: project.to_owned(),
             asked: card.id.clone(),
             rows: Vec::new(),
+            plans: Vec::new(),
         })
         .await
 }

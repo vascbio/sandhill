@@ -516,6 +516,7 @@ impl Daemon {
 
     pub(crate) async fn stop_resources(&self, force: bool) -> Result<Value> {
         self.maintenance.store(true, Ordering::Release);
+        self.stop_what_goes_alone().await;
         self.language_servers.stop_all().await;
         let resources = match self.resources() {
             Ok(resources) => resources,

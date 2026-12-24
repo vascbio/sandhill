@@ -1293,7 +1293,7 @@ impl Daemon {
             .collect())
     }
 
-    async fn image_work(
+    pub(super) async fn image_work(
         self: &Arc<Self>,
         path: &str,
         task: Work,

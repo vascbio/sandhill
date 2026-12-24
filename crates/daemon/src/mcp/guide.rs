@@ -110,6 +110,22 @@ pub(super) fn work_guidance(kind: GuidedKind) -> String {
         }
         None => "The analyst confirms every other step in the Guide: say in words what to look at or change there.".into(),
     };
+    // Immunofluorescence's others are never in `then`.
+    let steps = kind.agent_steps().iter();
+    let steps = steps.filter(|_| kind != GuidedKind::Immunofluorescence);
+    let waits: Vec<_> = steps
+        .filter(|step| !kind.goes_on_alone(**step))
+        .map(|step| step.label_in(kind))
+        .collect();
+    let alone = if waits.is_empty() {
+        "Once approved, a run goes on with the project closed too.".into()
+    } else {
+        format!(
+            "Once approved, a run and its `then` go on with the project closed too, but {} and \
+             any step after wait until the analyst opens the project again.",
+            waits.join(", ")
+        )
+    };
     let cells = if kind == GuidedKind::SingleCell {
         " The steps take no changes from you: say in words which cutoff, resolution or method to change and where; \
          the analyst changes it in the Guide, and a run uses the choices shown there. \
@@ -122,6 +138,7 @@ pub(super) fn work_guidance(kind: GuidedKind) -> String {
          Every request waits for their own click on the Sandhill card, including in Bypass permissions and Full Access. \
          The status waiting means that the project is closed in Sandhill and the card waits there: say so and end your turn. \
          Sandhill sends what came of it with the user’s next message, and guide_state’s run_request says what still waits. \
+         {alone} \
          {theirs} \
          For additional analysis use guide_notebook with saved tables and add_cell or edit_cell in the notebook it opens.{cells}",
         match kind {
@@ -317,6 +334,24 @@ mod tests {
         let changes = &atac["inputSchema"]["properties"]["changes"]["description"];
         assert!(changes.as_str().unwrap().contains("Find changed regions"));
         assert!(work_guidance(GuidedKind::BulkAtacseq).contains("For Find the peaks use"));
+        // What waits for a window is said before it is asked for.
+        for (kind, said) in [
+            (
+                GuidedKind::BulkAtacseq,
+                "too, but Motifs, Pathways and any step after wait",
+            ),
+            (GuidedKind::Rtqpcr, "goes on with the project closed too."),
+            (
+                GuidedKind::Immunofluorescence,
+                "goes on with the project closed too.",
+            ),
+        ] {
+            assert!(
+                work_guidance(kind).contains(said),
+                "{}",
+                work_guidance(kind)
+            );
+        }
         assert!(
             cores_schema(GuidedKind::BulkAtacseq).unwrap()["description"]
                 .as_str()

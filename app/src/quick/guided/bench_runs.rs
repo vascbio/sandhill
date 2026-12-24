@@ -15,8 +15,10 @@ use sandhill_proto::{
 
 use super::blots::{self, is_blots};
 use super::qpcr::{self, is_qpcr};
+use super::run::{Asks, options_before};
 use super::view::Shown;
 use super::{finished, step_mut};
+use crate::quick::Quick;
 use crate::quick::view::small_button;
 use crate::welcome::widgets::Kind;
 use crate::workbench::Workbench;
@@ -197,6 +199,29 @@ fn compare_of(analysis: &GuidedAnalysis) -> Compare {
     }
 }
 
+/// Compare groups with this comparison, or with the one that Run Again
+/// takes ([`next_comparison`]).
+pub(super) fn compare_asks(q: &Quick, chosen: Option<ImageComparison>) -> Result<Asks, String> {
+    let analysis = q.analysis.as_ref().ok_or("The Guide was closed.")?;
+    let chosen = chosen.unwrap_or_else(|| next_comparison(q, analysis));
+    let mut requests = (compare_of(analysis).requests)(analysis, chosen);
+    let (earlier, colours) = options_before(q, GuidedStepId::CompareGroups);
+    carry_options(&earlier, &mut requests, colours.as_ref());
+    Ok(Asks {
+        words: "Comparing the groups…",
+        requests,
+    })
+}
+
+/// The one last chosen, if its run failed, else the one it last ran, else
+/// Sandhill's.
+fn next_comparison(q: &Quick, analysis: &GuidedAnalysis) -> ImageComparison {
+    let guide = compare_of(analysis);
+    tried(&q.tried, analysis)
+        .map(|tried| (guide.settle)(analysis, tried))
+        .unwrap_or_else(|| (guide.comparison)(analysis))
+}
+
 impl Workbench {
     /// Runs `run` in the Guide's R, starting it first when it isn't yet or
     /// has stopped. What went wrong before goes as it starts.
@@ -219,10 +244,13 @@ impl Workbench {
             self.update_quick(|q| q.error = None);
             self.guided_start_r_then(step, run, !starting);
         }
+        let goes_on = super::ai_work::goes_on(self, step);
         self.update_quick(|q| {
             if q.not_ready {
                 q.error = Some(super::ai_work::NO_R.into());
                 q.rerun = None;
+            } else if let Some(waits) = &mut q.rerun {
+                waits.goes_on = goes_on;
             }
         });
     }
@@ -262,9 +290,7 @@ impl Workbench {
         });
     }
 
-    /// Compare groups run in R with this comparison (none: the one last
-    /// chosen, if its run failed, else the one it last ran, else
-    /// Sandhill's).
+    /// Compare groups run in R ([`compare_asks`]).
     pub(super) fn bench_compare(&self, chosen: Option<ImageComparison>) {
         self.update_quick(|q| {
             q.step_open = Some(GuidedStepId::CompareGroups);
@@ -272,19 +298,9 @@ impl Workbench {
             q.tried = chosen.clone().or(q.tried.take());
         });
         self.bench_in_r(GuidedStepId::CompareGroups, move |wb| {
-            let Some(analysis) = wb.guided_analysis() else {
-                return;
-            };
-            let guide = compare_of(&analysis);
-            let chosen = chosen.unwrap_or_else(|| wb.bench_comparison(&analysis));
-            let mut requests = (guide.requests)(&analysis, chosen);
-            let (earlier, colours) = wb.guided_figure_options_before(GuidedStepId::CompareGroups);
-            carry_options(&earlier, &mut requests, colours.as_ref());
-            wb.guided_carry(
-                Some(GuidedStepId::CompareGroups),
-                "Comparing the groups…",
-                requests,
-            );
+            if let Some(asks) = wb.guided_asks(|q| compare_asks(q, chosen)) {
+                wb.guided_carry(Some(GuidedStepId::CompareGroups), asks.words, asks.requests);
+            }
         });
     }
 
@@ -317,11 +333,8 @@ impl Workbench {
 
     /// The comparison Compare groups runs next: what Change… opens with.
     pub(super) fn bench_comparison(&self, analysis: &GuidedAnalysis) -> ImageComparison {
-        let guide = compare_of(analysis);
-        self.with_quick_untracked(|q| tried(&q.tried, analysis))
-            .flatten()
-            .map(|tried| (guide.settle)(analysis, tried))
-            .unwrap_or_else(|| (guide.comparison)(analysis))
+        self.with_quick_untracked(|q| next_comparison(q, analysis))
+            .unwrap_or_else(|| (compare_of(analysis).comparison)(analysis))
     }
 }
 

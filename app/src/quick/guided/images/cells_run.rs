@@ -8,13 +8,14 @@
 use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, CellCorrection, CellDevice, CellFinder, CellMarkerUse, CellThreshold, DoublePositive,
-    GuidedAnalysis, HandCount, ImageChannelUse, ImageComparison, ImagingCellToolsReview,
-    QuickInstalling,
+    GuidedAnalysis, GuidedStepId, HandCount, ImageChannelUse, ImageComparison,
+    ImagingCellToolsReview, QuickInstalling,
 };
 
 use super::Work;
 use super::cells::{AfterTools, CellsGuide, FindDraft, LineDraft, Measure};
 use super::facts::{self, CellProgress, ComparisonPlan, MarkerLine, ToolsProgress};
+use crate::quick::guided::{ai_plans, ai_work};
 use crate::workbench::{Workbench, now_ms};
 
 /// What the found cells depend on: Find's full run and Check's fixes.
@@ -332,6 +333,13 @@ impl Workbench {
             c.progress = None;
             c.show_classical = false;
         });
+        let author = (!trial).then(|| ai_work::attribution(self, GuidedStepId::FindCells).0);
+        let author = author.flatten();
+        debug_assert!(
+            author.is_none()
+                || ai_work::as_planned(self, |plans| ai_plans::cells_as_planned(plans, &settings)),
+            "an approved step asks for something else than its plan: {settings:?}"
+        );
         let work = if trial { Work::Trial } else { Work::Find };
         self.images_start(
             work,
@@ -342,15 +350,7 @@ impl Workbench {
                 trial,
                 replace_fixes,
                 allow_scheduler_node: allow,
-                author: (!trial)
-                    .then(|| {
-                        super::super::ai_work::attribution(
-                            self,
-                            sandhill_proto::GuidedStepId::FindCells,
-                        )
-                        .0
-                    })
-                    .flatten(),
+                author,
             },
         );
     }

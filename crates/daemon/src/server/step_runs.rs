@@ -35,7 +35,7 @@ const LOOK: Duration = Duration::from_secs(2);
 const FOUND_DEAD: Duration = Duration::from_millis(2500);
 
 /// The connection a carried run belongs to: no window's.
-const NO_WINDOW: u64 = 0;
+pub(super) const NO_WINDOW: u64 = 0;
 
 /// The runs that one window has asked for and that aren't there yet.
 ///
@@ -229,12 +229,33 @@ impl Daemon {
         // Closing the project waits for this start, or refuses it.
         let turn = self.guide_sessions.turn(&project);
         let _turn = turn.lock().await;
-        let (step, author) = (start.step, start.author.clone());
-        // A card is about steps, not about what is done with their results.
-        let of_a_card = step.filter(|_| start.work.kind().is_step());
-        let agent = author.as_ref().map(|author| (author, connection));
-        self.approved_for(&project, of_a_card, agent).await?;
+        self.may_start(&project, &start, connection).await?;
         ensure!(self.windows.opened(connection, out, &project), STOPPED);
+        let started = self.starts_step_run(project, start, connection).await?;
+        Ok(serde_json::to_value(started)?)
+    }
+
+    /// Refuses a start with an agent's name that no approved card lets
+    /// through on `connection`.
+    async fn may_start(&self, project: &str, start: &StepRunStart, connection: u64) -> Result<()> {
+        // A card is about steps, not about what is done with their results.
+        let of_a_card = start.step.filter(|_| start.work.kind().is_step());
+        let agent = start.author.as_ref().map(|author| (author, connection));
+        self.approved_for(project, of_a_card, agent).await
+    }
+
+    /// Starts the run. Its caller has the project's turn, and has seen that
+    /// the project is trusted; `connection` is a window that has it open, or
+    /// [`NO_WINDOW`] for a step of an approved card.
+    pub(super) async fn starts_step_run(
+        self: &Arc<Self>,
+        project: String,
+        start: StepRunStart,
+        connection: u64,
+    ) -> Result<StepRunStarted> {
+        self.may_start(&project, &start, connection).await?;
+        let (step, author) = (start.step, start.author.clone());
+        let agent = author.as_ref().map(|author| (author, connection));
         self.no_newer_run(&project)?;
         let earlier = self.step_runs.of(&project);
         if let Some(earlier) = &earlier {
@@ -273,8 +294,10 @@ impl Daemon {
         })
         .await?;
         file.stages(|id| self.stage_name(id));
+        // Then its R or Python ends with it.
+        file.closed = !self.windows.open(&project);
         if inputs.as_ref().is_some_and(|i| !i.missing.is_empty()) {
-            return Ok(serde_json::to_value(StepRunStarted { run: None, inputs })?);
+            return Ok(StepRunStarted { run: None, inputs });
         }
         let run = Carried::new(self.state.step_runs_dir().join(&file.id), file);
         let by = By::Run(run.file.lock().unwrap().id.clone());
@@ -298,10 +321,10 @@ impl Daemon {
         let state = run.state();
         self.tell_step_run(&run);
         self.carry(run);
-        Ok(serde_json::to_value(StepRunStarted {
+        Ok(StepRunStarted {
             run: Some(state),
             inputs,
-        })?)
+        })
     }
 
     /// The run files go (Clean Up).

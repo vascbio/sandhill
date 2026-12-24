@@ -2,15 +2,16 @@
 //! what the agent is told of them (`docs/design/guide-background-plan.md`,
 //! section 7). The daemon keeps this on the disk, so it outlives the window
 //! that the card was in, the agent's wait and the daemon itself. Nothing
-//! here starts a step: a window does, one at a time
-//! (`server/approvals.rs`).
+//! here starts a step: a window does, one at a time, or with none there the
+//! daemon, where Run settled what the step asks for (`server/approvals.rs`,
+//! `server/alone.rs`).
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use sandhill_proto::{
-    GuideApproved, GuideAuthor, GuideChangeRow, GuideRunCard, GuidedAnalysis, GuidedKind,
-    GuidedStepId,
+    GuideApproved, GuideAuthor, GuideChangeRow, GuideHolds, GuideRunCard, GuideStepPlan,
+    GuidedAnalysis, GuidedKind, GuidedStepId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -84,6 +85,14 @@ pub(crate) struct Approved {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     runs: Option<Running>,
     waits: Vec<GuidedStepId>,
+    /// What the steps ask for that begin without a window too, made as Run
+    /// was pressed (`GuideStepPlan`). Kept as it came: one that this version
+    /// can't read waits for a window.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    plans: Vec<Value>,
+    /// What the Guide held then.
+    #[serde(default)]
+    holds: GuideHolds,
     /// What the finished steps gave that the agent hasn't been told.
     #[serde(default)]
     results: Vec<Value>,
@@ -142,9 +151,11 @@ pub(crate) struct Tell {
 impl Approved {
     /// Of the waiting card `asked`, with Run on it: one Run, one card, so
     /// it keeps the id. `changes` is what it showed.
-    pub fn new(asked: &Asked, changes: Vec<GuideChangeRow>) -> Self {
+    pub fn new(asked: &Asked, changes: Vec<GuideChangeRow>, plans: &[GuideStepPlan]) -> Self {
         let mut waits = vec![asked.card.request.step];
         waits.extend(&asked.card.request.then);
+        let plans = plans.iter().filter(|plan| waits.contains(&plan.step));
+        let plans = plans.filter_map(|plan| serde_json::to_value(plan).ok());
         Self {
             version: VERSION,
             id: asked.id.clone(),
@@ -155,6 +166,8 @@ impl Approved {
             changes,
             request: asked.request,
             runs: None,
+            plans: plans.collect(),
+            holds: asked.holds.clone(),
             waits,
             results: Vec::new(),
             told: 0,
@@ -222,6 +235,7 @@ impl Approved {
             changes: self.changes.clone(),
             runs: self.runs.as_ref().map(|running| running.step),
             waits: self.waits.clone(),
+            settled: self.plan().is_some(),
         }
     }
 
@@ -237,6 +251,39 @@ impl Approved {
     /// The step that a window can start now.
     pub fn next(&self) -> Option<GuidedStepId> {
         self.state().next()
+    }
+
+    /// What the next step asks for, when it needs no window.
+    pub fn plan(&self) -> Option<GuideStepPlan> {
+        let next = (self.waits.first().copied()).filter(|_| self.runs.is_none())?;
+        let read = |plan: &Value| serde_json::from_value::<GuideStepPlan>(plan.clone()).ok();
+        let mut plans = self.plans.iter().filter_map(read);
+        plans.find(|plan| plan.step == next)
+    }
+
+    /// The steps that are left wait for a window, whose form says what they
+    /// ask for now.
+    pub fn waits_for_a_window(&mut self) {
+        self.plans.clear();
+    }
+
+    /// Whether the Guide's choices are others in `now` than at Run.
+    pub fn other_choices(&self, now: &GuideHolds) -> bool {
+        self.holds.other_choices(now)
+    }
+
+    /// Whether `step` is what Run on the card started.
+    pub fn is_first(&self, step: GuidedStepId) -> bool {
+        self.card.request.step == step
+    }
+
+    /// The changes that the card said, if they are `step`'s.
+    pub fn changes_of(&self, step: GuidedStepId) -> Vec<GuideChangeRow> {
+        if self.is_first(step) {
+            self.changes.clone()
+        } else {
+            Vec::new()
+        }
     }
 
     pub fn by(&self) -> Option<&By> {
@@ -286,10 +333,12 @@ impl Approved {
         self.tell(over(&self.card, &steps, problem.as_deref()));
     }
 
-    /// No window has the project open, so nothing of it runs next: the
-    /// agent is told what there is to tell, once.
+    /// No window has the project open. Unless its next step needs none,
+    /// nothing of it runs next: the agent is told what there is to tell,
+    /// once.
     pub fn unattended(&mut self) {
-        if self.next().is_none() || self.told > 0 && self.results.is_empty() {
+        let waits = self.next().is_some() && self.plan().is_none();
+        if !waits || self.told > 0 && self.results.is_empty() {
             return;
         }
         let names: Vec<_> = self.waits.iter().map(|id| self.name(*id)).collect();
@@ -324,7 +373,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use proptest::prelude::*;
-    use sandhill_proto::{GuideRunRequest, GuidedStepId::*};
+    use sandhill_proto::{GuideRunRequest, GuideStepWork, GuidedStepId::*};
 
     use super::*;
 
@@ -345,7 +394,25 @@ mod tests {
         }
     }
 
+    /// A plan for each step that `alone` has.
+    fn plans(alone: [bool; STEPS.len()]) -> Vec<GuideStepPlan> {
+        let steps = STEPS.into_iter().zip(alone);
+        let steps = steps.filter_map(|(step, alone)| alone.then_some(step));
+        let plan = |step| GuideStepPlan {
+            step,
+            work: GuideStepWork::Run {
+                kernel: None,
+                run: Box::default(),
+            },
+        };
+        steps.map(plan).collect()
+    }
+
     fn approved(from: usize, length: usize) -> Approved {
+        planned(from, length, [false; STEPS.len()])
+    }
+
+    fn planned(from: usize, length: usize, alone: [bool; STEPS.len()]) -> Approved {
         let mut asked = Asked::new(
             "/data/PBMC".into(),
             None,
@@ -355,7 +422,21 @@ mod tests {
             Default::default(),
         );
         asked.request = Some(7);
-        Approved::new(&asked, Vec::new())
+        Approved::new(&asked, Vec::new(), &plans(alone))
+    }
+
+    #[test]
+    fn a_plan_that_a_newer_sandhill_made_waits_for_a_window() {
+        let mut card = planned(0, 1, [true; STEPS.len()]);
+        // Only of the card's own steps.
+        assert_eq!(card.plans.len(), 2);
+        assert_eq!(card.plan().map(|plan| plan.step), Some(STEPS[0]));
+        card.unattended();
+        assert!(card.tells.is_empty(), "it goes on");
+        card.plans[0]["work"] = json!({"kind": "telepathy"});
+        assert_eq!(card.plan(), None);
+        card.unattended();
+        assert_eq!(card.tells[0].result["status"], "waiting");
     }
 
     #[test]
@@ -413,8 +494,11 @@ mod tests {
         /// A window opens the project, or the last one closes it.
         Opens,
         Closes,
-        /// The window that is there starts the next step.
+        /// The window that is there starts the next step, and without one
+        /// the daemon, if the step has a plan.
         Starts,
+        /// The daemon found that it needs a window after all.
+        NeedsWindow,
         /// The step doesn't begin after all.
         PutBack,
         Ends(bool),
@@ -431,6 +515,7 @@ mod tests {
             2 => Just(Happens::Closes),
             6 => Just(Happens::Starts),
             1 => Just(Happens::PutBack),
+            1 => Just(Happens::NeedsWindow),
             5 => prop::bool::weighted(0.85).prop_map(Happens::Ends),
             3 => Just(Happens::Told),
             1 => any::<bool>().prop_map(Happens::Restarts),
@@ -441,15 +526,18 @@ mod tests {
         /// Whenever the project closes and opens and wherever the daemon
         /// ends: the steps run in the card's order, what came of each is in
         /// exactly one answer, the agent's call is answered once at most,
-        /// and in the end the agent knows of every step.
+        /// and in the end the agent knows of every step. It hears that some
+        /// wait only while the next one needs a window.
         #[test]
         fn what_came_of_each_step_is_told_once(
             from in 0..STEPS.len(),
             length in 0..STEPS.len(),
+            alone in prop::array::uniform5(any::<bool>()),
             events in prop::collection::vec(happens(), 0..40),
         ) {
             let dir = tempfile::tempdir().unwrap();
-            let mut card = approved(from, length);
+            let mut card = planned(from, length, alone);
+            let mut alone: Vec<_> = plans(alone).iter().map(|plan| plan.step).collect();
             card.save(dir.path()).unwrap();
             let listed: Vec<_> =
                 std::iter::once(card.card.request.step).chain(card.card.request.then.clone()).collect();
@@ -464,7 +552,17 @@ mod tests {
                     Happens::Opens => open = true,
                     Happens::Closes => open = false,
                     Happens::Starts if open => card.begins(By::Run("run".into())),
-                    Happens::Starts => {}
+                    Happens::Starts => {
+                        let plan = card.plan().map(|plan| plan.step);
+                        prop_assert_eq!(plan, card.next().filter(|next| alone.contains(next)));
+                        if plan.is_some() {
+                            card.begins(By::Run("run".into()));
+                        }
+                    }
+                    Happens::NeedsWindow => {
+                        alone.clear();
+                        card.waits_for_a_window();
+                    }
                     Happens::PutBack => card.put_back(),
                     Happens::Ends(well) => {
                         if let Some(running) = card.runs.clone() {
@@ -495,7 +593,10 @@ mod tests {
                     }
                 }
                 if !open {
+                    let before = card.tells.len();
                     card.unattended();
+                    let next = card.next().filter(|next| !alone.contains(next));
+                    prop_assert!(next.is_some() || card.tells.len() == before);
                 }
                 card.save(dir.path()).unwrap();
                 prop_assert!(listed.starts_with(&ran));

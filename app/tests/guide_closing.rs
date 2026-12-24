@@ -42,9 +42,9 @@ mod support;
 use support::guide_bench::{alone, blots_world, qpcr_world};
 use support::guide_held::{
     LONG, answers, close, ends_soon, hold, name, omicverse_in_name, open, open_again, press_close,
-    r_holds, running, runs, sessions, slow_steps, stands, start_step, steps_r, wait_quit,
+    r_holds, running, runs, sessions, slow_steps, stands, start_step, steps_r, told, wait_quit,
 };
-use support::guide_peaks::{open_step, saved, step, texts, wait_for};
+use support::guide_peaks::{call as agent_call, open_step, saved, step, texts, wait_for};
 use support::guide_world::{
     World, atac_world, cells_world, changed_world, chip_world, claude_world, record,
 };
@@ -660,6 +660,72 @@ fn closing_says_that_a_step_waiting_for_r_stops() {
     open_again(&mut app, &w);
     wait_for(&mut app, "id:guided-continue");
     close(app, w);
+}
+
+/// The same for an agent, whose card has Run on it: the background program
+/// has the step, so it goes on, or doesn't when closing is to stop it.
+fn an_agents_step_waits_for_r(button: &str) {
+    let _alone = alone();
+    let Some(w) = qpcr_world("codex") else { return };
+    r_holds(&w, "eval(held)");
+    std::fs::write(hold(&w), "").unwrap();
+    let mut app = open(&w);
+    let compare = GuidedStepId::CompareGroups;
+    open_step(&mut app, &w.project, compare, "id:guided-continue");
+    let before = stands(&w, compare);
+    wait_for(&mut app, "id:agent-composer");
+    agent_call(&mut app, "guide_run", &json!({"step": compare}));
+    let run = "id:guide >> id:guide-run-yes";
+    app.wait_until("Run to be ready", LONG, |screen| {
+        screen.enabled(run).unwrap_or(false)
+    })
+    .unwrap();
+    app.press(run).unwrap();
+    wait_for(&mut app, "text:Starting R…");
+    let gives_up = w.messages.with_file_name("give-up");
+    std::fs::write(&gives_up, "silent").unwrap();
+    wait_outside(&mut app, "the agent to stop waiting", LONG, || {
+        !gives_up.exists()
+    });
+    let asked = answers(&mut app, button);
+    press_close(&mut app, &w);
+    welcome_back(&mut app, LONG);
+    let words = asked.lock().unwrap()[0].1.clone();
+    assert!(
+        words.starts_with("Compare groups is running and goes on after you close."),
+        "{words}"
+    );
+    assert_eq!(stands(&w, compare), before);
+    std::fs::remove_file(hold(&w)).unwrap();
+    wait_outside(&mut app, "the agent's answer", LONG, || {
+        !told(&w).is_empty()
+    });
+    let [answer] = &told(&w)[..] else {
+        panic!("{:?}", told(&w))
+    };
+    let ran = stands(&w, compare).1 - before.1;
+    if button == "Close" {
+        assert_eq!((&answer["status"], ran), (&json!("completed"), 1));
+    } else {
+        assert_eq!((&answer["status"], ran), (&json!("stopped"), 0));
+    }
+    // Its R ends with it.
+    wait_outside(&mut app, "the Guide's R ending", LONG, || {
+        sessions(&w).is_empty()
+    });
+    app.wait(Duration::from_secs(2)).unwrap();
+    assert_eq!(stands(&w, compare).1 - before.1, ran);
+    close(app, w);
+}
+
+#[test]
+fn an_agents_step_waiting_for_r_goes_on() {
+    an_agents_step_waits_for_r("Close");
+}
+
+#[test]
+fn an_agents_step_waiting_for_r_stops_with_the_kernels() {
+    an_agents_step_waits_for_r("Stop Kernels and Close");
 }
 
 /// The Console's Restart on the Guide's R makes it an R of its own again:

@@ -369,6 +369,12 @@ pub fn works(mut w: World, agent: &str) {
         &format!("id:agents-pane >> text:{agent} wants to run Nearby genes"),
     );
     wait_for(&mut app, &format!("id:agents-pane >> text:{says}"));
+    let waits = "id:agents-pane >> text:/^With the project closed, Motifs waits until you open/";
+    if motifs {
+        wait_for(&mut app, waits);
+    } else {
+        assert!(app.screen().accessibility(Some(waits)).unwrap().is_none());
+    }
     let downloads = "id:agents-pane >> text:/JASPAR 2024’s motifs/";
     if motifs {
         wait_for(&mut app, downloads);

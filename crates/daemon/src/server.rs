@@ -35,6 +35,7 @@ use crate::{
     tables, variables, windows,
 };
 
+mod alone;
 mod approvals;
 mod asked;
 mod blot_calls;
@@ -277,6 +278,7 @@ impl Daemon {
         daemon.resume_step_runs();
         daemon.resume_image_runs();
         daemon.resume_approvals().await;
+        daemon.steps_go_on();
         daemon.start_history_tidy();
         Ok(daemon)
     }

@@ -3075,7 +3075,8 @@ pub enum Call {
     },
     /// The analyst pressed Run on the waiting card `asked`, in a window that
     /// has the project open; from anybody else it is refused. `rows` is what
-    /// the card showed. This window may start the first step. Returns
+    /// the card showed. This window may start the first step; `plans` is for
+    /// those that begin with no window there. Returns
     /// `Option<GuideApproved>`: `None` when the Guide changed since the
     /// agent asked, which the card then says, and nothing runs.
     ApproveGuideRun {
@@ -3083,6 +3084,8 @@ pub enum Call {
         asked: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         rows: Vec<GuideChangeRow>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        plans: Vec<GuideStepPlan>,
     },
     /// Don't Run on the waiting card `asked`: the agent is told.
     DeclineGuideRun {

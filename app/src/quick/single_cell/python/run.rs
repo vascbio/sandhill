@@ -8,7 +8,7 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, Event, GuidedStepId, QuickRequest, RunStarted, SC_PYTHON_CLUSTERED, SC_PYTHON_FILTERED,
-    SC_PYTHON_NORMALISED, ScPythonQualityMode, Variables,
+    SC_PYTHON_NORMALISED, ScPythonQualityMode, ScSample, Variables,
 };
 
 use super::{
@@ -19,6 +19,46 @@ use crate::quick::guided::carried::{started, starts};
 use crate::quick::guided::{finished, step};
 use crate::quick::single_cell::{analysis, outdate_choices, takes_change};
 use crate::workbench::Workbench;
+
+/// What a step up to Marker genes asks Python for, and its page's words.
+pub(in crate::quick::single_cell) fn asks(
+    form: Option<&PyForm>,
+    samples: impl FnOnce() -> Option<Vec<ScSample>>,
+    id: GuidedStepId,
+) -> Option<(&'static str, QuickRequest)> {
+    Some(match id {
+        GuidedStepId::Quality => {
+            let request = QuickRequest::ScQualityPython {
+                samples: samples()?,
+                cutoffs: form?.cutoffs,
+                output: SC_PYTHON_FILTERED.into(),
+            };
+            ("Checking cell quality…", request)
+        }
+        GuidedStepId::Normalise => {
+            let request = QuickRequest::ScNormalisePython {
+                input: SC_PYTHON_FILTERED.into(),
+                settings: untracked(|| form?.normalisation())?,
+                output: SC_PYTHON_NORMALISED.into(),
+            };
+            ("Normalising cells…", request)
+        }
+        GuidedStepId::Clusters => {
+            let request = QuickRequest::ScClusterPython {
+                input: SC_PYTHON_NORMALISED.into(),
+                settings: untracked(|| form?.clustering())?,
+                output: SC_PYTHON_CLUSTERED.into(),
+            };
+            ("Finding clusters…", request)
+        }
+        GuidedStepId::Markers => {
+            let input = SC_PYTHON_CLUSTERED.into();
+            let request = QuickRequest::ScMarkersPython { input };
+            ("Finding marker genes…", request)
+        }
+        _ => return None,
+    })
+}
 
 impl Workbench {
     /// The project's analysis runs in Python (untracked).
@@ -366,86 +406,23 @@ impl Workbench {
     /// Run the Quality Check: OmicVerse's quality check on the samples as
     /// read, with their conditions, and the cutoffs applied.
     pub fn py_run_quality(&self) {
-        if self.py_blocked(GuidedStepId::Quality) {
-            return;
-        }
-        let Some(cutoffs) = self.py_form().map(|f| f.cutoffs) else {
-            return;
-        };
-        let Some(samples) = self
-            .with_quick_untracked(|q| {
-                let a = analysis(q)?;
-                match step(a, GuidedStepId::Samples).and_then(|s| s.requests.last()) {
-                    Some(QuickRequest::ScRead { samples }) => Some(samples.clone()),
-                    _ => None,
-                }
-            })
-            .flatten()
-        else {
-            return;
-        };
-        self.sc_run_step(
-            GuidedStepId::Quality,
-            "Checking cell quality…",
-            QuickRequest::ScQualityPython {
-                samples,
-                cutoffs,
-                output: SC_PYTHON_FILTERED.into(),
-            },
-        );
+        self.sc_run_asks(GuidedStepId::Quality);
     }
 
     /// Normalise Cells, from the filtered cells.
     pub fn py_run_normalise(&self) {
-        if self.py_blocked(GuidedStepId::Normalise) {
-            return;
-        }
-        let Some(settings) = self.py_form().and_then(|f| untracked(|| f.normalisation())) else {
-            return;
-        };
-        self.sc_run_step(
-            GuidedStepId::Normalise,
-            "Normalising cells…",
-            QuickRequest::ScNormalisePython {
-                input: SC_PYTHON_FILTERED.into(),
-                settings,
-                output: SC_PYTHON_NORMALISED.into(),
-            },
-        );
+        self.sc_run_asks(GuidedStepId::Normalise);
     }
 
     /// Find Clusters, from the normalised cells.
     pub fn py_run_clusters(&self) {
-        if self.py_blocked(GuidedStepId::Clusters) {
-            return;
-        }
-        let Some(settings) = self.py_form().and_then(|f| untracked(|| f.clustering())) else {
-            return;
-        };
-        self.sc_run_step(
-            GuidedStepId::Clusters,
-            "Finding clusters…",
-            QuickRequest::ScClusterPython {
-                input: SC_PYTHON_NORMALISED.into(),
-                settings,
-                output: SC_PYTHON_CLUSTERED.into(),
-            },
-        );
+        self.sc_run_asks(GuidedStepId::Clusters);
     }
 
     /// Find Marker Genes: OmicVerse's Wilcoxon test on the clustered cells
     /// (no method to choose).
     pub fn py_run_markers(&self) {
-        if self.py_blocked(GuidedStepId::Markers) {
-            return;
-        }
-        self.sc_run_step(
-            GuidedStepId::Markers,
-            "Finding marker genes…",
-            QuickRequest::ScMarkersPython {
-                input: SC_PYTHON_CLUSTERED.into(),
-            },
-        );
+        self.sc_run_asks(GuidedStepId::Markers);
     }
 
     /// Open Table in a Python analysis: the background program keeps its

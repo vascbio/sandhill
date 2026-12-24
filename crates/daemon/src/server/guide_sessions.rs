@@ -69,14 +69,20 @@ impl Daemon {
         let _turn = turn.lock().await;
         ensure!(self.windows.opened(connection, out, &project), CLOSED);
         self.settle_place(&project).await;
-        let root = PathBuf::from(&project);
+        self.guides_own(&project, kernel).await
+    }
+
+    /// The Guide's own session in `kernel` for the analysis at `project`,
+    /// started if it isn't there. Its caller has the project's turn.
+    pub(super) async fn guides_own(&self, project: &str, kernel: String) -> Result<Value> {
+        let root = PathBuf::from(project);
         let number = blocking(move || Ok(number::of(&root))).await?;
-        let sessions = self.project_sessions(&project)?;
+        let sessions = self.project_sessions(project)?;
         // Those of an analysis that was deleted, whose folder this one has.
         let (guides, left): (Vec<_>, Vec<_>) = sessions
             .into_iter()
             .filter(|s| s.guide)
-            .partition(|s| self.of_this_analysis(&s.id, &project));
+            .partition(|s| self.of_this_analysis(&s.id, project));
         for session in left {
             self.end_left_over(&session.id);
         }
@@ -91,9 +97,8 @@ impl Daemon {
         if let Some(own) = own {
             return Ok(serde_json::to_value(own)?);
         }
-        let started = self
-            .start_session(kernel, Some(project.clone()), Some(project), true)
-            .await?;
+        let at = || Some(project.to_owned());
+        let started = self.start_session(kernel, at(), at(), true).await?;
         if let (Some(number), Some(id)) = (number, started["id"].as_str()) {
             self.journal.number_guide_session(id, &number)?;
         }
@@ -151,8 +156,9 @@ impl Daemon {
         project: &str,
         stopped: &HashSet<String>,
     ) -> Result<Vec<String>> {
-        // A newer Sandhill's step may be at work in them.
-        if self.no_newer_run(project).is_err() {
+        // A newer Sandhill's step may be at work in them, and the next step
+        // of an approved card goes on in what the one before it left.
+        if self.no_newer_run(project).is_err() || self.goes_alone(project).await {
             return Ok(Vec::new());
         }
         let turn = self.guide_sessions.turn(project);

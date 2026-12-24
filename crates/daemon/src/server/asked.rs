@@ -4,7 +4,9 @@
 //! of it (`approvals`), and only while the Guide is what it was.
 
 use anyhow::ensure;
-use sandhill_proto::{GUIDE_APPROVED, GUIDE_ASKED, GuideAsked, GuideChangeRow, GuideRunCard};
+use sandhill_proto::{
+    GUIDE_APPROVED, GUIDE_ASKED, GuideAsked, GuideChangeRow, GuideRunCard, GuideStepPlan,
+};
 
 use super::approvals::{Cards, Held, TAKEN, gone_from};
 use super::places::strayed;
@@ -153,6 +155,7 @@ impl Daemon {
         project: String,
         id: &str,
         rows: Vec<GuideChangeRow>,
+        plans: &[GuideStepPlan],
         connection: u64,
     ) -> Result<Value> {
         let project = projects::normalize(&project)?;
@@ -170,7 +173,7 @@ impl Daemon {
         }
         let dir = self.state.step_runs_dir();
         // What a window said before is what every window showed.
-        let approved = Approved::new(card, card.rows.clone().unwrap_or(rows));
+        let approved = Approved::new(card, card.rows.clone().unwrap_or(rows), plans);
         let saved = approved.save(&dir);
         saved.context("Sandhill couldn't write down what you approved.")?;
         card.forget(&dir);

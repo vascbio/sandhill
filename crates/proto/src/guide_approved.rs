@@ -5,7 +5,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GuideChangeRow, GuideRunCard, GuidedStepId};
+use crate::{
+    FindCellSettings, GuideChangeRow, GuideRunCard, GuidedKind, GuidedStepId, StepRunStart,
+};
 
 /// The daemon's message to a project's windows that the steps of an
 /// approved card went on, wait for a window or are over: an
@@ -27,6 +29,58 @@ pub struct GuideApproved {
     /// a window that takes it ([`crate::Call::TakeApprovedStep`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waits: Vec<GuidedStepId>,
+    /// The first of those is settled ([`GuideStepPlan`]): it goes on with
+    /// the project closed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub settled: bool,
+}
+
+/// What a step of an agent's card asks for, as the window that has Run on
+/// it makes it there and then. The daemon starts the step with this when no
+/// window has the project open.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct GuideStepPlan {
+    pub step: GuidedStepId,
+    pub work: GuideStepWork,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuideStepWork {
+    /// A run in the Guide's R or Python.
+    Run {
+        /// The one that a window would start for it. Not used while `run`'s
+        /// session is known: then it is that one's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kernel: Option<String>,
+        run: Box<StepRunStart>,
+    },
+    /// Immunofluorescence's Find the cells, a job of its own.
+    FindCells {
+        settings: Box<FindCellSettings>,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
+}
+
+impl GuidedKind {
+    /// Whether what `id` asks for is settled as Run is pressed on a card,
+    /// whatever the steps before it on the card give: then it goes on with
+    /// the project closed. The others are asked for from what a window
+    /// shows of the results before them, and wait for one.
+    pub fn goes_on_alone(self, id: GuidedStepId) -> bool {
+        use GuidedStepId::*;
+        match self {
+            Self::BulkRnaseq => matches!(id, Quality | Changed),
+            Self::BulkAtacseq | Self::ChipCut => matches!(id, Quality | NearbyGenes | Changed),
+            Self::SingleCell => matches!(id, Quality | Normalise | Clusters | Markers),
+            // Compare groups may wait for R to start.
+            Self::Rtqpcr | Self::WesternBlot => id == CompareGroups,
+            Self::Immunofluorescence => id == FindCells,
+            // No agent asks for its one step.
+            Self::SampleSize => false,
+        }
+    }
 }
 
 impl GuideApproved {
