@@ -143,7 +143,6 @@ fn versions_of_a_conversation_are_made_shown_found_and_removed() {
     }
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
-    sandhill::agents::notify::record_instead();
 
     let mut app = Headless::start(config::<sandhill::App>()).unwrap();
     let wait = Duration::from_secs(45);

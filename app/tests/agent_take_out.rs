@@ -170,7 +170,6 @@ fn a_stopped_turn_is_taken_out_and_an_earlier_message_edited_as_a_version() {
     }
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
-    sandhill::agents::notify::record_instead();
 
     let mut app = Headless::start(config::<sandhill::App>()).unwrap();
     let wait = Duration::from_secs(45);

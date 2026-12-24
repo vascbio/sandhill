@@ -56,6 +56,7 @@
 use serde_json::Value;
 
 use super::{Conversation, Menu, chat, composer, edits, take_out, view};
+use crate::notifications;
 use crate::workbench::Workbench;
 
 pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
@@ -333,36 +334,36 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
         // What the notifications would have shown and taken off, never
         // posted while the check aid drives the app (`notify`).
         "notices" => {
-            let lines: Vec<String> = super::notify::recorded()
+            let lines: Vec<String> = notifications::recorded()
                 .into_iter()
                 .map(|act| match act {
-                    super::notify::Act::Show {
+                    notifications::Act::Show {
                         id, title, body, ..
                     } => {
                         format!("show {id} | {title} | {}", body.replace('\n', " / "))
                     }
-                    super::notify::Act::Close(id) => format!("close {id}"),
+                    notifications::Act::Close(id) => format!("close {id}"),
                 })
                 .collect();
             return Ok(Some(format!(
                 "notices ({}, asked {}):\n{}",
                 lines.len(),
-                super::notify::asked(),
+                notifications::asked(),
                 lines.join("\n")
             )));
         }
         // A click on recorded notification N (from 1), as macOS reports it.
         "press-notice" => {
             let n: usize = value.parse().map_err(|_| "press-notice N")?;
-            let id = super::notify::recorded()
+            let id = notifications::recorded()
                 .into_iter()
                 .filter_map(|act| match act {
-                    super::notify::Act::Show { id, .. } => Some(id),
-                    super::notify::Act::Close(_) => None,
+                    notifications::Act::Show { id, .. } => Some(id),
+                    notifications::Act::Close(_) => None,
                 })
                 .nth(n.saturating_sub(1))
                 .ok_or("no such notification")?;
-            if !super::notify::pressed(&id) && !super::notify::open_from(wb, &id) {
+            if !notifications::pressed(&id) && !super::notify::open_from(wb, &id) {
                 return Err(format!("{id} opens nothing"));
             }
         }

@@ -149,9 +149,6 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     support::large_code_setting(&home);
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
-    // The notifications are recorded, never posted, and macOS is never
-    // asked (Juanjose, 2026-12-13, Q1305–Q1307).
-    sandhill::agents::notify::record_instead();
 
     let mut app = Headless::start(config::<sandhill::App>()).unwrap();
     let wait = Duration::from_secs(45);
@@ -321,7 +318,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     send(&mut app, wait);
     // The first message asks macOS whether Sandhill may notify (here only
     // recorded).
-    assert!(sandhill::agents::notify::asked());
+    assert!(sandhill::notifications::asked());
     let scoped = |needle: &str| format!("id:agent-transcript >> text:/{needle}/");
     app.wait_for_within(&scoped("to find the average"), wait)
         .unwrap();
@@ -612,9 +609,9 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.wait_for_within("text:Installed apeglm.", wait).unwrap();
     // Answered: its notification is taken off.
     app.wait_until("the notification taken off", wait, |_| {
-        sandhill::agents::notify::recorded()
+        sandhill::notifications::recorded()
             .iter()
-            .any(|act| matches!(act, sandhill::agents::notify::Act::Close(closed) if closed == id))
+            .any(|act| matches!(act, sandhill::notifications::Act::Close(closed) if closed == id))
     })
     .unwrap();
 
@@ -731,11 +728,11 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
 
 /// The notifications recorded as shown: their ids and words.
 fn shown_notices() -> Vec<(String, String)> {
-    sandhill::agents::notify::recorded()
+    sandhill::notifications::recorded()
         .into_iter()
         .filter_map(|act| match act {
-            sandhill::agents::notify::Act::Show { id, body, .. } => Some((id, body)),
-            sandhill::agents::notify::Act::Close(_) => None,
+            sandhill::notifications::Act::Show { id, body, .. } => Some((id, body)),
+            sandhill::notifications::Act::Close(_) => None,
         })
         .collect()
 }

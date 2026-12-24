@@ -148,7 +148,6 @@ fn claude_code_gets_the_lines_of_a_message() {
     saved["agentsOff"] = serde_json::json!(["codex"]);
     std::fs::write(&settings, saved.to_string()).unwrap();
     sandhill::init().unwrap();
-    sandhill::agents::notify::record_instead();
 
     let mut app = Headless::start(config::<sandhill::App>()).unwrap();
     let wait = Duration::from_secs(45);

@@ -264,7 +264,6 @@ fn claude_code_takes_turns_out_by_keys_and_again_when_it_starts_again() {
     saved["agentsOff"] = serde_json::json!(["codex"]);
     std::fs::write(&settings, saved.to_string()).unwrap();
     sandhill::init().unwrap();
-    sandhill::agents::notify::record_instead();
 
     let mut app = Headless::start(config::<sandhill::App>()).unwrap();
     let wait = Duration::from_secs(45);

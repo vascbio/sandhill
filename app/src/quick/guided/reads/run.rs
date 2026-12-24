@@ -349,7 +349,7 @@ impl Workbench {
             self.reads_update(|r| r.action_error = Some(why));
             return;
         }
-        super::banners::ask_once();
+        crate::notifications::ask_once();
         self.reads_update(|r| {
             r.sending = true;
             r.action_error = None;

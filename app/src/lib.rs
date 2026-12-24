@@ -36,6 +36,7 @@ pub mod missing_packages;
 )]
 pub mod notebook;
 pub mod notices;
+pub mod notifications;
 pub mod on_disk;
 pub mod panes;
 mod plot_image;
@@ -151,6 +152,7 @@ pub fn run() -> std::process::ExitCode {
         eprintln!("sandhill: {err:#}");
         return std::process::ExitCode::FAILURE;
     }
+    notifications::post_for_real();
     // This Mac's sandhilld is connected to while the window is built.
     daemon::Daemon::connect_early();
     // A folder on this Mac can be given relative to here.

@@ -9,11 +9,11 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use nsh_core::notifications::Notification;
 use nsh_core::prelude::*;
 use sandhill_proto::{Call, ReadsNotice, ReadsNoticeKind};
 
 use crate::daemon::Daemon;
+use crate::notifications::{self, Act};
 
 /// How often a device's notices are read.
 const EVERY: Duration = Duration::from_secs(30);
@@ -129,24 +129,15 @@ pub fn follow(device: &str, daemon: &Rc<Daemon>) {
                 let new = SHOWN.with(|s| s.borrow_mut().insert(notice.terminal.clone()));
                 if new {
                     let (title, body) = words(&notice, &device);
-                    drop(show_notification(Notification::new(
-                        notice.terminal.clone(),
+                    notifications::post(Act::Show {
+                        id: notice.terminal.clone(),
                         title,
                         body,
-                    )));
+                    });
                 }
             }
         }
     });
-}
-
-/// Asks macOS once whether Sandhill may show notifications; never while
-/// the check aid drives the app.
-pub fn ask_once() {
-    if crate::checks::folder().is_some() {
-        return;
-    }
-    drop(request_notification_permission());
 }
 
 #[cfg(test)]

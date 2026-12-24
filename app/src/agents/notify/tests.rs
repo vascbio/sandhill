@@ -81,7 +81,6 @@ fn a_question_notifies_once_and_goes_when_answered() {
         acts,
         vec![Act::Show {
             id: "agent:local:t1:ask:q1".into(),
-            conversation: "t1".into(),
             title: "Find the outliers".into(),
             body: "Codex asks to run a command\npbmc3k".into(),
         }]
@@ -157,7 +156,6 @@ fn a_turn_of_a_minute_or_more_notifies_as_it_ends() {
         acts,
         vec![Act::Show {
             id: "agent:local:t1:turn:u1".into(),
-            conversation: "t1".into(),
             title: "Find the outliers".into(),
             body: "Codex worked for 1m 15s\npbmc3k".into(),
         }]

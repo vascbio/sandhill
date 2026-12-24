@@ -169,7 +169,6 @@ fn stop_ends_a_claude_code_turn_when_claude_code_says_so() {
     saved["agentsOff"] = serde_json::json!(["codex"]);
     std::fs::write(&settings, saved.to_string()).unwrap();
     sandhill::init().unwrap();
-    sandhill::agents::notify::record_instead();
 
     let mut app = Headless::start(config::<sandhill::App>()).unwrap();
     let wait = Duration::from_secs(45);

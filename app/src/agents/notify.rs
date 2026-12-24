@@ -12,22 +12,19 @@
 //! notifies. A click brings the project, the AI tab and the conversation
 //! to the front.
 //!
-//! Nothing is posted, and macOS is never asked, while the check aid drives
-//! the app or a test asked for the recorder ([`record_instead`]): what would
-//! have shown is kept instead, for `agent notices` and the tests.
+//! What it decides goes to `crate::notifications`, which posts it, or keeps
+//! it instead for `agent notices` and the tests.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use nsh_core::notifications::Notification;
 use nsh_core::prelude::*;
 
 use super::chat::{TurnState, WorkState};
 use crate::layout::RightTab;
+use crate::notifications::{self, Act};
 use crate::workbench::Workbench;
 
 /// A turn notifies when it ran at least this long (Q1305).
@@ -64,20 +61,6 @@ pub struct Asked {
     pub words: String,
     /// When the agent asked (the daemon's clock).
     pub at_ms: Option<i64>,
-}
-
-/// What to do.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Act {
-    Show {
-        id: String,
-        /// The conversation a click opens.
-        conversation: String,
-        title: String,
-        body: String,
-    },
-    /// Take it off Notification Centre: its question was answered.
-    Close(String),
 }
 
 /// Where a moment of [`decide`] happens.
@@ -147,7 +130,6 @@ pub fn decide(
             if show {
                 acts.push(Act::Show {
                     id,
-                    conversation: g.id.clone(),
                     title: g.name.clone(),
                     body: body(
                         &super::history::asks_sentence(&g.agent, &ask.words),
@@ -193,7 +175,6 @@ pub fn decide(
         }
         acts.push(Act::Show {
             id,
-            conversation: g.id.clone(),
             title: g.name.clone(),
             body: body(&ended_words(&g.agent, turn.state, took), m.place),
         });
@@ -258,7 +239,7 @@ impl Follow {
         if self.0.since_ms.get().is_none() {
             self.0.since_ms.set(Some(crate::workbench::now_ms()));
         }
-        listen();
+        notifications::listen();
     }
 
     /// Looks at `wb`'s changed conversations after `after`, once.
@@ -310,7 +291,7 @@ impl Follow {
             || crate::settings::general().agent_notifications;
         for act in acts {
             if on || matches!(act, Act::Close(_)) {
-                post(act);
+                notifications::post(act);
             }
         }
         if let Some(at) = wake {
@@ -366,85 +347,12 @@ fn seen(wb: &Workbench, conversation: &str) -> bool {
     })
 }
 
-/// Record instead of posting (the tests), for the whole process.
-static RECORDING: AtomicBool = AtomicBool::new(false);
-/// What would have been posted while recording.
-static RECORDED: Mutex<Vec<Act>> = Mutex::new(Vec::new());
-/// macOS was asked (or, recording, would have been) in this run.
-static ASKED: AtomicBool = AtomicBool::new(false);
-
-thread_local! {
-    /// The app listens to the notifications pressed.
-    static LISTENING: Cell<bool> = const { Cell::new(false) };
-    /// Shown in this run, so the same news shows once.
-    static SHOWN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
-}
-
-/// Records what would be posted instead of posting it, and never asks
-/// macOS: for tests, which must not show notifications on the Mac.
-pub fn record_instead() {
-    RECORDING.store(true, Ordering::SeqCst);
-}
-
-fn recording() -> bool {
-    RECORDING.load(Ordering::SeqCst) || crate::checks::folder().is_some()
-}
-
-/// What was recorded instead of posted, oldest first.
-pub fn recorded() -> Vec<Act> {
-    RECORDED.lock().map(|r| r.clone()).unwrap_or_default()
-}
-
-/// Whether macOS was asked (recording: would have been) in this run.
-pub fn asked() -> bool {
-    ASKED.load(Ordering::SeqCst)
-}
-
-fn post(act: Act) {
-    if recording() {
-        if let Ok(mut all) = RECORDED.lock() {
-            all.push(act);
-        }
-        return;
-    }
-    match act {
-        Act::Show {
-            id, title, body, ..
-        } => {
-            if SHOWN.with(|s| s.borrow_mut().insert(id.clone())) {
-                drop(show_notification(Notification::new(id, title, body)));
-            }
-        }
-        Act::Close(id) => close_notification(id),
-    }
-}
-
 /// Asks macOS once whether Sandhill may show notifications: the first time
-/// a message is sent to an agent, not at launch, and not while the switch
-/// is off. macOS shows its question only once; a "no" is never asked again.
+/// a message is sent to an agent, and not while the switch is off.
 pub fn ask_once() {
-    if ASKED.load(Ordering::SeqCst) || !crate::settings::general().agent_notifications {
-        return;
+    if crate::settings::general().agent_notifications {
+        notifications::ask_once();
     }
-    ASKED.store(true, Ordering::SeqCst);
-    if !recording() {
-        drop(request_notification_permission());
-    }
-}
-
-/// Listens to the notifications pressed, once for the app. Listening
-/// shows nothing and asks nothing, so it goes on while recording: a test
-/// presses as macOS reports a press.
-fn listen() {
-    if LISTENING.with(|l| l.replace(true)) {
-        return;
-    }
-    crate::tasks::lasting(async {
-        loop {
-            let id = next_notification_press().await;
-            pressed(&id);
-        }
-    });
 }
 
 /// A notification was pressed: its project comes to the front, with the AI
