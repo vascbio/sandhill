@@ -555,6 +555,7 @@ pub fn run_import(wb: &Workbench) {
                     quiet: false,
                     by: None,
                     quarto_text: None,
+                    chunk_lines: None,
                 })
                 .await
         }

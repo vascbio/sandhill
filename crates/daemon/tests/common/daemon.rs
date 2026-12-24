@@ -78,6 +78,7 @@ pub async fn run(
             quiet: false,
             by: by.map(Into::into),
             quarto_text: None,
+            chunk_lines: None,
         })
         .await
         .unwrap();

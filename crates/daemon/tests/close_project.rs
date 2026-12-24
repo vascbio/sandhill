@@ -145,6 +145,7 @@ async fn start(client: &Client, session: &str, code: &str) -> RunStarted {
             quiet: false,
             by: None,
             quarto_text: None,
+            chunk_lines: None,
         })
         .await
         .unwrap()
@@ -261,6 +262,7 @@ async fn a_kernel_in_use_stays_and_the_guide_takes_it_back() {
                 quiet: false,
                 by: Some("Sandhill".into()),
                 quarto_text: None,
+                chunk_lines: None,
             })
             .await
             .unwrap();

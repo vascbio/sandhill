@@ -930,6 +930,7 @@ impl Console {
                         quiet: false,
                         by: None,
                         quarto_text: None,
+                        chunk_lines: None,
                     })
                     .await
                     .map(|_| ())

@@ -157,6 +157,8 @@ mod tests {
                 "DROP TABLE trusted_folders;
                  DROP TABLE guide_sessions;
                  ALTER TABLE runs DROP COLUMN quarto_source;
+                 ALTER TABLE runs DROP COLUMN quarto_id;
+                 ALTER TABLE runs DROP COLUMN chunk_part;
                  PRAGMA user_version = 5;",
             )
             .unwrap();

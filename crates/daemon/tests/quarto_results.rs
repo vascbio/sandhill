@@ -1,0 +1,282 @@
+//! A Quarto page's results and its chunks, with a real kernel
+//! (`docs/design/quarto-page-plan.md`, phase 2): moved with their chunks,
+//! let go with deleted ones, cleared for good, and kept with the lines that
+//! ran.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::time::Duration;
+
+use common::daemon::{TestDaemon, have_kernel};
+use sandhill_proto::client::Client;
+use sandhill_proto::{
+    Call, CellMove, CellRef, ChunkPart, DELETED_CHUNK, EVENT_RUN_FINISHED, FileOutputs, RunStarted,
+    SavedChunks,
+};
+
+const TWO: &str = "Counts of two genes.\n\n\
+    ```{python}\nprint('TP53', 8)\n```\n\n\
+    ```{python}\nprint('GAPDH', 13)\n```\n";
+
+struct Page {
+    client: Client,
+    session: String,
+    file: String,
+}
+
+impl Page {
+    async fn open(daemon: &TestDaemon, file: &Path, text: &str) -> Page {
+        std::fs::write(file, text).unwrap();
+        let client = daemon.client().await;
+        let folder = file.parent().unwrap().to_str();
+        let session = client.start_session("python3", folder).await.unwrap().id;
+        Page {
+            client,
+            session,
+            file: file.to_str().unwrap().into(),
+        }
+    }
+
+    /// Runs chunk `id` of the page as it is, `text`, or `lines` of it.
+    async fn run(&mut self, text: &str, id: &str, lines: Option<(u32, u32)>) {
+        let chunks = sandhill_daemon::qmd::parse_chunks(text);
+        let chunk = chunks.iter().find(|c| c.cell_id == id).unwrap();
+        let code = match lines {
+            Some((first, last)) => {
+                let lines: Vec<&str> = chunk.code.lines().collect();
+                lines[first as usize..=last as usize].join("\n")
+            }
+            None => chunk.code.clone(),
+        };
+        self.client.subscribe(&self.session, None).await.unwrap();
+        let started: RunStarted = self
+            .client
+            .call(Call::Execute {
+                session: self.session.clone(),
+                code,
+                cell: Some(CellRef {
+                    file: self.file.clone(),
+                    cell_id: id.into(),
+                }),
+                quiet: false,
+                by: None,
+                quarto_text: Some(text.into()),
+                chunk_lines: lines,
+            })
+            .await
+            .unwrap();
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(90), self.client.next_event())
+                .await
+                .expect("timed out waiting for the run")
+                .expect("connection closed");
+            if event.run.as_deref() == Some(&started.run) && event.msg_type == EVENT_RUN_FINISHED {
+                assert_eq!(event.content["status"], "ok");
+                return;
+            }
+        }
+    }
+
+    async fn outputs(&self) -> FileOutputs {
+        self.client.file_outputs(&self.file).await.unwrap()
+    }
+
+    /// What each id shows, by the daemon.
+    async fn shown(&self) -> BTreeMap<String, String> {
+        (self.outputs().await.cells.into_iter())
+            .map(|c| (c.cell_id, said(&c.outputs)))
+            .collect()
+    }
+
+    async fn call(&self, call: Call) -> usize {
+        self.client.call(call).await.unwrap()
+    }
+}
+
+fn said(outputs: &[serde_json::Value]) -> String {
+    let text = outputs.iter().filter_map(|o| o["text"].as_str());
+    text.collect::<String>().trim_end().to_owned()
+}
+
+/// What the results folder has, once it is `wanted` (it is written a moment
+/// after a run ends).
+async fn folder_has(file: &str, wanted: &[(&str, &str)]) {
+    let wanted: BTreeMap<String, String> = pairs(wanted);
+    let index = sandhill_daemon::sidecar::dir_for(Path::new(file))
+        .unwrap()
+        .join("index.json");
+    let mut has = BTreeMap::new();
+    for _ in 0..250 {
+        if let Some(index) = sandhill_daemon::sidecar::read_index(&index) {
+            has = (index.cells.into_iter())
+                .map(|(id, c)| (id, said(&c.outputs)))
+                .collect();
+            if has == wanted {
+                return;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the results folder has {has:?}, not {wanted:?}");
+}
+
+fn pairs(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    (pairs.iter())
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect()
+}
+
+fn moves(all: &[(&str, &str)]) -> Vec<CellMove> {
+    (all.iter())
+        .map(|(from, to)| CellMove {
+            from: from.to_string(),
+            to: to.to_string(),
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn results_follow_their_chunks_and_come_back_after_a_restart() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    for name in ["genes.qmd", "genes.Rmd"] {
+        let dir = common::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let daemon = TestDaemon::start(&state).await;
+        let mut page = Page::open(&daemon, &dir.path().join(name), TWO).await;
+        page.run(TWO, "chunk-1", None).await;
+        page.run(TWO, "chunk-2", None).await;
+        folder_has(
+            &page.file,
+            &[("chunk-1", "TP53 8"), ("chunk-2", "GAPDH 13")],
+        )
+        .await;
+
+        // A chunk typed above them, and the page saved: both have moved on.
+        let text = TWO.replacen("```{python}", "```{python}\nx = 1\n```\n\n```{python}", 1);
+        std::fs::write(&page.file, &text).unwrap();
+        let moved = page
+            .call(Call::MoveCellOutputs {
+                file: page.file.clone(),
+                moves: moves(&[("chunk-1", "chunk-2"), ("chunk-2", "chunk-3")]),
+                saved: Some(SavedChunks {
+                    text: text.clone(),
+                    cell_ids: vec!["chunk-2".into(), "chunk-3".into()],
+                }),
+            })
+            .await;
+        assert_eq!(moved, 2);
+        let after = [("chunk-2", "TP53 8"), ("chunk-3", "GAPDH 13")];
+        assert_eq!(page.shown().await, pairs(&after));
+        folder_has(&page.file, &after).await;
+
+        // Cleared, and still cleared by the next daemon.
+        let cleared = page
+            .client
+            .clear_cell_outputs(&page.file, &["chunk-3"])
+            .await;
+        assert_eq!(cleared.unwrap(), 1);
+        page.client.shutdown(&page.session).await.unwrap();
+        drop(page.client);
+        drop(daemon);
+        let again = TestDaemon::start(&state).await;
+        let client = again.client().await;
+        let kept = client.file_outputs(&page.file).await.unwrap();
+        assert_eq!(kept.cells.len(), 1);
+        assert_eq!(kept.cells[0].cell_id, "chunk-2");
+        assert_eq!(said(&kept.cells[0].outputs), "TP53 8");
+        folder_has(&page.file, &after[..1]).await;
+        assert_eq!(std::fs::read_to_string(&page.file).unwrap(), text);
+    }
+}
+
+#[tokio::test]
+async fn a_deleted_chunks_result_waits_aside_and_is_let_go_on_close() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(&dir.path().join("state")).await;
+    let mut page = Page::open(&daemon, &dir.path().join("genes.qmd"), TWO).await;
+    page.run(TWO, "chunk-1", None).await;
+    page.run(TWO, "chunk-2", None).await;
+    let aside = format!("{DELETED_CHUNK}1");
+    let file = page.file.clone();
+    let delete = |moves| Call::MoveCellOutputs {
+        file: file.clone(),
+        moves,
+        saved: None,
+    };
+    let gone = moves(&[("chunk-1", &aside), ("chunk-2", "chunk-1")]);
+    page.call(delete(gone.clone())).await;
+    let after = [("chunk-1", "GAPDH 13"), (&*aside, "TP53 8")];
+    assert_eq!(page.shown().await, pairs(&after));
+    folder_has(&page.file, &after).await;
+
+    // ⌘Z: both are where they were.
+    let back = gone.iter().map(|m| CellMove {
+        from: m.to.clone(),
+        to: m.from.clone(),
+    });
+    page.call(delete(back.collect())).await;
+    let before = [("chunk-1", "TP53 8"), ("chunk-2", "GAPDH 13")];
+    assert_eq!(page.shown().await, pairs(&before));
+
+    // Deleted again, and the document closed. Only a deleted chunk's
+    // result can go.
+    page.call(delete(gone)).await;
+    let let_go = |id: &str| Call::LetGoCellOutputs {
+        file: file.clone(),
+        cell_ids: vec![id.into()],
+    };
+    let refused = page.client.call::<usize>(let_go("chunk-1")).await;
+    assert!(refused.is_err());
+    assert_eq!(page.call(let_go(&aside)).await, 1);
+    assert_eq!(page.shown().await, pairs(&after[..1]));
+    folder_has(&page.file, &after[..1]).await;
+    // The Console's history has both runs, as the chunks they were.
+    let history = page.client.session_runs(&page.session, None).await.unwrap();
+    let ran: Vec<String> = (history.runs.iter())
+        .map(|run| said(&run.outputs))
+        .collect();
+    assert_eq!(ran, ["TP53 8", "GAPDH 13"]);
+    page.client.shutdown(&page.session).await.unwrap();
+}
+
+#[tokio::test]
+async fn some_lines_of_a_chunk_are_kept_under_it_with_the_whole_chunk() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let text = "```{python}\n#| label: genes\ncounts = {\n    'TP53': 8,\n}\n\
+                print(counts)\nprint('done')\n```\n";
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(&dir.path().join("state")).await;
+    let mut page = Page::open(&daemon, &dir.path().join("genes.qmd"), text).await;
+    let whole = "#| label: genes\ncounts = {\n    'TP53': 8,\n}\nprint(counts)\nprint('done')";
+    for (lines, code, shown) in [
+        ((1, 3), "counts = {\n    'TP53': 8,\n}", ""),
+        ((4, 4), "print(counts)", "{'TP53': 8}"),
+    ] {
+        page.run(text, "genes", Some(lines)).await;
+        let saved = page.outputs().await;
+        assert_eq!(saved.cells.len(), 1);
+        let cell = &saved.cells[0];
+        assert_eq!(cell.code.as_deref(), Some(code));
+        let part = ChunkPart {
+            lines,
+            code: whole.into(),
+        };
+        assert_eq!(cell.part.as_ref(), Some(&part));
+        assert_eq!(said(&cell.outputs), shown);
+        assert_eq!(saved.quarto_sources.len(), 1);
+        folder_has(&page.file, &[("genes", shown)]).await;
+    }
+    // The whole chunk again: no lines to name.
+    page.run(text, "genes", None).await;
+    assert_eq!(page.outputs().await.cells[0].part, None);
+    page.client.shutdown(&page.session).await.unwrap();
+}

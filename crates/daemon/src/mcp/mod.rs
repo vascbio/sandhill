@@ -697,6 +697,7 @@ async fn run(
             quiet: false,
             by: by.map(Into::into),
             quarto_text: None,
+            chunk_lines: None,
         })
         .await?;
     let run = started_run.run;

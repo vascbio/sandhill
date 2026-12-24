@@ -731,6 +731,7 @@ async fn a_step_waits_for_short_work_in_its_session() {
             quiet: false,
             by: Some("Sandhill".into()),
             quarto_text: None,
+            chunk_lines: None,
         };
         let short: Value = window.client.call(execute(sleeps(1))).await.unwrap();
         assert!(short["run"].is_string());

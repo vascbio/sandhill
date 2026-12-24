@@ -245,9 +245,18 @@ pub struct CellOutputs {
     /// The source that produced these outputs, if known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
-    /// The hash of the document as it was when this Quarto chunk ran.
+    /// The hash of the document as it was when this Quarto chunk ran, or
+    /// when it was last saved with the result under this chunk
+    /// ([`Call::MoveCellOutputs`](crate::Call::MoveCellOutputs)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quarto_source: Option<String>,
+    /// The chunk's id in `quarto_source`, when the result has moved to
+    /// another `cell_id` since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarto_id: Option<String>,
+    /// Set when only some lines of a Quarto chunk ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<ChunkPart>,
     pub started_ms: i64,
     /// `None` while the run is queued or executing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -259,6 +268,36 @@ pub struct CellOutputs {
     /// nbformat 4 output objects. Large values are blob references.
     pub outputs: Vec<Value>,
 }
+
+/// The lines of a Quarto chunk that a run sent, and the whole chunk then:
+/// a result is out of date when its chunk changed, not when the chunk is
+/// more than those lines.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChunkPart {
+    /// The first and the last line, counted from 0 in `code`.
+    pub lines: (u32, u32),
+    /// The chunk's whole code when the lines ran.
+    pub code: String,
+}
+
+/// A result kept under `from` moves to `to`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CellMove {
+    pub from: String,
+    pub to: String,
+}
+
+/// A Quarto document just saved, and which of its chunks show the result
+/// kept under their id (after the moves).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SavedChunks {
+    pub text: String,
+    pub cell_ids: Vec<String>,
+}
+
+/// What the ids start with that the results of deleted chunks wait under
+/// until their document closes: ⌘Z brings a chunk back with its result.
+pub const DELETED_CHUNK: &str = "deleted-chunk/";
 
 /// A session's runs, for its Console.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

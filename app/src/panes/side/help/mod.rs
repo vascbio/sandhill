@@ -313,6 +313,7 @@ impl Help {
                     quiet: false,
                     by: None,
                     quarto_text: None,
+                    chunk_lines: None,
                 });
                 let notice = wb.notice;
                 wb.task(async move {

@@ -3151,6 +3151,7 @@ impl Workbench {
             quiet: false,
             by: None,
             quarto_text,
+            chunk_lines: None,
         });
         let wb = self.clone();
         self.task(async move {

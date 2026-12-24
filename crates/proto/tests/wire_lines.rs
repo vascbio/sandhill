@@ -110,9 +110,10 @@ fn request() -> impl Strategy<Value = Request> {
         prop::option::of((text(), text())),
         any::<bool>(),
         (prop::option::of(text()), prop::option::of(text())),
+        any::<Option<(u32, u32)>>(),
     )
         .prop_map(
-            |(id, project, session, code, cell, quiet, (by, quarto_text))| Request {
+            |(id, project, session, code, cell, quiet, (by, quarto_text), chunk_lines)| Request {
                 id,
                 project,
                 call: Call::Execute {
@@ -122,6 +123,7 @@ fn request() -> impl Strategy<Value = Request> {
                     quiet,
                     by,
                     quarto_text,
+                    chunk_lines,
                 },
             },
         )
@@ -277,6 +279,7 @@ fn full_and_older() -> impl Strategy<Value = (Value, Value)> {
                         quiet: true,
                         by: Some(by),
                         quarto_text: Some(quarto_text),
+                        chunk_lines: Some((0, 3)),
                     },
                 );
                 let older = request(
@@ -288,6 +291,7 @@ fn full_and_older() -> impl Strategy<Value = (Value, Value)> {
                         quiet: false,
                         by: None,
                         quarto_text: None,
+                        chunk_lines: None,
                     },
                 );
                 (full, older)

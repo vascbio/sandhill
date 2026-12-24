@@ -1161,11 +1161,18 @@ impl Daemon {
                 quiet,
                 by,
                 quarto_text,
-            } => serde_json::to_value(
-                self.live(&session)?
-                    .execute(code, cell, quiet, by, quarto_text)
-                    .await?,
-            )?,
+                chunk_lines,
+            } => {
+                let document = sidecar::QuartoRun {
+                    text: quarto_text,
+                    lines: chunk_lines,
+                };
+                serde_json::to_value(
+                    self.live(&session)?
+                        .execute(code, cell, quiet, by, Some(document))
+                        .await?,
+                )?
+            }
             Call::SessionPlots { session, limit } => {
                 let journal = self.journal.clone();
                 let limit = limit.unwrap_or(PLOTS).min(MAX_PLOTS);
@@ -1738,6 +1745,12 @@ impl Daemon {
             Call::FileOutputs { file } => self.file_outputs(file).await?,
             Call::ClearCellOutputs { file, cell_ids } => {
                 self.clear_cell_outputs(file, cell_ids).await?
+            }
+            Call::MoveCellOutputs { file, moves, saved } => {
+                self.move_cell_outputs(file, moves, saved).await?
+            }
+            Call::LetGoCellOutputs { file, cell_ids } => {
+                self.let_go_cell_outputs(file, cell_ids).await?
             }
             Call::OpenProject { path } => {
                 self.settle_place(&projects::normalize(&path)?).await;

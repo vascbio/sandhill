@@ -37,7 +37,7 @@ Responses can arrive out of order; match them by `id`.
 | `list_kernelspecs` | | `[{name, display_name, language, env?}]` |
 | `start_session` | `kernel`, `cwd?`, `project?` | `SessionInfo` once the kernel is ready |
 | `list_sessions` | | `[SessionInfo]`, including ended sessions |
-| `execute` | `session`, `code`, `cell?: {file, cell_id}`, `quiet?`, `by?` | `{run, msg_id}` |
+| `execute` | `session`, `code`, `cell?: {file, cell_id}`, `quiet?`, `by?`, `quarto_text?`, `chunk_lines?` | `{run, msg_id}` |
 | `complete` | `session`, `code`, `cursor_pos` | `{matches, cursor_start, cursor_end, metadata}`; Jupyter completion, no execution |
 | `inspect` | `session`, `code`, `cursor_pos` | `{found, data}`; Jupyter `inspect_request` (detail level 0), no execution; `data` is the kernel's MIME bundle |
 | `is_complete` | `session`, `code` | `{status: "complete" \| "incomplete" \| "invalid" \| "unknown", indent?}`; Jupyter `is_complete_request`, no execution |
@@ -112,6 +112,8 @@ Responses can arrive out of order; match them by `id`.
 | `list_files` | `path`, `limit?` | `[path]`: the files under the folder, relative to it, nearest first; hidden files and package folders (`node_modules`, `renv`, …) left out; at most 5000 unless `limit` |
 | `file_outputs` | `file` | `{file, cells, seq}` |
 | `clear_cell_outputs` | `file`, `cell_ids` | the number of runs cleared: the cells' finished runs leave `file_outputs` until they run again, and stay in `session_runs` |
+| `move_cell_outputs` | `file`, `moves: [{from, to}]`, `saved?: {text, cell_ids}` | the number of runs moved: a Quarto document's results go to the ids its chunks have now (see below) |
+| `let_go_cell_outputs` | `file`, `cell_ids` | the number of results the results folder let go: those of chunks deleted from the document (see below) |
 | `open_project` | `path` | `ProjectInfo` with its saved `state` and whether the folder is `trusted` |
 | `list_recent_projects` | | `[ProjectInfo]`, most recent first, `state` null |
 | `save_project_state` | `path`, `state` | `null` |
@@ -3910,20 +3912,44 @@ the app edits files the same way locally and on a server.
 - To tie a run to a notebook cell, pass `cell: {file, cell_id}` to `execute`.
   For `.ipynb` the cell id is the notebook's own cell `id`. For `.qmd` and
   `.Rmd` it is the chunk label, or `chunk-<n>` (1-based position) for an
-  unlabeled chunk.
+  unlabeled chunk. For those two, pass `quarto_text` as well: the document
+  as its editor holds it, saved or not. It is kept with the run (as a blob;
+  `quarto_source` is its hash), so the run's chunk can be found again after
+  the document changed. When `code` is only some of the chunk's lines, pass
+  `chunk_lines: [first, last]`, counted from 0 in the chunk's code.
 - `file_outputs` returns the latest run of each cell of a file, including
-  runs still going: `{cell_id, run, session, language, code, started_ms,
-  finished_ms?, status?, execution_count?, outputs}`, with `outputs` as
-  nbformat 4 output objects. Subscribe to each session with `since_seq` set
-  to the returned `seq` to continue from exactly that point.
+  runs still going: `{cell_id, run, session, language, code, quarto_source?,
+  quarto_id?, part?, started_ms, finished_ms?, status?, execution_count?,
+  outputs}`, with `outputs` as nbformat 4 output objects, and
+  `quarto_sources`, the text of each `quarto_source`. `quarto_id` is the
+  chunk's id in that text, when the result has moved to another `cell_id`
+  since. `part` is `{lines: [first, last], code}` for a run of some of a
+  chunk's lines: `code` is the whole chunk then. Subscribe to each session
+  with `since_seq` set to the returned `seq` to continue from exactly that
+  point.
+- An unlabelled chunk's id is its place, so it changes as chunks are added,
+  deleted and moved. `move_cell_outputs` moves results to the new ids in the
+  journal and the results folder, all at once, so two can swap; every run of
+  a cell moves with its latest. Send it before an `execute` or a
+  `clear_cell_outputs` that uses the new ids, and after a save with `saved`:
+  the text just saved, and the ids of its chunks that show the result kept
+  under them. The daemon keeps that text with those results when the texts
+  they ran with would not lead back to the same chunks. A result that no
+  move names and that is in the way is set aside under an id of its own.
+- A deleted chunk's result moves to an id starting with `deleted-chunk/`,
+  so that undoing the deletion can move it back. `let_go_cell_outputs` takes
+  such results (it refuses other ids) out of the results folder and of
+  `file_outputs`, once the document has closed without their chunks. Their
+  runs stay in `session_runs`, and are not marked as cleared.
 - When a run from a `.qmd` or `.Rmd` cell finishes, the daemon saves its
   outputs next to the document, whether or not a client is connected:
 
   ```
   analysis.qmd
   .analysis.qmd.out/
-    index.json      {"sandhill_outputs": 1, "document", "cells": {cell_id: {code, language,
-                     kernel, run, started_ms, finished_ms, status, execution_count, outputs}}}
+    index.json      {"sandhill_outputs": 1, "document", "cells": {cell_id: {code, quarto_source,
+                     quarto_id, part, language, kernel, run, started_ms, finished_ms, status,
+                     execution_count, outputs}}}
     blobs/<sha256>  values the outputs refer to as {"sandhill_blob": hash, "size": n}
   ```
 

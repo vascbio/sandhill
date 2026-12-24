@@ -701,6 +701,7 @@ impl Workbench {
                 quiet: false,
                 by: Some("Sandhill".into()),
                 quarto_text: None,
+                chunk_lines: None,
             });
         let wb = self.clone();
         self.task(async move {

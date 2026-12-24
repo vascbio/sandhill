@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use rusqlite::{Connection, OptionalExtension, params};
-use sandhill_proto::{Event, SessionInfo, SessionStatus};
+use sandhill_proto::{CellMove, ChunkPart, Event, SessionInfo, SessionStatus};
 use serde_json::Value;
 
 use crate::blobs::BlobStore;
@@ -112,7 +112,17 @@ const MIGRATIONS: &[&str] = &[
     // 10: the number of the analysis that such a session is for
     // (`crate::quick::number`).
     "ALTER TABLE guide_sessions ADD COLUMN number TEXT;",
+    // 11: a Quarto chunk's id in `quarto_source` when its result moved to
+    // another id since, and the lines run when not the whole chunk
+    // (`ChunkPart` as JSON). `cleared` is 2 for a result let go with its
+    // deleted chunk.
+    "ALTER TABLE runs ADD COLUMN quarto_id TEXT;
+     ALTER TABLE runs ADD COLUMN chunk_part TEXT;",
 ];
+
+/// A run's cell, as a history names it: a deleted chunk by the id it had.
+const NAMED_CELL: &str = "CASE WHEN r.cell_id LIKE 'deleted-chunk/%'
+                               THEN COALESCE(r.quarto_id, r.cell_id) ELSE r.cell_id END";
 
 /// Who ran a run that Sandhill made for a Guide or an explored table.
 pub const SANDHILL: &str = "Sandhill";
@@ -165,6 +175,8 @@ pub struct NewRun<'a> {
     /// The agent that ran it.
     pub by: Option<&'a str>,
     pub quarto_source: Option<&'a str>,
+    /// The lines of a Quarto chunk it sent, when not all of it.
+    pub part: Option<&'a ChunkPart>,
 }
 
 /// One of a session's runs, for its Console.
@@ -203,6 +215,9 @@ pub struct CellRun {
     pub kernel: String,
     pub code: String,
     pub quarto_source: Option<String>,
+    /// The chunk's id in `quarto_source`, when no longer `cell_id`.
+    pub quarto_id: Option<String>,
+    pub part: Option<ChunkPart>,
     pub started_ms: i64,
     pub finished_ms: Option<i64>,
     pub status: Option<String>,
@@ -571,8 +586,8 @@ impl Journal {
     ) -> Result<()> {
         self.conn.lock().unwrap().execute(
             "INSERT INTO runs (id, session_id, msg_id, code, cell_file, cell_id, started_ms,
-                               quiet, origin, quarto_source)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                               quiet, origin, quarto_source, chunk_part)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 id,
                 session_id,
@@ -584,6 +599,7 @@ impl Journal {
                 run.quiet,
                 run.by,
                 run.quarto_source,
+                run.part.map(serde_json::to_string).transpose()?,
             ],
         )?;
         Ok(())
@@ -592,12 +608,12 @@ impl Journal {
     /// The session's latest `limit` runs that weren't quiet, oldest first.
     pub fn console_runs(&self, session_id: &str, limit: u32) -> Result<Vec<ConsoleRun>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT id, cell_file, cell_id, origin, code, started_ms, finished_ms, status,
-                    execution_count
-             FROM runs WHERE session_id = ?1 AND quiet = 0
-             ORDER BY rowid DESC LIMIT ?2",
-        )?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT r.id, r.cell_file, {NAMED_CELL}, r.origin, r.code, r.started_ms,
+                    r.finished_ms, r.status, r.execution_count
+             FROM runs r WHERE r.session_id = ?1 AND r.quiet = 0
+             ORDER BY r.rowid DESC LIMIT ?2"
+        ))?;
         let rows = stmt.query_map(params![session_id, limit], |row| {
             let file: Option<String> = row.get(1)?;
             let cell_id: Option<String> = row.get(2)?;
@@ -648,7 +664,8 @@ impl Journal {
     ) -> Result<Vec<PlotRecord>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(&format!(
-            "SELECT e.run_id, e.seq, e.ts_ms, e.content, r.cell_file, r.cell_id, r.origin, r.code
+            "SELECT e.run_id, e.seq, e.ts_ms, e.content, r.cell_file, {NAMED_CELL}, r.origin,
+                    r.code
              FROM events e JOIN runs r ON r.id = e.run_id
              WHERE e.session_id = ?1 AND r.quiet = 0
                AND e.msg_type IN ('display_data', 'execute_result')
@@ -863,6 +880,72 @@ impl Journal {
         Ok(cleared)
     }
 
+    /// The runs of these cells of `file` move to other ids, all at once:
+    /// two can swap. Each keeps the id its chunk has in its own copy of
+    /// the document. Returns how many moved.
+    pub(crate) fn move_cell_runs(&self, file: &str, moves: &[CellMove]) -> Result<usize> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let between = |i: usize| format!("moving/{i}");
+        for (i, cell) in moves.iter().enumerate() {
+            tx.execute(
+                "UPDATE runs SET cell_id = ?3, quarto_id = COALESCE(quarto_id, cell_id)
+                 WHERE cell_file = ?1 AND cell_id = ?2",
+                params![file, cell.from, between(i)],
+            )?;
+        }
+        let mut moved = 0;
+        for (i, cell) in moves.iter().enumerate() {
+            moved += tx.execute(
+                "UPDATE runs SET cell_id = ?3, quarto_id = NULLIF(quarto_id, ?3)
+                 WHERE cell_file = ?1 AND cell_id = ?2",
+                params![file, between(i), cell.to],
+            )?;
+        }
+        tx.commit()?;
+        Ok(moved)
+    }
+
+    /// The latest runs of these chunks of `file` are results of the
+    /// document `source` (its hash), under the ids they have in it.
+    pub(crate) fn keep_with_source(
+        &self,
+        file: &str,
+        cell_ids: &[&str],
+        source: &str,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        for cell_id in cell_ids {
+            tx.execute(
+                "UPDATE runs SET quarto_source = ?3, quarto_id = NULL
+                 WHERE rowid = (SELECT MAX(rowid) FROM runs
+                                WHERE cell_file = ?1 AND cell_id = ?2)
+                   AND cleared = 0",
+                params![file, cell_id, source],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The results of these cells of `file` went with their chunks: no
+    /// longer shown, and not cleared by anyone, so a results folder that
+    /// brings one back (from Git) shows it.
+    pub(crate) fn let_go_cell_runs(&self, file: &str, cell_ids: &[String]) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        for cell_id in cell_ids {
+            tx.execute(
+                "UPDATE runs SET cleared = 2
+                 WHERE cell_file = ?1 AND cell_id = ?2 AND cleared = 0",
+                params![file, cell_id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn cell_run(&self, run_id: &str) -> Result<Option<CellRun>> {
         let conn = self.conn.lock().unwrap();
         Ok(conn
@@ -945,7 +1028,8 @@ impl Journal {
 
 const CELL_RUN_SELECT: &str = "
     SELECT r.cell_file, r.cell_id, r.id, r.session_id, s.language, s.kernel, r.code,
-           r.started_ms, r.finished_ms, r.status, r.execution_count, r.quarto_source
+           r.started_ms, r.finished_ms, r.status, r.execution_count, r.quarto_source,
+           r.quarto_id, r.chunk_part
     FROM runs r JOIN sessions s ON s.id = r.session_id";
 
 fn cell_run_from_row(row: &rusqlite::Row) -> rusqlite::Result<CellRun> {
@@ -962,6 +1046,10 @@ fn cell_run_from_row(row: &rusqlite::Row) -> rusqlite::Result<CellRun> {
         status: row.get(9)?,
         execution_count: row.get::<_, Option<i64>>(10)?.map(|n| n as u64),
         quarto_source: row.get(11)?,
+        quarto_id: row.get(12)?,
+        part: row
+            .get::<_, Option<String>>(13)?
+            .and_then(|part| serde_json::from_str(&part).ok()),
     })
 }
 

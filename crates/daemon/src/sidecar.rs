@@ -18,12 +18,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, Result};
-use sandhill_proto::BLOB_KEY;
+use sandhill_proto::{BLOB_KEY, ChunkPart};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::blobs::BlobStore;
 use crate::journal::{CellRun, Journal};
+
+mod moves;
+
+pub use moves::{let_go_outputs, move_outputs};
 
 pub const FORMAT_VERSION: u32 = 1;
 
@@ -43,6 +47,10 @@ pub struct SavedCell {
     pub code: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quarto_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarto_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<ChunkPart>,
     pub language: String,
     pub kernel: String,
     pub run: String,
@@ -84,33 +92,57 @@ fn is_blob_hash(hash: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// The Quarto document a run is from: its text in the editor, and which
+/// lines of its chunk's code the run sends, when not all of them.
+#[derive(Debug, Default)]
+pub struct QuartoRun {
+    pub text: Option<String>,
+    pub lines: Option<(u32, u32)>,
+}
+
 /// Capture the source before the kernel starts. Use the editor's unsaved
 /// text when supplied, or the file for a run requested directly from the
-/// daemon. The ID and code must agree before this text can identify the run.
+/// daemon. The ID and code must agree before this text can identify the
+/// run. With it, the chunk's whole code when the run sends only some lines.
 pub(crate) fn source_for_run(
     store: &BlobStore,
     cell: &sandhill_proto::CellRef,
     code: &str,
-    editor_text: Option<String>,
-) -> Option<String> {
+    document: Option<QuartoRun>,
+) -> Option<(String, Option<ChunkPart>)> {
     let path = Path::new(&cell.file);
     if !path.is_absolute() || !applies_to(path) {
         return None;
     }
-    let text = editor_text.or_else(|| std::fs::read_to_string(path).ok())?;
-    if !crate::qmd::parse_chunks(&text).iter().any(|chunk| {
-        chunk.cell_id == cell.cell_id
-            && chunk.code.trim_end_matches(['\n', '\r']) == code.trim_end_matches(['\n', '\r'])
-    }) {
-        return None;
-    }
+    let QuartoRun { text, lines } = document.unwrap_or_default();
+    let text = text.or_else(|| std::fs::read_to_string(path).ok())?;
+    let end = ['\n', '\r'];
+    let chunks = crate::qmd::parse_chunks(&text);
+    let chunk = chunks.iter().find(|c| c.cell_id == cell.cell_id)?;
+    let whole = chunk.code.trim_end_matches(end);
+    let part = if whole == code.trim_end_matches(end) {
+        None
+    } else {
+        let lines = lines.filter(|lines| holds(whole, *lines, code))?;
+        let code = whole.to_owned();
+        Some(ChunkPart { lines, code })
+    };
     match store.put(text.as_bytes()) {
-        Ok(hash) => Some(hash),
+        Ok(hash) => Some((hash, part)),
         Err(err) => {
             tracing::warn!(file = %path.display(), "could not keep Quarto source: {err}");
             None
         }
     }
+}
+
+/// Whether lines `first` to `last` of `chunk` hold `code`, which can be a
+/// selection inside them, or have lost its indentation.
+fn holds(chunk: &str, (first, last): (u32, u32), code: &str) -> bool {
+    let squashed = |text: &str| -> String { text.split_whitespace().collect() };
+    let count = (last.saturating_sub(first) as usize).saturating_add(1);
+    let lines: Vec<&str> = chunk.lines().skip(first as usize).take(count).collect();
+    first <= last && lines.len() == count && squashed(&lines.join("\n")).contains(&squashed(code))
 }
 
 /// Writes the outputs of a finished run into its document's sidecar.
@@ -124,6 +156,10 @@ pub fn record_run(journal: &Journal, run_id: &str) -> Result<()> {
         return Ok(());
     }
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // Its chunk can have another id since (`move_outputs`).
+    let Some(run) = journal.cell_run(run_id)? else {
+        return Ok(());
+    };
     // Writes for runs of one cell can finish out of order; only the cell's
     // most recent run belongs in the sidecar.
     let latest = journal
@@ -155,6 +191,8 @@ fn record(store: &BlobStore, document: &Path, run: &CellRun, outputs: Vec<Value>
         SavedCell {
             code: run.code.clone(),
             quarto_source: run.quarto_source.clone(),
+            quarto_id: run.quarto_id.clone(),
+            part: run.part.clone(),
             language: run.language.clone(),
             kernel: run.kernel.clone(),
             run: run.run_id.clone(),
@@ -170,7 +208,7 @@ fn record(store: &BlobStore, document: &Path, run: &CellRun, outputs: Vec<Value>
 
 /// Clears Quarto and R Markdown outputs in both stores. Hold the sidecar
 /// lock until the journal is cleared so a finishing run cannot restore them.
-pub(crate) fn clear_outputs(journal: &Journal, file: &str, cell_ids: &[String]) -> Result<usize> {
+pub fn clear_outputs(journal: &Journal, file: &str, cell_ids: &[String]) -> Result<usize> {
     let document = Path::new(file);
     let lock = applies_to(document).then(|| WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner()));
     if lock.is_some()

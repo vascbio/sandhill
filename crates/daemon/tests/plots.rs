@@ -34,6 +34,7 @@ async fn run(
             quiet,
             by: by.map(Into::into),
             quarto_text: None,
+            chunk_lines: None,
         })
         .await
         .unwrap();

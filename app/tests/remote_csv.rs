@@ -134,6 +134,7 @@ fn a_server_table_saves_in_its_project_and_asks_before_replacing() {
         session: session.id.clone(),
         code: "samples <- data.frame(sample = c('SRR1039508', 'SRR1039509'), treatment = c('untreated', 'dexamethasone'))".into(),
         cell: None, quiet: false, by: None, quarto_text: None,
+ chunk_lines: None,
     });
     let deadline = Instant::now() + wait;
     loop {

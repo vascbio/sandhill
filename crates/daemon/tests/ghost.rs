@@ -66,6 +66,7 @@ async fn an_agent_suggests_the_cell_after_a_run() {
             quiet: false,
             by: None,
             quarto_text: None,
+            chunk_lines: None,
         })
         .await
         .unwrap();

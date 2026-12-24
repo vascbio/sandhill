@@ -3020,6 +3020,7 @@ async fn imaging_fixture(client: &mut Client, fixture: &str, path: &Path) {
             quiet: false,
             by: None,
             quarto_text: None,
+            chunk_lines: None,
         })
         .await
         .unwrap();

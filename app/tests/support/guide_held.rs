@@ -272,6 +272,7 @@ _sandhill_quick_py.__globals__["run_guide"] = _stand_in
             quiet: true,
             by: Some("Sandhill".into()),
             quarto_text: None,
+            chunk_lines: None,
         },
     );
     std::fs::write(hold(w), "").unwrap();

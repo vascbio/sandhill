@@ -23,6 +23,7 @@ async fn run(client: &mut Client, session: &str, code: String) -> String {
             quiet: false,
             by: None,
             quarto_text: None,
+            chunk_lines: None,
         })
         .await
         .unwrap();
@@ -128,6 +129,7 @@ async fn import_with_kernel(kernel: &str, language: &str) {
             quiet: false,
             by: None,
             quarto_text: None,
+            chunk_lines: None,
         })
         .await;
     assert!(

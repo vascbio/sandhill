@@ -25,6 +25,7 @@ async fn run(client: &mut Client, session: &str, code: &str) -> String {
             quiet: false,
             by: None,
             quarto_text: None,
+            chunk_lines: None,
         })
         .await
         .unwrap();

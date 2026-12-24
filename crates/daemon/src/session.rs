@@ -25,6 +25,7 @@ use tokio::task::JoinHandle;
 
 use crate::journal::{Journal, NewRun, SessionRecord, now_ms};
 use crate::kernel::{self, KernelConnection, KernelMsg};
+use crate::sidecar::QuartoRun;
 use crate::{startup, view, viewer};
 
 /// IOPub message types that are outputs and get journaled.
@@ -67,7 +68,7 @@ enum Command {
     Execute {
         code: String,
         cell: Option<CellRef>,
-        quarto_text: Option<String>,
+        document: Option<QuartoRun>,
         quiet: bool,
         only_when_idle: bool,
         by: Option<String>,
@@ -497,20 +498,21 @@ impl SessionHandle {
     /// Queues code. A `quiet` run stays out of the kernel's history and
     /// execution count, and an error in it doesn't cancel the runs queued
     /// after it: it is a tool looking around, not the user's code. `by`
-    /// names the agent that ran the code, if one did.
+    /// names the agent that ran the code, if one did. `document` is the
+    /// Quarto document `cell` is a chunk of, as its editor holds it.
     pub async fn execute(
         &self,
         code: String,
         cell: Option<CellRef>,
         quiet: bool,
         by: Option<String>,
-        quarto_text: Option<String>,
+        document: Option<QuartoRun>,
     ) -> Result<RunStarted> {
         let (reply, rx) = oneshot::channel();
         self.send(Command::Execute {
             code,
             cell,
-            quarto_text,
+            document,
             quiet,
             only_when_idle: false,
             by,
@@ -527,7 +529,7 @@ impl SessionHandle {
         self.send(Command::Execute {
             code,
             cell: None,
-            quarto_text: None,
+            document: None,
             quiet: true,
             only_when_idle: true,
             by: None,
@@ -974,7 +976,7 @@ impl Actor {
             Command::Execute {
                 code,
                 cell,
-                quarto_text,
+                document,
                 quiet,
                 only_when_idle,
                 by,
@@ -992,7 +994,7 @@ impl Actor {
                     let _ = reply.send(Err(anyhow!(CELLMAP_BUSY)));
                     return;
                 }
-                let _ = reply.send(self.execute(code, cell, quiet, by, quarto_text).await);
+                let _ = reply.send(self.execute(code, cell, quiet, by, document).await);
             }
             Command::Complete {
                 code,
@@ -1241,7 +1243,7 @@ impl Actor {
         cell: Option<CellRef>,
         quiet: bool,
         by: Option<String>,
-        quarto_text: Option<String>,
+        document: Option<QuartoRun>,
     ) -> Result<RunStarted> {
         let request = ExecuteRequest {
             code: code.clone(),
@@ -1255,14 +1257,19 @@ impl Actor {
         let msg = JupyterMessage::new(request, None);
         let msg_id = msg.header.msg_id.clone();
         let run_id = uuid::Uuid::new_v4().simple().to_string();
-        let quarto_source = cell.as_ref().and_then(|cell| {
-            crate::sidecar::source_for_run(self.journal.blobs(), cell, &code, quarto_text)
-        });
+        let (quarto_source, part) = cell
+            .as_ref()
+            .and_then(|cell| {
+                crate::sidecar::source_for_run(self.journal.blobs(), cell, &code, document)
+            })
+            .unzip();
+        let part = part.flatten();
         let run = NewRun {
             cell: cell.as_ref(),
             quiet,
             by: by.as_deref(),
             quarto_source: quarto_source.as_deref(),
+            part: part.as_ref(),
         };
         self.journal
             .insert_run(&run_id, &self.record.id, &msg_id, &code, run)?;

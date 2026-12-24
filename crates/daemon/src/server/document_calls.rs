@@ -1,7 +1,7 @@
 //! Calls that read and write notebooks and files, add, edit and delete cells, and suggest cells.
 
 use super::*;
-use sandhill_proto::FileVersionReason;
+use sandhill_proto::{CellMove, FileVersionReason, SavedChunks};
 
 use super::file_history::{before_first_write, is_ipynb, remember, remember_before_write};
 
@@ -183,6 +183,37 @@ impl Daemon {
             blocking(move || {
                 let file = files::resolve(&file)?.to_string_lossy().into_owned();
                 sidecar::clear_outputs(&journal, &file, &cell_ids)
+            })
+            .await?,
+        )?)
+    }
+
+    pub(super) async fn move_cell_outputs(
+        &self,
+        file: String,
+        moves: Vec<CellMove>,
+        saved: Option<SavedChunks>,
+    ) -> Result<Value> {
+        let journal = self.journal.clone();
+        Ok(serde_json::to_value(
+            blocking(move || {
+                let file = files::resolve(&file)?.to_string_lossy().into_owned();
+                sidecar::move_outputs(&journal, &file, &moves, saved.as_ref())
+            })
+            .await?,
+        )?)
+    }
+
+    pub(super) async fn let_go_cell_outputs(
+        &self,
+        file: String,
+        cell_ids: Vec<String>,
+    ) -> Result<Value> {
+        let journal = self.journal.clone();
+        Ok(serde_json::to_value(
+            blocking(move || {
+                let file = files::resolve(&file)?.to_string_lossy().into_owned();
+                sidecar::let_go_outputs(&journal, &file, &cell_ids)
             })
             .await?,
         )?)

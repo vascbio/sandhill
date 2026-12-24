@@ -367,6 +367,7 @@ impl Client {
             quiet: false,
             by: None,
             quarto_text: None,
+            chunk_lines: None,
         })
         .await
     }
@@ -381,6 +382,7 @@ impl Client {
             quiet: true,
             by: None,
             quarto_text: None,
+            chunk_lines: None,
         })
         .await
     }

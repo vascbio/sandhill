@@ -371,6 +371,12 @@ pub enum Call {
         /// The Quarto document as it was in the editor when this run started.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quarto_text: Option<String>,
+        /// `code` is only some lines of the Quarto chunk `cell` (⌘↵ in a
+        /// Quarto page): the first and the last of them, counted from 0 in
+        /// the chunk's code. Kept with the run, beside the chunk's whole
+        /// code, when they are in `quarto_text`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chunk_lines: Option<(u32, u32)>,
     },
     /// The session's latest runs, oldest first, for its Console: code typed
     /// there, scripts' lines, agents' runs and notebook cells. Quiet runs
@@ -1116,6 +1122,29 @@ pub enum Call {
     /// The runs stay in the session's history. Returns the number of
     /// journaled runs cleared.
     ClearCellOutputs {
+        file: String,
+        cell_ids: Vec<String>,
+    },
+    /// The chunks of a Quarto or R Markdown document have other ids now (an
+    /// unlabelled chunk's is its place in the document): their results move
+    /// to the new ids in the journal and in the results folder, all at
+    /// once, so two can swap. A result that no move names and that is in
+    /// the way is set aside under an id of its own ([`DELETED_CHUNK`]).
+    /// With `saved`, a document just saved, its chunks' results are kept
+    /// so that opening it finds each under its own chunk again. Returns
+    /// how many runs moved.
+    MoveCellOutputs {
+        file: String,
+        moves: Vec<CellMove>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        saved: Option<SavedChunks>,
+    },
+    /// The document closed without the chunks these results were set aside
+    /// for ([`DELETED_CHUNK`]; other ids are refused): they leave the
+    /// results folder and [`Call::FileOutputs`]. Their runs stay in the
+    /// session's history, and are not counted as cleared. Returns how many
+    /// results the folder let go.
+    LetGoCellOutputs {
         file: String,
         cell_ids: Vec<String>,
     },

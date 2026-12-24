@@ -681,6 +681,7 @@ pub(super) fn explore_table(wb: &Workbench, csv: &str) {
                 quiet: false,
                 by: Some("Sandhill".into()),
                 quarto_text: None,
+                chunk_lines: None,
             })
             .await;
         let run = match run {

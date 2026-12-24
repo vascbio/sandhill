@@ -364,6 +364,7 @@ fn a_used_r_stays(by: Option<String>) {
             quiet: false,
             by,
             quarto_text: None,
+            chunk_lines: None,
         },
     );
     wait_outside(&mut app, "the line's end", LONG, || {

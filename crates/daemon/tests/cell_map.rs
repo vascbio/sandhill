@@ -55,6 +55,7 @@ impl Kernel {
                 quiet: false,
                 by: None,
                 quarto_text: None,
+                chunk_lines: None,
             })
             .await
             .unwrap()
