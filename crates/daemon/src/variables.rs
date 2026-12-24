@@ -212,7 +212,9 @@ pub const PYTHON_WALK: &str = r#"    maps = ("obsm", "varm", "obsp", "varp", "la
     from collections.abc import Mapping
 
     def is_anndata(v):
-        return any(cls.__name__ == "AnnData" and cls.__module__.startswith("anndata.")
+        # The class says it is from "anndata" since 0.14, before that from
+        # "anndata._core.anndata".
+        return any(cls.__name__ == "AnnData" and cls.__module__.split(".")[0] == "anndata"
                    for cls in type(v).__mro__)
 
     def keys(mapping):

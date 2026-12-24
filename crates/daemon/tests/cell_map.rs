@@ -460,6 +460,45 @@ async fn assert_map(
     desc
 }
 
+/// anndata 0.14 says its class is from `anndata`, older ones from
+/// `anndata._core.anndata`: both have a map, another package's class of the
+/// same name has none. With stand-ins, so that it runs without the package.
+#[tokio::test]
+async fn an_anndata_object_of_any_version_offers_a_map() {
+    let dir = common::tempdir().unwrap();
+    let Some(mut kernel) = Kernel::start(dir.path(), &["python3"]).await else {
+        return;
+    };
+    kernel
+        .run(
+            r#"
+class Positions:
+    shape = (4, 2)
+    class dtype:
+        kind = "f"
+def of(module):
+    made = type("AnnData", (), {"__module__": module})()
+    made.obsm = {"X_umap": Positions()}
+    return made
+new, old = of("anndata"), of("anndata._core.anndata")
+other, alike = of("elsewhere.anndata"), of("anndatalike")
+"#,
+        )
+        .await;
+    for (name, offers) in [
+        ("new", true),
+        ("old", true),
+        ("other", false),
+        ("alike", false),
+    ] {
+        let target = offers.then(|| CellMapTarget {
+            path: vec![name.into()],
+            embedding: None,
+        });
+        assert_eq!(kernel.target(&[], name).await, target, "{name}");
+    }
+}
+
 async fn start_anndata(state: &Path) -> Option<Kernel> {
     let mut kernel = Kernel::start(state, &["python3"]).await?;
     kernel.run(
@@ -662,8 +701,12 @@ ids.var_names = ["ENSG00000198851", "ENSG00000156738", "ENSG00000163736", "ENSG0
                  "ENSG00000284770", "ENSG00000284771", "ENSG00000204287"]
 # And by symbols, two of which are the same.
 twins = ids.copy(); twins.var_names = ids.var["gene_symbols"].astype(str).tolist()
-before = [adata.X.copy(), logged.copy(), adata.obs.copy(), sorted(globals())]
+# The session's names, without those IPython keeps for each cell it runs.
+import re
+own = lambda names: sorted(n for n in names if not re.fullmatch(r"_+(i+|oh|dh|ih)?[0-9]*", n))
+before = [adata.X.copy(), logged.copy(), adata.obs.copy()]
 state = rng.bit_generator.state; np.random.seed(1); legacy = np.random.get_state()[1].copy()
+names = None; names = own(globals())
 "#,
             dir.path().to_str().unwrap()
         ))
@@ -746,7 +789,8 @@ state = rng.bit_generator.state; np.random.seed(1); legacy = np.random.get_state
     kernel
         .run(
             "assert np.array_equal(before[0], adata.X) and np.array_equal(before[1], logged)\n\
-             assert before[2].equals(adata.obs) and before[3] == sorted(set(globals()) - {'before', 'state', 'legacy'})\n\
+             assert before[2].equals(adata.obs)\n\
+             assert names == own(globals()), set(globals()) ^ set(names)\n\
              assert state == rng.bit_generator.state and np.array_equal(legacy, np.random.get_state()[1])\n\
              assert some.is_view and disk.isbacked",
         )

@@ -48,7 +48,7 @@
         found = [dict(kind="raw")] if obj.raw is not None else []
         if has_x():
             found.append(dict(kind="x"))
-        return found + [dict(kind="layer", name=str(name)) for name in obj.layers.keys()]
+        return found + [dict(kind="layer", name=str(name)) for name in keys(obj.layers)]
 
     def matrix_var(which):
         if which not in matrices():
@@ -67,7 +67,7 @@
         elif which["kind"] == "x":
             matrix = whole.X
         else:
-            matrix = next(m for name, m in whole.layers.items() if str(name) == which["name"])
+            matrix = next(whole.layers[k] for k in keys(whole.layers) if str(k) == which["name"])
         if matrix.shape[0] != cells:
             raise ValueError("this matrix does not have the object's cells")
         if hasattr(matrix, "iloc"):
