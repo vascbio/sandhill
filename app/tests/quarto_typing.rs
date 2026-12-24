@@ -1,0 +1,193 @@
+//! How long a key takes in a long Quarto page
+//! (`docs/design/quarto-page-plan.md`, phase 2): 300 chunks with their
+//! saved results, text between them, and a Python kernel running. It
+//! measures and prints, and judges nothing, so it runs only when asked:
+//!
+//! ```sh
+//! cargo test --release --test quarto_typing -- --ignored --nocapture
+//! ```
+
+#![cfg(target_os = "macos")]
+
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+use support::left::{GENES, Screen, start};
+
+const CHUNKS: usize = 300;
+
+/// Chunk `n`: its heading, a paragraph, and eleven lines.
+fn section(n: usize) -> String {
+    let gene = GENES[n % GENES.len()];
+    format!(
+        "## {gene} in sample {n}\n\n\
+         Counts of {gene} in sample {n}, read twice and compared with the \
+         other samples of the same patient.\n\n\
+         ```{{python}}\n#| label: {gene}-{n}\n\
+         counts_{n} = [{n}, 8, 13]\n\
+         def scaled_{n}(values, factor=2):\n    \
+             # each value times the factor\n    \
+             return [v * factor for v in values]\n\
+         total_{n} = sum(scaled_{n}(counts_{n}))\n\
+         largest_{n} = max(counts_{n})\n\
+         print('{gene}', total_{n})\n\
+         print('largest', largest_{n})\n```\n\n"
+    )
+}
+
+fn page() -> String {
+    let mut text = String::from("---\ntitle: \"Many genes\"\njupyter: python3\n---\n\n");
+    text.extend((0..CHUNKS).map(section));
+    text
+}
+
+fn saved_results(project: &Path, text: &str) {
+    let chunks = sandhill_daemon::qmd::parse_chunks(text);
+    let cells: serde_json::Map<String, serde_json::Value> = chunks
+        .iter()
+        .map(|chunk| {
+            let cell = serde_json::json!({
+                "code": chunk.code, "language": "python", "kernel": "python3",
+                "run": format!("earlier-{}", chunk.cell_id),
+                "started_ms": 1_764_800_000_000_i64, "finished_ms": 1_764_800_000_400_i64,
+                "status": "ok", "execution_count": 3,
+                "outputs": [{"output_type": "stream", "name": "stdout",
+                    "text": "counted 1\ncounted 2\ncounted 3\n"}]
+            });
+            (chunk.cell_id.clone(), cell)
+        })
+        .collect();
+    assert_eq!(cells.len(), CHUNKS);
+    let folder = project.join(".long.qmd.out");
+    fs::create_dir_all(&folder).unwrap();
+    let index = serde_json::json!({
+        "sandhill_outputs": 1, "document": "long.qmd", "cells": cells
+    });
+    fs::write(folder.join("index.json"), index.to_string()).unwrap();
+}
+
+fn line_of(text: &str, line: &str) -> usize {
+    text.lines().position(|l| l == line).unwrap()
+}
+
+/// The processor time this program has used, in ms: the driver itself
+/// waits a while after each key, so the clock on the wall says little.
+fn worked() -> f64 {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `time` is a valid place for the answer.
+    unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut time) };
+    time.tv_sec as f64 * 1e3 + time.tv_nsec as f64 / 1e6
+}
+
+/// Types `letters` one key at a time, `between` them, and says how much
+/// work each was, with what followed until the next.
+fn keys(s: &mut Screen, what: &str, letters: &str, between: Duration) {
+    let mut took: Vec<f64> = Vec::new();
+    for letter in letters.chars() {
+        let from = worked();
+        s.app
+            .type_text("id:quarto-page", &letter.to_string())
+            .unwrap();
+        if !between.is_zero() {
+            s.app.wait(between).unwrap();
+        }
+        took.push(worked() - from);
+    }
+    took.sort_by(f64::total_cmp);
+    let at = |part: f64| took[((took.len() - 1) as f64 * part) as usize];
+    println!(
+        "{what}: {} keys, middle {:.1} ms, 9 in 10 under {:.1} ms, longest {:.1} ms",
+        took.len(),
+        at(0.5),
+        at(0.9),
+        at(1.0)
+    );
+}
+
+#[test]
+#[ignore = "measures; run it by hand"]
+fn typing_in_a_page_of_300_chunks() {
+    let Some(exe) = support::sandhilld() else {
+        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let home = root.join("home");
+    fs::create_dir_all(&home).unwrap();
+    if support::python_kernel(&home).is_none() {
+        eprintln!("skipping: the test Python cannot import ipykernel");
+        return;
+    }
+    let project = root.join("project");
+    fs::create_dir_all(&project).unwrap();
+    let text = page();
+    fs::write(project.join("long.qmd"), &text).unwrap();
+    fs::write(project.join("other.txt"), "GAPDH\n").unwrap();
+    saved_results(&project, &text);
+    println!(
+        "{CHUNKS} chunks, {} lines, {} KB",
+        text.lines().count(),
+        text.len() / 1024
+    );
+    let (mut s, mut serve) = start(&dir, &root, &exe, &project);
+    let opened = Instant::now();
+    s.app.press("text:long.qmd").unwrap();
+    s.wait_for("id:quarto-page");
+    s.wait_for("id:run-line-TP53-0");
+    println!("opened in {:.0} ms", opened.elapsed().as_secs_f64() * 1e3);
+    s.app.press("id:run-line-TP53-0 >> id:chunk-run").unwrap();
+    s.wait_for("text:/largest 13/");
+
+    let places = [
+        (
+            "in the text near the top",
+            line_of(&text, "## EGFR in sample 1") + 2,
+        ),
+        (
+            "in a chunk near the top",
+            line_of(&text, "largest_2 = max(counts_2)"),
+        ),
+        (
+            "in a chunk near the end",
+            line_of(&text, "largest_290 = max(counts_290)"),
+        ),
+        (
+            "in the text near the end",
+            line_of(&text, "## TP53 in sample 290") + 2,
+        ),
+    ];
+    let typed = "counts of the largest gene in every sample ";
+    for (what, line) in places {
+        s.say(&format!("caret 0 {line} 1"));
+        s.app.wait(Duration::from_millis(1500)).unwrap();
+        keys(
+            &mut s,
+            &format!("{what}, without a pause"),
+            typed,
+            Duration::ZERO,
+        );
+        let pause = worked();
+        s.app.wait(Duration::from_millis(1500)).unwrap();
+        println!("{what}, the pause after: {:.1} ms", worked() - pause);
+        keys(
+            &mut s,
+            &format!("{what}, 8 keys a second"),
+            typed,
+            Duration::from_millis(125),
+        );
+        s.app.wait(Duration::from_millis(1500)).unwrap();
+    }
+    assert!(s.doc().dirty);
+    drop(s);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}
