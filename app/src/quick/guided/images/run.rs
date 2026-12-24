@@ -373,6 +373,9 @@ impl Workbench {
         let Some(daemon) = self.daemon() else {
             return;
         };
+        if work.asked_step().is_some() {
+            crate::step_news::ask_once();
+        }
         self.images_update(|g| {
             g.sending = true;
             g.error = None;

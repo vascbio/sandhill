@@ -3522,6 +3522,10 @@ its files). `gone` is the last word on a run: a window has shown its end, or its
 analysis isn't there. The end of a run whose project is closed comes twice, the
 second time once its R or Python has ended.
 
+Immunofluorescence's Image quality, Find the cells and Compare groups are
+jobs, and are told the same way without a `session`: until a window opens
+their project, and only by the daemon that saw them end.
+
 - One run at a time in a project; a second is refused.
 - A start counts from when the daemon reads it: a `close_project` sent after
   it, or the end of the connection, waits until the run is there.

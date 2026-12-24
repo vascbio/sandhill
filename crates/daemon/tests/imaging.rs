@@ -15,7 +15,7 @@ use tokio::time::{sleep, timeout};
 
 async fn daemon(root: &Path, with_python: bool) -> (Client, Child) {
     let home = root.join("home");
-    fs::create_dir(&home).unwrap();
+    fs::create_dir_all(&home).unwrap();
     let state = root.join("state");
     let mut command =
         common::subprocess::isolated_daemon(env!("CARGO_BIN_EXE_sandhilld"), &state, &home);
@@ -590,7 +590,9 @@ for c in range(3):
     assert_eq!(deleted, storage);
     assert!(originals.join("P01_N_field01.ome.tif").is_file());
 
-    let started = client
+    let (mut follower, before) = Follower::new(&root).await;
+    assert!(before.is_empty());
+    let started: QuickInstalling = client
         .call(Call::CheckImages {
             project: project.clone(),
             allow_scheduler_node: false,
@@ -598,7 +600,17 @@ for c in range(3):
         })
         .await
         .unwrap();
+    let news = follower.next().await;
+    assert_eq!((&news.run, &news.end), (&started.job.id, &None));
+    assert_eq!(news.guide, GuidedKind::Immunofluorescence);
+    assert_eq!(news.step, Some(GuidedStepId::ImageQuality));
+    assert_eq!(news.session, None);
     finished(&client, started).await;
+    let end = follower.next().await.end.unwrap();
+    assert_eq!(
+        (end.how, end.left, end.why),
+        (StepRunHow::Finished, Some(StepRunLeft::Result), None)
+    );
     let state = read(&client, &project).await.imaging.unwrap();
     let quality = state.quality.as_ref().unwrap();
     assert_eq!(
@@ -1136,7 +1148,155 @@ tifffile.imwrite(sys.argv[1], pixels, metadata={
     assert_eq!(fields[0].channels[1].emission_nm, Some(520.0));
 }
 
-/// The test interpreter has the readers, or the test says why it skips.
+/// Who hears of the runs without having a project open.
+struct Follower {
+    _client: Client,
+    told: tokio::sync::mpsc::UnboundedReceiver<AppRequest>,
+}
+
+impl Follower {
+    async fn new(root: &Path) -> (Self, Vec<StepRunNews>) {
+        let mut client = Client::connect_unix(&root.join("state/sandhilld.sock"))
+            .await
+            .unwrap();
+        let told = client.take_requests().unwrap();
+        let runs = client.call(Call::FollowStepRuns).await.unwrap();
+        let _client = client;
+        (Self { _client, told }, runs)
+    }
+
+    async fn next(&mut self) -> StepRunNews {
+        let told = timeout(Duration::from_secs(30), self.told.recv()).await;
+        let told = told.expect("there is news").expect("the daemon is there");
+        assert_eq!(told.method, STEP_RUN_NEWS);
+        serde_json::from_value(told.params).unwrap()
+    }
+}
+
+/// A step's job that an earlier daemon started: it is told of all the same,
+/// as is the analyst's Stop, until a window opens its project.
+#[tokio::test]
+async fn an_image_steps_job_is_told_until_its_project_opens() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let images = root.join("images");
+    fs::create_dir(&images).unwrap();
+    fs::write(images.join("P01_T_field01.png"), b"not read yet").unwrap();
+    let (client, mut child) = daemon(&root, false).await;
+    let project: String = client
+        .call(Call::CreateImaging {
+            parent: root.to_string_lossy().into(),
+            name: "Tumours".into(),
+            folder: images.to_string_lossy().into(),
+            sheet: None,
+        })
+        .await
+        .unwrap();
+    let title = "Find cells in microscope images";
+    let job: TerminalInfo = client
+        .call(Call::StartJob {
+            project: Some(project.clone()),
+            cwd: None,
+            job: stand_in(&root, title, "exec /bin/sleep 60"),
+        })
+        .await
+        .unwrap();
+    child.kill().await.unwrap();
+    let (client, _daemon) = daemon(&root, false).await;
+
+    let (mut follower, before) = Follower::new(&root).await;
+    assert_eq!(before.len(), 1, "{before:?}");
+    let news = &before[0];
+    assert_eq!((&news.run, &news.project), (&job.id, &project));
+    assert_eq!(
+        (news.step, &news.end),
+        (Some(GuidedStepId::FindCells), &None)
+    );
+    let stop = Call::StopTerminal {
+        terminal: job.id.clone(),
+    };
+    client.call::<Value>(stop).await.unwrap();
+    let end = follower.next().await.end.unwrap();
+    // Never run before, so there is nothing to say of what it left.
+    assert_eq!((end.how, end.left), (StepRunHow::Stopped, None));
+    let (_later, still) = Follower::new(&root).await;
+    assert!(still[0].end.is_some(), "{still:?}");
+
+    let opens = Call::CurrentStepRun {
+        project: project.clone(),
+    };
+    client.call::<Value>(opens).await.unwrap();
+    assert!(follower.next().await.gone);
+    let (_later, none) = Follower::new(&root).await;
+    assert!(none.is_empty(), "{none:?}");
+}
+
+/// A program that the daemon takes for one of the step's jobs, by its title.
+fn stand_in(root: &Path, title: &str, script: &str) -> JobSpec {
+    use std::os::unix::fs::PermissionsExt;
+    let path = root.join(title);
+    fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    JobSpec {
+        path: Some(path.to_string_lossy().into_owned()),
+        command: None,
+    }
+}
+
+/// How a step's job ended is told once it has written its result.
+#[tokio::test]
+async fn an_image_steps_result_is_told_with_its_end() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let images = root.join("images");
+    fs::create_dir(&images).unwrap();
+    fs::write(images.join("P01_T_field01.png"), b"not read yet").unwrap();
+    let (client, mut child) = daemon(&root, false).await;
+    let project: String = client
+        .call(Call::CreateImaging {
+            parent: root.to_string_lossy().into(),
+            name: "Tumours".into(),
+            folder: images.to_string_lossy().into(),
+            sheet: None,
+        })
+        .await
+        .unwrap();
+    // The job puts this in place of the record, as Image quality's does.
+    let record = Path::new(&project).join(GUIDED_RECORD);
+    let mut result: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    let steps = result["steps"].as_array_mut().unwrap();
+    let quality = steps.iter_mut().find(|step| step["id"] == "image-quality");
+    quality.unwrap()["status"] = "done".into();
+    let (written, go) = (root.join("result.json"), root.join("go"));
+    fs::write(&written, result.to_string()).unwrap();
+    let script = format!(
+        "while [ ! -e '{}' ]; do sleep 0.05; done\ncp '{}' '{}'",
+        go.display(),
+        written.display(),
+        record.display()
+    );
+    let job: TerminalInfo = client
+        .call(Call::StartJob {
+            project: Some(project.clone()),
+            cwd: None,
+            job: stand_in(&root, "Check microscope images", &script),
+        })
+        .await
+        .unwrap();
+    child.kill().await.unwrap();
+    let (_client, _daemon) = daemon(&root, false).await;
+    let (mut follower, before) = Follower::new(&root).await;
+    assert_eq!(before.len(), 1, "{before:?}");
+    assert_eq!((&before[0].run, &before[0].end), (&job.id, &None));
+    assert_eq!(before[0].step, Some(GuidedStepId::ImageQuality));
+    fs::write(&go, b"").unwrap();
+    let end = follower.next().await.end.unwrap();
+    assert_eq!(
+        (end.how, end.left, end.why),
+        (StepRunHow::Finished, Some(StepRunLeft::Result), None)
+    );
+}
+
 /// An image job for an analysis that another one has the folder of, or that
 /// was renamed, saves nothing and says why.
 #[tokio::test]

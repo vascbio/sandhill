@@ -29,7 +29,7 @@ mod parts;
 mod told;
 
 use parts::First;
-use told::Told;
+pub(crate) use told::{Told, told_by_the_record};
 
 const FILE: &str = "run.json";
 /// 2: what a run makes is kept beside the results until its end (`staged`).

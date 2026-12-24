@@ -1340,11 +1340,12 @@ impl Daemon {
         let path = project.to_string_lossy().into_owned();
         let named = path.clone();
         let mut job = Job::default();
-        if let Some(step) = task.run_of() {
+        let step = task.run_of();
+        if let Some(step) = step {
             job.before = self.step_runs_in(&named, step).await;
         }
         let by = By::Job(job);
-        if let Some(step) = task.run_of() {
+        if let Some(step) = step {
             self.approved_step_begins(&named, step, author.as_ref(), by.clone())
                 .await;
         }
@@ -1364,6 +1365,9 @@ impl Daemon {
             Ok(started) => {
                 let (job, log) = (started.job.id.clone(), PathBuf::from(&started.log));
                 self.approved_job_started(&named, job, log).await;
+                if let Some(step) = step {
+                    self.image_run_begins(&named, step, &started.job);
+                }
                 Ok(serde_json::to_value(started)?)
             }
             Err(err) => {

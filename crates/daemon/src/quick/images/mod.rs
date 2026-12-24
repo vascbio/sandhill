@@ -282,6 +282,16 @@ impl Work {
             _ => None,
         }
     }
+
+    /// [`Self::run_of`] by the job's title.
+    pub(crate) fn run_titled(title: &str) -> Option<GuidedStepId> {
+        match title {
+            "Check microscope images" => Some(GuidedStepId::ImageQuality),
+            "Find cells in microscope images" => Some(GuidedStepId::FindCells),
+            "Compare groups in microscope images" => Some(GuidedStepId::CompareGroups),
+            _ => None,
+        }
+    }
 }
 
 /// The comparison Compare groups last ran.

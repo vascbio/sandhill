@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use nsh_testing::Headless;
 use sandhill::notifications::{Act, asked, recorded};
-use sandhill_proto::{Call, GuidedLanguage, GuidedStatus, GuidedStepId, SessionInfo};
+use sandhill_proto::{Call, GuidedLanguage, GuidedStatus, GuidedStepId, SessionInfo, TerminalInfo};
 use serde_json::Value;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -78,13 +78,18 @@ fn run_file(w: &World) -> PathBuf {
 /// The background program ends and starts again; the step's R lives on. The
 /// step began two minutes earlier than it did.
 fn two_minutes_older(w: &mut World) {
+    let file = run_file(w);
+    older_in(w, &file);
+}
+
+/// The same with the file that says when the run began.
+fn older_in(w: &mut World, file: &Path) {
     w.serve.kill().unwrap();
     w.serve.wait().unwrap();
-    let file = run_file(w);
-    let mut run: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let mut run: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     let began = run["started_ms"].as_i64().unwrap();
     run["started_ms"] = (began - 120_000).into();
-    std::fs::write(&file, run.to_string()).unwrap();
+    std::fs::write(file, run.to_string()).unwrap();
     w.serve = recovery::serve(&w.exe, &w.home, &w.state, None);
     // It has the step's R again before it answers.
     let start = Instant::now();
@@ -327,5 +332,52 @@ fn a_short_run_shows_no_notification() {
     );
     assert!(Path::new(&w.project).is_dir());
     assert!(told(&w).is_empty(), "{:?}", told(&w));
+    close(app, w);
+}
+
+/// Immunofluorescence's steps are jobs, which only the background program
+/// knows of. The stand-in reader of `guide_ai_images.rs` checks the images.
+#[test]
+fn an_image_step_is_told_as_the_others_are() {
+    let _alone = alone();
+    let Some(mut w) = support::guide_bench::cells_world("codex") else {
+        return;
+    };
+    let quality = GuidedStepId::ImageQuality;
+    let held = w.dir.path().join("hold-images");
+    std::fs::write(&held, "").unwrap();
+    let mut app = open(&w);
+    open_step(&mut app, &w.project, quality, "id:quality-check");
+    app.press("id:quality-check").unwrap();
+    wait_for(&mut app, "id:images-stop");
+    assert!(asked());
+    close_project(&mut app, &w);
+    wait_for(&mut app, &recent(&w, "running", "Checking the images"));
+    quit(&mut app);
+    drop(app);
+    let jobs: Vec<TerminalInfo> = recovery::call(&w.socket, Call::ListTerminals);
+    let job = jobs.iter().find(|job| job.running).unwrap();
+    let file = w.state.join("terminals").join(&job.id).join("meta.json");
+    older_in(&mut w, &file);
+
+    let mut app = open_on_welcome(&w);
+    wait_for(&mut app, &recent(&w, "running", "Checking the images"));
+    wait_for(&mut app, &recent(&w, "running", "/^ · 2m \\d\\ds$/"));
+    std::fs::remove_file(&held).unwrap();
+    is_told(&mut app, &w, 1);
+    let [id, title, body] = told(&w).remove(0);
+    assert_eq!(title, format!("{}: image quality finished", name(&w)));
+    assert!(body.starts_with("Ran on This Mac in 2m "), "{body}");
+    wait_for(
+        &mut app,
+        &recent(&w, "opened-before", "Image quality finished"),
+    );
+
+    press_notice(&mut app, &id);
+    wait_for(&mut app, &format!("id:project-capsule-{}", name(&w)));
+    wait_for(&mut app, "text:Check Again");
+    close_project(&mut app, &w);
+    nothing_to_say(&mut app, &w);
+    assert_eq!(told(&w).len(), 1);
     close(app, w);
 }

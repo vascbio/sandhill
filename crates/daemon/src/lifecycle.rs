@@ -528,6 +528,7 @@ impl Daemon {
         for resource in &resources {
             if resource.terminal {
                 self.approved_job_stops(&resource.raw_id).await;
+                self.image_run_stops(&resource.raw_id);
                 let path = self.terminals.dir(&resource.raw_id)?.join("host.json");
                 let host: Value = read_safe(&path)
                     .ok()

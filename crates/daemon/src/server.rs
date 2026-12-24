@@ -47,6 +47,7 @@ mod guide_request;
 mod guide_sessions;
 mod help_calls;
 mod image_calls;
+mod image_runs;
 mod install_calls;
 mod notes_calls;
 mod package_calls;
@@ -92,6 +93,7 @@ pub struct Daemon {
     step_stops: step_stop::StepStops,
     guide_sessions: guide_sessions::GuideSessions,
     pub(crate) step_runs: step_runs::StepRuns,
+    image_runs: image_runs::ImageRuns,
     pub(crate) approvals: approvals::Approvals,
     pub(crate) terminals: Terminals,
     windows: Windows,
@@ -243,6 +245,7 @@ impl Daemon {
             step_stops: step_stop::StepStops::default(),
             guide_sessions: Default::default(),
             step_runs: Default::default(),
+            image_runs: Default::default(),
             approvals: Default::default(),
             timings: Arc::default(),
             maintenance: AtomicBool::new(false),
@@ -271,6 +274,7 @@ impl Daemon {
             }
         }
         daemon.resume_step_runs();
+        daemon.resume_image_runs();
         daemon.resume_approvals().await;
         daemon.start_history_tidy();
         Ok(daemon)
@@ -1923,6 +1927,7 @@ impl Daemon {
             Call::StartJob { job, cwd, project } => self.start_job(job, cwd, project).await?,
             Call::StopTerminal { terminal } => {
                 self.approved_job_stops(&terminal).await;
+                self.image_run_stops(&terminal);
                 self.terminals.stop(&terminal).await?;
                 Value::Null
             }

@@ -728,7 +728,7 @@ impl Daemon {
         self.send_news(&StepRunNews { gone: true, ..news });
     }
 
-    fn send_news(&self, news: &StepRunNews) {
+    pub(super) fn send_news(&self, news: &StepRunNews) {
         if let Ok(value) = serde_json::to_value(news) {
             let project = &news.project;
             self.windows.tell_followers(project, STEP_RUN_NEWS, value);
@@ -746,7 +746,8 @@ impl Daemon {
             let runs = self.step_runs.runs.lock().unwrap();
             runs.values().cloned().collect()
         };
-        let news: Vec<StepRunNews> = runs.iter().map(|run| run.news()).collect();
+        let mut news: Vec<StepRunNews> = runs.iter().map(|run| run.news()).collect();
+        news.extend(self.image_run_news());
         Ok(serde_json::to_value(news)?)
     }
 
@@ -805,6 +806,7 @@ impl Daemon {
             let root = PathBuf::from(&project);
             let number = blocking(move || Ok(number::of(&root))).await?;
             self.windows.reads(connection, &project, number);
+            self.image_run_seen(&project);
         }
         self.settle_place(&project).await;
         let Some(run) = self.step_runs.of(&project) else {

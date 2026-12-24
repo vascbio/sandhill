@@ -15,11 +15,41 @@ use crate::quick::{guided, step_kept, step_result};
 
 /// What a run left in its project.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(super) struct Told {
+pub(crate) struct Told {
     pub left: StepRunLeft,
     /// The check that failed, in its own words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    why: Option<String>,
+    pub why: Option<String>,
+}
+
+fn told(left: StepRunLeft) -> Option<Told> {
+    Some(Told { left, why: None })
+}
+
+/// What a step whose work writes its result itself left, a job of
+/// Immunofluorescence's, by its state in the record now.
+pub(crate) fn told_by_the_record(
+    project: &str,
+    step: GuidedStepId,
+    finished: bool,
+) -> Option<Told> {
+    let analysis = guided::read(Path::new(project)).ok()?;
+    let status = step_result::step(&analysis, step)?.status;
+    if !finished {
+        return match status {
+            GuidedStatus::Done | GuidedStatus::Warning => told(StepRunLeft::Earlier),
+            GuidedStatus::OutOfDate => told(StepRunLeft::OutOfDate),
+            GuidedStatus::NotRun => None,
+        };
+    }
+    match step_result::ended(&analysis, step) {
+        Ok(()) => told(StepRunLeft::Result),
+        Err(why) if status == GuidedStatus::NotRun => Some(Told {
+            left: StepRunLeft::Check,
+            why: Some(why),
+        }),
+        Err(_) => told(StepRunLeft::Stale),
+    }
 }
 
 impl RunFile {
@@ -28,7 +58,6 @@ impl RunFile {
         let end = self.end.as_ref()?;
         let place = self.place();
         let own = self.work().is_step();
-        let told = |left| Some(Told { left, why: None });
         if end.unsaved.is_some() {
             return told(StepRunLeft::Lost);
         }
@@ -37,16 +66,7 @@ impl RunFile {
             if !own || place == GuidedStepId::Samples {
                 return told(StepRunLeft::Result);
             }
-            let analysis = guided::read(Path::new(&self.project)).ok()?;
-            let status = step_result::step(&analysis, place)?.status;
-            return match step_result::ended(&analysis, place) {
-                Ok(()) => told(StepRunLeft::Result),
-                Err(why) if status == GuidedStatus::NotRun => Some(Told {
-                    left: StepRunLeft::Check,
-                    why: Some(why),
-                }),
-                Err(_) => told(StepRunLeft::Stale),
-            };
+            return told_by_the_record(&self.project, place, true);
         }
         // A bench step's numbers are there before R draws them.
         if self.first_kept().is_some() || own && step_kept::figures_only(self.kind, place) {
