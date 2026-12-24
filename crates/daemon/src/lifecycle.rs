@@ -890,7 +890,7 @@ impl Daemon {
                 if journal_cleared {
                     self.sessions.lock().unwrap().clear();
                     self.clear_step_runs();
-                    self.approvals.clear().await;
+                    self.clear_cards().await;
                 }
                 result
             } else if id == "daemon_log" {

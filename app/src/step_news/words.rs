@@ -4,7 +4,7 @@
 
 use sandhill_daemon::quick::step_kept;
 use sandhill_proto::{
-    GuidedStepId, StepRunEnded, StepRunHow, StepRunKind, StepRunLeft, StepRunNews,
+    GuideCardWaits, GuidedStepId, StepRunEnded, StepRunHow, StepRunKind, StepRunLeft, StepRunNews,
 };
 
 use crate::quick::guided::running::{lower_first, plain};
@@ -89,6 +89,32 @@ pub fn ended(news: &StepRunNews, end: &StepRunEnded) -> (String, bool) {
         }
     };
     (words, unwritten || !well && (!stopped || some))
+}
+
+/// Recent's words for what an agent waits for in a project: "Codex asks to
+/// run Quality check". An approved step waits for the project itself.
+pub fn waits(card: &GuideCardWaits) -> String {
+    let step = card.step.label_in(card.guide);
+    if card.approved {
+        format!("{step} waits until you open it")
+    } else {
+        format!("{} asks to run {step}", card.author.agent)
+    }
+}
+
+/// The notification of an agent's card that no window shows: "PBMC: Codex
+/// asks to run quality check".
+pub fn asks(card: &GuideCardWaits, project: &str, on: &str, away: bool) -> (String, String) {
+    let step = lower_first(card.step.label_in(card.guide));
+    let on = if away {
+        format!(" on {on}")
+    } else {
+        String::new()
+    };
+    (
+        format!("{project}: {} asks to run {step}", card.author.agent),
+        format!("Open the project{on} to answer. Nothing runs before you press Run."),
+    )
 }
 
 /// A notification's title and words, for `project` on the device `on`:

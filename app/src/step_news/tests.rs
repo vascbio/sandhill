@@ -1,9 +1,12 @@
 //! Each end told once, and what is said of it.
 
 use proptest::prelude::*;
-use sandhill_proto::{GuidedKind, GuidedLanguage, StepRunHow, StepRunLeft};
+use sandhill_proto::{
+    GuideAuthor, GuideCardWaits, GuidedKind, GuidedLanguage, StepRunHow, StepRunLeft,
+};
 
-use super::words::{ended, going, notification};
+use super::cards::Known;
+use super::words::{asks, ended, going, notification, waits};
 use super::*;
 
 const PBMC: &str = "/projects/PBMC";
@@ -357,4 +360,81 @@ fn the_shorter_runs_are_said_in_recent() {
         "● Your samples weren’t read",
     ];
     assert_eq!(said, expected);
+}
+
+fn card(id: usize) -> GuideCardWaits {
+    GuideCardWaits {
+        id: id.to_string(),
+        guide: GuidedKind::SingleCell,
+        author: GuideAuthor {
+            agent: "Codex".into(),
+            conversation: "t".into(),
+            model: None,
+        },
+        step: GuidedStepId::Quality,
+        approved: false,
+        shown: false,
+    }
+}
+
+#[test]
+fn a_waiting_card_is_said_as_it_is() {
+    let asked = card(1);
+    assert_eq!(waits(&asked), "Codex asks to run Quality check");
+    assert_eq!(
+        asks(&asked, "PBMC", "This Mac", false),
+        (
+            "PBMC: Codex asks to run quality check".into(),
+            "Open the project to answer. Nothing runs before you press Run.".into()
+        )
+    );
+    let (_, body) = asks(&asked, "PBMC", "lab-server", true);
+    assert!(body.starts_with("Open the project on lab-server to answer."));
+    let approved = GuideCardWaits {
+        approved: true,
+        ..card(1)
+    };
+    assert_eq!(waits(&approved), "Quality check waits until you open it");
+}
+
+proptest! {
+    /// Whatever is heard of one project's cards, listed or as it comes: a
+    /// card is told once at most, never one that a window showed as it came,
+    /// that was there before, or that is approved; and a notification stays
+    /// exactly while its card waits for Run.
+    #[test]
+    fn a_card_is_told_once_at_most(
+        all in prop::collection::vec(
+            (prop::option::of(0..4_usize), any::<(bool, bool, bool)>()),
+            0..40,
+        ),
+    ) {
+        let mut known = Known::default();
+        let at = ("local".to_owned(), PBMC.to_owned());
+        let (mut heard, mut told) = ([false; 4], [false; 4]);
+        let mut shows: Option<String> = None;
+        for (id, (approved, shown, listed)) in all {
+            let now = id.map(|id| GuideCardWaits { approved, shown, ..card(id) });
+            let (gone, tells) = known.takes(&at, now.as_ref(), listed);
+            if let Some(gone) = gone {
+                prop_assert_eq!(shows.take(), Some(gone));
+            }
+            let asks = id.filter(|_| !approved);
+            if let Some(id) = asks {
+                prop_assert_eq!(tells, !heard[id] && !shown && !listed);
+                heard[id] = true;
+                told[id] |= tells;
+                if tells {
+                    prop_assert_eq!(shows.replace(id.to_string()), None);
+                }
+            } else {
+                prop_assert!(!tells);
+            }
+            prop_assert!(shows.is_none() || shows == asks.map(|id| id.to_string()));
+            for (id, told) in told.iter().enumerate() {
+                prop_assert_eq!(known.told("local", &id.to_string()), *told);
+                prop_assert!(!known.told("lab", &id.to_string()));
+            }
+        }
+    }
 }

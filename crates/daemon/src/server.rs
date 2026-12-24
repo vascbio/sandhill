@@ -2068,6 +2068,7 @@ impl Daemon {
             | Call::StartStepRun { .. }
             | Call::CurrentStepRun { .. }
             | Call::FollowStepRuns
+            | Call::WaitingGuideCards
             | Call::ApproveGuideRun { .. }
             | Call::DeclineGuideRun { .. }
             | Call::TakeApprovedStep { .. }

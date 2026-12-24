@@ -103,6 +103,8 @@ pub struct Devices {
     /// Each project's last run of a Guide's step, on every connected device
     /// (`crate::step_news`).
     pub runs: Signal<crate::step_news::Runs>,
+    /// What an agent waits for in each, open or not.
+    pub cards: Signal<crate::step_news::cards::Cards>,
     run_memory: Rc<RefCell<crate::step_news::Memory>>,
     /// Resources and Storage, with the maintenance guard (devices being
     /// stopped, and those not to be reconnected by themselves).
@@ -172,6 +174,7 @@ impl Devices {
             pipeline_asked: Rc::default(),
             reads_runs: signal(HashMap::new()),
             runs: signal(HashMap::new()),
+            cards: signal(HashMap::new()),
             run_memory: Rc::default(),
             resources: resources::Resources::new(),
             footprint: footprint::FootprintPage::new(),

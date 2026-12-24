@@ -2,7 +2,7 @@
 //! (phase 5 of `docs/design/guide-background-plan.md`): Recent, the
 //! notifications and the device menu.
 
-use sandhill_proto::{STEP_RUN_NEWS, StepRunLeft, StepRunNews};
+use sandhill_proto::{GUIDE_CARD_NEWS, STEP_RUN_NEWS, StepRunLeft, StepRunNews};
 
 use super::*;
 
@@ -33,10 +33,14 @@ impl World {
 
 impl Follower {
     async fn next(&mut self) -> StepRunNews {
-        let told = tokio::time::timeout(SOON, self.told.recv()).await;
-        let told = told.expect("there is news").expect("the daemon is there");
-        assert_eq!(told.method, STEP_RUN_NEWS);
-        serde_json::from_value(told.params).unwrap()
+        loop {
+            let told = tokio::time::timeout(SOON, self.told.recv()).await;
+            let told = told.expect("there is news").expect("the daemon is there");
+            if told.method != GUIDE_CARD_NEWS {
+                assert_eq!(told.method, STEP_RUN_NEWS);
+                return serde_json::from_value(told.params).unwrap();
+            }
+        }
     }
 
     async fn until(&mut self, it: impl Fn(&StepRunNews) -> bool) -> StepRunNews {

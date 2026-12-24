@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use sandhill_proto::{
-    GuideApproved, GuideAuthor, GuideChangeRow, GuideHolds, GuideRunCard, GuideStepPlan,
-    GuidedAnalysis, GuidedKind, GuidedStepId,
+    GuideApproved, GuideAuthor, GuideCardWaits, GuideChangeRow, GuideHolds, GuideRunCard,
+    GuideStepPlan, GuidedAnalysis, GuidedKind, GuidedStepId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -259,6 +259,20 @@ impl Approved {
         let read = |plan: &Value| serde_json::from_value::<GuideStepPlan>(plan.clone()).ok();
         let mut plans = self.plans.iter().filter_map(read);
         plans.find(|plan| plan.step == next)
+    }
+
+    /// What it is outside its project, closed as that is: its next step
+    /// waits for a window.
+    pub fn waiting_outside(&self) -> Option<GuideCardWaits> {
+        let step = self.next().filter(|_| self.plan().is_none())?;
+        Some(GuideCardWaits {
+            id: self.id.clone(),
+            guide: self.kind,
+            author: self.author().clone(),
+            step,
+            approved: true,
+            shown: false,
+        })
     }
 
     /// The steps that are left wait for a window, whose form says what they

@@ -32,9 +32,10 @@ impl Agent {
         let entries = kept["entries"].as_array().unwrap();
         let terminals = entries.iter().find(|entry| entry["id"] == "terminals");
         let terminals = PathBuf::from(terminals.unwrap()["path"].as_str().unwrap());
-        // The app's tests, which have it elsewhere, use agents of their own.
-        let host = option_env!("CARGO_BIN_EXE_sandhilld").unwrap_or_default();
-        let started = Terminals::new(terminals.clone(), host.into())
+        // The app's tests say where it is as they start the app.
+        let host = option_env!("CARGO_BIN_EXE_sandhilld").map(PathBuf::from);
+        let host = host.or_else(|| std::env::var_os("SANDHILL_DAEMON").map(Into::into));
+        let started = Terminals::new(terminals.clone(), host.unwrap())
             .start(Launch {
                 kind: match name {
                     "Codex" => "codex".into(),

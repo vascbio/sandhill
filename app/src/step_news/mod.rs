@@ -15,7 +15,8 @@ use std::collections::{HashMap, HashSet};
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    AppRequest, Call, GuidedStepId, STEP_RUN_NEWS, StepRunEnded, StepRunKind, StepRunNews,
+    AppRequest, Call, GUIDE_CARD_NEWS, GuidedStepId, STEP_RUN_NEWS, StepRunEnded, StepRunKind,
+    StepRunNews,
 };
 
 use crate::agents::notify;
@@ -25,6 +26,7 @@ use crate::notifications::{self, Act};
 use crate::welcome::{base_name, host_label};
 use crate::workbench::{Workbench, now_ms};
 
+pub mod cards;
 pub mod words;
 
 /// A run notifies when it took at least this long: the agents' minute.
@@ -59,6 +61,7 @@ pub struct Memory {
     /// Nothing more is to be said of them: shown in their project, or a
     /// newer run took their place.
     gone: HashSet<(String, String)>,
+    pub(crate) cards: cards::Known,
 }
 
 /// Whether a run's end is one that notifies: a step's own Run, which the
@@ -199,14 +202,14 @@ fn project_name(d: &Devices, host: &str, project: &str) -> String {
 
 /// Asks `daemon` for the device's runs and to be told of each change, which
 /// comes with the connection's requests ([`heard`]).
-pub(crate) fn follow(d: &Devices, host: &str, daemon: &Daemon) {
+pub(crate) fn follow(d: &Devices, on: &str, daemon: &Daemon) {
     let before: Vec<(String, String)> = d.runs.with_untracked(|runs| {
-        let here = runs.iter().filter(|((on, _), _)| on == host);
+        let here = runs.iter().filter(|((host, _), _)| host == on);
         here.map(|((_, project), run)| (project.clone(), run.news.run.clone()))
             .collect()
     });
     let listed = daemon.call::<Vec<StepRunNews>>(Call::FollowStepRuns);
-    let (list, host) = (d.clone(), host.to_owned());
+    let (list, host) = (d.clone(), on.to_owned());
     d.task(async move {
         let Ok(listed) = listed.await else {
             return;
@@ -225,10 +228,16 @@ pub(crate) fn follow(d: &Devices, host: &str, daemon: &Daemon) {
             told(&list, &host, news);
         }
     });
+    cards::read(d, on, daemon);
 }
 
-/// A connection's request, when it is news of a run. Whether it was.
+/// A connection's request, when it is news of a run or of an agent's card.
+/// Whether it was.
 pub(crate) fn heard(d: &Devices, host: &str, request: &AppRequest) -> bool {
+    if request.method == GUIDE_CARD_NEWS {
+        cards::heard(d, host, request);
+        return true;
+    }
     if request.method != STEP_RUN_NEWS {
         return false;
     }
@@ -304,20 +313,27 @@ fn notify_end(d: &Devices, host: &str, news: &StepRunNews, end: &StepRunEnded) {
     let Some(step) = news.step else {
         return;
     };
-    if !crate::settings::general().agent_notifications {
-        return;
-    }
     let name = project_name(d, host, &news.project);
     let away = host != sandhill_link::LOCAL;
-    let (title, body) = words::notification(news, end, &name, &host_label(host), away);
+    let said = words::notification(news, end, &name, &host_label(host), away);
     let id = format!("step:{host}:{}", news.run);
     let place = Place {
         host: host.to_owned(),
         project: news.project.clone(),
         step,
     };
-    PLACES.with(|places| places.borrow_mut().insert(id.clone(), place));
-    notifications::post(Act::Show { id, title, body });
+    post(id, said, place);
+}
+
+/// Shows a notification that opens `place`, unless the switch is off.
+/// Whether it did.
+fn post(id: String, (title, body): (String, String), place: Place) -> bool {
+    let on = crate::settings::general().agent_notifications;
+    if on {
+        PLACES.with(|places| places.borrow_mut().insert(id.clone(), place));
+        notifications::post(Act::Show { id, title, body });
+    }
+    on
 }
 
 /// Asks macOS once whether Sandhill may show notifications: the first time

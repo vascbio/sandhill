@@ -5,7 +5,10 @@
 //! so R and Python never start.
 
 use sandhill_proto::GuideAgentTool::{Run, State};
-use sandhill_proto::{Call, GuideRunCard, GuideRunRequest, GuidedLanguage, StepRunStarted};
+use sandhill_proto::{
+    Call, GUIDE_CARD_NEWS, GuideCardNews, GuideCardWaits, GuideRunCard, GuideRunRequest,
+    GuidedLanguage, StepRunStarted,
+};
 
 use super::steps::{asked, opens, press_run};
 use super::*;
@@ -300,6 +303,102 @@ async fn a_waiting_agent_hears_once() {
     world.restart();
     assert!(asked(&world.client().await, &world.project).await.is_none());
     assert_eq!(agent.told().len(), 1);
+}
+
+/// A connection that follows the device's runs, with no project open.
+struct Follows {
+    client: Client,
+    told: UnboundedReceiver<AppRequest>,
+}
+
+impl Follows {
+    async fn new(world: &World) -> Self {
+        let mut client = world.client().await;
+        let told = client.take_requests().unwrap();
+        client.call::<Value>(Call::FollowStepRuns).await.unwrap();
+        Self { client, told }
+    }
+
+    /// What waits on the device, as it is listed.
+    async fn listed(&self) -> Vec<GuideCardNews> {
+        self.client.call(Call::WaitingGuideCards).await.unwrap()
+    }
+
+    /// Waits for news that `it` holds of, and finds the same on the list.
+    async fn until(
+        &mut self,
+        it: impl Fn(Option<&GuideCardWaits>) -> bool,
+    ) -> Option<GuideCardWaits> {
+        loop {
+            let told = tokio::time::timeout(SOON, self.told.recv()).await;
+            let told = told.expect("there is news").expect("the daemon is there");
+            assert_eq!(told.method, GUIDE_CARD_NEWS);
+            let news: GuideCardNews = serde_json::from_value(told.params).unwrap();
+            if it(news.card.as_ref()) {
+                let listed = self.listed().await;
+                let listed: Vec<_> = listed.into_iter().filter_map(|news| news.card).collect();
+                assert_eq!(listed, news.card.iter().cloned().collect::<Vec<_>>());
+                return news.card;
+            }
+        }
+    }
+}
+
+/// Those who follow the device hear what an agent waits for in a project,
+/// open or not: its card's Run, and then the project itself, for an
+/// approved step that no plan lets go on alone.
+#[tokio::test]
+async fn those_who_follow_hear_what_waits() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let agent = agent(&world, "Codex").await;
+    let tools = agent.client().await;
+    let mut follows = Follows::new(&world).await;
+    assert!(follows.listed().await.is_empty());
+    let reply = agent.tool(&tools, Run, wants(&[FIRST, STEP])).await;
+    assert_eq!(reply.unwrap()["status"], "waiting");
+    let waits = follows.until(|card| card.is_some()).await.unwrap();
+    let card = asked(&follows.client, &world.project).await.unwrap();
+    let expected = GuideCardWaits {
+        id: card.id.clone(),
+        guide: GuidedKind::SingleCell,
+        author: agent.author.clone(),
+        step: FIRST,
+        approved: false,
+        shown: false,
+    };
+    assert_eq!(waits, expected);
+
+    // Who comes later finds it, also after a restart.
+    world.kill().await;
+    world.restart();
+    let mut follows = Follows::new(&world).await;
+    let listed = follows.listed().await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].project, world.project);
+    assert_eq!(listed[0].card.as_ref(), Some(&expected));
+    let window = window(&world).await;
+    decline(&window, &world.project, &card.id).await.unwrap();
+    follows.until(|card| card.is_none()).await;
+
+    // With a window there it is said that one shows it.
+    let card = agent.leaves_card(&[FIRST, STEP]).await.unwrap();
+    let waits = follows.until(|card| card.is_some()).await.unwrap();
+    assert_eq!((&waits.id, waits.shown), (&card.id, true));
+    press_run(&window, &world.project, &card).await.unwrap();
+    follows.until(|card| card.is_none()).await;
+    let close = Call::CloseProject {
+        project: world.project.clone(),
+    };
+    window.call::<Value>(close).await.unwrap();
+    let waits = follows.until(|card| card.is_some()).await.unwrap();
+    let approved = GuideCardWaits {
+        id: card.id.clone(),
+        approved: true,
+        ..expected
+    };
+    assert_eq!(waits, approved);
 }
 
 /// A card is of one analysis: Run on it in another is nobody's, also in one

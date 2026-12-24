@@ -141,12 +141,15 @@ pub(crate) fn notification(wb: &Workbench) -> Option<(String, crate::agents::not
     wb.guide.ai_work.with_untracked(|work| {
         let waits = work.waiting()?;
         let card = &waits.asked.card;
+        // One told while the project was closed is no news as it opens.
+        let devices = crate::devices::devices();
+        let told = devices.run_memory().cards.told(&wb.host, &waits.asked.id);
         Some((
             card.author.conversation.clone(),
             crate::agents::notify::Asked {
                 id: format!("guide-run-{}", waits.asked.id),
                 words: format!("Asks to run {}", name_in(wb, card.request.step)),
-                at_ms: Some(waits.since_ms),
+                at_ms: (!told).then_some(waits.since_ms),
             },
         ))
     })

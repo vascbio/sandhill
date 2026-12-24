@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
-    GuideChangeRow, GuideRunCard, GuidedAnalysis, GuidedInputRole, GuidedKind, GuidedStatus,
-    GuidedStepId, Known, QuickCard, QuickFrom,
+    GuideAuthor, GuideChangeRow, GuideRunCard, GuidedAnalysis, GuidedInputRole, GuidedKind,
+    GuidedStatus, GuidedStepId, Known, QuickCard, QuickFrom,
 };
 
 /// The daemon's message to a project's windows that a card came, went or
@@ -38,6 +38,50 @@ pub struct GuideAsked {
     /// What changed in the Guide since: such a card can't run any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<String>,
+}
+
+/// The daemon's message to those who follow the device's runs
+/// ([`crate::Call::WaitingGuideCards`]) that an agent's card came to wait in
+/// a project, open or not, or waits no more: a [`GuideCardNews`].
+pub const GUIDE_CARD_NEWS: &str = "guide_card_news";
+
+/// What an agent waits for in a project, as it is told outside it: in
+/// Recent and in a notification.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct GuideCardNews {
+    pub project: String,
+    /// `None` once nothing waits there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<GuideCardWaits>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct GuideCardWaits {
+    /// The card's id.
+    pub id: String,
+    pub guide: GuidedKind,
+    pub author: GuideAuthor,
+    /// What Run starts; of an approved card, the step that goes on once the
+    /// project is open.
+    pub step: GuidedStepId,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub approved: bool,
+    /// A window had the project open as it came, and says it there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shown: bool,
+}
+
+const ORGANISM: &str = "the organism changed";
+
+/// Whether the organism only came to be known, as opening the project reads
+/// it from the counts, or was said to be what it is.
+fn only_read(was: &str, now: &str) -> bool {
+    let organism = |what| serde_json::from_str::<Option<(String, bool)>>(what);
+    match (organism(was), organism(now)) {
+        (Ok(None), Ok(Some((_, told)))) => !told,
+        (Ok(Some((was, _))), Ok(Some((now, _)))) => was == now,
+        _ => false,
+    }
 }
 
 /// What the Guide held when an agent asked. Anything else when the analyst
@@ -89,12 +133,11 @@ impl GuideHolds {
             .filter(|input| input.role.is_counts() || input.role == GuidedInputRole::CellRanger)
             .map(|input| (&input.file, &input.sha256))
             .collect();
+        let organism = card.organism.as_ref();
+        let organism = organism.map(|known| (&known.value, known.from == QuickFrom::Told));
         let choices = [
             ("your samples changed", json!([groups, sheets, left_out])),
-            (
-                "the organism changed",
-                json!(card.organism.as_ref().map(|known| &known.value)),
-            ),
+            (ORGANISM, json!(organism)),
             ("the cutoffs changed", json!(card.cutoffs)),
             ("Pathways’ choices changed", json!(card.enrichment)),
             ("the counts changed", json!(inputs)),
@@ -126,17 +169,28 @@ impl GuideHolds {
         }
     }
 
+    /// The choices that are others in `now`, each as words for its change.
+    fn other<'a>(&'a self, now: &'a Self) -> impl Iterator<Item = &'a str> {
+        type Choice = (String, String);
+        let of = |all: &'a [Choice], words: &str| all.iter().find(|choice| choice.0 == words);
+        let other = now.choices.iter().filter(move |(words, what)| {
+            let was = of(&self.choices, words);
+            was.is_none_or(|(_, was)| was != what && !(words == ORGANISM && only_read(was, what)))
+        });
+        // Of a Sandhill that asks for more than this one.
+        let gone = self.choices.iter();
+        let gone = gone.filter(move |(words, _)| of(&now.choices, words).is_none());
+        other.chain(gone).map(|(words, _)| words.as_str())
+    }
+
     /// Whether the steps would be asked for with other choices in `now`.
     pub fn other_choices(&self, now: &Self) -> bool {
-        self.choices != now.choices
+        self.other(now).next().is_some()
     }
 
     /// What is different in `now`, in the Guide's words: "Quality check ran
     /// again, and the cutoffs changed".
     pub fn changed(&self, now: &Self, kind: GuidedKind) -> Option<String> {
-        if self == now {
-            return None;
-        }
         let steps = || {
             let gone = self.steps.iter().filter(|was| {
                 let mut now = now.steps.iter();
@@ -159,11 +213,7 @@ impl GuideHolds {
                 })
             })
             .collect();
-        let choices = now
-            .choices
-            .iter()
-            .filter(|choice| !self.choices.contains(choice));
-        said.extend(choices.map(|(words, _)| words.clone()));
+        said.extend(self.other(now).map(str::to_owned));
         if said.is_empty() {
             // Nothing says more than the state itself.
             said.extend(steps().map(|(_, step)| {
@@ -174,7 +224,7 @@ impl GuideHolds {
                 }
             }));
         }
-        let last = said.pop().unwrap_or_else(|| "its steps changed".into());
+        let last = said.pop()?;
         Some(if said.is_empty() {
             last
         } else {
@@ -358,6 +408,37 @@ mod tests {
         added.id = GuidedStepId::Report;
         a.steps.push(added);
         assert_eq!(was.changed(&GuideHolds::of(&a, &c), kind), None);
+    }
+
+    /// Opening the project reads the organism from the counts: the analyst
+    /// has changed nothing. Nor have they by saying that it is that one.
+    #[test]
+    fn reading_the_organism_changes_nothing() {
+        let kind = GuidedKind::BulkRnaseq;
+        let a = analysis(kind);
+        let holds = |organism: Option<Known<&str>>| {
+            let organism = organism.map(|known| Known {
+                value: known.value.to_owned(),
+                from: known.from,
+            });
+            let card = QuickCard { organism, ..card() };
+            GuideHolds::of(&a, &card)
+        };
+        let (read, told) = (Known::found("human"), Known::told("human"));
+        let (none, read, told) = (holds(None), holds(Some(read)), holds(Some(told)));
+        let mouse = holds(Some(Known::told("mouse")));
+        for (was, now, changes) in [
+            (&none, &read, false),
+            (&read, &told, false),
+            (&none, &told, true),
+            (&read, &mouse, true),
+            (&told, &mouse, true),
+            (&read, &none, true),
+        ] {
+            let words = changes.then(|| ORGANISM.to_owned());
+            assert_eq!(was.changed(now, kind), words);
+            assert_eq!(was.other_choices(now), changes);
+        }
     }
 
     /// A guess from the samples' names, and then what their sheet says: the

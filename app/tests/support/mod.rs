@@ -12,6 +12,7 @@ pub mod guide_peaks;
 pub mod guide_world;
 pub mod left;
 pub mod menu_bar;
+pub mod outside;
 pub mod quarto_agent;
 pub mod recovery;
 pub mod web;

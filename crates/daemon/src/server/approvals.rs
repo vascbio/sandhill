@@ -70,11 +70,6 @@ impl Approvals {
     pub fn leave(&self) {
         self.left.store(true, Ordering::Release);
     }
-
-    /// Their files are gone (Clean Up).
-    pub async fn clear(&self) {
-        *self.cards.lock().await = Cards::default();
-    }
 }
 
 impl Drop for Approvals {
@@ -85,6 +80,15 @@ impl Drop for Approvals {
 }
 
 impl Daemon {
+    /// Their files are gone (Clean Up).
+    pub(crate) async fn clear_cards(&self) {
+        let mut cards = self.approvals.cards.lock().await;
+        let gone = std::mem::take(&mut *cards);
+        for project in gone.asked.keys().chain(gone.approved.keys()) {
+            self.tell_outside(&cards, project);
+        }
+    }
+
     async fn approved_state(&self, project: &str) -> Option<sandhill_proto::GuideApproved> {
         let cards = self.approvals.cards.lock().await;
         cards.approved.get(project).map(|held| held.card.state())
@@ -523,6 +527,7 @@ impl Daemon {
         {
             self.windows.tell(project, GUIDE_APPROVED, state);
         }
+        self.tell_outside(&cards, project);
     }
 
     pub(super) async fn tell_agent(&self, conversation: &str, tell: Tell) -> Result<()> {

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use nsh_core::prelude::*;
 
 use crate::welcome::widgets::Tip as _;
-use sandhill_proto::{Call, ProjectInfo, SessionStatus};
+use sandhill_proto::{Call, GuideCardWaits, ProjectInfo, SessionStatus};
 
 use super::widgets::{self, Kind, Size, wp};
 use super::{
@@ -16,6 +16,7 @@ use super::{
 };
 use crate::icons::{icon, picture};
 use crate::look::{self, motion::Eases as _};
+use crate::step_news::cards::Cards;
 use crate::step_news::{self, Run, Runs};
 
 /// How many projects Recent lists under Opened before.
@@ -40,6 +41,8 @@ struct Entry {
     work: Work,
     /// Its last run of a Guide's step: one that goes on, or how it ended.
     run: Option<Run>,
+    /// What an agent waits for there.
+    card: Option<GuideCardWaits>,
     /// Its full pipeline's job runs now.
     pipeline: bool,
     pinned: bool,
@@ -293,6 +296,7 @@ fn status(
     open: bool,
     work: &Work,
     run: Option<&Run>,
+    card: Option<&GuideCardWaits>,
     opened_ms: i64,
     pipeline: Option<(String, bool)>,
 ) -> View {
@@ -301,7 +305,7 @@ fn status(
         words,
         waiting,
         since_ms,
-    } = state_words(exists, open, work, run, opened_ms, pipeline);
+    } = state_words(exists, open, work, run, card, opened_ms, pipeline);
     let color = if exists { p.muted } else { p.warn };
     view()
         .flex_row()
@@ -340,6 +344,7 @@ fn state_words(
     open: bool,
     work: &Work,
     run: Option<&Run>,
+    card: Option<&GuideCardWaits>,
     opened_ms: i64,
     pipeline: Option<(String, bool)>,
 ) -> State {
@@ -350,6 +355,23 @@ fn state_words(
     };
     if !exists {
         return state("Folder not found".into(), false);
+    }
+    // An approved step goes on by itself in a project that is open.
+    if let Some(card) = card.filter(|card| !card.approved || !open) {
+        // Its agent waits for this; what else is at work goes after it.
+        let mut others = work.clone();
+        others.agents.retain(|(name, _)| *name != card.author.agent);
+        let run = run.filter(|run| run.goes_on());
+        let rest = state_words(exists, true, &others, run, None, opened_ms, None);
+        let mut words = step_news::words::waits(card);
+        if run.is_some() || !others.is_empty() {
+            words = format!("{words} · {}", rest.words);
+        }
+        return State {
+            words,
+            waiting: true,
+            since_ms: rest.since_ms,
+        };
     }
     let going = run.filter(|run| run.goes_on());
     let counts = |words: &str| {
@@ -561,6 +583,7 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
                 e.open,
                 &e.work,
                 e.run.as_ref(),
+                e.card.as_ref(),
                 e.opened_ms,
                 w.recent_cell_reads(&e.host, &e.path)
                     .or_else(|| w.pipeline_line(&e.host, &e.path, e.pipeline)),
@@ -724,9 +747,11 @@ pub(crate) fn recent_groups(
     explored: &[String],
     last_open: &[prefs::Place],
     runs: &Runs,
+    cards: &Cards,
     blocked: &dyn Fn(&str) -> bool,
 ) -> RecentGroups {
     let run_of = |host: &str, path: &str| runs.get(&(host.to_owned(), path.to_owned())).cloned();
+    let card_of = |host: &str, path: &str| cards.get(&(host.to_owned(), path.to_owned())).cloned();
     let explored_here =
         |host: &str, path: &str| host == sandhill_link::LOCAL && explored.iter().any(|e| e == path);
     let mut pinned: Vec<Entry> = Vec::new();
@@ -753,6 +778,7 @@ pub(crate) fn recent_groups(
                             open: false,
                             work: Work::default(),
                             run: None,
+                            card: None,
                             pipeline: false,
                             pinned: false,
                             away: true,
@@ -794,6 +820,7 @@ pub(crate) fn recent_groups(
                 open: open.iter().any(|(h, op)| h == host && op == path),
                 work: work.get(path).cloned().unwrap_or_default(),
                 run: run_of(host, path),
+                card: card_of(host, path),
                 pipeline: pipelines.contains(path),
                 pinned: pins.is_some_and(|pins| pins.contains(path)),
                 away: false,
@@ -855,6 +882,7 @@ pub(crate) fn recent_groups(
                     })
                     .unwrap_or_default(),
                 run: run_of(h, path),
+                card: card_of(h, path),
                 pipeline: machine
                     .is_some_and(|m| super::pipeline_jobs(&m.terminals).contains(path)),
                 pinned: false,
@@ -880,11 +908,12 @@ pub(crate) fn recent_groups(
     pinned.sort_by_key(|e| !was_open(e));
     running.sort_by_key(|e| !was_open(e));
     recently.sort_by_key(|e| (!was_open(e), std::cmp::Reverse(e.opened_ms)));
-    // One whose step has ended stays, however long ago it was opened.
+    // One whose step has ended or whose agent waits stays, however long ago
+    // it was opened.
     let mut place = 0;
     recently.retain(|e| {
         place += 1;
-        place <= recent_limit || e.run.is_some()
+        place <= recent_limit || e.run.is_some() || e.card.is_some()
     });
     // Open at the last quit, on a server left alone: first.
     let some_listed = !away.is_empty();
@@ -909,6 +938,7 @@ pub(crate) fn recent_now(w: &Welcome) -> RecentGroups {
     let pins = w.pinned.get();
     let machines = w.machines.get();
     let runs = w.runs.get();
+    let cards = w.cards.get();
     recent_groups(
         &w.hosts(),
         &machines,
@@ -917,6 +947,7 @@ pub(crate) fn recent_now(w: &Welcome) -> RecentGroups {
         &prefs::quick_sessions(),
         crate::last_open_projects(),
         &runs,
+        &cards,
         &|host| w.resources.blocked(host),
     )
 }
@@ -1145,6 +1176,9 @@ pub fn device_page(w: &Welcome) -> AnyElement {
                     opened_ms: project.opened_ms,
                     exists: project.exists,
                     open: false,
+                    card: w
+                        .cards
+                        .with(|cards| cards.get(&(host.clone(), project.path.clone())).cloned()),
                     run: {
                         let at = (host.clone(), project.path.clone());
                         let run = runs.get(&at).cloned();
@@ -1427,6 +1461,7 @@ mod tests {
             &[],
             &last,
             &Default::default(),
+            &Default::default(),
             &|h| h == "cluster",
         );
         let at = |host: &str, path: &str| (host.to_string(), path.to_string());
@@ -1518,6 +1553,7 @@ mod tests {
             &["/explored".to_string()],
             &last,
             &Default::default(),
+            &Default::default(),
             &|_| false,
         );
         let at = |host: &str, path: &str| (host.to_string(), path.to_string());
@@ -1551,6 +1587,7 @@ mod tests {
             &Default::default(),
             &[],
             &[],
+            &Default::default(),
             &Default::default(),
             &|_| false,
         );
@@ -1613,7 +1650,7 @@ mod tests {
         );
         let says = |open: bool, work: &Work, run: &Run, counts: Option<(&str, bool)>| {
             let counts = counts.map(|(words, waiting)| (words.to_string(), waiting));
-            let state = state_words(true, open, work, Some(run), 0, counts);
+            let state = state_words(true, open, work, Some(run), None, 0, counts);
             let mark = if state.waiting { "● " } else { "" };
             let time = if state.since_ms == Some(7) {
                 " · time"
@@ -1660,7 +1697,7 @@ mod tests {
             "Counting: sample 5 of 16"
         );
         assert_eq!(says(true, &nothing, &lost, None), "Open");
-        let gone = state_words(false, false, &nothing, Some(&lost), 0, None);
+        let gone = state_words(false, false, &nothing, Some(&lost), None, 0, None);
         assert_eq!(gone.words, "Folder not found");
     }
 
@@ -1684,6 +1721,7 @@ mod tests {
                 &[],
                 &[],
                 &[(at, run)].into(),
+                &Default::default(),
                 &|_| false,
             )
         };
@@ -1704,6 +1742,79 @@ mod tests {
         let before = listed(&done, "Opened before");
         assert_eq!(before.len(), RECENTLY + 1);
         assert_eq!(before.last().unwrap(), "/pbmc");
+
+        // So does one where an agent waits for the analyst.
+        let waits = recent_groups(
+            std::slice::from_ref(&local),
+            &machines,
+            &[],
+            &Default::default(),
+            &[],
+            &[],
+            &Default::default(),
+            &[((local.clone(), "/pbmc".to_string()), card(false))].into(),
+            &|_| false,
+        );
+        let before = listed(&waits, "Opened before");
+        assert_eq!(before.last().unwrap(), "/pbmc");
+    }
+
+    /// Codex asks for Bulk ATAC-seq's Quality check, or its approved Motifs
+    /// waits for the project.
+    fn card(approved: bool) -> super::GuideCardWaits {
+        use sandhill_proto::{GuideAuthor, GuidedKind, GuidedStepId};
+        super::GuideCardWaits {
+            id: "c".into(),
+            guide: GuidedKind::BulkAtacseq,
+            author: GuideAuthor {
+                agent: "Codex".into(),
+                conversation: "t".into(),
+                model: None,
+            },
+            step: if approved {
+                GuidedStepId::Motifs
+            } else {
+                GuidedStepId::Quality
+            },
+            approved,
+            shown: false,
+        }
+    }
+
+    #[test]
+    fn a_row_says_what_an_agent_waits_for_first() {
+        use sandhill_proto::StepRunHow::Finished;
+        let says = |open: bool, agent: &str, languages: &[&str], run: Option<&Run>, approved| {
+            let work = Work {
+                languages: languages.iter().map(|l| l.to_string()).collect(),
+                agents: vec![(agent.to_string(), Some("busy".to_string()))],
+            };
+            let counts = Some(("Peaks ready".to_string(), false));
+            let card = card(approved);
+            let state = state_words(true, open, &work, run, Some(&card), 0, counts);
+            (state.words, state.waiting, state.since_ms)
+        };
+        let asks = "Codex asks to run Quality check";
+        // Whether its agent still listens doesn't matter to the analyst.
+        for open in [false, true] {
+            let said = says(open, "Codex", &[], None, false);
+            assert_eq!(said, (asks.into(), true, None));
+        }
+        let (going, done) = (quality(None), quality(Some(Finished)));
+        assert_eq!(
+            says(false, "Claude Code", &["R"], Some(&going), false),
+            (
+                format!("{asks} · Claude Code working · R running · Checking cell quality"),
+                true,
+                Some(7)
+            )
+        );
+        assert_eq!(
+            says(false, "Codex", &[], Some(&done), true),
+            ("Motifs waits until you open it".into(), true, None)
+        );
+        // Open, it goes on.
+        assert_eq!(says(true, "Codex", &[], None, true).0, "Peaks ready");
     }
 
     fn project(name: &str, opened_ms: i64) -> sandhill_proto::ProjectInfo {

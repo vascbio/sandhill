@@ -5,7 +5,8 @@
 
 use anyhow::ensure;
 use sandhill_proto::{
-    GUIDE_APPROVED, GUIDE_ASKED, GuideAsked, GuideChangeRow, GuideRunCard, GuideStepPlan,
+    GUIDE_APPROVED, GUIDE_ASKED, GUIDE_CARD_NEWS, GuideAsked, GuideCardNews, GuideCardWaits,
+    GuideChangeRow, GuideRunCard, GuideStepPlan,
 };
 
 use super::approvals::{Cards, Held, TAKEN, gone_from};
@@ -91,6 +92,7 @@ impl Daemon {
         let waiting = card.waiting();
         self.tell_asked(&project, Some(&card)).await;
         cards.asked.insert(project.clone(), card);
+        self.tell_outside(&cards, &project);
         drop(cards);
         let Some((id, comes)) = waits else {
             return Ok(waiting);
@@ -186,6 +188,7 @@ impl Daemon {
         cards.approved.insert(project.clone(), held);
         self.tell_asked(&project, None).await;
         self.windows.tell(&project, GUIDE_APPROVED, state.clone());
+        self.tell_outside(&cards, &project);
         Ok(state)
     }
 
@@ -206,6 +209,7 @@ impl Daemon {
             card.declined();
             self.asked_over(card).await;
             self.tell_asked(&project, None).await;
+            self.tell_outside(&cards, &project);
         }
         Ok(Value::Null)
     }
@@ -255,6 +259,45 @@ impl Daemon {
         }
     }
 
+    /// What an agent waits for in `project`: its card's Run, or the project
+    /// itself, for an approved step that needs a window.
+    fn waits_outside(&self, cards: &Cards, project: &str) -> GuideCardNews {
+        let shown = self.windows.open(project);
+        let asked = cards.asked.get(project).map(|card| GuideCardWaits {
+            id: card.id.clone(),
+            guide: card.kind,
+            author: card.card.author.clone(),
+            step: card.card.request.step,
+            approved: false,
+            shown,
+        });
+        let approved = || {
+            let held = cards.approved.get(project).filter(|_| !shown)?;
+            held.card.waiting_outside()
+        };
+        GuideCardNews {
+            project: project.to_owned(),
+            card: asked.or_else(approved),
+        }
+    }
+
+    /// Those who follow the device's runs hear what waits in `project` now.
+    pub(super) fn tell_outside(&self, cards: &Cards, project: &str) {
+        if let Ok(news) = serde_json::to_value(self.waits_outside(cards, project)) {
+            self.windows.tell_followers(project, GUIDE_CARD_NEWS, news);
+        }
+    }
+
+    pub(super) async fn waiting_guide_cards(&self) -> Result<Value> {
+        let cards = self.approvals.cards.lock().await;
+        let projects: HashSet<_> = cards.asked.keys().chain(cards.approved.keys()).collect();
+        let news = projects
+            .into_iter()
+            .map(|at| self.waits_outside(&cards, at));
+        let news: Vec<_> = news.filter(|news| news.card.is_some()).collect();
+        Ok(serde_json::to_value(news)?)
+    }
+
     /// A window has closed `project`, or every project. An agent that waits
     /// for a card that no window shows now is told so: the card stays.
     pub(super) async fn asked_released(&self, project: Option<&str>) {
@@ -284,6 +327,7 @@ impl Daemon {
                 ));
                 self.asked_over(card).await;
                 self.tell_asked(&at, None).await;
+                self.tell_outside(&cards, &at);
             }
         }
     }
@@ -303,8 +347,10 @@ impl Daemon {
                 continue;
             }
             card.project = projects::known(&card.project);
+            let project = card.project.clone();
             let mut cards = self.approvals.cards.lock().await;
-            cards.asked.insert(card.project.clone(), card);
+            cards.asked.insert(project.clone(), card);
+            self.tell_outside(&cards, &project);
         }
     }
 }

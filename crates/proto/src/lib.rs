@@ -316,6 +316,10 @@ pub enum Call {
     /// window has shown how they did: `Vec<StepRunNews>`. From now on this
     /// connection is told each change to them ([`STEP_RUN_NEWS`]).
     FollowStepRuns,
+    /// What agents wait for in the projects on the device, open or not:
+    /// `Vec<GuideCardNews>`. Those who follow the runs are told each change
+    /// ([`GUIDE_CARD_NEWS`]).
+    WaitingGuideCards,
     /// Returns `Vec<SessionInfo>`, including ended sessions.
     ListSessions,
     /// Kernel-native completion; never executes code or changes history.

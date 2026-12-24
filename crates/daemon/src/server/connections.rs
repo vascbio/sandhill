@@ -174,6 +174,7 @@ impl Daemon {
                 // Read as every device's connection opens; nothing waits
                 // on it, and it waits for nothing.
                 | Call::FollowStepRuns
+                | Call::WaitingGuideCards
                 // The meters answer whatever else is waiting.
                 | Call::Timings { .. }
         );
@@ -278,6 +279,7 @@ impl Daemon {
                 self.current_step_run(project, connection, &out).await
             }
             Call::FollowStepRuns => self.follow_step_runs(connection, &out),
+            Call::WaitingGuideCards => self.waiting_guide_cards().await,
             Call::ApproveGuideRun {
                 project,
                 asked,

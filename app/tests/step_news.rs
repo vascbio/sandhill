@@ -14,11 +14,10 @@
 #![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use nsh_testing::Headless;
-use sandhill::notifications::{Act, asked, recorded};
+use sandhill::notifications::asked;
 use sandhill_proto::{Call, GuidedLanguage, GuidedStatus, GuidedStepId, SessionInfo, TerminalInfo};
 use serde_json::Value;
 
@@ -26,18 +25,18 @@ use serde_json::Value;
 mod common;
 mod support;
 
-use support::guide_bench::alone;
 use support::guide_held::{
-    LONG, answers, close, ends_soon, hold, name, open, open_again, press_close, running,
-    slow_steps, stands, start_step, wait_quit,
+    LONG, close, ends_soon, hold, name, open, open_again, running, slow_steps, stands, start_step,
+    wait_quit,
 };
 use support::guide_peaks::{open_step, texts, wait_for};
 use support::guide_world::{World, cells_world};
-use support::{recovery, wait_outside, welcome_back};
+use support::outside::{
+    begin, close_project, is_told, nothing_to_say, open_on_welcome, press_notice, recent, told,
+};
+use support::{recovery, wait_outside};
 
 const RUN: &str = "id:guided-run";
-/// Welcome's page of that name.
-const RECENT: &str = "id:page-projects";
 const QUALITY: GuidedStepId = GuidedStepId::Quality;
 
 /// PBMC3k's analysis with its samples read, and Quality check held in the
@@ -112,83 +111,12 @@ fn changed_in(w: &mut World, file: &Path, change: impl FnOnce(&mut Value)) {
     }
 }
 
-/// How many notifications the tests before this one left: the list is the
-/// whole program's, and their projects have the same name.
-static BEFORE: AtomicUsize = AtomicUsize::new(0);
-
-/// One test at a time, each with only its own notifications.
-fn begin() -> impl Drop {
-    let alone = alone();
-    BEFORE.store(recorded().len(), Ordering::SeqCst);
-    alone
-}
-
-/// What was shown for `w`'s steps: each notification's id, title and words.
-fn told(w: &World) -> Vec<[String; 3]> {
-    let ours = format!("{}: ", name(w));
-    let all = recorded().into_iter().skip(BEFORE.load(Ordering::SeqCst));
-    all.filter_map(|act| match act {
-        Act::Show { id, title, body } if title.starts_with(&ours) => Some([id, title, body]),
-        _ => None,
-    })
-    .collect()
-}
-
-fn is_told(app: &mut Headless, w: &World, times: usize) {
-    wait_outside(app, "the notification", LONG, || told(w).len() >= times);
-    // Its R ends too, which is said once more.
-    app.wait(Duration::from_secs(2)).unwrap();
-    assert_eq!(told(w).len(), times, "{:?}", told(w));
-}
-
-/// Pressed, as macOS reports a press to the app.
-fn press_notice(app: &mut Headless, id: &str) {
-    app.engine().control().dispatch_event(
-        nsh_core::ROOT_ID,
-        nsh_core::EventKind::Notification,
-        nsh_core::EventPayload::Map(vec![(
-            nsh_core::notifications::NotificationEvent::PRESSED,
-            nsh_core::PayloadValue::Str(id.to_owned()),
-        )]),
-    );
-}
-
-fn close_project(app: &mut Headless, w: &World) {
-    answers(app, "Close");
-    press_close(app, w);
-    welcome_back(app, LONG);
-    app.press(RECENT).unwrap();
-}
-
-/// Recent's row of the project, in the group titled `group`.
-fn recent(w: &World, group: &str, words: &str) -> String {
-    format!(
-        "id:recent-group-{group} >> id:project-{} >> id:project-state >> text:{words}",
-        w.project
-    )
-}
-
-/// Recent has nothing more to say of the project, nor of its R, which ends
-/// a moment after the project has closed.
-fn nothing_to_say(app: &mut Headless, w: &World) {
-    wait_for(app, &recent(w, "opened-before", "opened today"));
-}
-
 /// With the step running, which quitting asks about.
 fn quit(app: &mut Headless) {
     app.quit_request().unwrap();
     wait_for(app, "id:quit-card");
     app.press("id:quit-keep-running-and-quit").unwrap();
     wait_quit(app, Duration::from_secs(20));
-}
-
-/// Sandhill opened with no project: Welcome alone.
-fn open_on_welcome(w: &World) -> Headless {
-    recovery::set_env(&w.dir.app_daemon(&w.exe).unwrap(), &w.home, &w.state);
-    let mut app = Headless::start(support::app_config(1650.0, 962.0)).unwrap();
-    app.wait_for_within(RECENT, LONG).unwrap();
-    app.press(RECENT).unwrap();
-    app
 }
 
 /// Connected again from the device menu, with the project still open.
