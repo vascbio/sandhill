@@ -1,5 +1,7 @@
 //! Cell maps over the daemon's wire protocol with real Python and R kernels.
 mod common;
+#[path = "cell_map/picks.rs"]
+mod picks;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -122,6 +124,7 @@ impl Kernel {
             path: path.to_vec(),
             embedding: embedding.into(),
             components,
+            beside: None,
         }
     }
 
@@ -223,6 +226,7 @@ impl Kernel {
         Call::CellmapNames {
             session: self.session.clone(),
             path: path.to_vec(),
+            place: None,
         }
     }
 
@@ -397,6 +401,21 @@ async fn assert_map(
             .await
             .is_err()
     );
+    // Other positions of the same moment tell whose cells these are.
+    let beside = async |other: &str| {
+        let mut call = kernel.points_call(path, embedding, [1, 2]);
+        if let Call::CellmapPoints { beside, .. } = &mut call {
+            *beside = Some(CellMapPlace {
+                embedding: other.into(),
+                components: [2, 3],
+            });
+        }
+        let answer: CellMapPoints = client.call(call).await.unwrap();
+        assert_ne!(answer.hash, points.hash);
+        answer.beside
+    };
+    assert_eq!(beside(embedding).await, Some(points.hash.clone()));
+    assert_eq!(beside("another").await, None);
     let bytes = download(client, &points.transfer).await.0;
     let position_bytes = |values: &[f32]| {
         values

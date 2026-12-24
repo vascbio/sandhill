@@ -9,6 +9,11 @@ pub const CELLMAP_MAX_CELLS: u64 = 10_000_000;
 pub const CELLMAP_ABSENT: &str = "the object doesn't have it";
 /// The error for a read the session didn't finish in time.
 pub const CELLMAP_SLOW: &str = "the session took more than five minutes to read it";
+/// The error for picked cells whose object has other cells, positions or
+/// names than the map read.
+pub const CELLMAP_CHANGED: &str = "the object's cells have changed since the map read them";
+/// The error for a name that the session or the object uses already.
+pub const CELLMAP_NAME_USED: &str = "the name is already used";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CellMapTarget {
@@ -131,6 +136,10 @@ pub struct CellMapPoints {
     /// A hash of the positions sent, equal only for the same bytes.
     #[serde(default)]
     pub hash: String,
+    /// The hash of the other positions asked about, read in the same
+    /// moment, when the object still has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<String>,
     /// Interleaved little-endian f32 pairs, with two NaNs for a missing position.
     pub transfer: CellMapTransfer,
 }
@@ -157,8 +166,75 @@ pub struct CellMapNames {
     /// A hash of the names sent, equal only for the same bytes.
     #[serde(default)]
     pub hash: String,
+    /// The hash of the positions asked for with them, as they were beside
+    /// the names: [`CellMapPoints::hash`] when the object still has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positions: Option<String>,
+    /// What code about picked cells needs to know, given with positions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<CellMapInSession>,
     /// A UTF-8 JSON array of barcodes (null if absent).
     pub transfer: CellMapTransfer,
+}
+
+/// An object as code in its session writes it, and the names in use there.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CellMapInSession {
+    /// `adata`, `samples$pbmc`.
+    pub code: String,
+    /// An AnnData that reads its values from its file (backed mode).
+    #[serde(default)]
+    pub on_disk: bool,
+    /// The folder the session is in, which paths in code start from.
+    #[serde(default)]
+    pub folder: String,
+    /// The session's variables, and the names code must not take: the
+    /// language's own and the object's.
+    pub variables: Vec<String>,
+    pub reserved: Vec<String>,
+    /// The columns of `obs`, `meta.data` or `colData`, and the names a
+    /// column can't have (a Seurat object's assays and reductions).
+    pub columns: Vec<String>,
+    #[serde(default)]
+    pub reserved_columns: Vec<String>,
+}
+
+/// Code about picked cells, to run if the object still has them.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CellMapSend {
+    pub code: String,
+    /// The variable the code makes, or the object's `column`.
+    pub name: String,
+    #[serde(default)]
+    pub column: bool,
+    /// Whether it may take the place of one there is.
+    #[serde(default)]
+    pub replace: bool,
+    /// The file the code reads the cells from, when they are many.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<CellMapPickFile>,
+}
+
+/// A new file listing picked cells, one a line.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CellMapPickFile {
+    pub path: String,
+    /// One bit a cell in the object's order, the lowest bit of each byte
+    /// first, in base64.
+    pub cells: String,
+    pub lines: CellMapPickLines,
+}
+
+/// What a line of a file of picked cells has.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CellMapPickLines {
+    /// The cell's name.
+    Names,
+    /// Its number, as the session's language counts, a tab and its name.
+    NumbersAndNames,
+    /// Its number alone.
+    Numbers,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

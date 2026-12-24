@@ -1,6 +1,8 @@
 //! Quiet kernel reads for the cell map. The kernel writes to a file on the
 //! daemon's machine; only the completion marker travels through Jupyter.
 
+pub mod pick;
+
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
     CELLMAP_ABSENT, CELLMAP_MAX_CELLS, CellMapDescription, CellMapMatrix, CellMapPlace,
@@ -19,6 +21,7 @@ pub(crate) enum Read<'a> {
     Points {
         embedding: &'a str,
         components: [u32; 2],
+        beside: Option<&'a CellMapPlace>,
     },
     Column {
         name: &'a str,
@@ -31,7 +34,10 @@ pub(crate) enum Read<'a> {
         place: Option<&'a CellMapPlace>,
     },
     Genes(&'a CellMapMatrix),
-    Names,
+    /// With a place: also what code about picked cells needs to know.
+    Names {
+        place: Option<&'a CellMapPlace>,
+    },
 }
 
 /// What the kernel's code is called with.
@@ -44,6 +50,8 @@ struct Args<'a> {
     /// Which gene of that name, from 1; 0 when it isn't said.
     nth: u32,
     matrix: Option<&'a CellMapMatrix>,
+    /// The positions to hash beside others.
+    beside: Option<&'a CellMapPlace>,
 }
 
 impl<'a> Read<'a> {
@@ -55,18 +63,21 @@ impl<'a> Read<'a> {
             name: "",
             nth: 0,
             matrix: None,
+            beside: None,
         };
         let (embedding, components) = match self {
             Self::Points {
                 embedding,
                 components,
+                ..
             } => (*embedding, *components),
             Self::Column {
                 place: Some(place), ..
             }
             | Self::Gene {
                 place: Some(place), ..
-            } => (place.embedding.as_str(), place.components),
+            }
+            | Self::Names { place: Some(place) } => (place.embedding.as_str(), place.components),
             _ => ("", [0, 0]),
         };
         let args = Args {
@@ -79,8 +90,9 @@ impl<'a> Read<'a> {
                 mode: "describe",
                 ..args
             },
-            Self::Points { .. } => Args {
+            Self::Points { beside, .. } => Args {
                 mode: "points",
+                beside: *beside,
                 ..args
             },
             Self::Column { name, .. } => Args {
@@ -102,7 +114,7 @@ impl<'a> Read<'a> {
                 matrix: Some(matrix),
                 ..args
             },
-            Self::Names => args,
+            Self::Names { .. } => args,
         }
     }
 }
@@ -140,15 +152,23 @@ pub(crate) fn code(language: &str, path: &[String], file: &str, read: &Read<'_>)
         "r" => {
             let path = variables::r_strings(path);
             let matrix = matrix(" = ", "");
+            let beside = args.beside.map_or("NULL".into(), |p| {
+                let [x, y] = p.components;
+                format!("list({}, c({x}, {y}))", variables::literal(&p.embedding))
+            });
             Some(format!(
-                "local({{\n  .read_cellmap <- function(.path, .file, .mode, .embedding, .components, .column, .nth, .matrix, .max_cells) {{\n{R_WALK}{R_OBJECT}{R}\n  }}\n  invisible(.read_cellmap({path}, {file}, \"{mode}\", {embedding}, c({x}, {y}), {name}, {nth}, list({matrix}), {CELLMAP_MAX_CELLS}))\n}})"
+                "local({{\n  .read_cellmap <- function(.path, .file, .mode, .embedding, .components, .column, .nth, .matrix, .beside, .max_cells) {{\n{R_WALK}{R_OBJECT}{R}\n  }}\n  invisible(.read_cellmap({path}, {file}, \"{mode}\", {embedding}, c({x}, {y}), {name}, {nth}, list({matrix}), {beside}, {CELLMAP_MAX_CELLS}))\n}})"
             ))
         }
         "python" | "python3" => {
             let path = variables::python_strings(path);
             let matrix = matrix(": ", "\"");
+            let beside = args.beside.map_or("None".into(), |p| {
+                let [x, y] = p.components;
+                format!("({}, ({x}, {y}))", variables::literal(&p.embedding))
+            });
             let source = format!(
-                "def read_cellmap(path, file, mode, embedding, components, column, nth, which, max_cells):\n    ns = _sandhill_ns\n{PYTHON_WALK}{PYTHON_OBJECT}{PYTHON}\nread_cellmap({path}, {file}, \"{mode}\", {embedding}, ({x}, {y}), {name}, {nth}, {{{matrix}}}, {CELLMAP_MAX_CELLS})"
+                "def read_cellmap(path, file, mode, embedding, components, column, nth, which, beside, max_cells):\n    ns = _sandhill_ns\n{PYTHON_WALK}{PYTHON_OBJECT}{PYTHON}\nread_cellmap({path}, {file}, \"{mode}\", {embedding}, ({x}, {y}), {name}, {nth}, {{{matrix}}}, {beside}, {CELLMAP_MAX_CELLS})"
             );
             Some(format!(
                 "exec({}, {{'_sandhill_ns': get_ipython().user_ns}})",

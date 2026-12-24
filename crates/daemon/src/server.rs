@@ -1219,6 +1219,7 @@ impl Daemon {
                 path,
                 embedding,
                 components,
+                beside,
             } => {
                 self.cellmap(
                     &map_transfers,
@@ -1227,6 +1228,7 @@ impl Daemon {
                     crate::cellmap::Read::Points {
                         embedding: &embedding,
                         components,
+                        beside: beside.as_ref(),
                     },
                 )
                 .await?
@@ -1263,9 +1265,26 @@ impl Daemon {
                 )
                 .await?
             }
-            Call::CellmapNames { session, path } => {
-                self.cellmap(&map_transfers, &session, &path, crate::cellmap::Read::Names)
-                    .await?
+            Call::CellmapNames {
+                session,
+                path,
+                place,
+            } => {
+                let read = crate::cellmap::Read::Names {
+                    place: place.as_ref(),
+                };
+                self.cellmap(&map_transfers, &session, &path, read).await?
+            }
+            Call::CellmapSend {
+                session,
+                path,
+                place,
+                positions,
+                names,
+                send,
+            } => {
+                let seen = (positions.as_str(), names.as_str());
+                serde_json::to_value(self.send_cells(&session, &path, &place, seen, send).await?)?
             }
             Call::CellmapRead { transfer, offset } => {
                 blocking(move || {

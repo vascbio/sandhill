@@ -9,7 +9,7 @@ pub mod agent_commands;
 pub mod agents;
 pub mod archives;
 pub mod blobs;
-mod cellmap;
+pub mod cellmap;
 pub mod cells;
 pub mod chats;
 mod checker;

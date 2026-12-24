@@ -34,7 +34,8 @@
     floor(seq.int(1, n, length.out = min(n, limit)))
   }
 
-  .x <- .find(.path)$x
+  .found <- .find(.path)
+  .x <- .found$x
   .kind <- .map_kind(.x)
   if (is.null(.kind)) stop("the variable is neither a Seurat object nor a SingleCellExperiment")
   .cells <- ncol(.x)
@@ -55,22 +56,23 @@
   }
   # The positions of two components as the map draws them, written to a
   # file; how many cells have none.
-  .write_positions <- function(file) {
-    m <- .map_embedding(.x, .kind, .embedding)
-    if (!.map_matrix(m) || max(.components) > ncol(m)) stop("these components are not available in the embedding")
-    pos <- .positions(m, seq_len(.cells), .components)
+  .write_positions <- function(file, embedding, components) {
+    m <- .map_embedding(.x, .kind, embedding)
+    if (!.map_matrix(m) || max(components) > ncol(m)) stop("these components are not available in the embedding")
+    pos <- .positions(m, seq_len(.cells), components)
     # Values beyond the round-to-nearest f32 range become infinities.
     missing <- rowSums(!is.finite(pos) | abs(pos) >= 2^128 - 2^103) > 0L
     pos[missing, ] <- NaN
     writeBin(as.double(t(pos)), file, size = 4L, endian = "little")
     sum(missing)
   }
-  # Beside a colouring's values, the positions as they are in the same
+  # Beside what was asked for, the positions as they are in the same
   # moment, for the map to compare with those it shows.
-  .positions_too <- function() {
-    if (!nzchar(.embedding) || !(.embedding %in% .map_embeddings(.x, .kind))) return()
-    m <- .map_embedding(.x, .kind, .embedding)
-    if (.map_matrix(m) && max(.components) <= ncol(m)) .write_positions(paste0(.file, ".positions"))
+  .positions_too <- function(embedding = .embedding, components = .components) {
+    if (!nzchar(embedding) || !(embedding %in% .map_embeddings(.x, .kind))) return()
+    m <- .map_embedding(.x, .kind, embedding)
+    if (.map_matrix(m) && max(components) <= ncol(m))
+      .write_positions(paste0(.file, ".positions"), embedding, components)
   }
 
   # A Seurat assay's layers with values, by the name each shows under: a
@@ -201,7 +203,9 @@
     writeLines(desc, .file, useBytes = TRUE)
     cat("SANDHILL_CELLMAP\tdescribe\n")
   } else if (.mode == "points") {
-    .say(.cells, .write_positions(.file))
+    missing <- .write_positions(.file, .embedding, .components)
+    if (!is.null(.beside)) .positions_too(.beside[[1L]], .beside[[2L]])
+    .say(.cells, missing)
   } else if (.mode == "genes") {
     if (!.has_matrix(.matrix)) return(cat("SANDHILL_CELLMAP\tabsent\n"))
     names <- .matrix_genes(.matrix)
@@ -241,5 +245,14 @@
     barcodes <- colnames(.x)
     if (is.null(barcodes)) barcodes <- rep(NA_character_, .cells)
     writeLines(.array(.quote(barcodes)), .file, useBytes = TRUE)
+    if (nzchar(.embedding)) {
+      .positions_too()
+      own <- c("T", "F", "pi", "letters", "LETTERS", "month.abb", "month.name", "version", "R.version")
+      about <- list(variables = ls(globalenv(), all.names = TRUE), reserved = c(own, .path[[1L]]),
+        columns = names(.metadata()), reserved_columns = if (.kind == "seurat") names(.x))
+      writeLines(paste0('{"code":', .quote(.found$code), ',"folder":', .quote(getwd()),
+        paste0(',"', names(about), '":', vapply(about, function(n) .array(.quote(n)), ""), collapse = ""),
+        "}"), paste0(.file, ".object"), useBytes = TRUE)
+    }
     .say(.cells)
   }

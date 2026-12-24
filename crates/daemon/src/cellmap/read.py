@@ -105,7 +105,7 @@
         return values.to_numpy(dtype=object, na_value=None).tolist()
 
     # The positions of two components, as the map draws them.
-    def positions(target):
+    def positions(target, embedding, components):
         matrix = obj.obsm[embedding]
         if not map_matrix(matrix) or max(components) > matrix.shape[1]:
             raise ValueError("these components are not available in the embedding")
@@ -116,15 +116,15 @@
         points.tofile(target)
         return missing.sum()
 
-    # Beside a colouring's values, the positions as they are in the same
+    # Beside what was asked for, the positions as they are in the same
     # moment, for the map to compare with those it shows.
-    def positions_too():
+    def positions_too(embedding, components):
         if embedding and embedding in obj.obsm:
             matrix = obj.obsm[embedding]
             if map_matrix(matrix) and max(components) <= matrix.shape[1]:
-                positions(file + ".positions")
+                positions(file + ".positions", embedding, components)
 
-    obj, _ = walk(path)
+    obj, code = walk(path)
     if not is_anndata(obj):
         raise TypeError("the variable is not an AnnData object")
     cells = obj.n_obs
@@ -171,7 +171,10 @@
             json.dump(result, target, separators=(",", ":"))
         print("SANDHILL_CELLMAP\tdescribe")
     elif mode == "points":
-        print(f"SANDHILL_CELLMAP\t{cells}\t{positions(file)}")
+        missing = positions(file, embedding, components)
+        if beside:
+            positions_too(*beside)
+        print(f"SANDHILL_CELLMAP\t{cells}\t{missing}")
     elif mode == "genes":
         var = matrix_var(which)
         if var is None:
@@ -191,7 +194,7 @@
             print("SANDHILL_CELLMAP\tabsent")
             return
         gene_values(which, found[max(nth, 1) - 1]).tofile(file)
-        positions_too()
+        positions_too(embedding, components)
         print(f"SANDHILL_CELLMAP\t{cells}\tnumber")
     elif mode == "column":
         index = next((i for i, label in enumerate(obj.obs.columns) if str(label) == column), None)
@@ -211,9 +214,19 @@
                 target.write(json.dumps(pd.Index(labels).astype(str).tolist(), separators=(",", ":")).encode("utf-8"))
         else:
             raise TypeError("this column cannot colour the map")
-        positions_too()
+        positions_too(embedding, components)
         print(f"SANDHILL_CELLMAP\t{cells}\t{kind}")
     else:
         with open(file, "w", encoding="utf-8") as target:
             target.write(json.dumps(texts(obj.obs_names.astype("string")), separators=(",", ":")))
+        if embedding:
+            import builtins
+            import os
+            positions_too(embedding, components)
+            about = dict(code=code, on_disk=bool(obj.isbacked), folder=os.getcwd(),
+                         variables=[str(name) for name in ns],
+                         reserved=dir(builtins) + ["In", "Out", path[0]],
+                         columns=[str(name) for name in obj.obs.columns])
+            with open(file + ".object", "w", encoding="utf-8") as target:
+                json.dump(about, target)
         print(f"SANDHILL_CELLMAP\t{cells}")

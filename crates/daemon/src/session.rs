@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -64,13 +65,24 @@ const CHECKED_TIMEOUT: Duration = Duration::from_secs(20);
 const ARK_LSP_TIMEOUT: Duration = Duration::from_secs(5);
 const LANGUAGE_SEND_TIMEOUT: Duration = Duration::from_millis(100);
 
+/// When code sent to a session may run.
+enum When {
+    /// After what is queued.
+    Queued,
+    /// Only while no code runs or waits, else not at all.
+    Idle,
+    /// The same, and only if no code was taken since the session had taken
+    /// this many runs ([`SessionHandle::taken`]).
+    IdleSince(u64),
+}
+
 enum Command {
     Execute {
         code: String,
         cell: Option<CellRef>,
         document: Option<QuartoRun>,
         quiet: bool,
-        only_when_idle: bool,
+        when: When,
         by: Option<String>,
         reply: oneshot::Sender<Result<RunStarted>>,
     },
@@ -136,6 +148,8 @@ pub struct SessionHandle {
     commands: mpsc::Sender<Command>,
     events: broadcast::Sender<Event>,
     task: JoinHandle<()>,
+    /// How many runs the session has taken that may have changed it.
+    taken: Arc<AtomicU64>,
 }
 
 impl SessionHandle {
@@ -452,6 +466,7 @@ impl SessionHandle {
         let (events, _) = broadcast::channel(1024);
         let id = record.id.clone();
         let started_with = begin.prelude.clone();
+        let taken = Arc::new(AtomicU64::new(0));
         let checker = begin.checker.map(|source| {
             let kernels = record
                 .connection_file
@@ -482,6 +497,7 @@ impl SessionHandle {
             lsp_starts: HashMap::new(),
             asking: begin.asking,
             started_with,
+            taken: taken.clone(),
             next_order: 1,
             last_count: 0,
             published: Cell::new(0),
@@ -492,6 +508,7 @@ impl SessionHandle {
             commands,
             events,
             task,
+            taken,
         }
     }
 
@@ -514,8 +531,35 @@ impl SessionHandle {
             cell,
             document,
             quiet,
-            only_when_idle: false,
+            when: When::Queued,
             by,
+            reply,
+        })
+        .await?;
+        rx.await.map_err(|_| ended())?
+    }
+
+    /// How many runs the session has taken so far, all but the map's own
+    /// quiet reads, which change nothing.
+    pub(crate) fn taken(&self) -> u64 {
+        self.taken.load(Ordering::Acquire)
+    }
+
+    /// Runs the user's code only if the session is still as it was when it
+    /// had taken `taken` runs: idle, and nothing was run since.
+    pub(crate) async fn execute_if_unchanged(
+        &self,
+        code: String,
+        taken: u64,
+    ) -> Result<RunStarted> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Command::Execute {
+            code,
+            cell: None,
+            document: None,
+            quiet: false,
+            when: When::IdleSince(taken),
+            by: None,
             reply,
         })
         .await?;
@@ -531,7 +575,7 @@ impl SessionHandle {
             cell: None,
             document: None,
             quiet: true,
-            only_when_idle: true,
+            when: When::Idle,
             by: None,
             reply,
         })
@@ -908,6 +952,8 @@ struct Actor {
     /// `prelude` is cleared, the order of the next run, the highest run
     /// count seen and the last position published.
     started_with: Option<String>,
+    /// [`SessionHandle::taken`].
+    taken: Arc<AtomicU64>,
     next_order: u64,
     last_count: u64,
     published: Cell<i64>,
@@ -978,21 +1024,29 @@ impl Actor {
                 cell,
                 document,
                 quiet,
-                only_when_idle,
+                when,
                 by,
                 reply,
             } => {
-                if only_when_idle
-                    && (self.runs.values().any(|run| !run.quiet)
-                        || self
-                            .busy
-                            .as_ref()
-                            .is_some_and(|id| !self.runs.contains_key(id))
-                        || self.probe_id.is_some()
-                        || self.prelude.is_some())
+                let changed = matches!(
+                    when,
+                    When::IdleSince(taken) if taken != self.taken.load(Ordering::Acquire)
+                );
+                if changed
+                    || !matches!(when, When::Queued)
+                        && (self.runs.values().any(|run| !run.quiet)
+                            || self
+                                .busy
+                                .as_ref()
+                                .is_some_and(|id| !self.runs.contains_key(id))
+                            || self.probe_id.is_some()
+                            || self.prelude.is_some())
                 {
                     let _ = reply.send(Err(anyhow!(CELLMAP_BUSY)));
                     return;
+                }
+                if !matches!(when, When::Idle) {
+                    self.taken.fetch_add(1, Ordering::AcqRel);
                 }
                 let _ = reply.send(self.execute(code, cell, quiet, by, document).await);
             }

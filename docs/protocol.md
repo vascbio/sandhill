@@ -63,10 +63,11 @@ Responses can arrive out of order; match them by `id`.
 | `table_export_file` | `session`, `path`, `sort`, `filters`, `search`, `file`, `replace_mtime_ms?` | `{path, mtime_ms}` once the chosen CSV is written |
 | `table_copy` | `session`, `path`, `sort?`, `filters?`, `search?`, `offset`, `limit`, `columns`, `titles`, `labels` | `{text, rows, columns}` for the clipboard |
 | `cellmap_describe` | `session`, `path` | `{kind, cells, too_large, embeddings, columns, has_genes, matrices}` |
-| `cellmap_points` | `session`, `path`, `embedding`, `components` | `{cells, missing, hash, transfer}` |
+| `cellmap_points` | `session`, `path`, `embedding`, `components`, `beside?` | `{cells, missing, hash, beside?, transfer}` |
 | `cellmap_values` | `session`, `path`, `source`, `place?` | `{cells, kind, hash, positions?, transfer}` |
 | `cellmap_genes` | `session`, `path`, `matrix` | `{genes, hash, transfer}` |
-| `cellmap_names` | `session`, `path` | `{cells, hash, transfer}` |
+| `cellmap_names` | `session`, `path`, `place?` | `{cells, hash, positions?, object?, transfer}` |
+| `cellmap_send` | `session`, `path`, `place`, `positions`, `names`, `send` | `{run}`, like `execute`: runs code about picked cells if the object still has them |
 | `cellmap_read` | `transfer`, `offset` | `{offset, data}`: the next piece of a map download |
 | `cellmap_release` | `transfer` | `null`: cancel a map download |
 | `help_topics` | `session`, `query?`, `package?`, `limit?` | `HelpTopics`: the help topics that match, for the Help pane |
@@ -452,7 +453,7 @@ fails for busy or ended sessions.
 
 `list_variables` can include `cellmap: {path, embedding?}` on a row. The
 path is to the owning object even when the row represents an embedding.
-Pass that path to all five cell map calls. The optional `embedding` is
+Pass that path to all the cell map calls. The optional `embedding` is
 the row's requested starting embedding.
 
 `cellmap_describe` describes an `ann_data`, `seurat`, or
@@ -508,15 +509,38 @@ release the transfer unread. With `place: {embedding, components}`,
 would give for that place in the same moment; it is absent when the object
 no longer has the embedding. Values belong to the positions a client holds
 only when the two hashes are equal: an object can keep its size and its
-names while its cells change places.
+names while its cells change places. `cellmap_points` takes such a place as
+`beside` and answers with its hash: equal to the hash a client holds, it
+says that the new positions are of the same cells in the same order.
+
+With a `place`, `cellmap_names` gives `positions` too, and `object`, what
+code about some of the cells needs to know: `{code, on_disk, folder,
+variables, reserved, columns, reserved_columns}`. `code` is the object as
+the session's language writes it, `folder` the folder the session works in,
+`reserved` and `reserved_columns` the names that a variable and a column
+can't have.
+
+`cellmap_send` runs `send: {code, name, column, replace, file?}` as an
+ordinary run. First, in a session where nothing else can run in between, it
+reads the names and positions again. It runs nothing and fails with
+`the object's cells have changed since the map read them` unless their
+hashes are `names` and `positions`, and with `the name is already used` when
+`name` is a variable (with `column`, a column) already and `replace` is
+false, or is reserved. `file: {path, cells, lines}` is a file that the code
+reads the cells from, written just before it runs, in the session's folder
+and never over another file, and removed when the code doesn't start:
+`cells` is one bit a cell in the object's order, the lowest bit of each byte
+first, in base64, and `lines` says what a line has: `names`,
+`numbers_and_names` (with a tab between) or `numbers`, counted from 0 for
+Python and from 1 for R.
 
 A column, gene, layer or assay that the object doesn't have fails with
 `the object doesn't have it`. A read that takes the session more than five
 minutes fails with `the session took more than five minutes to read it`.
 
-The five session calls run quietly and fail with
+These calls run quietly and fail with
 `the session is busy running code; try again once it is idle` when it
-is busy. Each data call writes its payload to a temporary file shared by
+is busy, `cellmap_send` too. Each data call writes its payload to a temporary file shared by
 the session and daemon and returns a `transfer: {id, size}`, where `size`
 is in decoded bytes. Read it on the same connection with `cellmap_read`,
 passing the transfer's `id` as `transfer` and starting at byte offset 0.

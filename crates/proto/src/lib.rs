@@ -575,6 +575,10 @@ pub enum Call {
         path: Vec<String>,
         embedding: String,
         components: [u32; 2],
+        /// Other positions to hash in the same moment, so that a map that
+        /// shows those knows these are of the same cells.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        beside: Option<CellMapPlace>,
     },
     /// Reads a colour source in cell order. Returns [`CellMapValues`].
     CellmapValues {
@@ -596,6 +600,23 @@ pub enum Call {
     CellmapNames {
         session: String,
         path: Vec<String>,
+        /// Positions to hash in the same moment, so that the map knows the
+        /// names belong to the cells it shows; asks for
+        /// [`CellMapNames::object`] too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<CellMapPlace>,
+    },
+    /// Runs code about picked cells as the user's own, only if the object
+    /// still has the `positions` at `place` and the `names` the map read
+    /// (their hashes), and nothing else was run in between. Returns
+    /// [`RunStarted`].
+    CellmapSend {
+        session: String,
+        path: Vec<String>,
+        place: CellMapPlace,
+        positions: String,
+        names: String,
+        send: CellMapSend,
     },
     /// Reads the next piece of a map transfer on this connection. Returns
     /// [`CellMapChunk`].
