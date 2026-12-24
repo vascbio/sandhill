@@ -458,11 +458,15 @@ fn a_figure_saved_from_the_signal_opens_in_the_plot_window() {
     open_step(&mut app, &w.project, CHANGED, RUN);
     app.wait_until("Run", LONG, |s| s.enabled(RUN).unwrap_or(false))
         .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    // It counts as done before this run, too.
+    let runs = stands(&w, CHANGED).1 + 1;
     app.press(RUN).unwrap();
-    app.wait_until("the comparison", LONG, |_| {
-        stands(&w, CHANGED).0 == GuidedStatus::Done
-    })
-    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    wait_outside(&mut app, "the comparison", LONG, || {
+        stands(&w, CHANGED) == (GuidedStatus::Done, runs)
+    });
+    // The window has heard of it: closing asks nothing.
+    wait_for(&mut app, "id:guide-history >> text:/Run by you/");
+    wait_for(&mut app, "text:Ready to continue");
     press_close(&mut app, &w);
     welcome_back(&mut app, LONG);
 

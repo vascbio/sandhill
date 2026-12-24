@@ -14,6 +14,7 @@
 #![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use nsh_testing::Headless;
@@ -103,10 +104,21 @@ fn older_in(w: &mut World, file: &Path) {
     }
 }
 
+/// How many notifications the tests before this one left: the list is the
+/// whole program's, and their projects have the same name.
+static BEFORE: AtomicUsize = AtomicUsize::new(0);
+
+/// One test at a time, each with only its own notifications.
+fn begin() -> impl Drop {
+    let alone = alone();
+    BEFORE.store(recorded().len(), Ordering::SeqCst);
+    alone
+}
+
 /// What was shown for `w`'s steps: each notification's id, title and words.
 fn told(w: &World) -> Vec<[String; 3]> {
     let ours = format!("{}: ", name(w));
-    let all = recorded().into_iter();
+    let all = recorded().into_iter().skip(BEFORE.load(Ordering::SeqCst));
     all.filter_map(|act| match act {
         Act::Show { id, title, body } if title.starts_with(&ours) => Some([id, title, body]),
         _ => None,
@@ -185,7 +197,7 @@ fn reconnect(app: &mut Headless) {
 
 #[test]
 fn a_closed_projects_step_is_told_once_and_opened_from_there() {
-    let _alone = alone();
+    let _alone = begin();
     let Some((mut w, mut app, guide)) = held() else {
         return;
     };
@@ -240,7 +252,7 @@ fn a_closed_projects_step_is_told_once_and_opened_from_there() {
 
 #[test]
 fn a_step_that_ended_before_sandhill_was_opened_is_only_in_recent() {
-    let _alone = alone();
+    let _alone = begin();
     let Some((mut w, mut app, guide)) = held() else {
         return;
     };
@@ -281,7 +293,7 @@ fn run_file_end(w: &World) -> Value {
 /// Its device's own link is gone since the background program ended.
 #[test]
 fn an_open_projects_step_is_told_only_while_it_is_out_of_sight() {
-    let _alone = alone();
+    let _alone = begin();
     let Some((mut w, mut app, _)) = held() else {
         return;
     };
@@ -319,7 +331,7 @@ fn an_open_projects_step_is_told_only_while_it_is_out_of_sight() {
 /// Under a minute, and stopped by the analyst: Recent alone has it.
 #[test]
 fn a_short_run_shows_no_notification() {
-    let _alone = alone();
+    let _alone = begin();
     let Some((w, mut app, _)) = held() else {
         return;
     };
@@ -339,7 +351,7 @@ fn a_short_run_shows_no_notification() {
 /// knows of. The stand-in reader of `guide_ai_images.rs` checks the images.
 #[test]
 fn an_image_step_is_told_as_the_others_are() {
-    let _alone = alone();
+    let _alone = begin();
     let Some(mut w) = support::guide_bench::cells_world("codex") else {
         return;
     };
