@@ -11,7 +11,9 @@
 //!   so in History, and nothing half-made is left;
 //! - a step that the background program carries goes on instead, in every
 //!   Guide with an R (phase 3), and its result is there afterwards;
-//! - quitting waits for the daemon; Stop All ends a long step in seconds.
+//! - quitting waits for the daemon; Stop All ends a long step in seconds;
+//! - however often the project is opened, `steps.R` reads its count table
+//!   once, and runs from the top by itself.
 //!
 //! `support/guide_held.rs` makes a step long; an explored table's plot
 //! waits as ggplot2 loads. What becomes of a carried step in every other
@@ -428,6 +430,98 @@ fn closing_and_opening_quickly_leaves_one_r() {
 
 /// Quitting in the moment after closing, when no project is open any more:
 /// it still waits until the Guide's R has ended.
+/// The tables that `steps.R` reads, once for each time.
+fn readings(w: &World) -> Vec<String> {
+    let all = std::fs::read_to_string(Path::new(&w.project).join("steps.R")).unwrap();
+    let read = all
+        .lines()
+        .filter_map(|line| line.split_once(r#""action":"load","file":""#));
+    let mut files: Vec<String> = read
+        .map(|(_, rest)| rest.split('"').next().unwrap().to_string())
+        .collect();
+    files.sort();
+    files
+}
+
+/// Opened three times, two steps run and opened twice more: each table's
+/// reading is in `steps.R` once. A fresh R that runs the whole file in a
+/// copy without results writes the same tables again.
+#[test]
+fn steps_r_reads_a_table_once_however_often_the_project_opens() {
+    let _alone = alone();
+    let Some(w) = claude_world() else { return };
+    let project = Path::new(&w.project);
+    let mut app = open(&w);
+    let mut guide = guides_r(&mut app, &w, &[]);
+    let again = |app: &mut Headless, guide: &str| {
+        press_close(app, &w);
+        welcome_back(app, LONG);
+        ends_soon(app, &w, guide);
+        open_again(app, &w);
+        guides_r(app, &w, &[])
+    };
+    let first = readings(&w);
+    assert_eq!(first.len(), 1);
+    for _ in 0..2 {
+        guide = again(&mut app, &guide);
+        assert_eq!(readings(&w), first);
+    }
+    for id in [QUALITY, CHANGED] {
+        open_step(&mut app, &w.project, id, RUN);
+        app.wait_until("the step to be ready", LONG, |screen| {
+            screen.enabled(RUN).unwrap_or(false)
+        })
+        .unwrap();
+        app.press(RUN).unwrap();
+        wait_outside(&mut app, "the step's result", LONG, || {
+            !step(&record(&w.project), id).figures.is_empty()
+        });
+        app.wait_for_gone("id:guided-stop", LONG).unwrap();
+    }
+    for _ in 0..2 {
+        guide = again(&mut app, &guide);
+        // The tables that the step made are read as well.
+        wait_for(&mut app, "id:guide-header");
+        app.wait(Duration::from_secs(3)).unwrap();
+    }
+    let read = readings(&w);
+    let mut once = read.clone();
+    once.dedup();
+    let script = std::fs::read_to_string(project.join("steps.R")).unwrap();
+    assert!(read == once && read.len() > first.len(), "{script}");
+
+    let fresh = w.dir.path().join("elsewhere");
+    for folder in ["data", ".sandhill"] {
+        std::fs::create_dir_all(fresh.join(folder)).unwrap();
+        for file in std::fs::read_dir(project.join(folder)).unwrap().flatten() {
+            if file.path().is_file() {
+                std::fs::copy(file.path(), fresh.join(folder).join(file.file_name())).unwrap();
+            }
+        }
+    }
+    std::fs::copy(project.join("steps.R"), fresh.join("steps.R")).unwrap();
+    let ran = std::process::Command::new("Rscript")
+        .args(["--vanilla", "steps.R"])
+        .current_dir(&fresh)
+        .env("HOME", &w.home)
+        .envs(std::env::var_os("SANDHILL_TEST_R_LIBS").map(|libs| ("R_LIBS", libs)))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(ran.status.success(), "{said}\n{script}");
+    // Not the table of results that the project came with.
+    let made = |project: &Path| {
+        let mut all = saved(project);
+        all.retain(|file, _| file.starts_with(&format!("results/{TABLE}")));
+        all
+    };
+    let (by_the_script, by_the_guide) = (made(&fresh), made(project));
+    assert_eq!(by_the_guide.len(), 2);
+    let names = by_the_script.keys();
+    assert!(by_the_script == by_the_guide, "{names:?}");
+    close(app, w);
+}
+
 #[test]
 fn quitting_right_after_closing_waits_too() {
     let _alone = alone();

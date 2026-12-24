@@ -16,6 +16,7 @@ use anyhow::{Context, Result, bail};
 use sandhill_proto::{QuickArchiveOpened, QuickArchiveSelection, QuickCard, quick_table_stem};
 
 use super::archive;
+use super::readings::{self, Readings};
 
 const CARD: &str = ".sandhill/quick.json";
 /// Sessions left in Sandhill's storage this long without a change (the
@@ -384,7 +385,9 @@ pub fn mirror(scratch: &Path) -> Result<()> {
     }
     let kept_storage = kept.join(".sandhill");
     make_copy_dir(&kept_storage)?;
-    copy_if_present(&storage.join("quick.R"), &kept_storage.join("quick.R"))?;
+    for file in [".sandhill/quick.R", readings::FILE] {
+        copy_if_present(&scratch.join(file), &kept.join(file))?;
+    }
     write_card(
         &kept.join(CARD),
         &QuickCard {
@@ -452,7 +455,9 @@ pub fn rename_table(folder: &Path, from: &str, to: &str) -> Result<()> {
             "# {from} was renamed {to} on {}: the lines above name the new file.\n",
             super::design::today()
         ));
+        let read = Readings::of(folder);
         fs::write(&steps, renamed).context("cannot write steps.R")?;
+        read.save(folder);
     }
     let card = card(folder)?;
     if let Some(kept) = kept_folder(&card) {

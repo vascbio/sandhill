@@ -13,6 +13,7 @@ use sandhill_proto::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::readings::Readings;
 use super::{folder, guided, run};
 
 /// Whose request it is, which decides how its answer is read and kept.
@@ -102,6 +103,9 @@ pub(crate) struct Adds {
     after: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     symbol_package: Option<String>,
+    /// The tables that `steps.R` has read once they are there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    readings: Option<Readings>,
 }
 
 impl Adds {
@@ -152,16 +156,19 @@ impl Adds {
         let note = author
             .map(|author| note(author, whose, now_ms))
             .transpose()?;
+        let mut readings = Readings::of(root);
         let lines = if live {
             None
         } else {
-            run::step_lines(&step, note.as_deref())?
+            let own = run::step_lines(&step, note.as_deref())?;
+            readings.lines(root, &step, result, own, note.as_deref())?
         };
         Ok(Some(Self {
             step,
             lines,
             after: run::steps_length(root),
             symbol_package,
+            readings: (!live).then_some(readings),
         }))
     }
 
@@ -169,6 +176,9 @@ impl Adds {
     pub(crate) fn write(&self, root: &Path) -> Result<()> {
         if let Some(lines) = &self.lines {
             run::record_lines(root, lines, self.after)?;
+        }
+        if let Some(readings) = &self.readings {
+            readings.save(root);
         }
         if let Some(package) = &self.symbol_package {
             guided::record_geo_symbol_package(root, &self.step, package)?;
