@@ -3,6 +3,9 @@
 //! dots are drawn in, the grid that finds the cell under the pointer, and
 //! where the map looks. Nothing here asks the session or draws.
 
+use std::collections::BTreeSet;
+
+use sandhill_daemon::cellmap::pick::CellSet;
 use sandhill_proto::CellMapColumnKind;
 
 /// The keys a number colouring takes: its scale cut into this many steps,
@@ -407,16 +410,70 @@ pub fn draw_order(points: &Points, values: Option<&Values>) -> Vec<u32> {
     }
 }
 
-/// The dots to draw: positions and palette keys in drawing order.
-pub fn drawn(points: &Points, values: Option<&Values>) -> (Vec<[f32; 2]>, Vec<u32>) {
-    let values = values.filter(|v| v.len() == points.len());
-    let order = draw_order(points, values);
-    let xy = order.iter().map(|&i| points.xy[i as usize]).collect();
-    let keys = order
-        .iter()
-        .map(|&i| values.map_or(0, |v| v.key(i as usize)))
-        .collect();
-    (xy, keys)
+/// A key with this bit is drawn dimmed: a cell that isn't among those
+/// picked.
+pub const DIMMED: u32 = 1 << 31;
+
+/// Positions and palette keys as the graphics card takes them, in drawing
+/// order.
+pub type Given = (Vec<[f32; 2]>, Vec<u32>);
+
+/// The cells drawn, in drawing order, each with its palette key.
+pub struct Dots {
+    order: Vec<u32>,
+    keys: Vec<u32>,
+}
+
+impl Dots {
+    pub fn new(points: &Points, values: Option<&Values>) -> Self {
+        let values = values.filter(|v| v.len() == points.len());
+        let order = draw_order(points, values);
+        let key = |&i: &u32| values.map_or(0, |v| v.key(i as usize));
+        let keys = order.iter().map(key).collect();
+        Dots { order, keys }
+    }
+
+    /// The dots to draw: their positions and keys. With cells `picked`, the
+    /// others are dimmed and come first, so that they cover none of these.
+    pub fn given(&self, points: &Points, picked: Option<&CellSet>) -> Given {
+        let place = |i: u32| points.xy[i as usize];
+        let Some(picked) = picked else {
+            let xy = self.order.iter().map(|&i| place(i)).collect();
+            return (xy, self.keys.clone());
+        };
+        let mut xy = Vec::with_capacity(self.order.len());
+        let mut keys = Vec::with_capacity(self.order.len());
+        for (on, dim) in [(false, DIMMED), (true, 0)] {
+            for (&i, &key) in self.order.iter().zip(&self.keys) {
+                if picked.has(i as usize) == on {
+                    xy.push(place(i));
+                    keys.push(key | dim);
+                }
+            }
+        }
+        (xy, keys)
+    }
+}
+
+/// Whether a cell is on the map: not one of a category's `hidden` values,
+/// whose dots aren't drawn.
+pub fn on_map<'a>(
+    values: Option<&'a Values>,
+    hidden: &BTreeSet<String>,
+) -> impl Fn(u32) -> bool + use<'a> {
+    let codes = match values {
+        Some(Values::Category(c)) if !hidden.is_empty() => {
+            let shown = c.labels.iter().map(|l| !hidden.contains(l));
+            Some((&c.codes, shown.collect::<Vec<_>>()))
+        }
+        _ => None,
+    };
+    move |cell| {
+        codes.as_ref().is_none_or(|(codes, shown)| {
+            let code = codes.get(cell as usize).copied().unwrap_or(-1);
+            code < 0 || shown[code as usize]
+        })
+    }
 }
 
 /// Where a label's cells are: the one in their middle, and how far from it
@@ -931,7 +988,7 @@ mod tests {
         let points = Points::new(vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0]]);
         let values = Values::Number(Numbers::new(vec![5.0, f64::NAN, 1.0, 9.0]));
         assert_eq!(draw_order(&points, Some(&values)), [1, 2, 0, 3]);
-        let (xy, keys) = drawn(&points, Some(&values));
+        let (xy, keys) = Dots::new(&points, Some(&values)).given(&points, None);
         assert_eq!(xy[3], [3.0, 0.0]);
         assert_eq!(keys[0], STEPS);
         assert_eq!(keys[3], STEPS - 1);
@@ -1318,7 +1375,7 @@ mod tests {
                     prop_assert!(shown[missing..].iter().all(|v| !v.is_nan()));
                     prop_assert!(shown[missing..].windows(2).all(|w| w[0] <= w[1]));
                 }
-                let (drawn_xy, keys) = drawn(&points, values.as_ref());
+                let (drawn_xy, keys) = Dots::new(&points, values.as_ref()).given(&points, None);
                 prop_assert_eq!(drawn_xy.len(), order.len());
                 prop_assert_eq!(keys.len(), order.len());
             }

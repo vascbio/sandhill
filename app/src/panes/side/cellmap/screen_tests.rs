@@ -5,13 +5,14 @@
 //! the graphics card.
 
 use std::{
+    collections::BTreeSet,
     rc::Rc,
     time::{Duration, Instant},
 };
 
 use nsh_core::prelude::*;
 use nsh_engine::EngineConfig;
-use nsh_testing::Headless;
+use nsh_testing::{Headless, TouchAction, TouchPointer};
 use sandhill_proto::CellMapMatrix;
 
 use super::{Source, checks, made_up::MadeUp, ui};
@@ -40,6 +41,7 @@ fn Pane() -> impl IntoElement {
     };
     let set = |id: &str, to: fn(&MadeUp), run: bool| act(id, Rc::new(to), run);
     let (ends, counts) = (map.clone(), (wb.clone(), map.clone()));
+    let other = (wb.clone(), map.clone());
     let session = view()
         .flex_row()
         .flex_none()
@@ -69,6 +71,36 @@ fn Pane() -> impl IntoElement {
             |m| *m.without.borrow_mut() = vec!["CD3E".into(), "cell_type".into()],
             true,
         ))
+        .child(set("unheard-free", |m| m.busy.set(false), false))
+        .child(
+            action("·")
+                .test_id("other-embedding")
+                .on_press(move || other.1.set_embedding(&other.0, "X_pca".into(), [1, 2])),
+        )
+        .child(set("run-names", |m| m.names.set(m.names.get() + 1), true))
+        // What a run does before the map hears that it finished.
+        .child(set(
+            "layout-unheard",
+            |m| m.layout.set(m.layout.get() + 1),
+            false,
+        ))
+        .child(set(
+            "names-unheard",
+            |m| m.names.set(m.names.get() + 1),
+            false,
+        ))
+        .child(set("removed-unheard", |m| m.removed.set(true), false))
+        .child(set("shared", |m| m.shared.set(true), true))
+        .child(set(
+            "in-use",
+            |m| m.variables.borrow_mut().push("mine".into()),
+            false,
+        ))
+        .child(set(
+            "a-file",
+            |m| m.files.borrow_mut().push("Picked_Cells.txt".into()),
+            false,
+        ))
         .child(
             action("·")
                 .test_id("end")
@@ -82,9 +114,20 @@ fn Pane() -> impl IntoElement {
         }));
     let seen = map.clone();
     let state = map.clone();
+    let (sent, sends) = (made.clone(), map.clone());
+    let place = map.clone();
     view()
         .size_full()
         .child(session)
+        .child(dynamic(move || {
+            sends.0.picking.sending.get();
+            text(sent_said(&sent)).number_of_lines(1)
+        }))
+        .child(dynamic(move || {
+            let (_, v) = place.fitted(true)?;
+            let (w, h) = place.0.canvas.get();
+            Some(text(format!("at {} {} {} {w} {h}", v.cx, v.cy, v.scale)))
+        }))
         .child(dynamic(move || {
             seen.0.drawn.get();
             text(seen.0.scene.given())
@@ -96,9 +139,25 @@ fn Pane() -> impl IntoElement {
             state.0.note.get();
             state.0.trouble.get();
             state.0.pending.get();
+            state.0.view.get();
+            state.0.canvas.get();
+            state.0.hidden.get();
+            state.0.picking.lasso.get();
+            state.0.picking.pick.get();
+            state.0.picking.said.get();
             text(checks::state(&state)).number_of_lines(1)
         }))
         .child(ui::pane(&wb, &map))
+}
+
+/// What the session was sent.
+fn sent_said(made: &MadeUp) -> String {
+    let sent = made.sent.borrow();
+    let last = sent.last().map(|s| {
+        let file = s.file.as_ref().map(|f| (&f.path, f.lines));
+        format!("{} {} {file:?} {}", s.name, s.replace, s.code)
+    });
+    format!("sent {} {}", sent.len(), last.unwrap_or_default())
 }
 
 fn start() -> Headless {
@@ -140,12 +199,115 @@ fn has(app: &Headless, id: &str) -> bool {
     app.screen().matches(&format!("id:{id}")).unwrap()
 }
 
+/// Waits until the screen has what the id names.
+#[track_caller]
+fn appears(app: &mut Headless, id: &str) {
+    let started = Instant::now();
+    while !has(app, id) {
+        assert!(started.elapsed() < LIMIT, "no {id}: {}", texts(app));
+        app.wait(Duration::from_millis(20)).unwrap();
+    }
+}
+
 /// What the graphics card was given: the dots, and those past the low end
 /// of their scale.
 fn given(app: &Headless) -> String {
     let all = texts(app);
     let from = all.find("given ").expect("the dots");
     all[from..].split('|').next().unwrap().to_string()
+}
+
+/// The place on the map's view of each made-up cell, found without the
+/// map's own arithmetic from the middle and the scale it says.
+fn places(app: &Headless) -> Vec<Option<(f64, f64)>> {
+    let all = texts(app);
+    let from = all.find("|at ").expect("where the map is") + 4;
+    let said = all[from..].split('|').next().unwrap();
+    let n: Vec<f64> = said.split(' ').map(|n| n.parse().unwrap()).collect();
+    let bytes = MadeUp::new(CELLS).now().points("X_umap", [1, 2]);
+    let numbers: Vec<f64> = (bytes.as_chunks::<4>().0.iter())
+        .map(|b| f64::from(f32::from_le_bytes(*b)))
+        .collect();
+    (numbers.as_chunks::<2>().0.iter())
+        .map(|[x, y]| {
+            (x.is_finite() && y.is_finite()).then(|| {
+                (
+                    n[3] / 2.0 + (x - n[0]) * n[2],
+                    n[4] / 2.0 - (y - n[1]) * n[2],
+                )
+            })
+        })
+        .collect()
+}
+
+/// The cells whose middles are in a box of the view.
+fn in_box(places: &[Option<(f64, f64)>], [x0, y0, x1, y1]: [f64; 4]) -> BTreeSet<usize> {
+    let inside = |p: &Option<(f64, f64)>| {
+        p.is_some_and(|(x, y)| (x0..=x1).contains(&x) && (y0..=y1).contains(&y))
+    };
+    (0..places.len()).filter(|i| inside(&places[*i])).collect()
+}
+
+/// Drags the pointer over the map along `corners`, a few points at a time,
+/// with `keys` held.
+fn drag(app: &mut Headless, corners: &[(f64, f64)], keys: &str) {
+    let at = |(x, y): (f64, f64)| point(px(x as f32), px(y as f32));
+    let mut actions = vec![TouchAction::Down {
+        target: "id:cell-map-view".into(),
+        position: Some(at(corners[0])),
+    }];
+    for pair in corners.windows(2) {
+        for k in 1..=12 {
+            let share = f64::from(k) / 12.0;
+            let along = |a: f64, b: f64| a + (b - a) * share;
+            let position = at((along(pair[0].0, pair[1].0), along(pair[0].1, pair[1].1)));
+            actions.push(TouchAction::Move { position });
+        }
+    }
+    actions.push(TouchAction::Up);
+    if !keys.is_empty() {
+        app.hold_keys(keys, true).unwrap();
+    }
+    app.touch(&[TouchPointer::new(1, actions)]).unwrap();
+    if !keys.is_empty() {
+        app.hold_keys(keys, false).unwrap();
+    }
+}
+
+fn drag_box(app: &mut Headless, [x0, y0, x1, y1]: [f64; 4], keys: &str) {
+    drag(
+        app,
+        &[(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)],
+        keys,
+    );
+}
+
+/// Waits until the footer says that `cells` are picked, and the others are
+/// drawn dimmed.
+#[track_caller]
+fn picked(app: &mut Headless, cells: usize) -> String {
+    let words = format!("{} of 2,638 cells picked", grouped(cells));
+    let dimmed = format!(", {} dimmed|", 2_633 - cells);
+    until(app, &words, |s| {
+        s.contains(&words) && (s.contains(&dimmed) || (cells == 2_633 && !s.contains("dimmed")))
+    })
+}
+
+fn grouped(n: usize) -> String {
+    crate::images::mix::grouped(n as u64)
+}
+
+#[track_caller]
+fn none_picked(app: &mut Headless) -> String {
+    until(app, "no pick", |s| {
+        !s.contains("cells picked") && s.contains("picked 0;") && !s.contains("dimmed")
+    })
+}
+
+/// The names of cells, as Copy Names should give them.
+fn names_of(cells: &BTreeSet<usize>, made: &MadeUp) -> String {
+    let names: Vec<String> = serde_json::from_slice(&made.now().names()).unwrap();
+    cells.iter().map(|c| names[*c].clone() + "\n").collect()
 }
 
 fn find(app: &mut Headless, letters: &str) {
@@ -415,4 +577,351 @@ fn names_are_written_on_the_map_and_stay_while_a_gene_colours_it() {
         .unwrap();
     app.press("id:cell-map-labels").unwrap();
     until(&mut app, "no names", |s| s.contains("labels 0"));
+}
+
+/// Two boxes on the map, the second over part of the first.
+const LEFT: [f64; 4] = [60.0, 60.0, 260.0, 420.0];
+const RIGHT: [f64; 4] = [200.0, 120.0, 420.0, 380.0];
+
+#[test]
+fn a_loop_picks_the_cells_in_it_and_shift_and_option_change_the_pick() {
+    let mut app = start();
+    let places = places(&app);
+    let (left, right) = (in_box(&places, LEFT), in_box(&places, RIGHT));
+    let both: BTreeSet<usize> = left.union(&right).copied().collect();
+    assert!(left.len() > 100 && both.len() > left.len() + 100);
+    assert!(both.len() < left.len() + right.len(), "they share cells");
+
+    // Without the lasso or a key a drag moves the map.
+    let before = texts(&app);
+    drag(&mut app, &[(200.0, 200.0), (260.0, 240.0)], "");
+    until(&mut app, "the map moved", |s| {
+        let at = |s: &str| s.split("|at ").nth(1).map(|s| s[..40].to_string());
+        at(s) != at(&before)
+    });
+    none_picked(&mut app);
+    app.press("id:cell-map-fit").unwrap();
+    until(&mut app, "the whole map", |s| s.contains("zoom 1.00"));
+
+    app.press("id:cell-map-lasso").unwrap();
+    until(&mut app, "the lasso", |s| s.contains("lasso true"));
+    drag_box(&mut app, LEFT, "");
+    picked(&mut app, left.len());
+    // The lasso stays on: another loop picks anew, with ⇧ it adds, with ⌥
+    // it takes away.
+    drag_box(&mut app, RIGHT, "");
+    picked(&mut app, right.len());
+    drag_box(&mut app, LEFT, "shift");
+    picked(&mut app, both.len());
+    drag_box(&mut app, RIGHT, "alt");
+    let only_left: BTreeSet<usize> = left.difference(&right).copied().collect();
+    picked(&mut app, only_left.len());
+
+    // Escape lets go of the pick, then puts the lasso away.
+    app.press_key("Escape").unwrap();
+    let said = none_picked(&mut app);
+    assert!(said.contains("lasso true"), "{said}");
+    app.press_key("Escape").unwrap();
+    until(&mut app, "no lasso", |s| s.contains("lasso false"));
+
+    // ⇧ held draws without the button.
+    drag_box(&mut app, RIGHT, "shift");
+    picked(&mut app, right.len());
+    // Taking all away leaves none; a click is no loop and changes nothing.
+    drag_box(&mut app, [10.0, 10.0, 15.0, 15.0], "shift");
+    picked(&mut app, right.len());
+    drag_box(&mut app, [20.0, 20.0, 560.0, 600.0], "alt");
+    none_picked(&mut app);
+}
+
+#[test]
+fn the_loop_passes_over_hidden_cells_and_the_footer_counts_them() {
+    let mut app = start();
+    let hidden = "id:cell-map-legend >> text:NK cells";
+    let places = places(&app);
+    let made = MadeUp::new(CELLS);
+    let (kind, bytes) = made
+        .now()
+        .values(&super::Colouring::column("cell_type"))
+        .unwrap();
+    let types = super::cells::Values::decode(&bytes, CELLS as u64, kind).unwrap();
+    let nk: BTreeSet<usize> = (0..CELLS)
+        .filter(|i| types.said(*i).as_deref() == Some("NK cells"))
+        .collect();
+    let all = in_box(&places, [0.0, 0.0, 2_000.0, 2_000.0]);
+    let whole = {
+        let xs = places.iter().flatten().map(|p| p.0);
+        let ys = places.iter().flatten().map(|p| p.1);
+        [
+            xs.clone().fold(f64::MAX, f64::min) - 3.0,
+            ys.clone().fold(f64::MAX, f64::min) - 3.0,
+            xs.fold(0.0, f64::max) + 3.0,
+            ys.fold(0.0, f64::max) + 3.0,
+        ]
+    };
+    app.press(hidden).unwrap();
+    until(&mut app, "NK cells hidden", |s| {
+        s.contains(r#"hidden {"NK cells"}"#)
+    });
+    drag_box(&mut app, whole, "shift");
+    let shown = all.difference(&nk).count();
+    let said = picked(&mut app, shown);
+    assert!(
+        shown < all.len() && !said.contains("of them hidden"),
+        "{said}"
+    );
+    // Shown again, they are cells that aren't picked; picked and then
+    // hidden, the footer counts them.
+    app.press(hidden).unwrap();
+    until(&mut app, "none hidden", |s| s.contains("hidden {}"));
+    drag_box(&mut app, whole, "shift");
+    picked(&mut app, all.len());
+    app.press(hidden).unwrap();
+    let words = format!(
+        "cells picked, {} of them hidden",
+        nk.intersection(&all).count()
+    );
+    until(&mut app, &words, |s| s.contains(&words));
+}
+
+#[test]
+fn copy_names_copies_the_picked_cells_and_never_others() {
+    let mut app = start();
+    app.set_clipboard(None);
+    let made = MadeUp::new(CELLS);
+    let left = in_box(&places(&app), LEFT);
+    drag_box(&mut app, LEFT, "shift");
+    picked(&mut app, left.len());
+    app.press("id:cell-map-copy-names").unwrap();
+    let words = format!("Copied {} names, one a line", grouped(left.len()));
+    until(&mut app, &words, |s| s.contains(&words));
+    let names = names_of(&left, &made);
+    assert_eq!(app.screen().clipboard(), Some(names.as_str()));
+
+    // A busy session: said, and nothing is copied.
+    app.set_clipboard(None);
+    app.press("id:busy").unwrap();
+    app.press("id:cell-map-copy-names").unwrap();
+    let busy = "The session is running code. Nothing was copied; try again when it is done";
+    until(&mut app, "the words", |s| s.contains(busy));
+    assert_eq!(app.screen().clipboard(), None);
+    app.press("id:free").unwrap();
+    // Cells that a run moved, which the map hasn't heard of.
+    app.press("id:layout-unheard").unwrap();
+    app.press("id:cell-map-copy-names").unwrap();
+    let changed = "The cells of pbmc (made up) changed since they were picked. Nothing was copied";
+    until(&mut app, "the words", |s| s.contains(changed));
+    none_picked(&mut app);
+    assert_eq!(app.screen().clipboard(), None);
+    // The same places, but other cells.
+    app.press("id:cell-map-refresh").unwrap();
+    until(&mut app, "the new places", |s| {
+        s.contains("round 2") && !s.contains("before the last")
+    });
+    drag_box(&mut app, LEFT, "shift");
+    until(&mut app, "a pick", |s| s.contains("cells picked"));
+    app.press("id:names-unheard").unwrap();
+    app.press("id:cell-map-copy-names").unwrap();
+    until(&mut app, "the words", |s| s.contains(changed));
+    none_picked(&mut app);
+    assert_eq!(app.screen().clipboard(), None);
+    // Gone from the session, or the session itself is.
+    app.press("id:run-names").unwrap();
+    drag_box(&mut app, LEFT, "shift");
+    until(&mut app, "a pick", |s| s.contains("cells picked"));
+    app.press("id:removed-unheard").unwrap();
+    app.press("id:cell-map-copy-names").unwrap();
+    until(&mut app, "the words", |s| {
+        s.contains("pbmc (made up) is no longer in the session. Nothing was copied")
+    });
+    app.press("id:end").unwrap();
+    app.press("id:cell-map-copy-names").unwrap();
+    until(&mut app, "the words", |s| {
+        s.contains("The session has ended, so the cells can't be checked. Nothing was copied")
+    });
+    assert_eq!(app.screen().clipboard(), None);
+}
+
+#[test]
+fn cells_a_run_changed_are_picked_no_more() {
+    let mut app = start();
+    let left = in_box(&places(&app), LEFT);
+    drag_box(&mut app, LEFT, "shift");
+    picked(&mut app, left.len());
+    // A run that changed nothing of the cells, and one that changed genes.
+    app.press("id:free").unwrap();
+    app.press("id:run-values").unwrap();
+    until(&mut app, "both runs", |s| s.contains("round 2;"));
+    picked(&mut app, left.len());
+    // Another embedding shows the same cells.
+    app.press("id:other-embedding").unwrap();
+    until(&mut app, "the PCA", |s| s.contains("cells · PCA 1 and 2"));
+    picked(&mut app, left.len());
+    // Moved, and then named otherwise.
+    let gone = "The cells of pbmc (made up) changed, so none are picked now";
+    app.press("id:run-layout").unwrap();
+    until(&mut app, "the words", |s| s.contains(gone));
+    none_picked(&mut app);
+    app.press("id:cell-map-hush").unwrap();
+    until(&mut app, "no words", |s| !s.contains(gone));
+    drag_box(&mut app, LEFT, "shift");
+    until(&mut app, "a pick", |s| s.contains("cells picked"));
+    app.press("id:run-names").unwrap();
+    until(&mut app, "the words", |s| s.contains(gone));
+    none_picked(&mut app);
+}
+
+#[test]
+fn code_is_shown_first_and_runs_only_when_send_is_pressed() {
+    let mut app = start();
+    let left = in_box(&places(&app), LEFT);
+    drag_box(&mut app, LEFT, "shift");
+    picked(&mut app, left.len());
+    app.press("id:a-file").unwrap();
+    app.press("id:cell-map-send").unwrap();
+    appears(&mut app, "cell-map-send-popup");
+    let title = format!("Send {} Cells to Python", grouped(left.len()));
+    // The file's name is one no file has, in either case.
+    let said = until(&mut app, "the popup", |s| s.contains(&title));
+    assert!(
+        said.contains("into a new file, picked_cells_2.txt, in /made-up"),
+        "{said}"
+    );
+    let code = |app: &Headless| {
+        let all = app.screen().texts();
+        let code = all
+            .iter()
+            .find(|t| t.starts_with("# ") && !t.starts_with("# sent"));
+        code.expect("the code").to_string()
+    };
+    assert!(code(&app).contains("picked_cells = ") && code(&app).contains("picked_cells_2.txt"));
+    app.press("id:cell-map-send-as-1").unwrap();
+    until(&mut app, "a column", |s| {
+        s.contains(r#"pbmc.obs["picked_cells"]"#)
+    });
+    app.press("id:cell-map-send-as-2").unwrap();
+    until(&mut app, "an object", |s| {
+        s.contains("picked_cells = pbmc[")
+    });
+
+    // A name in use is replaced only when that is ticked, and another
+    // name's tick doesn't stay.
+    app.press("id:cell-map-send-cancel").unwrap();
+    app.wait_for_gone("id:cell-map-send-popup", LIMIT).unwrap();
+    app.press("id:in-use").unwrap();
+    app.press("id:cell-map-send").unwrap();
+    appears(&mut app, "cell-map-send-popup");
+    let name = |app: &mut Headless, name: &str| {
+        app.clear("id:cell-map-send-name").unwrap();
+        app.type_text("id:cell-map-send-name", name).unwrap();
+    };
+    name(&mut app, "mine");
+    until(&mut app, "the warning", |s| {
+        s.contains("There is a variable named mine. Replace it")
+    });
+    app.press("id:cell-map-send-run").unwrap();
+    app.press("id:cell-map-send-replace").unwrap();
+    name(&mut app, "mine too");
+    until(&mut app, "the refusal", |s| {
+        s.contains("Python can't use that as a name")
+    });
+    app.press("id:cell-map-send-run").unwrap();
+    name(&mut app, "pbmc");
+    until(&mut app, "the refusal", |s| {
+        s.contains("pbmc is taken by something else")
+    });
+    app.press("id:cell-map-send-run").unwrap();
+    name(&mut app, "mine");
+    appears(&mut app, "cell-map-send-replace");
+    app.press("id:cell-map-send-run").unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    let said = texts(&app);
+    assert!(said.contains("|sent 0 |"), "nothing ran yet: {said}");
+    app.press("id:cell-map-send-replace").unwrap();
+    let shown = code(&app);
+    app.press("id:cell-map-send-run").unwrap();
+    // What ran is what was shown.
+    let said = until(&mut app, "the run", |s| s.contains("|sent 1 mine true "));
+    assert!(said.contains(&shown), "{shown}\n{said}");
+    assert!(!has(&app, "cell-map-send-popup"));
+    picked(&mut app, left.len());
+}
+
+#[test]
+fn nothing_is_sent_to_a_busy_session_or_about_other_cells() {
+    let mut app = start();
+    let left = in_box(&places(&app), LEFT);
+    drag_box(&mut app, LEFT, "shift");
+    picked(&mut app, left.len());
+    app.press("id:busy").unwrap();
+    app.press("id:cell-map-send").unwrap();
+    until(&mut app, "the words", |s| {
+        s.contains("The session is running code. Nothing was sent; try again when it is done")
+    });
+    assert!(!has(&app, "cell-map-send-popup"));
+    app.press("id:free").unwrap();
+    app.press("id:cell-map-send").unwrap();
+    appears(&mut app, "cell-map-send-popup");
+    // Busy by the time Send is pressed: said there, and it can be pressed
+    // again.
+    app.press("id:busy").unwrap();
+    app.press("id:cell-map-send-run").unwrap();
+    appears(&mut app, "cell-map-send-error");
+    let said = texts(&app);
+    assert!(
+        said.contains("Nothing was sent; send again when it is done"),
+        "{said}"
+    );
+    app.press("id:unheard-free").unwrap();
+    // Other cells by then: the popup and the pick go.
+    app.press("id:names-unheard").unwrap();
+    app.press("id:cell-map-send-run").unwrap();
+    let said = until(&mut app, "the words", |s| {
+        s.contains("The cells of pbmc (made up) changed since they were picked. Nothing was sent")
+    });
+    assert!(said.contains("|sent 0 |"), "{said}");
+    none_picked(&mut app);
+    assert!(!has(&app, "cell-map-send-popup"));
+}
+
+#[test]
+fn names_that_two_cells_share_are_said_and_sent_by_number() {
+    let mut app = start();
+    app.set_clipboard(None);
+    app.press("id:shared").unwrap();
+    until(&mut app, "the run", |s| s.contains("round 1;"));
+    let left = in_box(&places(&app), LEFT);
+    drag_box(&mut app, LEFT, "shift");
+    picked(&mut app, left.len());
+    app.press("id:cell-map-copy-names").unwrap();
+    // Each name is two cells'.
+    let words = format!("{} of them are other cells' names too", grouped(left.len()));
+    until(&mut app, &words, |s| s.contains(&words));
+    let made = MadeUp::new(CELLS);
+    made.shared.set(true);
+    let names = names_of(&left, &made);
+    assert_eq!(app.screen().clipboard(), Some(names.as_str()));
+    app.press("id:cell-map-send").unwrap();
+    appears(&mut app, "cell-map-send-popup");
+    until(&mut app, "numbers", |s| {
+        s.contains("Cell numbers as a list")
+    });
+}
+
+#[test]
+fn escape_closes_the_popup_before_it_lets_go_of_the_pick() {
+    let mut app = start();
+    let left = in_box(&places(&app), LEFT);
+    drag_box(&mut app, LEFT, "shift");
+    picked(&mut app, left.len());
+    app.press("id:cell-map-send").unwrap();
+    appears(&mut app, "cell-map-send-popup");
+    app.press_key("Escape").unwrap();
+    app.wait_for_gone("id:cell-map-send-popup", LIMIT).unwrap();
+    picked(&mut app, left.len());
+    // Another loop closes it too: it was about other cells.
+    app.press("id:cell-map-send").unwrap();
+    appears(&mut app, "cell-map-send-popup");
+    drag_box(&mut app, [420.0, 60.0, 500.0, 120.0], "shift");
+    app.wait_for_gone("id:cell-map-send-popup", LIMIT).unwrap();
 }

@@ -23,6 +23,14 @@
 //! - `hide LABEL`, `point LABEL|none`: a legend value pressed, pointed at;
 //! - `hover X Y`: the pointer at X Y in the map: logs its tooltip;
 //!   `hover-cell N`: the pointer on cell N (from 0);
+//! - `lasso on|off`: the strip's button; `loop new|add|take X Y X Y …`: a
+//!   loop let go of, through points of the view, and `loop-map` through
+//!   the map's own; `escape`: what Escape lets go of;
+//! - `picked FILE`: writes the cells picked, by number from 0, the loops
+//!   they were picked with, and what Copy Names would copy, which goes on
+//!   no clipboard;
+//! - `send list|column|object [NAME]`: the Send popup opened with that
+//!   choice; `send replace`: its tick; `send run`: its Send;
 //! - `panel`: the panel shown or hidden; `pop-out`: Open in a New Window;
 //! - `keep`: saves what the project keeps of the map at once, into the
 //!   test copy's own home (the check aid saves nothing by itself), so a
@@ -34,7 +42,13 @@ use std::time::{Duration, Instant};
 
 use nsh_core::prelude::*;
 
-use super::{Map, Source, Status, cells::MapView};
+use sandhill_daemon::cellmap::pick::What;
+
+use super::{
+    Map, Source, Status,
+    cells::MapView,
+    lasso::{How, Loop},
+};
 use crate::workbench::Workbench;
 
 pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
@@ -221,6 +235,30 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                 None => " → no cell there".into(),
             })
         }
+        "lasso" => {
+            s.picking.lasso.set(rest.first() == Some(&"on"));
+            Ok(String::new())
+        }
+        "loop" | "loop-map" => {
+            let how = match rest.first() {
+                Some(&"new") => How::New,
+                Some(&"add") => How::Add,
+                Some(&"take") => How::Take,
+                _ => return Err("loop: expected new, add or take".into()),
+            };
+            let numbers: Vec<f64> = (1..rest.len()).map(number).collect::<Result<_, _>>()?;
+            let points = numbers.as_chunks::<2>().0.iter().map(|p| (p[0], p[1]));
+            draw_loop(&map, how, points.collect(), command == "loop-map").await
+        }
+        "escape" => {
+            map.step_back(wb);
+            Ok(String::new())
+        }
+        "picked" => {
+            let file = rest.first().ok_or("picked: expected a file")?;
+            write_picked(wb, &map, file).await
+        }
+        "send" => send(wb, &map, &rest).await,
         "panel" => {
             s.panel.update(|p| *p = !*p);
             Ok(String::new())
@@ -250,6 +288,110 @@ async fn colour_by(
         timer(Duration::from_millis(5)).await;
     }
     Ok(" → not shown yet".into())
+}
+
+/// Lets go of a loop through `points` and waits until its cells are picked
+/// and drawn.
+async fn draw_loop(
+    map: &Map,
+    how: How,
+    points: Vec<(f64, f64)>,
+    on_map: bool,
+) -> Result<String, String> {
+    let p = &map.0.picking;
+    let (_, view) = map.fitted(false).ok_or("The map isn't shown.")?;
+    let size = map.0.canvas.get_untracked();
+    let first = *points.first().ok_or("loop: expected points")?;
+    let drawn = if on_map {
+        Loop {
+            how,
+            points,
+            closed: false,
+        }
+    } else {
+        let mut drawn = Loop::new(how, first, view, size);
+        for at in points {
+            drawn.to(at, view, size);
+        }
+        drawn
+    };
+    p.drawing.set(Some(drawn));
+    let started = Instant::now();
+    map.close_loop().await;
+    let ms = started.elapsed().as_secs_f64() * 1000.0;
+    let picked = p
+        .pick
+        .with_untracked(|p| p.as_ref().map_or(0, |p| p.cells.len()));
+    Ok(format!(" → {picked} picked after {ms:.1} ms"))
+}
+
+async fn write_picked(wb: &Workbench, map: &Map, file: &str) -> Result<String, String> {
+    let p = &map.0.picking;
+    let cells: Vec<usize> = p
+        .pick
+        .with_untracked(|p| p.iter().flat_map(|p| p.cells.iter()).collect());
+    let loops: Vec<_> = (p.loops.borrow().iter())
+        .map(|l| serde_json::json!({"how": format!("{:?}", l.how), "points": l.points}))
+        .collect();
+    let started = Instant::now();
+    let copied = map.names_to_copy(wb).await;
+    let ms = started.elapsed().as_secs_f64() * 1000.0;
+    let (names, words) = copied.unzip();
+    let said = p.said.get_untracked().map(|s| s.words);
+    let all = serde_json::json!({
+        "cells": cells, "loops": loops, "names": names, "words": words, "said": said,
+        "hidden": map.0.hidden.get_untracked(),
+    });
+    std::fs::write(file, all.to_string()).map_err(|e| format!("{file}: {e}"))?;
+    Ok(format!(
+        " → {} cells; {words:?} after {ms:.0} ms; said {said:?}",
+        cells.len()
+    ))
+}
+
+async fn send(wb: &Workbench, map: &Map, rest: &[&str]) -> Result<String, String> {
+    let sending = map.0.picking.sending;
+    let started = Instant::now();
+    let what = match rest.first() {
+        Some(&"list") => What::List,
+        Some(&"column") => What::Column,
+        Some(&"object") => What::Object,
+        Some(&"replace") => {
+            let s = sending.get_untracked().ok_or("No popup is open.")?;
+            s.replace.set(true);
+            return Ok(String::new());
+        }
+        Some(&"run") => {
+            map.send_now(wb).await;
+            let ms = started.elapsed().as_secs_f64() * 1000.0;
+            let error = sending
+                .get_untracked()
+                .and_then(|s| s.error.get_untracked());
+            return Ok(format!(" → after {ms:.0} ms; error {error:?}"));
+        }
+        _ => return Err("send: expected list, column, object, replace or run".into()),
+    };
+    if sending.with_untracked(Option::is_none) {
+        map.ask_send(wb).await;
+    }
+    let ms = started.elapsed().as_secs_f64() * 1000.0;
+    let Some(s) = sending.get_untracked() else {
+        let said = map.0.picking.said.get_untracked().map(|s| s.words);
+        return Ok(format!(" → no popup; said {said:?}"));
+    };
+    batch(|| {
+        s.what.set(what);
+        if let Some(name) = rest.get(1) {
+            s.name.set(name.to_string());
+        }
+    });
+    let plan = untracked(|| s.plan());
+    let chars = plan.code.chars().count();
+    let code: String = plan.code.chars().take(1500).collect();
+    Ok(format!(
+        " → open after {ms:.0} ms; file {:?}; bad {:?}; {chars} characters:\n{code}",
+        plan.file, plan.bad
+    ))
 }
 
 /// One line of what the map shows.
@@ -287,7 +429,8 @@ pub(super) fn state(map: &Map) -> String {
         " → {status}; title {:?}; {cells} cells, {drawn} drawn, {missing} without a position; \
          embedding {:?} {:?}; colour {:?} ({values}); hidden {:?}; names {}; zoom {zoom}; \
          canvas {:?}; hover {hover:?}; note {:?}; trouble {}; graphics card {}; frames {}; wheels {}; pinches {}; \
-         keyboard {}; window {}; round {}; waiting {:?}; labels {}; matrix {}; genes {}",
+         keyboard {}; window {}; round {}; waiting {:?}; labels {}; matrix {}; genes {}; \
+         lasso {}; picked {}; said {:?}",
         map.title(),
         s.embedding.get_untracked(),
         s.components.get_untracked(),
@@ -321,6 +464,13 @@ pub(super) fn state(map: &Map) -> String {
             .with_untracked(|m| m.as_ref().map_or("none".into(), super::genes::matrix_said)),
         s.genes
             .with_untracked(|g| g.as_ref().map_or(0, |g| g.len())),
+        s.picking.lasso.get_untracked(),
+        s.picking
+            .pick
+            .with_untracked(|p| p.as_ref().map_or(0, |p| p.cells.len())),
+        s.picking
+            .said
+            .with_untracked(|s| s.as_ref().map(|s| s.words.clone())),
     )
 }
 

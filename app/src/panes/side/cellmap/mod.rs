@@ -1,7 +1,8 @@
 //! The cell map: a UMAP (or another embedding) of a single-cell object in
 //! a session, drawn by the Mac's graphics card in a tab beside the
 //! documents, as a table's tab is (`docs/design/cell-map-plan.md`, steps 1
-//! and 2: the map, and its colours by a column or a gene).
+//! to 3: the map, its colours by a column or a gene, and picking cells,
+//! [`picking`]).
 //!
 //! The tabs share the data explorer's row and its numbering
 //! (`data::Explorer`): a map's tab and a table's tab are one list to the
@@ -16,7 +17,10 @@ mod colour;
 mod fetch;
 mod genes;
 mod gpu;
+mod lasso;
 mod made_up;
+mod pick_ui;
+mod picking;
 mod reads;
 #[cfg(test)]
 mod screen_tests;
@@ -37,9 +41,10 @@ use serde::{Deserialize, Serialize};
 use crate::{layout::Panel, workbench::Workbench};
 use cells::{MapView, Points, Values};
 pub use fetch::Source;
-use fetch::{Failure, Held, Reader};
+use fetch::{Failure, Held, Names, Placed, Reader};
 use genes::Genes;
 use gpu::{Look, Scene};
+use picking::Picking;
 use reads::{Came, Colouring, Hold, Next, Reads, Refusal};
 
 pub(crate) use ui::{pane as map_pane, tabs as map_tabs};
@@ -147,7 +152,7 @@ pub(crate) struct State {
     /// What was read last, for the daemon to send only what changed.
     points_held: RefCell<Option<(CellMapPlace, Held<Points>)>>,
     values_held: RefCell<Option<(Colouring, Held<Values>)>>,
-    names_held: RefCell<Option<Held<Vec<Option<String>>>>>,
+    names_held: RefCell<Option<Held<Names>>>,
     genes_held: RefCell<Option<Held<Genes>>>,
     /// The colouring the project kept, until the first picture.
     kept_colouring: RefCell<Option<Colouring>>,
@@ -162,7 +167,9 @@ pub(crate) struct State {
     coloured: Signal<Option<Shade>>,
     /// What was asked for and isn't shown.
     pending: Signal<Option<Pending>>,
-    names: Signal<Option<Arc<Vec<Option<String>>>>>,
+    names: Signal<Option<Arc<Names>>>,
+    /// The lasso and the cells picked with it.
+    picking: Picking,
     /// The matrix genes are read from, and its genes' names.
     matrix: Signal<Option<CellMapMatrix>>,
     genes: Signal<Option<Arc<Genes>>>,
@@ -420,6 +427,7 @@ impl State {
             coloured: signal(None),
             pending: signal(None),
             names: signal(None),
+            picking: Picking::new(),
             matrix: signal(kept.matrix),
             genes: signal(None),
             recent: signal(Vec::new()),
@@ -480,6 +488,7 @@ impl Map {
         let s = &self.0;
         // An unfinished read stops at its next piece and lets it go.
         s.closed.set(true);
+        s.picking.sending.set(None);
         if let Some(window) = s.window.borrow_mut().take() {
             window.close();
         }
@@ -558,21 +567,29 @@ impl Map {
         });
     }
 
+    /// What reads the map's object, for as long as `wanted` says yes.
+    fn reader(
+        &self,
+        daemon: Option<Rc<crate::daemon::Daemon>>,
+        wanted: impl Fn(&State) -> bool + 'static,
+    ) -> Reader {
+        let state = Rc::downgrade(&self.0);
+        Reader {
+            daemon,
+            source: self.0.source.clone(),
+            path: self.0.path.clone(),
+            current: Box::new(move || {
+                let state = state.upgrade();
+                state.is_some_and(|s| !s.closed.get() && wanted(&s))
+            }),
+        }
+    }
+
     /// Does one read and takes in what came.
     async fn read(&self, daemon: Option<Rc<crate::daemon::Daemon>>, next: Next) {
         let s = &self.0;
         let round = s.reads.borrow().round();
-        let state = Rc::downgrade(&self.0);
-        let reader = Reader {
-            daemon,
-            source: s.source.clone(),
-            path: s.path.clone(),
-            current: Box::new(move || {
-                state
-                    .upgrade()
-                    .is_some_and(|s| !s.closed.get() && s.reads.borrow().round() == round)
-            }),
-        };
+        let reader = self.reader(daemon, move |s| s.reads.borrow().round() == round);
         let current = || !s.closed.get() && s.reads.borrow().round() == round;
         let failure = match next {
             Next::Describe => match reader.describe().await {
@@ -587,9 +604,18 @@ impl Map {
             Next::Points(place) => {
                 let have = s.points_held.borrow().clone();
                 let have = have.filter(|(p, _)| *p == place).map(|(_, held)| held);
-                match reader.points(&place, have.as_ref()).await {
-                    Ok(points) => {
+                // Beside another embedding's positions, those shown: the
+                // same as they were, the cells picked on them are the same
+                // cells here.
+                let shown = s.reads.borrow().painted().map(|p| p.place.clone());
+                let shown = shown.filter(|shown| *shown != place);
+                match reader.points(&place, shown.as_ref(), have.as_ref()).await {
+                    Ok(Placed { points, beside }) => {
                         if current() {
+                            let to = (place.clone(), points.hash.clone());
+                            let from = shown.zip(beside);
+                            *s.picking.same.borrow_mut() =
+                                from.map(|from| lasso::Same { from, to });
                             let new =
                                 s.reads
                                     .borrow_mut()
@@ -668,6 +694,9 @@ impl Map {
                         if current() {
                             // Without names the tooltip keeps the numbers.
                             let names = read.ok();
+                            if let Some(names) = &names {
+                                self.names_came(&names.hash);
+                            }
                             s.reads.borrow_mut().names(round);
                             s.names.set(names.as_ref().map(|n| n.data.clone()));
                             *s.names_held.borrow_mut() = names;
@@ -685,7 +714,9 @@ impl Map {
             Some(Failure::Cancelled) => return,
             Some(Failure::Busy) => Hold::Waiting,
             Some(Failure::Removed) => Hold::Removed,
-            Some(Failure::Absent) => Hold::Trouble("it has nothing to show".into()),
+            Some(Failure::Absent | Failure::Changed | Failure::Used) => {
+                Hold::Trouble("it has nothing to show".into())
+            }
             Some(Failure::Other(why)) => Hold::Trouble(why),
         };
         s.reads.borrow_mut().stop(hold);
@@ -701,6 +732,7 @@ impl Map {
             drop(reads);
             s.status.set(Status::TooLarge(description.cells));
             s.description.set(Some(description));
+            self.lose_pick();
             return;
         }
         let place = {
@@ -716,6 +748,7 @@ impl Map {
             reads.cleared();
             drop(reads);
             *s.points_held.borrow_mut() = None;
+            self.lose_pick();
             batch(|| {
                 s.description.set(Some(description));
                 s.points.set(None);
@@ -809,18 +842,26 @@ impl Map {
                 && same(shown_values, values.as_ref().map(|v| Arc::as_ptr(v).cast()));
             let turn = s.painting.get() + 1;
             s.painting.set(turn);
+            let picks = s.picking.turn.get();
             let mut dots = None;
             if !unchanged {
                 let (points, values) = (points.clone(), values.clone());
+                let picked = self.pick_on(&picture).map(|p| p.cells);
                 dots = crate::daemon::runtime()
-                    .spawn_blocking(move || cells::drawn(&points, values.as_deref()))
+                    .spawn_blocking(move || {
+                        let dots = Arc::new(cells::Dots::new(&points, values.as_deref()));
+                        let given = dots.given(&points, picked.as_deref());
+                        (dots, given)
+                    })
                     .await
                     .ok();
                 if s.painting.get() != turn || s.closed.get() {
                     return;
                 }
-                // Something else is wanted by now.
-                if s.reads.borrow().due().as_ref() != Some(&picture) {
+                // Something else is wanted by now, or other cells picked.
+                if s.reads.borrow().due().as_ref() != Some(&picture)
+                    || s.picking.turn.get() != picks
+                {
                     continue;
                 }
             }
@@ -834,7 +875,7 @@ impl Map {
         picture: reads::Picture,
         points: Arc<Points>,
         read: Option<Took>,
-        dots: Option<(Vec<[f32; 2]>, Vec<u32>)>,
+        dots: Option<(Arc<cells::Dots>, cells::Given)>,
     ) {
         let s = &self.0;
         let shade = picture.colouring.as_ref().map(|c| Shade {
@@ -877,7 +918,9 @@ impl Map {
                 }
             }
         }
+        let pick = self.pick_on(&picture);
         batch(|| {
+            self.carry_pick(pick);
             if recoloured {
                 s.hidden.set(BTreeSet::new());
                 s.pointed.set(None);
@@ -888,7 +931,8 @@ impl Map {
                 s.motion.set(None);
                 s.written.set(None);
             }
-            if let Some((xy, keys)) = dots {
+            if let Some((dots, (xy, keys))) = dots {
+                *s.picking.dots.borrow_mut() = Some(dots);
                 let palette = palette(
                     values.as_deref(),
                     shade.as_ref().and_then(|c| c.colours.as_deref()),
@@ -1268,7 +1312,7 @@ impl Map {
         let Some((fit, now)) = self.fitted(false) else {
             return;
         };
-        if s.view.get_untracked().is_none() {
+        if s.view.get_untracked().is_none() || self.is_drawing() {
             return;
         }
         let n = s
@@ -1303,7 +1347,7 @@ impl Map {
         let Some((fit, now)) = self.fitted(false) else {
             return;
         };
-        if !factor.is_finite() || factor <= 0.0 {
+        if !factor.is_finite() || factor <= 0.0 || self.is_drawing() {
             return;
         }
         let canvas = s.canvas.get_untracked();
@@ -1325,6 +1369,9 @@ impl Map {
 
     fn pan_from(&self, from: MapView, dx: f64, dy: f64) {
         let s = &self.0;
+        if self.is_drawing() {
+            return;
+        }
         batch(|| {
             s.view.set(Some(from.pan(dx, dy)));
             s.hover.set(None);
@@ -1336,6 +1383,9 @@ impl Map {
     /// those shown.
     fn point_at(&self, at: (f64, f64)) {
         let s = &self.0;
+        if self.is_drawing() {
+            return;
+        }
         let found = (|| {
             let (fit, view) = self.fitted(false)?;
             let points = s.points.get_untracked()?;
@@ -1344,15 +1394,7 @@ impl Map {
             let reach = (dot / 2.0 + 4.0) / view.scale;
             let values = s.values.get_untracked();
             let hidden = s.hidden.get_untracked();
-            let shown = |cell: u32| match values.as_deref() {
-                Some(Values::Category(c)) if !hidden.is_empty() => {
-                    match c.codes.get(cell as usize) {
-                        Some(&code) if code >= 0 => !hidden.contains(&c.labels[code as usize]),
-                        _ => true,
-                    }
-                }
-                _ => true,
-            };
+            let shown = cells::on_map(values.as_deref(), &hidden);
             points
                 .grid
                 .nearest(&points.xy, view.to_map(at, canvas), reach, shown)
@@ -1525,8 +1567,6 @@ fn palette(
     pointed: Option<u32>,
     dark: bool,
 ) -> Vec<colour::Colour> {
-    /// What a dimmed value keeps of its opacity.
-    const DIM: f32 = 0.12;
     match values {
         None => colour::categories(1, None, dark)[..1].to_vec(),
         Some(Values::Category(c)) => {
@@ -1536,7 +1576,7 @@ fn palette(
                 if label.is_some_and(|l| hidden.contains(l)) {
                     colour[3] = 0.0;
                 } else if pointed.is_some_and(|p| p as usize != i) {
-                    colour[3] *= DIM;
+                    colour[3] *= colour::DIM;
                 }
             }
             colours

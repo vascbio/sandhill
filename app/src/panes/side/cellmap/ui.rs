@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::CellMapColumnKind;
 
 use super::reads::Colouring;
-use super::{Map, Maps, Status, cells, colour, genes, gpu, legend_of, palette};
+use super::{Map, Maps, Status, cells, colour, genes, gpu, legend_of, palette, pick_ui};
 use crate::{
     look::{self, data::DataType},
     panes::side::{action, field, icon_action, note, tool_row},
@@ -100,12 +100,12 @@ fn body(wb: &Workbench, map: &Map) -> View {
                 ))
                 .child(area(wb, map)),
         )
-        .child(footer(map))
+        .child(footer(wb, map))
 }
 
 /// The row of tools, like the data explorer's: the panel's button, the
-/// object's name with its state, the embedding menu; Fit, Read Again and
-/// Open in a New Window at the right.
+/// object's name with its state, the embedding menu; the lasso, Labels,
+/// Fit, Read Again and Open in a New Window at the right.
 fn strip(wb: &Workbench, map: &Map) -> View {
     let p = look::palette();
     let s = &map.0;
@@ -157,6 +157,7 @@ fn strip(wb: &Workbench, map: &Map) -> View {
             )
         }))
         .child(view().flex_1())
+        .child(pick_ui::lasso_button(map))
         .child(
             look::icon_button("cellmap.names", false, move || labels.get())
                 .label("Write names on the map".to_string())
@@ -791,6 +792,7 @@ fn area(wb: &Workbench, map: &Map) -> View {
     let showing = computed(move || status.get() == Status::Shown);
     let drawn = (wb.clone(), map.clone());
     let waits = map.clone();
+    let sends = (wb.clone(), map.clone());
     let p = look::palette();
     view()
         .flex_1()
@@ -803,6 +805,10 @@ fn area(wb: &Workbench, map: &Map) -> View {
             move || surface(&drawn.0, &drawn.1),
         ))
         .child(when(move || showing.get(), move || waiting(&waits)))
+        .child(when(
+            move || showing.get(),
+            move || pick_ui::send_popup(&sends.0, &sends.1),
+        ))
         // The words over it: what the map waits for, or that the
         // graphics card hasn't answered (the map stays under them, so it
         // shows as soon as the card does).
@@ -832,6 +838,7 @@ fn area(wb: &Workbench, map: &Map) -> View {
 
 /// What was asked for and isn't on the map yet, or can't be: said at the
 /// foot of the map, which keeps the colours it has. The × takes it back.
+/// What there is to say of the cells picked is over it.
 fn waiting(map: &Map) -> View {
     let p = look::palette();
     let pending = map.0.pending;
@@ -842,7 +849,9 @@ fn waiting(map: &Map) -> View {
         .right(px(0.0))
         .bottom(px(look::GAP_12))
         .items_center()
+        .gap(px(look::GAP_6))
         .pointer_events(PointerEvents::BoxNone)
+        .child(pick_ui::said(&map))
         .child(dynamic(move || {
             let w = pending.get().filter(|w| !w.brief)?;
             let map = map.clone();
@@ -851,32 +860,33 @@ fn waiting(map: &Map) -> View {
             } else {
                 look::motion::running_dot(look::BUSY_DOT)
             };
-            Some(
-                look::float_on(view(), look::CONTROL_RADIUS)
-                    .max_w(relative(0.9))
-                    .flex_row()
-                    .items_center()
-                    .gap(px(look::GAP_6))
-                    .pl(px(look::GAP_8))
-                    .pr(px(look::GAP_4))
-                    .py(px(look::GAP_2))
-                    .test_id("cell-map-waiting")
-                    .child(mark)
-                    .child(
-                        note(w.words, p.text)
-                            .flex_shrink(1.0)
-                            .number_of_lines(2)
-                            .test_id("cell-map-waiting-words"),
-                    )
-                    .child(
-                        look::close_button()
-                            .label("Keep the map as it is".to_string())
-                            .tooltip(look::tip("Keep the map as it is"))
-                            .test_id("cell-map-give-up")
-                            .on_press(move || map.give_up()),
-                    ),
-            )
+            let close = look::close_button()
+                .label("Keep the map as it is".to_string())
+                .tooltip(look::tip("Keep the map as it is"))
+                .test_id("cell-map-give-up")
+                .on_press(move || map.give_up());
+            Some(foot_note(Some(mark), w.words, close).test_id("cell-map-waiting"))
         }))
+}
+
+/// Words at the foot of the map, after their mark, with a × that takes
+/// them away.
+pub(super) fn foot_note(mark: Option<View>, words: String, close: View) -> View {
+    look::float_on(view(), look::CONTROL_RADIUS)
+        .max_w(relative(0.9))
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .pl(px(look::GAP_8))
+        .pr(px(look::GAP_4))
+        .py(px(look::GAP_2))
+        .child(mark)
+        .child(
+            note(words, look::palette().text)
+                .flex_shrink(1.0)
+                .number_of_lines(3),
+        )
+        .child(close)
 }
 
 /// A category's names over the map, each at the middle of its cells, on a
@@ -1046,15 +1056,17 @@ fn watch_gpu(
 /// The map itself, drawn by the graphics card, with the ring and tooltip
 /// of the cell under the pointer over it.
 fn surface(wb: &Workbench, map: &Map) -> impl IntoElement + use<> {
-    let _ = wb;
     let s = &map.0;
+    let lasso = s.picking.lasso;
     let (canvas, hover, drawn, keys, no_gpu) = (s.canvas, s.hover, s.drawn, s.keys, s.no_gpu);
     let root = element_ref();
     root.on_focus_in(move || keys.set(true));
     root.on_focus_out(move || keys.set(false));
     keys.set(false);
     cleanup(move || keys.set(false));
+    s.picking.view.set(Some(root));
     bind_keys(map);
+    pick_ui::bind_escape(wb, map);
     follow_palette(map);
     // The graphics card is watched from the map's first size on (a map
     // with no room draws nothing to answer for).
@@ -1077,6 +1089,12 @@ fn surface(wb: &Workbench, map: &Map) -> impl IntoElement + use<> {
     );
     let start = Rc::new(Cell::new(None::<cells::MapView>));
     let start2 = start.clone();
+    // Where the button went down: a loop begins there, not where the
+    // pointer was once it had moved.
+    let down = Rc::new(Cell::new((0.0, 0.0)));
+    let pressed = down.clone();
+    let (ends, stops) = ((wb.clone(), map.clone()), map.clone());
+    let place = |at: Point<Points>| (f64::from(at.x.0), f64::from(at.y.0));
     gpu::surface(
         s.scene.clone(),
         move || look_map.look(),
@@ -1137,14 +1155,35 @@ fn surface(wb: &Workbench, map: &Map) -> impl IntoElement + use<> {
         let at = (f64::from(e.position.x.0), f64::from(e.position.y.0));
         pinch.zoom(1.0 + f64::from(e.delta.0), at)
     })
-    // A drag pans, once the pointer moves.
-    .claim_touches(TouchClaim::on_move())
-    .keep_touches(true)
-    .on_responder_grant(move |_: &ResponderEvent| {
-        start.set(grant.fitted(false).map(|(_, view)| view))
+    // A drag pans, once the pointer moves; with the lasso or its keys it
+    // draws around cells.
+    .cursor(move || {
+        if lasso.get() {
+            Cursor::Crosshair
+        } else {
+            Cursor::Default
+        }
     })
+    .claim_touches(TouchClaim::on_move().ask(move |asked: &ClaimRequest| {
+        let (at, moved) = (asked.event.location, asked.event.gesture.delta);
+        pressed.set(place(point(at.x - moved.x, at.y - moved.y)));
+        asked.claim();
+    }))
+    .keep_touches(true)
+    .on_responder_grant(move |e: &ResponderEvent| {
+        if grant.begin_loop(down.get(), e.modifiers.shift, e.modifiers.alt) {
+            grant.draw_loop(place(e.location));
+            start.set(None);
+        } else {
+            start.set(grant.fitted(false).map(|(_, view)| view));
+        }
+    })
+    .on_responder_release(move |_: &ResponderEvent| ends.1.end_loop(&ends.0))
+    .on_responder_terminate(move |_: &ResponderEvent| stops.0.picking.drawing.set(None))
     .on_responder_move(move |e: &ResponderEvent| {
-        if let Some(from) = start2.get() {
+        if drag.is_drawing() {
+            drag.draw_loop(place(e.location));
+        } else if let Some(from) = start2.get() {
             drag.pan_from(
                 from,
                 f64::from(e.gesture.delta.x.0),
@@ -1153,6 +1192,7 @@ fn surface(wb: &Workbench, map: &Map) -> impl IntoElement + use<> {
         }
     })
     .child(names_on_map(map))
+    .child(pick_ui::drawing(map))
     .child(dynamic({
         let map = map.clone();
         move || {
@@ -1242,6 +1282,14 @@ fn spoken_label(map: &Map) -> String {
     );
     if let Some(c) = coloured_said(map) {
         said.push_str(&format!(", coloured by {c}"));
+    }
+    let picked = map
+        .0
+        .picking
+        .pick
+        .with(|p| p.as_ref().map(|p| p.cells.len()));
+    if let Some(picked) = picked {
+        said.push_str(&format!(", {} picked", crate::images::mix::grouped(picked)));
     }
     said
 }
@@ -1350,18 +1398,21 @@ fn pointed_cell(map: &Map, cell: u32, at: (f64, f64)) -> View {
         .child(tip)
 }
 
-/// The footer: what the map waits for at the left; what colours it, the
-/// cells and the embedding shown at the right.
-fn footer(map: &Map) -> View {
+/// The footer: the cells picked and what the map waits for at the left;
+/// what colours it, the cells and the embedding shown at the right.
+fn footer(wb: &Workbench, map: &Map) -> View {
     let p = look::palette();
     let s = &map.0;
     let (note_now, points, embedding, components) = (s.note, s.points, s.embedding, s.components);
     let grouped = crate::images::mix::grouped;
     let of = map.clone();
     tool_row()
-        .min_h(px(0.0))
+        // As tall without a pick's buttons, so that the map keeps its size
+        // when there is one.
+        .h(move || px(look::control_card() + look::GAP_4))
+        .py(px(0.0))
         .px(px(look::PANE_PAD_X))
-        .my(px(look::GAP_4))
+        .child(pick_ui::picked(wb, map))
         // The note gives way: how the map is coloured is always said.
         .child(view().flex_1().min_w(px(0.0)).child(dynamic(move || {
             note_now

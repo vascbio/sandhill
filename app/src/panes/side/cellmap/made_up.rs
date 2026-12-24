@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use sandhill_proto::{
     CellMapColumn, CellMapColumnKind, CellMapDescription, CellMapEmbedding, CellMapFingerprint,
-    CellMapGeneNames, CellMapMatrix, CellMapMatrixInfo, CellMapObject, CellMapPlace,
+    CellMapGeneNames, CellMapInSession, CellMapMatrix, CellMapMatrixInfo, CellMapObject,
+    CellMapPlace, CellMapSend,
 };
 
 use super::cells::SplitMix;
@@ -73,6 +74,15 @@ pub struct MadeUp {
     pub without: RefCell<Vec<String>>,
     /// Whether a run removed the object.
     pub removed: Cell<bool>,
+    /// Goes up when a run gives the cells other names.
+    pub names: Cell<u32>,
+    /// Each name is two cells'.
+    pub shared: Cell<bool>,
+    /// The session's variables beside the object, and its folder's files.
+    pub variables: RefCell<Vec<String>>,
+    pub files: RefCell<Vec<String>>,
+    /// The code sent to it, the last at the end.
+    pub sent: RefCell<Vec<CellMapSend>>,
 }
 
 impl PartialEq for MadeUp {
@@ -87,6 +97,8 @@ pub struct Now {
     pub cells: usize,
     values: u32,
     layout: u32,
+    named: u32,
+    shared: bool,
     without: Vec<String>,
 }
 
@@ -117,8 +129,54 @@ impl MadeUp {
             cells: self.cells,
             values: self.values.get(),
             layout: self.layout.get(),
+            named: self.names.get(),
+            shared: self.shared.get(),
             without: self.without.borrow().clone(),
         }
+    }
+
+    pub fn names_hash(&self) -> String {
+        let (named, shared) = (self.names.get(), self.shared.get());
+        format!("names {} {named} {shared}", self.cells)
+    }
+
+    /// What code about some of the cells needs to know.
+    pub fn object(&self) -> CellMapInSession {
+        let mut variables = vec!["pbmc".to_string()];
+        variables.extend(self.variables.borrow().iter().cloned());
+        CellMapInSession {
+            code: "pbmc".into(),
+            on_disk: false,
+            folder: "/made-up".into(),
+            variables,
+            reserved: ["list", "pbmc"].map(String::from).to_vec(),
+            columns: COLUMNS.map(String::from).to_vec(),
+            reserved_columns: Vec::new(),
+        }
+    }
+
+    /// Takes code as the daemon does: only for the cells it has, and never
+    /// over a name in use unless told to.
+    pub fn send(
+        &self,
+        place: &CellMapPlace,
+        (positions, names): (&str, &str),
+        send: CellMapSend,
+    ) -> Result<(), Failure> {
+        if positions != self.positions_hash(place) || names != self.names_hash() {
+            return Err(Failure::Changed);
+        }
+        let object = self.object();
+        let used = if send.column {
+            &object.columns
+        } else {
+            &object.variables
+        };
+        if used.contains(&send.name) && !send.replace {
+            return Err(Failure::Used);
+        }
+        self.sent.borrow_mut().push(send);
+        Ok(())
     }
 
     pub fn positions_hash(&self, place: &CellMapPlace) -> String {
@@ -151,6 +209,11 @@ impl Now {
             }
         }
         bytes
+    }
+
+    /// `cellmap_names`' bytes.
+    pub fn names(&self) -> Vec<u8> {
+        names(self.cells, self.named, self.shared)
     }
 
     /// `cellmap_values`' bytes, and their kind; none for what the object
@@ -358,11 +421,12 @@ pub fn values(n: usize, name: &str) -> Option<(CellMapColumnKind, Vec<u8>)> {
     }
 }
 
-/// `cellmap_names`' bytes: a JSON list of 10x-style barcodes.
-pub fn names(n: usize) -> Vec<u8> {
-    let mut rng = SplitMix(0xBA4C ^ n as u64);
+/// `cellmap_names`' bytes: a JSON list of 10x-style barcodes, others after
+/// each run that `named` the cells anew.
+fn names(n: usize, named: u32, shared: bool) -> Vec<u8> {
+    let mut rng = SplitMix(0xBA4C ^ n as u64 ^ (u64::from(named) << 40));
     let bases = *b"ACGT";
-    let names: Vec<String> = (0..n)
+    let mut names: Vec<String> = (0..n)
         .map(|_| {
             let mut code: String = (0..14)
                 .map(|_| bases[(rng.next_u64() & 3) as usize] as char)
@@ -371,6 +435,11 @@ pub fn names(n: usize) -> Vec<u8> {
             code
         })
         .collect();
+    if shared {
+        for i in (1..n).step_by(2) {
+            names[i] = names[i - 1].clone();
+        }
+    }
     serde_json::to_vec(&names).unwrap_or_default()
 }
 
@@ -394,7 +463,7 @@ mod tests {
         assert_eq!(c.labels.len(), 8);
         assert_eq!(c.counts.iter().sum::<u64>(), n as u64);
         assert!(c.labels.contains(&"NK cells".to_string()));
-        let names: Vec<Option<String>> = serde_json::from_slice(&names(n)).unwrap();
+        let names: Vec<Option<String>> = serde_json::from_slice(&names(n, 0, false)).unwrap();
         assert_eq!(names.len(), n);
         assert!(
             names[0]

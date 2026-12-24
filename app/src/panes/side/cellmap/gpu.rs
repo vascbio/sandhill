@@ -23,8 +23,10 @@ use nsh_core::prelude::*;
 use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, GpuViewExt, wgpu};
 use serde_json::{Value, json};
 
+#[cfg(test)]
+use super::cells::DIMMED;
 use super::cells::MapView;
-use super::colour::Colour;
+use super::colour::{Colour, DIM};
 
 /// What the dots are, shared by the tab and its renderers.
 #[derive(Default)]
@@ -56,23 +58,38 @@ impl Scene {
     }
 
     /// The dots a renderer draws from now on, in words: how many, how many
-    /// of them past a scale's low end, and how many without a value.
+    /// of them past a scale's low end, how many without a value, and, with
+    /// cells picked, how many are dimmed, all before the others.
     #[cfg(test)]
     pub fn given(&self) -> String {
         let d = lock(&self.data);
         let missing = d.palette.len().saturating_sub(1) as u32;
-        let of = |key: &dyn Fn(u32) -> bool| d.keys.iter().filter(|k| key(**k)).count();
+        let dimmed = d.keys.iter().filter(|k| **k & DIMMED != 0).count();
+        let first = d.keys.iter().take_while(|k| **k & DIMMED != 0).count();
+        assert_eq!(dimmed, first, "a dimmed dot over a picked one");
+        let keys: Vec<u32> = d.keys.iter().map(|k| k & !DIMMED).collect();
+        let of = |key: &dyn Fn(u32) -> bool| keys.iter().filter(|k| key(**k)).count();
         assert_eq!(d.xy.len(), d.keys.len());
-        assert!(
-            d.keys.iter().all(|k| *k <= missing),
-            "a key past the palette"
-        );
+        assert!(keys.iter().all(|k| *k <= missing), "a key past the palette");
         format!(
-            "given {} dots, {} past the low end, {} missing",
+            "given {} dots, {} past the low end, {} missing{}",
             d.xy.len(),
             of(&|k| k > 0 && k < missing),
             of(&|k| k == missing && missing > 0),
+            if dimmed > 0 {
+                format!(", {dimmed} dimmed")
+            } else {
+                String::new()
+            }
         )
+    }
+
+    /// The same dots in another order, or dimmed otherwise ([`DIMMED`]).
+    pub fn arrange(&self, xy: Vec<[f32; 2]>, keys: Vec<u32>) {
+        let mut d = lock(&self.data);
+        d.xy = Arc::new(xy);
+        d.keys = Arc::new(keys);
+        d.dots += 1;
     }
 
     /// The dots to draw, positions and palette keys in drawing order, and
@@ -210,7 +227,8 @@ struct Gpu {
 
 /// A square of two triangles a cell, made round in the fragment step; its
 /// colour the palette's entry for its key. An entry with no opacity hides
-/// its cells (a value hidden in the legend).
+/// its cells (a value hidden in the legend). A key's highest bit
+/// ([`DIMMED`]) leaves `DIM_SHARE` of the dot's opacity.
 const SHADER: &str = r"
 struct Map {
     centre: vec2f,
@@ -235,10 +253,10 @@ fn dot_vertex(
     @location(1) key: u32,
 ) -> Dot {
     let corner = vec2f(f32(corner_index & 1u) * 2.0 - 1.0, f32(corner_index >> 1u) * 2.0 - 1.0);
-    let colour = palette[min(key, arrayLength(&palette) - 1u)];
+    let colour = palette[min(key & 0x7fffffffu, arrayLength(&palette) - 1u)];
     var dot: Dot;
     dot.corner = corner;
-    dot.colour = colour;
+    dot.colour = vec4f(colour.rgb, colour.a * select(1.0, DIM_SHARE, (key >> 31u) == 1u));
     if (colour.a <= 0.0) {
         // Hidden: every corner at one point outside the frame, so nothing
         // is drawn.
@@ -464,7 +482,7 @@ impl GpuRenderer for CellDots {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cell dots"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(SHADER.replace("DIM_SHARE", &DIM.to_string()).into()),
         });
         self.gpu = Some(Gpu {
             xy: vertex_buffer(device, "cell positions", 16),
@@ -868,7 +886,7 @@ mod tests {
         let values = cells::Numbers::new(vec![4.0, 0.0, 2.0, f64::NAN, 0.0]);
         let values = cells::Values::Number(values);
         for dark in [false, true] {
-            let (xy, keys) = cells::drawn(&points, Some(&values));
+            let (xy, keys) = cells::Dots::new(&points, Some(&values)).given(&points, None);
             let scene = Scene::new();
             let hidden = Default::default();
             scene.set_dots(xy, keys, palette(Some(&values), None, &hidden, None, dark));

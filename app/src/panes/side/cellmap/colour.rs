@@ -38,6 +38,10 @@ const MISSING_ALPHA: f32 = 0.6;
 /// background: a cell without a value must not pass for one with nothing.
 const MISSING_NUMBER_ALPHA: (f32, f32) = (0.35, 0.6);
 
+/// What a dimmed cell keeps of its opacity: one that isn't of the legend's
+/// value under the pointer, or not among those picked.
+pub const DIM: f32 = 0.12;
+
 pub fn rgb(hex: u32) -> Colour {
     [
         ((hex >> 16) & 255) as f32 / 255.0,

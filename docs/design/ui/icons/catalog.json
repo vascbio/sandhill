@@ -716,6 +716,12 @@
       "group": "plots",
       "label": "Fit"
     },
+    "cellmap.lasso": {
+      "file": "system/cellmap.lasso.svg",
+      "kind": "system",
+      "group": "plots",
+      "label": "Lasso"
+    },
     "cellmap.names": {
       "file": "system/cellmap.names.svg",
       "kind": "system",

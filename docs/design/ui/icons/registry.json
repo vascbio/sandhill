@@ -1183,6 +1183,18 @@
     "note": "Four corners: the cell map's Fit, every cell in view again."
    }
   },
+  "cellmap.lasso": {
+   "file": "system/cellmap.lasso.svg",
+   "kind": "system",
+   "group": "plots",
+   "label": "Lasso",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/lasso.svg",
+    "note": "A lasso: draws around cells on the cell map to pick them."
+   }
+  },
   "cellmap.names": {
    "file": "system/cellmap.names.svg",
    "kind": "system",

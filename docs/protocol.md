@@ -67,7 +67,7 @@ Responses can arrive out of order; match them by `id`.
 | `cellmap_values` | `session`, `path`, `source`, `place?` | `{cells, kind, hash, positions?, transfer}` |
 | `cellmap_genes` | `session`, `path`, `matrix` | `{genes, hash, transfer}` |
 | `cellmap_names` | `session`, `path`, `place?` | `{cells, hash, positions?, object?, transfer}` |
-| `cellmap_send` | `session`, `path`, `place`, `positions`, `names`, `send` | `{run}`, like `execute`: runs code about picked cells if the object still has them |
+| `cellmap_send` | `session`, `path`, `place`, `positions`, `names`, `send` | `{run, msg_id}`, as `execute`: runs code about picked cells if the object still has them |
 | `cellmap_read` | `transfer`, `offset` | `{offset, data}`: the next piece of a map download |
 | `cellmap_release` | `transfer` | `null`: cancel a map download |
 | `help_topics` | `session`, `query?`, `package?`, `limit?` | `HelpTopics`: the help topics that match, for the Help pane |

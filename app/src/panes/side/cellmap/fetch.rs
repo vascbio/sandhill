@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use base64::Engine;
 use sandhill_proto::{
-    CELLMAP_ABSENT, CELLMAP_BUSY, Call, CellMapChunk, CellMapColumnKind, CellMapDescription,
-    CellMapGenes, CellMapMatrix, CellMapNames, CellMapPlace, CellMapPoints, CellMapTransfer,
-    CellMapValues,
+    CELLMAP_ABSENT, CELLMAP_BUSY, CELLMAP_CHANGED, CELLMAP_NAME_USED, Call, CellMapChunk,
+    CellMapColumnKind, CellMapDescription, CellMapGenes, CellMapInSession, CellMapMatrix,
+    CellMapNames, CellMapPlace, CellMapPoints, CellMapSend, CellMapTransfer, CellMapValues,
+    DirEntry, RunStarted,
 };
 
 use super::cells::{Points, Values};
@@ -53,6 +54,24 @@ pub struct Coloured {
     pub positions: Option<String>,
 }
 
+/// Positions, and the hash of others in the same moment.
+pub struct Placed {
+    pub points: Held<Points>,
+    pub beside: Option<String>,
+}
+
+/// The names of an object's cells, `None` for a cell without one.
+pub type Names = Vec<Option<String>>;
+
+/// The cells' names and what code about some of them needs to know, all of
+/// one moment.
+pub struct Seen {
+    pub names: Held<Names>,
+    /// The hash of the positions asked about.
+    pub positions: Option<String>,
+    pub object: CellMapInSession,
+}
+
 /// Why a read gave nothing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Failure {
@@ -64,6 +83,10 @@ pub enum Failure {
     Absent,
     /// The session no longer has the object.
     Removed,
+    /// The object has other cells than those picked.
+    Changed,
+    /// A name for what is sent is in use.
+    Used,
     Other(String),
 }
 
@@ -72,6 +95,10 @@ impl Failure {
         let said = format!("{error:#}");
         if said.contains(CELLMAP_BUSY) {
             Failure::Busy
+        } else if said.contains(CELLMAP_CHANGED) {
+            Failure::Changed
+        } else if said.contains(CELLMAP_NAME_USED) {
+            Failure::Used
         } else if said.contains(CELLMAP_ABSENT) {
             Failure::Absent
         } else if said.contains("no variable named ") || said.contains("no part named ") {
@@ -132,18 +159,22 @@ impl Reader {
     }
 
     /// Every cell's position in `place`: `have` again when it is still that.
+    /// With the hash of those in `beside`, as they are in the same moment.
     pub async fn points(
         &self,
         place: &CellMapPlace,
+        beside: Option<&CellMapPlace>,
         have: Option<&Held<Points>>,
-    ) -> Result<Held<Points>> {
+    ) -> Result<Placed> {
         // Made-up cells are made off the main thread too, as a session's
         // bytes are read there.
         if let Source::MadeUp(m) = &self.source {
             m.answer().await?;
             let hash = m.positions_hash(place);
+            let beside = beside.map(|b| m.positions_hash(b));
             if let Some(have) = have.filter(|h| h.hash == hash) {
-                return Ok(have.clone());
+                let points = have.clone();
+                return Ok(Placed { points, beside });
             }
             let (made, place) = (m.now(), place.clone());
             return off_main(move || {
@@ -151,7 +182,10 @@ impl Reader {
                 Points::decode(&bytes, made.cells as u64)
             })
             .await
-            .map(|points| held(hash, points));
+            .map(|points| Placed {
+                points: held(hash, points),
+                beside,
+            });
         }
         let answer: CellMapPoints = self
             .daemon()?
@@ -160,16 +194,21 @@ impl Reader {
                 path: self.path.clone(),
                 embedding: place.embedding.clone(),
                 components: place.components,
+                beside: beside.cloned(),
             })
             .await
             .map_err(Failure::from_error)?;
-        if let Some(have) = self.unchanged(have, &answer.hash, &answer.transfer) {
-            return Ok(have);
+        let beside = answer.beside;
+        if let Some(points) = self.unchanged(have, &answer.hash, &answer.transfer) {
+            return Ok(Placed { points, beside });
         }
         let bytes = self.transfer(&answer.transfer).await?;
         off_main(move || Points::decode(&bytes, answer.cells))
             .await
-            .map(|points| held(answer.hash, points))
+            .map(|points| Placed {
+                points: held(answer.hash, points),
+                beside,
+            })
     }
 
     /// Every cell's value in `colouring`, read beside the positions of
@@ -257,40 +296,106 @@ impl Reader {
         .map(|genes| held(answer.hash, genes))
     }
 
-    /// The cells' names (barcodes), `None` for a cell without one.
-    pub async fn names(
+    /// The cells' names (barcodes).
+    pub async fn names(&self, have: Option<&Held<Names>>) -> Result<Held<Names>> {
+        self.names_beside(None, have).await.map(|(names, ..)| names)
+    }
+
+    /// The cells' names again, with the hash of the positions they have in
+    /// `place` and what the session has, all of one moment.
+    pub async fn seen(&self, place: &CellMapPlace, have: Option<&Held<Names>>) -> Result<Seen> {
+        let (names, positions, object) = self.names_beside(Some(place), have).await?;
+        let object =
+            object.ok_or_else(|| Failure::Other("the session did not say what it has".into()))?;
+        Ok(Seen {
+            names,
+            positions,
+            object,
+        })
+    }
+
+    async fn names_beside(
         &self,
-        have: Option<&Held<Vec<Option<String>>>>,
-    ) -> Result<Held<Vec<Option<String>>>> {
+        place: Option<&CellMapPlace>,
+        have: Option<&Held<Names>>,
+    ) -> Result<(Held<Names>, Option<String>, Option<CellMapInSession>)> {
         let read = |bytes: Vec<u8>| {
-            serde_json::from_slice::<Vec<Option<String>>>(&bytes)
+            serde_json::from_slice::<Names>(&bytes)
                 .map_err(|e| format!("the cells' names didn't read: {e}"))
         };
         if let Source::MadeUp(m) = &self.source {
             m.answer().await?;
-            if let Some(have) = have {
-                return Ok(have.clone());
+            let (hash, positions) = (m.names_hash(), place.map(|p| m.positions_hash(p)));
+            let object = place.map(|_| m.object());
+            if let Some(have) = have.filter(|h| h.hash == hash) {
+                return Ok((have.clone(), positions, object));
             }
-            let cells = m.cells;
-            return off_main(move || read(made_up::names(cells)))
+            let made = m.now();
+            return off_main(move || read(made.names()))
                 .await
-                .map(|names| held("made up".into(), names));
+                .map(|names| (held(hash, names), positions, object));
         }
         let answer: CellMapNames = self
             .daemon()?
             .call(Call::CellmapNames {
                 session: self.session().into(),
                 path: self.path.clone(),
+                place: place.cloned(),
             })
             .await
             .map_err(Failure::from_error)?;
+        let (positions, object) = (answer.positions, answer.object);
         if let Some(have) = self.unchanged(have, &answer.hash, &answer.transfer) {
-            return Ok(have);
+            return Ok((have, positions, object));
         }
         let bytes = self.transfer(&answer.transfer).await?;
         off_main(move || read(bytes))
             .await
-            .map(|names| held(answer.hash, names))
+            .map(|names| (held(answer.hash, names), positions, object))
+    }
+
+    /// The names of the files in the session's `folder`; none when it can't
+    /// be listed (the daemon never writes over a file anyway).
+    pub async fn files(&self, folder: &str) -> Vec<String> {
+        if let Source::MadeUp(m) = &self.source {
+            return m.files.borrow().clone();
+        }
+        let Ok(daemon) = self.daemon() else {
+            return Vec::new();
+        };
+        let listed = daemon.call::<Vec<DirEntry>>(Call::ListDir {
+            path: folder.into(),
+            sizes: false,
+            marks: false,
+        });
+        let listed = listed.await.unwrap_or_default();
+        listed.into_iter().map(|e| e.name).collect()
+    }
+
+    /// Runs code about picked cells, if the object still has the
+    /// `positions` in `place` and the `names` they were picked by.
+    pub async fn send(
+        &self,
+        place: &CellMapPlace,
+        (positions, names): (&str, &str),
+        send: CellMapSend,
+    ) -> Result<()> {
+        if let Source::MadeUp(m) = &self.source {
+            m.answer().await?;
+            return m.send(place, (positions, names), send);
+        }
+        self.daemon()?
+            .call_in_order::<RunStarted>(Call::CellmapSend {
+                session: self.session().into(),
+                path: self.path.clone(),
+                place: place.clone(),
+                positions: positions.into(),
+                names: names.into(),
+                send,
+            })
+            .await
+            .map(|_| ())
+            .map_err(Failure::from_error)
     }
 
     /// What is held already, when `hash` says the daemon has the same: the
@@ -379,5 +484,7 @@ mod tests {
         assert_eq!(why, "subscript out of bounds");
         assert!(matches!(read(CELLMAP_BUSY), Failure::Busy));
         assert!(matches!(read(CELLMAP_ABSENT), Failure::Absent));
+        assert!(matches!(read(CELLMAP_CHANGED), Failure::Changed));
+        assert!(matches!(read(CELLMAP_NAME_USED), Failure::Used));
     }
 }
