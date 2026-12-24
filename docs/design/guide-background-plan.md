@@ -1065,6 +1065,54 @@ dropped; and Image quality with the stand-in reader),
 - An R that dies in the moment in which a daemon that starts again takes it up
   stays "running" on the list. Its step is told rightly.
 
+### Seven rarer faults of phase 4 (after phase 5)
+
+A second reading of phase 4 found that nothing is lost silently in normal use,
+and seven faults in rarer cases. **Mended on 2026-12-24**, each with a test
+that failed before.
+
+| | What went wrong | Now |
+|---|---|---|
+| 1 | A locked older figure was found only once the new tables were in place | Everything that is put in or taken away is looked at first ("Old results stay whole") |
+| 2 | An older Sandhill put a newer one's results in place without knowing all that they were | It leaves them (below) |
+| 3 | A window left open on a deleted analysis saved its groups, cutoffs and bench answers into the new one of that name | Every such save looks at the analysis's number first, in one place (`server/places.rs`, `same_analysis`). The page says that it wasn't saved, and to open the analysis again |
+| 4 | New cutoffs or tables that couldn't be saved, and then had no place any more, were told as saved. The same cutoffs chosen again did nothing | They are told as lost, and the same choice works |
+| 5 | An older Sandhill passed over a newer one's run, cleared its folder away and began steps over it | It leaves them (below) |
+| 6 | New cutoffs waiting to be saved were thrown away when a figure was drawn again | Whatever waits stays until it is saved, or the same is asked for once more. The page says what waits and why |
+| 7 | A report written between a step's tables and its figures stayed "done" | It is out of date as soon as figures come that it doesn't show, also those drawn again |
+
+**When what waited can be saved in the very moment something else is asked
+for** (6), it is saved, and the page asks to look and try again: the window
+prepared its request from the record before, so a figure drawn again would
+have had the older cutoffs beside the new ones.
+
+**An older Sandhill after a newer one** (2 and 5), as when an earlier version
+is put back.
+- It begins nothing in that analysis, ends none of its R or Python, clears
+  away neither the run nor its folder, keeps an agent's card for it, and
+  doesn't let Clean Up remove them. The page says so as the analysis opens and
+  at Run: "A newer Sandhill began a step of this analysis, and this Sandhill
+  can't read what it left. Open the analysis with the newer one, or update
+  this one. Nothing was changed." Other analyses are free.
+- **To keep in every version from here on:** in `run.json` the names
+  `version`, `project` and `number`; the run's id as its folder's name and in
+  the name of its folder in the project; and `version` in `ready.json`
+  (`step_run.rs`, `Newer`; `staged.rs`, `Ready`). Raise that number whenever
+  an older Sandhill would do the wrong thing with the file.
+- Versions from before 2026-12-24 don't know this. None of those that had run
+  files was given out.
+
+**Seen, and left alone** (from the same reading, about Linux):
+- A daemon that starts again gives an R five seconds to answer, and otherwise
+  counts it as ended though it still runs (`session.rs`, `reattach`). Stopping
+  it isn't safe: every kept R goes through there, also one with a notebook's or
+  the Console's variables, and on a busy server a late answer is no proof that
+  it is dead. Better to go on asking for longer than to stop it.
+- A daemon killed in the moment between starting an R and writing down which
+  process it is leaves an R that nobody knows (`kernel.rs`, `launch`). To be
+  certain which one it is, every process would have to be searched for by its
+  connection file, which is no small change.
+
 ### Phase 6: the AI without the window (medium to large)
 
 - **Changes:** section 7.

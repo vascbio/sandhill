@@ -35,7 +35,9 @@ where an older plan differs, this wins.
   known by its real folder, whichever path opened it, and by a number kept in
   it: where the two don't match, a result is written nowhere, and that is said
   (2 and 3 there); an image job and what a window saves of its choices keep to
-  it too. The Mac is kept
+  it too. A step that a newer Sandhill began is left to it: an older one says
+  which it takes, and changes nothing of it (2026-12-24, the same plan, "Seven
+  rarer faults of phase 4", with the names every version keeps). The Mac is kept
   awake meanwhile, as for jobs. Explore a Table's own runs stay with the
   window.
 - A new connection never waits for work in progress unless it replaces
