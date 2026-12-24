@@ -55,13 +55,6 @@ fn other_tab(s: &mut Screen) {
     s.wait_for("text:/^nothing here$/");
 }
 
-/// Renames `rel` in Files to `name`.
-fn rename(s: &mut Screen, rel: &str, name: &str) {
-    s.say(&format!("files-rename {rel}"));
-    s.say(&format!("files-name {name}"));
-    s.say("files-commit");
-}
-
 fn coloured(s: &mut Screen, lost: &mut Vec<String>) {
     let kind = kind("sizes.txt");
     let work = work_in(s, &kind);
@@ -187,7 +180,7 @@ fn renamed(s: &mut Screen, project: &Path, file: &str, name: &'static str, lost:
     s.say("save");
     document_until(&s.checks, &mut s.sent, "the save", |d| !d.dirty);
     let left = s.stands(kind.page, &work.stands.line);
-    rename(s, file, name);
+    s.rename(file, name);
     s.wait_for(&format!("id:file-tab-{name}"));
     let kind = Kind { file: name, ..kind };
     s.compare(&kind, &left, "renamed", lost);
@@ -220,7 +213,7 @@ fn renamed_behind(s: &mut Screen, project: &Path, lost: &mut Vec<String>) {
     other_tab(s);
 
     // Unsaved: neither renamed nor deleted, and still there.
-    rename(s, "scripts", "code");
+    s.rename("scripts", "code");
     if s.app
         .wait_for_within("text:/^de.R has unsaved changes/", SOON)
         .is_err()
@@ -241,7 +234,7 @@ fn renamed_behind(s: &mut Screen, project: &Path, lost: &mut Vec<String>) {
     document_until(&s.checks, &mut s.sent, "the save", |d| !d.dirty);
     let left = s.stands(was.page, &work.stands.line);
     other_tab(s);
-    rename(s, "scripts", "code");
+    s.rename("scripts", "code");
     let now = Kind { file: NOW, ..was };
     if s.app.wait_for_within(&tab(NOW), SOON).is_err() {
         lost.push(format!("{BEHIND}: its tab after its folder was renamed"));
@@ -269,7 +262,7 @@ fn renamed_onto_a_tab(s: &mut Screen, checks: &Path, project: &Path, lost: &mut 
     fs::remove_file(project.join("late.txt")).unwrap();
     let hold = checks.join("hold-rename");
     fs::write(&hold, "").unwrap();
-    rename(s, "early.txt", "late.txt");
+    s.rename("early.txt", "late.txt");
     support::wait_outside(&mut s.app, "the rename", SOON, || {
         hold.with_extension("waiting").is_file()
     });

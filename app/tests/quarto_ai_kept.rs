@@ -23,14 +23,8 @@ use support::quarto_agent::{self, COUNTS, REPORT, TOP};
 
 /// The closed document `from` renamed to `to` in Files, and opened.
 fn opens_renamed(page: &mut quarto_agent::Page, from: &str, to: &str) {
-    for command in [
-        &format!("files-rename {from}"),
-        &format!("files-name {to}"),
-        "files-commit",
-    ] {
-        page.s.say(command);
-    }
-    page.s.wait_for(&format!("text:{to}"));
+    page.s.rename(from, to);
+    page.s.lists(to, from);
     page.s.say(&format!("open {to}"));
     page.s.wait_for(quarto_agent::PAGE);
 }
@@ -117,7 +111,11 @@ fn what_an_agent_changed_stays_until_kept_or_undone() {
     page.s.wait_for("id:agent-deleted");
     page.close("renamed.qmd");
     page.gone(quarto_agent::PAGE);
-    opens_renamed(&mut page, "renamed.qmd", "report.qmd");
+    // Back again, by another program.
+    let at = |name: &str| page.project.join(name);
+    std::fs::rename(at("renamed.qmd"), at("report.qmd")).unwrap();
+    page.s.say("open report.qmd");
+    page.s.wait_for(quarto_agent::PAGE);
     page.press("id:agent-deleted-undo");
     page.becomes("a deleted chunk back after opening", &changed);
     page.gone("id:agent-deleted");

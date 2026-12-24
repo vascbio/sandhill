@@ -119,6 +119,10 @@ const MIGRATIONS: &[&str] = &[
     // deleted chunk.
     "ALTER TABLE runs ADD COLUMN quarto_id TEXT;
      ALTER TABLE runs ADD COLUMN chunk_part TEXT;",
+    // 12: which file each document was when Sandhill last read or
+    // wrote it, to know one renamed outside Sandhill (`moved`).
+    "CREATE TABLE document_files (path TEXT PRIMARY KEY, file TEXT NOT NULL);
+     CREATE INDEX document_files_by_file ON document_files(file);",
 ];
 
 /// A run's cell, as a history names it: a deleted chunk by the id it had.
@@ -289,7 +293,7 @@ impl Journal {
         };
         let transaction = conn.transaction()?;
         // Old guide checks can still refer to runs in an existing journal.
-        transaction.execute_batch("DELETE FROM analysis_checks; DELETE FROM analyses; DELETE FROM events; DELETE FROM runs; DELETE FROM guide_sessions; DELETE FROM sessions; DELETE FROM file_versions;")?;
+        transaction.execute_batch("DELETE FROM analysis_checks; DELETE FROM analyses; DELETE FROM events; DELETE FROM runs; DELETE FROM guide_sessions; DELETE FROM sessions; DELETE FROM file_versions; DELETE FROM document_files;")?;
         transaction.commit()?;
         conn.execute_batch(
             "PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
@@ -609,6 +613,9 @@ impl Journal {
                 run.part.map(serde_json::to_string).transpose()?,
             ],
         )?;
+        if let Some(file) = &file {
+            moved::know(&conn, file);
+        }
         Ok(())
     }
 

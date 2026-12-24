@@ -783,6 +783,7 @@ mod tests {
             cells: vec![],
             quarto_sources: Default::default(),
             seq: 0,
+            renamed_from: None,
         };
         assert_eq!(next_console_slot(&outputs), "console-0");
         outputs.cells = vec![

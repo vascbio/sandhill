@@ -48,13 +48,15 @@ impl Page {
     /// Asks for the run [`Self::ends`] waits for.
     async fn start(&mut self, text: &str, id: &str, lines: Option<(u32, u32)>) -> String {
         let chunks = sandhill_daemon::qmd::parse_chunks(text);
-        let chunk = chunks.iter().find(|c| c.cell_id == id).unwrap();
+        let chunk = chunks.iter().find(|c| c.cell_id == id);
+        assert_eq!(chunk.is_none(), id.starts_with("console-"));
+        let code = chunk.map_or(text, |c| &c.code);
         let code = match lines {
             Some((first, last)) => {
-                let lines: Vec<&str> = chunk.code.lines().collect();
+                let lines: Vec<&str> = code.lines().collect();
                 lines[first as usize..=last as usize].join("\n")
             }
-            None => chunk.code.clone(),
+            None => code.to_string(),
         };
         self.client.subscribe(&self.session, None).await.unwrap();
         let started: RunStarted = self
@@ -68,7 +70,7 @@ impl Page {
                 }),
                 quiet: false,
                 by: None,
-                quarto_text: Some(text.into()),
+                quarto_text: chunk.map(|_| text.into()),
                 chunk_lines: lines,
             })
             .await
@@ -314,6 +316,7 @@ async fn results_go_with_a_renamed_file_and_folder() {
         "import time; time.sleep(1.5); print('GAPDH'",
     );
     let both = [("chunk-1", "TP53 8"), ("chunk-2", "GAPDH 13")];
+    let myc = [("console-0", "MYC 3")];
     let dir = common::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name);
     let state = at("state");
@@ -335,34 +338,54 @@ async fn results_go_with_a_renamed_file_and_folder() {
     new.client.shutdown(&new.session).await.unwrap();
     assert!(!at("one_/.genes.qmd.out").exists());
 
-    // Its folder, with a sibling whose name is the same to `LIKE`.
+    // Its folder, with a script, and a sibling whose name is the same to
+    // `LIKE`.
+    let code = "print('MYC', 3)";
+    let mut script = Page::open(&daemon, &at("one_/de.py"), code).await;
+    script.run(code, "console-0", None).await;
     std::fs::create_dir(at("one2")).unwrap();
     let mut other = Page::open(&daemon, &at("one2/genes.ipynb"), "{}").await;
     other.run(TWO, "chunk-2", None).await;
     page.rename(&at("one_"), &at("two")).await;
+    script.file = at("two/de.py").to_str().unwrap().into();
     assert_eq!(page.shown().await, pairs(&both));
+    assert_eq!(script.shown().await, pairs(&myc));
     assert_eq!(other.shown().await, pairs(&both[1..]));
     // A notebook's runs since it was last saved go with it too.
     other
         .rename(&at("one2/genes.ipynb"), &at("two/other.ipynb"))
         .await;
+    script.rename(&at("two/de.py"), &at("two/myc.py")).await;
     assert_eq!(other.shown().await, pairs(&both[1..]));
 
     // They run on under their new names, and are there after a restart.
     page.run(TWO, "chunk-1", None).await;
     folder_has(&page.file, &both).await;
-    for page in [&page, &other] {
+    let pages = [page, other, script];
+    for page in &pages {
         page.client.shutdown(&page.session).await.unwrap();
     }
-    let files = [page.file.clone(), other.file.clone()];
-    drop((page, other, new, daemon));
+    let files = pages.each_ref().map(|page| page.file.clone());
+    drop((pages, new, daemon));
     let again = TestDaemon::start(&state).await;
     let client = again.client().await;
-    for (file, wanted) in files.iter().zip([&both[..], &both[1..]]) {
-        let kept = client.file_outputs(file).await.unwrap();
-        let kept: BTreeMap<String, String> = (kept.cells.into_iter())
-            .map(|c| (c.cell_id, said(&c.outputs)))
-            .collect();
-        assert_eq!(kept, pairs(wanted), "{file}");
+    let mut now = Vec::new();
+    let wanted = [&both[..], &both[1..], &myc[..]];
+    for (n, (file, wanted)) in files.iter().zip(wanted).enumerate() {
+        // As they were, renamed by another program, and asked for again.
+        let new = at(["finder.qmd", "finder.ipynb", "finder.py"][n]);
+        for (path, old) in [(Path::new(file), None), (&new, Some(file)), (&new, None)] {
+            if old.is_some() {
+                std::fs::rename(file, &new).unwrap();
+            }
+            let kept = client.file_outputs(path.to_str().unwrap()).await.unwrap();
+            assert_eq!(kept.renamed_from.as_ref(), old);
+            let kept: BTreeMap<String, String> = (kept.cells.into_iter())
+                .map(|c| (c.cell_id, said(&c.outputs)))
+                .collect();
+            assert_eq!(kept, pairs(wanted), "{path:?}");
+        }
+        now.push(new);
     }
+    folder_has(now[0].to_str().unwrap(), &both).await;
 }

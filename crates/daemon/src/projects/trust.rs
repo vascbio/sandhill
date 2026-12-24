@@ -156,6 +156,7 @@ mod tests {
             conn.execute_batch(
                 "DROP TABLE trusted_folders;
                  DROP TABLE guide_sessions;
+                 DROP TABLE document_files;
                  ALTER TABLE runs DROP COLUMN quarto_source;
                  ALTER TABLE runs DROP COLUMN quarto_id;
                  ALTER TABLE runs DROP COLUMN chunk_part;

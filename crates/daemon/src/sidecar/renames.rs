@@ -1,6 +1,6 @@
-//! A file or folder renamed in Sandhill goes with the results kept for it:
-//! the runs that the journal has under its name, and the results folder
-//! beside a Quarto document.
+//! A file or folder that is renamed goes with the results kept for it: the
+//! runs that the journal has under its name, and the results folder beside
+//! a Quarto document.
 
 use std::path::{Path, PathBuf};
 
@@ -26,6 +26,7 @@ pub fn rename(journal: &Journal, from: &str, to: &str) -> Result<FileWritten> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut going = Going {
         journal,
+        by_sandhill: true,
         // The same file when only the case of its name changes.
         same: same_file(&from, &to),
         done: Vec::new(),
@@ -47,8 +48,53 @@ pub fn rename(journal: &Journal, from: &str, to: &str) -> Result<FileWritten> {
     })
 }
 
+/// The document at `file` is being opened. When it is certain that it was
+/// renamed outside Sandhill (it is the very file last read or written under
+/// another name, where nothing is any more), and it has no results of its
+/// own, those of its old name go to it. `open` says whether a window still
+/// has a document open. Returns the old name.
+pub fn opened(journal: &Journal, file: &str, open: impl Fn(&Path) -> bool) -> Option<String> {
+    let old = follow(journal, file, open).unwrap_or_else(|err| {
+        tracing::warn!("the results of {file} stay under its old name: {err:#}");
+        None
+    });
+    journal.document_read(file);
+    old
+}
+
+fn follow(journal: &Journal, file: &str, open: impl Fn(&Path) -> bool) -> Result<Option<String>> {
+    if journal.has_runs_within(file)? {
+        return Ok(None);
+    }
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(old) = journal.renamed_from(file)? else {
+        return Ok(None);
+    };
+    let (from, to) = (Path::new(&old), Path::new(file));
+    if open(from) {
+        return Ok(None);
+    }
+    match (results_folder(from), results_folder(to)) {
+        // Which of them are its own is not certain.
+        (Some(_), Some(_)) => return Ok(None),
+        // Its folder was renamed too, or the one both are in.
+        (None, Some(_)) => journal.file_moved(&old, file, None, false)?,
+        _ => {
+            let mut going = Going {
+                journal,
+                same: false,
+                by_sandhill: false,
+                done: Vec::new(),
+            };
+            going.results(from, to).inspect_err(|_| going.back())?;
+        }
+    }
+    Ok(Some(old))
+}
+
 struct Going<'a> {
     journal: &'a Journal,
+    by_sandhill: bool,
     same: bool,
     /// What was renamed so far.
     done: Vec<(PathBuf, PathBuf)>,
@@ -93,8 +139,9 @@ impl Going<'_> {
             self.rename(&results, &beside(to)?)?;
             named.push(to.to_owned());
         }
+        let aside = earlier.0.as_deref();
         self.journal
-            .file_moved(&text(from), &text(to), earlier.0.as_deref())?;
+            .file_moved(&text(from), &text(to), aside, self.by_sandhill)?;
         for document in named {
             if let Err(err) = say_name(&document) {
                 tracing::warn!("{}: {err:#}", document.display());
@@ -331,6 +378,60 @@ mod tests {
         assert_eq!(fs::read_to_string(p.at(".b.qmd.out")).unwrap(), "mine");
     }
 
+    /// Renamed by another program: only what is certainly the same file, and
+    /// nothing while a window has it open under its old name.
+    #[test]
+    fn a_file_renamed_elsewhere_is_known_for_sure_or_left_alone() {
+        let mut p = Project::new();
+        let follows = |p: &Project, name: &str| opened(&p.s.journal, &text(&p.at(name)), |_| false);
+        fs::write(p.at("a.qmd"), "a").unwrap();
+        let png = p.run("a.qmd");
+        // A copy, while the file is there and once it is gone.
+        fs::copy(p.at("a.qmd"), p.at("copy.qmd")).unwrap();
+        assert_eq!(follows(&p, "copy.qmd"), None);
+        fs::rename(p.at("a.qmd"), p.at("b.Rmd")).unwrap();
+        assert_eq!(follows(&p, "copy.qmd"), None);
+        // Opened while its old name is: only once that is closed. Nor when
+        // there is another file by then.
+        let open = |path: &Path| path == p.at("a.qmd");
+        let still_open = opened(&p.s.journal, &text(&p.at("b.Rmd")), open);
+        assert_eq!(still_open, None);
+        fs::write(p.at("a.qmd"), "another").unwrap();
+        assert_eq!(follows(&p, "b.Rmd"), None);
+        fs::remove_file(p.at("a.qmd")).unwrap();
+        assert_eq!(follows(&p, "b.Rmd"), Some(text(&p.at("a.qmd"))));
+        assert_eq!(follows(&p, "b.Rmd"), None);
+        assert_eq!(
+            (p.shown("b.Rmd"), p.beside("b.Rmd")),
+            (vec![png.clone()], 1)
+        );
+        assert_eq!((p.shown("a.qmd"), p.beside("a.qmd")), (vec![], 0));
+
+        // With its results folder, and in a folder that was renamed.
+        fs::rename(p.at("b.Rmd"), p.at("x_/c.Rmd")).unwrap();
+        fs::rename(p.at(".b.Rmd.out"), p.at("x_/.c.Rmd.out")).unwrap();
+        fs::rename(p.at("x_"), p.at("x")).unwrap();
+        assert_eq!(follows(&p, "x/c.Rmd"), Some(text(&p.at("b.Rmd"))));
+        assert_eq!(p.shown("x/c.Rmd"), [&*png]);
+        assert!(p.at("x/.c.Rmd.out/index.json").exists());
+
+        // Saved by Sandhill, it is still known; by another program that
+        // puts a new file in its place, it is not, and its results stay.
+        let file = text(&p.at("x/c.Rmd"));
+        for (sandhill, name, old) in [(true, "d.Rmd", "x/c.Rmd"), (false, "e.Rmd", "d.Rmd")] {
+            fs::write(p.at("new"), "saved").unwrap();
+            fs::rename(p.at("new"), p.at(old)).unwrap();
+            if sandhill {
+                p.s.journal.document_written(&file);
+            }
+            fs::rename(p.at(old), p.at(name)).unwrap();
+            let known = sandhill.then(|| text(&p.at(old)));
+            assert_eq!(follows(&p, name), known, "{name}");
+        }
+        assert!(p.shown("e.Rmd").is_empty());
+        assert_eq!(p.shown("d.Rmd"), [png]);
+    }
+
     const NAMES: [&str; 9] = [
         "a.qmd",
         "a.Rmd",
@@ -350,6 +451,9 @@ mod tests {
         /// Its results stay, as in the Trash.
         Delete(&'static str),
         Rename(&'static str, &'static str),
+        /// By another program, and opened in Sandhill then, where the old
+        /// name can still be open.
+        Outside(&'static str, &'static str, bool),
         /// A folder renamed and back, with a run inside meanwhile or not.
         Folder(&'static str, Option<&'static str>),
     }
@@ -362,6 +466,8 @@ mod tests {
             3 => name().prop_map(Step::Run),
             1 => name().prop_map(Step::Delete),
             4 => (name(), name()).prop_map(|(from, to)| Step::Rename(from, to)),
+            2 => (name(), name(), any::<bool>())
+                .prop_map(|(from, to, open)| Step::Outside(from, to, open)),
             1 => (folder, proptest::option::of(name())).prop_map(|(f, r)| Step::Folder(f, r)),
         ];
         proptest::collection::vec(step, 1..25)
@@ -374,18 +480,49 @@ mod tests {
         fn each_file_shows_its_own_results(steps in steps()) {
             let mut p = Project::new();
             let mut shown: BTreeMap<String, String> = BTreeMap::new();
+            // Which file each name is, and was when Sandhill last saw it.
+            let mut files: BTreeMap<String, usize> = BTreeMap::new();
+            let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+            let mut made = 0;
             let mut apart: Vec<String> = Vec::new();
             for step in steps {
                 match step {
                     Step::New(name) if !p.at(name).exists() => {
                         fs::write(p.at(name), name).unwrap();
+                        made += 1;
+                        files.insert(name.into(), made);
                     }
                     Step::Run(name) if p.at(name).exists() => {
                         let png = p.run(name);
                         shown.insert(name.into(), png);
+                        seen.insert(name.into(), files[name]);
                     }
                     Step::Delete(name) if p.at(name).exists() => {
                         fs::remove_file(p.at(name)).unwrap();
+                        files.remove(name);
+                    }
+                    Step::Outside(from, to, still_open) if p.at(from).exists() && !p.at(to).exists() => {
+                        fs::rename(p.at(from), p.at(to)).unwrap();
+                        let file = files.remove(from).unwrap();
+                        files.insert(to.into(), file);
+                        let is_open = |path: &Path| still_open && path == p.at(from);
+                        let old = opened(&p.s.journal, &text(&p.at(to)), is_open);
+                        let names = seen.iter().filter(|(name, seen)| *name != to && **seen == file);
+                        let names: Vec<String> = names.map(|(name, _)| name.clone()).collect();
+                        let known = match &names[..] {
+                            [name] if !(files.contains_key(name)
+                                || shown.contains_key(to)
+                                || still_open && name == from) => Some(name),
+                            _ => None,
+                        };
+                        prop_assert_eq!(&old, &known.map(|name| text(&p.at(name))));
+                        if let Some(name) = known {
+                            if let Some(png) = shown.remove(name) {
+                                shown.insert(to.into(), png);
+                            }
+                            seen.remove(name);
+                        }
+                        seen.insert(to.into(), file);
                     }
                     Step::Rename(from, to) if p.at(from).exists() => {
                         let free = !p.at(to).exists() || from == to;
@@ -394,6 +531,12 @@ mod tests {
                             apart.extend(shown.remove(to));
                             if let Some(png) = shown.remove(from) {
                                 shown.insert(to.into(), png);
+                            }
+                            for names in [&mut files, &mut seen] {
+                                names.remove(to);
+                                if let Some(file) = names.remove(from) {
+                                    names.insert(to.into(), file);
+                                }
                             }
                         }
                     }
@@ -405,6 +548,7 @@ mod tests {
                             if p.at(&now).exists() {
                                 let png = p.run(&now);
                                 shown.insert(name.into(), png);
+                                seen.insert(name.into(), files[name]);
                             }
                         }
                         p.rename("x%", folder).unwrap();

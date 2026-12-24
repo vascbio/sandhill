@@ -100,6 +100,7 @@ pub fn file_outputs(journal: &Journal, file: &str) -> Result<FileOutputs> {
         cells,
         quarto_sources,
         seq,
+        renamed_from: None,
     })
 }
 

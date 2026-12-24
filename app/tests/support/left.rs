@@ -152,6 +152,32 @@ impl Screen {
         );
     }
 
+    /// Renames `rel` to `name` in Files.
+    pub fn rename(&mut self, rel: &str, name: &str) {
+        for command in [
+            &format!("files-rename {rel}"),
+            &format!("files-name {name}"),
+            "files-commit",
+        ] {
+            self.say(command);
+        }
+    }
+
+    /// Until Files lists `name` and not `gone`: a rename has ended.
+    pub fn lists(&mut self, name: &str, gone: &str) {
+        let end = Instant::now() + LONG;
+        loop {
+            let rows = check(&self.checks, &mut self.sent, "files-rows", "files-rows: ");
+            let rows = rows.split_once("files-rows: ").unwrap().1;
+            let has = |name: &str| rows.split(" | ").any(|row| row.trim() == name);
+            if has(name) && !has(gone) {
+                return;
+            }
+            assert!(Instant::now() < end, "{name} is not listed: {rows}");
+            self.app.wait(Duration::from_millis(100)).unwrap();
+        }
+    }
+
     pub fn doc(&mut self) -> Doc {
         document(&self.checks, &mut self.sent)
     }

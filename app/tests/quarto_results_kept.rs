@@ -12,7 +12,8 @@
 //! - one deleted and saved, taken back with ⌘Z, deleted for good;
 //! - one deleted and the tab closed without saving: nothing is let go;
 //! - an older version restored from File History;
-//! - the file renamed, open and closed, to `.Rmd` and back, and its folder;
+//! - the file renamed, open and closed, to `.Rmd` and back, and by another
+//!   program;
 //! - a file with Windows line ends, saved with every one of them.
 //!
 //! The results are made up and name human genes. Skips (with a message)
@@ -69,8 +70,11 @@ impl<'a> Page<'a> {
     }
 
     fn open(&mut self) {
-        let row = format!("text:{}", self.file);
-        self.s.app.press(&row).unwrap();
+        if self.file.contains('/') {
+            self.s.say(&format!("open {}", self.file));
+        } else {
+            self.s.app.press(&format!("text:{}", self.file)).unwrap();
+        }
         self.s.wait_for("id:quarto-page >> text:/^About / >> nth=0");
         self.s.wait_for("id:chunk-run >> nth=0");
     }
@@ -92,16 +96,10 @@ impl<'a> Page<'a> {
     /// Renames it in Files, open or closed.
     fn rename(&mut self, name: &str) {
         let open = self.s.shows("id:quarto-page");
-        let rename = format!("files-rename {}", self.file);
-        for command in [&rename, &format!("files-name {name}"), "files-commit"] {
-            self.s.say(command);
-        }
+        self.s.rename(&self.file, name);
+        self.s.lists(name, &self.file);
         self.path.set_file_name(name);
         self.file = name.to_string();
-        self.s
-            .app
-            .wait_for_within(&format!("text:{name}"), LONG)
-            .unwrap();
         if open {
             self.s.wait_for(&format!("id:file-tab-{name}"));
             self.s.wait_for("id:quarto-page >> text:/^About / >> nth=0");
@@ -170,7 +168,8 @@ impl<'a> Page<'a> {
 
     /// What the results folder keeps: each id's gene.
     fn results(&self) -> BTreeMap<String, String> {
-        let folder = self.path.with_file_name(format!(".{}.out", self.file));
+        let name = self.path.file_name().unwrap().to_string_lossy();
+        let folder = self.path.with_file_name(format!(".{name}.out"));
         let index = fs::read_to_string(folder.join("index.json")).unwrap_or_default();
         let index: serde_json::Value = serde_json::from_str(&index).unwrap_or_default();
         let cells = index["cells"].as_object().cloned().unwrap_or_default();
@@ -247,6 +246,8 @@ fn results_stay_with_their_own_chunks() {
     fs::write(project.join("restored.qmd"), page(&["TP53", "EGFR"])).unwrap();
     fs::write(project.join("renamed.qmd"), page(&["TP53", "EGFR"])).unwrap();
     fs::write(project.join("windows.qmd"), &crlf).unwrap();
+    fs::create_dir(project.join("one")).unwrap();
+    fs::write(project.join("one/inside.qmd"), page(&["TP53", "EGFR"])).unwrap();
     let (mut screen, mut serve) = left::start(&dir, &root, &exe, &project);
 
     // Two chunks run, and one written above them.
@@ -392,6 +393,27 @@ fn results_stay_with_their_own_chunks() {
     new.close("id:save-save");
     let mut earlier = Page::of(&mut screen, &project, "again (earlier).qmd");
     earlier.keeps("the earlier file's", &ran);
+    // Its folder renamed while it is open.
+    let mut page = Page::of(&mut screen, &project, "one/inside.qmd");
+    page.open();
+    page.run("TP53");
+    page.s.rename("one", "two");
+    page.s.lists("two/", "one/");
+    let mut page = Page::of(&mut screen, &project, "two/inside.qmd");
+    page.shows(&[(1, "TP53")], &[2]);
+    page.close("id:save-save");
+    page.open();
+    page.shows(&[(1, "TP53")], &[2]);
+    page.keeps("in the renamed folder", &[(1, "TP53")]);
+    page.close("id:save-save");
+    // Renamed by another program while it is closed.
+    fs::rename(project.join("above.qmd"), project.join("finder.Rmd")).unwrap();
+    let mut page = Page::of(&mut screen, &project, "finder.Rmd");
+    page.s.app.press("id:refresh-files").unwrap();
+    page.open();
+    page.shows(&[(2, "TP53"), (3, "EGFR")], &[1]);
+    page.keeps("after another program's", &[(2, "TP53"), (3, "EGFR")]);
+    page.close("id:save-save");
 
     // Windows line ends: only what was typed changes.
     let mut page = Page::of(&mut screen, &project, "windows.qmd");

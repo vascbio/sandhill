@@ -3,7 +3,7 @@
 use super::*;
 use anyhow::ensure;
 use cells::chunks::Named;
-use sandhill_proto::{CellMove, ChunksNow, FileVersionReason, SavedChunks};
+use sandhill_proto::{CellMove, ChunksNow, FileOutputs, FileVersionReason, SavedChunks};
 
 use super::file_history::{before_first_write, is_ipynb, remember, remember_before_write};
 
@@ -95,7 +95,8 @@ impl Daemon {
                 original: original.as_deref(),
             };
             let written = notebook::write_to(target, &text, journal.blobs());
-            if written.is_ok() {
+            if let Ok(written) = &written {
+                journal.document_written(&written.path);
                 remember_before_write(&journal, limits, prior);
                 remember(
                     &journal,
@@ -147,6 +148,7 @@ impl Daemon {
                     }
                     .write_bytes(&bytes)?,
                 };
+                journal.document_written(&written.path);
                 if let Some(text) = text {
                     remember_before_write(&journal, limits, prior);
                     remember(
@@ -164,12 +166,22 @@ impl Daemon {
         )?)
     }
 
-    pub(super) async fn file_outputs(&self, file: String) -> Result<Value> {
-        let journal = self.journal.clone();
+    pub(super) async fn file_outputs(self: &Arc<Self>, file: String) -> Result<Value> {
+        let daemon = self.clone();
         Ok(serde_json::to_value(
             blocking(move || {
+                let journal = &daemon.journal;
                 let file = journal.file_now(&files::resolve(&file)?.to_string_lossy());
-                Ok(outputs::file_outputs(&journal, &file)?)
+                let open = |path: &Path| {
+                    let held = daemon.windows.holding(path);
+                    held.open + held.behind > 0
+                };
+                let renamed_from = sidecar::opened(journal, &file, open);
+                let outputs = outputs::file_outputs(journal, &file)?;
+                Ok(FileOutputs {
+                    renamed_from,
+                    ..outputs
+                })
             })
             .await?,
         )?)
@@ -270,6 +282,7 @@ impl Daemon {
             if let Err(err) = written.move_results(&journal, &file) {
                 tracing::warn!("results of {file} were not moved: {err:#}");
             }
+            journal.document_written(&file);
             Ok(on_disk(file, written.edited))
         })
         .await
@@ -397,8 +410,12 @@ impl Daemon {
             Some(edited) => edited,
             None => {
                 let edited = blocking({
-                    let file = file.clone();
-                    move || cells::delete_cell(&file, &cell_id)
+                    let (file, journal) = (file.clone(), self.journal.clone());
+                    move || {
+                        let edited = cells::delete_cell(&file, &cell_id)?;
+                        journal.document_written(&file);
+                        Ok(edited)
+                    }
                 })
                 .await?;
                 on_disk(file, edited)

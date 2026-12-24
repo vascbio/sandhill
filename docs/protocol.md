@@ -111,7 +111,7 @@ Responses can arrive out of order; match them by `id`.
 | `signal_changed_in` | `project`, `chromosome`, `start`, `end`, `columns` | `{ran, regions: [{start, end, opened}], total}`: the changed regions in a window, neighbours of one direction closer than a column joined |
 | `signal_copy` | `project`, `write?` | `{name, files: [{path, name, bytes, kind, group?, sample?, regions?}], higher?, lower?, genome, chip?}`: what Copy the Tracks to This Mac copies (see below) |
 | `list_files` | `path`, `limit?` | `[path]`: the files under the folder, relative to it, nearest first; hidden files and package folders (`node_modules`, `renv`, …) left out; at most 5000 unless `limit` |
-| `file_outputs` | `file` | `{file, cells, seq}` |
+| `file_outputs` | `file` | `{file, cells, seq, renamed_from?}`. `renamed_from` is the path the file had, when another program renamed it since it was last read here: its results came along with this call |
 | `clear_cell_outputs` | `file`, `cell_ids` | the number of runs cleared: the cells' finished runs leave `file_outputs` until they run again, and stay in `session_runs` |
 | `move_cell_outputs` | `file`, `moves: [{from, to}]`, `saved?: {text, cell_ids}` | the number of runs moved: a Quarto document's results go to the ids its chunks have now (see below) |
 | `let_go_cell_outputs` | `file`, `cell_ids` | the number of results the results folder let go: those of chunks deleted from the document (see below) |
@@ -3994,6 +3994,17 @@ the app edits files the same way locally and on a server.
   such results (it refuses other ids) out of the results folder and of
   `file_outputs`, once the document has closed without their chunks. Their
   runs stay in `session_runs`, and are not marked as cleared.
+- `move_path` takes the results along: the runs of the file, or of every
+  file in the folder, and a document's results folder; when one of them
+  can't go, the file keeps its name and the call fails. A run going on ends
+  under the new name, and until the daemon stops the old name means the new
+  one wherever no file has it. Results that an earlier file left at `to`
+  move to "`name (earlier)`", then "`(earlier 2)`"…, never into the others.
+- `file_outputs` also finds a file that another program renamed, by the
+  file's number on the disk and the moment it was made, kept from when it
+  was last read or written here. Its results go to the new name when
+  nothing is at the old one, no window has that open, and the new one has
+  none of its own; `renamed_from` says so once.
 - When a run from a `.qmd` or `.Rmd` cell finishes, the daemon saves its
   outputs next to the document, whether or not a client is connected:
 

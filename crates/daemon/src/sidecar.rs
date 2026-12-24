@@ -29,7 +29,7 @@ mod moves;
 mod renames;
 
 pub use moves::{let_go_outputs, move_outputs};
-pub use renames::rename;
+pub use renames::{opened, rename};
 
 pub const FORMAT_VERSION: u32 = 1;
 

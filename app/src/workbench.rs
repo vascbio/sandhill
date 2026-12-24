@@ -2049,6 +2049,12 @@ impl Workbench {
                 return;
             }
             if let Some(saved) = saved {
+                // Renamed in Finder or the Terminal since.
+                if let Some(old) = &saved.renamed_from {
+                    wb.documents_moved(&|file: &str| {
+                        Some(if file == old { &path } else { file }.to_string())
+                    });
+                }
                 // The kernel the notebook last ran in, if it still runs: it is
                 // the notebook's again, with its variables, as today's app
                 // adopts it (`show_saved_outputs`).

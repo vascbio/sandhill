@@ -233,6 +233,10 @@ pub struct FileOutputs {
     /// The journal position these outputs reflect. Subscribe with this as
     /// `since_seq` to receive what happens next without gaps or repeats.
     pub seq: i64,
+    /// The path the file had, when it was renamed outside Sandhill since it
+    /// was last read here: its results came along with this call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renamed_from: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

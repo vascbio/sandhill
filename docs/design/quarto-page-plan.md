@@ -500,7 +500,10 @@ Where this differs from the text above, this is what the app does.
   still sends under the old one is taken for the new one
   (`Journal::file_now`). Until then results stayed under the old name. A new
   ending (`.qmd` to `.Rmd`) still opens a saved file afresh, now with its
-  results. An older daemon leaves them behind, as before.
+  results. An older daemon leaves them behind, as before. A file that
+  another program renamed is known by its number on the disk and the moment
+  it was made (`document_files` in the journal), and gets its results when
+  it is opened (`sidecar::opened`).
 - **An older daemon** has neither call: the page then behaves as in phase 1.
 - **Line ends**: the page shows a file with Windows line ends as any other,
   and saves every one of them; a new line gets the end of the line before.

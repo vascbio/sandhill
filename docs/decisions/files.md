@@ -106,6 +106,14 @@ wins.
   an earlier file had left results under the new name, those are kept apart
   as "name (earlier)", and Files says so when there is a folder of them.
   If the results can't go along, the file keeps its name.
+- A document renamed by another program (Finder, the Terminal) gets its
+  results when it is next opened, only when it is certain to be the same
+  file: its number on the disk and the moment it was made are those of the
+  document last read or written under the old name, nothing is there any
+  more, no window has it open, and the new name has no results of its own.
+  A copy, a file that another program saved by writing a new one, and one
+  moved to another disk are not: their results stay with the old name
+  (2026-12-24).
 
 - Microscope files (Juanjose, 2026-12-01, questions 477, 490 and 491):
   `.czi`, `.lif`, `.nd2`, `.oir`, OME-TIFF, ImageJ hyperstacks, and
