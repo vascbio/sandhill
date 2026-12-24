@@ -685,7 +685,7 @@ differs, this wins.
   History (Juanjose, 2026-12-22). Whatever ends a run early, the older files
   of a step that the background program carries stay as they were (Juanjose,
   2026-12-23, `docs/design/guide-background-plan.md`, "Old results stay
-  whole"), but not where `results` is a disk of its own; when the
+  whole"), also where `results` is on another disk; when the
   disk clearly has no room for the new ones beside them, the step says so
   before it begins. A run that finished but whose result couldn't be kept
   (the folder was renamed, or a newer run came first) says so on the page and

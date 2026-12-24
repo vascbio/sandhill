@@ -337,10 +337,9 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 bail!("Choose at least two samples and a name for the combined table.");
             }
             let at = inside(folder, file)?;
-            let results = folder.join("results");
+            let results = super::folder::results(folder)?;
             if at.parent() != Some(results.as_path())
                 || at.extension().and_then(|s| s.to_str()) != Some("csv")
-                || !std::fs::symlink_metadata(&results).is_ok_and(|m| m.is_dir())
                 || !matches!(std::fs::symlink_metadata(&at), Err(err) if err.kind() == std::io::ErrorKind::NotFound)
             {
                 bail!("Choose a new CSV file in the session's results folder.");
@@ -893,9 +892,9 @@ fn valid_cutoffs(cutoffs: sandhill_proto::QuickCutoffs) -> bool {
 }
 
 fn sc_output_dir(root: &Path, directory: &str, expected: &str) -> Result<String> {
+    super::folder::results(root)?;
     let output = root.join(expected);
     if sc_relative(root, directory)? != expected
-        || !fs::symlink_metadata(root.join("results")).is_ok_and(|m| m.is_dir())
         || !match fs::symlink_metadata(&output) {
             Ok(info) => info.is_dir(),
             Err(err) => err.kind() == std::io::ErrorKind::NotFound,
@@ -1000,10 +999,8 @@ fn sc_read_at(root: &Path, path: &Path) -> Result<PathBuf> {
             path.display()
         )
     })?;
-    if !at.starts_with(root) {
-        bail!("{} isn't inside the analysis folder.", path.display());
-    }
-    Ok(at)
+    super::folder::named(root, &at)
+        .with_context(|| format!("{} isn't inside the analysis folder.", path.display()))
 }
 
 fn sc_object(root: &Path, input: &str, extension: &str) -> Result<PathBuf> {
@@ -1019,16 +1016,16 @@ fn sc_object(root: &Path, input: &str, extension: &str) -> Result<PathBuf> {
 }
 
 fn sc_write_at(root: &Path, file: &str, extension: &str) -> Result<PathBuf> {
-    let results = root.join("results");
+    let results = super::folder::results(root)?;
     let at = inside(root, sc_relative(root, file)?)?;
+    let real = results.canonicalize()?;
     let valid_parent = || {
         at.parent()
             .and_then(|p| p.canonicalize().ok())
-            .is_some_and(|parent| parent.is_dir() && parent.starts_with(&results))
+            .is_some_and(|parent| parent.is_dir() && parent.starts_with(&real))
     };
     if !at.starts_with(&results)
         || at.extension().is_none_or(|ext| ext != extension)
-        || !fs::symlink_metadata(&results).is_ok_and(|m| m.is_dir())
         || !valid_parent()
         || !match fs::symlink_metadata(&at) {
             Ok(info) => info.is_file(),
@@ -1094,7 +1091,7 @@ fn sc_object_pair(
 ) -> Result<(String, String)> {
     let input = sc_object(root, input, extension)?;
     let output = sc_write_at(root, output, extension)?;
-    if fs::canonicalize(&output).is_ok_and(|path| path == input) {
+    if output == input {
         bail!("Choose a different .{extension} file for this step's result.");
     }
     Ok((sc_path(input)?, sc_path(output)?))
@@ -1612,11 +1609,8 @@ pub(crate) fn visible_code(
     let json = serde_json::to_string(request)?;
     let directory = match request {
         QuickRequest::ScMarkers { .. } | QuickRequest::ScNames { .. } => {
-            let folder = staged.map_or(folder, Stage::folder);
-            format!(
-                ", directory = {}",
-                r_string(&folder.join("results").to_string_lossy())
-            )
+            let results = staged.map_or_else(|| folder.join("results"), Stage::results);
+            format!(", directory = {}", r_string(&results.to_string_lossy()))
         }
         _ => String::new(),
     };
@@ -2845,6 +2839,48 @@ mod tests {
                 .unwrap()
                 .contains(&*project.to_string_lossy())
         );
+    }
+
+    /// `results` itself may lead to a data disk: its files keep their names
+    /// in the project. A link further down still leads out of it.
+    #[test]
+    fn results_that_a_link_leads_to_are_the_projects_own() {
+        use std::os::unix::fs::symlink;
+        let temp = tempfile::tempdir().unwrap();
+        let temp = temp.path().canonicalize().unwrap();
+        let (project, data) = (temp.join("Project"), temp.join("data disk/results"));
+        fs::create_dir(&project).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        symlink(&data, project.join("results")).unwrap();
+        fs::write(data.join("sc_named.rds"), "fixture").unwrap();
+        let request = |input: &str| QuickRequest::ScCompare {
+            input: input.into(),
+            samples: vec![],
+            conditions: vec!["control".into(), "stimulated".into()],
+            settings: Default::default(),
+            output: "results/sc_compared.rds".into(),
+            directory: PSEUDOBULK.into(),
+        };
+        let named = request("results/sc_named.rds");
+        let live = resolve(&project, &named).unwrap();
+        let QuickRequest::ScCompare { input, output, .. } = &live else {
+            unreachable!()
+        };
+        assert_eq!(Path::new(input), project.join("results/sc_named.rds"));
+        assert_eq!(Path::new(output), project.join("results/sc_compared.rds"));
+        assert_eq!(recorded(&project, &live).unwrap(), named);
+
+        fs::write(temp.join("theirs.rds"), "fixture").unwrap();
+        symlink(temp.join("theirs.rds"), data.join("theirs.rds")).unwrap();
+        assert!(resolve(&project, &request("results/theirs.rds")).is_err());
+        fs::create_dir(temp.join("more")).unwrap();
+        symlink(temp.join("more"), data.join("pseudobulk")).unwrap();
+        assert!(resolve(&project, &named).is_err());
+        fs::remove_file(data.join("pseudobulk")).unwrap();
+
+        fs::rename(&data, temp.join("away")).unwrap();
+        let why = resolve(&project, &named).unwrap_err().to_string();
+        assert!(why.contains("results"), "{why}");
     }
 
     #[test]

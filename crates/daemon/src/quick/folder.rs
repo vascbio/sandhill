@@ -514,6 +514,38 @@ fn write_card(path: &Path, card: &QuickCard) -> Result<()> {
     Ok(())
 }
 
+/// The project's results folder: one in it, or one that it leads to, as on
+/// a server's data disk.
+pub(crate) fn results(root: &Path) -> Result<PathBuf> {
+    let results = root.join("results");
+    if !results.is_dir() && results.is_symlink() {
+        return Err(leads_nowhere(root, "results"));
+    }
+    if !results.is_dir() {
+        bail!("The analysis has no results folder.");
+    }
+    Ok(results)
+}
+
+pub(super) fn leads_nowhere(root: &Path, at: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{at} leads to {}, which isn't there. Nothing already saved was changed. Connect the disk it \
+         is on, then run the step again.",
+        fs::read_link(root.join(at)).unwrap_or_default().display()
+    )
+}
+
+/// The name in the project at `root` of what is really at `at`, if it is
+/// there or in the folder that its results lead to.
+pub(crate) fn named(root: &Path, at: &Path) -> Option<PathBuf> {
+    if at.starts_with(root) {
+        return Some(at.to_owned());
+    }
+    let results = root.join("results");
+    let inside = at.strip_prefix(results.canonicalize().ok()?).ok()?;
+    Some(results.join(inside))
+}
+
 /// `name` inside `folder`, refusing anything that reaches outside it.
 pub fn inside(folder: &Path, name: &str) -> Result<PathBuf> {
     let relative = Path::new(name);

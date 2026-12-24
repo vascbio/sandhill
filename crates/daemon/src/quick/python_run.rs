@@ -140,3 +140,56 @@ pub(crate) fn visible_code(
         literal(&serde_json::to_string(&figures)?),
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    /// Python's own look at where a file of the project really is.
+    #[test]
+    fn python_takes_results_that_a_link_leads_to() {
+        let Some(python) = crate::test_runtime::python() else {
+            eprintln!("skipping: no test Python");
+            return;
+        };
+        let source = include_str!("../../assets/quick/python_figures.py");
+        let start = source.find("def guide_place(").unwrap();
+        let place = source[start..].split("\n\n\n").next().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let script = temp.path().join("places.py");
+        let code = format!(
+            r#"from pathlib import Path
+import sys
+
+{place}
+
+top = Path(sys.argv[1]).resolve()
+project, data, more = top / "Project", top / "data" / "results", top / "more"
+for folder in (project, data, more):
+    folder.mkdir(parents=True)
+for file in (project / "record.json", data / "cells.csv", more / "terms.csv"):
+    file.write_text("x")
+(project / "results").symlink_to(data)
+(data / "pathways").symlink_to(more)
+(project / "theirs.csv").symlink_to(more / "terms.csv")
+names = ("record.json", "results/cells.csv", "results/pathways/terms.csv", "theirs.csv")
+assert [guide_place(project, project / name) for name in names] == [True, True, False, False]
+(project / "results").unlink()
+(project / "results").mkdir()
+(project / "results" / "cells.csv").write_text("x")
+(project / "results" / "theirs.csv").symlink_to(more / "terms.csv")
+assert guide_place(project, project / "results" / "cells.csv")
+assert not guide_place(project, project / "results" / "theirs.csv")
+"#
+        );
+        std::fs::write(&script, code).unwrap();
+        let ran = crate::test_runtime::python_command(&python)
+            .arg(&script)
+            .arg(temp.path())
+            .output()
+            .unwrap();
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+    }
+}

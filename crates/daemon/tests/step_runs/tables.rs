@@ -38,20 +38,86 @@ struct Tables {
     requests: Vec<(String, QuickRequest)>,
 }
 
+/// Where the project has its results.
+#[derive(Clone, Copy, PartialEq)]
+enum Results {
+    Inside,
+    /// The folder is a disk of its own.
+    #[cfg(target_os = "macos")]
+    Mounted,
+    /// It is a link to a folder on another disk.
+    #[cfg(target_os = "macos")]
+    Linked,
+    /// Only the figures' folder is.
+    #[cfg(target_os = "macos")]
+    Figures,
+}
+
 /// One for each R kernel.
 async fn tables(kind: GuidedKind) -> Vec<Tables> {
+    tables_at(kind, Results::Inside).await
+}
+
+async fn tables_at(kind: GuidedKind, results: Results) -> Vec<Tables> {
     let kernels = common::list_kernels().await;
     let speaks_r = |k: &&sandhill_proto::KernelspecInfo| k.language.eq_ignore_ascii_case("r");
     let mut all = Vec::new();
     for kernel in kernels.iter().filter(speaks_r) {
-        let r = GuidedLanguage::R;
-        let world = World::with(r, &kernel.name, |root| analysis(root, kind)).await;
-        all.push(Tables::new(world, kind));
+        #[cfg(target_os = "macos")]
+        let mut disk = None;
+        let project = |root: &Path| {
+            let project = analysis(root, kind);
+            #[cfg(target_os = "macos")]
+            if results != Results::Inside {
+                disk = Some(moved(root, Path::new(&project), results));
+            }
+            project
+        };
+        let world = World::with(GuidedLanguage::R, &kernel.name, project).await;
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        let mut it = Tables::new(world, kind);
+        #[cfg(target_os = "macos")]
+        {
+            it.disk = disk;
+        }
+        all.push(it);
+        if results != Results::Inside {
+            // Which R it is makes no difference to where files go.
+            break;
+        }
     }
     if all.is_empty() {
         eprintln!("skipping: no Jupyter kernel for R");
     }
     all
+}
+
+/// Has the project's results, or their figures, on a small disk.
+#[cfg(target_os = "macos")]
+fn moved(root: &Path, project: &Path, results: Results) -> Disk {
+    let mut at = project.join("results");
+    if results == Results::Figures {
+        at = at.join("figures");
+    }
+    std::fs::create_dir_all(&at).unwrap();
+    let aside = root.join("aside");
+    std::fs::rename(&at, &aside).unwrap();
+    let (disk, there) = if results != Results::Linked {
+        std::fs::create_dir(&at).unwrap();
+        (Disk::at(root, at.clone()), at)
+    } else {
+        let disk = Disk::new(root);
+        let there = disk.0.join("LNCaP");
+        std::fs::create_dir(&there).unwrap();
+        std::os::unix::fs::symlink(&there, &at).unwrap();
+        (disk, there)
+    };
+    let copied = std::process::Command::new("/bin/cp")
+        .arg("-R")
+        .args([aside.join("."), there])
+        .status();
+    assert!(copied.unwrap().success());
+    disk
 }
 
 fn groups() -> Value {
@@ -414,6 +480,17 @@ impl Tables {
         std::fs::read_to_string(at).unwrap()
     }
 
+    /// Whether a run has left a folder of new files, also beside the results
+    /// on another disk.
+    fn leftover(&self) -> bool {
+        let project = Path::new(&self.world.project);
+        let beside = ["results", "results/figures"];
+        let mut beside = beside
+            .map(|at| project.join(at).join(".sandhill-staged"))
+            .into_iter();
+        self.world.staged().exists() || beside.any(|at| at.exists())
+    }
+
     fn script(&self) -> String {
         std::fs::read_to_string(Path::new(&self.world.project).join("steps.R")).unwrap_or_default()
     }
@@ -436,8 +513,8 @@ impl Tables {
 /// The window closed or the daemon killed as each request runs: the same
 /// record, files and steps.R, each request asked once, and one line in
 /// History. Meanwhile a second run is refused.
-async fn goes_on(kind: GuidedKind) {
-    for mut it in tables(kind).await {
+async fn goes_on(kind: GuidedKind, results: Results) {
+    for mut it in tables_at(kind, results).await {
         let mut window = it.window().await;
         let (first, script) = it.undisturbed(&mut window).await;
         let names: Vec<String> = it.requests.iter().map(|(name, _)| name.clone()).collect();
@@ -504,9 +581,9 @@ async fn until_gone(it: &Tables) {
 /// what the step had is out of date, with its files as they were, and a run
 /// afterwards makes it whole again. A figure's error leaves the others to
 /// be drawn and is told.
-async fn ends_early(kind: GuidedKind) {
+async fn ends_early(kind: GuidedKind, results: Results) {
     let compares = kind != GuidedKind::BulkRnaseq;
-    for it in tables(kind).await {
+    for it in tables_at(kind, results).await {
         let mut window = it.window().await;
         let (first, _) = it.undisturbed(&mut window).await;
         let names: Vec<String> = it.requests.iter().map(|(name, _)| name.clone()).collect();
@@ -575,8 +652,8 @@ async fn ends_early(kind: GuidedKind) {
 
 /// R killed right after each request saved what it made: every file of the
 /// run before is there as it was, and nothing of this one beside it.
-async fn keeps_the_old(kind: GuidedKind) {
-    for it in tables(kind).await {
+async fn keeps_the_old(kind: GuidedKind, results: Results) {
+    for it in tables_at(kind, results).await {
         let mut window = it.window().await;
         let (first, script) = it.undisturbed(&mut window).await;
         it.other_numbers();
@@ -589,7 +666,7 @@ async fn keeps_the_old(kind: GuidedKind) {
             assert_eq!(it.files(&first), first.files, "{name}");
             assert_eq!(it.history(), (1, false));
             assert!(it.script().starts_with(&script));
-            assert!(!it.world.staged().exists());
+            assert!(!it.leftover());
             window = it.window().await;
         }
         it.run(&window).await;
@@ -628,7 +705,7 @@ async fn what_a_window_asks_for_keeps_the_old_file_until_the_end() {
                 }
                 last
             };
-            assert!(!it.world.staged().exists(), "{fails:?}");
+            assert!(!it.leftover(), "{fails:?}");
             let same = it.files(&first) == first.files;
             let lines = it.script().matches("qpcr_compare").count();
             let before = script.matches("qpcr_compare").count();
@@ -653,18 +730,27 @@ async fn what_a_window_asks_for_keeps_the_old_file_until_the_end() {
 /// before it begins, and one that finds it full says that. Every file of
 /// the run before is there as it was.
 #[cfg(target_os = "macos")]
-async fn says_when_the_disk_is_full(kind: GuidedKind) {
+async fn says_when_the_disk_is_full(kind: GuidedKind, results: Results) {
     let kernels = common::list_kernels().await;
     let speaks_r = |k: &&sandhill_proto::KernelspecInfo| k.language.eq_ignore_ascii_case("r");
-    for kernel in kernels.iter().filter(speaks_r) {
-        let mut disk = None;
-        let on_it = |root: &Path| {
-            let small = disk.insert(Disk::new(root));
-            analysis(&small.0, kind)
-        };
-        let world = World::with(GuidedLanguage::R, &kernel.name, on_it).await;
-        let mut it = Tables::new(world, kind);
-        it.disk = disk;
+    let mut all = Vec::new();
+    if results == Results::Inside {
+        // The whole project is on it.
+        for kernel in kernels.iter().filter(speaks_r) {
+            let mut disk = None;
+            let on_it = |root: &Path| {
+                let small = disk.insert(Disk::new(root));
+                analysis(&small.0, kind)
+            };
+            let world = World::with(GuidedLanguage::R, &kernel.name, on_it).await;
+            let mut it = Tables::new(world, kind);
+            it.disk = disk;
+            all.push(it);
+        }
+    } else {
+        all = tables_at(kind, results).await;
+    }
+    for it in all {
         let disk = it.disk.as_ref().unwrap();
         let mut window = it.window().await;
         let (mut first, _) = it.undisturbed(&mut window).await;
@@ -698,14 +784,19 @@ async fn says_when_the_disk_is_full(kind: GuidedKind) {
                     break ended.end.unwrap();
                 }
             };
-            assert_eq!(it.files(&first), first.files, "{name}");
-            assert_eq!(it.history(), (runs, false));
-            // Small files may still fit, and their record not.
+            // Small files may still fit, and their record not when it is on
+            // the same disk.
             if end.how == StepRunHow::Finished {
-                assert!(end.unwritten.is_some(), "{end:?}");
+                assert_eq!(
+                    end.unwritten.is_some(),
+                    results == Results::Inside,
+                    "{end:?}"
+                );
                 runs += 1;
                 it.other_numbers();
             } else {
+                assert_eq!(it.files(&first), first.files, "{name}");
+                assert_eq!(it.history(), (runs, false));
                 let why = end.error.unwrap();
                 assert!(why.contains("The disk is full"), "{why}");
             }
@@ -714,7 +805,7 @@ async fn says_when_the_disk_is_full(kind: GuidedKind) {
             let run = it.world.current(&window.client).await;
             assert_eq!(run.and_then(|run| run.end?.unwritten), None);
             assert_eq!(it.history(), (runs, false));
-            assert!(!it.world.staged().exists());
+            assert!(!it.leftover());
             first.files = it.files(&first);
         }
         let run = it.run(&window).await;
@@ -726,57 +817,10 @@ async fn says_when_the_disk_is_full(kind: GuidedKind) {
     }
 }
 
-/// A results folder that is a disk of its own: nothing can be renamed into
-/// it from the project, so R writes there itself, as before, and a run
-/// that was stopped says so.
-#[cfg(target_os = "macos")]
-#[tokio::test]
-async fn results_on_a_disk_of_their_own_are_written_as_before() {
-    let kernels = common::list_kernels().await;
-    let speaks_r = |k: &&sandhill_proto::KernelspecInfo| k.language.eq_ignore_ascii_case("r");
-    let Some(kernel) = kernels.iter().find(speaks_r) else {
-        eprintln!("skipping: no Jupyter kernel for R");
-        return;
-    };
-    let kind = GuidedKind::Rtqpcr;
-    let mut disk = None;
-    let world = World::with(GuidedLanguage::R, &kernel.name, |root| {
-        let project = analysis(root, kind);
-        let (results, aside) = (Path::new(&project).join("results"), root.join("aside"));
-        std::fs::rename(&results, &aside).unwrap();
-        std::fs::create_dir(&results).unwrap();
-        disk = Some(Disk::at(root, results.clone()));
-        let copied = std::process::Command::new("/bin/cp")
-            .arg("-R")
-            .args([aside.join("."), results])
-            .status();
-        assert!(copied.unwrap().success());
-        project
-    })
-    .await;
-    let mut it = Tables::new(world, kind);
-    it.disk = disk;
-    let mut window = it.window().await;
-    let (first, _) = it.undisturbed(&mut window).await;
-    it.other_numbers();
-    // Stopped, it doesn't say that nothing was changed.
-    let last = it.requests.last().unwrap().0.clone();
-    let run = it.held(&window, &last).await;
-    it.world.stop(&window.client, &run).await;
-    let ended = window.ended().await;
-    assert_eq!(how(&ended), StepRunHow::Stopped);
-    assert!(ended.end.unwrap().straight);
-    it.remove("hold");
-    it.run(&window).await;
-    assert_eq!(how(&window.ended().await), StepRunHow::Finished);
-    assert_ne!(it.files(&first), first.files);
-    assert!(!it.world.staged().exists());
-}
-
 /// The daemon killed as it puts the files in their places, one by one: the
 /// next start puts the rest there too, and the record with them.
-async fn puts_all_in_place(kind: GuidedKind) {
-    for mut it in tables(kind).await {
+async fn puts_all_in_place(kind: GuidedKind, results: Results) {
+    for mut it in tables_at(kind, results).await {
         let mut window = it.window().await;
         let (first, _) = it.undisturbed(&mut window).await;
         it.other_numbers();
@@ -803,7 +847,7 @@ async fn puts_all_in_place(kind: GuidedKind) {
             assert_eq!(how(&it.world.opened_after().await), StepRunHow::Finished);
             assert_eq!(changed(&it), first.files.len(), "all of the new ones");
             assert_eq!(it.history().0, runs + 1);
-            assert!(!it.world.staged().exists());
+            assert!(!it.leftover());
             it.other_numbers();
             window = it.world.window().await;
         }
@@ -812,72 +856,170 @@ async fn puts_all_in_place(kind: GuidedKind) {
 
 #[tokio::test]
 async fn a_bulk_quality_check_goes_on_at_every_request() {
-    goes_on(GuidedKind::BulkRnaseq).await;
+    goes_on(GuidedKind::BulkRnaseq, Results::Inside).await;
 }
 
 #[tokio::test]
 async fn a_pcr_comparison_goes_on_at_every_request() {
-    goes_on(GuidedKind::Rtqpcr).await;
+    goes_on(GuidedKind::Rtqpcr, Results::Inside).await;
 }
 
 #[tokio::test]
 async fn a_blots_comparison_goes_on_at_every_request() {
-    goes_on(GuidedKind::WesternBlot).await;
+    goes_on(GuidedKind::WesternBlot, Results::Inside).await;
 }
 
 #[tokio::test]
 async fn a_bulk_quality_check_that_ends_early_says_so() {
-    ends_early(GuidedKind::BulkRnaseq).await;
+    ends_early(GuidedKind::BulkRnaseq, Results::Inside).await;
 }
 
 #[tokio::test]
 async fn a_pcr_comparison_that_ends_early_is_put_away() {
-    ends_early(GuidedKind::Rtqpcr).await;
+    ends_early(GuidedKind::Rtqpcr, Results::Inside).await;
 }
 
 #[tokio::test]
 async fn a_blots_comparison_that_ends_early_is_put_away() {
-    ends_early(GuidedKind::WesternBlot).await;
+    ends_early(GuidedKind::WesternBlot, Results::Inside).await;
 }
 
 #[tokio::test]
 async fn a_bulk_quality_check_keeps_the_old_files_until_the_end() {
-    keeps_the_old(GuidedKind::BulkRnaseq).await;
+    keeps_the_old(GuidedKind::BulkRnaseq, Results::Inside).await;
 }
 
 #[tokio::test]
 async fn a_bulk_quality_check_is_put_in_place_as_one() {
-    puts_all_in_place(GuidedKind::BulkRnaseq).await;
+    puts_all_in_place(GuidedKind::BulkRnaseq, Results::Inside).await;
 }
 
 #[tokio::test]
 async fn a_pcr_comparison_keeps_the_old_files_until_the_end() {
-    keeps_the_old(GuidedKind::Rtqpcr).await;
+    keeps_the_old(GuidedKind::Rtqpcr, Results::Inside).await;
 }
 
 #[tokio::test]
 async fn a_pcr_comparison_is_put_in_place_as_one() {
-    puts_all_in_place(GuidedKind::Rtqpcr).await;
+    puts_all_in_place(GuidedKind::Rtqpcr, Results::Inside).await;
 }
 
 #[tokio::test]
 async fn a_blots_comparison_keeps_the_old_files_until_the_end() {
-    keeps_the_old(GuidedKind::WesternBlot).await;
+    keeps_the_old(GuidedKind::WesternBlot, Results::Inside).await;
 }
 
 #[tokio::test]
 async fn a_blots_comparison_is_put_in_place_as_one() {
-    puts_all_in_place(GuidedKind::WesternBlot).await;
+    puts_all_in_place(GuidedKind::WesternBlot, Results::Inside).await;
 }
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn a_bulk_quality_check_on_a_full_disk_says_so() {
-    says_when_the_disk_is_full(GuidedKind::BulkRnaseq).await;
+    says_when_the_disk_is_full(GuidedKind::BulkRnaseq, Results::Inside).await;
 }
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn a_pcr_comparison_on_a_full_disk_says_so() {
-    says_when_the_disk_is_full(GuidedKind::Rtqpcr).await;
+    says_when_the_disk_is_full(GuidedKind::Rtqpcr, Results::Inside).await;
+}
+
+/// The same where the results are on another disk than the analysis, as a
+/// server's data disk that `results` leads to: the new files are kept there
+/// until all of them are complete.
+#[cfg(target_os = "macos")]
+mod on_another_disk {
+    use super::*;
+
+    const KIND: GuidedKind = GuidedKind::Rtqpcr;
+
+    #[tokio::test]
+    async fn the_old_files_stay_until_the_end() {
+        tokio::join!(
+            keeps_the_old(KIND, Results::Mounted),
+            keeps_the_old(KIND, Results::Linked),
+            keeps_the_old(GuidedKind::BulkRnaseq, Results::Figures),
+        );
+    }
+
+    #[tokio::test]
+    async fn the_new_ones_are_put_in_place_as_one() {
+        tokio::join!(
+            puts_all_in_place(KIND, Results::Mounted),
+            puts_all_in_place(KIND, Results::Linked),
+            puts_all_in_place(GuidedKind::BulkRnaseq, Results::Figures),
+        );
+    }
+
+    #[tokio::test]
+    async fn a_step_that_ends_early_changes_nothing() {
+        tokio::join!(
+            ends_early(KIND, Results::Mounted),
+            ends_early(GuidedKind::BulkRnaseq, Results::Linked),
+        );
+    }
+
+    #[tokio::test]
+    async fn a_step_goes_on_at_every_request() {
+        goes_on(KIND, Results::Linked).await;
+    }
+
+    #[tokio::test]
+    async fn a_full_one_is_said() {
+        tokio::join!(
+            says_when_the_disk_is_full(KIND, Results::Mounted),
+            says_when_the_disk_is_full(KIND, Results::Linked),
+        );
+    }
+
+    /// The link is still one afterwards; a folder that can't be written to,
+    /// or a disk that is away, is said before R is asked for anything.
+    #[tokio::test]
+    async fn one_that_cant_take_them_is_said_first() {
+        use std::os::unix::fs::PermissionsExt;
+        for it in tables_at(KIND, Results::Linked).await {
+            let mut window = it.window().await;
+            let (first, script) = it.undisturbed(&mut window).await;
+            it.other_numbers();
+            let results = Path::new(&it.world.project).join("results");
+            let there = std::fs::read_link(&results).expect("a link stays a link");
+            let mode = |at: &Path, mode| {
+                std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).unwrap();
+            };
+            let asked = it.world.asked();
+            // The table is still read, then nothing is worked out.
+            let refused = async |window: &mut Window| {
+                it.run(window).await;
+                let ended = window.ended().await.end.unwrap();
+                assert_eq!(ended.how, StepRunHow::Failed);
+                ended.error.unwrap()
+            };
+            mode(&there, 0o555);
+            let why = refused(&mut window).await;
+            mode(&there, 0o755);
+            let said = "Sandhill could not make a folder in results, which is on another disk:";
+            assert!(why.starts_with(said), "{why}");
+            assert!(why.contains("Nothing already saved was changed"), "{why}");
+            assert_eq!(it.files(&first), first.files);
+            let away = there.with_file_name("away");
+            std::fs::rename(&there, &away).unwrap();
+            let why = refused(&mut window).await;
+            std::fs::rename(&away, &there).unwrap();
+            assert!(why.starts_with("results leads to "), "{why}");
+            assert!(why.contains("Connect the disk"), "{why}");
+            assert_eq!(it.files(&first), first.files);
+            assert!(it.world.asked() <= asked + 2, "nothing was worked out");
+            let now = it.script();
+            let added = now.strip_prefix(&script).unwrap();
+            assert!(!added.contains("qpcr_compare"), "only reading: {added}");
+            assert!(!it.leftover());
+            it.run(&window).await;
+            assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+            assert_ne!(it.files(&first), first.files);
+            assert_eq!(std::fs::read_link(&results).unwrap(), there);
+            assert!(!it.leftover());
+        }
+    }
 }

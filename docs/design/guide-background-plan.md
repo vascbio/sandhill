@@ -715,8 +715,22 @@ this work. **Built on 2026-12-23.** The page is
   A locked file or folder, or a folder that has a figure's name, is said
   before R begins as well.
 - After Stop the page now says "Nothing already saved was changed." The step
-  is out of date still, as settled. Where it wouldn't be true (the two cases
-  below), it says as before that some files may be new.
+  is out of date still, as settled. Where it wouldn't be true (below), it says
+  as before that some files may be new.
+- **`results` on another disk, or a link to one** (added for phase 4). A file
+  can't be renamed onto another disk, so the run's folder is then on that one:
+  `.sandhill-staged/<daemon>-<run>/` in the results folder itself. The run's own
+  folder in the project says which others there are before they are made, so
+  they are cleared away too. A link stays a link. If that disk can't take the
+  folder (no right to write there, no room, or the disk is away), the step says
+  so before R begins and never writes straight. A disk that goes away while the
+  files are put in place holds the record back until it is there again. If
+  `results` has been made to lead somewhere else meanwhile, the new results are
+  given up and the record stays with the old ones.
+  A Guide used to refuse a linked `results` as soon as it drew a figure
+  ("Choose a folder for results/figures inside the analysis."), after its table
+  had been written over. It takes one now. Links further down, such as
+  `results/figures`, are still refused; a disk there is fine.
 - **Told when opened** (`mixed.rs`): single-cell cells newer than their record,
   as an older Sandhill could leave them. It is told by the files' times, and
   only where another step's files show that the times are the project's own;
@@ -738,16 +752,14 @@ Still file by file:
 - What a window sends itself (Find changed genes, Pathways, new cutoffs,
   figures drawn again, Signal figures) is put in place request by request, not
   as one step. Tables have new names each time, so none is written over.
-- A `results` folder that is a disk of its own, where nothing can be renamed
-  into place, is written straight, as before.
 - `steps.R` run by hand writes straight into `results/`.
 
 **Not true yet:** when R *stops*, the page says "Nothing already saved was
 changed" in every case, which are Juanjose's settled words. In Find changed
 genes and Pathways the window has recorded the new tables before it draws the
 figures one by one, so R lost while they are drawn leaves new tables and
-perhaps some new figures; phase 4 ends that. The other case is a `results`
-folder on a disk of its own (`StepRunEnd::straight` tells the window).
+perhaps some new figures; phase 4 ends that. A run that an older daemon began
+has no folder of its own either (`StepRunEnd::straight` tells the window).
 
 A power cut wasn't tried. Every file is forced onto the disk before the daemon
 says that all is ready, so it should end as a killed daemon does.
@@ -793,7 +805,7 @@ below kill it. The test folder on the server is deleted.
 
 **Tests.** `crates/daemon/tests/step_runs/` (real Ark, IRkernel and Python: killed
 right after saving, killed between two files, a disk image of a few MB that
-fills up, a results folder on its own disk; `places.rs` for 2 and 3),
+fills up, results on a disk of their own and behind a link to one; `places.rs` for 2 and 3),
 `app/tests/step_runs.rs`, `blots_control.rs`, and `guide_closing.rs`, which
 opens a project three times, runs two steps, opens it twice more and has a
 fresh R run the whole script: the same tables, byte for byte. Property tests

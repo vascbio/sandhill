@@ -840,7 +840,7 @@ impl RunFile {
                     Vec::new()
                 },
                 unwritten,
-                straight: self.stage().is_none_or(|stage| stage.apart()),
+                straight: self.staged.is_none(),
             }),
         }
     }
@@ -1170,7 +1170,7 @@ mod tests {
             }
             stage.begin().unwrap();
             if let Some(file) = file {
-                let at = stage.folder().join(&file);
+                let at = stage.results().with_file_name(&file);
                 std::fs::create_dir_all(at.parent().unwrap()).unwrap();
                 let mut what = whole(self.run);
                 if file.ends_with(".png") {

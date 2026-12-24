@@ -15,7 +15,7 @@ PATHWAY_NUMBERS = {"FoldEnrichment", "pvalue", "p.adjust", "Count", "setSize", "
 
 def pathway_input(root, relative, message):
     path = root / relative
-    if Path(relative).is_absolute() or path.resolve() != path or not path.is_file():
+    if Path(relative).is_absolute() or not guide_place(root, path) or not path.is_file():
         raise GuideProblem(message)
     return path
 

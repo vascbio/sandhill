@@ -58,12 +58,6 @@ struct Cut {
     bottom: f64,
 }
 
-fn relative(project: &Path, file: &str) -> String {
-    Path::new(file)
-        .strip_prefix(project)
-        .map_or_else(|_| file.to_string(), |p| p.to_string_lossy().into_owned())
-}
-
 /// The proteins' strips from the top: the options' order, else the
 /// proteins compared, then the loading control, then total protein.
 fn strip_order(blots: &GuidedBlots, membrane: u32, options: &BlotFigureOptions) -> Vec<String> {
@@ -483,8 +477,8 @@ fn draw_figure(
         cut,
         mut request,
     } = figure_plan(project, blots, &options)?;
-    let into = stage.place(&[BLOTS_FIGURE_DIR, BLOTS_UNCROPPED_DIR])?;
-    request["out"] = json!(into.join(BLOTS_FIGURE_DIR));
+    let [figure_dir, uncropped_dir] = stage.place([BLOTS_FIGURE_DIR, BLOTS_UNCROPPED_DIR])?;
+    request["out"] = json!(figure_dir);
     let reply: FigureReply = super::run(&request)?;
     // Every whole picture measured, the cuts boxed across the lanes shown.
     let cut_left = lanes
@@ -544,7 +538,7 @@ fn draw_figure(
         })
         .collect();
     let uncropped: UncroppedReply = super::run(&json!({
-        "action": "uncropped", "out": into.join(BLOTS_UNCROPPED_DIR), "pictures": pictures,
+        "action": "uncropped", "out": uncropped_dir, "pictures": pictures,
     }))?;
     let strips = cut
         .iter()
@@ -563,13 +557,13 @@ fn draw_figure(
     blots.figure = Some(BlotFigure {
         options,
         membrane,
-        png: relative(into, &reply.files.png),
-        pdf: relative(into, &reply.files.pdf),
-        tiff: relative(into, &reply.files.tiff),
+        png: stage.named(&reply.files.png),
+        pdf: stage.named(&reply.files.pdf),
+        tiff: stage.named(&reply.files.tiff),
         strips,
         splits,
-        uncropped: relative(into, &uncropped.pdf),
-        originals: relative(into, &uncropped.originals),
+        uncropped: stage.named(&uncropped.pdf),
+        originals: stage.named(&uncropped.originals),
     });
     blots.revision += 1;
     stage.publish(Some(&serde_json::to_vec_pretty(&analysis)?))?;

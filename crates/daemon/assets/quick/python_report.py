@@ -32,7 +32,7 @@ def replay_report(request_json):
             sample["path"] = str(report_path(project, sample["path"]))
         if "input" in request:
             path = report_path(project, request["input"])
-            if path.resolve() != path or not path.is_file():
+            if not guide_place(project, path) or not path.is_file():
                 raise GuideProblem(f"The saved input for this step is missing: {request['input']}.")
             request["input"] = str(path)
         if "output" in request:
@@ -65,7 +65,7 @@ def report_table(file, rows=6):
 
     project = Path.cwd().resolve()
     path = report_path(project, file)
-    if path.resolve() != path or not path.is_file():
+    if not guide_place(project, path) or not path.is_file():
         raise GuideProblem(f"The saved report table is missing: {file}.")
     table = pd.read_csv(path, nrows=rows, keep_default_na=False)
     display(HTML(f"<p>From <code>{escape(file)}</code></p>"

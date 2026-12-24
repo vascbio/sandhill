@@ -138,6 +138,15 @@ def publish_guided_object(output, adata, figures, designs, tables=()):
     return reported
 
 
+def guide_place(project, path):
+    """Whether nothing on the way to a project's file is a link, but the
+    results folder itself, which may lead to a data disk."""
+    results = project / "results"
+    if results in path.parents:
+        return path.resolve() == results.resolve() / path.relative_to(results)
+    return path.resolve() == path
+
+
 def display_guide_figures(project, figures):
     from IPython import get_ipython
     from IPython.display import Image, display
@@ -145,4 +154,7 @@ def display_guide_figures(project, figures):
     shell = get_ipython()
     if shell is not None and getattr(shell, "kernel", None) is not None:
         for figure in figures:
-            display(Image(filename=str(project / figure["file"])))
+            file = project / figure["file"]
+            # Elsewhere when results/figures is a disk of its own.
+            if file.is_file():
+                display(Image(filename=str(file)))

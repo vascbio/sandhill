@@ -249,7 +249,7 @@ pub fn stale_inputs(project: &Path, notebook: &GuideNotebook) -> Result<Vec<Guid
         let fingerprint = folder::inside(project, file)?
             .canonicalize()
             .ok()
-            .filter(|file| file.starts_with(project))
+            .filter(|file| folder::named(project, file).is_some())
             .and_then(|file| guided::file_sha256(&file).ok());
         if (!valid || fingerprint.as_deref() != Some(&input.sha256)) && !stale.contains(&input.step)
         {
@@ -270,7 +270,7 @@ pub fn refresh_notebook(project: &Path, file: &str) -> Result<()> {
         let (now, ran_at_ms) = (now.to_owned(), ran_at(step));
         let source = folder::inside(project, &now)?.canonicalize()?;
         ensure!(
-            source.starts_with(project),
+            folder::named(project, &source).is_some(),
             "Choose a table inside the analysis."
         );
         input.file = now;
@@ -410,7 +410,7 @@ pub fn create_notebook(
         let load = loader(&analysis, &file, &place)?;
         let path = folder::inside(project, &file)?.canonicalize()?;
         ensure!(
-            path.starts_with(project),
+            folder::named(project, &path).is_some(),
             "Choose a table inside this analysis."
         );
         let sha256 = guided::file_sha256(&path)?;
@@ -507,7 +507,7 @@ pub fn add_figure(
     let parent = project.join("results/figures");
     fs::create_dir_all(&parent)?;
     ensure!(
-        parent.canonicalize()?.starts_with(project),
+        folder::named(project, &parent.canonicalize()?).is_some(),
         "The figures folder must be inside this analysis."
     );
     let mut figures = saved_figures(project)?;
