@@ -91,7 +91,7 @@ with a dot on the AI tab while an agent works or waits.
 | The Guide's "Open Plots" (single-cell steps whose figures couldn't be shown) | Opens the Plots tab. | Becomes **Show in Console**: the Console unfolds, where the step's runs show their plots, each with Zoom and Copy. |
 | Python's matplotlib (or any image R or Python shows) | Same as the place that ran it. | Same as the place that ran it. |
 | Jobs (a script run in the background) | Never in Plots. A job is its own program; its pictures are files (an `Rplots.pdf`, a `savefig` PNG), seen in Files. | Unchanged: Files and its previews. |
-| The cell map's Save as Figure | Not built yet. Planned (step 4 of `cell-map-plan.md`): R or Python draws the same view and the picture lands in Plots. | When built, the run shows in the Console like any run and **the picture opens in the plot window**, with its recipe, sizes, PDF and Save. The decisions say so since 2026-12-07; step 4 of the cell map plan follows when this is built. |
+| The cell map's Save as Figure | Not built yet. Planned (step 4 of `cell-map-plan.md`): R or Python draws the same view and the picture lands in Plots. | When built, the run shows in the Console like any run and **the picture opens in the plot window**, with its recipe, sizes, PDF and Save. The decisions say so since 2026-12-07; step 4 of the cell map plan follows when this is built. [Built 2026-12-24.] |
 
 **What stays out of reach after?** Nothing. Every plot above has a place
 where it is seen and a Zoom (or a click) that opens the plot window,
@@ -337,7 +337,7 @@ plan joined `CLAUDE.md`'s list of design docs, where
 The other words follow once it is built: `docs/design.md` gets a dated
 note; `docs/protocol.md`'s `session_plots` is "for the plot window, the @
 menu and agents" instead of "for the Plots pane"; step 4 of
-`docs/design/cell-map-plan.md`; and the daemon's comments and
+`docs/design/done/cell-map-plan.md`; and the daemon's comments and
 `get_plots`' description ("as the Plots pane shows them").
 `docs/decisions/devices.md` is unchanged: its "Keep the plots and steps
 from <table>?" is about keeping an explored table.

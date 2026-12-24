@@ -1,6 +1,6 @@
 //! The lasso: a loop drawn by hand around cells, which of them are in it,
 //! and what becomes of the cells picked when the map shows other positions
-//! (`docs/design/cell-map-plan.md`, 5.5). Nothing here asks the session or
+//! (`docs/design/done/cell-map-plan.md`, 5.5). Nothing here asks the session or
 //! draws.
 //!
 //! A loop closes with a straight line back to its start. A cell is in it

@@ -1021,12 +1021,13 @@ Positron is the target experience. The plan is to keep its features and drop its
 - *R kernels' JSON.* R kernels write JSON from R lists, so an empty map can arrive as `[]` (IRkernel) or `null` (Ark), and IRkernel answers an interrupted run with the status `abort`, which the protocol doesn't have. The protocol crate couldn't read those messages, and one ended the reader: Ark's widgets were lost and an interrupted IRkernel run never finished. The daemon reads kernel sockets itself and mends those first (`quirks`), so an interrupted R run ends with an error as Python's does; a message it still can't read is skipped with a warning.
 - *Not yet.* The Viewer uses Safari's engine (WKWebView), which plotly, DT and leaflet support, but it is tried here in Chromium only, and an app's page from `http://127.0.0.1` inside the app's own window is untried there too; links inside a page go in its frame, and the frame's own Back is the page's.
 
-**Cell map (approved 2026-12-04, not built yet).** Juanjose approved
-`design/cell-map-plan.md` on 2026-12-04 (Q618; Q619 A; Q620 A): a UMAP or
+**Cell map (approved 2026-12-04, built by 2026-12-24).** Juanjose approved
+`design/done/cell-map-plan.md` on 2026-12-04 (Q618; Q619 A; Q620 A): a UMAP or
 other embedding of an AnnData, Seurat object or SingleCellExperiment in a
 session, in a tab beside the documents opened from Variables, drawn on the
-Mac by the graphics card. Built in steps; step 0, a measured trial with 2
-million made-up points, decides whether the rest goes ahead. See
+Mac by the graphics card. Built in steps, after a measured trial with 2
+million made-up points: the map, its colours by a column or a gene, picking
+cells, and saving what it shows as a figure. See
 `decisions/editor-and-kernels.md`, Cell map. Why it is made this way:
 - *GpuView over a web page.* nsh's GpuView draws with wgpu (Metal on a
   Mac) on a thread of its own, hands the frame to macOS without copying,

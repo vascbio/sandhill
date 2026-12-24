@@ -802,10 +802,9 @@ by sentence); where an older plan differs, this wins.
 
 ## Cell map
 - Sandhill has a cell map (Juanjose, 2026-12-04;
-  `docs/design/cell-map-plan.md`, approved): a UMAP or other
+  `docs/design/done/cell-map-plan.md`, approved): a UMAP or other
   embedding of the object in a session, drawn on the Mac by the graphics
-  card. It is built in steps; step 0, a measured trial, decides whether
-  the rest goes ahead.
+  card. A measured trial came first; all its steps are built (2026-12-24).
   - **The drawing.** nsh's GpuView with wgpu; nsh's `shader` feature is
     on for it. This replaces "no `js` or `shader`" in the stack
     (`CLAUDE.md`, until 2026-12-04).
@@ -894,7 +893,25 @@ by sentence); where an older plan differs, this wins.
     (2026-12-24).
   - **Figures.** Save as Figure asks R or Python to draw the same view;
     it shows in the Console like any run and opens in the plot window
-    (Juanjose, 2026-12-07, question 847). The map itself is not saved as a picture (Q620 A).
+    (Juanjose, 2026-12-07, question 847). The map itself is not saved as a
+    picture (Q620 A). Built 2026-12-24; the plan, "Step 4".
+    - The same view is the same cells, colours, ends of the scale and
+      drawing order, the part on the screen, the names on the map, and no
+      hidden groups. With cells picked the others are faded in the figure
+      too, and the popup says so (for now; Juanjose may want it otherwise).
+    - The paper is white, so a figure has the map's Light colours in Dark
+      too.
+    - The code is shown first and runs only when Draw is pressed. It is
+      code to keep and run again, and leaves nothing in the session. A list
+      of over 50 picked cells goes into a new file, as for Send.
+    - ggplot2 draws in R, with ggrastr or scattermore for the dots, and
+      matplotlib in Python. One that is missing is named; Sandhill installs
+      nothing.
+    - The dots are a picture inside a PDF, so that it stays small; text and
+      axes stay text and lines. No bold text.
+    - Before it is drawn the object must still have the positions, cells and
+      values the map shows; else nothing is drawn, and the map reads them
+      again.
   - **The look.** The data explorer's row, panel and footer; the
     floating surface for the tooltip; the accent only for what is
     picked (ink since 2026-12-18, Q1501 A).

@@ -1,6 +1,6 @@
 //! The cell map: a UMAP (or another embedding) of a single-cell object in
 //! a session, drawn by the Mac's graphics card in a tab beside the
-//! documents, as a table's tab is (`docs/design/cell-map-plan.md`, steps 1
+//! documents, as a table's tab is (`docs/design/done/cell-map-plan.md`, steps 1
 //! to 4: the map, its colours by a column or a gene, picking cells,
 //! [`picking`], and saving what it shows as a figure, [`saving`]).
 //!

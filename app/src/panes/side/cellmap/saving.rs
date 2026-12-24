@@ -1,4 +1,4 @@
-//! Save as Figure… (`docs/design/cell-map-plan.md`, 5.6): R or Python draws
+//! Save as Figure… (`docs/design/done/cell-map-plan.md`, 5.6): R or Python draws
 //! what the map shows, by code that a popup shows before it runs. The
 //! figure shows in the Console as any run's plot does, and opens in the
 //! plot window, which saves it.

@@ -35,9 +35,9 @@ Console's the same window with a panel along the bottom and a short line
 of text in it (`layout.bottom`). Each is one icon whether its column is
 shown or hidden; the "on" versions and the middle column's icons are
 gone.
-The cell map (2026-12-04, `../../cell-map-plan.md`) takes Lucide's scatter
+The cell map (2026-12-04, `../../done/cell-map-plan.md`) takes Lucide's scatter
 chart for its button in Variables (`cellmap`) and its four corners for Fit
-(`fit`), its tag for writing names on the map (`cellmap.names`) and its
+(`fit`), its tag for writing names on the map (`cellmap.names`), its
 lasso for picking cells (`cellmap.lasso`) and its picture with an arrow down
 for Save as Figure (`cellmap.figure`).
 The Signal tab (2026-12-07, `../../done/genome-browser-plan.md`) takes the wave

@@ -1,4 +1,4 @@
-//! Picking cells on a map (`docs/design/cell-map-plan.md`, 5.5): the loop
+//! Picking cells on a map (`docs/design/done/cell-map-plan.md`, 5.5): the loop
 //! being drawn, the cells picked, copying their names and sending them to
 //! the session as code.
 //!

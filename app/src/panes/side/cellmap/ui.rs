@@ -1,7 +1,7 @@
 //! The map tab's views: its tab in the explorer's row, its row of tools,
 //! the Colour by panel with the legend, the map with the cell under the
 //! pointer, the footer, and the map in a window of its own
-//! (`docs/design/cell-map-plan.md`, 5.3, 5.4 and 5.7;
+//! (`docs/design/done/cell-map-plan.md`, 5.3, 5.4 and 5.7;
 //! `docs/design/ui/cell-map/`).
 
 use std::{cell::Cell, rc::Rc};

@@ -1,6 +1,10 @@
 # Cell maps drawn by the graphics card
 
-Juanjose, 2026-12-04. Status: **approved** by Juanjose on 2026-12-04
+Status: **built**, steps 0 to 4, by 2026-12-24; nothing is open. What was
+built and measured is under "To confirm while building", a part for each
+step. What follows is the plan as it was approved.
+
+Juanjose, 2026-12-04: **approved** by Juanjose on 2026-12-04
 (Q618 approve; Q619 A, a tab beside the documents, opened from Variables
 like a table; Q620 A, R or Python draws a saved figure and it lands in
 Plots, and the map itself is not saved as a picture). Step 0, the trial,
@@ -16,7 +20,7 @@ Console like any run and opens in the plot window, as
 Juanjose picked it on 2026-12-04 from the features nsh 0.8 makes possible
 (item 5, "Interactive cell maps drawn by the graphics card"). That page
 advised waiting, so this plan says plainly whether it is worth doing.
-Drawings: [`ui/cell-map/cell-map-page.html`](ui/cell-map/cell-map-page.html).
+Drawings: [`../ui/cell-map/cell-map-page.html`](../ui/cell-map/cell-map-page.html).
 
 This was written as a plan only. Its decision is recorded in
 `docs/decisions/` (see "Decision to record once approved").
@@ -729,10 +733,10 @@ this plan are those of when it was written; other work has moved some.
 > Current stack: nsh 0.8.1 (`nsh-core`, `nsh-base`,
 > `nsh-platform-macos`, `nsh-gpu`, exact versions, no `js`; `shader` is on
 > for the cell map: Juanjose, 2026-12-04,
-> `docs/design/cell-map-plan.md`);
+> `docs/design/done/cell-map-plan.md`);
 
 `CLAUDE.md` keeps no history, so the old wording is kept in the decision
-below. `docs/design/cell-map-plan.md` joins its list of design docs.
+below. `docs/design/done/cell-map-plan.md` joins its list of design docs.
 
 **`app/Cargo.toml`.** Two comments are reworded with the change:
 - "only the parts Sandhill uses (no `js`, `shader` or `updater`, …)"
@@ -745,7 +749,7 @@ explorer:**
 
 > ## Cell map
 > - Sandhill has a cell map (Juanjose, 2026-12-04;
->   `docs/design/cell-map-plan.md`, waiting for approval): a UMAP or other
+>   `docs/design/done/cell-map-plan.md`, waiting for approval): a UMAP or other
 >   embedding of the object in a session, drawn on the Mac by the graphics
 >   card.
 >   - **The drawing.** nsh's GpuView with wgpu; nsh's `shader` feature is
@@ -785,7 +789,7 @@ last" is kept, not replaced. It gains a dated note, as the Quarto page's
 lines did:
 
 > [2026-12-04: a cell map of its own is such a window too;
-> `docs/design/cell-map-plan.md`.]
+> `docs/design/done/cell-map-plan.md`.]
 
 **`docs/design.md`.** A new part, "Cell map", records why: GpuView over a
 web page, positions kept on the Mac, figures left to the sessions.
@@ -820,7 +824,8 @@ web page, positions kept on the Mac, figures left to the sessions.
 - Gene names: symbols and Ensembl IDs, and the column of symbols when the
   names are IDs. [2026-12-23: a column of symbols is used when more than
   half the names are Ensembl IDs.]
-- Where the file of picked names goes in the project.
+- Where the file of picked names goes in the project. [The session's
+  folder, 2026-12-24.]
 - The number scale's exact colours. [2026-12-23, under "Step 2".]
 - That Sandhill's scroll patches and the map's zoom don't meet.
   [2026-12-04: half checked, below. Step 1, the same day: three real
@@ -1032,7 +1037,7 @@ three.** No other change was needed, so none was tried.
 
 What is settled is in `docs/decisions/editor-and-kernels.md`, "Cell map",
 and the calls are in `docs/protocol.md`. Pictures:
-[`ui/cell-map/gene.html`](ui/cell-map/gene.html). What differs from the
+[`../ui/cell-map/gene.html`](../ui/cell-map/gene.html). What differs from the
 plan above, and what was measured:
 
 - **One read at a time, and the picture stays until the next is whole.**
@@ -1109,7 +1114,7 @@ to pass over them itself.
 
 What is settled is in `docs/decisions/editor-and-kernels.md`, "Cell map",
 and the calls are in `docs/protocol.md`. Pictures:
-[`ui/cell-map/pick.html`](ui/cell-map/pick.html). What differs from the
+[`../ui/cell-map/pick.html`](../ui/cell-map/pick.html). What differs from the
 plan above, and what was checked:
 
 - **The lasso is exact.** `app/src/panes/side/cellmap/lasso.rs` decides
@@ -1183,8 +1188,78 @@ Not checked: panning's frames, and a real trackpad's pinch.
 `cellmap_send`) runs any code only while the object still is what the map
 shows, so Save as Figure can use it as it is. The map draws single
 precision positions, a gene's cells with more on top, and a category's
-cells in the object's order. Whether a saved figure fades the cells that
-aren't picked is not settled.
+cells in a shuffled order that only the app could make. Whether a saved
+figure fades the cells that aren't picked is not settled. [All three under
+"Step 4".]
+
+### Step 4, Save as Figure, built on 2026-12-24
+
+What is settled is in `docs/decisions/editor-and-kernels.md`, "Cell map",
+and the call is in `docs/protocol.md` (`cellmap_send`). Pictures:
+[`../ui/cell-map/figure.html`](../ui/cell-map/figure.html). What differs
+from the plan above, and what was checked:
+
+- **The code draws the dots itself**, with ggplot2 or matplotlib, not with
+  `DimPlot`, `FeaturePlot`, `plotReducedDim` or `sc.pl.embedding`. Those
+  have orders, sizes and scales of their own, and each version its own; the
+  same view needs the map's.
+- **One order for the map and the figure.** A category's cells go by
+  `(i × 0.618…) mod 1`, which spreads them as a shuffle does and which R
+  and Python write in one line. The map's own order changed to it.
+- **Colours.** ggplot2 mixes the number scale's two ends as the map does,
+  within one shade of 255. matplotlib mixes in sRGB, so it is given eight
+  steps, which keep it within two.
+- **ggrastr with ragg.** Its usual device, Cairo, draws a dark edge around
+  each dot, which darkens a dense map. scattermore takes its place when
+  ggrastr is missing; its dots shrink when the figure is saved smaller.
+  Without either, dots stay shapes up to 100,000 cells, and above that the
+  popup asks for one of the two.
+- **`FetchData` leaves out cells** that a Seurat assay lacks, so its values
+  are matched to the cells by name.
+- **The values are checked too.** `cellmap_send` takes the hashes of the
+  colouring and of the column whose names are on the map.
+- **The figure's own dots against the map's.** The dots ggplot2 and
+  matplotlib hold after the run were compared with what the graphics card
+  was given: how many, where, in what order, the colour of each and which
+  are picked. In the real program on PBMC3k: AnnData by group, by a gene
+  from `raw` and from `X`, by a number, zoomed with a hidden group, with
+  names, with cells picked; Seurat by cell type, by a gene from `data` and
+  from `counts`, zoomed with a hidden group and names, with cells picked;
+  SingleCellExperiment by cell type, by a gene, with cells picked. Then
+  100,000 and 2,000,000 cells from Python and R. Every place and order was
+  the same; colours were the same for groups and at most 3 shades of 255
+  apart for numbers (the map's own scale has 256 steps). The tests in
+  `crates/daemon/tests/cell_map/figures.rs` do the same on Ark, IRkernel and
+  Python with values and positions missing, a group without a name, genes
+  that share a name, another assay, and names with quotes and dollar signs.
+
+PBMC3k, and its cells repeated to 100,000 and 2,000,000, release build, on
+this Mac (Apple M1 Ultra). One run each, or the range over the figures
+above. The PDF is 7 × 5.5 inches at 300 dots an inch, saved in the plot
+window:
+
+| | 2,638 cells | 100,000 | 2,000,000 |
+| --- | --- | --- | --- |
+| Python: until the popup is open | 0.03 s | 0.06 s | 0.3 s |
+| Python: from Draw until the code starts | 0.05 to 0.07 s | 0.12 s | 0.3 s |
+| Python: the code itself | 0.1 s | 0.4 s | 5.7 s |
+| Python: saving the PDF | 0.4 s, 0.21 MB | 1.0 s, 0.29 MB | 12 to 16 s, 0.40 MB |
+| R: until the popup is open | 0.1 to 0.2 s | 0.13 s | 3.9 s |
+| R: from Draw until the code starts | 0.1 to 0.3 s | 0.18 s | 2.7 s |
+| R: the code itself | 0.3 to 0.7 s | 1.6 s | 11.6 s |
+| R: saving the PDF | 0.3 s, 0.23 MB | 0.5 s, 0.31 MB | 4.4 s, 0.45 MB |
+
+R is IRkernel with a Seurat object at 2,638 cells and a
+SingleCellExperiment above. matplotlib draws the dots twice for a PDF whose
+layout it works out itself, which is most of the 12 to 16 seconds.
+
+**Not checked, of the whole map.** Panning's frames and a real trackpad's
+pinch; 28 MB of names really on the clipboard; Seurat and Ark at 2,000,000
+cells; how fast matrices kept on disk are read; a figure from a session on a
+server; a figure saved as SVG or TIFF. GitHub's machines have no Seurat,
+SingleCellExperiment or scanpy, so they skip the tests on real objects and
+show them as passed. Names on the map are placed for the figure's usual
+size: saved much smaller they can cover each other.
 
 ## Not checked for this plan
 

@@ -1,5 +1,5 @@
 //! Save as Figure…: the code by which R or Python draws what a cell map
-//! shows (`docs/design/cell-map-plan.md`, 5.6). The map shows this code
+//! shows (`docs/design/done/cell-map-plan.md`, 5.6). The map shows this code
 //! before it runs, so it is written to be read, kept and run again, and it
 //! leaves nothing behind in the session.
 //!

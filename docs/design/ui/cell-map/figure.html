@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>把细胞图存成图</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 320px; }
+  .p .gx-grid + p, .p .gx-grid + ul { margin-top: 16px; }
+  .p .gx-grid + .gx-grid { margin-top: 14px; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  .wide { overflow-x: auto; }
+  td, th { vertical-align: top; text-align: left; }
+  td { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">细胞图 · 第 4 步，最后一步 · 2026-12-24</span>
+    <h1>细胞图可以存成图了</h1>
+    <p class="gx-lede">按 Save as Figure…，由 R 或 Python 画出和屏幕上一样的图。先给你看代码，按 Draw 才画，画好就在图窗里打开，在那里保存。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">人的数据：PBMC3k</span>
+      <span class="gx-chip">图里的每个点都和细胞图比过，全部一致</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <section class="p">
+    <h3>1. 先看代码</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="figure-popup-light.jpg" alt="浅色，Save as Figure 的窗口"><figcaption>按钮在右上角，图片加向下箭头的那个。窗口开着时，左边换颜色、放大、藏组，代码会跟着变。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="figure-popup-dark.jpg" alt="深色，Save as Figure 的窗口"><figcaption>深色。圈选了细胞时，会写一行：没选中的在图里也变淡。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>代码可以留着以后重跑。画完以后，会话里不会多出变量，设置也不变。</li>
+      <li>选中超过 50 个细胞时，名单写进项目里的一个新 .txt 文件，窗口里会写明文件名。</li>
+      <li>R 用 ggplot2 画，Python 用 matplotlib 画。缺哪个会直接写出来，不会替你安装。</li>
+    </ul>
+  </section>
+
+  <section class="p">
+    <h3>2. 细胞图和画出来的图</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="figure-map-light.jpg" alt="浅色，细胞图，选中 1,607 个细胞"><figcaption>细胞图：按组上色，写着组名，选中左上那一大群。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="figure-window-light.jpg" alt="浅色，图窗里的图"><figcaption>Python 画的图，在图窗里。</figcaption></figure></div>
+    </div>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="figure-map-dark.jpg" alt="深色，细胞图，选中 1,607 个细胞"><figcaption>深色时的同一张细胞图。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="figure-window-dark.jpg" alt="深色，图窗里的图"><figcaption>图总是白底，所以用的是浅色时的颜色，和深色屏幕上看到的略有不同。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>3. 按基因上色</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="figure-gene-map-light.jpg" alt="浅色，按 CD3E 上色的细胞图"><figcaption>细胞图：CD3E。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="figure-gene-window-light.jpg" alt="浅色，按 CD3E 上色的图"><figcaption>图里的颜色条两端和细胞图一样。“≥”表示有细胞比这个数还高。</figcaption></figure></div>
+    </div>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="figure-gene-map-dark.jpg" alt="深色，按 CD3E 上色的细胞图"><figcaption>深色时的细胞图。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="figure-gene-window-dark.jpg" alt="深色，按 CD3E 上色的图"><figcaption>图还是白底。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>4. R 画的</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="figure-seurat.jpg" alt="Seurat 对象按细胞类型上色的图"><figcaption>Seurat：按细胞类型，写着组名，选中了 B 细胞那一群。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="figure-sce.jpg" alt="SingleCellExperiment 按 MS4A1 上色的图"><figcaption>SingleCellExperiment：按 MS4A1，选中的是同一群。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <h2>图和细胞图是不是一样</h2>
+  <p>画完以后，把图里面实际存着的点取出来，和细胞图交给显卡的点一个一个比：有多少个、在哪里、谁盖住谁、什么颜色、哪些选中。</p>
+  <div class="wide">
+  <table>
+    <thead><tr><th>对象</th><th>比过的情况</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>AnnData</td><td>按组；按基因（raw 和 X）；按数字；放大并藏起一组；写组名；圈选</td><td>位置和先后全部相同</td></tr>
+      <tr><td>Seurat</td><td>按细胞类型；按基因（data 和 counts）；放大、藏起一组并写组名；圈选</td><td>位置和先后全部相同</td></tr>
+      <tr><td>SingleCellExperiment</td><td>按细胞类型；按基因；圈选</td><td>位置和先后全部相同</td></tr>
+      <tr><td>10 万和 200 万个细胞</td><td>Python 和 R，按组</td><td>位置和先后全部相同</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>组的颜色完全相同。基因和数字的颜色最多差 255 级里的 3 级，眼睛看不出来。</p>
+  <p>按 Draw 时会再看一次对象。位置、细胞或数值已经变了，就不画，细胞图重新读，并说明原因。会话正忙或已经结束，也会直接说明。</p>
+
+  <h2>要多久</h2>
+  <p>大的数据是把 PBMC3k 的细胞重复出来的。PDF 是 7 × 5.5 英寸、300 dpi。点在 PDF 里是一张图片，所以文件很小；字和坐标轴放大也清楚。</p>
+  <div class="wide">
+  <table>
+    <thead><tr><th>做什么</th><th>PBMC3k，2,638 个</th><th>10 万个</th><th>200 万个</th></tr></thead>
+    <tbody>
+      <tr><td>Python：打开窗口</td><td>0.03 秒</td><td>0.06 秒</td><td>0.3 秒</td></tr>
+      <tr><td>Python：按 Draw 后的检查</td><td>不到 0.1 秒</td><td>0.12 秒</td><td>0.3 秒</td></tr>
+      <tr><td>Python：画</td><td>0.1 秒</td><td>0.4 秒</td><td>5.7 秒</td></tr>
+      <tr><td>Python：存 PDF</td><td>0.4 秒，0.21 MB</td><td>1.0 秒，0.29 MB</td><td>12 到 16 秒，0.40 MB</td></tr>
+      <tr><td>R：打开窗口</td><td>0.1 到 0.2 秒</td><td>0.13 秒</td><td>3.9 秒</td></tr>
+      <tr><td>R：按 Draw 后的检查</td><td>0.1 到 0.3 秒</td><td>0.18 秒</td><td>2.7 秒</td></tr>
+      <tr><td>R：画</td><td>0.3 到 0.7 秒</td><td>1.6 秒</td><td>11.6 秒</td></tr>
+      <tr><td>R：存 PDF</td><td>0.3 秒，0.23 MB</td><td>0.5 秒，0.31 MB</td><td>4.4 秒，0.45 MB</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>可以改的一处</h2>
+  <p>圈选了细胞时，图里没选中的也变淡，和屏幕上一样。想要图里全部保持原色，说一声就能改；现在的办法是先按 Esc 取消圈选再画。</p>
+
+  <h2>整个细胞图还没测的</h2>
+  <ul>
+    <li>平移时的帧数，和触控板捏合的手感。</li>
+    <li>真的把 28 MB 的名字放进剪贴板：测试不碰你的剪贴板。</li>
+    <li>200 万个细胞的 Seurat 对象，和 R 的另一个内核 Ark，要多久。</li>
+    <li>存在硬盘上、不全读进内存的矩阵有多慢。</li>
+    <li>服务器上的会话画图；存成 SVG 和 TIFF。</li>
+    <li>组名的位置是按平常大小排的，存得很小时可能互相盖住。</li>
+    <li>GitHub 的机器没有 Seurat 这些包，会跳过真对象的测试，却显示通过。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

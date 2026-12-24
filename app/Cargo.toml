@@ -72,7 +72,7 @@ proptest = { version = "1.12.0", default-features = false, features = ["std", "b
 # nsh (Native Shell): exact versions, only the parts Sandhill uses (no `js`
 # or `updater`, and no `highlight`: Sandhill colours code with tree-sitter,
 # so syntect and its bundled syntaxes stay out; `shader` for the cell map,
-# Juanjose, 2026-12-04, docs/design/cell-map-plan.md). Kept on nsh's
+# Juanjose, 2026-12-04, docs/design/done/cell-map-plan.md). Kept on nsh's
 # newest release; moved when one is out, never nightly (Juanjose, 2026-11-24;
 # docs/design/done/nsh-rewrite-plan.md).
 [target.'cfg(target_os = "macos")'.dependencies]

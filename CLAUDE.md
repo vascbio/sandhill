@@ -89,7 +89,7 @@ its date.
   Current stack: nsh 0.10.0 (`nsh-core`, `nsh-base`,
   `nsh-platform-macos`, `nsh-gpu`, exact versions, no `js`; `shader` is on
   for the cell map: Juanjose, 2026-12-04,
-  `docs/design/cell-map-plan.md`);
+  `docs/design/done/cell-map-plan.md`);
   Rust 1.97 or later. Keep nsh on its newest release, never nightly
   builds (Juanjose, 2026-11-24).
   The patched copies under `app/vendor/nsh-base` and
@@ -169,7 +169,7 @@ The plans are history: where they differ from this file or
 - `docs/design/done/welcome-back-plan.md`: Welcome as the window Sandhill starts on, with Recent and Start an Analysis.
 - `docs/design/look-refresh-plan.md`: the look and feel refresh (conversations, message box, panes, popups, motion).
 - `docs/design/quarto-page-plan.md`: Quarto documents as one page with results under each chunk. Open: phases 4 and 5.
-- `docs/design/cell-map-plan.md`: the cell map, a UMAP drawn by the Mac's graphics card in a tab. Open: step 4 (Save as Figure).
+- `docs/design/done/cell-map-plan.md`: the cell map, a UMAP drawn by the Mac's graphics card in a tab: colours by a column or a gene, picking cells, saving a figure.
 - `docs/design/less-code-plan.md`: removing code and files that Sandhill does not use. Open: phase 5, which waits on nsh.
 - `docs/design/property-tests-plan.md`: property tests for past bugs and the rules the code relies on.
 - `docs/design/report-slides-plan.md`: the Bulk Guides' Report step: slides and scripts, and figures placed as the steps saved them.

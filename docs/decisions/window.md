@@ -265,7 +265,7 @@ differs, this wins.
   Data Explorer of its own) opens on the screen of the Sandhill window
   used last (Juanjose, 2026-11-22: with two monitors the main window
   opened on the other one). [2026-12-04: a cell map of its own is such a
-  window too; `docs/design/cell-map-plan.md`.]
+  window too; `docs/design/done/cell-map-plan.md`.]
   Starting and quitting (Juanjose, 2026-12-06: "能不能再改回去，现在看起来很不适应";
   `docs/design/done/welcome-back-plan.md`): Sandhill starts on Welcome
   alone, on Recent, or on Start an Analysis when nothing is recent and no

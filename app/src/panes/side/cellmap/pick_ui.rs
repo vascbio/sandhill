@@ -1,7 +1,7 @@
 //! What picking cells shows on the map's tab: the lasso's button, the loop
 //! as it is drawn, the pick with its buttons in the footer, and the popup
 //! that shows the code before it runs
-//! (`docs/design/cell-map-plan.md`, 5.5; `docs/design/ui/cell-map/`).
+//! (`docs/design/done/cell-map-plan.md`, 5.5; `docs/design/ui/cell-map/`).
 
 use std::rc::Rc;
 

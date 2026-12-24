@@ -1,4 +1,4 @@
-//! The cell map's data on the Mac (`docs/design/cell-map-plan.md`, 5.2 to
+//! The cell map's data on the Mac (`docs/design/done/cell-map-plan.md`, 5.2 to
 //! 5.4): the positions read once, the values of the colouring, the order the
 //! dots are drawn in, the grid that finds the cell under the pointer, and
 //! where the map looks. Nothing here asks the session or draws.

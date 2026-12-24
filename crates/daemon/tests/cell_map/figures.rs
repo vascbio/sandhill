@@ -513,9 +513,6 @@ async fn a_figure_from_python_has_the_maps_own_dots() {
     let Some(mut kernel) = start_anndata(dir.path()).await else {
         return;
     };
-    kernel
-        .run("import importlib.util; cellmap_available = importlib.util.find_spec('matplotlib') is not None")
-        .await;
     if !kernel.has_package("matplotlib").await {
         return;
     }

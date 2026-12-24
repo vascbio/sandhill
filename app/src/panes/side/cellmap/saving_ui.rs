@@ -1,6 +1,6 @@
 //! Save as Figure… on the map's tab: its button, and the popup that shows
 //! the code before R or Python draws
-//! (`docs/design/cell-map-plan.md`, 5.6; `docs/design/ui/cell-map/`).
+//! (`docs/design/done/cell-map-plan.md`, 5.6; `docs/design/ui/cell-map/`).
 
 use std::rc::Rc;
 

@@ -1,5 +1,5 @@
 //! The cell map's dots, drawn by the Mac's graphics card
-//! (`docs/design/cell-map-plan.md`, 2 and 5.10).
+//! (`docs/design/done/cell-map-plan.md`, 2 and 5.10).
 //!
 //! Every line of Sandhill that names nsh's GpuView or wgpu is in this file,
 //! so a change in nsh touches one place, and a web page drawing with WebGL

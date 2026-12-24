@@ -1,4 +1,4 @@
-//! The cell map's colours (`docs/design/cell-map-plan.md`, 5.3): a
+//! The cell map's colours (`docs/design/done/cell-map-plan.md`, 5.3): a
 //! category takes the object's own colours when it has them, moved only as
 //! far as they need to read on the map's background, else the plot style's
 //! group colours adjusted for contrast, then the plot style's further

@@ -1168,7 +1168,7 @@
    "source": {
     "library": "lucide",
     "path": "icons/chart-scatter.svg",
-    "note": "A scatter chart: the cell map's button in Variables (Juanjose, 2026-12-04; docs/design/cell-map-plan.md)."
+    "note": "A scatter chart: the cell map's button in Variables (Juanjose, 2026-12-04; docs/design/done/cell-map-plan.md)."
    }
   },
   "fit": {
