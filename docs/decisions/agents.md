@@ -682,11 +682,12 @@ differs, this wins.
   project, the AI tab and the conversation to the front. macOS is asked
   once, at the first message sent to an agent in a run, never at launch
   and never while the switch is off. Settings → General, AI agents:
-  "Notify when an agent waits or finishes", on by default (Q1307). Only
-  while Sandhill runs. From phase 5 of
-  `docs/design/guide-background-plan.md` on, a Guide's step is told by the
-  same rule (Juanjose, 2026-12-23, Q1803 A; `window.md`, "How a finished
-  step is told"). Tests and the check aid record what would show and never
+  "Notify when an agent or a Guide's step finishes" ("Notify when an agent
+  waits or finishes" until 2026-12-24), on by default (Q1307). Only
+  while Sandhill runs. A Guide's step is told by the
+  same rule (Juanjose, 2026-12-23, Q1803 A; built on 2026-12-24;
+  `window.md`, "How a finished step is told"), and its Run asks macOS as a
+  message does. Tests and the check aid record what would show and never
   post or ask. Exporting a conversation (from
   `docs/design/agents-v2-plan.md`) is not planned.
 - Stop, then edit and send again (Juanjose, 2026-12-16, E1 B, E2 A, E3 A,

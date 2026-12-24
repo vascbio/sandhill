@@ -4,9 +4,10 @@ Written on 2026-12-22 for Juanjose, who said "Do it" to a plan first: let a
 step finish by itself in the background and write its result down, so that
 closing the project or quitting doesn't lose it. Status: **approved by Juanjose
 on 2026-12-23**: Q1801 A, Q1802 B, Q1803 A and Q1804 A (section 13), so all six
-phases, in order, each shown to him before the next. **Phases 1, 2 and 3
-were built the same day** (section 9), and then what keeps old results whole;
-phases 4 to 6 are open. The rules this
+phases, in order, each shown to him before the next. **Phases 1 to 4 were
+built the same day and the next** (section 9), with what keeps old results
+whole between 3 and 4, **and phase 5 on 2026-12-24**; phase 6 is open. The
+rules this
 changes are in `docs/decisions/`, each with the phase from which it holds.
 
 Drawings, light and dark, in
@@ -966,6 +967,98 @@ What came out differently:
   opened shows in Recent only.
 - **What could go wrong:** too many notifications: hence the minute, and the
   switch in General.
+
+**Built on 2026-12-24.** The page for Juanjose is
+[`ui/guide-background/phase-5/index.html`](ui/guide-background/phase-5/index.html)
+(Chinese).
+
+**How it hears.** Only a project's own windows were told of its run. Any
+connection can now follow a device's runs (`follow_step_runs`, protocol 6): it
+gets the list, then each change (`step_run_news`), and doesn't count as a
+window of any project. Sandhill's list of devices follows each device it is
+connected to, and each project window follows its own device, for when that
+list has no connection there. All of it goes into one memory for the whole
+app (`app/src/step_news/`), so an end is told once whoever heard it first.
+
+**What a run left** is decided by the daemon as it writes the result
+(`crates/daemon/src/quick/step_run/told.rs`) and kept in the run file, because
+Recent has no record open to look it up in: its result; only its tables; a
+failed check; nothing; the results of the run before it, standing or out of
+date; or a result that had no place to go.
+
+**When a notification shows.** The run was seen going by this Sandhill, ended
+after a minute or more, and its step isn't on screen: the main window in
+front, its project in front, the Guide showing that step. No clock decides it,
+so a server's clock that is off changes nothing. One that ended before
+Sandhill was opened shows in Recent only. One that ended while the connection
+was lost is told once Sandhill is connected again.
+
+**Which runs notify.** A step's own Run, the analyst's or an agent's.
+Not these four, which Recent has all the same:
+
+| Run | Why not |
+|---|---|
+| Reading the samples | Starts by itself; nobody pressed anything |
+| New cutoffs | A change made on the page a moment ago, mostly seconds long |
+| Figures drawn again (Options…, colours) | The same |
+| A figure saved from the Signal | The same |
+
+**The words.**
+
+| How it ended | Recent | Notification |
+|---|---|---|
+| Result | Quality check finished | PBMC: quality check finished. "Ran on This Mac in 2m 10s." |
+| A check failed | ● Quality check didn't finish | …didn't finish. "Ran on… " and the check's words |
+| Tables saved, figures not | ● Find changed genes: figures still to be drawn | …didn't finish (or stopped). "Its new tables are saved, but not all of its figures were drawn." |
+| Stopped, results from before kept | Quality check stopped, earlier results kept | …stopped. "The results of the run before it are kept." |
+| Stopped, nothing from before | Quality check stopped | …stopped. "Nothing already saved was changed." |
+| R lost, or its error | ● Quality check didn't finish | …didn't finish. "R stopped after 1m 12s. Nothing already saved was changed.", or "Its earlier results count as out of date until it runs again." |
+| Out of date at once | ● Quality check finished, but is out of date | …finished. "Something it was made from changed meanwhile, so it is out of date." |
+| Can't be written yet | ● Quality check isn't saved yet | …isn't saved yet, and why |
+
+● is the waiting mark. An end by an older daemon, which didn't write down what
+was left, claims nothing about it.
+
+After a project closes, its idle R ends a moment later. Recent, back on screen
+by then, went on saying "R running" until its page was shown again; it reads
+the device once more now.
+
+**Immunofluorescence's** three steps (Image quality, Find the cells, Compare
+groups) are jobs with no run file. The daemon tells of them the same way
+(`crates/daemon/src/server/image_runs.rs`), but keeps how one ended only while
+it runs itself: a daemon that ended in between leaves nothing in Recent. The
+step's page has it as before. "Nothing already saved was changed" holds for
+them too: each makes its files under new names and writes the record last.
+Compare groups puts its older comparison out of date as it starts, and is told
+so.
+
+**Tests.** `app/src/step_news/tests.rs` (each way to end in its words; and a
+property: whatever two connections say in whatever order, a run is told once
+at most, only if it was seen going, and one that is over never comes back),
+`app/tests/step_news.rs` (real R: closed and opened from the notification;
+ended while Sandhill was quit; open but out of sight, over a connection that
+dropped; and Image quality with the stand-in reader),
+`crates/daemon/tests/step_runs/followed.rs` (real R and Python) and
+`crates/daemon/tests/imaging.rs`.
+
+**For phase 6.**
+- Whatever the daemon starts with no window open is told by this without more
+  work: it is a run like any other, and Recent and the notification follow it.
+- An agent hears how its step ended in its own conversation, and the analyst
+  by the notification. A card of several steps gives one for each step of a
+  minute or more. If that is too many with the project closed, tell the card's
+  end instead: `notifies` in `app/src/step_news/mod.rs` is the one place.
+- An agent that asks while the project is closed waits for Run. That wait has
+  to be shown somewhere too. Recent's words put "Codex waiting for you" first
+  already, from the agent's own state.
+- An agent whose turn ends with the step gives a notification of its own, by
+  the rule agents have. Both can show for one run.
+- A connection that follows runs has no project open. The approval still
+  needs a window: don't take a follower for one (`Windows::open`).
+
+**Seen, and left alone:**
+- An R that dies in the moment in which a daemon that starts again takes it up
+  stays "running" on the list. Its step is told rightly.
 
 ### Phase 6: the AI without the window (medium to large)
 

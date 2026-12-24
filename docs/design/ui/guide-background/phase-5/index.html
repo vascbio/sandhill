@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>步骤跑完了，Sandhill 会告诉你</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · 步骤在后台跑 · 第 5 步，共 6 步</span>
+    <h1>步骤跑完了，Sandhill 会告诉你</h1>
+    <p class="gx-lede">项目关着也能知道：Recent 里写着哪一步在跑、跑了多久、怎么结束的。跑了一分钟以上的步骤，结束时还会弹一个 macOS 通知。这是你在 Q1803 里选的 A。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">第 6 步还没有开始</span>
+    </div>
+  </header>
+
+  <h2>1. Recent</h2>
+  <p>正在跑的步骤，项目排在 Running 下面，时间一直在走。结束以后，项目那一行写着结果，直到你打开这个项目。没有跑完的，前面有一个黄点。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="recent-light.jpg" alt="浅色。Recent 页面。Running 下面一个项目写着 Checking cell quality 和时间。Opened before 下面三个项目，分别写着 Quality check finished、Quality check didn’t finish（前面有黄点）、Quality check stopped, earlier results kept。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="recent-dark.jpg" alt="深色。Recent 页面，内容和浅色的一样。"></figure>
+    </section>
+  </gx-tabs>
+  <p>Sandhill 没开的时候结束的，下次打开也会写在这里。</p>
+
+  <h2>2. 通知</h2>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="notice-one-light.jpg" alt="浅色。通知：PBMC: quality check finished。Ran on This Mac in 2m 10s."></figure>
+      <figure class="gx-figure"><img src="notice-failed-light.jpg" alt="浅色。通知：PBMC: quality check didn’t finish。R stopped after 1m 12s. Nothing already saved was changed."></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="notice-one-dark.jpg" alt="深色。通知：PBMC: quality check finished。Ran on This Mac in 2m 10s."></figure>
+      <figure class="gx-figure"><img src="notice-failed-dark.jpg" alt="深色。通知：PBMC: quality check didn’t finish。R stopped after 1m 12s. Nothing already saved was changed."></figure>
+    </section>
+  </gx-tabs>
+  <p>这两张是以前画的样子。做的时候没有真的弹过通知，只检查了内容。</p>
+  <p>要同时满足这几条才会弹：</p>
+  <ul>
+    <li>这一步跑了一分钟以上</li>
+    <li>你没有正看着它。Sandhill 在最前面，而且正开着这一步，就不弹</li>
+    <li>Sandhill 开着的时候结束的</li>
+  </ul>
+  <p>每次结束只弹一次。点一下，会打开那个项目，直接到那一步。</p>
+
+  <h2>3. 哪些不弹通知</h2>
+  <p>怕通知太多，这几种只写在 Recent 里：</p>
+  <table>
+    <thead><tr><th>哪一种</th><th>为什么不弹</th></tr></thead>
+    <tbody>
+      <tr><td>读样品表</td><td>它是自动开始的，你没有按 Run</td></tr>
+      <tr><td>改了 cutoffs 重新算</td><td>你刚在页面上改的，一般几秒就好</td></tr>
+      <tr><td>改了 Options… 或颜色重新画图</td><td>同上</td></tr>
+      <tr><td>在 Signal 里存图</td><td>同上</td></tr>
+    </tbody>
+  </table>
+  <p>AI 让你批准的步骤，和你自己按 Run 的一样，会弹。</p>
+
+  <h2>4. 没有正常跑完的，也说清楚</h2>
+  <table>
+    <thead><tr><th>情况</th><th>Recent 里写的</th><th>通知里写的</th></tr></thead>
+    <tbody>
+      <tr><td>表存好了，图没画完</td><td>Find changed genes: figures still to be drawn</td><td>Its new tables are saved, but not all of its figures were drawn.</td></tr>
+      <tr><td>你按了 Stop，旧结果还在</td><td>Quality check stopped, earlier results kept</td><td>The results of the run before it are kept.</td></tr>
+      <tr><td>R 停了</td><td>Quality check didn’t finish</td><td>R stopped after 1m 12s. Nothing already saved was changed.</td></tr>
+      <tr><td>R 停了，旧结果也过期了</td><td>Quality check didn’t finish</td><td>Its earlier results count as out of date until it runs again.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>5. 设备菜单里，R 旁边写着是哪一步</h2>
+  <p>以前只写 Guide，现在写步骤的名字，后面的 Console 是指 Console 也在用这个 R。别的项目的步骤，后面会加上项目名，比如 Quality check in PBMC。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="device-light.jpg" alt="浅色。设备菜单，R 的那一行写着 Quality check, Console。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="device-dark.jpg" alt="深色。设备菜单，R 的那一行写着 Quality check, Console。"></figure>
+    </section>
+  </gx-tabs>
+
+  <h2>怎么关掉通知</h2>
+  <p>在 Settings → General 的 AI agents 里。和 AI 的通知是同一个开关，现在叫 Notify when an agent or a Guide’s step finishes。关掉以后，Recent 照样写。</p>
+
+  <h2>要注意的</h2>
+  <ul>
+    <li><b>第一次按 Run 时，</b>macOS 可能会问你要不要允许 Sandhill 发通知。以前已经回答过的话，不会再问。</li>
+    <li><b>Immunofluorescence 有一点不同。</b>如果它的步骤结束时，后台程序正好也没在运行（比如 Mac 重启了），Recent 和通知都不会说。打开项目还是能看到结果。</li>
+    <li><b>后台程序和 Sandhill 要一起更新。</b>版本对不上时，会说清楚该更新哪一个。</li>
+  </ul>
+
+  <h2>怎么试的</h2>
+  <p>用真的 R 和公开的人类数据（PBMC3k）试了这几种：项目关着时跑完，Sandhill 没开时 R 停了，项目开着但在看别的步骤，还有中途断开连接。Immunofluorescence 用代替的读图程序试了。每次结束都只告诉一次。</p>
+  <p>还没有试到的：</p>
+  <ul>
+    <li><b>真的 macOS 通知。</b>试的时候只记下来，没有弹出来。</li>
+    <li><b>实验室服务器上的步骤。</b>用的是同一套程序，这次只在这台 Mac 上试了。</li>
+    <li><b>Immunofluorescence 的真图片。</b>这台 Mac 上测试用的 Python 没有读图的工具。</li>
+  </ul>
+  <p>Recent 和设备菜单的图是 Sandhill 自己画的。为了拍图，项目名和时间是编的，下面三个项目的结束方式也是设好的，不是真的跑出来的。文件夹的路径盖掉了。</p>
+</gx-page>
+</body>
+</html>

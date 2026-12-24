@@ -711,7 +711,7 @@ differs, this wins.
   project was closed." until something else is done; or "R stopped at
   22:14, so this step didn't finish.", with the settled words in red.
   How a finished step is told (Juanjose, 2026-12-23, Q1803 A, the same plan;
-  it takes effect when its phase 5 is built): a macOS notification when a
+  its phase 5 built it on 2026-12-24): a macOS notification when a
   run of a minute or more ends, finished or not, while the step isn't on
   screen ("PBMC: quality check finished", "Ran on This Mac in 2m 10s.";
   "PBMC: quality check didn't finish", "R stopped after 1m 12s. Nothing
@@ -720,7 +720,13 @@ differs, this wins.
   it off. Recent says what runs ("Checking cell quality · 2m 10s") and,
   until the project is opened, how it ended ("Find changed genes finished",
   or "Quality check didn't finish" with the waiting mark), also for a
-  shorter run and for one that ended while Sandhill was quit.
+  shorter run and for one that ended while Sandhill was quit. The device
+  menu names the step beside its R ("· Quality check", or "· Quality check
+  in PBMC" for another project's, open or closed). Settled as it was built,
+  not asked: only a step's own Run notifies, the analyst's or an agent's;
+  reading the samples, new cutoffs, figures drawn again and a figure saved
+  from the Signal show in Recent alone. A step the analyst stopped says
+  "stopped", without the mark. A click opens the project on that step.
   Where the work can be counted, a thin bar counts one named phase
   ("Choosing a resolution", the bar, "9 of 14") and goes when that
   phase ends, never a whole step's share (Q927). The end notice says
