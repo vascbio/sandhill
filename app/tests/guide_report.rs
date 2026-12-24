@@ -31,7 +31,9 @@ mod common;
 mod support;
 
 use support::guide_held::{hold, r_waits_to_start};
-use support::guide_peaks::{PNG, call, open_step, report, step, texts, wait_for, wait_record};
+use support::guide_peaks::{
+    PNG, call, open_step, report, step, texts, wait_for, wait_record, write_caption,
+};
 use support::guide_world::{World, record, step_index, try_call, world};
 use support::recovery;
 
@@ -154,9 +156,7 @@ fn a_figure_added_after_the_report_puts_it_out_of_date() {
         &json!({"file": "notebooks/second.qmd", "run": true,
             "code": "plot(guide_results[[1]]$baseMean, guide_results[[1]]$log2FoldChange)"}),
     );
-    wait_for(app, "id:guide-report-add");
-    app.press("id:guide-report-add").unwrap();
-    app.type_text("id:guide-report-caption", ADDED).unwrap();
+    write_caption(app, ADDED);
     app.press("id:guide-report-add-confirm").unwrap();
     app.wait_for_within(
         "text:Figure added. Write the report again to include it.",

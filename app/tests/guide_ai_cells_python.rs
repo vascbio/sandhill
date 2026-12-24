@@ -31,7 +31,9 @@ use serde_json::{Value, json};
 mod common;
 mod support;
 
-use support::guide_peaks::{PNG, call, open_step, pick_claude, report, texts, wait_for};
+use support::guide_peaks::{
+    PNG, call, open_step, pick_claude, report, texts, wait_for, write_caption,
+};
 use support::guide_world::{CELL_MARKERS, cells_world, record, try_call};
 use support::recovery;
 
@@ -132,10 +134,7 @@ fn the_ai_works_beside_a_python_single_cell_guide() {
     app.press("id:run-all").unwrap();
     wait_for(app, from);
 
-    wait_for(app, "id:guide-report-add");
-    app.press("id:guide-report-add").unwrap();
-    app.type_text("id:guide-report-caption", "Markers of each cluster")
-        .unwrap();
+    write_caption(app, "Markers of each cluster");
     app.press("id:guide-report-add-confirm").unwrap();
     app.wait_for_within("text:/Figure added to the report/", Duration::from_secs(30))
         .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));

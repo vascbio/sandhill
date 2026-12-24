@@ -39,7 +39,7 @@ use serde_json::{Value, json};
 mod common;
 mod support;
 
-use support::guide_peaks::{come_back, go_elsewhere, open_elsewhere};
+use support::guide_peaks::{come_back, go_elsewhere, open_elsewhere, write_caption};
 use support::guide_world::{
     PCA, WARNING, World, claude_world, record, step_index, try_call, world,
 };
@@ -555,10 +555,7 @@ fn run_card_and_notebook(mut w: World, agent: &str) {
     app.type_text("id:agent-composer", "Draw the notebook figure")
         .unwrap();
     send(&mut app);
-    wait_for(&mut app, "id:guide-report-add");
-    app.press("id:guide-report-add").unwrap();
-    app.type_text("id:guide-report-caption", "Mean counts and fold changes")
-        .unwrap();
+    write_caption(&mut app, "Mean counts and fold changes");
     assert!(app.screen().enabled("id:guide-report-add-confirm").unwrap());
     app.press("id:guide-report-add-confirm").unwrap();
     app.wait_until(

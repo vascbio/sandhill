@@ -518,21 +518,23 @@ pub fn clear_all(wb: &Workbench) {
 
 /// The chunk colour behind every chunk's lines, its fences included; the
 /// accent behind those of chunk `lit`, which the agent just changed.
+///
+/// That is a mark of its own over the chunk's, after all the others: the
+/// editor styles a line again only when other marks lie on it, not when
+/// one of them changes its colour.
 fn chunk_marks(chunks: &[Chunk], lit: Option<&str>) -> Vec<EditorDecoration> {
-    let style = Style::from(StyleRefinement::default().bg(palette().chunk));
-    let shine = Style::from(StyleRefinement::default().bg(look::accent_mark_a(LIT)));
-    chunks
-        .iter()
-        .map(|c| {
-            let mut d = EditorDecoration::default();
-            d.range = EditorRange::new(
-                EditorPosition::new(c.open, 0),
-                EditorPosition::new(c.close, u32::MAX),
-            );
-            let lit = lit == Some(c.id.as_str());
-            d.line_style = Some(if lit { &shine } else { &style }.clone());
-            d
-        })
+    let mark = |c: &Chunk, colour| {
+        let mut d = EditorDecoration::default();
+        d.range = EditorRange::new(
+            EditorPosition::new(c.open, 0),
+            EditorPosition::new(c.close, u32::MAX),
+        );
+        d.line_style = Some(Style::from(StyleRefinement::default().bg(colour)));
+        d
+    };
+    let lit = chunks.iter().filter(|c| lit == Some(c.id.as_str()));
+    (chunks.iter().map(|c| mark(c, palette().chunk)))
+        .chain(lit.map(|c| mark(c, look::accent_mark_a(LIT))))
         .collect()
 }
 
@@ -696,4 +698,34 @@ pub fn show_as_page(wb: &Workbench) {
 /// How tall a run line is.
 fn run_line_height() -> f32 {
     look::control_row() + 6.0
+}
+
+#[cfg(test)]
+mod marks_tests {
+    use super::{Chunk, chunk_marks};
+
+    /// The editor styles a line anew only when other marks lie on it: a
+    /// mark that only changed its colour left the light on the line the
+    /// agent had just changed (2026-12-24).
+    #[test]
+    fn a_lit_chunk_gets_a_mark_of_its_own() {
+        let chunk = |key, id: &str, open, close| Chunk {
+            key,
+            id: id.into(),
+            label: None,
+            language: "r".into(),
+            open,
+            close,
+            code: String::new(),
+        };
+        let chunks = [chunk(1, "counts", 4, 8), chunk(2, "markers", 10, 15)];
+        let plain = chunk_marks(&chunks, None);
+        let lit = chunk_marks(&chunks, Some("markers"));
+        assert_eq!(plain.len(), 2);
+        assert_eq!(lit[..2], plain[..], "the chunks keep their own marks");
+        assert_eq!(lit.len(), 3);
+        assert_eq!(lit[2].range, plain[1].range);
+        assert_ne!(lit[2].line_style, plain[1].line_style);
+        assert_eq!(chunk_marks(&chunks, Some("gone")), plain);
+    }
 }

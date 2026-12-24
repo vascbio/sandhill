@@ -42,6 +42,23 @@ pub fn open_step(app: &mut Headless, project: &str, id: GuidedStepId, shows: &st
     panic!("{id:?} never showed {shows}\n{}", texts(app));
 }
 
+/// Presses Add to Report… under a notebook's figure and writes `words` in
+/// the caption it opens. A figure that just came is measured, and its
+/// buttons drawn again: a press right then goes to the ones before, so it
+/// is pressed until the caption is there.
+pub fn write_caption(app: &mut Headless, words: &str) {
+    let caption = "id:guide-report-caption";
+    for _ in 0..10 {
+        wait_for(app, "id:guide-report-add");
+        app.press("id:guide-report-add").unwrap();
+        if app.wait_for_within(caption, Duration::from_secs(3)).is_ok() {
+            app.type_text(caption, words).unwrap();
+            return;
+        }
+    }
+    panic!("the caption never opened\n{}", texts(app));
+}
+
 /// Has the stand-in call one of its Guide tools, once its last turn ended.
 pub fn call(app: &mut Headless, tool: &str, arguments: &Value) {
     // A finished step's notice lies over Send for a moment.
