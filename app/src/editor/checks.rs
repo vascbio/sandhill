@@ -12,7 +12,8 @@
 //! - `hover N LINE COLUMN`: the pointer resting on the name there (the
 //!   explanation box after its pause);
 //! - `run-line`: ⌘↵ in a script or a Quarto page (the statement at the
-//!   caret runs);
+//!   caret runs); `fold-result N`: its Nth chunk's Fold or Unfold Result
+//!   (from 1; the ⋯ menu is the Mac's own);
 //! - `history REL`: File History… for REL; `history-pick N`: its Nth
 //!   version (from 1, newest first); `history-restore`, `history-close`;
 //! - `wrap N`: the Wrap button for editor N's file type;
@@ -161,6 +162,20 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
             }
             None => Err("no script editor".into()),
         },
+        "fold-result" => {
+            let page = &wb.page;
+            let nth = arg.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+            let key = page
+                .chunks
+                .with_untracked(|chunks| Some(chunks.get(nth?)?.key));
+            match key {
+                Some(key) => {
+                    crate::quarto_page::fold_result(wb, key);
+                    Ok(())
+                }
+                None => Err(format!("no chunk {arg}")),
+            }
+        }
         "history" => {
             super::history::open(wb, arg);
             Ok(())

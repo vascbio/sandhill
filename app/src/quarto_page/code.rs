@@ -95,14 +95,17 @@ pub fn caret_language(wb: &Workbench, api: &EditorApi) -> Option<&'static str> {
 pub struct Statement {
     /// The code to run, and its first and last lines in the chunk's code.
     pub run: Option<(String, (u32, u32))>,
-    /// The line of the page the caret goes to.
-    pub caret: u32,
+    /// Where on the page the caret goes.
+    pub caret: EditorPosition,
 }
 
 /// The statement of `chunk` at `line` of the page (its opening fence or a
 /// line of its code), and where the caret goes after it: the next statement,
-/// or the chunk's last line. None in a chunk without code or in another
-/// language, whose statements Sandhill doesn't read.
+/// or the chunk's last line. After a chunk's last statement that is its end:
+/// at the start of its last line the caret would be inside a call written
+/// over several lines, whose hint then covers the code (2026-12-23). None in
+/// a chunk without code or in another language, whose statements Sandhill
+/// doesn't read.
 pub fn statement(chunk: &qmd::Chunk, line: u32) -> Option<Statement> {
     let language = code_language(&chunk.language)?;
     let lines = code_lines(chunk);
@@ -114,22 +117,25 @@ pub fn statement(chunk: &qmd::Chunk, line: u32) -> Option<Statement> {
         let next = statement_lines(&format!("\n{}", chunk.code), language, 0).1;
         return Some(Statement {
             run: None,
-            caret: first_line(chunk) + next.saturating_sub(1) as u32,
+            caret: EditorPosition::new(first_line(chunk) + next.saturating_sub(1) as u32, 0),
         });
     };
     let (here, next) = statement_lines(&chunk.code, language, line as usize);
-    Some(Statement {
-        run: here.map(|here| {
-            // Without the empty lines at the chunk's end, which a bracket
-            // left open takes in.
-            let code = chunks::code_of(chunk);
-            let lines: Vec<&str> = code.split('\n').collect();
-            let to = here.to.min(lines.len() - 1);
-            let run = lines[here.from..=to].join("\n");
-            (run, (here.from as u32, to as u32))
-        }),
-        caret: first_line(chunk) + next as u32,
-    })
+    let mut caret = EditorPosition::new(first_line(chunk) + next as u32, 0);
+    let run = here.map(|here| {
+        // Without the empty lines at the chunk's end, which a bracket left
+        // open takes in.
+        let code = chunks::code_of(chunk);
+        let lines: Vec<&str> = code.split('\n').collect();
+        let to = here.to.min(lines.len() - 1);
+        if next <= here.to {
+            caret.line = first_line(chunk) + to as u32;
+            caret.column = lines[to].encode_utf16().count() as u32;
+        }
+        let run = lines[here.from..=to].join("\n");
+        (run, (here.from as u32, to as u32))
+    });
+    Some(Statement { run, caret })
 }
 
 /// The part of `parsed` from `start` to `end`, when it is code of one
@@ -218,9 +224,8 @@ pub fn run_statement(wb: &Workbench, api: &EditorApi) {
     if let Some((code, lines)) = found.run {
         send(chunk, code, lines);
     }
-    let at = EditorPosition::new(found.caret, 0);
-    api.set_selections(vec![EditorSelection::caret(at)]);
-    api.reveal_position(at, false);
+    api.set_selections(vec![EditorSelection::caret(found.caret)]);
+    api.reveal_position(found.caret, false);
 }
 
 /// The language a new chunk is in: the document's, by its first chunk of R
@@ -308,22 +313,29 @@ mod tests {
     fn a_statement_runs_and_the_caret_stays_in_the_chunk() {
         let page = parsed(TEXT);
         let chunk = &page.chunks[0];
+        let at = EditorPosition::new;
         // On the fence and on a comment nothing runs.
         for line in [2, 3, 4] {
             let next = Statement {
                 run: None,
-                caret: 5,
+                caret: at(5, 0),
             };
             assert_eq!(statement(chunk, line), Some(next), "line {line}");
         }
         let first = Some(("x <- c(1,\n  2)".to_string(), (2, 3)));
         for line in [5, 6] {
             let found = statement(chunk, line).unwrap();
-            assert_eq!((&found.run, found.caret), (&first, 8));
+            assert_eq!((&found.run, found.caret), (&first, at(8, 0)));
         }
         let last = statement(chunk, 8).unwrap();
         assert_eq!(last.run, Some(("sum(x)".to_string(), (5, 5))));
-        assert_eq!(last.caret, 9);
+        assert_eq!(last.caret, at(9, 0));
+        // After a chunk's last statement: its end.
+        let page = parsed("```{r}\nf(x,\n  \"é🧬\")\n```\n");
+        for line in [1, 2] {
+            assert_eq!(statement(&page.chunks[0], line).unwrap().caret, at(2, 8));
+        }
+        let page = parsed(TEXT);
         // Without code, or in a language whose statements aren't known.
         assert_eq!(statement(&page.chunks[1], 12), None);
         assert_eq!(statement(&page.chunks[2], 16), None);
@@ -373,7 +385,9 @@ mod tests {
                 for line in code_lines(chunk) {
                     prop_assert_eq!(page.code_at(line), Some(chunk));
                     let found = statement(chunk, line).unwrap();
-                    prop_assert!(code_lines(chunk).contains(&found.caret));
+                    prop_assert!(code_lines(chunk).contains(&found.caret.line));
+                    let on = lines[found.caret.line as usize].encode_utf16().count();
+                    prop_assert!([0, on].contains(&(found.caret.column as usize)));
                     if let Some((code, (from, to))) = found.run {
                         let (first, code_of) = (first_line(chunk), chunks::code_of(chunk));
                         let on_page = &lines[(first + from) as usize..=(first + to) as usize];

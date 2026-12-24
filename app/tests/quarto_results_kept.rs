@@ -11,6 +11,7 @@
 //! - the same with the new chunk run under the first one's old id;
 //! - one deleted and saved, taken back with ⌘Z, deleted for good;
 //! - one deleted and the tab closed without saving: nothing is let go;
+//! - an older version restored from File History, and the file renamed;
 //! - a file with Windows line ends, saved with every one of them.
 //!
 //! The results are made up and name human genes. Skips (with a message)
@@ -139,6 +140,14 @@ impl<'a> Page<'a> {
         }
     }
 
+    fn until_text(&mut self, what: &str, wanted: &str) {
+        let end = Instant::now() + LONG;
+        while self.s.doc().text != wanted {
+            assert!(Instant::now() < end, "{what}: never");
+            self.s.app.wait(Duration::from_millis(100)).unwrap();
+        }
+    }
+
     /// What the results folder keeps: each id's gene.
     fn results(&self) -> BTreeMap<String, String> {
         let folder = self.path.with_file_name(format!(".{}.out", self.file));
@@ -165,6 +174,18 @@ impl<'a> Page<'a> {
             .map(|(n, gene)| (format!("chunk-{n}"), gene.to_string()))
             .collect();
         self.kept(what, |kept| *kept == wanted);
+    }
+
+    /// Down the page: each gene's code, then its own result.
+    fn under_their_code(&mut self, genes: &[&str]) {
+        let mut last = 0.0;
+        for gene in genes {
+            for text in [format!("print('ran', '{gene}')"), format!("ran {gene}")] {
+                let at = self.s.at(&format!("text:{text}")).unwrap()[0];
+                assert!(at > last, "{text} is not where it belongs");
+                last = at;
+            }
+        }
     }
 
     /// Just opened: the chunk at each place shows its own gene's result, and
@@ -203,6 +224,8 @@ fn results_stay_with_their_own_chunks() {
     fs::write(project.join("above.qmd"), page(&["TP53", "EGFR"])).unwrap();
     fs::write(project.join("reused.Rmd"), page(&["TP53"])).unwrap();
     fs::write(project.join("deleted.qmd"), page(&genes)).unwrap();
+    fs::write(project.join("restored.qmd"), page(&["TP53", "EGFR"])).unwrap();
+    fs::write(project.join("renamed.qmd"), page(&["TP53", "EGFR"])).unwrap();
     fs::write(project.join("windows.qmd"), &crlf).unwrap();
     let (mut screen, mut serve) = left::start(&dir, &root, &exe, &project);
 
@@ -276,6 +299,59 @@ fn results_stay_with_their_own_chunks() {
     page.keeps("let go", &[(2, "KLK3")]);
     page.open();
     page.shows(&[(2, "KLK3")], &[1]);
+    page.close("id:save-save");
+
+    // An older version restored from File History over chunks written since.
+    let mut page = Page::of(&mut screen, &project, "restored.qmd");
+    page.open();
+    page.run("TP53");
+    page.run("EGFR");
+    page.go_to("About TP53.");
+    page.paste(&format!("{}\n", chunk("MYC")));
+    page.run("MYC");
+    page.save();
+    page.keeps("three", &[(1, "MYC"), (2, "TP53"), (3, "EGFR")]);
+    page.s.say("history restored.qmd");
+    page.s.wait_for("text:Opened >> nth=0");
+    page.s.app.press("text:Opened >> nth=0").unwrap();
+    // The version, not the one it showed first.
+    page.s.app.wait(Duration::from_millis(500)).unwrap();
+    page.s.app.press("id:history-restore").unwrap();
+    let before = crate::page(&["TP53", "EGFR"]);
+    page.until("the restore", |page| page.s.shows("id:quarto-page"));
+    page.until_text("the older version", &before);
+    page.s.app.wait_for_gone("text:ran MYC", LONG).unwrap();
+    page.shows(&[(1, "TP53"), (2, "EGFR")], &[]);
+    page.save();
+    page.close("id:save-save");
+    page.keeps("the older version's", &[(1, "TP53"), (2, "EGFR")]);
+    page.open();
+    page.shows(&[(1, "TP53"), (2, "EGFR")], &[]);
+    page.close("id:save-save");
+
+    // Renamed while open: the results on screen stay, and what runs after
+    // it is kept under the new name.
+    let mut page = Page::of(&mut screen, &project, "renamed.qmd");
+    page.open();
+    page.run("TP53");
+    for command in [
+        "files-rename renamed.qmd",
+        "files-name after.qmd",
+        "files-commit",
+    ] {
+        page.s.say(command);
+    }
+    page.s.wait_for("id:file-tab-after.qmd");
+    let mut page = Page::of(page.s, &project, "after.qmd");
+    page.shows(&[(1, "TP53")], &[2]);
+    page.go_to("About TP53.");
+    page.paste(&format!("{}\n", chunk("MYC")));
+    page.run("MYC");
+    page.under_their_code(&["MYC", "TP53"]);
+    page.save();
+    page.close("id:save-save");
+    page.open();
+    page.shows(&[(1, "MYC")], &[3]);
     page.close("id:save-save");
 
     // Windows line ends: only what was typed changes.

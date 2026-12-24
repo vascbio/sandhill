@@ -38,7 +38,8 @@ counts <- c(TP53 = 3, EGFR = 8, KLK3 = 5)
 sorted <- counts |>
   sort() |>
   rev()
-names(sorted)
+head(names(sorted),
+  3)
 ```
 
 ```{r}
@@ -113,7 +114,7 @@ fn an_r_markdown_page_is_written_and_run() {
         &mut s,
         r#"id:result-counts-0 >> text:/"EGFR" "KLK3" "TP53"/"#,
     );
-    s.wait_for("id:run-line-counts >> text:Line 13");
+    s.wait_for("id:run-line-counts >> text:Lines 13–14");
     // The run started the kernel, and Ark finds the problem below with
     // nothing typed: it is asked again once the kernel has a moment.
     let end = Instant::now() + LONG;
@@ -125,9 +126,10 @@ fn an_r_markdown_page_is_written_and_run() {
         s.app.wait(Duration::from_millis(500)).unwrap();
     }
     s.app.hover("text:The end.").unwrap();
+    // The caret is past the call that ran: no hint of it over the code.
+    assert!(!s.shows("id:signature-hint"));
 
-    // Ark's completion, over the name typed.
-    s.keys("mod+right", 1);
+    // Ark's completion, over the name typed on a line after it.
     s.keys("enter", 1);
     // Letter by letter, as by hand: the list waits for the third.
     for letter in ["m", "e", "d", "i"] {
@@ -141,19 +143,23 @@ fn an_r_markdown_page_is_written_and_run() {
     go_to(&mut s, "The end.", 0);
     s.app.wait_for_gone("id:signature-hint", LONG).unwrap();
     // The explanation box and F1.
-    let row = s.doc().text.lines().position(|l| l == "names(sorted)");
-    s.say(&format!("hover 0 {} 2", row.unwrap()));
+    let row = s
+        .doc()
+        .text
+        .lines()
+        .position(|l| l == "head(names(sorted),");
+    s.say(&format!("hover 0 {} 7", row.unwrap()));
     s.wait_for("id:hover-box");
-    go_to(&mut s, "names(sorted)", 2);
+    go_to(&mut s, "head(names(sorted),", 7);
     s.keys("f1", 1);
     ran(&mut s, "text:/The Names of an Object/");
 
     // R's assignment, in a chunk only.
-    go_to(&mut s, "names(sorted)", 13);
+    go_to(&mut s, "  3)", 4);
     s.app.type_text(PAGE, "\ntop").unwrap();
     s.keys("alt+-", 1);
     text_until(&mut s, "⌥- in a chunk", |text| {
-        text.contains("\ntop <- \n")
+        text.contains("\n  top <- \n")
     });
     go_to(&mut s, "The end.", 0);
     s.keys("alt+-", 1);
@@ -164,7 +170,7 @@ fn an_r_markdown_page_is_written_and_run() {
     s.app.press("id:run-line-counts >> id:chunk-more").unwrap();
     s.app.choose_menu_item("Fold Result").unwrap();
     s.app.wait_for_gone("id:result-counts-0", LONG).unwrap();
-    go_to(&mut s, "names(sorted)", 5);
+    go_to(&mut s, "  3)", 2);
     let left = s.doc();
     s.app.press("text:other.txt").unwrap();
     s.wait_for("text:/^nothing here$/");
