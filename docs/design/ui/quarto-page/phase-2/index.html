@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Quarto 单页里可以直接写代码了</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 420px; }
+  .p .gx-grid + p, .p .gx-grid + ul { margin-top: 16px; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  .wide { overflow-x: auto; }
+  td, th { vertical-align: top; text-align: left; }
+  td { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Quarto 单页 · 第 2 阶段 · 2026-12-24</span>
+    <h1>Quarto 单页里可以直接写代码了</h1>
+    <p class="gx-lede">在 .qmd 和 .Rmd 的单页里，写代码和在脚本里一样：有补全、参数提示、解释和错误标记。⌘↵ 跑一句，结果就出现在这个代码块下面。上面加了、删了代码块，每个结果还跟着自己的代码块。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">R 和 Python 都测过</span>
+      <span class="gx-chip">图里是人的数据：PBMC 3k</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <section class="p">
+    <h3>1. ⌘↵ 跑一句，结果在代码块下面</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="lines-light.jpg" alt="浅色，⌘↵ 跑完第 41 到 42 行，表格在代码块下面"><figcaption>浅色。下面那一行写着 Lines 41–42：这张表是这两行跑出来的。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="lines-dark.jpg" alt="深色，同一页"><figcaption>深色，同一页。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>光标在哪一句，就跑哪一句。写成好几行的一句会整句跑，然后光标到下一句，不会跑出这个代码块。</li>
+      <li>选中一段就跑选中的，但要在同一个代码块里。</li>
+      <li>后来在上面加了几行，Lines 的行号会跟着变。那几行自己改过以后，就不再写行号。</li>
+    </ul>
+  </section>
+
+  <section class="p">
+    <h3>2. 补全</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="list-light.jpg" alt="浅色，输入 rowS 后的补全列表"><figcaption>浅色。上面有很高的图时，列表也正好在光标下面。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="list-dark.jpg" alt="深色，补全列表和右边的说明"><figcaption>深色，右边是选中那一项的说明。</figcaption></figure></div>
+    </div>
+    <p>补全认得同一页里别的代码块定义的名字。R 的代码块只问 R，Python 的只问 Python。代码块之间的文字里不会跳出代码补全。</p>
+  </section>
+
+  <section class="p">
+    <h3>3. 参数提示、解释和错误标记</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="hint-light.jpg" alt="浅色，输入 rowSums( 后的参数提示"><figcaption>浅色。打完左括号，上面出现参数；还没写完的地方有红色波浪线。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="hint-dark.jpg" alt="深色，参数提示"><figcaption>深色。代码改过以后，结果旁边会写 edited since run。</figcaption></figure></div>
+    </div>
+    <p>鼠标停在一个名字上，会出现它的解释。按 F1，在右边打开帮助。</p>
+  </section>
+
+  <section class="p">
+    <h3>4. 把结果折起来</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="fold-light.jpg" alt="浅色，直方图的结果折起来了"><figcaption>浅色。直方图折成了一行，点 Result folded 再打开。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fold-dark.jpg" alt="深色，结果折起来"><figcaption>深色。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>代码块右边的 ⋯ 里有：跑上面所有的代码块，跑这个和下面所有的，折起或打开结果，清除结果。</li>
+      <li>标题、代码块和开头的 YAML 也能折。大纲里有标题和起了名字的代码块。</li>
+      <li>⌥⌘I 插入一个空代码块。它不会把一行字切成两半。</li>
+    </ul>
+  </section>
+
+  <h2>结果跟着自己的代码块</h2>
+  <ul>
+    <li>在上面插入代码块、挪动位置、删掉再撤销，保存、关掉、再打开，每个结果都还在自己的代码块下面。以前插入一个没起名字的代码块，后面的结果会错一位。</li>
+    <li>删掉一个代码块，存好再关掉文件，它的结果才真的放掉。选不保存，就什么都不放掉。</li>
+    <li>从文件历史恢复旧版本，结果也回到对的位置。</li>
+    <li>Windows 换行的文件，保存以后换行还是原来的。以前保存会全部改掉。</li>
+  </ul>
+
+  <h2>打字快不快</h2>
+  <p>用一个很长的文档比：300 个代码块，4,805 行。每按一个键，Sandhill 要算多少毫秒，每种情况量了两次。</p>
+  <div class="wide">
+  <table>
+    <thead><tr><th>每秒 8 个键，在哪里打字</th><th>以前</th><th>现在</th></tr></thead>
+    <tbody>
+      <tr><td>靠近开头的文字</td><td>63 到 64</td><td>66 到 70</td></tr>
+      <tr><td>靠近开头的代码块</td><td>73 到 74</td><td>76</td></tr>
+      <tr><td>靠近结尾的代码块</td><td>72 到 73</td><td>79 到 90</td></tr>
+      <tr><td>靠近结尾的文字</td><td>66 到 67</td><td>70 到 71</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>比以前多几毫秒，换来补全和错误标记。两个键之间有 125 毫秒，所以跟得上。</p>
+
+  <h2>你可能会碰到的</h2>
+  <ul>
+    <li>一个文档里同时有 R 和 Python 的代码块时，还是只有一个会话，另一种语言的代码块会报错。以前就这样，这次没改。</li>
+    <li>给文件改名以后，页面上的结果还在；但关掉再打开，改名以前跑的结果就看不到了，要重新跑。以前也这样，这次没改。</li>
+    <li>折起来的结果，关掉文件以后不会记住。</li>
+  </ul>
+
+  <h2>还没做的</h2>
+  <p>第 3 阶段是在页面里用 AI，第 4 阶段是网页类的结果，第 5 阶段是更大的标题和图片。现在的单元格视图还留着，等你用过这一页再决定。</p>
+</gx-page>
+</body>
+</html>

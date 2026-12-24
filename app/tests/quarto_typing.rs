@@ -1,6 +1,8 @@
 //! How long a key takes in a long Quarto page
 //! (`docs/design/quarto-page-plan.md`, phase 2): 300 chunks with their
-//! saved results, text between them, and a Python kernel running. It
+//! saved results, text between them, a Python kernel running and stand-ins
+//! for Python's language servers (`fixtures/language-server.py`), which hear
+//! of every change. It
 //! measures and prints, and judges nothing, so it runs only when asked:
 //!
 //! ```sh
@@ -123,15 +125,24 @@ fn typing_in_a_page_of_300_chunks() {
     let root = dir.path().canonicalize().unwrap();
     let home = root.join("home");
     fs::create_dir_all(&home).unwrap();
-    if support::python_kernel(&home).is_none() {
+    let Some(python) = support::python_kernel(&home) else {
         eprintln!("skipping: the test Python cannot import ipykernel");
         return;
-    }
+    };
     let project = root.join("project");
     fs::create_dir_all(&project).unwrap();
     let text = page();
     fs::write(project.join("long.qmd"), &text).unwrap();
     fs::write(project.join("other.txt"), "GAPDH\n").unwrap();
+    let bin = project.join(".venv/bin");
+    fs::create_dir_all(&bin).unwrap();
+    for server in ["ty", "ruff"] {
+        common::write_python_script(
+            &bin.join(server),
+            &python,
+            include_str!("fixtures/language-server.py"),
+        );
+    }
     saved_results(&project, &text);
     println!(
         "{CHUNKS} chunks, {} lines, {} KB",
@@ -187,6 +198,13 @@ fn typing_in_a_page_of_300_chunks() {
         s.app.wait(Duration::from_millis(1500)).unwrap();
     }
     assert!(s.doc().dirty);
+    for server in ["ty", "ruff"] {
+        let heard = fs::read_to_string(bin.join(server).with_extension("jsonl"));
+        println!(
+            "{server} heard {} messages",
+            heard.map_or(0, |log| log.lines().count())
+        );
+    }
     drop(s);
     let _ = serve.kill();
     let _ = serve.wait();

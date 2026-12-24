@@ -511,11 +511,20 @@ Checked by `app/tests/quarto_editing.rs`, `quarto_results_kept.rs`,
 (`stored_tests.rs`: any order of typing, running, saving, closing and
 crashing shows each result under its own chunk), and with a real R kernel
 by `quarto_editing_r.rs`. Typing in a page of 300 chunks (4,805 lines) is
-measured by `app/tests/quarto_typing.rs`, in milliseconds of work per key,
-the middle one of 43 (release build, 2026-12-23), before phase 2 and after:
-text near the top 44 and 45, a chunk near the top 53 and 52, a chunk near
-the end 61 and 53, text near the end 46 and 47; at 8 keys a second 66 to 75
-and 68 to 78.
+measured by `app/tests/quarto_typing.rs`: milliseconds of work per key, the
+middle one of 43, two runs each, release builds, on 2026-12-24. After phase 2
+the project has stand-ins for Python's language servers, which phase 1 had
+no use for.
+
+| 8 keys a second | Before phase 2 | After |
+|---|---|---|
+| Text near the top | 63 to 64 | 66 to 70 |
+| A chunk near the top | 73 to 74 | 76 |
+| A chunk near the end | 72 to 73 | 79 to 90 |
+| Text near the end | 66 to 67 | 70 to 71 |
+
+Without a pause between the keys it is 42 to 55 before and after. Pictures:
+`docs/design/ui/quarto-page/phase-2/`.
 
 For phase 3: settle the ids (`Workbench::settle_results`) before a chunk's
 id goes to the daemon or an agent, whose tools read results by id.
