@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use sandhill_daemon::quick::{folder, guided};
+use sandhill_daemon::quick::{folder, guided, step_result};
 use sandhill_proto::{
     GuidedKind, GuidedStatus, GuidedStepId, QuickCutoffs, QuickRequest, StepRunHow, StepRunStart,
     StepRunWork, draws_figure,
@@ -647,4 +647,39 @@ async fn a_figure_that_cant_go_keeps_the_new_tables_waiting() {
 fn how_ended(run: &sandhill_proto::StepRun, id: &str) -> StepRunHow {
     assert_eq!(run.id, id);
     how(run)
+}
+
+/// A report written while figures are drawn, as from another Mac, shows the
+/// ones before: it is out of date once the new ones are there.
+#[tokio::test]
+async fn a_report_written_before_the_figures_is_out_of_date() {
+    for it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        let project = Path::new(&it.world.project);
+        let report = || {
+            let analysis = guided::read(project).unwrap();
+            let step = step_result::step(&analysis, GuidedStepId::Report);
+            step.unwrap().status
+        };
+        for own in [true, false] {
+            if own {
+                it.other_numbers();
+                it.held(&window, THEN[1]).await;
+            } else {
+                it.put("hold", THEN[1]);
+                let asked = it.world.asked();
+                let start = titled(&it, &window, "Again");
+                it.try_start(&window, start).await.unwrap().run.unwrap();
+                until("the second", || it.world.asked() == asked + 2).await;
+            }
+            let mut analysis = guided::read(project).unwrap();
+            let step = step_result::step_mut(&mut analysis, GuidedStepId::Report);
+            step.unwrap().status = GuidedStatus::Done;
+            guided::save(project, analysis).unwrap();
+            it.remove("hold");
+            assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+            assert_eq!(report(), GuidedStatus::OutOfDate, "a step's own: {own}");
+        }
+    }
 }

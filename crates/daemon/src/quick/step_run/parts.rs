@@ -406,6 +406,9 @@ impl RunFile {
                 let files = stay.iter().flat_map(|(_, _, result)| &result.figures);
                 stage.keep_only(&files.map(|figure| &*figure.file).collect::<Vec<_>>());
             }
+            if !stay.is_empty() {
+                step_kept::report_out_of_date(analysis);
+            }
             for (id, request, result) in stay {
                 if let Some(stage) = &stage {
                     stage.check(request, result)?;

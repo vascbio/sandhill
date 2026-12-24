@@ -370,12 +370,14 @@ impl Drawn {
     }
 }
 
-/// The figures of `id` from its tables, which finish it.
+/// The figures of `id` from its tables, which finish it. A report written
+/// since the tables came shows none of them.
 pub fn keep_drawn(analysis: &mut GuidedAnalysis, id: GuidedStepId, drawn: Drawn) {
     if let Some(step) = step_mut(analysis, id) {
         step.status = GuidedStatus::Done;
         drawn.put(step);
     }
+    report_out_of_date(analysis);
 }
 
 /// New cutoffs of Find changed genes or regions, with its figures drawn
