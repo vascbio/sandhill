@@ -85,6 +85,20 @@
     </section>
   </gx-tabs>
 
+  <h2>6. 单细胞：改了设置再按 Stop，旧结果也会回来</h2>
+  <p>这是你 2026-12-24 定的。R 和 Python 都一样：</p>
+  <table>
+    <thead><tr><th>什么时候</th><th>页面上是什么样</th></tr></thead>
+    <tbody>
+      <tr><td>改了设置，还没按 Run</td><td>和以前一样：这一步和后面的步骤马上算过期</td></tr>
+      <tr><td>按了 Run，又按了 Stop</td><td>这一步、后面的步骤和报告都恢复成原来的样子，旧结果照样能看</td></tr>
+      <tr><td>出错了，或者 R 停了</td><td>和以前一样，还是算过期</td></tr>
+    </tbody>
+  </table>
+  <p>恢复以后，结果上面会写清楚它们是哪次设置跑出来的，哪些新设置还没用上，比如：</p>
+  <p>You stopped this step’s last run after 12s. These results are from the settings before it. Not used yet: Resolution.</p>
+  <p>如果中间又重新跑了前面的步骤，或者换了样品，就不会恢复。</p>
+
   <h2>怎么关掉通知</h2>
   <p>在 Settings → General 的 AI agents 里。和 AI 的通知是同一个开关，现在叫 Notify when an agent or a Guide’s step finishes。关掉以后，Recent 照样写。</p>
 
@@ -97,9 +111,11 @@
 
   <h2>怎么试的</h2>
   <p>用真的 R 和公开的人类数据（PBMC3k）试了这几种：项目关着时跑完，Sandhill 没开时 R 停了，项目开着但在看别的步骤，还有中途断开连接。Immunofluorescence 用代替的读图程序试了。每次结束都只告诉一次。</p>
+  <p>单细胞的 Stop：R 用真的步骤和 600 个 PBMC3k 细胞试了，Python 用代替的步骤试了。</p>
   <p>还没有试到的：</p>
   <ul>
     <li><b>真的 macOS 通知。</b>试的时候只记下来，没有弹出来。</li>
+    <li><b>真的 OmicVerse。</b>这次没有装，所以 Python 的单细胞步骤是代替的。</li>
     <li><b>实验室服务器上的步骤。</b>用的是同一套程序，这次只在这台 Mac 上试了。</li>
     <li><b>Immunofluorescence 的真图片。</b>这台 Mac 上测试用的 Python 没有读图的工具。</li>
   </ul>
