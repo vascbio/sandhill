@@ -566,3 +566,85 @@ async fn new_cutoffs_change_with_their_figures() {
         assert!(ran.0.is_some() && ran.1 == (1, false));
     }
 }
+
+/// Whether `at` can be changed: locked as in Finder, or read-only.
+fn shut(at: &Path, how: &str, on: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    if how == "locked" {
+        let flag = if on { "uchg" } else { "nouchg" };
+        let mut tool = std::process::Command::new("/usr/bin/chflags");
+        assert!(tool.arg(flag).arg(at).status().unwrap().success());
+    } else {
+        let mode = match (on, at.is_dir()) {
+            (true, true) => 0o555,
+            (true, false) => 0o444,
+            (false, true) => 0o755,
+            (false, false) => 0o644,
+        };
+        std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+}
+
+/// An older figure that can't be taken away, or its folder: the new tables
+/// wait, every file and the record stay as they were, and it says which
+/// one it is. Once that is free, the project opened again has all of the
+/// new ones.
+#[tokio::test]
+async fn a_figure_that_cant_go_keeps_the_new_tables_waiting() {
+    for it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        let figure = it.step().figures[1].file.clone();
+        let project = Path::new(&it.world.project).to_owned();
+        let ways = [
+            ("read-only", project.join(&figure)),
+            ("read-only", project.join("results/figures")),
+            #[cfg(target_os = "macos")]
+            ("locked", project.join(&figure)),
+            #[cfg(target_os = "macos")]
+            ("locked", project.join("results/figures")),
+        ];
+        for (how, at) in ways {
+            eprintln!("{how}: {}", at.display());
+            let (old, record) = (all_files(&it), it.record());
+            it.other_numbers();
+            shut(&at, how, true);
+            let run = it.run(&window).await;
+            let ended = window.ended().await;
+            let (now, said) = (all_files(&it), it.record());
+            shut(&at, how, false);
+            assert_eq!(ended.id, run.id);
+            assert!(ended.first.is_none(), "nothing is there yet");
+            let why = ended.end.unwrap().unwritten.expect("it waits");
+            assert!(why.contains("results/figures/"), "{why}");
+            assert!(at.is_dir() || why.starts_with(&figure), "{why}");
+            assert!(
+                why.ends_with(" is locked, or not yours to change."),
+                "{why}"
+            );
+            assert_eq!(now, old);
+            assert_eq!(said, record);
+
+            // Its figures are drawn once the tables are there.
+            it.world.current(&window.client).await;
+            let ended = loop {
+                let ended = window.ended().await;
+                if ended.end.as_ref().unwrap().unwritten.is_none() {
+                    break ended;
+                }
+            };
+            assert_eq!(how_ended(&ended, &run.id), StepRunHow::Finished);
+            let new = all_files(&it);
+            assert_eq!(as_one(&it, &old, &new), "new");
+            for (file, bytes) in &old {
+                assert_ne!(new.get(file), Some(bytes), "{file} is new");
+            }
+            assert!(!it.leftover());
+        }
+    }
+}
+
+fn how_ended(run: &sandhill_proto::StepRun, id: &str) -> StepRunHow {
+    assert_eq!(run.id, id);
+    how(run)
+}

@@ -566,14 +566,19 @@ impl Stage {
     }
 
     /// Puts everything that is here into its place, and `record` over the
-    /// analysis's; the project's files in `takes` that aren't here go. The
-    /// caller holds the record's lock and has had the files looked at
-    /// ([`Stage::check`]).
+    /// analysis's; the project's files in `takes` that aren't here go. When
+    /// one of all those can't, nothing changes. The caller holds the
+    /// record's lock and has had the files looked at ([`Stage::check`]).
     pub fn publish(&self, record: Option<&[u8]>, takes: Vec<String>) -> Result<()> {
         let files = self.files()?;
         for (file, at) in &files {
             settled(at, &self.root.join(file))
                 .with_context(|| format!("{file} can't be put in its place"))?;
+        }
+        for file in &takes {
+            free(&self.root.join(file)).with_context(|| {
+                format!("{file} was drawn from the older tables and can't be taken away")
+            })?;
         }
         let before = match record {
             Some(record) => {
@@ -856,12 +861,7 @@ fn real_folder(at: &Path) -> Result<Option<fs::Metadata>> {
 fn settled(new: &Path, to: &Path) -> Result<()> {
     let above = to.parent().context("no folder")?;
     fs::create_dir_all(above)?;
-    let there = fs::metadata(above)?;
-    ensure!(
-        there.is_dir() && !there.permissions().readonly(),
-        "{} can't be written to.",
-        above.display()
-    );
+    let old = free(to)?;
     step()?;
     let file = File::open(new)?;
     ensure!(
@@ -869,26 +869,44 @@ fn settled(new: &Path, to: &Path) -> Result<()> {
         "{} is on another disk than it was when the step began.",
         above.display()
     );
-    match fs::symlink_metadata(to) {
-        Ok(old) if old.is_file() => {
-            // One that is locked or read-only is kept, as when R wrote on it.
-            OpenOptions::new()
-                .append(true)
-                .open(to)
-                .with_context(|| format!("{} can't be written to.", to.display()))?;
-            // Not every disk has any.
-            if file.metadata()?.permissions() != old.permissions() {
-                file.set_permissions(old.permissions())?;
-            }
-        }
-        // The link goes, and what it led to stays.
-        Ok(link) if link.is_symlink() && !to.is_dir() => {}
-        Ok(_) => bail!("{} isn't a file.", to.display()),
-        Err(err) if err.kind() == ErrorKind::NotFound => {}
-        Err(err) => return Err(err.into()),
+    // Not every disk has any.
+    if let Some(old) = old.filter(fs::Metadata::is_file)
+        && file.metadata()?.permissions() != old.permissions()
+    {
+        file.set_permissions(old.permissions())?;
     }
     kept(&file)?;
     Ok(())
+}
+
+/// What is at `at`, if anything is, when it can be replaced or taken away:
+/// a file that is locked or read-only is kept, as when R wrote on it.
+fn free(at: &Path) -> Result<Option<fs::Metadata>> {
+    let old = match fs::symlink_metadata(at) {
+        Ok(old) => Some(old),
+        Err(err) if err.kind() == ErrorKind::NotFound => None,
+        Err(err) => return Err(err.into()),
+    };
+    let above = at.parent().context("no folder")?;
+    ensure!(
+        old.is_none() && !above.exists() || above.is_dir() && writable(above),
+        "its folder is locked, or not yours to change."
+    );
+    match &old {
+        Some(old) if old.is_file() => match OpenOptions::new().append(true).open(at) {
+            Err(err) if err.kind() == ErrorKind::PermissionDenied => {
+                bail!("it is locked, or not yours to change.")
+            }
+            opened => {
+                opened.with_context(|| format!("{} can't be written to", at.display()))?;
+            }
+        },
+        // The link goes, and what it led to stays.
+        Some(link) if link.is_symlink() && !at.is_dir() => {}
+        Some(_) => bail!("{} isn't a file.", at.display()),
+        None => {}
+    }
+    Ok(old)
 }
 
 /// What `file` holds is on its disk, as far as that kind of disk can say: a
@@ -1478,6 +1496,62 @@ pub(super) mod tests {
         stage.publish(Some(b"new"), Vec::new()).unwrap_err();
         assert_eq!(held(&root), before);
         stage.discard();
+        assert!(!root.join(STAGED).exists());
+    }
+
+    /// Locks `at` as Finder does.
+    #[cfg(target_os = "macos")]
+    fn lock(at: &Path, on: bool) {
+        let mut tool = std::process::Command::new("/usr/bin/chflags");
+        let flag = if on { "uchg" } else { "nouchg" };
+        assert!(tool.arg(flag).arg(at).status().unwrap().success());
+    }
+
+    /// A figure drawn from the tables that new ones replace goes with them,
+    /// or nothing changes at all.
+    #[test]
+    fn an_old_figure_that_cant_go_is_found_before_anything_changes() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |at: &Path, mode| {
+            fs::set_permissions(at, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let (_dir, root) = project(&NAMES[..3]);
+        let figure = root.join(NAMES[2]);
+        let folder = root.join(FIGURES);
+        let stage = Stage::new(&root, &name());
+        stage.begin().unwrap();
+        for name in &NAMES[..2] {
+            write(&stage.dir.join(name), "new");
+        }
+        let publish = || stage.publish(Some(b"the new record"), vec![NAMES[2].into()]);
+        let before = held(&root);
+        let refused = |how: &str, named: &str| {
+            let why = format!("{:#}", publish().unwrap_err());
+            assert!(why.starts_with(named), "{how}: {why}");
+            assert_eq!(held(&root), before, "{how}");
+            assert!(!stage.dir.join(READY).exists(), "{how}");
+        };
+        mode(&figure, 0o444);
+        refused("read-only", NAMES[2]);
+        mode(&figure, 0o644);
+        mode(&folder, 0o555);
+        refused("a read-only folder", NAMES[2]);
+        mode(&folder, 0o755);
+        #[cfg(target_os = "macos")]
+        for (how, at) in [("locked", &figure), ("a locked folder", &folder)] {
+            lock(at, true);
+            let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                refused(how, NAMES[2]);
+            }));
+            lock(at, false);
+            caught.unwrap();
+        }
+        // What isn't there any more is in nobody's way.
+        publish().unwrap();
+        let now = held(&root);
+        assert_eq!(now.get(NAMES[2]), None);
+        assert_eq!((&*now[NAMES[0]], &*now[NAMES[1]]), ("new", "new"));
+        assert_eq!(now[GUIDED_RECORD], "the new record");
         assert!(!root.join(STAGED).exists());
     }
 

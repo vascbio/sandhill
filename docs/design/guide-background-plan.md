@@ -715,6 +715,11 @@ this work. **Built on 2026-12-23.** The page is
   clearly isn't enough, the step says so before it begins, with both numbers.
   A locked file or folder, or a folder that has a figure's name, is said
   before R begins as well.
+- An older figure goes as the tables it was drawn from are replaced. If one is
+  locked or read-only, or its folder is, everything stays as it was, the page
+  names that figure, and the new tables wait until it is free (2026-12-24;
+  before, the tables were already in place when it was found). A read-only
+  figure counts as a locked one, as a read-only table always did.
 - After Stop the page now says "Nothing already saved was changed." The step
   is out of date still, as settled. Where it wouldn't be true (below), it says
   as before that some files may be new.
