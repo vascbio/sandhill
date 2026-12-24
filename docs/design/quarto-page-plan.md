@@ -582,6 +582,7 @@ Where this differs from the text above, this is what the app does.
 - **Approvals** are as before (`docs/decisions/agents.md`).
 
 Checked by `app/tests/quarto_ai.rs` (Claude Code's stand-in, `.qmd`, Python),
+`quarto_ai_kept.rs` (after a save and opening again),
 `quarto_ai_codex.rs` (Codex's, `.Rmd`, R with Ark),
 `crates/daemon/tests/mcp_quarto.rs`, and property tests beside the code (any
 document: a chunk is never taken for another, everything else stays byte for
