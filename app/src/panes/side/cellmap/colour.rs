@@ -33,6 +33,10 @@ const FAINT: (u32, u32) = (0xD4D4D4, 0x404040);
 
 /// A missing value: a fainter grey still, half see-through.
 const MISSING: (u32, u32) = (0xC8C8C8, 0x3A3A3A);
+const MISSING_ALPHA: f32 = 0.6;
+/// On a number scale it lies halfway between the low end's grey and the
+/// background: a cell without a value must not pass for one with nothing.
+const MISSING_NUMBER_ALPHA: (f32, f32) = (0.35, 0.6);
 
 pub fn rgb(hex: u32) -> Colour {
     [
@@ -78,7 +82,7 @@ pub fn categories(labels: usize, given: Option<&[String]>, dark: bool) -> Vec<Co
         None => (0..labels).map(|i| plot_style(i, labels, dark)).collect(),
     };
     let mut missing = pick(MISSING, dark);
-    missing[3] = 0.6;
+    missing[3] = MISSING_ALPHA;
     colours.push(missing);
     colours
 }
@@ -155,7 +159,8 @@ pub fn scale(steps: u32, dark: bool) -> Vec<Colour> {
         })
         .collect();
     let mut missing = pick(MISSING, dark);
-    missing[3] = 0.6;
+    let (light_alpha, dark_alpha) = MISSING_NUMBER_ALPHA;
+    missing[3] = if dark { dark_alpha } else { light_alpha };
     colours.push(missing);
     colours
 }
@@ -319,6 +324,80 @@ mod tests {
         assert!(luminance(light[100]) > luminance(light[200]));
         assert!(contrast(light[255], background(false)) >= 4.5);
         assert!(contrast(dark[255], background(true)) >= 4.5);
+    }
+
+    #[test]
+    fn the_number_scale_reads_in_order_for_every_eye() {
+        /// How colours look without one kind of cone (Machado, Oliveira and
+        /// Fernandes 2009, severity 1), in linear RGB.
+        const EYES: [(&str, [[f64; 3]; 3]); 4] = [
+            (
+                "all cones",
+                [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            ),
+            (
+                "protanopia",
+                [
+                    [0.152286, 1.052583, -0.204868],
+                    [0.114503, 0.786281, 0.099216],
+                    [-0.003882, -0.048116, 1.051998],
+                ],
+            ),
+            (
+                "deuteranopia",
+                [
+                    [0.367322, 0.860646, -0.227968],
+                    [0.280085, 0.672501, 0.047413],
+                    [-0.011820, 0.042940, 0.968881],
+                ],
+            ),
+            (
+                "tritanopia",
+                [
+                    [1.255528, -0.076749, -0.178779],
+                    [-0.078411, 0.930809, 0.147602],
+                    [0.004733, 0.691367, 0.303900],
+                ],
+            ),
+        ];
+        for dark in [false, true] {
+            for (eye, seen) in EYES {
+                let lightness = |c: Colour| {
+                    let c = [linear(c[0]), linear(c[1]), linear(c[2])];
+                    let [r, g, b] = seen.map(|row| gamma((0..3).map(|k| row[k] * c[k]).sum()));
+                    oklab([r, g, b, 1.0])[0] * if dark { 1.0 } else { -1.0 }
+                };
+                let all: Vec<f64> = scale(256, dark)[..256]
+                    .iter()
+                    .map(|c| lightness(*c))
+                    .collect();
+                assert!(
+                    all.windows(2).all(|w| w[0] < w[1]),
+                    "{eye}, dark {dark}: more is always further from the background"
+                );
+                // Evenly: each eighth of the scale is as clear a step.
+                let steps: Vec<f64> = (0..8)
+                    .map(|k| scale_at(f64::from(k + 1) / 8.0, dark))
+                    .zip((0..8).map(|k| scale_at(f64::from(k) / 8.0, dark)))
+                    .map(|(b, a)| lightness(b) - lightness(a))
+                    .collect();
+                assert!(
+                    steps.iter().all(|s| (0.03..0.06).contains(s)),
+                    "{eye}, dark {dark}: {steps:?}"
+                );
+            }
+            // A missing value is a step away from nothing, and from the map.
+            let colours = scale(256, dark);
+            let (ground, missing) = (background(dark), colours[256]);
+            let over = |k: usize| missing[k] * missing[3] + ground[k] * (1.0 - missing[3]);
+            let missing = oklab([over(0), over(1), over(2), 1.0])[0];
+            for other in [colours[0], ground] {
+                assert!(
+                    (oklab(other)[0] - missing).abs() > 0.055,
+                    "dark {dark}: {missing}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -419,11 +419,19 @@ pub fn drawn(points: &Points, values: Option<&Values>) -> (Vec<[f32; 2]>, Vec<u3
     (xy, keys)
 }
 
+/// Where a label's cells are: the one in their middle, and how far from it
+/// four in five of them reach, to the sides and up and down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Middle {
+    pub at: [f32; 2],
+    pub reach: [f32; 2],
+}
+
 /// The middle of each label's cells, where its name is written: the cell
 /// of the label nearest their median, so that the name of a cluster bent
 /// like a horseshoe is on the cluster and not in its hollow. `None` for a
 /// label without a cell that has a position.
-pub fn middles(points: &Points, category: &Category) -> Vec<Option<[f32; 2]>> {
+pub fn middles(points: &Points, category: &Category) -> Vec<Option<Middle>> {
     if category.codes.len() != points.len() {
         return vec![None; category.labels.len()];
     }
@@ -448,29 +456,48 @@ pub fn middles(points: &Points, category: &Category) -> Vec<Option<[f32; 2]>> {
             };
             let (x, y) = (f64::from(median(0)), f64::from(median(1)));
             let away = |c: &[f32; 2]| (f64::from(c[0]) - x).powi(2) + (f64::from(c[1]) - y).powi(2);
-            cells.into_iter().min_by(|a, b| {
+            let at = cells.iter().copied().min_by(|a, b| {
                 away(a)
                     .total_cmp(&away(b))
                     // The same cell whatever order they came in.
                     .then(a[0].total_cmp(&b[0]))
                     .then(a[1].total_cmp(&b[1]))
-            })
+            })?;
+            let most = (cells.len() - 1) * 4 / 5;
+            let reach = [0, 1].map(|k| {
+                let mut far: Vec<f32> = cells.iter().map(|c| (c[k] - at[k]).abs()).collect();
+                *far.select_nth_unstable_by(most, f32::total_cmp).1
+            });
+            Some(Middle { at, reach })
         })
         .collect()
 }
 
 /// A name to write on the map: its label, where its middle is in the view
-/// (points), its size, and how many cells it is for.
+/// (points), its size, how many cells it is for, and how far above its
+/// middle it goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Name {
     pub label: usize,
     pub at: (f64, f64),
     pub size: (f64, f64),
     pub cells: u64,
+    pub above: f64,
+}
+
+/// How far above the middle of its cells a name of `size` goes when they
+/// reach `reach` points from there: on the middle, unless it would hide most
+/// of them (a few platelets), when it stands above them.
+pub fn name_above(size: (f64, f64), reach: (f64, f64), dot: f64) -> f64 {
+    if 2.0 * reach.0 < size.0 && 2.0 * reach.1 < 1.5 * size.1 {
+        reach.1 + dot / 2.0 + size.1 / 2.0 + 2.0
+    } else {
+        0.0
+    }
 }
 
 /// Where names go so that none covers another: the label and its top left
-/// corner. The names of more cells go first, centred on their middle; one
+/// corner. The names of more cells go first, at their middle; one
 /// in the way moves up or down by up to two lines, and is left out when
 /// there is no room for it (the legend has every name, and zooming in makes
 /// room). A name whose middle is out of the view isn't written.
@@ -485,7 +512,7 @@ pub fn write_names(mut names: Vec<Name>, view: (f64, f64)) -> Vec<(usize, (f64, 
         let (w, h) = n.size;
         let x = (n.at.0 - w / 2.0).clamp(0.0, (view.0 - w).max(0.0));
         let free = [0.0, -1.0, 1.0, -2.0, 2.0].into_iter().find_map(|lines| {
-            let y = n.at.1 - h / 2.0 + lines * h;
+            let y = n.at.1 - n.above - h / 2.0 + lines * h;
             let inside = y >= 0.0 && y + h <= view.1;
             let clear = taken.iter().all(|((tx, ty), (tw, th))| {
                 x + w <= *tx || tx + tw <= x || y + h <= *ty || ty + th <= y
@@ -864,6 +891,16 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_name_stands_above_a_group_it_would_hide() {
+        // PBMC3k's 14 platelets are a few points wide; its T cells are not.
+        let name = (60.0, 18.0);
+        assert_eq!(name_above(name, (5.0, 4.0), 6.0), 18.0);
+        assert_eq!(name_above(name, (70.0, 60.0), 6.0), 0.0);
+        // Long and thin: it reaches out from under its name.
+        assert_eq!(name_above(name, (5.0, 40.0), 6.0), 0.0);
+    }
+
     /// PPBP is in 13 of PBMC3k's 2,638 cells, the platelets: both
     /// percentiles are 0, and the other cells must not look like platelets.
     #[test]
@@ -1182,9 +1219,15 @@ mod tests {
                         .filter(|(p, c)| **c == label as i32 && placed(**p))
                         .map(|(p, _)| *p)
                         .collect();
-                    match middle {
-                        Some(at) => prop_assert!(own.contains(at)),
-                        None => prop_assert!(own.is_empty()),
+                    let Some(Middle { at, reach }) = middle else {
+                        prop_assert!(own.is_empty());
+                        continue;
+                    };
+                    prop_assert!(own.contains(at));
+                    // Its reach takes in most of them each way.
+                    for k in 0..2 {
+                        let near = own.iter().filter(|c| (c[k] - at[k]).abs() <= reach[k]);
+                        prop_assert!(near.count() * 5 >= (own.len() - 1) * 4);
                     }
                 }
                 let turn = turn % xy.len().max(1);
@@ -1199,7 +1242,12 @@ mod tests {
             #[test]
             fn names_never_cover_each_other(
                 names in prop::collection::vec(
-                    ((-50.0..650.0f64, -50.0..450.0f64), 10.0..120.0f64, 0u64..500),
+                    (
+                        (-50.0..650.0f64, -50.0..450.0f64),
+                        10.0..120.0f64,
+                        0u64..500,
+                        prop_oneof![3 => Just(0.0), 1 => 0.0..60.0f64],
+                    ),
                     0..40,
                 ),
             ) {
@@ -1207,7 +1255,13 @@ mod tests {
                 let names: Vec<Name> = names
                     .into_iter()
                     .enumerate()
-                    .map(|(label, (at, w, cells))| Name { label, at, size: (w, h), cells })
+                    .map(|(label, (at, w, cells, above))| Name {
+                        label,
+                        at,
+                        size: (w, h),
+                        cells,
+                        above,
+                    })
                     .collect();
                 let written = write_names(names.clone(), view);
                 let boxes: Vec<_> = written
@@ -1222,9 +1276,17 @@ mod tests {
                 }
                 let largest = names
                     .iter()
-                    .filter(|n| n.cells > 0 && (0.0..=600.0).contains(&n.at.0) && (0.0..=400.0).contains(&n.at.1))
+                    .filter(|n| {
+                        n.cells > 0
+                            && (0.0..=600.0).contains(&n.at.0)
+                            && (0.0..=400.0).contains(&n.at.1)
+                    })
                     .max_by_key(|n| (n.cells, std::cmp::Reverse(n.label)));
-                prop_assert_eq!(largest.map(|n| n.label), written.first().map(|w| w.0));
+                // Above its cells at the view's very top there may be no
+                // room; else the largest is always written.
+                if largest.is_none_or(|n| n.above == 0.0) {
+                    prop_assert_eq!(largest.map(|n| n.label), written.first().map(|w| w.0));
+                }
             }
 
             /// The drawing order holds every cell with a position once, and

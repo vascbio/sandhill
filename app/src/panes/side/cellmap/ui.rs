@@ -109,8 +109,8 @@ fn body(wb: &Workbench, map: &Map) -> View {
 fn strip(wb: &Workbench, map: &Map) -> View {
     let p = look::palette();
     let s = &map.0;
-    let (panel, ended, loading, note_now, status, detached) =
-        (s.panel, s.ended, s.loading, s.note, s.status, s.detached);
+    let (panel, ended, loading, trouble) = (s.panel, s.ended, s.loading, s.trouble);
+    let (status, pending, detached) = (s.status, s.pending, s.detached);
     let menu_ref = element_ref();
     let (menu_wb, menu_map) = (wb.clone(), map.clone());
     let label_map = map.clone();
@@ -134,12 +134,10 @@ fn strip(wb: &Workbench, map: &Map) -> View {
         )
         .child(dynamic(move || {
             look::dot(
-                if ended.get()
-                    || note_now.with(|n| n.as_deref().is_some_and(|n| n.starts_with("Could not")))
-                    || matches!(status.get(), Status::Failed(_))
-                {
+                if ended.get() || trouble.get() || matches!(status.get(), Status::Failed(_)) {
                     p.err
                 } else if loading.get()
+                    || pending.with(|w| w.as_ref().is_some_and(|w| !w.failed && !w.brief))
                     || matches!(status.get(), Status::Reading(_) | Status::Waiting)
                 {
                     p.warn
@@ -898,6 +896,10 @@ fn names_on_map(map: &Map) -> View {
             return Vec::new();
         };
         let size = canvas.get();
+        let (dot, _) = of
+            .look()
+            .map(|look| (look.dot, look.alpha))
+            .unwrap_or_default();
         // The hidden values are the column's that the cells are coloured by.
         let hides = coloured.with(|c| {
             let c = c.as_ref().map(|c| &c.colouring);
@@ -907,12 +909,15 @@ fn names_on_map(map: &Map) -> View {
         let names = written.names.iter().enumerate();
         let names = names.filter(|(_, (label, ..))| !gone(label));
         let names = names.filter_map(|(label, (said, cells, middle))| {
-            let [x, y] = (*middle)?;
+            let cells::Middle { at: [x, y], reach } = (*middle)?;
+            let reach = reach.map(|r| f64::from(r) * view.scale);
+            let room = name_size(said);
             Some(cells::Name {
                 label,
                 at: view.to_screen((f64::from(x), f64::from(y)), size),
-                size: name_size(said),
+                size: room,
                 cells: *cells,
+                above: cells::name_above(room, (reach[0], reach[1]), dot),
             })
         });
         cells::write_names(names.collect(), size)
@@ -1357,12 +1362,12 @@ fn footer(map: &Map) -> View {
         .min_h(px(0.0))
         .px(px(look::PANE_PAD_X))
         .my(px(look::GAP_4))
-        .child(dynamic(move || {
+        // The note gives way: how the map is coloured is always said.
+        .child(view().flex_1().min_w(px(0.0)).child(dynamic(move || {
             note_now
                 .get()
                 .map(|n| note(n, p.muted).number_of_lines(1).test_id("cell-map-note"))
-        }))
-        .child(view().flex_1())
+        })))
         .child(dynamic(move || {
             let (cells, missing) =
                 points.with(|p| p.as_ref().map(|p| (p.len() as u64, p.missing)))?;
@@ -1380,7 +1385,13 @@ fn footer(map: &Map) -> View {
             if let Some(colouring) = coloured_said(&of) {
                 said = format!("Coloured by {colouring} · {said}");
             }
-            Some(note(said, p.muted).tabular_nums().test_id("cell-map-shape"))
+            Some(
+                note(said, p.muted)
+                    .tabular_nums()
+                    .number_of_lines(1)
+                    .min_w(px(0.0))
+                    .test_id("cell-map-shape"),
+            )
         }))
 }
 

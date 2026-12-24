@@ -12,6 +12,12 @@
     out
   }
   .array <- function(x) paste0("[", paste(x, collapse = ","), "]")
+  # The answer's line. A count is written out: Seurat counts its cells in
+  # doubles, and cat() says 100000 as 1e+05.
+  .say <- function(...) {
+    said <- vapply(list(...), function(x) if (is.numeric(x)) sprintf("%.0f", x) else x, "")
+    cat("SANDHILL_CELLMAP", said, "\n", sep = "\t")
+  }
   .column_kind <- function(x) {
     if (!is.null(dim(x))) return(NULL)
     if (is.factor(x) || is.character(x) || is.logical(x)) return("category")
@@ -195,23 +201,23 @@
     writeLines(desc, .file, useBytes = TRUE)
     cat("SANDHILL_CELLMAP\tdescribe\n")
   } else if (.mode == "points") {
-    cat("SANDHILL_CELLMAP", .cells, .write_positions(.file), "\n", sep = "\t")
+    .say(.cells, .write_positions(.file))
   } else if (.mode == "genes") {
     if (!.has_matrix(.matrix)) return(cat("SANDHILL_CELLMAP\tabsent\n"))
     names <- .matrix_genes(.matrix)
     symbols <- .gene_symbols(.matrix, names)
     writeLines(paste0('{"names":', .array(.quote(names)), ',"symbols":',
       if (is.null(symbols)) "null" else .array(.quote(symbols)), "}"), .file, useBytes = TRUE)
-    cat("SANDHILL_CELLMAP", length(names), "\n", sep = "\t")
+    .say(length(names))
   } else if (.mode == "gene") {
     found <- if (.has_matrix(.matrix)) sum(.matrix_genes(.matrix) == .column, na.rm = TRUE) else 0L
-    if (found > 1L && .nth == 0L) return(cat("SANDHILL_CELLMAP", "shared", found, "\n", sep = "\t"))
+    if (found > 1L && .nth == 0L) return(.say("shared", found))
     if (found == 0L || .nth > found) return(cat("SANDHILL_CELLMAP\tabsent\n"))
     data <- .gene_values(.matrix, .column, max(.nth, 1L))
     data[!is.finite(data)] <- NaN
     writeBin(data, .file, size = 8L, endian = "little")
     .positions_too()
-    cat("SANDHILL_CELLMAP", .cells, "number", "\n", sep = "\t")
+    .say(.cells, "number")
   } else if (.mode == "column") {
     if (!(.column %in% names(.metadata()))) return(cat("SANDHILL_CELLMAP\tabsent\n"))
     data <- .column_data(.metadata()[[.column]])
@@ -230,10 +236,10 @@
       writeLines(.array(.quote(labels)), con, useBytes = TRUE)
     }
     .positions_too()
-    cat("SANDHILL_CELLMAP", .cells, k, "\n", sep = "\t")
+    .say(.cells, k)
   } else {
     barcodes <- colnames(.x)
     if (is.null(barcodes)) barcodes <- rep(NA_character_, .cells)
     writeLines(.array(.quote(barcodes)), .file, useBytes = TRUE)
-    cat("SANDHILL_CELLMAP", .cells, "\n", sep = "\t")
+    .say(.cells)
   }

@@ -120,7 +120,7 @@ struct Pending {
 #[derive(Clone, PartialEq)]
 struct Written {
     column: String,
-    names: Arc<Vec<(String, u64, Option<[f32; 2]>)>>,
+    names: Arc<Vec<(String, u64, Option<cells::Middle>)>>,
 }
 
 /// Values as they were read, and how long that took.
@@ -193,6 +193,8 @@ pub(crate) struct State {
     status: Signal<Status>,
     /// Reading again while the map shows.
     loading: Signal<bool>,
+    /// Whether what shows is old because it couldn't be read again.
+    trouble: Signal<bool>,
     /// What the footer says beside the map: waiting, ended, a failure.
     note: Signal<Option<String>>,
     ended: Signal<bool>,
@@ -434,6 +436,7 @@ impl State {
             hover: signal(None),
             status: signal(Status::Reading(None)),
             loading: signal(false),
+            trouble: signal(false),
             note: signal(None),
             ended: signal(false),
             closed: Cell::new(false),
@@ -681,6 +684,7 @@ impl Map {
             None => return s.reads.borrow_mut().answered(),
             Some(Failure::Cancelled) => return,
             Some(Failure::Busy) => Hold::Waiting,
+            Some(Failure::Removed) => Hold::Removed,
             Some(Failure::Absent) => Hold::Trouble("it has nothing to show".into()),
             Some(Failure::Other(why)) => Hold::Trouble(why),
         };
@@ -1035,6 +1039,13 @@ impl Map {
                 (None, Some(Hold::Ended)) => {
                     (format!("The session ended before {said} was read"), true)
                 }
+                (None, Some(Hold::Removed)) => (
+                    format!(
+                        "{} is no longer in the session, so {said} can't be read",
+                        self.name()
+                    ),
+                    true,
+                ),
                 (None, Some(Hold::Trouble(_))) => (format!("Could not read {said}"), true),
                 (None, None) => (format!("Reading {said}…"), false),
             };
@@ -1055,7 +1066,14 @@ impl Map {
             Some(Hold::Waiting) if kept_old => {
                 Some("From before the last run. Waiting for the session".into())
             }
-            Some(Hold::Waiting) if shown => Some("Waiting for the session".into()),
+            // What waits is said on the map.
+            Some(Hold::Waiting) if shown && pending.is_none() => {
+                Some("Waiting for the session".into())
+            }
+            Some(Hold::Removed) if shown => Some(format!(
+                "{} is no longer in the session. This is from before the last run",
+                self.name()
+            )),
             Some(Hold::Trouble(why)) if shown => {
                 Some(format!("Could not read the object again: {why}"))
             }
@@ -1077,6 +1095,10 @@ impl Map {
             match (hold, refusal) {
                 (Some(Hold::Ended), _) => Some(Status::Ended),
                 (Some(Hold::Waiting), _) => Some(Status::Waiting),
+                (Some(Hold::Removed), _) => Some(Status::Failed(format!(
+                    "{} is no longer in the session.",
+                    self.name()
+                ))),
                 (Some(Hold::Trouble(why)), _) => Some(Status::Failed(why.clone())),
                 (None, _) => match s.status.get_untracked() {
                     Status::Waiting | Status::Failed(_) => Some(Status::Reading(None)),
@@ -1085,6 +1107,12 @@ impl Map {
             }
         };
         let loading = shown && s.reading.get() && hold.is_none();
+        let trouble = shown
+            && match hold {
+                Some(Hold::Removed | Hold::Trouble(_)) => true,
+                None => kept_old && matches!(refusal, Some(Refusal::Other(_))),
+                Some(Hold::Waiting | Hold::Ended) => false,
+            };
         drop(reads);
         batch(|| {
             if s.pending.with_untracked(|p| *p != pending) {
@@ -1095,6 +1123,9 @@ impl Map {
             }
             if s.loading.get_untracked() != loading {
                 s.loading.set(loading);
+            }
+            if s.trouble.get_untracked() != trouble {
+                s.trouble.set(trouble);
             }
             if let Some(status) = status.filter(|n| s.status.with_untracked(|s| s != n)) {
                 s.status.set(status);

@@ -822,6 +822,31 @@ by sentence); where an older plan differs, this wins.
     the data explorer. Past ten the map uses D3 category20, with Dark 3
     colours added past twenty. The panel's legend shows the column's
     values. Numbers and genes run from a faint grey to the single-cell teal.
+  - **A gene's colours** (built 2026-12-23; the plan, "Step 2").
+    - The value is what the object's own tool plots: scanpy's `raw`, else
+      `X`; the default assay's `data` in Seurat; `logcounts`. The panel's
+      menu "Genes from raw" picks another place, and the legend and the
+      footer name it.
+    - The scale runs from the 1st to the 99th percentile. Where those are
+      one number (a gene in fewer than one cell in a hundred) it runs from
+      the lowest to the highest value, and the panel says so. A cell with
+      none of a gene is never teal.
+    - A cell without a value is paler than one with zero, and counted.
+    - Cells with more of a gene are drawn on top.
+    - Genes that share a name are listed as "1 of 2" and "2 of 2", and the
+      map names the one it shows.
+  - **Never old colours as new.** Values are shown only with the positions
+    they were read beside. Until new ones are read the map keeps the
+    picture it has under that picture's own name, and says what it waits
+    for ("Waiting for the session to read CD3E"), with a × to take it back.
+    After a run the colours are read again; until then, or when the session
+    is busy or has ended, the footer says they are from before the last
+    run. A gene of a map of over 500,000 cells that took more than a second
+    to read is left until Read Again, which the footer says too.
+  - **Names on the map.** A button in the row of tools writes a category's
+    values at the middle of their cells. They stay while a gene colours the
+    map. Where two would cover each other the one with fewer cells is left
+    out; zooming in makes room for it.
   - **Picking.** A lasso. Copy Names, and Send to Python or R, which
     shows its code and runs it as an ordinary run.
   - **Figures.** Save as Figure asks R or Python to draw the same view;

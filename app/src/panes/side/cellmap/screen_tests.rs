@@ -52,9 +52,13 @@ fn Pane() -> impl IntoElement {
         ))
         .child(set(
             "run-values",
-            |m| m.values.set(m.values.get() + 1),
+            |m| {
+                m.removed.set(false);
+                m.values.set(m.values.get() + 1)
+            },
             true,
         ))
+        .child(set("run-removed", |m| m.removed.set(true), true))
         .child(set(
             "run-layout",
             |m| m.layout.set(m.layout.get() + 1),
@@ -90,6 +94,7 @@ fn Pane() -> impl IntoElement {
             state.0.written.get();
             state.0.genes.get();
             state.0.note.get();
+            state.0.trouble.get();
             state.0.pending.get();
             text(checks::state(&state)).number_of_lines(1)
         }))
@@ -318,6 +323,33 @@ fn after_the_session_ends_the_map_stays_as_it_is() {
     until(&mut app, "cell_type", |s| {
         s.contains("Coloured by cell_type")
     });
+}
+
+#[test]
+fn a_map_of_a_removed_object_says_so() {
+    let mut app = start();
+    colour_by(&mut app, "CD3E");
+    until(&mut app, "CD3E", |s| s.contains("Coloured by CD3E in raw"));
+    let cd3e = given(&app);
+    app.press("id:run-removed").unwrap();
+    let said = until(&mut app, "the note", |s| {
+        s.contains("is no longer in the session. This is from before the last run")
+            && s.contains("trouble true")
+    });
+    assert!(said.contains("Coloured by CD3E in raw"), "{said}");
+    colour_by(&mut app, "MS4A1");
+    let said = until(&mut app, "the refusal", |s| {
+        s.contains("is no longer in the session, so MS4A1 can't be read")
+    });
+    assert!(said.contains("Coloured by CD3E in raw"), "{said}");
+    assert_eq!(given(&app), cd3e);
+    // Made again by a run, it is read again.
+    app.press("id:run-values").unwrap();
+    let said = until(&mut app, "MS4A1", |s| {
+        s.contains("Coloured by MS4A1 in raw")
+    });
+    assert!(!said.contains("no longer"), "{said}");
+    assert!(said.contains("trouble false"), "{said}");
 }
 
 #[test]

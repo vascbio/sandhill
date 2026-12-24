@@ -79,6 +79,8 @@ pub enum Hold {
     /// The session is running code: the end of the run starts a new round.
     Waiting,
     Ended,
+    /// The object is no longer in the session, until a run makes it again.
+    Removed,
     /// The object itself couldn't be read, until the next run.
     Trouble(String),
 }

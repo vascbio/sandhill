@@ -16,7 +16,7 @@
 //!   ("raw", "RNA · data"); `find TEXT`: typed into the panel's field;
 //!   `labels on|off`: names written on the map; `give-up`: the × beside
 //!   what the map waits for;
-//! - `session busy|free|run|values|layout`: what the made-up cells' session
+//! - `session busy|free|run|values|layout|removed`: what the made-up cells' session
 //!   does: runs code, stops, finishes a run that changed nothing, the
 //!   genes' values, or where the cells are; `takes SECONDS`: how long each
 //!   of its answers takes;
@@ -96,8 +96,7 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         }
         "colour" => {
             let name = rest.first().ok_or("colour: expected a column")?;
-            map.colour_by(wb, super::Colouring::column(*name));
-            Ok(String::new())
+            colour_by(wb, &map, super::Colouring::column(*name)).await
         }
         "gene" => {
             let name = rest.first().ok_or("gene: expected a gene")?;
@@ -113,8 +112,7 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                     .find(|g| g.name == *name && g.twin.is_some_and(|(nth, _)| nth == k)),
             };
             let gene = gene.ok_or("No one gene is called that.")?;
-            map.colour_by(wb, gene.colouring(&genes.matrix));
-            Ok(String::new())
+            colour_by(wb, &map, gene.colouring(&genes.matrix)).await
         }
         "matrix" => {
             let said = rest.join(" ");
@@ -150,11 +148,16 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             }
             let said = rest.first().copied().unwrap_or_default();
             made.busy.set(said == "busy");
+            made.removed.set(said == "removed");
             match said {
-                "busy" | "free" | "run" => {}
+                "busy" | "free" | "run" | "removed" => {}
                 "values" => made.values.set(made.values.get() + 1),
                 "layout" => made.layout.set(made.layout.get() + 1),
-                _ => return Err("session: expected busy, free, run, values or layout".into()),
+                _ => {
+                    return Err(
+                        "session: expected busy, free, run, values, layout or removed".into(),
+                    );
+                }
             }
             if said != "busy" {
                 map.look_again(wb, false);
@@ -231,6 +234,24 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
     }
 }
 
+/// Picks a colouring and waits up to 10 seconds for the map to show it.
+async fn colour_by(
+    wb: &Workbench,
+    map: &Map,
+    colouring: super::Colouring,
+) -> Result<String, String> {
+    let started = Instant::now();
+    map.colour_by(wb, colouring.clone());
+    while started.elapsed() < Duration::from_secs(10) {
+        if map.0.reads.borrow().shows(&colouring) {
+            let ms = started.elapsed().as_millis();
+            return Ok(format!(" → shown after {ms} ms"));
+        }
+        timer(Duration::from_millis(5)).await;
+    }
+    Ok(" → not shown yet".into())
+}
+
 /// One line of what the map shows.
 pub(super) fn state(map: &Map) -> String {
     let s = &map.0;
@@ -265,7 +286,7 @@ pub(super) fn state(map: &Map) -> String {
     format!(
         " → {status}; title {:?}; {cells} cells, {drawn} drawn, {missing} without a position; \
          embedding {:?} {:?}; colour {:?} ({values}); hidden {:?}; names {}; zoom {zoom}; \
-         canvas {:?}; hover {hover:?}; note {:?}; graphics card {}; frames {}; wheels {}; pinches {}; \
+         canvas {:?}; hover {hover:?}; note {:?}; trouble {}; graphics card {}; frames {}; wheels {}; pinches {}; \
          keyboard {}; window {}; round {}; waiting {:?}; labels {}; matrix {}; genes {}",
         map.title(),
         s.embedding.get_untracked(),
@@ -280,6 +301,7 @@ pub(super) fn state(map: &Map) -> String {
         },
         s.canvas.get_untracked(),
         s.note.get_untracked(),
+        s.trouble.get_untracked(),
         if s.scene.answered() {
             "answered"
         } else {

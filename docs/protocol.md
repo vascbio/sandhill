@@ -58,10 +58,11 @@ Responses can arrive out of order; match them by `id`.
 | `table_export` | `session`, `path`, `sort?`, `filters?`, `search?`, `file` | `{path, mtime_ms}` once the CSV is written |
 | `table_export_file` | `session`, `path`, `sort`, `filters`, `search`, `file`, `replace_mtime_ms?` | `{path, mtime_ms}` once the chosen CSV is written |
 | `table_copy` | `session`, `path`, `sort?`, `filters?`, `search?`, `offset`, `limit`, `columns`, `titles`, `labels` | `{text, rows, columns}` for the clipboard |
-| `cellmap_describe` | `session`, `path` | `{kind, cells, too_large, embeddings, columns, has_genes}` |
-| `cellmap_points` | `session`, `path`, `embedding`, `components` | `{cells, missing, transfer}` |
-| `cellmap_values` | `session`, `path`, `source` | `{cells, kind, transfer}` |
-| `cellmap_names` | `session`, `path` | `{cells, transfer}` |
+| `cellmap_describe` | `session`, `path` | `{kind, cells, too_large, embeddings, columns, has_genes, matrices}` |
+| `cellmap_points` | `session`, `path`, `embedding`, `components` | `{cells, missing, hash, transfer}` |
+| `cellmap_values` | `session`, `path`, `source`, `place?` | `{cells, kind, hash, positions?, transfer}` |
+| `cellmap_genes` | `session`, `path`, `matrix` | `{genes, hash, transfer}` |
+| `cellmap_names` | `session`, `path` | `{cells, hash, transfer}` |
 | `cellmap_read` | `transfer`, `offset` | `{offset, data}`: the next piece of a map download |
 | `cellmap_release` | `transfer` | `null`: cancel a map download |
 | `help_topics` | `session`, `query?`, `package?`, `limit?` | `HelpTopics`: the help topics that match, for the Help pane |
@@ -445,7 +446,7 @@ fails for busy or ended sessions.
 
 `list_variables` can include `cellmap: {path, embedding?}` on a row. The
 path is to the owning object even when the row represents an embedding.
-Pass that path to all four cell map calls. The optional `embedding` is
+Pass that path to all five cell map calls. The optional `embedding` is
 the row's requested starting embedding.
 
 `cellmap_describe` describes an `ann_data`, `seurat`, or
@@ -458,7 +459,22 @@ is an opaque hash of sampled positions. Each column is
 number of labels, including unused levels, and `colors` is the optional
 palette in label order. For `kind: "number"`, `values` counts finite
 entries. When the object has more than 10,000,000 cells, `too_large` is
-true, both lists are empty and requests for its data fail.
+true, the lists are empty and requests for its data fail.
+
+`matrices` lists the places with expression values as `{matrix, genes}`,
+the one the object's own tool plots from first:
+
+- AnnData: `{"kind":"raw"}` when there is one (as scanpy), then
+  `{"kind":"x"}` and `{"kind":"layer","name":"counts"}`.
+- Seurat: `{"kind":"seurat_layer","assay":"RNA","layer":"data"}`, the
+  default assay's first; layers split by sample (`data.1`, `data.2`) are
+  one, under the name they share.
+- SingleCellExperiment: `{"kind":"assay","name":"logcounts"}`, then the
+  other assays.
+
+`cellmap_genes` sends the names of a matrix's genes in its order, as the
+UTF-8 JSON object `{names, symbols}`. `symbols` is null unless most names
+are Ensembl IDs and the object has a column of symbols for them.
 
 `cellmap_points` takes an embedding's exact name and two one-based
 component numbers, for example `[2, 3]`. Payloads preserve the object's
@@ -472,10 +488,27 @@ cell order across calls.
   non-finite values. Categorical payloads start with one little-endian
   signed 32-bit code per cell, using zero-based codes and -1 for missing,
   followed at byte `cells * 4` by a UTF-8 JSON array of label strings.
+  A gene is `source: {"kind":"gene","name":"CD3E","matrix":{"kind":"raw"}}`;
+  its values are numbers. Only its exact name finds it. When several genes
+  of the matrix share the name, `nth` (from 1) says which, and without it
+  the call fails and says how many there are. A cell that the matrix
+  doesn't cover (a Seurat assay on some of the cells) is NaN, never zero.
 - Names are a UTF-8 JSON array of barcodes in cell order, with null for
   absent names.
 
-The four session calls run quietly and fail with
+`hash` is a SHA-256 of the payload: a client that holds the same one can
+release the transfer unread. With `place: {embedding, components}`,
+`cellmap_values` also gives `positions`, the hash that `cellmap_points`
+would give for that place in the same moment; it is absent when the object
+no longer has the embedding. Values belong to the positions a client holds
+only when the two hashes are equal: an object can keep its size and its
+names while its cells change places.
+
+A column, gene, layer or assay that the object doesn't have fails with
+`the object doesn't have it`. A read that takes the session more than five
+minutes fails with `the session took more than five minutes to read it`.
+
+The five session calls run quietly and fail with
 `the session is busy running code; try again once it is idle` when it
 is busy. Each data call writes its payload to a temporary file shared by
 the session and daemon and returns a `transfer: {id, size}`, where `size`

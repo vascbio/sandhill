@@ -71,6 +71,8 @@ pub struct MadeUp {
     pub layout: Cell<u32>,
     /// Genes and columns that a run took out of the object.
     pub without: RefCell<Vec<String>>,
+    /// Whether a run removed the object.
+    pub removed: Cell<bool>,
 }
 
 impl PartialEq for MadeUp {
@@ -103,6 +105,9 @@ impl MadeUp {
         }
         if !self.takes.get().is_zero() {
             nsh_core::prelude::timer(self.takes.get()).await;
+        }
+        if self.removed.get() {
+            return Err(Failure::Removed);
         }
         Ok(())
     }

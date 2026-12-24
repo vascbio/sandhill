@@ -169,7 +169,7 @@ The plans are history: where they differ from this file or
 - `docs/design/done/welcome-back-plan.md`: Welcome as the window Sandhill starts on, with Recent and Start an Analysis.
 - `docs/design/look-refresh-plan.md`: the look and feel refresh (conversations, message box, panes, popups, motion).
 - `docs/design/quarto-page-plan.md`: Quarto documents as one page with results under each chunk. Open: phases 2 to 5.
-- `docs/design/cell-map-plan.md`: the cell map, a UMAP drawn by the Mac's graphics card in a tab. Open: steps 2 to 4 (colour by gene, picking cells, Save as Figure).
+- `docs/design/cell-map-plan.md`: the cell map, a UMAP drawn by the Mac's graphics card in a tab. Open: steps 3 and 4 (picking cells, Save as Figure).
 - `docs/design/less-code-plan.md`: removing code and files that Sandhill does not use. Open: phase 5, which waits on nsh.
 - `docs/design/property-tests-plan.md`: property tests for past bugs and the rules the code relies on.
 - `docs/design/report-slides-plan.md`: the Bulk Guides' Report step: slides and scripts, and figures placed as the steps saved them.

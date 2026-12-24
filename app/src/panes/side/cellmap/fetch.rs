@@ -62,6 +62,8 @@ pub enum Failure {
     Cancelled,
     /// The object doesn't have it.
     Absent,
+    /// The session no longer has the object.
+    Removed,
     Other(String),
 }
 
@@ -72,10 +74,22 @@ impl Failure {
             Failure::Busy
         } else if said.contains(CELLMAP_ABSENT) {
             Failure::Absent
+        } else if said.contains("no variable named ") || said.contains("no part named ") {
+            Failure::Removed
         } else {
-            Failure::Other(said)
+            Failure::Other(plain(&said))
         }
     }
+}
+
+/// What went wrong, without the words around it that only say which program
+/// passed it on.
+fn plain(said: &str) -> String {
+    let mut said = said.trim();
+    for before in ["daemon error: ", "could not read the cell map: ", "ERROR: "] {
+        said = said.strip_prefix(before).unwrap_or(said);
+    }
+    said.to_string()
 }
 
 type Result<T> = std::result::Result<T, Failure>;
@@ -347,4 +361,23 @@ async fn off_main<T: Send + 'static>(
         .await
         .map_err(|e| Failure::Other(e.to_string()))?
         .map_err(Failure::Other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_read_is_said_plainly() {
+        let read = |said: &str| Failure::from_error(anyhow::anyhow!("daemon error: {said}"));
+        let r = "could not read the cell map: ERROR: Error in .find(.path): no variable named seu";
+        assert!(matches!(read(r), Failure::Removed));
+        let r = "could not read the cell map: ERROR: subscript out of bounds\n";
+        let Failure::Other(why) = read(r) else {
+            panic!("not another failure");
+        };
+        assert_eq!(why, "subscript out of bounds");
+        assert!(matches!(read(CELLMAP_BUSY), Failure::Busy));
+        assert!(matches!(read(CELLMAP_ABSENT), Failure::Absent));
+    }
 }

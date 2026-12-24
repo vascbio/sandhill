@@ -811,14 +811,17 @@ web page, positions kept on the Mac, figures left to the sessions.
   card. If they don't, it skips there and runs on this Mac. [2026-12-04:
   not settled by reading, below.]
 - How long one gene takes for 100,000, 1 million and 2 million cells, in
-  both sparse layouts, from R and from Python.
+  both sparse layouts, from R and from Python. [R: measured 2026-12-23,
+  under "Step 2". Python: not yet.]
 - Seurat v5 objects with split layers or on-disk matrices, and AnnData
   opened in backed mode: `FetchData` and plain indexing should handle
-  them, slowly. A clear message when a gene takes too long.
+  them, slowly. A clear message when a gene takes too long. [Seurat:
+  checked 2026-12-23. AnnData in backed mode: written, not run.]
 - Gene names: symbols and Ensembl IDs, and the column of symbols when the
-  names are IDs.
+  names are IDs. [2026-12-23: a column of symbols is used when more than
+  half the names are Ensembl IDs.]
 - Where the file of picked names goes in the project.
-- The number scale's exact colours.
+- The number scale's exact colours. [2026-12-23, under "Step 2".]
 - That Sandhill's scroll patches and the map's zoom don't meet.
   [2026-12-04: half checked, below. Step 1, the same day: three real
   wheel notches posted from outside the app over the map in its tab all
@@ -1024,6 +1027,67 @@ three.** No other change was needed, so none was tried.
 >
 > Measured on an Apple M1 Ultra, macOS 27.2.1, a 60 Hz display, release
 > build, with a GpuView drawing up to 2 million instanced points.
+
+### Step 2, colour by gene, built on 2026-12-23
+
+What is settled is in `docs/decisions/editor-and-kernels.md`, "Cell map",
+and the calls are in `docs/protocol.md`. What differs from the plan above,
+and what was measured:
+
+- **One read at a time, and the picture stays until the next is whole.**
+  `app/src/panes/side/cellmap/reads.rs` decides, without a window or a
+  session, what is read next and which picture is due; it is tested with
+  made-up orders of picks, runs, busy sessions and late answers. Values
+  carry the hash of the positions they were read beside, and are shown
+  only with those positions.
+- **The last 20 genes** are those read since the last run. A run may have
+  changed any of them, so after one they are read again when picked; the
+  list of names stays. All kept values together take at most 320 MB.
+- **The scale's ends.** A gene in fewer than one cell in a hundred has the
+  same 1st and 99th percentile. Step 1's scale then painted every cell
+  full teal; now it runs from the lowest to the highest value.
+- **The scale's colours.** In OKLab's lightness the scale only ever moves
+  away from the background, in both appearances, and each eighth of it is
+  as clear a step, with all cones and without each kind (Machado, Oliveira
+  and Fernandes 2009). The app's unit tests check it.
+- **Names** sit on the cell nearest the median of a category's positions,
+  or above the group where they would cover it (PBMC3k's 14 platelets).
+- **Compared with the tools' own plots,** cell by cell, in Ark and in
+  IRkernel: Seurat's `FeaturePlot` (default assay, another assay, split
+  layers, a BPCells matrix on disk, 39 genes of PBMC3k), and scater and
+  `logcounts` for a SingleCellExperiment (also an HDF5 matrix on disk).
+- **Not run: AnnData.** The Python side and its tests (against the object
+  and against scanpy's own plot) are written, but anndata is not in the
+  test Python, so the tests skip. They need a Python with `anndata`,
+  `scanpy` and `ipykernel` in `SANDHILL_TEST_PYTHON`.
+
+One gene, made-up cells, Ark on this Mac (Apple M1 Ultra), with the time
+until the daemon holds the values, and until they are in the app:
+
+| Cells | Genes a cell | Seurat | SingleCellExperiment |
+| ---: | ---: | --- | --- |
+| 100,000 | 1,000 | 0.19 to 0.20 s, 0.26 to 0.27 s | 0.19 to 0.21 s, 0.26 to 0.30 s |
+| 1,000,000 | 500 | 0.83 to 0.92 s, 1.5 to 1.6 s | 0.85 to 0.87 s, 1.5 s |
+| 2,000,000 | 250 | 1.2 to 2.7 s, 2.7 to 5.1 s | 1.4 to 1.7 s, 3.2 to 4.0 s |
+
+Zooming 2,000,000 made-up cells (`cellmap sweep`, release build, 60 Hz
+screen; step 1 gave 58.7 to 59.4):
+
+| Coloured by | Frames a second | Gaps: median, 95th, longest |
+| --- | ---: | --- |
+| A gene | 58.5, 59.5 | 16.7 ms, 17.7 to 18.2 ms, 33 to 34 ms |
+| A gene, with names | 59.5, 59.9 | 16.7 ms, 18.1 to 18.5 ms, 33 to 35 ms |
+| A category, with names | 59.3, 59.0 | 16.7 ms, 17.9 to 18.8 ms, 37 to 48 ms |
+| A category | 57.7, 59.6 | 16.7 ms, 17.5 to 20.0 ms, 34 to 50 ms |
+
+At that size a gene is on the map 0.28 s after it is picked the first time
+(made up in the app, so without a session's time), 0.18 s when it is one of
+the kept ones; for PBMC3k in a real R session, 45 to 67 ms and 5 ms.
+
+**For step 3.** The names under the pointer may be older than the object:
+Copy Names and Send must read them again and check the positions' hash
+first. Hidden values are drawn see-through, not left out, so the lasso has
+to pass over them itself.
 
 ## Not checked for this plan
 

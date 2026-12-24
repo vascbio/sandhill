@@ -843,6 +843,69 @@ mod tests {
         );
     }
 
+    /// A gene's cells, as the map orders and colours them, read back from
+    /// the card: each has its value's colour on the scale of the colour
+    /// bar, and where two lie on each other the one with more shows.
+    #[test]
+    fn a_genes_dots_have_the_colours_of_its_bar_with_more_on_top() {
+        use super::super::{cells, colour, palette};
+        let (device, queue) = match open_device() {
+            Ok(device) => device,
+            Err(why) => {
+                eprintln!("skipped: the cell map's dots need a graphics card; {why}");
+                return;
+            }
+        };
+        // Two cells share each place: the one with less comes later in the
+        // object, where an unordered map would draw it on top.
+        let points = cells::Points::new(vec![
+            [-1.0, 0.0],
+            [-1.0, 0.0],
+            [1.0, 0.0],
+            [1.0, 0.0],
+            [0.0, 1.0],
+        ]);
+        let values = cells::Numbers::new(vec![4.0, 0.0, 2.0, f64::NAN, 0.0]);
+        let values = cells::Values::Number(values);
+        for dark in [false, true] {
+            let (xy, keys) = cells::drawn(&points, Some(&values));
+            let scene = Scene::new();
+            let hidden = Default::default();
+            scene.set_dots(xy, keys, palette(Some(&values), None, &hidden, None, dark));
+            let mut renderer = CellDots::new(scene);
+            let look = Look {
+                view: MapView {
+                    cx: 0.0,
+                    cy: 0.5,
+                    scale: 20.0,
+                },
+                dot: 12.0,
+                alpha: 1.0,
+                from: None,
+                motion: 0,
+            };
+            renderer.set_prop("look", Some(&look.json()));
+            renderer.set_prop("background", Some(&json!(colour::background(dark))));
+            renderer.prepare(&GpuContext::new(&device, &queue));
+            let size = (64, 64);
+            let pixels = draw_off_screen(&device, &queue, &mut renderer, size);
+            let cells::Values::Number(numbers) = &values else {
+                unreachable!()
+            };
+            for (x, y, value) in [(12, 42, 4.0), (52, 42, 2.0), (32, 22, 0.0)] {
+                let want = colour::scale_at(numbers.share(value).unwrap(), dark);
+                let i = ((y * size.0 + x) * 4) as usize;
+                let got = &pixels[i..i + 3];
+                assert!(
+                    got.iter()
+                        .zip(want)
+                        .all(|(g, w)| (f32::from(*g) / 255.0 - w).abs() < 0.015),
+                    "dark {dark}, the cell with {value}: {got:?}, not {want:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_look_goes_through_its_prop_and_a_move_starts_once() {
         let scene = Scene::new();
