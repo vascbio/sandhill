@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>细胞图可以按基因上色了</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 420px; }
+  .beside { --gx-grid-min: 300px; }
+  .p .gx-grid + p, .p .gx-grid + ul { margin-top: 16px; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  .wide { overflow-x: auto; }
+  td, th { vertical-align: top; text-align: left; }
+  td { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">细胞图 · 第 2 步 · 2026-12-23</span>
+    <h1>细胞图可以按基因上色了</h1>
+    <p class="gx-lede">在细胞图左边的格子里打一个基因名，按回车，每个细胞就按它的表达量上色。Seurat 和 SingleCellExperiment 的数值已经和它们自己的图逐个细胞对过。AnnData（Python）还没有用真的对象跑过。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">人的数据：PBMC3k</span>
+      <span class="gx-chip">AnnData 没测</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <section class="p">
+    <h3>1. 打基因名，看它在哪些细胞里</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="gene-cd3e-light.jpg" alt="浅色，按 CD3E 上色的 PBMC3k"><figcaption>浅色，CD3E：T 细胞最深。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="gene-cd3e-dark.jpg" alt="深色，按 CD3E 上色的 PBMC3k"><figcaption>深色，同一个基因：越高越亮。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>色条两端是第 1 和第 99 百分位，下面写着多少个细胞里有它、数值从哪里读。</li>
+      <li>表达高的细胞画在上面，不会被没有表达的盖住。</li>
+      <li>看过的基因留在左边（最多 20 个），点一下就换回来。跑过代码以后会重新读，不用旧的数值。</li>
+      <li>“Genes from RNA · data” 是菜单，可以换另一个 assay 或 layer。</li>
+    </ul>
+  </section>
+
+  <section class="p">
+    <h3>2. 和 Seurat 自己画的比</h3>
+    <div class="gx-grid pair beside">
+      <div class="gx-card"><figure class="gx-figure"><img src="gene-cd3e-light.jpg" alt="Sandhill 的 CD3E"><figcaption>Sandhill。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="gene-cd3e-seurat.jpg" alt="Seurat FeaturePlot 的 CD3E"><figcaption>Seurat 的 FeaturePlot。它的色条到最大值，Sandhill 的到第 99 百分位，所以深浅略有不同；数值一样。</figcaption></figure></div>
+    </div>
+    <p>PBMC3k 的 39 个基因，每个细胞的数值都和 FeaturePlot 相同，其中 15 个基因在所有细胞里都是 0。</p>
+  </section>
+
+  <section class="p">
+    <h3>3. 很少的细胞才有的基因</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="gene-ppbp-light.jpg" alt="浅色，PPBP"><figcaption>PPBP 只在 76 个细胞里有，右下角那一小群血小板最明显。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="gene-ppbp-dark.jpg" alt="深色，PPBP"><figcaption>深色。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>4. 把名字写在图上</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="gene-type-light.jpg" alt="浅色，细胞类型和名字"><figcaption>右上角的标签按钮：名字写在每群细胞中间。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="gene-type-dark.jpg" alt="深色，细胞类型和名字"><figcaption>深色。换成按基因上色时名字也在，见前面的图。</figcaption></figure></div>
+    </div>
+    <p>很小的一群（血小板 14 个细胞），名字写在上方，不盖住它。两个名字会重叠时，细胞少的那个先不写，放大后再出现。</p>
+  </section>
+
+  <section class="p">
+    <h3>5. 会话在忙的时候</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="gene-busy-light.jpg" alt="浅色，等待会话读 MS4A1"><figcaption>点了 MS4A1，R 还在跑别的：图上仍是 CD3E，页脚也写着 CD3E。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="gene-busy-dark.jpg" alt="深色，等待会话读 MS4A1"><figcaption>R 一空下来就自动换过去。点 × 就不等了。</figcaption></figure></div>
+    </div>
+    <p>会话结束了，或者对象被删掉了，页脚会说明这是上次运行之前的图，不会把旧颜色当成新的。</p>
+  </section>
+
+  <h2>快不快</h2>
+  <div class="wide">
+  <table>
+    <thead><tr><th>情况</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>PBMC3k（2,638 个细胞），第一次看一个基因</td><td>0.05 到 0.07 秒</td></tr>
+      <tr><td>10 万个细胞，从 R 读一个基因</td><td>约 0.3 秒</td></tr>
+      <tr><td>100 万个细胞</td><td>约 1.5 秒</td></tr>
+      <tr><td>200 万个细胞</td><td>约 3 到 5 秒</td></tr>
+      <tr><td>200 万个细胞，按基因上色时缩放</td><td>每秒 58.5 到 59.9 帧（第 1 步是 58.7 到 59.4）</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>后四行是编出来的细胞，只用来测速度。超过 50 万个细胞、而且读一次要 1 秒以上的基因，跑完代码不会自动重读，页脚会提醒你点重新读取。</p>
+
+  <h2>颜色</h2>
+  <p>从灰到青绿，深浅一直朝一个方向变，每一段的差别差不多大。浅色和深色都算过，三种色盲看也是这样。没有数值的细胞比数值为 0 的更淡，并且单独写出个数。</p>
+
+  <h2>还没测的</h2>
+  <ul>
+    <li><strong>AnnData。</strong>代码和测试写好了，但测试用的 Python 里没有 anndata 和 scanpy，所以一次也没跑过。需要一个临时的 Python 环境，约 1 GB，测完就删，不碰你自己的环境。</li>
+    <li>触控板捏合时的手感。缩放是用程序模拟的。</li>
+  </ul>
+
+  <h2>接下来</h2>
+  <p>第 3 步是圈选细胞，第 4 步是存成图。</p>
+</gx-page>
+</body>
+</html>

@@ -1031,8 +1031,9 @@ three.** No other change was needed, so none was tried.
 ### Step 2, colour by gene, built on 2026-12-23
 
 What is settled is in `docs/decisions/editor-and-kernels.md`, "Cell map",
-and the calls are in `docs/protocol.md`. What differs from the plan above,
-and what was measured:
+and the calls are in `docs/protocol.md`. Pictures:
+[`ui/cell-map/gene.html`](ui/cell-map/gene.html). What differs from the
+plan above, and what was measured:
 
 - **One read at a time, and the picture stays until the next is whole.**
   `app/src/panes/side/cellmap/reads.rs` decides, without a window or a
