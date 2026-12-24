@@ -189,6 +189,17 @@ fn runs(page: &mut Page) {
     page.s.keys("mod+z", 20);
     page.until("everything taken back", |text| text == REPORT);
     page.s.wait_for("id:run-line-counts >> text:Lines 13–15");
+    // Also when the chunk itself grew above them, but not once they changed.
+    page.go_to("counts = [3, 8, 5]", 0);
+    page.type_text("\n");
+    page.s.wait_for("id:run-line-counts >> text:Lines 14–16");
+    page.s.keys("mod+z", 20);
+    page.until("everything taken back", |text| text == REPORT);
+    page.go_to("    counts", 10);
+    page.type_text(" ");
+    page.gone("id:run-line-counts >> text:Lines 13–15");
+    page.s.keys("mod+z", 20);
+    page.until("everything taken back", |text| text == REPORT);
     // A selection runs as it is, and the caret stays.
     page.go_to("print(\"top:\", max(counts))", 14);
     page.s.keys("shift+right", "max(counts)".len());

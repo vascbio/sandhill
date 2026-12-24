@@ -457,7 +457,9 @@ Nothing was built or run for this plan. When it is built:
 Where this differs from the text above, this is what the app does.
 
 - **⌘↵** runs the statement at the caret and moves to the next one, staying
-  in its chunk; a selection runs as it is, within one chunk. On the opening
+  in its chunk; after the last one the caret is at its end, where no hint
+  of a call written over several lines comes up. A selection runs as it
+  is, within one chunk. On the opening
   fence, a comment or an empty line it only moves on. Between the chunks,
   and in a chunk that is neither R nor Python, it is the editor's own key
   (a new line below).
@@ -466,7 +468,9 @@ Where this differs from the text above, this is what the app does.
   language fails there.
 - **"Edited since run"** after ⌘↵ compares the whole chunk with what it was
   when the lines ran, as the plan says. The daemon keeps both
-  (`ChunkPart`), so it is right after opening again too.
+  (`ChunkPart`), so it is right after opening again too. The run line's
+  `Lines 4–5` follows those lines through typing around them, and goes once
+  they are changed themselves.
 - **Insert Chunk** never splits a line of text: on an empty line the chunk
   goes there, on a line of text under it, in a chunk or the YAML header
   after that, with an empty line around it. In a block that is never
@@ -485,7 +489,13 @@ Where this differs from the text above, this is what the app does.
 - **Letting go** (`Call::LetGoCellOutputs`): only results set aside for a
   deleted chunk, only when the page closes as it is on disk. Discarding
   changes lets go of nothing. After Sandhill ended without closing a page,
-  they go when it is next closed.
+  they go when it is next closed. One set aside only because it was in
+  another's way goes a close later, once an opening has looked for its
+  chunk.
+- **Renaming** a file in Files keeps its results on screen, and what runs
+  after it is kept under the new name. Results from before are still kept
+  under the old name, as in phase 1, so they are not there when the renamed
+  file is opened again. Open.
 - **An older daemon** has neither call: the page then behaves as in phase 1.
 - **Line ends**: the page shows a file with Windows line ends as any other,
   and saves every one of them; a new line gets the end of the line before.

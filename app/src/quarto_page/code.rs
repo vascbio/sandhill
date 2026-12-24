@@ -138,6 +138,26 @@ pub fn statement(chunk: &qmd::Chunk, line: u32) -> Option<Statement> {
     Some(Statement { run, caret })
 }
 
+/// Where the lines `(from, to)` that ⌘↵ ran, of a chunk whose code was
+/// `ran` then, stand in its code `now`: None once they were changed
+/// themselves.
+pub fn lines_now(ran: &str, now: &str, (from, to): (u32, u32)) -> Option<(u32, u32)> {
+    let (ran, now): (Vec<&str>, Vec<&str>) = (ran.split('\n').collect(), now.split('\n').collect());
+    let same = |pairs: &mut dyn Iterator<Item = (&&str, &&str)>| {
+        pairs.take_while(|(ran, now)| ran == now).count()
+    };
+    let before = same(&mut ran.iter().zip(&now));
+    let after = same(&mut ran.iter().rev().zip(now.iter().rev()));
+    if (to as usize) < before {
+        return Some((from, to));
+    }
+    let moved = |line: u32| (line as usize + now.len()).checked_sub(ran.len());
+    if from as usize + after < ran.len() {
+        return None;
+    }
+    Some((moved(from)? as u32, moved(to)? as u32))
+}
+
 /// The part of `parsed` from `start` to `end`, when it is code of one
 /// chunk: that chunk, the text, and its first and last lines in the chunk's
 /// code. Whole lines selected end at the start of the line after them, the
@@ -358,6 +378,18 @@ mod tests {
         assert_eq!(run(at(8, 0), at(16, 1)), None);
     }
 
+    #[test]
+    fn the_lines_that_ran_follow_what_is_typed_around_them() {
+        let ran = "a\nb\nc\nd";
+        assert_eq!(lines_now(ran, ran, (1, 2)), Some((1, 2)));
+        assert_eq!(lines_now(ran, "new\na\nb\nc\nd", (1, 2)), Some((2, 3)));
+        assert_eq!(lines_now(ran, "a\nb\nc\nd\ne", (1, 2)), Some((1, 2)));
+        assert_eq!(lines_now(ran, "c\nd", (2, 2)), Some((0, 0)));
+        for now in ["a\nB\nc\nd", "a\nb\n\nc\nd", "a\nb\nd", ""] {
+            assert_eq!(lines_now(ran, now, (1, 2)), None, "{now:?}");
+        }
+    }
+
     fn document() -> impl Strategy<Value = String> {
         let line = prop::sample::select(vec![
             "```{r}",
@@ -375,6 +407,25 @@ mod tests {
     }
 
     proptest! {
+        /// The lines named as run are the ones that ran, letter for letter.
+        #[test]
+        fn lines_named_as_run_are_what_ran(
+            ran in prop::collection::vec("[ab]?", 1..7),
+            now in prop::collection::vec("[ab]?", 1..7),
+            (from, to) in (0u32..7, 0u32..7),
+        ) {
+            let to = to.min(ran.len() as u32 - 1);
+            let from = from.min(to);
+            let found = lines_now(&ran.join("\n"), &now.join("\n"), (from, to));
+            if let Some((a, b)) = found {
+                prop_assert_eq!(
+                    &now[a as usize..=b as usize],
+                    &ran[from as usize..=to as usize]
+                );
+            }
+            prop_assert!(ran != now || found == Some((from, to)));
+        }
+
         /// ⌘↵ on any line of a chunk runs whole lines of that chunk, named
         /// as they stand in its code, and leaves the caret in the chunk.
         #[test]

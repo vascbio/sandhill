@@ -272,19 +272,23 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
                 .unwrap_or_default()
         }
     };
-    // The lines ⌘↵ ran, where they stand in the page now.
+    // The lines ⌘↵ ran, where they stand in the page now; none once they
+    // were changed themselves.
     let lines = {
         let run = run.clone();
         move || {
-            let part = run().and_then(|run| run.part);
-            let open = chunks.with(|c| c.iter().find(|c| c.key == key).map(|c| c.open));
-            let (Some(part), Some(open)) = (part, open) else {
+            let Some(part) = run().and_then(|run| run.part) else {
                 return String::new();
             };
-            let line = |line: u32| open + 2 + line;
-            match part.lines {
-                (from, to) if from == to => format!("Line {}", line(from)),
-                (from, to) => format!("Lines {}–{}", line(from), line(to)),
+            let here = chunks.with(|chunks| {
+                let chunk = chunks.iter().find(|chunk| chunk.key == key)?;
+                let (from, to) = super::code::lines_now(&part.code, &chunk.code, part.lines)?;
+                Some((chunk.open + 2 + from, chunk.open + 2 + to))
+            });
+            match here {
+                Some((from, to)) if from == to => format!("Line {from}"),
+                Some((from, to)) => format!("Lines {from}–{to}"),
+                None => String::new(),
             }
         }
     };
