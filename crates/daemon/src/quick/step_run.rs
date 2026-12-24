@@ -577,9 +577,7 @@ impl RunFile {
             let told = self.told();
             self.end = self.end.take().map(|end| End { told, ..end });
         }
-        if let Some(first) = &mut self.first {
-            first.kept = true;
-        }
+        self.first = self.first.take().filter(|first| first.kept);
         // Lines for a script that isn't there.
         for answer in &mut self.answers {
             answer.adds = None;

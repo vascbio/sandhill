@@ -683,3 +683,87 @@ async fn a_report_written_before_the_figures_is_out_of_date() {
         }
     }
 }
+
+fn recut(it: &Tables, window: &Window, cutoffs: QuickCutoffs) -> StepRunStart {
+    StepRunStart {
+        session: window.session.clone(),
+        step: Some(it.step),
+        words: "Updating changed genes and figures…".into(),
+        work: StepRunWork::Cutoffs {
+            cutoffs,
+            colours: None,
+            then: Vec::new(),
+        },
+        requests: figures(it, |settings| settings.cutoffs = cutoffs),
+        ..Default::default()
+    }
+}
+
+/// The cutoffs on the card, and those that each figure's request has.
+fn cutoffs_of(it: &Tables) -> (QuickCutoffs, Vec<QuickCutoffs>) {
+    let card = folder::card(Path::new(&it.world.project)).unwrap();
+    let requests = it.step().requests;
+    let drawn = requests.iter().filter_map(|request| match request {
+        QuickRequest::Plot { settings, .. } => Some(settings.cutoffs),
+        _ => None,
+    });
+    (card.cutoffs, drawn.collect())
+}
+
+const NEW: QuickCutoffs = QuickCutoffs {
+    padj: 0.01,
+    lfc: 2.0,
+};
+
+/// The folder is moved while new cutoffs, or new tables, wait to be saved:
+/// they are lost, and nobody is told that they are there. The same choice
+/// works at the new place.
+#[tokio::test]
+async fn what_was_lost_isnt_told_as_saved() {
+    for mut it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        for own in [false, true] {
+            let old = (all_files(&it), cutoffs_of(&it));
+            let step = it.step();
+            let file = if own {
+                &step.outputs[0]
+            } else {
+                &step.figures[1].file
+            };
+            shut(&Path::new(&it.world.project).join(file), "read-only", true);
+            let start = if own {
+                it.other_numbers();
+                it.start(&window)
+            } else {
+                recut(&it, &window, NEW)
+            };
+            it.try_start(&window, start).await.unwrap().run.unwrap();
+            assert!(window.ended().await.end.unwrap().unwritten.is_some());
+            shut(&Path::new(&it.world.project).join(file), "read-only", false);
+            it.world.close(window).await;
+            it.world
+                .becomes(if own { "Elsewhere" } else { "Another disk" });
+            it.world.trusts().await;
+            let client = it.world.client().await;
+            let run = it.world.current(&client).await.expect("it is told");
+            let end = run.end.unwrap();
+            assert_eq!(end.how, StepRunHow::Failed);
+            assert!(end.error.unwrap().contains("renamed or moved"));
+            assert!(run.first.is_none(), "nothing of it is there");
+            assert_eq!((all_files(&it), cutoffs_of(&it)), old);
+            assert!(!it.leftover());
+
+            window = it.window().await;
+            runs(&it, &mut window).await;
+            let start = recut(&it, &window, NEW);
+            let run = it.try_start(&window, start).await.unwrap().run.unwrap();
+            let ended = window.ended().await;
+            assert_eq!(
+                (ended.id == run.id, how(&ended)),
+                (true, StepRunHow::Finished)
+            );
+            assert_eq!(cutoffs_of(&it), (NEW, vec![NEW; THEN.len()]));
+        }
+    }
+}

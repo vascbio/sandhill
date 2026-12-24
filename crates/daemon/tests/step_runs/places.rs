@@ -22,13 +22,13 @@ impl World {
     }
 
     /// The project's folder becomes `name`, as in Finder; where it was.
-    fn becomes(&mut self, name: &str) -> String {
+    pub(super) fn becomes(&mut self, name: &str) -> String {
         let new = self.path(name).to_string_lossy().into_owned();
         std::fs::rename(&self.project, &new).unwrap();
         std::mem::replace(&mut self.project, new)
     }
 
-    async fn trusts(&self) {
+    pub(super) async fn trusts(&self) {
         let path = self.project.clone();
         let trust = Call::TrustFolder { path };
         self.client().await.call::<Value>(trust).await.unwrap();

@@ -546,3 +546,47 @@ proptest! {
         }
     }
 }
+
+/// The first part of a run can't come into the project any more: nobody is
+/// told that it is there, and those without the project hear that it is
+/// lost. One that was there before stays told.
+#[test]
+fn a_first_part_is_told_only_where_it_is() {
+    for asks in [Asks::Changed, Asks::Cutoffs] {
+        for (came, moved) in [(false, true), (false, false), (true, true)] {
+            let mut sim = world();
+            let start = start(asks, 2, sim.root()).unwrap();
+            sim.starts(2, start);
+            // Its lines are in the script before the project has it.
+            while !sim.file.first_waits() {
+                assert!(sim.next(Killed::No));
+                sim.happens(Happens::Answers);
+            }
+            while came && sim.file.first_kept().is_none() {
+                assert!(sim.next(Killed::No));
+            }
+            if moved {
+                sim.file.strayed(MOVED, sim.now);
+            } else {
+                // As an older Sandhill, which knows nothing of the run.
+                guided::write_run(sim.root(), |analysis| {
+                    let step = step_result::step_mut(analysis, asks.step()).unwrap();
+                    step.last_run_ms = Some(step.last_run_ms.unwrap_or_default() + 1);
+                    Ok(saves())
+                })
+                .unwrap();
+            }
+            while sim.next(Killed::No) {}
+            let what = format!("{asks:?}, there: {came}, moved: {moved}");
+            let state = sim.file.state(sim.now, None);
+            let end = state.end.unwrap();
+            assert_eq!(state.first.is_some(), came, "{what}");
+            assert_eq!(end.how, StepRunHow::Failed, "{what}");
+            let told = sim.file.news(sim.now, None).end.unwrap();
+            if !came {
+                assert!(end.error.unwrap().contains("was not saved"), "{what}");
+                assert_eq!(told.left, Some(StepRunLeft::Lost), "{what}");
+            }
+        }
+    }
+}

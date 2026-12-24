@@ -34,7 +34,8 @@ pub(super) struct First {
     at_ms: i64,
     /// What is drawn after it, each figure for its step.
     then: Vec<(GuidedStepId, QuickRequest)>,
-    /// It is in the project.
+    /// It is in the project. One that can't come there any more is dropped
+    /// (`RunFile::end` says why): nobody hears of it as if it had.
     pub kept: bool,
 }
 
@@ -290,7 +291,7 @@ impl RunFile {
         let end = End::new(StepRunHow::Finished, first.at_ms);
         let place = self.place();
         let root = self.root().to_owned();
-        let number = guided::write_run(&root, |analysis| {
+        let written = guided::write_run(&root, |analysis| {
             ensure!(self.there() == There::Same, "Its analysis isn't there.");
             let now = step_result::step(analysis, place).context("The step is gone.")?;
             let written = now.written.as_ref();
@@ -345,16 +346,16 @@ impl RunFile {
                 takes,
             })
         })?;
-        if let Some(number) = number {
-            let made = self.made_first();
-            crate::quick::folder::change_card(&root, |mut card| {
-                card::take_first(&mut card, &made);
-                card.written = card.written.max(Some(number));
-                card
-            })?;
-        } else {
+        let Some(number) = written else {
             self.not_kept(end, RAN_SINCE);
-        }
+            return crate::quick::folder::mirror(&root);
+        };
+        let made = self.made_first();
+        crate::quick::folder::change_card(&root, |mut card| {
+            card::take_first(&mut card, &made);
+            card.written = card.written.max(Some(number));
+            card
+        })?;
         crate::quick::folder::mirror(&root)?;
         if let Some(first) = &mut self.first {
             first.kept = true;
@@ -364,11 +365,14 @@ impl RunFile {
 
     /// Its end is that its result isn't in the project, for the reason `why`.
     fn not_kept(&mut self, end: End, why: &str) {
+        self.first = None;
         self.end = Some(End {
             unsaved: Some(why.to_owned()),
             kept: true,
             ..end
         });
+        let told = self.told();
+        self.end = self.end.take().map(|end| End { told, ..end });
         if let Some(stage) = self.stage() {
             stage.discard();
         }
