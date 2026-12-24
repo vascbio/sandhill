@@ -1057,13 +1057,22 @@ plan above, and what was measured:
   IRkernel: Seurat's `FeaturePlot` (default assay, another assay, split
   layers, a BPCells matrix on disk, 39 genes of PBMC3k), and scater and
   `logcounts` for a SingleCellExperiment (also an HDF5 matrix on disk).
-- **Not run: AnnData.** The Python side and its tests (against the object
-  and against scanpy's own plot) are written, but anndata is not in the
-  test Python, so the tests skip. They need a Python with `anndata`,
-  `scanpy` and `ipykernel` in `SANDHILL_TEST_PYTHON`.
+- **Not run: AnnData, step 1's part included.** The Python side and its
+  tests (against the object and against scanpy's own plot) are written,
+  but anndata is not in the test Python, so the tests skip. The same file
+  (`crates/daemon/src/cellmap/read.py`) reads an AnnData's description,
+  positions, columns and names, which step 1 had checked: its changes there
+  are small and only read through, not run. They need a Python with
+  `anndata`, `scanpy` and `ipykernel` in `SANDHILL_TEST_PYTHON`.
+- **Left as it is:** a gene is read again after every run unless the map
+  has over 500,000 cells and the read took over a second. A slow matrix on
+  disk with fewer cells is therefore read again each time, and holds the
+  session while it is. The time alone could decide.
 
 One gene, made-up cells, Ark on this Mac (Apple M1 Ultra), with the time
-until the daemon holds the values, and until they are in the app:
+until the daemon holds the values, and until they are in the app. The
+matrices are in memory; one kept on disk was checked for its values, not
+timed:
 
 | Cells | Genes a cell | Seurat | SingleCellExperiment |
 | ---: | ---: | --- | --- |
@@ -1084,10 +1093,12 @@ screen; step 1 gave 58.7 to 59.4):
 At that size a gene is on the map 0.28 s after it is picked the first time
 (made up in the app, so without a session's time), 0.18 s when it is one of
 the kept ones; for PBMC3k in a real R session, 45 to 67 ms and 5 ms.
+Panning and a real pinch were not measured; the sweep only zooms.
 
 **For step 3.** The names under the pointer may be older than the object:
 Copy Names and Send must read them again and check the positions' hash
-first. Hidden values are drawn see-through, not left out, so the lasso has
+first (over 500,000 cells, names are read once and kept until the positions
+change). Hidden values are drawn see-through, not left out, so the lasso has
 to pass over them itself.
 
 ## Not checked for this plan

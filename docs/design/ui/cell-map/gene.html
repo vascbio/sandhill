@@ -77,7 +77,7 @@
       <div class="gx-card"><figure class="gx-figure"><img src="gene-busy-light.jpg" alt="浅色，等待会话读 MS4A1"><figcaption>点了 MS4A1，R 还在跑别的：图上仍是 CD3E，页脚也写着 CD3E。</figcaption></figure></div>
       <div class="gx-card"><figure class="gx-figure"><img src="gene-busy-dark.jpg" alt="深色，等待会话读 MS4A1"><figcaption>R 一空下来就自动换过去。点 × 就不等了。</figcaption></figure></div>
     </div>
-    <p>会话结束了，或者对象被删掉了，页脚会说明这是上次运行之前的图，不会把旧颜色当成新的。</p>
+    <p>会话结束了，图还在，页脚写明会话已经结束。对象被删掉了，或者图比最后一次运行旧，页脚会说这是上次运行之前的，不会把旧颜色当成新的。</p>
   </section>
 
   <h2>快不快</h2>
@@ -93,15 +93,15 @@
     </tbody>
   </table>
   </div>
-  <p>后四行是编出来的细胞，只用来测速度。超过 50 万个细胞、而且读一次要 1 秒以上的基因，跑完代码不会自动重读，页脚会提醒你点重新读取。</p>
+  <p>后四行是编出来的细胞，数据都在内存里，只用来测速度。超过 50 万个细胞、而且读一次要 1 秒以上的基因，跑完代码不会自动重读，页脚会提醒你点重新读取。</p>
 
   <h2>颜色</h2>
   <p>从灰到青绿，深浅一直朝一个方向变，每一段的差别差不多大。浅色和深色都算过，三种色盲看也是这样。没有数值的细胞比数值为 0 的更淡，并且单独写出个数。</p>
 
   <h2>还没测的</h2>
   <ul>
-    <li><strong>AnnData。</strong>代码和测试写好了，但测试用的 Python 里没有 anndata 和 scanpy，所以一次也没跑过。需要一个临时的 Python 环境，约 1 GB，测完就删，不碰你自己的环境。</li>
-    <li>触控板捏合时的手感。缩放是用程序模拟的。</li>
+    <li><strong>AnnData。</strong>代码和测试写好了，但测试用的 Python 里没有 anndata 和 scanpy，所以一次也没跑过。第 1 步里 AnnData 的细胞图用的是同一个文件，这次也改了几行，同样只读过、没跑过。Seurat 和 SingleCellExperiment 不受影响。需要一个临时的 Python 环境，约 1 GB，测完就删，不碰你自己的环境。</li>
+    <li>平移时的帧数，和触控板捏合的手感。缩放是用程序模拟的。</li>
   </ul>
 
   <h2>接下来</h2>
