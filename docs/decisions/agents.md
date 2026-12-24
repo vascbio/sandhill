@@ -257,12 +257,19 @@ differs, this wins.
     hand or for an agent. An agent whose approved step goes on after the
     analysis is closed is told how it ended, not that the analysis was
     closed (Juanjose, 2026-12-23, Q1804 A,
-    `docs/design/guide-background-plan.md`): every step since its phase 4,
-    built the same day. The
-    card's later steps wait until the analysis is open, and the agent is
-    told so. From its phase 6 on, an agent can also ask while the analysis
-    is closed: the card waits there for the user's Run, and nothing starts
-    without it.
+    `docs/design/done/guide-background-plan.md`): every step since its phase 4,
+    built the same day. From
+    its phase 6 (2026-12-24) an agent can also ask while the analysis is
+    closed: the card waits for the user's Run, for days if need be, and
+    nothing starts without it. Run or Don't Run counts only in a window with
+    the analysis open. A card that no longer fits what it showed can't run
+    and says what changed. One analysis has one card: the same request asked
+    again is the same card. The card's later steps go on with the analysis
+    closed where the user's Run settled what they ask for, in the same R or
+    Python: every step an agent may ask for but Motifs, Pathways and
+    single-cell's Compare conditions. Those wait until the analysis is
+    opened, with every step after them, and the page and the agent say so.
+    So does a step whose choices were changed since Run.
   - *Phase B in the Bulk ATAC-seq Guide* (Juanjose, 2026-12-22: "让 AI
     也能操作 Bulk ATAC-seq 的向导，可以开始"), by the same rules. An agent may
     ask to run Quality check, Nearby genes, Find changed regions, Motifs

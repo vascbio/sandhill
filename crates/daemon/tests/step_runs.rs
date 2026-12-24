@@ -1,6 +1,6 @@
 //! A Guide's step that the daemon carries, with real R and Python kernels
 //! and a daemon that is killed (Juanjose, 2026-12-23, Q1801 A,
-//! `docs/design/guide-background-plan.md`, phase 2). The step itself is a
+//! `docs/design/done/guide-background-plan.md`, phase 2). The step itself is a
 //! stand-in put into the Guide's code in the session: it waits while a file
 //! is there, and writes a small table. What a run leaves in the project,
 //! wherever it is cut off, is a property test in `src/quick/step_run.rs`;

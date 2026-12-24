@@ -2,7 +2,7 @@
 //! over its old cells while the record still told of the run before; an R
 //! that was killed in between left the two like that. Such an analysis is
 //! recognised as it is opened, and the step is out of date (Juanjose,
-//! 2026-12-23, `docs/design/guide-background-plan.md`, "Old results stay
+//! 2026-12-23, `docs/design/done/guide-background-plan.md`, "Old results stay
 //! whole").
 
 use std::path::Path;

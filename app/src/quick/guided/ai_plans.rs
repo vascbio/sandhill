@@ -1,6 +1,6 @@
 //! What the steps of an agent's card ask for, settled as Run is pressed on
 //! it: the background program starts those that no window is there for
-//! (`docs/design/guide-background-plan.md`, section 7). A step that is
+//! (`docs/design/done/guide-background-plan.md`, section 7). A step that is
 //! asked for from the results before it has no plan, and waits for a
 //! window (`GuidedKind::goes_on_alone`).
 

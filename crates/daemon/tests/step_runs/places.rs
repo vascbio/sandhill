@@ -1,5 +1,5 @@
 //! Which analysis a run belongs to (Juanjose, 2026-12-23,
-//! `docs/design/guide-background-plan.md`): one folder is one analysis by
+//! `docs/design/done/guide-background-plan.md`): one folder is one analysis by
 //! whichever path it was opened, a folder renamed or replaced isn't, and a
 //! result that isn't kept says so.
 

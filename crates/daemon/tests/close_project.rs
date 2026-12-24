@@ -1,5 +1,5 @@
 //! What closing a project does to its R and Python, with real kernels
-//! (Juanjose, 2026-12-23, Q1802 B, `docs/design/guide-background-plan.md`,
+//! (Juanjose, 2026-12-23, Q1802 B, `docs/design/done/guide-background-plan.md`,
 //! phase 1): only the one a Guide or an explored table started for itself
 //! ends, once no window has the project open and nobody but Sandhill used
 //! it. And Stop All, which stops a long step first. The rule itself is a

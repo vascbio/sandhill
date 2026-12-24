@@ -1,5 +1,5 @@
 //! A Guide's step that the daemon carries to its end, whether a window
-//! follows it or not (`docs/design/guide-background-plan.md`, Q1801 A).
+//! follows it or not (`docs/design/done/guide-background-plan.md`, Q1801 A).
 
 use serde::{Deserialize, Serialize};
 

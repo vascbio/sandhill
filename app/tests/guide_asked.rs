@@ -1,5 +1,5 @@
 //! An agent's request that comes while its project is closed
-//! (`docs/design/guide-background-plan.md`, phase 6; Juanjose, 2026-12-22,
+//! (`docs/design/done/guide-background-plan.md`, phase 6; Juanjose, 2026-12-22,
 //! Q1804 A): the agent hears at once that its card waits, Recent and a
 //! notification say so, and the card is on its step's page as the project
 //! opens. Nothing runs before Run is pressed there (Juanjose, 2026-12-11,

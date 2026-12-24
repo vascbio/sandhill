@@ -175,7 +175,7 @@ pub(crate) fn begin(q: &mut Quick, session: &str, words: impl Into<String>) {
 }
 
 /// What runs in the Guide's or explored table's own R or Python (Juanjose,
-/// 2026-12-23, `docs/design/guide-background-plan.md`): when its project
+/// 2026-12-23, `docs/design/done/guide-background-plan.md`): when its project
 /// closes or Sandhill quits, a Guide's step goes on in the background
 /// program. What stops is an explored table's own work, a plot that is
 /// only shown, and a step that still waits for R or Python to start,

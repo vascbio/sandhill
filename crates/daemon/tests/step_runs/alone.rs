@@ -1,5 +1,5 @@
 //! The steps of an approved card with the project closed (Juanjose,
-//! 2026-12-23, `docs/design/guide-background-plan.md`, phase 6): Run settled
+//! 2026-12-23, `docs/design/done/guide-background-plan.md`, phase 6): Run settled
 //! what they ask for, so the daemon begins them itself, in the same R or
 //! Python, and the agent hears once what came of it. One that no plan says
 //! what to ask for waits for a window.

@@ -1169,7 +1169,7 @@ pub struct GuidedUntried {
 }
 
 /// What tells a step the background program wrote from an older copy of it
-/// (Juanjose, 2026-12-23, `docs/design/guide-background-plan.md`): a window
+/// (Juanjose, 2026-12-23, `docs/design/done/guide-background-plan.md`): a window
 /// that saves the whole record without having read that write doesn't put
 /// the older step back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

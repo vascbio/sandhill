@@ -8,7 +8,7 @@
 //! Closing a project stops the requests of the window that closes the same
 //! way, and Stop All those of every window, before it waits to have the
 //! daemon to itself (Juanjose, 2026-12-23,
-//! `docs/design/guide-background-plan.md`): a Stop sent after that waited
+//! `docs/design/done/guide-background-plan.md`): a Stop sent after that waited
 //! behind it, 51 s in a try, until the step had ended.
 
 use std::collections::HashSet;

@@ -1,5 +1,5 @@
 //! The steps of an agent's card once the analyst pressed Run on it, and
-//! what the agent is told of them (`docs/design/guide-background-plan.md`,
+//! what the agent is told of them (`docs/design/done/guide-background-plan.md`,
 //! section 7). The daemon keeps this on the disk, so it outlives the window
 //! that the card was in, the agent's wait and the daemon itself. Nothing
 //! here starts a step: a window does, one at a time, or with none there the

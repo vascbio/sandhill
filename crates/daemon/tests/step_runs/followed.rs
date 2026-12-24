@@ -1,5 +1,5 @@
 //! Those who follow a device's runs hear of each project's, open or not
-//! (phase 5 of `docs/design/guide-background-plan.md`): Recent, the
+//! (phase 5 of `docs/design/done/guide-background-plan.md`): Recent, the
 //! notifications and the device menu.
 
 use sandhill_proto::{GUIDE_CARD_NEWS, STEP_RUN_NEWS, StepRunLeft, StepRunNews};

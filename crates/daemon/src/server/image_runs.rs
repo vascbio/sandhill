@@ -1,5 +1,5 @@
 //! Immunofluorescence's steps as those who follow the device's runs hear of
-//! them (phase 5 of `docs/design/guide-background-plan.md`). They are jobs
+//! them (phase 5 of `docs/design/done/guide-background-plan.md`). They are jobs
 //! of their own, which go on without a window and write their results
 //! themselves: only what is said of them is kept here, while this daemon
 //! runs.

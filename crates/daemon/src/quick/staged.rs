@@ -1,5 +1,5 @@
 //! What a step makes, kept beside what it made before until all of it is
-//! there (Juanjose, 2026-12-23, `docs/design/guide-background-plan.md`,
+//! there (Juanjose, 2026-12-23, `docs/design/done/guide-background-plan.md`,
 //! "Old results stay whole").
 //!
 //! R and Python write into a folder of the run's own in the project,

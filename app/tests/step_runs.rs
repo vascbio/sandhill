@@ -1,5 +1,5 @@
 //! A single-cell step that goes on without its window (Juanjose,
-//! 2026-12-23, Q1801 A, `docs/design/guide-background-plan.md`, phase 2), on
+//! 2026-12-23, Q1801 A, `docs/design/done/guide-background-plan.md`, phase 2), on
 //! nsh's headless driver with real R on PBMC3k's cells:
 //!
 //! - closing and quitting say that it goes on, and it does;

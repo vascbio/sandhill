@@ -1,5 +1,5 @@
 //! The R or Python that a Guide or an explored table starts for itself
-//! (Juanjose, 2026-12-23, Q1802 B, `docs/design/guide-background-plan.md`,
+//! (Juanjose, 2026-12-23, Q1802 B, `docs/design/done/guide-background-plan.md`,
 //! section 6). It is marked in the journal, and only a marked one ever ends
 //! by itself: once no window has its project open, when nobody but Sandhill
 //! ran anything in it and nothing runs. A notebook's, a script's, and one

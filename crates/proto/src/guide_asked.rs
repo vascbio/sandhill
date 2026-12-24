@@ -1,5 +1,5 @@
 //! An agent's card that waits for the analyst's Run. The daemon keeps it,
-//! whether a window is there or not (`docs/design/guide-background-plan.md`,
+//! whether a window is there or not (`docs/design/done/guide-background-plan.md`,
 //! section 7): only Run in a window starts what it asks for, and only while
 //! the Guide is what it was when the agent asked.
 

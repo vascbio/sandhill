@@ -1,6 +1,6 @@
 //! The steps of an agent's card that the analyst pressed Run on. The daemon
 //! keeps them until the agent has been told what came of each, whether a
-//! window is there or not (`docs/design/guide-background-plan.md`,
+//! window is there or not (`docs/design/done/guide-background-plan.md`,
 //! section 7).
 
 use serde::{Deserialize, Serialize};

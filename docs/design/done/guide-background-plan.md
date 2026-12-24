@@ -4,16 +4,16 @@ Written on 2026-12-22 for Juanjose, who said "Do it" to a plan first: let a
 step finish by itself in the background and write its result down, so that
 closing the project or quitting doesn't lose it. Status: **approved by Juanjose
 on 2026-12-23**: Q1801 A, Q1802 B, Q1803 A and Q1804 A (section 13), so all six
-phases, in order, each shown to him before the next. **Phases 1 to 4 were
-built the same day and the next** (section 9), with what keeps old results
-whole between 3 and 4, **and phase 5 on 2026-12-24**; phase 6 is open. The
-rules this
+phases, in order, each shown to him before the next. **All six are built**
+(section 9): phases 1 to 4 the same day and the next, with what keeps old
+results whole between 3 and 4, and phases 5 and 6 on 2026-12-24. Nothing in it
+is open; what it leaves untested is at the end of phase 6. The rules this
 changes are in `docs/decisions/`, each with the phase from which it holds.
 
 Drawings, light and dark, in
-[`ui/guide-background/`](ui/guide-background/), each as `-dark.png` and
+[`../ui/guide-background/`](../ui/guide-background/), each as `-dark.png` and
 `-light.png`, and the page for Juanjose,
-[`background-page.html`](ui/guide-background/background-page.html) (Chinese).
+[`background-page.html`](../ui/guide-background/background-page.html) (Chinese).
 They are pictures of Sandhill itself, a test build with temporary code that
 was not kept. The data in them is real and human: six blood samples
 (GSE96583) and the airway cells (GSE52778). The projects' names are made up,
@@ -463,7 +463,7 @@ again in a test copy.
   own.
 
 **Built on 2026-12-23.** The page for Juanjose is
-[`phase-1/index.html`](ui/guide-background/phase-1/index.html) (Chinese), with
+[`phase-1/index.html`](../ui/guide-background/phase-1/index.html) (Chinese), with
 the questions before and after. The tests are
 `crates/daemon/tests/close_project.rs` and `app/tests/guide_closing.rs`, and
 the property test is in `crates/daemon/src/server/guide_sessions.rs`. What the
@@ -528,7 +528,7 @@ later phases build on, and what came out differently:
   installed by hand on a server must be updated.
 
 **Built on 2026-12-23.** The page for Juanjose is
-[`phase-2/index.html`](ui/guide-background/phase-2/index.html) (Chinese), with
+[`phase-2/index.html`](../ui/guide-background/phase-2/index.html) (Chinese), with
 pictures of closing, quitting and coming back. The tests are
 `crates/daemon/tests/step_runs.rs` and `app/tests/step_runs.rs`; the property
 tests are in `crates/daemon/src/quick/step_run.rs` (a run cut off anywhere has
@@ -612,7 +612,7 @@ Name the clusters as finished after Quality check had run again; it can't now.
   of its figures or a word in a check. The comparison is there to find them.
 
 **Built on 2026-12-23.** The page for Juanjose is
-[`phase-3/index.html`](ui/guide-background/phase-3/index.html) (Chinese). What
+[`phase-3/index.html`](../ui/guide-background/phase-3/index.html) (Chinese). What
 goes on now: Quality check in the Bulk Guides, Nearby genes, Motifs, and
 everything RT-qPCR and Western blot ask R (Compare groups, and the figures of
 Reference genes and Normalise). The results are made in
@@ -697,7 +697,7 @@ What came out differently:
 A review of phase 2 had found three old problems (1 to 3). Juanjose said "Do
 it" to 1 and to 5; 2, 3 and 4 were asked for by the thread that coordinates
 this work. **Built on 2026-12-23.** The page is
-[`whole-results/index.html`](ui/guide-background/whole-results/index.html)
+[`whole-results/index.html`](../ui/guide-background/whole-results/index.html)
 (Chinese).
 
 **1. Nothing saved changes before the new results are complete**
@@ -843,7 +843,7 @@ code never leaves such a file. It is fixed, with a test of its own.
   the figures are compared as files.
 
 **Built on 2026-12-23 and 24.** The page for Juanjose is
-[`phase-4/index.html`](ui/guide-background/phase-4/index.html) (Chinese). Find
+[`phase-4/index.html`](../ui/guide-background/phase-4/index.html) (Chinese). Find
 changed genes and regions, Pathways, new cutoffs, figures drawn again after
 Options… and figures saved from the Signal go on now. With that every step
 does, and closing and quitting have one wording. "Closing stops it" is left for
@@ -975,7 +975,7 @@ What came out differently:
   switch in General.
 
 **Built on 2026-12-24.** The page for Juanjose is
-[`ui/guide-background/phase-5/index.html`](ui/guide-background/phase-5/index.html)
+[`ui/guide-background/phase-5/index.html`](../ui/guide-background/phase-5/index.html)
 (Chinese).
 
 **How it hears.** Only a project's own windows were told of its run. Any
@@ -1161,6 +1161,102 @@ there too.** Built the same day; the rule is in `docs/decisions/window.md`.
 - **What could go wrong:** the approval. It stays in the window, and the
   daemon starts an agent's run only with it.
 
+**Built on 2026-12-24.** The page for Juanjose is
+[`ui/guide-background/phase-6/index.html`](../ui/guide-background/phase-6/index.html)
+(Chinese). Protocol 7: an older app or daemon is told which of the two to update.
+
+**Where Run counts.** The daemon keeps the card (`quick/asked.rs`,
+`server/asked.rs`) and takes Run or Don't Run only over a connection that has the
+project open and never spoke for an agent. It begins a step in an agent's name
+only when all of this holds: the project's approved card has that step next, the
+card is that agent's, and the window that took the step sends it
+(`server/approvals.rs`).
+
+| What an agent tries | What comes of it |
+|---|---|
+| Asks with the project closed | Told at once that the card waits for the analyst |
+| Asks the same again, also after the daemon was restarted or updated | The same card, once |
+| Asks for something else while it waits | Refused, until its card is answered or can't run any more |
+| Sends Run itself, with the right number, a made-up or an old one | Refused: only the analyst answers it, in a window |
+| Opens the project first, as a window does, then sends Run | Refused: it spoke for an agent once |
+| Starts the step itself, in its own name | Refused: nobody pressed Run |
+| Asks in one analysis and sends Run for another | Refused |
+
+**A card that no longer fits.** As the agent asks, the daemon notes each step's
+state and last run, the samples, the cutoffs, the counts, Pathways' choices, the
+spike-in, and the plates, blots or images (`GuideHolds`). When any of it is
+another at Run, nothing runs and the card says which ("the cutoffs changed"). An
+analysis deleted and made again under the same name doesn't get the card. One
+fault was found by asking in every Guide with the project closed: opening a
+project reads the organism from the counts, and the card then said "the organism
+changed" and couldn't be run. Only another organism counts as a change now.
+
+**The steps after an approved one.** "Where the record alone says what to ask R"
+was read as: where your Run settled it. The window makes each step's request from
+its form as you press Run and gives it to the daemon with the card
+(`GuideStepPlan`), by the rule in section 11 that the choices are those of that
+moment. With the project closed the daemon starts the next step with it, if the
+choices are still the same.
+
+| Guide | Go on with the project closed | Wait until it is open |
+|---|---|---|
+| Bulk RNA-seq | Quality check, Find changed genes | Pathways |
+| Bulk ATAC-seq; ChIP-seq, CUT&RUN and CUT&Tag | Quality check, Nearby genes, Find changed regions | Motifs, Pathways |
+| Single-cell | Quality check, Normalise (Python), Clusters, Marker genes | Compare conditions, Pathways |
+| RT-qPCR, Western blot | Compare groups | |
+| Immunofluorescence | Find the cells | |
+
+Those that wait are asked for from what a window shows of the results before
+them. Every step after one that waits does too. The card says so before Run, and
+the agent hears which steps are left.
+
+**The R it starts** is the one that the window would have started, and goes
+through the same code: the folder's trust, the project's folders, the kernel's
+settings, a session the Guide owns. It stays between steps that go on, and ends
+when the next one waits or after the last (Q1802 B). An R that can't start ends
+the card, and the agent hears why. Stop All, and Stop Kernels and Close, also end
+a step that was about to begin.
+
+**Outside the project.** Recent says "Codex asks to run Quality check" with the
+waiting mark, and "Motifs waits until you open it" of an approved step that needs
+the project. A card that comes while its project is closed gives one
+notification. One found as Sandhill opens is in Recent only. A waiting card
+holds up neither an update nor Clean Up, which takes it away.
+
+**Tests.** `crates/daemon/src/server/approvals/tests.rs` is a property: two
+agents, two windows, restarts and changes in any order, over the daemon's own
+connections, and nothing begins without Run in a window on the card that waits
+now. Each of nine guards taken out by hand makes it fail (the one that keeps an
+agent's connection from counting as a window stands in two places, and was taken
+out in both). `crates/daemon/tests/step_runs/asked.rs` goes through the agents'
+own tool with a daemon that is killed or updated, `alone.rs` there runs the later
+steps in real R and Python with no window, and `app/tests/guide_asked.rs` asks in
+every Guide while the project is closed.
+
+**Known and left:**
+- The daemon tells an agent from a window by what a connection has said. A
+  program of the same user that speaks the daemon's own language, and never says
+  that it is an agent, could pass for a window. That was so before, and the
+  agents' tools offer no such thing.
+- A card of several steps gives a notification for each step of a minute or
+  more, as Q1803 A says, at most a few for one card.
+- When an agent's turn ends with its step, both can notify.
+
+**What the whole plan leaves untested:**
+- A real Claude Code or Codex. Every agent was a stand-in, by the rule for tests.
+- A notification that macOS really shows. The tests only write down what would be
+  posted.
+- On a server: phases 3 and 4 ran on the lab server, phases 5 and 6 only on this
+  Mac.
+- Python's single-cell steps with a real OmicVerse since phase 2; from then on
+  with stand-in answers.
+- Immunofluorescence with real images: always a stand-in reader.
+- ChIP-seq and CUT&Tag with real data (CUT&RUN had it), CUT&RUN's Pathways
+  figures (the study had no terms), and an agent's steps after the peaks in that
+  Guide, for which this Mac's R lacks ChIPseeker.
+- A power cut, a real network disk, and a Mac that goes to sleep in the middle of
+  a step.
+
 ## 10. Settled rules this touches
 
 Written into `docs/decisions/` on 2026-12-23, each with the phase from which it
@@ -1199,6 +1295,8 @@ Easy to change later, so not asked:
 - Explore a Table's runs stay with the window.
 - Single-cell comes first.
 - An agent that asks with the project closed waits for you (phase 6).
+- With phase 6: one card for each project; what Recent and the notification say
+  of it; and which later steps go on without the window (section 9).
 
 ## 12. Left out
 
@@ -1213,7 +1311,7 @@ in the Jobs tab is cut off at its lower edge (`job`).
 ## 13. Questions and answers
 
 Asked on a page in Chinese
-([`background-page.html`](ui/guide-background/background-page.html)), each
+([`background-page.html`](../ui/guide-background/background-page.html)), each
 with choices, a recommendation and why. **Juanjose answered all four on
 2026-12-23**, each as recommended.
 

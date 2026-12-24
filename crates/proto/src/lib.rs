@@ -266,7 +266,7 @@ pub enum Call {
         project: Option<String>,
     },
     /// The R or Python of `project`'s Guide or explored table (Juanjose,
-    /// 2026-12-23, `docs/design/guide-background-plan.md`): the running one
+    /// 2026-12-23, `docs/design/done/guide-background-plan.md`): the running one
     /// that an earlier call started with the same `kernel`, else a new one.
     /// Only these ever end by themselves ([`Call::CloseProject`]). Returns
     /// [`SessionInfo`].

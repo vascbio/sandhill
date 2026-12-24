@@ -1,5 +1,5 @@
 //! A Guide's step told outside its project (Juanjose, 2026-12-23, Q1803 A,
-//! `docs/design/guide-background-plan.md`, phase 5): what Recent says of it
+//! `docs/design/done/guide-background-plan.md`, phase 5): what Recent says of it
 //! while it runs and afterwards, the macOS notification as a run of a
 //! minute or more ends while its step isn't on screen, and the step's name
 //! beside its R in the device menu.

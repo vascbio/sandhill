@@ -1,5 +1,5 @@
 //! A Guide step that the daemon carries (Juanjose, 2026-12-23, Q1801 A,
-//! `docs/design/guide-background-plan.md`, section 3): the run file, what
+//! `docs/design/done/guide-background-plan.md`, section 3): the run file, what
 //! comes next in a run, and its one writer. Nothing here talks to R or
 //! Python; `server/step_runs.rs` does.
 //!

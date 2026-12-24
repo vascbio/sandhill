@@ -1,5 +1,5 @@
 //! What a Guide step's run leaves in the project's record, whoever writes
-//! it (Juanjose, 2026-12-23, `docs/design/guide-background-plan.md`): the
+//! it (Juanjose, 2026-12-23, `docs/design/done/guide-background-plan.md`): the
 //! step with its results, checks and line in History, and the steps after it
 //! out of date. The background program writes a run it carries; the windows
 //! use the same rules for what they show and still write themselves.

@@ -17,6 +17,9 @@ the daemon keep every Guide's approved cards (`approved_step_ended` replaces
 Version 5 gives the daemon the rest of the steps: tables with the figures
 after them, new cutoffs, and figures drawn again.
 Version 6 tells of the runs outside their project (`follow_step_runs`).
+Version 7 keeps an agent's card in the daemon until the analyst answers it
+(`asked_guide_run`), and begins no step in an agent's name without its
+approved card.
 An app and a daemon of different
 versions don't work together: the app puts its own daemon in place, or says
 which of the two to update.
@@ -3512,7 +3515,7 @@ divided by its own average, and `qpcr.fixed`. Normalise's figures are
 ### A Guide's step, to its end
 
 The daemon carries a run of a step, whether a window follows it or not
-(`docs/design/guide-background-plan.md`): single-cell's steps, in R and
+(`docs/design/done/guide-background-plan.md`): single-cell's steps, in R and
 Python, and the reading of its samples; every step of the Bulk Guides, their
 new cutoffs, and figures drawn again or saved from the Signal; and everything
 RT-qPCR and Western blot ask R.
@@ -3584,35 +3587,74 @@ their project, and only by the daemon that saw them end.
   `stop_resources` stops it first. `prepare_attach` doesn't wait for it.
 - `clean_storage` is refused while a result still waits to be written.
 
-### An agent's steps, once the analyst pressed Run
+### An agent's card, until the analyst answers it
 
-An agent asks for a run with the MCP tool `guide_run`, and the project's
-window shows its card. The daemon keeps the card from Run on, so that the
-agent hears what came of it also when the project is closed.
+An agent asks for a run with the MCP tool `guide_run`. The daemon keeps the
+card, `state/step-runs/asked-<id>.json`, whether the project is open or not,
+until Run or Don't Run in a window. Nothing else starts what it asks for.
 
 | Method | Params | Result |
 |---|---|---|
-| `approve_guide_run` | `project`, `request`, `card`, `changes?` | `GuideApproved`; refused while the project has another. This window may start the first step |
+| `asked_guide_run` | `project` | `GuideAsked` or null, for a window that opens the project |
+| `approve_guide_run` | `project`, `asked`, `rows?`, `plans?` | `GuideApproved`, or null when the Guide changed since the agent asked: the card then says what, and nothing runs. This window may start the first step. `rows` is what the card showed; `plans` (`GuideStepPlan`) is what its steps ask for when they begin with no window there |
+| `decline_guide_run` | `project`, `asked` | null; the agent is told |
+| `waiting_guide_cards` | | `[GuideCardNews]`: what waits for the analyst in every project of the device, open or not |
+
+`GuideAsked` is `{id, card, asked_ago_ms, waits, rows?, changed?}`: `waits`
+while the agent's call still does, `rows` the choices that change, and
+`changed` what is no longer as it was.
+
+- **Only a window answers.** That is a connection that has the project open and
+  never spoke for an agent (`Windows::decides`). Anybody else is refused, also
+  with the right id. An id that isn't waiting any more is refused too.
+- The daemon notes what the Guide held as the agent asked (`GuideHolds`: each
+  step's state and last run, the samples, cutoffs, counts and the rest), and
+  compares it at Run.
+- With the project open the agent's call waits for the answer, and the window is
+  first asked which choices change (`guide_run`, answered with `answer`). With
+  the project closed, or once it closes, the call ends with
+  `status: "waiting"`. What comes of the card then goes with the next message
+  to that conversation, once.
+- A project has one card at most. The same request asked again is the same card;
+  another one is refused while it waits, and takes its place once it can't run
+  any more.
+- The project's windows get each change as a `guide_asked` request with
+  `GuideAsked` or null, and the connections of `follow_step_runs` as
+  `guide_card_news` with `GuideCardNews`: `{project, card?}`, with who asks, for
+  which step, and whether the card is approved and waits for the project to be
+  opened. Neither needs an answer.
+- `clean_storage` takes waiting cards away. They hold up no update.
+
+### An agent's steps, once the analyst pressed Run
+
+The daemon keeps the card from here on too, so that the agent hears what came
+of it also when the project is closed.
+
+| Method | Params | Result |
+|---|---|---|
 | `approved_guide_run` | `project` | `GuideApproved` or null, for a window that opens the project |
 | `take_approved_step` | `project`, `approved`, `step` | true for the one window that may start the next step, until it closes the project |
-| `approved_step_ended` | `project`, `approved`, `step`, `why?` | null; the step can't start, or was one that the window runs itself and has ended: with its result in the record, or with `why` it has none. Then the agent is told, and the steps after it are left out |
+| `approved_step_ended` | `project`, `approved`, `step`, `why?` | null; the step that this window may start can't, for `why`. The agent is told, and the steps after it are left out |
 
-`GuideApproved` is `{id, card, changes?, runs?, waits?}`: the step that runs,
-and those after it. The project's windows get each change as a
+`GuideApproved` is `{id, card, changes?, runs?, waits?, settled?}`: the step that
+runs, those after it, and whether the first of those goes on without a window. The project's windows get each change as a
 `guide_approved` request with it, or null once nothing is left; it needs no
 answer.
 
 - The step itself starts as any other, with the card's author
   (`start_step_run`, `check_images`, `find_image_cells`,
-  `compare_image_groups`, or the first `guide_run_template` of a step that the
-  window runs itself). The daemon knows it by that. It sees how a step ends
-  that it carries; of the window's own it hears with `approved_step_ended`, or
-  as that window closes the project or the daemon starts again: then the step
-  is over, and the agent is told that the analysis was closed.
+  `compare_image_groups`). The daemon knows it by that, and refuses it unless
+  the project's approved card has that step next, from that agent, and this
+  connection took it. How a step ends the daemon sees by itself.
+- With no window there the daemon starts the next step itself, when Run settled
+  what it asks for (`GuidedKind::goes_on_alone`) and the choices are still those
+  of that moment. It is the same R or Python, which it starts if need be, and
+  which stays between such steps and ends after the last. Any other step waits
+  for a window.
 - With the project open, the agent gets one answer once every step has ended.
-  With the project closed, it is told as the step that runs ends, with
-  `status: "waiting"` and the steps that still wait; they go on, and have an
-  answer of their own, once a window opens the project.
+  With the project closed, it is told as the last step that goes on ends, with
+  `status: "waiting"` and the steps that still wait, if any; they have an answer
+  of their own, once a window opens the project.
 - An agent that still waits gets the answer to its request. For any other, the
   answer goes with the next message to its conversation. Each is told once.
 - A step that the analyst runs by hand first ends the card: what still waited

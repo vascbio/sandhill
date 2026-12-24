@@ -330,7 +330,7 @@ fn decide(wb: &Workbench, id: &str, run_it: bool) {
         work.planned = Some((holds, plans.clone()));
     });
     // The background program keeps the card from here on, and tells the
-    // agent what came of it (`docs/design/guide-background-plan.md`,
+    // agent what came of it (`docs/design/done/guide-background-plan.md`,
     // section 7). This window starts the first step.
     let approved = daemon.call_in_order::<Option<GuideApproved>>(Call::ApproveGuideRun {
         project: project.clone(),

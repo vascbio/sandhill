@@ -400,7 +400,7 @@ impl Workbench {
 
     /// Closing or quitting: what was being kept of a step is the record.
     /// The step that runs goes on (Juanjose, 2026-12-23,
-    /// `docs/design/guide-background-plan.md`).
+    /// `docs/design/done/guide-background-plan.md`).
     pub(crate) fn guided_leave(&self) {
         self.update_quick(|q| {
             if let Some(draft) = q.guide_draft.take() {

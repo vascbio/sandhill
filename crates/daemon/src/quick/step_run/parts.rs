@@ -1,5 +1,5 @@
 //! Runs that do more than leave a step's one result (phase 4 of
-//! `docs/design/guide-background-plan.md`): Find changed genes and regions
+//! `docs/design/done/guide-background-plan.md`): Find changed genes and regions
 //! and Pathways put their tables into the project and then the figures
 //! drawn from them; new cutoffs put the figures that follow them there and
 //! then those that new colours change elsewhere; and figures drawn again,

@@ -1,5 +1,5 @@
 //! Closing a project and quitting with a Guide open (Juanjose, 2026-12-23,
-//! `docs/design/guide-background-plan.md`, phase 1), on nsh's headless
+//! `docs/design/done/guide-background-plan.md`, phase 1), on nsh's headless
 //! driver with real R:
 //!
 //! - only the R that the Guide started ends, and only when nobody else ran

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>项目关着，AI 也能请你批准</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · 步骤在后台跑 · 第 6 步，共 6 步</span>
+    <h1>项目关着，AI 也能请你批准</h1>
+    <p class="gx-lede">AI 想跑一步，项目关着也可以提出来。请求会一直等你。只有你在窗口里按了 Run，它才会开始。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">六步都做完了</span>
+    </div>
+  </header>
+
+  <h2>1. 项目关着时，你怎么知道</h2>
+  <p>Recent 里，项目那一行写着谁想跑哪一步，前面有一个黄点。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="recent-light.jpg" alt="浅色。Recent 页面，项目 LNCaP ATAC 那一行写着 Codex asks to run Quality check，前面有黄点。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="recent-dark.jpg" alt="深色。Recent 页面，内容和浅色的一样。"></figure>
+    </section>
+  </gx-tabs>
+  <p>还会弹一次通知：“LNCaP ATAC: Codex asks to run quality check”，下面写着 “Open the project to answer. Nothing runs before you press Run.” 点一下就打开项目。通知里不能直接批准。</p>
+
+  <h2>2. 打开项目，卡片在那里</h2>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="card-light.jpg" alt="浅色。Quality check 页面上的卡片：Codex wants to run Quality check。Then runs Nearby genes, Find changed regions, Motifs。With the project closed, Motifs waits until you open it again。下面有 Don’t Run 和 Run 两个按钮。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="card-dark.jpg" alt="深色。同一张卡片，内容和浅色的一样。"></figure>
+    </section>
+  </gx-tabs>
+  <ul>
+    <li>等几天也可以，重启或更新 Sandhill 也不会丢。</li>
+    <li>按 Run 或 Don’t Run 以后，AI 会在你下次给它发消息时知道结果，只告诉一次。</li>
+    <li>一个项目最多一张卡片。AI 反复问同一件事，还是那一张。</li>
+    <li>等的时候，如果样品、cutoffs、前面的步骤等等变了，这张卡片就不能跑了，上面会写变了什么。</li>
+  </ul>
+
+  <h2>3. AI 自己开始不了</h2>
+  <p>这是最要紧的一条，所以从 AI 那边一样一样试过：</p>
+  <table>
+    <thead><tr><th>AI 做什么</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>反复请求，重启以后再请求</td><td>还是那一张卡片，什么都没有开始</td></tr>
+      <tr><td>自己发出“批准”，用对的、编的或旧的编号</td><td>拒绝</td></tr>
+      <tr><td>假装成一个窗口，再批准</td><td>拒绝</td></tr>
+      <tr><td>不等批准，直接开始那一步</td><td>拒绝</td></tr>
+      <tr><td>用这个项目的请求，去批准另一个项目</td><td>拒绝</td></tr>
+    </tbody>
+  </table>
+  <p>另外让电脑随机排了几万种先后顺序（两个 AI、两个窗口、重启、改设置），没有一次在你按 Run 之前开始。</p>
+
+  <h2>4. 按了 Run 以后，可以关掉项目</h2>
+  <p>卡片上后面的步骤会接着跑。有几步要先看前面的结果才能定怎么跑，它们会等你打开项目，卡片上和 Recent 里都会写。</p>
+  <table>
+    <thead><tr><th>向导</th><th>关着也接着跑</th><th>等你打开</th></tr></thead>
+    <tbody>
+      <tr><td>Bulk RNA-seq</td><td>Quality check、Find changed genes</td><td>Pathways</td></tr>
+      <tr><td>ATAC-seq、ChIP-seq、CUT&amp;RUN、CUT&amp;Tag</td><td>Quality check、Nearby genes、Find changed regions</td><td>Motifs、Pathways</td></tr>
+      <tr><td>单细胞</td><td>Quality check、Normalise（Python）、Clusters、Marker genes</td><td>Compare conditions、Pathways</td></tr>
+      <tr><td>RT-qPCR、Western blot</td><td>Compare groups</td><td></td></tr>
+      <tr><td>Immunofluorescence</td><td>Find the cells</td><td></td></tr>
+    </tbody>
+  </table>
+  <p>用的是你按 Run 那一刻的设置。之后设置又改了，后面的步骤也会等你。</p>
+
+  <h2>5. Bulk 向导：用了 AI 的建议，再按 Stop</h2>
+  <p>和单细胞改了设置一样：按了 Run 又按 Stop，Find changed genes（或 regions）的旧结果会回来，这一步还算做完。</p>
+
+  <h2>要注意的</h2>
+  <ul>
+    <li><b>通知可能不止一次。</b>一张卡片有几步，每一步跑了一分钟以上都会通知，这是 Q1803 的规则。</li>
+    <li><b>Clean Up 会删掉还在等的卡片。</b></li>
+    <li><b>后台程序和 Sandhill 要一起更新。</b>版本对不上时，会说清楚该更新哪一个。</li>
+    <li><b>防的是 AI 用 Sandhill 给它的工具。</b>如果有人专门写一个程序，在你的账号下冒充 Sandhill 的窗口，这里拦不住。以前也是这样。</li>
+  </ul>
+
+  <h2>整个计划还没有试到的</h2>
+  <ul>
+    <li><b>真的 Claude Code 和 Codex。</b>一直用的是替身。</li>
+    <li><b>真的 macOS 通知。</b>只检查了内容，没有弹出来。</li>
+    <li><b>实验室服务器。</b>第 3、4 步在那里试过，第 5、6 步只在这台 Mac 上试了。</li>
+    <li><b>真的 OmicVerse。</b>第 2 步用真的试过，后来 Python 的单细胞步骤都是代替的。</li>
+    <li><b>Immunofluorescence 的真图片。</b>一直用代替的读图程序。</li>
+    <li><b>ChIP-seq 和 CUT&amp;Tag 的真数据，</b>还有 CUT&amp;RUN 的 Pathways 图。CUT&amp;RUN 的其他步骤用真数据试过。</li>
+    <li><b>突然断电、真的网络磁盘，</b>还有 Mac 在中途睡眠。</li>
+  </ul>
+  <p>图是 Sandhill 自己画的，项目是测试用的，文件夹的路径盖掉了。</p>
+</gx-page>
+</body>
+</html>

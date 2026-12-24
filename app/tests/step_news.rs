@@ -1,5 +1,5 @@
 //! A Guide's step told outside its project (Juanjose, 2026-12-23, Q1803 A,
-//! `docs/design/guide-background-plan.md`, phase 5), on nsh's headless
+//! `docs/design/done/guide-background-plan.md`, phase 5), on nsh's headless
 //! driver with real R on PBMC3k's cells: Recent's words while it runs and
 //! until its project is opened, the notification as a run of a minute or
 //! more ends, once and only while the step isn't on screen, what a press on

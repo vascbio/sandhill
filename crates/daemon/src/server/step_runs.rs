@@ -1,5 +1,5 @@
 //! Carries a Guide's step to its end (Juanjose, 2026-12-23, Q1801 A,
-//! `docs/design/guide-background-plan.md`): sends its requests to the
+//! `docs/design/done/guide-background-plan.md`): sends its requests to the
 //! project's R or Python, waits as long as it takes, and has the result
 //! written (`crate::quick::step_run`). Windows follow; none is needed. A
 //! daemon that starts again finds the run files and goes on.

@@ -1,5 +1,5 @@
 //! The steps of several requests that the daemon carries (Juanjose,
-//! 2026-12-23, `docs/design/guide-background-plan.md`, phase 3): a Bulk
+//! 2026-12-23, `docs/design/done/guide-background-plan.md`, phase 3): a Bulk
 //! Guide's Quality check, and Compare groups in RT-qPCR and Western blot,
 //! with the Guide's own R code on made-up human numbers. Each request can be
 //! held, or fail, before that code: wherever the window or the daemon goes,

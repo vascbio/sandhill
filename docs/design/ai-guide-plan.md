@@ -1639,7 +1639,7 @@ Mending it means the daemon holds a step's whole run (its requests, choices,
 start and who asked), sends the requests itself and writes the record and
 History, and the app follows it, as Immunofluorescence's jobs already work.
 Since then it was tried (2026-12-22): quitting loses the step too. The plan,
-approved on 2026-12-23, is [`guide-background-plan.md`](guide-background-plan.md);
+approved on 2026-12-23, is [`done/guide-background-plan.md`](done/guide-background-plan.md);
 its phase 2, built the same day, does this for the single-cell Guide.
 
 Two more were in what every Guide shares, and are mended (Juanjose, 2026-12-22:
@@ -1657,7 +1657,7 @@ Two more were in what every Guide shares, and are mended (Juanjose, 2026-12-22:
   started again (`app/tests/guide_ai_late.rs`). Closing the analysis answers an
   open card as “not answered”, and a run as “closed”: its record says how it
   ended, since Immunofluorescence's jobs go on. Not covered: quitting Sandhill
-  while a run goes on, which belongs to `guide-background-plan.md` (since its
+  while a run goes on, which belongs to `done/guide-background-plan.md` (since its
   phase 2, single-cell and Immunofluorescence tell how the step ended).
 - **Stop pressed right after Run did nothing.** The interrupt reached R or
   Python before the step's code did, and both drop one that comes while they

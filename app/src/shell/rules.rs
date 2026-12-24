@@ -82,7 +82,7 @@ pub fn close(entries: &[Entry], used: &HashMap<u64, u64>, id: u64) -> (Vec<Entry
 }
 
 /// What a project has going on as it is asked to close (Juanjose,
-/// 2026-12-23, `docs/design/guide-background-plan.md`).
+/// 2026-12-23, `docs/design/done/guide-background-plan.md`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Closing {
     /// Files not saved yet.

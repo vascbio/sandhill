@@ -272,7 +272,7 @@ differs, this wins.
   page was picked. The projects open at the last quit appear first in
   their Recent groups, one click away, and their kernels keep running if
   Keep Running was chosen (Juanjose, 2026-11-25; from phase 1 of
-  `docs/design/guide-background-plan.md` on, all but the Guide's own idle
+  `docs/design/done/guide-background-plan.md` on, all but the Guide's own idle
   one, Q1802: "The Guide's own R or Python", below); reopening one brings
   back its files and tabs (question 446). Projects on a server Sandhill
   was uninstalled from, or one under maintenance, stay first in Recent,
@@ -378,7 +378,7 @@ differs, this wins.
   and Close (default, kernels keep running), Save, Stop Kernels and Close,
   or Cancel. Removing an open project from the list asks to close it first.
   The Guide's own R or Python (Juanjose, 2026-12-23, Q1802 B,
-  `docs/design/guide-background-plan.md`, whose phase 1 built it the same
+  `docs/design/done/guide-background-plan.md`, whose phase 1 built it the same
   day): the kernel that a Guide or a
   kept explored table started for itself ends once its project is closed, no
   step runs, and only Sandhill has run anything in it. One that the user or
@@ -683,7 +683,7 @@ differs, this wins.
   up, and leaves the line "Stopped by you after 1m 12s" in the step's
   History (Juanjose, 2026-12-22). Whatever ends a run early, the older files
   of a step that the background program carries stay as they were (Juanjose,
-  2026-12-23, `docs/design/guide-background-plan.md`, "Old results stay
+  2026-12-23, `docs/design/done/guide-background-plan.md`, "Old results stay
   whole"), also where `results` is on another disk; when the
   disk clearly has no room for the new ones beside them, the step says so
   before it begins. A run that finished but whose result couldn't be kept
@@ -713,7 +713,7 @@ differs, this wins.
   that was applied counts like such a change (Juanjose, 2026-12-24): Stop gives
   Find changed genes, or regions, its older results back.
   A step that went on without its window (Juanjose, 2026-12-23, Q1801 A,
-  `docs/design/guide-background-plan.md`; every step since
+  `docs/design/done/guide-background-plan.md`; every step since
   its phase 4, built the same day):
   opening the project while it runs shows its page as if it had never been
   left, with the mark, the time so far and Stop. Opened after it ended,
@@ -737,6 +737,14 @@ differs, this wins.
   reading the samples, new cutoffs, figures drawn again and a figure saved
   from the Signal show in Recent alone. A step the analyst stopped says
   "stopped", without the mark. A click opens the project on that step.
+  An agent's card is told outside its project too (the same plan's phase 6,
+  2026-12-24; settled as it was built, not asked). Recent says "Codex asks to run
+  Quality check" with the waiting mark, before anything else about that
+  project, and of a step that needs the project "Motifs waits until you open
+  it". A card that comes while the project is closed gives one notification
+  ("PBMC: Codex asks to run quality check", "Open the project to answer.
+  Nothing runs before you press Run."), under the same switch in General. A
+  click opens the project; the answer is given only there.
   Where the work can be counted, a thin bar counts one named phase
   ("Choosing a resolution", the bar, "9 of 14") and goes when that
   phase ends, never a whole step's share (Q927). The end notice says
@@ -1547,7 +1555,7 @@ differs, this wins.
   own-environment and repair lines on R and Python, and the Quality
   check's corrected rules line), on 2026-11-27.
   No step starts before the sample sheet has been read (Juanjose,
-  2026-12-23, `docs/design/guide-background-plan.md`, phase 3), so that no
+  2026-12-23, `docs/design/done/guide-background-plan.md`, phase 3), so that no
   comparison runs on groups guessed from the samples' names. In every
   Guide with a sample sheet, Run in the footer and on an agent's card is
   off while the footer says "Reading the sample sheet…", and an approved
@@ -1563,7 +1571,7 @@ differs, this wins.
   analysis used to move the Guide to the notebook's R while the cell
   ran, where the count table couldn't be read, and left a table tab
   saying "no variable named" (fixed at Juanjose's request, 2026-12-07).
-  From phase 1 of `docs/design/guide-background-plan.md` on (Juanjose,
+  From phase 1 of `docs/design/done/guide-background-plan.md` on (Juanjose,
   2026-12-23, Q1804 A) this also holds when a project is opened again: the
   Guide takes back only the R or Python it started itself, never a
   notebook's, and starts one when its own is gone.
@@ -2223,7 +2231,7 @@ Q1060; R starts once Replicates and blanks is done).
   2026-12-23). It follows that Normalise's figure goes as another control is
   chosen and is drawn with it after the comparison, or as the project opens
   when it was closed meanwhile (built with
-  `docs/design/guide-background-plan.md`, "Old results stay whole").
+  `docs/design/done/guide-background-plan.md`, "Old results stay whole").
 - Western blot's Normalise table is as wide as its words: every sample and
   group name is whole on one line, and what doesn't fit is reached by
   scrolling the table sideways, as in the other Guides' wide tables. A line

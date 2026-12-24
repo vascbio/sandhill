@@ -1,5 +1,5 @@
 //! The figures that follow a step's tables (phase 4 of
-//! `docs/design/guide-background-plan.md`): Find changed genes' and
+//! `docs/design/done/guide-background-plan.md`): Find changed genes' and
 //! regions' for each comparison, with the Signal's
 //! (`docs/design/done/genome-browser-plan.md`, section 6), and Pathways'.
 //! Whoever draws them asks for the same ones, with the choices of the

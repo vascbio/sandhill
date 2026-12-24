@@ -1,5 +1,5 @@
 //! What a run is told as outside its project (phase 5 of
-//! `docs/design/guide-background-plan.md`): in Recent, in a notification
+//! `docs/design/done/guide-background-plan.md`): in Recent, in a notification
 //! and beside its R in the device menu. Nobody there has the record open,
 //! so what became of it is decided here, as its result is written.
 

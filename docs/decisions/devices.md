@@ -19,7 +19,7 @@ where an older plan differs, this wins.
 - Every kernel output is journaled by the daemon so clients can disconnect and
   replay. Never make output delivery depend on a client being connected.
 - The daemon carries a Guide's step (Juanjose, 2026-12-23, Q1801 A,
-  [the background plan](../design/guide-background-plan.md); every step since
+  [the background plan](../design/done/guide-background-plan.md); every step since
   that plan's phase 4, built the same day). The window hands the whole run
   over. The daemon sends its requests to the project's own R or Python one by one and
   writes the result, History and `steps.R` itself, with or without a window;
@@ -39,7 +39,13 @@ where an older plan differs, this wins.
   which it takes, and changes nothing of it (2026-12-24, the same plan, "Seven
   rarer faults of phase 4", with the names every version keeps). The Mac is kept
   awake meanwhile, as for jobs. Explore a Table's own runs stay with the
-  window.
+  window. Since that plan's phase 6 (2026-12-24) the daemon also keeps an
+  agent's card until the analyst answers it, and starts the steps after an
+  approved one with no window open, only those that Run settled (`agents.md`).
+  It begins no step in an agent's name without the card that the analyst
+  pressed Run on. An R it starts for that is the Guide's own, with the same
+  folders, choices and guards as a window's, and ends by the same rule
+  (Q1802 B).
 - A new connection never waits for work in progress unless it replaces
   the daemon (Juanjose, 2026-12-12, `docs/design/performance-plan.md`,
   phase 1): its first request (`PrepareAttach`) holds the daemon's
@@ -79,7 +85,7 @@ where an older plan differs, this wins.
   its tab with its text, caret and undo, and is there once the project is
   open again; a notebook keeps its running kernel (Juanjose, 2026-12-23).
   For a Guide (Juanjose, 2026-12-23,
-  [the background plan](../design/guide-background-plan.md)): from that
+  [the background plan](../design/done/guide-background-plan.md)): from that
   plan's phase 1 on, quitting ends the idle R or Python that a Guide or a
   kept explored table started, when only Sandhill has used it, also with
   Keep Running and Quit (Q1802 B; `window.md`, "The Guide's own R or

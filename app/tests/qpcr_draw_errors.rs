@@ -58,7 +58,7 @@ fn compare_groups_can_be_stopped() {
 
 /// The background program carries the run: what it leaves with the project
 /// closed is what it leaves on the page (Juanjose, 2026-12-23,
-/// `docs/design/guide-background-plan.md`, phase 3).
+/// `docs/design/done/guide-background-plan.md`, phase 3).
 #[test]
 fn a_figure_not_drawn_while_the_project_is_closed_is_told() {
     compare_groups_ends_while_closed(&QPCR, End::Shut(FIGURES));

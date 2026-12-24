@@ -14,7 +14,7 @@
 //! of Stop All.
 //!
 //! While a Guide's step runs, the card names it: it goes on too, or can't
-//! (Juanjose, 2026-12-23, `docs/design/guide-background-plan.md`). Each
+//! (Juanjose, 2026-12-23, `docs/design/done/guide-background-plan.md`). Each
 //! open project then closes as its × closes it, and Sandhill leaves once
 //! the background program has answered ([`waits_for`]), or after [`LEAVE`].
 //!

@@ -1,6 +1,6 @@
 //! Find changed genes without its window, cut off between its tables and its
 //! figures and between two figures (Juanjose, 2026-12-23, Q1801 A,
-//! `docs/design/guide-background-plan.md`, phase 4), on nsh's headless
+//! `docs/design/done/guide-background-plan.md`, phase 4), on nsh's headless
 //! driver with a real R and DESeq2 on made-up human counts:
 //!
 //! - closed, stopped, its R killed or the daemon killed there, the new

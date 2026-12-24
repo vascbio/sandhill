@@ -1,5 +1,5 @@
 //! An agent's card while it waits for the analyst, and what the agent is
-//! told when it isn't run (`docs/design/guide-background-plan.md`, section
+//! told when it isn't run (`docs/design/done/guide-background-plan.md`, section
 //! 7). It is on the disk, so it is there for days, whatever becomes of the
 //! windows, the agent's call and the daemon. Nothing here starts a step:
 //! Run in a window makes an approved card of it (`super::approved`).

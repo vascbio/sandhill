@@ -1,5 +1,5 @@
 //! The steps with tables, then figures (Juanjose, 2026-12-23,
-//! `docs/design/guide-background-plan.md`, phase 4): the tables go into
+//! `docs/design/done/guide-background-plan.md`, phase 4): the tables go into
 //! their places at one moment and the figures drawn from them at another,
 //! so that no figure is ever beside other tables than its own. Also new
 //! cutoffs, and figures drawn again. The comparison and the drawing are

@@ -1,5 +1,5 @@
 //! The steps of an approved card that begin without a window
-//! (`docs/design/guide-background-plan.md`, section 7). Run on the card
+//! (`docs/design/done/guide-background-plan.md`, section 7). Run on the card
 //! approved them, and settled what each asks for (`GuideStepPlan`): with the
 //! project closed the daemon starts them, as a window would, in the same R
 //! or Python. A step with no plan waits for a window, and so does one whose

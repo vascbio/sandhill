@@ -1,7 +1,7 @@
 //! Nobody can press Run until the sample sheet has been read, by hand, on
 //! an agent's card or with Run Again, so that no step starts on the groups
 //! that Sandhill guesses from the samples' names (Juanjose, 2026-12-23,
-//! `docs/design/guide-background-plan.md`, phase 3). On nsh's headless
+//! `docs/design/done/guide-background-plan.md`, phase 3). On nsh's headless
 //! driver with real R, which waits in the middle of reading the sheet while
 //! a file of the test's is on the disk.
 //!

@@ -1,6 +1,6 @@
 //! Figures that a step's page doesn't have, or has in other colours than
 //! the project's (Juanjose, 2026-12-23, phase 4 of
-//! `docs/design/guide-background-plan.md`): a run that ended between its
+//! `docs/design/done/guide-background-plan.md`): a run that ended between its
 //! tables and its figures leaves the first, and figures that weren't drawn
 //! again after new colours stay as they were. The page names them.
 

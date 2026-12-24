@@ -1,6 +1,6 @@
 //! What a run of the bulk, peaks and bench Guides' steps with one result
 //! leaves in the project's record (Juanjose, 2026-12-23, phase 3 of
-//! `docs/design/guide-background-plan.md`): the same whoever writes it, the
+//! `docs/design/done/guide-background-plan.md`): the same whoever writes it, the
 //! background program for the steps it carries, or a window.
 //! `step_result.rs` has single-cell's.
 

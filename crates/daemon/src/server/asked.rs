@@ -1,5 +1,5 @@
 //! An agent's card while it waits for the analyst (`quick::asked`,
-//! `docs/design/guide-background-plan.md`, section 7): asked for, joined,
+//! `docs/design/done/guide-background-plan.md`, section 7): asked for, joined,
 //! declined, or approved in a window. Only the last makes an approved card
 //! of it (`approvals`), and only while the Guide is what it was.
 

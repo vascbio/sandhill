@@ -1,5 +1,5 @@
 //! A step that the background program carries to its end (Juanjose,
-//! 2026-12-23, Q1801 A, `docs/design/guide-background-plan.md`). The window
+//! 2026-12-23, Q1801 A, `docs/design/done/guide-background-plan.md`). The window
 //! hands the whole run over, follows it, and joins one that runs already
 //! when the project opens. It writes nothing of the result: told that the
 //! run has ended, it reads the record again.
