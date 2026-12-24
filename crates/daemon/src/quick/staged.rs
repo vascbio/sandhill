@@ -221,6 +221,23 @@ impl Stage {
         Ok(any)
     }
 
+    /// Where to write what replaces the files in `folders`, for a program
+    /// that isn't asked through a request: here, or in the project itself
+    /// when its results are a disk of their own.
+    pub fn place(&self, folders: &[&str]) -> Result<&Path> {
+        self.storage()?;
+        if self.apart() {
+            return Ok(&self.root);
+        }
+        let there = folders.iter().map(|folder| self.root.join(folder));
+        self.room(there.clone().map(|at| size(&at)).sum())?;
+        for to in there {
+            self.unlocked(&to.to_string_lossy())?;
+        }
+        self.begin()?;
+        Ok(&self.dir)
+    }
+
     /// Whether what goes to `to` can be put there. R isn't asked otherwise.
     fn unlocked(&self, to: &str) -> Result<()> {
         let to = Path::new(to);

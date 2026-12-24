@@ -29,7 +29,7 @@ use support::guide_bench::{alone, blots_measured_world};
 use support::guide_held::{LONG, answers, ends_soon, open_again, press_close, sessions};
 use support::guide_peaks::{open_step, report, step, texts, wait_for, wait_record};
 use support::guide_world::{World, record};
-use support::welcome_back;
+use support::{wait_outside, welcome_back};
 
 const NORMALISE: GuidedStepId = GuidedStepId::Normalise;
 const REPORT: GuidedStepId = GuidedStepId::Report;
@@ -380,6 +380,65 @@ fn a_control_compared_with_the_project_closed_is_in_normalises_figure() {
     // Compare groups stands, and nothing else runs.
     assert!(finished(step(&record(&w.project), COMPARE).status));
     wait_for(&mut app, BLOTS_SETTLED);
+    close(app, w);
+}
+
+/// The blot for a figure is made again after each comparison: the one there
+/// stays whole, with its uncropped blots, until all of the new one can take
+/// its place.
+#[test]
+fn the_blot_for_a_figure_stays_until_the_new_one_is_whole() {
+    let _alone = alone();
+    let Some(w) = blots_measured_world("codex") else {
+        return;
+    };
+    const FILES: [&str; 5] = [
+        "blot/blot-figure.pdf",
+        "blot/blot-figure.png",
+        "blot/blot-figure.tif",
+        "uncropped/originals.tsv",
+        "uncropped/uncropped-blots.pdf",
+    ];
+    let project = Path::new(&w.project);
+    let figures = project.join("results/figures");
+    for file in FILES {
+        std::fs::create_dir_all(figures.join(file).parent().unwrap()).unwrap();
+        std::fs::write(figures.join(file), "old").unwrap();
+    }
+    let holds = |app: &mut Headless, what: &str| {
+        // Normalise's figure, drawn after the comparison, is in place too.
+        wait_outside(app, "nothing left beside the results", LONG, || {
+            !project.join(".sandhill/staged").exists()
+        });
+        for file in FILES {
+            assert_eq!(std::fs::read_to_string(figures.join(file)).unwrap(), what);
+        }
+    };
+    let draws = w.dir.path().canonicalize().unwrap().join("draw-blots");
+    let mut app = open(&w);
+    // The figure itself is left half drawn.
+    compare_first(&mut app, &w);
+    holds(&mut app, "old");
+    // It is whole, and its uncropped blots are not.
+    std::fs::write(&draws, "figure").unwrap();
+    change(&mut app, Some("R1881"), None);
+    wait_for(&mut app, "text:/The stand-in reader has no uncropped/");
+    holds(&mut app, "old");
+    let before = record(&w.project).blots.unwrap().figure.unwrap();
+    assert!(
+        before.uncropped.ends_with("blot/uncropped.pdf"),
+        "{before:?}"
+    );
+
+    std::fs::write(&draws, "figure uncropped").unwrap();
+    change(&mut app, Some("Enza"), None);
+    wait_record(&mut app, &w, "the blot for a figure made", |now| {
+        let figure = now.blots.as_ref().unwrap().figure.as_ref();
+        figure.unwrap().uncropped == "results/figures/uncropped/uncropped-blots.pdf"
+    });
+    holds(&mut app, "new");
+    let figure = record(&w.project).blots.unwrap().figure.unwrap();
+    assert_eq!(figure.tiff, "results/figures/blot/blot-figure.tif");
     close(app, w);
 }
 

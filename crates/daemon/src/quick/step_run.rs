@@ -765,12 +765,14 @@ impl RunFile {
             return None;
         }
         let root = Path::new(&self.project);
+        // The run's own folder, empty since its result is in place.
+        let stage = self.stage().unwrap_or_else(|| Stage::new(root, &self.id));
         let made = guided::read(root).and_then(|analysis| {
             let Some(blots) = analysis.blots else {
                 return Ok(());
             };
             let options = blots.figure.map(|figure| figure.options);
-            blots::make_figure(root, blots.revision, options.unwrap_or_default())?;
+            blots::make_figure(root, blots.revision, options.unwrap_or_default(), &stage)?;
             Ok(())
         });
         made.err().map(|err| format!("{err:#}"))

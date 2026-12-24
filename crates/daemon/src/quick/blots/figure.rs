@@ -20,8 +20,9 @@ use sandhill_proto::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::record::{advance, blots_mut, done, measured, read_analysis, revision};
+use super::record::{blots_mut, done, measured, read_analysis, revision};
 use crate::quick::guided;
+use crate::quick::staged::Stage;
 
 #[derive(Deserialize)]
 struct FigureReply {
@@ -447,11 +448,24 @@ pub(crate) fn preview_figure(
 }
 
 /// The blot for a figure and the uncropped blots, made again with these
-/// choices.
+/// choices in `stage`: the ones there stay until all of the new ones and
+/// the record can take their places together.
 pub(crate) fn make_figure(
     project: &Path,
     expected: u64,
     options: BlotFigureOptions,
+    stage: &Stage,
+) -> Result<GuidedBlots> {
+    let made = draw_figure(project, expected, options, stage);
+    stage.discard();
+    made
+}
+
+fn draw_figure(
+    project: &Path,
+    expected: u64,
+    options: BlotFigureOptions,
+    stage: &Stage,
 ) -> Result<GuidedBlots> {
     let _guard = guided::record_lock(project)?;
     let mut analysis = read_analysis(project)?;
@@ -469,7 +483,8 @@ pub(crate) fn make_figure(
         cut,
         mut request,
     } = figure_plan(project, blots, &options)?;
-    request["out"] = json!(project.join(BLOTS_FIGURE_DIR));
+    let into = stage.place(&[BLOTS_FIGURE_DIR, BLOTS_UNCROPPED_DIR])?;
+    request["out"] = json!(into.join(BLOTS_FIGURE_DIR));
     let reply: FigureReply = super::run(&request)?;
     // Every whole picture measured, the cuts boxed across the lanes shown.
     let cut_left = lanes
@@ -529,7 +544,7 @@ pub(crate) fn make_figure(
         })
         .collect();
     let uncropped: UncroppedReply = super::run(&json!({
-        "action": "uncropped", "out": project.join(BLOTS_UNCROPPED_DIR), "pictures": pictures,
+        "action": "uncropped", "out": into.join(BLOTS_UNCROPPED_DIR), "pictures": pictures,
     }))?;
     let strips = cut
         .iter()
@@ -548,13 +563,15 @@ pub(crate) fn make_figure(
     blots.figure = Some(BlotFigure {
         options,
         membrane,
-        png: relative(project, &reply.files.png),
-        pdf: relative(project, &reply.files.pdf),
-        tiff: relative(project, &reply.files.tiff),
+        png: relative(into, &reply.files.png),
+        pdf: relative(into, &reply.files.pdf),
+        tiff: relative(into, &reply.files.tiff),
         strips,
         splits,
-        uncropped: relative(project, &uncropped.pdf),
-        originals: relative(project, &uncropped.originals),
+        uncropped: relative(into, &uncropped.pdf),
+        originals: relative(into, &uncropped.originals),
     });
-    advance(project, analysis)
+    blots.revision += 1;
+    stage.publish(Some(&serde_json::to_vec_pretty(&analysis)?))?;
+    Ok(*analysis.blots.context("read Western blot analysis")?)
 }

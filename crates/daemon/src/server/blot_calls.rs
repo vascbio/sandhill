@@ -5,6 +5,7 @@ use sandhill_proto::*;
 
 use super::*;
 use crate::quick::blots;
+use crate::quick::staged::Stage;
 
 impl Daemon {
     pub(super) async fn blot_call(&self, call: Call) -> Result<Value> {
@@ -166,9 +167,11 @@ impl Daemon {
                 options,
             } => {
                 let project = self.reads_project(&project, "make the blot figure").await?;
+                let id = uuid::Uuid::new_v4().simple().to_string();
+                let stage = Stage::new(Path::new(&project), &self.stage_name(&id));
                 blocking(move || {
                     Ok(serde_json::to_value(blots::make_figure(
-                        &project, revision, options,
+                        &project, revision, options, &stage,
                     )?)?)
                 })
                 .await

@@ -1,6 +1,7 @@
 """Stand-in for sandhill-imaging's reader: answers what the image steps ask
 with made-up numbers that depend on the field's name only, so a step run
-twice is given the same. It opens no picture."""
+twice is given the same. It opens no picture. A blot's figure it leaves
+half drawn, unless a test says how many of its two requests end well."""
 import json
 from pathlib import Path
 import sys
@@ -39,5 +40,20 @@ elif task == "report_fields":
 elif task == "paper_panels":
     answer = dict(files=[], scale_um=20)
 else:
-    answer = dict(error=f"The stand-in reader has no {task or asked.get('action')}.")
+    action = asked.get("action")
+    answer = dict(error=f"The stand-in reader has no {task or action}.")
+    names = {"figure": dict(png="blot-figure.png", pdf="blot-figure.pdf", tiff="blot-figure.tif"),
+             "uncropped": dict(pdf="uncropped-blots.pdf", originals="originals.tsv")}.get(action)
+    if names:
+        out = Path(asked["out"])
+        out.mkdir(parents=True, exist_ok=True)
+        files = {kind: str(out / name) for kind, name in names.items()}
+        draws = Path(__file__).with_name("draw-blots")
+        well = draws.read_text().split() if draws.exists() else []
+        for file in files.values():
+            Path(file).write_text("new" if action in well else "ne")
+            if action not in well:
+                break
+        else:
+            answer = dict(files=files, strips=[]) if action == "figure" else files
 json.dump(answer, sys.stdout)
