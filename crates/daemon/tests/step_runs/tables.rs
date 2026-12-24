@@ -6,7 +6,7 @@
 //! the project ends the same as with both there.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use sandhill_daemon::quick::{folder, guided, step_result};
@@ -296,7 +296,7 @@ impl Disk {
     }
 
     /// One that is there in place of the folder `disk`, which it hides.
-    fn at(root: &Path, disk: PathBuf) -> Self {
+    fn at(root: &Path, disk: std::path::PathBuf) -> Self {
         let image = root.join("disk.dmg");
         let tool = |arguments: &[&str], at: &Path| {
             let ran = std::process::Command::new("/usr/bin/hdiutil")
