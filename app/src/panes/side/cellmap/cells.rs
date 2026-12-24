@@ -152,17 +152,40 @@ pub struct Category {
     pub missing: u64,
 }
 
-/// A number column, with the ends of its scale: the 1st and 99th
-/// percentiles, so that one extreme cell doesn't wash out the rest.
+/// A number column or a gene, with the ends of its scale.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Numbers {
     pub values: Vec<f64>,
     pub low: f64,
     pub high: f64,
+    pub ends: Ends,
     pub missing: u64,
+    /// The cells with more than zero.
+    pub above: u64,
+}
+
+/// What a number scale's ends are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ends {
+    /// The 1st and 99th percentiles, so that one extreme cell doesn't wash
+    /// out the rest.
+    Percentiles,
+    /// The lowest and the highest value, where those percentiles are one
+    /// number: a gene that fewer than one cell in a hundred has.
+    Extremes,
+    /// Every cell has the same number.
+    Same,
 }
 
 impl Values {
+    /// About how much memory they take.
+    pub fn bytes(&self) -> usize {
+        match self {
+            Values::Number(n) => n.values.len() * 8,
+            Values::Category(c) => c.codes.len() * 4 + c.labels.len() * 64,
+        }
+    }
+
     /// The values sent by `cellmap_values` for `cells` cells: f64 numbers,
     /// or i32 codes followed by a JSON list of labels.
     pub fn decode(bytes: &[u8], cells: u64, kind: CellMapColumnKind) -> Result<Self, String> {
@@ -280,25 +303,37 @@ impl Numbers {
     pub fn new(values: Vec<f64>) -> Self {
         let mut finite: Vec<f64> = values.iter().copied().filter(|v| !v.is_nan()).collect();
         let missing = (values.len() - finite.len()) as u64;
-        let (low, high) = if finite.is_empty() {
-            (0.0, 1.0)
-        } else {
+        let above = finite.iter().filter(|v| **v > 0.0).count() as u64;
+        let mut ends = Ends::Percentiles;
+        let (mut low, mut high) = (0.0, 0.0);
+        if !finite.is_empty() {
             let at = |q: f64, sorted: &mut Vec<f64>| {
                 let i = ((sorted.len() - 1) as f64 * q).round() as usize;
                 *sorted.select_nth_unstable_by(i, f64::total_cmp).1
             };
-            (at(0.01, &mut finite), at(0.99, &mut finite))
-        };
+            (low, high) = (at(0.01, &mut finite), at(0.99, &mut finite));
+            if low >= high {
+                ends = Ends::Extremes;
+                low = finite.iter().copied().fold(f64::INFINITY, f64::min);
+                high = finite.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            }
+        }
+        if low >= high {
+            ends = Ends::Same;
+        }
         Numbers {
             values,
             low,
             high,
+            ends,
             missing,
+            above,
         }
     }
 
-    /// Where `v` sits on the scale, from 0 at the 1st percentile to 1 at the
-    /// 99th; `None` when missing.
+    /// Where `v` sits on the scale, from 0 at its low end to 1 at its high
+    /// end; `None` when missing. A number that every cell shares sits at the
+    /// high end, unless there is none of it: zero is always the low end.
     pub fn share(&self, v: f64) -> Option<f64> {
         if v.is_nan() {
             return None;
@@ -306,7 +341,7 @@ impl Numbers {
         let span = self.high - self.low;
         Some(if span > 0.0 {
             ((v - self.low) / span).clamp(0.0, 1.0)
-        } else if v >= self.high {
+        } else if v > 0.0 {
             1.0
         } else {
             0.0
@@ -382,6 +417,87 @@ pub fn drawn(points: &Points, values: Option<&Values>) -> (Vec<[f32; 2]>, Vec<u3
         .map(|&i| values.map_or(0, |v| v.key(i as usize)))
         .collect();
     (xy, keys)
+}
+
+/// The middle of each label's cells, where its name is written: the cell
+/// of the label nearest their median, so that the name of a cluster bent
+/// like a horseshoe is on the cluster and not in its hollow. `None` for a
+/// label without a cell that has a position.
+pub fn middles(points: &Points, category: &Category) -> Vec<Option<[f32; 2]>> {
+    if category.codes.len() != points.len() {
+        return vec![None; category.labels.len()];
+    }
+    let mut cells: Vec<Vec<[f32; 2]>> = category
+        .counts
+        .iter()
+        .map(|n| Vec::with_capacity(*n as usize))
+        .collect();
+    for (&code, &at) in category.codes.iter().zip(&points.xy) {
+        if code >= 0 && placed(at) {
+            cells[code as usize].push(at);
+        }
+    }
+    cells
+        .into_iter()
+        .map(|mut cells| {
+            let half = cells.len().checked_sub(1)? / 2;
+            let mut median = |k: usize| {
+                cells
+                    .select_nth_unstable_by(half, |a, b| a[k].total_cmp(&b[k]))
+                    .1[k]
+            };
+            let (x, y) = (f64::from(median(0)), f64::from(median(1)));
+            let away = |c: &[f32; 2]| (f64::from(c[0]) - x).powi(2) + (f64::from(c[1]) - y).powi(2);
+            cells.into_iter().min_by(|a, b| {
+                away(a)
+                    .total_cmp(&away(b))
+                    // The same cell whatever order they came in.
+                    .then(a[0].total_cmp(&b[0]))
+                    .then(a[1].total_cmp(&b[1]))
+            })
+        })
+        .collect()
+}
+
+/// A name to write on the map: its label, where its middle is in the view
+/// (points), its size, and how many cells it is for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Name {
+    pub label: usize,
+    pub at: (f64, f64),
+    pub size: (f64, f64),
+    pub cells: u64,
+}
+
+/// Where names go so that none covers another: the label and its top left
+/// corner. The names of more cells go first, centred on their middle; one
+/// in the way moves up or down by up to two lines, and is left out when
+/// there is no room for it (the legend has every name, and zooming in makes
+/// room). A name whose middle is out of the view isn't written.
+pub fn write_names(mut names: Vec<Name>, view: (f64, f64)) -> Vec<(usize, (f64, f64))> {
+    names.retain(|n| {
+        (0.0..=view.0).contains(&n.at.0) && (0.0..=view.1).contains(&n.at.1) && n.cells > 0
+    });
+    names.sort_by_key(|n| (std::cmp::Reverse(n.cells), n.label));
+    let mut taken: Vec<((f64, f64), (f64, f64))> = Vec::new();
+    let mut written = Vec::new();
+    for n in names {
+        let (w, h) = n.size;
+        let x = (n.at.0 - w / 2.0).clamp(0.0, (view.0 - w).max(0.0));
+        let free = [0.0, -1.0, 1.0, -2.0, 2.0].into_iter().find_map(|lines| {
+            let y = n.at.1 - h / 2.0 + lines * h;
+            let inside = y >= 0.0 && y + h <= view.1;
+            let clear = taken.iter().all(|((tx, ty), (tw, th))| {
+                x + w <= *tx || tx + tw <= x || y + h <= *ty || ty + th <= y
+            });
+            (inside && clear).then_some((x, y))
+        });
+        if let Some(at) = free {
+            taken.push((at, n.size));
+            written.push((n.label, at));
+        }
+    }
+    written
 }
 
 /// Buckets over the map's area, each listing the cells in it: the cell
@@ -740,8 +856,37 @@ mod tests {
         assert!((n.high - 990.0).abs() < 1.5, "high {}", n.high);
         assert_eq!(n.share(1_000_000.0), Some(1.0));
         assert_eq!(n.share(-5.0), Some(0.0));
+        assert_eq!(n.ends, Ends::Percentiles);
         let all_same = Numbers::new(vec![2.0; 10]);
-        assert_eq!(all_same.share(2.0), Some(1.0));
+        assert_eq!(
+            (all_same.share(2.0), all_same.ends),
+            (Some(1.0), Ends::Same)
+        );
+    }
+
+    /// PPBP is in 13 of PBMC3k's 2,638 cells, the platelets: both
+    /// percentiles are 0, and the other cells must not look like platelets.
+    #[test]
+    fn a_rare_gene_shows_only_in_the_cells_that_have_it() {
+        let mut values = vec![0.0; 2_638];
+        for (k, v) in values.iter_mut().step_by(203).enumerate() {
+            *v = 1.0 + k as f64;
+        }
+        let ppbp = Numbers::new(values);
+        assert_eq!((ppbp.low, ppbp.high), (0.0, 13.0));
+        assert_eq!((ppbp.ends, ppbp.above), (Ends::Extremes, 13));
+        let values = Values::Number(ppbp);
+        assert_eq!(values.key(1), 0, "a cell without it is the faint grey");
+        assert_eq!(values.key(12 * 203), STEPS - 1);
+        assert!(values.key(0) > 0 && values.key(0) < values.key(203));
+        // A gene in no cell, and one without a value anywhere.
+        let none = Numbers::new(vec![0.0; 50]);
+        assert_eq!(
+            (none.share(0.0), none.ends, none.above),
+            (Some(0.0), Ends::Same, 0)
+        );
+        let nothing = Numbers::new(vec![f64::NAN; 5]);
+        assert_eq!((nothing.missing, nothing.share(f64::NAN)), (5, None));
     }
 
     #[test]
@@ -982,6 +1127,104 @@ mod tests {
                     }
                 }
                 prop_assert_eq!(found, best.map(|(_, cell)| cell));
+            }
+
+            /// A number scale never turns two cells round: more is never
+            /// paler. A cell with nothing of a gene is never the colour of
+            /// one that has it, however few have it; and the cell with the
+            /// most has the full colour.
+            #[test]
+            fn more_of_a_gene_is_never_paler(
+                few in prop::collection::vec(0.0..9.0f64, 0..12),
+                zeros in 0usize..3000,
+                missing in 0usize..5,
+                shift in prop_oneof![3 => Just(0.0), 1 => -5.0..5.0f64],
+            ) {
+                let mut values: Vec<f64> = few.iter().map(|v| v + shift).collect();
+                values.extend(std::iter::repeat_n(shift, zeros));
+                values.extend(std::iter::repeat_n(f64::NAN, missing));
+                let n = Numbers::new(values.clone());
+                let mut placed: Vec<f64> = values.iter().copied().filter(|v| !v.is_nan()).collect();
+                placed.sort_by(f64::total_cmp);
+                let shares: Vec<f64> = placed.iter().map(|v| n.share(*v).unwrap()).collect();
+                prop_assert!(shares.windows(2).all(|w| w[0] <= w[1]), "{shares:?}");
+                if let (Some(least), Some(most)) = (placed.first(), placed.last())
+                    && least < most
+                {
+                    prop_assert_eq!(n.share(*least), Some(0.0));
+                    prop_assert_eq!(n.share(*most), Some(1.0));
+                }
+                if placed.iter().all(|v| *v == 0.0) {
+                    prop_assert!(shares.iter().all(|s| *s == 0.0));
+                }
+                prop_assert_eq!(n.missing as usize, missing);
+            }
+
+            /// Each label's name is on one of its own cells, the same one in
+            /// whatever order the cells come; a label without a cell on the
+            /// map has none.
+            #[test]
+            fn a_name_is_on_a_cell_of_its_own(
+                xy in positions(),
+                codes in prop::collection::vec(-1i32..5, 60),
+                turn in 0usize..60,
+            ) {
+                let labels: Vec<String> = (0..5).map(|i| format!("cluster {i}")).collect();
+                let codes = &codes[..xy.len()];
+                let of = |xy: Vec<[f32; 2]>, codes: Vec<i32>| {
+                    middles(&Points::new(xy), &Category::new(codes, labels.clone()))
+                };
+                let found = of(xy.clone(), codes.to_vec());
+                for (label, middle) in found.iter().enumerate() {
+                    let own: Vec<[f32; 2]> = xy
+                        .iter()
+                        .zip(codes)
+                        .filter(|(p, c)| **c == label as i32 && placed(**p))
+                        .map(|(p, _)| *p)
+                        .collect();
+                    match middle {
+                        Some(at) => prop_assert!(own.contains(at)),
+                        None => prop_assert!(own.is_empty()),
+                    }
+                }
+                let turn = turn % xy.len().max(1);
+                let (mut other, mut other_codes) = (xy.clone(), codes.to_vec());
+                other.rotate_left(turn);
+                other_codes.rotate_left(turn);
+                prop_assert_eq!(of(other, other_codes), found);
+            }
+
+            /// Names never cover each other or leave the view, and the label
+            /// with the most cells in view is always written when it fits.
+            #[test]
+            fn names_never_cover_each_other(
+                names in prop::collection::vec(
+                    ((-50.0..650.0f64, -50.0..450.0f64), 10.0..120.0f64, 0u64..500),
+                    0..40,
+                ),
+            ) {
+                let (view, h) = ((600.0, 400.0), 18.0);
+                let names: Vec<Name> = names
+                    .into_iter()
+                    .enumerate()
+                    .map(|(label, (at, w, cells))| Name { label, at, size: (w, h), cells })
+                    .collect();
+                let written = write_names(names.clone(), view);
+                let boxes: Vec<_> = written
+                    .iter()
+                    .map(|(label, (x, y))| (*x, *y, x + names[*label].size.0, y + h))
+                    .collect();
+                for (i, a) in boxes.iter().enumerate() {
+                    prop_assert!(a.0 >= 0.0 && a.1 >= 0.0 && a.2 <= view.0 && a.3 <= view.1);
+                    for b in &boxes[i + 1..] {
+                        prop_assert!(a.2 <= b.0 || b.2 <= a.0 || a.3 <= b.1 || b.3 <= a.1);
+                    }
+                }
+                let largest = names
+                    .iter()
+                    .filter(|n| n.cells > 0 && (0.0..=600.0).contains(&n.at.0) && (0.0..=400.0).contains(&n.at.1))
+                    .max_by_key(|n| (n.cells, std::cmp::Reverse(n.label)));
+                prop_assert_eq!(largest.map(|n| n.label), written.first().map(|w| w.0));
             }
 
             /// The drawing order holds every cell with a position once, and

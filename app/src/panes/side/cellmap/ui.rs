@@ -10,7 +10,8 @@ use nsh_core::element::desktop::{self, MenuItem, popup_menu, popup_menu_at};
 use nsh_core::prelude::*;
 use sandhill_proto::CellMapColumnKind;
 
-use super::{Map, Maps, Status, cells, colour, gpu, legend_of, palette};
+use super::reads::Colouring;
+use super::{Map, Maps, Status, cells, colour, genes, gpu, legend_of, palette};
 use crate::{
     look::{self, data::DataType},
     panes::side::{action, field, icon_action, note, tool_row},
@@ -114,6 +115,7 @@ fn strip(wb: &Workbench, map: &Map) -> View {
     let (menu_wb, menu_map) = (wb.clone(), map.clone());
     let label_map = map.clone();
     let fits = map.clone();
+    let (labels, named) = (s.labels, (wb.clone(), map.clone()));
     let reload = (wb.clone(), map.clone());
     let new_window = (wb.clone(), map.clone());
     crate::window::strip_row()
@@ -158,6 +160,16 @@ fn strip(wb: &Workbench, map: &Map) -> View {
         }))
         .child(view().flex_1())
         .child(
+            look::icon_button("cellmap.names", false, move || labels.get())
+                .label("Write names on the map".to_string())
+                .tooltip(look::tip("Write names on the map"))
+                .test_id("cell-map-labels")
+                .on_press(move || {
+                    let on = !named.1.0.labels.get_untracked();
+                    named.1.set_labels(&named.0, on)
+                }),
+        )
+        .child(
             icon_action("fit", "Fit (⌘0)")
                 .test_id("cell-map-fit")
                 .on_press(move || fits.fit()),
@@ -165,7 +177,7 @@ fn strip(wb: &Workbench, map: &Map) -> View {
         .child(
             icon_action("refresh", "Read again")
                 .test_id("cell-map-refresh")
-                .on_press(move || reload.1.load(&reload.0, true)),
+                .on_press(move || reload.1.look_again(&reload.0, true)),
         )
         .child(
             icon_action("window.pop-out", "Open in a new window")
@@ -257,26 +269,140 @@ fn menu_under(anchor: ElementRef, items: Vec<MenuItem>) {
     });
 }
 
-/// The panel at the left: the object's columns, as the data explorer's
-/// Columns panel lists them; the one the map is coloured by opens to its
-/// legend.
+/// A row of the panel's list.
+#[derive(Clone, Debug, PartialEq)]
+enum Row {
+    Heading(&'static str),
+    Column(String, CellMapColumnKind),
+    /// A gene: its colouring, its name as people know it, and what tells
+    /// it from others called the same.
+    Gene(Colouring, String, Option<String>),
+    Words(String),
+}
+
+/// The most genes the panel lists at once; more letters find the rest.
+const MOST_GENES: usize = 50;
+
+/// What the panel lists: the columns, with the genes shown last above
+/// them; or, with something typed, the columns and genes it finds.
+fn rows(map: &Map) -> Vec<Row> {
+    let s = &map.0;
+    let query = s.query.get();
+    let needle = query.trim().to_lowercase();
+    let matrix = s.matrix.get();
+    let columns = s.description.with(|d| {
+        let columns = d.iter().flat_map(|d| &d.columns);
+        columns
+            .filter(|c| c.name.to_lowercase().contains(&needle))
+            .map(|c| Row::Column(c.name.clone(), c.kind))
+            .collect::<Vec<_>>()
+    });
+    let mut rows = Vec::new();
+    if needle.is_empty() {
+        let recent = s.recent.get();
+        if !recent.is_empty() {
+            rows.push(Row::Heading("Genes"));
+            rows.extend(recent.into_iter().map(|(colouring, said)| {
+                let from = match &colouring {
+                    Colouring::Gene { matrix: m, .. } if Some(m) != matrix.as_ref() => {
+                        Some(genes::matrix_said(m))
+                    }
+                    _ => None,
+                };
+                Row::Gene(colouring, said, from)
+            }));
+            rows.push(Row::Heading("Columns"));
+        }
+        rows.extend(columns);
+        return rows;
+    }
+    let Some(matrix) = matrix else {
+        if columns.is_empty() {
+            rows.push(Row::Words(format!(
+                "No column has {} in its name",
+                query.trim()
+            )));
+        }
+        rows.extend(columns);
+        return rows;
+    };
+    let found = s.genes.with(|genes| {
+        let genes = genes.as_ref()?;
+        let found = genes.find(&query, MOST_GENES);
+        let row = |i: &usize| {
+            let gene = genes.get(*i)?;
+            let colouring = gene.colouring(&genes.matrix);
+            Some(Row::Gene(colouring, gene.said().to_string(), gene.beside()))
+        };
+        let rows: Vec<Row> = found.genes.iter().filter_map(row).collect();
+        Some((rows, found.more))
+    });
+    if !columns.is_empty() {
+        rows.push(Row::Heading("Columns"));
+        rows.extend(columns);
+    }
+    match found {
+        None => rows.push(Row::Words("The genes' names are not read yet".into())),
+        Some((found, more)) => {
+            if !found.is_empty() {
+                rows.push(Row::Heading("Genes"));
+                rows.extend(found);
+            }
+            if more > 0 {
+                let more = crate::images::mix::grouped(more as u64);
+                rows.push(Row::Words(format!("{more} more; type more of the name")));
+            }
+        }
+    }
+    if rows.is_empty() {
+        let (what, matrix) = (query.trim(), genes::matrix_said(&matrix));
+        rows.push(Row::Words(format!(
+            "No column or gene in {matrix} has {what} in its name"
+        )));
+    }
+    rows
+}
+
+/// What Enter in the panel's field colours by: the gene or the column
+/// called just that, else the first one listed.
+fn best(map: &Map) -> Option<Colouring> {
+    let s = &map.0;
+    let query = s.query.get_untracked();
+    let whole = query.trim().to_lowercase();
+    if whole.is_empty() {
+        return None;
+    }
+    let gene = s.genes.with_untracked(|genes| {
+        let genes = genes.as_ref()?;
+        Some(genes.named(&query)?.colouring(&genes.matrix))
+    });
+    let mut listed = untracked(|| rows(map))
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::Column(name, _) => Some(Colouring::Column { name }),
+            Row::Gene(colouring, ..) => Some(colouring),
+            Row::Heading(_) | Row::Words(_) => None,
+        })
+        .collect::<Vec<_>>();
+    gene.or_else(|| {
+        let named = |c: &Colouring| !c.is_gene() && c.name().to_lowercase() == whole;
+        listed.iter().position(named).map(|i| listed.remove(i))
+    })
+    .or_else(|| (!listed.is_empty()).then(|| listed.remove(0)))
+}
+
+/// The panel at the left: a field that finds a column or a gene, where
+/// the genes are read from, the genes shown last and the object's columns,
+/// as the data explorer's Columns panel lists them; the one the map is
+/// coloured by opens to its legend.
 fn colour_panel(wb: &Workbench, map: &Map) -> View {
     let p = look::palette();
     let s = &map.0;
-    let (description, query, panel) = (s.description, s.query, s.panel);
+    let (description, query, panel, matrix) = (s.description, s.query, s.panel, s.matrix);
     let list = (wb.clone(), map.clone());
-    let filtered = computed(move || {
-        let needle = query.get().trim().to_lowercase();
-        description.with(|d| {
-            d.as_ref().map_or_else(Vec::new, |d| {
-                d.columns
-                    .iter()
-                    .filter(|c| c.name.to_lowercase().contains(&needle))
-                    .map(|c| (c.name.clone(), c.kind))
-                    .collect::<Vec<_>>()
-            })
-        })
-    });
+    let of = map.clone();
+    let listed = computed(move || rows(&of));
+    let enter = (wb.clone(), map.clone());
     view()
         .w(px(226.0))
         .max_w(relative(0.40))
@@ -286,12 +412,7 @@ fn colour_panel(wb: &Workbench, map: &Map) -> View {
         .test_id("cell-map-panel")
         .child(
             tool_row()
-                .child(
-                    text("Colour by")
-                        .text_size(move || px(look::group_heading()))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.muted),
-                )
+                .child(heading("Colour by"))
                 .child(view().flex_1())
                 .child(
                     icon_action("column.select", "Hide the panel")
@@ -302,12 +423,24 @@ fn colour_panel(wb: &Workbench, map: &Map) -> View {
             field()
                 .mx(px(look::PANE_PAD_X))
                 .mb(px(look::GAP_4))
-                .placeholder("Find column")
+                .placeholder("Find column or gene")
+                .test_id("cell-map-find")
                 .value(move || query.get())
-                .on_change(move |value: &str| query.set(value.into())),
+                .on_change(move |value: &str| query.set(value.into()))
+                .submit_behavior(nsh_core::SubmitBehavior::Submit)
+                .on_submit(move |_: &str| {
+                    if let Some(colouring) = best(&enter.1) {
+                        query.set(String::new());
+                        if !enter.1.0.reads.borrow().shows(&colouring) {
+                            enter.1.colour_by(&enter.0, colouring);
+                        }
+                    }
+                }),
         )
+        .child(matrix_button(wb, map))
         .child(dynamic(move || {
-            let empty = description.with(|d| d.as_ref().is_some_and(|d| d.columns.is_empty()));
+            let empty = description.with(|d| d.as_ref().is_some_and(|d| d.columns.is_empty()))
+                && matrix.with(Option::is_none);
             empty.then(|| {
                 note("This object has no columns to colour by.", p.muted).mx(px(look::PANE_PAD_X))
             })
@@ -317,58 +450,144 @@ fn colour_panel(wb: &Workbench, map: &Map) -> View {
                 .flex_1()
                 .min_h(px(0.0))
                 .child(view().pb(px(look::GAP_8)).child(each(
-                    move || filtered.get(),
-                    |(name, _)| name.clone(),
+                    move || listed.get(),
+                    |row| format!("{row:?}"),
                     move |item, _| {
-                        let (name, kind) = item.get_untracked();
-                        column_row(&list.0, &list.1, name, kind)
+                        let (wb, map) = &list;
+                        match item.get_untracked() {
+                            Row::Heading(words) => view()
+                                .px(px(look::PANE_PAD_X))
+                                .pt(px(look::GAP_8))
+                                .pb(px(look::GAP_2))
+                                .child(heading(words)),
+                            Row::Words(words) => view()
+                                .px(px(look::PANE_PAD_X))
+                                .py(px(look::GAP_4))
+                                .child(note(words, p.muted)),
+                            Row::Column(name, kind) => {
+                                let ty = match kind {
+                                    CellMapColumnKind::Category => DataType::Cat,
+                                    CellMapColumnKind::Number => DataType::Num,
+                                };
+                                let id = format!("cell-map-column-{name}");
+                                let colouring = Colouring::column(&name);
+                                colouring_row(wb, map, colouring, (ty, ty.word()), name, None)
+                                    .test_id(&id)
+                            }
+                            Row::Gene(colouring, said, beside) => {
+                                let id = format!("cell-map-gene-{said}");
+                                let badge = (DataType::Num, "gene");
+                                colouring_row(wb, map, colouring, badge, said, beside).test_id(&id)
+                            }
+                        }
                     },
                 ))),
         )
 }
 
-/// A column: its fold chevron, its type badge and its name, ticked while
-/// the map is coloured by it; a press colours by it, a press on the one
-/// in use folds its legend.
-fn column_row(wb: &Workbench, map: &Map, name: String, kind: CellMapColumnKind) -> View {
+fn heading(words: &str) -> Text {
+    text(words.to_string())
+        .text_size(move || px(look::group_heading()))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(look::palette().muted)
+}
+
+/// "Genes from raw ▾": the matrices of an object that has several, the
+/// one its own tools plot from first.
+fn matrix_button(wb: &Workbench, map: &Map) -> impl IntoElement + use<> {
+    let s = &map.0;
+    let (description, matrix) = (s.description, s.matrix);
+    let anchor = element_ref();
+    let several =
+        computed(move || description.with(|d| d.as_ref().is_some_and(|d| d.matrices.len() > 1)));
+    let (wb, map) = (wb.clone(), map.clone());
+    dynamic(move || {
+        let now = matrix.get().filter(|_| several.get())?;
+        let (wb, map) = (wb.clone(), map.clone());
+        let label = format!("Genes from {} ▾", genes::matrix_said(&now));
+        Some(
+            view()
+                .flex_row()
+                .px(px(look::PANE_PAD_X - look::GAP_8))
+                .mb(px(look::GAP_4))
+                .child(
+                    action(label)
+                        .test_id("cell-map-matrix")
+                        .element_ref(&anchor)
+                        .on_press(move || matrix_menu(&wb, &map, anchor)),
+                ),
+        )
+    })
+}
+
+fn matrix_menu(wb: &Workbench, map: &Map, anchor: ElementRef) {
+    let s = &map.0;
+    let now = s.matrix.get_untracked();
+    let items = s.description.with_untracked(|d| {
+        let matrices = d.iter().flat_map(|d| &d.matrices);
+        matrices
+            .map(|m| {
+                let (wb, map, matrix) = (wb.clone(), map.clone(), m.matrix.clone());
+                let (said, genes) = (genes::matrix_said(&matrix), m.genes);
+                let genes = crate::images::mix::grouped(genes);
+                MenuItem::new(format!("{said} ({genes} genes)"))
+                    .checked(now.as_ref() == Some(&matrix))
+                    .on_select(move || map.set_matrix(&wb, matrix.clone()))
+            })
+            .collect()
+    });
+    menu_under(anchor, items);
+}
+
+/// A column or a gene: its fold chevron, its badge and its name, ticked
+/// while the map is coloured by it, with the running mark while the map
+/// waits for it; a press colours by it, a press on the one in use folds
+/// its legend.
+fn colouring_row(
+    wb: &Workbench,
+    map: &Map,
+    colouring: Colouring,
+    (ty, badge): (DataType, &str),
+    said: String,
+    beside: Option<String>,
+) -> View {
     let p = look::palette();
     let s = &map.0;
-    let (colour, legend_open) = (s.colour, s.legend);
-    let ty = match kind {
-        CellMapColumnKind::Category => DataType::Cat,
-        CellMapColumnKind::Number => DataType::Num,
+    let (coloured, legend_open, pending) = (s.coloured, s.legend, s.pending);
+    let mine = colouring.clone();
+    let shown =
+        computed(move || coloured.with(|c| c.as_ref().is_some_and(|c| c.colouring == mine)));
+    let mine = colouring.clone();
+    let waited = computed(move || {
+        pending.with(|w| {
+            let w = w.as_ref().filter(|w| !w.failed);
+            w.is_some_and(|w| w.colouring.as_ref() == Some(&mine))
+        })
+    });
+    let open = move || shown.get() && legend_open.get();
+    let press = {
+        let (wb, map) = (wb.clone(), map.clone());
+        move || map.colour_by(&wb, colouring.clone())
     };
-    let picked = {
-        let name = name.clone();
-        move || colour.with(|c| c.as_deref() == Some(name.as_str()))
-    };
-    let open = {
-        let picked = picked.clone();
-        move || picked() && legend_open.get()
-    };
-    let (fold, press) = ((wb.clone(), map.clone()), (wb.clone(), map.clone()));
-    let (fold_name, press_name) = (name.clone(), name.clone());
+    let fold = press.clone();
     let head = tool_row()
         .h(move || px(look::row() + look::GAP_4))
         .mx(px(look::GAP_4))
         .px(px(look::PANE_PAD_X - look::GAP_4))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
-        .test_id(&format!("cell-map-column-{name}"))
         .hover(move |s| s.bg(p.ink(look::LIST_HOVER)));
-    let tick = picked.clone();
-    let shows = open.clone();
     view()
         .child(
-            look::selected_when(head, picked)
+            look::selected_when(head, move || shown.get())
                 .child(
                     look::chevron_button(open)
                         .label("Values".to_string())
                         .tooltip(look::tip("Values"))
-                        .on_press(move || fold.1.set_colour(&fold.0, &fold_name)),
+                        .on_press(fold),
                 )
                 .child(
-                    note(ty.word(), ty.badge_text())
+                    note(badge, ty.badge_text())
                         .bg(ty.tint())
                         .px(px(look::GAP_4))
                         .rounded(px(look::CODE_RADIUS)),
@@ -377,16 +596,31 @@ fn column_row(wb: &Workbench, map: &Map, name: String, kind: CellMapColumnKind) 
                     view()
                         .flex_1()
                         .min_w(px(0.0))
-                        .child(note(name, p.text).number_of_lines(1))
-                        .on_press(move || press.1.set_colour(&press.0, &press_name)),
+                        .flex_row()
+                        .items_center()
+                        .gap(px(look::GAP_6))
+                        .child(note(said, p.text).number_of_lines(1))
+                        .child(beside.map(|b| {
+                            note(b, p.muted)
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .number_of_lines(1)
+                                .tabular_nums()
+                        }))
+                        .on_press(press),
                 )
                 .child(dynamic(move || {
-                    tick().then(|| {
-                        crate::icons::icon("check", look::icon_small as fn() -> f32, p.muted)
+                    if waited.get() {
+                        let mark = look::motion::running_dot(look::icon_small());
+                        return Some(view().child(mark));
+                    }
+                    shown.get().then(|| {
+                        let size = look::icon_small as fn() -> f32;
+                        view().child(crate::icons::icon("check", size, p.muted))
                     })
                 })),
         )
-        .child(when(shows, {
+        .child(when(open, {
             let map = map.clone();
             move || legend(&map)
         }))
@@ -394,12 +628,11 @@ fn column_row(wb: &Workbench, map: &Map, name: String, kind: CellMapColumnKind) 
 
 /// The colouring's legend: a category's values with a dot and a count
 /// each (pointing at one dims every other cell, a press hides or shows
-/// its cells), or a number's colour bar between its 1st and 99th
-/// percentiles.
+/// its cells), or the colour bar of a number or a gene with its ends.
 fn legend(map: &Map) -> View {
     let p = look::palette();
     let s = &map.0;
-    let (values, coloured, colour, loading) = (s.values, s.coloured, s.colour, s.loading);
+    let (values, coloured) = (s.values, s.coloured);
     let (hidden, pointed) = (s.hidden, s.pointed);
     let saver = map.clone();
     view()
@@ -408,21 +641,17 @@ fn legend(map: &Map) -> View {
         .pb(px(look::GAP_4))
         .test_id("cell-map-legend")
         .child(dynamic(move || {
-            // A column just picked: its values are on their way, and the
-            // map keeps the colours it has until they come.
-            let read = coloured.with(|c| c.as_ref().map(|c| c.name.clone()));
-            if read != colour.get() {
-                let said = if loading.get() {
-                    "Reading…"
-                } else {
-                    "Not read yet"
-                };
-                return Some(view().child(note(said, p.muted)));
-            }
             let values = values.get()?;
-            let given = coloured.with(|c| c.as_ref().and_then(|c| c.colors.clone()));
+            let shade = coloured.get()?;
+            let given = shade.colours;
             match &*values {
-                cells::Values::Number(n) => Some(colour_bar(n)),
+                cells::Values::Number(n) => {
+                    let from = match &shade.colouring {
+                        Colouring::Gene { matrix, .. } => Some(genes::matrix_said(matrix)),
+                        Colouring::Column { .. } => None,
+                    };
+                    Some(colour_bar(n, from))
+                }
                 cells::Values::Category(c) => {
                     let light = legend_of(&values, given.as_deref(), false);
                     let dark = legend_of(&values, given.as_deref(), true);
@@ -493,36 +722,56 @@ fn legend(map: &Map) -> View {
         }))
 }
 
-/// A number's colour bar, faint grey to teal, with the 1st and 99th
-/// percentiles under its ends.
-fn colour_bar(n: &cells::Numbers) -> View {
+/// A number's colour bar, faint grey to teal, with the numbers of its ends
+/// under them and what those are; for a gene also where it was read `from`
+/// and how many cells have it.
+fn colour_bar(n: &cells::Numbers, from: Option<String>) -> View {
     let p = look::palette();
-    const STOPS: usize = 32;
-    let mut bar = view()
-        .flex_row()
-        .h(px(10.0))
-        .rounded(px(look::CODE_RADIUS))
-        .overflow_hidden()
-        .mt(px(look::GAP_4));
-    for i in 0..STOPS {
-        let t = i as f64 / (STOPS - 1) as f64;
-        bar = bar.child(view().flex_1().h_full().bg(colour::adaptive(
-            colour::scale_at(t, false),
-            colour::scale_at(t, true),
-        )));
+    let grouped = crate::images::mix::grouped;
+    let cells = n.values.len() as u64;
+    let mut out = view().gap(px(look::GAP_2)).test_id("cell-map-colour-bar");
+    if n.missing == cells {
+        return out.child(note("No cell has a value", p.muted));
     }
-    let mut out = view()
-        .gap(px(look::GAP_2))
-        .test_id("cell-map-colour-bar")
-        .child(bar)
-        .child(
-            view()
-                .flex_row()
-                .child(note(cells::number_said(n.low), p.muted).tabular_nums())
-                .child(view().flex_1())
-                .child(note(cells::number_said(n.high), p.muted).tabular_nums()),
-        )
-        .child(note("1st to 99th percentile", p.faint));
+    if n.ends == cells::Ends::Same {
+        let same = cells::number_said(n.low);
+        out = out.child(note(format!("{same} in every cell"), p.muted).tabular_nums());
+    } else {
+        const STOPS: usize = 32;
+        let mut bar = view()
+            .flex_row()
+            .h(px(10.0))
+            .rounded(px(look::CODE_RADIUS))
+            .overflow_hidden()
+            .mt(px(look::GAP_4));
+        for i in 0..STOPS {
+            let t = i as f64 / (STOPS - 1) as f64;
+            bar = bar.child(view().flex_1().h_full().bg(colour::adaptive(
+                colour::scale_at(t, false),
+                colour::scale_at(t, true),
+            )));
+        }
+        let ends = match n.ends {
+            cells::Ends::Percentiles => "1st to 99th percentile",
+            _ => "Lowest to highest",
+        };
+        out = out
+            .child(bar)
+            .child(
+                view()
+                    .flex_row()
+                    .child(note(cells::number_said(n.low), p.muted).tabular_nums())
+                    .child(view().flex_1())
+                    .child(note(cells::number_said(n.high), p.muted).tabular_nums()),
+            )
+            .child(note(ends, p.muted));
+    }
+    if let Some(from) = from {
+        let above = format!("In {} of {} cells", grouped(n.above), grouped(cells));
+        out = out
+            .child(note(above, p.muted).tabular_nums())
+            .child(note(format!("From {from}"), p.muted));
+    }
     if n.missing > 0 {
         out = out.child(missing_line(n.missing));
     }
@@ -543,6 +792,7 @@ fn area(wb: &Workbench, map: &Map) -> View {
     let (status, no_gpu) = (s.status, s.no_gpu);
     let showing = computed(move || status.get() == Status::Shown);
     let drawn = (wb.clone(), map.clone());
+    let waits = map.clone();
     let p = look::palette();
     view()
         .flex_1()
@@ -554,6 +804,7 @@ fn area(wb: &Workbench, map: &Map) -> View {
             move || showing.get(),
             move || surface(&drawn.0, &drawn.1),
         ))
+        .child(when(move || showing.get(), move || waiting(&waits)))
         // The words over it: what the map waits for, or that the
         // graphics card hasn't answered (the map stays under them, so it
         // shows as soon as the card does).
@@ -579,6 +830,148 @@ fn area(wb: &Workbench, map: &Map) -> View {
                     .test_id("cell-map-state"),
             )
         }))
+}
+
+/// What was asked for and isn't on the map yet, or can't be: said at the
+/// foot of the map, which keeps the colours it has. The × takes it back.
+fn waiting(map: &Map) -> View {
+    let p = look::palette();
+    let pending = map.0.pending;
+    let map = map.clone();
+    view()
+        .absolute()
+        .left(px(0.0))
+        .right(px(0.0))
+        .bottom(px(look::GAP_12))
+        .items_center()
+        .pointer_events(PointerEvents::BoxNone)
+        .child(dynamic(move || {
+            let w = pending.get().filter(|w| !w.brief)?;
+            let map = map.clone();
+            let mark = if w.failed {
+                look::dot(p.warn)
+            } else {
+                look::motion::running_dot(look::BUSY_DOT)
+            };
+            Some(
+                look::float_on(view(), look::CONTROL_RADIUS)
+                    .max_w(relative(0.9))
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_6))
+                    .pl(px(look::GAP_8))
+                    .pr(px(look::GAP_4))
+                    .py(px(look::GAP_2))
+                    .test_id("cell-map-waiting")
+                    .child(mark)
+                    .child(
+                        note(w.words, p.text)
+                            .flex_shrink(1.0)
+                            .number_of_lines(2)
+                            .test_id("cell-map-waiting-words"),
+                    )
+                    .child(
+                        look::close_button()
+                            .label("Keep the map as it is".to_string())
+                            .tooltip(look::tip("Keep the map as it is"))
+                            .test_id("cell-map-give-up")
+                            .on_press(move || map.give_up()),
+                    ),
+            )
+        }))
+}
+
+/// A category's names over the map, each at the middle of its cells, on a
+/// little of the map's background so that they read over dots of any
+/// colour. The pointer goes through them.
+fn names_on_map(map: &Map) -> View {
+    let p = look::palette();
+    let s = &map.0;
+    let (canvas, hidden, written, coloured) = (s.canvas, s.hidden, s.written, s.coloured);
+    let (labels, moving) = (s.labels, s.moving);
+    let of = map.clone();
+    let placed = computed(move || {
+        if !labels.get() || moving.get() {
+            return Vec::new();
+        }
+        let (Some(written), Some((_, view))) = (written.get(), of.fitted(true)) else {
+            return Vec::new();
+        };
+        let size = canvas.get();
+        // The hidden values are the column's that the cells are coloured by.
+        let hides = coloured.with(|c| {
+            let c = c.as_ref().map(|c| &c.colouring);
+            c.is_some_and(|c| !c.is_gene() && c.name() == written.column)
+        });
+        let gone = |label: &str| label.is_empty() || (hides && hidden.with(|h| h.contains(label)));
+        let names = written.names.iter().enumerate();
+        let names = names.filter(|(_, (label, ..))| !gone(label));
+        let names = names.filter_map(|(label, (said, cells, middle))| {
+            let [x, y] = (*middle)?;
+            Some(cells::Name {
+                label,
+                at: view.to_screen((f64::from(x), f64::from(y)), size),
+                size: name_size(said),
+                cells: *cells,
+            })
+        });
+        cells::write_names(names.collect(), size)
+            .into_iter()
+            .map(|(label, at)| (written.names[label].0.clone(), at))
+            .collect::<Vec<_>>()
+    });
+    let ground = |dark| {
+        let mut ground = colour::background(dark);
+        ground[3] = 0.78;
+        ground
+    };
+    view()
+        .absolute()
+        .size_full()
+        .overflow_hidden()
+        .pointer_events(PointerEvents::None)
+        .test_id("cell-map-names")
+        .child(each(
+            move || placed.get(),
+            |(name, _)| name.clone(),
+            move |item, _| {
+                let (name, _) = item.get_untracked();
+                let (w, h) = name_size(&name);
+                view()
+                    .absolute()
+                    .left(move || px(item.get().1.0 as f32))
+                    .top(move || px(item.get().1.1 as f32))
+                    .w(px(w as f32))
+                    .h(px(h as f32))
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(look::CODE_RADIUS))
+                    .bg(colour::adaptive(ground(false), ground(true)))
+                    .test_id(&format!("cell-map-name-{name}"))
+                    .child(
+                        note(name, p.text)
+                            .font_weight(FontWeight::MEDIUM)
+                            .number_of_lines(1),
+                    )
+            },
+        ))
+}
+
+/// The room a name takes on the map, a little more than its letters need.
+fn name_size(name: &str) -> (f64, f64) {
+    const MOST: f64 = 170.0;
+    let em = f64::from(look::small());
+    let letters: f64 = name
+        .chars()
+        .map(|c| match c {
+            // Chinese, Japanese and Korean letters are as wide as tall.
+            '\u{1100}'.. => 1.05,
+            'A'..='Z' | 'm' | 'w' | '+' => 0.72,
+            _ => 0.58,
+        })
+        .sum();
+    let pad = f64::from(look::GAP_4) * 2.0;
+    ((letters * em + pad).min(MOST), em * 1.5)
 }
 
 /// What the map says while it can't show.
@@ -754,6 +1147,7 @@ fn surface(wb: &Workbench, map: &Map) -> impl IntoElement + use<> {
             );
         }
     })
+    .child(names_on_map(map))
     .child(dynamic({
         let map = map.clone();
         move || {
@@ -814,7 +1208,7 @@ fn follow_palette(map: &Map) {
     let scene = s.scene.clone();
     effect(move || {
         let values = values.get();
-        let given = coloured.with(|c| c.as_ref().and_then(|c| c.colors.clone()));
+        let given = coloured.with(|c| c.as_ref().and_then(|c| c.colours.clone()));
         let colours = palette(
             values.as_deref(),
             given.as_deref(),
@@ -841,10 +1235,23 @@ fn spoken_label(map: &Map) -> String {
         crate::images::mix::grouped(cells),
         if cells == 1 { "cell" } else { "cells" }
     );
-    if let Some(c) = s.coloured.with(|c| c.as_ref().map(|c| c.name.clone())) {
+    if let Some(c) = coloured_said(map) {
         said.push_str(&format!(", coloured by {c}"));
     }
     said
+}
+
+/// What colours the cells: "leiden", or "CD3E in raw".
+fn coloured_said(map: &Map) -> Option<String> {
+    map.0.coloured.with(|c| {
+        let c = c.as_ref()?;
+        Some(match &c.colouring {
+            Colouring::Gene { matrix, .. } => {
+                format!("{} in {}", c.said, genes::matrix_said(matrix))
+            }
+            Colouring::Column { .. } => c.said.clone(),
+        })
+    })
 }
 
 /// The cell under the pointer: a thin ring around it in the text colour,
@@ -870,7 +1277,7 @@ fn pointed_cell(map: &Map, cell: u32, at: (f64, f64)) -> View {
         let key = v.key(cell as usize) as usize;
         let given = s
             .coloured
-            .with_untracked(|c| c.as_ref().and_then(|c| c.colors.clone()));
+            .with_untracked(|c| c.as_ref().and_then(|c| c.colours.clone()));
         let empty = Default::default();
         let light = palette(Some(v), given.as_deref(), &empty, None, false);
         let dark = palette(Some(v), given.as_deref(), &empty, None, true);
@@ -938,13 +1345,14 @@ fn pointed_cell(map: &Map, cell: u32, at: (f64, f64)) -> View {
         .child(tip)
 }
 
-/// The footer: what the map waits for at the left; the cells and the
-/// embedding shown at the right.
+/// The footer: what the map waits for at the left; what colours it, the
+/// cells and the embedding shown at the right.
 fn footer(map: &Map) -> View {
     let p = look::palette();
     let s = &map.0;
     let (note_now, points, embedding, components) = (s.note, s.points, s.embedding, s.components);
     let grouped = crate::images::mix::grouped;
+    let of = map.clone();
     tool_row()
         .min_h(px(0.0))
         .px(px(look::PANE_PAD_X))
@@ -968,6 +1376,9 @@ fn footer(map: &Map) -> View {
             );
             if missing > 0 {
                 said.push_str(&format!(" · {} without a position", grouped(missing)));
+            }
+            if let Some(colouring) = coloured_said(&of) {
+                said = format!("Coloured by {colouring} · {said}");
             }
             Some(note(said, p.muted).tabular_nums().test_id("cell-map-shape"))
         }))

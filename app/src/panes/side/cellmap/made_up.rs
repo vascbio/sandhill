@@ -3,14 +3,19 @@
 //! cells and platelets), its answers made byte for byte as the daemon's
 //! `cellmap_*` calls send them (`docs/protocol.md`), so the tab reads them
 //! as it reads a real session's. Only the check aid opens one
-//! (`cellmap made-up N`).
+//! (`cellmap made-up N`) or a test.
+
+use std::cell::{Cell, RefCell};
+use std::time::Duration;
 
 use sandhill_proto::{
     CellMapColumn, CellMapColumnKind, CellMapDescription, CellMapEmbedding, CellMapFingerprint,
-    CellMapObject,
+    CellMapGeneNames, CellMapMatrix, CellMapMatrixInfo, CellMapObject, CellMapPlace,
 };
 
 use super::cells::SplitMix;
+use super::fetch::Failure;
+use super::reads::Colouring;
 
 /// The cell types, in PBMC3k's proportions (2,638 cells), with where each
 /// sits on the UMAP and on the first principal components.
@@ -34,12 +39,170 @@ const SCANPY: [&str; 8] = [
 /// The columns: two categories (one with its own colours) and two numbers.
 const COLUMNS: [&str; 4] = ["cell_type", "leiden", "n_genes_by_counts", "pct_counts_mt"];
 
+/// The genes, with how much of each the cell types have (in the order of
+/// [`TYPES`]) and the share of their cells that have any: markers people
+/// know, a gene in every cell, one in the platelets alone, two that share a
+/// name, and one that no cell has.
+const GENES: [(&str, [f64; 8], f64); 12] = [
+    ("MALAT1", [5.8, 5.2, 5.6, 5.9, 5.0, 5.7, 5.1, 3.4], 1.0),
+    ("CD3E", [2.4, 0.0, 0.0, 2.3, 0.0, 0.3, 0.0, 0.0], 0.8),
+    ("CD3D", [2.8, 0.0, 0.1, 2.7, 0.0, 0.2, 0.0, 0.0], 0.85),
+    ("CD8A", [0.1, 0.0, 0.0, 2.0, 0.0, 0.1, 0.0, 0.0], 0.6),
+    ("MS4A1", [0.0, 0.0, 2.6, 0.0, 0.0, 0.0, 0.1, 0.0], 0.8),
+    ("LYZ", [0.6, 4.8, 0.7, 0.6, 3.9, 0.6, 4.2, 0.5], 0.95),
+    ("NKG7", [0.2, 0.1, 0.1, 2.6, 0.4, 4.2, 0.0, 0.0], 0.9),
+    ("FCGR3A", [0.0, 0.2, 0.0, 0.1, 2.7, 1.8, 0.2, 0.0], 0.8),
+    ("PPBP", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.6], 1.0),
+    ("TBCE", [0.5, 0.4, 0.5, 0.4, 0.5, 0.4, 0.5, 0.2], 0.2),
+    ("TBCE", [0.0, 0.9, 0.0, 0.0, 0.9, 0.0, 0.6, 0.0], 0.3),
+    ("OR4F5", [0.0; 8], 0.0),
+];
+
+/// Made-up cells and the session they are in, as a test sets it.
+#[derive(Debug, Default)]
+pub struct MadeUp {
+    pub cells: usize,
+    /// The session runs code: it answers nothing.
+    pub busy: Cell<bool>,
+    /// How long each answer takes.
+    pub takes: Cell<Duration>,
+    /// Goes up when a run changes the values, or moves the cells.
+    pub values: Cell<u32>,
+    pub layout: Cell<u32>,
+    /// Genes and columns that a run took out of the object.
+    pub without: RefCell<Vec<String>>,
+}
+
+impl PartialEq for MadeUp {
+    fn eq(&self, other: &Self) -> bool {
+        self.cells == other.cells
+    }
+}
+
+/// The object as it is in one moment, for making its bytes elsewhere.
+#[derive(Clone, Debug)]
+pub struct Now {
+    pub cells: usize,
+    values: u32,
+    layout: u32,
+    without: Vec<String>,
+}
+
+impl MadeUp {
+    pub fn new(cells: usize) -> Self {
+        MadeUp {
+            cells: cells.max(1),
+            ..MadeUp::default()
+        }
+    }
+
+    /// Waits as long as an answer takes; refused while the session is busy.
+    pub async fn answer(&self) -> Result<(), Failure> {
+        if self.busy.get() {
+            return Err(Failure::Busy);
+        }
+        if !self.takes.get().is_zero() {
+            nsh_core::prelude::timer(self.takes.get()).await;
+        }
+        Ok(())
+    }
+
+    pub fn now(&self) -> Now {
+        Now {
+            cells: self.cells,
+            values: self.values.get(),
+            layout: self.layout.get(),
+            without: self.without.borrow().clone(),
+        }
+    }
+
+    pub fn positions_hash(&self, place: &CellMapPlace) -> String {
+        format!("{} {place:?} {}", self.cells, self.layout.get())
+    }
+
+    pub fn values_hash(&self, colouring: &Colouring) -> String {
+        format!("{} {colouring:?} {}", self.cells, self.values.get())
+    }
+
+    pub fn describe(&self) -> CellMapDescription {
+        let mut described = describe(self.cells);
+        described
+            .columns
+            .retain(|c| !self.without.borrow().contains(&c.name));
+        for e in &mut described.embeddings {
+            e.fingerprint.sample_hash = format!("made-up-{}-{}", self.cells, self.layout.get());
+        }
+        described
+    }
+}
+
+impl Now {
+    /// `cellmap_points`' bytes. A run that moved the cells turned the map.
+    pub fn points(&self, embedding: &str, components: [u32; 2]) -> Vec<u8> {
+        let mut bytes = points(self.cells, embedding, components);
+        if self.layout % 2 == 1 {
+            for number in bytes.as_chunks_mut::<4>().0 {
+                *number = (-f32::from_le_bytes(*number)).to_le_bytes();
+            }
+        }
+        bytes
+    }
+
+    /// `cellmap_values`' bytes, and their kind; none for what the object
+    /// doesn't have.
+    pub fn values(&self, colouring: &Colouring) -> Option<(CellMapColumnKind, Vec<u8>)> {
+        if self.without.iter().any(|w| w == colouring.name()) {
+            return None;
+        }
+        match colouring {
+            Colouring::Column { name } => values(self.cells, name),
+            Colouring::Gene { name, nth, matrix } => {
+                let counts = matrix != &CellMapMatrix::Raw;
+                gene(self.cells, name, *nth, counts, self.values)
+                    .map(|bytes| (CellMapColumnKind::Number, bytes))
+            }
+        }
+    }
+}
+
+/// `cellmap_genes`' names.
+pub fn genes() -> CellMapGeneNames {
+    CellMapGeneNames {
+        names: GENES.iter().map(|g| Some(g.0.to_string())).collect(),
+        symbols: None,
+    }
+}
+
+/// A gene's value in each cell: log-normalised, or the counts behind it.
+/// After `runs` runs that changed the values, there is less of each.
+fn gene(n: usize, name: &str, nth: Option<u32>, counts: bool, runs: u32) -> Option<Vec<u8>> {
+    let (k, (_, levels, share)) = GENES
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| g.0 == name)
+        .nth(nth.unwrap_or(1).max(1) as usize - 1)?;
+    let mut rng = SplitMix(0x6E4E ^ n as u64 ^ ((k as u64) << 32));
+    let mut out = Vec::with_capacity(n * 8);
+    for t in types(n) {
+        let (z, _) = rng.normal_pair();
+        let has = rng.next() < *share;
+        let v = if has && levels[t] > 0.0 {
+            (levels[t] + 0.45 * z).max(0.05) / f64::from(runs + 1)
+        } else {
+            0.0
+        };
+        let v = if counts { v.exp_m1().round() } else { v };
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    Some(out)
+}
+
 /// What `cellmap_describe` says of `n` made-up cells.
-pub fn describe(n: usize) -> CellMapDescription {
+fn describe(n: usize) -> CellMapDescription {
     let fingerprint = |shape: [u64; 2]| CellMapFingerprint {
         cells: n as u64,
         shape,
-        sample_hash: format!("made-up-{n}"),
+        sample_hash: String::new(),
     };
     let mut labels: Vec<&str> = TYPES.iter().map(|t| t.0).collect();
     labels.sort_unstable();
@@ -86,6 +249,18 @@ pub fn describe(n: usize) -> CellMapDescription {
             },
         ],
         has_genes: true,
+        matrices: [
+            CellMapMatrix::Raw,
+            CellMapMatrix::X,
+            CellMapMatrix::Layer {
+                name: "counts".into(),
+            },
+        ]
+        .map(|matrix| CellMapMatrixInfo {
+            matrix,
+            genes: GENES.len() as u64,
+        })
+        .to_vec(),
     }
 }
 
@@ -108,7 +283,7 @@ fn types(n: usize) -> Vec<usize> {
 }
 
 /// `cellmap_points`' bytes: f32 pairs for components `[a, b]` (from 1).
-pub fn points(n: usize, embedding: &str, [a, b]: [u32; 2]) -> Vec<u8> {
+fn points(n: usize, embedding: &str, [a, b]: [u32; 2]) -> Vec<u8> {
     let types = types(n);
     let mut rng = SplitMix(0x0E4B ^ n as u64 ^ (u64::from(a) << 8) ^ (u64::from(b) << 16));
     let umap = embedding == "X_umap";
@@ -221,5 +396,20 @@ mod tests {
                 .as_ref()
                 .is_some_and(|s| s.ends_with("-1") && s.len() == 16)
         );
+        // The genes: a marker in its own cells, one in the platelets alone,
+        // one in none.
+        let of = |name: &str, nth| {
+            let bytes = gene(n, name, nth, false, 0).unwrap();
+            match Values::decode(&bytes, n as u64, CellMapColumnKind::Number).unwrap() {
+                Values::Number(numbers) => numbers,
+                Values::Category(_) => panic!("a gene is a number"),
+            }
+        };
+        let above = |name| of(name, None).above;
+        assert!((900..1600).contains(&above("CD3E")), "{}", above("CD3E"));
+        assert!((1..26).contains(&above("PPBP")), "{}", above("PPBP"));
+        assert_eq!((above("MALAT1"), above("OR4F5")), (n as u64, 0));
+        assert_ne!(of("TBCE", Some(1)), of("TBCE", Some(2)));
+        assert!(gene(n, "TBCE", Some(3), false, 0).is_none());
     }
 }

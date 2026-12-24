@@ -1183,6 +1183,18 @@
     "note": "Four corners: the cell map's Fit, every cell in view again."
    }
   },
+  "cellmap.names": {
+   "file": "system/cellmap.names.svg",
+   "kind": "system",
+   "group": "plots",
+   "label": "Names on the map",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/tag.svg",
+    "note": "A tag: a category's names written on the cell map."
+   }
+  },
   "signal": {
    "file": "system/signal.svg",
    "kind": "system",

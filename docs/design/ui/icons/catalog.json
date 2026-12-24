@@ -716,6 +716,12 @@
       "group": "plots",
       "label": "Fit"
     },
+    "cellmap.names": {
+      "file": "system/cellmap.names.svg",
+      "kind": "system",
+      "group": "plots",
+      "label": "Names on the map"
+    },
     "signal": {
       "file": "system/signal.svg",
       "kind": "system",

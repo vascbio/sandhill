@@ -571,6 +571,16 @@ pub enum Call {
         session: String,
         path: Vec<String>,
         source: CellMapSource,
+        /// Positions to hash in the same moment, so that the map knows the
+        /// values belong to the cells where it shows them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<CellMapPlace>,
+    },
+    /// Reads the names of a matrix's genes. Returns [`CellMapGenes`].
+    CellmapGenes {
+        session: String,
+        path: Vec<String>,
+        matrix: CellMapMatrix,
     },
     /// Reads barcodes in cell order. Returns [`CellMapNames`].
     CellmapNames {

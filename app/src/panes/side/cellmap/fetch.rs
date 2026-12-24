@@ -9,12 +9,15 @@ use std::sync::Arc;
 
 use base64::Engine;
 use sandhill_proto::{
-    CELLMAP_BUSY, Call, CellMapChunk, CellMapColumnKind, CellMapDescription, CellMapNames,
-    CellMapPoints, CellMapSource, CellMapTransfer, CellMapValues,
+    CELLMAP_ABSENT, CELLMAP_BUSY, Call, CellMapChunk, CellMapColumnKind, CellMapDescription,
+    CellMapGenes, CellMapMatrix, CellMapNames, CellMapPlace, CellMapPoints, CellMapTransfer,
+    CellMapValues,
 };
 
 use super::cells::{Points, Values};
-use super::made_up;
+use super::genes::Genes;
+use super::made_up::{self, MadeUp};
+use super::reads::Colouring;
 use crate::daemon::Daemon;
 
 /// Where a map's data comes from.
@@ -22,8 +25,32 @@ use crate::daemon::Daemon;
 pub enum Source {
     /// The object in this session (its id).
     Session(String),
-    /// Made-up cells, this many (the check aid's).
-    MadeUp(usize),
+    /// Made-up cells (the check aid's and the tests').
+    MadeUp(Rc<MadeUp>),
+}
+
+/// Something read, with the hash the daemon gave its bytes: read again and
+/// unchanged, the bytes aren't sent again.
+#[derive(Debug)]
+pub struct Held<T> {
+    pub hash: String,
+    pub data: Arc<T>,
+}
+
+impl<T> Clone for Held<T> {
+    fn clone(&self) -> Self {
+        Held {
+            hash: self.hash.clone(),
+            data: self.data.clone(),
+        }
+    }
+}
+
+/// A colouring's values, and the hash of the cells' positions in the same
+/// moment.
+pub struct Coloured {
+    pub values: Held<Values>,
+    pub positions: Option<String>,
 }
 
 /// Why a read gave nothing.
@@ -33,6 +60,8 @@ pub enum Failure {
     Busy,
     /// A newer read took its place, or the tab closed.
     Cancelled,
+    /// The object doesn't have it.
+    Absent,
     Other(String),
 }
 
@@ -41,6 +70,8 @@ impl Failure {
         let said = format!("{error:#}");
         if said.contains(CELLMAP_BUSY) {
             Failure::Busy
+        } else if said.contains(CELLMAP_ABSENT) {
+            Failure::Absent
         } else {
             Failure::Other(said)
         }
@@ -73,8 +104,9 @@ impl Reader {
     }
 
     pub async fn describe(&self) -> Result<CellMapDescription> {
-        if let Source::MadeUp(n) = self.source {
-            return Ok(made_up::describe(n));
+        if let Source::MadeUp(m) = &self.source {
+            m.answer().await?;
+            return Ok(m.describe());
         }
         self.daemon()?
             .call::<CellMapDescription>(Call::CellmapDescribe {
@@ -85,107 +117,190 @@ impl Reader {
             .map_err(Failure::from_error)
     }
 
-    /// Every cell's position in `embedding`'s components `[a, b]` (from 1),
-    /// `progress` told the bytes read so far of all.
+    /// Every cell's position in `place`: `have` again when it is still that.
     pub async fn points(
         &self,
-        embedding: &str,
-        components: [u32; 2],
-        progress: &dyn Fn(u64, u64),
-    ) -> Result<Arc<Points>> {
+        place: &CellMapPlace,
+        have: Option<&Held<Points>>,
+    ) -> Result<Held<Points>> {
         // Made-up cells are made off the main thread too, as a session's
         // bytes are read there.
-        if let Source::MadeUp(n) = self.source {
-            let embedding = embedding.to_string();
+        if let Source::MadeUp(m) = &self.source {
+            m.answer().await?;
+            let hash = m.positions_hash(place);
+            if let Some(have) = have.filter(|h| h.hash == hash) {
+                return Ok(have.clone());
+            }
+            let (made, place) = (m.now(), place.clone());
             return off_main(move || {
-                Points::decode(&made_up::points(n, &embedding, components), n as u64).map(Arc::new)
+                let bytes = made.points(&place.embedding, place.components);
+                Points::decode(&bytes, made.cells as u64)
             })
-            .await;
+            .await
+            .map(|points| held(hash, points));
         }
-        let (bytes, cells) = {
-            let answer: CellMapPoints = self
-                .daemon()?
-                .call(Call::CellmapPoints {
-                    session: self.session().into(),
-                    path: self.path.clone(),
-                    embedding: embedding.into(),
-                    components,
-                })
-                .await
-                .map_err(Failure::from_error)?;
-            (
-                self.transfer(&answer.transfer, progress).await?,
-                answer.cells,
-            )
-        };
-        off_main(move || Points::decode(&bytes, cells).map(Arc::new)).await
+        let answer: CellMapPoints = self
+            .daemon()?
+            .call(Call::CellmapPoints {
+                session: self.session().into(),
+                path: self.path.clone(),
+                embedding: place.embedding.clone(),
+                components: place.components,
+            })
+            .await
+            .map_err(Failure::from_error)?;
+        if let Some(have) = self.unchanged(have, &answer.hash, &answer.transfer) {
+            return Ok(have);
+        }
+        let bytes = self.transfer(&answer.transfer).await?;
+        off_main(move || Points::decode(&bytes, answer.cells))
+            .await
+            .map(|points| held(answer.hash, points))
     }
 
-    /// Column `name`'s value for every cell.
-    pub async fn values(&self, name: &str, progress: &dyn Fn(u64, u64)) -> Result<Arc<Values>> {
-        if let Source::MadeUp(n) = self.source {
-            let name = name.to_string();
-            return off_main(move || {
-                let (kind, bytes) =
-                    made_up::values(n, &name).ok_or_else(|| format!("no column {name}"))?;
-                decode_values(&bytes, n as u64, kind)
+    /// Every cell's value in `colouring`, read beside the positions of
+    /// `place`; `have` again when they are still those.
+    pub async fn values(
+        &self,
+        colouring: &Colouring,
+        place: &CellMapPlace,
+        have: Option<&Held<Values>>,
+    ) -> Result<Coloured> {
+        if let Source::MadeUp(m) = &self.source {
+            m.answer().await?;
+            let (made, colouring) = (m.now(), colouring.clone());
+            let positions = Some(m.positions_hash(place));
+            let hash = m.values_hash(&colouring);
+            let values = off_main(move || match made.values(&colouring) {
+                None => Ok(None),
+                Some((kind, bytes)) => Values::decode(&bytes, made.cells as u64, kind).map(Some),
             })
-            .await;
+            .await?
+            .ok_or(Failure::Absent)?;
+            return Ok(Coloured {
+                values: held(hash, values),
+                positions,
+            });
         }
-        let (bytes, cells, kind) = {
-            let answer: CellMapValues = self
-                .daemon()?
-                .call(Call::CellmapValues {
-                    session: self.session().into(),
-                    path: self.path.clone(),
-                    source: CellMapSource::Column { name: name.into() },
-                })
-                .await
-                .map_err(Failure::from_error)?;
-            (
-                self.transfer(&answer.transfer, progress).await?,
-                answer.cells,
-                answer.kind,
-            )
-        };
-        off_main(move || decode_values(&bytes, cells, kind)).await
+        let answer: CellMapValues = self
+            .daemon()?
+            .call(Call::CellmapValues {
+                session: self.session().into(),
+                path: self.path.clone(),
+                source: colouring.source(),
+                place: Some(place.clone()),
+            })
+            .await
+            .map_err(Failure::from_error)?;
+        let positions = answer.positions;
+        if let Some(values) = self.unchanged(have, &answer.hash, &answer.transfer) {
+            return Ok(Coloured { values, positions });
+        }
+        let bytes = self.transfer(&answer.transfer).await?;
+        let (cells, kind): (u64, CellMapColumnKind) = (answer.cells, answer.kind);
+        off_main(move || Values::decode(&bytes, cells, kind))
+            .await
+            .map(|values| Coloured {
+                values: held(answer.hash, values),
+                positions,
+            })
+    }
+
+    /// The names of `matrix`'s genes.
+    pub async fn genes(
+        &self,
+        matrix: &CellMapMatrix,
+        have: Option<&Held<Genes>>,
+    ) -> Result<Held<Genes>> {
+        if let Source::MadeUp(m) = &self.source {
+            m.answer().await?;
+            return Ok(held(
+                "made up".into(),
+                Genes::new(matrix.clone(), made_up::genes()),
+            ));
+        }
+        let answer: CellMapGenes = self
+            .daemon()?
+            .call(Call::CellmapGenes {
+                session: self.session().into(),
+                path: self.path.clone(),
+                matrix: matrix.clone(),
+            })
+            .await
+            .map_err(Failure::from_error)?;
+        let have = have.filter(|h| h.data.matrix == *matrix);
+        if let Some(have) = self.unchanged(have, &answer.hash, &answer.transfer) {
+            return Ok(have);
+        }
+        let bytes = self.transfer(&answer.transfer).await?;
+        let matrix = matrix.clone();
+        off_main(move || {
+            serde_json::from_slice(&bytes)
+                .map(|names| Genes::new(matrix, names))
+                .map_err(|e| format!("the genes' names didn't read: {e}"))
+        })
+        .await
+        .map(|genes| held(answer.hash, genes))
     }
 
     /// The cells' names (barcodes), `None` for a cell without one.
-    pub async fn names(&self) -> Result<Arc<Vec<Option<String>>>> {
-        let made = match self.source {
-            Source::MadeUp(n) => Some(n),
-            Source::Session(_) => None,
-        };
-        let bytes = if made.is_some() {
-            Vec::new()
-        } else {
-            let answer: CellMapNames = self
-                .daemon()?
-                .call(Call::CellmapNames {
-                    session: self.session().into(),
-                    path: self.path.clone(),
-                })
-                .await
-                .map_err(Failure::from_error)?;
-            self.transfer(&answer.transfer, &|_, _| {}).await?
-        };
-        off_main(move || {
-            let bytes = made.map_or(bytes, made_up::names);
+    pub async fn names(
+        &self,
+        have: Option<&Held<Vec<Option<String>>>>,
+    ) -> Result<Held<Vec<Option<String>>>> {
+        let read = |bytes: Vec<u8>| {
             serde_json::from_slice::<Vec<Option<String>>>(&bytes)
-                .map(Arc::new)
                 .map_err(|e| format!("the cells' names didn't read: {e}"))
-        })
-        .await
+        };
+        if let Source::MadeUp(m) = &self.source {
+            m.answer().await?;
+            if let Some(have) = have {
+                return Ok(have.clone());
+            }
+            let cells = m.cells;
+            return off_main(move || read(made_up::names(cells)))
+                .await
+                .map(|names| held("made up".into(), names));
+        }
+        let answer: CellMapNames = self
+            .daemon()?
+            .call(Call::CellmapNames {
+                session: self.session().into(),
+                path: self.path.clone(),
+            })
+            .await
+            .map_err(Failure::from_error)?;
+        if let Some(have) = self.unchanged(have, &answer.hash, &answer.transfer) {
+            return Ok(have);
+        }
+        let bytes = self.transfer(&answer.transfer).await?;
+        off_main(move || read(bytes))
+            .await
+            .map(|names| held(answer.hash, names))
+    }
+
+    /// What is held already, when `hash` says the daemon has the same: the
+    /// transfer is let go of unread.
+    fn unchanged<T>(
+        &self,
+        have: Option<&Held<T>>,
+        hash: &str,
+        transfer: &CellMapTransfer,
+    ) -> Option<Held<T>> {
+        let have = have.filter(|h| !hash.is_empty() && h.hash == hash)?;
+        if transfer.size > 0
+            && let Some(daemon) = &self.daemon
+        {
+            daemon.fire(Call::CellmapRelease {
+                transfer: transfer.id.clone(),
+            });
+        }
+        Some(have.clone())
     }
 
     /// A transfer's bytes, read in pieces; let go of when the read is no
     /// longer wanted.
-    async fn transfer(
-        &self,
-        transfer: &CellMapTransfer,
-        progress: &dyn Fn(u64, u64),
-    ) -> Result<Vec<u8>> {
+    async fn transfer(&self, transfer: &CellMapTransfer) -> Result<Vec<u8>> {
         let daemon = self.daemon()?.clone();
         let size = transfer.size;
         let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
@@ -210,18 +325,16 @@ impl Reader {
                 return Err(Failure::Other("the map's data ended early".into()));
             }
             bytes.extend_from_slice(&piece);
-            progress(bytes.len() as u64, size);
         }
         Ok(bytes)
     }
 }
 
-fn decode_values(
-    bytes: &[u8],
-    cells: u64,
-    kind: CellMapColumnKind,
-) -> std::result::Result<Arc<Values>, String> {
-    Values::decode(bytes, cells, kind).map(Arc::new)
+fn held<T>(hash: String, data: T) -> Held<T> {
+    Held {
+        hash,
+        data: Arc::new(data),
+    }
 }
 
 /// `work` on the daemon link's threads, so millions of cells don't hold up

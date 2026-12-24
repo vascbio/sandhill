@@ -11,6 +11,15 @@
 //!   (the middle by default) and a drag;
 //! - `colour NAME`, `embedding NAME [A B]`: the panel's column, the menu's
 //!   embedding and components;
+//! - `gene NAME [K]`: the panel's gene, the Kth of those that share the
+//!   name; `matrix WORDS`: the panel's menu of where genes are read from
+//!   ("raw", "RNA · data"); `find TEXT`: typed into the panel's field;
+//!   `labels on|off`: names written on the map; `give-up`: the × beside
+//!   what the map waits for;
+//! - `session busy|free|run|values|layout`: what the made-up cells' session
+//!   does: runs code, stops, finishes a run that changed nothing, the
+//!   genes' values, or where the cells are; `takes SECONDS`: how long each
+//!   of its answers takes;
 //! - `hide LABEL`, `point LABEL|none`: a legend value pressed, pointed at;
 //! - `hover X Y`: the pointer at X Y in the map: logs its tooltip;
 //!   `hover-cell N`: the pointer on cell N (from 0);
@@ -41,7 +50,8 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
     match command {
         "made-up" => {
             let n = number(0)? as usize;
-            maps.open(wb, Source::MadeUp(n.max(1)), vec!["cells".into()], None);
+            let made = std::rc::Rc::new(super::made_up::MadeUp::new(n));
+            maps.open(wb, Source::MadeUp(made), vec!["cells".into()], None);
             return Ok(String::new());
         }
         "open" => {
@@ -85,7 +95,70 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             Ok(String::new())
         }
         "colour" => {
-            map.set_colour(wb, rest.first().ok_or("colour: expected a column")?);
+            let name = rest.first().ok_or("colour: expected a column")?;
+            map.colour_by(wb, super::Colouring::column(*name));
+            Ok(String::new())
+        }
+        "gene" => {
+            let name = rest.first().ok_or("gene: expected a gene")?;
+            let nth = number(1).ok().map(|k| k as u32);
+            let genes = s
+                .genes
+                .get_untracked()
+                .ok_or("The genes are not read yet.")?;
+            let gene = match nth {
+                None => genes.named(name),
+                Some(k) => (0..genes.len())
+                    .filter_map(|i| genes.get(i))
+                    .find(|g| g.name == *name && g.twin.is_some_and(|(nth, _)| nth == k)),
+            };
+            let gene = gene.ok_or("No one gene is called that.")?;
+            map.colour_by(wb, gene.colouring(&genes.matrix));
+            Ok(String::new())
+        }
+        "matrix" => {
+            let said = rest.join(" ");
+            let matrix = s.description.with_untracked(|d| {
+                let mut matrices = d.iter().flat_map(|d| &d.matrices).map(|m| &m.matrix);
+                matrices
+                    .find(|m| super::genes::matrix_said(m) == said)
+                    .cloned()
+            });
+            map.set_matrix(wb, matrix.ok_or("No matrix is called that.")?);
+            Ok(String::new())
+        }
+        "find" => {
+            s.query.set(rest.join(" "));
+            Ok(String::new())
+        }
+        "labels" => {
+            map.set_labels(wb, rest.first() == Some(&"on"));
+            Ok(String::new())
+        }
+        "give-up" => {
+            map.give_up();
+            Ok(String::new())
+        }
+        "session" | "takes" => {
+            let Source::MadeUp(made) = &s.source else {
+                return Err("Only made-up cells' session can be told what to do.".into());
+            };
+            if command == "takes" {
+                made.takes
+                    .set(Duration::from_secs_f64(number(0)?.clamp(0.0, 60.0)));
+                return Ok(String::new());
+            }
+            let said = rest.first().copied().unwrap_or_default();
+            made.busy.set(said == "busy");
+            match said {
+                "busy" | "free" | "run" => {}
+                "values" => made.values.set(made.values.get() + 1),
+                "layout" => made.layout.set(made.layout.get() + 1),
+                _ => return Err("session: expected busy, free, run, values or layout".into()),
+            }
+            if said != "busy" {
+                map.look_again(wb, false);
+            }
             Ok(String::new())
         }
         "embedding" => {
@@ -159,7 +232,7 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
 }
 
 /// One line of what the map shows.
-fn state(map: &Map) -> String {
+pub(super) fn state(map: &Map) -> String {
     let s = &map.0;
     let (cells, drawn, missing) = s
         .points
@@ -193,11 +266,12 @@ fn state(map: &Map) -> String {
         " → {status}; title {:?}; {cells} cells, {drawn} drawn, {missing} without a position; \
          embedding {:?} {:?}; colour {:?} ({values}); hidden {:?}; names {}; zoom {zoom}; \
          canvas {:?}; hover {hover:?}; note {:?}; graphics card {}; frames {}; wheels {}; pinches {}; \
-         keyboard {}; window {}; reads {}",
+         keyboard {}; window {}; round {}; waiting {:?}; labels {}; matrix {}; genes {}",
         map.title(),
         s.embedding.get_untracked(),
         s.components.get_untracked(),
-        s.colour.get_untracked(),
+        s.coloured
+            .with_untracked(|c| c.as_ref().map(|c| c.said.clone())),
         s.hidden.get_untracked(),
         if s.names.with_untracked(Option::is_some) {
             "read"
@@ -216,7 +290,15 @@ fn state(map: &Map) -> String {
         s.pinches.get(),
         s.keys.get_untracked(),
         s.detached.get_untracked(),
-        s.request.get(),
+        s.reads.borrow().round(),
+        s.pending
+            .with_untracked(|p| p.as_ref().map(|p| p.words.clone())),
+        s.written
+            .with_untracked(|w| w.as_ref().map_or(0, |w| w.names.len())),
+        s.matrix
+            .with_untracked(|m| m.as_ref().map_or("none".into(), super::genes::matrix_said)),
+        s.genes
+            .with_untracked(|g| g.as_ref().map_or(0, |g| g.len())),
     )
 }
 

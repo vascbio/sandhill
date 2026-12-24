@@ -8,10 +8,11 @@ use std::time::{Duration, Instant};
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
-    CELLMAP_BUSY, CELLMAP_MAX_CELLS, Call, CellMapChunk, CellMapColumnKind, CellMapDescription,
-    CellMapNames, CellMapObject, CellMapPoints, CellMapSource, CellMapTarget, CellMapTransfer,
-    CellMapValues, EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED, Event, MAX_READ_BYTES, RunFinished,
-    RunStarted, decode_base64,
+    CELLMAP_ABSENT, CELLMAP_BUSY, CELLMAP_MAX_CELLS, Call, CellMapChunk, CellMapColumnKind,
+    CellMapDescription, CellMapGeneNames, CellMapGenes, CellMapMatrix, CellMapNames, CellMapObject,
+    CellMapPlace, CellMapPoints, CellMapSource, CellMapTarget, CellMapTransfer, CellMapValues,
+    EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED, Event, MAX_READ_BYTES, RunFinished, RunStarted,
+    decode_base64,
 };
 use serde_json::Value;
 
@@ -99,6 +100,14 @@ impl Kernel {
         present
     }
 
+    async fn has_r(&mut self, package: &str) -> bool {
+        self.run(&format!(
+            "cellmap_available <- requireNamespace('{package}', quietly = TRUE)"
+        ))
+        .await;
+        self.has_package(package).await
+    }
+
     fn describe_call(&self, path: &[String]) -> Call {
         Call::CellmapDescribe {
             session: self.session.clone(),
@@ -120,7 +129,93 @@ impl Kernel {
             session: self.session.clone(),
             path: path.to_vec(),
             source: CellMapSource::Column { name: name.into() },
+            place: None,
         }
+    }
+
+    fn gene_call(
+        &self,
+        path: &[String],
+        name: &str,
+        nth: Option<u32>,
+        matrix: &CellMapMatrix,
+        place: Option<CellMapPlace>,
+    ) -> Call {
+        Call::CellmapValues {
+            session: self.session.clone(),
+            path: path.to_vec(),
+            source: CellMapSource::Gene {
+                name: name.into(),
+                nth,
+                matrix: matrix.clone(),
+            },
+            place,
+        }
+    }
+
+    /// A gene's value in every cell.
+    async fn gene(&self, path: &[String], name: &str, matrix: &CellMapMatrix) -> Vec<f64> {
+        self.nth_gene(path, name, None, matrix).await
+    }
+
+    async fn nth_gene(
+        &self,
+        path: &[String],
+        name: &str,
+        nth: Option<u32>,
+        matrix: &CellMapMatrix,
+    ) -> Vec<f64> {
+        let answer: CellMapValues = self
+            .client
+            .call(self.gene_call(path, name, nth, matrix, None))
+            .await
+            .unwrap_or_else(|e| panic!("{name} in {matrix:?}: {e}"));
+        assert_eq!(answer.kind, CellMapColumnKind::Number);
+        assert_eq!(answer.transfer.size, answer.cells * 8);
+        numbers(&download(&self.client, &answer.transfer).await.0)
+    }
+
+    /// Why a read of a gene is refused.
+    async fn refused(&self, call: Call) -> String {
+        match self.client.call::<CellMapValues>(call).await {
+            Err(ClientError::Remote(message)) => message,
+            other => panic!("expected a refusal, not {other:?}"),
+        }
+    }
+
+    async fn genes(&self, path: &[String], matrix: &CellMapMatrix) -> CellMapGeneNames {
+        let answer: CellMapGenes = self
+            .client
+            .call(Call::CellmapGenes {
+                session: self.session.clone(),
+                path: path.to_vec(),
+                matrix: matrix.clone(),
+            })
+            .await
+            .unwrap();
+        let bytes = download(&self.client, &answer.transfer).await.0;
+        let names: CellMapGeneNames = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(names.names.len() as u64, answer.genes);
+        names
+    }
+
+    async fn describe(&self, path: &[String]) -> CellMapDescription {
+        self.client.call(self.describe_call(path)).await.unwrap()
+    }
+
+    async fn cell_names(&self, path: &[String]) -> Vec<String> {
+        let named: CellMapNames = self.client.call(self.names_call(path)).await.unwrap();
+        serde_json::from_slice(&download(&self.client, &named.transfer).await.0).unwrap()
+    }
+
+    /// The matrices listed, with their genes counted.
+    async fn matrices(&self, path: &[String]) -> Vec<(CellMapMatrix, u64)> {
+        let described = self.describe(path).await;
+        described
+            .matrices
+            .into_iter()
+            .map(|m| (m.matrix, m.genes))
+            .collect()
     }
 
     fn names_call(&self, path: &[String]) -> Call {
@@ -141,6 +236,36 @@ impl Kernel {
             .unwrap_or_else(|| panic!("no row {row:?} in {path:?}"))
             .cellmap
     }
+}
+
+fn numbers(bytes: &[u8]) -> Vec<f64> {
+    bytes
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .copied()
+        .map(f64::from_le_bytes)
+        .collect()
+}
+
+/// Whether two colourings give every cell the same value, cells without
+/// one included.
+fn same(a: &[f64], b: &[f64]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| a == b || (a.is_nan() && b.is_nan()))
+}
+
+fn seurat_layer(assay: &str, layer: &str) -> CellMapMatrix {
+    CellMapMatrix::SeuratLayer {
+        assay: assay.into(),
+        layer: layer.into(),
+    }
+}
+
+fn assay(name: &str) -> CellMapMatrix {
+    CellMapMatrix::Assay { name: name.into() }
 }
 
 fn connect(daemon: &Arc<Daemon>) -> Client {
@@ -490,10 +615,7 @@ async fn seurat_cell_map_reads_positions_columns_and_names() {
     let Some(mut kernel) = Kernel::start(dir.path(), &["ark", "ir", "irkernel"]).await else {
         return;
     };
-    kernel
-        .run("cellmap_available <- requireNamespace('SeuratObject', quietly = TRUE)")
-        .await;
-    if !kernel.has_package("SeuratObject").await {
+    if !kernel.has_r("SeuratObject").await {
         return;
     }
     kernel
@@ -523,10 +645,7 @@ async fn single_cell_experiment_map_reads_positions_columns_and_names() {
     let Some(mut kernel) = Kernel::start(dir.path(), &["ark", "ir", "irkernel"]).await else {
         return;
     };
-    kernel
-        .run("cellmap_available <- requireNamespace('SingleCellExperiment', quietly = TRUE)")
-        .await;
-    if !kernel.has_package("SingleCellExperiment").await {
+    if !kernel.has_r("SingleCellExperiment").await {
         return;
     }
     kernel
@@ -547,6 +666,373 @@ SingleCellExperiment::reducedDim(sce, "UMAP") <- pos
         None,
     )
     .await;
+}
+
+/// What `.expect(name, values)` in the session wrote: the values an
+/// object's own tool gives, in the object's order of cells.
+fn expected(dir: &Path, name: &str) -> Vec<f64> {
+    numbers(&std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}")))
+}
+
+/// `.expect(name, values)`: keeps one value a cell, named by barcode, for
+/// [`expected`], in the order of `cells`; a cell not among them has none.
+const R_EXPECT: &str = r#"
+.expect <- function(name, values, cells) {
+  v <- as.double(values[match(cells, names(values))])
+  v[is.na(v)] <- NaN
+  writeBin(v, file.path(.expected, name), size = 8L, endian = "little")
+}
+"#;
+
+/// Human blood cells made up for these tests: 40 cells, with a gene in
+/// most cells, one in a few, one in none, one like a metadata column and
+/// one that only some matrices have.
+const R_CELLS: &str = r#"
+set.seed(7)
+cells <- paste0("PBMC-", sprintf("%02d", 1:40))
+genes <- c("CD3E", "MS4A1", "PPBP", "OR4F5", "score", "LYZ", "HLA-DRA")
+counts <- matrix(rpois(length(genes) * 40, 2), length(genes), dimnames = list(genes, cells))
+counts["PPBP", ] <- 0; counts["PPBP", 17] <- 9
+counts["OR4F5", ] <- 0
+counts <- as(as(counts, "CsparseMatrix"), "dMatrix")
+pos <- matrix(rnorm(80), 40, dimnames = list(cells, c("UMAP_1", "UMAP_2")))
+seed <- .Random.seed
+"#;
+
+#[tokio::test]
+async fn a_seurat_gene_has_the_values_seurats_own_plot_shows() {
+    let dir = common::tempdir().unwrap();
+    let Some(mut kernel) = Kernel::start(dir.path(), &["ark", "ir", "irkernel"]).await else {
+        return;
+    };
+    if !kernel.has_r("SeuratObject").await || !kernel.has_r("Seurat").await {
+        return;
+    }
+    kernel
+        .run(&format!(
+            r#"suppressPackageStartupMessages(library(SeuratObject)); .expected <- {:?}
+{R_EXPECT}{R_CELLS}
+seu <- CreateSeuratObject(counts)
+seu <- Seurat::NormalizeData(seu, verbose = FALSE)
+seu <- Seurat::ScaleData(seu, features = c("CD3E", "LYZ"), verbose = FALSE)
+seu$score <- seq_len(40) / 10
+# Another assay with a gene of the same name, on fewer cells and in
+# another order; and one of Seurat's older kind.
+adt <- counts[c("CD3E", "LYZ"), rev(cells)[1:25]] * 100
+seu[["ADT"]] <- CreateAssay5Object(counts = adt, data = adt / 2)
+old <- CreateAssayObject(counts = counts[1:3, ])
+seu[["OLD"]] <- SetAssayData(old, layer = "data", new.data = as(log2(counts[1:3, ] + 1), "CsparseMatrix"))
+seu[["umap"]] <- CreateDimReducObject(embeddings = pos[rev(cells), ], key = "UMAP_", assay = "RNA")
+# The same cells split into two samples, as merging two of them leaves it.
+split <- seu; DefaultAssay(split) <- "RNA"
+split[["RNA"]] <- split(split[["RNA"]], f = rep(c("ctrl", "stim"), 20))
+only <- CreateSeuratObject(counts)
+only[["umap"]] <- seu[["umap"]]
+for (g in genes) {{
+  p <- Seurat::FeaturePlot(seu, paste0("rna_", g))[[1]]$data
+  .expect(paste0("plot-", g), setNames(p[[4]], rownames(p)), cells)
+  p <- Seurat::FeaturePlot(split, paste0("rna_", g))[[1]]$data
+  .expect(paste0("split-", g), setNames(p[[4]], rownames(p)), cells)
+}}
+fetch <- function(assay, layer, g) {{
+  d <- FetchData(seu[[assay]], g, layer = layer)
+  .expect(paste(assay, layer, g, sep = "-"), setNames(d[[1]], rownames(d)), cells)
+}}
+for (g in genes) fetch("RNA", "counts", g)
+for (g in c("CD3E", "LYZ")) for (l in c("counts", "data")) fetch("ADT", l, g)
+for (g in c("CD3E", "LYZ")) fetch("RNA", "scale.data", g)
+for (g in genes[1:3]) fetch("OLD", "data", g)
+before <- list(seu, split, only, ls()); seed <- .Random.seed
+"#,
+            dir.path().to_str().unwrap()
+        ))
+        .await;
+    let (seu, split) = (vec!["seu".to_string()], vec!["split".to_string()]);
+    // The default assay's data first, as FeaturePlot reads it, then the rest.
+    assert_eq!(
+        kernel.matrices(&seu).await,
+        [
+            (seurat_layer("RNA", "data"), 7),
+            (seurat_layer("RNA", "scale.data"), 2),
+            (seurat_layer("RNA", "counts"), 7),
+            (seurat_layer("ADT", "data"), 2),
+            (seurat_layer("ADT", "counts"), 2),
+            (seurat_layer("OLD", "data"), 3),
+            (seurat_layer("OLD", "counts"), 3),
+        ]
+    );
+    // Split layers show as one.
+    assert_eq!(
+        kernel.matrices(&split).await[..3],
+        [
+            (seurat_layer("RNA", "data"), 7),
+            (seurat_layer("RNA", "scale.data"), 2),
+            (seurat_layer("RNA", "counts"), 7),
+        ]
+    );
+    // An object that was never normalised says that it shows counts.
+    assert_eq!(
+        kernel.matrices(&["only".into()]).await,
+        [(seurat_layer("RNA", "counts"), 7)]
+    );
+    let data = seurat_layer("RNA", "data");
+    let genes = ["CD3E", "MS4A1", "PPBP", "OR4F5", "score", "LYZ", "HLA-DRA"];
+    let listed = kernel.genes(&seu, &data).await;
+    assert_eq!(listed.names, genes.map(|g| Some(g.to_string())));
+    assert_eq!(listed.symbols, None);
+    for gene in genes {
+        for (path, plot) in [(&seu, "plot"), (&split, "split")] {
+            let values = kernel.gene(path, gene, &data).await;
+            let own = expected(dir.path(), &format!("{plot}-{gene}"));
+            assert!(same(&values, &own), "{plot} {gene}: {values:?} not {own:?}");
+        }
+        let counts = kernel
+            .gene(&seu, gene, &seurat_layer("RNA", "counts"))
+            .await;
+        assert!(
+            same(
+                &counts,
+                &expected(dir.path(), &format!("RNA-counts-{gene}"))
+            ),
+            "{gene}"
+        );
+        assert_eq!(counts.iter().all(|v| *v == 0.0), gene == "OR4F5");
+    }
+    for (assay, layer, genes) in [
+        ("ADT", "counts", &["CD3E", "LYZ"][..]),
+        ("ADT", "data", &["CD3E", "LYZ"]),
+        ("RNA", "scale.data", &["CD3E", "LYZ"]),
+        ("OLD", "data", &["CD3E", "MS4A1", "PPBP"]),
+    ] {
+        for gene in genes {
+            let values = kernel.gene(&seu, gene, &seurat_layer(assay, layer)).await;
+            let own = expected(dir.path(), &format!("{assay}-{layer}-{gene}"));
+            assert!(same(&values, &own), "{assay} {layer} {gene}");
+            let missing = values.iter().filter(|v| v.is_nan()).count();
+            assert_eq!(missing, if assay == "ADT" { 15 } else { 0 }, "{assay}");
+        }
+    }
+    // A gene, a layer or an assay that isn't there is said to be missing,
+    // never read from somewhere else.
+    for (gene, matrix) in [
+        ("GAPDH", data.clone()),
+        ("cd3e", data.clone()),
+        ("MS4A1", seurat_layer("RNA", "scale.data")),
+        ("CD3E", seurat_layer("RNA", "tpm")),
+        ("CD3E", seurat_layer("SCT", "data")),
+        ("CD3E", assay("logcounts")),
+    ] {
+        let said = kernel
+            .refused(kernel.gene_call(&seu, gene, None, &matrix, None))
+            .await;
+        assert_eq!(said, CELLMAP_ABSENT, "{gene} in {matrix:?}");
+    }
+    // Reading leaves the session as it was: its objects and its random numbers.
+    kernel
+        .run("stopifnot(identical(before, list(seu, split, only, setdiff(ls(), 'before'))), identical(seed, .Random.seed))")
+        .await;
+    assert_no_map_files(dir.path());
+}
+
+#[tokio::test]
+async fn a_seurat_gene_follows_the_cells_when_they_change_places() {
+    let dir = common::tempdir().unwrap();
+    let Some(mut kernel) = Kernel::start(dir.path(), &["ark", "ir", "irkernel"]).await else {
+        return;
+    };
+    if !kernel.has_r("SeuratObject").await {
+        return;
+    }
+    kernel
+        .run(&format!(
+            r#"suppressPackageStartupMessages(library(SeuratObject)); .expected <- {:?}
+{R_EXPECT}{R_CELLS}
+make <- function(order) {{
+  seu <- CreateSeuratObject(counts[, order])
+  LayerData(seu, "data") <- log1p(counts[, order])
+  seu[["umap"]] <- CreateDimReducObject(embeddings = pos, key = "UMAP_", assay = "RNA")
+  seu$cluster <- rep(c("T cell", "B cell"), 20)
+  seu
+}}
+seu <- make(1:40)
+"#,
+            dir.path().to_str().unwrap()
+        ))
+        .await;
+    let path = vec!["seu".to_string()];
+    let (data, umap) = (
+        seurat_layer("RNA", "data"),
+        CellMapPlace {
+            embedding: "umap".into(),
+            components: [1, 2],
+        },
+    );
+    let read = async |kernel: &Kernel| {
+        let points: CellMapPoints = kernel
+            .client
+            .call(kernel.points_call(&path, "umap", [1, 2]))
+            .await
+            .unwrap();
+        let gene: CellMapValues = kernel
+            .client
+            .call(kernel.gene_call(&path, "LYZ", None, &data, Some(umap.clone())))
+            .await
+            .unwrap();
+        let column: CellMapValues = kernel
+            .client
+            .call(Call::CellmapValues {
+                session: kernel.session.clone(),
+                path: path.clone(),
+                source: CellMapSource::Column {
+                    name: "cluster".into(),
+                },
+                place: Some(umap.clone()),
+            })
+            .await
+            .unwrap();
+        assert_eq!(column.positions, gene.positions);
+        (points, gene)
+    };
+    let (points, gene) = read(&kernel).await;
+    assert_eq!(points.hash.len(), 64);
+    assert_eq!(gene.positions.as_deref(), Some(points.hash.as_str()));
+    // Read again, nothing changed: the same hashes, so nothing to send.
+    let (again, same_gene) = read(&kernel).await;
+    assert_eq!((&again.hash, &same_gene.hash), (&points.hash, &gene.hash));
+    let first = numbers(&download(&kernel.client, &gene.transfer).await.0);
+    let names = kernel.cell_names(&path).await;
+
+    // Two cells change places: a map's values and positions both follow, and
+    // the values say that the positions read before are no longer the ones.
+    kernel
+        .run("seu <- make(c(2, 1, 3:40)); .expect('swapped', setNames(FetchData(seu, 'LYZ')[[1]], colnames(seu)), colnames(seu))")
+        .await;
+    let (moved, gene) = read(&kernel).await;
+    assert_ne!(moved.hash, points.hash);
+    assert_eq!(gene.positions.as_deref(), Some(moved.hash.as_str()));
+    let second = numbers(&download(&kernel.client, &gene.transfer).await.0);
+    assert!(same(&second, &expected(dir.path(), "swapped")));
+    let renamed = kernel.cell_names(&path).await;
+    for (cell, name) in renamed.iter().enumerate() {
+        let before = names.iter().position(|n| n == name).unwrap();
+        assert_eq!(second[cell], first[before], "{name}");
+    }
+    // The values change and the cells stay: only the values' hash does.
+    kernel
+        .run("LayerData(seu, 'data') <- LayerData(seu, 'data') * 2")
+        .await;
+    let (still, doubled) = read(&kernel).await;
+    assert_eq!(still.hash, moved.hash);
+    assert_ne!(doubled.hash, gene.hash);
+    // The embedding goes: the values come, without positions to compare.
+    kernel.run("seu[['umap']] <- NULL").await;
+    let alone: CellMapValues = kernel
+        .client
+        .call(kernel.gene_call(&path, "LYZ", None, &data, Some(umap.clone())))
+        .await
+        .unwrap();
+    assert_eq!(alone.positions, None);
+    // And a gene that goes is said to be missing.
+    kernel
+        .run("seu <- seu[setdiff(rownames(seu), 'LYZ'), ]")
+        .await;
+    assert_eq!(
+        kernel
+            .refused(kernel.gene_call(&path, "LYZ", None, &data, Some(umap)))
+            .await,
+        CELLMAP_ABSENT
+    );
+    assert_no_map_files(dir.path());
+}
+
+#[tokio::test]
+async fn a_single_cell_experiment_gene_has_the_values_scater_shows() {
+    let dir = common::tempdir().unwrap();
+    let Some(mut kernel) = Kernel::start(dir.path(), &["ark", "ir", "irkernel"]).await else {
+        return;
+    };
+    if !kernel.has_r("SingleCellExperiment").await || !kernel.has_r("scater").await {
+        return;
+    }
+    kernel
+        .run(&format!(
+            r#"suppressPackageStartupMessages(library(SingleCellExperiment)); .expected <- {:?}
+{R_EXPECT}{R_CELLS}
+sce <- SingleCellExperiment(assays = list(counts = counts))
+sce <- scuttle::logNormCounts(sce)
+assay(sce, "dense") <- as.matrix(counts) / 3
+assay(sce, "delayed") <- DelayedArray::DelayedArray(counts) * 2
+reducedDim(sce, "UMAP") <- pos
+for (g in genes) {{
+  p <- scater::plotReducedDim(sce, "UMAP", colour_by = I(logcounts(sce)[g, ]))
+  q <- if (g == "score") p else scater::plotReducedDim(sce, "UMAP", colour_by = g)
+  at <- colnames(sce)[match(paste(q$data$X, q$data$Y), paste(pos[, 1], pos[, 2]))]
+  .expect(paste0("plot-", g), setNames(as.numeric(q$data$colour_by), at), cells)
+  for (a in c("counts", "dense", "delayed"))
+    .expect(paste(a, g, sep = "-"), setNames(as.numeric(as.matrix(assay(sce, a)[g, , drop = FALSE])), colnames(sce)), cells)
+}}
+# As DropletUtils reads 10x's files: Ensembl IDs, with the symbols beside
+# them, two of which are the same.
+ids <- sce
+rowData(ids)$ID <- rownames(ids) <- c("ENSG00000198851", "ENSG00000156738", "ENSG00000163736",
+  "ENSG00000186092", "ENSG00000284770", "ENSG00000284771", "ENSG00000204287")
+rowData(ids)$Symbol <- c("CD3E", "MS4A1", "PPBP", "OR4F5", "TBCE", "TBCE", NA)
+# And with two genes of one name.
+twins <- sce
+rownames(twins)[c(2, 6)] <- "TBCE"
+bare <- sce; rownames(bare) <- NULL
+seed <- .Random.seed
+"#,
+            dir.path().to_str().unwrap()
+        ))
+        .await;
+    let sce = vec!["sce".to_string()];
+    let logcounts = assay("logcounts");
+    // logcounts first, as scater plots it.
+    assert_eq!(
+        kernel.matrices(&sce).await,
+        ["logcounts", "counts", "dense", "delayed"].map(|name| (assay(name), 7))
+    );
+    for gene in ["CD3E", "MS4A1", "PPBP", "OR4F5", "score", "LYZ", "HLA-DRA"] {
+        let values = kernel.gene(&sce, gene, &logcounts).await;
+        let own = expected(dir.path(), &format!("plot-{gene}"));
+        assert!(same(&values, &own), "{gene}: {values:?} not {own:?}");
+        for name in ["counts", "dense", "delayed"] {
+            let values = kernel.gene(&sce, gene, &assay(name)).await;
+            let own = expected(dir.path(), &format!("{name}-{gene}"));
+            assert!(same(&values, &own), "{name} {gene}");
+        }
+    }
+    let listed = kernel.genes(&["ids".into()], &logcounts).await;
+    assert_eq!(listed.names[0].as_deref(), Some("ENSG00000198851"));
+    let symbols = listed.symbols.unwrap();
+    assert_eq!(symbols[4].as_deref(), Some("TBCE"));
+    assert_eq!(symbols[5].as_deref(), Some("TBCE"));
+    assert_eq!(symbols[6], None);
+    // Two genes of one name: each can be asked for, and the name alone is
+    // refused, not answered with the first.
+    let twins = vec!["twins".to_string()];
+    let said = kernel
+        .refused(kernel.gene_call(&twins, "TBCE", None, &logcounts, None))
+        .await;
+    assert!(said.contains("2 genes have this name"), "{said}");
+    for (nth, gene) in [(1, "MS4A1"), (2, "LYZ")] {
+        let values = kernel.nth_gene(&twins, "TBCE", Some(nth), &logcounts).await;
+        assert!(same(
+            &values,
+            &expected(dir.path(), &format!("plot-{gene}"))
+        ));
+    }
+    assert_eq!(
+        kernel
+            .refused(kernel.gene_call(&twins, "TBCE", Some(3), &logcounts, None))
+            .await,
+        CELLMAP_ABSENT
+    );
+    // Without names there are no genes to look for.
+    let bare = kernel.describe(&["bare".into()]).await;
+    assert!(!bare.has_genes && bare.matrices.is_empty());
+    kernel.run("stopifnot(identical(seed, .Random.seed))").await;
 }
 
 #[tokio::test]

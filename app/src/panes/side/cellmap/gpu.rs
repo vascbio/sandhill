@@ -55,12 +55,36 @@ impl Scene {
         Arc::new(Scene::default())
     }
 
-    /// The dots to draw: positions and palette keys, in drawing order.
-    pub fn set_dots(&self, xy: Vec<[f32; 2]>, keys: Vec<u32>) {
+    /// The dots a renderer draws from now on, in words: how many, how many
+    /// of them past a scale's low end, and how many without a value.
+    #[cfg(test)]
+    pub fn given(&self) -> String {
+        let d = lock(&self.data);
+        let missing = d.palette.len().saturating_sub(1) as u32;
+        let of = |key: &dyn Fn(u32) -> bool| d.keys.iter().filter(|k| key(**k)).count();
+        assert_eq!(d.xy.len(), d.keys.len());
+        assert!(
+            d.keys.iter().all(|k| *k <= missing),
+            "a key past the palette"
+        );
+        format!(
+            "given {} dots, {} past the low end, {} missing",
+            d.xy.len(),
+            of(&|k| k > 0 && k < missing),
+            of(&|k| k == missing && missing > 0),
+        )
+    }
+
+    /// The dots to draw, positions and palette keys in drawing order, and
+    /// the palette the keys are for: in one step, so that no frame has new
+    /// keys in an old palette.
+    pub fn set_dots(&self, xy: Vec<[f32; 2]>, keys: Vec<u32>, palette: Vec<Colour>) {
         let mut d = lock(&self.data);
         d.xy = Arc::new(xy);
         d.keys = Arc::new(keys);
+        d.palette = Arc::new(palette);
         d.dots += 1;
+        d.colours += 1;
     }
 
     /// The palette the keys point into (`[r, g, b, a]`, sRGB; a see-through
@@ -761,14 +785,14 @@ mod tests {
         scene.set_dots(
             vec![[-1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 0.0]],
             vec![0, 1, 2, 3],
+            vec![
+                [1.0, 0.0, 0.0, 1.0],
+                [0.0, 0.0, 1.0, 1.0],
+                [0.0, 0.5, 0.0, 1.0],
+                // Hidden.
+                [0.0, 0.0, 0.0, 0.0],
+            ],
         );
-        scene.set_palette(vec![
-            [1.0, 0.0, 0.0, 1.0],
-            [0.0, 0.0, 1.0, 1.0],
-            [0.0, 0.5, 0.0, 1.0],
-            // Hidden.
-            [0.0, 0.0, 0.0, 0.0],
-        ]);
         let mut renderer = CellDots::new(scene.clone());
         let look = Look {
             view: MapView {

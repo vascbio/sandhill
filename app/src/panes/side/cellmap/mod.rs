@@ -1,19 +1,25 @@
 //! The cell map: a UMAP (or another embedding) of a single-cell object in
 //! a session, drawn by the Mac's graphics card in a tab beside the
-//! documents, as a table's tab is (`docs/design/cell-map-plan.md`, step 1).
+//! documents, as a table's tab is (`docs/design/cell-map-plan.md`, steps 1
+//! and 2: the map, and its colours by a column or a gene).
 //!
 //! The tabs share the data explorer's row and its numbering
 //! (`data::Explorer`): a map's tab and a table's tab are one list to the
 //! window. A map reads its object through the daemon's quiet `cellmap_*`
-//! calls ([`fetch`]), looks again after each run in its session, and the
-//! project keeps its embedding, colouring and zoom.
+//! calls ([`fetch`]), one after another in the order [`reads`] says, looks
+//! again after each run in its session, and the project keeps its
+//! embedding, colouring and zoom.
 
 mod cells;
 pub(crate) mod checks;
 mod colour;
 mod fetch;
+mod genes;
 mod gpu;
 mod made_up;
+mod reads;
+#[cfg(test)]
+mod screen_tests;
 mod ui;
 
 use std::{
@@ -21,28 +27,36 @@ use std::{
     collections::BTreeSet,
     rc::Rc,
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use nsh_core::prelude::*;
-use sandhill_proto::{CellMapColumn, CellMapDescription, CellMapFingerprint};
+use sandhill_proto::{CellMapColumnKind, CellMapDescription, CellMapMatrix, CellMapPlace};
 use serde::{Deserialize, Serialize};
 
 use crate::{layout::Panel, workbench::Workbench};
 use cells::{MapView, Points, Values};
 pub use fetch::Source;
-use fetch::{Failure, Reader};
+use fetch::{Failure, Held, Reader};
+use genes::Genes;
 use gpu::{Look, Scene};
+use reads::{Came, Colouring, Hold, Next, Reads, Refusal};
 
 pub(crate) use ui::{pane as map_pane, tabs as map_tabs};
 
-/// Up to this many cells, the colouring is read again after every run: a
-/// run may change a column without changing what `cellmap_describe` says
-/// of it. Past it, only when it says something new.
+/// A gene of a larger object than this that took longer than [`LONG`] to
+/// read isn't read again after every run: the map says that its colours
+/// are from before the run, and Read Again reads them.
 const ALWAYS_READ: u64 = 500_000;
+const LONG: Duration = Duration::from_secs(1);
 
-/// The columns read last, kept so switching back is at once.
-const KEPT_COLUMNS: usize = 4;
+/// A read that takes longer than this is said to (a quick one would only
+/// flicker).
+const SAID_AFTER: Duration = Duration::from_millis(600);
+
+/// How soon a busy session is asked again. The end of its run is heard at
+/// once; this is for a session that was busy with something else.
+const ASK_AGAIN: Duration = Duration::from_secs(3);
 
 /// The map tabs of a window.
 #[derive(Clone)]
@@ -79,13 +93,41 @@ impl PartialEq for Map {
     }
 }
 
-/// The embedding and components the positions shown are of, and the
-/// fingerprint they had.
+/// What the dots on the map are coloured by.
+#[derive(Clone, Debug, PartialEq)]
+struct Shade {
+    colouring: Colouring,
+    /// Its name as people know it: a column's, or a gene's symbol.
+    said: String,
+    /// The object's own colours for a category's values.
+    colours: Option<Vec<String>>,
+}
+
+/// Something asked for that the map doesn't show yet, or can't.
+#[derive(Clone, Debug, PartialEq)]
+struct Pending {
+    /// The colouring asked for; `None` for another embedding.
+    colouring: Option<Colouring>,
+    words: String,
+    /// It won't come by itself.
+    failed: bool,
+    /// It may come at any moment, so the map doesn't speak of it yet.
+    brief: bool,
+}
+
+/// A category's names to write on the map, each where the middle of its
+/// cells is.
 #[derive(Clone, PartialEq)]
-struct Shown {
-    embedding: String,
-    components: [u32; 2],
-    fingerprint: CellMapFingerprint,
+struct Written {
+    column: String,
+    names: Arc<Vec<(String, u64, Option<[f32; 2]>)>>,
+}
+
+/// Values as they were read, and how long that took.
+#[derive(Clone)]
+struct Took {
+    values: Held<Values>,
+    time: Duration,
 }
 
 pub(crate) struct State {
@@ -96,23 +138,54 @@ pub(crate) struct State {
     /// Where the project keeps this map's view (`cellMaps`).
     key: String,
     description: Signal<Option<CellMapDescription>>,
+    /// What to read next and what may be shown.
+    reads: RefCell<Reads<Took>>,
+    /// The reads are under way, one after another.
+    reading: Cell<bool>,
+    /// They have been for a moment ([`SAID_AFTER`]).
+    lasting: Cell<bool>,
+    /// What was read last, for the daemon to send only what changed.
+    points_held: RefCell<Option<(CellMapPlace, Held<Points>)>>,
+    values_held: RefCell<Option<(Colouring, Held<Values>)>>,
+    names_held: RefCell<Option<Held<Vec<Option<String>>>>>,
+    genes_held: RefCell<Option<Held<Genes>>>,
+    /// The colouring the project kept, until the first picture.
+    kept_colouring: RefCell<Option<Colouring>>,
+    /// The embedding and components shown (before the first picture, those
+    /// asked for).
     embedding: Signal<Option<String>>,
     components: Signal<[u32; 2]>,
-    colour: Signal<Option<String>>,
+    /// The picture: the cells' places, their values, and what those are of.
+    /// All three change together, with the dots.
     points: Signal<Option<Arc<Points>>>,
     values: Signal<Option<Arc<Values>>>,
+    coloured: Signal<Option<Shade>>,
+    /// What was asked for and isn't shown.
+    pending: Signal<Option<Pending>>,
     names: Signal<Option<Arc<Vec<Option<String>>>>>,
+    /// The matrix genes are read from, and its genes' names.
+    matrix: Signal<Option<CellMapMatrix>>,
+    genes: Signal<Option<Arc<Genes>>>,
+    /// The genes shown last, the newest first, and their names as said.
+    recent: Signal<Vec<(Colouring, String)>>,
+    /// Labels: a category's names are written on the map. It is the
+    /// category shown last, so they stay while a gene colours the cells.
+    labels: Signal<bool>,
+    labelled: RefCell<Option<String>>,
+    written: Signal<Option<Written>>,
     /// A category's values whose cells are hidden, by label.
     hidden: Signal<BTreeSet<String>>,
     /// The legend's value under the pointer: every other cell dims.
     pointed: Signal<Option<u32>>,
-    /// The colouring's column opened in the panel (its legend).
+    /// The colouring's column or gene opened in the panel (its legend).
     legend: Signal<bool>,
     /// Where the map looks; `None` fits every cell.
     view: Signal<Option<MapView>>,
     /// Fit's short move: the view and dot size it moves from, and a
     /// number that changes with each move.
     motion: Signal<Option<(MapView, f64, u64)>>,
+    /// Fit is moving there: the names on the map wait for it.
+    moving: Signal<bool>,
     /// The map's size in points.
     canvas: Signal<(f64, f64)>,
     /// The cell under the pointer and where the pointer is.
@@ -124,15 +197,8 @@ pub(crate) struct State {
     note: Signal<Option<String>>,
     ended: Signal<bool>,
     closed: Cell<bool>,
-    /// Each read's number: a newer one cancels the older.
-    request: Cell<u64>,
-    arranged: Cell<u64>,
-    shown: RefCell<Option<Shown>>,
-    /// The column the values are of, as it was described: the legend,
-    /// the palette and the tooltip follow it, not `colour`, which changes
-    /// at once when another column is picked.
-    coloured: Signal<Option<CellMapColumn>>,
-    kept: RefCell<Vec<(String, Arc<Values>)>>,
+    /// Each picture's number: a newer one takes an older one's place.
+    painting: Cell<u64>,
     scene: Arc<Scene>,
     /// Changes with the scene: asks the view for a frame.
     drawn: Signal<u64>,
@@ -159,7 +225,14 @@ pub(crate) struct State {
 struct Kept {
     embedding: Option<String>,
     components: Option<[u32; 2]>,
+    /// The column it is coloured by, or the gene.
     colour: Option<String>,
+    gene: Option<Colouring>,
+    /// Where genes are read from.
+    matrix: Option<CellMapMatrix>,
+    /// Names are written on the map, and those of which column.
+    labels: bool,
+    labelled: Option<String>,
     hidden: Vec<String>,
     view: Option<[f64; 3]>,
     /// The fingerprint of the positions the view was saved with, in hex:
@@ -234,7 +307,7 @@ impl Maps {
         let id = self.next.get_untracked();
         let language = match &source {
             Source::Session(s) => wb.bottom.console.language_of(s).unwrap_or_default(),
-            Source::MadeUp(n) => format!("made-up {n}"),
+            Source::MadeUp(m) => format!("made-up {}", m.cells),
         };
         let key = format!("{}:{}", language.to_lowercase(), path.join("\u{1f}"));
         let project = wb.project_path();
@@ -242,53 +315,10 @@ impl Maps {
             .as_deref()
             .and_then(|p| read_kept(p, &key))
             .unwrap_or_default();
-        let saved_positions = kept.saved_positions();
         let make = || {
-            Map(Rc::new(State {
-                id,
-                source,
-                path,
-                project,
-                key,
-                description: signal(None),
-                embedding: signal(embedding.or(kept.embedding)),
-                components: signal(kept.components.unwrap_or([1, 2])),
-                colour: signal(kept.colour),
-                points: signal(None),
-                values: signal(None),
-                names: signal(None),
-                hidden: signal(kept.hidden.into_iter().collect()),
-                pointed: signal(None),
-                legend: signal(true),
-                view: signal(kept.view.map(|[cx, cy, scale]| MapView { cx, cy, scale })),
-                motion: signal(None),
-                canvas: signal((0.0, 0.0)),
-                hover: signal(None),
-                status: signal(Status::Reading(None)),
-                loading: signal(false),
-                note: signal(None),
-                ended: signal(false),
-                closed: Cell::new(false),
-                request: Cell::new(0),
-                arranged: Cell::new(0),
-                shown: RefCell::new(None),
-                coloured: signal(None),
-                kept: RefCell::new(Vec::new()),
-                scene: Scene::new(),
-                drawn: signal(0),
-                // Shown when a map opens; its button only folds it (no new
-                // setting: the plan, 5.10).
-                panel: signal(true),
-                query: signal(String::new()),
-                keys: signal(false),
-                no_gpu: signal(false),
-                saves: Cell::new(0),
-                saved_positions: Cell::new(saved_positions),
-                detached: signal(false),
-                window: RefCell::new(None),
-                wheels: Cell::new(0),
-                pinches: Cell::new(0),
-            }))
+            Map(Rc::new(State::new(
+                id, source, path, project, key, embedding, kept,
+            )))
         };
         let map = match &self.owner {
             Some(owner) => owner.run(make),
@@ -299,7 +329,7 @@ impl Maps {
             self.active.set(Some(id));
             wb.layout.reveal(Panel::Editor);
         });
-        map.load(wb, true);
+        map.read_on(wb);
     }
 
     /// Closes map `id`; false when it isn't a map. The tab shown moves to
@@ -333,22 +363,14 @@ impl Maps {
     /// changed.
     pub fn finished(&self, wb: &Workbench, session: &str) {
         for map in self.of(session) {
-            map.load(wb, false);
+            map.look_again(wb, false);
         }
     }
 
     /// `session` ended: its maps stay as they are, saying so.
     pub fn ended(&self, session: &str) {
         for map in self.of(session) {
-            let s = &map.0;
-            s.ended.set(true);
-            s.request.set(s.request.get() + 1);
-            s.loading.set(false);
-            if s.points.with_untracked(Option::is_some) {
-                s.note.set(Some("The session has ended".into()));
-            } else {
-                s.status.set(Status::Ended);
-            }
+            map.session_ended();
         }
     }
 
@@ -359,6 +381,78 @@ impl Maps {
                 .cloned()
                 .collect()
         })
+    }
+}
+
+impl State {
+    fn new(
+        id: u64,
+        source: Source,
+        path: Vec<String>,
+        project: Option<String>,
+        key: String,
+        embedding: Option<String>,
+        kept: Kept,
+    ) -> Self {
+        let saved_positions = kept.saved_positions();
+        let colouring = kept.gene.or(kept.colour.map(Colouring::column));
+        State {
+            id,
+            source,
+            path,
+            project,
+            key,
+            description: signal(None),
+            reads: RefCell::default(),
+            reading: Cell::new(false),
+            lasting: Cell::new(false),
+            points_held: RefCell::new(None),
+            values_held: RefCell::new(None),
+            names_held: RefCell::new(None),
+            genes_held: RefCell::new(None),
+            kept_colouring: RefCell::new(colouring),
+            embedding: signal(embedding.or(kept.embedding)),
+            components: signal(kept.components.unwrap_or([1, 2])),
+            points: signal(None),
+            values: signal(None),
+            coloured: signal(None),
+            pending: signal(None),
+            names: signal(None),
+            matrix: signal(kept.matrix),
+            genes: signal(None),
+            recent: signal(Vec::new()),
+            labels: signal(kept.labels),
+            labelled: RefCell::new(kept.labelled),
+            written: signal(None),
+            hidden: signal(kept.hidden.into_iter().collect()),
+            pointed: signal(None),
+            legend: signal(true),
+            view: signal(kept.view.map(|[cx, cy, scale]| MapView { cx, cy, scale })),
+            motion: signal(None),
+            moving: signal(false),
+            canvas: signal((0.0, 0.0)),
+            hover: signal(None),
+            status: signal(Status::Reading(None)),
+            loading: signal(false),
+            note: signal(None),
+            ended: signal(false),
+            closed: Cell::new(false),
+            painting: Cell::new(0),
+            scene: Scene::new(),
+            drawn: signal(0),
+            // Shown when a map opens; its button only folds it (no new
+            // setting: the plan, 5.10).
+            panel: signal(true),
+            query: signal(String::new()),
+            keys: signal(false),
+            no_gpu: signal(false),
+            saves: Cell::new(0),
+            saved_positions: Cell::new(saved_positions),
+            detached: signal(false),
+            window: RefCell::new(None),
+            wheels: Cell::new(0),
+            pinches: Cell::new(0),
+        }
     }
 }
 
@@ -381,9 +475,8 @@ impl Map {
 
     fn closing(&self) {
         let s = &self.0;
-        s.closed.set(true);
         // An unfinished read stops at its next piece and lets it go.
-        s.request.set(s.request.get() + 1);
+        s.closed.set(true);
         if let Some(window) = s.window.borrow_mut().take() {
             window.close();
         }
@@ -397,305 +490,705 @@ impl Map {
         self.0.detached.set(false);
     }
 
-    fn reader(&self, wb: &Workbench, request: u64) -> Reader {
+    /// Looks at the object again after a run, or for Read Again (`all`:
+    /// also what takes long to read).
+    pub(crate) fn look_again(&self, wb: &Workbench, all: bool) {
+        self.0.reads.borrow_mut().begin(all);
+        self.read_on(wb);
+    }
+
+    fn session_ended(&self) {
+        let s = &self.0;
+        s.reads.borrow_mut().end();
+        s.ended.set(true);
+        self.tell();
+    }
+
+    /// Reads whatever is missing, one after another, until the map has all
+    /// it wants or has to wait.
+    fn read_on(&self, wb: &Workbench) {
+        let s = &self.0;
+        if s.closed.get() || s.reading.replace(true) {
+            // What is under way goes on to it.
+            self.tell();
+            return;
+        }
+        let map = self.clone();
+        let lasting = Rc::downgrade(&self.0);
+        let round = s.reads.borrow().round();
+        set_timeout(SAID_AFTER, move || {
+            if let Some(s) = lasting.upgrade()
+                && s.reading.get()
+                && s.reads.borrow().round() == round
+            {
+                s.lasting.set(true);
+                Map(s).tell();
+            }
+        });
+        let (daemon, again) = (wb.daemon(), wb.clone());
+        wb.task(async move {
+            loop {
+                map.paint().await;
+                let next = map.0.reads.borrow().next();
+                let Some(next) = next.filter(|_| !map.0.closed.get()) else {
+                    break;
+                };
+                map.tell();
+                map.read(daemon.clone(), next).await;
+            }
+            let s = &map.0;
+            s.reading.set(false);
+            s.lasting.set(false);
+            map.tell();
+            if s.reads.borrow().hold() == Some(&Hold::Waiting) {
+                let state = Rc::downgrade(&map.0);
+                set_timeout(ASK_AGAIN, move || {
+                    if let Some(s) = state.upgrade()
+                        && s.reads.borrow().hold() == Some(&Hold::Waiting)
+                        && !s.closed.get()
+                    {
+                        s.reads.borrow_mut().probe();
+                        Map(s).read_on(&again);
+                    }
+                });
+            }
+        });
+    }
+
+    /// Does one read and takes in what came.
+    async fn read(&self, daemon: Option<Rc<crate::daemon::Daemon>>, next: Next) {
+        let s = &self.0;
+        let round = s.reads.borrow().round();
         let state = Rc::downgrade(&self.0);
-        Reader {
-            daemon: wb.daemon(),
-            source: self.0.source.clone(),
-            path: self.0.path.clone(),
+        let reader = Reader {
+            daemon,
+            source: s.source.clone(),
+            path: s.path.clone(),
             current: Box::new(move || {
                 state
                     .upgrade()
-                    .is_some_and(|s| s.request.get() == request && !s.closed.get())
+                    .is_some_and(|s| !s.closed.get() && s.reads.borrow().round() == round)
             }),
-        }
-    }
-
-    fn current(&self, request: u64) -> bool {
-        self.0.request.get() == request && !self.0.closed.get()
-    }
-
-    /// Looks at the object again and reads what changed: its positions
-    /// when its fingerprint did or another embedding is wanted, the
-    /// colouring when its column did. `all` reads everything (Read Again).
-    pub(crate) fn load(&self, wb: &Workbench, all: bool) {
-        let s = &self.0;
-        if s.ended.get_untracked() || s.closed.get() {
-            return;
-        }
-        let request = s.request.get() + 1;
-        s.request.set(request);
-        let reader = self.reader(wb, request);
-        let map = self.clone();
-        wb.task(async move {
-            let result = map.read(&reader, request, all).await;
-            if !map.current(request) {
-                return;
+        };
+        let current = || !s.closed.get() && s.reads.borrow().round() == round;
+        let failure = match next {
+            Next::Describe => match reader.describe().await {
+                Ok(d) => {
+                    if current() {
+                        self.described(round, d);
+                    }
+                    None
+                }
+                Err(failure) => Some(failure),
+            },
+            Next::Points(place) => {
+                let have = s.points_held.borrow().clone();
+                let have = have.filter(|(p, _)| *p == place).map(|(_, held)| held);
+                match reader.points(&place, have.as_ref()).await {
+                    Ok(points) => {
+                        if current() {
+                            let new =
+                                s.reads
+                                    .borrow_mut()
+                                    .points(round, place.clone(), &points.hash);
+                            if new {
+                                *s.names_held.borrow_mut() = None;
+                            }
+                            *s.points_held.borrow_mut() = Some((place, points));
+                        }
+                        None
+                    }
+                    Err(failure) => Some(failure),
+                }
             }
-            let s = &map.0;
-            s.loading.set(false);
-            match result {
-                Ok(()) => s.note.set(None),
-                Err(Failure::Cancelled) => {}
-                Err(failure) => {
-                    let (blocking, note) = match failure {
-                        Failure::Busy => (Status::Waiting, "Waiting for the session".to_string()),
-                        Failure::Other(why) => (
-                            Status::Failed(why.clone()),
-                            format!("Could not read the object again: {why}"),
-                        ),
-                        Failure::Cancelled => unreachable!(),
-                    };
-                    if s.points.with_untracked(Option::is_some) {
-                        s.note.set(Some(note));
-                    } else {
-                        s.status.set(blocking);
+            Next::Values(colouring, place) => {
+                let have = s.values_held.borrow().clone();
+                let have = have.filter(|(c, _)| *c == colouring).map(|(_, held)| held);
+                let started = Instant::now();
+                match reader.values(&colouring, &place, have.as_ref()).await {
+                    Ok(read) => {
+                        let took = Took {
+                            time: started.elapsed(),
+                            values: read.values,
+                        };
+                        let bytes = took.values.data.bytes();
+                        let mut reads = s.reads.borrow_mut();
+                        let positions = read.positions.as_deref();
+                        match reads.values(round, colouring, took, bytes, positions) {
+                            Came::Kept | Came::Moved | Came::Late => None,
+                        }
+                    }
+                    Err(Failure::Absent) => {
+                        s.reads.borrow_mut().refuse(round, colouring, Refusal::Gone);
+                        None
+                    }
+                    Err(Failure::Other(why)) => {
+                        let why = Refusal::Other(why);
+                        s.reads.borrow_mut().refuse(round, colouring, why);
+                        None
+                    }
+                    Err(failure) => Some(failure),
+                }
+            }
+            Next::Genes(matrix) => {
+                let have = s.genes_held.borrow().clone();
+                match reader.genes(&matrix, have.as_ref()).await {
+                    Err(Failure::Busy) => Some(Failure::Busy),
+                    Err(Failure::Cancelled) => None,
+                    read => {
+                        if current() {
+                            // Without names the field finds columns alone.
+                            let genes = read.ok();
+                            s.reads.borrow_mut().genes(round, matrix.clone());
+                            if s.matrix.get_untracked().as_ref() == Some(&matrix) {
+                                s.genes.set(genes.as_ref().map(|g| g.data.clone()));
+                            }
+                            *s.genes_held.borrow_mut() = genes;
+                        }
+                        None
                     }
                 }
             }
-        });
+            Next::Names => {
+                let have = s.names_held.borrow().clone();
+                let cells = s
+                    .points
+                    .with_untracked(|p| p.as_ref().map_or(0, |p| p.len() as u64));
+                if have.is_some() && cells > ALWAYS_READ {
+                    s.reads.borrow_mut().names(round);
+                    return;
+                }
+                match reader.names(have.as_ref()).await {
+                    Err(Failure::Busy) => Some(Failure::Busy),
+                    Err(Failure::Cancelled) => None,
+                    read => {
+                        if current() {
+                            // Without names the tooltip keeps the numbers.
+                            let names = read.ok();
+                            s.reads.borrow_mut().names(round);
+                            s.names.set(names.as_ref().map(|n| n.data.clone()));
+                            *s.names_held.borrow_mut() = names;
+                        }
+                        None
+                    }
+                }
+            }
+        };
+        if !current() {
+            return;
+        }
+        let hold = match failure {
+            None => return s.reads.borrow_mut().answered(),
+            Some(Failure::Cancelled) => return,
+            Some(Failure::Busy) => Hold::Waiting,
+            Some(Failure::Absent) => Hold::Trouble("it has nothing to show".into()),
+            Some(Failure::Other(why)) => Hold::Trouble(why),
+        };
+        s.reads.borrow_mut().stop(hold);
     }
 
-    async fn read(&self, reader: &Reader, request: u64, all: bool) -> Result<(), Failure> {
+    /// The object was described: chooses what to show of it. What was asked
+    /// for stays while the object has it.
+    fn described(&self, round: u64, description: CellMapDescription) {
         let s = &self.0;
-        let showing = s.points.with_untracked(Option::is_some);
-        if showing {
-            s.loading.set(true);
-        } else if !matches!(s.status.get_untracked(), Status::Reading(_)) {
-            s.status.set(Status::Reading(None));
-        }
-        let description = reader.describe().await?;
-        if !self.current(request) {
-            return Err(Failure::Cancelled);
-        }
+        let mut reads = s.reads.borrow_mut();
         if description.too_large {
+            reads.described(round, None, None);
+            drop(reads);
             s.status.set(Status::TooLarge(description.cells));
             s.description.set(Some(description));
-            return Ok(());
+            return;
         }
-        let names: Vec<&str> = description
-            .embeddings
-            .iter()
-            .map(|e| e.name.as_str())
-            .collect();
-        let wanted = s.embedding.get_untracked();
-        let embedding = wanted
-            .filter(|w| names.contains(&w.as_str()))
-            .or_else(|| cells::default_embedding(names.iter().copied()).map(str::to_string));
-        let Some(embedding) = embedding else {
+        let place = {
+            let asked = reads.place().cloned();
+            let (embedding, components) = match asked {
+                Some(place) => (Some(place.embedding), place.components),
+                None => (s.embedding.get_untracked(), s.components.get_untracked()),
+            };
+            chosen_place(&description, embedding.as_deref(), components)
+        };
+        let Some(place) = place else {
+            reads.described(round, None, None);
+            reads.cleared();
+            drop(reads);
+            *s.points_held.borrow_mut() = None;
             batch(|| {
                 s.description.set(Some(description));
                 s.points.set(None);
+                s.written.set(None);
                 s.status.set(Status::NoEmbedding);
             });
-            *s.shown.borrow_mut() = None;
-            return Ok(());
+            return;
         };
-        let entry = description
-            .embeddings
-            .iter()
-            .find(|e| e.name == embedding)
+        let has = |name: &str| description.columns.iter().any(|c| c.name == name);
+        let category = |name: &str| {
+            let kind = CellMapColumnKind::Category;
+            (description.columns.iter()).any(|c| c.name == name && c.kind == kind)
+        };
+        let default = || {
+            let columns = description.columns.iter();
+            cells::default_colour(columns.map(|c| (c.name.as_str(), c.kind))).map(Colouring::column)
+        };
+        let wanted = reads
+            .wanted()
             .cloned()
-            .ok_or_else(|| Failure::Other("the embedding went".into()))?;
-        let mut components = s.components.get_untracked();
-        if components[0] == components[1]
-            || components.iter().any(|&c| c == 0 || c > entry.components)
-        {
-            components = [1, 2];
+            .or_else(|| s.kept_colouring.borrow().clone())
+            .filter(|c| c.is_gene() || has(c.name()))
+            .or_else(default);
+        let mut labelled = s.labelled.borrow_mut();
+        if labelled.as_deref().is_none_or(|l| !category(l)) {
+            *labelled = wanted
+                .iter()
+                .chain(default().iter())
+                .find(|c| !c.is_gene() && category(c.name()))
+                .map(|c| c.name().to_string());
         }
-        let column_names = || {
-            description
-                .columns
-                .iter()
-                .map(|c| (c.name.as_str(), c.kind))
-        };
-        let colour = s
-            .colour
+        let matrices = &description.matrices;
+        let matrix = s
+            .matrix
             .get_untracked()
-            .filter(|c| description.columns.iter().any(|col| &col.name == c))
-            .or_else(|| cells::default_colour(column_names()).map(str::to_string));
-        let column = colour.as_ref().and_then(|c| {
-            description
-                .columns
-                .iter()
-                .find(|col| &col.name == c)
-                .cloned()
-        });
-        let wanted = Shown {
-            embedding: embedding.clone(),
-            components,
-            fingerprint: entry.fingerprint.clone(),
-        };
-        let moved = positions_changed(s.shown.borrow().as_ref(), &wanted, all);
-        let colour_changed = s.colour.get_untracked() != colour;
+            .filter(|m| matrices.iter().any(|i| i.matrix == *m))
+            .or_else(|| matrices.first().map(|m| m.matrix.clone()));
+        reads.write_names_of(labelled.clone().filter(|_| s.labels.get_untracked()));
+        reads.offer_genes_of(matrix.clone());
+        reads.described(round, Some(place), wanted);
+        drop((reads, labelled));
         batch(|| {
-            s.description.set(Some(description.clone()));
-            s.embedding.set(Some(embedding.clone()));
-            s.components.set(components);
-            if colour_changed {
-                s.colour.set(colour.clone());
-                s.hidden.set(BTreeSet::new());
-                s.pointed.set(None);
-            }
-        });
-        let progress = |_: u64, _: u64| {};
-        if moved {
-            if !showing {
+            self.offer(matrix);
+            if s.points.with_untracked(Option::is_none) {
                 s.status.set(Status::Reading(Some(description.cells)));
             }
-            let points = reader.points(&embedding, components, &progress).await?;
-            if !self.current(request) {
-                return Err(Failure::Cancelled);
-            }
-            // The positions the view was of: those shown, or, for a map just
-            // reopened, those its kept view was saved with.
-            let saved = s.saved_positions.take();
-            let before = s
-                .points
-                .with_untracked(|shown| shown.as_ref().map(|p| p.fingerprint))
-                .or(saved);
-            let refit = fits_again(before, &points);
-            batch(|| {
-                if refit {
-                    s.view.set(None);
-                    s.motion.set(None);
-                }
-                s.points.set(Some(points));
-                s.hover.set(None);
-            });
-            *s.shown.borrow_mut() = Some(wanted);
-            s.kept.borrow_mut().clear();
-            s.names.set(None);
-        } else {
-            // A run may have changed any column.
-            s.kept.borrow_mut().clear();
-        }
-        // The colouring.
-        let recolour = moved
-            || colour_changed
-            || s.coloured.with_untracked(|read| {
-                colouring_changed(read.as_ref(), column.as_ref(), description.cells)
-            });
-        if recolour {
-            match (&colour, &column) {
-                (Some(name), Some(column)) => {
-                    let values = reader.values(name, &progress).await?;
-                    if !self.current(request) {
-                        return Err(Failure::Cancelled);
-                    }
-                    self.keep(name, values.clone());
-                    batch(|| {
-                        s.values.set(Some(values));
-                        s.coloured.set(Some(column.clone()));
-                    });
-                }
-                _ => batch(|| {
-                    s.values.set(None);
-                    s.coloured.set(None);
-                }),
-            }
-        }
-        if moved || recolour {
-            self.arrange().await;
-        }
-        if !self.current(request) {
-            return Err(Failure::Cancelled);
-        }
-        s.status.set(Status::Shown);
-        s.loading.set(false);
-        self.save_soon();
-        // The cells' names, for the tooltip; it says each cell's number
-        // until they come.
-        if s.names.with_untracked(Option::is_none) {
-            match reader.names().await {
-                Ok(names) if self.current(request) => s.names.set(Some(names)),
-                Ok(_) | Err(Failure::Cancelled) => return Err(Failure::Cancelled),
-                // Without names the tooltip keeps the numbers.
-                Err(_) => {}
-            }
-        }
-        Ok(())
+            s.description.set(Some(description));
+        });
     }
 
-    fn keep(&self, name: &str, values: Arc<Values>) {
-        let mut kept = self.0.kept.borrow_mut();
-        kept.retain(|(n, _)| n != name);
-        kept.push((name.to_string(), values));
-        if kept.len() > KEPT_COLUMNS {
-            kept.remove(0);
-        }
-    }
-
-    /// Puts the dots in drawing order with their palette keys, off the
-    /// main thread, and gives them to the graphics card.
-    async fn arrange(&self) {
+    /// The genes offered are those of `matrix`.
+    fn offer(&self, matrix: Option<CellMapMatrix>) {
         let s = &self.0;
+        let held = s.genes_held.borrow();
+        let of = held
+            .as_ref()
+            .filter(|g| Some(&g.data.matrix) == matrix.as_ref());
+        s.genes.set(of.map(|g| g.data.clone()));
+        if s.matrix.get_untracked() != matrix {
+            s.matrix.set(matrix);
+        }
+    }
+
+    /// Puts the picture that is due on the map: the dots in drawing order
+    /// with their colours, made off the main thread, then everything that
+    /// says what they are, in one step.
+    async fn paint(&self) {
+        let s = &self.0;
+        loop {
+            let due = s.reads.borrow().due();
+            let Some(picture) = due else { break };
+            let read = {
+                let reads = s.reads.borrow();
+                picture.colouring.as_ref().and_then(|c| reads.kept(c))
+            };
+            let points = s.points_held.borrow().clone();
+            let Some((_, points)) = points.filter(|(_, p)| p.hash == picture.hash) else {
+                return;
+            };
+            let points = points.data;
+            let values = read.as_ref().map(|r| r.values.data.clone());
+            // Read again and unchanged: the dots are right as they are.
+            let same = |a: Option<*const ()>, b: Option<*const ()>| a == b;
+            let shown = s
+                .points
+                .with_untracked(|p| p.as_ref().map(|p| Arc::as_ptr(p).cast()));
+            let shown_values = s
+                .values
+                .with_untracked(|v| v.as_ref().map(|v| Arc::as_ptr(v).cast()));
+            let unchanged = same(shown, Some(Arc::as_ptr(&points).cast()))
+                && same(shown_values, values.as_ref().map(|v| Arc::as_ptr(v).cast()));
+            let turn = s.painting.get() + 1;
+            s.painting.set(turn);
+            let mut dots = None;
+            if !unchanged {
+                let (points, values) = (points.clone(), values.clone());
+                dots = crate::daemon::runtime()
+                    .spawn_blocking(move || cells::drawn(&points, values.as_deref()))
+                    .await
+                    .ok();
+                if s.painting.get() != turn || s.closed.get() {
+                    return;
+                }
+                // Something else is wanted by now.
+                if s.reads.borrow().due().as_ref() != Some(&picture) {
+                    continue;
+                }
+            }
+            self.show(picture, points, read, dots);
+        }
+        self.write_names().await;
+    }
+
+    fn show(
+        &self,
+        picture: reads::Picture,
+        points: Arc<Points>,
+        read: Option<Took>,
+        dots: Option<(Vec<[f32; 2]>, Vec<u32>)>,
+    ) {
+        let s = &self.0;
+        let shade = picture.colouring.as_ref().map(|c| Shade {
+            colouring: c.clone(),
+            said: self.said_of(c),
+            colours: s.description.with_untracked(|d| {
+                let columns = d.iter().flat_map(|d| &d.columns);
+                let mut columns = columns.filter(|k| !c.is_gene() && k.name == c.name());
+                columns.next().and_then(|k| k.colors.clone())
+            }),
+        });
+        // The colouring before: the one shown, or the one the project kept
+        // with the values hidden in it.
+        let first = s.kept_colouring.borrow_mut().take();
+        let before = s
+            .coloured
+            .with_untracked(|c| c.as_ref().map(|c| c.colouring.clone()))
+            .or(first);
+        let recoloured = before != picture.colouring;
+        // The positions the view was of: those shown, or, for a map just
+        // reopened, those its kept view was saved with.
+        let saved = s.saved_positions.take();
+        let was = s
+            .points
+            .with_untracked(|shown| shown.as_ref().map(|p| p.fingerprint))
+            .or(saved);
+        let refit = fits_again(was, &points);
+        let slow = read
+            .as_ref()
+            .is_some_and(|r| r.time > LONG && points.len() as u64 > ALWAYS_READ)
+            && picture.colouring.as_ref().is_some_and(Colouring::is_gene);
+        let values = read.as_ref().map(|r| r.values.data.clone());
+        if let (Some(c), Some(read)) = (&picture.colouring, read) {
+            *s.values_held.borrow_mut() = Some((c.clone(), read.values));
+            if matches!(values.as_deref(), Some(Values::Category(_))) {
+                *s.labelled.borrow_mut() = Some(c.name().to_string());
+                if s.labels.get_untracked() {
+                    let named = Some(c.name().to_string());
+                    s.reads.borrow_mut().write_names_of(named);
+                }
+            }
+        }
+        batch(|| {
+            if recoloured {
+                s.hidden.set(BTreeSet::new());
+                s.pointed.set(None);
+                s.legend.set(true);
+            }
+            if refit {
+                s.view.set(None);
+                s.motion.set(None);
+                s.written.set(None);
+            }
+            if let Some((xy, keys)) = dots {
+                let palette = palette(
+                    values.as_deref(),
+                    shade.as_ref().and_then(|c| c.colours.as_deref()),
+                    &s.hidden.get_untracked(),
+                    None,
+                    dark(),
+                );
+                s.scene.set_dots(xy, keys, palette);
+                s.drawn.update(|n| *n += 1);
+                s.hover.set(None);
+                s.pointed.set(None);
+            }
+            if let Some(shade) = shade.as_ref().filter(|c| c.colouring.is_gene()) {
+                s.recent.update(|recent| {
+                    if !recent.iter().any(|(c, _)| *c == shade.colouring) {
+                        recent.insert(0, (shade.colouring.clone(), shade.said.clone()));
+                        recent.truncate(reads::KEPT_GENES);
+                    }
+                });
+            }
+            s.points.set(Some(points));
+            s.values.set(values);
+            s.coloured.set(shade);
+            s.embedding.set(Some(picture.place.embedding.clone()));
+            s.components.set(picture.place.components);
+            s.status.set(Status::Shown);
+        });
+        s.reads.borrow_mut().painted_now(picture, slow);
+        self.tell();
+        self.save_soon();
+    }
+
+    /// Finds where the names of the column whose names are written go, when
+    /// its values are at hand.
+    async fn write_names(&self) {
+        let s = &self.0;
+        let column = s.labelled.borrow().clone();
+        let Some(column) = column.filter(|_| s.labels.get_untracked()) else {
+            s.written.set(None);
+            return;
+        };
+        let read = s.reads.borrow().kept(&Colouring::column(&column));
         let Some(points) = s.points.get_untracked() else {
             return;
         };
-        let values = s.values.get_untracked();
-        let turn = s.arranged.get() + 1;
-        s.arranged.set(turn);
-        let order = crate::daemon::runtime()
-            .spawn_blocking(move || cells::drawn(&points, values.as_deref()))
-            .await;
-        if s.arranged.get() != turn {
+        let Some(values) = read.map(|r| r.values.data) else {
+            // Its names went with it; or they are on their way.
+            let gone = s
+                .reads
+                .borrow()
+                .refusal(&Colouring::column(&column))
+                .is_some();
+            if gone {
+                s.written.set(None);
+            }
             return;
+        };
+        let at = points.clone();
+        let names = crate::daemon::runtime()
+            .spawn_blocking(move || match &*values {
+                Values::Number(_) => None,
+                Values::Category(c) => {
+                    let middles = cells::middles(&at, c);
+                    let counts = c.counts.iter().copied();
+                    let names = c.labels.iter().cloned().zip(counts).zip(middles);
+                    Some(names.map(|((l, n), m)| (l, n, m)).collect::<Vec<_>>())
+                }
+            })
+            .await
+            .ok()
+            .flatten();
+        let still = s
+            .points
+            .with_untracked(|p| p.as_ref().is_some_and(|p| Arc::ptr_eq(p, &points)));
+        if still && s.labels.get_untracked() && *s.labelled.borrow() == Some(column.clone()) {
+            let written = names.map(|names| Written {
+                column,
+                names: Arc::new(names),
+            });
+            s.written.set(written);
         }
-        if let Ok((xy, keys)) = order {
-            s.scene.set_dots(xy, keys);
-            s.drawn.update(|n| *n += 1);
-        }
+    }
+
+    /// A colouring's name as people know it.
+    fn said_of(&self, colouring: &Colouring) -> String {
+        let s = &self.0;
+        let known = s.genes.with_untracked(|genes| {
+            let gene = genes.as_ref()?.of(colouring)?;
+            Some(match gene.twin {
+                Some((nth, of)) => format!("{} ({nth} of {of})", gene.said()),
+                None => gene.said().to_string(),
+            })
+        });
+        // From another matrix the same gene is said the same.
+        let same = |c: &Colouring| match (c, colouring) {
+            (
+                Colouring::Gene { name, nth, .. },
+                Colouring::Gene {
+                    name: n, nth: k, ..
+                },
+            ) => (name, nth) == (n, k),
+            _ => false,
+        };
+        let shown = || {
+            s.recent.with_untracked(|recent| {
+                let mut recent = recent.iter().filter(|(c, _)| same(c));
+                recent.next().map(|(_, said)| said.clone())
+            })
+        };
+        known
+            .or_else(shown)
+            .unwrap_or_else(|| colouring.name().to_string())
+    }
+
+    /// Says what the map waits for, what it could not read, and whether
+    /// what it shows is from before the last run.
+    fn tell(&self) {
+        let s = &self.0;
+        let reads = s.reads.borrow();
+        let shown = reads.painted().is_some();
+        let hold = reads.hold();
+        let wanted = reads.wanted();
+        let refusal = wanted.and_then(|w| reads.refusal(w));
+        let pending = reads.painted().and_then(|painted| {
+            let colouring = wanted.filter(|w| !reads.shows(w));
+            let place = reads.place().filter(|p| **p != painted.place);
+            let said = match (colouring, place) {
+                (Some(w), _) => self.said_of(w),
+                (None, Some(p)) => cells::embedding_said(&p.embedding),
+                (None, None) => return None,
+            };
+            let gene_of = colouring.and_then(|c| match c {
+                Colouring::Gene { matrix, .. } => Some(genes::matrix_said(matrix)),
+                Colouring::Column { .. } => None,
+            });
+            let (words, failed) = match (refusal, hold) {
+                (Some(Refusal::Gone), _) => (
+                    match gene_of {
+                        Some(matrix) => format!("{said} is not in {matrix}"),
+                        None => format!("{said} is not in the object"),
+                    },
+                    true,
+                ),
+                (Some(Refusal::Other(why)), _) => (format!("Could not read {said}: {why}"), true),
+                (None, Some(Hold::Waiting)) => {
+                    (format!("Waiting for the session to read {said}"), false)
+                }
+                (None, Some(Hold::Ended)) => {
+                    (format!("The session ended before {said} was read"), true)
+                }
+                (None, Some(Hold::Trouble(_))) => (format!("Could not read {said}"), true),
+                (None, None) => (format!("Reading {said}…"), false),
+            };
+            Some(Pending {
+                colouring: colouring.cloned(),
+                words,
+                failed,
+                brief: hold.is_none() && !failed && !s.lasting.get(),
+            })
+        });
+        // A colouring shown that couldn't be read again is an old one.
+        let kept_old = shown && reads.old();
+        let note = match hold {
+            Some(Hold::Ended) if kept_old => {
+                Some("The session has ended. This is from before its last run".to_string())
+            }
+            Some(Hold::Ended) if shown => Some("The session has ended".into()),
+            Some(Hold::Waiting) if kept_old => {
+                Some("From before the last run. Waiting for the session".into())
+            }
+            Some(Hold::Waiting) if shown => Some("Waiting for the session".into()),
+            Some(Hold::Trouble(why)) if shown => {
+                Some(format!("Could not read the object again: {why}"))
+            }
+            None if kept_old && reads.left_old() => {
+                Some("The colours are from before the last run. Read again to see them now".into())
+            }
+            None if kept_old => match refusal {
+                Some(Refusal::Other(why)) => {
+                    Some(format!("Could not read the colours again: {why}"))
+                }
+                _ if s.lasting.get() => Some("From before the last run. Reading it again…".into()),
+                _ => s.note.get_untracked(),
+            },
+            _ => None,
+        };
+        let status = if shown {
+            None
+        } else {
+            match (hold, refusal) {
+                (Some(Hold::Ended), _) => Some(Status::Ended),
+                (Some(Hold::Waiting), _) => Some(Status::Waiting),
+                (Some(Hold::Trouble(why)), _) => Some(Status::Failed(why.clone())),
+                (None, _) => match s.status.get_untracked() {
+                    Status::Waiting | Status::Failed(_) => Some(Status::Reading(None)),
+                    _ => None,
+                },
+            }
+        };
+        let loading = shown && s.reading.get() && hold.is_none();
+        drop(reads);
+        batch(|| {
+            if s.pending.with_untracked(|p| *p != pending) {
+                s.pending.set(pending);
+            }
+            if s.note.with_untracked(|n| *n != note) {
+                s.note.set(note);
+            }
+            if s.loading.get_untracked() != loading {
+                s.loading.set(loading);
+            }
+            if let Some(status) = status.filter(|n| s.status.with_untracked(|s| s != n)) {
+                s.status.set(status);
+            }
+        });
     }
 
     /// Shows embedding `name`'s components `components`.
     fn set_embedding(&self, wb: &Workbench, name: String, components: [u32; 2]) {
         let s = &self.0;
-        batch(|| {
-            s.embedding.set(Some(name));
-            s.components.set(components);
-            s.view.set(None);
-            s.motion.set(None);
-        });
-        self.load(wb, false);
+        let place = CellMapPlace {
+            embedding: name,
+            components,
+        };
+        let shown = |p: &reads::Picture| p.place == place;
+        if s.ended.get_untracked() && !s.reads.borrow().painted().is_some_and(shown) {
+            let said = cells::embedding_said(&place.embedding);
+            self.cannot_read(&said);
+            return;
+        }
+        s.reads.borrow_mut().show_place(place);
+        self.read_on(wb);
     }
 
-    /// Colours the cells by column `name`: at once when it was read
-    /// lately, else once the session has sent it.
-    fn set_colour(&self, wb: &Workbench, name: &str) {
+    /// Colours the cells by `colouring`: at once when it was read since the
+    /// last run, else as soon as the session has sent it. The one shown
+    /// folds its legend, or opens it.
+    fn colour_by(&self, wb: &Workbench, colouring: Colouring) {
         let s = &self.0;
-        if s.colour.get_untracked().as_deref() == Some(name) {
+        let (shown, asked) = {
+            let reads = s.reads.borrow();
+            (reads.shows(&colouring), reads.wanted() == Some(&colouring))
+        };
+        if shown && asked {
             s.legend.update(|open| *open = !*open);
             return;
         }
-        let kept = s
-            .kept
-            .borrow()
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| v.clone());
-        let column = s.description.with_untracked(|d| {
-            d.as_ref()
-                .and_then(|d| d.columns.iter().find(|c| c.name == name).cloned())
-        });
-        batch(|| {
-            s.colour.set(Some(name.to_string()));
-            s.hidden.set(BTreeSet::new());
-            s.pointed.set(None);
-            s.legend.set(true);
-        });
-        match kept {
-            Some(values) => {
-                batch(|| {
-                    s.values.set(Some(values));
-                    s.coloured.set(column);
-                });
-                let map = self.clone();
-                wb.task(async move { map.arrange().await });
-                self.save_soon();
-            }
-            None => self.load(wb, false),
+        if !s.reads.borrow_mut().pick(colouring.clone()) {
+            self.cannot_read(&self.said_of(&colouring));
+            return;
         }
+        self.tell();
+        // While something else is being read, a colouring at hand doesn't
+        // wait for it.
+        let map = self.clone();
+        wb.task(async move { map.paint().await });
+        self.read_on(wb);
+    }
+
+    /// Takes back what was asked for and hasn't come.
+    fn give_up(&self) {
+        self.0.reads.borrow_mut().give_up();
+        self.0.pending.set(None);
+        self.tell();
+    }
+
+    /// The session has ended: what it hasn't sent can't be shown, and the
+    /// map stays as it is.
+    fn cannot_read(&self, said: &str) {
+        self.0.pending.set(Some(Pending {
+            colouring: None,
+            words: format!("The session has ended, so {said} can't be read"),
+            failed: true,
+            brief: false,
+        }));
+    }
+
+    /// Genes are read from `matrix`: the gene shown too, at once.
+    fn set_matrix(&self, wb: &Workbench, matrix: CellMapMatrix) {
+        let s = &self.0;
+        if s.ended.get_untracked() {
+            self.cannot_read(&genes::matrix_said(&matrix));
+            return;
+        }
+        s.reads.borrow_mut().offer_genes_of(Some(matrix.clone()));
+        self.offer(Some(matrix.clone()));
+        let wanted = s.reads.borrow().wanted().cloned();
+        if let Some(Colouring::Gene { name, nth, .. }) = wanted {
+            self.colour_by(wb, Colouring::Gene { name, nth, matrix });
+        }
+        self.save_soon();
+        self.read_on(wb);
+    }
+
+    /// Labels: writes a category's names on the map, or takes them off.
+    fn set_labels(&self, wb: &Workbench, on: bool) {
+        let s = &self.0;
+        s.labels.set(on);
+        let named = s.labelled.borrow().clone().filter(|_| on);
+        s.reads.borrow_mut().write_names_of(named);
+        let map = self.clone();
+        wb.task(async move { map.write_names().await });
+        self.save_soon();
+        self.read_on(wb);
     }
 
     /// The scale at which every cell shows, and the view now.
@@ -755,6 +1248,17 @@ impl Map {
             if crate::look::motion::moves() {
                 let number = s.motion.get_untracked().map_or(0, |(_, _, k)| k) + 1;
                 s.motion.set(Some((now, dot, number)));
+                s.moving.set(true);
+                let state = Rc::downgrade(&self.0);
+                set_timeout(gpu::MOTION, move || {
+                    let last = |s: &State| {
+                        s.motion
+                            .with_untracked(|m| m.is_none_or(|(_, _, k)| k == number))
+                    };
+                    if let Some(s) = state.upgrade().filter(|s| last(s)) {
+                        s.moving.set(false);
+                    }
+                });
             }
             s.view.set(None);
             s.hover.set(None);
@@ -840,9 +1344,17 @@ impl Map {
             .unwrap_or_else(|| {
                 format!("Cell {}", crate::images::mix::grouped(u64::from(cell) + 1))
             });
+        let gene = s.coloured.with_untracked(|c| {
+            let shade = c.as_ref().filter(|c| c.colouring.is_gene());
+            shade.map(|c| c.said.clone())
+        });
         let value = s
             .values
-            .with_untracked(|v| v.as_ref().and_then(|v| v.said(cell as usize)));
+            .with_untracked(|v| v.as_ref().and_then(|v| v.said(cell as usize)))
+            .map(|value| match gene {
+                Some(gene) => format!("{gene} {value}"),
+                None => value,
+            });
         (name, value)
     }
 
@@ -891,10 +1403,22 @@ impl Kept {
             .points
             .with_untracked(|p| p.as_ref().map(|p| p.fingerprint))
             .or(s.saved_positions.get());
+        let colouring = s
+            .coloured
+            .with_untracked(|c| c.as_ref().map(|c| c.colouring.clone()))
+            .or_else(|| s.kept_colouring.borrow().clone());
+        let (gene, column) = match colouring {
+            Some(gene) if gene.is_gene() => (Some(gene), None),
+            column => (None, column),
+        };
         Kept {
             embedding: s.embedding.get_untracked(),
             components: Some(s.components.get_untracked()),
-            colour: s.colour.get_untracked(),
+            colour: column.map(|c| c.name().to_string()),
+            gene,
+            matrix: s.matrix.get_untracked(),
+            labels: s.labels.get_untracked(),
+            labelled: s.labelled.borrow().clone(),
             hidden: s.hidden.get_untracked().into_iter().collect(),
             view: s.view.get_untracked().map(|v| [v.cx, v.cy, v.scale]),
             positions: positions.map(|f| format!("{f:016x}")),
@@ -908,11 +1432,24 @@ impl Kept {
     }
 }
 
-/// Whether the positions are read again: Read Again (`all`), another
-/// embedding or components, or the same with another fingerprint (the
-/// object changed in a run).
-fn positions_changed(shown: Option<&Shown>, wanted: &Shown, all: bool) -> bool {
-    all || shown != Some(wanted)
+/// The embedding and components to show of an object: those `asked` for
+/// while it has them, else its UMAP or the next best.
+fn chosen_place(
+    description: &CellMapDescription,
+    asked: Option<&str>,
+    components: [u32; 2],
+) -> Option<CellMapPlace> {
+    let entry = |name: &str| description.embeddings.iter().find(|e| e.name == name);
+    let entry = asked.and_then(entry).or_else(|| {
+        let names = description.embeddings.iter().map(|e| e.name.as_str());
+        cells::default_embedding(names).and_then(entry)
+    })?;
+    let [a, b] = components;
+    let fits = a != b && [a, b].iter().all(|c| (1..=entry.components).contains(c));
+    Some(CellMapPlace {
+        embedding: entry.name.clone(),
+        components: if fits { components } else { [1, 2] },
+    })
 }
 
 /// Whether a map fits every cell again on getting `read`, `before` being
@@ -923,17 +1460,6 @@ fn positions_changed(shown: Option<&Shown>, wanted: &Shown, all: bool) -> bool {
 /// a fingerprint fits too (Juanjose, Q631).
 fn fits_again(before: Option<u64>, read: &Points) -> bool {
     before != Some(read.fingerprint)
-}
-
-/// Whether the colouring's column is read again after a run: when what
-/// `cellmap_describe` says of it changed, and always for an object of up
-/// to [`ALWAYS_READ`] cells, as a run may change values without that.
-fn colouring_changed(
-    read: Option<&CellMapColumn>,
-    now: Option<&CellMapColumn>,
-    cells: u64,
-) -> bool {
-    read != now || cells <= ALWAYS_READ
 }
 
 fn read_kept(project: &str, key: &str) -> Option<Kept> {
@@ -1017,14 +1543,23 @@ fn kept_round_trip(kept: &Kept) -> Option<Kept> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sandhill_proto::CellMapColumnKind;
+    use sandhill_proto::{CellMapColumn, CellMapFingerprint};
 
     #[test]
     fn a_maps_view_is_kept_as_json() {
+        let raw = CellMapMatrix::Raw;
         let kept = Kept {
             embedding: Some("X_umap".into()),
             components: Some([2, 3]),
-            colour: Some("leiden".into()),
+            colour: None,
+            gene: Some(Colouring::Gene {
+                name: "TBCE".into(),
+                nth: Some(2),
+                matrix: raw.clone(),
+            }),
+            matrix: Some(raw),
+            labels: true,
+            labelled: Some("leiden".into()),
             hidden: vec!["3".into()],
             view: Some([1.0, -2.0, 30.0]),
             positions: Some(format!("{:016x}", u64::MAX - 7)),
@@ -1034,7 +1569,10 @@ mod tests {
         // Older or partial entries read with what they have.
         let partial: Kept = serde_json::from_str(r#"{"colour":"cell_type"}"#).unwrap();
         assert_eq!(partial.colour.as_deref(), Some("cell_type"));
-        assert_eq!(partial.view, None);
+        assert_eq!(
+            (partial.view, partial.gene, partial.labels),
+            (None, None, false)
+        );
     }
 
     /// An object as `cellmap_describe` says it: its kind, cells, embeddings
@@ -1073,97 +1611,57 @@ mod tests {
                 })
                 .collect(),
             has_genes: true,
+            matrices: Vec::new(),
         }
     }
 
     #[test]
-    fn a_map_reads_again_only_what_a_run_changed_for_each_kind_of_object() {
+    fn a_map_opens_on_the_embedding_people_look_at_for_each_kind_of_object() {
         use CellMapColumnKind::{Category, Number};
         use sandhill_proto::CellMapObject::{AnnData, Seurat, SingleCellExperiment};
         // Each kind as its own tools name things, and the map it opens on.
         let objects = [
             (
-                described(
-                    AnnData,
-                    2_638,
-                    &[("X_pca", 50, "a1"), ("X_umap", 2, "a2")],
-                    &[("n_genes", Number, 2_638), ("leiden", Category, 8)],
-                ),
-                "X_umap",
-                "leiden",
+                AnnData,
+                [("X_pca", 50, "a1"), ("X_umap", 2, "a2")],
+                [("n_genes", Number, 2_638), ("leiden", Category, 8)],
             ),
             (
-                described(
-                    Seurat,
-                    2_638,
-                    &[("pca", 50, "s1"), ("umap", 2, "s2")],
-                    &[
-                        ("nCount_RNA", Number, 2_638),
-                        ("seurat_clusters", Category, 9),
-                    ],
-                ),
-                "umap",
-                "seurat_clusters",
+                Seurat,
+                [("pca", 50, "s1"), ("umap", 2, "s2")],
+                [
+                    ("nCount_RNA", Number, 2_638),
+                    ("seurat_clusters", Category, 9),
+                ],
             ),
             (
-                described(
-                    SingleCellExperiment,
-                    2_000_000,
-                    &[("PCA", 50, "e1"), ("TSNE", 2, "e2")],
-                    &[("sum", Number, 2_000_000), ("label", Category, 12)],
-                ),
-                "TSNE",
-                "label",
+                SingleCellExperiment,
+                [("PCA", 50, "e1"), ("TSNE", 2, "e2")],
+                [("sum", Number, 2_638), ("label", Category, 12)],
             ),
         ];
-        for (d, embedding, colour) in objects {
-            let names = d.embeddings.iter().map(|e| e.name.as_str());
-            assert_eq!(cells::default_embedding(names), Some(embedding));
-            let columns = d.columns.iter().map(|c| (c.name.as_str(), c.kind));
-            assert_eq!(cells::default_colour(columns), Some(colour));
-            let entry = d.embeddings.iter().find(|e| e.name == embedding).unwrap();
-            let shown = Shown {
-                embedding: embedding.into(),
-                components: [1, 2],
-                fingerprint: entry.fingerprint.clone(),
+        for (kind, embeddings, columns) in objects {
+            let d = described(kind, 2_638, &embeddings, &columns);
+            let place = |asked, components| {
+                let place = chosen_place(&d, asked, components).unwrap();
+                (place.embedding, place.components)
             };
-            // A run that left the embedding alone: nothing to read but
-            // Read Again's.
-            assert!(!positions_changed(Some(&shown), &shown.clone(), false));
-            assert!(positions_changed(Some(&shown), &shown.clone(), true));
-            // UMAP run again: the sampled positions differ.
-            let mut again = shown.clone();
-            again.fingerprint.sample_hash.push('*');
-            assert!(positions_changed(Some(&shown), &again, false));
-            // Fewer cells after a filter.
-            let mut fewer = shown.clone();
-            fewer.fingerprint.cells -= 10;
-            assert!(positions_changed(Some(&shown), &fewer, false));
-            // Other components, or nothing shown yet.
-            let other = Shown {
-                components: [2, 3],
-                ..shown.clone()
-            };
-            assert!(positions_changed(Some(&shown), &other, false));
-            assert!(positions_changed(None, &shown, false));
-            // The colouring: read again when its column says something new
-            // (a clustering run again into more clusters), and after every
-            // run for a small object.
-            let column = d.columns.iter().find(|c| c.name == colour).unwrap();
-            let mut reclustered = column.clone();
-            reclustered.values += 3;
-            assert!(colouring_changed(Some(column), Some(&reclustered), d.cells));
-            assert_eq!(
-                colouring_changed(Some(column), Some(column), d.cells),
-                d.cells <= ALWAYS_READ
-            );
-            assert!(colouring_changed(None, Some(column), d.cells));
+            let (linear, map) = (embeddings[0].0, embeddings[1].0);
+            assert_eq!(place(None, [1, 2]), (map.to_string(), [1, 2]));
+            assert_eq!(place(Some(linear), [2, 3]), (linear.to_string(), [2, 3]));
+            // Gone after a run, or with fewer components than were shown.
+            assert_eq!(place(Some("X_tsne"), [1, 2]).0, map);
+            assert_eq!(place(Some(map), [2, 3]), (map.to_string(), [1, 2]));
+            assert_eq!(place(Some(linear), [4, 4]).1, [1, 2]);
+            let names = d.columns.iter().map(|c| (c.name.as_str(), c.kind));
+            assert_eq!(cells::default_colour(names), Some(columns[1].0));
         }
+        let none = described(AnnData, 2_638, &[], &[]);
+        assert_eq!(chosen_place(&none, None, [1, 2]), None);
     }
 
     #[test]
     fn a_map_fits_again_whenever_its_positions_change() {
-        use CellMapColumnKind::{Category, Number};
         // Made-up human cells: two in place, one without a position.
         let umap = |dx: f32| Points::new(vec![[-4.0 + dx, 3.0], [6.0 + dx, -2.0], [f32::NAN; 2]]);
         let shown = Some(umap(0.0).fingerprint);
@@ -1176,32 +1674,6 @@ mod tests {
         assert!(fits_again(shown, &Points::new(vec![[-4.0, 3.0]])));
         // Read Again, or a run that left every position as it was.
         assert!(!fits_again(shown, &umap(0.0)));
-
-        // A new column, or a category's values renamed: the embedding's
-        // fingerprint is the same, so its positions are not read again and
-        // the view is not touched.
-        let before = described(
-            sandhill_proto::CellMapObject::AnnData,
-            2_638,
-            &[("X_umap", 2, "a2")],
-            &[("leiden", Category, 8)],
-        );
-        let after = described(
-            sandhill_proto::CellMapObject::AnnData,
-            2_638,
-            &[("X_umap", 2, "a2")],
-            &[("leiden", Category, 9), ("n_genes", Number, 2_638)],
-        );
-        let shown_of = |d: &CellMapDescription| Shown {
-            embedding: "X_umap".into(),
-            components: [1, 2],
-            fingerprint: d.embeddings[0].fingerprint.clone(),
-        };
-        assert!(!positions_changed(
-            Some(&shown_of(&before)),
-            &shown_of(&after),
-            false
-        ));
     }
 
     #[test]

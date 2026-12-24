@@ -27,6 +27,15 @@ pub const MORE: &str = "SANDHILL_MORE";
 /// How long listing may take before the session is taken to be busy.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long a read for the cell map may take: one gene of millions of cells
+/// means going through a whole sparse matrix.
+const MAP_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// A quiet read that didn't end in time.
+#[derive(Debug, thiserror::Error)]
+#[error("it took too long; the session may be busy")]
+struct TookTooLong;
+
 /// Finds an object by its path in R: `.find(path)` returns the object and
 /// R code for it. `.kids(x)` gives an object's parts by name, `.is_table(x)`
 /// says whether the Data Explorer shows it.
@@ -593,7 +602,13 @@ pub(crate) async fn read_map_quietly(
     journal: &Journal,
     code: String,
 ) -> Result<Printed> {
-    quiet_output(handle, journal, TIMEOUT, handle.execute_quiet_read(code)).await
+    let read = handle.execute_quiet_read(code);
+    quiet_output(handle, journal, MAP_TIMEOUT, read)
+        .await
+        .map_err(|error| match error.downcast_ref::<TookTooLong>() {
+            Some(_) => anyhow::anyhow!(sandhill_proto::CELLMAP_SLOW),
+            None => error,
+        })
 }
 
 async fn quiet_output(
@@ -620,7 +635,7 @@ async fn quiet_output(
     };
     match tokio::time::timeout(timeout, finished).await {
         Ok(result) => result?,
-        Err(_) => bail!("it took too long; the session may be busy"),
+        Err(_) => return Err(TookTooLong.into()),
     }
     // The journal has every event of the run by the time it finishes.
     let mut printed = Printed {

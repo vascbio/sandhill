@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::Read as _;
 
 use sandhill_proto::{
-    CELLMAP_MAX_CELLS, CellMapChunk, CellMapColumnKind, CellMapNames, CellMapPoints,
+    CELLMAP_MAX_CELLS, CellMapChunk, CellMapColumnKind, CellMapGenes, CellMapNames, CellMapPoints,
     CellMapTransfer, CellMapValues, MAX_READ_BYTES,
 };
 
@@ -100,9 +100,12 @@ impl Daemon {
         if path.is_empty() {
             bail!("a cell map needs a variable path");
         }
-        if let Read::Points { components, .. } = &read
-            && components.contains(&0)
-        {
+        let asked = match &read {
+            Read::Points { components, .. } => Some(*components),
+            Read::Column { place, .. } | Read::Gene { place, .. } => place.map(|p| p.components),
+            _ => None,
+        };
+        if asked.is_some_and(|components| components.contains(&0)) {
             bail!("cell map components start at 1");
         }
         let handle = self.live(session)?;
@@ -129,13 +132,20 @@ impl Daemon {
         if let Some(error) = &printed.error {
             bail!("could not read the cell map: {error}");
         }
-        let completion = cellmap::completion(&printed.stdout)?.trim_end();
-        let file = blocking(move || {
-            let file = File::open(path_on_disk)?;
+        let completion = cellmap::completion(&printed.stdout)?;
+        let (file, hash, positions) = blocking(move || {
+            let file = File::open(&path_on_disk)?;
+            let hash = cellmap::hash(&file)?;
+            // The positions as they were in the same moment, only to hash.
+            let positions = match File::open(path_on_disk.with_extension("positions")) {
+                Ok(file) => Some(cellmap::hash(&file)?),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error.into()),
+            };
             // The descriptor stays readable after unlinking, and the file
             // disappears from disk when the last descriptor closes.
             scratch.close()?;
-            Ok(file)
+            Ok((file, hash, positions))
         })
         .await?;
         if matches!(read, Read::Describe) {
@@ -148,6 +158,16 @@ impl Daemon {
         let size = file.metadata()?.len();
         let (cells, detail) = completion.split_once('\t').unwrap_or((completion, ""));
         let cells: u64 = cells.parse()?;
+        if matches!(read, Read::Genes(_)) {
+            if size < 2 {
+                bail!("the gene names file is incomplete");
+            }
+            return Ok(serde_json::to_value(CellMapGenes {
+                genes: cells,
+                hash,
+                transfer: transfers.insert(file, size)?,
+            })?);
+        }
         if cells > CELLMAP_MAX_CELLS {
             bail!("too many cells to map");
         }
@@ -160,10 +180,11 @@ impl Daemon {
                 serde_json::to_value(CellMapPoints {
                     cells,
                     missing,
+                    hash,
                     transfer: transfers.insert(file, size)?,
                 })?
             }
-            Read::Column(_) => {
+            Read::Column { .. } | Read::Gene { .. } => {
                 let kind = match detail {
                     "number" if size == cells * 8 => CellMapColumnKind::Number,
                     "category" if size >= cells * 4 + 2 => CellMapColumnKind::Category,
@@ -172,6 +193,8 @@ impl Daemon {
                 serde_json::to_value(CellMapValues {
                     cells,
                     kind,
+                    hash,
+                    positions,
                     transfer: transfers.insert(file, size)?,
                 })?
             }
@@ -181,10 +204,11 @@ impl Daemon {
                 }
                 serde_json::to_value(CellMapNames {
                     cells,
+                    hash,
                     transfer: transfers.insert(file, size)?,
                 })?
             }
-            Read::Describe => unreachable!(),
+            Read::Describe | Read::Genes(_) => unreachable!(),
         };
         Ok(result)
     }

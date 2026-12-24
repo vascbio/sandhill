@@ -1,4 +1,5 @@
     import json
+    import re
     import numpy as np
     import pandas as pd
 
@@ -37,6 +38,92 @@
     def numbers(series, copy=False):
         return series.to_numpy(dtype="<f8", na_value=np.nan, copy=copy)
 
+    # Whether an object has an X, without a view making its own copy of it.
+    def has_x():
+        base = getattr(obj, "_adata_ref", None) if obj.is_view else obj
+        return (obj if base is None else base).X is not None
+
+    # The places with expression values, the one scanpy plots from first.
+    def matrices():
+        found = [dict(kind="raw")] if obj.raw is not None else []
+        if has_x():
+            found.append(dict(kind="x"))
+        return found + [dict(kind="layer", name=str(name)) for name in obj.layers.keys()]
+
+    def matrix_var(which):
+        if which not in matrices():
+            return None
+        return obj.raw.var if which["kind"] == "raw" else obj.var
+
+    # One gene's value in every cell. An ordinary slice, so that sparse,
+    # dense and on-disk matrices all answer it. A matrix kept on disk cell
+    # by cell is read a block of cells at a time.
+    def gene_values(which, gene):
+        whole = obj
+        if obj.is_view and which["kind"] != "raw":
+            whole, gene = obj[:, [gene]], 0
+        if which["kind"] == "raw":
+            matrix = obj.raw.X
+        elif which["kind"] == "x":
+            matrix = whole.X
+        else:
+            matrix = next(m for name, m in whole.layers.items() if str(name) == which["name"])
+        if matrix.shape[0] != cells:
+            raise ValueError("this matrix does not have the object's cells")
+        if hasattr(matrix, "iloc"):
+            matrix = matrix.to_numpy()
+        on_disk = hasattr(matrix, "format") and not hasattr(matrix, "tocsr")
+        block = 50_000 if on_disk and matrix.format == "csr" else max(cells, 1)
+        values = np.empty(cells, dtype="<f8")
+        for start in range(0, cells, block):
+            part = matrix if block >= cells else matrix[start:start + block]
+            if hasattr(part, "tocsr") and part.format not in ("csr", "csc"):
+                part = part.tocsr()
+            part = part[:, gene:gene + 1]
+            if hasattr(part, "compute"):
+                part = part.compute()
+            if hasattr(part, "toarray"):
+                part = part.toarray()
+            values[start:start + block] = np.asarray(part, dtype="<f8").reshape(-1)
+        values[~np.isfinite(values)] = np.nan
+        return values
+
+    # The genes' symbols, when their names are Ensembl IDs.
+    def gene_symbols(var):
+        names = [str(name) for name in var.index]
+        ids = sum(re.match(r"ENS[A-Z]*G[0-9]", name) is not None for name in names)
+        if ids * 2 <= len(names):
+            return None
+        for wanted in ("gene_symbols", "gene_symbol", "gene_name", "gene_names", "feature_name",
+                       "symbol", "symbols", "gene_short_name", "hgnc_symbol"):
+            for index, label in enumerate(var.columns):
+                if str(label).lower() == wanted and column_kind(var.iloc[:, index]) == "category":
+                    return texts(var.iloc[:, index].astype("string"))
+        return None
+
+    def texts(values):
+        return values.to_numpy(dtype=object, na_value=None).tolist()
+
+    # The positions of two components, as the map draws them.
+    def positions(target):
+        matrix = obj.obsm[embedding]
+        if not map_matrix(matrix) or max(components) > matrix.shape[1]:
+            raise ValueError("these components are not available in the embedding")
+        with np.errstate(over="ignore", invalid="ignore"):
+            points = select(matrix, np.subtract(components, 1), "<f4")
+        missing = ~np.isfinite(points).all(axis=1)
+        points[missing, :] = np.nan
+        points.tofile(target)
+        return missing.sum()
+
+    # Beside a colouring's values, the positions as they are in the same
+    # moment, for the map to compare with those it shows.
+    def positions_too():
+        if embedding and embedding in obj.obsm:
+            matrix = obj.obsm[embedding]
+            if map_matrix(matrix) and max(components) <= matrix.shape[1]:
+                positions(file + ".positions")
+
     obj, _ = walk(path)
     if not is_anndata(obj):
         raise TypeError("the variable is not an AnnData object")
@@ -48,8 +135,10 @@
     if mode == "describe":
         has_genes = bool(len(obj.var_names) or (obj.raw is not None and len(obj.raw.var_names)))
         result = dict(kind="ann_data", cells=cells, too_large=too_large,
-                      embeddings=[], columns=[], has_genes=has_genes)
+                      embeddings=[], columns=[], has_genes=has_genes, matrices=[])
         if not too_large:
+            for which in matrices():
+                result["matrices"].append(dict(matrix=which, genes=len(matrix_var(which))))
             for name, matrix in map_embeddings(obj):
                 rows, columns = matrix.shape
                 sample = select(matrix, samples(columns, 64), "<f8", rows=samples(rows, 32))
@@ -82,19 +171,33 @@
             json.dump(result, target, separators=(",", ":"))
         print("SANDHILL_CELLMAP\tdescribe")
     elif mode == "points":
-        matrix = obj.obsm[embedding]
-        if not map_matrix(matrix) or max(components) > matrix.shape[1]:
-            raise ValueError("these components are not available in the embedding")
-        with np.errstate(over="ignore", invalid="ignore"):
-            points = select(matrix, np.subtract(components, 1), "<f4")
-        missing = ~np.isfinite(points).all(axis=1)
-        points[missing, :] = np.nan
-        points.tofile(file)
-        print(f"SANDHILL_CELLMAP\t{cells}\t{missing.sum()}")
+        print(f"SANDHILL_CELLMAP\t{cells}\t{positions(file)}")
+    elif mode == "genes":
+        var = matrix_var(which)
+        if var is None:
+            print("SANDHILL_CELLMAP\tabsent")
+            return
+        names = dict(names=texts(var.index.astype("string")), symbols=gene_symbols(var))
+        with open(file, "w", encoding="utf-8") as target:
+            json.dump(names, target, separators=(",", ":"))
+        print(f"SANDHILL_CELLMAP\t{len(var)}")
+    elif mode == "gene":
+        var = matrix_var(which)
+        found = [] if var is None else np.flatnonzero(np.asarray(var.index == column)).tolist()
+        if len(found) > 1 and not nth:
+            print(f"SANDHILL_CELLMAP\tshared\t{len(found)}")
+            return
+        if not found or nth > len(found):
+            print("SANDHILL_CELLMAP\tabsent")
+            return
+        gene_values(which, found[max(nth, 1) - 1]).tofile(file)
+        positions_too()
+        print(f"SANDHILL_CELLMAP\t{cells}\tnumber")
     elif mode == "column":
         index = next((i for i, label in enumerate(obj.obs.columns) if str(label) == column), None)
         if index is None:
-            raise KeyError(f"no column named {column}")
+            print("SANDHILL_CELLMAP\tabsent")
+            return
         data = obj.obs.iloc[:, index]
         kind = column_kind(data)
         if kind == "number":
@@ -108,9 +211,9 @@
                 target.write(json.dumps(pd.Index(labels).astype(str).tolist(), separators=(",", ":")).encode("utf-8"))
         else:
             raise TypeError("this column cannot colour the map")
+        positions_too()
         print(f"SANDHILL_CELLMAP\t{cells}\t{kind}")
     else:
-        barcodes = obj.obs_names.astype("string").to_numpy(dtype=object, na_value=None)
         with open(file, "w", encoding="utf-8") as target:
-            target.write(json.dumps(barcodes.tolist(), separators=(",", ":")))
+            target.write(json.dumps(texts(obj.obs_names.astype("string")), separators=(",", ":")))
         print(f"SANDHILL_CELLMAP\t{cells}")

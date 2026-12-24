@@ -1223,13 +1223,32 @@ impl Daemon {
             Call::CellmapValues {
                 session,
                 path,
-                source: sandhill_proto::CellMapSource::Column { name },
+                source,
+                place,
+            } => {
+                use sandhill_proto::CellMapSource::{Column, Gene};
+                let place = place.as_ref();
+                let read = match &source {
+                    Column { name } => crate::cellmap::Read::Column { name, place },
+                    Gene { name, nth, matrix } => crate::cellmap::Read::Gene {
+                        name,
+                        nth: *nth,
+                        matrix,
+                        place,
+                    },
+                };
+                self.cellmap(&map_transfers, &session, &path, read).await?
+            }
+            Call::CellmapGenes {
+                session,
+                path,
+                matrix,
             } => {
                 self.cellmap(
                     &map_transfers,
                     &session,
                     &path,
-                    crate::cellmap::Read::Column(&name),
+                    crate::cellmap::Read::Genes(&matrix),
                 )
                 .await?
             }
