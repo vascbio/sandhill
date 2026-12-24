@@ -1146,6 +1146,24 @@ fn no_figure_is_drawn_of_what_the_map_does_not_show() {
     until(&mut app, "the cells' new places", |s| {
         s.contains("|at -0.405")
     });
+    // Cells that moved, or others in their places, under the popup.
+    for (change, at) in [
+        ("layout-unheard", "|at 0.405"),
+        ("names-unheard", "|at 0.405"),
+    ] {
+        open_figure(&mut app);
+        app.press(&format!("id:{change}")).unwrap();
+        app.press("id:cell-map-figure-draw").unwrap();
+        app.wait_for_gone("id:cell-map-figure-popup", LIMIT)
+            .unwrap();
+        until(&mut app, "the words", |s| {
+            s.contains("changed since the map read them. Nothing was drawn, and the map")
+        });
+        until(&mut app, "the map read again", |s| {
+            s.contains(at) && !s.contains("Waiting")
+        });
+    }
+    assert!(texts(&app).contains("|sent 1 "));
     // Without matplotlib: said, and Draw does nothing.
     app.press("id:bare").unwrap();
     open_figure(&mut app);

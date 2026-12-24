@@ -426,9 +426,12 @@ impl Map {
                 self.changed("drawn").await;
                 return;
             }
+            // The popup is of cells that are gone.
             Err(Failure::Changed) => {
+                p.figure.set(None);
+                self.say(Kind::Trouble, self.cells_changed());
                 self.look_again(wb, true);
-                self.cells_changed()
+                return;
             }
             Err(Failure::Recoloured) => {
                 self.look_again(wb, true);
