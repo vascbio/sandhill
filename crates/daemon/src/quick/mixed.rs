@@ -79,9 +79,9 @@ fn first(root: &Path, analysis: &GuidedAnalysis) -> Option<GuidedStepId> {
     kept.then_some(newer)
 }
 
-/// The latest that a finished step's files can be from.
+/// The latest that the files of a step whose results stand can be from.
 fn latest(step: &GuidedStep) -> Option<i64> {
-    if !step_result::finished(step.status) {
+    if !step_result::stands(step) {
         return None;
     }
     let ran = step
@@ -186,6 +186,26 @@ mod tests {
         let project = analysis(dir.path(), 3 * 3600, -5);
         opened(&project).unwrap();
         assert_eq!(statuses(&project), [Done, OutOfDate, OutOfDate]);
+        // A changed choice had put it out of date already: Stop may not give
+        // these cells back (Juanjose, 2026-12-24, Q1812).
+        let other = tempfile::tempdir().unwrap();
+        let waits = analysis(other.path(), 3 * 3600, -5);
+        guided::write_run(&waits, |analysis| {
+            step_result::outdate_choices(analysis, GuidedStepId::Clusters);
+            Ok(guided::Change {
+                saves: true,
+                ..guided::Change::none(())
+            })
+        })
+        .unwrap();
+        let mixed = |project: &Path| {
+            let analysis = guided::read(project).unwrap();
+            let clusters = step_result::step(&analysis, GuidedStepId::Clusters);
+            !step_result::stands(clusters.unwrap())
+        };
+        assert!(!mixed(&waits));
+        opened(&waits).unwrap();
+        assert!(mixed(&waits));
         // Once: the analyst sees it, and runs the step again.
         let record = fs::read(project.join(GUIDED_RECORD)).unwrap();
         opened(&project).unwrap();

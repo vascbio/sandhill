@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::figure_choices::same_request;
 use super::step_figures::shows;
-use super::step_result::{check, facts_list, finished, outdate_after, step_mut};
+use super::step_result::{check, facts_list, finished, outdate, outdate_after, step_mut};
 
 /// "GBM vs control": genes higher are higher in GBM.
 pub fn comparison_label(c: &QuickComparison) -> String {
@@ -409,10 +409,8 @@ pub fn keep_recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs, mut draw
 
 /// What the report is made of changed: once written, it is out of date.
 pub fn report_out_of_date(analysis: &mut GuidedAnalysis) {
-    if let Some(report) = step_mut(analysis, GuidedStepId::Report)
-        && finished(report.status)
-    {
-        report.status = GuidedStatus::OutOfDate;
+    if let Some(report) = step_mut(analysis, GuidedStepId::Report) {
+        outdate(report);
     }
 }
 

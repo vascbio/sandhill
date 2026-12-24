@@ -949,8 +949,9 @@ What came out differently:
   R, and Normalise's figure for another control as the project opens. Both are
   second runs that only a window begins.
 - **Single-cell Guides** put a step out of date as soon as one of its settings
-  changes, before Run. After Stop they show the older results on only when the
-  settings were the same.
+  changes, before Run. After Stop they showed the older results on only when the
+  settings were the same; since Q1812 also when they weren't ("Stop after a
+  changed setting", below).
 
 **Seen, and left alone:**
 - A Signal figure of a wide place (FKBP5, 218 kb) with every sample can fail with
@@ -1114,6 +1115,37 @@ is put back.
   certain which one it is, every process would have to be searched for by its
   connection file, which is no small change.
 
+### Stop after a changed setting, in the single-cell Guides (after phase 5)
+
+Q1807 let a stopped step show its older results on, as long as it was done when
+Run was pressed. A single-cell step isn't, once a setting has changed: that puts
+it out of date at once. **Juanjose, 2026-12-24, Q1812: show the older results
+there too.** Built the same day; the rule is in `docs/decisions/window.md`.
+
+- **What shows before Run stays as it was:** the step is out of date as soon as
+  the setting changes. Both hold because the record now says why.
+- **Why a step is out of date** is `GuidedStep::untried`: whose settings changed
+  without a run since (its own, or those of steps before it), and whether it was
+  done or done with a warning. It is there only while nothing else is the
+  reason. Stop takes the stopped step out of that list, and a step with nobody
+  left in it is what it was (`step_result.rs`, `outdate_choices` and `restore`).
+- **Everything else takes the mark away:** an earlier step that ran again, other
+  samples or counted reads, a figure added to the report or taken out of it,
+  cells newer than their record, and a run whose older files may not be whole. A
+  new place that puts a step out of date calls `step_result::outdate`, which does
+  so.
+- **An older project, or one that an older Sandhill has saved since,** has no mark:
+  a step that is out of date there stays so until it runs.
+- **After an error, or when R is lost,** the step stays out of date, as before.
+  The mark stays too, as the older files are whole: Run and Stop after that give
+  the results back.
+- **A choice that is put back** while the older results show counts as none: the
+  page then says that they are from the run before.
+- **Two windows on one project:** when one of them saves an older copy of the
+  record, a newer step waits for the choices that wait before it there, and is
+  out of date for good when a step before it is (`keep_written`). The property
+  test found both cases missing.
+
 ### Phase 6: the AI without the window (medium to large)
 
 - **Changes:** section 7.
@@ -1193,3 +1225,10 @@ with choices, a recommendation and why. **Juanjose answered all four on
 - **Q1804. How much is built?** A: all six phases in order, each shown to you
   before the next. B: phases 1 and 2, then you decide. C: phase 1 only.
   **Answer: A.** The quit card's second sentence was asked with it.
+
+Asked later, as the phases were built:
+
+- **Q1807. What does a stopped step show that had finished before?** **Answer
+  (2026-12-23): its older results, and it stays done.**
+- **Q1812. Also a single-cell step whose setting had changed?** **Answer
+  (2026-12-24): its older results too.**

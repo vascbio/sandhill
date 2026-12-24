@@ -702,6 +702,14 @@ differs, this wins.
   History. An earlier step run again, or other sample groups, put it out of
   date as always. RT-qPCR's and Western blot's Compare groups still puts its
   older comparison away after Stop.
+  In the single-cell Guides, in R and in Python, the same holds after a
+  changed setting (Juanjose, 2026-12-24, Q1812). The change puts the step and
+  the steps after it out of date before Run, as always. After Run and then
+  Stop, the step shows its older results again and is done, with the same
+  words over them ("Not used yet: Resolution."), and so are the steps after
+  it and the report. Only that comes back: whatever else put a step out of
+  date in the meantime keeps it so, and a step after it whose own setting
+  changed too waits for its own run.
   A step that went on without its window (Juanjose, 2026-12-23, Q1801 A,
   `docs/design/guide-background-plan.md`; every step since
   its phase 4, built the same day):

@@ -11,7 +11,7 @@ use sandhill_proto::{
 };
 use serde::Deserialize;
 
-use super::{folder, guide_ai, guided};
+use super::{folder, guide_ai, guided, step_result};
 
 const FIGURES: &str = ".sandhill/further-analysis.json";
 
@@ -562,14 +562,14 @@ pub fn remove_figure(project: &Path, file: &str) -> Result<()> {
 /// an analysis from before opens as it was.
 fn outdate_report(project: &Path) -> Result<()> {
     let mut analysis = guided::read(project)?;
-    let report = analysis.steps.iter_mut().find(|step| {
-        step.id == GuidedStepId::Report
-            && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
-    });
+    let report = analysis
+        .steps
+        .iter_mut()
+        .find(|step| step.id == GuidedStepId::Report && step_result::stands(step));
     let Some(report) = report else {
         return Ok(());
     };
-    report.status = GuidedStatus::OutOfDate;
+    step_result::outdate(report);
     guided::save_record(project, &analysis)
 }
 
@@ -729,9 +729,19 @@ mod tests {
                 .contains("One comparison")
         );
         assert!(root.join(&figures[0].file).is_file());
-        // One added after the report: out of date until it is written again.
+        // One added after the report: out of date until it is written again,
+        // also when a choice that no run has used had put it out of date.
+        let mut waits = guided::read(&root).unwrap();
+        for step in &mut waits.steps {
+            step_result::outdate_untried(step, GuidedStepId::Changed);
+        }
+        guided::save(&root, waits).unwrap();
         let code = "plot(1)".to_string();
         add_figure(&root, &doc.file, "Added since", code, png).unwrap();
+        assert_eq!(status(), GuidedStatus::OutOfDate);
+        let mut stopped = guided::read(&root).unwrap();
+        step_result::restore(&mut stopped, GuidedStepId::Changed);
+        guided::save(&root, stopped).unwrap();
         assert_eq!(status(), GuidedStatus::OutOfDate);
         let last = guided::write_report(&root).unwrap();
         assert_eq!(status(), GuidedStatus::Done);

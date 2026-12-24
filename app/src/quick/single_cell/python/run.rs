@@ -17,7 +17,7 @@ use super::{
 };
 use crate::quick::guided::carried::{started, starts};
 use crate::quick::guided::{finished, step};
-use crate::quick::single_cell::{analysis, outdate_run};
+use crate::quick::single_cell::{analysis, outdate_choices, takes_change};
 use crate::workbench::Workbench;
 
 impl Workbench {
@@ -276,7 +276,7 @@ impl Workbench {
         if let Some(value) = value.filter(|v| *v != form.cutoffs) {
             self.guided_update(|a| {
                 if last_cutoffs(a) != value {
-                    outdate_run(a, GuidedStepId::Quality);
+                    outdate_choices(a, GuidedStepId::Quality);
                 }
             });
         }
@@ -287,29 +287,23 @@ impl Workbench {
         self.py_change_cutoffs(|f| f.mode = mode);
     }
 
-    /// Normalise's or Clusters' choices changed: a finished step whose
-    /// choices now differ from the ones it ran with is out of date, with
-    /// the steps after it.
-    pub fn py_settings_changed(&self) {
+    /// The choices of `id`, Normalise or Clusters, changed: once they
+    /// differ from the ones it ran with, it is out of date, with the steps
+    /// after it.
+    pub fn py_settings_changed(&self, id: GuidedStepId) {
         let Some(form) = self.py_form() else {
             return;
         };
         let (normalisation, clustering) = untracked(|| (form.normalisation(), form.clustering()));
-        let outdated = self
-            .with_quick_untracked(|q| {
-                let a = analysis(q)?;
-                let ran = |id| step(a, id).is_some_and(|s| finished(s.status));
-                if ran(GuidedStepId::Normalise) && normalisation != Some(last_normalisation(a)) {
-                    Some(GuidedStepId::Normalise)
-                } else if ran(GuidedStepId::Clusters) && clustering != Some(last_clustering(a)) {
-                    Some(GuidedStepId::Clusters)
-                } else {
-                    None
-                }
-            })
-            .flatten();
-        if let Some(id) = outdated {
-            self.guided_update(|a| outdate_run(a, id));
+        let outdated = self.with_quick_untracked(|q| {
+            let differs = |a| match id {
+                GuidedStepId::Normalise => normalisation != Some(last_normalisation(a)),
+                _ => clustering != Some(last_clustering(a)),
+            };
+            analysis(q).is_some_and(|a| takes_change(a, id) && differs(a))
+        });
+        if outdated == Some(true) {
+            self.guided_update(|a| outdate_choices(a, id));
         }
     }
 
@@ -320,7 +314,7 @@ impl Workbench {
                 form.integrate = on;
             }
         });
-        self.py_settings_changed();
+        self.py_settings_changed(GuidedStepId::Normalise);
     }
 
     /// Choose Automatically (`true`) or Set It, in Clusters.
@@ -330,7 +324,7 @@ impl Workbench {
                 form.automatic = automatic;
             }
         });
-        self.py_settings_changed();
+        self.py_settings_changed(GuidedStepId::Clusters);
     }
 
     /// A number typed in one of the Python forms' fields (the check aid's
@@ -352,8 +346,10 @@ impl Workbench {
             other => return Err(format!("no field {other:?}")),
         };
         signal.set(value.to_string());
-        if matches!(field, "variable-genes" | "dims" | "resolution") {
-            self.py_settings_changed();
+        match field {
+            "variable-genes" | "dims" => self.py_settings_changed(GuidedStepId::Normalise),
+            "resolution" => self.py_settings_changed(GuidedStepId::Clusters),
+            _ => {}
         }
         Ok(())
     }

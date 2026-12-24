@@ -1145,6 +1145,21 @@ pub struct GuidedStep {
     /// analyses from before it carried any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub written: Option<GuidedWritten>,
+    /// Out of date only because of choices changed on the pages. None when
+    /// anything else put it out of date, and in analyses from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub untried: Option<GuidedUntried>,
+}
+
+/// Choices that no run has used yet, and what they put out of date
+/// (Juanjose, 2026-12-24, Q1812): Stop gives the step back its older
+/// results.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedUntried {
+    /// The steps whose choices they are: itself, or some before it.
+    pub of: Vec<GuidedStepId>,
+    /// What the step was: done, or done with a warning.
+    pub was: GuidedStatus,
 }
 
 /// What tells a step the background program wrote from an older copy of it
@@ -1176,6 +1191,7 @@ impl GuidedStep {
             last_run_ms: None,
             history: Vec::new(),
             written: None,
+            untried: None,
         }
     }
 

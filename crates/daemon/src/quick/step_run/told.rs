@@ -75,12 +75,18 @@ impl RunFile {
         if self.staged.is_none() {
             return told(StepRunLeft::Mixed);
         }
-        let before = self.itself();
-        if !own || before.is_none_or(|step| !step_result::finished(step.status)) {
+        let Some(before) = self.itself().filter(|_| own) else {
             return told(StepRunLeft::Nothing);
+        };
+        let stopped = end.how == StepRunHow::Stopped;
+        if !step_result::finished(before.status) {
+            // Only its changed choices may have put it out of date (Q1812).
+            let again = Some(before).filter(|step| stopped && step.untried.is_some());
+            let now = again.and_then(|_| told_by_the_record(&self.project, place, false));
+            let earlier = now.filter(|now| now.left == StepRunLeft::Earlier);
+            return earlier.or_else(|| told(StepRunLeft::Nothing));
         }
-        let away = self.puts_away(end) || end.how == StepRunHow::Stopped && !self.leaves_whole();
-        told(if away {
+        told(if self.puts_away(end) || stopped && !self.leaves_whole() {
             StepRunLeft::OutOfDate
         } else {
             StepRunLeft::Earlier

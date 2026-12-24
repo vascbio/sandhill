@@ -19,16 +19,16 @@
 
 #![cfg(target_os = "macos")]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use nsh_testing::Headless;
 use sandhill_daemon::quick::{guided, step_result};
 use sandhill_proto::{
-    Call, GuidedLanguage, GuidedStatus, GuidedStepId, QuickRequest, ScPythonCutoffs, ScSample,
-    StepRun, StepRunStart, StepRunStarted,
+    Call, GuidedLanguage, GuidedStatus, GuidedStepId, QuickRequest, ScPythonCutoffs, StepRun,
+    StepRunStart, StepRunStarted,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
@@ -37,7 +37,8 @@ mod support;
 use support::guide_bench::alone;
 use support::guide_held::{
     LONG, answers, close, ends_soon, hold, name, omicverse_in_name, open, open_again, press_close,
-    running, sessions, slow_steps, stands, start_step, steps_r, told, wait_quit,
+    python_stand_in, running, samples, sessions, slow_steps, stands, start_step, steps_r, told,
+    wait_quit,
 };
 use support::guide_peaks::{call as agent_call, open_step, step, texts, wait_for};
 use support::guide_world::{World, cells_world, record};
@@ -457,56 +458,6 @@ fn a_joined_step_that_fails_says_why_too() {
     wait_for(&mut app, "id:guide-error");
     assert_eq!(stands(&w, QUALITY), (GuidedStatus::NotRun, 0));
     close(app, w);
-}
-
-fn samples(w: &World) -> Vec<ScSample> {
-    vec![ScSample {
-        name: "lab".into(),
-        path: record(&w.project).inputs[0].file.clone(),
-        condition: None,
-    }]
-}
-
-/// Quality check in the Guide's Python is a stand-in, as the real one needs
-/// OmicVerse, and waits while the hold is there.
-fn python_stand_in(w: &World, session: &str) {
-    let quoted = |path: PathBuf| json!(path).to_string();
-    let code = format!(
-        r#"def _stand_in(request, context, figures, source=None):
-    import os, time
-    while os.path.exists({}):
-        time.sleep(0.05)
-    return {{"facts": {{"checks": [{{"outcome": "pass", "text": "All cells kept."}}], "outputs": []}},
-            "sentence": "Every cell was kept."}}
-_sandhill_quick_py.__globals__["run_guide"] = _stand_in
-"#,
-        quoted(hold(w))
-    );
-    // Reading the samples fails without the real OmicVerse, and leaves the
-    // Guide's code in the session.
-    let _ = recovery::try_call::<Value>(
-        &w.socket,
-        Call::QuickRun {
-            session: session.into(),
-            project: w.project.clone(),
-            request: QuickRequest::ScRead {
-                samples: samples(w),
-            },
-            guided_step: None,
-        },
-    );
-    let _: Value = recovery::call(
-        &w.socket,
-        Call::Execute {
-            session: session.into(),
-            code,
-            cell: None,
-            quiet: true,
-            by: Some("Sandhill".into()),
-            quarto_text: None,
-        },
-    );
-    std::fs::write(hold(w), "").unwrap();
 }
 
 /// Quality check as another window starts it.

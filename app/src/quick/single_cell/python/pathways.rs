@@ -9,10 +9,9 @@
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, GuidedAnalysis, GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId,
-    QuickCard, QuickComparison, QuickRequest, ScEnrichMethod, ScGeneSetDownloadPlan,
-    ScGeneSetState, ScPathwayLibraries, ScPathwayLibrary, ScPathwaySpecies,
-    ScPythonPathwaysSettings,
+    Call, GuidedAnalysis, GuidedCheck, GuidedOutcome, GuidedStep, GuidedStepId, QuickCard,
+    QuickComparison, QuickRequest, ScEnrichMethod, ScGeneSetDownloadPlan, ScGeneSetState,
+    ScPathwayLibraries, ScPathwayLibrary, ScPathwaySpecies, ScPythonPathwaysSettings,
 };
 use serde::Deserialize;
 
@@ -22,9 +21,9 @@ use crate::look;
 use crate::quick::guided::view::{
     Shown, bold, column, result_table, result_tiles, row, sample_checks, step_figures, t,
 };
-use crate::quick::guided::{DirectionalCounts, comparison_label, finished, step, step_mut};
-use crate::quick::single_cell::pathways::RERUN_COMPARE;
-use crate::quick::single_cell::{ScGuide, analysis, sc_organism};
+use crate::quick::guided::{DirectionalCounts, comparison_label, finished, step};
+use crate::quick::single_cell::pathways::{RERUN_COMPARE, outdate_pathways};
+use crate::quick::single_cell::{ScGuide, analysis, sc_organism, takes_change};
 use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
 use crate::workbench::Workbench;
@@ -357,20 +356,13 @@ impl Workbench {
         let outdated = self
             .with_quick_untracked(|q| {
                 let a = analysis(q)?;
-                Some(
-                    step(a, GuidedStepId::Pathways).is_some_and(|s| finished(s.status))
-                        && typed != recorded_settings(a),
-                )
+                let differs = typed != recorded_settings(a);
+                Some(differs && takes_change(a, GuidedStepId::Pathways))
             })
             .flatten()
             .unwrap_or(false);
         if outdated {
-            self.guided_update(|a| {
-                if let Some(s) = step_mut(a, GuidedStepId::Pathways).filter(|s| finished(s.status))
-                {
-                    s.status = GuidedStatus::OutOfDate;
-                }
-            });
+            self.guided_update(outdate_pathways);
         }
     }
 

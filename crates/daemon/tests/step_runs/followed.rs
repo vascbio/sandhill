@@ -102,6 +102,62 @@ async fn a_closed_projects_run_is_told_to_those_who_follow() {
     }
 }
 
+/// A changed choice puts the step out of date before it runs, and Stop
+/// gives its older results back, with the steps after it and the report
+/// (Juanjose, 2026-12-24, Q1812). It doesn't when an earlier step ran again
+/// meanwhile.
+#[tokio::test]
+async fn stop_gives_back_what_a_changed_choice_took() {
+    use GuidedStatus::{Done, OutOfDate, Warning};
+    const REPORT: GuidedStepId = GuidedStepId::Report;
+    for world in worlds().await {
+        let root = Path::new(&world.project);
+        let edit = |edit: &dyn Fn(&mut GuidedAnalysis)| {
+            let mut analysis = guided::read(root).unwrap();
+            edit(&mut analysis);
+            guided::save(root, analysis).unwrap();
+        };
+        let statuses = || {
+            let analysis = guided::read(root).unwrap();
+            [STEP, LATER, REPORT].map(|id| step_result::step(&analysis, id).unwrap().status)
+        };
+        let mut window = world.first().await;
+        world.run(&window).await;
+        assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+        edit(&|analysis| {
+            for (id, status) in [(LATER, Warning), (REPORT, Done)] {
+                step_result::step_mut(analysis, id).unwrap().status = status;
+            }
+        });
+        let table = std::fs::read(root.join(TABLE)).unwrap();
+        let made = world.record();
+
+        world.hold();
+        let (mut follower, _) = world.follower().await;
+        for (ran_again, after, leaves) in [
+            (false, [Done, Warning, Done], StepRunLeft::Earlier),
+            (true, [OutOfDate; 3], StepRunLeft::Nothing),
+        ] {
+            edit(&|analysis| step_result::outdate_choices(analysis, STEP));
+            assert_eq!(statuses(), [OutOfDate; 3]);
+            let run = world.run_until_asked(&window).await;
+            if ran_again {
+                edit(&|analysis| step_result::outdate_after(analysis, GuidedStepId::Quality));
+            }
+            world.stop(&window.client, &run).await;
+            assert_eq!(how(&window.ended().await), StepRunHow::Stopped);
+            let news = follower.until(|news| news.end.is_some() && news.run == run.id);
+            assert_eq!(left(&news.await), (StepRunHow::Stopped, leaves));
+            assert_eq!(statuses(), after);
+            assert_eq!(std::fs::read(root.join(TABLE)).unwrap(), table);
+        }
+        let now = world.record();
+        assert_eq!((now.facts, now.requests), (made.facts, made.requests));
+        assert_eq!(now.history.len(), made.history.len() + 2);
+        world.release();
+    }
+}
+
 /// A window shows each end at once, and starts the next: every one of them
 /// is told, with what it left.
 #[tokio::test]

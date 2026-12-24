@@ -4,7 +4,7 @@
 //! owner.
 
 use super::compare::{CompareEditor, CompareForm, condition_factor, condition_levels, design};
-use super::pathways::{PathwaysForm, outdate_choices, recorded_settings, source};
+use super::pathways::{PathwaysForm, recorded_settings, source};
 use super::*;
 use sandhill_proto::ScCompareSettings;
 
@@ -345,15 +345,13 @@ impl Workbench {
         let outdated = self
             .with_quick_untracked(|q| {
                 let a = analysis(q)?;
-                Some(
-                    step(a, GuidedStepId::Clusters).is_some_and(|s| finished(s.status))
-                        && typed != Some(last_cluster_settings(a)),
-                )
+                let differs = typed != Some(last_cluster_settings(a));
+                Some(differs && takes_change(a, GuidedStepId::Clusters))
             })
             .flatten()
             .unwrap_or(false);
         if outdated {
-            self.guided_update(|a| outdate_run(a, GuidedStepId::Clusters));
+            self.guided_update(|a| outdate_choices(a, GuidedStepId::Clusters));
         }
     }
 
@@ -567,8 +565,11 @@ impl Workbench {
                     form.editor = None;
                 }
             });
-            if changed {
-                self.guided_update(|a| outdate_run(a, GuidedStepId::Compare));
+            // After Stop, back to what its results were made with is no change.
+            let ran =
+                self.with_quick_untracked(|q| analysis(q).and_then(compare::compare_settings));
+            if changed && ran.flatten() != Some(settings) {
+                self.guided_update(|a| outdate_choices(a, GuidedStepId::Compare));
             }
         } else {
             self.guide.sc.update(|sc| {
@@ -633,15 +634,13 @@ impl Workbench {
         let outdated = self
             .with_quick_untracked(|q| {
                 let a = analysis(q)?;
-                Some(
-                    step(a, GuidedStepId::Pathways).is_some_and(|s| finished(s.status))
-                        && typed.as_ref() != recorded_settings(a),
-                )
+                let differs = typed.as_ref() != recorded_settings(a);
+                Some(differs && takes_change(a, GuidedStepId::Pathways))
             })
             .flatten()
             .unwrap_or(false);
         if outdated {
-            self.guided_update(outdate_choices);
+            self.guided_update(pathways::outdate_pathways);
         }
     }
 

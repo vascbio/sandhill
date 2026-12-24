@@ -11,10 +11,11 @@ use std::time::{Duration, Instant};
 
 use nsh_testing::{DialogAnswer, Headless};
 use sandhill_proto::{
-    Call, GuidedStatus, GuidedStepId, SessionInfo, SessionRun, SessionRuns, SessionStatus,
+    Call, GuidedStatus, GuidedStepId, QuickRequest, ScSample, SessionInfo, SessionRun, SessionRuns,
+    SessionStatus,
 };
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::guide_peaks::{step, texts, wait_for};
 use super::guide_world::{World, record};
@@ -223,6 +224,82 @@ pub fn omicverse_in_name(w: &World) {
         "Metadata-Version: 2.1\nName: omicverse\nVersion: 2.4.3\n",
     )
     .unwrap();
+}
+
+/// The analysis' one sample, as the Guide asks for it.
+pub fn samples(w: &World) -> Vec<ScSample> {
+    vec![ScSample {
+        name: "lab".into(),
+        path: record(&w.project).inputs[0].file.clone(),
+        condition: None,
+    }]
+}
+
+/// Quality check in the Guide's Python is a stand-in, as the real one needs
+/// OmicVerse, and waits while the hold is there.
+pub fn python_stand_in(w: &World, session: &str) {
+    let quoted = |path: PathBuf| json!(path).to_string();
+    let code = format!(
+        r#"def _stand_in(request, context, figures, source=None):
+    import os, time
+    while os.path.exists({}):
+        time.sleep(0.05)
+    return {{"facts": {{"checks": [{{"outcome": "pass", "text": "All cells kept."}}], "outputs": []}},
+            "sentence": "Every cell was kept."}}
+_sandhill_quick_py.__globals__["run_guide"] = _stand_in
+"#,
+        quoted(hold(w))
+    );
+    // Reading the samples fails without the real OmicVerse, and leaves the
+    // Guide's code in the session.
+    let _ = recovery::try_call::<Value>(
+        &w.socket,
+        Call::QuickRun {
+            session: session.into(),
+            project: w.project.clone(),
+            request: QuickRequest::ScRead {
+                samples: samples(w),
+            },
+            guided_step: None,
+        },
+    );
+    let _: Value = recovery::call(
+        &w.socket,
+        Call::Execute {
+            session: session.into(),
+            code,
+            cell: None,
+            quiet: true,
+            by: Some("Sandhill".into()),
+            quarto_text: None,
+        },
+    );
+    std::fs::write(hold(w), "").unwrap();
+}
+
+/// The same with every package that the Guide looks for, so that its page
+/// offers Run: the steps are the stand-in's.
+pub fn omicverse_packages(w: &World) {
+    omicverse_in_name(w);
+    let packages = [
+        "scanpy",
+        "anndata",
+        "numpy",
+        "pandas",
+        "scipy",
+        "h5py",
+        "pyscdblfinder",
+        "pydeseq2",
+    ];
+    for name in packages {
+        let info = w.home.join(format!("modules/{name}-1.0.0.dist-info"));
+        std::fs::create_dir_all(&info).unwrap();
+        std::fs::write(
+            info.join("METADATA"),
+            format!("Metadata-Version: 2.1\nName: {name}\nVersion: 1.0.0\n"),
+        )
+        .unwrap();
+    }
 }
 
 /// What agents were told of their runs that waits for a message, in every

@@ -24,7 +24,7 @@ use sandhill_proto::{
 use serde::{Deserialize, Serialize};
 
 use crate::agents::shell_quote;
-use crate::quick::{guided, run as quick_run};
+use crate::quick::{guided, run as quick_run, step_result};
 use crate::terminal::Launch;
 
 use super::{FileLock, Sample, cells, check, failure, plan, reference, samples, summary, tools};
@@ -1637,11 +1637,8 @@ fn sync_cells(
         changed = true;
     }
     if changed {
-        for step in analysis.steps.iter_mut().skip(3) {
-            if step.status != GuidedStatus::NotRun {
-                step.status = GuidedStatus::OutOfDate;
-            }
-        }
+        let later = analysis.steps.iter_mut().skip(3);
+        later.for_each(step_result::outdate);
     }
     if finished
         && let Some(step) = analysis

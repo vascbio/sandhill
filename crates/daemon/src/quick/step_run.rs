@@ -825,7 +825,9 @@ impl RunFile {
                 StepRunHow::Stopped => {
                     let (author, took) = (self.start.author.clone(), self.took_ms(end));
                     step_result::stopped_line(analysis, place, end.at_ms, took, author);
-                    if !figures_only && !self.leaves_whole() {
+                    if self.leaves_whole() {
+                        step_result::restore(analysis, place);
+                    } else if !figures_only {
                         step_result::outdate_stopped(analysis, place);
                     }
                 }
@@ -845,9 +847,10 @@ impl RunFile {
     }
 
     /// Whether Stop leaves what the step had before, and its state
-    /// (Juanjose, 2026-12-23, Q1807): its files were kept beside the
-    /// results and never came into their places. A bench Guide's Compare
-    /// groups puts it away all the same.
+    /// (Juanjose, 2026-12-23, Q1807), or gives that back where only its own
+    /// changed choices had taken it (2026-12-24, Q1812): its files were
+    /// kept beside the results and never came into their places. A bench
+    /// Guide's Compare groups puts it away all the same.
     fn leaves_whole(&self) -> bool {
         self.staged.is_some() && !step_kept::compares(self.kind, self.place())
     }
@@ -1383,6 +1386,17 @@ mod tests {
             sim
         }
 
+        /// A choice of `id` changes on its page, and both windows know.
+        fn chooses(&mut self, id: GuidedStepId) {
+            guided::write_run(self.root(), |analysis| {
+                step_result::outdate_choices(analysis, id);
+                Ok(saves())
+            })
+            .unwrap();
+            let record = guided::read(self.root()).unwrap();
+            self.windows = [record.clone(), record];
+        }
+
         fn again(&mut self, run: usize) {
             self.starts(run, start(self.of, run));
         }
@@ -1584,15 +1598,24 @@ mod tests {
         #[test]
         fn a_run_leaves_one_outcome_once(
             of in prop_oneof![Just(Of::Cells), Just(Of::Bulk), Just(Of::Bench)],
-            runs in prop::collection::vec(prop::collection::vec(happens(), 0..16), 1..3),
+            runs in prop::collection::vec(
+                (any::<bool>(), prop::collection::vec(happens(), 0..16)),
+                1..3,
+            ),
         ) {
             let mut sim = Sim::new(of);
             // History's lines, the runs whose result is there, the script's
             // lines, and whether the step stands at the end.
             let (mut lines, mut kept_runs, mut script) = (Vec::new(), Vec::new(), Vec::new());
             let (mut stands, mut later_stands) = (true, true);
-            for (run, events) in runs.into_iter().enumerate() {
-                if run > 0 {
+            // Whether a choice of a single-cell step waits for its run.
+            let mut waits = false;
+            for (run, (chooses, events)) in runs.into_iter().enumerate() {
+                if chooses && of == Of::Cells {
+                    waits = true;
+                    sim.chooses(of.step());
+                }
+                if run > 0 || waits {
                     sim.again(run);
                 }
                 let mut decided = None;
@@ -1615,7 +1638,13 @@ mod tests {
                 // Those without the project hear what its record says.
                 let news = sim.file.news(end.at_ms, None);
                 let told = news.end.unwrap();
-                let stood = sim.file.itself().unwrap().status == GuidedStatus::Done;
+                // Stop gives back what only its changed choice had taken.
+                let before = sim.file.itself().unwrap();
+                let chosen = before.untried.is_some();
+                prop_assert_eq!(chosen, waits);
+                let stopped = end.how == StepRunHow::Stopped;
+                let stood = before.status == GuidedStatus::Done || chosen && stopped;
+                waits &= !matches!(end.how, StepRunHow::Finished | StepRunHow::Stopped);
                 let record = guided::read(sim.root()).unwrap();
                 let now = step_result::step(&record, of.step()).unwrap().status;
                 prop_assert_eq!(told.how, end.how);
@@ -1736,9 +1765,9 @@ mod tests {
                 let card = folder::card(sim.root()).unwrap();
                 prop_assert_eq!(card.tables.len(), usize::from(of == Of::Cells));
             }
-            prop_assert_eq!(step.status == GuidedStatus::Done, stands);
+            prop_assert_eq!(step.status == GuidedStatus::Done, stands && !waits);
             let later = step_result::step(&record, of.later()).unwrap();
-            prop_assert_eq!(later.status == GuidedStatus::Done, later_stands);
+            prop_assert_eq!(later.status == GuidedStatus::Done, later_stands && !waits);
             // The files are all of the run that the record tells of, or as
             // they were, and nothing of the others is left.
             for file in of.requests(0).iter().filter_map(made) {

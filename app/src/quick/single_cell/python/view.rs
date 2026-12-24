@@ -515,7 +515,7 @@ fn normalise_form(s: &Shown, form: &PyForm, busy: bool) -> View {
             form.variable_genes,
             busy,
             "py-variable-genes",
-            move || genes.py_settings_changed(),
+            move || genes.py_settings_changed(GuidedStepId::Normalise),
         ))
         .child(
             line(
@@ -529,7 +529,7 @@ fn normalise_form(s: &Shown, form: &PyForm, busy: bool) -> View {
             form.dims,
             busy,
             "py-dims",
-            move || dims.py_settings_changed(),
+            move || dims.py_settings_changed(GuidedStepId::Normalise),
         ))
         .child(line(
             "More dimensions keep finer differences; fewer keep the strongest.",
@@ -599,7 +599,7 @@ fn clusters_form(wb: &Workbench, form: &PyForm, busy: bool) -> View {
             .test_id("py-resolution")
             .on_change(move |text: &str| {
                 value.set(text.to_string());
-                changed.py_settings_changed();
+                changed.py_settings_changed(GuidedStepId::Clusters);
             });
         choice = choice.child(if busy {
             view().opacity(0.5).disabled(true).child(input)

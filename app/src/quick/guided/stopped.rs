@@ -443,6 +443,8 @@ impl Workbench {
             }
             if step_kept::compares(analysis.kind, id) {
                 step_result::outdate_stopped(analysis, id);
+            } else if own_run {
+                step_result::restore(analysis, id);
             }
         });
         Some(id)

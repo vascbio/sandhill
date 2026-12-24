@@ -8,8 +8,8 @@ use std::collections::HashMap;
 
 use sandhill_proto::{
     GuideAuthor, GuideChangeRow, GuideHistory, GuidedAnalysis, GuidedCheck, GuidedKind,
-    GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, GuidedWritten, QuickRequest,
-    QuickResult, ScSample,
+    GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, GuidedUntried, GuidedWritten,
+    QuickRequest, QuickResult, ScSample,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -31,24 +31,74 @@ pub fn finished(status: GuidedStatus) -> bool {
     matches!(status, GuidedStatus::Done | GuidedStatus::Warning)
 }
 
+/// A step that ran is out of date until it runs again, also one that only
+/// a changed choice had put out of date: Stop doesn't bring it back then.
+pub fn outdate(step: &mut GuidedStep) {
+    if finished(step.status) {
+        step.status = GuidedStatus::OutOfDate;
+    }
+    step.untried = None;
+}
+
+/// Its results are whole, and belong to the steps before it: it is done, or
+/// out of date only because of choices that no run has used.
+pub fn stands(step: &GuidedStep) -> bool {
+    finished(step.status) || step.untried.is_some()
+}
+
 /// A step changed: the steps after it that ran are out of date.
 pub fn outdate_after(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
     let Some(at) = analysis.steps.iter().position(|s| s.id == id) else {
         return;
     };
-    for later in &mut analysis.steps[at + 1..] {
-        if finished(later.status) {
-            later.status = GuidedStatus::OutOfDate;
-        }
-    }
+    analysis.steps[at + 1..].iter_mut().for_each(outdate);
 }
 
 /// What a finished `id` ran with changed: it and the steps after it are out
 /// of date.
 pub fn outdate_run(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
-    if let Some(current) = step_mut(analysis, id).filter(|s| finished(s.status)) {
-        current.status = GuidedStatus::OutOfDate;
+    if let Some(current) = step_mut(analysis, id).filter(|s| stands(s)) {
+        outdate(current);
         outdate_after(analysis, id);
+    }
+}
+
+/// Choices of `id` changed on its page and no run has used them: a step
+/// that ran is out of date at once, and remembers why (`restore`).
+pub fn outdate_untried(step: &mut GuidedStep, id: GuidedStepId) {
+    if finished(step.status) {
+        let was = std::mem::replace(&mut step.status, GuidedStatus::OutOfDate);
+        step.untried = Some(GuidedUntried { of: vec![id], was });
+    } else if let Some(untried) = &mut step.untried
+        && !untried.of.contains(&id)
+    {
+        untried.of.push(id);
+    }
+}
+
+/// The same for a finished `id` and the steps after it.
+pub fn outdate_choices(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
+    let at = analysis.steps.iter().position(|step| step.id == id);
+    if let Some(at) = at.filter(|at| stands(&analysis.steps[*at])) {
+        for step in &mut analysis.steps[at..] {
+            outdate_untried(step, id);
+        }
+    }
+}
+
+/// The run of `id` with its changed choices was stopped (Juanjose,
+/// 2026-12-24, Q1812): what only they had put out of date is done again,
+/// with the results it had.
+pub fn restore(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
+    for step in &mut analysis.steps {
+        let Some(untried) = &mut step.untried else {
+            continue;
+        };
+        untried.of.retain(|of| *of != id);
+        if untried.of.is_empty() {
+            step.status = untried.was;
+            step.untried = None;
+        }
     }
 }
 
@@ -189,10 +239,8 @@ pub fn stopped_since(step: &GuidedStep) -> Option<&GuideHistory> {
 /// until it has run again; so are a bench Guide's groups, whose older
 /// comparison is put away.
 pub fn outdate_stopped(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
-    if let Some(step) = step_mut(analysis, id)
-        && finished(step.status)
-    {
-        step.status = GuidedStatus::OutOfDate;
+    if let Some(step) = step_mut(analysis, id) {
+        outdate(step);
     }
     outdate_after(analysis, id);
 }
@@ -223,12 +271,14 @@ fn written(step: &GuidedStep) -> u64 {
 }
 
 /// Whether the steps after `before` can't stand on it any more as it is in
-/// `after`: it ran with something else, or its results are out of date.
+/// `after`: it ran with something else, or its results are out of date, also
+/// when only a changed choice was the reason before.
 pub fn changed(before: &GuidedStep, after: &GuidedStep) -> bool {
     before.requests != after.requests
         || before.left_out != after.left_out
         || before.facts["condition_levels"] != after.facts["condition_levels"]
         || finished(before.status) && !finished(after.status)
+        || stands(before) && !stands(after)
 }
 
 /// What a step's record names as its run while only the first part of it is
@@ -239,20 +289,25 @@ pub fn tables_mark(run: &str) -> String {
 
 /// Puts back the steps of `stored` that a run wrote after the window that
 /// saves `analysis` had read it. One of them is out of date when that window
-/// changed a step before it.
+/// changed a step before it, and waits for the choices that wait there.
 pub fn keep_written(analysis: &mut GuidedAnalysis, stored: &GuidedAnalysis) {
     let mut earlier_changed = false;
+    let mut waiting = Vec::new();
     for saved in &mut analysis.steps {
         let Some(kept) = step(stored, saved.id) else {
             continue;
         };
         if written(saved) >= written(kept) {
             earlier_changed |= changed(kept, saved);
+            waiting.extend(saved.untried.iter().flat_map(|untried| &untried.of));
             continue;
         }
         *saved = kept.clone();
-        if earlier_changed && finished(saved.status) {
-            saved.status = GuidedStatus::OutOfDate;
+        if earlier_changed {
+            outdate(saved);
+        }
+        for id in &waiting {
+            outdate_untried(saved, *id);
         }
         // New cutoffs can bring the project's colours with them.
         if saved.id == GuidedStepId::Changed {
@@ -378,6 +433,7 @@ pub fn keep_cells_step(
     };
     if let Some(step) = step_mut(analysis, id) {
         step.status = status;
+        step.untried = None;
         step.requests = vec![request];
         step.outputs = outputs;
         step.set_figures(figures);
@@ -416,12 +472,130 @@ mod tests {
         Ran(usize),
         /// A window reads the record.
         Reads(usize),
+        /// The run of this step was stopped, which the background program
+        /// writes.
+        Stopped(usize),
         /// A window changes what this step ran with, and saves the whole
         /// record as it knows it.
         Changes(usize, usize),
+        /// The same of a choice on its page.
+        Chooses(usize, usize),
+    }
+
+    /// Something that puts results out of date, or that Stop gives back.
+    #[derive(Clone, Copy, Debug)]
+    enum Turns {
+        /// The samples are others now.
+        Samples,
+        /// A choice changes on this step's page.
+        Chooses(usize),
+        /// This step runs to its end; with a warning.
+        Runs(usize, bool),
+        /// Its run is stopped, before any of its files are in their places.
+        Stops(usize),
+        /// Its older results were put away.
+        PutsAway(usize),
+        /// The report has a figure more.
+        Figure,
+    }
+
+    /// What is known of a step's results, apart from the record.
+    #[derive(Clone, Default)]
+    struct Made {
+        /// The results of the steps before it that they were made from.
+        from: Vec<usize>,
+        was: GuidedStatus,
+        away: bool,
     }
 
     proptest! {
+        /// A step is done when its results are of what the steps before it
+        /// have now, and nothing on their pages or its own waits for a run
+        /// (Juanjose, 2026-12-24, Q1812). So Stop gives back what a changed
+        /// choice had put out of date, and nothing else.
+        #[test]
+        fn only_a_changed_choice_comes_back_with_stop(
+            events in prop::collection::vec(prop_oneof![
+                1 => Just(Turns::Samples),
+                4 => (1..8usize).prop_map(Turns::Chooses),
+                4 => (1..8usize, any::<bool>()).prop_map(|(at, warns)| Turns::Runs(at, warns)),
+                4 => (1..8usize).prop_map(Turns::Stops),
+                1 => (1..8usize).prop_map(Turns::PutsAway),
+                1 => Just(Turns::Figure),
+            ], 1..40),
+        ) {
+            let mut record = cells();
+            let count = record.steps.len();
+            // How often each step's results changed, and what each has.
+            let mut versions = vec![0usize; count];
+            let made = |versions: &[usize], at: usize, was| Made {
+                from: versions[..at].to_vec(),
+                was,
+                away: false,
+            };
+            let mut all: Vec<Made> =
+                (0..count).map(|at| made(&versions, at, GuidedStatus::Done)).collect();
+            let mut waits = vec![false; count];
+            for event in events {
+                let current = |at: usize, versions: &[usize], all: &[Made]| {
+                    !all[at].away && all[at].from == versions[..at]
+                };
+                let ready = |at: usize, record: &GuidedAnalysis| {
+                    record.steps[..at].iter().all(|step| finished(step.status))
+                };
+                match event {
+                    Turns::Samples => {
+                        outdate_after(&mut record, GuidedStepId::Samples);
+                        versions[0] += 1;
+                    }
+                    Turns::Chooses(at) => {
+                        let id = record.steps[at].id;
+                        waits[at] |= current(at, &versions, &all);
+                        outdate_choices(&mut record, id);
+                    }
+                    Turns::Runs(at, warns) if ready(at, &record) => {
+                        let id = record.steps[at].id;
+                        let outcome = if warns { GuidedOutcome::Warning } else { GuidedOutcome::Pass };
+                        let result = QuickResult {
+                            facts: serde_json::json!({"checks": [check(outcome, "Cells.")]}),
+                            ..QuickResult::default()
+                        };
+                        let request = QuickRequest::ScMarkers {
+                            input: "cells".into(),
+                            table: "markers".into(),
+                        };
+                        keep_cells_step(&mut record, id, request, result);
+                        versions[at] += 1;
+                        let was = if warns { GuidedStatus::Warning } else { GuidedStatus::Done };
+                        all[at] = made(&versions, at, was);
+                        waits[at] = false;
+                    }
+                    Turns::Stops(at) if ready(at, &record) => {
+                        let id = record.steps[at].id;
+                        restore(&mut record, id);
+                        waits[at] = false;
+                    }
+                    Turns::Runs(..) | Turns::Stops(_) => {}
+                    Turns::PutsAway(at) => {
+                        let id = record.steps[at].id;
+                        outdate_stopped(&mut record, id);
+                        all[at..].iter_mut().for_each(|made| made.away = true);
+                    }
+                    Turns::Figure => {
+                        super::super::step_kept::report_out_of_date(&mut record);
+                        all[count - 1].away = true;
+                    }
+                }
+                for (at, step) in record.steps.iter().enumerate() {
+                    let stands = current(at, &versions, &all);
+                    let done = stands && !waits[..=at].contains(&true);
+                    let wanted = if done { all[at].was } else { GuidedStatus::OutOfDate };
+                    prop_assert_eq!(step.status, wanted, "{:?} after {:?}", step.id, event);
+                    prop_assert_eq!(super::stands(step), stands);
+                }
+            }
+        }
+
         /// However old the record a window saves is, no run that the
         /// background program wrote goes from its History, a run is never
         /// taken for one before it, and no step reads as finished after one
@@ -431,7 +605,9 @@ mod tests {
             events in prop::collection::vec(prop_oneof![
                 (0..8usize).prop_map(Happens::Ran),
                 (0..2usize).prop_map(Happens::Reads),
+                (0..8usize).prop_map(Happens::Stopped),
                 (0..2usize, 0..8usize).prop_map(|(w, s)| Happens::Changes(w, s)),
+                (0..2usize, 0..8usize).prop_map(|(w, s)| Happens::Chooses(w, s)),
             ], 1..30),
         ) {
             let mut stored = cells();
@@ -440,23 +616,33 @@ mod tests {
             for (n, event) in events.into_iter().enumerate() {
                 let now = n as i64;
                 match event {
-                    Happens::Ran(at) => {
+                    Happens::Ran(at) | Happens::Stopped(at) => {
                         // A step runs once those before it have.
                         let id = stored.steps[at].id;
                         if !stored.steps[..at].iter().all(|step| finished(step.status)) {
                             continue;
                         }
-                        stored.steps[at].status = GuidedStatus::Done;
-                        outdate_after(&mut stored, id);
-                        ran(&mut stored, id, Line { at_ms: now, ..Line::default() });
+                        if matches!(event, Happens::Ran(_)) {
+                            stored.steps[at].status = GuidedStatus::Done;
+                            stored.steps[at].untried = None;
+                            outdate_after(&mut stored, id);
+                            ran(&mut stored, id, Line { at_ms: now, ..Line::default() });
+                        } else {
+                            stopped_line(&mut stored, id, now, 1, None);
+                            restore(&mut stored, id);
+                        }
                         mark_written(&mut stored, id, Some(&now.to_string()), 0);
                         runs.push((at, now));
                     }
                     Happens::Reads(window) => windows[window] = stored.clone(),
-                    Happens::Changes(window, at) => {
+                    Happens::Changes(window, at) | Happens::Chooses(window, at) => {
                         let mine = &mut windows[window];
                         let id = mine.steps[at].id;
-                        outdate_run(mine, id);
+                        if matches!(event, Happens::Changes(..)) {
+                            outdate_run(mine, id);
+                        } else {
+                            outdate_choices(mine, id);
+                        }
                         let mut saved = mine.clone();
                         keep_written(&mut saved, &stored);
                         stored = saved;
@@ -491,6 +677,68 @@ mod tests {
         outdate_run(&mut old, Markers);
         keep_written(&mut old, &stored);
         assert_eq!(step(&old, Names).unwrap().status, GuidedStatus::OutOfDate);
+    }
+
+    /// Found by the property test: a choice of Quality check waited, and a
+    /// window that knew neither that nor of Clusters' last run put Quality
+    /// check out of date for good. Clusters still waited for the choice, so
+    /// Stop made it done after a step that wasn't.
+    #[test]
+    fn stop_never_makes_a_step_done_after_one_that_is_out_of_date() {
+        use GuidedStepId::{Clusters, Quality};
+        let mut old = cells();
+        let mut stored = old.clone();
+        mark_written(&mut stored, Clusters, Some("a"), 1);
+        outdate_choices(&mut stored, Quality);
+        outdate_run(&mut old, Quality);
+        keep_written(&mut old, &stored);
+        restore(&mut old, Quality);
+        for id in [Quality, Clusters] {
+            assert_eq!(step(&old, id).unwrap().status, GuidedStatus::OutOfDate);
+        }
+    }
+
+    /// Found by the property test: a choice of Quality check waited in one
+    /// window and one of Your samples in both. Clusters, which the other
+    /// window hadn't read since it ran, waited only for the samples, and
+    /// was done after Stop there though Quality check wasn't.
+    #[test]
+    fn a_newer_step_waits_for_every_choice_before_it() {
+        use GuidedStepId::{Clusters, Quality, Samples};
+        let mut old = cells();
+        let mut stored = old.clone();
+        mark_written(&mut stored, Clusters, Some("a"), 1);
+        outdate_choices(&mut stored, Samples);
+        outdate_choices(&mut old, Quality);
+        outdate_choices(&mut old, Samples);
+        keep_written(&mut old, &stored);
+        let status = |of: &GuidedAnalysis, id| step(of, id).unwrap().status;
+        restore(&mut old, Samples);
+        assert_eq!(status(&old, Samples), GuidedStatus::Done);
+        for id in [Quality, Clusters] {
+            assert_eq!(status(&old, id), GuidedStatus::OutOfDate);
+        }
+        restore(&mut old, Quality);
+        assert!(old.steps.iter().all(|step| finished(step.status)));
+    }
+
+    /// The record of an analysis from before says nothing of choices, and
+    /// what only they put out of date reads the same again.
+    #[test]
+    fn choices_that_wait_are_in_the_record_only_while_they_do() {
+        let mut record = cells();
+        record.steps[2].status = GuidedStatus::Warning;
+        let before = serde_json::to_value(&record).unwrap();
+        assert!(!before.to_string().contains("untried"));
+        let id = record.steps[2].id;
+        outdate_choices(&mut record, id);
+        let kept = serde_json::to_string(&record).unwrap();
+        assert_eq!(
+            serde_json::from_str::<GuidedAnalysis>(&kept).unwrap(),
+            record
+        );
+        restore(&mut record, id);
+        assert_eq!(serde_json::to_value(&record).unwrap(), before);
     }
 
     /// A record from an older Sandhill, or one it has saved since: the

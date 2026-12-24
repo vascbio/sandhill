@@ -11,8 +11,9 @@ use sandhill_proto::{
 };
 use serde::Deserialize;
 
+use sandhill_daemon::quick::step_choices::changed_labels;
 use sandhill_daemon::quick::step_result::{
-    ReadSample, facts_list, outdate_run, read_checks, run_status,
+    ReadSample, facts_list, outdate_choices, outdate_run, read_checks, run_status, stands,
 };
 
 use super::guided::{finished, groups_text, outdate_after, step, step_mut};
@@ -327,8 +328,81 @@ fn last_cluster_settings(analysis: &GuidedAnalysis) -> ScClusterSettings {
 
 fn change_cutoffs(analysis: &mut GuidedAnalysis, cutoffs: ScCutoffs) {
     if last_cutoffs(analysis) != cutoffs {
-        outdate_run(analysis, GuidedStepId::Quality);
+        outdate_choices(analysis, GuidedStepId::Quality);
     }
+}
+
+/// Whether a changed choice of `id` puts it out of date, and the record
+/// doesn't say so yet.
+fn takes_change(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
+    step(analysis, id).is_some_and(|step| {
+        let said = step.untried.as_ref().is_some_and(|u| u.of.contains(&id));
+        stands(step) && !said
+    })
+}
+
+/// The choices on a step's page that its results weren't made with, as the
+/// page names them. One that can't be read isn't said.
+pub(crate) fn unused_choices(
+    sc: &ScGuide,
+    analysis: &GuidedAnalysis,
+    step: &GuidedStep,
+) -> Vec<&'static str> {
+    let Some(ran) = step.requests.last() else {
+        return Vec::new();
+    };
+    let (form, py) = (sc.form.as_ref(), sc.py.as_ref());
+    let compare = sc.compare.as_ref().map(|form| form.settings);
+    let mut next = ran.clone();
+    match &mut next {
+        QuickRequest::ScQuality { cutoffs, .. } => {
+            *cutoffs = form.map_or(*cutoffs, |form| form.cutoffs);
+        }
+        QuickRequest::ScQualityPython { cutoffs, .. } => {
+            *cutoffs = py.map_or(*cutoffs, |form| form.cutoffs);
+        }
+        QuickRequest::ScNormalisePython { settings, .. } => {
+            *settings = py.and_then(|f| f.normalisation()).unwrap_or(*settings);
+        }
+        QuickRequest::ScCluster { settings, .. } => {
+            *settings = form.and_then(ScForm::cluster_settings).unwrap_or(*settings);
+        }
+        QuickRequest::ScClusterPython { settings, .. } => {
+            *settings = py.and_then(|f| f.clustering()).unwrap_or(*settings);
+        }
+        QuickRequest::ScCompare { settings, .. } => *settings = compare.unwrap_or(*settings),
+        QuickRequest::ScComparePython { settings, .. } => {
+            if let Some(chosen) = compare {
+                settings.min_cells = chosen.min_cells;
+                settings.cutoffs = chosen.cutoffs;
+            }
+        }
+        QuickRequest::ScPathways { settings, .. } => {
+            if let Some(chosen) = sc.pathways.as_ref().and_then(|form| form.value()) {
+                *settings = chosen;
+            }
+        }
+        QuickRequest::ScPathwaysPython { settings, .. } => {
+            let form = sc.py_pathways.as_ref();
+            *settings = form.and_then(|form| form.value()).unwrap_or(*settings);
+        }
+        QuickRequest::ScNames { names, .. } | QuickRequest::ScNamesPython { names, .. } => {
+            let typed = cluster_names(&clusters(analysis), |id| {
+                sc.names.get(id).map(NameField::value).unwrap_or_default()
+            });
+            let same = typed.iter().all(|new| {
+                let old = names.iter().find(|old| old.cluster == new.cluster);
+                !sc.names.contains_key(&new.cluster) || old.is_some_and(|old| old.name == new.name)
+            });
+            return if same {
+                Vec::new()
+            } else {
+                vec!["Cluster names"]
+            };
+        }
+        _ => return Vec::new(),
+    }
+    changed_labels(ran, &next)
 }
 
 /// A text field's value, made under the current owner.

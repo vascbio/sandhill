@@ -8,6 +8,8 @@ use sandhill_proto::{
 };
 use serde::Deserialize;
 
+use sandhill_daemon::quick::step_result::outdate_untried;
+
 use super::compare::compare_settings;
 use super::{COMPARED, facts_list, nonnegative};
 use crate::quick::guided::{finished, step, step_mut};
@@ -171,17 +173,16 @@ pub fn results(step: &GuidedStep) -> Vec<PathwayResult> {
     facts_list(&step.facts["pathways"])
 }
 
-pub fn outdate_choices(analysis: &mut GuidedAnalysis) {
-    if let Some(pathways) =
-        step_mut(analysis, GuidedStepId::Pathways).filter(|s| finished(s.status))
-    {
-        pathways.status = GuidedStatus::OutOfDate;
+/// Pathways' choices changed: only it is out of date.
+pub fn outdate_pathways(analysis: &mut GuidedAnalysis) {
+    if let Some(pathways) = step_mut(analysis, GuidedStepId::Pathways) {
+        outdate_untried(pathways, GuidedStepId::Pathways);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{RERUN_COMPARE, outdate_choices, source};
+    use super::{RERUN_COMPARE, outdate_pathways, source};
     use sandhill_proto::{
         GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCard,
         QuickCutoffs, QuickRequest, ScCompareSettings, ScEnrichMethod, ScPathwaysSettings,
@@ -282,7 +283,7 @@ mod tests {
         for s in &mut a.steps {
             s.status = GuidedStatus::Done;
         }
-        outdate_choices(&mut a);
+        outdate_pathways(&mut a);
         for s in &a.steps {
             assert_eq!(
                 s.status,

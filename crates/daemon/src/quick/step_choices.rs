@@ -127,23 +127,35 @@ fn choices(request: &QuickRequest) -> Vec<(String, Value)> {
 /// What a run chose otherwise than the run of the step before it, for its
 /// line in History (B2).
 pub fn changed_choices(before: &QuickRequest, after: &QuickRequest) -> Vec<GuideChangeRow> {
+    changed(before, after)
+        .map(|(key, label, from, to)| GuideChangeRow {
+            label: label.into(),
+            from: Some(said(key, &from)),
+            to: said(key, &to),
+        })
+        .collect()
+}
+
+/// The names of the choices that differ.
+pub fn changed_labels(before: &QuickRequest, after: &QuickRequest) -> Vec<&'static str> {
+    changed(before, after).map(|(_, label, ..)| label).collect()
+}
+
+/// Each choice that differs, with its name and its two values.
+fn changed(
+    before: &QuickRequest,
+    after: &QuickRequest,
+) -> impl Iterator<Item = (&'static str, &'static str, Value, Value)> {
     let (before, after) = (choices(before), choices(after));
     let value = |of: &[(String, Value)], key: &str| {
         of.iter()
             .find(|(name, _)| name == key)
             .map_or(Value::Null, |(_, value)| value.clone())
     };
-    CHOICES
-        .iter()
-        .filter_map(|(key, label)| {
-            let (from, to) = (value(&before, key), value(&after, key));
-            (from != to).then(|| GuideChangeRow {
-                label: (*label).into(),
-                from: Some(said(key, &from)),
-                to: said(key, &to),
-            })
-        })
-        .collect()
+    CHOICES.iter().filter_map(move |(key, label)| {
+        let (from, to) = (value(&before, key), value(&after, key));
+        (from != to).then_some((*key, *label, from, to))
+    })
 }
 
 /// Find changed regions' choice of library sizes, and its answers, as its

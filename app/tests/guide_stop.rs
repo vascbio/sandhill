@@ -10,7 +10,8 @@
 //! whose R starts with their first run, it is an agent's run that is
 //! stopped. `guide_away.rs` stops a step in the middle, and the daemon's
 //! `guide_stop.rs` tests R's and Python's kernels; Python's Guide sends and
-//! stops its steps by the same code. Immunofluorescence's steps are jobs of
+//! stops its steps by the same code. A single-cell step stopped after one of
+//! its choices changed has its older results again. Immunofluorescence's steps are jobs of
 //! the background program with a Cancel of their own.
 //!
 //! Needs what `guide_ai.rs`, `guide_ai_atac.rs`, `guide_ai_bench.rs` and
@@ -24,8 +25,11 @@ use std::process::Command;
 use std::time::Duration;
 
 use nsh_testing::Headless;
+use sandhill_daemon::quick::guided;
 use sandhill_proto::{
     ChipChoice, ChipMethod, ChipSpikeIn, ChipTarget, GuidedLanguage, GuidedStatus, GuidedStepId,
+    QuickRequest, SC_PYTHON_CLUSTERED, SC_PYTHON_FILTERED, SC_PYTHON_NORMALISED,
+    ScPythonClustering, ScPythonCutoffs, ScPythonNormalisation,
 };
 use serde_json::json;
 
@@ -34,9 +38,11 @@ mod common;
 mod support;
 
 use support::guide_bench::{alone, blots_world, qpcr_world};
+use support::guide_held::{hold, omicverse_packages, python_stand_in, samples, sessions};
 use support::guide_peaks::{call, open_step, step, texts, wait_for, wait_record};
 use support::guide_world::{World, atac_world, cells_world, chip_world, claude_world, record};
 use support::recovery::{self, signal_r};
+use support::wait_outside;
 
 const RUN: &str = "id:guided-run";
 const QUALITY: GuidedStepId = GuidedStepId::Quality;
@@ -138,6 +144,229 @@ fn stop_right_after_run_stops_a_single_cell_step() {
     assert!(!steps.unwrap_or_default().contains("Quality"));
 
     runs(shown, &w, QUALITY, 3);
+    close(app, w);
+}
+
+fn stop(app: &mut Headless) {
+    wait_for(app, "id:guided-stop");
+    app.press("id:guided-stop").unwrap();
+    wait_for(app, "id:guided-stop-confirm");
+    app.press("id:guided-stop-confirm").unwrap();
+}
+
+/// `value` in place of what the field has.
+fn types(app: &mut Headless, field: &str, value: &str) {
+    app.type_text(field, "1").unwrap();
+    app.press_key("mod+a").unwrap();
+    app.press_key("backspace").unwrap();
+    app.type_text(field, value).unwrap();
+}
+
+/// What the page says over the results of a stopped step whose choices
+/// `unused` its results weren't made with, and its footer.
+fn says_whose_results(app: &mut Headless, unused: &str) {
+    let words = format!(
+        "text:/^You stopped this step’s last run after .+\\. These results are from the settings \
+         before it\\. Not used yet: {unused}\\.$/"
+    );
+    wait_for(app, &words);
+    wait_for(
+        app,
+        "id:guided-footer >> text:Your changes apply when it runs again.",
+    );
+}
+
+/// A choice changed on a single-cell step's page puts it out of date before
+/// Run, with the steps after it. Stop gives their older results back, and
+/// the page says whose settings they are from (Juanjose, 2026-12-24, Q1812).
+#[test]
+fn stop_after_a_changed_choice_shows_the_older_cells_again() {
+    use GuidedStatus::{Done, OutOfDate};
+    let clusters = GuidedStepId::Clusters;
+    let _alone = alone();
+    let Some(w) = cells_world("codex", GuidedLanguage::R) else {
+        return;
+    };
+    let mut app = open(&w);
+    let shown = &mut app;
+    wait_for(shown, "text:Every sample has raw counts.");
+    wait_for(shown, "text:Ready to continue");
+    shown.press("id:guided-continue").unwrap();
+    runs(shown, &w, QUALITY, 1);
+    shown.press("id:guided-continue").unwrap();
+    runs(shown, &w, clusters, 1);
+    let made = record(&w.project);
+    open_step(shown, &w.project, QUALITY, "id:guided-change");
+
+    let change = |shown: &mut Headless| {
+        shown.press("id:guided-change").unwrap();
+        wait_for(shown, "id:sc-cutoffs-apply");
+        shown.press("label:Remove doublets").unwrap();
+        shown.press("id:sc-cutoffs-apply").unwrap();
+    };
+    change(shown);
+    // Before Run it is as it always was.
+    wait_for(shown, "text:Run this step again to continue.");
+    wait_record(shown, &w, "the changed cutoff", |_| {
+        stands(&w, QUALITY).0 == OutOfDate && stands(&w, clusters).0 == OutOfDate
+    });
+    run_and_stop(shown, RUN, |signal| signal_r(w.dir.path(), signal));
+    says_whose_results(shown, "Remove doublets");
+    wait_record(shown, &w, "the stop", |_| stands(&w, QUALITY).1 == 2);
+    let now = record(&w.project);
+    for id in [QUALITY, clusters] {
+        let (now, made) = (step(&now, id), step(&made, id));
+        assert_eq!((now.status, &now.facts), (Done, &made.facts), "{id:?}");
+        assert_eq!(now.requests, made.requests, "{id:?}");
+    }
+    // Back to the settings that the results are from: nothing waits.
+    change(shown);
+    wait_for(
+        shown,
+        "text:/^You stopped this step’s last run after .+ from the run before it\\.$/",
+    );
+    assert_eq!(stands(&w, QUALITY), (Done, 2));
+
+    // Also when Stop ends R itself, and it runs with the new settings all
+    // the same.
+    change(shown);
+    run_and_stop(shown, RUN, |signal| {
+        let signal = if signal == "-CONT" { "-KILL" } else { signal };
+        signal_r(w.dir.path(), signal);
+    });
+    says_whose_results(shown, "Remove doublets");
+    wait_record(shown, &w, "the stop that ended R", |_| {
+        stands(&w, QUALITY) == (Done, 3) && stands(&w, clusters) == (Done, 1)
+    });
+    runs(shown, &w, QUALITY, 4);
+    assert_eq!(stands(&w, clusters), (OutOfDate, 1));
+    close(app, w);
+}
+
+/// The same in Python, whose steps are a stand-in here; and a choice of
+/// another step, changed after a stop, leaves the stopped one alone.
+#[test]
+fn stop_after_a_changed_choice_shows_the_older_cells_again_in_python() {
+    use GuidedStatus::{Done, OutOfDate, Warning};
+    const STEPS: [GuidedStepId; 4] = [
+        QUALITY,
+        GuidedStepId::Normalise,
+        GuidedStepId::Clusters,
+        GuidedStepId::Markers,
+    ];
+    let _alone = alone();
+    let Some(w) = cells_world("claude", GuidedLanguage::Python) else {
+        return;
+    };
+    omicverse_packages(&w);
+    let mut made = record(&w.project);
+    let requests = [
+        (
+            GuidedStepId::Samples,
+            QuickRequest::ScRead {
+                samples: samples(&w),
+            },
+        ),
+        (
+            QUALITY,
+            QuickRequest::ScQualityPython {
+                samples: samples(&w),
+                cutoffs: ScPythonCutoffs::default(),
+                output: SC_PYTHON_FILTERED.into(),
+            },
+        ),
+        (
+            GuidedStepId::Normalise,
+            QuickRequest::ScNormalisePython {
+                input: SC_PYTHON_FILTERED.into(),
+                settings: ScPythonNormalisation::default(),
+                output: SC_PYTHON_NORMALISED.into(),
+            },
+        ),
+        (
+            GuidedStepId::Clusters,
+            QuickRequest::ScClusterPython {
+                input: SC_PYTHON_NORMALISED.into(),
+                settings: ScPythonClustering::Automatic,
+                output: SC_PYTHON_CLUSTERED.into(),
+            },
+        ),
+    ];
+    for (id, request) in requests {
+        let step = made.steps.iter_mut().find(|step| step.id == id).unwrap();
+        step.requests = vec![request];
+        if id == GuidedStepId::Clusters {
+            step.status = Warning;
+        }
+    }
+    guided::save(Path::new(&w.project), made).unwrap();
+    for file in [SC_PYTHON_FILTERED, SC_PYTHON_NORMALISED] {
+        std::fs::write(Path::new(&w.project).join(file), "no real cells\n").unwrap();
+    }
+
+    let mut app = open(&w);
+    let shown = &mut app;
+    let mut own = None;
+    wait_outside(
+        shown,
+        "the Guide's Python",
+        Duration::from_secs(120),
+        || {
+            own = sessions(&w)
+                .into_iter()
+                .find(|s| s.guide && s.pending_runs == 0)
+                .map(|s| s.id);
+            own.is_some()
+        },
+    );
+    shown.wait(Duration::from_secs(2)).unwrap();
+    python_stand_in(&w, &own.unwrap());
+    let all = |w: &World| STEPS.map(|id| stands(w, id).0);
+
+    open_step(shown, &w.project, QUALITY, "id:guided-change");
+    shown.press("id:guided-change").unwrap();
+    wait_for(shown, "id:py-cutoffs-apply");
+    shown.press("label:Remove doublets").unwrap();
+    types(shown, "id:py-mito", "12");
+    shown.press("id:py-cutoffs-apply").unwrap();
+    wait_for(shown, "text:Run this step again to continue.");
+    wait_record(shown, &w, "the changed cutoffs", |_| {
+        all(&w) == [OutOfDate; 4]
+    });
+    shown.press(RUN).unwrap();
+    stop(shown);
+    says_whose_results(shown, "Most % mitochondrial and Remove doublets");
+    wait_record(shown, &w, "the stop", |_| {
+        all(&w) == [Done, Done, Warning, Done]
+    });
+
+    let normalise = GuidedStepId::Normalise;
+    open_step(shown, &w.project, normalise, "id:guided-change");
+    shown.press("id:guided-change").unwrap();
+    wait_for(shown, "id:py-variable-genes");
+    types(shown, "id:py-variable-genes", "3000");
+    wait_record(shown, &w, "the changed choice", |_| {
+        all(&w) == [Done, OutOfDate, OutOfDate, OutOfDate]
+    });
+    shown.press(RUN).unwrap();
+    stop(shown);
+    says_whose_results(shown, "Variable genes");
+    wait_record(shown, &w, "the second stop", |_| {
+        all(&w) == [Done, Done, Warning, Done]
+    });
+    open_step(
+        shown,
+        &w.project,
+        GuidedStepId::Clusters,
+        "id:guided-change",
+    );
+    shown.press("id:guided-change").unwrap();
+    wait_for(shown, "id:py-resolution-set");
+    shown.press("id:py-resolution-set").unwrap();
+    wait_record(shown, &w, "the other step's choice", |_| {
+        all(&w) == [Done, Done, OutOfDate, OutOfDate]
+    });
+    std::fs::remove_file(hold(&w)).unwrap();
     close(app, w);
 }
 

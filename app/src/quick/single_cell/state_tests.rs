@@ -2,15 +2,22 @@
 //! (`docs/design/property-tests-plan.md`, section 3.4). With a few steps
 //! and four states each, every mix is tried.
 
+use nsh_core::prelude::signal;
 use proptest::prelude::*;
 use sandhill_proto::{
     GuidedAnalysis, GuidedCheck, GuidedKind, GuidedLanguage, GuidedOutcome, GuidedStatus,
-    GuidedStep, GuidedStepId, QuickRequest, ScCutoffs,
+    GuidedStep, GuidedStepId, QuickRequest, ScClusterName, ScCutoffs,
 };
+use serde_json::json;
 
-use super::pathways::outdate_choices;
-use super::{change_cutoffs, outdate_run, run_status};
-use crate::quick::guided::finished;
+use super::compare::CompareForm;
+use super::pathways::{PathwaysForm, outdate_pathways};
+use super::python::{PyForm, pathways::PyPathwaysForm};
+use super::{
+    NameField, ScForm, ScGuide, change_cutoffs, clusters, last_cluster_settings, last_cutoffs,
+    outdate_run, run_status, unused_choices,
+};
+use crate::quick::guided::{finished, step};
 
 fn status() -> impl Strategy<Value = GuidedStatus> {
     prop::sample::select(vec![
@@ -171,11 +178,11 @@ proptest! {
     }
 
     /// A pathway choice puts only Pathways out of date
-    /// (`outdate_choices`); Report stays done until Pathways runs again.
+    /// (`outdate_pathways`); Report stays done until Pathways runs again.
     #[test]
     fn a_pathway_choice_outdates_only_pathways(analysis in analysis()) {
         let mut after = analysis.clone();
-        outdate_choices(&mut after);
+        outdate_pathways(&mut after);
         for (old, new) in analysis.steps.iter().zip(&after.steps) {
             let expected = if old.id == GuidedStepId::Pathways && finished(old.status) {
                 GuidedStatus::OutOfDate
@@ -185,4 +192,246 @@ proptest! {
             prop_assert_eq!(new.status, expected, "{:?}", old.id);
         }
     }
+}
+
+/// The page's forms, filled from the record as it opens.
+fn forms(analysis: &GuidedAnalysis) -> ScGuide {
+    let settings = last_cluster_settings(analysis);
+    let names = clusters(analysis).into_iter().map(|cluster| {
+        let field = NameField {
+            input: signal(format!("Cell {}", cluster.cluster)),
+            evidence: None,
+        };
+        (cluster.cluster, field)
+    });
+    ScGuide {
+        form: Some(ScForm {
+            cutoffs: last_cutoffs(analysis),
+            cutoff_fields: None,
+            dims: signal(settings.dims.to_string()),
+            resolution: signal(settings.resolution.to_string()),
+            integrate: settings.integrate,
+        }),
+        py: Some(PyForm::new(analysis)),
+        compare: Some(CompareForm::new(analysis)),
+        pathways: Some(PathwaysForm::new(analysis)),
+        py_pathways: Some(PyPathwaysForm::new(analysis)),
+        names: names.collect(),
+        ..ScGuide::default()
+    }
+}
+
+/// An analysis whose steps ran with these requests.
+fn ran_with(
+    language: GuidedLanguage,
+    requests: Vec<(GuidedStepId, QuickRequest)>,
+) -> GuidedAnalysis {
+    let mut analysis: GuidedAnalysis = serde_json::from_value(json!({
+        "version": 1, "kind": "single-cell", "language": language, "name": "PBMC TP53",
+        "inputs": [], "steps": [],
+    }))
+    .unwrap();
+    for id in GuidedKind::SingleCell.steps_in(language) {
+        let mut step = GuidedStep::new(*id);
+        step.status = GuidedStatus::Done;
+        step.facts = match id {
+            GuidedStepId::Clusters => json!({"clusters": [{"cluster": "1", "cells": 90}]}),
+            GuidedStepId::Markers => json!({"top": [{"cluster": "1", "genes": ["CD3E"]}]}),
+            _ => serde_json::Value::Null,
+        };
+        let request = requests.iter().find(|(of, _)| of == id);
+        step.requests
+            .extend(request.map(|(_, request)| request.clone()));
+        analysis.steps.push(step);
+    }
+    analysis
+}
+
+/// After Stop the page names the choices that its results weren't made
+/// with, in its own words, in R and in Python (Juanjose, 2026-12-24, Q1812).
+#[test]
+fn a_page_names_the_choices_its_results_were_not_made_with() {
+    use GuidedStepId::{Clusters, Compare, Names, Normalise, Pathways, Quality};
+    type Change = fn(&mut ScGuide);
+    let names = || {
+        vec![ScClusterName {
+            cluster: "1".into(),
+            name: "Cell 1".into(),
+            markers: vec!["CD3E".into()],
+        }]
+    };
+    let compared = |python: bool| {
+        let mut request = json!({
+            "action": if python { "sc_compare_python" } else { "sc_compare" },
+            "input": "in", "output": "out", "directory": "results/pseudobulk",
+            "samples": [], "conditions": [],
+        });
+        request["settings"] = if python {
+            serde_json::to_value(sandhill_proto::ScPythonCompareSettings::default()).unwrap()
+        } else {
+            serde_json::to_value(sandhill_proto::ScCompareSettings::default()).unwrap()
+        };
+        serde_json::from_value::<QuickRequest>(request).unwrap()
+    };
+    let r = ran_with(
+        GuidedLanguage::R,
+        vec![
+            (
+                Quality,
+                QuickRequest::ScQuality {
+                    samples: Vec::new(),
+                    cutoffs: ScCutoffs::default(),
+                    output: "out".into(),
+                },
+            ),
+            (
+                Clusters,
+                QuickRequest::ScCluster {
+                    input: "in".into(),
+                    settings: Default::default(),
+                    output: "out".into(),
+                },
+            ),
+            (
+                Names,
+                QuickRequest::ScNames {
+                    input: "in".into(),
+                    names: names(),
+                    output: "out".into(),
+                },
+            ),
+            (Compare, compared(false)),
+            (
+                Pathways,
+                QuickRequest::ScPathways {
+                    input: "in".into(),
+                    organism: "human".into(),
+                    cutoffs: Default::default(),
+                    settings: Default::default(),
+                    directory: "out".into(),
+                },
+            ),
+        ],
+    );
+    let python = ran_with(
+        GuidedLanguage::Python,
+        vec![
+            (
+                Quality,
+                QuickRequest::ScQualityPython {
+                    samples: Vec::new(),
+                    cutoffs: Default::default(),
+                    output: "out".into(),
+                },
+            ),
+            (
+                Normalise,
+                QuickRequest::ScNormalisePython {
+                    input: "in".into(),
+                    settings: Default::default(),
+                    output: "out".into(),
+                },
+            ),
+            (
+                Clusters,
+                QuickRequest::ScClusterPython {
+                    input: "in".into(),
+                    settings: Default::default(),
+                    output: "out".into(),
+                },
+            ),
+            (
+                Names,
+                QuickRequest::ScNamesPython {
+                    input: "in".into(),
+                    names: names(),
+                    output: "out".into(),
+                },
+            ),
+            (Compare, compared(true)),
+        ],
+    );
+    let cases: [(&GuidedAnalysis, GuidedStepId, Change, &[&str]); 11] = [
+        (
+            &r,
+            Quality,
+            |sc| sc.form.as_mut().unwrap().cutoffs.doublets = false,
+            &["Remove doublets"],
+        ),
+        (
+            &r,
+            Clusters,
+            |sc| {
+                let form = sc.form.as_mut().unwrap();
+                form.dims.set("12".into());
+                form.resolution.set("0.31".into());
+            },
+            &["PCA dimensions", "Resolution"],
+        ),
+        (
+            &r,
+            Clusters,
+            |sc| sc.form.as_mut().unwrap().dims.set("many".into()),
+            &[],
+        ),
+        (
+            &r,
+            Names,
+            |sc| sc.names["1"].input.set("T cell".into()),
+            &["Cluster names"],
+        ),
+        (
+            &r,
+            Compare,
+            |sc| sc.compare.as_mut().unwrap().settings.min_cells = 77,
+            &["Fewest cells of a cell type in a sample"],
+        ),
+        (
+            &r,
+            Pathways,
+            |sc| sc.pathways.as_mut().unwrap().db = "KEGG".into(),
+            &["Gene sets"],
+        ),
+        (
+            &python,
+            Quality,
+            |sc| sc.py.as_mut().unwrap().cutoffs.max_mito = 12.0,
+            &["Most % mitochondrial"],
+        ),
+        (
+            &python,
+            Normalise,
+            |sc| sc.py.as_mut().unwrap().integrate ^= true,
+            &["Correct for Sample Differences"],
+        ),
+        (
+            &python,
+            Clusters,
+            |sc| sc.py.as_mut().unwrap().automatic = false,
+            &["Resolution"],
+        ),
+        (
+            &python,
+            Names,
+            |sc| sc.names["1"].input.set(" ".into()),
+            &["Cluster names"],
+        ),
+        (
+            &python,
+            Compare,
+            |sc| sc.compare.as_mut().unwrap().settings.cutoffs.lfc = 0.5,
+            &["|log2 fold change| above"],
+        ),
+    ];
+    let runtime = nsh_core::element::Runtime::default();
+    let _entered = runtime.enter();
+    nsh_core::prelude::Owner::detached().run(|| {
+        for (analysis, id, change, wanted) in cases {
+            let of = step(analysis, id).unwrap();
+            let mut sc = forms(analysis);
+            assert!(unused_choices(&sc, analysis, of).is_empty(), "{id:?}");
+            change(&mut sc);
+            assert_eq!(unused_choices(&sc, analysis, of), wanted, "{id:?}");
+        }
+    });
 }

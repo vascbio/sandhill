@@ -4254,7 +4254,8 @@ pub(crate) fn after_stop(s: &Shown, step: &GuidedStep) -> Option<View> {
 /// Pathways' method, gene sets and the cutoffs the method takes; Find
 /// changed genes' method, design, batch handling and comparisons. Its
 /// cutoffs apply at once (Q1368), so they never wait for a run. Another
-/// choice in a single-cell step puts it out of date at once.
+/// choice in a single-cell step puts it out of date at once: only Stop makes
+/// one done again that has unused choices (Q1812).
 pub(crate) fn unused_choices(s: &Shown, step: &GuidedStep) -> Vec<&'static str> {
     use crate::quick::pathways::{simplify_applies, sizes_apply};
     use sandhill_proto::QuickEnrichMethod;
@@ -4262,6 +4263,10 @@ pub(crate) fn unused_choices(s: &Shown, step: &GuidedStep) -> Vec<&'static str> 
         let differs = choices.iter().filter(|(differs, _)| *differs);
         differs.map(|(_, name)| *name).collect()
     };
+    if s.analysis.kind == GuidedKind::SingleCell {
+        let stopped = sandhill_daemon::quick::step_result::stopped_since(step);
+        return stopped.map_or_else(Vec::new, |_| sc::unused_choices(&s.sc, &s.analysis, step));
+    }
     match step.id {
         GuidedStepId::Pathways if sandhill_daemon::quick::step_kept::bulk(s.analysis.kind) => {
             let Some((_, ran)) = enrich_runs(&step.requests).next() else {
