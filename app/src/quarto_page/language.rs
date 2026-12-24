@@ -209,7 +209,8 @@ mod tests {
         }
     }
 
-    /// Lines of a page: text, code, and fences that open and close.
+    /// A page with one chunk or more: lines of text, code, and fences that
+    /// open and close.
     fn page() -> impl Strategy<Value = String> {
         let line = prop::sample::select(vec![
             "TP53 <- mean(",
@@ -224,8 +225,12 @@ mod tests {
             "```",
             "---",
         ]);
-        (prop::collection::vec(line, 1..24), any::<bool>())
-            .prop_map(|(lines, end)| lines.join("\n") + if end { "\n" } else { "" })
+        let lines = prop::collection::vec(line, 0..24);
+        (lines, any::<bool>(), any::<bool>()).prop_map(|(mut lines, python, end)| {
+            // The first line opens a block, so there is one.
+            lines.insert(0, ["```{r}", "```{python}"][usize::from(python)]);
+            lines.join("\n") + if end { "\n" } else { "" }
+        })
     }
 
     proptest! {
@@ -240,7 +245,6 @@ mod tests {
             place in (0..80usize, 0..80usize, 0..80usize),
         ) {
             let chunks = qmd::parse_chunks(&page);
-            prop_assume!(!chunks.is_empty());
             let chunk = &chunks[chunk.index(chunks.len())];
             let language = code_language(&chunk.language).unwrap();
             let source = asked(&chunks, language, chunk);

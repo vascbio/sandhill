@@ -64,7 +64,8 @@ by sentence); where an older plan differs, this wins.
   under ⋯ "Show as Cells". His answers (2026-12-04):
   - ⌘↵ on a line inside a chunk (Q600 A): its result shows under the
     chunk, in place of the chunk's last result, as in RStudio, and the
-    run line names the lines it ran (phase 2).
+    run line names the lines it ran (built 2026-12-23; the names follow
+    the lines as text is written above them).
   - The text between chunks (Q601 B): shown as typed, in the Markdown
     colours, with headings drawn larger and pictures (`![](…)`) shown
     under their Markdown line (phase 5).
@@ -77,6 +78,17 @@ by sentence); where an older plan differs, this wins.
     in front: its unsaved text, the caret, the scrolling, the run lines
     and the results (Juanjose, 2026-12-22). So does every file with the
     code editor, below (Juanjose, 2026-12-23).
+  - A page's results keep to their own chunks (plan of 2026-12-04, built
+    2026-12-23): they move to the chunks' new ids in the daemon when the
+    page is saved, before a run or Clear, and when it is left or closed.
+    A deleted chunk's result stays until the page closes, so ⌘Z brings
+    back both even after a save; then it is let go, unless the changes
+    were discarded. The file keeps its own line ends, byte for byte.
+  - Completion, the explanation box, the signature hint, F1, problems and
+    the typing keys (Tab, Return, ⌥-, ⇧⌘M) work in a page's chunks as in
+    cells, by the chunk's own language, and not in the YAML header or the
+    text (built 2026-12-23). A kernel is asked only about code in its own
+    language, in notebooks too.
 - Scripts, Markdown, every other text file, Quarto pages and notebooks
   come back as they were left when another tab or project was in front:
   the unsaved text, the caret and what is selected, the scrolling, folded

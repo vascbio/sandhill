@@ -134,10 +134,9 @@ mod tests {
 
         #[test]
         fn a_file_with_one_kind_of_line_end_keeps_one_kind(
-            before in "(TP53|GAPDH|\n|```){1,8}",
+            before in "(TP53|GAPDH|\n|```){0,4}\n(TP53|GAPDH|\n|```){0,4}",
             now in "(TP53|GAPDH|\n|```){0,8}",
         ) {
-            prop_assume!(before.contains('\n'));
             let file = kept(&before.replace('\n', "\r\n"), &now, None);
             prop_assert_eq!(file, now.replace('\n', "\r\n"));
         }

@@ -1,0 +1,188 @@
+//! An R Markdown page with a real R kernel (`docs/design/quarto-page-plan.md`,
+//! phase 2): `.Rmd` is as good as `.qmd`, and R as Python
+//! (`quarto_editing.rs`). Ark answers for the chunks, options and labels in
+//! the fence included:
+//!
+//! - ⌘↵ runs the statement at the caret, a pipe over several lines whole;
+//! - problems, completion, the signature hint, the explanation box and F1 in
+//!   a chunk;
+//! - ⌥- types ` <- ` in a chunk and what the Mac types in the text;
+//! - a result folded is folded when another tab was in front, and the caret,
+//!   the unsaved text and ⌘Z are as they were.
+//!
+//! The counts are made up and name human genes. Skips (with a message)
+//! without `sandhilld`, or R with Ark.
+
+#![cfg(target_os = "macos")]
+
+use std::fs;
+use std::time::{Duration, Instant};
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+use support::left::{self, LONG, Screen};
+
+const RUN: Duration = Duration::from_secs(120);
+const PAGE: &str = "id:quarto-page";
+
+const REPORT: &str = "---
+title: Counts
+---
+
+Counts of three genes, made up.
+
+```{r counts, echo=FALSE}
+counts <- c(TP53 = 3, EGFR = 8, KLK3 = 5)
+sorted <- counts |>
+  sort() |>
+  rev()
+names(sorted)
+```
+
+```{r}
+countz
+```
+
+The end.
+";
+
+fn text_until(s: &mut Screen, what: &str, done: impl Fn(&str) -> bool) {
+    let end = Instant::now() + LONG;
+    loop {
+        let text = s.doc().text;
+        if done(&text) {
+            return;
+        }
+        assert!(Instant::now() < end, "{what}: {text}");
+        s.app.wait(Duration::from_millis(100)).unwrap();
+    }
+}
+
+fn ran(s: &mut Screen, selector: &str) {
+    let found = s.app.wait_for_within(selector, RUN);
+    found.unwrap_or_else(|err| panic!("{err}\n{:?}", s.app.screen().texts()));
+}
+
+/// The caret on `line`, `column` units in, by keys.
+fn go_to(s: &mut Screen, line: &str, column: usize) {
+    let text = s.doc().text;
+    let row = text.lines().position(|l| l == line);
+    let row = row.unwrap_or_else(|| panic!("no line {line:?} in {text}"));
+    s.app.type_text(PAGE, "").unwrap();
+    s.keys("mod+up", 1);
+    s.keys("down", row);
+    s.keys("right", column);
+}
+
+#[test]
+fn an_r_markdown_page_is_written_and_run() {
+    let (Some(exe), Some(ark)) = (support::sandhilld(), support::ark()) else {
+        eprintln!("skipping: needs sandhilld, and R with Ark");
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (home, project) = (root.join("home"), root.join("project"));
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&project).unwrap();
+    support::write_kernelspec(
+        &home.join("jupyter"),
+        "page-test-ark",
+        serde_json::json!({"argv": [ark, "--connection_file", "{connection_file}",
+                                    "--session-mode", "notebook"],
+                           "display_name": "Page Test R", "language": "R",
+                           "env": {"RUST_LOG": "error"}}),
+    );
+    fs::write(project.join("other.txt"), "nothing here\n").unwrap();
+    let report = REPORT.replace("title: Counts", "title: Counts\njupyter: page-test-ark");
+    fs::write(project.join("counts.Rmd"), &report).unwrap();
+    let (mut s, mut serve) = left::start(&dir, &root, &exe, &project);
+    s.app.press("text:counts.Rmd").unwrap();
+    s.wait_for("id:run-line-counts");
+
+    // Statement by statement, the pipe from its middle.
+    go_to(&mut s, "counts <- c(TP53 = 3, EGFR = 8, KLK3 = 5)", 0);
+    s.keys("mod+enter", 1);
+    go_to(&mut s, "  sort() |>", 4);
+    s.keys("mod+enter", 1);
+    ran(&mut s, "id:run-line-counts >> text:Lines 10–12");
+    s.keys("mod+enter", 1);
+    ran(
+        &mut s,
+        r#"id:result-counts-0 >> text:/"EGFR" "KLK3" "TP53"/"#,
+    );
+    s.wait_for("id:run-line-counts >> text:Line 13");
+    // The run started the kernel, and Ark finds the problem below with
+    // nothing typed: it is asked again once the kernel has a moment.
+    let end = Instant::now() + LONG;
+    while !s.shows("text:/No symbol named .countz/") {
+        assert!(Instant::now() < end, "Ark never found the problem");
+        s.app.hover("text:The end.").unwrap();
+        s.app.wait(Duration::from_millis(500)).unwrap();
+        s.app.hover("text:countz").unwrap();
+        s.app.wait(Duration::from_millis(500)).unwrap();
+    }
+    s.app.hover("text:The end.").unwrap();
+
+    // Ark's completion, over the name typed.
+    s.keys("mod+right", 1);
+    s.keys("enter", 1);
+    // Letter by letter, as by hand: the list waits for the third.
+    for letter in ["m", "e", "d", "i"] {
+        s.app.type_text(PAGE, letter).unwrap();
+        s.app.wait(Duration::from_millis(120)).unwrap();
+    }
+    s.wait_for("text:/^median/");
+    s.keys("escape", 1);
+    s.app.type_text(PAGE, "an(").unwrap();
+    s.wait_for("id:signature-hint");
+    go_to(&mut s, "The end.", 0);
+    s.app.wait_for_gone("id:signature-hint", LONG).unwrap();
+    // The explanation box and F1.
+    let row = s.doc().text.lines().position(|l| l == "names(sorted)");
+    s.say(&format!("hover 0 {} 2", row.unwrap()));
+    s.wait_for("id:hover-box");
+    go_to(&mut s, "names(sorted)", 2);
+    s.keys("f1", 1);
+    ran(&mut s, "text:/The Names of an Object/");
+
+    // R's assignment, in a chunk only.
+    go_to(&mut s, "names(sorted)", 13);
+    s.app.type_text(PAGE, "\ntop").unwrap();
+    s.keys("alt+-", 1);
+    text_until(&mut s, "⌥- in a chunk", |text| {
+        text.contains("\ntop <- \n")
+    });
+    go_to(&mut s, "The end.", 0);
+    s.keys("alt+-", 1);
+    s.app.wait(Duration::from_millis(500)).unwrap();
+    assert!(!s.doc().text.contains("<- The end."));
+
+    // Folded, and left for another tab.
+    s.app.press("id:run-line-counts >> id:chunk-more").unwrap();
+    s.app.choose_menu_item("Fold Result").unwrap();
+    s.app.wait_for_gone("id:result-counts-0", LONG).unwrap();
+    go_to(&mut s, "names(sorted)", 5);
+    let left = s.doc();
+    s.app.press("text:other.txt").unwrap();
+    s.wait_for("text:/^nothing here$/");
+    s.app.press("id:file-tab-counts.Rmd").unwrap();
+    s.wait_for("id:run-line-counts >> id:chunk-unfold");
+    assert!(!s.shows("id:result-counts-0"));
+    let back = s.doc();
+    assert_eq!((back.line, back.column), (left.line, left.column));
+    assert!(back.text == left.text && back.dirty && back.undo);
+    s.app.type_text(PAGE, "").unwrap();
+    s.keys("mod+z", 30);
+    text_until(&mut s, "everything taken back", |text| text == report);
+    assert_eq!(
+        fs::read_to_string(project.join("counts.Rmd")).unwrap(),
+        report
+    );
+
+    drop(s);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}

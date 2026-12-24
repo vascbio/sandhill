@@ -42,7 +42,7 @@ const KERNEL_GRACE: Duration = Duration::from_millis(300);
 /// How long a session's package list may take, after `library(`.
 const PACKAGES_WAIT: Duration = Duration::from_millis(1500);
 /// A kernel busy with another request is asked again after this long.
-const KERNEL_RETRY: Duration = Duration::from_millis(150);
+pub(super) const KERNEL_RETRY: Duration = Duration::from_millis(150);
 /// The calls whose first argument is a package's name.
 const LIBRARY: &[&str] = &["library", "require", "requireNamespace"];
 /// What else asks for completions as it is typed.
@@ -55,6 +55,12 @@ pub struct Start {
     pub byte: usize,
     /// The line, from 0; the code starts at the line's start.
     pub line: u32,
+}
+
+/// Whether `err` is the daemon turning a call away while the kernel is at
+/// work.
+pub(super) fn kernel_busy(err: &impl std::fmt::Display) -> bool {
+    format!("{err:#}").contains("kernel_busy")
 }
 
 /// Where an editor's text sits in its document, asked at each request.
@@ -410,8 +416,7 @@ async fn fetch(
                 loop {
                     match client.call::<CompletionReply>(call.clone()).await {
                         Err(err)
-                            if newest.load(Ordering::Relaxed) == typed
-                                && format!("{err:#}").contains("kernel_busy") =>
+                            if newest.load(Ordering::Relaxed) == typed && kernel_busy(&err) =>
                         {
                             tokio::time::sleep(KERNEL_RETRY).await;
                         }
@@ -427,15 +432,29 @@ async fn fetch(
     let lsp = match (transport, position) {
         (Some(transport), Some(position)) => {
             let (project, doc) = (source.project.clone(), document.clone());
+            let newest = lang.newest.clone();
             Some(rt.spawn(async move {
-                transport
-                    .request(
-                        project,
-                        doc,
+                let end = tokio::time::Instant::now() + Duration::from_secs(5);
+                // Ark's server can't start while the kernel runs: asked
+                // again shortly, as the kernel is above.
+                loop {
+                    let asked = transport.request(
+                        project.clone(),
+                        doc.clone(),
                         "textDocument/completion",
                         json!({"position": position, "context": {"triggerKind": 1}}),
-                    )
-                    .await
+                    );
+                    match asked.await {
+                        Err(err)
+                            if newest.load(Ordering::Relaxed) == typed
+                                && kernel_busy(&err)
+                                && tokio::time::Instant::now() < end =>
+                        {
+                            tokio::time::sleep(KERNEL_RETRY).await;
+                        }
+                        other => return other,
+                    }
+                }
             }))
         }
         _ => None,

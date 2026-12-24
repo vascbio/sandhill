@@ -24,6 +24,7 @@ use sandhill_proto::LspMessage;
 use serde_json::Value;
 
 use super::Source;
+use super::completion::{KERNEL_RETRY, kernel_busy};
 use super::doc::Document;
 
 /// An edit is sent to the server after typing stops this long.
@@ -128,12 +129,28 @@ impl Diagnostics {
             let Some(transport) = wb.language.transport(&wb, &daemon) else {
                 return;
             };
-            let project = source.project;
-            crate::daemon::runtime().spawn(async move {
-                if let Err(err) = transport.sync(project, document, false).await {
-                    tracing::debug!(target: "sandhill::completion", "sync: {err:#}");
+            // Ark's server can't start while the kernel runs code, which a
+            // kernel started by a run does at once: asked again until it
+            // can, so that it is there for the next name typed.
+            let mut wait = KERNEL_RETRY;
+            loop {
+                let (transport, project) = (transport.clone(), source.project.clone());
+                let sent = document.clone();
+                let sync = crate::daemon::runtime()
+                    .spawn(async move { transport.sync(project, sent, false).await });
+                let Ok(Err(err)) = sync.await else {
+                    return;
+                };
+                tracing::debug!(target: "sandhill::completion", "sync: {err:#}");
+                if !kernel_busy(&err) {
+                    return;
                 }
-            });
+                timer(wait).await;
+                wait = (wait * 2).min(Duration::from_secs(2));
+                if !this.is_current(&document) {
+                    return;
+                }
+            }
         });
     }
 

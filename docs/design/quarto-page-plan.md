@@ -407,6 +407,7 @@ Each ends with Juanjose trying it on human data before the next starts.
    problems inside chunks; ⌘↵ as Q600 says; Insert Chunk (⌥⌘I); the chunk's
    ⋯ (Run Chunks Above, Run This Chunk and Below, Fold Result); the
    outline; ids moved on save; results of deleted chunks let go on close.
+   Built on 2026-12-23: see "Phase 2 as built".
 3. **The AI in the page.** Fix and Explain under errors, Ask AI in the run
    line; the AI's added and changed chunks as edits in the page (one ⌘Z),
    Keep and Undo under the chunk, `#` picking chunks, where the caret is,
@@ -450,6 +451,66 @@ Nothing was built or run for this plan. When it is built:
 - **Juanjose's checks** use human data only: a DESeq2 report on the
   human `airway` data (airway smooth muscle cells, GEO GSE52778), and
   for phase 4 a long single-cell report on human cells.
+
+## Phase 2 as built (2026-12-23)
+
+Where this differs from the text above, this is what the app does.
+
+- **⌘↵** runs the statement at the caret and moves to the next one, staying
+  in its chunk; a selection runs as it is, within one chunk. On the opening
+  fence, a comment or an empty line it only moves on. Between the chunks,
+  and in a chunk that is neither R nor Python, it is the editor's own key
+  (a new line below).
+- **A document with chunks of both languages** still has one kernel: Run,
+  Run All and ⌘↵ send it every chunk, as before, and one in the other
+  language fails there.
+- **"Edited since run"** after ⌘↵ compares the whole chunk with what it was
+  when the lines ran, as the plan says. The daemon keeps both
+  (`ChunkPart`), so it is right after opening again too.
+- **Insert Chunk** never splits a line of text: on an empty line the chunk
+  goes there, on a line of text under it, in a chunk or the YAML header
+  after that, with an empty line around it. In a block that is never
+  closed it says so and changes nothing.
+- **Fold Result** is kept while the page is open, also through other tabs,
+  and for a chunk that runs again; not once the file is closed.
+- **Folds**: the YAML header, headings, fenced blocks, and inside a chunk
+  what folds in a script of its language.
+- **The outline** has the headings and the labelled chunks, as before. A `#`
+  in the YAML header or in a block of code is no heading.
+- **Moving results** (`Call::MoveCellOutputs`) happens not only on save but
+  before anything that names a chunk's id to the daemon (a run, Clear) and
+  when the page is left or closed: else a new chunk run under an old id
+  would take the place of another's result. A result in the way that no
+  chunk shows is set aside, never written over.
+- **Letting go** (`Call::LetGoCellOutputs`): only results set aside for a
+  deleted chunk, only when the page closes as it is on disk. Discarding
+  changes lets go of nothing. After Sandhill ended without closing a page,
+  they go when it is next closed.
+- **An older daemon** has neither call: the page then behaves as in phase 1.
+- **Line ends**: the page shows a file with Windows line ends as any other,
+  and saves every one of them; a new line gets the end of the line before.
+- **Language servers** see a page's chunks of one language as one document,
+  as they see a notebook's cells. A kernel answers only for its own
+  language (before, a Python kernel was asked about R code in a mixed
+  document). Ark's server can't start while its kernel runs code, and a
+  run is what starts most kernels: it is asked again until it can, so
+  problems show and names complete after the first run, in every editor.
+
+Checked by `app/tests/quarto_editing.rs`, `quarto_results_kept.rs`,
+`crates/daemon/tests/quarto_results.rs`, and property tests beside the code
+(`stored_tests.rs`: any order of typing, running, saving, closing and
+crashing shows each result under its own chunk), and with a real R kernel
+by `quarto_editing_r.rs`. Typing in a page of 300 chunks (4,805 lines) is
+measured by `app/tests/quarto_typing.rs`, in milliseconds of work per key,
+the middle one of 43 (release build, 2026-12-23), before phase 2 and after:
+text near the top 44 and 45, a chunk near the top 53 and 52, a chunk near
+the end 61 and 53, text near the end 46 and 47; at 8 keys a second 66 to 75
+and 68 to 78.
+
+For phase 3: settle the ids (`Workbench::settle_results`) before a chunk's
+id goes to the daemon or an agent, whose tools read results by id.
+`Page::now` and `code_at` give the chunk at a line; `shape::headings`,
+`qmd::fenced_blocks` and `qmd::front_matter_end` are there for phase 5.
 
 ## Questions for Juanjose
 
