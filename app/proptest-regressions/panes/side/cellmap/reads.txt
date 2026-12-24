@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 8ed50d8605b321d66bdc42605001fc17934996f6a4dedfbc9c9e3d079a7c5f23 # shrinks to events = [RunStarts, Ask, Frees, Ends]
+cc f8e66b8e0cb27b4038b6e98fe1297d5f3454dcc95fae49ab1a15f8d7dc3f3900 # shrinks to events = [Ask, Arrive, Pick(0), Ask, Arrive, Ask, Arrive, Ask, RunStarts, Arrive, Pick(2), Ask, Pick(0), Frees]

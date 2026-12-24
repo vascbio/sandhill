@@ -223,9 +223,13 @@ impl<V: Clone> Reads<V> {
     }
 
     /// A session that was busy is asked again. The map waits until it has
-    /// [`Self::answered`].
+    /// [`Self::answered`], unless what it waited for is wanted no more.
     pub fn probe(&mut self) {
         self.probing = self.hold == Some(Hold::Waiting);
+        if self.probing && self.next().is_none() {
+            self.probing = false;
+            self.hold = None;
+        }
     }
 
     /// The session answered a read.
@@ -923,6 +927,24 @@ mod tests {
         reads.answered();
         assert_eq!(reads.hold(), None);
         assert_eq!(reads.due().unwrap().colouring, Some(gene("MS4A1")));
+    }
+
+    /// Found by the property test above (a gene is shown, a run starts, a
+    /// column is picked and the map asks for it, the gene is picked again,
+    /// the session is free again): the map said that it waited for the
+    /// session, and asked it over and over for nothing.
+    #[test]
+    fn a_map_that_wants_nothing_more_stops_waiting() {
+        let mut reads = showing(&gene("CD3E"), false);
+        reads.genes(0, CellMapMatrix::X);
+        reads.names(0);
+        assert_eq!(reads.next(), None, "it has all it wants");
+        reads.pick(Colouring::column("column 2"));
+        assert!(reads.next().is_some());
+        reads.stop(Hold::Waiting);
+        reads.pick(gene("CD3E"));
+        reads.probe();
+        assert_eq!((reads.next(), reads.hold()), (None, None));
     }
 
     /// Found by the property test above (a run starts, the map asks, the
