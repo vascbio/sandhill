@@ -673,8 +673,14 @@ impl Map {
         self.focus();
         wb.clone().task(async move {
             if let Some((text, words)) = map.names_to_copy(&wb).await {
-                drop(set_clipboard_text(text));
-                map.say(Kind::Done, words);
+                match set_clipboard_text(text).await {
+                    ClipboardWrite::Failed => {
+                        map.say(Kind::Trouble, "The clipboard did not take the names")
+                    }
+                    ClipboardWrite::Written | ClipboardWrite::Requested => {
+                        map.say(Kind::Done, words)
+                    }
+                }
             }
         });
     }
