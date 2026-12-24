@@ -1105,6 +1105,78 @@ first (over 500,000 cells, names are read once and kept until the positions
 change). Hidden values are drawn see-through, not left out, so the lasso has
 to pass over them itself.
 
+### Step 3, picking cells, built on 2026-12-24
+
+What is settled is in `docs/decisions/editor-and-kernels.md`, "Cell map",
+and the calls are in `docs/protocol.md`. Pictures:
+[`ui/cell-map/pick.html`](ui/cell-map/pick.html). What differs from the
+plan above, and what was checked:
+
+- **The lasso is exact.** `app/src/panes/side/cellmap/lasso.rs` decides
+  each cell by the sign of an exact product, so a cell on the line is
+  always in, whatever the zoom. A loop that crosses itself picks all it
+  goes around, its middle too (the winding rule), as a hand drawing
+  several rounds means.
+- **What is copied is read then.** Names and positions are read together
+  in one quiet call, and the positions' hash must be the map's. Names under
+  the pointer may be older; they are never copied.
+- **`cellmap_send`** runs the code only if the session is idle and has
+  taken no run since the code was shown; the check and the run are one
+  step in the session's own queue.
+- **More than the plan asked.** Names already used, reserved names, names
+  that aren't valid; names that several cells share, that are missing or
+  that have line breaks (cells then go by number, with a check in the
+  code); a new file for each send.
+- **Dimming.** The plan's dimming, a see-through dot, did not hold on a
+  large map: thousands of them on each other were as strong as the picked
+  ones. A cell that isn't picked now has a fifth of its colour mixed into
+  the background, and is as opaque as before.
+- **Two older faults, found by these checks and fixed.** A map could say
+  "Waiting for the session" for good when the gene shown was picked again
+  while a column waited (found by the property test at 20,000 cases). And
+  when one map's object was removed, the maps beside it said they could
+  not be read: IRkernel drops what waits behind an error.
+- **Compared with counts made apart** (angles summed around each cell, with
+  exact arithmetic on the line), names included, in numpy for AnnData and
+  in R for Seurat and SingleCellExperiment, on PBMC3k's 2,638 cells: a
+  star, a figure of eight, new then add then take away, boxes with sides
+  and corners on cells, a zoomed and panned map, a map coloured by a gene,
+  hidden groups, names cut so that many repeat. All the same. The list, the
+  column and the object sent were compared in the session as well, and
+  `rank_genes_groups` and `FindMarkers` ran on the column.
+- **Seurat keeps its own order.** `seu[, rev(cells)]` gives the object's
+  order back, so a pick rightly stays; a SingleCellExperiment is really
+  reordered, and its pick is cleared.
+
+2,000,000 made-up cells (PBMC3k's, repeated and scattered a little) in a
+real session, release build, on this Mac (Apple M1 Ultra). Each time is one
+run; the lasso's are the range over the loops drawn:
+
+| | Python, AnnData | R (IRkernel), SingleCellExperiment |
+| --- | --- | --- |
+| The lasso, from letting go to the count | 43 to 89 ms | 34 to 87 ms |
+| Copy Names, about 100,000 cells | 0.49 s (103,446) | 3.6 s (89,066) |
+| Copy Names, about 1,000,000 cells | 0.48 s (1,141,589) | 4.2 s (912,372) |
+| Send: until the popup is open | 0.45 to 0.51 s | 2.9 to 4.2 s |
+| Send: until the code is handed to the session | 0.51 to 0.58 s | 2.7 to 4.2 s |
+| The file, about 100,000 and 1,000,000 cells | 2.5 MB, 28 MB | 22 MB (912,372) |
+
+The time goes into reading the object's 2,000,000 names and positions
+again, not into the picked cells, so 100,000 and 1,000,000 take the same.
+There is no limit on how many are copied or sent. Zooming with 1,256,947 of
+them picked: 59.7 frames a second, gaps 16.7 ms (median), 17.7 ms (95th),
+33.1 ms (longest). On PBMC3k the lasso takes 0.3 to 5 ms, copying 16 to
+82 ms, and the popup opens in 17 to 93 ms.
+
+Not checked: panning's frames, and a real trackpad's pinch.
+
+**For step 4.** The check before Send (`fetch.rs`, `send()`; the daemon's
+`cellmap_send`) runs any code only while the object still is what the map
+shows, so Save as Figure can use it as it is. The map draws single
+precision positions, a gene's cells with more on top, and a category's
+cells in the object's order. Whether a saved figure fades the cells that
+aren't picked is not settled.
+
 ## Not checked for this plan
 
 - **No builds and no runs.** App size, build time, check time, frame

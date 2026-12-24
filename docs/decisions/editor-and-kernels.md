@@ -859,8 +859,34 @@ by sentence); where an older plan differs, this wins.
     values at the middle of their cells. They stay while a gene colours the
     map. Where two would cover each other the one with fewer cells is left
     out; zooming in makes room for it.
-  - **Picking.** A lasso. Copy Names, and Send to Python or R, which
-    shows its code and runs it as an ordinary run.
+  - **Picking** (built 2026-12-24; the plan, "Step 3").
+    - A lasso: its button, or ⇧ held. A loop picks the cells inside it and
+      on its line, ⇧ adds, ⌥ takes away, Escape clears. Where a loop
+      crosses itself, everything it goes around counts as inside. A cell
+      hidden in the legend is never picked, and one hidden after it was
+      picked stays picked; the footer counts those.
+    - Picked cells keep their colour and the others fade into the
+      background, however many lie on each other.
+    - Copy Names puts the names on the clipboard, one a line.
+    - Send to Python… or Send to R… makes a list, a yes or no column or a
+      new object. Its code is shown first, runs only when Send is pressed,
+      and then is an ordinary run. Up to 50 cells are written into the
+      code; more go into a new file in the session's folder, which stays,
+      as the code in the history reads it.
+    - A name in use is replaced only when a box is ticked that says so,
+      names the language or the object needs are refused, and a file is
+      never overwritten.
+    - Cells whose names can't tell them apart go by number, and the code
+      stops if the object's cells are no longer the same.
+  - **Never the wrong cells.** Before copying and before sending, the
+    object is read again and must still have the same cells at the same
+    places in the same order; Send also needs that nothing was run since
+    its code was shown. A run that changes the cells or their positions
+    clears the pick and says so. A session that is busy or has ended is
+    said, and nothing is copied or sent.
+  - **A map's read never raises an error in the session.** After an error
+    a kernel drops what waits behind it, which may be the user's own code
+    (2026-12-24).
   - **Figures.** Save as Figure asks R or Python to draw the same view;
     it shows in the Console like any run and opens in the plot window
     (Juanjose, 2026-12-07, question 847). The map itself is not saved as a picture (Q620 A).
