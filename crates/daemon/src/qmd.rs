@@ -39,20 +39,66 @@ struct Line<'a> {
     end: usize,
 }
 
-pub fn parse_chunks(text: &str) -> Vec<Chunk> {
+/// A fenced block: a chunk, or code only shown (```` ```r ````).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fenced {
+    /// 1-based line numbers of the fences; `close_line` is the last line
+    /// when the block is never closed.
+    pub open_line: usize,
+    pub close_line: usize,
+    pub closed: bool,
+}
+
+/// Every fenced block of a document, in order: what is inside one is
+/// neither a heading nor another block. [`parse_chunks`] finds its chunks
+/// among them.
+pub fn fenced_blocks(text: &str) -> Vec<Fenced> {
     let lines = split_with_offsets(text);
-    let mut chunks = Vec::new();
+    fenced(&lines)
+        .into_iter()
+        .map(|(start, end, _)| Fenced {
+            open_line: start + 1,
+            close_line: end.min(lines.len() - 1) + 1,
+            closed: end < lines.len(),
+        })
+        .collect()
+}
+
+/// Each block's opening and closing lines, from 0 (the closing one past the
+/// last line when the block is never closed), and its info string.
+fn fenced<'a>(lines: &[Line<'a>]) -> Vec<(usize, usize, &'a str)> {
+    let mut blocks = Vec::new();
     let mut i = 0;
     while i < lines.len() {
         let Some((fence, info)) = open_fence(lines[i].text) else {
             i += 1;
             continue;
         };
-        let start = i;
-        let mut end = start + 1;
+        let mut end = i + 1;
         while end < lines.len() && !is_closing_fence(lines[end].text, fence) {
             end += 1;
         }
+        blocks.push((i, end, info));
+        i = end + 1;
+    }
+    blocks
+}
+
+/// The last line of the YAML front matter, 1-based: `---` on the first
+/// line, to the next `---` or `...`.
+pub fn front_matter_end(text: &str) -> Option<usize> {
+    let mut lines = text.lines().map(str::trim_end);
+    if lines.next()? != "---" {
+        return None;
+    }
+    let end = lines.position(|line| matches!(line, "---" | "..."))?;
+    Some(end + 2)
+}
+
+pub fn parse_chunks(text: &str) -> Vec<Chunk> {
+    let lines = split_with_offsets(text);
+    let mut chunks = Vec::new();
+    for (start, end, info) in fenced(&lines) {
         let closed = end < lines.len();
         if let Some((language, header_rest)) = engine(info) {
             let code_from = lines[start].end + line_break_length(text, lines[start].end);
@@ -82,7 +128,6 @@ pub fn parse_chunks(text: &str) -> Vec<Chunk> {
                 code_to: code_to.max(code_from),
             });
         }
-        i = if closed { end + 1 } else { lines.len() };
     }
     distinguish_collisions(&mut chunks);
     chunks
@@ -469,6 +514,33 @@ mod tests {
     }
 
     #[test]
+    fn fenced_blocks_are_chunks_and_code_only_shown() {
+        let text = "---\ntitle: QC\n---\n\n```r\n# not a heading\n```\n\n````\n```{r}\n```\n````\n\n```{r}\nx <- 1";
+        let block = |open_line, close_line, closed| Fenced {
+            open_line,
+            close_line,
+            closed,
+        };
+        assert_eq!(
+            fenced_blocks(text),
+            vec![block(5, 7, true), block(9, 12, true), block(14, 15, false)]
+        );
+        assert_eq!(parse_chunks(text).len(), 1);
+        assert_eq!(fenced_blocks("Only text."), Vec::new());
+    }
+
+    #[test]
+    fn the_front_matter_ends_at_its_second_fence() {
+        assert_eq!(front_matter_end("---\ntitle: x\n---\nText"), Some(3));
+        assert_eq!(front_matter_end("---\r\ntitle: x\r\n...\r\n"), Some(3));
+        assert_eq!(front_matter_end("---\n---"), Some(2));
+        // Never closed, or not on the first line: none.
+        assert_eq!(front_matter_end("---\ntitle: x\n"), None);
+        assert_eq!(front_matter_end("\n---\ntitle: x\n---\n"), None);
+        assert_eq!(front_matter_end(""), None);
+    }
+
+    #[test]
     fn offsets_cover_the_fences_and_the_code() {
         let text = "Intro\n\n```{r setup}\nlibrary(x)\n```\n";
         let chunk = &parse_chunks(text)[0];
@@ -534,7 +606,60 @@ mod rules {
             .prop_map(|c| c.into_iter().collect())
         }
 
+        /// A document's lines: fences of every kind, options and text.
+        fn document() -> impl Strategy<Value = String> {
+            let line = prop::sample::select(vec![
+                "```{r}",
+                "```{python qc}",
+                "   ```{r}",
+                "    ```{r}",
+                "```r",
+                "```",
+                "   ```",
+                "````",
+                "`````{r}",
+                "~~~",
+                "~~~{python}",
+                "---",
+                "...",
+                "# QC",
+                "#| label: qc",
+                "x <- 1",
+                "",
+            ]);
+            let end = prop::sample::select(vec!["\n", "\r\n"]);
+            prop::collection::vec((line, end), 0..24)
+                .prop_map(|lines| lines.iter().map(|(l, e)| format!("{l}{e}")).collect())
+        }
+
         proptest! {
+            /// The blocks come one after the other, each chunk is one of
+            /// them, and the front matter ends on a line of its own kind.
+            #[test]
+            fn every_chunk_is_a_fenced_block(text in document()) {
+                let blocks = fenced_blocks(&text);
+                let last = text.split('\n').count();
+                for pair in blocks.windows(2) {
+                    prop_assert!(pair[0].closed && pair[0].close_line < pair[1].open_line);
+                }
+                for block in &blocks {
+                    prop_assert!(block.open_line <= block.close_line && block.close_line <= last);
+                    prop_assert!(!block.closed || block.open_line < block.close_line);
+                }
+                for chunk in parse_chunks(&text) {
+                    let its = Fenced {
+                        open_line: chunk.open_line,
+                        close_line: chunk.close_line,
+                        closed: chunk.closed,
+                    };
+                    prop_assert!(blocks.contains(&its), "{its:?} in {blocks:?}");
+                }
+                if let Some(end) = front_matter_end(&text) {
+                    let line = text.lines().nth(end - 1).unwrap();
+                    prop_assert!(end > 1 && matches!(line, "---" | "..."), "{line:?}");
+                }
+            }
+
             #[test]
             fn the_fence_readers_never_crash_or_cut_a_character(line in line(), other in line()) {
                 fence_readers_keep_characters_whole(&line, &other);
