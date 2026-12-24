@@ -168,7 +168,7 @@ impl Daemon {
         let journal = self.journal.clone();
         Ok(serde_json::to_value(
             blocking(move || {
-                let file = files::resolve(&file)?.to_string_lossy().into_owned();
+                let file = journal.file_now(&files::resolve(&file)?.to_string_lossy());
                 Ok(outputs::file_outputs(&journal, &file)?)
             })
             .await?,
@@ -183,7 +183,7 @@ impl Daemon {
         let journal = self.journal.clone();
         Ok(serde_json::to_value(
             blocking(move || {
-                let file = files::resolve(&file)?.to_string_lossy().into_owned();
+                let file = journal.file_now(&files::resolve(&file)?.to_string_lossy());
                 sidecar::clear_outputs(&journal, &file, &cell_ids)
             })
             .await?,
@@ -199,7 +199,7 @@ impl Daemon {
         let journal = self.journal.clone();
         Ok(serde_json::to_value(
             blocking(move || {
-                let file = files::resolve(&file)?.to_string_lossy().into_owned();
+                let file = journal.file_now(&files::resolve(&file)?.to_string_lossy());
                 sidecar::move_outputs(&journal, &file, &moves, saved.as_ref())
             })
             .await?,
@@ -214,7 +214,7 @@ impl Daemon {
         let journal = self.journal.clone();
         Ok(serde_json::to_value(
             blocking(move || {
-                let file = files::resolve(&file)?.to_string_lossy().into_owned();
+                let file = journal.file_now(&files::resolve(&file)?.to_string_lossy());
                 sidecar::let_go_outputs(&journal, &file, &cell_ids)
             })
             .await?,

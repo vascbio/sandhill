@@ -143,6 +143,7 @@ impl SaveTarget<'_> {
         Ok(FileWritten {
             path: resolved.to_string_lossy().into_owned(),
             mtime_ms: mtime_ms(&fs::metadata(target)?),
+            earlier: None,
         })
     }
 

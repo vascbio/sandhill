@@ -98,6 +98,14 @@ wins.
   is not renamed or deleted: Files says to save or close it first
   (Juanjose, 2026-12-23). A file renamed to another kind (`.txt` to `.md`)
   opens anew.
+- A file or folder renamed in Files keeps its results (Juanjose,
+  2026-12-24): its runs and, for Quarto and R Markdown, the results folder
+  beside it, whether it is open, closed or running, also from `.qmd` to
+  `.Rmd` and back. The kernel it used last and what an agent changed in it
+  go with it. A new file given the old name later has none of them. Where
+  an earlier file had left results under the new name, those are kept apart
+  as "name (earlier)", and Files says so when there is a folder of them.
+  If the results can't go along, the file keeps its name.
 
 - Microscope files (Juanjose, 2026-12-01, questions 477, 490 and 491):
   `.czi`, `.lif`, `.nd2`, `.oir`, OME-TIFF, ImageJ hyperstacks, and

@@ -1311,6 +1311,10 @@ impl Actor {
         let msg = JupyterMessage::new(request, None);
         let msg_id = msg.header.msg_id.clone();
         let run_id = uuid::Uuid::new_v4().simple().to_string();
+        let cell = cell.map(|cell| CellRef {
+            file: self.journal.file_now(&cell.file),
+            ..cell
+        });
         let (quarto_source, part) = cell
             .as_ref()
             .and_then(|cell| {

@@ -2268,9 +2268,19 @@ impl Workbench {
     }
 
     fn remember(&self, path: &str, what: &str, value: Value) {
-        if self.remembered(path, what) == value {
-            return;
+        if self.remembered(path, what) != value {
+            self.change_documents(|documents| {
+                if !documents[path].is_object() {
+                    documents[path] = serde_json::json!({});
+                }
+                documents[path][what] = value;
+            });
         }
+    }
+
+    /// `change` to what the project's state keeps of its documents, an
+    /// object by their paths, which is saved.
+    fn change_documents(&self, change: impl FnOnce(&mut Value)) {
         let mut state = None;
         self.project.update(|p| {
             let Some(p) = p else { return };
@@ -2280,10 +2290,7 @@ impl Workbench {
             if !p.state["documents"].is_object() {
                 p.state["documents"] = serde_json::json!({});
             }
-            if !p.state["documents"][path].is_object() {
-                p.state["documents"][path] = serde_json::json!({});
-            }
-            p.state["documents"][path][what] = value;
+            change(&mut p.state["documents"]);
             state = Some((p.path.clone(), p.state.clone()));
         });
         if let (Some(daemon), Some((path, state))) = (self.daemon(), state) {

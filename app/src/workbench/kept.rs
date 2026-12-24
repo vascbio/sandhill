@@ -186,12 +186,14 @@ impl Workbench {
         }
         let stale = |rel: &String| within(rel, &to) && !within(rel, &from);
         let unsaved = self.unsaved_tabs();
+        // Where the document `rel` is now, when it moved.
+        let now = |rel: &String| {
+            let new = within(rel, &from).then(|| format!("{to}{}", &rel[from.len()..]))?;
+            (!(stale(&new) && unsaved.contains(&new))).then_some(new)
+        };
         let gone: Vec<(String, String)> = self.tabs.with_untracked(|tabs| {
-            tabs.iter()
-                .filter(|tab| within(tab, &from))
-                .map(|tab| (tab.clone(), format!("{to}{}", &tab[from.len()..])))
-                .filter(|(_, new)| !(stale(new) && unsaved.contains(new)))
-                .collect()
+            let moved = tabs.iter().filter_map(|tab| Some((tab.clone(), now(tab)?)));
+            moved.collect()
         });
         // A tab whose file was deleted before, now another file's name.
         let shown = self.open_file.get_untracked();
@@ -203,6 +205,17 @@ impl Workbench {
         if shown.is_some() {
             self.park_here();
         }
+        // One behind another is read again when it is picked.
+        let earlier = |rel: &String| stale(rel) && !unsaved.contains(rel);
+        self.inner
+            .parked
+            .borrow_mut()
+            .retain(|rel, _| !earlier(rel));
+        self.documents_moved(&|path: &str| match rel(path) {
+            Some(rel) if earlier(&rel) => None,
+            Some(rel) => now(&rel).map_or(Some(path.to_string()), |new| self.join(&new)),
+            None => Some(path.to_string()),
+        });
         for (old, new) in &gone {
             let parked = self.inner.parked.borrow_mut().remove(old);
             if let Some(mut doc) = parked
@@ -210,7 +223,6 @@ impl Workbench {
                 && let Some(nb) = &mut doc.notebook
                 && let Some(path) = self.join(new)
             {
-                self.changes_moved(&nb.path, &path);
                 nb.moved_to(&path);
                 self.inner.parked.borrow_mut().insert(new.clone(), doc);
             }

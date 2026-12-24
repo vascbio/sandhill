@@ -26,8 +26,10 @@ use crate::blobs::BlobStore;
 use crate::journal::{CellRun, Journal};
 
 mod moves;
+mod renames;
 
 pub use moves::{let_go_outputs, move_outputs};
+pub use renames::rename;
 
 pub const FORMAT_VERSION: u32 = 1;
 
@@ -148,6 +150,9 @@ fn holds(chunk: &str, (first, last): (u32, u32), code: &str) -> bool {
 /// Writes the outputs of a finished run into its document's sidecar.
 /// Does nothing for runs that didn't come from a Quarto or R Markdown cell.
 pub fn record_run(journal: &Journal, run_id: &str) -> Result<()> {
+    // Its chunk can have another id since it started (`move_outputs`), and
+    // its document another name (`rename`): neither changes from here on.
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Some(run) = journal.cell_run(run_id)? else {
         return Ok(());
     };
@@ -155,11 +160,6 @@ pub fn record_run(journal: &Journal, run_id: &str) -> Result<()> {
     if !document.is_absolute() || !applies_to(&document) {
         return Ok(());
     }
-    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    // Its chunk can have another id since (`move_outputs`).
-    let Some(run) = journal.cell_run(run_id)? else {
-        return Ok(());
-    };
     // Writes for runs of one cell can finish out of order; only the cell's
     // most recent run belongs in the sidecar.
     let latest = journal
@@ -310,13 +310,13 @@ mod tests {
     use sandhill_proto::{CellRef, SessionStatus};
     use serde_json::json;
 
-    struct Setup {
-        _dir: tempfile::TempDir,
-        journal: Journal,
-        doc: PathBuf,
+    pub(super) struct Setup {
+        pub(super) dir: tempfile::TempDir,
+        pub(super) journal: Journal,
+        pub(super) doc: PathBuf,
     }
 
-    fn setup() -> Setup {
+    pub(super) fn setup() -> Setup {
         let dir = tempfile::tempdir().unwrap();
         let journal = Journal::open(
             &dir.path().join("j.sqlite"),
@@ -341,14 +341,10 @@ mod tests {
             })
             .unwrap();
         let doc = dir.path().join("analysis.qmd");
-        Setup {
-            _dir: dir,
-            journal,
-            doc,
-        }
+        Setup { dir, journal, doc }
     }
 
-    fn finish_run(s: &Setup, run_id: &str, cell_id: &str, code: &str, png: &str) {
+    pub(super) fn finish_run(s: &Setup, run_id: &str, cell_id: &str, code: &str, png: &str) {
         let cell = CellRef {
             file: s.doc.to_string_lossy().into_owned(),
             cell_id: cell_id.into(),
@@ -377,7 +373,7 @@ mod tests {
         s.journal.finish_run(run_id, "ok", Some(1)).unwrap();
     }
 
-    fn run(s: &Setup, run_id: &str, cell_id: &str, code: &str, png: &str) {
+    pub(super) fn run(s: &Setup, run_id: &str, cell_id: &str, code: &str, png: &str) {
         finish_run(s, run_id, cell_id, code, png);
         record_run(&s.journal, run_id).unwrap();
     }

@@ -371,6 +371,7 @@ impl Daemon {
         Ok(serde_json::to_value(FileWritten {
             path: file.clone(),
             mtime_ms: files::mtime_ms(&meta),
+            earlier: None,
         })?)
     }
 }

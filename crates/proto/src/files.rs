@@ -200,6 +200,10 @@ fn notebook_source<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>
 pub struct FileWritten {
     pub path: String,
     pub mtime_ms: i64,
+    /// After a rename to a name whose earlier file had left a results
+    /// folder: where that folder is kept now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier: Option<String>,
 }
 
 /// What [`Call::DeletePath`] did.

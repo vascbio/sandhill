@@ -96,7 +96,7 @@ Responses can arrive out of order; match them by `id`.
 | `write_file` | `path`, `text`, `expected_mtime_ms?`, `base64?`, `create?` | `{path, mtime_ms}` |
 | `list_dir` | `path`, `sizes?` | `[{name, kind, size, mtime_ms}]`, directories first |
 | `make_dir` | `path` | `{path, mtime_ms}` once the folder and any above it exist |
-| `move_path` | `from`, `to` | `{path, mtime_ms}` of `to`: a rename or move |
+| `move_path` | `from`, `to` | `{path, mtime_ms, earlier?}` of `to`: a rename or move, with the results kept for it (its runs, a Quarto document's results folder). `earlier` is where the results folder of an earlier file named `to` is kept now |
 | `copy_path` | `from`, `to` | `{path, mtime_ms}` of `to`, a folder copied with everything in it |
 | `save_file_copy` | `from`, `to`, `replace_mtime_ms?` | `{path, mtime_ms}` of the saved copy |
 | `quick_save_file` | `project`, `path`, `replace_mtime_ms?` | `{path, mtime_ms}` of the saved Explore session archive |

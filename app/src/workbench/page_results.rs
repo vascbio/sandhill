@@ -130,7 +130,11 @@ impl Workbench {
     /// The Quarto document at `path` was opened with `text`: what the agent
     /// changed in it before it was last saved.
     pub(super) fn changes_opened(&self, path: &str, text: &str) {
-        let (changes, gone) = self.kept_changes(path).opened(text);
+        let (changes, mut gone) = self.kept_changes(path).opened(text);
+        // Its name can be another since they were kept.
+        for gone in &mut gone {
+            path.clone_into(&mut gone.file);
+        }
         self.agents.cell_ai.opened(path, changes, gone);
     }
 
@@ -142,13 +146,43 @@ impl Workbench {
         }
     }
 
-    /// The document at `from` is at `to` now, with what the agent changed.
-    pub(super) fn changes_moved(&self, from: &str, to: &str) {
-        self.agents.cell_ai.file_moved(from, to);
-        let kept = self.kept_changes(from);
-        if !kept.is_empty() {
-            self.keep_changes(to, &kept);
-            self.keep_changes(from, &Kept::default());
+    /// Documents were renamed: what the project remembers of them (their
+    /// kernels, what an agent changed) goes with them, open or not, and
+    /// the runs under way. `now` says where the one at a path is, `None`
+    /// for an earlier file whose name another has.
+    pub(super) fn documents_moved(&self, now: &dyn Fn(&str) -> Option<String>) {
+        self.agents.cell_ai.files_moved(now);
+        for sent in self.inner.sent.borrow_mut().values_mut() {
+            if let Some(path) = now(&sent.file) {
+                sent.file = path;
+            }
+        }
+        // Read before the project's state is changed: `now` can ask for it.
+        let known: Vec<String> = self.project.with_untracked(|p| {
+            let documents = p.as_ref().and_then(|p| p.state["documents"].as_object());
+            documents.map_or_else(Vec::new, |all| all.keys().cloned().collect())
+        });
+        let moved: Vec<(String, Option<String>)> = known
+            .into_iter()
+            .map(|path| (now(&path), path))
+            .filter(|(now, path)| now.as_ref() != Some(path))
+            .map(|(now, path)| (path, now))
+            .collect();
+        if !moved.is_empty() {
+            self.change_documents(|documents| {
+                let Some(all) = documents.as_object_mut() else {
+                    return;
+                };
+                let taken = moved
+                    .into_iter()
+                    .map(|(path, now)| (now, all.remove(&path)));
+                let taken: Vec<_> = taken.collect();
+                all.extend(
+                    taken
+                        .into_iter()
+                        .filter_map(|(now, of_it)| Some((now?, of_it?))),
+                );
+            });
         }
     }
 

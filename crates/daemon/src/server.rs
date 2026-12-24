@@ -1601,7 +1601,10 @@ impl Daemon {
                 serde_json::to_value(blocking(move || fileops::make_dir(&path)).await?)?
             }
             Call::MovePath { from, to } => {
-                serde_json::to_value(blocking(move || fileops::move_path(&from, &to)).await?)?
+                let journal = self.journal.clone();
+                serde_json::to_value(
+                    blocking(move || sidecar::rename(&journal, &from, &to)).await?,
+                )?
             }
             Call::CopyPath { from, to } => {
                 serde_json::to_value(blocking(move || fileops::copy_path(&from, &to)).await?)?

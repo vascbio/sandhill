@@ -50,12 +50,9 @@ pub fn create_file(path: &str, bytes: &[u8]) -> Result<FileWritten> {
 
 pub fn move_path(from: &str, to: &str) -> Result<FileWritten> {
     let (from, to) = (resolve(from)?, resolve(to)?);
-    let meta =
-        fs::symlink_metadata(&from).with_context(|| format!("cannot find {}", from.display()))?;
+    fs::symlink_metadata(&from).with_context(|| format!("cannot find {}", from.display()))?;
     // Changing only the case of a name is a rename to the same file on macOS.
-    let same =
-        fs::symlink_metadata(&to).is_ok_and(|t| t.dev() == meta.dev() && t.ino() == meta.ino());
-    if !same {
+    if !same_file(&from, &to) {
         refuse_existing(&to)?;
     }
     refuse_inside(&from, &to, "move")?;
@@ -75,6 +72,13 @@ pub fn move_path(from: &str, to: &str) -> Result<FileWritten> {
         }
     }
     written(&to)
+}
+
+/// Whether both paths are one file or folder: on macOS, names that differ
+/// only in case.
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+    let file = |path| fs::symlink_metadata(path).map(|meta| (meta.dev(), meta.ino()));
+    matches!((file(a), file(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 pub fn copy_path(from: &str, to: &str) -> Result<FileWritten> {
@@ -268,6 +272,7 @@ pub(crate) fn written(path: &Path) -> Result<FileWritten> {
     Ok(FileWritten {
         path: path.to_string_lossy().into_owned(),
         mtime_ms: mtime_ms(&meta),
+        earlier: None,
     })
 }
 

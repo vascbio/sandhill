@@ -15,6 +15,7 @@ use serde_json::Value;
 use crate::blobs::BlobStore;
 
 pub(crate) mod file_history;
+mod moved;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS sessions (
@@ -232,6 +233,9 @@ pub struct Journal {
     /// The last position this journal wrote, for the rule that positions
     /// only rise: a client asks for everything since the last one it saw.
     written: AtomicI64,
+    /// The files and folders renamed since the daemon started
+    /// ([`Journal::file_now`]), the latest last.
+    moved: Mutex<Vec<(String, String)>>,
 }
 
 impl Journal {
@@ -250,6 +254,7 @@ impl Journal {
             db_path: db_path.to_path_buf(),
             db_identity: (metadata.dev(), metadata.ino()),
             written: AtomicI64::new(0),
+            moved: Mutex::default(),
         })
     }
 
@@ -584,7 +589,9 @@ impl Journal {
         code: &str,
         run: NewRun,
     ) -> Result<()> {
-        self.conn.lock().unwrap().execute(
+        let conn = self.conn.lock().unwrap();
+        let file = run.cell.map(|cell| self.file_now(&cell.file));
+        conn.execute(
             "INSERT INTO runs (id, session_id, msg_id, code, cell_file, cell_id, started_ms,
                                quiet, origin, quarto_source, chunk_part)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
@@ -593,7 +600,7 @@ impl Journal {
                 session_id,
                 msg_id,
                 code,
-                run.cell.map(|c| c.file.as_str()),
+                file,
                 run.cell.map(|c| c.cell_id.as_str()),
                 now_ms(),
                 run.quiet,

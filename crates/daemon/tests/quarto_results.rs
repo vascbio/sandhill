@@ -1,7 +1,7 @@
 //! A Quarto page's results and its chunks, with a real kernel
 //! (`docs/design/quarto-page-plan.md`, phase 2): moved with their chunks,
-//! let go with deleted ones, cleared for good, and kept with the lines that
-//! ran.
+//! let go with deleted ones, cleared for good, kept with the lines that ran,
+//! and gone along with a file or folder that is renamed.
 
 mod common;
 
@@ -12,8 +12,8 @@ use std::time::Duration;
 use common::daemon::{TestDaemon, have_kernel};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    Call, CellMove, CellRef, ChunkPart, DELETED_CHUNK, EVENT_RUN_FINISHED, FileOutputs, RunStarted,
-    SavedChunks,
+    Call, CellMove, CellRef, ChunkPart, DELETED_CHUNK, EVENT_RUN_FINISHED, FileOutputs,
+    FileWritten, RunStarted, SavedChunks,
 };
 
 const TWO: &str = "Counts of two genes.\n\n\
@@ -41,6 +41,12 @@ impl Page {
 
     /// Runs chunk `id` of the page as it is, `text`, or `lines` of it.
     async fn run(&mut self, text: &str, id: &str, lines: Option<(u32, u32)>) {
+        let run = self.start(text, id, lines).await;
+        self.ends(&run).await;
+    }
+
+    /// Asks for the run [`Self::ends`] waits for.
+    async fn start(&mut self, text: &str, id: &str, lines: Option<(u32, u32)>) -> String {
         let chunks = sandhill_daemon::qmd::parse_chunks(text);
         let chunk = chunks.iter().find(|c| c.cell_id == id).unwrap();
         let code = match lines {
@@ -67,12 +73,16 @@ impl Page {
             })
             .await
             .unwrap();
+        started.run
+    }
+
+    async fn ends(&mut self, run: &str) {
         loop {
             let event = tokio::time::timeout(Duration::from_secs(90), self.client.next_event())
                 .await
                 .expect("timed out waiting for the run")
                 .expect("connection closed");
-            if event.run.as_deref() == Some(&started.run) && event.msg_type == EVENT_RUN_FINISHED {
+            if event.run.as_deref() == Some(run) && event.msg_type == EVENT_RUN_FINISHED {
                 assert_eq!(event.content["status"], "ok");
                 return;
             }
@@ -88,6 +98,19 @@ impl Page {
         (self.outputs().await.cells.into_iter())
             .map(|c| (c.cell_id, said(&c.outputs)))
             .collect()
+    }
+
+    /// Renames the page's file, or the folder it is in, in Files.
+    async fn rename(&mut self, from: &Path, to: &Path) {
+        let path = |path: &Path| path.to_str().unwrap().to_string();
+        let (from, to) = (path(from), path(to));
+        let call = Call::MovePath {
+            from: from.clone(),
+            to: to.clone(),
+        };
+        let written: FileWritten = self.client.call(call).await.unwrap();
+        assert_eq!((&written.path, written.earlier), (&to, None));
+        self.file = self.file.replacen(&from, &to, 1);
     }
 
     async fn call(&self, call: Call) -> usize {
@@ -279,4 +302,67 @@ async fn some_lines_of_a_chunk_are_kept_under_it_with_the_whole_chunk() {
     page.run(text, "genes", None).await;
     assert_eq!(page.outputs().await.cells[0].part, None);
     page.client.shutdown(&page.session).await.unwrap();
+}
+
+#[tokio::test]
+async fn results_go_with_a_renamed_file_and_folder() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let slow = TWO.replace(
+        "print('GAPDH'",
+        "import time; time.sleep(1.5); print('GAPDH'",
+    );
+    let both = [("chunk-1", "TP53 8"), ("chunk-2", "GAPDH 13")];
+    let dir = common::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    let state = at("state");
+    std::fs::create_dir(at("one_")).unwrap();
+    let daemon = TestDaemon::start(&state).await;
+    let mut page = Page::open(&daemon, &at("one_/genes.qmd"), &slow).await;
+    page.run(&slow, "chunk-1", None).await;
+
+    // Renamed while its second chunk runs.
+    let run = page.start(&slow, "chunk-2", None).await;
+    page.rename(&at("one_/genes.qmd"), &at("one_/counts.Rmd"))
+        .await;
+    page.ends(&run).await;
+    assert_eq!(page.shown().await, pairs(&both));
+    folder_has(&page.file, &both).await;
+    // A new file with the old name has no results, and leaves these alone.
+    let new = Page::open(&daemon, &at("one_/genes.qmd"), &slow).await;
+    assert_eq!(new.shown().await, BTreeMap::new());
+    new.client.shutdown(&new.session).await.unwrap();
+    assert!(!at("one_/.genes.qmd.out").exists());
+
+    // Its folder, with a sibling whose name is the same to `LIKE`.
+    std::fs::create_dir(at("one2")).unwrap();
+    let mut other = Page::open(&daemon, &at("one2/genes.ipynb"), "{}").await;
+    other.run(TWO, "chunk-2", None).await;
+    page.rename(&at("one_"), &at("two")).await;
+    assert_eq!(page.shown().await, pairs(&both));
+    assert_eq!(other.shown().await, pairs(&both[1..]));
+    // A notebook's runs since it was last saved go with it too.
+    other
+        .rename(&at("one2/genes.ipynb"), &at("two/other.ipynb"))
+        .await;
+    assert_eq!(other.shown().await, pairs(&both[1..]));
+
+    // They run on under their new names, and are there after a restart.
+    page.run(TWO, "chunk-1", None).await;
+    folder_has(&page.file, &both).await;
+    for page in [&page, &other] {
+        page.client.shutdown(&page.session).await.unwrap();
+    }
+    let files = [page.file.clone(), other.file.clone()];
+    drop((page, other, new, daemon));
+    let again = TestDaemon::start(&state).await;
+    let client = again.client().await;
+    for (file, wanted) in files.iter().zip([&both[..], &both[1..]]) {
+        let kept = client.file_outputs(file).await.unwrap();
+        let kept: BTreeMap<String, String> = (kept.cells.into_iter())
+            .map(|c| (c.cell_id, said(&c.outputs)))
+            .collect();
+        assert_eq!(kept, pairs(wanted), "{file}");
+    }
 }

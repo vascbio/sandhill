@@ -376,7 +376,8 @@ pub fn commit_name(wb: &Workbench) {
                 wb.files.error.set(Some(save_first(&name)));
                 return;
             }
-            let moved = daemon.call::<FileWritten>(Call::MovePath {
+            // After what its page told the daemon of its results.
+            let moved = daemon.call_in_order::<FileWritten>(Call::MovePath {
                 from: from.clone(),
                 to: to.clone(),
             });
@@ -385,9 +386,12 @@ pub fn commit_name(wb: &Workbench) {
                 let moved = moved.await;
                 crate::checks::hold_rename().await;
                 match moved {
-                    Ok(_) => {
+                    Ok(written) => {
                         // Its open files go with it, as they are.
                         wb.moved(&from, &to);
+                        if let Some(earlier) = &written.earlier {
+                            wb.notice.notice(earlier_results(&value, earlier));
+                        }
                         let new_rel = to[project.len()..].trim_start_matches('/').to_string();
                         let old = rel.clone();
                         batch(|| {
@@ -423,6 +427,13 @@ pub fn commit_name(wb: &Workbench) {
             });
         }
     }
+}
+
+/// Said when an earlier file `name` had left its results folder, which is at
+/// `kept` now.
+fn earlier_results(name: &str, kept: &str) -> String {
+    let kept = base_name(kept);
+    format!("An earlier {name} had left its results here. They are kept apart, in {kept}")
 }
 
 /// Why the file `name`, open in a tab, isn't renamed or deleted, nor the

@@ -1,7 +1,7 @@
 //! What an agent changed in a Quarto page stays, with Keep and Undo under its
 //! chunk, until one is pressed: beside other tabs, over a save, and with the
-//! document closed and opened again (`docs/design/quarto-page-plan.md`,
-//! phase 3). A tab behind can be read and not changed, and nothing goes over
+//! document closed, renamed and opened again
+//! (`docs/design/quarto-page-plan.md`, phase 3). A tab behind can be read and not changed, and nothing goes over
 //! a file that changed on disk.
 //!
 //! The counts are made up and name human genes. Skips (with a message)
@@ -20,6 +20,20 @@ mod support;
 
 use support::document::write_later;
 use support::quarto_agent::{self, COUNTS, REPORT, TOP};
+
+/// The closed document `from` renamed to `to` in Files, and opened.
+fn opens_renamed(page: &mut quarto_agent::Page, from: &str, to: &str) {
+    for command in [
+        &format!("files-rename {from}"),
+        &format!("files-name {to}"),
+        "files-commit",
+    ] {
+        page.s.say(command);
+    }
+    page.s.wait_for(&format!("text:{to}"));
+    page.s.say(&format!("open {to}"));
+    page.s.wait_for(quarto_agent::PAGE);
+}
 
 #[test]
 fn what_an_agent_changed_stays_until_kept_or_undone() {
@@ -64,6 +78,14 @@ fn what_an_agent_changed_stays_until_kept_or_undone() {
         let state = page.changes();
         assert!(state.contains("chunk-2 by Claude"), "{how}: {state}");
     }
+    page.close("report.qmd");
+    page.gone(quarto_agent::PAGE);
+    opens_renamed(&mut page, "report.qmd", "renamed.qmd");
+    page.s.wait_for("id:agent-change");
+    page.close("renamed.qmd");
+    page.gone(quarto_agent::PAGE);
+    opens_renamed(&mut page, "renamed.qmd", "report.qmd");
+    page.s.wait_for("id:agent-change");
     page.press("id:agent-undo");
     page.becomes("Undo after opening", REPORT);
     page.gone("id:agent-change");
@@ -90,8 +112,12 @@ fn what_an_agent_changed_stays_until_kept_or_undone() {
     page.s.app.type_text(quarto_agent::PAGE, "").unwrap();
     page.saves("report.qmd", &without);
     page.close("report.qmd");
-    page.s.say("open report.qmd");
-    page.s.wait_for(quarto_agent::PAGE);
+    page.gone(quarto_agent::PAGE);
+    opens_renamed(&mut page, "report.qmd", "renamed.qmd");
+    page.s.wait_for("id:agent-deleted");
+    page.close("renamed.qmd");
+    page.gone(quarto_agent::PAGE);
+    opens_renamed(&mut page, "renamed.qmd", "report.qmd");
     page.press("id:agent-deleted-undo");
     page.becomes("a deleted chunk back after opening", &changed);
     page.gone("id:agent-deleted");

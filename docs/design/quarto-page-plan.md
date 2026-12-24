@@ -493,12 +493,14 @@ Where this differs from the text above, this is what the app does.
   they go when it is next closed. One set aside only because it was in
   another's way goes a close later, once an opening has looked for its
   chunk.
-- **Renaming** a file in Files keeps its results on screen while its ending
-  stays the same, and what runs after it is kept under the new name.
-  Results from before stay under the old name, in the results folder and
-  the journal, so they are not there when the renamed file is opened again.
-  A new ending (`.qmd` to `.Rmd`) opens a saved file afresh, so its results
-  are gone from the page at once. Both were so in phase 1. Open.
+- **Renaming** a file or folder in Files takes its results along since
+  2026-12-24 (Juanjose): the daemon renames the file, its results folder and
+  its runs in the journal together (`crates/daemon/src/sidecar/renames.rs`),
+  or none of them. A run going on ends under the new name, and what a window
+  still sends under the old one is taken for the new one
+  (`Journal::file_now`). Until then results stayed under the old name. A new
+  ending (`.qmd` to `.Rmd`) still opens a saved file afresh, now with its
+  results. An older daemon leaves them behind, as before.
 - **An older daemon** has neither call: the page then behaves as in phase 1.
 - **Line ends**: the page shows a file with Windows line ends as any other,
   and saves every one of them; a new line gets the end of the line before.

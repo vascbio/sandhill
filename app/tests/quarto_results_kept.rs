@@ -11,7 +11,8 @@
 //! - the same with the new chunk run under the first one's old id;
 //! - one deleted and saved, taken back with ⌘Z, deleted for good;
 //! - one deleted and the tab closed without saving: nothing is let go;
-//! - an older version restored from File History, and the file renamed;
+//! - an older version restored from File History;
+//! - the file renamed, open and closed, to `.Rmd` and back, and its folder;
 //! - a file with Windows line ends, saved with every one of them.
 //!
 //! The results are made up and name human genes. Skips (with a message)
@@ -86,6 +87,25 @@ impl<'a> Page<'a> {
             self.s.app.press(answer).unwrap();
         }
         self.s.app.wait_for_gone("id:quarto-page", LONG).unwrap();
+    }
+
+    /// Renames it in Files, open or closed.
+    fn rename(&mut self, name: &str) {
+        let open = self.s.shows("id:quarto-page");
+        let rename = format!("files-rename {}", self.file);
+        for command in [&rename, &format!("files-name {name}"), "files-commit"] {
+            self.s.say(command);
+        }
+        self.path.set_file_name(name);
+        self.file = name.to_string();
+        self.s
+            .app
+            .wait_for_within(&format!("text:{name}"), LONG)
+            .unwrap();
+        if open {
+            self.s.wait_for(&format!("id:file-tab-{name}"));
+            self.s.wait_for("id:quarto-page >> text:/^About / >> nth=0");
+        }
     }
 
     /// The caret to the start of the line that is `line`, by keys.
@@ -329,20 +349,12 @@ fn results_stay_with_their_own_chunks() {
     page.shows(&[(1, "TP53"), (2, "EGFR")], &[]);
     page.close("id:save-save");
 
-    // Renamed while open: the results on screen stay, and what runs after
-    // it is kept under the new name.
+    // Renamed while open: the results on screen stay, what runs after it is
+    // kept with them under the new name, and all are there later.
     let mut page = Page::of(&mut screen, &project, "renamed.qmd");
     page.open();
     page.run("TP53");
-    for command in [
-        "files-rename renamed.qmd",
-        "files-name after.qmd",
-        "files-commit",
-    ] {
-        page.s.say(command);
-    }
-    page.s.wait_for("id:file-tab-after.qmd");
-    let mut page = Page::of(page.s, &project, "after.qmd");
+    page.rename("after.qmd");
     page.shows(&[(1, "TP53")], &[2]);
     page.go_to("About TP53.");
     page.paste(&format!("{}\n", chunk("MYC")));
@@ -351,8 +363,35 @@ fn results_stay_with_their_own_chunks() {
     page.save();
     page.close("id:save-save");
     page.open();
-    page.shows(&[(1, "MYC")], &[3]);
+    let ran = [(1, "MYC"), (2, "TP53")];
+    page.shows(&ran, &[3]);
+    page.keeps("under the new name", &ran);
+    // To the other ending while open, which opens it anew.
+    page.rename("after.Rmd");
+    page.shows(&ran, &[3]);
     page.close("id:save-save");
+    // Closed, back again; a new file with the name it had is empty.
+    page.rename("again.qmd");
+    fs::write(project.join("after.Rmd"), crate::page(&["EGFR"])).unwrap();
+    page.open();
+    page.shows(&ran, &[3]);
+    page.close("id:save-save");
+    let mut new = Page::of(&mut screen, &project, "after.Rmd");
+    new.s.app.press("id:refresh-files").unwrap();
+    new.open();
+    new.shows(&[], &[1]);
+    new.close("id:save-save");
+    // The new one takes the name of a file deleted since, whose results
+    // are kept apart, and said to be.
+    fs::remove_file(project.join("again.qmd")).unwrap();
+    new.rename("again.qmd");
+    new.s
+        .wait_for("text:/kept apart, in .again \\(earlier\\).qmd.out/");
+    new.open();
+    new.shows(&[], &[1]);
+    new.close("id:save-save");
+    let mut earlier = Page::of(&mut screen, &project, "again (earlier).qmd");
+    earlier.keeps("the earlier file's", &ran);
 
     // Windows line ends: only what was typed changes.
     let mut page = Page::of(&mut screen, &project, "windows.qmd");

@@ -164,26 +164,26 @@ impl CellAi {
         }
     }
 
-    /// The document at `from` is at `to` now.
-    pub(crate) fn file_moved(&self, from: &str, to: &str) {
-        if self.changed_in(from) {
+    /// Documents were renamed: `now` says where the one at a path is, `None`
+    /// for an earlier file whose name another has.
+    pub(crate) fn files_moved(&self, now: &dyn Fn(&str) -> Option<String>) {
+        let moved = |file: &String| now(file).as_ref() != Some(file);
+        if (self.changes).with_untracked(|all| all.keys().any(|(file, _)| moved(file))) {
             self.changes.update(|all| {
-                let moved = std::mem::take(all).into_iter();
-                *all = moved
-                    .map(|((file, id), change)| {
-                        let file = if file == from { to.to_owned() } else { file };
-                        ((file, id), change)
-                    })
-                    .collect();
+                let changes = std::mem::take(all).into_iter();
+                all.extend(
+                    changes.filter_map(|((file, id), change)| Some(((now(&file)?, id), change))),
+                );
             });
         }
-        if self
-            .gone
-            .with_untracked(|all| all.iter().any(|gone| gone.file == from))
-        {
+        if (self.gone).with_untracked(|all| all.iter().any(|gone| moved(&gone.file))) {
             self.gone.update(|all| {
-                let here = all.iter_mut().filter(|gone| gone.file == from);
-                here.for_each(|gone| to.clone_into(&mut gone.file));
+                all.retain_mut(|gone| {
+                    let file = now(&gone.file);
+                    let here = file.is_some();
+                    gone.file = file.unwrap_or_default();
+                    here
+                });
             });
         }
     }

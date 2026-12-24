@@ -942,8 +942,11 @@ pub enum Call {
     MakeDir {
         path: String,
     },
-    /// Renames or moves a file or folder, making `to`'s folder if need be.
-    /// Fails if anything is already at `to`. Returns [`FileWritten`] for `to`.
+    /// Renames or moves a file or folder, making `to`'s folder if need be,
+    /// with the results kept for it: its runs, and a Quarto document's
+    /// results folder. Fails if anything is already at `to`; results that an
+    /// earlier file left there are kept under a name of their own. Returns
+    /// [`FileWritten`] for `to`.
     MovePath {
         from: String,
         to: String,
