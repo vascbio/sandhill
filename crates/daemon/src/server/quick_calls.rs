@@ -14,7 +14,6 @@ use sandhill_proto::{
 
 use super::*;
 use crate::quick::geo;
-use crate::quick::number::{self, There};
 use crate::quick::{
     archive, design, folder, guided, guided_python, install, own, pathway_libraries, python,
     record, scsa, session_file, setup,
@@ -1341,20 +1340,9 @@ impl Daemon {
         &self,
         project: String,
         analysis: GuidedAnalysis,
-        connection: u64,
     ) -> Result<Value> {
-        let project = projects::normalize(&project)?;
-        let number = self.windows.number(connection, &project);
-        let root = PathBuf::from(project);
-        blocking(move || {
-            ensure!(
-                number::there(&root, number.as_deref()) != There::Another,
-                "This wasn’t saved: the analysis was deleted, and another one has its folder \
-                 now. Close it and open it again."
-            );
-            guided::save(&root, analysis)
-        })
-        .await?;
+        let root = PathBuf::from(projects::normalize(&project)?);
+        blocking(move || guided::save(&root, analysis)).await?;
         Ok(Value::Null)
     }
 

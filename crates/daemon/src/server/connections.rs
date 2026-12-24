@@ -225,7 +225,11 @@ impl Daemon {
             let _ = out.send(response(id, Err(anyhow!("resources are stopped for maintenance; reconnect after an explicit daemon restart"))));
             return;
         }
-        if let Err(err) = self.check_trust(&request.call).await {
+        let allowed = match self.check_trust(&request.call).await {
+            Ok(()) => self.same_analysis(&request.call, connection).await,
+            refused => refused,
+        };
+        if let Err(err) = allowed {
             let _ = out.send(response(id, Err(err)));
             return;
         }
@@ -273,9 +277,6 @@ impl Daemon {
                 self.current_step_run(project, connection, &out).await
             }
             Call::FollowStepRuns => self.follow_step_runs(connection, &out),
-            Call::GuidedSave { project, analysis } => {
-                self.guided_save(project, *analysis, connection).await
-            }
             Call::ApproveGuideRun {
                 project,
                 request,

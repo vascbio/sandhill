@@ -1462,6 +1462,45 @@ async fn a_windows_choices_stay_with_their_analysis() {
     assert_eq!(scheme(), Some(ColourBlind));
     saves(&second, Sandhill).await.unwrap();
     assert_eq!(scheme(), Some(Sandhill));
+
+    // The groups, comparison and cutoffs on the card, and the answers on a
+    // bench Guide's pages, which look at the folder first.
+    let own = folder::card(root).unwrap();
+    let mut card = own.clone();
+    card.cutoffs = sandhill_proto::QuickCutoffs {
+        padj: 0.001,
+        lfc: 3.0,
+    };
+    let project = || world.project.clone();
+    let choices = || {
+        let card = card.clone();
+        [
+            Call::SaveQuickCard {
+                project: project(),
+                card,
+            },
+            Call::SaveQpcrTargets {
+                project: project(),
+                revision: 0,
+                targets: Vec::new(),
+            },
+            Call::SaveBlotSamples {
+                project: project(),
+                revision: 0,
+                samples: Default::default(),
+            },
+        ]
+    };
+    for save in choices() {
+        let what = format!("{save:?}");
+        let refused = first.call::<Value>(save).await.unwrap_err().to_string();
+        let said = refused.contains("another one has its folder");
+        assert!(said, "{what}: {refused}");
+    }
+    assert_eq!(folder::card(root).unwrap(), own);
+    let [save, ..] = choices();
+    second.call::<Value>(save).await.unwrap();
+    assert_eq!(folder::card(root).unwrap().cutoffs, card.cutoffs);
 }
 
 /// Where a daemon with its folder under `root` keeps the card `id`.
