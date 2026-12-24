@@ -693,9 +693,9 @@ What came out differently:
 
 ### Old results stay whole (between phases 3 and 4)
 
-Juanjose said "Do it" to three findings of a review of phase 2, to one more
-about a Western blot's figure, and to `steps.R`'s repeated lines. **Built on
-2026-12-23.** The page is
+A review of phase 2 had found three old problems (1 to 3). Juanjose said "Do
+it" to 1 and to 5; 2, 3 and 4 were asked for by the thread that coordinates
+this work. **Built on 2026-12-23.** The page is
 [`whole-results/index.html`](ui/guide-background/whole-results/index.html)
 (Chinese).
 
@@ -715,7 +715,8 @@ about a Western blot's figure, and to `steps.R`'s repeated lines. **Built on
   A locked file or folder, or a folder that has a figure's name, is said
   before R begins as well.
 - After Stop the page now says "Nothing already saved was changed." The step
-  is out of date still, as settled.
+  is out of date still, as settled. Where it wouldn't be true (the two cases
+  below), it says as before that some files may be new.
 - **Told when opened** (`mixed.rs`): single-cell cells newer than their record,
   as an older Sandhill could leave them. It is told by the files' times, and
   only where another step's files show that the times are the project's own;
@@ -740,6 +741,13 @@ Still file by file:
 - A `results` folder that is a disk of its own, where nothing can be renamed
   into place, is written straight, as before.
 - `steps.R` run by hand writes straight into `results/`.
+
+**Not true yet:** when R *stops*, the page says "Nothing already saved was
+changed" in every case, which are Juanjose's settled words. In Find changed
+genes and Pathways the window has recorded the new tables before it draws the
+figures one by one, so R lost while they are drawn leaves new tables and
+perhaps some new figures; phase 4 ends that. The other case is a `results`
+folder on a disk of its own (`StepRunEnd::straight` tells the window).
 
 A power cut wasn't tried. Every file is forced onto the disk before the daemon
 says that all is ready, so it should end as a killed daemon does.
@@ -776,11 +784,12 @@ something else in its place. What the script has read is kept in
 hand names its readings once more.
 
 **Compared with phase 3** on the same public human data: Bulk RNA-seq, RT-qPCR
-and Western blot with everything below but a Western blot's own figure being
-put aside first, and ATAC-seq's three steps on the lab server with 1 and 2
-only. Records, tables
-and figures are the same; `steps.R` has fewer repeated lines. The test folder
-on the server is deleted.
+and Western blot, open and closed after Run, and ATAC-seq's three steps on the
+lab server, open, with 1 and 2 only. Records, tables and figures are the same;
+`steps.R` has fewer repeated lines. Open and closed now leave the same
+`steps.R` and the same figure of Normalise's as well. ATAC-seq on the final
+code and phase 3's runs with a killed daemon were not repeated; the tests
+below kill it. The test folder on the server is deleted.
 
 **Tests.** `crates/daemon/tests/step_runs/` (real Ark, IRkernel and Python: killed
 right after saving, killed between two files, a disk image of a few MB that

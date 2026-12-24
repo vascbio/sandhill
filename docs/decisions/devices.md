@@ -30,9 +30,11 @@ where an older plan differs, this wins.
   project, no queue and no time limit. Nothing saved changes until all of the
   new results are there: they are made in a folder of their own in the project
   and put in place together with the record (Juanjose, 2026-12-23, the same
-  plan, "Old results stay whole"). An analysis is known by its real folder,
-  whichever path opened it, and by a number kept in it: where the two don't
-  match, a result is written nowhere, and that is said. The Mac is kept
+  plan, "Old results stay whole"). Where `results` is a disk of its own, or
+  a link to one, R still writes straight over the older ones. An analysis is
+  known by its real folder, whichever path opened it, and by a number kept in
+  it: where the two don't match, a result is written nowhere, and that is said
+  (2 and 3 there). The Mac is kept
   awake meanwhile, as for jobs. Explore a Table's own runs stay with the
   window.
 - A new connection never waits for work in progress unless it replaces
