@@ -19,6 +19,7 @@ use sandhill_proto::{
 use serde::{Deserialize, Serialize};
 
 use super::answer::{Adds, Said, Whose, in_words, read};
+use super::figure_choices::same_request;
 use super::guided::Change;
 use super::number::{self, There};
 use super::staged::Stage;
@@ -406,6 +407,41 @@ impl RunFile {
             return Next::Send(request.clone());
         }
         Next::End(StepRunHow::Unfinished)
+    }
+
+    /// Whether `start` asks for what this run made once more: its result
+    /// takes the place of this one's.
+    pub fn asked_again(&self, start: &StepRunStart) -> bool {
+        let again =
+            |request: &QuickRequest| start.requests.iter().any(|r| same_request(request, r));
+        match (self.work(), start.work.kind()) {
+            (StepRunKind::Step, StepRunKind::Step) => self.start.step == start.step,
+            (StepRunKind::Cutoffs, StepRunKind::Cutoffs) => true,
+            (StepRunKind::Redraw, StepRunKind::Redraw)
+            | (StepRunKind::Figure, StepRunKind::Figure) => self.start.requests.iter().all(again),
+            _ => false,
+        }
+    }
+
+    /// Why nothing else begins while what it made waits to be saved, or in
+    /// the moment that it was: whoever asks hasn't seen it yet.
+    pub fn first_this(&self, unwritten: Option<&str>) -> String {
+        let (what, many) = match self.work() {
+            StepRunKind::Step => (format!("The result of {}", self.name()), false),
+            StepRunKind::Cutoffs => ("The new cutoffs and their figures".to_owned(), true),
+            StepRunKind::Redraw => ("The figures drawn again".to_owned(), true),
+            StepRunKind::Figure => ("The figure from the Signal".to_owned(), false),
+        };
+        match (unwritten, many) {
+            (Some(why), true) => format!("{what} aren't saved yet: {why}"),
+            (Some(why), false) => format!("{what} isn't saved yet: {why}"),
+            (None, true) => {
+                format!("{what} have only just been saved. Look at them, then try again.")
+            }
+            (None, false) => {
+                format!("{what} has only just been saved. Look at it, then try again.")
+            }
+        }
     }
 
     /// Its step as the Guide names it.

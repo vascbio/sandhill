@@ -220,20 +220,17 @@ impl Daemon {
         ensure!(self.windows.opened(connection, out, &project), STOPPED);
         let earlier = self.step_runs.of(&project);
         if let Some(earlier) = &earlier {
-            self.retry(earlier).await;
+            let waited = self.retry(earlier).await;
             ensure!(
                 !earlier.goes_on(),
                 "A step is running in this analysis. Wait for it, or stop it first."
             );
-            let state = earlier.state();
-            let same = state.step == start.step && start.work.kind().is_step();
-            if let Some(why) = state.end.and_then(|end| end.unwritten)
-                && state.kind.is_step()
-                && !same
-            {
-                let step = earlier.file.lock().unwrap().name();
-                bail!("{step} finished, but its result isn't saved yet: {why}");
-            }
+            let unwritten = earlier.stuck.lock().unwrap().clone();
+            let file = earlier.file.lock().unwrap();
+            ensure!(
+                !waited || file.asked_again(&start),
+                file.first_this(unwritten.as_deref())
+            );
         }
         let session = self.session_info(&start.session)?;
         ensure!(
@@ -752,17 +749,19 @@ impl Daemon {
     }
 
     /// Tries again to write what couldn't be written, and gives it a moment.
-    async fn retry(self: &Arc<Self>, run: &Arc<Carried>) {
+    /// Whether there was anything.
+    async fn retry(self: &Arc<Self>, run: &Arc<Carried>) -> bool {
         if run.stuck.lock().unwrap().take().is_none() {
-            return;
+            return false;
         }
         self.carry(run.clone());
         for _ in 0..100 {
             if !run.goes_on() {
-                return;
+                break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        true
     }
 
     async fn step_run_ended(&self, run: &Carried) {

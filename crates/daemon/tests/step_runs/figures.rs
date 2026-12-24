@@ -710,10 +710,79 @@ fn cutoffs_of(it: &Tables) -> (QuickCutoffs, Vec<QuickCutoffs>) {
     (card.cutoffs, drawn.collect())
 }
 
+/// The one before is told of again whenever saving it is tried.
+async fn ended_of(window: &mut Window, id: &str) -> sandhill_proto::StepRun {
+    loop {
+        let ended = window.ended().await;
+        if ended.id == id {
+            return ended;
+        }
+    }
+}
+
 const NEW: QuickCutoffs = QuickCutoffs {
     padj: 0.01,
     lfc: 2.0,
 };
+
+/// New cutoffs wait for a figure that is locked: nothing else begins in
+/// their place, also not in the moment that they are saved, as it was asked
+/// for with the cutoffs before. The same goes for figures drawn again.
+#[tokio::test]
+async fn what_waits_to_be_saved_isnt_thrown_away() {
+    for it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        let figure = Path::new(&it.world.project).join(&it.step().figures[1].file);
+        let old = cutoffs_of(&it);
+        assert_ne!(old.0, NEW);
+        let refused = async |window: &Window, start| {
+            let refused = it.try_start(window, start).await;
+            refused.unwrap_err().to_string()
+        };
+
+        shut(&figure, "read-only", true);
+        // Chosen twice: the later choice takes the place of the first.
+        for cutoffs in [
+            QuickCutoffs {
+                padj: 0.02,
+                lfc: 2.,
+            },
+            NEW,
+        ] {
+            let start = recut(&it, &window, cutoffs);
+            let run = it.try_start(&window, start).await.unwrap().run.unwrap();
+            let ended = ended_of(&mut window, &run.id).await;
+            assert!(ended.first.is_none() && ended.end.unwrap().unwritten.is_some());
+        }
+        for start in [titled(&it, &window, "Again"), it.start(&window)] {
+            let why = refused(&window, start).await;
+            let said = "The new cutoffs and their figures aren't saved yet: ";
+            assert!(why.contains(said) && why.contains("locked"), "{why}");
+        }
+        assert_eq!(cutoffs_of(&it), old);
+        shut(&figure, "read-only", false);
+        let why = refused(&window, titled(&it, &window, "Again")).await;
+        assert!(why.contains("have only just been saved"), "{why}");
+        let new = (NEW, vec![NEW; THEN.len()]);
+        assert_eq!(cutoffs_of(&it), new);
+        // The window hears of it, and asks with what is there now.
+        while window.ended().await.end.unwrap().unwritten.is_some() {}
+        shut(&figure, "read-only", true);
+        let start = titled(&it, &window, "Again");
+        let run = it.try_start(&window, start).await.unwrap().run.unwrap();
+        let ended = ended_of(&mut window, &run.id).await;
+        assert!(ended.end.unwrap().unwritten.is_some());
+        let why = refused(&window, recut(&it, &window, QuickCutoffs::default())).await;
+        let said = "The figures drawn again aren't saved yet: ";
+        assert!(why.contains(said), "{why}");
+        shut(&figure, "read-only", false);
+        it.world.current(&window.client).await;
+        assert_eq!(titles(&it), vec![Some("Again".to_owned()); THEN.len()]);
+        assert_eq!(cutoffs_of(&it), new);
+        assert!(!it.leftover());
+    }
+}
 
 /// The folder is moved while new cutoffs, or new tables, wait to be saved:
 /// they are lost, and nobody is told that they are there. The same choice
