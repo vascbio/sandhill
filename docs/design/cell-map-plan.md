@@ -1120,9 +1120,12 @@ plan above, and what was checked:
 - **What is copied is read then.** Names and positions are read together
   in one quiet call, and the positions' hash must be the map's. Names under
   the pointer may be older; they are never copied.
-- **`cellmap_send`** runs the code only if the session is idle and has
-  taken no run since the code was shown; the check and the run are one
-  step in the session's own queue.
+- **`cellmap_send`** reads the object again when Send is pressed, and runs
+  the code only if the session is idle and took no run since that reading;
+  this last check and the run are one step in the session's own queue. A
+  run between showing the code and pressing Send does no harm unless it
+  changed the cells. A file written for a Send that is then refused is
+  removed.
 - **More than the plan asked.** Names already used, reserved names, names
   that aren't valid; names that several cells share, that are missing or
   that have line breaks (cells then go by number, with a check in the
@@ -1154,16 +1157,22 @@ run; the lasso's are the range over the loops drawn:
 
 | | Python, AnnData | R (IRkernel), SingleCellExperiment |
 | --- | --- | --- |
-| The lasso, from letting go to the count | 43 to 89 ms | 34 to 87 ms |
-| Copy Names, about 100,000 cells | 0.49 s (103,446) | 3.6 s (89,066) |
-| Copy Names, about 1,000,000 cells | 0.48 s (1,141,589) | 4.2 s (912,372) |
+| The lasso, a box, from letting go to the count | 43 to 89 ms | 34 to 87 ms |
+| The lasso, drawn by hand: 269, 709 and 1,949 corners | 81 to 87, 95 to 126, 126 to 135 ms | the same code |
+| Copy Names, about 100,000 cells, until the text is ready | 0.49 s (103,446) | 3.6 s (89,066) |
+| Copy Names, about 1,000,000 cells, until the text is ready | 0.48 s (1,141,589) | 4.2 s (912,372) |
 | Send: until the popup is open | 0.45 to 0.51 s | 2.9 to 4.2 s |
-| Send: until the code is handed to the session | 0.51 to 0.58 s | 2.7 to 4.2 s |
-| The file, about 100,000 and 1,000,000 cells | 2.5 MB, 28 MB | 22 MB (912,372) |
+| Send: until the code starts | 0.51 to 0.58 s | 2.7 to 4.2 s |
+| The code itself, about 100,000: list, column, object | 0.01, 0.47, 0.07 s | 0.06, 0.43, 0.24 s |
+| The code itself, about 1,000,000: list, column, object | 0.04, 0.47, 0.68 s | 0.30, 1.3, 0.78 s |
+| The file, about 100,000 and 1,000,000 cells | 2.5 MB, 28 MB | 2.2 MB, 22 MB |
 
-The time goes into reading the object's 2,000,000 names and positions
-again, not into the picked cells, so 100,000 and 1,000,000 take the same.
-There is no limit on how many are copied or sent. Zooming with 1,256,947 of
+The time before the code goes into reading the object's 2,000,000 names and
+positions again, not into the picked cells, so 100,000 and 1,000,000 take
+the same. There is no limit on how many are copied or sent. The hand-drawn
+loops were counted again in numpy as well, one of them three times around.
+Not timed: Seurat and Ark at this size, and the clipboard itself with 28 MB,
+which these checks never touch. Zooming with 1,256,947 of
 them picked: 59.7 frames a second, gaps 16.7 ms (median), 17.7 ms (95th),
 33.1 ms (longest). On PBMC3k the lasso takes 0.3 to 5 ms, copying 16 to
 82 ms, and the popup opens in 17 to 93 ms.

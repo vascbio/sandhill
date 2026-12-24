@@ -307,7 +307,7 @@ fn card(wb: &Workbench, map: &Map, s: &Rc<Sending>) -> View {
                 .child(dynamic(move || controls::check_box(Some(replace.get()))))
                 .child(note(
                     format!("There is a {kind} named {now}. Replace it"),
-                    p.warn,
+                    p.text,
                 )),
         })
     });

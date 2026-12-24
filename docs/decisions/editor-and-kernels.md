@@ -880,8 +880,8 @@ by sentence); where an older plan differs, this wins.
       stops if the object's cells are no longer the same.
   - **Never the wrong cells.** Before copying and before sending, the
     object is read again and must still have the same cells at the same
-    places in the same order; Send also needs that nothing was run since
-    its code was shown. A run that changes the cells or their positions
+    places in the same order; the code Send runs goes in only if nothing
+    else ran since that reading. A run that changes the cells or their positions
     clears the pick and says so. A session that is busy or has ended is
     said, and nothing is copied or sent.
   - **A map's read never raises an error in the session.** After an error

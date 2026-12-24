@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>在细胞图上圈选细胞</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 420px; }
+  .p .gx-grid + p, .p .gx-grid + ul { margin-top: 16px; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  .wide { overflow-x: auto; }
+  td, th { vertical-align: top; text-align: left; }
+  td { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">细胞图 · 第 3 步 · 2026-12-24</span>
+    <h1>可以在细胞图上圈选细胞了</h1>
+    <p class="gx-lede">在图上画一圈，圈里的细胞就选中了。可以复制它们的名字，也可以送回 R 或 Python：先给你看代码，按 Send 才运行。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">人的数据：PBMC3k</span>
+      <span class="gx-chip">选中的细胞另外数过，全部一致</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+  </header>
+
+  <section class="p">
+    <h3>1. 画一圈</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="pick-draw-light.jpg" alt="浅色，正在画的圈"><figcaption>点右上角的套索按钮再画，或者按住 ⇧ 直接画。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="pick-draw-dark.jpg" alt="深色，正在画的圈"><figcaption>深色。松手就选好，不用自己把圈接上。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>按住 ⇧ 再画一圈是加上，按住 ⌥ 是去掉，按 Esc 全部取消。</li>
+      <li>正好压在线上的细胞算选中。圈自己交叉时，被围住的都算，中间也算。</li>
+      <li>左边隐藏掉的组，圈不到。</li>
+    </ul>
+  </section>
+
+  <section class="p">
+    <h3>2. 选中的保持颜色，其余变淡</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="pick-added-light.jpg" alt="浅色，选中 1,446 个细胞"><figcaption>画了两圈：左边 1,433 个，再加上右边很小的 13 个。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="pick-added-dark.jpg" alt="深色，选中 1,446 个细胞"><figcaption>左下角写着选中多少个，旁边是 Copy Names 和 Send to Python…（R 的对象是 Send to R…）。</figcaption></figure></div>
+    </div>
+    <p>选好以后才隐藏的组，仍然算选中，左下角会写明有几个看不见。</p>
+  </section>
+
+  <section class="p">
+    <h3>3. 送回 R 或 Python，先看代码</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="pick-rare-light.jpg" alt="浅色，发送 13 个细胞的窗口"><figcaption>三种送法：名字列表、对象里的一列 yes/no、只含这些细胞的新对象。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="pick-rare-dark.jpg" alt="深色，发送 13 个细胞的窗口"><figcaption>按 Send 之前，会话里什么都不变。运行后，它和你自己跑的代码一样留在 Console 和历史里。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>yes/no 那一列可以直接做差异分析：scanpy 的 rank_genes_groups 和 Seurat 的 FindMarkers 都试跑过。</li>
+      <li>50 个以内的细胞直接写进代码。更多的写进项目里的一个新 .txt 文件，由代码去读。这个文件会留着，不然以后重跑代码就找不到了。</li>
+      <li>有些细胞重名时，改用编号，并在代码里先核对名字。</li>
+    </ul>
+  </section>
+
+  <section class="p">
+    <h3>4. 名字已经用过</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="pick-used-light.jpg" alt="浅色，名字 group 已经存在"><figcaption>已经有一列叫 group：不勾选替换，Send 就按不了。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="pick-used-dark.jpg" alt="深色，名字 group 已经存在"><figcaption>默认给的名字一定没用过。文件从不覆盖，会自动加 _2、_3。</figcaption></figure></div>
+    </div>
+  </section>
+
+  <section class="p">
+    <h3>5. 对象变了，就不再算数</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="pick-changed-light.jpg" alt="浅色，细胞顺序变了，选中的已取消"><figcaption>选好以后，代码把细胞的顺序倒了过来：选中的自动取消，并说明原因。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="pick-changed-dark.jpg" alt="深色，细胞顺序变了，选中的已取消"><figcaption>只是跑了别的代码、细胞没变，选中的就还在。</figcaption></figure></div>
+    </div>
+    <p>复制和发送之前都会重新读一次对象，细胞、位置和顺序全都一样才继续。会话正忙、已经结束，或者对象被删掉了，都会直接说明，什么也不复制、不发送。</p>
+  </section>
+
+  <h2>选得对不对</h2>
+  <p>选中的细胞用另一种算法重新数过：AnnData 在 Python 里数，Seurat 和 SingleCellExperiment 在 R 里数。每一种情况，细胞和名字都一个不差。</p>
+  <div class="wide">
+  <table>
+    <thead><tr><th>情况</th><th>AnnData</th><th>Seurat 和 SingleCellExperiment</th></tr></thead>
+    <tbody>
+      <tr><td>圈自己交叉</td><td>五角星 1,256 个，8 字形 2,384 个</td><td>五角星 938 个</td></tr>
+      <tr><td>先圈，再加，再去掉</td><td>1,710 个</td><td>985 个</td></tr>
+      <tr><td>线正好压在细胞上</td><td>602 个，其中 4 个在线上</td><td>506 个，其中 4 个在线上</td></tr>
+      <tr><td>放大并移动以后</td><td>207 个</td><td>131 个</td></tr>
+      <tr><td>按基因上色时</td><td>2,384 个</td><td>1,032 个</td></tr>
+      <tr><td>有隐藏的组</td><td>961 个</td><td>974 个</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>细胞很多的时候</h2>
+  <p>把 PBMC3k 的细胞重复成 200 万个来试。选 10 万个和选 100 万个花的时间差不多，因为时间都用在重新读这 200 万个名字和位置上。</p>
+  <div class="wide">
+  <table>
+    <thead><tr><th>做什么</th><th>Python</th><th>R</th></tr></thead>
+    <tbody>
+      <tr><td>松手到选好</td><td>0.04 到 0.14 秒</td><td>0.03 到 0.09 秒</td></tr>
+      <tr><td>Copy Names，准备好名字</td><td>约 0.5 秒</td><td>约 4 秒</td></tr>
+      <tr><td>打开发送窗口</td><td>约 0.5 秒</td><td>3 到 4 秒</td></tr>
+      <tr><td>按 Send 到代码开始运行</td><td>0.5 到 0.6 秒</td><td>3 到 4 秒</td></tr>
+      <tr><td>代码自己跑，约 100 万个细胞</td><td>最多 0.7 秒</td><td>最多 1.3 秒</td></tr>
+      <tr><td>留下的 .txt 文件，约 100 万个细胞</td><td>28 MB</td><td>22 MB</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>选中 126 万个细胞时缩放，每秒 59.7 帧，和没选时一样顺。PBMC3k 这么大的数据，圈选、准备名字和打开发送窗口都在 0.1 秒以内。</p>
+
+  <h2>顺便修好的两个旧问题</h2>
+  <ul>
+    <li>在很少见的点击顺序下，图会一直写着“Waiting for the session”，其实已经没有东西要读。这是用两万种随机操作试出来的。</li>
+    <li>开着几张图、删掉其中一个对象时，R 里别的图会跟着报错说读不出来。</li>
+  </ul>
+
+  <h2>还没测的</h2>
+  <ul>
+    <li>真的把 28 MB 的名字放进剪贴板：测试不碰你的剪贴板。</li>
+    <li>200 万个细胞的 Seurat 对象要多久。</li>
+    <li>平移时的帧数，和触控板捏合的手感。</li>
+  </ul>
+
+  <h2>接下来</h2>
+  <p>第 4 步是存成图：由 R 或 Python 画出同样的视图。</p>
+</gx-page>
+</body>
+</html>
