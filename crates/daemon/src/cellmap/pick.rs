@@ -400,9 +400,9 @@ fn because(why: Why, object: &str) -> String {
 }
 
 /// `items` between `open` and `close`: on one line when they are few, else
-/// several to a line.
+/// as many to a line as the app's popup shows without breaking it.
 fn list(open: &str, items: impl Iterator<Item = String>, close: &str) -> String {
-    const LINE: usize = 72;
+    const LINE: usize = 46;
     let items: Vec<String> = items.collect();
     let one = items.join(", ");
     if one.chars().count() <= LINE {
@@ -586,7 +586,7 @@ mod tests {
             .collect();
         let all: Vec<usize> = (0..50).collect();
         let code = written(CellMapObject::Seurat, &names, &all, What::List);
-        assert!(code.lines().all(|l| l.chars().count() <= 76), "{code}");
+        assert!(code.lines().all(|l| l.chars().count() <= 46), "{code}");
         assert_eq!(code.matches('"').count(), 100);
         assert!(code.ends_with("\"\n)") && !code.contains(",\n)"));
     }
