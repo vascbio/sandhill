@@ -9,6 +9,7 @@
 #![cfg(target_os = "macos")]
 
 use std::path::Path;
+use std::time::Duration;
 
 use nsh_testing::Headless;
 use sandhill_proto::{
@@ -25,9 +26,10 @@ use support::bench_errors::{
     BLOTS_SETTLED, COMPARE, End, close, drawn, on_page, open, open_with, press_once_on, signal_r,
 };
 use support::guide_bench::{alone, blots_measured_world};
-use support::guide_held::open_again;
+use support::guide_held::{LONG, answers, ends_soon, open_again, press_close, sessions};
 use support::guide_peaks::{open_step, report, step, texts, wait_for, wait_record};
 use support::guide_world::{World, record};
+use support::welcome_back;
 
 const NORMALISE: GuidedStepId = GuidedStepId::Normalise;
 const REPORT: GuidedStepId = GuidedStepId::Report;
@@ -270,7 +272,7 @@ fn the_control_picked_last_is_on_both_pages() {
     press_once_on(&mut app, "id:blots-change-open");
     wait_for(&mut app, "id:blots-change-reference >> text:Enza");
     app.press("id:blots-change-cancel").unwrap();
-    app.wait_for_gone("id:blots-change", std::time::Duration::from_secs(15))
+    app.wait_for_gone("id:blots-change", Duration::from_secs(15))
         .unwrap();
     // Normalise's numbers were compared, so its methods are in the report.
     let now = record(&w.project);
@@ -332,6 +334,52 @@ fn a_control_whose_run_failed_with_the_project_closed_is_kept() {
         (asked.test, with.as_str()),
         (ImageGroupTest::Fixed, "R1881")
     );
+    close(app, w);
+}
+
+/// Compared with another control while the project is closed: Normalise's
+/// figure is of the one before and goes at once, and it is drawn with the
+/// new one as the project opens, without a press.
+#[test]
+fn a_control_compared_with_the_project_closed_is_in_normalises_figure() {
+    let _alone = alone();
+    let Some(w) = blots_measured_world("codex") else {
+        return;
+    };
+    let mut app = open(&w);
+    compare_first(&mut app, &w);
+    open_step(&mut app, &w.project, NORMALISE, FIRST_LANE);
+    press_once_on(&mut app, "text:Draw the Figure");
+    let older = drawn(&mut app, &w, NORMALISE);
+    let own = sessions(&w)[0].id.clone();
+    signal_r(&w, "-STOP");
+    open_step(&mut app, &w.project, COMPARE, FIRST_ROW);
+    change(&mut app, Some("R1881"), None);
+    wait_for(&mut app, "id:guided-stop");
+    app.wait(Duration::from_secs(1)).unwrap();
+    answers(&mut app, "Close");
+    press_close(&mut app, &w);
+    welcome_back(&mut app, LONG);
+    assert!(step(&record(&w.project), NORMALISE).figures.is_empty());
+    signal_r(&w, "-CONT");
+    ends_soon(&mut app, &w, &own);
+    let now = record(&w.project);
+    assert_eq!(step(&now, COMPARE).facts["reference"], "R1881");
+    assert!(step(&now, NORMALISE).figures.is_empty());
+
+    open_again(&mut app, &w);
+    open_step(&mut app, &w.project, NORMALISE, "text:Fold of R1881");
+    let newer = drawn(&mut app, &w, NORMALISE);
+    assert_eq!(newer, older, "one file, drawn again");
+    let requests = step(&record(&w.project), NORMALISE).requests.clone();
+    let levels = requests.iter().find_map(|request| match request {
+        QuickRequest::Plot { settings, .. } => Some(settings.group_levels.clone()),
+        _ => None,
+    });
+    assert_eq!(levels.unwrap(), ["R1881", "Vehicle", "Enza"]);
+    // Compare groups stands, and nothing else runs.
+    assert!(finished(step(&record(&w.project), COMPARE).status));
+    wait_for(&mut app, BLOTS_SETTLED);
     close(app, w);
 }
 

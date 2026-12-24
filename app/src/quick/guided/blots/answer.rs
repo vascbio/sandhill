@@ -88,6 +88,19 @@ pub fn reference(analysis: &GuidedAnalysis) -> Option<String> {
         .and_then(|n| n.reference.clone())
 }
 
+/// Whether Normalise's figures were last drawn with another control group
+/// first. They went as this one was chosen, and are not drawn yet.
+fn figures_owed(analysis: &GuidedAnalysis) -> bool {
+    let Some(step) = step(analysis, GuidedStepId::Normalise) else {
+        return false;
+    };
+    let first = step.requests.iter().find_map(|request| match request {
+        QuickRequest::Plot { settings, .. } => settings.group_levels.first(),
+        _ => None,
+    });
+    step.figures.is_empty() && first.is_some() && first != reference(analysis).as_ref()
+}
+
 /// "Band ÷ total protein": what each value is, for the figure's axis.
 pub fn measure(analysis: &GuidedAnalysis) -> String {
     match analysis
@@ -388,7 +401,9 @@ impl Workbench {
     }
 
     /// Compare groups' run has ended. The background program made the blot
-    /// for a figure again with its result, or says why it couldn't.
+    /// for a figure again with its result, or says why it couldn't. With
+    /// another control group, Normalise's figures are drawn after it, also
+    /// when the project was closed meanwhile (Juanjose, 2026-12-23).
     pub(in crate::quick::guided) fn blots_compared(&self, ran: bool, figure: Option<&str>) {
         let mut redraw = false;
         self.blots_update(|g| {
@@ -397,7 +412,8 @@ impl Workbench {
                 g.error = Some(why.to_owned());
             }
         });
-        if redraw {
+        let owed = || self.guided_analysis().is_some_and(|a| figures_owed(&a));
+        if redraw || ran && owed() {
             self.blots_draw_normalise();
         }
     }
