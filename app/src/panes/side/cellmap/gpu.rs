@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use super::cells::DIMMED;
 use super::cells::MapView;
-use super::colour::{Colour, DIM};
+use super::colour::{Colour, UNPICKED};
 
 /// What the dots are, shared by the tab and its renderers.
 #[derive(Default)]
@@ -228,7 +228,7 @@ struct Gpu {
 /// A square of two triangles a cell, made round in the fragment step; its
 /// colour the palette's entry for its key. An entry with no opacity hides
 /// its cells (a value hidden in the legend). A key's highest bit
-/// ([`DIMMED`]) leaves `DIM_SHARE` of the dot's opacity.
+/// ([`DIMMED`]) leaves `UNPICKED` of its colour, the rest is `behind` it.
 const SHADER: &str = r"
 struct Map {
     centre: vec2f,
@@ -236,6 +236,7 @@ struct Map {
     radius: vec2f,
     feather: f32,
     alpha: f32,
+    behind: vec4f,
 };
 @group(0) @binding(0) var<uniform> map: Map;
 @group(0) @binding(1) var<storage, read> palette: array<vec4f>;
@@ -256,7 +257,8 @@ fn dot_vertex(
     let colour = palette[min(key & 0x7fffffffu, arrayLength(&palette) - 1u)];
     var dot: Dot;
     dot.corner = corner;
-    dot.colour = vec4f(colour.rgb, colour.a * select(1.0, DIM_SHARE, (key >> 31u) == 1u));
+    let share = select(1.0, UNPICKED, (key >> 31u) == 1u);
+    dot.colour = vec4f(mix(map.behind.rgb, colour.rgb, share), colour.a);
     if (colour.a <= 0.0) {
         // Hidden: every corner at one point outside the frame, so nothing
         // is drawn.
@@ -275,8 +277,8 @@ fn dot_fragment(dot: Dot) -> @location(0) vec4f {
 }
 ";
 
-/// The uniforms: eight numbers.
-const UNIFORM_BYTES: u64 = 8 * 4;
+/// The uniforms: twelve numbers.
+const UNIFORM_BYTES: u64 = 12 * 4;
 
 impl CellDots {
     pub fn new(scene: Arc<Scene>) -> Self {
@@ -313,8 +315,13 @@ impl CellDots {
     }
 
     /// The uniforms for `view` in a frame `size` points big at `scale`
-    /// pixels a point.
-    fn uniforms(view: MapView, dot: f64, alpha: f64, size: (f64, f64), scale: f64) -> Vec<u8> {
+    /// pixels a point, over the colour `behind`.
+    fn uniforms(
+        (view, dot, alpha): (MapView, f64, f64),
+        size: (f64, f64),
+        scale: f64,
+        behind: wgpu::Color,
+    ) -> Vec<u8> {
         let (w, h) = (size.0.max(1.0), size.1.max(1.0));
         let radius_pixels = (dot * 0.5 * scale).max(0.5);
         let numbers = [
@@ -326,6 +333,10 @@ impl CellDots {
             dot / h,
             (1.0 / radius_pixels).clamp(0.05, 1.0),
             alpha,
+            behind.r,
+            behind.g,
+            behind.b,
+            behind.a,
         ];
         numbers
             .into_iter()
@@ -482,7 +493,9 @@ impl GpuRenderer for CellDots {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cell dots"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.replace("DIM_SHARE", &DIM.to_string()).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                SHADER.replace("UNPICKED", &UNPICKED.to_string()).into(),
+            ),
         });
         self.gpu = Some(Gpu {
             xy: vertex_buffer(device, "cell positions", 16),
@@ -551,8 +564,9 @@ impl GpuRenderer for CellDots {
         let target = frame.target().clone();
         let background = self.background;
         if let Some(gpu) = self.gpu.as_mut() {
-            if let Some((view, dot, alpha)) = look {
-                let uniforms = CellDots::uniforms(view, dot, alpha, size, f64::from(frame.scale()));
+            if let Some(look) = look {
+                let scale = f64::from(frame.scale());
+                let uniforms = CellDots::uniforms(look, size, scale, background);
                 queue.write_buffer(&gpu.uniforms, 0, &uniforms);
             }
             if gpu.pipeline.as_ref().is_none_or(|(f, _)| *f != format) {
@@ -858,6 +872,60 @@ mod tests {
             &pixels[i..i + 4],
             [255, 255, 255, 255],
             "the blue dot hidden"
+        );
+    }
+
+    /// A pick on the card: however many cells that aren't picked lie on
+    /// each other, they stay as faint as one, and a picked one is whole.
+    #[test]
+    fn cells_that_are_not_picked_stay_faint_however_many_there_are() {
+        let (device, queue) = match open_device() {
+            Ok(device) => device,
+            Err(why) => {
+                eprintln!("skipped: the cell map's dots need a graphics card; {why}");
+                return;
+            }
+        };
+        let points = super::super::cells::Points::new(
+            [vec![[-1.0, 0.0]; 1000], vec![[1.0, 0.0]; 1000]].concat(),
+        );
+        // One cell among the thousand at the right.
+        let picked = sandhill_daemon::cellmap::pick::CellSet::of(2000, |i| i == 1200);
+        let (xy, keys) =
+            super::super::cells::Dots::new(&points, None).given(&points, Some(&picked));
+        let scene = Scene::new();
+        scene.set_dots(xy, keys, vec![[1.0, 0.0, 0.0, 1.0]]);
+        let mut renderer = CellDots::new(scene);
+        let look = Look {
+            view: MapView {
+                cx: 0.0,
+                cy: 0.0,
+                scale: 20.0,
+            },
+            dot: 12.0,
+            alpha: 0.4,
+            from: None,
+            motion: 0,
+        };
+        renderer.set_prop("look", Some(&look.json()));
+        renderer.set_prop("background", Some(&json!([1.0, 1.0, 1.0, 1.0])));
+        renderer.prepare(&GpuContext::new(&device, &queue));
+        let size = (64, 64);
+        let pixels = draw_off_screen(&device, &queue, &mut renderer, size);
+        let at = |x: u32| {
+            let i = ((32 * size.0 + x) * 4) as usize;
+            [pixels[i], pixels[i + 1], pixels[i + 2]]
+        };
+        let faint = (255.0 * (1.0 - UNPICKED)).round() as u8;
+        let [r, g, b] = at(12);
+        assert!(r == 255 && g.abs_diff(faint) <= 2 && b == g, "{:?}", at(12));
+        // The picked one covers them with its own 40%.
+        let [r, g, _] = at(52);
+        let over = f64::from(faint) * 0.6;
+        assert!(
+            r == 255 && (f64::from(g) - over).abs() <= 3.0,
+            "{:?}",
+            at(52)
         );
     }
 

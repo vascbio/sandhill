@@ -38,9 +38,14 @@ const MISSING_ALPHA: f32 = 0.6;
 /// background: a cell without a value must not pass for one with nothing.
 const MISSING_NUMBER_ALPHA: (f32, f32) = (0.35, 0.6);
 
-/// What a dimmed cell keeps of its opacity: one that isn't of the legend's
-/// value under the pointer, or not among those picked.
+/// What a cell that isn't of the legend's value under the pointer keeps of
+/// its opacity.
 pub const DIM: f32 = 0.12;
+
+/// How much of its colour a cell keeps that isn't among those picked; the
+/// rest is the background's. It is no less opaque: thousands of
+/// see-through dots on each other would be as strong as the picked ones.
+pub const UNPICKED: f32 = 0.2;
 
 pub fn rgb(hex: u32) -> Colour {
     [
