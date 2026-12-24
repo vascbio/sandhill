@@ -164,6 +164,21 @@ async fn r_plots_show_up() {
         assert!(plots[0].data["image/png"][BLOB_KEY].is_string(), "{kernel}");
         assert_eq!(plots[0].code, "plot(x, x^2)");
 
+        // Ark shows a plot that takes a while as far as it is drawn, then
+        // puts the whole one in its place.
+        let halfway = "plot(1:10); Sys.sleep(1); points(5, 5, pch = 19, cex = 9)";
+        run(&mut client, &session, halfway, None, None, false).await;
+        let shown = client.session_runs(&session, None).await.unwrap().runs;
+        let last = shown.last().unwrap();
+        let pictures: Vec<_> = (last.outputs.iter())
+            .filter_map(|o| o["data"].get("image/png"))
+            .collect();
+        let plots = client.session_plots(&session, None).await.unwrap().plots;
+        let of_run = plots.iter().filter(|p| p.run == last.run);
+        let kept: Vec<_> = of_run.map(|p| &p.data["image/png"]).collect();
+        assert!(!pictures.is_empty(), "{kernel}");
+        assert_eq!(kept, pictures, "{kernel}");
+
         let show_image = format!(
             "if (is.function(getOption('jupyter.base_display_func')) && \
              requireNamespace('IRdisplay', quietly = TRUE)) {{\n\

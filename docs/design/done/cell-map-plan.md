@@ -1218,14 +1218,21 @@ from the plan above, and what was checked:
   are matched to the cells by name.
 - **The values are checked too.** `cellmap_send` takes the hashes of the
   colouring and of the column whose names are on the map.
+- **An older fault of the plot window, found here and fixed.** Ark shows a
+  plot that takes a while as far as it is drawn, then puts the whole one in
+  its place. The Console followed; `session_plots` kept the first, so the
+  plot window, the @ menu and agents had a blank page for a plot made with
+  ggrastr, and half of one drawn in steps. It now gives what the run left
+  (a property test compares it with the Console's outputs).
 - **The figure's own dots against the map's.** The dots ggplot2 and
   matplotlib hold after the run were compared with what the graphics card
   was given: how many, where, in what order, the colour of each and which
   are picked. In the real program on PBMC3k: AnnData by group, by a gene
   from `raw` and from `X`, by a number, zoomed with a hidden group, with
-  names, with cells picked; Seurat by cell type, by a gene from `data` and
+  names, with cells picked, with the object's own colours; Seurat by cell type, by a gene from `data` and
   from `counts`, zoomed with a hidden group and names, with cells picked;
-  SingleCellExperiment by cell type, by a gene, with cells picked. Then
+  SingleCellExperiment by cell type, by a gene, with cells picked; Seurat
+  again on Ark, by a gene, and by cell type with names. Then
   100,000 and 2,000,000 cells from Python and R. Every place and order was
   the same; colours were the same for groups and at most 3 shades of 255
   apart for numbers (the map's own scale has 256 steps). The tests in
@@ -1243,7 +1250,7 @@ window:
 | Python: until the popup is open | 0.03 s | 0.06 s | 0.3 s |
 | Python: from Draw until the code starts | 0.05 to 0.07 s | 0.12 s | 0.3 s |
 | Python: the code itself | 0.1 s | 0.4 s | 5.7 s |
-| Python: saving the PDF | 0.4 s, 0.21 MB | 1.0 s, 0.29 MB | 12 to 16 s, 0.40 MB |
+| Python: saving the PDF | 0.4 s, 0.21 MB | 1.0 s, 0.29 MB | 16 s, 0.40 MB |
 | R: until the popup is open | 0.1 to 0.2 s | 0.13 s | 3.9 s |
 | R: from Draw until the code starts | 0.1 to 0.3 s | 0.18 s | 2.7 s |
 | R: the code itself | 0.3 to 0.7 s | 1.6 s | 11.6 s |
@@ -1251,7 +1258,7 @@ window:
 
 R is IRkernel with a Seurat object at 2,638 cells and a
 SingleCellExperiment above. matplotlib draws the dots twice for a PDF whose
-layout it works out itself, which is most of the 12 to 16 seconds.
+layout it works out itself, which is most of the 16 seconds.
 
 **Not checked, of the whole map.** Panning's frames and a real trackpad's
 pinch; 28 MB of names really on the clipboard; Seurat and Ark at 2,000,000

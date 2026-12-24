@@ -288,7 +288,7 @@ outputs as in `file_outputs`. `seq` is where to subscribe from.
 `session_plots` returns the images a session's runs showed, oldest first (the
 latest 100 unless `limit` says, at most 500), leaving out quiet runs: every
 `display_data` and `execute_result` with a PNG, JPEG, GIF or SVG, whatever ran
-the code. Each is `{run, seq, ts_ms, cell?, by?, code, data, metadata}`:
+the code, as the run's last `update_display_data` for it left it. Each is `{run, seq, ts_ms, cell?, by?, code, data, metadata}`:
 `data` is the output's MIME bundle, with images as blob references (an SVG
 under 64 KB stays inline), and `ts_ms` is when the kernel sent it. `seq` is
 where to subscribe from.

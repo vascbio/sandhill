@@ -636,9 +636,30 @@ impl Journal {
     }
 
     /// A session's latest outputs that hold an image, oldest first, leaving
-    /// out quiet runs.
+    /// out quiet runs. One that its run put another in the place of is that
+    /// other, as in the Console: Ark shows a plot that takes a while as far
+    /// as it is drawn, and then the whole one.
     pub fn session_plots(&self, session_id: &str, limit: u32) -> Result<Vec<PlotRecord>> {
-        self.session_displays(session_id, limit, "e.content LIKE '%\"image/%'")
+        let mut plots = self.session_displays(session_id, limit, "e.content LIKE '%\"image/%'")?;
+        let conn = self.conn.lock().unwrap();
+        let mut last = conn.prepare(
+            "SELECT content FROM events
+             WHERE run_id = ?1 AND seq > ?2 AND msg_type = 'update_display_data'
+               AND json_extract(content, '$.transient.display_id') = ?3
+             ORDER BY seq DESC LIMIT 1",
+        )?;
+        for plot in &mut plots {
+            let Some(id) = plot.content["transient"]["display_id"].as_str() else {
+                continue;
+            };
+            let now: Option<String> = last
+                .query_row(params![plot.run_id, plot.seq, id], |row| row.get(0))
+                .optional()?;
+            if let Some(now) = now {
+                plot.content = serde_json::from_str(&now)?;
+            }
+        }
+        Ok(plots)
     }
 
     /// A session's latest outputs that hold HTML, name a page (see

@@ -417,6 +417,84 @@ fn metadata(content: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    /// A journal with one session.
+    fn journal(dir: &std::path::Path) -> Journal {
+        let blobs = crate::blobs::BlobStore::new(dir.join("blobs"));
+        let journal = Journal::open(&dir.join("j.sqlite"), blobs).unwrap();
+        let session = crate::journal::SessionRecord {
+            id: "s".into(),
+            kernel: "ark".into(),
+            language: "R".into(),
+            cwd: "/w".into(),
+            connection_file: "/w/k.json".into(),
+            client_session: "c".into(),
+            pid: None,
+            interrupt_mode: "message".into(),
+            status: sandhill_proto::SessionStatus::Running,
+            created_ms: 0,
+            ended_ms: None,
+            project: None,
+            language_version: None,
+        };
+        journal.insert_session(&session).unwrap();
+        journal
+    }
+
+    proptest! {
+        /// The plot window's list has the pictures the Console shows:
+        /// of each run's displays, what was put in their place last.
+        #[test]
+        fn the_plots_are_the_pictures_the_console_shows(
+            events in prop::collection::vec(
+                (0..3usize, 0..4u8, any::<bool>(), 0..5u8),
+                1..24,
+            ),
+        ) {
+            let dir = tempfile::tempdir().unwrap();
+            let journal = journal(dir.path());
+            let runs = ["r0", "r1", "r2"];
+            for run in runs {
+                let new = crate::journal::NewRun::default();
+                journal.insert_run(run, "s", run, "plot(1)", new).unwrap();
+            }
+            for (n, (run, id, update, kind)) in events.into_iter().enumerate() {
+                // A picture shown can have words put in its place; one
+                // display in four has no id.
+                let data = if update && kind == 0 {
+                    json!({"text/plain": n.to_string()})
+                } else {
+                    json!({"image/svg+xml": format!("<svg>{n}</svg>")})
+                };
+                let transient = match id {
+                    3 => json!({}),
+                    _ => json!({"display_id": format!("d{id}")}),
+                };
+                let msg_type = if update {
+                    "update_display_data"
+                } else {
+                    "display_data"
+                };
+                let content = json!({"data": data, "metadata": {}, "transient": transient});
+                journal.append("s", Some(runs[run]), msg_type, content).unwrap();
+            }
+            let listed = session_plots(&journal, "s", 100).unwrap().plots;
+            for run in runs {
+                let mut console = OutputBuilder::new();
+                for (msg_type, content) in journal.run_events(run, i64::MAX).unwrap() {
+                    console.push(&msg_type, &content);
+                }
+                let shown = console.finish().into_iter().map(|o| o["data"].clone());
+                let shown: Vec<Value> = shown
+                    .filter(|data| data.get("image/svg+xml").is_some())
+                    .collect();
+                let of_run = listed.iter().filter(|p| p.run == run);
+                let of_run: Vec<Value> = of_run.map(|p| p.data.clone()).collect();
+                prop_assert_eq!(of_run, shown);
+            }
+        }
+    }
 
     /// Shared with the UI's tests so both sides build identical outputs.
     #[test]
