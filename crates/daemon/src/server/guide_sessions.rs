@@ -10,6 +10,7 @@ use sandhill_proto::{SessionInfo, SessionStatus};
 
 use super::*;
 use crate::journal;
+use crate::quick::number;
 
 #[derive(Default)]
 pub(super) struct GuideSessions {
@@ -67,11 +68,22 @@ impl Daemon {
         let turn = self.guide_sessions.turn(&project);
         let _turn = turn.lock().await;
         ensure!(self.windows.opened(connection, out, &project), CLOSED);
-        let own = self
-            .project_sessions(&project)?
+        self.settle_place(&project).await;
+        let root = PathBuf::from(&project);
+        let number = blocking(move || Ok(number::of(&root))).await?;
+        let sessions = self.project_sessions(&project)?;
+        // Those of an analysis that was deleted, whose folder this one has.
+        let (guides, left): (Vec<_>, Vec<_>) = sessions
+            .into_iter()
+            .filter(|s| s.guide)
+            .partition(|s| self.of_this_analysis(&s.id, &project));
+        for session in left {
+            self.end_left_over(&session.id);
+        }
+        let own = guides
             .into_iter()
             .rev()
-            .filter(|s| s.guide && s.kernel == kernel)
+            .filter(|s| s.kernel == kernel)
             .find(|s| {
                 self.live(&s.id).is_ok()
                     && !self.guide_sessions.ending.lock().unwrap().contains(&s.id)
@@ -79,8 +91,13 @@ impl Daemon {
         if let Some(own) = own {
             return Ok(serde_json::to_value(own)?);
         }
-        self.start_session(kernel, Some(project.clone()), Some(project), true)
-            .await
+        let started = self
+            .start_session(kernel, Some(project.clone()), Some(project), true)
+            .await?;
+        if let (Some(number), Some(id)) = (number, started["id"].as_str()) {
+            self.journal.number_guide_session(id, &number)?;
+        }
+        Ok(started)
     }
 
     pub(super) async fn close_project(

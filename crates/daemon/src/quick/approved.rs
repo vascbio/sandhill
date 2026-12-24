@@ -59,6 +59,10 @@ pub(crate) struct Approved {
     version: u32,
     pub id: String,
     pub project: String,
+    /// The analysis's own (`super::number`); an older Sandhill's card has
+    /// none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
     kind: GuidedKind,
     card: GuideRunCard,
     changes: Vec<GuideChangeRow>,
@@ -138,6 +142,7 @@ impl Approved {
             version: VERSION,
             id: uuid::Uuid::new_v4().simple().to_string(),
             project,
+            number: None,
             kind,
             card,
             changes,

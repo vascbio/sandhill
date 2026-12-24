@@ -1,6 +1,7 @@
 //! Which analysis a run belongs to (Juanjose, 2026-12-23,
 //! `docs/design/guide-background-plan.md`): one folder is one analysis by
-//! whichever path it was opened, and a result that isn't kept says so.
+//! whichever path it was opened, a folder renamed or replaced isn't, and a
+//! result that isn't kept says so.
 
 use std::path::Path;
 
@@ -8,7 +9,7 @@ use sandhill_daemon::quick::{guided, step_result};
 use sandhill_proto::{Call, ProjectInfo, SessionInfo, StepRunHow};
 use serde_json::{Value, json};
 
-use super::{STEP, World, how, worlds};
+use super::{Agent, STEP, TABLE, World, analysis, how, left_of, takes, until, worlds};
 
 impl World {
     /// The project by a link to the folder it is in, as `~/data` leads to a
@@ -18,6 +19,30 @@ impl World {
         std::os::unix::fs::symlink(&self.root, &link).unwrap();
         let name = Path::new(&self.project).file_name().unwrap();
         link.join(name).to_string_lossy().into_owned()
+    }
+
+    /// The project's folder becomes `name`, as in Finder; where it was.
+    fn becomes(&mut self, name: &str) -> String {
+        let new = self.path(name).to_string_lossy().into_owned();
+        std::fs::rename(&self.project, &new).unwrap();
+        std::mem::replace(&mut self.project, new)
+    }
+
+    async fn trusts(&self) {
+        let path = self.project.clone();
+        let trust = Call::TrustFolder { path };
+        self.client().await.call::<Value>(trust).await.unwrap();
+    }
+
+    /// Waits until R or Python with this process has ended.
+    async fn ends(&self, pid: u32) {
+        let pid = i32::try_from(pid).unwrap();
+        // SAFETY: signal 0 only asks whether the process is there.
+        until("the end of R", || unsafe { libc::kill(pid, 0) } != 0).await;
+    }
+
+    fn table(&self) -> Option<String> {
+        std::fs::read_to_string(Path::new(&self.project).join(TABLE)).ok()
     }
 
     /// History's words for the runs whose results aren't in the project.
@@ -120,6 +145,8 @@ async fn two_runs_that_an_older_daemon_left_become_one() {
         let file = runs.join(&run.id).join("run.json");
         let mut later: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         later["id"] = json!("later");
+        // Nor did it know the analysis by a number.
+        later.as_object_mut().unwrap().remove("number");
         later["project"] = json!(world.linked());
         later["started_ms"] = json!(later["started_ms"].as_i64().unwrap() + 1);
         std::fs::create_dir(runs.join("later")).unwrap();
@@ -131,5 +158,208 @@ async fn two_runs_that_an_older_daemon_left_become_one() {
         let said = world.unsaved();
         assert_eq!(said.len(), 1);
         assert!(said[0].contains("open by two paths"), "{said:?}");
+    }
+}
+
+/// The folder renamed while the step runs with the project closed: at its
+/// new name the analysis says that the result is lost, once, and its old
+/// results are there; its R or Python has ended.
+#[tokio::test]
+async fn a_renamed_analysis_says_that_the_result_is_lost() {
+    for end_first in [false, true] {
+        for mut world in worlds().await {
+            let mut window = world.first().await;
+            world.run(&window).await;
+            assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+            let kept = world.table();
+            assert!(kept.is_some());
+            world.hold();
+            world.run_until_asked(&window).await;
+            let r = world.pid().await;
+            world.close(window).await;
+            world.becomes("PBMC, donor 1");
+            if end_first {
+                // Over, and the daemon has started again, before anybody
+                // looks.
+                world.release();
+                world.ends(r).await;
+                world.kill().await;
+                world.restart();
+            }
+            world.trusts().await;
+            let client = world.client().await;
+            let path = world.project.clone();
+            let open = Call::OpenProject { path };
+            client.call::<ProjectInfo>(open).await.unwrap();
+            // The page reads the record next.
+            let said = world.unsaved();
+            assert_eq!(said.len(), 1);
+            assert!(said[0].contains("renamed or moved"), "{said:?}");
+            let told = world.current(&client).await.expect("the page is told");
+            assert_eq!(how(&told), StepRunHow::Failed);
+            assert!(
+                told.end
+                    .unwrap()
+                    .error
+                    .unwrap()
+                    .contains("renamed or moved")
+            );
+            if !end_first {
+                world.ends(r).await;
+                world.release();
+            }
+            assert_eq!(world.table(), kept);
+            let step = world.record();
+            assert_eq!(step.status, sandhill_proto::GuidedStatus::Done);
+            assert_eq!(step.history.len(), 2);
+            assert!(!world.staged().exists());
+            // And it runs here.
+            let mut window = world.first().await;
+            world.run(&window).await;
+            assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+            assert_eq!(world.unsaved().len(), 1);
+        }
+    }
+}
+
+/// Renamed and back before anybody opened it by the other name: what R or
+/// Python had made by then is put in place after all, though it has ended.
+#[tokio::test]
+async fn a_folder_that_gets_its_name_back_gets_the_result() {
+    for mut world in worlds().await {
+        let window = world.first().await;
+        world.hold();
+        let run = world.run_until_asked(&window).await;
+        let r = world.pid().await;
+        world.close(window).await;
+        // The step ends while no daemon is there to hear it.
+        world.kill().await;
+        world.release();
+        let answers = world.path("state/step-runs").join(&run.id);
+        until("the answer", || {
+            let mut files = std::fs::read_dir(&answers).into_iter().flatten().flatten();
+            files.any(|file| {
+                let name = file.file_name().to_string_lossy().into_owned();
+                name.starts_with("answer-") && name.ends_with(".json")
+            })
+        })
+        .await;
+        let old = world.becomes("elsewhere");
+        world.restart();
+        world.ends(r).await;
+        std::fs::rename(&world.project, &old).unwrap();
+        world.project = old;
+        assert_eq!(how(&world.opened_after().await), StepRunHow::Finished);
+        world.has(&[false]);
+        assert_eq!(world.unsaved(), Vec::<String>::new());
+    }
+}
+
+/// The analysis deleted while its step runs, and one made anew under its
+/// name: the old one's result and R or Python don't come to it.
+#[tokio::test]
+async fn a_new_analysis_under_the_old_name_gets_nothing_of_it() {
+    for opened_at_once in [false, true] {
+        for mut world in worlds().await {
+            let window = world.first().await;
+            let old = window.session.clone();
+            world.hold();
+            world.run_until_asked(&window).await;
+            let r = world.pid().await;
+            world.close(window).await;
+            let name = world.becomes("in the Trash");
+            assert_eq!(analysis(&world.root, world.language), name);
+            world.project = name;
+            let new = std::fs::read_to_string(world.path("PBMC/.sandhill/analysis.json")).unwrap();
+            if !opened_at_once {
+                // Nobody has turned to it, and the step's end finds it.
+                world.ends(r).await;
+            }
+            let client = world.client().await;
+            assert!(world.current(&client).await.is_none());
+            world.ends(r).await;
+            world.release();
+            let mut window = world.first().await;
+            assert_ne!(window.session, old);
+            assert!(world.current(&client).await.is_none());
+            let now = std::fs::read_to_string(world.path("PBMC/.sandhill/analysis.json")).unwrap();
+            assert_eq!(now, new);
+            assert_eq!(world.table(), None);
+            world.run(&window).await;
+            assert_eq!(how(&window.ended().await), StepRunHow::Finished);
+            world.has(&[false]);
+        }
+    }
+}
+
+/// A copy of the project (Finder's Duplicate) made while the step runs is
+/// an analysis of its own: the result goes to the one that ran it.
+#[tokio::test]
+async fn a_copy_of_the_project_is_another() {
+    for mut world in worlds().await {
+        let mut window = world.first().await;
+        world.hold();
+        let run = world.run_until_asked(&window).await;
+        let copy = world.path("PBMC copy").to_string_lossy().into_owned();
+        let copied = std::process::Command::new("/bin/cp")
+            .args(["-R", &world.project, &copy])
+            .status();
+        assert!(copied.unwrap().success());
+        let first = std::mem::replace(&mut world.project, copy);
+        world.trusts().await;
+        let other = world.window().await;
+        assert_ne!(other.session, window.session);
+        assert!(world.current(&other.client).await.is_none());
+        world.release();
+        let ended = window.ended().await;
+        assert_eq!((how(&ended), ended.id), (StepRunHow::Finished, run.id));
+        world.has(&[]);
+        assert_eq!(world.table(), None);
+        world.project = first;
+        world.has(&[false]);
+    }
+}
+
+/// An agent's card, "Marker genes, then Compare", goes with its analysis:
+/// the agent is told, and the one that has the folder now is offered
+/// nothing.
+#[tokio::test]
+async fn a_card_goes_with_its_analysis() {
+    for renamed in [false, true] {
+        for mut world in worlds().await {
+            let window = world.first().await;
+            let agent = Agent::new(&world).await;
+            let card = agent.approve(&world, &window).await.unwrap();
+            assert!(takes(&world, &window, &card).await);
+            world.hold();
+            agent.starts(&world, &window).await;
+            until("the request", || world.asked() == 1).await;
+            world.close(window).await;
+            let name = world.becomes("PBMC, donor 1");
+            if !renamed {
+                analysis(&world.root, world.language);
+                world.project = name;
+            }
+            world.trusts().await;
+            let client = world.client().await;
+            assert!(left_of(&world, &client).await.is_none());
+            until("the agent's answer", || {
+                agent
+                    .told()
+                    .last()
+                    .is_some_and(|told| told["status"] == "stopped")
+            })
+            .await;
+            let told = agent.told();
+            let why = told.last().unwrap()["problem"].as_str().unwrap().to_owned();
+            let what = if renamed {
+                "renamed or moved"
+            } else {
+                "was deleted"
+            };
+            assert!(why.contains(what), "{why}");
+            world.release();
+            assert_eq!(world.unsaved().len(), usize::from(renamed));
+        }
     }
 }

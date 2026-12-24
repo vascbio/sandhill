@@ -6,9 +6,11 @@
 use anyhow::ensure;
 use sandhill_proto::{GUIDE_APPROVED, GuideAuthor, GuidedStepId, StepRun, StepRunHow};
 
+use super::places::strayed;
 use super::*;
 use crate::quick::approved::{Approved, By, CLOSED, Job, SESSION_ENDED, STOPPED, Tell, finished};
-use crate::quick::{guided, step_result};
+use crate::quick::step_run::MOVED;
+use crate::quick::{guided, number, step_result};
 use crate::terminal::late;
 
 /// How often a job is looked at.
@@ -56,8 +58,10 @@ impl Daemon {
         out: &mpsc::UnboundedSender<ServerMessage>,
     ) -> Result<Value> {
         let project = projects::normalize(&project)?;
+        self.settle_place(&project).await;
         let root = PathBuf::from(&project);
-        let analysis = blocking(move || guided::read(&root)).await?;
+        let read = blocking(move || Ok((guided::read(&root)?, number::of(&root))));
+        let (analysis, number) = read.await?;
         ensure!(
             self.windows.opened(connection, out, &project),
             "The project was closed."
@@ -69,7 +73,8 @@ impl Daemon {
             let earlier = cards.get(&project);
             ensure!(earlier.is_none_or(|held| held.card.ran_out()), TAKEN);
             let conversation = card.author.conversation.clone();
-            let card = Approved::new(project.clone(), analysis.kind, request, card, changes);
+            let mut card = Approved::new(project.clone(), analysis.kind, request, card, changes);
+            card.number = number;
             card.save(&self.state.step_runs_dir())
                 .context("Sandhill couldn't write down what you approved.")?;
             // Its agent waits on, whatever becomes of the window.
@@ -90,6 +95,7 @@ impl Daemon {
 
     pub(super) async fn approved_guide_run(&self, project: &str) -> Result<Value> {
         let project = projects::normalize(project)?;
+        self.settle_place(&project).await;
         Ok(serde_json::to_value(self.approved_state(&project).await)?)
     }
 
@@ -101,6 +107,7 @@ impl Daemon {
         connection: u64,
     ) -> Result<Value> {
         let project = projects::normalize(project)?;
+        self.settle_place(&project).await;
         let mut cards = self.approvals.cards.lock().await;
         let closed = self.windows.has_closed(connection, &project);
         let held = cards.get_mut(&project).filter(|held| {
@@ -143,6 +150,36 @@ impl Daemon {
         })
         .await;
         Ok(Value::Null)
+    }
+
+    /// The cards of analyses that aren't at their paths any more, now that
+    /// the one at `project` is turned to (`places::strayed`).
+    pub(super) async fn settle_cards(&self, project: &str, now: Option<&str>) {
+        let strayed: Vec<_> = {
+            let cards = self.approvals.cards.lock().await;
+            let why = |(at, held): (&String, &Held)| {
+                if held.card.ran_out() {
+                    return None;
+                }
+                let why = strayed(at, held.card.number.as_deref(), project, now)?;
+                Some((at.clone(), why))
+            };
+            cards.iter().filter_map(why).collect()
+        };
+        for (at, why) in strayed {
+            let what = if why == MOVED {
+                "The analysis’s folder was renamed or moved"
+            } else {
+                "The analysis was deleted, and another one has its folder now"
+            };
+            self.change_approved(&at, |held| {
+                held.card.ended(Err(format!(
+                    "{what}. A step that was still running has no result, and nothing more of \
+                     this request runs."
+                )));
+            })
+            .await;
+        }
     }
 
     /// A window sends the requests of `step` itself.

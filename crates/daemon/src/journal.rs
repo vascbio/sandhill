@@ -109,6 +109,9 @@ const MIGRATIONS: &[&str] = &[
     // 9: the sessions that a Guide or an explored table started for itself
     // (`Call::GuideSession`).
     "CREATE TABLE guide_sessions (session_id TEXT PRIMARY KEY);",
+    // 10: the number of the analysis that such a session is for
+    // (`crate::quick::number`).
+    "ALTER TABLE guide_sessions ADD COLUMN number TEXT;",
 ];
 
 /// Who ran a run that Sandhill made for a Guide or an explored table.
@@ -442,6 +445,22 @@ impl Journal {
             [id],
         )?;
         Ok(())
+    }
+
+    /// The analysis that a marked session is for.
+    pub fn number_guide_session(&self, id: &str, number: &str) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "UPDATE guide_sessions SET number = ?2 WHERE session_id = ?1",
+            params![id, number],
+        )?;
+        Ok(())
+    }
+
+    pub fn guide_session_number(&self, id: &str) -> Result<Option<String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare("SELECT number FROM guide_sessions WHERE session_id = ?1")?;
+        let mut numbers = stmt.query_map([id], |row| row.get(0))?;
+        Ok(numbers.next().transpose()?.flatten())
     }
 
     fn guide_session(&self, id: &str) -> Result<bool> {

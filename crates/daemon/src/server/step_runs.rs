@@ -15,12 +15,16 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
 
 use super::guide_request::{Checked, HeldGeneTable, Ready, hold_gene_table, keep_gene_table, send};
+use super::places::strayed;
 use super::step_stop::{STOPPED, StepStop};
 use super::*;
 use crate::quick::answer::{Said, in_words};
 use crate::quick::approved::By;
 use crate::quick::guided;
-use crate::quick::step_run::{Kernel, Next, RunFile, Seen, reads_input};
+use crate::quick::number::There;
+use crate::quick::step_run::{
+    Kernel, MOVED, Next, REPLACED, RunFile, Seen, TWO_AT_ONCE, reads_input,
+};
 use crate::timings::Stages;
 
 /// How often a waiting run looks for itself, should an event be missed.
@@ -110,7 +114,8 @@ struct Carried {
     /// written. It is tried again when the project is opened and when the
     /// daemon starts.
     stuck: Mutex<Option<String>>,
-    /// This daemon has let go of it: the next one goes on from the file.
+    /// This daemon has let go of it: the next one goes on from the file, or
+    /// nobody does.
     left: AtomicBool,
 }
 
@@ -210,6 +215,7 @@ impl Daemon {
         let project = projects::normalize(&project)?;
         self.trusted(vec![PathBuf::from(&project)], "run a step")
             .await?;
+        self.settle_place(&project).await;
         // Closing the project waits for this start, or refuses it.
         let turn = self.guide_sessions.turn(&project);
         let _turn = turn.lock().await;
@@ -231,7 +237,9 @@ impl Daemon {
         }
         let session = self.session_info(&start.session)?;
         ensure!(
-            session.project.as_deref() == Some(&project) && self.live(&session.id).is_ok(),
+            session.project.as_deref() == Some(&project)
+                && self.live(&session.id).is_ok()
+                && self.of_this_analysis(&session.id, &project),
             "This analysis's {} isn't running.",
             session.language
         );
@@ -285,7 +293,7 @@ impl Daemon {
     fn give_way(self: &Arc<Self>, run: &Carried, later: &Carried) {
         if !run.settled() {
             let file = run.file.lock().unwrap().clone();
-            if let Err(err) = file.gives_way() {
+            if let Err(err) = file.gives_way(TWO_AT_ONCE) {
                 tracing::warn!("{}: {err:#}", file.project);
             }
             if later.file.lock().unwrap().start.session != file.start.session {
@@ -293,6 +301,54 @@ impl Daemon {
             }
         }
         run.forget();
+    }
+
+    /// The runs of analyses that aren't at their paths any more, now that
+    /// the one at `project` is turned to (`places::strayed`).
+    pub(super) fn settle_runs(&self, project: &str, now: Option<&str>) {
+        let runs: Vec<_> = {
+            let runs = self.step_runs.runs.lock().unwrap();
+            runs.iter()
+                .map(|(at, run)| (at.clone(), run.clone()))
+                .collect()
+        };
+        for (at, run) in runs {
+            let mut file = run.file.lock().unwrap().clone();
+            let Some(why) = strayed(&at, file.number.as_deref(), project, now) else {
+                continue;
+            };
+            let settled = run.settled();
+            run.left.store(true, Ordering::Release);
+            {
+                let mut runs = self.step_runs.runs.lock().unwrap();
+                if runs.get(&at).is_some_and(|there| Arc::ptr_eq(there, &run)) {
+                    runs.remove(&at);
+                }
+            }
+            tracing::warn!("a step of {at} has no result: {why}");
+            self.end_left_over(&file.start.session);
+            run.forget();
+            if why != MOVED || !file.asked_for() {
+                continue;
+            }
+            // Told where the analysis is now, once.
+            file.project = project.to_owned();
+            if let Some(stage) = file.stage() {
+                stage.discard();
+            }
+            if !settled {
+                if let Err(err) = file.gives_way(why) {
+                    tracing::warn!("{project}: {err:#}");
+                }
+                file.strayed(why, crate::journal::now_ms());
+            }
+            let told = Carried::new(run.dir.clone(), file);
+            if let Err(err) = told.change(|_| ()) {
+                tracing::warn!("{err:#}");
+            }
+            let mut runs = self.step_runs.runs.lock().unwrap();
+            runs.entry(project.to_owned()).or_insert(told);
+        }
     }
 
     /// The runs that an earlier daemon left, once the sessions are back.
@@ -354,6 +410,9 @@ impl Daemon {
             let awake = crate::jobs::stay_awake();
             let carried = daemon.carry_on(&run, &stop).await;
             drop((stop, awake));
+            if run.left.load(Ordering::Acquire) {
+                return;
+            }
             if let Err(err) = carried {
                 tracing::error!("a step's run can't be written down: {err:#}");
                 *run.stuck.lock().unwrap() = Some(format!("{err:#}"));
@@ -394,6 +453,9 @@ impl Daemon {
             }
             let (sent, seen) = self.look(run, &session)?;
             let next = run.file.lock().unwrap().next(seen);
+            if !matches!(next, Next::Nothing) && self.replaced(run).await? {
+                return Ok(());
+            }
             match next {
                 Next::Wait => {
                     let stopping = run.file.lock().unwrap().stop;
@@ -518,6 +580,9 @@ impl Daemon {
                     let (file, written) = written.await?;
                     // Stop and closing may have been noted meanwhile.
                     run.change(|now| now.keep_from(file))?;
+                    if written.is_err() && self.replaced(run).await? {
+                        return Ok(());
+                    }
                     written?;
                     if let Some(stages) = stages.as_mut().filter(|_| record) {
                         stages.mark("recorded");
@@ -526,6 +591,22 @@ impl Daemon {
                 Next::Nothing => return Ok(()),
             }
         }
+    }
+
+    /// Whether another analysis has the run's folder by now: then the run is
+    /// over, and its R or Python ends.
+    async fn replaced(&self, run: &Arc<Carried>) -> Result<bool> {
+        let looks = run.file.lock().unwrap().clone();
+        let there = blocking(move || Ok(looks.there())).await?;
+        if there != There::Another {
+            return Ok(false);
+        }
+        let session = run.change(|file| {
+            file.strayed(REPLACED, crate::journal::now_ms());
+            file.start.session.clone()
+        })?;
+        self.end_left_over(&session);
+        Ok(true)
     }
 
     /// The lock that a daemon which has ended held for the run's Nearby
@@ -624,13 +705,19 @@ impl Daemon {
     }
 
     async fn step_run_ended(&self, run: &Carried) {
-        let (project, closed) = {
-            let file = run.file.lock().unwrap();
-            (file.project.clone(), file.closed && file.end.is_some())
-        };
-        self.approved_run_ended(&project, &run.state()).await;
+        let file = run.file.lock().unwrap().clone();
+        let (project, ended) = (&file.project, file.end.is_some());
+        self.approved_run_ended(project, &run.state()).await;
         self.tell_step_run(run);
-        if closed && let Err(err) = self.end_unused(&project, &HashSet::new()).await {
+        // Its R or Python is of no use to a window either, and what it has
+        // said is on the disk, should the folder come back.
+        if !file.asks_more() && file.there() == There::Gone {
+            self.end_left_over(&file.start.session);
+        }
+        if ended
+            && file.closed
+            && let Err(err) = self.end_unused(project, &HashSet::new()).await
+        {
             tracing::warn!("cannot end the sessions of {project}: {err:#}");
         }
     }
@@ -654,6 +741,7 @@ impl Daemon {
     ) -> Result<Value> {
         let project = projects::normalize(&project)?;
         self.windows.opened(connection, out, &project);
+        self.settle_place(&project).await;
         let Some(run) = self.step_runs.of(&project) else {
             return Ok(Value::Null);
         };

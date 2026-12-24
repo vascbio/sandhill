@@ -52,6 +52,7 @@ mod notes_calls;
 mod package_calls;
 mod package_scan;
 mod pipeline_calls;
+mod places;
 mod project_package_calls;
 mod qpcr_calls;
 mod quick_calls;
@@ -1716,6 +1717,7 @@ impl Daemon {
                 self.clear_cell_outputs(file, cell_ids).await?
             }
             Call::OpenProject { path } => {
+                self.settle_place(&projects::normalize(&path)?).await;
                 let journal = self.journal.clone();
                 let mine = self.stage_name("");
                 let daemon = self.clone();

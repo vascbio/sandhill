@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use sandhill_proto::{
     GuideChangeRow, GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStep, GuidedStepId,
     QuickProblem, QuickRequest, QuickResult, QuickTable, StepRun, StepRunEnd, StepRunHow,
@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::answer::{Adds, Said, Whose, in_words, read};
 use super::guided::Change;
+use super::number::{self, There};
 use super::staged::Stage;
 use super::{blots, card, folder, guided, record, step_choices, step_kept, step_result};
 use crate::files::write_atomic;
@@ -76,6 +77,10 @@ pub(crate) struct RunFile {
     version: u32,
     pub id: String,
     pub project: String,
+    /// The analysis's own (`super::number`); a run from an older Sandhill
+    /// has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
     #[serde(default = "single_cell")]
     kind: GuidedKind,
     pub started_ms: i64,
@@ -146,7 +151,10 @@ pub(crate) struct End {
 /// words, after "result not saved: ".
 const RAN_SINCE: &str = "the step had run again before this run ended, and that result stays";
 
-const TWO_AT_ONCE: &str =
+pub(crate) const MOVED: &str = "the analysis’s folder was renamed or moved while the step ran";
+pub(crate) const REPLACED: &str =
+    "the analysis was deleted while the step ran, and another one has its folder now";
+pub(crate) const TWO_AT_ONCE: &str =
     "the project was open by two paths, and a run that began later went on in the other window";
 
 impl End {
@@ -215,6 +223,7 @@ impl RunFile {
         Ok(RunFile {
             version: VERSION,
             id: uuid::Uuid::new_v4().simple().to_string(),
+            number: number::of(Path::new(&project)),
             project,
             kind: analysis.kind,
             started_ms: now_ms,
@@ -239,11 +248,11 @@ impl RunFile {
         Ok(file)
     }
 
-    /// It ran while another run of the analysis did, under an older Sandhill
-    /// that knew the folder by two paths: only the later one's result counts.
-    pub fn gives_way(&self) -> Result<()> {
+    /// Its result isn't in the project and won't be, for the reason `why`:
+    /// History has it.
+    pub fn gives_way(&self, why: &str) -> Result<()> {
         let end = self.end.as_ref();
-        if end.is_some_and(|end| end.how != StepRunHow::Finished) {
+        if end.map_or(self.stop, |end| end.how != StepRunHow::Finished) {
             return Ok(());
         }
         let at_ms = end.map_or_else(crate::journal::now_ms, |end| end.at_ms);
@@ -254,7 +263,7 @@ impl RunFile {
             changes: Vec::new(),
         };
         guided::write_run(Path::new(&self.project), |analysis| {
-            step_result::unsaved_line(analysis, self.place(), line, TWO_AT_ONCE);
+            step_result::unsaved_line(analysis, self.place(), line, why);
             step_result::mark_written(analysis, self.place(), None, crate::journal::now_ms());
             Ok(Change {
                 saves: true,
@@ -461,6 +470,46 @@ impl RunFile {
         self.ends(how, None, at_ms);
     }
 
+    /// Its analysis isn't at its path any more, for the reason `why`: what
+    /// it made is written nowhere.
+    pub fn strayed(&mut self, why: &str, at_ms: i64) {
+        let how = if self.stop {
+            StepRunHow::Stopped
+        } else {
+            StepRunHow::Finished
+        };
+        self.ended(how, at_ms);
+        if let Some(end) = self.end.as_mut().filter(|end| !end.kept) {
+            if end.how == StepRunHow::Finished {
+                end.unsaved = Some(why.to_owned());
+            }
+            end.kept = true;
+        }
+        // Lines for a script that isn't there.
+        for answer in &mut self.answers {
+            answer.adds = None;
+        }
+    }
+
+    /// Whether its analysis is where it was.
+    pub fn there(&self) -> There {
+        number::there(Path::new(&self.project), self.number.as_deref())
+    }
+
+    /// Whether its R or Python has something left to be asked.
+    pub fn asks_more(&self) -> bool {
+        let asked = self.answers.len() + usize::from(self.token.is_some());
+        self.end.is_none() && asked < self.start.requests.len()
+    }
+
+    /// Whether the analyst or an agent asked for it: single-cell's samples
+    /// are read again by themselves.
+    pub fn asked_for(&self) -> bool {
+        self.start
+            .step
+            .is_some_and(|step| step != GuidedStepId::Samples)
+    }
+
     /// Decided once. A figure that couldn't be drawn makes a run fail that
     /// would have finished, but not one that was stopped or lost its R.
     fn ends(&mut self, how: StepRunHow, problem: Option<QuickProblem>, at_ms: i64) {
@@ -557,6 +606,8 @@ impl RunFile {
     fn write_step(&self, end: &End) -> Result<Option<u64>> {
         let place = self.place();
         guided::write_run(Path::new(&self.project), |analysis| {
+            // Looked at once more, with the record held.
+            ensure!(self.there() == There::Same, "Its analysis isn't there.");
             let now = step_result::step(analysis, place).context("The step is gone.")?;
             if let Some(written) = now.written.as_ref()
                 && written.run.as_ref() == Some(&self.id)
