@@ -257,6 +257,10 @@ impl Daemon {
         );
         let root = PathBuf::from(&project);
         let (step, author) = (start.step, start.author.clone());
+        // A card is about steps, not about what is done with their results.
+        let of_a_card = step.filter(|_| start.work.kind().is_step());
+        let agent = author.as_ref().map(|author| (author, connection));
+        self.approved_for(&project, of_a_card, agent).await?;
         let (mut file, inputs) = blocking(move || {
             staged::known(&root)?;
             let analysis = guided::read(&root)?;
@@ -275,8 +279,8 @@ impl Daemon {
         let run = Carried::new(self.state.step_runs_dir().join(&file.id), file);
         let by = By::Run(run.file.lock().unwrap().id.clone());
         if let Some(step) = step {
-            self.approved_step_begins(&project, step, author.as_ref(), by.clone())
-                .await;
+            self.approved_step_begins(&project, step, agent, by.clone())
+                .await?;
         }
         if let Err(err) = run.change(|_| ()) {
             run.forget();

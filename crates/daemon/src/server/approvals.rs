@@ -18,7 +18,15 @@ const LOOK: std::time::Duration = std::time::Duration::from_millis(300);
 /// How much of its log a failed job's answer has.
 const LINES: usize = 6;
 
+/// A step with an agent's name has one way to begin: Juanjose's Run on its
+/// card in the window (2026-12-11, Q1324).
+const NOT_APPROVED: &str =
+    "Nobody pressed Run on this request’s card in the Guide, so the step didn’t start.";
+
 const TAKEN: &str = "The Guide already has a run or a Run card waiting.";
+
+/// The agent that a step begins for, and the connection that begins it.
+pub(super) type For<'a> = (&'a GuideAuthor, u64);
 
 #[derive(Default)]
 pub(crate) struct Approvals {
@@ -34,6 +42,15 @@ struct Held {
     /// The connection of the window that may start the next step, or
     /// started the one that runs.
     window: Option<u64>,
+}
+
+impl Held {
+    /// Whether `step` may begin now.
+    fn lets(&self, step: GuidedStepId, (author, connection): For<'_>) -> bool {
+        self.window == Some(connection)
+            && self.card.next() == Some(step)
+            && self.card.author() == author
+    }
 }
 
 impl Approvals {
@@ -178,38 +195,51 @@ impl Daemon {
         }
     }
 
-    /// `step` is about to begin as `by`. With an author, it is the approved
-    /// card's, if a window has taken it. Without one the analyst runs it by
-    /// hand, and what still waited doesn't follow it: the Guide isn't what
-    /// the card was approved for any more.
+    /// Refuses a start with an agent's name that no approved card lets
+    /// through: before anything of it is made ready.
+    pub(super) async fn approved_for(
+        &self,
+        project: &str,
+        step: Option<GuidedStepId>,
+        agent: Option<For<'_>>,
+    ) -> Result<()> {
+        if let Some(agent) = agent {
+            let cards = self.approvals.cards.lock().await;
+            let held = cards.get(project).zip(step);
+            let lets = held.is_some_and(|(held, step)| held.lets(step, agent));
+            ensure!(lets, NOT_APPROVED);
+        }
+        Ok(())
+    }
+
+    /// `step` is about to begin as `by`. For an agent it is the approved
+    /// card's next one, taken on that connection; anything else is refused,
+    /// and then nothing begins. Without one the analyst runs it by hand, and
+    /// what still waited doesn't follow it: the Guide isn't what the card
+    /// was approved for any more.
     pub(super) async fn approved_step_begins(
         &self,
         project: &str,
         step: GuidedStepId,
-        author: Option<&GuideAuthor>,
+        agent: Option<For<'_>>,
         by: By,
-    ) {
-        self.change_approved(project, |held| {
-            if held.card.next().is_none() {
-                return;
+    ) -> Result<()> {
+        let mut begins = agent.is_none();
+        self.change_approved(project, |held| match agent {
+            Some(agent) if held.lets(step, agent) => {
+                held.card.begins(by);
+                begins = true;
             }
-            match author {
-                Some(author)
-                    if held.window.is_some()
-                        && held.card.next() == Some(step)
-                        && held.card.author() == author =>
-                {
-                    held.card.begins(by);
-                }
-                Some(_) => {}
-                None => held.card.ended(Err(format!(
-                    "The analyst ran {} by hand before this request went on, so its other steps \
-                     were left out.",
-                    held.card.name(step)
-                ))),
-            }
+            None if held.card.next().is_some() => held.card.ended(Err(format!(
+                "The analyst ran {} by hand before this request went on, so its other steps \
+                 were left out.",
+                held.card.name(step)
+            ))),
+            _ => {}
         })
         .await;
+        ensure!(begins, NOT_APPROVED);
+        Ok(())
     }
 
     /// It didn't begin after all.

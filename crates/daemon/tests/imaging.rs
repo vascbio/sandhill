@@ -1347,6 +1347,65 @@ async fn an_image_job_stays_with_its_analysis() {
     assert!(!at.exists());
 }
 
+/// No image step begins with an agent's name when the analyst pressed Run
+/// on no card for it (Q1324), whatever else the step lacks.
+#[tokio::test]
+async fn no_image_step_begins_for_an_agent_without_its_card() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let images = root.join("images");
+    fs::create_dir(&images).unwrap();
+    fs::write(images.join("P01_T_field01.png"), b"not read yet").unwrap();
+    let (client, _daemon) = daemon(&root, false).await;
+    let made = Call::CreateImaging {
+        parent: root.to_string_lossy().into(),
+        name: "Tumours".into(),
+        folder: images.to_string_lossy().into(),
+        sheet: None,
+    };
+    let project: String = client.call(made).await.unwrap();
+    let steps = |author: Option<sandhill_proto::GuideAuthor>| {
+        [
+            Call::CheckImages {
+                project: project.clone(),
+                allow_scheduler_node: true,
+                author: author.clone(),
+            },
+            Call::FindImageCells {
+                project: project.clone(),
+                revision: 0,
+                settings: Default::default(),
+                trial: false,
+                replace_fixes: false,
+                allow_scheduler_node: true,
+                author: author.clone(),
+            },
+            Call::CompareImageGroups {
+                project: project.clone(),
+                revision: 0,
+                comparison: Default::default(),
+                allow_scheduler_node: true,
+                author,
+            },
+        ]
+    };
+    let refused = async |call| client.call::<Value>(call).await.unwrap_err().to_string();
+    let codex = sandhill_proto::GuideAuthor {
+        agent: "Codex".into(),
+        conversation: "one".into(),
+        model: None,
+    };
+    for step in steps(Some(codex)) {
+        let why = refused(step).await;
+        assert!(why.contains("Nobody pressed Run"), "{why}");
+    }
+    // The analyst's own say what the step still needs.
+    for step in steps(None) {
+        let why = refused(step).await;
+        assert!(!why.contains("Nobody pressed Run"), "{why}");
+    }
+}
+
 /// A step that a newer Sandhill began holds back the image steps of its
 /// analysis, and Clean Up; another analysis is free.
 #[tokio::test]

@@ -14,6 +14,44 @@ fn same_image_project(job: &TerminalInfo, project: &Path, resolved: &Path) -> bo
 }
 
 impl Daemon {
+    /// The steps that an agent can ask for too: `connection` says who
+    /// starts them.
+    pub(super) async fn image_step(self: &Arc<Self>, call: Call, connection: u64) -> Result<Value> {
+        let (project, work, allow_scheduler_node, author) = match call {
+            Call::CheckImages {
+                project,
+                allow_scheduler_node,
+                author,
+            } => (project, Work::Quality, allow_scheduler_node, author),
+            Call::FindImageCells {
+                project,
+                revision,
+                settings,
+                trial,
+                replace_fixes,
+                allow_scheduler_node,
+                author,
+            } => {
+                let work = Work::Find(revision, settings, trial, replace_fixes);
+                (project, work, allow_scheduler_node, author)
+            }
+            Call::CompareImageGroups {
+                project,
+                revision,
+                comparison,
+                allow_scheduler_node,
+                author,
+            } => {
+                let work = Work::Compare(revision, Box::new(comparison));
+                (project, work, allow_scheduler_node, author)
+            }
+            _ => unreachable!("not a step of Immunofluorescence"),
+        };
+        let agent = author.map(|author| (author, connection));
+        self.image_work(&project, work, allow_scheduler_node, agent)
+            .await
+    }
+
     pub(super) async fn image_call(self: &Arc<Self>, call: Call) -> Result<Value> {
         let record = self.install_record();
         let state = self.state.root().to_path_buf();
@@ -205,23 +243,6 @@ impl Daemon {
                         &project, revision, markers,
                     )?)?)
                 })
-                .await
-            }
-            Call::FindImageCells {
-                project,
-                revision,
-                settings,
-                trial,
-                replace_fixes,
-                allow_scheduler_node,
-                author,
-            } => {
-                self.image_work(
-                    &project,
-                    Work::Find(revision, settings, trial, replace_fixes),
-                    allow_scheduler_node,
-                    author,
-                )
                 .await
             }
             Call::TryOtherImageFields {
@@ -976,21 +997,6 @@ impl Daemon {
                 })
                 .await
             }
-            Call::CompareImageGroups {
-                project,
-                revision,
-                comparison,
-                allow_scheduler_node,
-                author,
-            } => {
-                self.image_work(
-                    &project,
-                    Work::Compare(revision, Box::new(comparison)),
-                    allow_scheduler_node,
-                    author,
-                )
-                .await
-            }
             Call::PreviewImageSuperPlots {
                 project,
                 revision,
@@ -1093,14 +1099,6 @@ impl Daemon {
                     )?)?)
                 })
                 .await
-            }
-            Call::CheckImages {
-                project,
-                allow_scheduler_node,
-                author,
-            } => {
-                self.image_work(&project, Work::Quality, allow_scheduler_node, author)
-                    .await
             }
             Call::SaveImages {
                 project,
@@ -1300,7 +1298,7 @@ impl Daemon {
         path: &str,
         task: Work,
         allow_scheduler_node: bool,
-        author: Option<sandhill_proto::GuideAuthor>,
+        agent: Option<(GuideAuthor, u64)>,
     ) -> Result<Value> {
         ensure!(
             allow_scheduler_node || images::scheduler().is_none(),
@@ -1309,7 +1307,11 @@ impl Daemon {
         let project = self
             .reads_project(path, "process images in this project")
             .await?;
-        self.no_newer_run(&project.to_string_lossy())?;
+        let named = project.to_string_lossy().into_owned();
+        self.no_newer_run(&named)?;
+        let step = task.run_of();
+        let of_a_card = agent.as_ref().map(|(author, on)| (author, *on));
+        self.approved_for(&named, step, of_a_card).await?;
         let _gate = self.imaging_tools_gate.lock().await;
         let running = self.running_image_jobs(&project)?;
         if !running.is_empty() {
@@ -1338,18 +1340,17 @@ impl Daemon {
             }
         })
         .await?;
-        let path = project.to_string_lossy().into_owned();
-        let named = path.clone();
+        let path = named.clone();
         let mut job = Job::default();
-        let step = task.run_of();
         if let Some(step) = step {
             job.before = self.step_runs_in(&named, step).await;
         }
         let by = By::Job(job);
         if let Some(step) = step {
-            self.approved_step_begins(&named, step, author.as_ref(), by.clone())
-                .await;
+            self.approved_step_begins(&named, step, of_a_card, by.clone())
+                .await?;
         }
+        let author = agent.map(|(author, _)| author);
         let started = self.quick_job_started(move |log| {
             let title = task.title();
             let mut launch = crate::quick::install::launch(

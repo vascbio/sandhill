@@ -623,6 +623,7 @@ async fn a_step_goes_on_when_its_project_is_closed() {
             model: Some("Opus 5.6".into()),
         };
         start.author = Some(author.clone());
+        common::steps::approved(&window.client, &world.project, STEP, &author).await;
         let before = world.asked();
         let started: StepRunStarted = window
             .client
@@ -1564,6 +1565,68 @@ fn approved_file(root: &Path, id: &str) -> PathBuf {
         }
     }
     panic!("the card {id} isn't kept");
+}
+
+/// A step with an agent's name begins only as the next one of a card that
+/// the analyst pressed Run on, in the window that has it (Q1324): whoever
+/// asks the daemon for it otherwise gets no run, and what the card has left
+/// stays as it was.
+#[tokio::test]
+async fn nothing_begins_in_an_agents_name_without_its_approved_card() {
+    let worlds = worlds().await;
+    let Some(world) = worlds.first() else {
+        return;
+    };
+    let window = world.first().await;
+    let other = world.window().await;
+    let agent = Agent::new(world).await;
+    let asks = |change: &dyn Fn(&mut StepRunStart)| {
+        let mut run = Box::new(world.start(&window));
+        run.author = Some(agent.card.author.clone());
+        change(&mut run);
+        let project = world.project.clone();
+        Call::StartStepRun { project, run }
+    };
+    let refused = async |on: &Window, call: Call| {
+        let why = on.client.call::<StepRunStarted>(call).await.unwrap_err();
+        assert!(why.to_string().contains("Nobody pressed Run"), "{why}");
+        assert_eq!(world.current(&on.client).await, None);
+        assert_eq!(world.asked(), 0, "R was asked for nothing");
+    };
+    refused(&window, asks(&|_| ())).await;
+
+    let card = agent.approve(world, &window).await.unwrap();
+    // Another window, another step, another agent, and a run that is no
+    // step's own.
+    refused(&other, asks(&|_| ())).await;
+    refused(&window, asks(&|run| run.step = Some(LATER))).await;
+    let another = |run: &mut StepRunStart| {
+        let author = run.author.as_mut().unwrap();
+        author.conversation = "another".into();
+    };
+    refused(&window, asks(&another)).await;
+    let redraws = |run: &mut StepRunStart| {
+        run.work = sandhill_proto::StepRunWork::Redraw { steps: vec![STEP] };
+    };
+    refused(&window, asks(&redraws)).await;
+    assert_eq!(left_of(world, &window.client).await, Some(card));
+    assert!(agent.told().is_empty());
+
+    let mut window = window;
+    agent.starts(world, &window).await;
+    window.ended().await;
+    world.has(&[false]);
+    // The step that the card had is over: it doesn't run again.
+    let again = window.client.call::<StepRunStarted>({
+        let mut run = Box::new(world.start(&window));
+        run.author = Some(agent.card.author.clone());
+        let project = world.project.clone();
+        Call::StartStepRun { project, run }
+    });
+    let why = again.await.unwrap_err().to_string();
+    assert!(why.contains("Nobody pressed Run"), "{why}");
+    assert_eq!(world.asked(), 1);
+    world.has(&[false]);
 }
 
 /// Two windows with the project open: one of them starts the card's next

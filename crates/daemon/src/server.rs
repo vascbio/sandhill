@@ -804,7 +804,6 @@ impl Daemon {
             | Call::PlanImageCellTools { .. }
             | Call::ImageToolsProgress
             | Call::SetImageCellMarkers { .. }
-            | Call::FindImageCells { .. }
             | Call::TryOtherImageFields { .. }
             | Call::ReadImageOutlines { .. }
             | Call::ReadImageNucleusOutlines { .. }
@@ -845,7 +844,6 @@ impl Daemon {
             | Call::ExportImageQuPathFields { .. }
             | Call::PlanImageQuPathExport { .. }
             | Call::ExportImageQuPathInto { .. }
-            | Call::CompareImageGroups { .. }
             | Call::PreviewImageSuperPlots { .. }
             | Call::ReportImageCells { .. }
             | Call::ReportImagePaper { .. }
@@ -861,7 +859,6 @@ impl Daemon {
             | Call::SaveImageChannels { .. }
             | Call::ReadImageSampleSheet { .. }
             | Call::SaveImageSamples { .. }
-            | Call::CheckImages { .. }
             | Call::SaveImageQuality { .. }
             | Call::SetImageExclusion { .. }
             | Call::OpenImage { .. }
@@ -2076,6 +2073,9 @@ impl Daemon {
             | Call::TakeApprovedStep { .. }
             | Call::ApprovedStepEnded { .. }
             | Call::QuickRun { .. }
+            | Call::CheckImages { .. }
+            | Call::FindImageCells { .. }
+            | Call::CompareImageGroups { .. }
             | Call::SetFocus { .. } => unreachable!("handled earlier"),
         })
     }
