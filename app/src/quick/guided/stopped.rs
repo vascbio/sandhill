@@ -11,12 +11,14 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::prelude::timer;
-use sandhill_daemon::quick::{approved, step_result};
+use sandhill_daemon::quick::{approved, step_kept, step_result};
 use sandhill_proto::{
-    Call, EVENT_SESSION_ENDED, Event, GuidedLanguage, GuidedStepId, SessionInfo, SessionStatus,
+    Call, EVENT_SESSION_ENDED, Event, GuidedLanguage, GuidedStep, GuidedStepId, SessionInfo,
+    SessionStatus,
 };
 use serde_json::Value;
 
+use super::images::words::and_list;
 use super::running::Stop;
 use crate::workbench::Workbench;
 
@@ -98,12 +100,11 @@ impl Stopped {
 }
 
 /// A step stopped with the footer's Stop (Juanjose, 2026-12-07, Q925): an
-/// interrupted run comes back as an error, which this tells apart. The
-/// step is out of date until it has run again. One that the background
-/// program carries has its files put in place together at the end, so the
-/// ones before are as they were (Juanjose, 2026-12-23). Some may be new and
-/// others not when the window runs it, request by request, or when the
-/// results are a disk of their own.
+/// interrupted run comes back as an error, which this tells apart. A step's
+/// files are put in place together at the end, so the ones before are as they
+/// were, and a finished step goes on showing them (Juanjose, 2026-12-23,
+/// Q1807, `results_before`). Some may be new and others not when an older
+/// Sandhill began the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Halted {
     pub step: GuidedStepId,
@@ -121,7 +122,8 @@ impl Halted {
         self.step == id
     }
 
-    /// The footer's line: "Stopped after 1m 12s. Run it again to continue."
+    /// The footer's line on a step that isn't done: "Stopped after 1m 12s.
+    /// Run it again to continue."
     pub fn footer(self) -> String {
         format!(
             "Stopped after {}. Run it again to continue.",
@@ -129,8 +131,9 @@ impl Halted {
         )
     }
 
-    /// The step's page: what stopping did to its files.
-    pub fn page(self) -> String {
+    /// The page of a step that isn't done: what stopping did to its
+    /// files, and to what it had `earlier`.
+    pub fn page(self, earlier: bool) -> String {
         if self.tables {
             return format!(
                 "You stopped this step after {}, while its figures were drawn. Its new tables \
@@ -138,9 +141,11 @@ impl Halted {
                 crate::units::duration(self.after_ms)
             );
         }
-        let files = if self.together {
+        let files = if self.together && earlier {
             "Nothing already saved was changed. What it had made before counts as out of \
              date until you run it again."
+        } else if self.together {
+            "Nothing already saved was changed."
         } else {
             "Some of its files may already be new and others not, so run it again before \
              using its results."
@@ -150,6 +155,24 @@ impl Halted {
             crate::units::duration(self.after_ms)
         )
     }
+}
+
+/// What the page of a finished step says over its results when its last run
+/// was stopped (Juanjose, 2026-12-23, Q1807): they are those of the run
+/// before it. `unused` are the choices that the page has and they weren't
+/// made with.
+pub fn results_before(step: &GuidedStep, unused: &[&str]) -> Option<String> {
+    let after = step_result::stopped_since(step)?.stopped_ms?;
+    let after = crate::units::duration(after as i64);
+    let stopped = format!("You stopped this step’s last run after {after}.");
+    Some(if unused.is_empty() {
+        format!("{stopped} These results are from the run before it.")
+    } else {
+        format!(
+            "{stopped} These results are from the settings before it. Not used yet: {}.",
+            and_list(unused)
+        )
+    })
 }
 
 /// A guided run, as Run pressed it.
@@ -395,9 +418,8 @@ impl Workbench {
         });
     }
 
-    /// A step's run ended because of Stop: it says "Stopped after 1m
-    /// 12s", with a line in History, and it is out of date, with the steps
-    /// after it (`Halted`).
+    /// A step's run ended because of Stop before any of it had begun: it
+    /// says "Stopped after 1m 12s", with a line in History.
     pub(crate) fn guided_halted(&self) {
         if let Some(id) = self.guided_halt() {
             super::ai_work::failed(self, id, approved::STOPPED);
@@ -461,7 +483,9 @@ impl Workbench {
                 let author = author.clone();
                 step_result::stopped_line(analysis, id, now, after_ms, author);
             }
-            step_result::outdate_stopped(analysis, id);
+            if step_kept::compares(analysis.kind, id) {
+                step_result::outdate_stopped(analysis, id);
+            }
         });
         Some(id)
     }
@@ -483,6 +507,8 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn stopped(language: GuidedLanguage, step: GuidedStepId) -> Stopped {
@@ -563,7 +589,7 @@ mod tests {
             "Stopped after 1m 12s. Run it again to continue."
         );
         assert_eq!(
-            halted.page(),
+            halted.page(true),
             "You stopped this step after 1m 12s, before it finished. Some of its files may \
              already be new and others not, so run it again before using its results."
         );
@@ -572,21 +598,76 @@ mod tests {
             ..halted
         };
         assert_eq!(
-            together.page(),
+            together.page(true),
             "You stopped this step after 1m 12s, before it finished. Nothing already saved \
              was changed. What it had made before counts as out of date until you run it again."
+        );
+        assert_eq!(
+            together.page(false),
+            "You stopped this step after 1m 12s, before it finished. Nothing already saved \
+             was changed."
         );
         let tables = Halted {
             tables: true,
             ..together
         };
         assert_eq!(
-            tables.page(),
+            tables.page(false),
             "You stopped this step after 1m 12s, while its figures were drawn. Its new tables \
              are saved."
         );
         assert!(halted.shows_on(GuidedStepId::Changed));
         assert!(!halted.shows_on(GuidedStepId::Pathways));
+    }
+
+    /// Only a finished step whose last run was stopped says so, for as long
+    /// as no other run has finished.
+    #[test]
+    fn results_from_before_a_stopped_run_say_so() {
+        use sandhill_proto::GuidedStatus;
+        let mut analysis: sandhill_proto::GuidedAnalysis = serde_json::from_value(json!({
+            "version": 1, "kind": "bulk-rnaseq", "name": "airway", "inputs": [],
+            "steps": [{"id": "changed", "status": "done"}],
+        }))
+        .unwrap();
+        let id = GuidedStepId::Changed;
+        let says = |a: &sandhill_proto::GuidedAnalysis, unused: &[&str]| {
+            results_before(&a.steps[0], unused)
+        };
+        assert_eq!(says(&analysis, &["Method"]), None);
+        step_result::stopped_line(&mut analysis, id, 5, 72_000, None);
+        assert_eq!(
+            says(&analysis, &[]).unwrap(),
+            "You stopped this step’s last run after 1m 12s. These results are from the run \
+             before it."
+        );
+        assert_eq!(
+            says(&analysis, &["Method", "Design"]).unwrap(),
+            "You stopped this step’s last run after 1m 12s. These results are from the settings \
+             before it. Not used yet: Method and Design."
+        );
+        for status in [GuidedStatus::NotRun, GuidedStatus::OutOfDate] {
+            analysis.steps[0].status = status;
+            assert_eq!(says(&analysis, &[]), None);
+        }
+        // A run that finished since, or one whose result wasn't kept.
+        analysis.steps[0].status = GuidedStatus::Done;
+        let stopped = analysis.steps[0].history[0].clone();
+        analysis.steps[0]
+            .history
+            .push(sandhill_proto::GuideHistory {
+                stopped_ms: None,
+                elapsed_ms: Some(3),
+                ..stopped.clone()
+            });
+        assert_eq!(says(&analysis, &[]), None);
+        analysis.steps[0]
+            .history
+            .push(sandhill_proto::GuideHistory {
+                unsaved: Some("the folder was renamed".into()),
+                ..stopped
+            });
+        assert_eq!(says(&analysis, &[]), None);
     }
 
     #[test]

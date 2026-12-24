@@ -571,7 +571,7 @@ fn another_windows_step_in_python_is_followed_stopped_and_joined() {
     app.press("id:guided-stop-confirm").unwrap();
     wait_for(
         &mut app,
-        "text:/^Stopped after .+\\. Run it again to continue\\.$/",
+        "text:/^You stopped this step’s last run after .+ from the run before it\\.$/",
     );
     assert_eq!(stands(&w, QUALITY).1, before + 1);
 

@@ -734,7 +734,7 @@ impl RunFile {
                 StepRunHow::Stopped => {
                     let (author, took) = (self.start.author.clone(), self.took_ms(end));
                     step_result::stopped_line(analysis, place, end.at_ms, took, author);
-                    if !figures_only {
+                    if !figures_only && !self.leaves_whole() {
                         step_result::outdate_stopped(analysis, place);
                     }
                 }
@@ -751,6 +751,14 @@ impl RunFile {
                 takes: Vec::new(),
             })
         })
+    }
+
+    /// Whether Stop leaves what the step had before, and its state
+    /// (Juanjose, 2026-12-23, Q1807): its files were kept beside the
+    /// results and never came into their places. A bench Guide's Compare
+    /// groups puts it away all the same.
+    fn leaves_whole(&self) -> bool {
+        self.staged.is_some() && !step_kept::compares(self.kind, self.place())
     }
 
     /// The step has run again since: a result that isn't kept is said in
@@ -1544,7 +1552,10 @@ mod tests {
                     }
                     StepRunHow::Stopped => {
                         lines.push(true);
-                        (stands, later_stands) = (false, false);
+                        // What was there before goes on showing (Q1807).
+                        if of == Of::Bench {
+                            (stands, later_stands) = (false, false);
+                        }
                     }
                     StepRunHow::Failed => {
                         let lacks = !became(Sent::Lacks).is_empty();

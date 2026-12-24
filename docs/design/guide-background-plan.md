@@ -265,7 +265,7 @@ request it is at, and the others wait until then.
 
 | Case | What happens |
 |---|---|
-| Stop | One Stop for the whole run, written into the run file: no request is sent after it, and the one R is at is interrupted until it ends, as the daemon does for a single request today (section 7). The step says "Stopped after 1m 12s. Run it again to continue.", has its line in History, and a result it had is out of date, as today |
+| Stop | One Stop for the whole run, written into the run file: no request is sent after it, and the one R is at is interrupted until it ends, as the daemon does for a single request today (section 7). The step says "Stopped after 1m 12s. Run it again to continue.", and has its line in History. A result it had goes on showing, and the step stays done (Q1807; out of date until then) |
 | Stop right after the start | The run is written down before R is asked anything: before the first request it simply ends. A Stop that reaches the daemon before the run does is sent again until the run has ended, as today |
 | Stop between the tables and the figures | The figures aren't drawn; the tables stay, the step is out of date, as today |
 | The same step, or another, while one runs | One run per project. The second is refused in plain words, as image jobs are today. No queue: the next step usually needs you to look at this one first |
@@ -826,8 +826,10 @@ code never leaves such a file. It is fixed, with a test of its own.
   what a window sends itself still go by the path alone.
 - `Adds` carries what `steps.R` has read. Its lines are worked out when the
   answer is there and written before the next request, in that order.
-- Whether a stopped step's older results must still count as out of date is a
-  question for Juanjose: the reason was that some files could be new.
+- Whether a stopped step's older results must still count as out of date was a
+  question for Juanjose: the reason was that some files could be new. They go
+  on showing, and the step stays done (Juanjose, 2026-12-23, Q1807;
+  `docs/decisions/window.md`). `RunFile::leaves_whole` says where.
 
 ### Phase 4: the steps with tables, then figures (medium to large)
 

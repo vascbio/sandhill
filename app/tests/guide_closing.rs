@@ -153,15 +153,12 @@ fn cell_finishes(w: &World, notebook: &str) {
     }
 }
 
-/// The step says that it was stopped, in History's last line.
+/// The step says that it was stopped, in History's last line, and is what it
+/// was before (Juanjose, 2026-12-23, Q1807).
 fn says_stopped(w: &World, id: GuidedStepId, before: (GuidedStatus, usize)) {
     let analysis = record(&w.project);
     let step = step(&analysis, id);
-    let after = match before.0 {
-        GuidedStatus::NotRun => GuidedStatus::NotRun,
-        _ => GuidedStatus::OutOfDate,
-    };
-    assert_eq!((step.status, step.history.len()), (after, before.1 + 1));
+    assert_eq!((step.status, step.history.len()), (before.0, before.1 + 1));
     assert!(step.history.last().unwrap().stopped_ms.is_some());
 }
 

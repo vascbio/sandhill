@@ -213,26 +213,48 @@ fn stopping_waits_for_r_without_stop() {
     assert!(!has_id(&app, "guided-stop"));
 }
 
-/// Stopped: the spinner stops, the line says so, the step runs again.
-#[test]
-fn a_stopped_step_says_after_how_long() {
-    let (app, _turn) = draw(|| Quick {
+fn changed_stopped(before: GuidedStatus) -> Quick {
+    let mut q = Quick {
         busy: None,
         running: None,
         work: None,
         halted: Some(Halted {
             step: GuidedStepId::Changed,
             after_ms: 72_000,
-            together: false,
+            together: true,
             tables: false,
         }),
         ..changed_running(0)
-    });
+    };
+    for step in &mut q.analysis.as_mut().unwrap().steps {
+        if step.id == GuidedStepId::Changed {
+            step.status = before;
+        }
+    }
+    q
+}
+
+/// Stopped: the spinner stops, the line says so, the step runs again.
+#[test]
+fn a_stopped_step_says_after_how_long() {
+    let (app, _turn) = draw(|| changed_stopped(GuidedStatus::OutOfDate));
     let all = texts(&app);
     assert!(
         all.contains("Stopped after 1m 12s. Run it again to continue."),
         "{all}"
     );
+    assert!(!has_id(&app, "spinner"), "{all}");
+    assert!(all.contains("rail No"), "{all}");
+}
+
+/// One that had finished before stays done (Juanjose, 2026-12-23, Q1807):
+/// its page says whose results it shows.
+#[test]
+fn a_finished_step_stays_ready_after_stop() {
+    let (app, _turn) = draw(|| changed_stopped(GuidedStatus::Done));
+    let all = texts(&app);
+    assert!(!all.contains("Stopped after"), "{all}");
+    assert!(all.contains("|Continue|"), "{all}");
     assert!(!has_id(&app, "spinner"), "{all}");
     assert!(all.contains("rail No"), "{all}");
 }

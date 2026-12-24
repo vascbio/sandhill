@@ -177,8 +177,17 @@ pub fn unsaved_line(analysis: &mut GuidedAnalysis, id: GuidedStepId, line: Line,
     }
 }
 
-/// A stopped step and the ones after it are out of date until it has run
-/// again: the analyst wanted another result than the one that is there.
+/// The last run of a finished step, when the analyst stopped it: the
+/// results there are of the one before it (Juanjose, 2026-12-23, Q1807).
+pub fn stopped_since(step: &GuidedStep) -> Option<&GuideHistory> {
+    let last = step.history.last()?;
+    let stopped = last.stopped_ms.is_some() && last.unsaved.is_none();
+    (stopped && finished(step.status)).then_some(last)
+}
+
+/// A step whose files may be half new, and those after it, are out of date
+/// until it has run again; so are a bench Guide's groups, whose older
+/// comparison is put away.
 pub fn outdate_stopped(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
     if let Some(step) = step_mut(analysis, id)
         && finished(step.status)

@@ -16,10 +16,10 @@ use super::{
 use crate::look;
 use crate::quick::guided::copying::copies;
 use crate::quick::guided::view::{
-    Shown, beside_notes, bold, column, input_problems, look_at_note, number_tile, preview, prose,
-    result_table, row, sample_checks, step_figures, step_title, t, text_tile,
+    Shown, after_stop, beside_notes, bold, column, input_problems, look_at_note, number_tile,
+    preview, prose, result_table, row, sample_checks, step_figures, step_title, t, text_tile,
 };
-use crate::quick::guided::{ai_work, finished};
+use crate::quick::guided::{ai_work, finished, step};
 use crate::quick::single_cell::{input_names, organism, read_samples, ready_before};
 use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
 use crate::welcome::widgets::{self, Kind};
@@ -193,12 +193,11 @@ fn stopped(s: &Shown, id: GuidedStepId, doublets: bool) -> Option<View> {
     let p = gp();
     let q = &s.q;
     // Stopped with Stop (`guided::stopped::Halted`): no error, in grey.
-    if !q.stopped.is_some_and(|stopped| stopped.shows_on(id))
-        && let Some(halted) = q.halted.filter(|halted| halted.shows_on(id))
+    if q.error.is_none()
+        && !s.busy()
+        && let Some(after) = step(&s.analysis, id).and_then(|step| after_stop(s, step))
     {
-        return Some(
-            column().child(line(halted.page(), p.muted).max_w(|| px(look::reading_measure()))),
-        );
+        return Some(column().child(after));
     }
     let (text, offer) = if let Some(halted) = q.stopped.filter(|halted| halted.shows_on(id)) {
         // Python itself stopped while the step ran (`guided::stopped`).

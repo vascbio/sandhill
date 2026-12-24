@@ -679,7 +679,7 @@ differs, this wins.
   time after them. Stop is asked in the footer's row ("Stop finding
   changed genes? It will need to run again.", Cancel, then the red
   Stop), then "Stopping…" until R or Python answers, then "Stopped
-  after 1m 12s. Run it again to continue.", the step out of date.
+  after 1m 12s. Run it again to continue.".
   Stop ends the step at any moment, also before R or Python has taken it
   up, and leaves the line "Stopped by you after 1m 12s" in the step's
   History (Juanjose, 2026-12-22). Whatever ends a run early, the older files
@@ -690,6 +690,19 @@ differs, this wins.
   before it begins. A run that finished but whose result couldn't be kept
   (the folder was renamed, or a newer run came first) says so on the page and
   in History: "Run by you · 2 s · result not saved: …".
+  After Stop, a step that had finished before goes on showing its older
+  results and stays done, and the steps after it and the report stay as they
+  were (Juanjose, 2026-12-23, Q1807). Its page says over them "You stopped
+  this step’s last run after 1m 12s. These results are from the run before
+  it.", or, when the page's choices are no longer the ones they were made
+  with, "These results are from the settings before it. Not used yet: Method
+  and Design.", until the step runs again. This holds only where the older
+  files are certain to be whole: a step stopped once its new tables were in
+  place, or by an older Sandhill that wrote file by file, is out of date. A
+  step stopped before it ever finished stays "not run", with its line in
+  History. An earlier step run again, or other sample groups, put it out of
+  date as always. RT-qPCR's and Western blot's Compare groups still puts its
+  older comparison away after Stop.
   A step that went on without its window (Juanjose, 2026-12-23, Q1801 A,
   `docs/design/guide-background-plan.md`; the single-cell Guide's since
   its phase 2, the other Guides' steps with one result since its phase 3,

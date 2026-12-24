@@ -478,6 +478,28 @@ impl Tables {
         step_result::step(&analysis, self.step).unwrap().clone()
     }
 
+    /// Every step after this one has run, the report too.
+    fn later_ran(&self) {
+        let project = Path::new(&self.world.project);
+        let mut analysis = guided::read(project).unwrap();
+        let of_it = |step: &GuidedStep| step.id == self.step;
+        let at = analysis.steps.iter().position(of_it).unwrap();
+        for step in &mut analysis.steps[at + 1..] {
+            step.status = GuidedStatus::Done;
+        }
+        guided::save(project, analysis).unwrap();
+    }
+
+    /// Whether all of those stand, or none.
+    fn later_stand(&self) -> bool {
+        let analysis = guided::read(Path::new(&self.world.project)).unwrap();
+        let steps = analysis.steps.iter();
+        let mut later = steps.skip_while(|step| step.id != self.step).skip(1);
+        let stand = later.next().unwrap().status == GuidedStatus::Done;
+        assert!(later.all(|step| (step.status == GuidedStatus::Done) == stand));
+        stand
+    }
+
     /// How many runs History tells of, and whether the last was stopped.
     pub(super) fn history(&self) -> (usize, bool) {
         let history = self.step().history;
@@ -634,11 +656,13 @@ pub(super) async fn until_gone(it: &Tables) {
 }
 
 /// Stop as each request runs, a figure that can't be drawn, and R killed:
-/// what the step had is out of date, with its files as they were, and a run
-/// afterwards makes it whole again. A figure's error leaves the others to
-/// be drawn and is told.
+/// the step's files are as they were, and a run afterwards makes it whole
+/// again. Stop leaves its state as well, and the later steps' (Juanjose,
+/// 2026-12-23, Q1807), but a bench Guide's comparison is put away, and one
+/// whose tables came into the project waits for its figures. A figure's
+/// error leaves the others to be drawn and is told.
 pub(super) async fn ends_early(kind: GuidedKind, results: Results) {
-    let compares = kind != GuidedKind::BulkRnaseq;
+    let compares = kind.bench();
     for it in tables_at(kind, results).await {
         let mut window = it.window().await;
         let (first, _) = it.undisturbed(&mut window).await;
@@ -646,15 +670,24 @@ pub(super) async fn ends_early(kind: GuidedKind, results: Results) {
         let mut lines = 1;
         for name in &names {
             let (asked, script) = (it.world.asked(), it.script());
+            it.later_ran();
+            let (before, had) = (it.step().status, it.left());
             let run = it.held(&window, name).await;
             it.world.stop(&window.client, &run).await;
             let ended = window.ended().await;
             assert_eq!(how(&ended), StepRunHow::Stopped);
             assert!(!ended.end.unwrap().straight, "nothing saved was changed");
+            let stands = !compares && ended.first.is_none();
             it.remove("hold");
             lines += 1;
             assert_eq!(it.history(), (lines, true), "{name}");
-            assert_eq!(it.step().status, GuidedStatus::OutOfDate);
+            if stands {
+                assert_eq!(it.step().status, before);
+                assert_eq!(it.left(), had);
+            } else {
+                assert_eq!(it.step().status, GuidedStatus::OutOfDate);
+            }
+            assert_eq!(it.later_stand(), stands, "{name}");
             let at = names.iter().position(|n| n == name).unwrap();
             assert_eq!(it.world.asked(), asked + at + 1, "nothing after the Stop");
             let after = it.script();
@@ -692,8 +725,10 @@ pub(super) async fn ends_early(kind: GuidedKind, results: Results) {
         signal("-KILL", it.world.pid().await);
         assert_eq!(how(&window.ended().await), StepRunHow::KernelEnded);
         it.remove("hold");
+        // Of a step in two parts, the tables are there without a figure.
         let status = it.step().status;
-        assert_eq!(status == GuidedStatus::OutOfDate, compares, "{status:?}");
+        let outdated = compares || it.step().figures.is_empty();
+        assert_eq!(status == GuidedStatus::OutOfDate, outdated, "{status:?}");
         assert_eq!(it.history(), (lines, false));
         let mut window = it.window().await;
         it.run(&window).await;

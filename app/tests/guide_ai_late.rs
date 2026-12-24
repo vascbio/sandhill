@@ -201,7 +201,11 @@ fn claude_hears_what_came_of_its_runs_with_the_next_message() {
             app.press("id:guided-stop-confirm").unwrap();
             wait_for(app, "text:Stopping…");
             signal_r(&root, "-CONT");
-            wait_for(app, "text:/^Stopped after /");
+            // On a step that had finished before, its page says it.
+            wait_for(
+                app,
+                "text:/^(Stopped after|You stopped this step’s last run after) /",
+            );
         },
         "\"status\":\"stopped\"",
     );

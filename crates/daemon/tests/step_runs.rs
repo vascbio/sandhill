@@ -386,9 +386,12 @@ _sandhill_quick_py.__globals__["run_guide"] = _stand_in
         assert_eq!(calls % expected.max(1), 0);
         let card = folder::card(Path::new(&self.project)).unwrap();
         assert_eq!(card.tables.len(), done.min(1));
-        let status = match stopped.last() {
-            Some(true) | None => GuidedStatus::OutOfDate,
-            Some(false) => GuidedStatus::Done,
+        // A stopped run leaves what was there (Q1807): at first an older
+        // result that is out of date.
+        let status = if done > 0 {
+            GuidedStatus::Done
+        } else {
+            GuidedStatus::OutOfDate
         };
         if !stopped.is_empty() {
             assert_eq!(step.status, status);

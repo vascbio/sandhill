@@ -40,6 +40,9 @@ use support::recovery::{self, signal_r};
 
 const RUN: &str = "id:guided-run";
 const QUALITY: GuidedStepId = GuidedStepId::Quality;
+/// What the footer says of a stopped step, or the page of one that had
+/// finished before, which stays done (Q1807).
+const STOPPED: &str = "text:/^(Stopped after|You stopped this step’s last run after) /";
 
 fn open(w: &World) -> Headless {
     let mut app = recovery::open(
@@ -74,7 +77,7 @@ fn run_and_stop(app: &mut Headless, button: &str, hold: impl Fn(&str)) {
     app.press("id:guided-stop-confirm").unwrap();
     wait_for(app, "text:Stopping…");
     hold("-CONT");
-    wait_for(app, "text:/^Stopped after /");
+    wait_for(app, STOPPED);
 }
 
 /// The step's state and its lines in History.
@@ -155,15 +158,12 @@ fn stop_right_after_run_stops_a_step_on_counts_and_peaks() {
     for w in worlds.into_iter().flatten() {
         let mut app = open(&w);
         open_step(&mut app, &w.project, QUALITY, RUN);
-        // The record can say that the step ran before, with a line or none.
+        // The record can say that the step ran before, with a line or none:
+        // it goes on saying so (Juanjose, 2026-12-23, Q1807).
         let (before, lines) = stands(&w, QUALITY);
-        let after = match before {
-            GuidedStatus::NotRun => GuidedStatus::NotRun,
-            _ => GuidedStatus::OutOfDate,
-        };
         run_and_stop(&mut app, RUN, |signal| signal_r(w.dir.path(), signal));
         wait_record(&mut app, &w, "the stop", |_| {
-            stands(&w, QUALITY) == (after, lines + 1)
+            stands(&w, QUALITY) == (before, lines + 1)
         });
         runs(&mut app, &w, QUALITY, lines + 2);
         close(app, w);

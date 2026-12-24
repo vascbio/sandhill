@@ -6,6 +6,9 @@
 //! - closed, stopped, its R killed or the daemon killed there, the new
 //!   tables stay and no older figure is beside them; the page says which
 //!   figures are still to be drawn, and the next run draws them;
+//! - stopped before its new tables are there, a step that had finished
+//!   stays done and goes on showing its results, with a line that says so
+//!   (Q1807);
 //! - new colours draw the other figures again in the background too. After
 //!   Stop those that weren't drawn are named, in their earlier colours.
 //!
@@ -29,10 +32,10 @@ mod support;
 
 use support::guide_bench::alone;
 use support::guide_held::{
-    LONG, answers, close, hold, name, open, open_again, press_close, running, slow_figure, stands,
-    start_step,
+    LONG, answers, close, hold, name, open, open_again, press_close, r_holds, running, slow_figure,
+    stands, start_step,
 };
-use support::guide_peaks::{open_step, step, texts, wait_for};
+use support::guide_peaks::{open_step, saved, step, texts, wait_for};
 use support::guide_world::{VOLCANO, World, atac_world, changed_world, record};
 use support::{recovery, wait_outside, welcome_back};
 
@@ -184,6 +187,83 @@ fn stopped_while_its_figures_are_drawn_it_keeps_the_tables() {
     open_step(&mut app, &w.project, CHANGED, RUN);
     wait_for(&mut app, LEFT);
     run_again(&mut app, &w, before + 2);
+    close(app, w);
+}
+
+/// Stopped as R writes the new tables: the step is as it was, and says that
+/// its results are from the settings before it.
+#[test]
+fn a_finished_step_stopped_before_its_tables_stays_done() {
+    let _alone = alone();
+    let Some(w) = changed_world() else { return };
+    let at_it = w.dir.path().canonicalize().unwrap().join("at-it");
+    r_holds(
+        &w,
+        &format!(
+            "held <- bquote(if (grepl(\"_vs_\", file)) {{ file.create({at_it:?}); .(held) }})\n  \
+             library(methods)\n  \
+             invisible(suppressMessages(trace(\"write.table\", held, print = FALSE, \
+             where = asNamespace(\"utils\"))))"
+        ),
+    );
+    let mut app = open(&w);
+    open_step(&mut app, &w.project, CHANGED, RUN);
+    let before = stands(&w, CHANGED).1 + 1;
+    run_again(&mut app, &w, before);
+    let project = Path::new(&w.project);
+    std::fs::remove_file(&at_it).unwrap();
+    let (ran, files) = (step(&record(&w.project), CHANGED).clone(), saved(project));
+
+    app.press("id:guided-change").unwrap();
+    wait_for(&mut app, "id:de-low-expression");
+    app.press("id:de-low-expression").unwrap();
+    wait_for(&mut app, "id:de-filter-count");
+    app.type_text("id:de-filter-count", "300").unwrap();
+    start_step(&mut app, &w, CHANGED, RUN);
+    wait_outside(&mut app, "R writing its new tables", LONG, || {
+        at_it.exists()
+    });
+    app.press("id:guided-stop").unwrap();
+    wait_for(
+        &mut app,
+        "text:Stop finding changed genes? It will need to run again.",
+    );
+    app.press("id:guided-stop-confirm").unwrap();
+    wait_for(
+        &mut app,
+        "text:/^You stopped this step’s last run after .+\\. These results are from the settings \
+         before it\\. Not used yet: Low-expression filter\\.$/",
+    );
+    wait_for(&mut app, "text:Your changes apply when it runs again.");
+    wait_for(&mut app, "text:/ · Stopped by you after /");
+    for figure in &ran.figures {
+        let options = format!("id:figure-options-open-{}", figure.file);
+        wait_for(&mut app, &options);
+    }
+    assert!(app.screen().enabled("id:guided-continue").unwrap());
+    let now = step(&record(&w.project), CHANGED).clone();
+    assert_eq!(
+        (now.status, now.history.len()),
+        (GuidedStatus::Done, before + 1)
+    );
+    assert_eq!((now.requests, now.figures), (ran.requests, ran.figures));
+    assert_eq!(saved(project), files);
+    release(&w);
+
+    // Opened again, its choices are those of the results that show.
+    press_close(&mut app, &w);
+    welcome_back(&mut app, LONG);
+    open_again(&mut app, &w);
+    open_step(&mut app, &w.project, CHANGED, "id:guided-change");
+    wait_for(
+        &mut app,
+        "text:/^You stopped this step’s last run after .+\\. These results are from the run \
+         before it\\.$/",
+    );
+    wait_for(&mut app, "text:Ready to continue");
+    app.press("id:guided-change").unwrap();
+    run_again(&mut app, &w, before + 2);
+    assert!(!texts(&app).contains("You stopped this step"));
     close(app, w);
 }
 

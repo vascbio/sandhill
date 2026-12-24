@@ -2131,9 +2131,6 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     body = body.children(input_problems(s));
     if let Some(stopped) = q.stopped.filter(|stopped| stopped.shows_on(id)) {
         body = body.child(line(stopped.page(), p.err).max_w(|| px(look::reading_measure())));
-    } else if let Some(halted) = q.halted.filter(|halted| halted.shows_on(id)) {
-        // Stopped with Stop: no error, but its files may be half new.
-        body = body.child(line(halted.page(), p.muted).max_w(|| px(look::reading_measure())));
     } else if let Some(error) = &q.error {
         if id == GuidedStepId::Changed && !single_cell && from_r(error) {
             // Said once, in plain words, R's own message under a fold
@@ -2171,6 +2168,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     }
     // Not while a run is at them.
     if q.work.as_ref().is_none_or(|work| !work.stoppable()) {
+        body = body.children(after_stop(s, step));
         body = body.children(super::undrawn::line(&s.analysis, step).map(|said| {
             line(said, p.muted)
                 .max_w(|| px(look::reading_measure()))
@@ -4128,8 +4126,10 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     } else {
         busy_line
     };
-    // A step stopped with Stop says so before why it can't run yet.
-    let halted = q.halted.filter(|halted| halted.shows_on(id));
+    // A step stopped with Stop says so before why it can't run yet; one
+    // that was done before stays so, and its page says it (Q1807).
+    let stays = ready && !bench_runs::is_bench(analysis);
+    let halted = q.halted.filter(|halted| halted.shows_on(id) && !stays);
     let (problem, running_line) = match (early, busy_line) {
         (Some(problem), _) => (Some(problem), None),
         (None, Some(line)) => (None, Some(line)),
@@ -4180,7 +4180,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         && let Some(line) = super::nothing_changed_footer(analysis)
     {
         (line.into(), "step.done", p.ok)
-    } else if ready && !single_cell && choices_changed_since_run(s, step) {
+    } else if ready && !unused_choices(s, step).is_empty() {
         // Choices changed after the run: the results shown are the last
         // run's (pathways-plan, fault 1; the same on Find changed genes).
         (
@@ -4233,18 +4233,39 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     }
 }
 
-/// Whether a finished step's choices differ from those its results were
-/// made with (Juanjose, 2026-12-16, pathways-plan): Pathways' method, gene
-/// sets and the cutoffs the method takes; Find changed genes' method,
-/// design, batch handling and comparisons. Its cutoffs apply at once
-/// (Q1368), so they never wait for a run.
-pub(crate) fn choices_changed_since_run(s: &Shown, step: &GuidedStep) -> bool {
+/// What the page says of a step that was stopped with Stop, which is no
+/// error: on a finished one, that its results are from before that (Q1807).
+pub(crate) fn after_stop(s: &Shown, step: &GuidedStep) -> Option<View> {
+    let halted = s.q.halted.filter(|halted| halted.shows_on(step.id));
+    if s.q.stopped.is_some_and(|stopped| stopped.shows_on(step.id)) {
+        return None;
+    }
+    let said = if finished(step.status) {
+        super::stopped::results_before(step, &unused_choices(s, step))?
+    } else {
+        halted?.page(step.status == GuidedStatus::OutOfDate)
+    };
+    let said = line(said, gp().muted).max_w(|| px(look::reading_measure()));
+    Some(view().child(said).test_id("after-stop"))
+}
+
+/// The choices of a finished step that differ from those its results were
+/// made with (Juanjose, 2026-12-16, pathways-plan), as its page names them:
+/// Pathways' method, gene sets and the cutoffs the method takes; Find
+/// changed genes' method, design, batch handling and comparisons. Its
+/// cutoffs apply at once (Q1368), so they never wait for a run. Another
+/// choice in a single-cell step puts it out of date at once.
+pub(crate) fn unused_choices(s: &Shown, step: &GuidedStep) -> Vec<&'static str> {
     use crate::quick::pathways::{simplify_applies, sizes_apply};
     use sandhill_proto::QuickEnrichMethod;
+    let named = |choices: &[(bool, &'static str)]| {
+        let differs = choices.iter().filter(|(differs, _)| *differs);
+        differs.map(|(_, name)| *name).collect()
+    };
     match step.id {
-        GuidedStepId::Pathways => {
+        GuidedStepId::Pathways if sandhill_daemon::quick::step_kept::bulk(s.analysis.kind) => {
             let Some((_, ran)) = enrich_runs(&step.requests).next() else {
-                return false;
+                return Vec::new();
             };
             let (now, was) = (&s.q.card.enrichment, &ran.choices);
             let regions = ran.regions.is_some();
@@ -4263,14 +4284,28 @@ pub(crate) fn choices_changed_since_run(s: &Shown, step: &GuidedStep) -> bool {
                     .map(crate::panes::files::names::base_name)
                     .map(str::to_string)
             };
-            method(now) != method(was)
-                || now.sets != was.sets
-                || file(now) != file(was)
-                || now.term_padj != was.term_padj
-                || (sizes_apply(now)
-                    && (now.min_size, now.max_size) != (was.min_size, was.max_size))
-                || (simplify_applies(now) && now.simplify != was.simplify)
-                || (regions && now.promoters_only != was.promoters_only)
+            named(&[
+                (method(now) != method(was), "Method"),
+                (now.sets != was.sets || file(now) != file(was), "Gene sets"),
+                (
+                    now.term_padj != was.term_padj
+                        || (sizes_apply(now)
+                            && (now.min_size, now.max_size) != (was.min_size, was.max_size)),
+                    "Cutoffs",
+                ),
+                (
+                    simplify_applies(now) && now.simplify != was.simplify,
+                    "Merge similar GO terms",
+                ),
+                (
+                    regions && now.promoters_only != was.promoters_only,
+                    if s.analysis.kind == GuidedKind::ChipCut {
+                        "Peaks"
+                    } else {
+                        "Regions"
+                    },
+                ),
+            ])
         }
         GuidedStepId::Changed => {
             let ran = step.requests.iter().find_map(|r| match r {
@@ -4282,7 +4317,7 @@ pub(crate) fn choices_changed_since_run(s: &Shown, step: &GuidedStep) -> bool {
             let (Some(ran), Some(QuickRequest::Differential { settings: next, .. })) =
                 (ran, next.as_ref())
             else {
-                return false;
+                return Vec::new();
             };
             let pairs = |d: &sandhill_proto::QuickDeSettings| {
                 d.outputs
@@ -4290,15 +4325,30 @@ pub(crate) fn choices_changed_since_run(s: &Shown, step: &GuidedStep) -> bool {
                     .map(|o| o.comparison.clone())
                     .collect::<Vec<_>>()
             };
-            ran.method != next.method
-                || ran.design != next.design
-                || ran.reduced != next.reduced
-                || ran.batch != next.batch
-                || ran.shrink != next.shrink
-                || ran.quality_weights != next.quality_weights
-                || pairs(ran) != pairs(next)
+            named(&[
+                (ran.method != next.method, "Method"),
+                (
+                    ran.design != next.design || ran.reduced != next.reduced,
+                    "Design",
+                ),
+                (ran.batch != next.batch, "Batch handling"),
+                (pairs(ran) != pairs(next), "Comparisons to test"),
+                (ran.shrink != next.shrink, "Shrink fold changes"),
+                (
+                    ran.low_expression != next.low_expression,
+                    "Low-expression filter",
+                ),
+                (
+                    ran.normalise.is_some() && ran.normalise != next.normalise,
+                    super::atac_steps::NORMALISE_BY,
+                ),
+                (
+                    ran.quality_weights != next.quality_weights,
+                    "Sample quality weights",
+                ),
+            ])
         }
-        _ => false,
+        _ => Vec::new(),
     }
 }
 
