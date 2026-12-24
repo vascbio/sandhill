@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Quarto 单页里可以用 AI 了</title>
+<style>
+  .p { margin-top: 26px; }
+  .p h3 { margin-bottom: 6px; }
+  .pair { --gx-grid-min: 420px; }
+  .pair.small { --gx-grid-min: 260px; }
+  .p .gx-grid + p, .p .gx-grid + ul { margin-top: 16px; }
+  .pair figure { margin: 0; min-width: 0; }
+  figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
+  .wide { overflow-x: auto; }
+  td, th { vertical-align: top; text-align: left; }
+  td { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Quarto 单页 · 第 3 阶段 · 2026-12-24</span>
+    <h1>Quarto 单页里可以用 AI 了</h1>
+    <p class="gx-lede">代码块出错了，可以直接叫 AI 来修。AI 改了什么，就写在那个代码块下面，你可以留下，也可以撤掉。AI 改完不会替你存文件，存不存由你定。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">.qmd 和 .Rmd 都测过</span>
+      <span class="gx-chip">R 和 Python 都测过</span>
+      <span class="gx-chip">图里是人的数据：PBMC 3k</span>
+      <span class="gx-chip">没推送</span>
+    </div>
+    <p>测试和图里回答的都是替身程序，不是真的 Claude Code 或 Codex。替身用的是 Sandhill 真的工具，说的话是事先写好的。</p>
+  </header>
+
+  <section class="p">
+    <h3>1. 出错的代码块下面有 Fix 和 Explain</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="error-light.jpg" alt="浅色，出错的代码块，下面有 Fix 和 Explain"><figcaption>浅色。R 没有 rowSum 这个函数，所以报错。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="error-dark.jpg" alt="深色，出错的代码块，下面有 Fix 和 Explain"><figcaption>深色，同一页。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>Fix 让 AI 改这个代码块，再跑一次。Explain 只解释，不改。</li>
+      <li>每个代码块右边的星形按钮是 Ask AI：把这个代码块带进对话，问什么由你写。</li>
+      <li>选中一段，右键有 Ask AI About Selection。页面上方那一排按钮的 ⋯ 里有 Explain this document 和 Improve this document。</li>
+    </ul>
+  </section>
+
+  <section class="p">
+    <h3>2. AI 改了什么，写在代码块下面</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="fixed-light.jpg" alt="浅色，改过的代码块，下面有 Keep、Undo 和改动"><figcaption>浅色。按了 Fix 以后：红的是原来那一行，绿的是新的。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="fixed-dark.jpg" alt="深色，改过的代码块，下面有 Keep、Undo 和改动"><figcaption>深色。结果也换成了新跑出来的表。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>Keep 留下改动，Undo 撤掉。按一次 ⌘Z 也能撤掉这一整处改动。</li>
+      <li>AI 改完以后你又接着写，Undo 只撤 AI 写的那几行，你写的不动。要是你改了同一行，Undo 什么都不动，并且告诉你为什么。</li>
+      <li>Keep 和 Undo 一直在，直到你按其中一个。保存、关掉再打开，它们还在。</li>
+      <li>AI 改的代码块会亮一下，页面会滚到那里，光标不动。不想让页面滚动，可以在 General 里关掉 Follow the AI's edits。</li>
+    </ul>
+  </section>
+
+  <section class="p">
+    <h3>3. AI 加的和删的代码块</h3>
+    <div class="gx-grid pair">
+      <div class="gx-card"><figure class="gx-figure"><img src="both-light.jpg" alt="浅色，上面一行写着 AI 删掉的代码块，下面是 AI 加的代码块"><figcaption>浅色。上面那一行是删掉的直方图，下面是新加的柱状图代码。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="both-dark.jpg" alt="深色，上面一行写着 AI 删掉的代码块，下面是 AI 加的代码块"><figcaption>深色，同一页。</figcaption></figure></div>
+    </div>
+    <ul>
+      <li>删掉的代码块会留下一行字。按 Undo，代码和它的结果都回来；按 OK，这一行就收起来。</li>
+      <li>这一行写在上一个代码块的结果下面，不一定正好在原来的位置。按 Undo 以后，代码会回到原来的位置。</li>
+      <li>新加的代码块放在 AI 说的那个代码块下面。AI 没说，就放在光标附近，不会把一行字切成两半。</li>
+    </ul>
+  </section>
+
+  <section class="p">
+    <h3>4. 打 # 选代码块</h3>
+    <div class="gx-grid pair small">
+      <div class="gx-card"><figure class="gx-figure"><img src="list-light.jpg" alt="浅色，打 # 以后出现的代码块列表"><figcaption>浅色。在对话框里打 #，选一个代码块带进去。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="list-dark.jpg" alt="深色，打 # 以后出现的代码块列表"><figcaption>深色，同一个列表。</figcaption></figure></div>
+    </div>
+    <p>带进对话的代码块，在你写话的时候改了名、挪了位置，也还是那一个。发出去的时候，带的是它当时的代码，没存的也算。</p>
+  </section>
+
+  <h2>AI 不会改错地方</h2>
+  <p>AI 要改一个代码块，得先说出它读到的代码是什么。Sandhill 会和页面上现在的代码对一对，对得上才改。下面这些情况，它什么都不改，并且告诉 AI 为什么：</p>
+  <ul>
+    <li>AI 读完以后，你又改了或者删了这个代码块。</li>
+    <li>代码块没起名字，上面又多了或少了代码块，它的编号变了。</li>
+    <li>有两个代码块的代码一模一样，AI 又没说是哪一个。</li>
+    <li>文件在别的地方改过了，或者正在保存。</li>
+    <li>这个文档在后面的标签页里，或者同时开在两个窗口里。</li>
+  </ul>
+  <p>AI 看结果也一样，只会看到它问的那个代码块的结果。哪些事要先问你，和以前完全一样。这次多了一个只读的工具，让 AI 看到你还没存的代码，它不会问你，因为它什么都不改。</p>
+
+  <h2>打字快不快</h2>
+  <p>还是用那个很长的文档：300 个代码块，4,805 行。每按一个键，Sandhill 要算多少毫秒。以前和现在轮流各量五次，这里写最快的一次。</p>
+  <div class="wide">
+  <table>
+    <thead><tr><th>每秒 8 个键，在哪里打字</th><th>以前</th><th>现在</th><th>有一处 AI 的改动等你看</th></tr></thead>
+    <tbody>
+      <tr><td>靠近开头的文字</td><td>66</td><td>68</td><td>没量</td></tr>
+      <tr><td>靠近开头的代码块</td><td>79</td><td>79</td><td>81</td></tr>
+      <tr><td>靠近结尾的代码块</td><td>80</td><td>81</td><td>84</td></tr>
+      <tr><td>靠近结尾的文字</td><td>71</td><td>70</td><td>没量</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>和以前差不多。写最快的一次，是因为量的时候 Mac 上还有别的工作：忙的时候两边都要 85 到 108 毫秒。两个键之间有 125 毫秒，所以忙的时候也跟得上。</p>
+
+  <h2>你可能会碰到的</h2>
+  <ul>
+    <li>AI 改完以后文件是没存的，标签上有一个点。以前 AI 改 Quarto 文件会直接存。</li>
+    <li>在对话里把 AI 的一整轮收回，只会收回它改过的代码块。它加的和删的，要用代码块下面的 Undo。笔记本里也是这样。</li>
+    <li>在 # 后面打数字，比如 #3，代码里有 3 的代码块会排在第 3 个代码块前面。以前就这样，这次没改。</li>
+  </ul>
+
+  <h2>还没做的</h2>
+  <p>第 4 阶段是网页类的结果，第 5 阶段是更大的标题和图片。现在的单元格视图还留着，等你用过这一页再决定。</p>
+</gx-page>
+</body>
+</html>

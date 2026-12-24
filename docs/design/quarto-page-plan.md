@@ -588,9 +588,31 @@ Checked by `app/tests/quarto_ai.rs` (Claude Code's stand-in, `.qmd`, Python),
 document: a chunk is never taken for another, everything else stays byte for
 byte; any typing: Undo leaves every line the agent didn't write).
 
+Typing is as quick as before (`quarto_typing.rs`, release builds,
+milliseconds of work per key at 8 keys a second, the quickest of five runs
+taken in turn, 2026-12-24):
+
+| 8 keys a second | Before phase 3 | After | With an agent's change waiting |
+|---|---|---|---|
+| Text near the top | 66 | 68 | |
+| A chunk near the top | 79 | 79 | 81 |
+| A chunk near the end | 80 | 81 | 84 |
+| Text near the end | 71 | 70 | |
+
+The quickest, not the middle one as for phase 2: other work on the Mac put
+about half the runs of both sides at 85 to 108.
+Pictures: `docs/design/ui/quarto-page/phase-3/`.
+
 The editor reports an edit made in code a moment later. What edits the page
 that way calls `Page::edited` at once, or the page still works with the
-chunks from before (it ran the old code, and cards came loose).
+chunks from before (it ran the old code, and cards came loose). Cards and
+lines that come or go with such an edit are changed in `splice`'s `then`,
+or the page moves under the reader.
+
+The editor draws a block again whenever its height changes, and styles a
+line again only when other marks lie on it. So what is typed or opened
+inside a block is lost when its height changes, and a line's colour is
+changed by adding a mark, not by changing one.
 
 For phase 4: when the cell view goes, so do `edits::same_chunk` and
 `notebook/quarto_cells.rs`; `cells/chunks.rs` and `cell_ai` stay (notebooks
