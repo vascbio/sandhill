@@ -40,7 +40,9 @@ mod support;
 use support::guide_bench::{alone, blots_world, qpcr_world};
 use support::guide_held::{hold, omicverse_packages, python_stand_in, samples, sessions};
 use support::guide_peaks::{call, open_step, step, texts, wait_for, wait_record};
-use support::guide_world::{World, atac_world, cells_world, chip_world, claude_world, record};
+use support::guide_world::{
+    World, atac_world, cells_world, chip_world, claude_world, record, world,
+};
 use support::recovery::{self, signal_r};
 use support::wait_outside;
 
@@ -240,6 +242,70 @@ fn stop_after_a_changed_choice_shows_the_older_cells_again() {
     });
     runs(shown, &w, QUALITY, 4);
     assert_eq!(stands(&w, clusters), (OutOfDate, 1));
+    close(app, w);
+}
+
+/// A suggestion of the AI that was applied counts like a changed choice
+/// (Juanjose, 2026-12-24, Q1812): it puts Find changed genes out of date
+/// before Run, and Stop gives its older results back.
+#[test]
+fn stop_after_an_applied_suggestion_shows_the_older_genes_again() {
+    use GuidedStatus::{Done, OutOfDate, Warning};
+    let changed = GuidedStepId::Changed;
+    let _alone = alone();
+    let Some(w) = world(true) else {
+        return;
+    };
+    let mut app = open(&w);
+    let shown = &mut app;
+    open_step(shown, &w.project, changed, "id:guided-change");
+    let made = record(&w.project);
+    let (was, lines) = stands(&w, changed);
+    assert!(matches!(was, Done | Warning), "{was:?}");
+    call(
+        shown,
+        "guide_suggest",
+        &json!({
+            "step": "changed", "title": "Use edgeR", "reason": "The groups are small.",
+            "changes": {"method": "edger"},
+        }),
+    );
+    wait_for(shown, "id:guide-suggestion-s1");
+    shown.press("id:guide-suggestion-apply-s1").unwrap();
+    // Before Run it is as it always was.
+    wait_for(shown, "text:Run this step again to continue.");
+    // Applying has its own line in History.
+    wait_record(shown, &w, "the applied suggestion", |_| {
+        stands(&w, changed) == (OutOfDate, lines + 1)
+    });
+    run_and_stop(shown, RUN, |signal| signal_r(w.dir.path(), signal));
+    // The study's made-up record has another design than its page.
+    says_whose_results(shown, "Method and Design");
+    wait_record(shown, &w, "the stop", |_| {
+        stands(&w, changed) == (was, lines + 2)
+    });
+    let now = record(&w.project);
+    let (now, made) = (step(&now, changed), step(&made, changed));
+    assert_eq!(now.requests, made.requests);
+    assert_eq!(now.figures, made.figures);
+    assert_eq!(now.outputs, made.outputs);
+
+    // It runs with the suggestion's choice all the same, and a stop after
+    // that gives those results back.
+    runs(shown, &w, changed, lines + 3);
+    let ran = record(&w.project);
+    assert_ne!(step(&ran, changed).requests, made.requests);
+    run_and_stop(shown, RUN, |signal| signal_r(w.dir.path(), signal));
+    wait_for(
+        shown,
+        "text:/^You stopped this step’s last run after .+ from the run before it\\.$/",
+    );
+    wait_record(shown, &w, "the second stop", |_| {
+        stands(&w, changed).1 == lines + 4
+    });
+    let now = record(&w.project);
+    assert_eq!(step(&now, changed).requests, step(&ran, changed).requests);
+    assert!(matches!(step(&now, changed).status, Done | Warning));
     close(app, w);
 }
 

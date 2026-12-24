@@ -709,7 +709,9 @@ differs, this wins.
   words over them ("Not used yet: Resolution."), and so are the steps after
   it and the report. Only that comes back: whatever else put a step out of
   date in the meantime keeps it so, and a step after it whose own setting
-  changed too waits for its own run.
+  changed too waits for its own run. In the Bulk Guides a suggestion of the AI
+  that was applied counts like such a change (Juanjose, 2026-12-24): Stop gives
+  Find changed genes, or regions, its older results back.
   A step that went on without its window (Juanjose, 2026-12-23, Q1801 A,
   `docs/design/guide-background-plan.md`; every step since
   its phase 4, built the same day):

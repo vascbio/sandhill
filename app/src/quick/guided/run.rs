@@ -132,28 +132,6 @@ pub fn finished_notice(step: &str, took_ms: i64) -> String {
     format!("{step} finished in {}", crate::units::duration(took_ms))
 }
 
-/// A Bulk step whose choices changed after it ran, and the steps after
-/// it: out of date until they run again (a suggestion's Apply,
-/// `super::ai`).
-pub(super) fn outdate_from(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
-    incomplete_bulk_step(analysis, id);
-}
-
-fn incomplete_bulk_step(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
-    if !matches!(
-        analysis.kind,
-        GuidedKind::BulkAtacseq | GuidedKind::BulkRnaseq | GuidedKind::ChipCut
-    ) {
-        return;
-    }
-    if let Some(step) = step_mut(analysis, id)
-        && finished(step.status)
-    {
-        step.status = GuidedStatus::OutOfDate;
-    }
-    outdate_after(analysis, id);
-}
-
 impl Workbench {
     /// The project's guided analysis, untracked.
     pub fn guided_analysis(&self) -> Option<GuidedAnalysis> {
@@ -1226,40 +1204,6 @@ mod save_tests;
 mod tests {
     use super::*;
     use sandhill_proto::{GuidedKind, GuidedLanguage};
-
-    #[test]
-    fn a_bulk_step_with_a_failed_figure_is_unfinished() {
-        let mut analysis = GuidedAnalysis {
-            figure_colours: None,
-            version: 1,
-            kind: GuidedKind::BulkAtacseq,
-            language: GuidedLanguage::R,
-            name: "Human ATAC-seq".into(),
-            inputs: Vec::new(),
-            reads: None,
-            imaging: None,
-            qpcr: None,
-            blots: None,
-            geo_symbol_package: None,
-            steps: vec![
-                GuidedStep::new(GuidedStepId::Samples),
-                GuidedStep::new(GuidedStepId::Quality),
-                GuidedStep::new(GuidedStepId::NearbyGenes),
-            ],
-            report_file: None,
-            report_sha256: None,
-            design: None,
-        };
-        incomplete_bulk_step(&mut analysis, GuidedStepId::Quality);
-        assert_eq!(analysis.steps[1].status, GuidedStatus::NotRun);
-        for step in &mut analysis.steps {
-            step.status = GuidedStatus::Done;
-        }
-        incomplete_bulk_step(&mut analysis, GuidedStepId::Quality);
-        assert_eq!(analysis.steps[0].status, GuidedStatus::Done);
-        assert_eq!(analysis.steps[1].status, GuidedStatus::OutOfDate);
-        assert_eq!(analysis.steps[2].status, GuidedStatus::OutOfDate);
-    }
 
     /// The end notice in the settled format: "1m 52s", never "112 s".
     #[test]

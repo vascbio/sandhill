@@ -328,6 +328,7 @@ impl RunFile {
                     step.requests
                         .extend(first.then.iter().map(|(_, request)| request.clone()));
                     step.status = GuidedStatus::OutOfDate;
+                    step.untried = None;
                     // Drawn from the tables that these replace.
                     takes = (first.then.iter())
                         .filter_map(|(id, request)| {

@@ -11,6 +11,7 @@
 //!   (Q1322), Dismiss takes the card away.
 
 use nsh_core::prelude::*;
+use sandhill_daemon::quick::step_result;
 use sandhill_proto::{
     Call, GUIDE_REF, GuideChanges, GuideSuggestion, GuideSuggestionState, GuidedAnalysis,
     GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, QuickDeSettings, guide_words,
@@ -330,7 +331,9 @@ impl Workbench {
             q.step_open = Some(GuidedStepId::Changed);
         });
         self.guided_update(|analysis| {
-            super::run::outdate_from(analysis, GuidedStepId::Changed);
+            // Like a choice changed on a single-cell step's page: Stop
+            // gives the older results back (Juanjose, 2026-12-24, Q1812).
+            step_result::outdate_choices(analysis, GuidedStepId::Changed);
             if analysis.kind.agent_works()
                 && let Some(step) = super::step_mut(analysis, GuidedStepId::Changed)
             {

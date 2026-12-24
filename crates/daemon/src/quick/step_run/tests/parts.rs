@@ -469,12 +469,19 @@ proptest! {
     /// record go together at every moment.
     #[test]
     fn what_the_record_shows_is_what_the_files_hold(
-        runs in prop::collection::vec((asks(), prop::collection::vec(happens(), 0..24)), 1..4),
+        runs in prop::collection::vec(
+            (asks(), any::<bool>(), prop::collection::vec(happens(), 0..24)),
+            1..4,
+        ),
     ) {
         let mut sim = world();
         holds(&sim)?;
-        for (at, (asks, events)) in runs.into_iter().enumerate() {
+        for (at, (asks, chooses, events)) in runs.into_iter().enumerate() {
             let run = at + 2;
+            // A choice of the step waits for a run: a suggestion was applied.
+            if chooses && asks.is_step() {
+                sim.chooses(asks.step());
+            }
             let Some(start) = start(asks, run, sim.root()) else {
                 continue;
             };
@@ -523,6 +530,16 @@ proptest! {
                 } else {
                     prop_assert_eq!(&now.figures, &was.figures);
                     prop_assert_eq!(&now.requests, &was.requests);
+                }
+                // Stop before its tables gives back what only its own
+                // choices had taken, and the tables of a run take it for good.
+                if first {
+                    prop_assert!(now.untried.is_none());
+                } else if end.how == StepRunHow::Stopped {
+                    let mut stopped = before.clone();
+                    step_result::restore(&mut stopped, asks.step());
+                    let was = step(&stopped);
+                    prop_assert_eq!((now.status, &now.untried), (was.status, &was.untried));
                 }
             } else {
                 // Nothing of them makes a step out of date, or finishes one.

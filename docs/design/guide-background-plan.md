@@ -1145,6 +1145,11 @@ there too.** Built the same day; the rule is in `docs/decisions/window.md`.
   record, a newer step waits for the choices that wait before it there, and is
   out of date for good when a step before it is (`keep_written`). The property
   test found both cases missing.
+- **A suggestion of the AI that was applied** in a Bulk Guide counts the same
+  (Juanjose, 2026-12-24, with phase 6): it is the one change there that puts a
+  step out of date before Run. Find changed genes has two parts, which no
+  single-cell step has: once a run's new tables are in place, the mark is gone,
+  and Stop gives nothing back.
 
 ### Phase 6: the AI without the window (medium to large)
 

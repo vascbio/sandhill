@@ -809,6 +809,10 @@ impl RunFile {
                 StepRunHow::Finished => {
                     self.keep(analysis)?;
                     files = self.made()?;
+                    // It has used them.
+                    if let Some(step) = step_result::step_mut(analysis, place) {
+                        step.untried = None;
+                    }
                     if let Some(id) = self.start.step
                         && step_result::ended(analysis, id).is_ok()
                     {
