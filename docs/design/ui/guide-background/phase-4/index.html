@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>现在每一步，关掉以后都会自己跑完</title>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · 步骤在后台跑 · 第 4 步，共 6 步</span>
+    <h1>现在每一步，关掉以后都会自己跑完</h1>
+    <p class="gx-lede">最后剩下的是 Find changed genes 和 Pathways，这次也做好了。关掉项目或退出 Sandhill，向导里的每一步都会接着跑。按了 Stop，以前的结果也会继续显示。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">已提交，没有推送</span>
+      <span class="gx-chip">第 5 步还没有开始</span>
+    </div>
+  </header>
+
+  <h2>1. 这次新加的步骤</h2>
+  <p>Bulk RNA-seq、ATAC-seq、ChIP-seq/CUT&amp;RUN/CUT&amp;Tag 里的这些，现在关掉以后都接着跑：</p>
+  <ul>
+    <li><b>Find changed genes</b>（ATAC-seq 等向导里叫 Find changed regions）和 <b>Pathways</b></li>
+    <li><b>改了 cutoffs</b> 以后重新算的表和图</li>
+    <li><b>改了 Options… 或颜色</b> 以后重画的图</li>
+    <li><b>在 Signal 里按 Save as Figure</b> 存的图</li>
+  </ul>
+  <p>关项目和退出时，每一步现在都是同一句话：它会接着跑，下次打开就能看到结果。图里用的选项、颜色和 Signal 的设置，都是你按下 Run 那一刻的。</p>
+
+  <h2>2. 按了 Stop，旧结果继续显示</h2>
+  <p>这是你在 Q1807 里选的。这一步以前跑完过，再跑时按 Stop，它还是打勾，旧的表和图都在。页面会多写一句：上次运行被你停了，这些结果用的是之前的设置，还有哪些新设置没用上。后面的步骤和 Report 也不受影响。</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="old-light.jpg" alt="浅色。Find changed genes 的页面，这一步打着勾。写着 You stopped this step’s last run after 12s. These results are from the settings before it. Not used yet: Low-expression filter. 下面是以前的数字和图。"></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="old-dark.jpg" alt="深色。Find changed genes 的页面，这一步打着勾。写着 You stopped this step’s last run after 12s. These results are from the settings before it. Not used yet: Low-expression filter. 下面是以前的数字和图。"></figure>
+    </section>
+  </gx-tabs>
+  <p>这几种情况不一样：</p>
+  <table>
+    <thead><tr><th>情况</th><th>按 Stop 以后</th></tr></thead>
+    <tbody>
+      <tr><td>这一步从来没有跑完过</td><td>还是“没跑过”，History 里有一行</td></tr>
+      <tr><td>前面的步骤或样品分组改过</td><td>和以前一样，标成 out of date</td></tr>
+      <tr><td>RT-qPCR 和 Western blot 的 Compare groups</td><td>和你以前定的一样，旧的比较会收起来</td></tr>
+      <tr><td>新的表已经存好，正在画图</td><td>见下一节</td></tr>
+    </tbody>
+  </table>
+
+  <h2>3. 先一起换表，再一起换图</h2>
+  <p>以前图是一张一张换的，中途停掉，新表旁边可能还是旧图。现在分两次换：表算好了一起换上去，对应的旧图同时拿掉；图全部画好了，再一起放上去。所以图和旁边的表永远是同一次的。</p>
+  <p>画图的时候按 Stop，新表留下，页面会写清楚还缺哪几张图：</p>
+  <gx-tabs>
+    <section data-tab="浅色">
+      <figure class="gx-figure"><img src="ask-light.jpg" alt="浅色。按 Stop 时问：Stop drawing the plots? Its new tables stay, and it will need to run again for the figures. 按钮：Cancel、Stop。"></figure>
+      <figure class="gx-figure"><img src="part-light.jpg" alt="浅色。停掉以后的 Find changed genes 页面。写着 You stopped this step after 1m 05s, while its figures were drawn. Its new tables are saved. Figures still to be drawn: Volcano, MA plot and Heatmap. Run the step again to draw them."></figure>
+    </section>
+    <section data-tab="深色">
+      <figure class="gx-figure"><img src="ask-dark.jpg" alt="深色。按 Stop 时问：Stop drawing the plots? Its new tables stay, and it will need to run again for the figures. 按钮：Cancel、Stop。"></figure>
+      <figure class="gx-figure"><img src="part-dark.jpg" alt="深色。停掉以后的 Find changed genes 页面。写着 You stopped this step after 1m 05s, while its figures were drawn. Its new tables are saved. Figures still to be drawn: Volcano, MA plot and Heatmap. Run the step again to draw them."></figure>
+    </section>
+  </gx-tabs>
+  <p>R 在这时候停了也一样：新表留下，缺的图会列出来。Sandhill 的后台程序停了，下次启动时会接着画完。</p>
+
+  <h2>4. results 在另一块磁盘上，旧结果也有保护</h2>
+  <p>实验室服务器上常这样放。以前这种情况还是直接写进旧文件，现在一样先放在旁边，做好了才换。指向另一块磁盘的链接还是链接。如果那块磁盘不让写或者放不下，开始之前就会告诉你。</p>
+  <p>顺便发现一个老问题：results 是链接时，向导以前一画图就报错，那时旧表已经被盖掉了。现在能用了。</p>
+
+  <h2>5. 服务器上，R 不会再跟着后台程序一起停</h2>
+  <p>这是比较的时候发现的老问题。在 Linux 服务器上，Sandhill 的后台程序一停或一更新，R 几秒后也会跟着停（Ark 这种 R 是这样），跑到一半的步骤就丢了，页面会说 R stopped。Mac 上没有这个问题。现在修好了，R 会留着，步骤接着跑完。</p>
+
+  <h2>要注意的</h2>
+  <ul>
+    <li><b>第一次更新服务器之前，</b>先等服务器上的步骤跑完，把 notebook 里要留的东西存好。旧版本启动的 R，更新时还是会停这一次。</li>
+    <li><b>等 R 启动的那一小会儿，</b>步骤还没有开始，这时关掉项目会停，关之前会告诉你。</li>
+    <li><b>单细胞向导有一点不同。</b>在那里一改设置，这一步马上就标成 out of date，不用等到按 Run。所以改了设置再跑、再按 Stop，旧结果先不显示。设置没改就会继续显示。</li>
+    <li><b>后台程序和 Sandhill 要一起更新。</b>版本对不上时，会说清楚该更新哪一个。</li>
+  </ul>
+
+  <h2>怎么试的</h2>
+  <p>用真的 R 和公开的人类数据，把这些步骤跑了一遍，和改之前的版本一个文件一个文件地比：</p>
+  <table>
+    <thead><tr><th>向导</th><th>数据</th><th>在哪里跑</th></tr></thead>
+    <tbody>
+      <tr><td>Bulk RNA-seq</td><td>GSE52778，气道细胞</td><td>这台 Mac</td></tr>
+      <tr><td>ATAC-seq</td><td>GSE247591，LNCaP 细胞</td><td>实验室服务器</td></tr>
+      <tr><td>CUT&amp;RUN</td><td>GSE252993，LNCaP 细胞的 AR</td><td>实验室服务器</td></tr>
+    </tbody>
+  </table>
+  <p>每种都试了三次：项目一直开着，按了 Run 就关掉，还有步骤跑到一半把后台程序杀掉。记录、表和图都和以前一样。</p>
+  <p>只有 ATAC-seq 和 CUT&amp;RUN 的火山图不是每个像素都一样：点是一样的，基因名字摆的位置每次不同。以前的版本自己跑两次也是这样。</p>
+  <p>还没有试到的：</p>
+  <ul>
+    <li><b>CUT&amp;RUN 的 Pathways 图。</b>这份数据太小，没有找到通路，所以没有图可以比。</li>
+    <li><b>ChIP-seq 和 CUT&amp;Tag 的真数据。</b>它们和 CUT&amp;RUN 用的是同一套程序，这次只跑了自动测试。</li>
+    <li><b>突然断电，</b>还有真的网络磁盘。</li>
+  </ul>
+  <p>图是 Sandhill 真的画出来的，数据是 GSE52778。</p>
+</gx-page>
+</body>
+</html>

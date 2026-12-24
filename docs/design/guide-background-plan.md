@@ -748,18 +748,11 @@ comparisons get new names. Not changed: the figures of single-cell reads'
 quality (`read-quality-cells.R`), which are drawn over the older ones as the
 counting job ends.
 
-Still file by file:
-- What a window sends itself (Find changed genes, Pathways, new cutoffs,
-  figures drawn again, Signal figures) is put in place request by request, not
-  as one step. Tables have new names each time, so none is written over.
-- `steps.R` run by hand writes straight into `results/`.
-
-**Not true yet:** when R *stops*, the page says "Nothing already saved was
-changed" in every case, which are Juanjose's settled words. In Find changed
-genes and Pathways the window has recorded the new tables before it draws the
-figures one by one, so R lost while they are drawn leaves new tables and
-perhaps some new figures; phase 4 ends that. A run that an older daemon began
-has no folder of its own either (`StepRunEnd::straight` tells the window).
+Still file by file: `steps.R` run by hand writes straight into `results/`.
+What a window sent itself (Find changed genes, Pathways, new cutoffs, figures
+drawn again, Signal figures) was too, until phase 4. So was a run that an older
+daemon began, which has no folder of its own (`StepRunEnd::straight` tells the
+window, and the page then doesn't say that nothing was changed).
 
 A power cut wasn't tried. Every file is forced onto the disk before the daemon
 says that all is ready, so it should end as a killed daemon does.
@@ -823,7 +816,7 @@ code never leaves such a file. It is fixed, with a test of its own.
   what a new one writes.
 - Every new place that writes for a run goes through `write_step`, which looks
   whether the analysis is still the same (`number::there`). Imaging's jobs and
-  what a window sends itself still go by the path alone.
+  what a window saves of its choices do too since phase 4.
 - `Adds` carries what `steps.R` has read. Its lines are worked out when the
   answer is there and written before the next request, in that order.
 - Whether a stopped step's older results must still count as out of date was a
@@ -842,6 +835,121 @@ code never leaves such a file. It is fixed, with a test of its own.
 - **What could go wrong:** the most code moves here. The figures depend on
   choices kept in three places, and one left out shows only in the picture, so
   the figures are compared as files.
+
+**Built on 2026-12-23 and 24.** The page for Juanjose is
+[`phase-4/index.html`](ui/guide-background/phase-4/index.html) (Chinese). Find
+changed genes and regions, Pathways, new cutoffs, figures drawn again after
+Options… and figures saved from the Signal go on now. With that every step
+does, and closing and quitting have one wording. "Closing stops it" is left for
+what a window still runs itself: a run that waits for R to start, a plot that is
+only shown, and an explored table's own work.
+
+**Two moments** (`crates/daemon/src/quick/step_run/parts.rs`), each put in place
+as one, with the record (`staged.rs`):
+1. **The tables.** The step is out of date and the steps after it too, and the
+   figures of the older tables go in the same moment, so no figure is ever
+   beside tables that it doesn't show.
+2. **The figures**, all or none, with the step's status, its one line in
+   History and how long it took.
+
+| Cut off | What is there afterwards |
+|---|---|
+| Before the first moment, by Stop | The older results, and the step stays done (Q1807) |
+| Before it, R lost or an error | The older files, whole; the page says why it failed |
+| Between the two | The new tables. The page says "Its new tables are saved." and names the figures still to be drawn |
+| The daemon ends, at any request | It goes on in the same R once the daemon is back; at a moment, that moment is finished first |
+
+New cutoffs work the same way. Figures drawn again change together, each with the
+request it was drawn by, as the run ends or is stopped; those that Stop left in
+earlier colours are named on the page. New cutoffs and figures drawn again have
+no line in History, as before.
+
+**The choices of the moment Run was pressed.** What figures follow from the
+tables (`step_figures.rs`), with their options, the project's colours, the
+samples' factors and the Signal's views (`figure_choices.rs`), is worked out in
+the daemon's crate. The run carries the choices; a change made on the page
+meanwhile is for the next run.
+
+**After Stop** a step that had finished goes on showing what it had
+(Q1807, `docs/decisions/window.md`). `RunFile::leaves_whole` says where the older
+files are certain to be whole; anywhere else the step is out of date, as before.
+
+**The main rule**, against a build of the version before the move, every file
+one by one, on human public data with a real R: GSE52778 (Bulk RNA-seq), and on
+the lab server GSE247591 (ATAC-seq, 205,757 regions) and GSE252993 (CUT&RUN of
+the androgen receptor, on 4,197 regions made from the authors' own tracks). Ten
+to twelve states each: the run, options, new cutoffs, colours and options again
+after them, two figures from the Signal, the run once more, Pathways with GO and
+as GSEA, and options for its figures. Each Guide was compared three ways: with
+the project open, closed right after Run, and with the daemon killed in the
+middle of each.
+- The same everywhere: the records, the tables, and every figure byte for byte
+  but the volcano of regions.
+- **The volcano of regions** differs in where its genes' names stand. The version
+  before gives another picture at each run too: ggrepel starts from random
+  numbers. `quick.R` is the same file in both, and so is each figure's request.
+- `steps.R` has the `load` lines of each opening, as before.
+- Not covered: CUT&RUN's Pathways found no terms in so small a study, so it drew
+  no figures there. limma and edgeR aren't on the server, so ATAC-seq has them
+  only in the tests.
+
+**Tests.** `crates/daemon/tests/step_runs/figures.rs` (real Ark and IRkernel: the
+daemon ended at every request, between the tables and the figures, and between
+two figures; R killed there; Stop there; figures drawn again one by one; new
+cutoffs), `app/tests/step_runs_figures.rs`, and property tests in
+`step_run/tests/parts.rs`: wherever a run ends, no figure is beside tables of
+another run.
+
+What came out differently:
+- **The protocol number is 5**, and a run's file has version 3. A run that a
+  daemon of phase 3 began is still finished.
+- **A linked `results`** was refused by every Guide as soon as it drew a figure,
+  after its table had been written over. It is taken now ("Old results stay
+  whole", 1).
+- **An image job and a window's saved choices** keep to the analysis's number
+  (`Job::Images`, `images::belongs_to`, and the numbers each window's connection
+  opened).
+- **Ark on Linux ended with the daemon** (`kernel/keeper.rs`). It asks Linux to be
+  told when what started it is gone, and ends R within five seconds. So on a
+  server a killed or updated daemon lost the run ("R stopped"), and every other R
+  that Ark ran, since long before this plan. Phase 3 didn't kill the daemon there,
+  and the Mac, IRkernel and Sandhill's lock don't have it. A small shell stays as
+  Ark's parent now. An R that an older daemon started still ends with it, once.
+  Without `setsid` on the server nothing changes, and the daemon's log says so.
+- **A Signal figure** saved with Save as Figure opened as a file's tab instead of
+  in the plot window, because the window looked for the picture before it had
+  read it. Found by the comparison and mended within this phase, with a test.
+
+**For phases 5 and 6.**
+- **Every end is told in one place:** `StepRunEnd` in the daemon, for each Guide
+  and each kind of run. New cutoffs, figures drawn again and Signal figures are
+  runs too (`StepRunKind`): whether they deserve a notification is for phase 5
+  to say; most take less than the minute.
+- **A run can end in the middle:** its tables saved, its figures not. A
+  notification and the words for an agent need that third outcome beside done
+  and failed. The page has them (`undrawn.rs`).
+- **How long it took** is in `StepRunEnd::took_ms` for every end. The project's
+  own record has it only for a step that finished.
+- **No step is run by a window any more.** Left to it are the look at a plot,
+  an explored table, and a run that waits for R to start. An agent's run with
+  the project closed (phase 6) needs that last one in the daemon: today the
+  window starts R and only then hands the run over.
+- **The choices travel with the run**, so a card approved without a window needs
+  them too: options, colours and Signal views as they are when Run is pressed,
+  not when the agent asked.
+- **A window still adds what it knows at the start:** the sample sheet read into
+  R, and Normalise's figure for another control as the project opens. Both are
+  second runs that only a window begins.
+- **Single-cell Guides** put a step out of date as soon as one of its settings
+  changes, before Run. After Stop they show the older results on only when the
+  settings were the same.
+
+**Seen, and left alone:**
+- A Signal figure of a wide place (FKBP5, 218 kb) with every sample can fail with
+  R's "wrong sign in 'by' argument" (`quick.R`, the arrows along a short gene).
+  It did before this phase as well. Nothing saved changes.
+- The volcano places its genes' names by chance, so two runs of one step give
+  pictures that differ in where the names stand.
 
 ### Phase 5: telling you (small to medium)
 
