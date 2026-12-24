@@ -1,8 +1,8 @@
 //! How long a key takes in a long Quarto page
 //! (`docs/design/quarto-page-plan.md`, phase 2): 300 chunks with their
 //! saved results, text between them, a Python kernel running and stand-ins
-//! for Python's language servers (`fixtures/language-server.py`), which hear
-//! of every change. It
+//! for Python's language servers (`fixtures/language-server.py`). In a chunk
+//! it types on an empty line, where names are completed. It
 //! measures and prints, and judges nothing, so it runs only when asked:
 //!
 //! ```sh
@@ -158,27 +158,28 @@ fn typing_in_a_page_of_300_chunks() {
     s.app.press("id:run-line-TP53-0 >> id:chunk-run").unwrap();
     s.wait_for("text:/largest 13/");
 
+    // Each place: the line it is found by, and how far below it.
     let places = [
-        (
-            "in the text near the top",
-            line_of(&text, "## EGFR in sample 1") + 2,
-        ),
-        (
-            "in a chunk near the top",
-            line_of(&text, "largest_2 = max(counts_2)"),
-        ),
+        ("in the text near the top", "## EGFR in sample 1", 2),
+        ("in a chunk near the top", "largest_2 = max(counts_2)", 0),
         (
             "in a chunk near the end",
-            line_of(&text, "largest_290 = max(counts_290)"),
+            "largest_290 = max(counts_290)",
+            0,
         ),
-        (
-            "in the text near the end",
-            line_of(&text, "## TP53 in sample 290") + 2,
-        ),
+        ("in the text near the end", "## TP53 in sample 290", 2),
     ];
     let typed = "counts of the largest gene in every sample ";
-    for (what, line) in places {
-        s.say(&format!("caret 0 {line} 1"));
+    for (what, by, below) in places {
+        let line = line_of(&s.doc().text, by) + below;
+        if below == 0 {
+            // An empty line in the chunk.
+            s.say(&format!("caret 0 {line} 0"));
+            s.say("insert 0 \\n");
+            s.say(&format!("caret 0 {line} 0"));
+        } else {
+            s.say(&format!("caret 0 {line} 1"));
+        }
         s.app.wait(Duration::from_millis(1500)).unwrap();
         keys(
             &mut s,
@@ -200,9 +201,12 @@ fn typing_in_a_page_of_300_chunks() {
     assert!(s.doc().dirty);
     for server in ["ty", "ruff"] {
         let heard = fs::read_to_string(bin.join(server).with_extension("jsonl"));
+        let heard = heard.unwrap_or_default();
+        let count = |what: &str| heard.matches(what).count();
         println!(
-            "{server} heard {} messages",
-            heard.map_or(0, |log| log.lines().count())
+            "{server} heard of {} changes and was asked for {} completions",
+            count("textDocument/didChange"),
+            count("textDocument/completion")
         );
     }
     drop(s);

@@ -492,10 +492,12 @@ Where this differs from the text above, this is what the app does.
   they go when it is next closed. One set aside only because it was in
   another's way goes a close later, once an opening has looked for its
   chunk.
-- **Renaming** a file in Files keeps its results on screen, and what runs
-  after it is kept under the new name. Results from before are still kept
-  under the old name, as in phase 1, so they are not there when the renamed
-  file is opened again. Open.
+- **Renaming** a file in Files keeps its results on screen while its ending
+  stays the same, and what runs after it is kept under the new name.
+  Results from before stay under the old name, in the results folder and
+  the journal, so they are not there when the renamed file is opened again.
+  A new ending (`.qmd` to `.Rmd`) opens a saved file afresh, so its results
+  are gone from the page at once. Both were so in phase 1. Open.
 - **An older daemon** has neither call: the page then behaves as in phase 1.
 - **Line ends**: the page shows a file with Windows line ends as any other,
   and saves every one of them; a new line gets the end of the line before.
@@ -512,19 +514,21 @@ Checked by `app/tests/quarto_editing.rs`, `quarto_results_kept.rs`,
 crashing shows each result under its own chunk), and with a real R kernel
 by `quarto_editing_r.rs`. Typing in a page of 300 chunks (4,805 lines) is
 measured by `app/tests/quarto_typing.rs`: milliseconds of work per key, the
-middle one of 43, two runs each, release builds, on 2026-12-24. After phase 2
-the project has stand-ins for Python's language servers, which phase 1 had
-no use for.
+middle one of 43, and of three runs taken in turn (release builds,
+2026-12-24). The project has stand-ins for Python's language servers; in a
+chunk it types on an empty line, so after phase 2 the completion list comes
+up (24 lists and 33 changes of the text in a run; before, none).
 
 | 8 keys a second | Before phase 2 | After |
 |---|---|---|
-| Text near the top | 63 to 64 | 66 to 70 |
-| A chunk near the top | 73 to 74 | 76 |
-| A chunk near the end | 72 to 73 | 79 to 90 |
-| Text near the end | 66 to 67 | 70 to 71 |
+| Text near the top | 67 | 68 |
+| A chunk near the top | 78 | 80 |
+| A chunk near the end | 78 | 82 |
+| Text near the end | 69 | 70 |
 
-Without a pause between the keys it is 42 to 55 before and after. Pictures:
-`docs/design/ui/quarto-page/phase-2/`.
+Without a pause between the keys it is 44 to 57 before and 44 to 58 after.
+Other work on the Mac disturbed single runs, on both sides (up to 103
+before and 88 after). Pictures: `docs/design/ui/quarto-page/phase-2/`.
 
 For phase 3: settle the ids (`Workbench::settle_results`) before a chunk's
 id goes to the daemon or an agent, whose tools read results by id.
