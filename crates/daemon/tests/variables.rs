@@ -10,7 +10,7 @@ use common::daemon::{TestDaemon, have_kernel, run};
 use std::time::Duration;
 
 use sandhill_proto::client::Client;
-use sandhill_proto::{CellRef, Variable};
+use sandhill_proto::{Call, CellRef, TableRows, Variable};
 
 const TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -493,6 +493,102 @@ wide_search <- as.list(seq_len(20005))
         before
     );
     client.shutdown(&session).await.unwrap();
+}
+
+/// anndata lists X among an object's layers since 0.13, under the key
+/// `None`. It is not a layer: the parts, the search and the values must
+/// be the layers the object was given, one named "None" among them.
+#[tokio::test]
+async fn anndata_layers_are_the_ones_it_was_given() {
+    let mut kernels = ["conda-env-omicverse-py", "python3"].into_iter();
+    let kernel = loop {
+        match kernels.next() {
+            Some(name) if have_kernel(name).await => break name,
+            Some(_) => {}
+            None => return,
+        }
+    };
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let mut client = daemon.client().await;
+    let session = client.start_session(kernel, None).await.unwrap().id;
+    let code = r#"try:
+    import anndata as ad, numpy as np
+    have_packages = True
+    bare = ad.AnnData(np.full((3, 2), 7.0))
+    given = bare.copy()
+    given.layers["counts"] = np.full((3, 2), 1.0)
+    given.layers["None"] = np.full((3, 2), 2.0)
+    part = given[:2]
+    no_x = ad.AnnData(obs=given.obs, var=given.var, layers={"None": np.full((3, 2), 3.0)})
+except ImportError:
+    have_packages = False
+plain = {None: 5, "a": 6}"#;
+    run(&mut client, &session, code, None, None).await;
+    let all = list(&client, &session, &[]).await;
+    // A dictionary of the user's own keeps its None.
+    assert_eq!(find(&all, "plain").summary, "2 items; keys: None, a");
+    let own = list(&client, &session, &["plain"]).await;
+    assert_eq!(names(&own), ["None", "a"]);
+    assert_eq!(own[0].accessor.as_deref(), Some("plain[None]"));
+    if find(&all, "have_packages").summary != "True" {
+        eprintln!("skipping: anndata/numpy are not installed in {kernel}");
+        return;
+    }
+    assert!(!names(&list(&client, &session, &["bare"]).await).contains(&"layers"));
+    for (object, given, value) in [
+        ("given", vec!["counts", "None"], 2.0),
+        ("part", vec!["counts", "None"], 2.0),
+        ("no_x", vec!["None"], 3.0),
+    ] {
+        let summary = &find(&all, object).summary;
+        let named = format!("; layers: {}", given.join(", "));
+        assert!(summary.contains(&named), "{object}: {summary}");
+        let parts = list(&client, &session, &[object]).await;
+        let items = if given.len() == 1 { "item" } else { "items" };
+        assert_eq!(
+            find(&parts, "layers").summary,
+            format!("{} {items}; keys: {}", given.len(), given.join(", "))
+        );
+        let layers = list(&client, &session, &[object, "layers"]).await;
+        assert_eq!(names(&layers), given, "{object}");
+        let named_none = find(&layers, "None");
+        assert_eq!(
+            named_none.accessor.as_deref(),
+            Some(format!("{object}.layers['None']").as_str())
+        );
+        // The Data Explorer opens the layer, not X. It shows no table of
+        // a subset's matrix, which is a class of anndata's own.
+        if named_none.table {
+            let path = [object, "layers", "None"].map(String::from);
+            let call = Call::TableRows {
+                session: session.clone(),
+                path: path.to_vec(),
+                offset: 0,
+                limit: Some(1),
+                sort: Vec::new(),
+                filters: Vec::new(),
+                search: String::new(),
+                columns: None,
+                column_offset: 0,
+                column_limit: None,
+                cells_only: false,
+            };
+            let page: TableRows = client.call(call).await.unwrap();
+            assert_eq!(page.values, [[value, value]], "{object}");
+        }
+        assert_eq!(named_none.table, object != "part");
+        // The search is what the @ menu and agents use.
+        let found = client
+            .find_variables(&session, "none", &[object.into(), "layers".into()])
+            .await
+            .unwrap();
+        let paths: Vec<_> = found.matches.iter().map(|m| m.path.join("/")).collect();
+        assert_eq!(
+            paths,
+            [format!("{object}/layers"), format!("{object}/layers/None")]
+        );
+    }
 }
 
 #[tokio::test]

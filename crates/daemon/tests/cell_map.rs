@@ -723,6 +723,9 @@ ids.var_names = ["ENSG00000198851", "ENSG00000156738", "ENSG00000163736", "ENSG0
                  "ENSG00000284770", "ENSG00000284771", "ENSG00000204287"]
 # And by symbols, two of which are the same.
 twins = ids.copy(); twins.var_names = ids.var["gene_symbols"].astype(str).tolist()
+# A layer really named "None", which anndata 0.13 and later also call X.
+named = whole.copy(); named.layers["None"] = counts * 7
+expect("named", counts[:, 5] * 7)
 # The session's names, without those IPython keeps for each cell it runs.
 import re
 own = lambda names: sorted(n for n in names if not re.fullmatch(r"_+(i+|oh|dh|ih)?[0-9]*", n))
@@ -776,6 +779,7 @@ names = None; names = own(globals())
         ("turned", "LYZ", &x, "turned"),
         ("some", "CD3E", &x, "some-x"),
         ("some", "LYZ", &raw, "some-raw"),
+        ("named", "LYZ", &layer("None"), "named"),
     ] {
         let values = kernel.gene(&path(object), gene, matrix).await;
         assert!(
@@ -783,6 +787,11 @@ names = None; names = own(globals())
             "{name}: {values:?}"
         );
     }
+    let whole = kernel.matrices(&path("whole")).await;
+    assert!(!whole.contains(&(layer("None"), 7)), "{whole:?}");
+    let named = kernel.matrices(&path("named")).await;
+    assert_eq!(named.len(), whole.len() + 1, "{named:?}");
+    assert_eq!(named.last(), Some(&(layer("None"), 7)));
     let listed = kernel.genes(&path("ids"), &x).await;
     assert_eq!(listed.names[0].as_deref(), Some("ENSG00000198851"));
     assert_eq!(listed.symbols.unwrap()[5].as_deref(), Some("TBCE"));

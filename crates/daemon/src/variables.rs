@@ -206,20 +206,26 @@ __MAP_OBJECT__
 
 /// Finds an object by its path in Python, inside a function that has set
 /// `ns` to the user's namespace: `walk(path)` returns the object and Python
-/// code for it. `part(v, key)` gives one of an object's parts,
-/// `is_table(v)` says whether the Data Explorer shows it.
+/// code for it. `part(v, key)` gives one of an object's parts, `keys(v)` a
+/// mapping's own keys, `is_table(v)` says whether the Data Explorer shows
+/// it.
 pub const PYTHON_WALK: &str = r#"    maps = ("obsm", "varm", "obsp", "varp", "layers")
     from collections.abc import Mapping
 
-    def is_anndata(v):
+    def from_anndata(v):
         # The class says it is from "anndata" since 0.14, before that from
         # "anndata._core.anndata".
-        return any(cls.__name__ == "AnnData" and cls.__module__.split(".")[0] == "anndata"
-                   for cls in type(v).__mro__)
+        return [cls for cls in type(v).__mro__ if cls.__module__.split(".")[0] == "anndata"]
+
+    def is_anndata(v):
+        return any(cls.__name__ == "AnnData" for cls in from_anndata(v))
 
     def keys(mapping):
-        # anndata 0.13 lists X in layers.keys() as None.
-        return [k for k in mapping.keys() if k is not None]
+        # Since 0.13 anndata has X among an object's layers, as None. A
+        # layer named "None" is another, and a dictionary's None its own.
+        if from_anndata(mapping):
+            return [k for k in mapping.keys() if k is not None]
+        return mapping.keys()
 
     def part(v, key):
         name = type(v).__name__
@@ -228,7 +234,7 @@ pub const PYTHON_WALK: &str = r#"    maps = ("obsm", "varm", "obsp", "varp", "la
         if name == "DataFrame" and hasattr(v, "columns"):
             return v.iloc[:, [str(c) for c in v.columns].index(key)]
         if isinstance(v, Mapping):
-            return next(x for k, x in v.items() if str(k) == key)
+            return next(v[k] for k in keys(v) if str(k) == key)
         if isinstance(v, (list, tuple)) and key.startswith("[") and key.endswith("]"):
             return v[int(key[1:-1])]
         if name == "ndarray" and getattr(v, "ndim", 0) == 2:
@@ -245,7 +251,7 @@ pub const PYTHON_WALK: &str = r#"    maps = ("obsm", "varm", "obsp", "varp", "la
         if name == "ndarray" and getattr(v, "ndim", 0) == 2:
             return f"{code}[:, {int(key[3:-1])}]"
         if isinstance(v, Mapping):
-            return f"{code}[{next(k for k in v if str(k) == key)!r}]"
+            return f"{code}[{next(k for k in keys(v) if str(k) == key)!r}]"
         return f"{code}{key}"
 
     def walk(path):
@@ -306,7 +312,8 @@ const PYTHON: &str = r#"def _sandhill_variables(path):
             nnz = getattr(v, "nnz", None)
             return text + (f", {nnz:,} stored" if isinstance(nnz, int) else "")
         if isinstance(v, Mapping):
-            return f"{len(v):,} item{'' if len(v) == 1 else 's'}" + names("keys", list(v)[:9])
+            own = keys(v)
+            return f"{len(own):,} item{'' if len(own) == 1 else 's'}" + names("keys", list(own)[:9])
         if isinstance(v, (list, tuple, set, frozenset)):
             return f"{len(v):,} item{'' if len(v) == 1 else 's'}"
         return repr(v)[:100]
@@ -337,7 +344,9 @@ const PYTHON: &str = r#"def _sandhill_variables(path):
             return len(v.columns) > 0
         if name == "ndarray" and getattr(v, "ndim", 0) == 2:
             return v.shape[1] > 0
-        return isinstance(v, (Mapping, list, tuple)) and len(v) > 0
+        if isinstance(v, Mapping):
+            return len(keys(v)) > 0
+        return isinstance(v, (list, tuple)) and len(v) > 0
 
 __WALK__
 __MAP_OBJECT__
@@ -360,7 +369,8 @@ __MAP_OBJECT__
             return [(f"[:,{i}]", v[:, i]) for i in range(min(v.shape[1], limit))], v.shape[1]
         if isinstance(v, Mapping):
             import itertools
-            return [(str(k), x) for k, x in itertools.islice(v.items(), limit)], len(v)
+            own = keys(v)
+            return [(str(k), v[k]) for k in itertools.islice(own, limit)], len(own)
         if isinstance(v, (list, tuple)):
             return [(f"[{i}]", x) for i, x in enumerate(v[:limit])], len(v)
         return [], 0
