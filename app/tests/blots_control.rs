@@ -23,7 +23,8 @@ mod common;
 mod support;
 
 use support::bench_errors::{
-    BLOTS_SETTLED, COMPARE, End, close, drawn, on_page, open, open_with, press_once_on, signal_r,
+    BLOTS_SETTLED, COMPARE, End, choose, close, drawn, on_page, open, open_with, press_once_on,
+    signal_r,
 };
 use support::guide_bench::{alone, blots_measured_world};
 use support::guide_held::{LONG, answers, ends_soon, open_again, press_close, sessions};
@@ -74,8 +75,7 @@ fn normalise_with(app: &mut Headless, w: &World, group: &str) {
     open_step(app, &w.project, NORMALISE, FIRST_LANE);
     press_once_on(app, "id:blots-normalise-change-open");
     wait_for(app, "id:blots-normalise-change");
-    app.press("id:blots-normalise-reference").unwrap();
-    app.choose_menu_item(group).unwrap();
+    choose(app, "id:blots-normalise-reference", group);
     wait_record(app, w, "the control saved", |now| control(now) == group);
     wait_for(app, &format!("text:Fold of {group}"));
 }
@@ -89,8 +89,7 @@ fn change(app: &mut Headless, control: Option<&str>, test: Option<&str>) {
         ("id:blots-change-test", test),
     ] {
         if let Some(choice) = choice {
-            app.press(list).unwrap();
-            app.choose_menu_item(choice).unwrap();
+            choose(app, list, choice);
         }
     }
     press_once_on(app, "id:blots-compare-again");

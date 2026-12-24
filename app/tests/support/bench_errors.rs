@@ -204,6 +204,22 @@ pub fn press_once_on(app: &mut Headless, button: &str) {
     panic!("{button} stayed off\n{}", texts(app));
 }
 
+/// Picks from a list. A press while the page is drawn again opens nothing,
+/// so it is pressed again.
+pub fn choose(app: &mut Headless, list: &str, choice: &str) {
+    for _ in 0..5 {
+        press_once_on(app, list);
+        for _ in 0..40 {
+            if app.menu().is_some() {
+                app.choose_menu_item(choice).unwrap();
+                return;
+            }
+            app.wait(Duration::from_millis(50)).unwrap();
+        }
+    }
+    panic!("{list} didn't open\n{}", texts(app));
+}
+
 /// A Guide's Compare groups.
 pub struct Bench {
     pub world: fn(&str) -> Option<World>,
@@ -265,8 +281,7 @@ fn compare_ends(bench: &Bench, end: End, closed: bool) {
     press_once_on(&mut app, &change);
     let again = format!("id:{name}-compare-again");
     wait_for(&mut app, &again);
-    app.press(&format!("id:{}", bench.choose.0)).unwrap();
-    app.choose_menu_item(bench.choose.1).unwrap();
+    choose(&mut app, &format!("id:{}", bench.choose.0), bench.choose.1);
     if closed {
         signal_r(&w, "-STOP");
         press_once_on(&mut app, &again);
