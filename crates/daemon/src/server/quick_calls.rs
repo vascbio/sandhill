@@ -784,6 +784,9 @@ impl Daemon {
                     )?),
                 };
                 let mut state = blocking(move || guide_ai::state(&root, open, asked)).await?;
+                if let Some(waits) = self.asked_told(&project).await {
+                    state["run_request"] = waits;
+                }
                 if !guide_work::supported_agent(agent.as_deref())
                     && state["step"]["can_suggest"].get("cores").is_some()
                 {
@@ -860,15 +863,8 @@ impl Daemon {
                         })
                         .await?,
                     };
-                    self.windows
-                        .ask_guide(
-                            caller,
-                            project,
-                            tool.method(),
-                            serde_json::to_value(sandhill_proto::GuideRunCard { request, author })?,
-                            crate::mcp::quick::RUN_WAIT,
-                        )
-                        .await
+                    let card = sandhill_proto::GuideRunCard { request, author };
+                    self.ask_guide_run(project, card, caller).await
                 } else {
                     let request = serde_json::from_value(params)?;
                     let notebook =
@@ -892,26 +888,6 @@ impl Daemon {
                 }
             }
         }
-    }
-
-    /// What came of a Guide run an agent asked for. The agent gets it only
-    /// while it waits: its connection is open and the turn that asked goes
-    /// on. Else it waits in the conversation's folder for the next message.
-    pub(super) async fn guide_run_answer(
-        &self,
-        id: u64,
-        conversation: String,
-        result: Value,
-    ) -> Result<bool> {
-        let dir = self.terminals.dir(&conversation)?;
-        if self
-            .answer_waiting(id, &conversation, &dir, result.clone())
-            .await?
-        {
-            return Ok(true);
-        }
-        blocking(move || late::keep(&dir, &result)).await?;
-        Ok(false)
     }
 
     /// Gives `result` to the agent of `conversation`, whose folder is

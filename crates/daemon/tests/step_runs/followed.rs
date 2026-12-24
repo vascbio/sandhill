@@ -119,13 +119,14 @@ async fn stop_gives_back_what_a_changed_choice_took() {
         };
         let statuses = || {
             let analysis = guided::read(root).unwrap();
-            [STEP, LATER, REPORT].map(|id| step_result::step(&analysis, id).unwrap().status)
+            [STEP, GuidedStepId::Compare, REPORT]
+                .map(|id| step_result::step(&analysis, id).unwrap().status)
         };
         let mut window = world.first().await;
         world.run(&window).await;
         assert_eq!(how(&window.ended().await), StepRunHow::Finished);
         edit(&|analysis| {
-            for (id, status) in [(LATER, Warning), (REPORT, Done)] {
+            for (id, status) in [(GuidedStepId::Compare, Warning), (REPORT, Done)] {
                 step_result::step_mut(analysis, id).unwrap().status = status;
             }
         });

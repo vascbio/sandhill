@@ -117,6 +117,12 @@ impl Daemon {
         runs.values().map(ImageRun::news).collect()
     }
 
+    /// Whether a job of a step runs in `project`.
+    pub(super) fn image_run_going(&self, project: &str) -> bool {
+        let runs = self.image_runs.0.lock().unwrap();
+        runs.get(project).is_some_and(|run| run.end.is_none())
+    }
+
     /// The analyst stops this job, if it is a step's.
     pub(crate) fn image_run_stops(&self, terminal: &str) {
         let mut runs = self.image_runs.0.lock().unwrap();

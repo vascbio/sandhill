@@ -72,7 +72,9 @@ fn chooses(call: &Call) -> Option<&str> {
         | Call::SaveImageSingleStains { project, .. }
         | Call::ImportImageQuPath { project, .. }
         | Call::ApplyImageQuPath { project, .. }
-        | Call::UndoImageQuPathRegion { project, .. } => Some(project),
+        | Call::UndoImageQuPathRegion { project, .. }
+        | Call::ApproveGuideRun { project, .. }
+        | Call::DeclineGuideRun { project, .. } => Some(project),
         _ => None,
     }
 }

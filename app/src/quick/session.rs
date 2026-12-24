@@ -446,7 +446,7 @@ impl Workbench {
                     wb.guided_refused(why);
                 }
                 crate::step_news::show_pressed(&wb);
-                super::guided::ai_work::read_approved(&wb);
+                super::guided::ai_work::read_cards(&wb);
                 if start_later && !atac {
                     if python {
                         wb.py_start();
@@ -2204,8 +2204,8 @@ impl Workbench {
     }
 
     /// The project closes, or everything is stopped (Stop All): what was
-    /// being kept is the record, then an agent that waits for an answer is
-    /// told. That is on its way to the background program when this returns.
+    /// being kept is the record. That is on its way to the background
+    /// program when this returns; an agent's card stays there.
     pub(crate) fn quick_leave(&self) {
         self.update_quick(|quick| quick.closing = true);
         self.guided_leave();
@@ -2215,6 +2215,7 @@ impl Workbench {
     /// Stop All failed, and the project stays.
     pub(crate) fn quick_stays(&self) {
         self.update_quick(|quick| quick.closing = false);
+        super::guided::ai_work::read_cards(self);
     }
 
     /// Ends the session and closes its project in the main window.

@@ -1333,7 +1333,6 @@ impl Agents {
         let this = self.clone();
         let workbench = wb.clone();
         wb.task(async move {
-            crate::quick::guided::ai_work::tell_again(&workbench).await;
             let result = if let Some(c) = c.filter(|c| c.info.running) {
                 let id = c.info.id.clone();
                 send_existing(&daemon, &c.info.kind, id, prompt, refs)

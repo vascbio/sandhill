@@ -9,8 +9,9 @@ use sandhill_proto::{GUIDE_APPROVED, GuideAuthor, GuidedStepId, StepRun, StepRun
 use super::places::strayed;
 use super::*;
 use crate::quick::approved::{Approved, By, CLOSED, Job, SESSION_ENDED, STOPPED, Tell, finished};
+use crate::quick::asked::Asked;
 use crate::quick::step_run::MOVED;
-use crate::quick::{guided, number, step_result};
+use crate::quick::{guided, step_result};
 use crate::terminal::late;
 
 /// How often a job is looked at.
@@ -23,7 +24,7 @@ const LINES: usize = 6;
 const NOT_APPROVED: &str =
     "Nobody pressed Run on this request’s card in the Guide, so the step didn’t start.";
 
-const TAKEN: &str = "The Guide already has a run or a Run card waiting.";
+pub(super) const TAKEN: &str = "The Guide already has a run or a Run card waiting.";
 
 /// The agent that a step begins for, and the connection that begins it.
 pub(super) type For<'a> = (&'a GuideAuthor, u64);
@@ -32,16 +33,25 @@ pub(super) type For<'a> = (&'a GuideAuthor, u64);
 pub(crate) struct Approvals {
     /// By project. One lock, so that what follows from a change is told in
     /// the order in which it happened.
-    cards: tokio::sync::Mutex<HashMap<String, Held>>,
+    pub(super) cards: tokio::sync::Mutex<Cards>,
     /// This daemon has let go of them: the next one goes on from the disk.
     left: AtomicBool,
 }
 
-struct Held {
-    card: Approved,
+/// A project has one of each at most: an agent asks for more once the
+/// approved card has run out.
+#[derive(Default)]
+pub(super) struct Cards {
+    pub approved: HashMap<String, Held>,
+    /// Those that wait for the analyst (`server/asked.rs`).
+    pub asked: HashMap<String, Asked>,
+}
+
+pub(super) struct Held {
+    pub card: Approved,
     /// The connection of the window that may start the next step, or
     /// started the one that runs.
-    window: Option<u64>,
+    pub window: Option<u64>,
 }
 
 impl Held {
@@ -60,54 +70,14 @@ impl Approvals {
 
     /// Their files are gone (Clean Up).
     pub async fn clear(&self) {
-        self.cards.lock().await.clear();
+        *self.cards.lock().await = Cards::default();
     }
 }
 
 impl Daemon {
-    pub(super) async fn approve_guide_run(
-        &self,
-        project: String,
-        request: u64,
-        card: sandhill_proto::GuideRunCard,
-        changes: Vec<sandhill_proto::GuideChangeRow>,
-        connection: u64,
-        out: &mpsc::UnboundedSender<ServerMessage>,
-    ) -> Result<Value> {
-        let project = projects::normalize(&project)?;
-        self.settle_place(&project).await;
-        let root = PathBuf::from(&project);
-        let read = blocking(move || Ok((guided::read(&root)?, number::of(&root))));
-        let (analysis, number) = read.await?;
-        ensure!(
-            self.windows.opened(connection, out, &project),
-            "The project was closed."
-        );
-        // One whose last answer couldn't be kept tries that again.
-        self.change_approved(&project, |_| ()).await;
-        {
-            let mut cards = self.approvals.cards.lock().await;
-            let earlier = cards.get(&project);
-            ensure!(earlier.is_none_or(|held| held.card.ran_out()), TAKEN);
-            let conversation = card.author.conversation.clone();
-            let mut card = Approved::new(project.clone(), analysis.kind, request, card, changes);
-            card.number = number;
-            card.save(&self.state.step_runs_dir())
-                .context("Sandhill couldn't write down what you approved.")?;
-            // Its agent waits on, whatever becomes of the window.
-            self.windows.hold(request, &conversation);
-            let window = Some(connection);
-            cards.insert(project.clone(), Held { card, window });
-        }
-        let state = self.approved_state(&project).await;
-        self.windows
-            .tell(&project, GUIDE_APPROVED, serde_json::to_value(&state)?);
-        Ok(serde_json::to_value(state)?)
-    }
-
     async fn approved_state(&self, project: &str) -> Option<sandhill_proto::GuideApproved> {
         let cards = self.approvals.cards.lock().await;
-        cards.get(project).map(|held| held.card.state())
+        cards.approved.get(project).map(|held| held.card.state())
     }
 
     pub(super) async fn approved_guide_run(&self, project: &str) -> Result<Value> {
@@ -126,9 +96,9 @@ impl Daemon {
         let project = projects::normalize(project)?;
         self.settle_place(&project).await;
         let mut cards = self.approvals.cards.lock().await;
-        let closed = self.windows.has_closed(connection, &project);
-        let held = cards.get_mut(&project).filter(|held| {
-            !closed
+        let theirs = self.windows.decides(connection, &project);
+        let held = cards.approved.get_mut(&project).filter(|held| {
+            theirs
                 && held.card.id == approved
                 && held.card.next() == Some(step)
                 && held.window.is_none_or(|window| window == connection)
@@ -177,14 +147,10 @@ impl Daemon {
                 let why = strayed(at, held.card.number.as_deref(), project, now)?;
                 Some((at.clone(), why))
             };
-            cards.iter().filter_map(why).collect()
+            cards.approved.iter().filter_map(why).collect()
         };
         for (at, why) in strayed {
-            let what = if why == MOVED {
-                "The analysis’s folder was renamed or moved"
-            } else {
-                "The analysis was deleted, and another one has its folder now"
-            };
+            let what = gone_from(why);
             self.change_approved(&at, |held| {
                 held.card.ended(Err(format!(
                     "{what}. A step that was still running has no result, and nothing more of \
@@ -193,6 +159,7 @@ impl Daemon {
             })
             .await;
         }
+        self.settle_asked(project, now).await;
     }
 
     /// Refuses a start with an agent's name that no approved card lets
@@ -205,7 +172,7 @@ impl Daemon {
     ) -> Result<()> {
         if let Some(agent) = agent {
             let cards = self.approvals.cards.lock().await;
-            let held = cards.get(project).zip(step);
+            let held = cards.approved.get(project).zip(step);
             let lets = held.is_some_and(|(held, step)| held.lets(step, agent));
             ensure!(lets, NOT_APPROVED);
         }
@@ -274,7 +241,7 @@ impl Daemon {
         };
         let name = {
             let cards = self.approvals.cards.lock().await;
-            cards.get(project).map(|held| held.card.name(step))
+            cards.approved.get(project).map(|held| held.card.name(step))
         };
         let Some(name) = name else {
             return;
@@ -365,7 +332,7 @@ impl Daemon {
     async fn approved_job_ended(&self, project: &str, terminal: &str, well: Option<bool>) {
         let (step, job) = {
             let mut cards = self.approvals.cards.lock().await;
-            let Some(held) = cards.get_mut(project) else {
+            let Some(held) = cards.approved.get_mut(project) else {
                 return;
             };
             let step = held.card.state().runs;
@@ -400,7 +367,7 @@ impl Daemon {
     pub(crate) async fn approved_job_stops(&self, terminal: &str) {
         let project = {
             let mut cards = self.approvals.cards.lock().await;
-            cards.iter_mut().find_map(|(project, held)| {
+            cards.approved.iter_mut().find_map(|(project, held)| {
                 let job = held.card.job()?;
                 is(job, terminal).then(|| project.clone())
             })
@@ -425,6 +392,7 @@ impl Daemon {
                     && (held.window == Some(connection) || held.window.is_none())
             };
             cards
+                .approved
                 .iter()
                 .filter(mine)
                 .map(|(name, _)| name.clone())
@@ -438,10 +406,12 @@ impl Daemon {
             })
             .await;
         }
+        self.asked_released(project).await;
     }
 
     /// The cards that an earlier daemon left, once its runs are there.
     pub(super) async fn resume_approvals(self: &Arc<Self>) {
+        self.resume_asked().await;
         for mut card in Approved::read_all(&self.state.step_runs_dir()) {
             if matches!(card.by(), Some(By::Run(id)) if self.step_runs.is_newer(id)) {
                 // It goes on with its run, where that can be read.
@@ -452,7 +422,9 @@ impl Daemon {
             let by = card.by().cloned();
             {
                 let mut cards = self.approvals.cards.lock().await;
-                cards.insert(project.clone(), Held { card, window: None });
+                cards
+                    .approved
+                    .insert(project.clone(), Held { card, window: None });
             }
             match by {
                 None => self.change_approved(&project, |_| ()).await,
@@ -484,12 +456,12 @@ impl Daemon {
 
     /// Changes the project's card, writes it down, and does what follows:
     /// the agent is told, and the windows are.
-    async fn change_approved(&self, project: &str, change: impl FnOnce(&mut Held)) {
+    pub(super) async fn change_approved(&self, project: &str, change: impl FnOnce(&mut Held)) {
         let mut cards = self.approvals.cards.lock().await;
         if self.approvals.left.load(Ordering::Acquire) {
             return;
         }
-        let Some(held) = cards.get_mut(project) else {
+        let Some(held) = cards.approved.get_mut(project) else {
             return;
         };
         let before = held.card.state();
@@ -521,11 +493,12 @@ impl Daemon {
         }
         let state = (!held.card.ran_out()).then(|| held.card.state());
         if held.card.over() {
-            cards.remove(project);
+            cards.approved.remove(project);
         }
         // A window that let go of the next step leaves it to the others.
         let offered = window.is_some()
             && cards
+                .approved
                 .get(project)
                 .is_some_and(|held| held.window.is_none() && held.card.next().is_some());
         if (state.as_ref() != Some(&before) || offered)
@@ -535,7 +508,7 @@ impl Daemon {
         }
     }
 
-    async fn tell_agent(&self, conversation: &str, tell: Tell) -> Result<()> {
+    pub(super) async fn tell_agent(&self, conversation: &str, tell: Tell) -> Result<()> {
         // A conversation deleted since has nobody to tell.
         let Ok(dir) = self.terminals.dir(conversation) else {
             return Ok(());
@@ -548,6 +521,15 @@ impl Daemon {
             return Ok(());
         }
         blocking(move || late::keep_as(&dir, &tell.name, &tell.result)).await
+    }
+}
+
+/// What an agent is told of an analysis that isn't at its path any more.
+pub(super) fn gone_from(why: &str) -> &'static str {
+    if why == MOVED {
+        "The analysis’s folder was renamed or moved"
+    } else {
+        "The analysis was deleted, and another one has its folder now"
     }
 }
 

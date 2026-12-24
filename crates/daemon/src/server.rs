@@ -36,6 +36,7 @@ use crate::{
 };
 
 mod approvals;
+mod asked;
 mod blot_calls;
 mod cellmap_calls;
 mod compare_calls;
@@ -397,6 +398,7 @@ impl Daemon {
             Call::StopStepRun { project, run } => self.stop_step_run(&project, &run)?,
             Call::SeenStepRun { project, run } => self.seen_step_run(&project, &run)?,
             Call::ApprovedGuideRun { project } => self.approved_guide_run(&project).await?,
+            Call::AskedGuideRun { project } => self.asked_guide_run(&project).await?,
             Call::ListKernelspecs => {
                 serde_json::to_value(crate::kernel::list_scoped(None, self.own_folder()).await)?
             }
@@ -1088,11 +1090,6 @@ impl Daemon {
                 blocking(move || crate::quick::guide_work::remove_figure(&root, &file)).await?;
                 Value::Null
             }
-            Call::GuideRunAnswer {
-                id,
-                conversation,
-                result,
-            } => json!(self.guide_run_answer(id, conversation, result).await?),
             Call::GuideSuggestionSet { project, id, state } => {
                 self.guide_suggestion_set(project, id, state).await?
             }
@@ -2070,6 +2067,7 @@ impl Daemon {
             | Call::CurrentStepRun { .. }
             | Call::FollowStepRuns
             | Call::ApproveGuideRun { .. }
+            | Call::DeclineGuideRun { .. }
             | Call::TakeApprovedStep { .. }
             | Call::ApprovedStepEnded { .. }
             | Call::QuickRun { .. }

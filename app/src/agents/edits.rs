@@ -126,6 +126,15 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
         }
         return;
     }
+    // An agent's card waits for the analyst, or doesn't any more.
+    if request.method == sandhill_proto::GUIDE_ASKED {
+        if wb.project_path().as_deref() == Some(&request.project)
+            && let Ok(card) = serde_json::from_value(request.params)
+        {
+            crate::quick::guided::ai_work::on_asked(wb, card);
+        }
+        return;
+    }
     // The steps of an agent's approved card went on.
     if request.method == sandhill_proto::GUIDE_APPROVED {
         if wb.project_path().as_deref() == Some(&request.project)

@@ -12,7 +12,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use sandhill_proto::{AppRequest, Focus, ServerMessage};
+use sandhill_proto::{
+    AppRequest, Focus, GUIDE_CARD_ROWS, GuideChangeRow, GuideRunCard, ServerMessage,
+};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
@@ -44,6 +46,9 @@ pub struct Windows {
     /// The connections that follow the device's runs. They have no project
     /// open by it.
     followers: Mutex<HashMap<u64, mpsc::UnboundedSender<ServerMessage>>>,
+    /// The connections that have spoken for an agent. None of them is ever
+    /// the analyst's.
+    agents: Mutex<HashSet<u64>>,
     pending: Mutex<HashMap<u64, Waiting>>,
     next_request: AtomicU64,
 }
@@ -57,25 +62,19 @@ impl Default for Windows {
             focus: Mutex::default(),
             connections: Mutex::default(),
             followers: Mutex::default(),
+            agents: Mutex::default(),
             pending: Mutex::default(),
             next_request: AtomicU64::new(first),
         }
     }
 }
 
-/// Who waits for a window's answer.
+/// Who waits for an answer.
 struct Waiting {
     answer: oneshot::Sender<Answer>,
-    /// The agent that asked for a Guide run.
-    asks: Option<Asks>,
-}
-
-pub(crate) struct Asks {
-    caller: Caller,
-    /// The connection of the window that has the card.
-    window: u64,
-    /// The analyst approved it, so the daemon answers: the window can go.
-    held: bool,
+    /// The agent that asked for a Guide run, which the daemon answers. Any
+    /// other answer is a window's.
+    caller: Option<Caller>,
 }
 
 /// The agent waiting for a Guide run, which can stop waiting long before
@@ -154,7 +153,7 @@ impl Windows {
         let window = connections
             .entry(connection)
             .or_insert_with(|| Connection::new(out));
-        if !window.closed.contains(&project) {
+        if !window.closed.contains(&project) && !self.is_agents(connection) {
             window.projects.insert(project.clone(), said);
         }
         drop(connections);
@@ -162,7 +161,8 @@ impl Windows {
     }
 
     /// The window on `connection` has `project` open, which it may not have
-    /// said with its focus yet; `false` when it has closed it since.
+    /// said with its focus yet; `false` when it has closed it since, and for
+    /// an agent, which is no window.
     pub fn opened(
         &self,
         connection: u64,
@@ -173,7 +173,7 @@ impl Windows {
         let window = connections
             .entry(connection)
             .or_insert_with(|| Connection::new(out));
-        if window.closed.contains(project) {
+        if window.closed.contains(project) || self.is_agents(connection) {
             return false;
         }
         window.projects.entry(project.to_owned()).or_default();
@@ -244,17 +244,41 @@ impl Windows {
         }
     }
 
-    /// Forgets a connection's windows, whose place is kept, the cards in
-    /// them that nobody answered, and what an agent on it waited for.
+    /// Forgets a connection's windows, whose place is kept, and what an
+    /// agent on it waited for.
     pub fn disconnected(&self, connection: u64) {
         self.connections.lock().unwrap().remove(&connection);
         self.followers.lock().unwrap().remove(&connection);
+        self.agents.lock().unwrap().remove(&connection);
         let mut pending = self.pending.lock().unwrap();
         pending.retain(|_, waiting| {
-            waiting.asks.as_ref().is_none_or(|asks| {
-                asks.caller.connection != connection && (asks.held || asks.window != connection)
-            })
+            let caller = waiting.caller.as_ref();
+            caller.is_none_or(|caller| caller.connection != connection)
         });
+    }
+
+    /// An agent's tools speak on `connection`, so no window is there,
+    /// whatever else it has asked for.
+    pub fn speaks_for_agent(&self, connection: u64) {
+        let mut connections = self.connections.lock().unwrap();
+        self.agents.lock().unwrap().insert(connection);
+        if let Some(window) = connections.get_mut(&connection) {
+            window.projects.clear();
+        }
+    }
+
+    fn is_agents(&self, connection: u64) -> bool {
+        self.agents.lock().unwrap().contains(&connection)
+    }
+
+    /// Whether Run and Don't Run on a card in `project` are taken from
+    /// `connection`: a window has the project open there, and it never spoke
+    /// for an agent.
+    pub fn decides(&self, connection: u64, project: &str) -> bool {
+        let connections = self.connections.lock().unwrap();
+        let open = connections.get(&connection);
+        open.is_some_and(|window| window.projects.contains_key(project))
+            && !self.is_agents(connection)
     }
 
     /// Asks the window that has `file` open (preferring `project`'s window)
@@ -268,7 +292,7 @@ impl Windows {
     ) -> Option<Result<Value>> {
         let (window, out) = self.window_with(file, project)?;
         let answer = self
-            .ask_on(&out, None, window, method, params, ANSWER_TIMEOUT)
+            .ask_on(&out, window, method, params, ANSWER_TIMEOUT)
             .await?;
         Some(answer.map_err(|err| said_by(err, file)))
     }
@@ -343,7 +367,7 @@ impl Windows {
         let Some(out) = out else {
             return Err(anyhow!("Open this session in Explore a Table first."));
         };
-        match self.ask_on(&out, None, project, method, params, wait).await {
+        match self.ask_on(&out, project, method, params, wait).await {
             Some(Ok(value)) => Ok(value),
             Some(Err(Unanswered::Said(message))) => Err(anyhow!("{message}")),
             Some(Err(Unanswered::Late)) => Err(anyhow!("The Explore window didn't answer.")),
@@ -353,35 +377,59 @@ impl Windows {
         }
     }
 
-    pub async fn ask_guide(
+    /// What `card` changes in the choices that a window of `project` shows,
+    /// or why its Guide takes no request now. `None` with no window there.
+    pub async fn card_rows(
         &self,
-        caller: Caller,
-        project: String,
-        method: &str,
-        params: Value,
+        project: &str,
+        card: &GuideRunCard,
+    ) -> Result<Option<Vec<GuideChangeRow>>> {
+        let out = self.connections.lock().unwrap().values().find_map(|c| {
+            let shows = c.projects.get(project).filter(|focus| focus.explore);
+            shows.map(|_| c.out.clone())
+        });
+        let Some(out) = out else {
+            return Ok(None);
+        };
+        let params = serde_json::to_value(card)?;
+        let asked = self.ask_on(
+            &out,
+            project.to_owned(),
+            GUIDE_CARD_ROWS,
+            params,
+            ANSWER_TIMEOUT,
+        );
+        match asked.await {
+            Some(Ok(rows)) => Ok(Some(serde_json::from_value(rows)?)),
+            Some(Err(Unanswered::Said(why))) => Err(anyhow!("{why}")),
+            Some(Err(Unanswered::Late)) => Err(anyhow!("The Sandhill window didn't answer.")),
+            Some(Err(Unanswered::Closed)) | None => Ok(None),
+        }
+    }
+
+    /// From here on `caller` waits for what comes of its Guide run: the
+    /// number that its answer names, and where that comes.
+    pub fn waits(&self, caller: Caller) -> (u64, oneshot::Receiver<Answer>) {
+        let id = self.next_request.fetch_add(1, Ordering::Relaxed) + 1;
+        let (answer, comes) = oneshot::channel();
+        let caller = Some(caller);
+        let waiting = Waiting { answer, caller };
+        self.pending.lock().unwrap().insert(id, waiting);
+        (id, comes)
+    }
+
+    /// The answer to the Guide run `id`, for as long as its agent may wait.
+    pub async fn waited(
+        &self,
+        id: u64,
+        comes: oneshot::Receiver<Answer>,
         wait: Duration,
     ) -> Result<Value> {
-        let window = self.connections.lock().unwrap().iter().find_map(|(id, c)| {
-            c.projects
-                .get(&project)
-                .filter(|focus| focus.explore)
-                .map(|_| (*id, c.out.clone()))
-        });
-        let closed = || anyhow!("Open this analysis in Sandhill first.");
-        let (window, out) = window.ok_or_else(closed)?;
-        let asks = Asks {
-            caller,
-            window,
-            held: false,
-        };
-        match self
-            .ask_on(&out, Some(asks), project, method, params, wait)
-            .await
-        {
-            Some(Ok(value)) => Ok(value),
-            Some(Err(Unanswered::Said(reason))) => Err(anyhow!("{reason}")),
-            Some(Err(Unanswered::Late)) => Err(anyhow!(LATE)),
-            Some(Err(Unanswered::Closed)) | None => Err(closed()),
+        let answer = tokio::time::timeout(wait, comes).await;
+        self.pending.lock().unwrap().remove(&id);
+        match answer {
+            Ok(Ok(answer)) => answer.map_err(|why| anyhow!("{why}")),
+            _ => Err(anyhow!(LATE)),
         }
     }
 
@@ -390,7 +438,6 @@ impl Windows {
     pub(crate) async fn ask_on(
         &self,
         out: &mpsc::UnboundedSender<ServerMessage>,
-        asks: Option<Asks>,
         project: String,
         method: &str,
         params: Value,
@@ -398,8 +445,10 @@ impl Windows {
     ) -> Option<std::result::Result<Value, Unanswered>> {
         let id = self.next_request.fetch_add(1, Ordering::Relaxed) + 1;
         let (answer, rx) = oneshot::channel();
-        let guide = asks.is_some();
-        let waiting = Waiting { answer, asks };
+        let waiting = Waiting {
+            answer,
+            caller: None,
+        };
         self.pending.lock().unwrap().insert(id, waiting);
         let request = AppRequest {
             id,
@@ -418,45 +467,46 @@ impl Windows {
                 Ok(Err(_)) => Err(Unanswered::Closed),
                 Err(_) => Err(Unanswered::Late),
             },
-            // A card's window that goes is dealt with once what it asked
-            // for last has been done (`disconnected`).
-            _ = out.closed(), if !guide => Err(Unanswered::Closed),
+            _ = out.closed() => Err(Unanswered::Closed),
         };
         self.pending.lock().unwrap().remove(&id);
         Some(answer)
     }
 
+    /// A window's answer to what it was asked. An agent's Guide run isn't:
+    /// the daemon alone answers that.
     pub fn answer(&self, id: u64, answer: Answer) -> bool {
-        self.pending
-            .lock()
-            .unwrap()
-            .remove(&id)
-            .is_some_and(|waiting| waiting.answer.send(answer).is_ok())
+        self.gives(id, answer, false)
+    }
+
+    fn gives(&self, id: u64, answer: Answer, to_agent: bool) -> bool {
+        let mut pending = self.pending.lock().unwrap();
+        let there = pending.get(&id);
+        if there.is_none_or(|waiting| waiting.caller.is_some() != to_agent) {
+            return false;
+        }
+        let waiting = pending.remove(&id);
+        waiting.is_some_and(|waiting| waiting.answer.send(answer).is_ok())
     }
 
     /// When `conversation` asked for the Guide run `id`, while its agent
     /// waits for it (`Caller::asked`).
     pub fn asked(&self, id: u64, conversation: &str) -> Option<u64> {
         let pending = self.pending.lock().unwrap();
-        let caller = &pending.get(&id)?.asks.as_ref()?.caller;
+        let caller = pending.get(&id)?.caller.as_ref()?;
         (caller.conversation == conversation).then_some(caller.asked)
-    }
-
-    /// The analyst approved the Guide run `id`: its agent waits on, though
-    /// the window goes.
-    pub fn hold(&self, id: u64, conversation: &str) {
-        let mut pending = self.pending.lock().unwrap();
-        let asks = pending.get_mut(&id).and_then(|w| w.asks.as_mut());
-        if let Some(asks) = asks.filter(|asks| asks.caller.conversation == conversation) {
-            asks.held = true;
-        }
     }
 
     /// Answers a Guide run, or lets its call go when nobody waits for it
     /// any more (not `waits`). Whether the agent got the result.
     pub fn answer_run(&self, id: u64, waits: bool, result: Value) -> bool {
         let answer = if waits { Ok(result) } else { Err(LATE.into()) };
-        self.answer(id, answer) && waits
+        self.gives(id, answer, true) && waits
+    }
+
+    /// The call `id` for a Guide run ends without an answer, for `why`.
+    pub fn refuse_run(&self, id: u64, why: &str) {
+        self.gives(id, Err(why.into()), true);
     }
 
     pub fn holding(&self, file: &Path) -> Held {
@@ -496,7 +546,7 @@ impl Windows {
         };
         let params = serde_json::json!({"file": name.to_string_lossy()});
         let answer = self
-            .ask_on(&out, None, window, "read_chunks", params, ANSWER_TIMEOUT)
+            .ask_on(&out, window, "read_chunks", params, ANSWER_TIMEOUT)
             .await?;
         Some(answer.map_err(|err| said_by(err, file)))
     }
@@ -630,10 +680,8 @@ mod tests {
         GaveUp,
         /// Its turn ended, but the call stayed open.
         TurnOver,
-        /// The window closed on its card.
+        /// The window closed on its card: the daemon answers all the same.
         Closed,
-        /// It closed after Run, and the daemon answers for it.
-        Held,
     }
 
     proptest::proptest! {
@@ -643,9 +691,9 @@ mod tests {
 
         /// Of any number of run requests, each is answered at most once,
         /// and only to the conversation that asked: a second answer, one
-        /// after the agent stopped waiting, however it did, and one after
-        /// the window closed reach nobody, so the result is kept for the
-        /// next message (`docs/design/ai-guide-plan.md`, B1).
+        /// after the agent stopped waiting, however it did, and one that a
+        /// window gives reach nobody, so the result is kept for the next
+        /// message (`docs/design/ai-guide-plan.md`, B1).
         #[test]
         fn a_run_request_is_answered_at_most_once(
             fates in proptest::collection::vec(
@@ -655,7 +703,6 @@ mod tests {
                     proptest::strategy::Just(Fate::GaveUp),
                     proptest::strategy::Just(Fate::TurnOver),
                     proptest::strategy::Just(Fate::Closed),
-                    proptest::strategy::Just(Fate::Held),
                 ],
                 1..5,
             ),
@@ -667,36 +714,29 @@ mod tests {
                 .block_on(async {
                     for fate in fates {
                         let windows = std::sync::Arc::new(Windows::default());
-                        let (out, mut messages) = mpsc::unbounded_channel();
+                        let (out, _messages) = mpsc::unbounded_channel();
                         let focus = Focus { explore: true, ..Focus::default() };
                         windows.set_focus(1, &out, "/p".into(), focus);
-                        drop(out);
                         let wait = match fate {
                             Fate::Late => Duration::from_millis(2),
                             _ => Duration::from_secs(60),
                         };
+                        let (id, comes) = windows.waits(Caller {
+                            connection: 2,
+                            conversation: "one".into(),
+                            asked: 7,
+                        });
                         let asking = tokio::spawn({
                             let windows = windows.clone();
-                            async move {
-                                let caller = Caller {
-                                    connection: 2,
-                                    conversation: "one".into(),
-                                    asked: 7,
-                                };
-                                windows
-                                    .ask_guide(caller, "/p".into(), "guide_run", json!({}), wait)
-                                    .await
-                            }
+                            async move { windows.waited(id, comes, wait).await }
                         });
-                        let Some(ServerMessage::Request { request }) = messages.recv().await else {
-                            panic!("no request");
-                        };
+                        assert!(!windows.answer(id, Ok(json!({"answer": "a window's"}))));
                         let give = |n: u8, waits| {
-                            windows.asked(request.id, "one").is_some()
-                                && windows.answer_run(request.id, waits, json!({"answer": n}))
+                            windows.asked(id, "one").is_some()
+                                && windows.answer_run(id, waits, json!({"answer": n}))
                         };
                         let answer = |n| give(n, true);
-                        assert_eq!(windows.asked(request.id, "another"), None);
+                        assert_eq!(windows.asked(id, "another"), None);
                         // Another agent that goes changes nothing.
                         windows.disconnected(3);
                         match fate {
@@ -723,15 +763,6 @@ mod tests {
                                 assert!(!answer(1));
                             }
                             Fate::Closed => {
-                                drop(messages);
-                                windows.hold(request.id, "another");
-                                windows.disconnected(1);
-                                assert!(asking.await.unwrap().is_err());
-                                assert!(!answer(0));
-                            }
-                            Fate::Held => {
-                                windows.hold(request.id, "one");
-                                drop(messages);
                                 windows.disconnected(1);
                                 tokio::task::yield_now().await;
                                 assert!(answer(0));

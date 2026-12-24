@@ -120,6 +120,8 @@ pub(super) fn work_guidance(kind: GuidedKind) -> String {
     format!(
         " For {} {} Guide step, use guide_run to ask for the analyst’s Run. \
          Every request waits for their own click on the Sandhill card, including in Bypass permissions and Full Access. \
+         The status waiting means that the project is closed in Sandhill and the card waits there: say so and end your turn. \
+         Sandhill sends what came of it with the user’s next message, and guide_state’s run_request says what still waits. \
          {theirs} \
          For additional analysis use guide_notebook with saved tables and add_cell or edit_cell in the notebook it opens.{cells}",
         match kind {

@@ -229,6 +229,11 @@ impl Daemon {
         // Closing the project waits for this start, or refuses it.
         let turn = self.guide_sessions.turn(&project);
         let _turn = turn.lock().await;
+        let (step, author) = (start.step, start.author.clone());
+        // A card is about steps, not about what is done with their results.
+        let of_a_card = step.filter(|_| start.work.kind().is_step());
+        let agent = author.as_ref().map(|author| (author, connection));
+        self.approved_for(&project, of_a_card, agent).await?;
         ensure!(self.windows.opened(connection, out, &project), STOPPED);
         self.no_newer_run(&project)?;
         let earlier = self.step_runs.of(&project);
@@ -256,11 +261,6 @@ impl Daemon {
             session.language
         );
         let root = PathBuf::from(&project);
-        let (step, author) = (start.step, start.author.clone());
-        // A card is about steps, not about what is done with their results.
-        let of_a_card = step.filter(|_| start.work.kind().is_step());
-        let agent = author.as_ref().map(|author| (author, connection));
-        self.approved_for(&project, of_a_card, agent).await?;
         let (mut file, inputs) = blocking(move || {
             staged::known(&root)?;
             let analysis = guided::read(&root)?;

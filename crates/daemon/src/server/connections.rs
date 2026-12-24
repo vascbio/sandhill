@@ -264,6 +264,7 @@ impl Daemon {
             } => {
                 // The window can make its own daemon calls before answering.
                 drop(_read);
+                self.windows.speaks_for_agent(connection);
                 self.quick_agent(project, tool, params).await
             }
             Call::GuideSession { project, kernel } => {
@@ -279,12 +280,14 @@ impl Daemon {
             Call::FollowStepRuns => self.follow_step_runs(connection, &out),
             Call::ApproveGuideRun {
                 project,
-                request,
-                card,
-                changes,
+                asked,
+                rows,
             } => {
-                self.approve_guide_run(project, request, *card, changes, connection, &out)
+                self.approve_guide_run(project, &asked, rows, connection)
                     .await
+            }
+            Call::DeclineGuideRun { project, asked } => {
+                self.decline_guide_run(project, &asked, connection).await
             }
             Call::TakeApprovedStep {
                 project,
@@ -376,6 +379,7 @@ impl Daemon {
                     // calls and its answer have to come through meanwhile.
                     drop(_read);
                 }
+                self.windows.speaks_for_agent(connection);
                 self.guide_agent(project, tool, params, agent, conversation, connection)
                     .await
             }

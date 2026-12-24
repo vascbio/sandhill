@@ -4958,6 +4958,15 @@ async fn runs_again(
                 }),
                 ..StepRunStart::default()
             };
+            // The window has the steps before it down as done: those that the
+            // analyst confirmed, and those sent again below.
+            let mut before = sandhill_daemon::quick::guided::read(project).unwrap();
+            for earlier in before.steps.iter_mut().take_while(|s| s.id != step) {
+                if earlier.status == GuidedStatus::NotRun {
+                    earlier.status = GuidedStatus::Done;
+                }
+            }
+            sandhill_daemon::quick::guided::save(project, before).unwrap();
             common::steps::carried(client, &folder, run).await;
             continue;
         }

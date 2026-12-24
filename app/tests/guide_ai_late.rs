@@ -2,8 +2,8 @@
 //! it (`docs/decisions/agents.md`, Juanjose, 2026-12-13 and 2026-12-22): with
 //! the next message to its own conversation, once, with who answered, also
 //! after another project was in front, when several results wait, and when
-//! the agent quit meanwhile. Declined, stopped, finished, and an analysis
-//! closed with its Run card open; Immunofluorescence's jobs too. On nsh's headless driver with the
+//! the agent quit meanwhile. Declined, stopped, finished, and declined
+//! after the analysis was closed; Immunofluorescence's jobs too. On nsh's headless driver with the
 //! Claude Code and Codex stand-ins (their `give-up` file) and real R.
 //!
 //! Needs what `guide_ai.rs` and `guide_ai_bench.rs` need, and skips with a
@@ -216,7 +216,7 @@ fn claude_hears_what_came_of_its_runs_with_the_next_message() {
 
 /// Codex ends its server, then says nothing at all. The run approved ends
 /// while another project is in front. At last its card is open as the
-/// analysis closes.
+/// analysis closes: it is there again when that opens, and can be declined.
 #[test]
 fn codex_hears_what_came_of_its_runs_with_the_next_message() {
     let _alone = alone();
@@ -254,9 +254,29 @@ fn codex_hears_what_came_of_its_runs_with_the_next_message() {
     app.press(&format!("id:close-project-{name}")).unwrap();
     app.wait_for_gone("id:guide-header", Duration::from_secs(30))
         .unwrap();
-    until(&mut app, "the closed card's answer", || {
+    // The card stays where it was, for whoever opens the project next.
+    drop(app);
+    assert_eq!(told(&w), [] as [Value; 0]);
+    let mut app = recovery::open(
+        &w.dir.app_daemon(&w.exe).unwrap(),
+        &w.home,
+        &w.state,
+        &w.project,
+    );
+    wait_for(&mut app, CARD);
+    wait_for(
+        &mut app,
+        "id:guide >> text:/^Codex asked .* ago\\. It hears/",
+    );
+    app.wait_until("Run to be ready", Duration::from_secs(120), |screen| {
+        screen.enabled(RUN).unwrap_or(false)
+    })
+    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    app.press("id:guide >> id:guide-run-no").unwrap();
+    app.wait_for_gone(CARD, Duration::from_secs(15)).unwrap();
+    until(&mut app, "the declined card's answer", || {
         let kept = told(&w);
-        kept.len() == 1 && kept[0]["status"] == "not_answered"
+        kept.len() == 1 && kept[0]["status"] == "declined"
     });
     assert_eq!(step(&record(&w.project), compare).history.len(), 1);
     drop(app);

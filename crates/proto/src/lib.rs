@@ -23,6 +23,7 @@ mod geo;
 mod git;
 mod guide_ai;
 mod guide_approved;
+mod guide_asked;
 mod guided;
 mod h5ad;
 mod install;
@@ -56,6 +57,7 @@ pub use geo::*;
 pub use git::*;
 pub use guide_ai::*;
 pub use guide_approved::*;
+pub use guide_asked::*;
 pub use guided::*;
 mod imaging;
 pub use blots::*;
@@ -85,7 +87,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Bumped whenever a change is not backwards compatible.
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 
 pub const EVENT_RUN_STARTED: &str = "sandhill.run_started";
 pub const EVENT_RUN_FINISHED: &str = "sandhill.run_finished";
@@ -3065,25 +3067,27 @@ pub enum Call {
         project: String,
         file: String,
     },
-    /// What came of the Guide run that `conversation` asked for: run,
-    /// stopped or declined. The agent gets it while it waits; else it is
-    /// kept for the next message to that conversation. True when the
-    /// agent got it now.
-    GuideRunAnswer {
-        id: u64,
-        conversation: String,
-        result: serde_json::Value,
+    /// The project's card that waits for the analyst, for a window that
+    /// opens it: `Option<GuideAsked>`. Later changes come as
+    /// [`GUIDE_ASKED`].
+    AskedGuideRun {
+        project: String,
     },
-    /// The analyst pressed Run on an agent's card: the daemon keeps the card
-    /// from here on and tells the agent what came of it. `request` is the
-    /// card's [`AppRequest::id`]. This window may start the first step.
-    /// Returns [`GuideApproved`]; refused while the project has another.
+    /// The analyst pressed Run on the waiting card `asked`, in a window that
+    /// has the project open; from anybody else it is refused. `rows` is what
+    /// the card showed. This window may start the first step. Returns
+    /// `Option<GuideApproved>`: `None` when the Guide changed since the
+    /// agent asked, which the card then says, and nothing runs.
     ApproveGuideRun {
         project: String,
-        request: u64,
-        card: Box<GuideRunCard>,
+        asked: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        changes: Vec<GuideChangeRow>,
+        rows: Vec<GuideChangeRow>,
+    },
+    /// Don't Run on the waiting card `asked`: the agent is told.
+    DeclineGuideRun {
+        project: String,
+        asked: String,
     },
     /// What is left of the project's approved card, for a window that opens
     /// it: `Option<GuideApproved>`. Later changes come as

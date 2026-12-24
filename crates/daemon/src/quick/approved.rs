@@ -15,6 +15,7 @@ use sandhill_proto::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::asked::Asked;
 use super::step_result;
 use crate::files::write_atomic;
 
@@ -31,10 +32,20 @@ pub const SESSION_ENDED: &str = "The Guide’s session ended before the step fin
 pub(crate) const CLOSED: &str =
     "The analysis was closed before the step ended. guide_state says what came of it.";
 
-/// The projects of the cards in `dir`.
+/// The projects of the cards in `dir`, approved and waiting.
 pub(crate) fn projects(dir: &Path) -> Vec<String> {
-    let cards = Approved::read_all(dir).into_iter();
-    cards.map(|card| card.project).collect()
+    let approved = Approved::read_all(dir).into_iter().map(|card| card.project);
+    let asked = Asked::read_all(dir).into_iter().map(|card| card.project);
+    approved.chain(asked).collect()
+}
+
+/// The files in `dir` of the cards whose names begin with `kind`.
+pub(crate) fn files(dir: &Path, kind: &'static str) -> impl Iterator<Item = PathBuf> {
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    files.map(|entry| entry.path()).filter(move |path| {
+        let name = path.file_name().and_then(|name| name.to_str());
+        name.is_some_and(|name| name.starts_with(kind) && name.ends_with(".json"))
+    })
 }
 
 /// What the agent is told of a step that finished.
@@ -129,24 +140,20 @@ pub(crate) struct Tell {
 }
 
 impl Approved {
-    pub fn new(
-        project: String,
-        kind: GuidedKind,
-        request: u64,
-        card: GuideRunCard,
-        changes: Vec<GuideChangeRow>,
-    ) -> Self {
-        let mut waits = vec![card.request.step];
-        waits.extend(&card.request.then);
+    /// Of the waiting card `asked`, with Run on it: one Run, one card, so
+    /// it keeps the id. `changes` is what it showed.
+    pub fn new(asked: &Asked, changes: Vec<GuideChangeRow>) -> Self {
+        let mut waits = vec![asked.card.request.step];
+        waits.extend(&asked.card.request.then);
         Self {
             version: VERSION,
-            id: uuid::Uuid::new_v4().simple().to_string(),
-            project,
-            number: None,
-            kind,
-            card,
+            id: asked.id.clone(),
+            project: asked.project.clone(),
+            number: asked.number.clone(),
+            kind: asked.kind,
+            card: asked.card.clone(),
             changes,
-            request: Some(request),
+            request: asked.request,
             runs: None,
             waits,
             results: Vec::new(),
@@ -158,12 +165,7 @@ impl Approved {
     /// Those in `dir` that an earlier daemon left. No agent waits with a
     /// call that the earlier one had.
     pub fn read_all(dir: &Path) -> Vec<Self> {
-        let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
-        let files = files.map(|entry| entry.path()).filter(|path| {
-            let name = path.file_name().and_then(|name| name.to_str());
-            name.is_some_and(|name| name.starts_with(FILE) && name.ends_with(".json"))
-        });
-        files
+        files(dir, FILE)
             .filter_map(|path| match Self::read(&path) {
                 Ok(card) => Some(card),
                 Err(err) => {
@@ -344,13 +346,16 @@ mod tests {
     }
 
     fn approved(from: usize, length: usize) -> Approved {
-        Approved::new(
+        let mut asked = Asked::new(
             "/data/PBMC".into(),
+            None,
             GuidedKind::SingleCell,
-            7,
             card(from, length),
-            Vec::new(),
-        )
+            None,
+            Default::default(),
+        );
+        asked.request = Some(7);
+        Approved::new(&asked, Vec::new())
     }
 
     #[test]

@@ -8,6 +8,8 @@
 //! kernels skip with a message. `step_runs/tables.rs` has the steps of
 //! several requests, which are real here too (phase 3).
 
+#[path = "step_runs/asked.rs"]
+mod asked;
 mod common;
 #[path = "step_runs/figures.rs"]
 mod figures;
@@ -22,14 +24,15 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use common::steps;
 use sandhill_daemon::kernel;
 use sandhill_daemon::quick::{folder, guided, step_result};
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
-    AppRequest, Call, GUIDE_APPROVED, GuideApproved, GuideAuthor, GuideRunCard, GuideRunRequest,
-    GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep, GuidedStepId,
-    KernelspecInfo, QuickRequest, STEP_RUN, SessionInfo, SessionStatus, StepRun, StepRunHow,
-    StepRunStart, StepRunStarted, TerminalInfo,
+    AppRequest, Call, GUIDE_APPROVED, GuideApproved, GuideAsked, GuideAuthor, GuidedAnalysis,
+    GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep, GuidedStepId, KernelspecInfo,
+    QuickRequest, STEP_RUN, SessionInfo, SessionStatus, StepRun, StepRunHow, StepRunStart,
+    StepRunStarted,
 };
 use serde_json::{Value, json};
 use tokio::process::Child;
@@ -38,8 +41,8 @@ use tokio::sync::mpsc::UnboundedReceiver;
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
 const SOON: Duration = Duration::from_secs(30);
 const STEP: GuidedStepId = GuidedStepId::Markers;
-/// The step after it on an agent's card.
-const LATER: GuidedStepId = GuidedStepId::Compare;
+/// The step before it, which an agent's card has first.
+const FIRST: GuidedStepId = GuidedStepId::Clusters;
 const TABLE: &str = "results/sc_markers.csv";
 
 struct World {
@@ -233,8 +236,11 @@ impl World {
     }}
     if (file.exists({fail})) stop("no genes")
     dies <- file.exists({dies})
+    # Where the step's files are until all of them are there: Clusters has
+    # one, its cells.
+    folder <- if (is.null(request$directory)) dirname(request$output) else request$directory
     writeLines(c("cluster,gene", if (dies) "1,MS4A1" else "1,CD3E"),
-               file.path(request$directory, "sc_markers.csv"))
+               file.path(folder, "sc_markers.csv"))
     if (dies) tools::pskill(Sys.getpid(), 9L)
     list(facts = list(checks = I(list(list(outcome = "pass", text = "One cluster.")))),
          table = list(name = "sc_markers", rows = 1, columns = I(list())),
@@ -360,8 +366,12 @@ _sandhill_quick_py.__globals__["run_guide"] = _stand_in
     }
 
     fn record(&self) -> GuidedStep {
+        self.record_of(STEP)
+    }
+
+    fn record_of(&self, step: GuidedStepId) -> GuidedStep {
         let analysis = guided::read(Path::new(&self.project)).unwrap();
-        step_result::step(&analysis, STEP).unwrap().clone()
+        step_result::step(&analysis, step).unwrap().clone()
     }
 
     /// The project has the step's runs, in this order (`true`: a stopped
@@ -483,7 +493,9 @@ fn analysis(root: &Path, language: GuidedLanguage) -> String {
     .unwrap();
     std::fs::create_dir_all(project.join("results")).unwrap();
     for file in [
+        "results/sc_filtered.rds",
         "results/sc_clustered.rds",
+        sandhill_proto::SC_PYTHON_NORMALISED,
         sandhill_proto::SC_PYTHON_CLUSTERED,
     ] {
         std::fs::write(project.join(file), "no real cells\n").unwrap();
@@ -499,80 +511,75 @@ fn analysis(root: &Path, language: GuidedLanguage) -> String {
     project.to_string_lossy().into_owned()
 }
 
-/// An agent's conversation in the project, and the card that the analyst
-/// approved there: the step, then a later one. The agent itself has given
-/// up waiting: `app/tests/step_runs.rs` has one that waits.
-struct Agent {
-    folder: PathBuf,
-    card: GuideRunCard,
+/// An agent whose card has [`FIRST`] and then [`STEP`]. It has given up
+/// waiting for it: `app/tests/step_runs.rs` has one that waits.
+struct Agent(steps::Agent);
+
+impl std::ops::Deref for Agent {
+    type Target = steps::Agent;
+
+    fn deref(&self) -> &steps::Agent {
+        &self.0
+    }
 }
 
 impl Agent {
     async fn new(world: &World) -> Self {
-        let conversation: TerminalInfo = world
-            .client()
-            .await
-            .call(Call::StartTerminal {
-                kind: sandhill_proto::TERMINAL_SHELL.into(),
-                project: Some(world.project.clone()),
-                cwd: None,
-                cols: None,
-                rows: None,
-                prompt: None,
-                options: Default::default(),
-            })
-            .await
-            .unwrap();
-        Self {
-            folder: world.path("state/terminals").join(&conversation.id),
-            card: GuideRunCard {
-                request: GuideRunRequest {
-                    step: STEP,
-                    changes: Default::default(),
-                    then: vec![LATER],
-                },
-                author: GuideAuthor {
-                    agent: "Codex".into(),
-                    conversation: conversation.id,
-                    model: None,
-                },
-            },
-        }
+        let client = world.client().await;
+        Self(steps::Agent::new(&client, &world.project, "Codex", None).await)
     }
 
+    async fn asks(&self) -> Result<GuideAsked, ClientError> {
+        self.leaves_card(&[FIRST, STEP]).await
+    }
+
+    /// Asked for, and Run pressed in `window`.
     async fn approve(&self, world: &World, window: &Window) -> Result<GuideApproved, ClientError> {
-        window
-            .client
-            .call(Call::ApproveGuideRun {
-                project: world.project.clone(),
-                request: 1,
-                card: Box::new(self.card.clone()),
-                changes: Vec::new(),
-            })
-            .await
+        let card = self.asks().await?;
+        let approved = steps::press_run(&window.client, &world.project, &card).await?;
+        Ok(approved.expect("nothing changed"))
+    }
+
+    /// The card's first step, for this agent.
+    fn start(&self, world: &World, window: &Window) -> Box<StepRunStart> {
+        let request = match world.language {
+            GuidedLanguage::R => QuickRequest::ScCluster {
+                input: "results/sc_filtered.rds".into(),
+                settings: Default::default(),
+                output: "results/sc_clustered.rds".into(),
+            },
+            GuidedLanguage::Python => QuickRequest::ScClusterPython {
+                input: sandhill_proto::SC_PYTHON_NORMALISED.into(),
+                settings: Default::default(),
+                output: sandhill_proto::SC_PYTHON_CLUSTERED.into(),
+            },
+        };
+        Box::new(StepRunStart {
+            step: Some(FIRST),
+            words: "Finding the clusters…".into(),
+            requests: vec![request],
+            author: Some(self.author.clone()),
+            ..world.start(window)
+        })
     }
 
     /// The card's step begins in the window that has it.
     async fn starts(&self, world: &World, window: &Window) {
-        let mut run = Box::new(world.start(window));
-        run.author = Some(self.card.author.clone());
+        let run = self.start(world, window);
         let project = world.project.clone();
         let start = Call::StartStepRun { project, run };
         let started: StepRunStarted = window.client.call(start).await.unwrap();
         assert!(started.run.is_some());
     }
 
-    /// What the agent's next message brings it, oldest first.
-    fn told(&self) -> Vec<Value> {
-        let folder = std::fs::read_dir(self.folder.join("guide-results"));
-        let mut files: Vec<_> = folder
-            .into_iter()
-            .flatten()
-            .map(|file| file.unwrap().path())
-            .collect();
-        files.sort();
-        let read = |path: &PathBuf| serde_json::from_slice(&std::fs::read(path).ok()?).ok();
-        files.iter().filter_map(read).collect()
+    /// The first step ran once, for this agent.
+    fn ran_once(&self, world: &World) {
+        let step = world.record_of(FIRST);
+        let [line] = &step.history[..] else {
+            panic!("{:?}", step.history)
+        };
+        assert_eq!(line.author.as_ref(), Some(&self.author));
+        assert_eq!((step.status, line.stopped_ms), (GuidedStatus::Done, None));
     }
 }
 
@@ -622,8 +629,9 @@ async fn a_step_goes_on_when_its_project_is_closed() {
             conversation: "one".into(),
             model: Some("Opus 5.6".into()),
         };
+        let agent = steps::approved(&window.client, &world.project, STEP, &author).await;
+        let author = agent.author.clone();
         start.author = Some(author.clone());
-        common::steps::approved(&window.client, &world.project, STEP, &author).await;
         let before = world.asked();
         let started: StepRunStarted = window
             .client
@@ -1344,12 +1352,12 @@ async fn an_approved_card_outlives_its_window_and_its_daemon() {
         let agent = Agent::new(&world).await;
         world.hold();
         let card = agent.approve(&world, &window).await.unwrap();
-        assert_eq!(card.next(), Some(STEP));
+        assert_eq!(card.next(), Some(FIRST));
         let again = agent.approve(&world, &window).await.unwrap_err();
         assert!(again.to_string().contains("already has a run"), "{again}");
         agent.starts(&world, &window).await;
         let card = left_of(&world, &window.client).await.unwrap();
-        assert_eq!((card.runs, &card.waits[..]), (Some(STEP), &[LATER][..]));
+        assert_eq!((card.runs, &card.waits[..]), (Some(FIRST), &[STEP][..]));
         world.close(window).await;
         world.kill().await;
         world.restart();
@@ -1365,22 +1373,20 @@ async fn an_approved_card_outlives_its_window_and_its_daemon() {
             panic!("{:?}", agent.told())
         };
         assert_eq!(told["status"], "waiting", "{told}");
-        assert_eq!(told["steps"][0]["step"], json!(STEP));
+        assert_eq!(told["steps"][0]["step"], json!(FIRST));
         assert_eq!(told["steps"][0]["summary"], "One cluster has marker genes.");
-        assert_eq!(told["waiting"], json!([LATER]));
-        world.has(&[false]);
+        assert_eq!(told["waiting"], json!([STEP]));
+        agent.ran_once(&world);
         assert_eq!(world.asked(), 1, "the step ran once");
-        let line = &world.record().history[0];
-        assert_eq!(line.author.as_ref(), Some(&agent.card.author));
 
         let card = left_of(&world, &window.client).await.unwrap();
-        assert_eq!(card.next(), Some(LATER));
+        assert_eq!(card.next(), Some(STEP));
         assert!(takes(&world, &window, &card).await);
         let failed = Call::ApprovedStepEnded {
             project: world.project.clone(),
             approved: card.id,
-            step: LATER,
-            why: Some("Compare conditions needs two samples of each.".into()),
+            step: STEP,
+            why: Some("Marker genes needs two clusters.".into()),
         };
         window.client.call::<Value>(failed).await.unwrap();
         let told = agent.told();
@@ -1388,7 +1394,7 @@ async fn an_approved_card_outlives_its_window_and_its_daemon() {
         assert_eq!(told[1]["status"], "stopped");
         assert_eq!(told[1]["steps"], json!([]));
         let why = told[1]["problem"].as_str().unwrap();
-        assert!(why.contains("two samples"), "{why}");
+        assert!(why.contains("two clusters"), "{why}");
         assert!(left_of(&world, &window.client).await.is_none());
     }
 }
@@ -1437,7 +1443,7 @@ async fn an_approved_step_of_a_newer_sandhill_waits_for_it() {
         world.release();
         until("the agent's answer", || !agent.told().is_empty()).await;
         assert_eq!(agent.told()[0]["status"], "waiting");
-        world.has(&[false]);
+        agent.ran_once(&world);
     }
 }
 
@@ -1453,8 +1459,8 @@ async fn an_approved_step_that_an_older_window_ran_is_over() {
         world.kill().await;
         let file = approved_file(&world.root, &card.id);
         let mut left: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-        left["runs"] = json!({"step": STEP, "by": "window"});
-        left["waits"] = json!([LATER]);
+        left["runs"] = json!({"step": FIRST, "by": "window"});
+        left["waits"] = json!([STEP]);
         std::fs::write(&file, serde_json::to_vec(&left).unwrap()).unwrap();
         world.restart();
         let client = world.client().await;
@@ -1467,7 +1473,7 @@ async fn an_approved_step_that_an_older_window_ran_is_over() {
         let why = told["problem"].as_str().unwrap();
         assert!(why.contains("closed before the step ended"), "{why}");
         assert!(left_of(&world, &client).await.is_none());
-        assert!(world.record().history.is_empty());
+        assert!(world.record_of(FIRST).history.is_empty());
     }
 }
 
@@ -1581,8 +1587,7 @@ async fn nothing_begins_in_an_agents_name_without_its_approved_card() {
     let other = world.window().await;
     let agent = Agent::new(world).await;
     let asks = |change: &dyn Fn(&mut StepRunStart)| {
-        let mut run = Box::new(world.start(&window));
-        run.author = Some(agent.card.author.clone());
+        let mut run = agent.start(world, &window);
         change(&mut run);
         let project = world.project.clone();
         Call::StartStepRun { project, run }
@@ -1599,14 +1604,14 @@ async fn nothing_begins_in_an_agents_name_without_its_approved_card() {
     // Another window, another step, another agent, and a run that is no
     // step's own.
     refused(&other, asks(&|_| ())).await;
-    refused(&window, asks(&|run| run.step = Some(LATER))).await;
+    refused(&window, asks(&|run| run.step = Some(STEP))).await;
     let another = |run: &mut StepRunStart| {
         let author = run.author.as_mut().unwrap();
         author.conversation = "another".into();
     };
     refused(&window, asks(&another)).await;
     let redraws = |run: &mut StepRunStart| {
-        run.work = sandhill_proto::StepRunWork::Redraw { steps: vec![STEP] };
+        run.work = sandhill_proto::StepRunWork::Redraw { steps: vec![FIRST] };
     };
     refused(&window, asks(&redraws)).await;
     assert_eq!(left_of(world, &window.client).await, Some(card));
@@ -1615,18 +1620,17 @@ async fn nothing_begins_in_an_agents_name_without_its_approved_card() {
     let mut window = window;
     agent.starts(world, &window).await;
     window.ended().await;
-    world.has(&[false]);
+    agent.ran_once(world);
     // The step that the card had is over: it doesn't run again.
     let again = window.client.call::<StepRunStarted>({
-        let mut run = Box::new(world.start(&window));
-        run.author = Some(agent.card.author.clone());
+        let run = agent.start(world, &window);
         let project = world.project.clone();
         Call::StartStepRun { project, run }
     });
     let why = again.await.unwrap_err().to_string();
     assert!(why.contains("Nobody pressed Run"), "{why}");
     assert_eq!(world.asked(), 1);
-    world.has(&[false]);
+    agent.ran_once(world);
 }
 
 /// Two windows with the project open: one of them starts the card's next

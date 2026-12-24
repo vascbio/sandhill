@@ -6,10 +6,10 @@
 use std::path::Path;
 
 use sandhill_daemon::quick::{guided, step_result};
-use sandhill_proto::{Call, ProjectInfo, SessionInfo, StepRunHow};
+use sandhill_proto::{Call, GuidedStepId, ProjectInfo, SessionInfo, StepRunHow};
 use serde_json::{Value, json};
 
-use super::{Agent, STEP, TABLE, World, analysis, how, left_of, takes, until, worlds};
+use super::{Agent, FIRST, STEP, TABLE, World, analysis, how, left_of, takes, until, worlds};
 
 impl World {
     /// The project by a link to the folder it is in, as `~/data` leads to a
@@ -47,7 +47,11 @@ impl World {
 
     /// History's words for the runs whose results aren't in the project.
     fn unsaved(&self) -> Vec<String> {
-        let history = self.record().history;
+        self.unsaved_of(STEP)
+    }
+
+    fn unsaved_of(&self, step: GuidedStepId) -> Vec<String> {
+        let history = self.record_of(step).history;
         history
             .into_iter()
             .filter_map(|line| line.unsaved)
@@ -320,7 +324,7 @@ async fn a_copy_of_the_project_is_another() {
     }
 }
 
-/// An agent's card, "Marker genes, then Compare", goes with its analysis:
+/// An agent's card, "Clusters, then Marker genes", goes with its analysis:
 /// the agent is told, and the one that has the folder now is offered
 /// nothing.
 #[tokio::test]
@@ -359,7 +363,7 @@ async fn a_card_goes_with_its_analysis() {
             };
             assert!(why.contains(what), "{why}");
             world.release();
-            assert_eq!(world.unsaved().len(), usize::from(renamed));
+            assert_eq!(world.unsaved_of(FIRST).len(), usize::from(renamed));
         }
     }
 }

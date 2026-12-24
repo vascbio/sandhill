@@ -4,16 +4,14 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use nsh_core::prelude::*;
-use sandhill_daemon::quick::approved::{self, ANALYST};
-use sandhill_proto::client::ClientError;
+use sandhill_daemon::quick::asked::changed_since;
 use sandhill_proto::{
-    AppRequest, Call, GuideApproved, GuideAuthor, GuideChangeRow, GuideHistory, GuideNotebook,
-    GuideNotebookState, GuideReportFigure, GuideRunCard, GuidedAnalysis, GuidedKind, GuidedStatus,
-    GuidedStepId,
+    AppRequest, Call, GuideApproved, GuideAsked, GuideAuthor, GuideChangeRow, GuideHistory,
+    GuideHolds, GuideNotebook, GuideNotebookState, GuideReportFigure, GuideRunCard, GuidedAnalysis,
+    GuidedKind, GuidedStatus, GuidedStepId,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::ai_requests::{Requests, Revision, Run};
 use super::{ai, atac_steps, images, view::t};
 use crate::look;
 use crate::quick::single_cell;
@@ -23,20 +21,33 @@ use crate::workbench::{Workbench, now_ms};
 
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Work {
-    requests: Requests,
-    /// The card that the analyst pressed Run on: the background program
-    /// keeps it (`quick::approved`).
+    /// An agent's card that waits for the analyst. The background program
+    /// keeps it, and this next one (`quick::asked`, `quick::approved`).
+    waits: Option<Waits>,
+    /// The card that the analyst pressed Run on.
     approved: Option<GuideApproved>,
     takes: Takes,
-    /// How often the background program has told of it.
-    heard: u32,
-    /// Answers the background program couldn't be told, told again before
-    /// the next message ([`tell_again`]).
-    untold: Vec<Told>,
+    /// How often the background program has told of each.
+    heard: (u32, u32),
     notebooks: HashMap<String, GuideNotebookState>,
     figures: Vec<GuideReportFigure>,
     removing: Option<String>,
     notebook_run: Option<(String, Vec<String>, i64)>,
+}
+
+/// The waiting card, as this window shows it.
+#[derive(Clone, PartialEq)]
+struct Waits {
+    asked: GuideAsked,
+    /// When the agent asked, on this window's clock.
+    since_ms: i64,
+    /// What the Guide held when Run could first be pressed here, and the
+    /// choices that the card changes.
+    shown: Option<(GuideHolds, Vec<GuideChangeRow>)>,
+    /// Run or Don't Run is on its way.
+    answered: bool,
+    /// Why that did nothing.
+    problem: Option<String>,
 }
 
 /// Where this window is with the approved card's next step. Only one
@@ -55,14 +66,36 @@ enum Takes {
 }
 
 impl Work {
-    /// An agent's card is up, or an approved one has steps left.
+    /// An approved card has steps left.
     fn busy(&self) -> bool {
-        self.requests.pending().is_some() || self.approved.is_some() || self.takes == Takes::Asks
+        self.approved.is_some() || self.takes == Takes::Asks
+    }
+
+    /// The card that waits, until Run or Don't Run has been pressed.
+    fn waiting(&self) -> Option<&Waits> {
+        self.waits.as_ref().filter(|waits| !waits.answered)
+    }
+
+    /// What the background program says of the waiting card.
+    fn hears_asked(&mut self, asked: Option<GuideAsked>) {
+        self.heard.0 += 1;
+        let before = self.waits.take();
+        self.waits = asked.map(|asked| {
+            let before = before.filter(|before| before.asked.id == asked.id);
+            let ago = i64::try_from(asked.asked_ago_ms).unwrap_or_default();
+            Waits {
+                since_ms: before.as_ref().map_or(now_ms() - ago, |b| b.since_ms),
+                answered: before.as_ref().is_some_and(|before| before.answered),
+                shown: before.and_then(|before| before.shown),
+                problem: None,
+                asked,
+            }
+        });
     }
 
     /// What the background program says of the approved card.
     fn hears(&mut self, card: Option<GuideApproved>) {
-        self.heard += 1;
+        self.heard.1 += 1;
         let next = card.as_ref().and_then(GuideApproved::next);
         self.takes = match self.takes {
             // Its answer says more.
@@ -89,9 +122,6 @@ impl Work {
     }
 }
 
-/// What came of a request: its number, its conversation and the result.
-type Told = (u64, String, Value);
-
 /// A step as this analysis's Guide names it ("Find changed regions").
 pub(super) fn name_in(wb: &Workbench, id: GuidedStepId) -> &'static str {
     wb.with_quick_untracked(|quick| quick.analysis.as_ref().map(|analysis| analysis.kind))
@@ -99,30 +129,20 @@ pub(super) fn name_in(wb: &Workbench, id: GuidedStepId) -> &'static str {
         .map_or_else(|| id.label(), |kind| id.label_in(kind))
 }
 
-/// Changes the requests, for what follows from it.
-fn requests<T>(wb: &Workbench, change: impl FnOnce(&mut Requests) -> T) -> T {
-    let mut after = None;
-    wb.guide
-        .ai_work
-        .update(|work| after = Some(change(&mut work.requests)));
-    after.expect("a signal's update runs at once")
-}
-
 pub(crate) fn waiting(wb: &Workbench) -> bool {
-    wb.guide
-        .ai_work
-        .with(|work| work.requests.pending().is_some())
+    wb.guide.ai_work.with(|work| work.waiting().is_some())
 }
 
 pub(crate) fn notification(wb: &Workbench) -> Option<(String, crate::agents::notify::Asked)> {
     wb.guide.ai_work.with_untracked(|work| {
-        let run = work.requests.pending()?;
+        let waits = work.waiting()?;
+        let card = &waits.asked.card;
         Some((
-            run.card.author.conversation.clone(),
+            card.author.conversation.clone(),
             crate::agents::notify::Asked {
-                id: format!("guide-run-{}", run.id),
-                words: format!("Asks to run {}", name_in(wb, run.card.request.step)),
-                at_ms: Some(run.queued_ms),
+                id: format!("guide-run-{}", waits.asked.id),
+                words: format!("Asks to run {}", name_in(wb, card.request.step)),
+                at_ms: Some(waits.since_ms),
             },
         ))
     })
@@ -136,12 +156,6 @@ fn answer(wb: &Workbench, id: u64, result: Result<Value, String>) {
         };
         daemon.fire(Call::Answer { id, result, error });
     }
-}
-
-fn revision(wb: &Workbench) -> Revision {
-    wb.with_quick_untracked(|quick| quick.analysis.as_ref().map(Revision::of))
-        .flatten()
-        .unwrap_or_default()
 }
 
 /// Why single-cell's step can't run with what its page shows, if it can't
@@ -192,125 +206,183 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
     if let Some(problem) = problem {
         return answer(wb, request.id, Err(problem));
     }
-    let rows = wb
-        .with_quick_untracked(|quick| {
-            let mut proposed = quick.de.clone();
-            ai::apply(&mut proposed, &card.request.changes);
-            card.request
-                .changes
-                .rows(None)
-                .into_iter()
-                .filter_map(|row| {
-                    let from = ai::form_says(&quick.de, &row.label);
-                    let to = ai::form_says(&proposed, &row.label)?;
-                    (from.as_ref() != Some(&to)).then_some(GuideChangeRow {
-                        label: row.label,
-                        from,
-                        to,
-                    })
-                })
-                .collect()
+    let rows = rows(wb, &card).unwrap_or_default();
+    answer(
+        wb,
+        request.id,
+        serde_json::to_value(rows).map_err(|err| err.to_string()),
+    );
+}
+
+/// The choices in the form that `card` changes, from what they are now.
+fn rows(wb: &Workbench, card: &GuideRunCard) -> Option<Vec<GuideChangeRow>> {
+    wb.with_quick_untracked(|quick| {
+        let mut proposed = quick.de.clone();
+        ai::apply(&mut proposed, &card.request.changes);
+        let rows = card.request.changes.rows(None).into_iter();
+        rows.filter_map(|row| {
+            let from = ai::form_says(&quick.de, &row.label);
+            let to = ai::form_says(&proposed, &row.label)?;
+            (from.as_ref() != Some(&to)).then_some(GuideChangeRow {
+                label: row.label,
+                from,
+                to,
+            })
         })
-        .unwrap_or_default();
-    let run = Run {
-        id: request.id,
-        project: request.project,
-        card,
-        queued_ms: now_ms(),
-        rows,
-        revision: revision(wb),
-    };
-    let conversation = run.card.author.conversation.clone();
-    if requests(wb, |requests| requests.ask(run)) {
-        crate::agents::notify::guide_changed(wb, &conversation);
-    }
+        .collect()
+    })
 }
 
-fn stale(wb: &Workbench, run: &Run) -> bool {
-    revision(wb) != run.revision
-        || wb.with_quick_untracked(|q| {
-            run.rows
-                .iter()
-                .any(|row| ai::form_says(&q.de, &row.label) != row.from)
-        }) != Some(false)
+/// What the Guide holds in this window (tracked).
+fn holds(wb: &Workbench) -> Option<(GuideHolds, GuidedKind)> {
+    wb.with_quick(|quick| {
+        let analysis = quick.analysis.as_ref()?;
+        Some((GuideHolds::of(analysis, &quick.card), analysis.kind))
+    })
+    .flatten()
 }
 
-fn decide(wb: &Workbench, id: u64, run_it: bool) {
-    let Some(run) = wb
-        .guide
-        .ai_work
-        .with_untracked(|work| work.requests.pending().filter(|run| run.id == id).cloned())
-    else {
+/// The waiting card can be run from here on, the project having opened:
+/// what changes in the Guide after this, it doesn't show.
+pub(crate) fn shows(wb: &Workbench) {
+    let state = wb.guide.ai_work;
+    let step = state.with(|work| {
+        let waits = work.waits.as_ref().filter(|waits| waits.shown.is_none());
+        waits.map(|waits| waits.asked.card.request.step)
+    });
+    let Some(step) = step else {
         return;
     };
-    if wb.project_path().as_deref() != Some(&run.project) {
+    let Some((holds, _)) = ready(wb, step).then(|| holds(wb)).flatten() else {
         return;
-    }
-    if !run_it {
-        if requests(wb, |requests| requests.take(id)).is_some() {
-            crate::agents::notify::guide_changed(wb, &run.card.author.conversation);
-            tell(wb, &run, declined(&run));
+    };
+    state.update(|work| {
+        if let Some(waits) = &mut work.waits {
+            // Those the agent was shown, where a window was open then.
+            let said = waits.asked.rows.clone();
+            let rows = said.or_else(|| rows(wb, &waits.asked.card));
+            waits.shown = Some((holds, rows.unwrap_or_default()));
         }
+    });
+}
+
+/// What changed since the agent asked, after which its card can't run
+/// (tracked).
+fn changed(wb: &Workbench, waits: &Waits) -> Option<String> {
+    if waits.asked.changed.is_some() {
+        return waits.asked.changed.clone();
+    }
+    let (was, rows) = waits.shown.as_ref()?;
+    let (now, kind) = holds(wb)?;
+    was.changed(&now, kind).or_else(|| {
+        let form = wb.with_quick(|q| {
+            let mut rows = rows.iter();
+            rows.any(|row| ai::form_says(&q.de, &row.label) != row.from)
+        });
+        let step = waits.asked.card.request.step.label_in(kind);
+        (form == Some(true)).then(|| format!("{step}’s choices changed"))
+    })
+}
+
+fn decide(wb: &Workbench, id: &str, run_it: bool) {
+    let state = wb.guide.ai_work;
+    let waits = state.with_untracked(|work| {
+        let waits = work.waiting().filter(|waits| waits.asked.id == id);
+        waits.cloned()
+    });
+    let (Some(waits), Some(daemon), Some(project)) = (waits, wb.daemon(), wb.project_path()) else {
+        return;
+    };
+    let step = waits.asked.card.request.step;
+    let asked = waits.asked.id.clone();
+    if !run_it {
+        answered(wb, id, None);
+        let declined = daemon.call_in_order::<Value>(Call::DeclineGuideRun { project, asked });
+        let (wb, id) = (wb.clone(), id.to_owned());
+        wb.clone().task(async move {
+            if let Err(err) = declined.await {
+                answered(&wb, &id, Some(crate::quick::plain_error(&err)));
+            }
+        });
         return;
     }
-    if stale(wb, &run) || untracked(|| cells_problem(wb, run.card.request.step)).is_some() {
-        return;
-    }
-    if !ready(wb, run.card.request.step)
-        || wb
-            .guide
-            .links
-            .with_untracked(|links| links.locating.is_some())
+    let locating = wb.guide.links;
+    if untracked(|| changed(wb, &waits).is_some() || cells_problem(wb, step).is_some())
+        || !ready(wb, step)
+        || locating.with_untracked(|links| links.locating.is_some())
     {
         return;
     }
-    if requests(wb, |requests| requests.take(id)).is_some() {
-        crate::agents::notify::guide_changed(wb, &run.card.author.conversation);
-        approve(wb, run);
-    }
-}
-
-/// The background program keeps the card from here on, and tells the agent
-/// what came of it (`docs/design/guide-background-plan.md`, section 7).
-/// This window starts the first step.
-fn approve(wb: &Workbench, run: Run) {
-    let (Some(daemon), state) = (wb.daemon(), wb.guide.ai_work) else {
+    let Some((_, rows)) = waits.shown else {
         return;
     };
+    answered(wb, id, None);
     state.update(|work| work.takes = Takes::Asks);
-    let approved = daemon.call_in_order::<GuideApproved>(Call::ApproveGuideRun {
-        project: run.project.clone(),
-        request: run.id,
-        card: Box::new(run.card.clone()),
-        changes: run.rows.clone(),
+    // The background program keeps the card from here on, and tells the
+    // agent what came of it (`docs/design/guide-background-plan.md`,
+    // section 7). This window starts the first step.
+    let approved = daemon.call_in_order::<Option<GuideApproved>>(Call::ApproveGuideRun {
+        project: project.clone(),
+        asked,
+        rows,
     });
-    let wb = wb.clone();
+    let (wb, id) = (wb.clone(), id.to_owned());
     wb.clone().task(async move {
         let approved = approved.await;
         // Closed meanwhile: the steps wait for the next window.
-        if wb.project_path().as_deref() != Some(&run.project)
+        if wb.project_path().as_deref() != Some(&project)
             || state.with_untracked(|work| work.takes != Takes::Asks)
         {
             return;
         }
         match approved {
-            Ok(card) => {
-                let step = run.card.request.step;
+            Ok(Some(card)) => {
                 state.update(|work| {
                     work.approved = Some(card);
                     work.takes = Takes::Starts(step);
                 });
                 start(&wb, step);
             }
-            Err(err) => {
+            // The card says what changed, or why it couldn't.
+            not => {
                 state.update(|work| work.takes = Takes::Nothing);
-                if !unreached(&err) {
-                    let why = crate::quick::plain_error(&err);
-                    tell(&wb, &run, approved::over(&run.card, &[], Some(&why)));
-                }
+                let why = not.err().map(|err| crate::quick::plain_error(&err));
+                answered(&wb, &id, Some(why.unwrap_or_default()));
             }
         }
     });
+}
+
+/// Run or Don't Run on the card `id` is on its way, or did nothing, for
+/// `why`: then the card is there again, if it still waits.
+fn answered(wb: &Workbench, id: &str, why: Option<String>) {
+    let mut conversation = None;
+    wb.guide.ai_work.update(|work| {
+        if let Some(waits) = work.waits.as_mut().filter(|waits| waits.asked.id == id) {
+            waits.answered = why.is_none();
+            waits.problem = why.filter(|why| !why.is_empty());
+            conversation = Some(waits.asked.card.author.conversation.clone());
+        }
+    });
+    if let Some(conversation) = conversation {
+        crate::agents::notify::guide_changed(wb, &conversation);
+    }
+}
+
+/// The background program says which card waits, if any.
+pub(crate) fn on_asked(wb: &Workbench, asked: Option<GuideAsked>) {
+    let talk = |work: &Work| {
+        let waits = work.waits.as_ref()?;
+        Some(waits.asked.card.author.conversation.clone())
+    };
+    let state = wb.guide.ai_work;
+    let before = state.with_untracked(talk);
+    state.update(|work| work.hears_asked(asked));
+    let now = state.with_untracked(talk);
+    let other = now.clone().filter(|now| before.as_ref() != Some(now));
+    for conversation in before.into_iter().chain(other) {
+        crate::agents::notify::guide_changed(wb, &conversation);
+    }
 }
 
 /// The background program says what is left of the project's approved card.
@@ -318,22 +390,38 @@ pub(crate) fn on_approved(wb: &Workbench, card: Option<GuideApproved>) {
     wb.guide.ai_work.update(|work| work.hears(card));
 }
 
-/// The same as the project opens, or its connection is back.
-pub(crate) fn read_approved(wb: &Workbench) {
+/// Both cards, as the project opens or its connection is back. One that
+/// has waited for the project is on its step's page, which opens with it.
+pub(crate) fn read_cards(wb: &Workbench) {
     let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
         return;
     };
     let state = wb.guide.ai_work;
     let heard = state.with_untracked(|work| work.heard);
-    let read = daemon.call_in_order::<Option<GuideApproved>>(Call::ApprovedGuideRun {
+    let asked = daemon.call_in_order::<Option<GuideAsked>>(Call::AskedGuideRun {
+        project: project.clone(),
+    });
+    let approved = daemon.call_in_order::<Option<GuideApproved>>(Call::ApprovedGuideRun {
         project: project.clone(),
     });
     let wb = wb.clone();
     wb.clone().task(async move {
-        // Told of it since: that is newer.
-        if let Ok(card) = read.await
-            && wb.project_path().as_deref() == Some(&project)
-            && state.with_untracked(|work| work.heard) == heard
+        let here = || wb.project_path().as_deref() == Some(&project);
+        // Told of one since: that is newer.
+        if let Ok(card) = asked.await
+            && here()
+            && state.with_untracked(|work| work.heard.0) == heard.0
+        {
+            let new = state.with_untracked(|work| work.waits.is_none());
+            let step = card.as_ref().map(|card| card.card.request.step);
+            on_asked(&wb, card);
+            if let Some(step) = step.filter(|_| new) {
+                wb.guided_open(step);
+            }
+        }
+        if let Ok(card) = approved.await
+            && here()
+            && state.with_untracked(|work| work.heard.1) == heard.1
         {
             on_approved(&wb, card);
         }
@@ -647,96 +735,14 @@ fn ended(wb: &Workbench, id: GuidedStepId, why: Option<&str>) {
     });
 }
 
-fn declined(run: &Run) -> Value {
-    json!({
-        "status": "declined", "asked_for": run.card.request.step, "declined_by": ANALYST,
-    })
-}
-
-fn told((id, conversation, result): Told) -> Call {
-    Call::GuideRunAnswer {
-        id,
-        conversation,
-        result,
-    }
-}
-
-/// Tells the agent what came of its request, once: the background program
-/// gives it to an agent that still waits, or keeps it for the next message
-/// to the conversation that asked.
-fn tell(wb: &Workbench, run: &Run, result: Value) {
-    let answer = (run.id, run.card.author.conversation.clone(), result);
-    let state = wb.guide.ai_work;
-    // In order, so that closing and quitting wait until it has arrived.
-    let sent = wb
-        .daemon()
-        .map(|daemon| daemon.call_in_order::<bool>(told(answer.clone())));
-    wb.task(async move {
-        let lost = match sent {
-            Some(sent) => sent.await.is_err_and(|err| unreached(&err)),
-            None => true,
-        };
-        if lost {
-            state.update(|work| work.untold.push(answer));
-        }
-    });
-}
-
-/// The background program didn't answer, rather than refuse: a
-/// conversation deleted since has nobody to tell.
-fn unreached(err: &anyhow::Error) -> bool {
-    !matches!(
-        err.downcast_ref::<ClientError>(),
-        Some(ClientError::Remote(_))
-    )
-}
-
-/// Before a message goes: what the background program couldn't be told, so
-/// that it goes with the message.
-pub(crate) async fn tell_again(wb: &Workbench) {
-    let state = wb.guide.ai_work;
-    if state.with_untracked(|work| work.untold.is_empty()) {
-        return;
-    }
-    let Some(daemon) = wb.daemon() else { return };
-    let mut untold = Vec::new();
-    state.update(|work| untold = std::mem::take(&mut work.untold));
-    for answer in untold {
-        let sent = daemon.call::<bool>(told(answer.clone())).await;
-        if sent.is_err_and(|err| unreached(&err)) {
-            state.update(|work| work.untold.push(answer));
-        }
-    }
-}
-
-/// What is still to be told when the analysis closes, oldest first: what
-/// the background program couldn't be told, then the card that is open. Of
-/// one that the analyst pressed Run on the background program tells.
-fn left(work: &mut Work) -> Vec<Told> {
-    work.approved = None;
-    work.takes = Takes::Nothing;
-    let mut answers = std::mem::take(&mut work.untold);
-    let open = std::mem::take(&mut work.requests).close();
-    answers.extend(open.map(|run| {
-        let result = json!({
-            "status": "not_answered", "asked_for": run.card.request.step,
-            "problem": "The analysis was closed before the analyst answered.",
-        });
-        (run.id, run.card.author.conversation, result)
-    }));
-    answers
-}
-
-/// The analysis closes, or the window opens another: its card goes, so what
-/// was asked for is answered now.
+/// The analysis closes, or the window opens another. The cards stay with the
+/// background program, for whichever window opens it next.
 pub(crate) fn closing(wb: &Workbench) {
-    let mut answers = Vec::new();
-    wb.guide.ai_work.update(|work| answers = left(work));
-    let Some(daemon) = wb.daemon() else { return };
-    for answer in answers {
-        // It goes though the window closes with it.
-        let _sent = daemon.call_in_order::<bool>(told(answer));
-    }
+    wb.guide.ai_work.update(|work| {
+        work.waits = None;
+        work.approved = None;
+        work.takes = Takes::Nothing;
+    });
 }
 
 pub(crate) fn notebook_opened(wb: &Workbench, file: &str) {
@@ -1115,20 +1121,17 @@ pub(crate) fn card(
     step: Option<GuidedStepId>,
     conversation: Option<&str>,
 ) -> Option<View> {
-    let run = wb
-        .guide
-        .ai_work
-        .with(|work| work.requests.pending().cloned())?;
-    if wb.project_path().as_deref() != Some(&run.project)
-        || step.is_some_and(|id| id != run.card.request.step)
-        || conversation.is_some_and(|id| id != run.card.author.conversation)
+    let waits = wb.guide.ai_work.with(|work| work.waiting().cloned())?;
+    let card = &waits.asked.card;
+    if step.is_some_and(|id| id != card.request.step)
+        || conversation.is_some_and(|id| id != card.author.conversation)
     {
         return None;
     }
-    let req = &run.card.request;
+    let req = &card.request;
     let p = gp();
     let name = name_in(wb, req.step);
-    let agent = &run.card.author.agent;
+    let agent = &card.author.agent;
     // In the conversation it is KokonutUI's card, Run in ink (Juanjose,
     // 2026-12-18, Q1469, Q1470); the Guide's keeps its look and accent.
     let in_chat = conversation.is_some();
@@ -1136,7 +1139,8 @@ pub(crate) fn card(
         .w_full()
         .gap(px(look::GAP_8))
         .child(t(format!("{agent} wants to run {name}")).font_weight(FontWeight::SEMIBOLD));
-    for row in &run.rows {
+    let shown = waits.shown.as_ref().map(|(_, rows)| rows);
+    for row in shown.or(waits.asked.rows.as_ref()).into_iter().flatten() {
         let from = row.from.as_deref().unwrap_or("Not set");
         body = body.child(line(format!("{}  {from} → {}", row.label, row.to), p.muted));
     }
@@ -1185,31 +1189,28 @@ pub(crate) fn card(
             );
         body = body.child(line(place, p.muted));
     }
-    let stale = stale(wb, &run);
-    let problem = cells_problem(wb, req.step).filter(|_| !stale);
-    if stale {
-        body = body.child(line(
-            format!("The Guide changed since {agent} asked. Ask again with the current choices."),
-            p.muted,
-        ));
+    let changed = changed(wb, &waits);
+    let problem = cells_problem(wb, req.step).or_else(|| waits.problem.clone());
+    let problem = problem.filter(|_| changed.is_none());
+    if let Some(changed) = &changed {
+        body = body.child(line(changed_since(agent, changed), p.muted));
     } else if let Some(problem) = &problem {
         // A form opened since it asked: Run waits for it, as the step's own.
         body = body.child(line(problem.clone(), p.muted));
     } else {
-        let queued = run.queued_ms;
-        let ended = format!("{agent}’s wait ended. You can still run the step.");
+        let since = waits.since_ms;
+        // Its call is over, or the project was closed: then days can pass.
+        let over = (!waits.asked.waits).then(|| agent.clone());
         body = body.child(
             text(move || {
-                let elapsed = look::motion::second().saturating_sub(queued);
-                if elapsed < 1000 {
-                    "Waiting for you".into()
-                } else if elapsed < 12 * 60 * 1000 {
-                    format!(
-                        "Waiting for you · {}",
-                        crate::units::duration(look::motion::seconds_counted(elapsed))
-                    )
-                } else {
-                    ended.clone()
+                let elapsed = look::motion::second().saturating_sub(since);
+                let ago = crate::units::duration(look::motion::seconds_counted(elapsed));
+                match &over {
+                    Some(agent) => format!(
+                        "{agent} asked {ago} ago. It hears what came of it with your next message."
+                    ),
+                    None if elapsed < 1000 => "Waiting for you".into(),
+                    None => format!("Waiting for you · {ago}"),
                 }
             })
             .text_color(p.muted)
@@ -1219,7 +1220,7 @@ pub(crate) fn card(
     let ready = ready(wb, req.step);
     let no = wb.clone();
     let yes = wb.clone();
-    let id = run.id;
+    let (id, yes_id) = (waits.asked.id.clone(), waits.asked.id.clone());
     let (plain, main, size) = if in_chat {
         (Kind::Ghost, Kind::Ink, Size::Pill)
     } else {
@@ -1246,13 +1247,13 @@ pub(crate) fn card(
         .child(
             widgets::button("Don’t Run", None, plain, size)
                 .test_id("guide-run-no")
-                .on_press(move || decide(&no, id, false)),
+                .on_press(move || decide(&no, &id, false)),
         )
         .child(widgets::enabled(
             widgets::button("Run", None, main, size)
                 .test_id("guide-run-yes")
-                .on_press(move || decide(&yes, id, true)),
-            ready && !stale && problem.is_none(),
+                .on_press(move || decide(&yes, &yes_id, true)),
+            ready && waits.shown.is_some() && changed.is_none() && problem.is_none(),
         ));
     // In the conversation Don't Run and Run stay together at the right,
     // going under Show in Guide together in a narrow pane.
@@ -1366,16 +1367,64 @@ fn history_line(entry: &GuideHistory) -> View {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+
+    const QUALITY: GuidedStepId = GuidedStepId::Quality;
+    const CLUSTERS: GuidedStepId = GuidedStepId::Clusters;
+
+    fn card() -> GuideRunCard {
+        serde_json::from_value(json!({
+            "request": {"step": QUALITY, "then": [CLUSTERS]},
+            "author": {"agent": "Codex", "conversation": "one"},
+        }))
+        .unwrap()
+    }
+
+    /// The waiting card is the background program's: it goes once this
+    /// window has answered it, comes back if that did nothing, and another
+    /// one starts anew.
+    #[test]
+    fn a_waiting_card_shows_until_it_is_answered() {
+        let asked = |id: &str, changed: Option<&str>| GuideAsked {
+            id: id.into(),
+            card: card(),
+            asked_ago_ms: 5_000,
+            waits: true,
+            rows: None,
+            changed: changed.map(Into::into),
+        };
+        let mut work = Work::default();
+        work.hears_asked(Some(asked("a", None)));
+        assert!(!work.busy(), "an agent may ask again");
+        let since = work.waiting().unwrap().since_ms;
+        let shown = Some((GuideHolds::default(), Vec::new()));
+        work.waits.as_mut().unwrap().shown = shown.clone();
+        work.waits.as_mut().unwrap().answered = true;
+        assert!(work.waiting().is_none());
+        work.hears_asked(Some(asked("a", Some("the cutoffs changed"))));
+        assert!(work.waiting().is_none(), "its answer says more");
+        let waits = work.waits.as_mut().unwrap();
+        assert_eq!((waits.since_ms, &waits.shown), (since, &shown));
+        waits.answered = false;
+        assert!(work.waiting().is_some());
+        work.waits.as_mut().unwrap().answered = true;
+        work.hears_asked(Some(asked("b", None)));
+        let next = work.waiting().unwrap();
+        assert_eq!(next.shown, None);
+        work.hears_asked(None);
+        assert!(work.waiting().is_none());
+    }
 
     /// The approved card's next step is asked for once and started once,
     /// whatever comes first, and left alone when it isn't this window's.
     #[test]
     fn an_approved_step_is_taken_once() {
-        let (quality, clusters) = (GuidedStepId::Quality, GuidedStepId::Clusters);
+        let (quality, clusters) = (QUALITY, CLUSTERS);
         let card = |runs, waits: &[GuidedStepId]| GuideApproved {
             id: "a".into(),
-            card: super::super::ai_requests::request(8, quality, vec![clusters]).card,
+            card: card(),
             changes: Vec::new(),
             runs,
             waits: waits.to_vec(),
@@ -1400,30 +1449,5 @@ mod tests {
         assert!(work.next().is_none(), "another window's");
         work.hears(Some(card(None, &[clusters])));
         assert!(work.next().is_some(), "that window let it go");
-        assert!(left(&mut work).is_empty(), "the background program tells");
-        assert!(!work.busy());
-    }
-
-    /// Closing tells everything not told yet, once and in order: what the
-    /// background program couldn't be told first, then the open card, each
-    /// to its own conversation.
-    #[test]
-    fn closing_tells_what_is_left_once() {
-        use super::super::ai_requests::request;
-
-        let earlier: Told = (7, "another".into(), json!({"status": "completed"}));
-        let mut work = Work::default();
-        work.untold.push(earlier.clone());
-        assert!(
-            work.requests
-                .ask(request(8, GuidedStepId::Quality, Vec::new()))
-        );
-        let answers = left(&mut work);
-        assert_eq!(answers[0], earlier);
-        let (id, conversation, result) = &answers[1];
-        assert_eq!((*id, conversation.as_str()), (8, "one"));
-        assert_eq!(result["status"], "not_answered");
-        assert_eq!(answers.len(), 2);
-        assert!(left(&mut work).is_empty());
     }
 }

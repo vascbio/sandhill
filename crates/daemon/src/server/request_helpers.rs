@@ -62,14 +62,7 @@ impl Daemon {
         let params = json!({"prompt": prompt.trim_end(), "secret": secret});
         match self
             .windows
-            .ask_on(
-                &out,
-                None,
-                project,
-                "git_credential",
-                params,
-                CREDENTIAL_WAIT,
-            )
+            .ask_on(&out, project, "git_credential", params, CREDENTIAL_WAIT)
             .await
         {
             Some(Ok(Value::String(text))) => Ok(Value::String(text)),

@@ -281,6 +281,9 @@ impl Workbench {
                 g.selected.set(false);
             }
         });
+        // An agent's card, against what the Guide held as it came up.
+        let asked_wb = self.clone();
+        effect(move || crate::quick::guided::ai_work::shows(&asked_wb));
         // An approved card's later steps, one after another.
         let approved_wb = self.clone();
         effect(move || crate::quick::guided::ai_work::go_on(&approved_wb));
