@@ -2070,7 +2070,6 @@ impl Daemon {
             | Call::TakeApprovedStep { .. }
             | Call::ApprovedStepEnded { .. }
             | Call::QuickRun { .. }
-            | Call::GuideRunTemplate { .. }
             | Call::SetFocus { .. } => unreachable!("handled earlier"),
         })
     }

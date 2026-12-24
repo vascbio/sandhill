@@ -624,8 +624,8 @@ pub(super) fn failed(wb: &Workbench, id: GuidedStepId, error: &str) {
 }
 
 /// The approved step that this window started has ended. The background
-/// program tells the agent: of a step that it carries it knows by itself,
-/// of one that couldn't start, or that this window ran, from here.
+/// program tells the agent: of one that couldn't start it knows from here,
+/// of any other by itself.
 fn ended(wb: &Workbench, id: GuidedStepId, why: Option<&str>) {
     let mut started = None;
     wb.guide.ai_work.update(|work| {

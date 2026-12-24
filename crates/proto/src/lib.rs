@@ -1607,17 +1607,6 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         guided_step: Option<GuidedStepId>,
     },
-    /// The first template of a step whose requests the window sends. With
-    /// an `author` it is the approved card's, which runs from here on until
-    /// [`crate::Call::ApprovedStepEnded`]; without, the analyst's own Run.
-    GuideRunTemplate {
-        session: String,
-        project: String,
-        step: GuidedStepId,
-        request: QuickRequest,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        author: Option<GuideAuthor>,
-    },
     /// Draws a Guide figure again with `request`'s options in `session`,
     /// quietly, drawn only into its file and never recorded
     /// (`docs/design/figure-options-plan.md`): a preview into
@@ -3046,11 +3035,9 @@ pub enum Call {
         approved: String,
         step: GuidedStepId,
     },
-    /// The step that this window may start can't, or the one whose requests
-    /// it sends itself ([`crate::Call::GuideRunTemplate`]) has ended, with
-    /// its result in the record or with `why` it has none: then the agent
-    /// is told, and the steps after it don't run. Of a step that the daemon
-    /// carries it knows by itself.
+    /// The step that this window may start can't, for `why`: then the agent
+    /// is told, and the steps after it don't run. How one that began ended
+    /// the daemon knows by itself.
     ApprovedStepEnded {
         project: String,
         approved: String,

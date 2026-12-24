@@ -391,14 +391,13 @@ differs, this wins.
   don't count as use.
   Closing while a step runs (Juanjose, 2026-12-23, Q1801 A and Q1804 A,
   the same plan) says what becomes of the step; the buttons stay, Close
-  the default. For a step that the window carries: "Quality check is
-  running. Closing stops it, and it will need to run again." For one that
-  the daemon carries (the single-cell Guide's since phase 2 and the other
-  Guides' steps with one result since phase 3, both built on 2026-12-23;
-  Find changed genes, Pathways and the rest from phase 4): "Quality check is
-  running and goes on after you close. Its result will be here when you
-  open PBMC again." A run that still waits for R to start stops with the
-  window, and is named so.
+  the default. Every step has the same words since phase 4 (built the same
+  day): "Quality check is running and goes on after you close. Its result
+  will be here when you open PBMC again." New cutoffs, figures drawn again
+  and the Signal's figures have them too. What the window still runs itself
+  stops with it and is named so, "Closing stops it, and it will need to run
+  again.": a run that still waits for R to start, a plot that is only shown,
+  and an explored table's own work.
   Choosing folders (Juanjose, 2026-11-14): on this Mac, the system's folder
   window; folders dragged from Finder onto Welcome open as projects on
   this Mac and tables open in Explore a Table; folders dropped anywhere
@@ -704,9 +703,8 @@ differs, this wins.
   date as always. RT-qPCR's and Western blot's Compare groups still puts its
   older comparison away after Stop.
   A step that went on without its window (Juanjose, 2026-12-23, Q1801 A,
-  `docs/design/guide-background-plan.md`; the single-cell Guide's since
-  its phase 2, the other Guides' steps with one result since its phase 3,
-  both built the same day, the rest with its phase 4):
+  `docs/design/guide-background-plan.md`; every step since
+  its phase 4, built the same day):
   opening the project while it runs shows its page as if it had never been
   left, with the mark, the time so far and Stop. Opened after it ended,
   the page has its results, and the footer "Finished at 22:14, while this

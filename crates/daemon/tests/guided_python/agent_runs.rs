@@ -1,8 +1,8 @@
 use super::{OFFLINE, TestDaemon, common, phase_two::local_data, pinned_python};
 use sandhill_proto::{
-    Call, GuideAuthor, GuidedLanguage, GuidedStepId, QuickRequest, QuickResult,
-    SC_PYTHON_CLUSTERED, SC_PYTHON_FILTERED, SC_PYTHON_NORMALISED, ScPythonClustering,
-    ScPythonCutoffs, ScPythonNormalisation,
+    GuideAuthor, GuidedLanguage, GuidedStepId, QuickRequest, SC_PYTHON_CLUSTERED,
+    SC_PYTHON_FILTERED, SC_PYTHON_NORMALISED, ScPythonClustering, ScPythonCutoffs,
+    ScPythonNormalisation, StepRunStart,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -91,36 +91,34 @@ async fn an_agents_python_runs_leave_the_same_as_by_hand() {
                 },
             ),
         ];
-        let mut said = Vec::new();
         for (step, request) in requests {
-            let result = if let Some(agent) = agent {
-                let run = daemon.client.call::<QuickResult>(Call::GuideRunTemplate {
+            if let Some(agent) = agent {
+                let run = StepRunStart {
                     session: session.id.clone(),
-                    project: project.clone(),
-                    step,
-                    request,
+                    step: Some(step),
+                    words: "Running it for an agent…".into(),
+                    requests: vec![request],
                     author: Some(GuideAuthor {
                         agent: agent.into(),
                         conversation: "one".into(),
                         model: None,
                     }),
-                });
-                let result = timeout(Duration::from_secs(620), run).await;
-                result.expect("the step didn't finish").unwrap()
+                    ..StepRunStart::default()
+                };
+                let run = common::steps::carried(&daemon.client, &project, run);
+                let ended = timeout(Duration::from_secs(620), run).await;
+                ended.expect("the step didn't finish");
             } else {
-                daemon
-                    .analysis_step(&project, &session, step, request)
-                    .await
-            };
-            assert!(result.problem.is_none(), "{step:?}: {:?}", result.problem);
-            said.push((step, result.sentence, result.figures));
+                let result = daemon.analysis_step(&project, &session, step, request);
+                let result = result.await;
+                assert!(result.problem.is_none(), "{step:?}: {:?}", result.problem);
+            }
         }
-        projects.push((project, session, said));
+        projects.push((project, session));
     }
-    let [(hand, session, by_hand), (project, _, for_agent)] = projects.as_slice() else {
+    let [(hand, session), (project, _)] = projects.as_slice() else {
         unreachable!("two projects");
     };
-    assert_eq!(by_hand, for_agent);
 
     let mut kept = [BTreeMap::new(), BTreeMap::new()];
     for (folder, found) in [hand, project].into_iter().zip(&mut kept) {

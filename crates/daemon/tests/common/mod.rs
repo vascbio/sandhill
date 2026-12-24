@@ -3,6 +3,7 @@
 
 pub mod daemon;
 mod processes;
+pub mod steps;
 pub mod subprocess;
 
 use std::io;

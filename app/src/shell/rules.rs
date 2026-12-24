@@ -155,8 +155,8 @@ impl Closing {
 mod tests {
     use super::*;
 
-    const STOPS: &str =
-        "Quality check is running. Closing stops it, and it will need to run again.";
+    const GOES_ON: &str = "Quality check is running and goes on after you close. Its result will \
+                           be here when you open PBMC again.";
 
     fn asked(closing: Closing) -> Option<(String, Vec<&'static str>)> {
         let q = closing.question()?;
@@ -170,14 +170,14 @@ mod tests {
     fn closing_asks_only_about_what_is_lost_or_goes_on() {
         // The Guide's own idle R ends unasked.
         assert_eq!(asked(Closing::default()), None);
-        let stops = Some(STOPS.to_string());
+        let goes_on = Some(GOES_ON.to_string());
         let close = vec!["Close", "Stop Kernels and Close"];
         assert_eq!(
             asked(Closing {
-                runs: stops.clone(),
+                runs: goes_on.clone(),
                 ..Closing::default()
             }),
-            Some((STOPS.into(), close.clone()))
+            Some((GOES_ON.into(), close.clone()))
         );
         assert_eq!(
             asked(Closing {
@@ -190,20 +190,23 @@ mod tests {
         let (kernels, own_stays) = (1, false);
         assert_eq!(
             asked(Closing {
-                runs: stops.clone(),
+                runs: goes_on.clone(),
                 kernels,
                 ..Closing::default()
             }),
-            Some((format!("{STOPS} 1 other kernel is running."), close.clone()))
+            Some((
+                format!("{GOES_ON} 1 other kernel is running."),
+                close.clone()
+            ))
         );
         assert_eq!(
             asked(Closing {
-                runs: stops,
+                runs: goes_on,
                 kernels,
                 own_stays: !own_stays,
                 ..Closing::default()
             }),
-            Some((format!("{STOPS} 1 kernel is running."), close))
+            Some((format!("{GOES_ON} 1 kernel is running."), close))
         );
         assert_eq!(
             asked(Closing {

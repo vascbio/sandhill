@@ -706,25 +706,25 @@ mod tests {
             steps_after(steps.collect()).unwrap_or_default()
         };
         let (quality, clusters) = ("Quality check in PBMC", "Clusters in Kang");
-        let genes = "Find changed genes in Airway";
+        let plot = "Making the volcano plot in de_results";
         assert_eq!(said(&[]), "");
         assert_eq!(
             said(&[(quality, true)]),
             "Quality check in PBMC goes on too."
         );
         assert_eq!(
-            said(&[(genes, false)]),
-            "Find changed genes in Airway can’t: it stops, and will need to run again."
+            said(&[(plot, false)]),
+            "Making the volcano plot in de_results can’t: it stops, and will need to run again."
         );
         assert_eq!(
-            said(&[(quality, false), (genes, false)]),
-            "Quality check in PBMC and Find changed genes in Airway can’t: they stop, and will \
-             need to run again."
+            said(&[(quality, false), (plot, false)]),
+            "Quality check in PBMC and Making the volcano plot in de_results can’t: they stop, \
+             and will need to run again."
         );
         assert_eq!(
-            said(&[(quality, true), (genes, false), (clusters, true)]),
-            "Quality check in PBMC and Clusters in Kang go on too. Find changed genes in Airway \
-             can’t: it stops, and will need to run again."
+            said(&[(quality, true), (plot, false), (clusters, true)]),
+            "Quality check in PBMC and Clusters in Kang go on too. Making the volcano plot in \
+             de_results can’t: it stops, and will need to run again."
         );
     }
 

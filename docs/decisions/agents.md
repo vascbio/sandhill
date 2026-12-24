@@ -254,11 +254,8 @@ differs, this wins.
     hand or for an agent. An agent whose approved step goes on after the
     analysis is closed is told how it ended, not that the analysis was
     closed (Juanjose, 2026-12-23, Q1804 A,
-    `docs/design/guide-background-plan.md`): in the single-cell and
-    Immunofluorescence Guides since its phase 2, in the others since its
-    phase 3, both built the same day, for the steps that go on. Find
-    changed genes and Pathways stop with the window until its phase 4, and
-    the agent is told so. The
+    `docs/design/guide-background-plan.md`): every step since its phase 4,
+    built the same day. The
     card's later steps wait until the analysis is open, and the agent is
     told so. From its phase 6 on, an agent can also ask while the analysis
     is closed: the card waits there for the user's Run, and nothing starts

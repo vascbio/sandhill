@@ -98,8 +98,8 @@ pub(crate) enum By {
     Run(String),
     /// A job of its own: Immunofluorescence's.
     Job(Job),
-    /// The requests of the window that took it, which it doesn't outlive
-    /// (phase 4 of the plan).
+    /// The requests of the window that took it, which it didn't outlive:
+    /// what a daemon before phase 4 of the plan wrote down.
     Window,
 }
 

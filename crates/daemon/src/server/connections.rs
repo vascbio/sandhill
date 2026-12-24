@@ -301,19 +301,7 @@ impl Daemon {
                 request,
                 guided_step,
             } => {
-                self.quick_run(session, project, request, guided_step, None, connection)
-                    .await
-            }
-            Call::GuideRunTemplate {
-                session,
-                project,
-                step,
-                request,
-                author,
-            } => {
-                self.window_step_begins(&project, step, author.as_ref())
-                    .await;
-                self.quick_run(session, project, request, Some(step), author, connection)
+                self.quick_run(session, project, request, guided_step, connection)
                     .await
             }
             Call::Subscribe { session, since_seq } => {

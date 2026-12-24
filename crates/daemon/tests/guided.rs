@@ -19,7 +19,7 @@ use sandhill_proto::{
     QuickDeSettings, QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickFactor,
     QuickGeneSets, QuickPlot, QuickRequest, QuickResult, QuickSettings, QuickTableKind,
     QuickValues, ScClusterName, ScClusterSettings, ScCompareSettings, ScCutoffs, ScEnrichMethod,
-    ScPathwaysSettings, ScSample, SessionInfo, TrustedFolder,
+    ScPathwaysSettings, ScSample, SessionInfo, StepRunStart, TrustedFolder,
 };
 use serde_json::Value;
 use tokio::process::Command;
@@ -4820,13 +4820,12 @@ fn results_of(project: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
 }
 
 /// The runs `ran` made, twice more in fresh copies of the same study: by hand,
-/// then each step's first request with its author, as the window sends an
-/// approved run (`docs/design/ai-guide-plan.md`, “Bulk ATAC-seq” and
-/// “ChIP-seq, CUT&RUN and CUT&Tag”). They
-/// leave the same results, and `steps.R` with the same lines under one note
-/// for each step, naming the agent that asked. Both sessions begin each
-/// request at the same random numbers: where the volcano puts its labels
-/// follows them, whoever asked.
+/// then as an agent's approved steps (`docs/design/ai-guide-plan.md`, “Bulk
+/// ATAC-seq” and “ChIP-seq, CUT&RUN and CUT&Tag”). They leave the same
+/// results, and `steps.R` with the same lines under one note for each step,
+/// naming the agent that asked. Both sessions begin each step at the same
+/// random numbers: where a figure puts its labels follows them, whoever
+/// asked.
 async fn an_agents_runs_leave_the_same(
     r: &TestR,
     client: &Client,
@@ -4907,10 +4906,11 @@ async fn left_as_by_hand(
     }
 }
 
-/// Sends `ran`'s requests again in a new session of `project`; for an agent,
-/// each step's first one as its approved run, but for the steps no agent
-/// may ask for (single-cell's names). The steps an agent asked for, with its
-/// name.
+/// Sends `ran`'s requests again in a new session of `project`, a step's
+/// together. For an agent the daemon carries them, as it does every step's
+/// Run, but for the steps no agent may ask for (single-cell's names) and
+/// those whose figures the daemon chooses itself from their tables
+/// (`step_runs.rs` has these). The steps an agent asked for, with its name.
 async fn runs_again(
     client: &Client,
     project: &Path,
@@ -4940,40 +4940,46 @@ async fn runs_again(
         .unwrap();
     let theirs = analysis.agent_steps();
     let mut asked: Vec<(GuidedStepId, &str)> = Vec::new();
-    for (step, request, before) in ran {
+    for requests in ran.chunk_by(|one, next| one.0 == next.0) {
+        let step = requests[0].0;
         // Requests wait their turn in the session, so this runs first.
         client
             .execute_quietly(&session.id, "set.seed(1)")
             .await
             .unwrap();
-        let first = asked.last().is_none_or(|(last, _)| last != step);
-        let call = if for_an_agent && first && theirs.contains(step) {
+        let chooses = sandhill_daemon::quick::step_kept::two_parts(analysis.kind, step);
+        if for_an_agent && theirs.contains(&step) && !chooses {
             // Both agents, in turn.
             let agent = ["Claude Code", "Codex"][asked.len() % 2];
-            asked.push((*step, agent));
-            Call::GuideRunTemplate {
+            asked.push((step, agent));
+            let requests = requests.iter().map(|(_, request, _)| request.clone());
+            let run = StepRunStart {
                 session: session.id.clone(),
-                project: folder.clone(),
-                step: *step,
-                request: request.clone(),
+                step: Some(step),
+                words: "Running it for an agent…".into(),
+                requests: requests.collect(),
                 author: Some(sandhill_proto::GuideAuthor {
                     agent: agent.into(),
                     conversation: "one".into(),
                     model: Some("Test Model".into()),
                 }),
-            }
-        } else {
-            Call::QuickRun {
+                ..StepRunStart::default()
+            };
+            common::steps::carried(client, &folder, run).await;
+            continue;
+        }
+        for (_, request, before) in requests {
+            let call = Call::QuickRun {
                 session: session.id.clone(),
                 project: folder.clone(),
                 request: request.clone(),
-                guided_step: Some(*step),
-            }
-        };
-        let result: QuickResult = client.call(call).await.unwrap();
-        assert!(result.problem.is_none(), "{step:?}: {:?}", result.problem);
-        assert_eq!(result.sentence, before.sentence, "{step:?}");
-        assert_eq!(result.figures, before.figures, "{step:?}");
+                guided_step: Some(step),
+            };
+            let result: QuickResult = client.call(call).await.unwrap();
+            assert!(result.problem.is_none(), "{step:?}: {:?}", result.problem);
+            assert_eq!(result.sentence, before.sentence, "{step:?}");
+            assert_eq!(result.figures, before.figures, "{step:?}");
+        }
     }
     client.shutdown(&session.id).await.unwrap();
     asked

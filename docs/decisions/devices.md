@@ -19,19 +19,19 @@ where an older plan differs, this wins.
 - Every kernel output is journaled by the daemon so clients can disconnect and
   replay. Never make output delivery depend on a client being connected.
 - The daemon carries a Guide's step (Juanjose, 2026-12-23, Q1801 A,
-  [the background plan](../design/guide-background-plan.md); the single-cell
-  Guide's since that plan's phase 2 and the other Guides' steps with one
-  result since phase 3, both built the same day; from phase 4 the rest; until
-  then the window carries those, and closing the project, quitting, a crash
-  or a lost connection loses the run). The window hands the whole run over. The
-  daemon sends its requests to the project's own R or Python one by one and
+  [the background plan](../design/guide-background-plan.md); every step since
+  that plan's phase 4, built the same day). The window hands the whole run
+  over. The daemon sends its requests to the project's own R or Python one by one and
   writes the result, History and `steps.R` itself, with or without a window;
   an update replaces the daemon at once, and the run goes on. One run per
   project, no queue and no time limit. Nothing saved changes until all of the
   new results are there: they are made in a folder of their own in the project
   and put in place together with the record (Juanjose, 2026-12-23, the same
-  plan, "Old results stay whole"); where `results` is on another disk, or a link to
-  one, that folder is on that disk. An analysis is
+  plan, "Old results stay whole"); where `results` is on another disk, or a
+  link to one, that folder is on that disk. Find changed genes or regions,
+  Pathways and new cutoffs do it twice, first their tables and then all the
+  figures from them, so that no figure is ever beside tables that it doesn't
+  show. An analysis is
   known by its real folder, whichever path opened it, and by a number kept in
   it: where the two don't match, a result is written nowhere, and that is said
   (2 and 3 there). The Mac is kept
@@ -80,9 +80,8 @@ where an older plan differs, this wins.
   plan's phase 1 on, quitting ends the idle R or Python that a Guide or a
   kept explored table started, when only Sandhill has used it, also with
   Keep Running and Quit (Q1802 B; `window.md`, "The Guide's own R or
-  Python"). A step that runs is background work like any other once the
-  daemon carries it (all but Find changed genes, Pathways and figures drawn
-  again, which follow with phase 4); until then quitting stops it.
+  Python"). A step that runs is background work like any other: the daemon
+  carries it (every one since that plan's phase 4, 2026-12-23).
   Closing a project alone still returns to Welcome when it is the last;
   closing the main window (its red button, File → Close Window ⇧⌘W)
   closes its projects one by one, asking as each one's × does, and brings
@@ -95,9 +94,9 @@ where an older plan differs, this wins.
   2026-11-13) is a 380px card: the crane and "Quit Sandhill?" on one row,
   one sentence naming the connected devices [and, from phase 1 of the
   background plan on, a second short one while a Guide's step runs
-  (Juanjose, 2026-12-23, Q1804 A): "Quality check in PBMC can't: it stops,
-  and will need to run again.", or "Quality check in PBMC goes on too." once
-  the daemon carries that step], then full-width buttons stacked:
+  (Juanjose, 2026-12-23, Q1804 A): "Quality check in PBMC goes on too."; for
+  what an explored table runs, or a step that still waits for R to start,
+  "… can't: it stops, and will need to run again."], then full-width buttons stacked:
   Keep Running and Quit (default), Stop All and Quit, Cancel. A stop failure
   shows one red line, per-device reasons behind "Show details", and Force
   Stop and Quit in place of Stop All. No paragraph or keyboard hint.

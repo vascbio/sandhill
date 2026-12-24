@@ -6,9 +6,7 @@
 use std::time::Duration;
 
 use anyhow::ensure;
-use sandhill_proto::{
-    EVENT_RUN_FINISHED, GuideAuthor, GuidedLanguage, GuidedStepId, QuickRequest, QuickResult,
-};
+use sandhill_proto::{EVENT_RUN_FINISHED, GuidedLanguage, GuidedStepId, QuickRequest, QuickResult};
 use tokio::sync::broadcast::error::RecvError;
 
 use super::step_stop::{STOPPED, StepStop};
@@ -89,7 +87,6 @@ impl Daemon {
         project: String,
         request: QuickRequest,
         guided_step: Option<GuidedStepId>,
-        author: Option<sandhill_proto::GuideAuthor>,
         connection: u64,
     ) -> Result<Value> {
         let step = guided_step.is_some();
@@ -98,7 +95,7 @@ impl Daemon {
         let root = projects::normalize(&project)?;
         ensure!(!self.windows.has_closed(connection, &root), STOPPED);
         tokio::select! {
-            result = self.quick_request(&stop, session, project, request, guided_step, author) => result,
+            result = self.quick_request(&stop, session, project, request, guided_step) => result,
             () = stop.given_up() => bail!(STOPPED),
         }
     }
@@ -113,7 +110,6 @@ impl Daemon {
         project: String,
         request: QuickRequest,
         guided_step: Option<GuidedStepId>,
-        author: Option<GuideAuthor>,
     ) -> Result<Value> {
         // Where this request's time goes, kept however it ends
         // (`crate::timings`; docs/design/performance-plan.md, phase 0).
@@ -211,14 +207,7 @@ impl Daemon {
         keep_gene_table(&root, ready.gene_table, &result).await?;
         let recorded = blocking(move || {
             let now = crate::journal::now_ms();
-            let adds = Adds::of(
-                &root,
-                &request,
-                ready.whose,
-                &mut result,
-                author.as_ref(),
-                now,
-            )?;
+            let adds = Adds::of(&root, &request, ready.whose, &mut result, None, now)?;
             staged.0.publish_alone()?;
             if let Some(adds) = &adds {
                 adds.write(&root)?;

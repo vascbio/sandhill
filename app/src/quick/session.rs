@@ -2183,10 +2183,9 @@ impl Workbench {
         });
     }
 
-    /// The project closes, or everything is stopped (Stop All): a step that
-    /// this window runs is kept as stopped, then the agent that asked for
-    /// it, or for one not answered yet, is told. Each is on its way to the
-    /// background program, in this order, when this returns.
+    /// The project closes, or everything is stopped (Stop All): what was
+    /// being kept is the record, then an agent that waits for an answer is
+    /// told. That is on its way to the background program when this returns.
     pub(crate) fn quick_leave(&self) {
         self.update_quick(|quick| quick.closing = true);
         self.guided_leave();

@@ -123,7 +123,7 @@ impl Daemon {
         Ok(json!(taken))
     }
 
-    /// The window on `connection` says that its step ended, or can't begin.
+    /// The window on `connection` says that the step it took can't begin.
     pub(super) async fn approved_step_over(
         &self,
         project: &str,
@@ -138,13 +138,9 @@ impl Daemon {
             None => self.step_result(&project, step).await,
         };
         self.change_approved(&project, |held| {
-            let state = held.card.state();
-            let its_own = match held.card.by() {
-                None => how.is_err() && state.next() == Some(step),
-                Some(By::Window) => state.runs == Some(step),
-                Some(_) => false,
-            };
-            if its_own && held.card.id == approved && held.window == Some(connection) {
+            let next = held.card.by().is_none() && held.card.next() == Some(step);
+            let its_own = held.card.id == approved && held.window == Some(connection);
+            if next && its_own && how.is_err() {
                 held.card.ended(how);
             }
         })
@@ -179,19 +175,6 @@ impl Daemon {
                 )));
             })
             .await;
-        }
-    }
-
-    /// A window sends the requests of `step` itself.
-    pub(super) async fn window_step_begins(
-        &self,
-        project: &str,
-        step: GuidedStepId,
-        author: Option<&GuideAuthor>,
-    ) {
-        if let Ok(project) = projects::normalize(project) {
-            self.approved_step_begins(&project, step, author, By::Window)
-                .await;
         }
     }
 
@@ -403,8 +386,7 @@ impl Daemon {
     }
 
     /// The window on `connection` has closed `project`, or every project:
-    /// the step that it was to start can be another window's, and one that
-    /// it ran itself is over.
+    /// the step that it was to start can be another window's.
     pub(super) async fn approvals_released(&self, connection: u64, project: Option<&str>) {
         let projects: Vec<String> = {
             let cards = self.approvals.cards.lock().await;
@@ -421,9 +403,6 @@ impl Daemon {
         for project in projects {
             self.change_approved(&project, |held| {
                 if held.window == Some(connection) {
-                    if held.card.by() == Some(&By::Window) {
-                        held.card.ended(Err(CLOSED.into()));
-                    }
                     held.window = None;
                 }
             })

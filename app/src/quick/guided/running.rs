@@ -176,9 +176,11 @@ pub(crate) fn begin(q: &mut Quick, session: &str, words: impl Into<String>) {
 
 /// What runs in the Guide's or explored table's own R or Python (Juanjose,
 /// 2026-12-23, `docs/design/guide-background-plan.md`): when its project
-/// closes or Sandhill quits, it goes on where the background program
-/// carries it, and stops otherwise. Not the report or the images' jobs,
-/// which always go on, nor the tables being read.
+/// closes or Sandhill quits, a Guide's step goes on in the background
+/// program. What stops is an explored table's own work, a plot that is
+/// only shown, and a step that still waits for R or Python to start. Not
+/// the report or the images' jobs, which always go on, nor the tables
+/// being read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AtWork {
     /// "Quality check", or an explored table's "Finding changed genes".
@@ -407,12 +409,6 @@ mod tests {
         let work = |step, session, words| runs(step, session, words, false);
         let quality = Some(GuidedStepId::Quality);
         assert_eq!(
-            work(quality, Some("s"), "Checking…")
-                .unwrap()
-                .closing("PBMC"),
-            "Quality check is running. Closing stops it, and it will need to run again."
-        );
-        assert_eq!(
             runs(quality, Some("s"), "Checking…", true)
                 .unwrap()
                 .closing("PBMC"),
@@ -425,6 +421,7 @@ mod tests {
             "Sandhill is reading the Cell Ranger matrices and goes on after you close. Its \
              result will be here when you open PBMC again."
         );
+        // An explored table's.
         let genes = work(None, Some("s"), "Finding changed genes…").unwrap();
         assert_eq!(genes.name, "Finding changed genes");
         assert_eq!(

@@ -330,8 +330,8 @@ pub struct Quick {
     /// The project is closing, or everything is being stopped: no step
     /// starts.
     pub closing: bool,
-    /// The Guide's latest run, by number: one that was ended meanwhile
-    /// (`guided_leave`) keeps nothing of what comes back.
+    /// The Guide's latest run, by number: one that another took the place
+    /// of keeps nothing of what comes back.
     pub run_no: u64,
     /// The next table loaded was imported as a sample sheet.
     pub sheet_wanted: bool,

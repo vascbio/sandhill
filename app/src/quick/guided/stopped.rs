@@ -8,22 +8,15 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
 
-use nsh_core::prelude::timer;
+use super::images::words::and_list;
+use super::running::Stop;
+use crate::workbench::Workbench;
 use sandhill_daemon::quick::{approved, step_kept, step_result};
 use sandhill_proto::{
     Call, EVENT_SESSION_ENDED, Event, GuidedLanguage, GuidedStep, GuidedStepId, SessionInfo,
     SessionStatus,
 };
-use serde_json::Value;
-
-use super::images::words::and_list;
-use super::running::Stop;
-use crate::workbench::Workbench;
-
-/// How often a Stop is sent again while its run goes on.
-pub(super) const STOP_AGAIN: Duration = Duration::from_millis(500);
 
 /// The Guide's kernel stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -380,71 +373,36 @@ impl Workbench {
     }
 
     /// The question's red Stop: stops the step's request in the Guide's R
-    /// or Python ("Stopping…" until it answers); the run then ends as
-    /// stopped (`guided_halted`), and a step's next run doesn't start. The
-    /// background program stops the request wherever it is, once it has
-    /// it: it is told again until the run has ended, so that a Stop
-    /// arriving with the request, or before it, counts too.
+    /// or Python ("Stopping…" until it answers). The background program,
+    /// which carries every run that can be stopped, says how it ended.
     pub fn guided_stop(&self) {
-        let Some(session) = self
-            .with_quick_untracked(|q| {
-                q.work
-                    .as_ref()
-                    .filter(|work| work.stoppable())
-                    .and_then(|work| work.session.clone())
-            })
-            .flatten()
-        else {
-            return;
+        let runs = |q: &crate::quick::Quick| {
+            let work = q.work.as_ref().is_some_and(super::running::Work::stoppable);
+            work && super::carried::still_busy(q).is_some()
         };
-        self.update_quick(|q| q.stop = Stop::Stopping);
-        if self.with_quick_untracked(|q| super::carried::still_busy(q).is_some()) == Some(true) {
-            return self.guided_stop_carried();
+        if self.with_quick_untracked(runs) == Some(true) {
+            self.update_quick(|q| q.stop = Stop::Stopping);
+            self.guided_stop_carried();
         }
-        let Some(daemon) = self.daemon() else { return };
-        let wb = self.clone();
-        self.task(async move {
-            let going = || {
-                wb.with_quick_untracked(|q| {
-                    let running = q.running.as_ref().is_some_and(|(id, _)| *id == session);
-                    q.stop == Stop::Stopping && running
-                }) == Some(true)
-            };
-            while going() {
-                let session = session.clone();
-                let _ = daemon.call::<Value>(Call::Interrupt { session }).await;
-                timer(STOP_AGAIN).await;
-            }
-        });
     }
 
     /// A step's run ended because of Stop before any of it had begun: it
     /// says "Stopped after 1m 12s", with a line in History.
-    pub(crate) fn guided_halted(&self) {
+    fn guided_halted(&self) {
         if let Some(id) = self.guided_halt() {
             super::ai_work::failed(self, id, approved::STOPPED);
         }
     }
 
-    /// Closing or quitting stops the step that runs (Juanjose, 2026-12-23,
-    /// `docs/design/guide-background-plan.md`): kept as stopped now, since
-    /// nobody is here any more when the background program has stopped it.
-    /// One whose results were being kept counts as stopped too: its next
-    /// run (its figures) doesn't come. A step that the background program
-    /// carries goes on.
+    /// Closing or quitting: what was being kept of a step is the record.
+    /// The step that runs goes on (Juanjose, 2026-12-23,
+    /// `docs/design/guide-background-plan.md`).
     pub(crate) fn guided_leave(&self) {
         self.update_quick(|q| {
             if let Some(draft) = q.guide_draft.take() {
                 q.analysis = Some(draft.borrow().clone());
             }
         });
-        if self.with_quick_untracked(|q| {
-            let work = q.work.as_ref().filter(|work| !work.carried);
-            work.is_some_and(super::running::Work::stoppable)
-        }) == Some(true)
-        {
-            self.guided_halt();
-        }
     }
 
     fn guided_halt(&self) -> Option<GuidedStepId> {
