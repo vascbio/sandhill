@@ -676,7 +676,10 @@ pub(crate) fn at_caret(
     let Some(request) = name_at(line, column, language) else {
         return;
     };
-    if document && let crate::workbench::Session::Ready(id) = wb.session.get_untracked() {
+    if document
+        && let crate::workbench::Session::Ready(id) = wb.session.get_untracked()
+        && crate::editor::language::kernel_runs(wb, language)
+    {
         wb.bottom.console.follow_document(wb, id.clone());
         wb.side.help.follow(Some((id, language.into())));
     } else if wb
@@ -687,7 +690,9 @@ pub(crate) fn at_caret(
     {
         wb.notice.problem(format!(
             "Choose {} kernel in the Console to read Help.",
-            sandhill_proto::with_article(language)
+            sandhill_proto::with_article(&crate::quick::guided::reads::pipeline::words::capital(
+                language
+            ))
         ));
         return;
     }
@@ -698,7 +703,7 @@ pub(crate) fn bind_editor(
     wb: &Workbench,
     editor: ComponentRef<nsh_base::Editor>,
     focused: Signal<bool>,
-    language: String,
+    language: impl Fn(&Workbench, &nsh_base::EditorApi) -> Option<&'static str> + Clone + 'static,
 ) {
     let wb = wb.clone();
     effect(move || {
@@ -714,8 +719,10 @@ pub(crate) fn bind_editor(
                 ..Default::default()
             },
             move |_| {
-                if let Some(api) = editor.api::<nsh_base::EditorApi>() {
-                    at_caret(&wb, &api, &language, true);
+                if let Some(api) = editor.api::<nsh_base::EditorApi>()
+                    && let Some(language) = language(&wb, &api)
+                {
+                    at_caret(&wb, &api, language, true);
                 }
             },
         );

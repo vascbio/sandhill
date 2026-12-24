@@ -13,11 +13,11 @@ pub mod transport;
 
 use std::collections::HashSet;
 
-use nsh_core::prelude::spawn;
+use nsh_core::prelude::{spawn, untracked};
 
 use crate::notebook::{CellKind, Notebook};
 use crate::workbench::{Session, Workbench};
-pub use completion::{Language, Source};
+pub use completion::{Language, Source, Start};
 
 /// `r` or `python` for a notebook's language or a script's extension.
 pub fn code_language(name: &str) -> Option<&'static str> {
@@ -28,24 +28,31 @@ pub fn code_language(name: &str) -> Option<&'static str> {
     }
 }
 
-/// The open notebook's running kernel: for Ark (R) and for kernels that
-/// complete themselves.
-fn sessions(wb: &Workbench, language: &str) -> (Option<String>, Option<String>) {
+/// The open notebook's running kernel, when it runs `language`: for Ark
+/// (R) and for kernels that complete themselves. A Python kernel knows
+/// nothing of an R chunk's names, nor an R one of a Python chunk's.
+pub(crate) fn sessions(wb: &Workbench, language: &str) -> (Option<String>, Option<String>) {
     let Session::Ready(session) = wb.session.get_untracked() else {
         return (None, None);
     };
-    let kernel = wb
-        .notebook
-        .with_untracked(|n| {
-            n.as_ref().and_then(|n| {
-                wb.kernels
-                    .with_untracked(|k| crate::notebook::pick_kernel(n, k))
-            })
-        })
-        .unwrap_or_default();
+    if !kernel_runs(wb, language) {
+        return (None, None);
+    }
+    let kernel = untracked(|| wb.document_kernel()).unwrap_or_default();
     let lsp = (language == "r").then(|| session.clone());
     let kernel = (!kernel.to_ascii_lowercase().contains("ark")).then_some(session);
     (lsp, kernel)
+}
+
+/// Whether the open document's kernel runs `language` (`r`, `python`): a
+/// Quarto document can have chunks of both.
+pub(crate) fn kernel_runs(wb: &Workbench, language: &str) -> bool {
+    let kernel = untracked(|| wb.document_kernel());
+    wb.kernels.with_untracked(|kernels| {
+        let kernel = kernels.iter().find(|k| Some(&k.name) == kernel.as_ref());
+        // One not listed any more is taken as it was before.
+        kernel.is_none_or(|kernel| kernel.language.eq_ignore_ascii_case(language))
+    })
 }
 
 /// Where code cell `id` sits in the open document: a notebook's cell, or
@@ -85,6 +92,7 @@ fn source_at(wb: &Workbench, nb: &Notebook, index: usize, language: &str) -> Opt
         script: nb.single_editor(),
         cells,
         cell: index,
+        start: None,
         lsp_session,
         kernel_session,
         revision,

@@ -26,31 +26,43 @@
 pub mod chunks;
 #[cfg(test)]
 mod chunks_edit_tests;
+pub mod code;
+pub mod endings;
+pub mod language;
 #[cfg(test)]
 mod reopen_tests;
 mod results;
+pub mod shape;
+pub mod stored;
+#[cfg(test)]
+mod stored_tests;
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_base::{
-    EditorApi, EditorBlock, EditorCommand, EditorDecoration, EditorPosition, EditorRange,
+    EditorApi, EditorBlock, EditorCommand, EditorDecoration, EditorFoldRange, EditorPosition,
+    EditorRange,
 };
 use nsh_core::element::{Style, StyleRefinement};
 use nsh_core::prelude::*;
 use sandhill_proto::Call;
 
 pub use chunks::Chunk;
+use chunks::{Grave, Tie};
 
 use crate::look::{self, palette};
 use crate::notebook::{self, Notebook};
-use crate::workbench::{Session, Workbench};
+use crate::workbench::{RunView, Session, Workbench};
 
 /// The id the page's one text is kept under among the document's
 /// (`Workbench::edited`).
 pub const PAGE_CELL: &str = "quarto-page";
+
+/// Insert Chunk's key, RStudio's.
+pub const INSERT_CHUNK: &str = "alt+mod+i";
 
 /// How long typing pauses before the chunks are read again.
 const PAUSE: Duration = Duration::from_millis(400);
@@ -63,6 +75,10 @@ pub struct Page {
     pub chunks: Signal<Vec<Chunk>>,
     /// Each block's height as drawn, by block id (`results`).
     heights: Signal<HashMap<SharedString, f32>>,
+    /// The chunks whose results are folded to their run line, by key.
+    folded: Signal<HashSet<u64>>,
+    /// Where the text folds, as last read ([`shape::folds`]).
+    folds: Signal<Vec<(u32, u32)>>,
     inner: Rc<Inner>,
 }
 
@@ -79,25 +95,32 @@ struct Inner {
     graves: RefCell<Vec<Grave>>,
     /// Where the page about to be made was left ([`Page::come_back`]).
     place: RefCell<Option<Place>>,
+    /// The text last asked about, with its chunks ([`Page::parsed`]).
+    parsed: RefCell<Option<Rc<code::Parsed>>>,
+    code_folds: RefCell<shape::CodeFolds>,
 }
 
 /// What a page left when another file's tab was shown, so that it comes
-/// back as it was (Juanjose, 2026-12-22): its chunks' keys, its blocks'
+/// back as it was (Juanjose, 2026-12-22): its chunks, its blocks'
 /// heights, without which the results above the view would be guessed at
-/// and the page would jump, and the chunks deleted, whose results ⌘Z still
-/// brings back. Its editor keeps the rest (`Find::leave`).
+/// and the page would jump, the results folded, and the chunks deleted,
+/// whose results ⌘Z still brings back. Its editor keeps the rest
+/// (`Find::leave`).
 pub struct Place {
-    keys: Vec<u64>,
+    chunks: Vec<Chunk>,
     heights: HashMap<SharedString, f32>,
+    folded: HashSet<u64>,
     graves: Vec<Grave>,
 }
 
-struct Grave {
-    key: u64,
-    label: Option<String>,
-    code: String,
-    /// Where its results wait.
-    id: String,
+impl Place {
+    pub(crate) fn shown<'a>(&'a self, results: &'a HashMap<String, RunView>) -> stored::Shown<'a> {
+        stored::Shown {
+            chunks: &self.chunks,
+            graves: &self.graves,
+            results,
+        }
+    }
 }
 
 impl Default for Page {
@@ -111,6 +134,8 @@ impl Page {
         Page {
             chunks: signal(Vec::new()),
             heights: signal(HashMap::new()),
+            folded: signal(HashSet::new()),
+            folds: signal(Vec::new()),
             inner: Rc::new(Inner::default()),
         }
     }
@@ -123,24 +148,39 @@ impl Page {
 
     /// Starts from `text`: its chunks, each with a new key, or with those
     /// it had where it was left (`place`), whose heights go by them.
-    fn open(&self, text: &str, place: Option<Place>) {
-        let found = chunks::read(text);
-        let (keys, heights, graves) = match place {
-            Some(place) if place.keys.len() == found.len() => {
-                (place.keys, place.heights, place.graves)
-            }
-            _ => (
-                found.iter().map(|_| self.fresh_key()).collect(),
-                HashMap::new(),
-                Vec::new(),
+    fn open(&self, wb: &Workbench, text: &str, place: Option<Place>) {
+        let parsed = self.parsed(&endings::shown(text));
+        let found = &parsed.chunks;
+        let place = place.filter(|place| place.chunks.len() == found.len());
+        let anew = place.is_none();
+        let place = place.unwrap_or_else(|| Place {
+            chunks: chunks::keyed(
+                found,
+                &found.iter().map(|_| self.fresh_key()).collect::<Vec<_>>(),
             ),
-        };
-        *self.inner.graves.borrow_mut() = graves;
-        self.inner.read.set(self.inner.typed.get());
-        batch(|| {
-            self.heights.set(heights);
-            self.chunks.set(chunks::keyed(&found, &keys));
+            heights: HashMap::new(),
+            folded: HashSet::new(),
+            graves: Vec::new(),
         });
+        let keys: Vec<u64> = place.chunks.iter().map(|chunk| chunk.key).collect();
+        *self.inner.graves.borrow_mut() = place.graves;
+        self.inner.read.set(self.inner.typed.get());
+        let chunks = chunks::keyed(found, &keys);
+        if anew {
+            let unsaved = wb.dirty.get_untracked();
+            (wb.stored).update(|stored| stored.read_anew(&chunks, unsaved));
+        }
+        batch(|| {
+            self.heights.set(place.heights);
+            self.folded.set(place.folded);
+            self.folds.set(self.folds_of(&parsed));
+            self.chunks.set(chunks);
+        });
+    }
+
+    fn folds_of(&self, parsed: &code::Parsed) -> Vec<(u32, u32)> {
+        let mut known = self.inner.code_folds.borrow_mut();
+        shape::folds(&parsed.text, &parsed.chunks, &mut known)
     }
 
     /// Where the page shown is left, before another file's tab takes its
@@ -152,18 +192,56 @@ impl Page {
         if waiting.is_some() {
             return waiting;
         }
-        let page = wb
-            .notebook
-            .with_untracked(|n| n.as_ref().is_some_and(Notebook::quarto_source));
-        wb.find.editor(0).filter(|_| page)?;
+        if !self.drawn(wb) {
+            return None;
+        }
         self.reread(wb);
         Some(Place {
-            keys: self
-                .chunks
-                .with_untracked(|c| c.iter().map(|c| c.key).collect()),
+            chunks: self.chunks.get_untracked(),
             heights: self.heights.get_untracked(),
+            folded: self.folded.get_untracked(),
             graves: self.inner.graves.take(),
         })
+    }
+
+    /// The document shown is a page, and this one is it: not still the last
+    /// one's.
+    fn drawn(&self, wb: &Workbench) -> bool {
+        let page = |nb: &Option<Notebook>| nb.as_ref().is_some_and(Notebook::quarto_source);
+        wb.notebook.with_untracked(page)
+            && self.inner.place.borrow().is_none()
+            && wb.find.editor(0).is_some()
+    }
+
+    /// `with` on the open page as it was last read, once it is drawn.
+    pub(crate) fn shown<T>(
+        &self,
+        wb: &Workbench,
+        with: impl FnOnce(&stored::Shown) -> T,
+    ) -> Option<T> {
+        wb.cell_runs.with_untracked(|results| {
+            if let Some(place) = &*self.inner.place.borrow() {
+                return Some(with(&place.shown(results)));
+            }
+            let graves = self.inner.graves.borrow();
+            self.drawn(wb).then(|| {
+                self.chunks.with_untracked(|chunks| {
+                    with(&stored::Shown {
+                        chunks,
+                        graves: &graves,
+                        results,
+                    })
+                })
+            })
+        })
+    }
+
+    /// The page's text as a save writes it now, and its chunks in it, just
+    /// read.
+    pub(crate) fn written(&self, wb: &Workbench) -> Option<stored::Written> {
+        let chunks = &self.chunks;
+        let written = || chunks.with_untracked(|chunks| stored::Written::new(&text(wb), chunks));
+        self.drawn(wb).then(written)
     }
 
     /// The page made next is one that was left at `place`.
@@ -189,56 +267,29 @@ impl Page {
     /// to its new id), deleted ones are kept aside, and ones typed back
     /// take theirs again.
     pub fn reread(&self, wb: &Workbench) {
-        if self.inner.read.get() == self.inner.typed.get() {
+        if self.inner.read.get() == self.inner.typed.get() || !self.drawn(wb) {
             return;
         }
         self.inner.read.set(self.inner.typed.get());
-        let text = text(wb);
-        let found = chunks::read(&text);
-        let known = self.chunks.get_untracked();
-        let tied = chunks::tie(&known, &found, &results::carried_closing_lines(wb));
-        let mut renames: Vec<(String, String)> = Vec::new();
-        let mut keys = Vec::with_capacity(found.len());
-        let mut graves = self.inner.graves.borrow_mut();
-        for (chunk, tie) in found.iter().zip(&tied) {
-            if let Some(i) = tie {
-                keys.push(known[*i].key);
-                renames.push((known[*i].id.clone(), chunk.cell_id.clone()));
-                continue;
-            }
-            // Typed back: the label, else the code, of a deleted chunk.
-            let code = chunks::code_of(chunk);
-            let shared_label = chunk.label.is_some()
-                && found.iter().filter(|c| c.label == chunk.label).count() > 1;
-            let back = graves.iter().position(|g| {
-                g.label == chunk.label && (chunk.label.is_some() && !shared_label || g.code == code)
-            });
-            if let Some(g) = back {
-                let grave = graves.remove(g);
-                keys.push(grave.key);
-                renames.push((grave.id, chunk.cell_id.clone()));
-            } else {
-                keys.push(self.fresh_key());
-            }
-        }
-        for (i, chunk) in known.iter().enumerate() {
-            if tied.contains(&Some(i)) {
-                continue;
-            }
-            let id = format!("quarto-page-deleted-{}", chunk.key);
-            renames.push((chunk.id.clone(), id.clone()));
-            graves.push(Grave {
-                key: chunk.key,
-                label: chunk.label.clone(),
-                code: chunk.code.clone(),
-                id,
-            });
-        }
-        drop(graves);
+        let parsed = self.now(wb);
+        let found = &parsed.chunks;
+        let again = chunks::read_again(
+            &self.chunks.get_untracked(),
+            self.inner.graves.take(),
+            found,
+            &results::carried_closing_lines(wb),
+            || self.fresh_key(),
+            stored::aside,
+        );
+        self.inner.graves.replace(again.graves);
         batch(|| {
-            wb.rename_cells(&renames);
-            self.chunks.set(chunks::keyed(&found, &keys));
+            wb.rename_cells(&again.renames);
+            self.chunks.set(chunks::keyed(found, &again.keys));
         });
+        let folds = self.folds_of(&parsed);
+        if self.folds.with_untracked(|known| *known != folds) {
+            self.folds.set(folds);
+        }
     }
 
     /// Each chunk's key and the line its results stand under now: from
@@ -250,15 +301,18 @@ impl Page {
         if self.inner.read.get() == self.inner.typed.get() {
             return known.iter().map(|c| (c.key, c.close)).collect();
         }
-        let found = chunks::read(&untracked(|| text(wb)));
-        let tied = chunks::tie(&known, &found, &results::carried_closing_lines(wb));
+        let parsed = untracked(|| self.now(wb));
+        let found = &parsed.chunks;
+        let graves = self.inner.graves.borrow();
+        let carried = results::carried_closing_lines(wb);
+        let tied = chunks::tie(&known, &graves, found, &carried);
         known
             .iter()
             .enumerate()
             .map(|(i, c)| {
                 let now = tied
                     .iter()
-                    .position(|t| *t == Some(i))
+                    .position(|t| *t == Some(Tie::Chunk(i)))
                     .map_or(c.close, |j| found[j].close_line.saturating_sub(1) as u32);
                 (c.key, now)
             })
@@ -318,6 +372,41 @@ pub fn run_all(wb: &Workbench) {
     run_keys(wb, &keys);
 }
 
+/// Which chunks ⋯ runs, from the one it is under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Span {
+    /// Those above it.
+    Above,
+    /// It, and those below.
+    Below,
+}
+
+/// Run Chunks Above, or Run This Chunk and Below, for the chunk with `key`.
+pub fn run_span(wb: &Workbench, key: u64, span: Span) {
+    wb.page.reread(wb);
+    let keys: Vec<u64> = wb.page.chunks.with_untracked(|chunks| {
+        let Some(at) = chunks.iter().position(|chunk| chunk.key == key) else {
+            return Vec::new();
+        };
+        let chunks = match span {
+            Span::Above => &chunks[..at],
+            Span::Below => &chunks[at..],
+        };
+        chunks.iter().map(|chunk| chunk.key).collect()
+    });
+    run_keys(wb, &keys);
+}
+
+/// Fold Result: the results of the chunk with `key` shrink to its run line,
+/// or show again.
+pub fn fold_result(wb: &Workbench, key: u64) {
+    wb.page.folded.update(|folded| {
+        if !folded.remove(&key) {
+            folded.insert(key);
+        }
+    });
+}
+
 /// ⇧↵ in the page's editor: in a chunk (its fences included), runs it and
 /// the caret stays; in the text between chunks, a new line, as typed.
 pub fn shift_return(wb: &Workbench, api: &EditorApi) {
@@ -363,15 +452,22 @@ pub fn clear(wb: &Workbench, ids: Vec<String>) {
             .notice("Wait for the chunk to finish, or stop it, before clearing its result.");
         return;
     }
+    wb.settle_results();
     wb.cell_runs.update(|r| {
         for id in &ids {
             r.remove(id);
         }
     });
     if let Some(daemon) = wb.daemon() {
-        let cleared = daemon.call::<usize>(Call::ClearCellOutputs {
+        let in_use = wb.page.chunks.with_untracked(|chunks| {
+            let ids = chunks.iter().map(|chunk| chunk.id.clone());
+            ids.collect::<HashSet<_>>()
+        });
+        let cell_ids = (wb.stored).with_untracked(|stored| stored.clear_ids(&ids, &in_use));
+        wb.stored.update(|stored| stored.cleared(&ids));
+        let cleared = daemon.call_in_order::<usize>(Call::ClearCellOutputs {
             file: path,
-            cell_ids: wb.quarto_clear_ids(&ids),
+            cell_ids,
         });
         let notice = wb.notice;
         wb.task(async move {
@@ -420,7 +516,7 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
     let page = wb.page.clone();
     let start = text(wb);
     let place = page.inner.place.take();
-    page.open(&start, place);
+    page.open(wb, &start, place);
     let edit_wb = wb.clone();
     let id = cell.id.clone();
     let typed_page = page.clone();
@@ -436,20 +532,30 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
     let marks = computed(move || marks_page.chunks.with(|c| chunk_marks(c)));
     // Today's Source view colouring: Markdown, with the YAML header and
     // each chunk in its own language.
-    let editor = crate::editor::code_editor_with("quarto", &start, Some(marks), move |text| {
-        edit_wb.edited(&id, text);
+    let editor = crate::editor::code_editor_with("quarto", &start, Some(marks), move |now| {
+        // The file's own line ends, which the editor doesn't hold.
+        let saved = edit_wb.saved_text();
+        edit_wb.edited(&id, &endings::kept(&text(&edit_wb), now, saved.as_deref()));
         edit_wb.find.refresh();
         edit_wb.outline.edits.update(|n| *n += 1);
         typed_page.typed(&edit_wb);
+        language::edited(&edit_wb);
     });
     let api = editor.api;
+    let focused = signal(false);
+    crate::panes::side::help::bind_editor(wb, api, focused, code::caret_language);
+    language::shown(wb);
     let (focus, blur) = (wb.clone(), wb.find.clone());
     let blocks_wb = wb.clone();
     let blocks_page = page.clone();
     let render_wb = wb.clone();
-    let code = editor
-        .element
+    let folds = page.folds;
+    let code = language::attach(wb, editor.element, api)
         .line_numbers(true)
+        .fold_ranges(move || {
+            let fold = |(from, to): &(u32, u32)| EditorFoldRange::new(*from, *to);
+            Some(folds.with(|folds| folds.iter().map(fold).collect()))
+        })
         .soft_wrap(wraps)
         .blocks(move || results::blocks(&blocks_wb, &blocks_page))
         .render_block(move |block: &EditorBlock| results::block(&render_wb, block))
@@ -457,6 +563,7 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
         .flex_1()
         .min_h(px(0.0))
         .on_focus(move || {
+            focused.set(true);
             focus.find.focused(0);
             // After the editor binds its own keys for the focus.
             let focuses = focus.focuses;
@@ -465,7 +572,10 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
                 focuses.update(|n| *n += 1);
             });
         })
-        .on_blur(move || blur.blurred(0));
+        .on_blur(move || {
+            focused.set(false);
+            blur.blurred(0);
+        });
     let code = crate::editor::edit_menu::follow(wb, code, api, false);
     let code = wb.find.attach(code, api, 0);
     bind_keys(wb);
@@ -476,9 +586,12 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
         .into_element()
 }
 
-/// ⇧↵ while the page's editor has the keyboard, bound again each time it
-/// takes it (after the editor binds its own Return keys). ⌘↵ is phase 2
-/// (Q600 A: its result under the chunk); until then it is the editor's.
+/// What a key does in the page's editor.
+type Pressed = fn(&Workbench, &EditorApi);
+
+/// ⇧↵, ⌘↵ and ⌥⌘I (Insert Chunk) while the page's editor has the keyboard,
+/// bound again each time it takes it (after the editor binds its own Return
+/// keys).
 fn bind_keys(wb: &Workbench) {
     let wb = wb.clone();
     let ticks = wb.find.focus_ticks;
@@ -487,16 +600,23 @@ fn bind_keys(wb: &Workbench) {
         if wb.find.focused_order().is_none() {
             return;
         }
-        let wb = wb.clone();
         let options = KeyOptions {
             when: nsh_core::keymap::When::Always,
             ..Default::default()
         };
-        on_key_with("shift+enter", options, move |_| {
-            if let Some(api) = wb.find.focused_editor() {
-                shift_return(&wb, &api);
-            }
-        });
+        let keys: [(&str, Pressed); 3] = [
+            ("shift+enter", shift_return),
+            ("mod+enter", code::run_statement),
+            (INSERT_CHUNK, |wb, _| code::insert_chunk(wb)),
+        ];
+        for (key, pressed) in keys {
+            let wb = wb.clone();
+            on_key_with(key, options, move |_| {
+                if let Some(api) = wb.find.focused_editor() {
+                    pressed(&wb, &api);
+                }
+            });
+        }
     });
 }
 
@@ -509,6 +629,7 @@ pub fn show_as_cells(wb: &Workbench) {
     let text = text(wb);
     match notebook::parse_as(&nb.path, &text, notebook::Format::Quarto) {
         Ok(mut cells) => {
+            wb.settle_results();
             cells.language = nb.language.clone().or(cells.language);
             cells.kernel = nb.kernel.clone().or(cells.kernel);
             wb.reshape(cells);

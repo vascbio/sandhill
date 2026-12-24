@@ -14,7 +14,6 @@ use nsh_core::prelude::*;
 use serde_json::json;
 
 use super::Source;
-use super::doc::position_byte;
 
 /// How long the pointer rests on a name before its box shows.
 const HOVER_PAUSE: Duration = Duration::from_secs(3);
@@ -124,16 +123,7 @@ pub fn hovered(wb: &crate::workbench::Workbench, source: Option<Source>, event: 
         .unwrap_or_default();
     // The name's own letters only: not blanks or punctuation, and not the
     // room past the end of a line.
-    let (start, end) = (
-        position_byte(
-            &text,
-            lsp_types::Position::new(event.range.start.line, event.range.start.column),
-        ),
-        position_byte(
-            &text,
-            lsp_types::Position::new(event.range.end.line, event.range.end.column),
-        ),
-    );
+    let (start, end) = (source.byte(event.range.start), source.byte(event.range.end));
     let word = &text[start.min(text.len())..end.min(text.len())];
     let name = !word.is_empty()
         && word
@@ -143,10 +133,7 @@ pub fn hovered(wb: &crate::workbench::Workbench, source: Option<Source>, event: 
     if !name {
         return;
     }
-    let byte = position_byte(
-        &text,
-        lsp_types::Position::new(event.position.line, event.position.column),
-    );
+    let byte = source.byte(event.position);
     let bounds = event.page_bounds;
     let wb = wb.clone();
     spawn(async move {

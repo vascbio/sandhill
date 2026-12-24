@@ -317,6 +317,17 @@ pub fn items(wb: &Workbench) -> Vec<Item> {
     let Some(nb) = wb.notebook.get_untracked() else {
         return Vec::new();
     };
+    if nb.quarto_source() {
+        let page = wb.page.now(wb);
+        let entries = crate::quarto_page::shape::outline(&page.text);
+        let item = |entry: Entry| Item {
+            cell: 0,
+            line: entry.line,
+            level: entry.level,
+            title: entry.title,
+        };
+        return entries.into_iter().map(item).collect();
+    }
     let language = nb.language.clone().unwrap_or_else(|| "text".into());
     let mut out = Vec::new();
     for (i, cell) in nb.cells.iter().enumerate() {

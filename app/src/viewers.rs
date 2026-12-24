@@ -97,7 +97,8 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
     });
     let api = editor.api;
     let focused = signal(false);
-    crate::panes::side::help::bind_editor(wb, api, focused, language);
+    let of_help = crate::editor::language::code_language(&language);
+    crate::panes::side::help::bind_editor(wb, api, focused, move |_, _| of_help);
     let target = wb.side.editor_link;
     let rel = wb.open_file.get_untracked();
     effect(move || {

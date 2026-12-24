@@ -505,7 +505,8 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
         crate::editor::language::edited(&edit_wb, &edit_id);
     });
     let api = editor.api;
-    crate::panes::side::help::bind_editor(wb, api, focused, language.to_string());
+    let of_help = crate::editor::language::code_language(language);
+    crate::panes::side::help::bind_editor(wb, api, focused, move |_, _| of_help);
     let (source_wb, source_id) = (wb.clone(), id.clone());
     let code = crate::editor::language::completion::complete(wb, editor.element, api, move || {
         crate::editor::language::cell_source(&source_wb, &source_id)

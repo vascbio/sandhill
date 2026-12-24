@@ -11,7 +11,8 @@
 //!   `tab-key N`: Tab there (the list and its documentation at once);
 //! - `hover N LINE COLUMN`: the pointer resting on the name there (the
 //!   explanation box after its pause);
-//! - `run-line`: ⌘↵ in a script (the statement at the caret runs);
+//! - `run-line`: ⌘↵ in a script or a Quarto page (the statement at the
+//!   caret runs);
 //! - `history REL`: File History… for REL; `history-pick N`: its Nth
 //!   version (from 1, newest first); `history-restore`, `history-close`;
 //! - `wrap N`: the Wrap button for editor N's file type;
@@ -134,11 +135,13 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
             event.range = range;
             event.page_bounds = bounds;
             event.page_position = bounds.center();
-            let source = wb
-                .notebook
-                .get_untracked()
-                .and_then(|nb| nb.cells.get(order).map(|c| c.id.clone()))
-                .and_then(|id| super::language::cell_source(wb, &id));
+            let nb = wb.notebook.get_untracked();
+            let source = if nb.as_ref().is_some_and(|nb| nb.quarto_source()) {
+                crate::quarto_page::language::at_line(wb, line)
+            } else {
+                nb.and_then(|nb| nb.cells.get(order).map(|c| c.id.clone()))
+                    .and_then(|id| super::language::cell_source(wb, &id))
+            };
             super::language::hover::hovered(wb, source, &event);
             Ok(())
         }
@@ -148,7 +151,12 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
                     .notebook
                     .with_untracked(|n| n.as_ref().and_then(|n| n.language.clone()))
                     .unwrap_or_default();
-                super::run::run_statement(wb, &api, &language);
+                let page = |n: &crate::notebook::Notebook| n.quarto_source();
+                if wb.notebook.with_untracked(|n| n.as_ref().is_some_and(page)) {
+                    crate::quarto_page::code::run_statement(wb, &api);
+                } else {
+                    super::run::run_statement(wb, &api, &language);
+                }
                 Ok(())
             }
             None => Err("no script editor".into()),

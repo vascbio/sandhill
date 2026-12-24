@@ -134,13 +134,38 @@ pub fn insertion(text: &str, cursor: usize, assignment: bool, pipe: &str) -> Str
 /// project's editors and the Console's input both use it.
 pub fn type_operator(api: &EditorApi, assignment: bool) {
     if let Some((text, at)) = caret(api) {
-        api.insert(insertion(&text, at, assignment, crate::settings::r_pipe()));
+        type_operator_in(api, &text, at, assignment);
     }
 }
 
-/// `r` or `python` for the editor that has the keyboard (a Quarto chunk's
-/// own language), else `None`.
-fn focused_language(wb: &Workbench) -> Option<&'static str> {
+fn type_operator_in(api: &EditorApi, text: &str, at: usize, assignment: bool) {
+    api.insert(insertion(text, at, assignment, crate::settings::r_pipe()));
+}
+
+/// The code around the caret of `api`, the editor that has the keyboard,
+/// with its language (`r`, `python`) and the caret's byte in it: a script,
+/// a cell, or the chunk of a Quarto page the caret is in.
+fn code_at_caret(wb: &Workbench, api: &EditorApi) -> Option<(&'static str, String, usize)> {
+    if on_page(wb) {
+        return crate::quarto_page::code::caret_code(wb, api);
+    }
+    let language = focused_language(wb, api)?;
+    let (text, at) = caret(api)?;
+    Some((language, text, at))
+}
+
+fn on_page(wb: &Workbench) -> bool {
+    let page = |nb: &crate::notebook::Notebook| nb.quarto_source();
+    wb.notebook
+        .with_untracked(|nb| nb.as_ref().is_some_and(page))
+}
+
+/// `r` or `python` for the editor `api` that has the keyboard (a Quarto
+/// chunk's own language), else `None`.
+fn focused_language(wb: &Workbench, api: &EditorApi) -> Option<&'static str> {
+    if on_page(wb) {
+        return crate::quarto_page::code::caret_language(wb, api);
+    }
     let order = wb.find.focused_order()?;
     let nb = wb.notebook.get_untracked()?;
     let main = nb.language.clone().unwrap_or_default();
@@ -163,11 +188,9 @@ fn caret(api: &EditorApi) -> Option<(String, usize)> {
 }
 
 /// Return: under an open call's first argument, else as the editor does.
-fn enter(api: &EditorApi, language: Option<&str>) {
-    let indent = language.and_then(|l| {
-        let (text, at) = caret(api)?;
-        continuation(&text[..at], l == "python")
-    });
+fn enter(wb: &Workbench, api: &EditorApi) {
+    let indent = code_at_caret(wb, api)
+        .and_then(|(language, code, at)| continuation(&code[..at], language == "python"));
     match indent {
         Some(indent) => api.insert(format!("\n{indent}")),
         None => api.run(EditorCommand::Newline),
@@ -196,7 +219,7 @@ pub fn bind(wb: &Workbench) {
             let Some(api) = w.find.focused_editor() else {
                 return;
             };
-            match focused_language(&w) {
+            match focused_language(&w, &api) {
                 Some(_) => super::language::completion::tab(&w.language, &api),
                 None => api.run(EditorCommand::Indent),
             }
@@ -204,7 +227,7 @@ pub fn bind(wb: &Workbench) {
         let w = wb.clone();
         on_key_with("enter", options, move |_| {
             if let Some(api) = w.find.focused_editor() {
-                enter(&api, focused_language(&w));
+                enter(&w, &api);
             }
         });
         // ⌘Z and ⇧⌘Z: a notebook's last restored version taken back or
@@ -230,10 +253,9 @@ pub fn bind(wb: &Workbench) {
                 let Some(api) = w.find.focused_editor() else {
                     return;
                 };
-                if focused_language(&w) != Some("r") {
-                    return;
+                if let Some(("r", code, at)) = code_at_caret(&w, &api) {
+                    type_operator_in(&api, &code, at, assignment);
                 }
-                type_operator(&api, assignment);
             });
         }
     });

@@ -13,8 +13,7 @@ use crate::workbench::Workbench;
 /// What ⌘↵ runs in `text` with the caret on `line`, and the line the caret
 /// goes to next.
 pub fn statement_at(text: &str, language: &str, line: usize) -> (Option<String>, usize) {
-    let all = statements::statements(text, language);
-    let here = all.iter().find(|s| s.from <= line && line <= s.to);
+    let (here, target) = statement_lines(text, language, line);
     let code = here.map(|s| {
         text.split('\n')
             .skip(s.from)
@@ -22,13 +21,24 @@ pub fn statement_at(text: &str, language: &str, line: usize) -> (Option<String>,
             .collect::<Vec<_>>()
             .join("\n")
     });
+    (code, target)
+}
+
+/// The statement around `line` of `text`, and the line of the next.
+pub fn statement_lines(
+    text: &str,
+    language: &str,
+    line: usize,
+) -> (Option<statements::Statement>, usize) {
+    let all = statements::statements(text, language);
+    let here = all.iter().find(|s| s.from <= line && line <= s.to).copied();
     let after = here.map_or(line, |s| s.to);
     let lines = text.split('\n').count();
     let target = all
         .iter()
         .find(|s| s.from > after)
         .map_or((after + 1).min(lines.saturating_sub(1)), |s| s.from);
-    (code, target)
+    (here, target)
 }
 
 /// ⌘↵ in the script's editor `api`, written in `language` (`r`, `python`).

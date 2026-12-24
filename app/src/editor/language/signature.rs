@@ -326,7 +326,7 @@ fn active_parameter(
 
 // ---- Following the caret, and the hint --------------------------------
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -337,7 +337,6 @@ use sandhill_proto::{Call, InspectReply};
 use serde_json::json;
 
 use super::Source;
-use super::doc::position_byte;
 use crate::look::{self, palette};
 use crate::workbench::Workbench;
 
@@ -355,6 +354,8 @@ pub struct SignatureHint {
     pub shown: Signal<Option<(Hint, Bounds<Points>)>>,
     /// What was last asked: the document, the call's `(`, the argument.
     asked: Rc<RefCell<Option<Asked>>>,
+    /// The editor it was asked from ([`next_owner`]).
+    asker: Rc<Cell<u64>>,
     /// The call Escape closed the hint for (the document, the cell, its
     /// `(`): it stays closed there until the caret leaves the call.
     dismissed: Rc<RefCell<Option<(String, usize, usize)>>>,
@@ -390,6 +391,7 @@ impl Default for SignatureHint {
         SignatureHint {
             shown: signal(None),
             asked: Rc::default(),
+            asker: Rc::default(),
             dismissed: Rc::default(),
             subject: Rc::default(),
         }
@@ -431,30 +433,15 @@ impl SignatureHint {
     }
 
     /// The editor numbered `owner` is gone (its tab or file switched, its
-    /// pane closed, the Console's input made again): its hint goes.
+    /// pane closed, the Console's input made again), lost the focus (as in
+    /// the old app, `blur_signature`), or has its caret outside the code of
+    /// the call: its hint goes.
     pub fn editor_gone(&self, owner: u64) {
-        let mine = self
-            .subject
-            .borrow()
-            .as_ref()
-            .is_some_and(|s| s.owner == owner);
+        let shown = self.subject.borrow();
+        let mine = shown.as_ref().is_some_and(|s| s.owner == owner)
+            || (self.asked.borrow().is_some() && self.asker.get() == owner);
+        drop(shown);
         if mine {
-            self.hide();
-        }
-    }
-
-    /// Whether the hint is the one asked for cell `cell` of `path`.
-    fn is_for(&self, path: &str, cell: usize) -> bool {
-        self.asked
-            .borrow()
-            .as_ref()
-            .is_some_and(|a| a.0 == path && a.1 == cell)
-    }
-
-    /// The editor of cell `cell` of `path` lost the focus: its hint goes,
-    /// as in the old app (`blur_signature`).
-    pub fn leave(&self, path: &str, cell: usize) {
-        if self.is_for(path, cell) {
             self.hide();
         }
     }
@@ -482,6 +469,8 @@ pub fn follow(
 ) {
     let hint = wb.language.signature.clone();
     let Some(source) = source else {
+        // In the text around a Quarto page's chunks.
+        hint.editor_gone(owner);
         return;
     };
     let r = source.language == "r";
@@ -493,6 +482,10 @@ pub fn follow(
         .borrow()
         .as_ref()
         .is_some_and(|a| a.0 == source.path && a.1 == source.cell);
+    // The caret went to another chunk of the page.
+    if source.start.is_some() && !mine {
+        hint.editor_gone(owner);
+    }
     // The blank a walk has selected keeps the hint, asked at its start
     // (2026-12-04); any other selection hides it.
     if let Some(start) = api
@@ -513,13 +506,16 @@ pub fn follow(
         return;
     };
     let mut source = source;
-    if let Some((_, t)) = source.cells.iter_mut().find(|(c, _)| *c == source.cell) {
+    // A chunk of a Quarto page is read from its editor already.
+    let start = source.start.map_or(0, |start| start.byte);
+    if source.start.is_none()
+        && let Some((_, t)) = source.cells.iter_mut().find(|(c, _)| *c == source.cell)
+    {
         t.clone_from(&text);
     }
-    let cursor = position_byte(
-        &text,
-        lsp_types::Position::new(sel.head.line, sel.head.column),
-    );
+    let editors = text;
+    let text = source.text().to_string();
+    let cursor = source.byte(sel.head);
     let trigger = text[..cursor]
         .chars()
         .rev()
@@ -573,7 +569,8 @@ pub fn follow(
         return;
     }
     hint.asked.replace(Some(key.clone()));
-    let before = text[..call.open + 1].to_string();
+    hint.asker.set(owner);
+    let before = editors[..start + call.open + 1].to_string();
     let editor = api;
     let wb = wb.clone();
     spawn(async move {

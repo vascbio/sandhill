@@ -48,6 +48,15 @@ const LIBRARY: &[&str] = &["library", "require", "requireNamespace"];
 /// What else asks for completions as it is typed.
 pub const TRIGGERS: [&str; 7] = ["$", "@", "[", "(", ",", "::", "."];
 
+/// Where a cell's code starts in the text of its editor: a chunk's in a
+/// Quarto page, which holds more than it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Start {
+    pub byte: usize,
+    /// The line, from 0; the code starts at the line's start.
+    pub line: u32,
+}
+
 /// Where an editor's text sits in its document, asked at each request.
 #[derive(Clone, Debug)]
 pub struct Source {
@@ -61,6 +70,9 @@ pub struct Source {
     pub cells: Vec<(usize, String)>,
     /// The editor's cell among them.
     pub cell: usize,
+    /// Where that cell's code starts in the editor; none when it is all of
+    /// the editor's text.
+    pub start: Option<Start>,
     /// The R kernel Ark serves the document from.
     pub lsp_session: Option<String>,
     /// A kernel that answers completion requests (not Ark).
@@ -70,11 +82,22 @@ pub struct Source {
 }
 
 impl Source {
-    fn text(&self) -> &str {
+    pub(super) fn text(&self) -> &str {
         self.cells
             .iter()
             .find(|(c, _)| *c == self.cell)
             .map_or("", |(_, t)| t.as_str())
+    }
+
+    /// The first line of the cell's code in its editor.
+    fn first_line(&self) -> u32 {
+        self.start.map_or(0, |start| start.line)
+    }
+
+    /// The byte of the cell's code at `position` of its editor.
+    pub(crate) fn byte(&self, position: EditorPosition) -> usize {
+        let line = position.line.saturating_sub(self.first_line());
+        position_byte(self.text(), lsp_types::Position::new(line, position.column))
     }
 
     pub(crate) fn document(&self) -> Document {
@@ -544,7 +567,7 @@ fn package_item(package: sandhill_proto::Package, token: lsp_types::Range) -> Co
 }
 
 /// An item for nsh's list, its place kept in `sort_text`.
-fn list_item(shown: &Shown, at: usize) -> EditorCompletionItem {
+pub(crate) fn list_item(shown: &Shown, at: usize) -> EditorCompletionItem {
     let item = &shown.item;
     let mut out = EditorCompletionItem::new(item.label.clone());
     out.kind = item.kind.and_then(kind);
@@ -557,9 +580,10 @@ fn list_item(shown: &Shown, at: usize) -> EditorCompletionItem {
             CompletionTextEdit::InsertAndReplace(edit) => (edit.replace, &edit.new_text),
         };
         out.insert_text = Some(SharedString::from(new_text.clone()));
+        let first = shown.source.first_line();
         out.range = Some(EditorRange::new(
-            EditorPosition::new(range.start.line, range.start.character),
-            EditorPosition::new(range.end.line, range.end.character),
+            EditorPosition::new(first + range.start.line, range.start.character),
+            EditorPosition::new(first + range.end.line, range.end.character),
         ));
     }
     out
@@ -573,13 +597,10 @@ pub fn complete(
     api: ComponentRef<Editor>,
     source: impl Fn() -> Option<Source> + 'static,
 ) -> nsh_base::EditorElement {
-    let source: Rc<dyn Fn() -> Option<Source>> = Rc::new(source);
-    let lang = wb.language.clone();
-    let (hover_wb, hover_source) = (wb.clone(), source.clone());
-    let end_lang = lang.clone();
+    let source: Rc<SourceAt> = Rc::new(move |_| source());
     // Its problems, as squiggles.
-    let (marks, mark_source) = (lang.diagnostics.clone(), source.clone());
-    let key = move || untracked(|| mark_source()).map(|s| (s.path, s.cell));
+    let (marks, mark_source) = (wb.language.diagnostics.clone(), source.clone());
+    let key = move || untracked(|| mark_source(None)).map(|s| (s.path, s.cell));
     let menu_wb = wb.clone();
     let editor = editor
         .on_context_menu(move |event: &nsh_base::editor::EditorContextMenuEvent| {
@@ -588,12 +609,39 @@ pub fn complete(
         .diagnostics(move || match key() {
             Some((path, cell)) => marks.of(&path, cell),
             None => Vec::new(),
-        })
+        });
+    lists(wb, hovers(wb, editor, source.clone()), api, source, false)
+}
+
+/// Which document a line of an editor (from 0; none: its caret's) is in.
+pub(crate) type SourceAt = dyn Fn(Option<u32>) -> Option<Source>;
+
+/// Turns on completion and hover in a Quarto page's editor, whose chunks
+/// `source` tells apart by their lines; `problems` are theirs, where they
+/// stand in the page.
+pub(crate) fn complete_page(
+    wb: &crate::workbench::Workbench,
+    editor: nsh_base::EditorElement,
+    api: ComponentRef<Editor>,
+    source: Rc<SourceAt>,
+    problems: impl Fn() -> Vec<nsh_base::EditorDiagnostic> + 'static,
+) -> nsh_base::EditorElement {
+    let editor = editor.diagnostics(problems);
+    lists(wb, hovers(wb, editor, source.clone()), api, source, false)
+}
+
+/// The explanation box, asked for the code `source` finds at the pointer.
+fn hovers(
+    wb: &crate::workbench::Workbench,
+    editor: nsh_base::EditorElement,
+    source: Rc<SourceAt>,
+) -> nsh_base::EditorElement {
+    let (wb, end) = (wb.clone(), wb.language.hover.clone());
+    editor
         .on_hover(move |event: &nsh_base::EditorHoverEvent| {
-            super::hover::hovered(&hover_wb, hover_source(), event)
+            super::hover::hovered(&wb, source(Some(event.position.line)), event)
         })
-        .on_hover_end(move || end_lang.hover.ended());
-    lists(wb, editor, api, source, false)
+        .on_hover_end(move || end.ended())
 }
 
 /// Turns on completion in the Console's input, as today's app had it there
@@ -606,7 +654,7 @@ pub fn complete_console(
     api: ComponentRef<Editor>,
     source: impl Fn() -> Option<Source> + 'static,
 ) -> nsh_base::EditorElement {
-    lists(wb, editor, api, Rc::new(source), true)
+    lists(wb, editor, api, Rc::new(move |_| source()), true)
 }
 
 /// The completion list and the signature hint, answered for `source`
@@ -615,7 +663,7 @@ fn lists(
     wb: &crate::workbench::Workbench,
     editor: nsh_base::EditorElement,
     api: ComponentRef<Editor>,
-    source: Rc<dyn Fn() -> Option<Source>>,
+    source: Rc<SourceAt>,
     console: bool,
 ) -> nsh_base::EditorElement {
     let lang = wb.language.clone();
@@ -623,7 +671,7 @@ fn lists(
     let accept_lang = lang.clone();
     let accept_wb = wb.clone();
     let (sig_wb, sig_source) = (wb.clone(), source.clone());
-    let (blur_wb, blur_source) = (wb.clone(), source.clone());
+    let blurred = wb.language.signature.clone();
     // This editor's hint goes with it (a tab or file switched, a pane
     // closed, the Console's input made again).
     let owner = super::signature::next_owner();
@@ -631,15 +679,11 @@ fn lists(
     cleanup(move || gone.editor_gone(owner));
     editor
         .on_selection_change(move |at: &Vec<nsh_base::EditorSelection>| {
-            super::signature::follow(&sig_wb, api, owner, untracked(|| sig_source()), at)
+            super::signature::follow(&sig_wb, api, owner, untracked(|| sig_source(None)), at)
         })
         // An editor that loses the focus takes its signature hint with it
         // (a cell run with Shift-Return moves on to the next).
-        .on_blur(move || {
-            if let Some(source) = untracked(|| blur_source()) {
-                blur_wb.language.signature.leave(&source.path, source.cell);
-            }
-        })
+        .on_blur(move || blurred.editor_gone(owner))
         .completion(true)
         .completion_trigger_characters(
             TRIGGERS
@@ -683,11 +727,11 @@ fn request_completions(
     wb: &crate::workbench::Workbench,
     lang: &Language,
     api: ComponentRef<Editor>,
-    source: &dyn Fn() -> Option<Source>,
+    source: &SourceAt,
     request: EditorCompletionRequest,
 ) {
     tracing::debug!(target: "sandhill::completion", "request {:?} {:?} {:?}", request.id, request.trigger, request.query);
-    let Some(source) = source() else {
+    let Some(source) = source(None) else {
         tracing::debug!(target: "sandhill::completion", "no source");
         return;
     };
@@ -695,8 +739,11 @@ fn request_completions(
         return;
     }
     let text = source.text().to_string();
-    // nsh's offset counts the editor's text: the cell's.
-    let byte = utf16_byte(&text, request.offset);
+    let byte = match source.start {
+        // nsh's offset counts the editor's text: the cell's.
+        None => utf16_byte(&text, request.offset),
+        Some(_) => source.byte(request.position),
+    };
     let line_start = text[..byte].rfind('\n').map_or(0, |n| n + 1);
     let line = &text[line_start..byte];
     let tab = std::mem::take(&mut lang.inner.borrow_mut().tab);
@@ -724,6 +771,7 @@ fn request_completions(
                 // the list at once), and the pause shows the list only if
                 // nothing was typed since (not after `x <- `).
                 let lang = lang.clone();
+                let asked = api.api::<EditorApi>().map(|api| api.value());
                 spawn(async move {
                     timer(Duration::ZERO).await;
                     if let Some(api) = api.api::<EditorApi>()
@@ -734,7 +782,7 @@ fn request_completions(
                     timer(TYPING_PAUSE).await;
                     if lang.inner.borrow().typed == typed
                         && let Some(api) = api.api::<EditorApi>()
-                        && api.value() == text
+                        && Some(api.value()) == asked
                     {
                         api.show_completions();
                     }
@@ -925,6 +973,7 @@ mod tests {
                         .on_completion_request(move |request: &EditorCompletionRequest| {
                             let mut item = serde_json::from_value(props.item.clone()).unwrap();
                             let source = Source {
+                                start: None,
                                 project: "/fixture".into(),
                                 path: "/fixture/script".into(),
                                 language: props.language.clone(),
@@ -1140,6 +1189,7 @@ mod tests {
                     component_position(&text, cursor),
                 );
                 let source = Source {
+                    start: None,
                     project: "/fixture".into(),
                     path: "/fixture/script.R".into(),
                     language: "r".into(),

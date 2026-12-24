@@ -1,0 +1,159 @@
+//! The results of a Quarto page go with its chunks in the daemon too
+//! (`crate::quarto_page::stored`): told before a run or Clear names a
+//! chunk, when the page is saved, when it leaves the screen, and when it
+//! closes, which is when the results of deleted chunks go.
+
+use sandhill_proto::{Call, CellMove, SavedChunks};
+
+use super::{Parked, Workbench};
+use crate::notebook::Notebook;
+use crate::quarto_page::stored::{Closed, Shown, Stored, Written};
+
+impl Parked {
+    fn with_results<T>(&mut self, with: impl FnOnce(&mut Stored, &Shown) -> T) -> Option<T> {
+        let place = self.place.as_ref()?;
+        Some(with(&mut self.stored, &place.shown(&self.cell_runs)))
+    }
+
+    /// What its page tells the daemon as it closes.
+    fn closes(&mut self) -> Option<(String, Closed)> {
+        let nb = self.notebook.as_ref().filter(|nb| nb.quarto_source())?;
+        let path = nb.path.clone();
+        let discarded = self.dirty;
+        let closed = self.with_results(|stored, page| stored.close(page, discarded))?;
+        Some((path, closed))
+    }
+}
+
+impl Workbench {
+    /// `with` on the results of the page at `path`, shown or in its tab;
+    /// `None` when it is not open so, or not drawn yet.
+    fn with_results<T>(
+        &self,
+        path: &str,
+        with: impl FnOnce(&mut Stored, &Shown) -> T,
+    ) -> Option<T> {
+        let here = |nb: &Notebook| nb.path == path && nb.quarto_source();
+        if self
+            .notebook
+            .with_untracked(|nb| nb.as_ref().is_some_and(here))
+        {
+            let mut stored = self.stored.get_untracked();
+            let out = self.page.shown(self, |page| with(&mut stored, page))?;
+            if self.stored.with_untracked(|now| *now != stored) {
+                self.stored.set(stored);
+            }
+            return Some(out);
+        }
+        let mut parked = self.inner.parked.borrow_mut();
+        let doc = (parked.values_mut()).find(|doc| doc.notebook.as_ref().is_some_and(here))?;
+        doc.with_results(with)
+    }
+
+    /// The path of the page shown.
+    fn page_path(&self) -> Option<String> {
+        self.notebook.with_untracked(|nb| {
+            let page = nb.as_ref().filter(|nb| nb.quarto_source())?;
+            Some(page.path.clone())
+        })
+    }
+
+    /// The daemon keeps each result of the page shown under its chunk's id
+    /// now, whatever is sent in order after this.
+    pub(crate) fn settle_results(&self) {
+        let Some(path) = self.page_path().filter(|_| self.daemon().is_some()) else {
+            return;
+        };
+        self.page.reread(self);
+        let moves = self.with_results(&path, |stored, page| stored.settle_page(page));
+        self.move_results(path, moves.unwrap_or_default(), None);
+    }
+
+    /// The page at `path` was saved as `written`.
+    pub(super) fn page_saved(&self, path: &str, written: &Written) {
+        let told = self.with_results(path, |stored, page| stored.saved(page, written));
+        if let Some((moves, saved)) = told.flatten() {
+            self.move_results(path.to_string(), moves, Some(saved));
+        }
+    }
+
+    fn move_results(&self, file: String, moves: Vec<CellMove>, saved: Option<SavedChunks>) {
+        let saved = saved.filter(|saved| !saved.cell_ids.is_empty());
+        let Some(daemon) = self
+            .daemon()
+            .filter(|_| !moves.is_empty() || saved.is_some())
+        else {
+            return;
+        };
+        let moved = daemon.call_in_order::<usize>(Call::MoveCellOutputs {
+            file: file.clone(),
+            moves,
+            saved,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            if let Err(err) = moved.await {
+                tracing::warn!("the results of {file} stay where they were: {err:#}");
+                wb.with_results(&file, |stored, page| stored.lost(page));
+            }
+        });
+    }
+
+    /// The document shown closes: as saved, or going back to that.
+    pub(super) fn page_closes(&self) {
+        let Some(path) = self.page_path() else {
+            return;
+        };
+        let discarded = self.dirty.get_untracked();
+        self.page.reread(self);
+        if let Some(closed) = self.with_results(&path, |stored, page| stored.close(page, discarded))
+        {
+            self.tell_closed(path, closed);
+        }
+    }
+
+    pub(super) fn parked_closes(&self, doc: &mut Parked) {
+        if let Some((path, closed)) = doc.closes() {
+            self.tell_closed(path, closed);
+        }
+    }
+
+    /// The project closes, or Sandhill quits: its pages with it.
+    pub(crate) fn pages_close(&self) {
+        self.page_closes();
+        let mut parked = self.inner.parked.take();
+        for doc in parked.values_mut() {
+            self.parked_closes(doc);
+        }
+        self.inner.parked.replace(parked);
+    }
+
+    /// Sent though the window closes; quitting waits for it.
+    fn tell_closed(&self, file: String, closed: Closed) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let mut calls = Vec::new();
+        if !closed.moves.is_empty() {
+            calls.push(Call::MoveCellOutputs {
+                file: file.clone(),
+                moves: closed.moves,
+                saved: None,
+            });
+        }
+        if !closed.let_go.is_empty() {
+            calls.push(Call::LetGoCellOutputs {
+                file,
+                cell_ids: closed.let_go,
+            });
+        }
+        for call in calls {
+            let told = daemon.call_in_order::<usize>(call);
+            crate::quit::waits_for(async move {
+                if let Err(err) = told.await {
+                    tracing::warn!("{err:#}");
+                }
+            });
+        }
+    }
+}

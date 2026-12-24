@@ -285,6 +285,7 @@ async fn finish(s: &State) {
     // ignore this.
     for wb in open_workbenches() {
         wb.quick_close_requested();
+        wb.pages_close();
     }
     settled().await;
     s.phase.set(Phase::Idle);

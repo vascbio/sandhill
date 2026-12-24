@@ -1469,6 +1469,7 @@ fn completion_source(wb: &Workbench) -> Option<crate::editor::language::Source> 
         script: false,
         cells: vec![(0, text)],
         cell: 0,
+        start: None,
         lsp_session,
         kernel_session,
         revision: 0,

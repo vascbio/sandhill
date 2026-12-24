@@ -41,9 +41,10 @@ pub fn code_of(chunk: &qmd::Chunk) -> String {
     chunk.code.trim_end_matches(['\n', '\r']).to_string()
 }
 
-/// The chunks of `text`, with no keys yet (0).
+/// The chunks of `text`, with no keys yet (0), as the editor holds it:
+/// their places are places in it.
 pub fn read(text: &str) -> Vec<qmd::Chunk> {
-    qmd::parse_chunks(text)
+    qmd::parse_chunks(&super::endings::shown(text))
 }
 
 /// `found` as the page's chunks, keyed by `keys` (one per chunk).
@@ -63,15 +64,119 @@ pub fn keyed(found: &[qmd::Chunk], keys: &[u64]) -> Vec<Chunk> {
         .collect()
 }
 
-/// For each chunk of `found` (read again from the text), the chunk of
-/// `known` it is, if any: the same label; else identical code; else the
-/// first one left between the chunks tied around it (the chunk being
-/// typed in, whose code changed). Each of `known` is tied at most once.
-pub fn tie(
+/// A chunk deleted from the text: ⌘Z (or typing it again) brings it back
+/// with its result, which waits under `id` until then.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grave {
+    pub key: u64,
+    pub label: Option<String>,
+    pub language: String,
+    pub code: String,
+    pub id: String,
+}
+
+/// What [`read_again`] finds.
+#[derive(Debug, PartialEq)]
+pub struct Again {
+    /// Each chunk's key, in the text's order.
+    pub keys: Vec<u64>,
+    /// The ids that changed, old then new.
+    pub renames: Vec<(String, String)>,
+    pub graves: Vec<Grave>,
+}
+
+/// The text read again: each chunk of `found` keeps the key it had among
+/// `known`, or takes that of a deleted one typed back, or gets `fresh`;
+/// one no longer there joins the graves, its result under `aside`.
+pub fn read_again(
     known: &[Chunk],
+    mut graves: Vec<Grave>,
     found: &[qmd::Chunk],
     carried: &HashMap<u64, u32>,
-) -> Vec<Option<usize>> {
+    mut fresh: impl FnMut() -> u64,
+    aside: impl Fn(u64) -> String,
+) -> Again {
+    let tied = tie(known, &graves, found, carried);
+    let mut renames = Vec::new();
+    let keys = (found.iter().zip(&tied))
+        .map(|(chunk, tie)| {
+            let (key, id) = match tie {
+                Some(Tie::Chunk(i)) => (known[*i].key, &known[*i].id),
+                Some(Tie::Grave(g)) => (graves[*g].key, &graves[*g].id),
+                None => return fresh(),
+            };
+            if *id != chunk.cell_id {
+                renames.push((id.clone(), chunk.cell_id.clone()));
+            }
+            key
+        })
+        .collect();
+    let mut at = 0;
+    graves.retain(|_| {
+        at += 1;
+        !tied.contains(&Some(Tie::Grave(at - 1)))
+    });
+    for (i, chunk) in known.iter().enumerate() {
+        if tied.contains(&Some(Tie::Chunk(i))) {
+            continue;
+        }
+        let id = aside(chunk.key);
+        renames.push((chunk.id.clone(), id.clone()));
+        graves.push(Grave {
+            key: chunk.key,
+            label: chunk.label.clone(),
+            language: chunk.language.clone(),
+            code: chunk.code.clone(),
+            id,
+        });
+    }
+    Again {
+        keys,
+        renames,
+        graves,
+    }
+}
+
+/// Which chunk one read again is: one of those known, or a deleted one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tie {
+    Chunk(usize),
+    Grave(usize),
+}
+
+/// For each chunk of `found` (read again from the text), the chunk of
+/// `known` it is, if any: the same label; else identical code, a deleted
+/// chunk's too; else the first one left between the chunks tied around it
+/// (the chunk being typed in, whose code changed); else a deleted one with
+/// its label. Each is tied at most once.
+pub fn tie(
+    known: &[Chunk],
+    graves: &[Grave],
+    found: &[qmd::Chunk],
+    carried: &HashMap<u64, u32>,
+) -> Vec<Option<Tie>> {
+    let known_ties = tie_known(known, graves, found, carried);
+    let mut tied = known_ties;
+    // Typed back with other code: a label is still its own.
+    for (j, chunk) in found.iter().enumerate() {
+        let alone = || found.iter().filter(|c| c.label == chunk.label).count() == 1;
+        if tied[j].is_none() && chunk.label.is_some() && alone() {
+            tied[j] = (0..graves.len())
+                .rev()
+                .find(|g| graves[*g].label == chunk.label)
+                .map(Tie::Grave)
+                .filter(|tie| !tied.contains(&Some(*tie)));
+        }
+    }
+    tied
+}
+
+fn tie_known(
+    known: &[Chunk],
+    graves: &[Grave],
+    found: &[qmd::Chunk],
+    carried: &HashMap<u64, u32>,
+) -> Vec<Option<Tie>> {
     let mut tied: Vec<Option<usize>> = vec![None; found.len()];
     let mut used = HashSet::new();
     // A label can identify a chunk on its own only while unique on both
@@ -131,9 +236,23 @@ pub fn tie(
             used.insert(i);
         }
     }
+    // A deleted chunk typed back as it was, the one deleted last first:
+    // not the chunk typed in its place meanwhile.
+    let mut back: Vec<Option<usize>> = vec![None; found.len()];
+    for (j, (chunk, code)) in found.iter().zip(&codes).enumerate() {
+        if tied[j].is_none() {
+            back[j] = (0..graves.len()).rev().find(|g| {
+                let grave = &graves[*g];
+                !back.contains(&Some(*g))
+                    && grave.label == chunk.label
+                    && grave.language == chunk.language
+                    && grave.code == *code
+            });
+        }
+    }
     // By place: between the chunks tied before and after it.
     for j in 0..found.len() {
-        if tied[j].is_some() {
+        if tied[j].is_some() || back[j].is_some() {
             continue;
         }
         let after = tied[..j].iter().flatten().max().map_or(0, |i| i + 1);
@@ -148,17 +267,32 @@ pub fn tie(
             used.insert(i);
         }
     }
-    tied
+    (tied.into_iter().zip(back))
+        .map(|(chunk, grave)| chunk.map(Tie::Chunk).or(grave.map(Tie::Grave)))
+        .collect()
 }
 
 /// A saved result as [`tie_saved`] needs it: the id it is kept under and
-/// the code that made it, when known.
+/// the code of its chunk when it was made, when known.
 pub trait Saved {
     fn id(&self) -> &str;
     fn code(&self) -> Option<&str>;
     fn language(&self) -> &str;
     fn quarto_source(&self) -> Option<&str> {
         None
+    }
+    /// Its chunk's id in that copy of the document, when no longer `id`.
+    fn quarto_id(&self) -> Option<&str> {
+        None
+    }
+    /// Its chunk's id when it was made.
+    fn chunk_id(&self) -> &str {
+        self.quarto_id().unwrap_or(self.id())
+    }
+    /// Its chunk was deleted from the page, which has not been closed
+    /// since: it is tied only to that same chunk back again.
+    fn deleted(&self) -> bool {
+        self.id().starts_with(sandhill_proto::DELETED_CHUNK)
     }
     fn started_ms(&self) -> i64 {
         0
@@ -170,13 +304,17 @@ impl Saved for sandhill_proto::CellOutputs {
         &self.cell_id
     }
     fn code(&self) -> Option<&str> {
-        self.code.as_deref()
+        let part = self.part.as_ref().map(|part| part.code.as_str());
+        part.or(self.code.as_deref())
     }
     fn language(&self) -> &str {
         &self.language
     }
     fn quarto_source(&self) -> Option<&str> {
         self.quarto_source.as_deref()
+    }
+    fn quarto_id(&self) -> Option<&str> {
+        self.quarto_id.as_deref()
     }
     fn started_ms(&self) -> i64 {
         self.started_ms
@@ -192,6 +330,8 @@ pub struct SavedTies {
     pub legacy: Vec<(usize, usize)>,
     /// Chunks with an ambiguous older result and no result of their own.
     pub rerun: Vec<usize>,
+    /// Results whose chunks were deleted and are nowhere in the document.
+    pub left_over: Vec<usize>,
 }
 
 /// Results from the journal or the results folder, matched on open.
@@ -207,6 +347,7 @@ pub fn tie_saved<S: Saved>(
     }
     let mut runs = vec![None; found.len()];
     let mut source_matches = HashMap::new();
+    let mut left_over = Vec::new();
     for (i, result) in saved.iter().enumerate() {
         let Some(hash) = result.quarto_source() else {
             continue;
@@ -224,10 +365,19 @@ pub fn tie_saved<S: Saved>(
             };
             tied.into_iter()
                 .enumerate()
-                .filter_map(|(current, old_i)| Some((old[old_i?].cell_id.clone(), current)))
+                .filter_map(|(current, old_i)| {
+                    let (old, now) = (&old[old_i?], &found[current]);
+                    let same = old.code == now.code && old.language == now.language;
+                    Some((old.cell_id.clone(), (current, same)))
+                })
                 .collect::<HashMap<_, _>>()
         });
-        if let Some(&current) = by_id.get(result.id())
+        let place = by_id.get(result.chunk_id()).copied();
+        if result.deleted() && place.is_none() {
+            left_over.push(i);
+        }
+        if let Some((current, same)) = place
+            && (same || !result.deleted())
             && runs[current].is_none_or(|other: usize| {
                 (saved[other].started_ms(), other) < (result.started_ms(), i)
             })
@@ -235,6 +385,12 @@ pub fn tie_saved<S: Saved>(
             runs[current] = Some(i);
         }
     }
+    let same = |chunk: &qmd::Chunk, s: &S| {
+        s.code()
+            .is_some_and(|c| same_code(chunk.code.trim_end_matches(['\n', '\r']), c))
+    };
+    let same_source =
+        |c: &qmd::Chunk, s: &S| c.language.eq_ignore_ascii_case(s.language()) && same(c, s);
     let mut used = HashSet::new();
     let mut pass = |tied: &mut Vec<Option<usize>>, matches: &dyn Fn(&qmd::Chunk, &S) -> bool| {
         for (j, chunk) in found.iter().enumerate() {
@@ -246,28 +402,23 @@ pub fn tie_saved<S: Saved>(
                 !used.contains(i)
                     && result.quarto_source().is_none()
                     && !by_legacy_id
-                        .get(result.id())
+                        .get(result.chunk_id())
                         .is_some_and(|group| group.len() > 1)
                     && matches(chunk, result)
+                    && (!result.deleted() || same_source(chunk, result))
             }) {
                 tied[j] = Some(i);
                 used.insert(i);
             }
         }
     };
-    let same = |chunk: &qmd::Chunk, s: &S| {
-        s.code()
-            .is_some_and(|c| same_code(chunk.code.trim_end_matches(['\n', '\r']), c))
-    };
-    let same_source =
-        |c: &qmd::Chunk, s: &S| c.language.eq_ignore_ascii_case(s.language()) && same(c, s);
-    pass(&mut runs, &|c, s| c.label.as_deref() == Some(s.id()));
-    pass(&mut runs, &|c, s| c.cell_id == s.id() && same(c, s));
+    pass(&mut runs, &|c, s| c.label.as_deref() == Some(s.chunk_id()));
+    pass(&mut runs, &|c, s| c.cell_id == s.chunk_id() && same(c, s));
     // Within a group of colliding IDs, identical code can follow a chunk
     // when its position changes, if it identifies just one chunk.
     pass(&mut runs, &|c, s| {
-        !by_legacy_id.contains_key(s.id())
-            && qmd::collision_base(s.id()) == Some(c.legacy_id.as_str())
+        !by_legacy_id.contains_key(s.chunk_id())
+            && qmd::collision_base(s.chunk_id()) == Some(c.legacy_id.as_str())
             && same_source(c, s)
             && by_legacy_id[c.legacy_id.as_str()]
                 .iter()
@@ -278,14 +429,14 @@ pub fn tie_saved<S: Saved>(
     // Identical code moves only unlabelled results: a label's result is
     // its label's.
     pass(&mut runs, &|c, s| {
-        c.label.is_none() && s.id().starts_with("chunk-") && same(c, s)
+        c.label.is_none() && s.chunk_id().starts_with("chunk-") && same(c, s)
     });
-    pass(&mut runs, &|c, s| c.cell_id == s.id());
+    pass(&mut runs, &|c, s| c.cell_id == s.chunk_id());
 
     let mut legacy = Vec::new();
     let mut ambiguous = HashSet::new();
     for (i, saved) in saved.iter().enumerate() {
-        if saved.quarto_source().is_some() {
+        if saved.quarto_source().is_some() || saved.deleted() {
             continue;
         }
         let Some(group) = by_legacy_id.get(saved.id()).filter(|group| group.len() > 1) else {
@@ -312,6 +463,7 @@ pub fn tie_saved<S: Saved>(
         runs,
         legacy,
         rerun,
+        left_over,
     }
 }
 
@@ -337,10 +489,9 @@ mod tests {
 
     fn keys_after_with_fences(before: &str, text: &str, carried: &HashMap<u64, u32>) -> Vec<u64> {
         let known = known(before);
-        tie(&known, &read(text), carried)
-            .into_iter()
-            .map(|t| t.map_or(0, |i| known[i].key))
-            .collect()
+        let fresh = || 0;
+        let aside = |key| format!("gone-{key}");
+        read_again(&known, Vec::new(), &read(text), carried, fresh, aside).keys
     }
 
     const DOC: &str = "---\ntitle: QC\n---\n\n```{r}\nx <- 1\n```\n\nText.\n\n```{r}\n#| label: top-genes\nhead(top)\n```\n\n```{python}\nprint(2)\n```\n";

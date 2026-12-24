@@ -52,7 +52,7 @@ impl Default for Diagnostics {
 }
 
 impl Diagnostics {
-    pub(super) fn revision(&self, path: &str, language: &str) -> u64 {
+    pub(crate) fn revision(&self, path: &str, language: &str) -> u64 {
         self.documents
             .borrow()
             .values()
@@ -109,6 +109,11 @@ impl Diagnostics {
     /// `source`'s text changed (or first showed): sent once typing stops.
     pub fn edited(&self, wb: &crate::workbench::Workbench, source: Source, now: bool) {
         let document = self.record(source.document());
+        // Nothing of it changed (another language's chunk of a Quarto page
+        // did, or its text): what was sent stands.
+        if !now && document.revision == source.revision {
+            return;
+        }
         let (this, wb) = (self.clone(), wb.clone());
         spawn(async move {
             if !now {

@@ -281,6 +281,7 @@ impl Shell {
         }
         if let Some(wb) = self.workbench(id) {
             wb.side.data.close_all();
+            wb.pages_close();
         }
         // In front: another project on its device comes forward, else one on
         // another device (question 441). The last project closing closes

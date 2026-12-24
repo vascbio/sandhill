@@ -201,7 +201,7 @@ impl Workbench {
         let shown = self.open_file.get_untracked();
         let shown = gone.iter().find(|(old, _)| shown.as_ref() == Some(old));
         if shown.is_some() {
-            self.park();
+            self.park_here();
         }
         for (old, new) in &gone {
             let parked = self.inner.parked.borrow_mut().remove(old);

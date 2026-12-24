@@ -480,10 +480,15 @@ fn more_menu(wb: &Workbench, parts: &Parts, tools: bool) {
         }
     }
     if parts.kind == Kind::Page {
-        let (clear, cells) = (wb.clone(), wb.clone());
+        let (clear, insert, cells) = (wb.clone(), wb.clone(), wb.clone());
         own.push(
             MenuItem::new("Clear All Results")
                 .on_select(move || crate::quarto_page::clear_all(&clear)),
+        );
+        own.push(
+            MenuItem::new("Insert Chunk")
+                .shortcut(crate::quarto_page::INSERT_CHUNK)
+                .on_select(move || crate::quarto_page::code::insert_chunk(&insert)),
         );
         // Today's cell view, until phase 4 of the plan.
         own.push(

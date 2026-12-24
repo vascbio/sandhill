@@ -7,7 +7,9 @@
 //! - `<key>/run`: the run line, Run (Stop while it runs), then
 //!   `#2  Output [5]  0.4s` in the code font, small and faint, and
 //!   "edited since run"; a rerun hint beside Run if an older result has
-//!   no clear owner. ⋯ at its right holds Clear Result.
+//!   no clear owner; after ⌘↵, which of the page's lines ran. ⋯ at its
+//!   right runs the chunks above or from here down, folds the results to
+//!   this line, and clears them.
 //! - `<key>/out/<n>`: each result, a block of its own (the plan's "one block
 //!   per result"), so text streaming into one never draws a plot beside it
 //!   again. Text and tables scroll in their own box past 480 points.
@@ -25,7 +27,7 @@ use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
 use serde_json::Value;
 
-use super::{Page, run_line_height};
+use super::{Page, Span, run_line_height};
 use crate::look::{self, palette};
 use crate::notebook::{self, Shown};
 use crate::workbench::{RunView, Session, Workbench};
@@ -82,6 +84,7 @@ const AFTER_BOX: f32 = 6.0;
 pub(super) fn blocks(wb: &Workbench, page: &Page) -> Vec<EditorBlock> {
     let lines = page.closing_lines(wb);
     let heights = page.heights.get();
+    let folded = page.folded.get();
     let ids: HashMap<u64, String> = page
         .chunks
         .with(|c| c.iter().map(|c| (c.key, c.id.clone())).collect());
@@ -96,6 +99,7 @@ pub(super) fn blocks(wb: &Workbench, page: &Page) -> Vec<EditorBlock> {
             };
             out.push(height(Part::Run, run_line_height()));
             for (n, output) in run
+                .filter(|_| !folded.contains(&key))
                 .map(|r| r.outputs.as_slice())
                 .unwrap_or_default()
                 .iter()
@@ -238,7 +242,7 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
         let (run, id) = (run.clone(), id.clone());
         computed(move || {
             run().is_some_and(|r| !r.finished)
-                || id().is_some_and(|id| waiting.with(|w| w.contains(&id)))
+                || id().is_some_and(|id| waiting.with(|w| w.iter().any(|q| q.cell == id)))
         })
     };
     let number = move || {
@@ -266,6 +270,22 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
                     None => "Output".into(),
                 })
                 .unwrap_or_default()
+        }
+    };
+    // The lines ⌘↵ ran, where they stand in the page now.
+    let lines = {
+        let run = run.clone();
+        move || {
+            let part = run().and_then(|run| run.part);
+            let open = chunks.with(|c| c.iter().find(|c| c.key == key).map(|c| c.open));
+            let (Some(part), Some(open)) = (part, open) else {
+                return String::new();
+            };
+            let line = |line: u32| open + 2 + line;
+            match part.lines {
+                (from, to) if from == to => format!("Line {}", line(from)),
+                (from, to) => format!("Lines {}–{}", line(from), line(to)),
+            }
         }
     };
     // A running chunk counts its seconds on the one clock (Q1294); one
@@ -297,8 +317,13 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
         }
     });
     let (ran, busy) = (run.clone(), run.clone());
-    let clear = (wb.clone(), id.clone());
-    let restored = wb.restored_quarto;
+    let more = (wb.clone(), id.clone());
+    let stored = wb.stored;
+    let hidden = {
+        let (run, folded) = (run.clone(), page.folded);
+        computed(move || folded.with(|f| f.contains(&key)) && has_results(run().as_ref()))
+    };
+    let unfold = wb.clone();
     sides(wb, page, key).child(
         view()
             .flex_row()
@@ -327,8 +352,7 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
                     )
                     .test_id("chunk-run")
                     .on_press(move || super::run_keys(&wb, &[key]));
-                    let needs_rerun =
-                        id().is_some_and(|id| restored.with(|r| r.rerun.contains(&id)));
+                    let needs_rerun = id().is_some_and(|id| stored.with(|s| s.rerun.contains(&id)));
                     view()
                         .flex_row()
                         .items_center()
@@ -346,6 +370,7 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
             }))
             .child(caption(Box::new(number)))
             .child(caption(Box::new(count)))
+            .child(caption(Box::new(lines)))
             .child(dynamic(move || {
                 spinning
                     .get()
@@ -365,24 +390,81 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
             // "· edited since run", in the warning colour.
             .child(crate::editor::diff::edited_label(
                 current,
-                move || ran().and_then(|r| r.code),
+                move || ran().and_then(|r| r.cell_code().cloned()),
                 move || busy().is_some_and(|r| !r.finished),
             ))
+            .child(dynamic(move || {
+                let wb = unfold.clone();
+                hidden.get().then(|| {
+                    crate::viewers::bar_button(None, "Result folded")
+                        .test_id("chunk-unfold")
+                        .tooltip(look::tip("Show the result"))
+                        .on_press(move || super::fold_result(&wb, key))
+                })
+            }))
             .child(view().flex_1())
             .child(
                 look::icon_button("more", false, || false)
                     .test_id("chunk-more")
                     .tooltip(look::tip("More"))
                     .on_press(move || {
-                        let (wb, id) = clear.clone();
-                        let Some(id) = id() else { return };
-                        drop(popup_menu(vec![
-                            MenuItem::new("Clear Result")
-                                .on_select(move || super::clear(&wb, vec![id.clone()])),
-                        ]));
+                        if let Some(id) = more.1() {
+                            chunk_menu(&more.0, key, id);
+                        }
                     }),
             ),
     )
+}
+
+/// Whether a run left anything to show under its line.
+fn has_results(run: Option<&RunView>) -> bool {
+    run.is_some_and(|run| !run.outputs.is_empty())
+}
+
+/// The chunk's ⋯.
+fn chunk_menu(wb: &Workbench, key: u64, id: String) {
+    let page = &wb.page;
+    let first = page
+        .chunks
+        .with_untracked(|chunks| chunks.first().is_some_and(|chunk| chunk.key == key));
+    let run = wb.cell_runs.with_untracked(|runs| runs.get(&id).cloned());
+    let folded = page.folded.with_untracked(|folded| folded.contains(&key));
+    let unowned = wb
+        .stored
+        .with_untracked(|stored| stored.rerun.contains(&id));
+    let item = |label: &str, off: bool, chosen: Box<dyn Fn(&Workbench)>| {
+        let wb = wb.clone();
+        MenuItem::new(label)
+            .disabled(off)
+            .on_select(move || chosen(&wb))
+    };
+    drop(popup_menu(vec![
+        item(
+            "Run Chunks Above",
+            first,
+            Box::new(move |wb| super::run_span(wb, key, Span::Above)),
+        ),
+        item(
+            "Run This Chunk and Below",
+            false,
+            Box::new(move |wb| super::run_span(wb, key, Span::Below)),
+        ),
+        MenuItem::separator(),
+        item(
+            if folded {
+                "Unfold Result"
+            } else {
+                "Fold Result"
+            },
+            !folded && !has_results(run.as_ref()),
+            Box::new(move |wb| super::fold_result(wb, key)),
+        ),
+        item(
+            "Clear Result",
+            run.is_none() && !unowned,
+            Box::new(move |wb| super::clear(wb, vec![id.clone()])),
+        ),
+    ]));
 }
 
 /// Result `n` of the chunk with `key`, in its own box: past 480 points
@@ -432,7 +514,7 @@ fn output(wb: &Workbench, page: &Page, key: u64, n: usize) -> AnyElement {
                     .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
                 let add = crate::quick::guided::ai_work::figure_action(&wb, &plot, || {
                     run()
-                        .and_then(|run| run.code)
+                        .and_then(|run| run.cell_code().cloned())
                         .or_else(|| {
                             chunks.with_untracked(|chunks| {
                                 chunks
@@ -516,6 +598,7 @@ fn end(wb: &Workbench, page: &Page, key: u64) -> View {
     let p = palette();
     let run = run_of(wb, page, key);
     let id = chunk_id(page, key);
+    let folded = page.folded;
     let install = wb.clone();
     view().mb(px(AFTER_BOX)).child(
         view()
@@ -533,7 +616,8 @@ fn end(wb: &Workbench, page: &Page, key: u64) -> View {
             })
             .pb(px(4.0))
             .child(dynamic(move || {
-                id().map(|id| crate::missing_packages::cell_error(&install, &id))
+                let id = id().filter(|_| !folded.with(|folded| folded.contains(&key)));
+                id.map(|id| crate::missing_packages::cell_error(&install, &id))
             })),
     )
 }
