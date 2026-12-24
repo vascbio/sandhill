@@ -1,5 +1,5 @@
 //! What goes on in the background belongs to one analysis, by its path and
-//! its number (`crate::quick::number`; Juanjose, 2026-12-23,
+//! its number (`crate::quick::number`,
 //! `docs/design/guide-background-plan.md`). Whenever an analysis is turned
 //! to, what was started for another one at its path, or for this one at a
 //! path that it has left, ends here: nothing of it is written, and it is

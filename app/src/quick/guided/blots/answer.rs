@@ -403,7 +403,7 @@ impl Workbench {
     /// Compare groups' run has ended. The background program made the blot
     /// for a figure again with its result, or says why it couldn't. With
     /// another control group, Normalise's figures are drawn after it, also
-    /// when the project was closed meanwhile (Juanjose, 2026-12-23).
+    /// when the project was closed meanwhile.
     pub(in crate::quick::guided) fn blots_compared(&self, ran: bool, figure: Option<&str>) {
         let mut redraw = false;
         self.blots_update(|g| {

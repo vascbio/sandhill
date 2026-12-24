@@ -1,9 +1,9 @@
 //! One name for each folder, however it is reached: `~/data` may be a link
 //! to a data disk, and a project opened once by it and once by the disk's
 //! own path is still one project, with one run at a time, one R and one
-//! place in Recent (Juanjose, 2026-12-23,
-//! `docs/design/guide-background-plan.md`). The name is the path that it
-//! was opened by first, so that nothing kept under it before is lost.
+//! place in Recent (`docs/design/guide-background-plan.md`, "Old results
+//! stay whole"). The name is the path that it was opened by first, so that
+//! nothing kept under it before is lost.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

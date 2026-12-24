@@ -92,15 +92,16 @@ impl Stopped {
 /// interrupted run comes back as an error, which this tells apart. The
 /// step is out of date until it has run again. One that the background
 /// program carries has its files put in place together at the end, so the
-/// ones before are as they were (Juanjose, 2026-12-23); of one that the
-/// window runs, request by request, some may be new and others not.
+/// ones before are as they were (Juanjose, 2026-12-23). Some may be new and
+/// others not when the window runs it, request by request, or when the
+/// results are a disk of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Halted {
     pub step: GuidedStepId,
     /// How long it had run, in milliseconds.
     pub after_ms: i64,
-    /// The background program carried it.
-    pub carried: bool,
+    /// Its files change together, at its end.
+    pub together: bool,
 }
 
 impl Halted {
@@ -119,7 +120,7 @@ impl Halted {
 
     /// The step's page: what stopping did to its files.
     pub fn page(self) -> String {
-        let files = if self.carried {
+        let files = if self.together {
             "Nothing already saved was changed. What it had made before counts as out of \
              date until you run it again."
         } else {
@@ -424,7 +425,7 @@ impl Workbench {
                 q.halted = Some(Halted {
                     step,
                     after_ms,
-                    carried: false,
+                    together: false,
                 });
                 halted = Some((step, after_ms, work.run));
             }
@@ -530,7 +531,7 @@ mod tests {
         let halted = Halted {
             step: GuidedStepId::Changed,
             after_ms: 72_000,
-            carried: false,
+            together: false,
         };
         assert_eq!(
             halted.footer(),
@@ -541,12 +542,12 @@ mod tests {
             "You stopped this step after 1m 12s, before it finished. Some of its files may \
              already be new and others not, so run it again before using its results."
         );
-        let carried = Halted {
-            carried: true,
+        let together = Halted {
+            together: true,
             ..halted
         };
         assert_eq!(
-            carried.page(),
+            together.page(),
             "You stopped this step after 1m 12s, before it finished. Nothing already saved \
              was changed. What it had made before counts as out of date until you run it again."
         );

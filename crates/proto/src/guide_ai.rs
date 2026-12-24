@@ -90,8 +90,7 @@ pub struct GuideHistory {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped_ms: Option<u64>,
     /// Why the run's result isn't in the analysis, though it ran to its end
-    /// after `stopped_ms`: what an older Sandhill calls stopped (Juanjose,
-    /// 2026-12-23).
+    /// after `stopped_ms`: what an older Sandhill calls stopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsaved: Option<String>,
 }

@@ -1,5 +1,5 @@
-//! The number an analysis keeps in its folder (Juanjose, 2026-12-23,
-//! `docs/design/guide-background-plan.md`). A step, an agent's card and the
+//! The number an analysis keeps in its folder
+//! (`docs/design/guide-background-plan.md`). A step, an agent's card and the
 //! Guide's R go on in the background, where a path alone can come to mean
 //! something else: the folder is renamed or moved, or deleted and an
 //! analysis made anew under its name. Where path and number don't both

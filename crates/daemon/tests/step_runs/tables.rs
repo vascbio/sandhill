@@ -515,7 +515,9 @@ async fn ends_early(kind: GuidedKind) {
             let (asked, script) = (it.world.asked(), it.script());
             let run = it.held(&window, name).await;
             it.world.stop(&window.client, &run).await;
-            assert_eq!(how(&window.ended().await), StepRunHow::Stopped);
+            let ended = window.ended().await;
+            assert_eq!(how(&ended), StepRunHow::Stopped);
+            assert!(!ended.end.unwrap().straight, "nothing saved was changed");
             it.remove("hold");
             lines += 1;
             assert_eq!(it.history(), (lines, true), "{name}");
@@ -725,7 +727,8 @@ async fn says_when_the_disk_is_full(kind: GuidedKind) {
 }
 
 /// A results folder that is a disk of its own: nothing can be renamed into
-/// it from the project, so R writes there itself, as before.
+/// it from the project, so R writes there itself, as before, and a run
+/// that was stopped says so.
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn results_on_a_disk_of_their_own_are_written_as_before() {
@@ -756,6 +759,14 @@ async fn results_on_a_disk_of_their_own_are_written_as_before() {
     let mut window = it.window().await;
     let (first, _) = it.undisturbed(&mut window).await;
     it.other_numbers();
+    // Stopped, it doesn't say that nothing was changed.
+    let last = it.requests.last().unwrap().0.clone();
+    let run = it.held(&window, &last).await;
+    it.world.stop(&window.client, &run).await;
+    let ended = window.ended().await;
+    assert_eq!(how(&ended), StepRunHow::Stopped);
+    assert!(ended.end.unwrap().straight);
+    it.remove("hold");
     it.run(&window).await;
     assert_eq!(how(&window.ended().await), StepRunHow::Finished);
     assert_ne!(it.files(&first), first.files);

@@ -88,6 +88,11 @@ pub struct StepRunEnd {
     /// opened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unwritten: Option<String>,
+    /// R or Python wrote straight over the step's files, as where the
+    /// results are a disk of their own: of a run that didn't finish some may
+    /// be new.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub straight: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

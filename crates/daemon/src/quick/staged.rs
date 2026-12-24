@@ -173,7 +173,7 @@ impl Stage {
 
     /// Whether the results folder is a disk of its own, where nothing
     /// can be renamed from here: R writes straight there, as it always did.
-    fn apart(&self) -> bool {
+    pub fn apart(&self) -> bool {
         let disk = |at: &Path| fs::metadata(at).ok().map(|at| at.dev());
         let results = disk(&self.root.join(RESULTS));
         results.is_some() && results != disk(&self.root.join(".sandhill"))

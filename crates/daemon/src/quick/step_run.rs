@@ -840,6 +840,7 @@ impl RunFile {
                     Vec::new()
                 },
                 unwritten,
+                straight: self.stage().is_none_or(|stage| stage.apart()),
             }),
         }
     }

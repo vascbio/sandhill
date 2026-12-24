@@ -501,7 +501,7 @@ impl Workbench {
                     let halted = Halted {
                         step,
                         after_ms,
-                        carried: true,
+                        together: !end.straight,
                     };
                     self.update_quick(|q| q.halted = Some(halted));
                     ai_work::failed(self, step, STOPPED);
@@ -716,6 +716,7 @@ mod tests {
                 blot_figure: None,
                 tables: Vec::new(),
                 unwritten: unwritten.map(str::to_owned),
+                straight: false,
             }),
         }
     }
