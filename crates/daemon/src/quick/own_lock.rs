@@ -281,17 +281,23 @@ impl Lock {
         let cwd = command.get_current_dir();
         let keep: Vec<&Path> = keep.iter().copied().chain(cwd).collect();
         let mut wrapped = self.command(command.get_program(), &keep, run)?;
-        wrapped.args(command.get_args());
-        for (key, value) in command.get_envs() {
-            match value {
-                Some(value) => wrapped.env(key, value),
-                None => wrapped.env_remove(key),
-            };
-        }
-        if let Some(cwd) = cwd {
-            wrapped.current_dir(cwd);
-        }
+        carry_over(command, &mut wrapped);
         Some(wrapped)
+    }
+}
+
+/// `command`'s arguments, variables and folder, for the `wrapper` that starts
+/// its program.
+pub(crate) fn carry_over(command: &Command, wrapper: &mut Command) {
+    wrapper.args(command.get_args());
+    for (key, value) in command.get_envs() {
+        match value {
+            Some(value) => wrapper.env(key, value),
+            None => wrapper.env_remove(key),
+        };
+    }
+    if let Some(cwd) = command.get_current_dir() {
+        wrapper.current_dir(cwd);
     }
 }
 

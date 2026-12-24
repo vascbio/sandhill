@@ -22,6 +22,8 @@ use tokio::task::JoinHandle;
 
 use crate::kernelspecs::{self, Search};
 
+mod keeper;
+
 /// The installed kernels, and with `project`, those of the environments
 /// inside its folder.
 pub async fn list_kernelspecs(project: Option<PathBuf>) -> Vec<KernelspecInfo> {
@@ -87,8 +89,8 @@ pub(crate) async fn find_named(
 
 /// A freshly started kernel process.
 pub struct Launched {
-    /// What was started: the kernel, or on Linux under Sandhill's lock,
-    /// bubblewrap running it.
+    /// What was started: the kernel, or on Linux what runs it and stays as
+    /// its parent: bubblewrap under Sandhill's lock, or Ark's `keeper`.
     pub child: Child,
     /// The kernel's own process, the one to signal.
     pub pid: u32,
@@ -238,6 +240,18 @@ pub(crate) async fn launch_scoped(
     if let Some((wrapped, _)) = locked {
         command = tokio::process::Command::from(wrapped);
     }
+    // Bubblewrap stays as the kernel's parent; without it Ark needs one.
+    let engine = saved
+        .sandhill_kernel
+        .as_ref()
+        .and_then(|k| k.engine.as_deref());
+    let kept = (persistent && !bubblewrap)
+        .then(|| keeper::keeps(command.as_std(), engine))
+        .flatten();
+    let has_parent = bubblewrap || kept.is_some();
+    if let Some(kept) = kept {
+        command = tokio::process::Command::from(kept);
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::from(log.try_clone()?))
@@ -266,8 +280,8 @@ pub(crate) async fn launch_scoped(
     // The kernel binds these ports as soon as it starts; release them now.
     drop(listeners);
     let started = child.id().context("kernel exited immediately")?;
-    let pid = if bubblewrap {
-        sandboxed_kernel(started).await
+    let pid = if has_parent {
+        started_by(started).await
     } else {
         started
     };
@@ -287,23 +301,24 @@ pub(crate) async fn launch_scoped(
     })
 }
 
-/// Bubblewrap stays as the kernel's parent and doesn't pass signals on,
-/// so the kernel itself, leading its own session, is the one signalled.
+/// Bubblewrap, or the `keeper`, stays as the kernel's parent and doesn't
+/// pass signals on, so the kernel itself, leading its own session, is the
+/// one signalled.
 #[cfg(target_os = "linux")]
-async fn sandboxed_kernel(bubblewrap: u32) -> u32 {
+async fn started_by(parent: u32) -> u32 {
     for _ in 0..400 {
-        if let Some(pid) = crate::quick::own_lock::child_of(bubblewrap) {
+        if let Some(pid) = crate::quick::own_lock::child_of(parent) {
             return pid;
         }
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
-    tracing::warn!("bubblewrap {bubblewrap} started no kernel in time");
-    bubblewrap
+    tracing::warn!("{parent}, a kernel's parent, started no kernel in time");
+    parent
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn sandboxed_kernel(bubblewrap: u32) -> u32 {
-    bubblewrap
+async fn started_by(parent: u32) -> u32 {
+    parent
 }
 
 pub(crate) fn own_folder(kernels_dir: &Path) -> Option<PathBuf> {

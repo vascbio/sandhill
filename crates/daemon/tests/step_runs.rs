@@ -770,6 +770,43 @@ async fn a_step_waits_for_short_work_in_its_session() {
     }
 }
 
+/// R and Python stay with what they hold however long the daemon is gone.
+/// Ark on Linux looks every five seconds whether what started it is still
+/// there, and would end.
+#[tokio::test]
+async fn r_and_python_stay_while_no_daemon_runs() {
+    let mut left = Vec::new();
+    for mut world in worlds().await {
+        let window = world.window().await;
+        let kept = world.path("kept");
+        let write = format!("{:?}", kept.to_string_lossy());
+        let (set, tell) = match world.language {
+            GuidedLanguage::R => (
+                "kept <- 41",
+                format!("writeLines(paste(kept + 1), {write})"),
+            ),
+            GuidedLanguage::Python => (
+                "kept = 41",
+                format!("with open({write}, 'w') as f: f.write(str(kept + 1))"),
+            ),
+        };
+        let session = window.session.clone();
+        window.client.execute_quietly(&session, set).await.unwrap();
+        world.kill().await;
+        left.push((world, session, tell, kept));
+    }
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    for (mut world, session, tell, kept) in left {
+        world.restart();
+        let client = world.client().await;
+        client.execute_quietly(&session, &tell).await.unwrap();
+        until("what it held", || {
+            std::fs::read_to_string(&kept).is_ok_and(|text| text.trim() == "42")
+        })
+        .await;
+    }
+}
+
 /// The daemon killed before the request is sent, while R is at it, after
 /// its answer and while the result is written: the next one ends the run
 /// the same, and asks R once.
