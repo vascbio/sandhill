@@ -799,6 +799,17 @@ names = None; names = own(globals())
     assert_no_map_files(dir.path());
 }
 
+/// `plotted(name, obj, gene)` writes the value `sc.pl.umap` gives each cell,
+/// found by the place it draws the cell at.
+const PY_PLOTTED: &str = r#"
+def plotted(name, obj, gene, **how):
+    drawn = sc.pl.umap(obj, color=gene, show=False, **how).collections[0]
+    at = [tuple(p) for p in np.asarray(drawn.get_offsets(), dtype="float32")]
+    values = dict(zip(at, np.ma.filled(drawn.get_array().astype("f8"), np.nan)))
+    expect(name, [values[tuple(p)] for p in obj.obsm["X_umap"]])
+    import matplotlib.pyplot as plt; plt.close("all")
+"#;
+
 /// Beside what the object holds, what `sc.pl.umap` itself gives each cell.
 #[tokio::test]
 async fn an_anndata_gene_has_the_values_scanpys_own_plot_shows() {
@@ -815,13 +826,7 @@ async fn an_anndata_gene_has_the_values_scanpys_own_plot_shows() {
     kernel
         .run(&format!(
             r#"_expected = {:?}
-{PY_CELLS}
-def plotted(name, obj, gene, **how):
-    drawn = sc.pl.umap(obj, color=gene, show=False, **how).collections[0]
-    at = [tuple(p) for p in np.asarray(drawn.get_offsets(), dtype="float32")]
-    values = dict(zip(at, np.ma.filled(drawn.get_array().astype("f8"), np.nan)))
-    expect(name, [values[tuple(p)] for p in obj.obsm["X_umap"]])
-
+{PY_CELLS}{PY_PLOTTED}
 for g in genes:
     if g != "score":  # scanpy takes the obs column of that name
         plotted(f"raw-{{g}}", adata, g)
@@ -1466,6 +1471,82 @@ writeLines(picked, file.path(.expected, "picked"))
         "{compared} genes, {absent} in no cell"
     );
     eprintln!("compared {compared} PBMC3k genes with FeaturePlot, {absent} of them in no cell");
+}
+
+/// The same cells through scanpy, against `sc.pl.umap`: from `raw`, which it
+/// plots from, and from the scaled X beside it.
+#[tokio::test]
+async fn forty_pbmc3k_genes_have_the_values_scanpys_own_plot_shows() {
+    let Some(matrix) = std::env::var_os("SANDHILL_PBMC3K_MATRIX") else {
+        eprintln!("skipping cell map: no local PBMC3k (SANDHILL_PBMC3K_MATRIX)");
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let Some(mut kernel) = start_anndata(dir.path()).await else {
+        return;
+    };
+    kernel
+        .run("try:\n    import matplotlib; matplotlib.use('agg')\n    import scanpy as sc\nexcept ImportError:\n    cellmap_available = False")
+        .await;
+    if !kernel.has_package("scanpy").await {
+        return;
+    }
+    kernel
+        .run(&format!(
+            r#"_expected = {:?}
+{PY_CELLS}{PY_PLOTTED}
+pbmc = sc.read_10x_mtx({:?}, cache=False)
+pbmc.var_names_make_unique()
+sc.pp.normalize_total(pbmc, target_sum=1e4); sc.pp.log1p(pbmc)
+pbmc.raw = pbmc.copy()
+in_cells = np.asarray((pbmc.X > 0).sum(axis=0)).ravel()
+order = np.argsort(in_cells, kind="stable")
+pick = [pbmc.var_names.get_loc(g) for g in
+        ["CD3E", "MS4A1", "LYZ", "PPBP", "MALAT1", "FCGR3A", "NKG7", "GNLY"]]
+pick += order[in_cells[order] == 0][:6].tolist() + order[in_cells[order] == 1][:6].tolist()
+pick += order[np.linspace(0, len(order) - 1, 20).round().astype(int)].tolist()
+picked = list(dict.fromkeys(pbmc.var_names[pick]))
+pbmc = pbmc[:, picked].copy(); sc.pp.scale(pbmc, max_value=10)
+# Two components are enough to put the cells somewhere.
+pbmc.obsm["X_umap"] = np.random.default_rng(1).normal(size=(pbmc.n_obs, 2)).astype("float32")
+for i, g in enumerate(picked):
+    plotted(f"raw-{{i}}", pbmc, g)
+    plotted(f"x-{{i}}", pbmc, g, use_raw=False)
+with open(f"{{_expected}}/picked", "w") as f:
+    f.write("\n".join(picked))
+"#,
+            dir.path().to_str().unwrap(),
+            matrix.to_str().unwrap()
+        ))
+        .await;
+    let picked = std::fs::read_to_string(dir.path().join("picked")).unwrap();
+    let pbmc = vec!["pbmc".to_string()];
+    let genes = picked.lines().count() as u64;
+    assert_eq!(
+        kernel.matrices(&pbmc).await,
+        [(CellMapMatrix::Raw, 32_738), (CellMapMatrix::X, genes)]
+    );
+    let (mut absent, mut compared) = (0, 0);
+    for (i, gene) in picked.lines().enumerate() {
+        let values = kernel.gene(&pbmc, gene, &CellMapMatrix::Raw).await;
+        assert_eq!(values.len(), 2_700);
+        assert!(
+            same(&values, &expected(dir.path(), &format!("raw-{i}"))),
+            "{gene}"
+        );
+        let scaled = kernel.gene(&pbmc, gene, &CellMapMatrix::X).await;
+        assert!(
+            same(&scaled, &expected(dir.path(), &format!("x-{i}"))),
+            "{gene} in X"
+        );
+        absent += usize::from(values.iter().all(|v| *v == 0.0));
+        compared += 1;
+    }
+    assert!(
+        compared >= 38 && absent >= 6,
+        "{compared} genes, {absent} in no cell"
+    );
+    eprintln!("compared {compared} PBMC3k genes with sc.pl.umap, {absent} of them in no cell");
 }
 
 /// The made-up matrix whose genes are timed: `SANDHILL_CELLMAP_CELLS` cells

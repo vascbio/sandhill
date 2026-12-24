@@ -811,12 +811,12 @@ web page, positions kept on the Mac, figures left to the sessions.
   card. If they don't, it skips there and runs on this Mac. [2026-12-04:
   not settled by reading, below.]
 - How long one gene takes for 100,000, 1 million and 2 million cells, in
-  both sparse layouts, from R and from Python. [R: measured 2026-12-23,
-  under "Step 2". Python: not yet.]
+  both sparse layouts, from R and from Python. [Measured 2026-12-23,
+  under "Step 2".]
 - Seurat v5 objects with split layers or on-disk matrices, and AnnData
   opened in backed mode: `FetchData` and plain indexing should handle
   them, slowly. A clear message when a gene takes too long. [Seurat:
-  checked 2026-12-23. AnnData in backed mode: written, not run.]
+  and AnnData: values checked 2026-12-23, on disk not timed.]
 - Gene names: symbols and Ensembl IDs, and the column of symbols when the
   names are IDs. [2026-12-23: a column of symbols is used when more than
   half the names are Ensembl IDs.]
@@ -1057,28 +1057,31 @@ plan above, and what was measured:
   IRkernel: Seurat's `FeaturePlot` (default assay, another assay, split
   layers, a BPCells matrix on disk, 39 genes of PBMC3k), and scater and
   `logcounts` for a SingleCellExperiment (also an HDF5 matrix on disk).
-- **Not run: AnnData, step 1's part included.** The Python side and its
-  tests (against the object and against scanpy's own plot) are written,
-  but anndata is not in the test Python, so the tests skip. The same file
-  (`crates/daemon/src/cellmap/read.py`) reads an AnnData's description,
-  positions, columns and names, which step 1 had checked: its changes there
-  are small and only read through, not run. They need a Python with
-  `anndata`, `scanpy` and `ipykernel` in `SANDHILL_TEST_PYTHON`.
+- **AnnData,** with anndata 0.14.0 and 0.12.19 and scanpy 1.13.1, in a
+  throwaway Python (Q1808): what the object holds (raw, X, layers, a view,
+  a backed file by cells and by genes, names shared and by symbol), and
+  `sc.pl.umap` cell by cell, 39 genes of PBMC3k among them, from raw and
+  from the scaled X. These tests skip without `anndata`, `scanpy` and
+  `ipykernel` in `SANDHILL_TEST_PYTHON`, as they do on GitHub.
+- **anndata 0.14 was not recognised.** Its class says it is from `anndata`,
+  no longer from `anndata._core.anndata`, so neither the map nor Variables
+  knew such an object, since step 1. Fixed, with a test that needs no
+  package. Its layers also list X, under no name; the map leaves that out.
 - **Left as it is:** a gene is read again after every run unless the map
   has over 500,000 cells and the read took over a second. A slow matrix on
   disk with fewer cells is therefore read again each time, and holds the
   session while it is. The time alone could decide.
 
-One gene, made-up cells, Ark on this Mac (Apple M1 Ultra), with the time
+One gene, made-up cells, on this Mac (Apple M1 Ultra), R in Ark, with the time
 until the daemon holds the values, and until they are in the app. The
 matrices are in memory; one kept on disk was checked for its values, not
 timed:
 
-| Cells | Genes a cell | Seurat | SingleCellExperiment |
-| ---: | ---: | --- | --- |
-| 100,000 | 1,000 | 0.19 to 0.20 s, 0.26 to 0.27 s | 0.19 to 0.21 s, 0.26 to 0.30 s |
-| 1,000,000 | 500 | 0.83 to 0.92 s, 1.5 to 1.6 s | 0.85 to 0.87 s, 1.5 s |
-| 2,000,000 | 250 | 1.2 to 2.7 s, 2.7 to 5.1 s | 1.4 to 1.7 s, 3.2 to 4.0 s |
+| Cells | Genes a cell | Seurat | SingleCellExperiment | AnnData by cells | AnnData by genes |
+| ---: | ---: | --- | --- | --- | --- |
+| 100,000 | 1,000 | 0.19 to 0.20 s, 0.26 to 0.27 s | 0.19 to 0.21 s, 0.26 to 0.30 s | 0.08 s, 0.15 s | 0.02 s, 0.08 s |
+| 1,000,000 | 500 | 0.83 to 0.92 s, 1.5 to 1.6 s | 0.85 to 0.87 s, 1.5 s | 0.38 to 0.41 s, 1.1 s | 0.04 s, 0.7 s |
+| 2,000,000 | 250 | 1.2 to 2.7 s, 2.7 to 5.1 s | 1.4 to 1.7 s, 3.2 to 4.0 s | 0.5 s, 1.8 s | 0.06 s, 1.4 s |
 
 Zooming 2,000,000 made-up cells (`cellmap sweep`, release build, 60 Hz
 screen; step 1 gave 58.7 to 59.4):
@@ -1092,7 +1095,8 @@ screen; step 1 gave 58.7 to 59.4):
 
 At that size a gene is on the map 0.28 s after it is picked the first time
 (made up in the app, so without a session's time), 0.18 s when it is one of
-the kept ones; for PBMC3k in a real R session, 45 to 67 ms and 5 ms.
+the kept ones; for PBMC3k in a real R session, 45 to 67 ms and 5 ms, and
+in a real Python session 35 to 43 ms the first time.
 Panning and a real pinch were not measured; the sweep only zooms.
 
 **For step 3.** The names under the pointer may be older than the object:

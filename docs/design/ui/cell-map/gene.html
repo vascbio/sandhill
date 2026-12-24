@@ -10,7 +10,7 @@
   .p h3 { margin-bottom: 6px; }
   .pair { --gx-grid-min: 420px; }
   .beside { --gx-grid-min: 300px; }
-  .p .gx-grid + p, .p .gx-grid + ul { margin-top: 16px; }
+  .p .gx-grid + p, .p .gx-grid + ul, .p .gx-grid + figure, .p figure + p { margin-top: 16px; }
   .pair figure { margin: 0; min-width: 0; }
   figure.gx-figure img { border-radius: 6px; display: block; width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
   .wide { overflow-x: auto; }
@@ -23,10 +23,10 @@
   <header>
     <span class="gx-eyebrow">细胞图 · 第 2 步 · 2026-12-23</span>
     <h1>细胞图可以按基因上色了</h1>
-    <p class="gx-lede">在细胞图左边的格子里打一个基因名，按回车，每个细胞就按它的表达量上色。Seurat 和 SingleCellExperiment 的数值已经和它们自己的图逐个细胞对过。AnnData（Python）还没有用真的对象跑过。</p>
+    <p class="gx-lede">在细胞图左边的格子里打一个基因名，按回车，每个细胞就按它的表达量上色。Seurat、SingleCellExperiment 和 AnnData（Python）的数值，都和它们自己的图逐个细胞对过。</p>
     <div class="gx-chips">
       <span class="gx-chip">人的数据：PBMC3k</span>
-      <span class="gx-chip">AnnData 没测</span>
+      <span class="gx-chip">R 和 Python 都测过</span>
       <span class="gx-chip">没推送</span>
     </div>
   </header>
@@ -55,7 +55,18 @@
   </section>
 
   <section class="p">
-    <h3>3. 很少的细胞才有的基因</h3>
+    <h3>3. Python 的 AnnData 也一样</h3>
+    <div class="gx-grid pair beside">
+      <div class="gx-card"><figure class="gx-figure"><img src="gene-anndata-light.jpg" alt="Sandhill 里 AnnData 的 CD3E"><figcaption>Sandhill，数值来自 raw，和 scanpy 的默认一样。Group 1 到 8 只是为了试名字随手分的组。</figcaption></figure></div>
+      <div class="gx-card"><figure class="gx-figure"><img src="gene-cd3e-scanpy.jpg" alt="scanpy 画的 CD3E"><figcaption>scanpy 自己画的。颜色不同，数值一样。</figcaption></figure></div>
+    </div>
+    <figure class="gx-figure"><img src="gene-anndata-dark.jpg" alt="深色，AnnData 的 LYZ"><figcaption>深色，LYZ：单核细胞最亮。</figcaption></figure>
+    <p>同样 39 个基因，每个细胞都和 scanpy 的 UMAP 图相同。CD3E 在 R 和 Python 里都是 1,281 个细胞有。</p>
+    <p>测的时候发现：最新的 anndata（0.14）Sandhill 认不出来，细胞图打不开，变量面板也受影响。已经修好，旧版（0.12）也测过。</p>
+  </section>
+
+  <section class="p">
+    <h3>4. 很少的细胞才有的基因</h3>
     <div class="gx-grid pair">
       <div class="gx-card"><figure class="gx-figure"><img src="gene-ppbp-light.jpg" alt="浅色，PPBP"><figcaption>PPBP 只在 76 个细胞里有，右下角那一小群血小板最明显。</figcaption></figure></div>
       <div class="gx-card"><figure class="gx-figure"><img src="gene-ppbp-dark.jpg" alt="深色，PPBP"><figcaption>深色。</figcaption></figure></div>
@@ -63,7 +74,7 @@
   </section>
 
   <section class="p">
-    <h3>4. 把名字写在图上</h3>
+    <h3>5. 把名字写在图上</h3>
     <div class="gx-grid pair">
       <div class="gx-card"><figure class="gx-figure"><img src="gene-type-light.jpg" alt="浅色，细胞类型和名字"><figcaption>右上角的标签按钮：名字写在每群细胞中间。</figcaption></figure></div>
       <div class="gx-card"><figure class="gx-figure"><img src="gene-type-dark.jpg" alt="深色，细胞类型和名字"><figcaption>深色。换成按基因上色时名字也在，见前面的图。</figcaption></figure></div>
@@ -72,7 +83,7 @@
   </section>
 
   <section class="p">
-    <h3>5. 会话在忙的时候</h3>
+    <h3>6. 会话在忙的时候</h3>
     <div class="gx-grid pair">
       <div class="gx-card"><figure class="gx-figure"><img src="gene-busy-light.jpg" alt="浅色，等待会话读 MS4A1"><figcaption>点了 MS4A1，R 还在跑别的：图上仍是 CD3E，页脚也写着 CD3E。</figcaption></figure></div>
       <div class="gx-card"><figure class="gx-figure"><img src="gene-busy-dark.jpg" alt="深色，等待会话读 MS4A1"><figcaption>R 一空下来就自动换过去。点 × 就不等了。</figcaption></figure></div>
@@ -85,10 +96,10 @@
   <table>
     <thead><tr><th>情况</th><th>结果</th></tr></thead>
     <tbody>
-      <tr><td>PBMC3k（2,638 个细胞），第一次看一个基因</td><td>0.05 到 0.07 秒</td></tr>
-      <tr><td>10 万个细胞，从 R 读一个基因</td><td>约 0.3 秒</td></tr>
-      <tr><td>100 万个细胞</td><td>约 1.5 秒</td></tr>
-      <tr><td>200 万个细胞</td><td>约 3 到 5 秒</td></tr>
+      <tr><td>PBMC3k（2,638 个细胞），第一次看一个基因</td><td>0.04 到 0.07 秒</td></tr>
+      <tr><td>10 万个细胞，读一个基因</td><td>R 约 0.3 秒，Python 约 0.15 秒</td></tr>
+      <tr><td>100 万个细胞</td><td>R 约 1.5 秒，Python 约 1 秒</td></tr>
+      <tr><td>200 万个细胞</td><td>R 约 3 到 5 秒，Python 约 2 秒</td></tr>
       <tr><td>200 万个细胞，按基因上色时缩放</td><td>每秒 58.5 到 59.9 帧（第 1 步是 58.7 到 59.4）</td></tr>
     </tbody>
   </table>
@@ -100,7 +111,7 @@
 
   <h2>还没测的</h2>
   <ul>
-    <li><strong>AnnData。</strong>代码和测试写好了，但测试用的 Python 里没有 anndata 和 scanpy，所以一次也没跑过。第 1 步里 AnnData 的细胞图用的是同一个文件，这次也改了几行，同样只读过、没跑过。Seurat 和 SingleCellExperiment 不受影响。需要一个临时的 Python 环境，约 1 GB，测完就删，不碰你自己的环境。</li>
+    <li>存在磁盘上的大矩阵，数值对过，速度没测。</li>
     <li>平移时的帧数，和触控板捏合的手感。缩放是用程序模拟的。</li>
   </ul>
 
