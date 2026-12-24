@@ -1406,6 +1406,13 @@ fn footer(wb: &Workbench, map: &Map) -> View {
     let (note_now, points, embedding, components) = (s.note, s.points, s.embedding, s.components);
     let grouped = crate::images::mix::grouped;
     let of = map.clone();
+    let shape = move |said: String| {
+        note(said, p.muted)
+            .tabular_nums()
+            .number_of_lines(1)
+            .min_w(px(0.0))
+            .test_id("cell-map-shape")
+    };
     tool_row()
         // As tall without a pick's buttons, so that the map keeps its size
         // when there is one.
@@ -1415,15 +1422,24 @@ fn footer(wb: &Workbench, map: &Map) -> View {
         .child(pick_ui::picked(wb, map))
         // The note gives way: how the map is coloured is always said.
         .child(view().flex_1().min_w(px(0.0)).child(dynamic(move || {
-            note_now
-                .get()
-                .map(|n| note(n, p.muted).number_of_lines(1).test_id("cell-map-note"))
+            note_now.get().map(|n| {
+                let whole = look::tip(&n);
+                let line = note(n, p.muted).number_of_lines(1);
+                line.tooltip(whole).test_id("cell-map-note")
+            })
         })))
         .child(dynamic(move || {
             let (cells, missing) =
                 points.with(|p| p.as_ref().map(|p| (p.len() as u64, p.missing)))?;
             let name = embedding.get()?;
             let [a, b] = components.get();
+            let colouring = coloured_said(&of);
+            // Beside a pick, which says how many cells there are, and under
+            // the menu that says where: only what isn't said there.
+            if of.0.picking.pick.with(Option::is_some) {
+                let said = colouring.map(|c| format!("Coloured by {c}"))?;
+                return Some(shape(said));
+            }
             let mut said = format!(
                 "{} {} · {} {a} and {b}",
                 grouped(cells),
@@ -1433,16 +1449,10 @@ fn footer(wb: &Workbench, map: &Map) -> View {
             if missing > 0 {
                 said.push_str(&format!(" · {} without a position", grouped(missing)));
             }
-            if let Some(colouring) = coloured_said(&of) {
+            if let Some(colouring) = colouring {
                 said = format!("Coloured by {colouring} · {said}");
             }
-            Some(
-                note(said, p.muted)
-                    .tabular_nums()
-                    .number_of_lines(1)
-                    .min_w(px(0.0))
-                    .test_id("cell-map-shape"),
-            )
+            Some(shape(said))
         }))
 }
 

@@ -957,6 +957,68 @@ SingleCellExperiment::reducedDim(sce, "UMAP") <- pos
     .await;
 }
 
+/// IRkernel lets go of the requests queued behind one that fails, quiet
+/// reads among them: one object that is gone must not keep the maps of the
+/// others from being read after a run.
+#[tokio::test]
+async fn a_map_is_read_beside_one_whose_object_is_gone() {
+    let dir = common::tempdir().unwrap();
+    let Some(mut kernel) = Kernel::start(dir.path(), &["ark", "ir", "irkernel"]).await else {
+        return;
+    };
+    if !kernel.has_r("SingleCellExperiment").await {
+        return;
+    }
+    kernel
+        .run(&format!(
+            r#"{R_DATA}
+sce <- SingleCellExperiment::SingleCellExperiment(assays = list(counts = counts))
+SingleCellExperiment::reducedDim(sce, "UMAP") <- pos
+"#
+        ))
+        .await;
+    let describe = |path: &str| {
+        kernel
+            .client
+            .call::<CellMapDescription>(Call::CellmapDescribe {
+                session: kernel.session.clone(),
+                path: vec![path.into()],
+            })
+    };
+    let execute = |code: &str, quiet: bool| {
+        kernel.client.call::<RunStarted>(Call::Execute {
+            session: kernel.session.clone(),
+            code: code.into(),
+            cell: None,
+            quiet,
+            by: None,
+            quarto_text: None,
+            chunk_lines: None,
+        })
+    };
+    for round in 0..5 {
+        // One that is gone, and another pane's quiet run that fails.
+        let (gone, failed, first, second) = tokio::join!(
+            describe("gone"),
+            execute("stop('of another pane')", true),
+            describe("sce"),
+            describe("sce")
+        );
+        let why = gone.unwrap_err().to_string();
+        assert!(why.contains("no variable named gone"), "{why}");
+        failed.unwrap();
+        for there in [first, second] {
+            let there = there.unwrap_or_else(|why| panic!("round {round}: {why}"));
+            assert_eq!(there.cells, 4);
+        }
+    }
+    // Nor may it take the user's own code with it.
+    let (gone, run) = tokio::join!(describe("gone"), execute("mine <- 1", false));
+    assert!(gone.is_err());
+    run.unwrap();
+    kernel.run("stopifnot(mine == 1)").await;
+}
+
 /// What `.expect(name, values)` in the session wrote: the values an
 /// object's own tool gives, in the object's order of cells.
 fn expected(dir: &Path, name: &str) -> Vec<f64> {

@@ -133,6 +133,9 @@ fn matrix_fields(matrix: Option<&CellMapMatrix>) -> Vec<(&'static str, &str)> {
     }
 }
 
+/// The code of a read. What goes wrong in it is printed, not raised: after
+/// an error a kernel lets go of what is queued behind it, which may be the
+/// user's own code.
 pub(crate) fn code(language: &str, path: &[String], file: &str, read: &Read<'_>) -> Option<String> {
     let args = read.args();
     let (mode, [x, y], nth) = (args.mode, args.components, args.nth);
@@ -157,7 +160,7 @@ pub(crate) fn code(language: &str, path: &[String], file: &str, read: &Read<'_>)
                 format!("list({}, c({x}, {y}))", variables::literal(&p.embedding))
             });
             Some(format!(
-                "local({{\n  .read_cellmap <- function(.path, .file, .mode, .embedding, .components, .column, .nth, .matrix, .beside, .max_cells) {{\n{R_WALK}{R_OBJECT}{R}\n  }}\n  invisible(.read_cellmap({path}, {file}, \"{mode}\", {embedding}, c({x}, {y}), {name}, {nth}, list({matrix}), {beside}, {CELLMAP_MAX_CELLS}))\n}})"
+                "local({{\n  .read_cellmap <- function(.path, .file, .mode, .embedding, .components, .column, .nth, .matrix, .beside, .max_cells) {{\n{R_WALK}{R_OBJECT}{R}\n  }}\n  invisible(tryCatch(\n    .read_cellmap({path}, {file}, \"{mode}\", {embedding}, c({x}, {y}), {name}, {nth}, list({matrix}), {beside}, {CELLMAP_MAX_CELLS}),\n    error = function(e) cat(\"SANDHILL_CELLMAP\\tfailed\\t\", gsub(\"[[:space:]]+\", \" \", conditionMessage(e)), \"\\n\", sep = \"\")))\n}})"
             ))
         }
         "python" | "python3" => {
@@ -168,7 +171,7 @@ pub(crate) fn code(language: &str, path: &[String], file: &str, read: &Read<'_>)
                 format!("({}, ({x}, {y}))", variables::literal(&p.embedding))
             });
             let source = format!(
-                "def read_cellmap(path, file, mode, embedding, components, column, nth, which, beside, max_cells):\n    ns = _sandhill_ns\n{PYTHON_WALK}{PYTHON_OBJECT}{PYTHON}\nread_cellmap({path}, {file}, \"{mode}\", {embedding}, ({x}, {y}), {name}, {nth}, {{{matrix}}}, {beside}, {CELLMAP_MAX_CELLS})"
+                "def read_cellmap(path, file, mode, embedding, components, column, nth, which, beside, max_cells):\n    ns = _sandhill_ns\n{PYTHON_WALK}{PYTHON_OBJECT}{PYTHON}\ntry:\n    read_cellmap({path}, {file}, \"{mode}\", {embedding}, ({x}, {y}), {name}, {nth}, {{{matrix}}}, {beside}, {CELLMAP_MAX_CELLS})\nexcept Exception as why:\n    print(\"SANDHILL_CELLMAP\\tfailed\\t\" + \" \".join(f\"{{type(why).__name__}}: {{why}}\".split()))"
             );
             Some(format!(
                 "exec({}, {{'_sandhill_ns': get_ipython().user_ns}})",
@@ -188,6 +191,9 @@ pub(crate) fn completion(stdout: &str) -> Result<&str> {
         .find_map(|line| line.strip_prefix("SANDHILL_CELLMAP\t"))
         .context("the session did not finish writing the cell map")?
         .trim_end();
+    if let Some(why) = said.strip_prefix("failed\t") {
+        bail!("could not read the cell map: {why}");
+    }
     if said == "absent" {
         bail!(CELLMAP_ABSENT);
     }

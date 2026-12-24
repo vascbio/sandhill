@@ -755,7 +755,9 @@ fn cells_a_run_changed_are_picked_no_more() {
     picked(&mut app, left.len());
     // Another embedding shows the same cells.
     app.press("id:other-embedding").unwrap();
-    until(&mut app, "the PCA", |s| s.contains("cells · PCA 1 and 2"));
+    until(&mut app, "the PCA", |s| {
+        s.contains("pbmc (made up) · PCA\"")
+    });
     picked(&mut app, left.len());
     // Moved, and then named otherwise.
     let gone = "The cells of pbmc (made up) changed, so none are picked now";
@@ -794,14 +796,15 @@ fn code_is_shown_first_and_runs_only_when_send_is_pressed() {
             .find(|t| t.starts_with("# ") && !t.starts_with("# sent"));
         code.expect("the code").to_string()
     };
-    assert!(code(&app).contains("picked_cells = ") && code(&app).contains("picked_cells_2.txt"));
+    let list = code(&app);
+    assert!(list.contains("picked_cells_2 = ") && list.contains("\"picked_cells_2.txt\""));
     app.press("id:cell-map-send-as-1").unwrap();
     until(&mut app, "a column", |s| {
-        s.contains(r#"pbmc.obs["picked_cells"]"#)
+        s.contains(r#"pbmc.obs["picked_cells_2"]"#)
     });
     app.press("id:cell-map-send-as-2").unwrap();
     until(&mut app, "an object", |s| {
-        s.contains("picked_cells = pbmc[")
+        s.contains("picked_cells_2 = pbmc[")
     });
 
     // A name in use is replaced only when that is ticked, and another

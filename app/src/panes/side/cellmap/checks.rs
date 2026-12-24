@@ -25,7 +25,8 @@
 //!   `hover-cell N`: the pointer on cell N (from 0);
 //! - `lasso on|off`: the strip's button; `loop new|add|take X Y X Y …`: a
 //!   loop let go of, through points of the view, and `loop-map` through
-//!   the map's own; `escape`: what Escape lets go of;
+//!   the map's own; `draw …`: as `loop`, but not let go of yet;
+//!   `escape`: what Escape lets go of;
 //! - `picked FILE`: writes the cells picked, by number from 0, the loops
 //!   they were picked with, and what Copy Names would copy, which goes on
 //!   no clipboard;
@@ -239,7 +240,7 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             s.picking.lasso.set(rest.first() == Some(&"on"));
             Ok(String::new())
         }
-        "loop" | "loop-map" => {
+        "loop" | "loop-map" | "draw" => {
             let how = match rest.first() {
                 Some(&"new") => How::New,
                 Some(&"add") => How::Add,
@@ -248,7 +249,7 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             };
             let numbers: Vec<f64> = (1..rest.len()).map(number).collect::<Result<_, _>>()?;
             let points = numbers.as_chunks::<2>().0.iter().map(|p| (p[0], p[1]));
-            draw_loop(&map, how, points.collect(), command == "loop-map").await
+            draw_loop(&map, how, points.collect(), command).await
         }
         "escape" => {
             map.step_back(wb);
@@ -296,13 +297,13 @@ async fn draw_loop(
     map: &Map,
     how: How,
     points: Vec<(f64, f64)>,
-    on_map: bool,
+    command: &str,
 ) -> Result<String, String> {
     let p = &map.0.picking;
     let (_, view) = map.fitted(false).ok_or("The map isn't shown.")?;
     let size = map.0.canvas.get_untracked();
     let first = *points.first().ok_or("loop: expected points")?;
-    let drawn = if on_map {
+    let drawn = if command == "loop-map" {
         Loop {
             how,
             points,
@@ -316,6 +317,9 @@ async fn draw_loop(
         drawn
     };
     p.drawing.set(Some(drawn));
+    if command == "draw" {
+        return Ok(String::new());
+    }
     let started = Instant::now();
     map.close_loop().await;
     let ms = started.elapsed().as_secs_f64() * 1000.0;

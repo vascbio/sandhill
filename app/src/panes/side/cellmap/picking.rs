@@ -202,21 +202,26 @@ impl InSession {
         }
     }
 
-    /// A name for either choice that nothing has.
+    /// A name for any of the choices that nothing has, its file included.
     fn free_name(&self) -> String {
         let o = &self.object;
         let lists = [&o.variables, &o.reserved, &o.columns, &o.reserved_columns];
         pick::free_name("picked_cells", |name| {
             lists.iter().any(|l| l.iter().any(|n| n == name))
+                || (self.listed.needs_file() && self.has_file(name))
         })
     }
 
-    /// The file for the cells of `name`: a new one, on a disk that may
-    /// take `A.txt` and `a.txt` for the same.
+    /// Whether the folder has `name`'s file, on a disk that may take
+    /// `A.txt` and `a.txt` for the same.
+    fn has_file(&self, name: &str) -> bool {
+        let file = format!("{name}.txt");
+        self.files.iter().any(|f| f.eq_ignore_ascii_case(&file))
+    }
+
+    /// The file for the cells of `name`: a new one.
     fn file(&self, name: &str) -> String {
-        let taken = |file: &str| self.files.iter().any(|f| f.eq_ignore_ascii_case(file));
-        let free = pick::free_name(name, |n| taken(&format!("{n}.txt")));
-        format!("{free}.txt")
+        format!("{}.txt", pick::free_name(name, |n| self.has_file(n)))
     }
 
     fn bad(&self, kind: CellMapObject, what: What, name: &str) -> Option<Bad> {
@@ -256,7 +261,7 @@ impl Sending {
         let object = self.object();
         let by_name = self.session.with(|s| s.listed.by == pick::By::Name);
         let names = if by_name { "Names" } else { "Cell numbers" };
-        const EVERY: &str = "yes or no for every cell";
+        const EVERY: &str = "Each cell gets \"yes\" or \"no\"";
         let (list, column, about) = match self.kind {
             CellMapObject::AnnData => (
                 format!("{names} as a list"),

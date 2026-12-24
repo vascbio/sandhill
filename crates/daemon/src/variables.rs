@@ -580,6 +580,8 @@ pub struct Printed {
     pub stdout: String,
     /// The error it raised, as "Name: message".
     pub error: Option<String>,
+    /// The kernel let go of it before it ran.
+    pub aborted: bool,
 }
 
 /// Runs `code` quietly in a session and waits up to `timeout` for it to
@@ -604,13 +606,21 @@ pub(crate) async fn read_map_quietly(
     journal: &Journal,
     code: String,
 ) -> Result<Printed> {
-    let read = handle.execute_quiet_read(code);
-    quiet_output(handle, journal, MAP_TIMEOUT, read)
-        .await
-        .map_err(|error| match error.downcast_ref::<TookTooLong>() {
-            Some(_) => anyhow::anyhow!(sandhill_proto::CELLMAP_SLOW),
-            None => error,
-        })
+    // IRkernel lets go of all that is queued behind a quiet run that fails
+    // (another pane's, of an object that is gone): it is asked again.
+    for _ in 0..10 {
+        let read = handle.execute_quiet_read(code.clone());
+        let printed = quiet_output(handle, journal, MAP_TIMEOUT, read)
+            .await
+            .map_err(|error| match error.downcast_ref::<TookTooLong>() {
+                Some(_) => anyhow::anyhow!(sandhill_proto::CELLMAP_SLOW),
+                None => error,
+            })?;
+        if !printed.aborted {
+            return Ok(printed);
+        }
+    }
+    bail!(sandhill_proto::CELLMAP_BUSY)
 }
 
 async fn quiet_output(
@@ -627,7 +637,7 @@ async fn quiet_output(
             match events.recv().await {
                 Ok(event) if event.run.as_deref() == Some(run.as_str()) => {
                     if event.msg_type == EVENT_RUN_FINISHED {
-                        return Ok(());
+                        return Ok(event.content["status"] == "aborted");
                     }
                 }
                 Ok(_) | Err(RecvError::Lagged(_)) => {}
@@ -635,14 +645,15 @@ async fn quiet_output(
             }
         }
     };
-    match tokio::time::timeout(timeout, finished).await {
+    let aborted = match tokio::time::timeout(timeout, finished).await {
         Ok(result) => result?,
         Err(_) => return Err(TookTooLong.into()),
-    }
+    };
     // The journal has every event of the run by the time it finishes.
     let mut printed = Printed {
         stdout: String::new(),
         error: None,
+        aborted,
     };
     for (msg_type, content) in journal.run_events(&run, i64::MAX)? {
         match msg_type.as_str() {
