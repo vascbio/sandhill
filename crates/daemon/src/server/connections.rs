@@ -269,6 +269,9 @@ impl Daemon {
             Call::CurrentStepRun { project } => {
                 self.current_step_run(project, connection, &out).await
             }
+            Call::GuidedSave { project, analysis } => {
+                self.guided_save(project, *analysis, connection).await
+            }
             Call::ApproveGuideRun {
                 project,
                 request,

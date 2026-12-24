@@ -34,7 +34,8 @@ where an older plan differs, this wins.
   show. An analysis is
   known by its real folder, whichever path opened it, and by a number kept in
   it: where the two don't match, a result is written nowhere, and that is said
-  (2 and 3 there). The Mac is kept
+  (2 and 3 there); an image job and what a window saves of its choices keep to
+  it too. The Mac is kept
   awake meanwhile, as for jobs. Explore a Table's own runs stay with the
   window.
 - A new connection never waits for work in progress unless it replaces

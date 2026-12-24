@@ -93,6 +93,9 @@ struct Connection {
     projects: HashMap<String, WindowFocus>,
     /// Those its window has closed: what it still asked for them came late.
     closed: HashSet<String>,
+    /// The number of the analysis that each project had as its window
+    /// opened it (`crate::quick::number`).
+    numbers: HashMap<String, String>,
 }
 
 impl Connection {
@@ -101,6 +104,7 @@ impl Connection {
             out: out.clone(),
             projects: HashMap::new(),
             closed: HashSet::new(),
+            numbers: HashMap::new(),
         }
     }
 }
@@ -154,6 +158,21 @@ impl Windows {
         true
     }
 
+    /// The window on `connection` reads the analysis `number` in `project`
+    /// as it opens it.
+    pub fn reads(&self, connection: u64, project: &str, number: Option<String>) {
+        let mut connections = self.connections.lock().unwrap();
+        if let (Some(window), Some(number)) = (connections.get_mut(&connection), number) {
+            window.numbers.insert(project.to_owned(), number);
+        }
+    }
+
+    /// The analysis that the window on `connection` has open there.
+    pub fn number(&self, connection: u64, project: &str) -> Option<String> {
+        let connections = self.connections.lock().unwrap();
+        connections.get(&connection)?.numbers.get(project).cloned()
+    }
+
     /// The window on `connection` has closed `project`.
     pub fn closed(
         &self,
@@ -166,6 +185,7 @@ impl Windows {
             .entry(connection)
             .or_insert_with(|| Connection::new(out));
         window.projects.remove(project);
+        window.numbers.remove(project);
         window.closed.insert(project.to_owned());
     }
 

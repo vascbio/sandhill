@@ -366,6 +366,9 @@ pub(crate) enum Job {
         /// Who asked for a run the analyst approved.
         #[serde(default)]
         Option<sandhill_proto::GuideAuthor>,
+        /// The analysis's own number (`super::number`).
+        #[serde(default)]
+        Option<String>,
     ),
     ReadsReference(super::reads::reference::transfer::Download),
     ScsaDatabase(PathBuf),
@@ -528,7 +531,8 @@ pub async fn worker(record_path: &Path, payload: &str) -> Result<()> {
     if let Job::ImageToolsBundle(target, file, checksum) = &job {
         return super::images::transfer::fetch(*target, file, checksum);
     }
-    if let Job::Images(task, project, author) = &job {
+    if let Job::Images(task, project, author, number) = &job {
+        super::images::belongs_to(number.clone());
         return super::images::work_for(record_path, project, task, author.clone());
     }
     let _lock = match record::lock(record_path, false) {

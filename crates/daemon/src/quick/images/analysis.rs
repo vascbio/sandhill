@@ -2,14 +2,17 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use sandhill_proto::*;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::super::guided;
+use super::super::number::{self, There};
+use super::super::step_run::{MOVED, REPLACED};
 use super::files::{export, find, original, parts, sample_guess};
 
 pub(crate) fn create(
@@ -80,7 +83,31 @@ pub(crate) fn create(
     })
 }
 
+/// The number of the analysis that this program's job is for: each job is a
+/// program of its own.
+static JOB_FOR: OnceLock<String> = OnceLock::new();
+
+/// From here on this program reads and writes that analysis alone.
+pub(crate) fn belongs_to(number: Option<String>) {
+    if let Some(number) = number {
+        let _ = JOB_FOR.set(number);
+    }
+}
+
+fn still_there(project: &Path) -> Result<()> {
+    let number = JOB_FOR.get().map(String::as_str);
+    match number::there(project, number) {
+        There::Same => Ok(()),
+        There::Gone if number.is_none() => Ok(()),
+        There::Gone => bail!("Nothing was saved: {MOVED}."),
+        There::Another => bail!("Nothing was saved: {REPLACED}."),
+    }
+}
+
+/// Every job reads the record as it starts, and with the record's lock
+/// again before it writes it.
 pub(super) fn read(project: &Path) -> Result<GuidedAnalysis> {
+    still_there(project)?;
     let analysis = guided::read(project)?;
     ensure!(
         analysis.kind == GuidedKind::Immunofluorescence && analysis.imaging.is_some(),
@@ -102,6 +129,7 @@ pub(super) fn worker_lock(project: &Path) -> Result<File> {
 }
 
 pub(super) fn worker_lock_for(project: &Path, wait: Duration) -> Result<File> {
+    still_there(project)?;
     let folder = project.join(".sandhill");
     ensure!(
         folder.symlink_metadata()?.is_dir(),

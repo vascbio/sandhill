@@ -1137,6 +1137,59 @@ tifffile.imwrite(sys.argv[1], pixels, metadata={
 }
 
 /// The test interpreter has the readers, or the test says why it skips.
+/// An image job for an analysis that another one has the folder of, or that
+/// was renamed, saves nothing and says why.
+#[tokio::test]
+async fn an_image_job_stays_with_its_analysis() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let images = root.join("images");
+    fs::create_dir(&images).unwrap();
+    fs::write(images.join("P01_T_field01.png"), b"not read yet").unwrap();
+    let (client, _daemon) = daemon(&root, false).await;
+    let project: String = client
+        .call(Call::CreateImaging {
+            parent: root.to_string_lossy().into(),
+            name: "Tumours".into(),
+            folder: images.to_string_lossy().into(),
+            sheet: None,
+        })
+        .await
+        .unwrap();
+    // The number is made as the project opens.
+    let opens = Call::CurrentStepRun {
+        project: project.clone(),
+    };
+    client.call::<Value>(opens).await.unwrap();
+    let file = Path::new(&project).join(".sandhill/analysis-number");
+    let number = fs::read_to_string(&file).unwrap();
+    let record = fs::read(Path::new(&project).join(GUIDED_RECORD)).unwrap();
+    let job = async |number: &str| {
+        let work = serde_json::json!({"Images": ["Quality", project, null, number]});
+        let ran = tokio::process::Command::new(env!("CARGO_BIN_EXE_sandhilld"))
+            .arg("install-worker")
+            .arg(root.join("installs.json"))
+            .arg(work.to_string())
+            .env("HOME", root.join("home"))
+            .output()
+            .await
+            .unwrap();
+        assert!(!ran.status.success());
+        String::from_utf8_lossy(&[ran.stdout, ran.stderr].concat()).into_owned()
+    };
+    // Its own goes on to what else it needs.
+    let own = job(&number).await;
+    assert!(!own.contains("Nothing was saved"), "{own}");
+    let other = job("another").await;
+    assert!(other.contains("another one has its folder now"), "{other}");
+    let at = Path::new(&project);
+    assert_eq!(fs::read(at.join(GUIDED_RECORD)).unwrap(), record);
+    fs::rename(at, root.join("Kidneys")).unwrap();
+    let gone = job(&number).await;
+    assert!(gone.contains("was renamed or moved"), "{gone}");
+    assert!(!at.exists());
+}
+
 fn readers(python: &Path) -> bool {
     let modules = common::python_command(python)
         .args([

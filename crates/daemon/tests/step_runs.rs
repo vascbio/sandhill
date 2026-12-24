@@ -1308,6 +1308,47 @@ async fn an_approved_step_that_an_older_window_ran_is_over() {
     }
 }
 
+/// What a window keeps of its analysis isn't written into another one that
+/// has its folder now.
+#[tokio::test]
+async fn a_windows_choices_stay_with_their_analysis() {
+    use sandhill_proto::QuickColourScheme::{self, ColourBlind, Sandhill};
+    let worlds = worlds().await;
+    let Some(world) = worlds.first() else {
+        return;
+    };
+    let root = Path::new(&world.project);
+    let opens = async || {
+        let client = world.client().await;
+        world.current(&client).await;
+        client
+    };
+    let saves = async |client: &Client, scheme: QuickColourScheme| {
+        let mut analysis = guided::read(root).unwrap();
+        analysis.figure_colours = Some(sandhill_proto::QuickColours::of(scheme));
+        let save = Call::GuidedSave {
+            project: world.project.clone(),
+            analysis: Box::new(analysis),
+        };
+        client.call::<Value>(save).await
+    };
+    let scheme = || guided::read(root).unwrap().figure_colours.map(|c| c.scheme);
+    let first = opens().await;
+    saves(&first, ColourBlind).await.unwrap();
+
+    let record = sandhill_proto::GUIDED_RECORD;
+    let kept = std::fs::read(root.join(record)).unwrap();
+    std::fs::rename(root, world.path("moved")).unwrap();
+    std::fs::create_dir_all(root.join(record).parent().unwrap()).unwrap();
+    std::fs::write(root.join(record), &kept).unwrap();
+    let second = opens().await;
+    let refused = saves(&first, Sandhill).await.unwrap_err().to_string();
+    assert!(refused.contains("another one has its folder"), "{refused}");
+    assert_eq!(scheme(), Some(ColourBlind));
+    saves(&second, Sandhill).await.unwrap();
+    assert_eq!(scheme(), Some(Sandhill));
+}
+
 /// Where a daemon with its folder under `root` keeps the card `id`.
 fn approved_file(root: &Path, id: &str) -> PathBuf {
     let mut folders = vec![root.to_path_buf()];

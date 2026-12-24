@@ -1327,12 +1327,13 @@ impl Daemon {
         }
         let record = self.install_record();
         let executable = self.options.executable.clone();
-        blocking({
+        let number = blocking({
             let project = project.clone();
             let task = task.clone();
             move || {
                 images::can_run(&project, &task)?;
-                images::starts(&project, &task)
+                images::starts(&project, &task)?;
+                Ok(crate::quick::number::of(&project))
             }
         })
         .await?;
@@ -1352,7 +1353,7 @@ impl Daemon {
             let mut launch = crate::quick::install::launch(
                 &executable,
                 &record,
-                crate::quick::install::Job::Images(task, project, author),
+                crate::quick::install::Job::Images(task, project, author, number),
                 log,
                 title,
             )?;

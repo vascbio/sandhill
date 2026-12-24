@@ -21,7 +21,7 @@ use super::*;
 use crate::quick::answer::{Said, in_words};
 use crate::quick::approved::By;
 use crate::quick::guided;
-use crate::quick::number::There;
+use crate::quick::number::{self, There};
 use crate::quick::step_run::{
     Kernel, MOVED, Next, REPLACED, RunFile, Seen, TWO_AT_ONCE, reads_input,
 };
@@ -752,7 +752,11 @@ impl Daemon {
         out: &mpsc::UnboundedSender<ServerMessage>,
     ) -> Result<Value> {
         let project = projects::normalize(&project)?;
-        self.windows.opened(connection, out, &project);
+        if self.windows.opened(connection, out, &project) {
+            let root = PathBuf::from(&project);
+            let number = blocking(move || Ok(number::of(&root))).await?;
+            self.windows.reads(connection, &project, number);
+        }
         self.settle_place(&project).await;
         let Some(run) = self.step_runs.of(&project) else {
             return Ok(Value::Null);

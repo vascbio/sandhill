@@ -1116,7 +1116,6 @@ impl Daemon {
                 file,
                 replacement,
             } => self.guided_locate(project, file, replacement).await?,
-            Call::GuidedSave { project, analysis } => self.guided_save(project, *analysis).await?,
             Call::GuidedReport { project, render } => self.guided_report(project, render).await?,
             Call::StartSession {
                 kernel,
@@ -2066,6 +2065,7 @@ impl Daemon {
             | Call::CloseProject { .. }
             | Call::StartStepRun { .. }
             | Call::CurrentStepRun { .. }
+            | Call::GuidedSave { .. }
             | Call::ApproveGuideRun { .. }
             | Call::TakeApprovedStep { .. }
             | Call::ApprovedStepEnded { .. }
