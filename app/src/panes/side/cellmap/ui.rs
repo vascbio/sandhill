@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::CellMapColumnKind;
 
 use super::reads::Colouring;
-use super::{Map, Maps, Status, cells, colour, genes, gpu, legend_of, palette, pick_ui};
+use super::{Map, Maps, Status, cells, colour, genes, gpu, legend_of, palette, pick_ui, saving_ui};
 use crate::{
     look::{self, data::DataType},
     panes::side::{action, field, icon_action, note, tool_row},
@@ -105,7 +105,7 @@ fn body(wb: &Workbench, map: &Map) -> View {
 
 /// The row of tools, like the data explorer's: the panel's button, the
 /// object's name with its state, the embedding menu; the lasso, Labels,
-/// Fit, Read Again and Open in a New Window at the right.
+/// Fit, Save as Figure, Read Again and Open in a New Window at the right.
 fn strip(wb: &Workbench, map: &Map) -> View {
     let p = look::palette();
     let s = &map.0;
@@ -173,6 +173,7 @@ fn strip(wb: &Workbench, map: &Map) -> View {
                 .test_id("cell-map-fit")
                 .on_press(move || fits.fit()),
         )
+        .child(saving_ui::figure_button(wb, map))
         .child(
             icon_action("refresh", "Read again")
                 .test_id("cell-map-refresh")
@@ -793,6 +794,7 @@ fn area(wb: &Workbench, map: &Map) -> View {
     let drawn = (wb.clone(), map.clone());
     let waits = map.clone();
     let sends = (wb.clone(), map.clone());
+    let saves = sends.clone();
     let p = look::palette();
     view()
         .flex_1()
@@ -808,6 +810,10 @@ fn area(wb: &Workbench, map: &Map) -> View {
         .child(when(
             move || showing.get(),
             move || pick_ui::send_popup(&sends.0, &sends.1),
+        ))
+        .child(when(
+            move || showing.get(),
+            move || saving_ui::figure_popup(&saves.0, &saves.1),
         ))
         // The words over it: what the map waits for, or that the
         // graphics card hasn't answered (the map stays under them, so it
@@ -895,45 +901,17 @@ pub(super) fn foot_note(mark: Option<View>, words: String, close: View) -> View 
 fn names_on_map(map: &Map) -> View {
     let p = look::palette();
     let s = &map.0;
-    let (canvas, hidden, written, coloured) = (s.canvas, s.hidden, s.written, s.coloured);
-    let (labels, moving) = (s.labels, s.moving);
+    let (canvas, moving) = (s.canvas, s.moving);
     let of = map.clone();
     let placed = computed(move || {
-        if !labels.get() || moving.get() {
-            return Vec::new();
-        }
-        let (Some(written), Some((_, view))) = (written.get(), of.fitted(true)) else {
+        let Some((_, view)) = of.fitted(true).filter(|_| !moving.get()) else {
             return Vec::new();
         };
-        let size = canvas.get();
         let (dot, _) = of
             .look()
             .map(|look| (look.dot, look.alpha))
             .unwrap_or_default();
-        // The hidden values are the column's that the cells are coloured by.
-        let hides = coloured.with(|c| {
-            let c = c.as_ref().map(|c| &c.colouring);
-            c.is_some_and(|c| !c.is_gene() && c.name() == written.column)
-        });
-        let gone = |label: &str| label.is_empty() || (hides && hidden.with(|h| h.contains(label)));
-        let names = written.names.iter().enumerate();
-        let names = names.filter(|(_, (label, ..))| !gone(label));
-        let names = names.filter_map(|(label, (said, cells, middle))| {
-            let cells::Middle { at: [x, y], reach } = (*middle)?;
-            let reach = reach.map(|r| f64::from(r) * view.scale);
-            let room = name_size(said);
-            Some(cells::Name {
-                label,
-                at: view.to_screen((f64::from(x), f64::from(y)), size),
-                size: room,
-                cells: *cells,
-                above: cells::name_above(room, (reach[0], reach[1]), dot),
-            })
-        });
-        cells::write_names(names.collect(), size)
-            .into_iter()
-            .map(|(label, at)| (written.names[label].0.clone(), at))
-            .collect::<Vec<_>>()
+        of.names_at(view, canvas.get(), dot, name_size)
     });
     let ground = |dark| {
         let mut ground = colour::background(dark);
@@ -948,14 +926,15 @@ fn names_on_map(map: &Map) -> View {
         .test_id("cell-map-names")
         .child(each(
             move || placed.get(),
-            |(name, _)| name.clone(),
+            |placed| placed.name.clone(),
             move |item, _| {
-                let (name, _) = item.get_untracked();
-                let (w, h) = name_size(&name);
+                let Placed {
+                    name, size: (w, h), ..
+                } = item.get_untracked();
                 view()
                     .absolute()
-                    .left(move || px(item.get().1.0 as f32))
-                    .top(move || px(item.get().1.1 as f32))
+                    .left(move || px(item.get().at.0 as f32))
+                    .top(move || px(item.get().at.1 as f32))
                     .w(px(w as f32))
                     .h(px(h as f32))
                     .items_center()
@@ -972,21 +951,76 @@ fn names_on_map(map: &Map) -> View {
         ))
 }
 
+/// A name as it goes on the map: its top left corner and its size.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Placed {
+    pub name: String,
+    pub at: (f64, f64),
+    pub size: (f64, f64),
+}
+
+impl Map {
+    /// The names on the map as they fit in a view of `size` points.
+    pub(super) fn names_at(
+        &self,
+        view: cells::MapView,
+        size: (f64, f64),
+        dot: f64,
+        room: impl Fn(&str) -> (f64, f64),
+    ) -> Vec<Placed> {
+        let s = &self.0;
+        let Some(written) = s.written.get().filter(|_| s.labels.get()) else {
+            return Vec::new();
+        };
+        // The hidden values are the column's that the cells are coloured by.
+        let hides = s.coloured.with(|c| {
+            let c = c.as_ref().map(|c| &c.colouring);
+            c.is_some_and(|c| !c.is_gene() && c.name() == written.column)
+        });
+        let hidden = s.hidden;
+        let gone = |label: &str| label.is_empty() || (hides && hidden.with(|h| h.contains(label)));
+        let names = written.names.iter().enumerate();
+        let names = names.filter(|(_, (label, ..))| !gone(label));
+        let names = names.filter_map(|(label, (said, cells, middle))| {
+            let cells::Middle { at: [x, y], reach } = (*middle)?;
+            let reach = reach.map(|r| f64::from(r) * view.scale);
+            let room = room(said);
+            Some(cells::Name {
+                label,
+                at: view.to_screen((f64::from(x), f64::from(y)), size),
+                size: room,
+                cells: *cells,
+                above: cells::name_above(room, (reach[0], reach[1]), dot),
+            })
+        });
+        (cells::write_names(names.collect(), size).into_iter())
+            .map(|(label, at)| {
+                let name = written.names[label].0.clone();
+                let size = room(&name);
+                Placed { name, at, size }
+            })
+            .collect()
+    }
+}
+
 /// The room a name takes on the map, a little more than its letters need.
 fn name_size(name: &str) -> (f64, f64) {
     const MOST: f64 = 170.0;
     let em = f64::from(look::small());
-    let letters: f64 = name
-        .chars()
+    let pad = f64::from(look::GAP_4) * 2.0;
+    ((letters(name) * em + pad).min(MOST), em * 1.5)
+}
+
+/// About how wide a name's letters are, for letters one point high.
+pub(super) fn letters(name: &str) -> f64 {
+    name.chars()
         .map(|c| match c {
             // Chinese, Japanese and Korean letters are as wide as tall.
             '\u{1100}'.. => 1.05,
             'A'..='Z' | 'm' | 'w' | '+' => 0.72,
             _ => 0.58,
         })
-        .sum();
-    let pad = f64::from(look::GAP_4) * 2.0;
-    ((letters * em + pad).min(MOST), em * 1.5)
+        .sum()
 }
 
 /// What the map says while it can't show.

@@ -202,11 +202,15 @@ impl Listed {
     }
 }
 
-/// Whether a list with one name a line can't hold `name`: it has what
-/// Python or R take for the end of a line, or another control character.
+/// Whether a list with one name a line can't hold `name`.
 fn unwritable(name: &str) -> bool {
-    name.chars()
-        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    name.chars().any(breaks_line)
+}
+
+/// What Python or R may take for the end of a line, or another control
+/// character.
+pub(super) fn breaks_line(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
 }
 
 /// The number of an object's first cell in its language.
@@ -271,52 +275,153 @@ pub fn code(listed: &Listed, asked: &Asked<'_>) -> String {
         grouped(asked.cells),
         asked.on
     );
-    if asked.kind == CellMapObject::AnnData {
-        python(listed, asked, &mut code);
-    } else {
-        r(listed, asked, &mut code);
+    let which = which(
+        listed,
+        asked.kind,
+        &asked.object.code,
+        asked.cells,
+        asked.file,
+    );
+    for line in &which.checks {
+        code.push_str(line);
+        code.push('\n');
     }
+    code.push_str(&if asked.kind == CellMapObject::AnnData {
+        python(asked, &which)
+    } else {
+        r(asked, &which)
+    });
     code
 }
 
-fn python(listed: &Listed, asked: &Asked<'_>, code: &mut String) {
-    let (object, name) = (&asked.object.code, asked.name);
-    let column = literal(name);
-    let open = format!("open({}, encoding=\"utf-8\")", literal(asked.file));
+/// Which cells code means: a list of their names or numbers, and the lines
+/// that go before it.
+pub(super) struct Which {
+    /// Why they go by number, and the check that these are still the cells.
+    pub checks: Vec<String>,
+    cells: String,
+    by: By,
+}
+
+impl Which {
+    /// Yes or no for every cell of `object`.
+    pub fn python(&self, object: &str) -> String {
+        let cells = &self.cells;
+        match self.by {
+            By::Name => format!("{object}.obs_names.isin({cells})"),
+            By::Number(_) => format!("np.isin(np.arange({object}.n_obs), {cells})"),
+        }
+    }
+
+    /// The same for an object in R.
+    pub fn r(&self, object: &str) -> String {
+        format!("{} %in% {}", r_cells(object, self.by), self.cells)
+    }
+}
+
+/// What every cell of an object in R goes by.
+fn r_cells(object: &str, by: By) -> String {
+    match by {
+        By::Name => format!("colnames({object})"),
+        By::Number(_) => format!("seq_len(ncol({object}))"),
+    }
+}
+
+/// The cells `listed` of the `object` with `cells` cells, read from `file`
+/// when they are many.
+pub(super) fn which(
+    listed: &Listed,
+    kind: CellMapObject,
+    object: &str,
+    cells: u64,
+    file: &str,
+) -> Which {
+    if kind == CellMapObject::AnnData {
+        python_which(listed, object, cells, file)
+    } else {
+        r_which(listed, object, cells, file)
+    }
+}
+
+fn python_which(listed: &Listed, object: &str, all: u64, file: &str) -> Which {
+    let open = format!("open({}, encoding=\"utf-8\")", literal(file));
     let cells = match (&listed.few, listed.by) {
         (Some(few), By::Name) => list("[", few.iter().map(|(_, n)| literal(n)), "]"),
         (Some(few), By::Number(_)) => list("[", few.iter().map(|(i, _)| i.to_string()), "]"),
         (None, By::Name) => format!("{open}.read().splitlines()"),
         (None, By::Number(_)) => format!("[int(line.split(\"\\t\")[0]) for line in {open}]"),
     };
-    let changed = literal(&format!(
-        "{object}'s cells have changed since these were picked"
-    ));
-    match listed.by {
-        By::Name => {}
-        By::Number(why) => {
-            code.push_str(&format!(
-                "# {}, so these go by number, from 0\n",
-                because(why, object)
-            ));
-            let same = match (&listed.few, why) {
-                (Some(few), Why::Shared) => format!(
-                    "{object}.obs_names[{cells}].tolist() == {}",
-                    list("[", few.iter().map(|(_, n)| literal(n)), "]")
-                ),
-                (None, Why::Shared) => format!(
-                    "all(\n    {object}.obs_names[int(number)] == name\n    for number, name in \
-                     (line.rstrip(\"\\n\").split(\"\\t\") for line in {open})\n)"
-                ),
-                _ => format!("{object}.n_obs == {}", asked.cells),
-            };
-            code.push_str(&format!("assert {same}, {changed}\n"));
-        }
+    let mut checks = Vec::new();
+    if let By::Number(why) = listed.by {
+        checks.push(format!(
+            "# {}, so these go by number, from 0",
+            because(why, object)
+        ));
+        let same = match (&listed.few, why) {
+            (Some(few), Why::Shared) => format!(
+                "{object}.obs_names[{cells}].tolist() == {}",
+                list("[", few.iter().map(|(_, n)| literal(n)), "]")
+            ),
+            (None, Why::Shared) => format!(
+                "all(\n    {object}.obs_names[int(number)] == name\n    for number, name in \
+                 (line.rstrip(\"\\n\").split(\"\\t\") for line in {open})\n)"
+            ),
+            _ => format!("{object}.n_obs == {all}"),
+        };
+        let changed = literal(&format!(
+            "{object}'s cells have changed since these were picked"
+        ));
+        checks.push(format!("assert {same}, {changed}"));
     }
-    code.push_str(&match asked.what {
+    Which {
+        checks,
+        cells,
+        by: listed.by,
+    }
+}
+
+fn r_which(listed: &Listed, object: &str, all: u64, file: &str) -> Which {
+    let file = literal(file);
+    let table = format!(
+        "read.delim({file}, header = FALSE, quote = \"\", na.strings = character(), \
+         colClasses = c(\"integer\", \"character\"), encoding = \"UTF-8\")"
+    );
+    let cells = match (&listed.few, listed.by) {
+        (Some(few), By::Name) => list("c(", few.iter().map(|(_, n)| literal(n)), ")"),
+        (Some(few), By::Number(_)) => list("c(", few.iter().map(|(i, _)| (i + 1).to_string()), ")"),
+        (None, By::Name) => format!("readLines({file}, encoding = \"UTF-8\")"),
+        (None, By::Number(Why::Shared)) => format!("{table}$V1"),
+        (None, By::Number(_)) => format!("as.integer(readLines({file}))"),
+    };
+    let mut checks = Vec::new();
+    if let By::Number(why) = listed.by {
+        checks.push(format!("# {}, so these go by number", because(why, object)));
+        let same = match (&listed.few, why) {
+            (Some(few), Why::Shared) => format!(
+                "identical(colnames({object})[{cells}], {})",
+                list("c(", few.iter().map(|(_, n)| literal(n)), ")")
+            ),
+            (None, Why::Shared) => {
+                format!("with({table}, identical(colnames({object})[V1], V2))")
+            }
+            _ => format!("ncol({object}) == {all}"),
+        };
+        checks.push(format!("stopifnot({same})"));
+    }
+    Which {
+        checks,
+        cells,
+        by: listed.by,
+    }
+}
+
+fn python(asked: &Asked<'_>, which: &Which) -> String {
+    let (object, name, cells) = (&asked.object.code, asked.name, &which.cells);
+    let column = literal(name);
+    match asked.what {
         What::List => format!("{name} = {cells}"),
         What::Column => {
-            let which = match listed.by {
+            let which = match which.by {
                 By::Name => format!("loc[{cells}, {column}]"),
                 By::Number(_) => {
                     format!("iloc[{cells}, {object}.obs.columns.get_loc({column})]")
@@ -336,50 +441,18 @@ fn python(listed: &Listed, asked: &Asked<'_>, code: &mut String) {
             };
             format!("{name} = {object}[{cells}].{copy}()")
         }
-    });
+    }
 }
 
-fn r(listed: &Listed, asked: &Asked<'_>, code: &mut String) {
-    let (object, name) = (&asked.object.code, asked.name);
-    let file = literal(asked.file);
-    let table = format!(
-        "read.delim({file}, header = FALSE, quote = \"\", na.strings = character(), \
-         colClasses = c(\"integer\", \"character\"), encoding = \"UTF-8\")"
-    );
-    let cells = match (&listed.few, listed.by) {
-        (Some(few), By::Name) => list("c(", few.iter().map(|(_, n)| literal(n)), ")"),
-        (Some(few), By::Number(_)) => list("c(", few.iter().map(|(i, _)| (i + 1).to_string()), ")"),
-        (None, By::Name) => format!("readLines({file}, encoding = \"UTF-8\")"),
-        (None, By::Number(Why::Shared)) => format!("{table}$V1"),
-        (None, By::Number(_)) => format!("as.integer(readLines({file}))"),
-    };
-    if let By::Number(why) = listed.by {
-        code.push_str(&format!(
-            "# {}, so these go by number\n",
-            because(why, object)
-        ));
-        let same = match (&listed.few, why) {
-            (Some(few), Why::Shared) => format!(
-                "identical(colnames({object})[{cells}], {})",
-                list("c(", few.iter().map(|(_, n)| literal(n)), ")")
-            ),
-            (None, Why::Shared) => {
-                format!("with({table}, identical(colnames({object})[V1], V2))")
-            }
-            _ => format!("ncol({object}) == {}", asked.cells),
-        };
-        code.push_str(&format!("stopifnot({same})\n"));
-    }
-    code.push_str(&match asked.what {
+fn r(asked: &Asked<'_>, which: &Which) -> String {
+    let (object, name, cells) = (&asked.object.code, asked.name, &which.cells);
+    match asked.what {
         What::List => format!("{name} <- {cells}"),
         What::Column => {
-            let which = match listed.by {
-                By::Name => format!("colnames({object})"),
-                By::Number(_) => format!("seq_len(ncol({object}))"),
-            };
-            format!("{object}${name} <- ifelse({which} %in% {cells}, \"yes\", \"no\")")
+            let picked = which.r(object);
+            format!("{object}${name} <- ifelse({picked}, \"yes\", \"no\")")
         }
-        What::Object => match (asked.kind, listed.by) {
+        What::Object => match (asked.kind, which.by) {
             (CellMapObject::Seurat, By::Name) => {
                 format!("{name} <- subset({object}, cells = {cells})")
             }
@@ -388,7 +461,7 @@ fn r(listed: &Listed, asked: &Asked<'_>, code: &mut String) {
             }
             _ => format!("{name} <- {object}[, {cells}]"),
         },
-    });
+    }
 }
 
 fn because(why: Why, object: &str) -> String {
@@ -426,7 +499,7 @@ fn list(open: &str, items: impl Iterator<Item = String>, close: &str) -> String 
     format!("{text}\n{close}")
 }
 
-fn grouped(n: u64) -> String {
+pub(super) fn grouped(n: u64) -> String {
     let digits = n.to_string();
     let mut said = String::new();
     for (i, d) in digits.chars().enumerate() {

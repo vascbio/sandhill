@@ -1,6 +1,6 @@
 # Sandhill icons
 
-Sandhill's 190 shared interface, file, folder, language and integration icons
+Sandhill's 191 shared interface, file, folder, language and integration icons
 use [Gruvbox Material Icons](https://github.com/navernoedenis/gruvbox-material-icons),
 [Lucide](https://github.com/lucide-icons/lucide) and
 [Developer Icons](https://github.com/xandemon/developer-icons), selected by
@@ -38,7 +38,8 @@ gone.
 The cell map (2026-12-04, `../../cell-map-plan.md`) takes Lucide's scatter
 chart for its button in Variables (`cellmap`) and its four corners for Fit
 (`fit`), its tag for writing names on the map (`cellmap.names`) and its
-lasso for picking cells (`cellmap.lasso`).
+lasso for picking cells (`cellmap.lasso`) and its picture with an arrow down
+for Save as Figure (`cellmap.figure`).
 The Signal tab (2026-12-07, `../../done/genome-browser-plan.md`) takes the wave
 of the bigWig file icon, drawn for Sandhill as a line in Lucide's stroke
 (`signal`).
@@ -59,7 +60,7 @@ Open [`preview.html`](preview.html) for every current icon in light and dark the
 
 | Output folder | Purpose | Count |
 |---|---|---|
-| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 126 |
+| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 127 |
 | `bio/` | File types, including bioinformatics formats | 43 |
 | `folders/` | Project, data, results, figures, notebooks, QC, FASTQ, BAM, 10x output and other folders: one quiet folder, the emblem in its family's colour | 14 |
 | `agents/` | Claude Code, Codex and saved conversation history | 3 |

@@ -222,11 +222,18 @@
         if embedding:
             import builtins
             import os
+            from importlib import metadata
             positions_too(embedding, components)
             about = dict(code=code, on_disk=bool(obj.isbacked), folder=os.getcwd(),
+                         sparse=hasattr(obj.obsm.get(embedding), "toarray"),
                          variables=[str(name) for name in ns],
                          reserved=dir(builtins) + ["In", "Out", path[0]],
-                         columns=[str(name) for name in obj.obs.columns])
+                         columns=[str(name) for name in obj.obs.columns],
+                         packages={})
+            try:
+                about["packages"]["matplotlib"] = metadata.version("matplotlib")
+            except metadata.PackageNotFoundError:
+                pass
             with open(file + ".object", "w", encoding="utf-8") as target:
                 json.dump(about, target)
         print(f"SANDHILL_CELLMAP\t{cells}")

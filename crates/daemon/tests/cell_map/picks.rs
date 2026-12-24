@@ -10,14 +10,14 @@ use sandhill_proto::{
 use super::*;
 
 /// What a map holds of an object when cells are picked on it.
-struct Seen {
-    path: Vec<String>,
-    kind: CellMapObject,
-    place: CellMapPlace,
-    positions: String,
-    names: Vec<Option<String>>,
-    hash: String,
-    object: CellMapInSession,
+pub(super) struct Seen {
+    pub path: Vec<String>,
+    pub kind: CellMapObject,
+    pub place: CellMapPlace,
+    pub positions: String,
+    pub names: Vec<Option<String>>,
+    pub hash: String,
+    pub object: CellMapInSession,
 }
 
 /// What one send asks for beside the cells.
@@ -41,7 +41,7 @@ impl Send<'static> {
 }
 
 impl Kernel {
-    async fn see(&self, path: &str, embedding: &str) -> Seen {
+    pub(super) async fn see(&self, path: &str, embedding: &str) -> Seen {
         let path: Vec<String> = path.split('/').map(str::to_string).collect();
         let place = CellMapPlace {
             embedding: embedding.into(),
@@ -109,6 +109,7 @@ impl Kernel {
                     column: ask.what == What::Column,
                     replace: ask.replace,
                     file,
+                    values: Vec::new(),
                 },
             })
             .await;
@@ -133,7 +134,7 @@ impl Kernel {
     }
 
     /// The names of the session's variables that code could change.
-    async fn variables(&self) -> Vec<String> {
+    pub(super) async fn variables(&self) -> Vec<String> {
         let listed = self.client.list_variables(&self.session, &[]).await;
         let own = |name: &String| name.starts_with('_') || name == "cellmap_available";
         let names = listed.unwrap().variables.into_iter().map(|v| v.name);

@@ -11,7 +11,7 @@ use std::time::Duration;
 use sandhill_proto::{
     CellMapColumn, CellMapColumnKind, CellMapDescription, CellMapEmbedding, CellMapFingerprint,
     CellMapGeneNames, CellMapInSession, CellMapMatrix, CellMapMatrixInfo, CellMapObject,
-    CellMapPlace, CellMapSend,
+    CellMapPlace, CellMapSend, CellMapSource,
 };
 
 use super::cells::SplitMix;
@@ -81,6 +81,8 @@ pub struct MadeUp {
     /// The session's variables beside the object, and its folder's files.
     pub variables: RefCell<Vec<String>>,
     pub files: RefCell<Vec<String>>,
+    /// Its Python has no matplotlib.
+    pub bare: Cell<bool>,
     /// The code sent to it, the last at the end.
     pub sent: RefCell<Vec<CellMapSend>>,
 }
@@ -152,19 +154,30 @@ impl MadeUp {
             reserved: ["list", "pbmc"].map(String::from).to_vec(),
             columns: COLUMNS.map(String::from).to_vec(),
             reserved_columns: Vec::new(),
+            packages: if self.bare.get() {
+                Default::default()
+            } else {
+                [("matplotlib".to_string(), "3.11.2".to_string())].into()
+            },
+            keys: Default::default(),
+            sparse: false,
         }
     }
 
-    /// Takes code as the daemon does: only for the cells it has, and never
-    /// over a name in use unless told to.
+    /// Takes code as the daemon does: only for the cells and values it has,
+    /// and never over a name in use unless told to. The run's id.
     pub fn send(
         &self,
         place: &CellMapPlace,
         (positions, names): (&str, &str),
         send: CellMapSend,
-    ) -> Result<(), Failure> {
+    ) -> Result<String, Failure> {
         if positions != self.positions_hash(place) || names != self.names_hash() {
             return Err(Failure::Changed);
+        }
+        let hash = |source: &CellMapSource| self.values_hash(&Colouring::of(source));
+        if send.values.iter().any(|v| hash(&v.source) != v.hash) {
+            return Err(Failure::Recoloured);
         }
         let object = self.object();
         let used = if send.column {
@@ -175,8 +188,9 @@ impl MadeUp {
         if used.contains(&send.name) && !send.replace {
             return Err(Failure::Used);
         }
-        self.sent.borrow_mut().push(send);
-        Ok(())
+        let mut sent = self.sent.borrow_mut();
+        sent.push(send);
+        Ok(format!("run {}", sent.len()))
     }
 
     pub fn positions_hash(&self, place: &CellMapPlace) -> String {

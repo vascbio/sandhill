@@ -181,6 +181,25 @@ pub fn scale_at(t: f64, dark: bool) -> Colour {
     from_oklab([0, 1, 2].map(|k| from[k] + (to[k] - from[k]) * t), 1.0)
 }
 
+/// The scale's colours in Light that a figure writes out, each with where
+/// it is (0 to 1). Straight lines in sRGB between them, as matplotlib draws
+/// them, stay within two shades of 255 of [`scale_at`]; they are closer
+/// together at the high end, where the red runs out.
+pub fn steps() -> Vec<(f64, String)> {
+    [0.0, 0.25, 0.5, 0.75, 0.9, 0.95, 0.98, 1.0]
+        .map(|t| (t, on_paper(scale_at(t, false))))
+        .to_vec()
+}
+
+/// `#RRGGBB`: how the colour looks on white paper, see-through or not.
+pub fn on_paper(c: Colour) -> String {
+    let [r, g, b] = [0, 1, 2].map(|k| {
+        let on = c[k] * c[3] + (1.0 - c[3]);
+        (on.clamp(0.0, 1.0) * 255.0).round() as u8
+    });
+    format!("#{r:02X}{g:02X}{b:02X}")
+}
+
 /// A colour for each appearance, for nsh's views (the legend's dots).
 pub fn adaptive(light: Colour, dark: Colour) -> AdaptiveColor {
     AdaptiveColor::new(hsla(light), hsla(dark))
@@ -277,6 +296,28 @@ mod tests {
     /// The same colour, but for the last bit of a float.
     fn same(a: Colour, b: Colour) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5)
+    }
+
+    #[test]
+    fn a_figures_steps_make_the_maps_scale() {
+        let steps = steps();
+        for i in 0..=1000 {
+            let t = f64::from(i) / 1000.0;
+            let k = steps.iter().rposition(|(at, _)| *at <= t).unwrap();
+            let k = k.min(steps.len() - 2);
+            let ((from, a), (to, b)) = (&steps[k], &steps[k + 1]);
+            let share = ((t - from) / (to - from)) as f32;
+            let (a, b) = (parse(a).unwrap(), parse(b).unwrap());
+            let map = scale_at(t, false);
+            for c in 0..3 {
+                let drawn = a[c] + (b[c] - a[c]) * share;
+                assert!((drawn - map[c]).abs() * 255.0 < 2.0, "{t}");
+            }
+        }
+        assert_eq!(on_paper(rgb(0x3C5488)), "#3C5488");
+        // A missing value is as faint on paper as on the map.
+        assert_eq!(on_paper(categories(1, None, false)[1]), "#DEDEDE");
+        assert_eq!(on_paper(scale(8, false)[8]), "#ECECEC");
     }
 
     #[test]

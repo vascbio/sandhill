@@ -248,10 +248,19 @@
     if (nzchar(.embedding)) {
       .positions_too()
       own <- c("T", "F", "pi", "letters", "LETTERS", "month.abb", "month.name", "version", "R.version")
+      have <- Filter(function(p) nzchar(system.file(package = p)),
+        c("ggplot2", "ggrastr", "scattermore", "SeuratObject"))
+      have <- vapply(have, function(p) as.character(utils::packageVersion(p)), "")
+      keys <- if (.kind == "seurat") vapply(SeuratObject::Assays(.x), function(a) SeuratObject::Key(.x[[a]]), "")
+      .fields <- function(x) {
+        if (!length(x)) return("{}")
+        paste0("{", paste(.quote(names(x)), .quote(x), sep = ":", collapse = ","), "}")
+      }
       about <- list(variables = ls(globalenv(), all.names = TRUE), reserved = c(own, .path[[1L]]),
         columns = names(.metadata()), reserved_columns = if (.kind == "seurat") names(.x))
       writeLines(paste0('{"code":', .quote(.found$code), ',"folder":', .quote(getwd()),
         paste0(',"', names(about), '":', vapply(about, function(n) .array(.quote(n)), ""), collapse = ""),
+        ',"packages":', .fields(have), ',"keys":', .fields(keys),
         "}"), paste0(.file, ".object"), useBytes = TRUE)
     }
     .say(.cells)

@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 
+use sandhill_daemon::cellmap::figure;
 use sandhill_daemon::cellmap::pick::CellSet;
 use sandhill_proto::CellMapColumnKind;
 
@@ -21,7 +22,8 @@ pub struct Points {
     pub missing: u64,
     /// The smallest and largest x and y of the cells drawn: `[x0, y0, x1, y1]`.
     pub bounds: [f32; 4],
-    /// The cells drawn, shuffled once, so that no category covers another.
+    /// The cells drawn, in a fixed mixed order that a saved figure's code
+    /// writes too, so that no category covers another.
     pub shuffled: Vec<u32>,
     /// Finds the cell under the pointer.
     pub grid: Grid,
@@ -66,8 +68,8 @@ impl Points {
             f32::NEG_INFINITY,
             f32::NEG_INFINITY,
         ];
-        let mut drawn = Vec::with_capacity(xy.len());
-        for (i, &p) in xy.iter().enumerate() {
+        let mut drawn = 0;
+        for &p in &xy {
             if placed(p) {
                 bounds = [
                     bounds[0].min(p[0]),
@@ -75,26 +77,23 @@ impl Points {
                     bounds[2].max(p[0]),
                     bounds[3].max(p[1]),
                 ];
-                drawn.push(i as u32);
+                drawn += 1;
             }
         }
-        if drawn.is_empty() {
+        if drawn == 0 {
             bounds = [0.0, 0.0, 1.0, 1.0];
         }
-        let missing = (xy.len() - drawn.len()) as u64;
+        let missing = (xy.len() - drawn) as u64;
         // The same order for the same cells, so a map read again looks the same.
-        let mut rng = SplitMix(0x5A4D_4849_4C4C ^ xy.len() as u64);
-        for i in (1..drawn.len()).rev() {
-            let j = (rng.next_u64() % (i as u64 + 1)) as usize;
-            drawn.swap(i, j);
-        }
+        let mut shuffled = figure::mixed(xy.len());
+        shuffled.retain(|&i| placed(xy[i as usize]));
         let grid = Grid::new(&xy, bounds);
         let fingerprint = fingerprint(&xy);
         Points {
             xy,
             missing,
             bounds,
-            shuffled: drawn,
+            shuffled,
             grid,
             fingerprint,
         }
@@ -165,6 +164,8 @@ pub struct Numbers {
     pub missing: u64,
     /// The cells with more than zero.
     pub above: u64,
+    /// Some cells have less than `low`, and some more than `high`.
+    pub beyond: [bool; 2],
 }
 
 /// What a number scale's ends are.
@@ -324,6 +325,10 @@ impl Numbers {
         if low >= high {
             ends = Ends::Same;
         }
+        let beyond = [
+            finite.iter().any(|v| *v < low),
+            finite.iter().any(|v| *v > high),
+        ];
         Numbers {
             values,
             low,
@@ -331,6 +336,7 @@ impl Numbers {
             ends,
             missing,
             above,
+            beyond,
         }
     }
 
@@ -390,7 +396,7 @@ pub fn number_said(v: f64) -> String {
 
 /// The order the dots are drawn in, as cell numbers: for a number the cells
 /// with more last, so a few high cells aren't buried (missing ones first);
-/// otherwise the shuffled order.
+/// otherwise the mixed order.
 pub fn draw_order(points: &Points, values: Option<&Values>) -> Vec<u32> {
     match values {
         Some(Values::Number(n)) if n.values.len() == points.len() => {
@@ -401,7 +407,8 @@ pub fn draw_order(points: &Points, values: Option<&Values>) -> Vec<u32> {
                     (true, true) => std::cmp::Ordering::Equal,
                     (true, false) => std::cmp::Ordering::Less,
                     (false, true) => std::cmp::Ordering::Greater,
-                    (false, false) => a.total_cmp(&b),
+                    // R and numpy sort -0 as 0 too.
+                    (false, false) => a.partial_cmp(&b).expect("two numbers"),
                 }
             });
             order
@@ -992,6 +999,10 @@ mod tests {
         assert_eq!(xy[3], [3.0, 0.0]);
         assert_eq!(keys[0], STEPS);
         assert_eq!(keys[3], STEPS - 1);
+        // Equal numbers stay in the mixed order, and -0 is 0.
+        let points = Points::new(vec![[1.0, 1.0]; 6]);
+        let zeros = Values::Number(Numbers::new(vec![0.0, -0.0, 0.0, -0.0, 0.0, -0.0]));
+        assert_eq!(draw_order(&points, Some(&zeros)), figure::mixed(6));
     }
 
     #[test]

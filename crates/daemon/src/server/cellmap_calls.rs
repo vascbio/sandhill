@@ -4,9 +4,10 @@ use std::fs::File;
 use std::io::Read as _;
 
 use sandhill_proto::{
-    CELLMAP_BUSY, CELLMAP_CHANGED, CELLMAP_MAX_CELLS, CELLMAP_NAME_USED, CellMapChunk,
-    CellMapColumnKind, CellMapGenes, CellMapInSession, CellMapNames, CellMapObject, CellMapPlace,
-    CellMapPoints, CellMapSend, CellMapTransfer, CellMapValues, MAX_READ_BYTES, RunStarted,
+    CELLMAP_ABSENT, CELLMAP_BUSY, CELLMAP_CHANGED, CELLMAP_MAX_CELLS, CELLMAP_NAME_USED,
+    CELLMAP_RECOLOURED, CellMapChunk, CellMapColumnKind, CellMapGenes, CellMapInSession,
+    CellMapNames, CellMapObject, CellMapPlace, CellMapPoints, CellMapSend, CellMapTransfer,
+    CellMapValues, MAX_READ_BYTES, RunStarted,
 };
 
 use super::*;
@@ -256,9 +257,9 @@ impl Daemon {
         Ok(result)
     }
 
-    /// Runs code about picked cells, if the object at `path` still has the
-    /// positions and names whose hashes are `seen`. Nothing can run in the
-    /// session between the look and the code.
+    /// Runs code about a map's cells, if the object at `path` still has the
+    /// positions and names whose hashes are `seen`, and the values the code
+    /// draws. Nothing can run in the session between the look and the code.
     pub(super) async fn send_cells(
         &self,
         session: &str,
@@ -276,6 +277,14 @@ impl Daemon {
             let answer = self.read_map(session, path, &read).await?;
             if (answer.positions.as_deref(), answer.hash.as_str()) != (Some(seen.0), seen.1) {
                 bail!(CELLMAP_CHANGED);
+            }
+            for seen in &send.values {
+                let values = Read::values(&seen.source, None);
+                match self.read_map(session, path, &values).await {
+                    Ok(now) if now.hash == seen.hash => {}
+                    Err(error) if error.to_string() != CELLMAP_ABSENT => return Err(error),
+                    _ => bail!(CELLMAP_RECOLOURED),
+                }
             }
             let object = answer
                 .object

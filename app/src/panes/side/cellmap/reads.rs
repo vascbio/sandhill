@@ -29,6 +29,13 @@ pub enum Colouring {
 }
 
 impl Colouring {
+    pub fn of(source: &CellMapSource) -> Self {
+        match source.clone() {
+            CellMapSource::Column { name } => Colouring::Column { name },
+            CellMapSource::Gene { name, nth, matrix } => Colouring::Gene { name, nth, matrix },
+        }
+    }
+
     pub fn column(name: impl Into<String>) -> Self {
         Colouring::Column { name: name.into() }
     }

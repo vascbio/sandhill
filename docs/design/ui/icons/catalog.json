@@ -728,6 +728,12 @@
       "group": "plots",
       "label": "Names on the map"
     },
+    "cellmap.figure": {
+      "file": "system/cellmap.figure.svg",
+      "kind": "system",
+      "group": "plots",
+      "label": "Save as Figure"
+    },
     "signal": {
       "file": "system/signal.svg",
       "kind": "system",

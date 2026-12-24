@@ -41,14 +41,16 @@ pub(super) fn lasso_button(map: &Map) -> View {
 }
 
 /// Escape, while the map has the keyboard and there is something to let go
-/// of. The popup has its own.
+/// of. A popup has its own.
 pub(super) fn bind_escape(wb: &Workbench, map: &Map) {
     use nsh_core::keymap::{OverFocused, When};
     let keys = map.0.keys;
     let p = &map.0.picking;
-    let (lasso, drawing, pick, sending) = (p.lasso, p.drawing, p.pick, p.sending);
+    let (lasso, drawing, pick) = (p.lasso, p.drawing, p.pick);
+    let (sending, figure) = (p.sending, p.figure);
     let some = computed(move || {
         sending.with(Option::is_none)
+            && figure.with(Option::is_none)
             && (lasso.get() || drawing.with(Option::is_some) || pick.with(Option::is_some))
     });
     let (wb, map) = (wb.clone(), map.clone());
@@ -181,7 +183,7 @@ pub(super) fn said(map: &Map) -> impl IntoElement + use<> {
     dynamic(move || {
         let now = said.get()?;
         let mark = match now.kind {
-            Tone::Working => Some(look::motion::running_dot(look::BUSY_DOT)),
+            Tone::Working | Tone::Running => Some(look::motion::running_dot(look::BUSY_DOT)),
             Tone::Done => Some(look::dot(p.ok)),
             Tone::Trouble => Some(look::dot(p.warn)),
         };

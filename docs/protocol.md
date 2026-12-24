@@ -67,7 +67,7 @@ Responses can arrive out of order; match them by `id`.
 | `cellmap_values` | `session`, `path`, `source`, `place?` | `{cells, kind, hash, positions?, transfer}` |
 | `cellmap_genes` | `session`, `path`, `matrix` | `{genes, hash, transfer}` |
 | `cellmap_names` | `session`, `path`, `place?` | `{cells, hash, positions?, object?, transfer}` |
-| `cellmap_send` | `session`, `path`, `place`, `positions`, `names`, `send` | `{run, msg_id}`, as `execute`: runs code about picked cells if the object still has them |
+| `cellmap_send` | `session`, `path`, `place`, `positions`, `names`, `send` | `{run, msg_id}`, as `execute`: runs code about picked cells, or a figure of the map, if the object still has what the map shows |
 | `cellmap_read` | `transfer`, `offset` | `{offset, data}`: the next piece of a map download |
 | `cellmap_release` | `transfer` | `null`: cancel a map download |
 | `help_topics` | `session`, `query?`, `package?`, `limit?` | `HelpTopics`: the help topics that match, for the Help pane |
@@ -515,19 +515,26 @@ names while its cells change places. `cellmap_points` takes such a place as
 says that the new positions are of the same cells in the same order.
 
 With a `place`, `cellmap_names` gives `positions` too, and `object`, what
-code about some of the cells needs to know: `{code, on_disk, folder,
-variables, reserved, columns, reserved_columns}`. `code` is the object as
-the session's language writes it, `folder` the folder the session works in,
-`reserved` and `reserved_columns` the names that a variable and a column
-can't have.
+code about some of the cells, or a figure of them, needs to know: `{code,
+on_disk, sparse, folder, variables, reserved, columns, reserved_columns,
+packages, keys}`. `code` is the object as the session's language writes it,
+`sparse` whether the embedding is a sparse matrix, `folder` the folder the
+session works in, `reserved` and `reserved_columns` the names that a
+variable and a column can't have, `packages` the versions of those packages
+installed that a figure can use, and `keys` what a Seurat object's assays
+put before a gene's name.
 
-`cellmap_send` runs `send: {code, name, column, replace, file?}` as an
-ordinary run. First, in a session where nothing else can run in between, it
+`cellmap_send` runs `send: {code, name, column, replace, file?, values?}` as
+an ordinary run. First, in a session where nothing else can run in between, it
 reads the names and positions again. It runs nothing and fails with
 `the object's cells have changed since the map read them` unless their
 hashes are `names` and `positions`, and with `the name is already used` when
 `name` is a variable (with `column`, a column) already and `replace` is
-false, or is reserved. `file: {path, cells, lines}` is a file that the code
+false, or is reserved; an empty `name` is none. With
+`values: [{source, hash}, …]` it reads those colourings again too, and fails
+with `the object's values have changed since the map read them` unless their
+hashes are these.
+`file: {path, cells, lines}` is a file that the code
 reads the cells from, written just before it runs, in the session's folder
 and never over another file, and removed when the code doesn't start:
 `cells` is one bit a cell in the object's order, the lowest bit of each byte

@@ -1,8 +1,8 @@
 //! The cell map: a UMAP (or another embedding) of a single-cell object in
 //! a session, drawn by the Mac's graphics card in a tab beside the
 //! documents, as a table's tab is (`docs/design/cell-map-plan.md`, steps 1
-//! to 3: the map, its colours by a column or a gene, and picking cells,
-//! [`picking`]).
+//! to 4: the map, its colours by a column or a gene, picking cells,
+//! [`picking`], and saving what it shows as a figure, [`saving`]).
 //!
 //! The tabs share the data explorer's row and its numbering
 //! (`data::Explorer`): a map's tab and a table's tab are one list to the
@@ -22,6 +22,8 @@ mod made_up;
 mod pick_ui;
 mod picking;
 mod reads;
+mod saving;
+mod saving_ui;
 #[cfg(test)]
 mod screen_tests;
 mod ui;
@@ -125,6 +127,8 @@ struct Pending {
 #[derive(Clone, PartialEq)]
 struct Written {
     column: String,
+    /// The hash of the values the names were read from.
+    hash: String,
     names: Arc<Vec<(String, u64, Option<cells::Middle>)>>,
 }
 
@@ -170,6 +174,8 @@ pub(crate) struct State {
     names: Signal<Option<Arc<Names>>>,
     /// The lasso and the cells picked with it.
     picking: Picking,
+    /// The figures being drawn of it.
+    saving: saving::Saving,
     /// The matrix genes are read from, and its genes' names.
     matrix: Signal<Option<CellMapMatrix>>,
     genes: Signal<Option<Arc<Genes>>>,
@@ -376,6 +382,13 @@ impl Maps {
         }
     }
 
+    /// `run` ended with `status`: a map whose figure it drew opens it.
+    pub fn run_ended(&self, wb: &Workbench, run: &str, status: &str) {
+        for map in self.tabs.get_untracked() {
+            map.figure_ended(wb, run, status);
+        }
+    }
+
     /// `session` ended: its maps stay as they are, saying so.
     pub fn ended(&self, session: &str) {
         for map in self.of(session) {
@@ -428,6 +441,7 @@ impl State {
             pending: signal(None),
             names: signal(None),
             picking: Picking::new(),
+            saving: saving::Saving::default(),
             matrix: signal(kept.matrix),
             genes: signal(None),
             recent: signal(Vec::new()),
@@ -488,7 +502,7 @@ impl Map {
         let s = &self.0;
         // An unfinished read stops at its next piece and lets it go.
         s.closed.set(true);
-        s.picking.sending.set(None);
+        s.picking.close_popups();
         if let Some(window) = s.window.borrow_mut().take() {
             window.close();
         }
@@ -513,6 +527,7 @@ impl Map {
         let s = &self.0;
         s.reads.borrow_mut().end();
         s.ended.set(true);
+        self.figures_lost();
         self.tell();
     }
 
@@ -714,7 +729,7 @@ impl Map {
             Some(Failure::Cancelled) => return,
             Some(Failure::Busy) => Hold::Waiting,
             Some(Failure::Removed) => Hold::Removed,
-            Some(Failure::Absent | Failure::Changed | Failure::Used) => {
+            Some(Failure::Absent | Failure::Changed | Failure::Recoloured | Failure::Used) => {
                 Hold::Trouble("it has nothing to show".into())
             }
             Some(Failure::Other(why)) => Hold::Trouble(why),
@@ -978,7 +993,7 @@ impl Map {
         let Some(points) = s.points.get_untracked() else {
             return;
         };
-        let Some(values) = read.map(|r| r.values.data) else {
+        let Some(Held { hash, data: values }) = read.map(|r| r.values) else {
             // Its names went with it; or they are on their way.
             let gone = s
                 .reads
@@ -1010,6 +1025,7 @@ impl Map {
         if still && s.labels.get_untracked() && *s.labelled.borrow() == Some(column.clone()) {
             let written = names.map(|names| Written {
                 column,
+                hash,
                 names: Arc::new(names),
             });
             s.written.set(written);

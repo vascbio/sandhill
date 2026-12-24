@@ -1,11 +1,13 @@
 //! Quiet kernel reads for the cell map. The kernel writes to a file on the
 //! daemon's machine; only the completion marker travels through Jupyter.
 
+pub mod figure;
 pub mod pick;
 
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
     CELLMAP_ABSENT, CELLMAP_MAX_CELLS, CellMapDescription, CellMapMatrix, CellMapPlace,
+    CellMapSource,
 };
 use sha2::{Digest, Sha256};
 
@@ -55,6 +57,18 @@ struct Args<'a> {
 }
 
 impl<'a> Read<'a> {
+    pub(crate) fn values(source: &'a CellMapSource, place: Option<&'a CellMapPlace>) -> Self {
+        match source {
+            CellMapSource::Column { name } => Self::Column { name, place },
+            CellMapSource::Gene { name, nth, matrix } => Self::Gene {
+                name,
+                nth: *nth,
+                matrix,
+                place,
+            },
+        }
+    }
+
     fn args(&self) -> Args<'a> {
         let args = Args {
             mode: "names",

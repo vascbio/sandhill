@@ -23,9 +23,7 @@ use nsh_core::prelude::*;
 use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, GpuViewExt, wgpu};
 use serde_json::{Value, json};
 
-#[cfg(test)]
-use super::cells::DIMMED;
-use super::cells::MapView;
+use super::cells::{DIMMED, MapView};
 use super::colour::{Colour, UNPICKED};
 
 /// What the dots are, shared by the tab and its renderers.
@@ -82,6 +80,17 @@ impl Scene {
                 String::new()
             }
         )
+    }
+
+    /// The dots that show, in their order, for the check aid: where each
+    /// is, its colour, and whether it is dimmed.
+    pub fn dots(&self) -> Vec<([f32; 2], Colour, bool)> {
+        let d = lock(&self.data);
+        let of = |key: u32| (d.palette[(key & !DIMMED) as usize], key & DIMMED != 0);
+        (d.xy.iter().zip(d.keys.iter()))
+            .map(|(at, key)| (*at, of(*key).0, of(*key).1))
+            .filter(|(_, colour, _)| colour[3] > 0.0)
+            .collect()
     }
 
     /// The same dots in another order, or dimmed otherwise ([`DIMMED`]).

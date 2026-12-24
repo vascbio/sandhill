@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use base64::Engine;
 use sandhill_proto::{
-    CELLMAP_ABSENT, CELLMAP_BUSY, CELLMAP_CHANGED, CELLMAP_NAME_USED, Call, CellMapChunk,
-    CellMapColumnKind, CellMapDescription, CellMapGenes, CellMapInSession, CellMapMatrix,
-    CellMapNames, CellMapPlace, CellMapPoints, CellMapSend, CellMapTransfer, CellMapValues,
-    DirEntry, RunStarted,
+    CELLMAP_ABSENT, CELLMAP_BUSY, CELLMAP_CHANGED, CELLMAP_NAME_USED, CELLMAP_RECOLOURED, Call,
+    CellMapChunk, CellMapColumnKind, CellMapDescription, CellMapGenes, CellMapInSession,
+    CellMapMatrix, CellMapNames, CellMapPlace, CellMapPoints, CellMapSend, CellMapTransfer,
+    CellMapValues, DirEntry, RunStarted,
 };
 
 use super::cells::{Points, Values};
@@ -83,8 +83,10 @@ pub enum Failure {
     Absent,
     /// The session no longer has the object.
     Removed,
-    /// The object has other cells than those picked.
+    /// The object has other cells than those picked, or shown.
     Changed,
+    /// The object has other values than those shown.
+    Recoloured,
     /// A name for what is sent is in use.
     Used,
     Other(String),
@@ -97,6 +99,8 @@ impl Failure {
             Failure::Busy
         } else if said.contains(CELLMAP_CHANGED) {
             Failure::Changed
+        } else if said.contains(CELLMAP_RECOLOURED) {
+            Failure::Recoloured
         } else if said.contains(CELLMAP_NAME_USED) {
             Failure::Used
         } else if said.contains(CELLMAP_ABSENT) {
@@ -372,14 +376,15 @@ impl Reader {
         listed.into_iter().map(|e| e.name).collect()
     }
 
-    /// Runs code about picked cells, if the object still has the
-    /// `positions` in `place` and the `names` they were picked by.
+    /// Runs code about picked cells, or a figure, if the object still has
+    /// the `positions` in `place`, the `names` and the values that it is
+    /// about. The run's id.
     pub async fn send(
         &self,
         place: &CellMapPlace,
         (positions, names): (&str, &str),
         send: CellMapSend,
-    ) -> Result<()> {
+    ) -> Result<String> {
         if let Source::MadeUp(m) = &self.source {
             m.answer().await?;
             return m.send(place, (positions, names), send);
@@ -394,7 +399,7 @@ impl Reader {
                 send,
             })
             .await
-            .map(|_| ())
+            .map(|started| started.run)
             .map_err(Failure::from_error)
     }
 
@@ -486,5 +491,6 @@ mod tests {
         assert!(matches!(read(CELLMAP_ABSENT), Failure::Absent));
         assert!(matches!(read(CELLMAP_CHANGED), Failure::Changed));
         assert!(matches!(read(CELLMAP_NAME_USED), Failure::Used));
+        assert!(matches!(read(CELLMAP_RECOLOURED), Failure::Recoloured));
     }
 }

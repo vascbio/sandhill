@@ -32,6 +32,10 @@
 //!   no clipboard;
 //! - `send list|column|object [NAME]`: the Send popup opened with that
 //!   choice; `send replace`: its tick; `send run`: its Send;
+//! - `figure`: Save as Figure's popup opened, with its code; `figure draw`:
+//!   its Draw; `figure code FILE`: writes its code;
+//! - `dots FILE`: writes the dots the graphics card has, in their order: a
+//!   line each with its place, its colour on white, and 1 for a picked one;
 //! - `panel`: the panel shown or hidden; `pop-out`: Open in a New Window;
 //! - `keep`: saves what the project keeps of the map at once, into the
 //!   test copy's own home (the check aid saves nothing by itself), so a
@@ -260,6 +264,8 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             write_picked(wb, &map, file).await
         }
         "send" => send(wb, &map, &rest).await,
+        "figure" => figure(wb, &map, &rest).await,
+        "dots" => write_dots(&map, rest.first().ok_or("dots: expected a file")?),
         "panel" => {
             s.panel.update(|p| *p = !*p);
             Ok(String::new())
@@ -396,6 +402,49 @@ async fn send(wb: &Workbench, map: &Map, rest: &[&str]) -> Result<String, String
         " → open after {ms:.0} ms; file {:?}; bad {:?}; {chars} characters:\n{code}",
         plan.file, plan.bad
     ))
+}
+
+async fn figure(wb: &Workbench, map: &Map, rest: &[&str]) -> Result<String, String> {
+    let popup = map.0.picking.figure;
+    let started = Instant::now();
+    let ms = move || started.elapsed().as_secs_f64() * 1000.0;
+    match rest.first() {
+        Some(&"draw") => {
+            map.draw_now(wb).await;
+            let error = popup.get_untracked().and_then(|f| f.error.get_untracked());
+            return Ok(format!(" → after {:.0} ms; error {error:?}", ms()));
+        }
+        None => map.ask_figure(wb).await,
+        Some(_) => {}
+    }
+    let ms = ms();
+    let said = map.0.picking.said.get_untracked().map(|s| s.words);
+    let Some(open) = popup.get_untracked() else {
+        return Ok(format!(" → no popup after {ms:.0} ms; said {said:?}"));
+    };
+    let draft = untracked(|| map.draft(&open)).ok_or("The map isn't shown.")?;
+    if let (Some(&"code"), Some(file)) = (rest.first(), rest.get(1)) {
+        std::fs::write(file, &draft.code).map_err(|e| format!("{file}: {e}"))?;
+    }
+    Ok(format!(
+        " → open after {ms:.0} ms; lacks {:?}; fades {}; file {:?}:\n{}",
+        draft.lacks,
+        draft.fades,
+        draft.file,
+        draft.code.chars().take(3000).collect::<String>()
+    ))
+}
+
+fn write_dots(map: &Map, file: &str) -> Result<String, String> {
+    use std::fmt::Write as _;
+    let dots = map.0.scene.dots();
+    let mut lines = String::with_capacity(dots.len() * 40);
+    for ([x, y], colour, dimmed) in &dots {
+        let (colour, on) = (super::colour::on_paper(*colour), u8::from(!dimmed));
+        writeln!(lines, "{x:?} {y:?} {colour} {on}").map_err(|e| e.to_string())?;
+    }
+    std::fs::write(file, lines).map_err(|e| format!("{file}: {e}"))?;
+    Ok(format!(" → {} dots", dots.len()))
 }
 
 /// One line of what the map shows.

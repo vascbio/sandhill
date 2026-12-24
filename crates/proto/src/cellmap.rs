@@ -1,5 +1,7 @@
 //! A session's cell map and its downloads.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// The error returned by the quiet cell map calls while a session is busy.
@@ -12,6 +14,8 @@ pub const CELLMAP_SLOW: &str = "the session took more than five minutes to read 
 /// The error for picked cells whose object has other cells, positions or
 /// names than the map read.
 pub const CELLMAP_CHANGED: &str = "the object's cells have changed since the map read them";
+/// The error for a figure whose object has other values than the map read.
+pub const CELLMAP_RECOLOURED: &str = "the object's values have changed since the map read them";
 /// The error for a name that the session or the object uses already.
 pub const CELLMAP_NAME_USED: &str = "the name is already used";
 
@@ -185,6 +189,9 @@ pub struct CellMapInSession {
     /// An AnnData that reads its values from its file (backed mode).
     #[serde(default)]
     pub on_disk: bool,
+    /// The embedding asked about is a sparse matrix (an AnnData's).
+    #[serde(default)]
+    pub sparse: bool,
     /// The folder the session is in, which paths in code start from.
     #[serde(default)]
     pub folder: String,
@@ -197,13 +204,22 @@ pub struct CellMapInSession {
     pub columns: Vec<String>,
     #[serde(default)]
     pub reserved_columns: Vec<String>,
+    /// The packages that draw figures it has, with their versions; for a
+    /// Seurat object SeuratObject's too.
+    #[serde(default)]
+    pub packages: BTreeMap<String, String>,
+    /// Each assay's key in a Seurat object: `RNA`'s is `rna_`.
+    #[serde(default)]
+    pub keys: BTreeMap<String, String>,
 }
 
-/// Code about picked cells, to run if the object still has them.
+/// Code about a map's cells, to run if the object still has them.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CellMapSend {
     pub code: String,
-    /// The variable the code makes, or the object's `column`.
+    /// The variable the code makes, or the object's `column`; empty when
+    /// it makes none.
+    #[serde(default)]
     pub name: String,
     #[serde(default)]
     pub column: bool,
@@ -213,6 +229,16 @@ pub struct CellMapSend {
     /// The file the code reads the cells from, when they are many.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<CellMapPickFile>,
+    /// The values the code draws, which the object must still have too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<CellMapValuesSeen>,
+}
+
+/// Values as a map read them.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CellMapValuesSeen {
+    pub source: CellMapSource,
+    pub hash: String,
 }
 
 /// A new file listing picked cells, one a line.

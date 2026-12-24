@@ -79,6 +79,8 @@ impl Side {
                 // Only the start event carries `quiet`. Reading Variables
                 // or Help emits its own run and must not trigger another read.
                 let Some(key) = key() else { return };
+                let status = event.content["status"].as_str().unwrap_or_default();
+                self.data.maps.run_ended(wb, &key.1, status);
                 if self.runs.borrow_mut().remove(&key) {
                     self.variables.finished(wb, &event.session);
                     self.data.finished(wb, &event.session);

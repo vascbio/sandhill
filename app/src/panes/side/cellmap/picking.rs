@@ -16,13 +16,14 @@ use std::{
 
 use nsh_core::prelude::*;
 use sandhill_daemon::cellmap::pick::{self, Listed, What, Why};
-use sandhill_proto::{CellMapInSession, CellMapObject, CellMapPickFile, CellMapSend};
+use sandhill_proto::{CellMapInSession, CellMapObject, CellMapPickFile, CellMapPlace, CellMapSend};
 
 use super::{
     Map, SAID_AFTER, Source, cells,
     fetch::{Failure, Seen},
     lasso::{How, Loop, Pick, Same, Shape},
     reads::Picture,
+    saving::Popup,
 };
 use crate::{
     layout::{ConsoleTab, Panel},
@@ -44,6 +45,8 @@ pub struct Said {
 pub enum Kind {
     /// Under way; the × stops it.
     Working,
+    /// A run under way in the Console; the × only stops waiting for it.
+    Running,
     Done,
     Trouble,
 }
@@ -54,8 +57,9 @@ pub struct Picking {
     pub drawing: Signal<Option<Loop>>,
     pub pick: Signal<Option<Pick>>,
     pub said: Signal<Option<Said>>,
-    /// The Send popup.
+    /// The Send popup, and Save as Figure's: one of them at most.
     pub sending: Signal<Option<Rc<Sending>>>,
+    pub figure: Signal<Option<Rc<Popup>>>,
     /// Goes up whenever other cells are picked, or none: what was begun for
     /// those before is let go of.
     pub turn: Cell<u64>,
@@ -82,6 +86,7 @@ impl Picking {
             pick: signal(None),
             said: signal(None),
             sending: signal(None),
+            figure: signal(None),
             turn: Cell::new(0),
             asked: Cell::new(0),
             working: Cell::new(None),
@@ -94,14 +99,27 @@ impl Picking {
 
     /// Something new is asked for: its number. What was under way is let go
     /// of.
-    fn ask(&self) -> u64 {
+    pub(super) fn ask(&self) -> u64 {
         self.asked.set(self.asked.get() + 1);
         self.finish();
         self.asked.get()
     }
 
+    /// The number of what was asked for last.
+    pub(super) fn asked(&self) -> u64 {
+        self.asked.get()
+    }
+
+    /// Closes the popups.
+    pub(super) fn close_popups(&self) {
+        batch(|| {
+            self.sending.set(None);
+            self.figure.set(None);
+        });
+    }
+
     /// Nothing is under way any more.
-    fn finish(&self) {
+    pub(super) fn finish(&self) {
         self.working.set(None);
         let working = |s: &Option<Said>| s.as_ref().is_some_and(|s| s.kind == Kind::Working);
         if self.said.with_untracked(working) {
@@ -118,7 +136,7 @@ impl Picking {
         }
         batch(|| {
             self.pick.set(pick);
-            self.sending.set(None);
+            self.close_popups();
             self.said.set(None);
         });
     }
@@ -185,7 +203,7 @@ pub struct Plan {
     pub bad: Option<Bad>,
 }
 
-fn language(kind: CellMapObject) -> &'static str {
+pub(super) fn language(kind: CellMapObject) -> &'static str {
     match kind {
         CellMapObject::AnnData => "Python",
         CellMapObject::Seurat | CellMapObject::SingleCellExperiment => "R",
@@ -339,7 +357,7 @@ impl Map {
         let new = Loop::new(how, at, view, self.0.canvas.get_untracked());
         batch(|| {
             self.0.hover.set(None);
-            p.sending.set(None);
+            p.close_popups();
             p.drawing.set(Some(new));
         });
         self.focus();
@@ -431,6 +449,8 @@ impl Map {
         let p = &self.0.picking;
         if p.sending.with_untracked(Option::is_some) {
             self.close_send();
+        } else if p.figure.with_untracked(Option::is_some) {
+            self.close_figure();
         } else if p.drawing.with_untracked(Option::is_some) {
             p.drawing.set(None);
         } else if p.pick.with_untracked(Option::is_some) {
@@ -509,7 +529,7 @@ impl Map {
             // one before.
             p.ask();
             p.pick.set(after);
-            p.sending.set(None);
+            p.close_popups();
         }
     }
 
@@ -591,7 +611,7 @@ impl Map {
     }
 
     /// What is being done takes a while: said once it has.
-    fn say_later(&self, asked: u64, words: String) {
+    pub(super) fn say_later(&self, asked: u64, words: String) {
         self.0.picking.working.set(Some(asked));
         let map = Rc::downgrade(&self.0);
         set_timeout(SAID_AFTER, move || {
@@ -606,8 +626,13 @@ impl Map {
 
     /// The × beside what was said: stops what is under way.
     pub(super) fn hush(&self) {
-        self.0.picking.ask();
-        self.0.picking.said.set(None);
+        let p = &self.0.picking;
+        p.ask();
+        // Letting go of other words leaves a figure being drawn alone.
+        if (p.said).with_untracked(|s| s.as_ref().is_some_and(|s| s.kind == Kind::Running)) {
+            self.leave_figures();
+        }
+        p.said.set(None);
     }
 
     // ---- Copying and sending ----
@@ -615,9 +640,37 @@ impl Map {
     /// The names and what the session has now, if the object still has the
     /// picked cells; else lets go of them and says so. `done` is what now
     /// isn't: "copied", "sent".
-    async fn still(&self, wb: &Workbench, pick: &Pick, asked: u64, done: &str) -> Option<Seen> {
+    pub(super) async fn still(
+        &self,
+        wb: &Workbench,
+        pick: &Pick,
+        asked: u64,
+        done: &str,
+    ) -> Option<Seen> {
+        match self.look_at(wb, &pick.place, asked, done).await? {
+            Ok(seen) if pick.is_of(seen.positions.as_deref(), &seen.names.hash) => Some(seen),
+            Ok(_) | Err(Failure::Changed) => {
+                self.changed(done).await;
+                None
+            }
+            Err(failure) => {
+                self.say(Kind::Trouble, session_words(&failure, &self.name(), done)?);
+                None
+            }
+        }
+    }
+
+    /// The names of the cells, their places in `place` and what the session
+    /// has, all of this moment; `None`, having said why, when the session
+    /// has ended, and when something else was asked for meanwhile.
+    pub(super) async fn look_at(
+        &self,
+        wb: &Workbench,
+        place: &CellMapPlace,
+        asked: u64,
+        done: &str,
+    ) -> Option<Result<Seen, Failure>> {
         let s = &self.0;
-        let name = self.name();
         if s.ended.get_untracked() {
             let why = "The session has ended, so the cells can't be checked. Nothing was";
             self.say(Kind::Trouble, format!("{why} {done}"));
@@ -625,37 +678,11 @@ impl Map {
         }
         let reader = self.reader(wb.daemon(), move |s| s.picking.asked.get() == asked);
         let have = s.names_held.borrow().clone();
-        let read = reader.seen(&pick.place, have.as_ref()).await;
-        if s.picking.asked.get() != asked || s.closed.get() {
-            return None;
-        }
-        let why = match read {
-            Ok(seen) if pick.is_of(seen.positions.as_deref(), &seen.names.hash) => {
-                return Some(seen);
-            }
-            Ok(_) | Err(Failure::Changed) => {
-                self.changed(done).await;
-                return None;
-            }
-            Err(Failure::Cancelled) => return None,
-            Err(Failure::Busy) => {
-                format!(
-                    "The session is running code. Nothing was {done}; try again when it is done"
-                )
-            }
-            Err(Failure::Removed | Failure::Absent) => {
-                format!("{name} is no longer in the session. Nothing was {done}")
-            }
-            Err(Failure::Used) => format!("Nothing was {done}"),
-            Err(Failure::Other(why)) => {
-                format!("Could not read the cells' names, so nothing was {done}: {why}")
-            }
-        };
-        self.say(Kind::Trouble, why);
-        None
+        let read = reader.seen(place, have.as_ref()).await;
+        (s.picking.asked.get() == asked && !s.closed.get()).then_some(read)
     }
 
-    async fn changed(&self, done: &str) {
+    pub(super) async fn changed(&self, done: &str) {
         self.0.picking.set(None);
         self.say(
             Kind::Trouble,
@@ -718,6 +745,7 @@ impl Map {
             return;
         };
         let asked = p.ask();
+        p.figure.set(None);
         p.said.set(None);
         self.say_later(asked, "Looking at the session…".into());
         let Some(now) = self.in_session(wb, &pick, asked).await else {
@@ -800,6 +828,7 @@ impl Map {
                 cells: sending.pick.cells.to_base64(),
                 lines: session.listed.lines(),
             }),
+            values: Vec::new(),
         };
         let reader = self.reader(wb.daemon(), |_| true);
         let pick = &sending.pick;
@@ -812,7 +841,7 @@ impl Map {
             .sending
             .with_untracked(|s| s.as_ref().is_some_and(|s| Rc::ptr_eq(s, &sending)));
         let why = match sent {
-            Ok(()) => {
+            Ok(_) => {
                 if open {
                     p.sending.set(None);
                 }
@@ -828,6 +857,7 @@ impl Map {
                 "The session is running code. Nothing was sent; send again when it is done".into()
             }
             Err(Failure::Used) => "That name is in use by now. Nothing was sent".to_string(),
+            Err(Failure::Recoloured) => "Nothing was sent".into(),
             Err(Failure::Removed | Failure::Absent) => {
                 format!(
                     "{} is no longer in the session. Nothing was sent",
@@ -849,7 +879,7 @@ impl Map {
     }
 
     /// The Console, where the run shows as any other.
-    fn show_run(&self, wb: &Workbench) {
+    pub(super) fn show_run(&self, wb: &Workbench) {
         let Source::Session(session) = &self.0.source else {
             return;
         };
@@ -858,6 +888,24 @@ impl Map {
         wb.bottom.tab.set(ConsoleTab::Console);
         wb.bottom.console.follow_document(wb, session.clone());
     }
+}
+
+/// Why the session gave nothing of the object `name`, so that nothing was
+/// `done`; none for what was let go of.
+pub(super) fn session_words(failure: &Failure, name: &str, done: &str) -> Option<String> {
+    Some(match failure {
+        Failure::Cancelled => return None,
+        Failure::Busy => {
+            format!("The session is running code. Nothing was {done}; try again when it is done")
+        }
+        Failure::Removed | Failure::Absent => {
+            format!("{name} is no longer in the session. Nothing was {done}")
+        }
+        Failure::Changed | Failure::Recoloured | Failure::Used => format!("Nothing was {done}"),
+        Failure::Other(why) => {
+            format!("Could not read the cells' names, so nothing was {done}: {why}")
+        }
+    })
 }
 
 /// The picked cells' names, one a line, and what to say of them; or why

@@ -1,5 +1,7 @@
 //! Cell maps over the daemon's wire protocol with real Python and R kernels.
 mod common;
+#[path = "cell_map/figures.rs"]
+mod figures;
 #[path = "cell_map/picks.rs"]
 mod picks;
 

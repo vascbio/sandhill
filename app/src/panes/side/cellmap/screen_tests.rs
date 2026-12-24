@@ -40,8 +40,19 @@ fn Pane() -> impl IntoElement {
         })
     };
     let set = |id: &str, to: fn(&MadeUp), run: bool| act(id, Rc::new(to), run);
+    // The next code sent, or the last, ends as a run in the Console does.
+    let ended = |id: &str, status: &'static str| {
+        let (wb, made) = (wb.clone(), made.clone());
+        action("·").test_id(id).on_press(move || {
+            let sent = made.sent.borrow().len();
+            for run in [sent, sent + 1] {
+                (wb.side.data.maps).run_ended(&wb, &format!("run {run}"), status);
+            }
+        })
+    };
     let (ends, counts) = (map.clone(), (wb.clone(), map.clone()));
     let other = (wb.clone(), map.clone());
+    let closer = map.clone();
     let session = view()
         .flex_row()
         .flex_none()
@@ -90,6 +101,14 @@ fn Pane() -> impl IntoElement {
             false,
         ))
         .child(set("removed-unheard", |m| m.removed.set(true), false))
+        .child(set(
+            "values-unheard",
+            |m| m.values.set(m.values.get() + 1),
+            false,
+        ))
+        .child(set("bare", |m| m.bare.set(true), false))
+        .child(ended("ran-ok", "ok"))
+        .child(ended("ran-error", "error"))
         .child(set("shared", |m| m.shared.set(true), true))
         .child(set(
             "in-use",
@@ -101,6 +120,10 @@ fn Pane() -> impl IntoElement {
             |m| m.files.borrow_mut().push("Picked_Cells.txt".into()),
             false,
         ))
+        .child(action("·").test_id("map-closer").on_press(move || {
+            let (w, h) = closer.0.canvas.get_untracked();
+            closer.zoom(4.0, (w / 2.0, h / 2.0))
+        }))
         .child(
             action("·")
                 .test_id("end")
@@ -121,6 +144,7 @@ fn Pane() -> impl IntoElement {
         .child(session)
         .child(dynamic(move || {
             sends.0.picking.sending.get();
+            sends.0.picking.figure.get();
             text(sent_said(&sent)).number_of_lines(1)
         }))
         .child(dynamic(move || {
@@ -927,4 +951,214 @@ fn escape_closes_the_popup_before_it_lets_go_of_the_pick() {
     appears(&mut app, "cell-map-send-popup");
     drag_box(&mut app, [420.0, 60.0, 500.0, 120.0], "shift");
     app.wait_for_gone("id:cell-map-send-popup", LIMIT).unwrap();
+}
+
+/// The code in Save as Figure's popup.
+fn figure_code(app: &Headless) -> String {
+    let all = app.screen().texts();
+    let code = all.iter().find(|t| t.starts_with("# pbmc's "));
+    code.expect("the figure's code").to_string()
+}
+
+fn open_figure(app: &mut Headless) -> String {
+    app.press("id:cell-map-figure").unwrap();
+    appears(app, "cell-map-figure-popup");
+    figure_code(app)
+}
+
+/// Waits until the figure's code satisfies `done`.
+#[track_caller]
+fn code_with(app: &mut Headless, what: &str, done: impl Fn(&str) -> bool) -> String {
+    let started = Instant::now();
+    loop {
+        let code = figure_code(app);
+        if done(&code) {
+            return code;
+        }
+        assert!(started.elapsed() < LIMIT, "no {what}: {code}");
+        app.wait(Duration::from_millis(20)).unwrap();
+    }
+}
+
+#[test]
+fn a_figures_code_is_what_the_map_shows_and_runs_only_when_draw_is_pressed() {
+    let mut app = start();
+    let code = open_figure(&mut app);
+    // The object's own colours, moved for the white they are on; every
+    // group, and the whole map at the figure's own ends.
+    assert!(code.starts_with("# pbmc's UMAP by cell_type, as its cell map shows it"));
+    for line in [
+        r##""B cells": "#1F77B4","##,
+        r##""CD4 T cells": "#279E68","##,
+        r##""NK cells": "#DA6FBA","##,
+        r##"pbmc.obsm["X_umap"])[:, [0, 1]]"##,
+        "alpha=0.9",
+    ] {
+        assert!(code.contains(line), "{line}\n{code}");
+    }
+    assert!(!code.contains("set_xlim") && !code.contains("ax.text"));
+    assert!(!code.contains("picked"), "{code}");
+
+    // The popup goes on saying what the map shows: a hidden group, names,
+    // a closer look and a gene.
+    app.press("id:cell-map-legend >> text:NK cells").unwrap();
+    let code = code_with(&mut app, "NK cells left out", |c| !c.contains("NK cells"));
+    assert!(code.contains("order = order[number[order] >= 0]"));
+    assert!(code.contains("ax.set_xlim("), "the map's own edges: {code}");
+    app.press("id:cell-map-labels").unwrap();
+    code_with(&mut app, "names", |c| {
+        c.contains("for name, at, up in [") && c.contains(r#"("B cells", "#)
+    });
+    let wide = |c: &str| -> f64 {
+        let from = c.find("ax.set_xlim(").unwrap() + 12;
+        let ends = c[from..].split(')').next().unwrap();
+        let ends: Vec<f64> = ends.split(", ").map(|n| n.parse().unwrap()).collect();
+        ends[1] - ends[0]
+    };
+    let whole = wide(&figure_code(&app));
+    app.press("id:map-closer").unwrap();
+    let code = code_with(&mut app, "a closer look", |c| wide(c) < whole / 2.0);
+    assert!((wide(&code) * 4.0 / whole - 1.0).abs() < 0.01);
+    colour_by(&mut app, "PPBP");
+    let code = code_with(&mut app, "the gene", |c| c.contains("PPBP"));
+    assert!(code.contains(r#"value = pbmc.raw.obs_vector("PPBP").astype(float)"#));
+    assert!(code.contains("Cells with more on top"), "{code}");
+
+    // Nothing ran yet; Draw runs what is shown.
+    assert!(texts(&app).contains("|sent 0 |"));
+    app.press("id:cell-map-figure-draw").unwrap();
+    let said = until(&mut app, "the run", |s| {
+        s.contains("|sent 1 cell_map false None ")
+    });
+    assert!(said.contains(&code), "{code}\n{said}");
+    until(&mut app, "the words", |s| {
+        s.contains("Python is drawing the figure")
+    });
+    assert!(!has(&app, "cell-map-figure-popup"));
+    app.press("id:ran-ok").unwrap();
+    until(&mut app, "the end", |s| !s.contains("is drawing"));
+    // One that ends badly has no figure to open.
+    open_figure(&mut app);
+    app.press("id:cell-map-figure-draw").unwrap();
+    until(&mut app, "the words", |s| s.contains("is drawing"));
+    app.press("id:ran-error").unwrap();
+    until(&mut app, "the words", |s| {
+        s.contains("The figure was not drawn. The Console says why")
+    });
+    // The run can end before the answer that says which it is.
+    open_figure(&mut app);
+    app.press("id:slow").unwrap();
+    app.press("id:cell-map-figure-draw").unwrap();
+    app.press("id:ran-error").unwrap();
+    until(&mut app, "the third run", |s| s.contains("|sent 3 "));
+    let said = until(&mut app, "its end", |s| s.contains("The Console says why"));
+    assert!(!said.contains("is drawing"), "{said}");
+}
+
+#[test]
+fn a_figure_fades_the_cells_that_are_not_picked() {
+    let mut app = start();
+    let left = in_box(&places(&app), LEFT);
+    drag_box(&mut app, LEFT, "shift");
+    picked(&mut app, left.len());
+    let code = open_figure(&mut app);
+    let said = texts(&app);
+    assert!(said.contains("Cells you did not pick are faded in it, as on the map"));
+    assert!(said.contains("into a new file, cell_map_cells.txt, in /made-up"));
+    assert!(code.contains("colour[~picked, :3] = 0.8 + 0.2 * colour[~picked, :3]"));
+    // Escape closes the popup first, then lets go of the pick.
+    app.press_key("Escape").unwrap();
+    app.wait_for_gone("id:cell-map-figure-popup", LIMIT)
+        .unwrap();
+    picked(&mut app, left.len());
+    // One popup at a time, and another loop closes it.
+    open_figure(&mut app);
+    app.press("id:cell-map-send").unwrap();
+    appears(&mut app, "cell-map-send-popup");
+    assert!(!has(&app, "cell-map-figure-popup"));
+    open_figure(&mut app);
+    assert!(!has(&app, "cell-map-send-popup"));
+    let code = figure_code(&app);
+    app.press("id:cell-map-figure-draw").unwrap();
+    let said = until(&mut app, "the run", |s| s.contains("|sent 1 "));
+    assert!(said.contains(r#"Some(("/made-up/cell_map_cells.txt", Names))"#));
+    assert!(said.contains(&code));
+    picked(&mut app, left.len());
+    app.press("id:cell-map-hush").unwrap();
+    until(&mut app, "no words", |s| !s.contains("is drawing"));
+    // The × left it: how it ends says nothing here.
+    app.press("id:ran-error").unwrap();
+    app.wait(Duration::from_millis(100)).unwrap();
+    assert!(!texts(&app).contains("The Console says why"));
+    open_figure(&mut app);
+    drag_box(&mut app, [420.0, 520.0, 500.0, 600.0], "shift");
+    app.wait_for_gone("id:cell-map-figure-popup", LIMIT)
+        .unwrap();
+}
+
+#[test]
+fn no_figure_is_drawn_of_what_the_map_does_not_show() {
+    let mut app = start();
+    // A busy session, before the popup and under it.
+    app.press("id:busy").unwrap();
+    app.press("id:cell-map-figure").unwrap();
+    until(&mut app, "the words", |s| {
+        s.contains("The session is running code. Nothing was drawn; try again when it is done")
+    });
+    assert!(!has(&app, "cell-map-figure-popup"));
+    app.press("id:free").unwrap();
+    colour_by(&mut app, "CD3E");
+    until(&mut app, "the gene", |s| s.contains("Coloured by CD3E"));
+    open_figure(&mut app);
+    app.press("id:busy").unwrap();
+    app.press("id:cell-map-figure-draw").unwrap();
+    until(&mut app, "the words", |s| s.contains("Nothing was drawn"));
+    app.press("id:unheard-free").unwrap();
+    // Values that a run changed, which the map hasn't heard of: it reads
+    // them again, and then they are drawn.
+    let ends = |app: &Headless| {
+        let all = texts(app);
+        let from = all.find("(numbers ").expect("the scale's ends");
+        all[from..].split(')').next().unwrap().to_string()
+    };
+    let before = ends(&app);
+    app.press("id:values-unheard").unwrap();
+    app.press("id:cell-map-figure-draw").unwrap();
+    until(&mut app, "the words", |s| {
+        s.contains("The values of pbmc (made up) changed since the map read them")
+    });
+    let started = Instant::now();
+    while ends(&app) == before {
+        assert!(started.elapsed() < LIMIT, "{}", texts(&app));
+        app.wait(Duration::from_millis(20)).unwrap();
+    }
+    assert!(texts(&app).contains("|sent 0 |"));
+    app.press("id:cell-map-figure-draw").unwrap();
+    until(&mut app, "the run", |s| s.contains("|sent 1 "));
+    app.press("id:ran-ok").unwrap();
+    // Cells that moved.
+    app.press("id:layout-unheard").unwrap();
+    app.press("id:cell-map-figure").unwrap();
+    until(&mut app, "the words", |s| {
+        s.contains("The cells of pbmc (made up) changed since the map read them. Nothing was drawn")
+    });
+    assert!(!has(&app, "cell-map-figure-popup"));
+    until(&mut app, "the cells' new places", |s| {
+        s.contains("|at -0.405")
+    });
+    // Without matplotlib: said, and Draw does nothing.
+    app.press("id:bare").unwrap();
+    open_figure(&mut app);
+    until(&mut app, "the words", |s| {
+        s.contains("This Python doesn't have matplotlib, which draws the figure")
+    });
+    app.press("id:cell-map-figure-draw").unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert!(texts(&app).contains("|sent 1 "));
+    app.press("id:cell-map-figure-cancel").unwrap();
+    app.press("id:end").unwrap();
+    app.press("id:cell-map-figure").unwrap();
+    until(&mut app, "the words", |s| {
+        s.contains("The session has ended, so the cells can't be checked. Nothing was drawn")
+    });
 }

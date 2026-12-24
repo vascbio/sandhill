@@ -454,6 +454,11 @@ impl PlotWindow {
         });
     }
 
+    /// Opens the last plot `run` drew in `session`.
+    pub(crate) fn open_run_of(&self, wb: &Workbench, session: &str, run: &str) {
+        self.find(wb, session, Some(run.into()), None, Vec::new());
+    }
+
     /// Reads `session`'s plots and opens `run`'s picture `key` (else its
     /// last; any run's with no `run`), looking in the sessions of `rest`
     /// when this one hasn't it.
