@@ -17,9 +17,10 @@ use sandhill_proto::{
 };
 use serde_json::{Value, json};
 
+use super::figures;
 use super::{SOON, Window, World, common, how, signal, until};
 
-const SAMPLES: [&str; 6] = [
+pub(super) const SAMPLES: [&str; 6] = [
     "Vehicle_1",
     "Vehicle_2",
     "Vehicle_3",
@@ -28,19 +29,21 @@ const SAMPLES: [&str; 6] = [
     "R1881_3",
 ];
 
-struct Tables {
+pub(super) struct Tables {
     /// Gone before the folder it is in.
     #[cfg(target_os = "macos")]
     disk: Option<Disk>,
-    world: World,
-    step: GuidedStepId,
+    pub(super) world: World,
+    pub(super) step: GuidedStepId,
     /// Each request, and what the held one is called by.
     requests: Vec<(String, QuickRequest)>,
+    /// The figures that the daemon asks for once the tables are there.
+    pub(super) then: &'static [&'static str],
 }
 
 /// Where the project has its results.
 #[derive(Clone, Copy, PartialEq)]
-enum Results {
+pub(super) enum Results {
     Inside,
     /// The folder is a disk of its own.
     #[cfg(target_os = "macos")]
@@ -54,7 +57,7 @@ enum Results {
 }
 
 /// One for each R kernel.
-async fn tables(kind: GuidedKind) -> Vec<Tables> {
+pub(super) async fn tables(kind: GuidedKind) -> Vec<Tables> {
     tables_at(kind, Results::Inside).await
 }
 
@@ -120,11 +123,14 @@ fn moved(root: &Path, project: &Path, results: Results) -> Disk {
     disk
 }
 
-fn groups() -> Value {
+pub(super) fn groups() -> Value {
     json!(SAMPLES.map(|sample| [sample, sample.split('_').next().unwrap()]))
 }
 
 fn requests(kind: GuidedKind) -> (GuidedStepId, Vec<Value>) {
+    if kind == GuidedKind::BulkAtacseq {
+        return (GuidedStepId::Changed, figures::requests());
+    }
     let settings = |more: Value| {
         let mut all = json!({
             "samples": [], "groups": groups(), "group_levels": ["Vehicle", "R1881"],
@@ -189,16 +195,24 @@ fn requests(kind: GuidedKind) -> (GuidedStepId, Vec<Value>) {
 const QPCR_SAMPLES: &str = "results/qpcr/samples.tsv";
 const BLOT_SAMPLES: &str = "results/blots/samples.tsv";
 
+/// Made-up counts of 200 genes or regions.
+pub(super) fn numbers(ids: &str) -> String {
+    let mut table = format!("gene,{}\n", SAMPLES.join(","));
+    for i in 0..200 {
+        let row = [3, 5, 7, 11, 13, 17].map(|by| (10 + (by * i + i / by) % 97).to_string());
+        table.push_str(&format!("{ids}{:011},{}\n", i + 1, row.join(",")));
+    }
+    table
+}
+
 /// An analysis whose steps before this one have run.
 fn analysis(root: &Path, kind: GuidedKind) -> String {
+    if kind == GuidedKind::BulkAtacseq {
+        return figures::analysis(root);
+    }
     let project = if kind == GuidedKind::BulkRnaseq {
-        let mut table = format!("gene,{}\n", SAMPLES.join(","));
-        for i in 0..200 {
-            let row = [3, 5, 7, 11, 13, 17].map(|by| (10 + (by * i + i / by) % 97).to_string());
-            table.push_str(&format!("ENSG{:011},{}\n", i + 1, row.join(",")));
-        }
         let counts = root.join("LNCaP_counts.csv");
-        std::fs::write(&counts, table).unwrap();
+        std::fs::write(&counts, numbers("ENSG")).unwrap();
         let inputs = [counts.to_string_lossy().into_owned()];
         let root = root.to_string_lossy();
         guided::create(kind, GuidedLanguage::R, &root, "LNCaP", &inputs, None).unwrap()
@@ -263,10 +277,10 @@ fn analysis(root: &Path, kind: GuidedKind) -> String {
 
 /// What a run left, times and runs aside.
 #[derive(Debug, PartialEq)]
-struct Left {
-    step: Value,
-    card: Value,
-    files: BTreeMap<String, Vec<u8>>,
+pub(super) struct Left {
+    pub(super) step: Value,
+    pub(super) card: Value,
+    pub(super) files: BTreeMap<String, Vec<u8>>,
 }
 
 /// A small disk of the test's own.
@@ -339,7 +353,7 @@ impl Drop for Disk {
 }
 
 impl Tables {
-    fn new(world: World, kind: GuidedKind) -> Self {
+    pub(super) fn new(world: World, kind: GuidedKind) -> Self {
         let (step, requests) = requests(kind);
         let requests = requests.into_iter().map(|request| {
             let what = request["plot"].as_str().or(request["action"].as_str());
@@ -352,12 +366,46 @@ impl Tables {
             world,
             step,
             requests: requests.collect(),
+            then: if kind == GuidedKind::BulkAtacseq {
+                &figures::THEN
+            } else {
+                &[]
+            },
+        }
+    }
+
+    /// Everything that a run asks for, in order.
+    pub(super) fn names(&self) -> Vec<String> {
+        let first = self.requests.iter().map(|(name, _)| name.clone());
+        first
+            .chain(self.then.iter().map(|name| name.to_string()))
+            .collect()
+    }
+
+    pub(super) fn plots(&self) -> Vec<String> {
+        let first = self.requests.iter();
+        let first = first.filter(|(_, request)| matches!(request, QuickRequest::Plot { .. }));
+        let first = first.map(|(name, _)| name.clone());
+        first
+            .chain(self.then.iter().map(|name| name.to_string()))
+            .collect()
+    }
+
+    pub(super) fn start(&self, window: &Window) -> StepRunStart {
+        let card = folder::card(Path::new(&self.world.project)).unwrap();
+        StepRunStart {
+            session: window.session.clone(),
+            step: Some(self.step),
+            words: "Working…".into(),
+            requests: self.requests.iter().map(|(_, r)| r.clone()).collect(),
+            card: (!self.then.is_empty()).then(|| Box::new(card)),
+            ..Default::default()
         }
     }
 
     /// The Guide's own code, which waits before the request that `hold`
     /// names, and stops with an error in the one that `fail` does.
-    async fn window(&self) -> Window {
+    pub(super) async fn window(&self) -> Window {
         let quoted = |name: &str| json!(self.world.path(name)).to_string();
         let (calls, hold, fail) = (quoted("calls"), quoted("hold"), quoted("fail"));
         let dies = quoted("dies");
@@ -377,61 +425,67 @@ impl Tables {
   }}
 }})"#
         );
+        let code = if self.then.is_empty() {
+            code
+        } else {
+            format!("{}\n{code}", figures::STAND_IN)
+        };
         self.world
             .window_with(self.requests[0].1.clone(), &code)
             .await
     }
 
-    fn put(&self, name: &str, what: &str) {
+    pub(super) fn put(&self, name: &str, what: &str) {
         std::fs::write(self.world.path(name), format!("{what}\n")).unwrap();
     }
 
-    fn remove(&self, name: &str) {
+    pub(super) fn remove(&self, name: &str) {
         std::fs::remove_file(self.world.path(name)).unwrap();
     }
 
-    async fn try_run(&self, window: &Window) -> Result<StepRunStarted, ClientError> {
-        let run = Box::new(StepRunStart {
-            session: window.session.clone(),
-            step: Some(self.step),
-            words: "Working…".into(),
-            requests: self.requests.iter().map(|(_, r)| r.clone()).collect(),
-            author: None,
-            changes: Vec::new(),
-        });
+    pub(super) async fn try_run(&self, window: &Window) -> Result<StepRunStarted, ClientError> {
+        self.try_start(window, self.start(window)).await
+    }
+
+    pub(super) async fn try_start(
+        &self,
+        window: &Window,
+        start: StepRunStart,
+    ) -> Result<StepRunStarted, ClientError> {
+        let run = Box::new(start);
         let project = self.world.project.clone();
         let start = Call::StartStepRun { project, run };
         window.client.call(start).await
     }
 
-    async fn run(&self, window: &Window) -> StepRun {
+    pub(super) async fn run(&self, window: &Window) -> StepRun {
         self.try_run(window).await.unwrap().run.unwrap()
     }
 
     /// The step begun, and held as `what` is asked.
-    async fn held(&self, window: &Window, what: &str) -> StepRun {
+    pub(super) async fn held(&self, window: &Window, what: &str) -> StepRun {
         self.put("hold", what);
         let before = self.world.asked();
         let run = self.run(window).await;
-        let at = self.requests.iter().position(|(name, _)| name == what);
+        let at = self.names().iter().position(|name| name == what);
         let asked = before + at.unwrap() + 1;
         until(what, || self.world.asked() == asked).await;
         run
     }
 
-    fn step(&self) -> GuidedStep {
+    pub(super) fn step(&self) -> GuidedStep {
         let analysis = guided::read(Path::new(&self.world.project)).unwrap();
         step_result::step(&analysis, self.step).unwrap().clone()
     }
 
     /// How many runs History tells of, and whether the last was stopped.
-    fn history(&self) -> (usize, bool) {
+    pub(super) fn history(&self) -> (usize, bool) {
         let history = self.step().history;
         let stopped = history.last().is_some_and(|line| line.stopped_ms.is_some());
         (history.len(), stopped)
     }
 
-    fn left(&self) -> Left {
+    pub(super) fn left(&self) -> Left {
         let project = Path::new(&self.world.project);
         let step = self.step();
         let files = step.outputs.iter().map(|file| {
@@ -444,18 +498,19 @@ impl Tables {
         for times in ["history", "last_run_ms", "written"] {
             step.as_object_mut().unwrap().remove(times);
         }
-        let card = serde_json::to_value(folder::card(project).unwrap()).unwrap();
+        let mut card = serde_json::to_value(folder::card(project).unwrap()).unwrap();
+        card.as_object_mut().unwrap().remove("written");
         Left { step, card, files }
     }
 
     /// Other numbers to read from now on, so that every file comes out new.
-    fn other_numbers(&self) {
+    pub(super) fn other_numbers(&self) {
         let QuickRequest::Load { file, .. } = &self.requests[0].1 else {
             panic!("the table is read first");
         };
         let at = Path::new(&self.world.project).join(file);
         let before = std::fs::read_to_string(&at).unwrap();
-        let after = if self.step == GuidedStepId::Quality {
+        let after = if self.step != GuidedStepId::CompareGroups {
             format!("{before}ENSG00000999999,900,20,4000,600,10,7000\n")
         } else {
             let (from, to) = [("KLK3", "TMPRSS2"), ("TMPRSS2", "KLK3")]
@@ -468,21 +523,21 @@ impl Tables {
     }
 
     /// The step's files as they are, or nothing for one that is gone.
-    fn files(&self, of: &Left) -> BTreeMap<String, Vec<u8>> {
+    pub(super) fn files(&self, of: &Left) -> BTreeMap<String, Vec<u8>> {
         let project = Path::new(&self.world.project);
         let read = |file: &String| std::fs::read(project.join(file)).unwrap_or_default();
         let names = of.files.keys();
         names.map(|file| (file.clone(), read(file))).collect()
     }
 
-    fn record(&self) -> String {
+    pub(super) fn record(&self) -> String {
         let at = Path::new(&self.world.project).join(sandhill_proto::GUIDED_RECORD);
         std::fs::read_to_string(at).unwrap()
     }
 
     /// Whether a run has left a folder of new files, also beside the results
     /// on another disk.
-    fn leftover(&self) -> bool {
+    pub(super) fn leftover(&self) -> bool {
         let project = Path::new(&self.world.project);
         let beside = ["results", "results/figures"];
         let mut beside = beside
@@ -491,16 +546,17 @@ impl Tables {
         self.world.staged().exists() || beside.any(|at| at.exists())
     }
 
-    fn script(&self) -> String {
+    pub(super) fn script(&self) -> String {
         std::fs::read_to_string(Path::new(&self.world.project).join("steps.R")).unwrap_or_default()
     }
 
     /// The first run, with the window and the daemon there: what every
     /// other has to leave as well.
-    async fn undisturbed(&self, window: &mut Window) -> (Left, String) {
+    pub(super) async fn undisturbed(&self, window: &mut Window) -> (Left, String) {
         self.run(window).await;
-        assert_eq!(how(&window.ended().await), StepRunHow::Finished);
-        assert_eq!(self.world.asked(), self.requests.len());
+        let ended = window.ended().await;
+        assert_eq!(how(&ended), StepRunHow::Finished);
+        assert_eq!(self.world.asked(), self.names().len());
         let left = self.left();
         let status = left.step["status"].as_str().unwrap();
         assert!(["done", "warning"].contains(&status), "{status}");
@@ -513,11 +569,11 @@ impl Tables {
 /// The window closed or the daemon killed as each request runs: the same
 /// record, files and steps.R, each request asked once, and one line in
 /// History. Meanwhile a second run is refused.
-async fn goes_on(kind: GuidedKind, results: Results) {
+pub(super) async fn goes_on(kind: GuidedKind, results: Results) {
     for mut it in tables_at(kind, results).await {
         let mut window = it.window().await;
         let (first, script) = it.undisturbed(&mut window).await;
-        let names: Vec<String> = it.requests.iter().map(|(name, _)| name.clone()).collect();
+        let names = it.names();
         let last = names.len() - 1;
         let mut ran = 1;
         let mut ends = Vec::new();
@@ -561,7 +617,7 @@ async fn goes_on(kind: GuidedKind, results: Results) {
 }
 
 /// The closed project's R has ended.
-async fn until_gone(it: &Tables) {
+pub(super) async fn until_gone(it: &Tables) {
     let client = it.world.client().await;
     let gone = async {
         loop {
@@ -581,12 +637,12 @@ async fn until_gone(it: &Tables) {
 /// what the step had is out of date, with its files as they were, and a run
 /// afterwards makes it whole again. A figure's error leaves the others to
 /// be drawn and is told.
-async fn ends_early(kind: GuidedKind, results: Results) {
+pub(super) async fn ends_early(kind: GuidedKind, results: Results) {
     let compares = kind != GuidedKind::BulkRnaseq;
     for it in tables_at(kind, results).await {
         let mut window = it.window().await;
         let (first, _) = it.undisturbed(&mut window).await;
-        let names: Vec<String> = it.requests.iter().map(|(name, _)| name.clone()).collect();
+        let names = it.names();
         let mut lines = 1;
         for name in &names {
             let (asked, script) = (it.world.asked(), it.script());
@@ -607,16 +663,12 @@ async fn ends_early(kind: GuidedKind, results: Results) {
         }
 
         // Two figures' errors, or the one figure's that a blot has.
-        let plots = names.iter().zip(&it.requests);
-        let plots: Vec<&str> = plots
-            .filter(|(_, (_, request))| matches!(request, QuickRequest::Plot { .. }))
-            .map(|(name, _)| name.as_str())
-            .collect();
+        let plots = it.plots();
         it.run(&window).await;
         assert_eq!(how(&window.ended().await), StepRunHow::Finished);
         lines += 1;
         assert_eq!(it.left(), first);
-        it.put("fail", plots[0]);
+        it.put("fail", &plots[0]);
         let asked = it.world.asked();
         it.run(&window).await;
         let ended = window.ended().await;
@@ -636,7 +688,7 @@ async fn ends_early(kind: GuidedKind, results: Results) {
         it.run(&window).await;
         assert_eq!(how(&window.ended().await), StepRunHow::Finished);
         lines += 1;
-        it.held(&window, plots[0]).await;
+        it.held(&window, &plots[0]).await;
         signal("-KILL", it.world.pid().await);
         assert_eq!(how(&window.ended().await), StepRunHow::KernelEnded);
         it.remove("hold");

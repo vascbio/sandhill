@@ -1,0 +1,543 @@
+//! Runs of more than one result (`super::super::parts`): whatever stops
+//! them, what the record shows is what the files hold, at any moment.
+
+use std::fs;
+use std::process::Command;
+use std::sync::OnceLock;
+
+use sandhill_proto::{
+    GeneIds, GuidedFigure, Known, QuickCard, QuickColours, QuickComparison, QuickCutoffs,
+    QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings,
+    QuickEnrichChoices, QuickEnrichSettings, QuickFigure, QuickSettings, QuickSignal, draws_figure,
+};
+
+use super::*;
+
+const COUNTS: &str = "data/counts.tsv";
+
+/// What Run is pressed for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Asks {
+    Changed,
+    Pathways,
+    /// Pathways that finds nothing: no figures.
+    Nothing,
+    Cutoffs,
+    /// With new colours, which draw another step's figures again too.
+    CutoffsAndColours,
+    Redraw,
+    Figure,
+}
+
+impl Asks {
+    fn is_step(self) -> bool {
+        matches!(self, Asks::Changed | Asks::Pathways | Asks::Nothing)
+    }
+
+    fn step(self) -> GuidedStepId {
+        match self {
+            Asks::Pathways | Asks::Nothing => GuidedStepId::Pathways,
+            _ => GuidedStepId::Changed,
+        }
+    }
+}
+
+fn comparison() -> QuickComparison {
+    QuickComparison {
+        higher: "a".into(),
+        lower: "b".into(),
+    }
+}
+
+/// The nth run's cutoffs and colours.
+fn cutoffs(run: usize) -> QuickCutoffs {
+    QuickCutoffs {
+        padj: 0.001 * (run + 1) as f64,
+        lfc: 1.,
+    }
+}
+
+fn colours(run: usize) -> QuickColours {
+    QuickColours {
+        groups: vec![("a".into(), format!("#0000{run:02}"))],
+        ..Default::default()
+    }
+}
+
+fn load(file: &str, name: &str) -> QuickRequest {
+    QuickRequest::Load {
+        file: file.into(),
+        sheet: None,
+        name: name.into(),
+    }
+}
+
+/// The step `id`'s figures in the record, as the nth run asks for them.
+fn figures_of(
+    record: &GuidedAnalysis,
+    id: GuidedStepId,
+    change: impl Fn(&mut QuickSettings),
+) -> Vec<QuickRequest> {
+    let step = step_result::step(record, id).unwrap();
+    let there = |r: &&QuickRequest| step.figures.iter().any(|figure| draws_figure(r, figure));
+    let mut requests: Vec<_> = step.requests.iter().filter(there).cloned().collect();
+    for request in &mut requests {
+        if let QuickRequest::Plot { settings, .. } = request {
+            change(settings);
+        }
+    }
+    requests
+}
+
+/// `None` when there is nothing to do that with.
+fn start(asks: Asks, run: usize, root: &Path) -> Option<StepRunStart> {
+    let record = guided::read(root).unwrap();
+    let card = folder::card(root).unwrap();
+    let done = |id| step_result::finished(step_result::step(&record, id).unwrap().status);
+    let recolours = |settings: &mut QuickSettings| settings.colours = Some(colours(run));
+    let start = StepRunStart {
+        session: "r".into(),
+        words: "Working…".into(),
+        step: Some(asks.step()),
+        ..Default::default()
+    };
+    Some(match asks {
+        Asks::Changed => StepRunStart {
+            requests: vec![
+                load(COUNTS, "counts"),
+                QuickRequest::Differential {
+                    table: "counts".into(),
+                    settings: Box::new(QuickDeSettings {
+                        method: QuickDeMethod::Deseq2,
+                        chip: false,
+                        fragments: false,
+                        design: QuickDeDesign {
+                            formula: format!("~ run{run}"),
+                            factors: Vec::new(),
+                            numeric: None,
+                            combined: None,
+                        },
+                        reduced: None,
+                        batch: Default::default(),
+                        shrink: false,
+                        quality_weights: false,
+                        low_expression: None,
+                        gene: "gene".into(),
+                        label: None,
+                        samples: vec!["s1".into(), "s2".into()],
+                        cutoffs: card.cutoffs,
+                        outputs: vec![QuickDeOutput {
+                            name: format!("de_{run}"),
+                            comparison: comparison(),
+                            contrast: QuickDeContrast::Levels {
+                                factor: "group".into(),
+                                higher: "a".into(),
+                                lower: "b".into(),
+                                at: Default::default(),
+                            },
+                        }],
+                        normalized: format!("normalized_{run}"),
+                        directory: "results".into(),
+                        library_sizes: None,
+                        normalise: None,
+                        annotation_file: None,
+                    }),
+                },
+            ],
+            card: Some(Box::new(card)),
+            ..start
+        },
+        Asks::Pathways | Asks::Nothing => {
+            let changed = step_result::step(&record, GuidedStepId::Changed).unwrap();
+            let table = step_kept::ran_with(&changed.requests)?.outputs[0]
+                .name
+                .clone();
+            let object = format!("go_{run}{}", if asks == Asks::Nothing { "_0" } else { "" });
+            StepRunStart {
+                requests: vec![
+                    load(&format!("results/{table}.csv"), &table),
+                    QuickRequest::Enrich {
+                        table,
+                        settings: Box::new(QuickEnrichSettings {
+                            gene: "gene".into(),
+                            ids: GeneIds::Ensembl,
+                            organism: "human".into(),
+                            fc: "fc".into(),
+                            padj: "padj".into(),
+                            pvalue: None,
+                            cutoffs: card.cutoffs,
+                            choices: QuickEnrichChoices::default(),
+                            comparison: Some(comparison()),
+                            tables: vec![format!("{object}_up")],
+                            object,
+                            directory: "results".into(),
+                            regions: None,
+                        }),
+                    },
+                ],
+                card: Some(Box::new(card)),
+                ..start
+            }
+        }
+        Asks::Cutoffs | Asks::CutoffsAndColours if done(GuidedStepId::Changed) => {
+            let new = asks == Asks::CutoffsAndColours;
+            let requests = figures_of(&record, GuidedStepId::Changed, |settings| {
+                settings.cutoffs = cutoffs(run);
+                if new {
+                    recolours(settings);
+                }
+            });
+            let then = |id| {
+                let figures = figures_of(&record, id, recolours).into_iter();
+                figures.map(move |request| (id, request))
+            };
+            let then = then(GuidedStepId::Quality).chain(then(GuidedStepId::Pathways));
+            StepRunStart {
+                work: StepRunWork::Cutoffs {
+                    cutoffs: cutoffs(run),
+                    colours: new.then(|| colours(run)),
+                    then: then.filter(|_| new).collect(),
+                },
+                requests,
+                ..start
+            }
+        }
+        Asks::Redraw => {
+            let titled = |settings: &mut QuickSettings| {
+                settings.figure = Some(QuickFigure {
+                    title: Some(format!("run {run}")),
+                    ..Default::default()
+                });
+            };
+            let all = [
+                GuidedStepId::Quality,
+                GuidedStepId::Changed,
+                GuidedStepId::Pathways,
+            ]
+            .into_iter()
+            .flat_map(|id| {
+                let figures = figures_of(&record, id, titled).into_iter();
+                figures.map(move |request| (id, request))
+            });
+            let (steps, requests) = all.unzip();
+            StepRunStart {
+                step: None,
+                work: StepRunWork::Redraw { steps },
+                requests,
+                ..start
+            }
+        }
+        Asks::Figure if done(GuidedStepId::Changed) => {
+            let mut request = figures_of(&record, GuidedStepId::Changed, |_| ()).remove(0);
+            if let QuickRequest::Plot { plot, settings, .. } = &mut request {
+                *plot = QuickPlot::SignalView;
+                settings.regions = true;
+                settings.signal = Some(Box::new(QuickSignal {
+                    name: format!("gene{}", run % 2),
+                    genome: format!("run {run}"),
+                    ..Default::default()
+                }));
+            }
+            StepRunStart {
+                step: None,
+                work: StepRunWork::Figure,
+                requests: vec![request],
+                ..start
+            }
+        }
+        _ => return None,
+    })
+}
+
+fn step_asked(sim: &Sim) -> GuidedStepId {
+    sim.file.step().unwrap()
+}
+
+/// Every file says the request that it was made for.
+pub(super) fn makes(sim: &Sim, request: &QuickRequest) -> Option<(String, Vec<u8>)> {
+    Some(match request {
+        QuickRequest::Differential { settings, .. } => (
+            format!("results/{}.csv", settings.outputs[0].name),
+            format!("{}\n1\n", settings.design.formula).into_bytes(),
+        ),
+        QuickRequest::Enrich { settings, .. } => (
+            format!("results/{}.csv", settings.tables[0]),
+            format!("{}\n1\n", settings.object).into_bytes(),
+        ),
+        QuickRequest::Plot { .. } => {
+            let file = run::figure_file_of(sim.root(), step_asked(sim), request);
+            (file.unwrap()?, serde_json::to_vec(request).unwrap())
+        }
+        _ => return None,
+    })
+}
+
+pub(super) fn reply(sim: &Sim, request: &QuickRequest) -> Said {
+    let table = |name: &str| json!({"name": name, "rows": 1, "columns": []});
+    Said::Reply(match request {
+        QuickRequest::Load { name, .. } => json!({ "table": table(name) }),
+        QuickRequest::Differential { settings, .. } => json!({
+            "facts": {"formula": settings.design.formula, "test": "a test", "methods": "Methods."},
+            "tables": [{
+                "table": table(&settings.outputs[0].name), "gene": "gene", "changed": 1,
+            }],
+        }),
+        QuickRequest::Enrich { settings, .. } => json!({
+            "facts": {"up": usize::from(!settings.object.ends_with("_0")), "down": 0},
+            "tables": [table(&settings.tables[0])],
+        }),
+        QuickRequest::Plot { settings, plot, .. } => {
+            let file = run::figure_file_of(sim.root(), step_asked(sim), request).unwrap();
+            let label = sandhill_proto::figure_label(*plot, settings);
+            let label = label.unwrap_or_else(|| "A figure".into());
+            json!({"figures": [{"file": file, "label": label}]})
+        }
+        _ => json!({}),
+    })
+}
+
+/// A copy of [`made_once`], in a folder of its own.
+fn world() -> Sim {
+    static MADE: OnceLock<(tempfile::TempDir, String)> = OnceLock::new();
+    let (from, project) = MADE.get_or_init(made_once);
+    let dir = tempfile::tempdir().unwrap();
+    let copied = Command::new("cp")
+        .arg("-R")
+        .args([from.path().join("."), dir.path().to_owned()])
+        .status();
+    assert!(copied.unwrap().success());
+    let name = Path::new(project).file_name().unwrap();
+    let project = dir.path().join(name).to_string_lossy().into_owned();
+    let changed = start(Asks::Changed, 0, Path::new(&project)).unwrap();
+    Sim::begins(Of::Parts, dir, project, changed)
+}
+
+/// An analysis with a Quality check, and what the others need.
+fn made_once() -> (tempfile::TempDir, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let project = analysis(Of::Parts, dir.path());
+    let root = Path::new(&project);
+    fs::create_dir_all(root.join("data")).unwrap();
+    fs::write(root.join(COUNTS), "gene\ts1\ts2\nTP53\t3\t4\n").unwrap();
+    folder::change_card(root, |mut card: QuickCard| {
+        card.cutoffs = cutoffs(0);
+        let counts = json!({"name": "counts", "file": COUNTS, "kind": {"value": "counts",
+            "source": "found"}});
+        if let Ok(counts) = serde_json::from_value(counts) {
+            card.tables = vec![counts];
+        }
+        card
+    })
+    .unwrap();
+    guided::write_run(root, |analysis| {
+        let request = QuickRequest::Plot {
+            plot: QuickPlot::Pca,
+            table: "counts".into(),
+            settings: Default::default(),
+            output: None,
+        };
+        let file = run::figure_file_of(root, GuidedStepId::Quality, &request)?.unwrap();
+        fs::write(root.join(&file), figure(&request))?;
+        let step = step_result::step_mut(analysis, GuidedStepId::Quality).unwrap();
+        step.requests = vec![request];
+        step.set_figures(vec![GuidedFigure {
+            file,
+            label: "PCA".into(),
+            plot: Some(QuickPlot::Pca),
+            table: Some("counts".into()),
+        }]);
+        Ok(saves())
+    })
+    .unwrap();
+    let first = start(Asks::Changed, 0, root).unwrap();
+    let mut sim = Sim::begins(Of::Parts, dir, project, first);
+    ends(&mut sim);
+    let pathways = start(Asks::Pathways, 1, sim.root()).unwrap();
+    sim.starts(1, pathways);
+    ends(&mut sim);
+    guided::write_run(sim.root(), |analysis| {
+        for step in &mut analysis.steps {
+            step.status = GuidedStatus::Done;
+        }
+        Ok(saves())
+    })
+    .unwrap();
+    (sim.dir, sim.project)
+}
+
+fn figure(request: &QuickRequest) -> Vec<u8> {
+    let mut what = serde_json::to_vec(request).unwrap();
+    what.extend(b"IEND\xaeB`\x82");
+    what
+}
+
+fn ends(sim: &mut Sim) {
+    for _ in 0..90 {
+        if !sim.next(Killed::No) {
+            break;
+        }
+        sim.happens(Happens::Answers);
+    }
+    assert!(
+        sim.file
+            .end
+            .as_ref()
+            .is_some_and(|end| end.kept && end.error.is_none()),
+        "{:?}",
+        sim.file.end
+    );
+}
+
+/// What the record says and what the files hold, once whoever opens the
+/// project next has it.
+fn holds(sim: &Sim) -> std::result::Result<(), TestCaseError> {
+    let root = sim.root();
+    drop(guided::record_lock(root).unwrap());
+    let record = guided::read(root).unwrap();
+    for step in &record.steps {
+        let mut made = Vec::new();
+        let mut cut = None;
+        for request in &step.requests {
+            match request {
+                QuickRequest::Differential { settings, .. } => {
+                    let name = &settings.outputs[0].name;
+                    let file = fs::read_to_string(root.join(format!("results/{name}.csv")));
+                    prop_assert_eq!(file.unwrap(), format!("{}\n1\n", settings.design.formula));
+                    made.push(name.clone());
+                    cut = Some(settings.cutoffs);
+                }
+                QuickRequest::Enrich { settings, .. } => {
+                    let name = &settings.tables[0];
+                    let file = fs::read_to_string(root.join(format!("results/{name}.csv")));
+                    prop_assert_eq!(file.unwrap(), format!("{}\n1\n", settings.object));
+                    made.push(settings.object.clone());
+                }
+                _ => {}
+            }
+        }
+        for request in &step.requests {
+            let QuickRequest::Plot {
+                table, settings, ..
+            } = request
+            else {
+                continue;
+            };
+            // It is drawn from the tables beside it, at their cutoffs.
+            prop_assert!(made.is_empty() || made.contains(table), "{:?}", step.id);
+            prop_assert!(cut.is_none_or(|cut| cut == settings.cutoffs));
+            let file = run::figure_file_of(root, step.id, request)
+                .unwrap()
+                .unwrap();
+            let shown = step.figures.iter().any(|figure| figure.file == file);
+            let there = fs::read(root.join(&file)).ok();
+            if shown {
+                prop_assert_eq!(there, Some(figure(request)), "{}", file);
+            } else {
+                prop_assert!(there.is_none(), "{} is of other tables", file);
+                prop_assert!(!step_result::finished(step.status), "{}", file);
+            }
+        }
+        for figure in &step.figures {
+            let of = step.requests.iter().filter(|r| draws_figure(r, figure));
+            prop_assert_eq!(of.count(), 1, "{}", figure.file);
+        }
+    }
+    Ok(())
+}
+
+fn asks() -> impl Strategy<Value = Asks> {
+    prop_oneof![
+        3 => Just(Asks::Changed),
+        2 => Just(Asks::Pathways),
+        1 => Just(Asks::Nothing),
+        1 => Just(Asks::Cutoffs),
+        2 => Just(Asks::CutoffsAndColours),
+        2 => Just(Asks::Redraw),
+        1 => Just(Asks::Figure),
+    ]
+}
+
+proptest! {
+    // A case is some forty saves, each to the disk.
+    #![proptest_config(ProptestConfig {
+        cases: ProptestConfig::default().cases.div_ceil(4),
+        ..ProptestConfig::default()
+    })]
+
+    /// Wherever the daemon is killed, whatever becomes of R, and however old
+    /// the record is that a window saves: tables, figures, cutoffs and the
+    /// record go together at every moment.
+    #[test]
+    fn what_the_record_shows_is_what_the_files_hold(
+        runs in prop::collection::vec((asks(), prop::collection::vec(happens(), 0..24)), 1..4),
+    ) {
+        let mut sim = world();
+        holds(&sim)?;
+        for (at, (asks, events)) in runs.into_iter().enumerate() {
+            let run = at + 2;
+            let Some(start) = start(asks, run, sim.root()) else {
+                continue;
+            };
+            let asked = start.clone();
+            let before = guided::read(sim.root()).unwrap();
+            sim.starts(run, start);
+            for event in events {
+                sim.happens(event);
+                holds(&sim)?;
+            }
+            for _ in 0..90 {
+                if !sim.next(Killed::No) {
+                    break;
+                }
+                holds(&sim)?;
+                sim.happens(Happens::Answers);
+            }
+            let end = sim.file.end.clone().unwrap();
+            prop_assert!(end.kept && end.unsaved.is_none(), "{:?}", end);
+            prop_assert!(!sim.root().join(".sandhill/staged").exists());
+            let record = guided::read(sim.root()).unwrap();
+            let step = |record: &GuidedAnalysis| {
+                step_result::step(record, asks.step()).unwrap().clone()
+            };
+            let (was, now) = (step(&before), step(&record));
+            let first = sim.file.first.is_some();
+            // Only a step's own run is in History, once.
+            let line = asks.is_step()
+                && matches!(end.how, StepRunHow::Finished | StepRunHow::Stopped);
+            prop_assert_eq!(now.history.len(), was.history.len() + usize::from(line));
+            if !asks.is_step() || end.how != StepRunHow::Finished {
+                prop_assert_eq!(was.last_run_ms, now.last_run_ms);
+            }
+            if asks.is_step() {
+                let own = now.requests.starts_with(&asked.requests);
+                prop_assert_eq!(own, first, "{:?} {:?} {:?}", end, now.requests, asked.requests);
+                if first {
+                    let done = end.how == StepRunHow::Finished;
+                    prop_assert_eq!(now.status == GuidedStatus::Done, done);
+                    prop_assert_eq!(now.figures.is_empty(), !done || asks == Asks::Nothing);
+                } else {
+                    prop_assert_eq!(&now.figures, &was.figures);
+                    prop_assert_eq!(&now.requests, &was.requests);
+                }
+            } else {
+                // Nothing of them makes a step out of date, or finishes one.
+                prop_assert_eq!(now.status, was.status);
+            }
+            let card = folder::card(sim.root()).unwrap();
+            let ran = step_kept::ran_with(&step_result::step(&record, GuidedStepId::Changed)
+                .unwrap().requests).unwrap().clone();
+            if let StepRunWork::Cutoffs { cutoffs, colours, .. } = &asked.work {
+                prop_assert_eq!(ran.cutoffs == *cutoffs, first);
+                if first && colours.is_some() {
+                    prop_assert_eq!(&record.figure_colours, colours);
+                } else {
+                    prop_assert_eq!(&record.figure_colours, &before.figure_colours);
+                }
+            }
+            prop_assert_eq!(card.cutoffs, ran.cutoffs);
+            let known = card.tables.iter().find(|t| t.name == ran.outputs[0].name);
+            let known = known.and_then(|table| table.differential.clone());
+            prop_assert_eq!(known.and_then(|d| d.comparison), Some(Known::found(comparison())));
+        }
+    }
+}

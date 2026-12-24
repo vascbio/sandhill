@@ -84,7 +84,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Bumped whenever a change is not backwards compatible.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 pub const EVENT_RUN_STARTED: &str = "sandhill.run_started";
 pub const EVENT_RUN_FINISHED: &str = "sandhill.run_finished";

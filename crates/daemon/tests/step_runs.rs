@@ -9,6 +9,8 @@
 //! several requests, which are real here too (phase 3).
 
 mod common;
+#[path = "step_runs/figures.rs"]
+mod figures;
 #[path = "step_runs/places.rs"]
 mod places;
 #[path = "step_runs/tables.rs"]
@@ -281,7 +283,7 @@ _sandhill_quick_py.__globals__["run_guide"] = _stand_in
             words: "Finding marker genes…".into(),
             requests: vec![request],
             author: None,
-            changes: Vec::new(),
+            ..Default::default()
         }
     }
 

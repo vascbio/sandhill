@@ -996,6 +996,8 @@ pub(super) struct Change<T> {
     pub saves: bool,
     /// The run's files, which go into their places with it.
     pub files: Option<Stage>,
+    /// The project's files that go as they do: figures of what they replace.
+    pub takes: Vec<String>,
 }
 
 impl<T> Change<T> {
@@ -1004,6 +1006,7 @@ impl<T> Change<T> {
             made,
             saves: false,
             files: None,
+            takes: Vec::new(),
         }
     }
 }
@@ -1024,7 +1027,10 @@ pub(super) fn write_run<T>(
     if change.saves {
         settle_steps(project, &mut analysis.steps)?;
         match change.files {
-            Some(files) => files.publish(Some(&serde_json::to_vec_pretty(&analysis)?))?,
+            Some(files) => {
+                let record = serde_json::to_vec_pretty(&analysis)?;
+                files.publish(Some(&record), change.takes)?;
+            }
             None => save_record(project, &analysis)?,
         }
     }

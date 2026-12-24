@@ -1,0 +1,568 @@
+//! The steps with tables, then figures (Juanjose, 2026-12-23,
+//! `docs/design/guide-background-plan.md`, phase 4): the tables go into
+//! their places at one moment and the figures drawn from them at another,
+//! so that no figure is ever beside other tables than its own. Also new
+//! cutoffs, and figures drawn again. The comparison and the drawing are
+//! stand-ins of a few lines in the Guide's own code, so that they need no
+//! packages; `app/tests/step_runs.rs` runs real ones through the window.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use sandhill_daemon::quick::{folder, guided};
+use sandhill_proto::{
+    GuidedKind, GuidedStatus, GuidedStepId, QuickCutoffs, QuickRequest, StepRunHow, StepRunStart,
+    StepRunWork, draws_figure,
+};
+use serde_json::{Value, json};
+
+use super::tables::until_gone;
+use super::tables::{SAMPLES, Tables, ends_early, goes_on, groups, numbers, tables};
+use super::{Window, how, signal, until};
+
+const KIND: GuidedKind = GuidedKind::BulkAtacseq;
+const COUNTS: &str = "LNCaP_regions";
+const RESULTS: &str = "LNCaP_regions_R1881_vs_Vehicle";
+const NORMALIZED: &str = "LNCaP_regions_normalized";
+/// In the order that the daemon asks for them.
+pub(super) const THEN: [&str; 3] = ["ma", "volcano", "results_heatmap"];
+
+/// The comparison of two groups' means, and a plot that shows the numbers
+/// and the settings that it was drawn with.
+pub(super) const STAND_IN: &str = r#"local({
+  e <- environment(get("sandhill_quick", environment(.sandhill_quick)))
+  real <- e$run
+  e$run <- function(request, render) {
+    s <- request$settings
+    if (identical(request$action, "differential")) {
+      counts <- get(request$table, envir = .GlobalEnv)
+      logged <- log2(as.matrix(counts[, unlist(s$samples)]) + 1)
+      up <- grepl("R1881", colnames(logged))
+      change <- rowMeans(logged[, up]) - rowMeans(logged[, !up])
+      keep <- function(name, tab, changed = NULL) {
+        utils::write.csv(tab, file.path(s$directory, paste0(name, ".csv")), row.names = FALSE)
+        list(table = e$describe_table(name, tab), gene = "gene", changed = changed)
+      }
+      dir.create(s$directory, showWarnings = FALSE, recursive = TRUE)
+      results <- data.frame(gene = counts$gene, baseMean = rowMeans(logged),
+                            log2FoldChange = change, pvalue = 2^-abs(change) / 10,
+                            padj = 2^-abs(change))
+      return(list(
+        tables = I(list(keep(s$outputs[[1L]]$name, results, sum(abs(change) > s$cutoffs$lfc)),
+                        keep(s$normalized, data.frame(gene = counts$gene, logged)))),
+        facts = list(formula = "~ group", test = "no test", methods = "Made for a test.")))
+    }
+    if (identical(request$action, "plot")) {
+      tab <- get(request$table, envir = .GlobalEnv)
+      said <- paste(request$plot, s$cutoffs$padj, s$colours$higher, s$figure$title)
+      render(tab, draw = function(tab) graphics::plot(tab$log2FoldChange, main = said))
+      return(list(sentence = paste0("Drawn at ", s$cutoffs$padj, "."),
+                  facts = list(up = sum(tab$log2FoldChange > s$cutoffs$lfc), down = 0L)))
+    }
+    real(request, render)
+  }
+})"#;
+
+pub(super) fn requests() -> Vec<Value> {
+    let file = format!("data/{COUNTS}.csv");
+    vec![
+        json!({"action": "load", "file": file, "name": COUNTS}),
+        json!({"action": "differential", "table": COUNTS, "settings": {
+            "method": "deseq2",
+            "design": {"formula": "~ group", "factors": [
+                {"name": "group", "levels": ["Vehicle", "R1881"], "assignments": groups()},
+            ]},
+            "gene": "gene", "samples": SAMPLES, "cutoffs": QuickCutoffs::default(),
+            "outputs": [{
+                "name": RESULTS,
+                "comparison": {"higher": "R1881", "lower": "Vehicle"},
+                "contrast": {
+                    "kind": "levels", "factor": "group", "higher": "R1881", "lower": "Vehicle",
+                },
+            }],
+            "normalized": NORMALIZED, "directory": "results",
+        }}),
+    ]
+}
+
+/// An analysis whose steps before this one have run.
+pub(super) fn analysis(root: &Path) -> String {
+    let project = guided::create_plan(KIND, &root.to_string_lossy(), "LNCaP").unwrap();
+    std::fs::create_dir_all(project.join("data")).unwrap();
+    std::fs::write(project.join(format!("data/{COUNTS}.csv")), numbers("peak")).unwrap();
+    let mut analysis = guided::read(&project).unwrap();
+    let before = |step: &&mut sandhill_proto::GuidedStep| step.id != GuidedStepId::Changed;
+    for step in analysis.steps.iter_mut().take_while(before) {
+        step.status = GuidedStatus::Done;
+    }
+    guided::save(&project, analysis).unwrap();
+    project.to_string_lossy().into_owned()
+}
+
+/// Every file of the project's results, by its name there.
+fn all_files(it: &Tables) -> BTreeMap<String, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    for folder in ["results", "results/figures"] {
+        let at = Path::new(&it.world.project).join(folder);
+        for file in std::fs::read_dir(at).into_iter().flatten().flatten() {
+            if file.file_type().unwrap().is_file() {
+                let name = file.file_name().to_string_lossy().into_owned();
+                files.insert(name, std::fs::read(file.path()).unwrap());
+            }
+        }
+    }
+    files
+}
+
+fn drawn(files: &BTreeMap<String, Vec<u8>>) -> usize {
+    files.keys().filter(|name| name.ends_with(".png")).count()
+}
+
+/// The project has all of `before`, all of `after`, or the tables of
+/// `after` without a figure; and what its record says of them is so.
+fn as_one(
+    it: &Tables,
+    before: &BTreeMap<String, Vec<u8>>,
+    after: &BTreeMap<String, Vec<u8>>,
+) -> &'static str {
+    let now = all_files(it);
+    let step = it.step();
+    let plots = |r: &&QuickRequest| matches!(r, QuickRequest::Plot { .. });
+    let asked = step.requests.iter().filter(plots).count();
+    assert_eq!(asked, THEN.len(), "the record says what belongs to it");
+    let tables = |files: &BTreeMap<String, Vec<u8>>| {
+        let mut files = files.clone();
+        files.retain(|name, _| !name.ends_with(".png"));
+        files
+    };
+    if now == *before || now == *after {
+        assert_eq!(step.figures.len(), THEN.len());
+        if now == *before { "old" } else { "new" }
+    } else {
+        assert_eq!(now, tables(after), "tables without a figure");
+        assert!(step.figures.is_empty());
+        assert_eq!(step.status, GuidedStatus::OutOfDate);
+        "tables"
+    }
+}
+
+/// The step run to its end: its tables are in this window's R, as when a
+/// project opens.
+async fn runs(it: &Tables, window: &mut Window) {
+    let run = it.run(window).await;
+    let ended = loop {
+        // The one before is told of again as the project opens.
+        let ended = window.ended().await;
+        if ended.id == run.id {
+            break ended;
+        }
+    };
+    assert_eq!(how(&ended), StepRunHow::Finished);
+}
+
+/// What the run leaves of the numbers there are now.
+async fn new_files(it: &Tables, window: &mut Window) -> BTreeMap<String, Vec<u8>> {
+    runs(it, window).await;
+    all_files(it)
+}
+
+#[tokio::test]
+async fn a_comparison_goes_on_at_every_request() {
+    goes_on(KIND, super::tables::Results::Inside).await;
+}
+
+#[tokio::test]
+async fn a_comparison_that_ends_early_says_so() {
+    ends_early(KIND, super::tables::Results::Inside).await;
+}
+
+/// R killed right after each request saved what it made, and Stop as each
+/// one runs: the old results stay until the new tables are there, and then
+/// no figure is left of the old ones.
+#[tokio::test]
+async fn figures_are_never_beside_other_tables() {
+    for it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        let names = it.names();
+        let mut lines = 1;
+        for (at, name) in names.iter().enumerate() {
+            for killed in [true, false] {
+                eprintln!("{name}, R killed: {killed}");
+                let old = all_files(&it);
+                it.other_numbers();
+                let run = if killed {
+                    it.put("dies", name);
+                    it.run(&window).await
+                } else {
+                    let run = it.held(&window, name).await;
+                    it.world.stop(&window.client, &run).await;
+                    run
+                };
+                let ended = window.ended().await;
+                assert_eq!(ended.id, run.id);
+                let expected = if killed {
+                    StepRunHow::KernelEnded
+                } else {
+                    StepRunHow::Stopped
+                };
+                assert_eq!(how(&ended), expected);
+                it.remove(if killed { "dies" } else { "hold" });
+                assert!(!it.leftover());
+                lines += usize::from(!killed);
+                assert_eq!(it.history(), (lines, !killed && lines > 1));
+                let now = all_files(&it);
+                if killed {
+                    window = it.window().await;
+                }
+                let first = ended.first.is_some();
+                // What a first part puts on the card is told with it.
+                assert_eq!(first, at >= 2);
+                let new = new_files(&it, &mut window).await;
+                lines += 1;
+                assert_eq!(it.history(), (lines, false));
+                assert_eq!(drawn(&now), if first { 0 } else { THEN.len() });
+                let tables = |files: &BTreeMap<String, Vec<u8>>| {
+                    let tables = files.iter().filter(|(name, _)| !name.ends_with(".png"));
+                    tables
+                        .map(|(name, bytes)| (name.clone(), bytes.clone()))
+                        .collect::<Vec<_>>()
+                };
+                assert_ne!(tables(&old), tables(&new));
+                assert_eq!(tables(&now), tables(if first { &new } else { &old }));
+            }
+        }
+    }
+}
+
+/// The daemon killed as it puts files into their places, one by one, at
+/// both moments: the next start has all of a moment's, and goes on.
+#[tokio::test]
+async fn each_moments_files_are_put_in_place_as_one() {
+    for mut it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        let runs = 2 + THEN.len();
+        for at in 1..=runs {
+            eprintln!("killed after {at} of its files");
+            it.world.close(window).await;
+            until_gone(&it).await;
+            it.world.kill().await;
+            it.put("publish-ms", "150");
+            it.world.restart();
+            window = it.window().await;
+            let old = all_files(&it);
+            it.other_numbers();
+            it.run(&window).await;
+            // New tables, or a figure where the tables took them away.
+            let there = |it: &Tables| {
+                let now = all_files(it);
+                let table = |name: &str| now.get(name) != old.get(name);
+                let tables = [RESULTS, NORMALIZED].map(|name| table(&format!("{name}.csv")));
+                let tables = tables.into_iter().filter(|new| *new).count();
+                let figures = now.iter().filter(|(name, bytes)| {
+                    name.ends_with(".png") && old.get(*name) != Some(*bytes)
+                });
+                tables + figures.count()
+            };
+            until("a file is there", || there(&it) >= at).await;
+            it.world.kill().await;
+            it.remove("publish-ms");
+            it.world.restart();
+            assert_eq!(how(&it.world.opened_after().await), StepRunHow::Finished);
+            assert!(!it.leftover());
+            assert_eq!(it.history(), (2 * at, false));
+            let now = all_files(&it);
+            window = it.world.window().await;
+            let new = new_files(&it, &mut window).await;
+            assert_eq!(now, new);
+            assert_eq!(as_one(&it, &old, &new), "new");
+        }
+    }
+}
+
+/// The window closed or the daemon killed between the tables and the
+/// figures, or between two figures: at that moment the project has the new
+/// tables and none of the figures.
+#[tokio::test]
+async fn between_tables_and_figures_the_project_is_whole() {
+    for mut it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        for name in THEN {
+            let old = all_files(&it);
+            it.other_numbers();
+            it.held(&window, name).await;
+            it.world.kill().await;
+            let between = all_files(&it);
+            assert_eq!(drawn(&between), 0, "{name}");
+            let step = it.step();
+            assert_eq!(step.status, GuidedStatus::OutOfDate);
+            assert!(step.figures.is_empty() && step.outputs.len() == 2);
+            it.remove("hold");
+            it.world.restart();
+            let ended = it.world.opened_after().await;
+            assert_eq!(how(&ended), StepRunHow::Finished);
+            let after = all_files(&it);
+            assert_eq!(as_one(&it, &old, &after), "new");
+            for (file, bytes) in between {
+                assert_eq!(after[&file], bytes);
+            }
+            window = it.world.window().await;
+        }
+    }
+}
+
+/// The step's figures as the record has them, changed by `change`.
+fn figures(it: &Tables, change: impl Fn(&mut sandhill_proto::QuickSettings)) -> Vec<QuickRequest> {
+    let mut requests = it.step().requests;
+    requests.retain(|request| matches!(request, QuickRequest::Plot { .. }));
+    for request in &mut requests {
+        if let QuickRequest::Plot { settings, .. } = request {
+            change(settings);
+        }
+    }
+    requests
+}
+
+fn titled(it: &Tables, window: &Window, title: &str) -> StepRunStart {
+    let requests = figures(it, |settings| {
+        let mut figure = settings.figure.clone().unwrap_or_default();
+        figure.title = Some(title.into());
+        settings.figure = Some(figure);
+    });
+    StepRunStart {
+        session: window.session.clone(),
+        words: "Drawing the figures again…".into(),
+        work: StepRunWork::Redraw {
+            steps: vec![it.step; requests.len()],
+        },
+        requests,
+        ..Default::default()
+    }
+}
+
+/// The titles that the record has for the figures there are.
+fn titles(it: &Tables) -> Vec<Option<String>> {
+    let step = it.step();
+    let shown = |request: &&QuickRequest| step.figures.iter().any(|f| draws_figure(request, f));
+    let titles = step.requests.iter().filter(shown).map(|request| {
+        let QuickRequest::Plot { settings, .. } = request else {
+            panic!("a figure is drawn by a plot");
+        };
+        settings.figure.as_ref().and_then(|f| f.title.clone())
+    });
+    titles.collect()
+}
+
+/// Figures drawn again, and Stop, a lost R, an error, a closed window or a
+/// killed daemon at the second: each figure changes with what the record
+/// says of it, or not at all.
+#[tokio::test]
+async fn figures_drawn_again_change_one_by_one() {
+    for mut it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        let left = |it: &Tables| (it.step().status, it.history(), it.step().last_run_ms);
+        for (round, end) in ["stop", "dies", "fail", "close", "kill"].iter().enumerate() {
+            eprintln!("{end}");
+            let title = format!("Round {round}");
+            let as_left = left(&it);
+            let before = (all_files(&it), titles(&it));
+            let start = titled(&it, &window, &title);
+            it.put("hold", THEN[1]);
+            let asked = it.world.asked();
+            let begun = it.try_start(&window, start).await.unwrap().run.unwrap();
+            until("the second", || it.world.asked() == asked + 2).await;
+            let mut ended = match *end {
+                "stop" => {
+                    it.world.stop(&window.client, &begun).await;
+                    Some(window.ended().await)
+                }
+                "dies" => {
+                    signal("-KILL", it.world.pid().await);
+                    Some(window.ended().await)
+                }
+                "fail" => {
+                    it.put("fail", THEN[1]);
+                    it.remove("hold");
+                    Some(window.ended().await)
+                }
+                _ => None,
+            };
+            if ended.is_none() {
+                assert_eq!(before.0, all_files(&it), "all at the end");
+                if *end == "kill" {
+                    it.world.kill().await;
+                    it.remove("hold");
+                    it.world.restart();
+                } else {
+                    it.world.close(window).await;
+                    it.remove("hold");
+                    until_gone(&it).await;
+                }
+                ended = Some(it.world.opened_after().await);
+                window = if *end == "kill" {
+                    it.world.window().await
+                } else {
+                    it.window().await
+                };
+            }
+            let ended = ended.unwrap();
+            let expected = match *end {
+                "stop" => (StepRunHow::Stopped, vec![0]),
+                "dies" => (StepRunHow::KernelEnded, vec![0]),
+                "fail" => (StepRunHow::Failed, vec![0, 2]),
+                _ => (StepRunHow::Finished, vec![0, 1, 2]),
+            };
+            assert_eq!(how(&ended), expected.0, "{ended:?}");
+            for file in ["hold", "fail"] {
+                let _ = std::fs::remove_file(it.world.path(file));
+            }
+            assert_eq!(ended.end.unwrap().figures.len(), expected.1.len());
+            let now = (all_files(&it), titles(&it));
+            for (i, was) in before.1.iter().enumerate() {
+                let new = expected.1.contains(&i);
+                assert_eq!(
+                    now.1[i].as_ref(),
+                    if new { Some(&title) } else { was.as_ref() }
+                );
+            }
+            let changed = now
+                .0
+                .iter()
+                .filter(|(file, bytes)| before.0[*file] != **bytes);
+            assert_eq!(changed.count(), expected.1.len());
+            assert_eq!(left(&it), as_left, "the step itself is as it was");
+            assert!(!it.leftover());
+            if *end == "dies" {
+                window = it.window().await;
+            }
+            if ["dies", "close"].contains(end) {
+                runs(&it, &mut window).await;
+            }
+        }
+    }
+}
+
+/// New cutoffs, and Stop, a lost R, an error, or a daemon killed as it puts
+/// the figures into their places: cutoffs, counts and figures change
+/// together or not at all, and the comparison isn't run again.
+#[tokio::test]
+async fn new_cutoffs_change_with_their_figures() {
+    for mut it in tables(KIND).await {
+        let mut window = it.window().await;
+        it.undisturbed(&mut window).await;
+        let ran = (it.step().last_run_ms, it.history());
+        let ends = ["stop", "dies", "fail", "1", "2", "3", "none"];
+        for (round, end) in ends.iter().enumerate() {
+            eprintln!("{end}");
+            let cutoffs = QuickCutoffs {
+                padj: (round + 1) as f64 / 100.0,
+                lfc: 0.25,
+            };
+            let files = end.parse::<usize>().ok();
+            if files.is_some() {
+                it.world.close(window).await;
+                until_gone(&it).await;
+                it.world.kill().await;
+                it.put("publish-ms", "150");
+                it.world.restart();
+                window = it.window().await;
+                runs(&it, &mut window).await;
+            }
+            let state = |it: &Tables| {
+                let card = folder::card(Path::new(&it.world.project)).unwrap();
+                let step = it.step();
+                (step.requests, step.sentence, step.facts, card.cutoffs)
+            };
+            let before = (all_files(&it), state(&it));
+            let lines = it.history();
+            let start = StepRunStart {
+                session: window.session.clone(),
+                step: Some(it.step),
+                words: "Updating changed genes and figures…".into(),
+                work: StepRunWork::Cutoffs {
+                    cutoffs,
+                    colours: None,
+                    then: Vec::new(),
+                },
+                requests: figures(&it, |settings| settings.cutoffs = cutoffs),
+                ..Default::default()
+            };
+            if ["stop", "dies"].contains(end) {
+                it.put("hold", THEN[1]);
+            } else if *end == "fail" {
+                it.put("fail", THEN[1]);
+            }
+            let asked = it.world.asked();
+            let begun = it.try_start(&window, start).await.unwrap().run.unwrap();
+            let changed = |it: &Tables| {
+                let now = all_files(it);
+                let new = now
+                    .iter()
+                    .filter(|(file, bytes)| before.0[*file] != **bytes);
+                new.count()
+            };
+            let ended = if let Some(files) = files {
+                until("a figure is there", || changed(&it) >= files).await;
+                it.world.kill().await;
+                it.remove("publish-ms");
+                it.world.restart();
+                let ended = it.world.opened_after().await;
+                window = it.world.window().await;
+                ended
+            } else {
+                if ["stop", "dies"].contains(end) {
+                    until("the second", || it.world.asked() == asked + 2).await;
+                }
+                match *end {
+                    "stop" => it.world.stop(&window.client, &begun).await,
+                    "dies" => signal("-KILL", it.world.pid().await),
+                    _ => {}
+                }
+                window.ended().await
+            };
+            for file in ["hold", "fail"] {
+                let _ = std::fs::remove_file(it.world.path(file));
+            }
+            let expected = match *end {
+                "stop" => StepRunHow::Stopped,
+                "dies" => StepRunHow::KernelEnded,
+                "fail" => StepRunHow::Failed,
+                _ => StepRunHow::Finished,
+            };
+            assert_eq!(how(&ended), expected, "{ended:?}");
+            assert_eq!(
+                it.world.asked(),
+                asked
+                    + if expected == StepRunHow::Finished || *end == "fail" {
+                        3
+                    } else {
+                        2
+                    }
+            );
+            let now = state(&it);
+            if expected == StepRunHow::Finished {
+                assert_eq!(changed(&it), THEN.len());
+                assert_eq!(now.3, cutoffs);
+                assert_eq!(
+                    now.1.unwrap(),
+                    format!("R1881 vs Vehicle: Drawn at {}.", cutoffs.padj)
+                );
+                let all_at = figures(&it, |settings| settings.cutoffs = cutoffs);
+                assert_eq!(all_at, figures(&it, |_| ()));
+            } else {
+                assert_eq!((all_files(&it), now), before);
+            }
+            assert_eq!(it.step().status, GuidedStatus::Done);
+            assert_eq!(it.history(), lines);
+            assert!(!it.leftover());
+            if *end == "dies" {
+                window = it.window().await;
+                runs(&it, &mut window).await;
+            }
+        }
+        assert!(ran.0.is_some() && ran.1 == (1, false));
+    }
+}

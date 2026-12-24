@@ -12,16 +12,16 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, GuidedAnalysis, GuidedFigure, GuidedStepId, QuickCard, QuickFigure, QuickPlot,
-    QuickRequest, QuickResult, QuickSettings, QuickSignal, SignalGene, SignalPlace,
+    GuidedAnalysis, GuidedFigure, GuidedStepId, QuickCard, QuickFigure, QuickPlot, QuickRequest,
+    QuickSettings, QuickSignal, SignalGene, SignalPlace, StepRunWork,
 };
 
+use super::carried::Handed;
 use super::figure_options::project_colours;
 use super::{finished, report_out_of_date, step, step_mut};
 use crate::guide::figures::{self, Thumbnail};
 use crate::workbench::Workbench;
 use sandhill_daemon::quick::step_figures::{signal_settings, top_request};
-use sandhill_daemon::quick::step_kept::add_figure;
 
 /// How often a figure waiting for R looks whether R is free.
 const WAIT: Duration = Duration::from_millis(400);
@@ -130,6 +130,13 @@ pub fn saved_views(analysis: &GuidedAnalysis) -> Vec<GuidedFigure> {
         .unwrap_or_default()
 }
 
+/// A figure that the Signal tab asked for, until it is there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asked {
+    /// It opens in the plot window.
+    pub open: bool,
+}
+
 /// Where a figure drawn on its own is, as the Signal tab says it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Saving {
@@ -229,64 +236,50 @@ impl Workbench {
                 ))));
                 timer(WAIT).await;
             }
-            let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
-                return;
-            };
-            let Some(session) = wb.with_quick_untracked(|q| q.loaded_in.clone()).flatten() else {
-                return;
-            };
             wb.signal
                 .inner()
                 .saving
                 .set(Some(Saving::Drawing(format!("Drawing {label} in R…"))));
-            wb.update_quick(|q| super::running::begin(q, &session, format!("Drawing {label}…")));
-            let run = daemon
-                .call::<QuickResult>(Call::QuickRun {
-                    session,
-                    project: project.clone(),
-                    request: request.clone(),
-                    guided_step: Some(GuidedStepId::Changed),
-                })
-                .await;
-            wb.update_quick(|q| q.busy = None);
-            let figure = match run {
-                Ok(result) => match result.figures.into_iter().next() {
-                    Some(figure) if result.problem.is_none() => Ok(figure),
-                    _ => Err(result
-                        .problem
-                        .map(|p| p.message)
-                        .or(result.sentence)
-                        .unwrap_or_else(|| format!("R drew no picture for {label}."))),
-                },
-                Err(err) => Err(format!("Could not draw {label}: {err:#}")),
-            };
-            let figure = match figure {
-                Ok(figure) => figure,
-                Err(why) => {
-                    wb.signal.inner().saving.set(Some(Saving::Failed(why)));
-                    return;
-                }
-            };
-            let file = figure.file.clone();
-            wb.guided_update(|analysis| add_figure(analysis, request.clone(), figure.clone()));
-            // The new picture, in place of one of the same name read before.
+            let words = format!("Drawing {label}…");
+            wb.update_quick(|q| q.runs.figure = Some(Asked { open }));
+            wb.guided_hand_over(Handed {
+                step: None,
+                words,
+                requests: vec![request],
+                work: StepRunWork::Figure,
+            });
+        });
+    }
+
+    /// The figure `file` is kept with Find changed regions: shown where it
+    /// was asked for.
+    pub(super) fn guided_view_drawn(&self, file: &str) {
+        let Some(asked) = self.guided_asked_figure() else {
+            return;
+        };
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let (wb, file) = (self.clone(), file.to_string());
+        self.task(async move {
+            // The picture first, also in place of one of the same name: the
+            // plot window shows only one that was read.
             let picture = match figures::figure_path(&project, &file) {
                 Some(path) => figures::read_picture(&daemon, path).await.ok(),
                 None => None,
             };
+            if wb.project_path().as_ref() != Some(&project) {
+                return;
+            }
             wb.guide.figures.steps.update(|steps| {
                 let entry = steps.entry(GuidedStepId::Changed).or_default();
-                match &picture {
-                    Some(url) => {
-                        entry.insert(file.clone(), Thumbnail::Ready(url.clone(), None));
-                    }
-                    None => {
-                        entry.remove(&file);
-                    }
-                }
+                match picture {
+                    Some(url) => entry.insert(file.clone(), Thumbnail::Ready(url, None)),
+                    None => entry.remove(&file),
+                };
             });
             wb.signal.inner().saving.set(None);
-            if open {
+            if asked.open {
                 wb.open_guide_figure(GuidedStepId::Changed, &file);
             }
         });
@@ -309,6 +302,7 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use sandhill_daemon::quick::step_figures::{self, carried_views};
+    use sandhill_daemon::quick::step_kept::add_figure;
 
     use super::*;
     use sandhill_proto::{

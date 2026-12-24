@@ -611,10 +611,9 @@ impl Workbench {
             name: table,
         };
         self.guided_run(
-            None,
             "Opening the table…",
             vec![request],
-            async |wb, _, mut results| {
+            async |wb, mut results| {
                 let Some(table) = results.pop().and_then(|result| result.table) else {
                     return wb.quick_fail("The table couldn't be read.");
                 };

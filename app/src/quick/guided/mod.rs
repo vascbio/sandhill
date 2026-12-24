@@ -24,6 +24,7 @@ pub mod run;
 pub mod running;
 pub mod signal_figures;
 pub mod stopped;
+mod undrawn;
 pub mod view;
 
 #[cfg(test)]

@@ -20,6 +20,7 @@ use crate::workbench::Workbench;
 
 /// Nearby genes' table, as the R step saves and assigns it.
 pub(crate) const NEARBY_TABLE: &str = "regions_nearby";
+pub(crate) use sandhill_daemon::quick::step_choices::{NORMALISE_BY, normalise_name};
 pub(crate) use sandhill_daemon::quick::step_figures::{NEAREST_GENE, nearby_ran};
 pub(crate) use sandhill_proto::ATAC_NEARBY_FILE as NEARBY_FILE;
 pub(crate) const NEAREST_GENE_ID: &str = "nearest_gene_id";
@@ -432,18 +433,6 @@ pub(crate) fn motifs_download(analysis: &GuidedAnalysis) -> Option<String> {
             sandhill_proto::ATAC_MOTIFS_DIR
         )
     })
-}
-
-/// Find changed regions' choice of library sizes, and its answers, as its
-/// page and History name them.
-pub(crate) const NORMALISE_BY: &str = "Normalise by";
-
-pub(crate) const fn normalise_name(chosen: QuickNormalise) -> &'static str {
-    match chosen {
-        QuickNormalise::Spike => "E. coli spike-in",
-        QuickNormalise::Library => "Usable fragments",
-        QuickNormalise::Regions => "Reads in regions",
-    }
 }
 
 // ---- Requests -----------------------------------------------------------------

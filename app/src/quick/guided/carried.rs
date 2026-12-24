@@ -8,16 +8,17 @@ use std::time::Duration;
 
 use nsh_core::prelude::timer;
 use sandhill_daemon::quick::approved::{SESSION_ENDED, STOPPED};
-use sandhill_daemon::quick::{card, step_result};
+use sandhill_daemon::quick::{card, step_kept, step_result};
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedStepId, QuickRequest, QuickTable, StepRun, StepRunEnd, StepRunHow,
-    StepRunStart, StepRunStarted,
+    StepRunKind, StepRunStart, StepRunStarted, StepRunWork,
 };
 use serde_json::Value;
 
 use super::ai_work;
 use super::run::{Begin, finished_notice};
-use super::running::{Stop, Work};
+use super::running::{Phase, Stop, Work};
+use super::signal_figures::{Asked, Saving};
 use super::stopped::{Halted, Stopped};
 use crate::quick::{Quick, TableLoad, plain_error};
 use crate::workbench::{Workbench, now_ms};
@@ -37,6 +38,10 @@ pub struct Runs {
     /// The last one that was told as ended, and whether its result was in
     /// the project: the answer to its start can come after its end.
     ended: Option<(String, bool)>,
+    /// The last one whose first part this window has taken over.
+    taken: Option<String>,
+    /// The figure from the Signal that this window asked for.
+    pub(super) figure: Option<Asked>,
     /// Told before the record was read, as the project opens.
     told: Option<StepRun>,
     /// R is busy with the run: the project's tables are read into it
@@ -58,6 +63,7 @@ impl Runs {
     pub fn restart(&mut self) {
         *self = Self {
             id: self.id.take(),
+            figure: self.figure.take(),
             failed: self.failed.take(),
             ..Self::default()
         };
@@ -122,7 +128,6 @@ pub(super) fn clear_words(q: &mut Quick) {
     q.stopped = None;
     q.progress = None;
     q.error = None;
-    q.run_error = None;
     q.missing_packages.clear();
     q.problem = None;
     q.sentence = None;
@@ -179,6 +184,16 @@ pub fn as_asked(analysis: &GuidedAnalysis, run: Option<&StepRun>) -> GuidedAnaly
     shown
 }
 
+/// A run as a window hands it over.
+pub(super) struct Handed {
+    /// `None` for samples that are read, and for figures of several steps.
+    pub step: Option<GuidedStepId>,
+    /// What the page says meanwhile.
+    pub words: String,
+    pub requests: Vec<QuickRequest>,
+    pub work: StepRunWork,
+}
+
 /// Whose end is shown.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shown {
@@ -201,17 +216,44 @@ impl Workbench {
         busy: &str,
         requests: Vec<QuickRequest>,
     ) {
-        let begun = match self.guided_begin(step, busy, true) {
+        self.guided_hand_over(Handed {
+            step,
+            words: busy.into(),
+            requests,
+            work: StepRunWork::Step,
+        });
+    }
+
+    /// The same for new cutoffs, figures drawn again and the Signal's.
+    pub(super) fn guided_hand_over(&self, handed: Handed) {
+        let kind = handed.work.kind();
+        let begun = match self.guided_begin(handed.step, &handed.words, Some(kind)) {
             Begin::Go(begun) => begun,
             Begin::Again => {
-                let again = busy.to_string();
-                return self
-                    .guided_begin_again(step, move |wb| wb.guided_carry(step, &again, requests));
+                return self.guided_begin_again(handed.step, move |wb| wb.guided_hand_over(handed));
             }
             Begin::No => return,
         };
+        let Handed {
+            step,
+            words,
+            requests,
+            work,
+        } = handed;
+        let own = step.filter(|_| kind.is_step());
         let (author, changes) =
-            step.map_or_else(Default::default, |id| ai_work::attribution(self, id));
+            own.map_or_else(Default::default, |id| ai_work::attribution(self, id));
+        // What the figures after a step's tables are prepared from.
+        let draws = own.is_some_and(|id| {
+            let kind = self.with_quick_untracked(|q| q.analysis.as_ref().map(|a| a.kind));
+            (kind.flatten()).is_some_and(|kind| step_kept::two_parts(kind, id))
+        });
+        let card = self.with_quick_untracked(|q| draws.then(|| Box::new(q.card.clone())));
+        let checks = if draws && own == Some(GuidedStepId::Changed) {
+            self.guided_sample_checks()
+        } else {
+            Vec::new()
+        };
         // After the record's own saves, and before the project's closing.
         let started = begun
             .daemon
@@ -220,8 +262,11 @@ impl Workbench {
                 run: Box::new(StepRunStart {
                     session: begun.session.clone(),
                     step,
-                    words: busy.into(),
+                    words,
+                    work,
                     requests,
+                    card: card.flatten(),
+                    checks,
                     author,
                     changes,
                 }),
@@ -253,15 +298,22 @@ impl Workbench {
             }
             if refused.is_some() && wb.guided_session_gone(&begun.session).await {
                 if ours(&wb) {
-                    wb.guided_stopped(Some(step.unwrap_or(GuidedStepId::Samples)));
+                    let step = step.or(kind.is_step().then_some(GuidedStepId::Samples));
+                    let language = wb.guided_language().label();
+                    wb.guided_stopped(step.filter(|_| kind.is_step()));
+                    if !kind.is_step() {
+                        wb.guided_undone(undone(kind, false, &format!("{language} stopped")));
+                    }
                 }
                 return;
             }
-            wb.update_quick(|q| {
-                over(q);
-                q.error = refused.clone();
-            });
-            if let Some(id) = step {
+            wb.update_quick(over);
+            if let Some(why) = &refused {
+                wb.guided_undone(why.clone());
+            } else {
+                wb.update_quick(|q| q.error = None);
+            }
+            if let Some(id) = own {
                 let why = refused.as_deref();
                 let why = why.unwrap_or("The Guide needs its input files before it can run.");
                 ai_work::failed(&wb, id, why);
@@ -326,7 +378,7 @@ impl Workbench {
         let at_ms = now_ms() - end.ago_ms as i64;
         let wb = self.clone();
         self.task(async move {
-            if wb.guided_read_result(&run, &end).await {
+            if wb.guided_read_result(&run).await {
                 wb.guided_show_end(&run, end, at_ms, shown);
             }
         });
@@ -334,7 +386,9 @@ impl Workbench {
 
     /// Follows a run that goes on: this window's own, or one it finds.
     fn guided_join_running(&self, run: &StepRun, opening: bool) {
-        let place = run.step.unwrap_or(GuidedStepId::Samples);
+        let place = place(run);
+        let phase = run.phase.as_ref();
+        let phase = phase.map(|phase| Phase::new(&phase.name, phase.done, phase.total));
         let mut joined = false;
         self.update_quick(|q| {
             let ours = still_busy(q).is_some() && q.runs.id.as_ref().is_none_or(|id| *id == run.id);
@@ -349,43 +403,108 @@ impl Workbench {
                     started_ms: now_ms() - run.elapsed_ms as i64,
                     words: run.words.clone(),
                     session: Some(run.session.clone()),
-                    run: true,
+                    kind: run.kind,
                     carried: true,
+                    first: run.first.is_some(),
                 });
                 q.busy = Some(run.words.clone());
-                q.running = Some((run.session.clone(), Some(place)));
+                q.running = Some((run.session.clone(), place));
+                q.phase.clone_from(&phase);
                 q.stop = Stop::No;
-                if opening {
-                    q.step_open = Some(place);
+                if opening && place.is_some() {
+                    q.step_open = place;
+                }
+            } else if let Some(work) = q.work.as_mut() {
+                work.first = run.first.is_some();
+                // What R says of a request meanwhile goes with it.
+                let next = work.words != run.words;
+                if next {
+                    work.words.clone_from(&run.words);
+                    q.busy = Some(run.words.clone());
+                    q.progress = None;
+                }
+                if next || phase.is_some() {
+                    q.phase.clone_from(&phase);
                 }
             }
             if run.stopping {
                 q.stop = Stop::Stopping;
             }
         });
-        if joined {
+        if joined && let Some(place) = place {
             crate::missing_packages::guide_ran(self, place);
+        }
+        let taken = self.with_quick_untracked(|q| q.runs.taken.as_ref() == Some(&run.id));
+        if run.first.is_some() && taken == Some(false) {
+            let (wb, run) = (self.clone(), run.clone());
+            self.task(async move {
+                if wb.guided_read_result(&run).await {
+                    wb.guided_take_first(&run);
+                }
+            });
+        }
+    }
+
+    /// The first part of a run in two is in the project: its tables, or the
+    /// new cutoffs with their figures. Figures are still drawn.
+    fn guided_take_first(&self, run: &StepRun) {
+        let Some(first) = &run.first else {
+            return;
+        };
+        let mut session = None;
+        self.update_quick(|q| {
+            if q.runs.taken.as_ref() == Some(&run.id) {
+                return;
+            }
+            q.runs.taken = Some(run.id.clone());
+            q.made = true;
+            let marks = [run.id.clone(), step_result::tables_mark(&run.id)];
+            let number = q
+                .analysis
+                .as_ref()
+                .and_then(|a| marks.iter().find_map(|mark| written(a, mark)));
+            q.card.written = q.card.written.max(number);
+            card::take_first(&mut q.card, first);
+            let made = first.differential.iter().map(|output| &output.table);
+            for table in made.chain(&first.tables) {
+                q.tables.retain(|t| t.name != table.name);
+                q.tables.push(table.clone());
+            }
+            session = Some(run.session.clone());
+        });
+        let Some(session) = session else {
+            return;
+        };
+        if let Some(place) = place(run) {
+            self.guide.figures.invalidate(place);
+        }
+        if run.kind == StepRunKind::Cutoffs {
+            // The tables of changed genes that are open.
+            self.side.data.finished(self, &session);
         }
     }
 
     /// Reads the record again when the run has written into it, after this
     /// window's own saves. `false` when it couldn't, or the project closed.
-    async fn guided_read_result(&self, run: &StepRun, end: &StepRunEnd) -> bool {
+    async fn guided_read_result(&self, run: &StepRun) -> bool {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return false;
         };
-        let place = run.step.unwrap_or(GuidedStepId::Samples);
-        if end.unwritten.is_some() {
+        let end = run.end.as_ref();
+        if end.is_some_and(|end| end.unwritten.is_some()) {
             return true;
         }
         // One that failed or lost its R may have put its old results away.
-        let result = matches!(end.how, StepRunHow::Finished | StepRunHow::Stopped);
+        let result = end.is_some_and(|end| {
+            run.kind.is_step() && matches!(end.how, StepRunHow::Finished | StepRunHow::Stopped)
+        });
         loop {
             let before = self.guided_analysis();
-            if before
-                .as_ref()
-                .is_some_and(|a| written(a, place, &run.id).is_some())
-            {
+            let there = |a: &GuidedAnalysis| {
+                let first = || written(a, &step_result::tables_mark(&run.id));
+                written(a, &run.id).is_some() || end.is_none() && first().is_some()
+            };
+            if before.as_ref().is_some_and(there) {
                 return true;
             }
             let read = daemon
@@ -427,32 +546,46 @@ impl Workbench {
 
     /// The run has ended, and its result is in the record: shows it.
     fn guided_show_end(&self, run: &StepRun, end: StepRunEnd, at_ms: i64, shown: Shown) {
-        let id = run.step;
-        let place = id.unwrap_or(GuidedStepId::Samples);
+        // The step's own run, not a change to what it made.
+        let own = run.step.filter(|_| run.kind.is_step());
+        let place = place(run);
         let how = end.how;
         let opened = shown == Shown::Opened;
+        self.guided_take_first(run);
+        for (step, _) in &end.figures {
+            self.guide.figures.invalidate(*step);
+        }
+        if let Some(place) = place {
+            self.guide.figures.invalidate(place);
+        }
         // Another Mac's run may have begun while the record was read.
         let latest = self.with_quick_untracked(|q| q.runs.id.as_ref() == Some(&run.id));
         let idle = self.with_quick_untracked(|q| still_busy(q).is_none());
         if latest != Some(true) || shown == Shown::Late && idle != Some(true) {
-            self.guide.figures.invalidate(place);
-            return self.guided_take_tables(end.tables, place, &run.id);
+            return self.guided_take_tables(end.tables, &run.id);
         }
         if let Some(why) = end.unwritten {
-            let name = ai_work::name_in(self, place);
-            let error = format!(
-                "{name} ended, but its result isn't saved yet: {why} Sandhill tries again when \
-                 you open this project."
-            );
+            let what = match (run.kind, place) {
+                (StepRunKind::Step, Some(place)) => {
+                    let name = ai_work::name_in(self, place);
+                    format!("{name} ended, but its result isn't saved yet")
+                }
+                (StepRunKind::Cutoffs, _) => {
+                    "The new cutoffs and their figures aren't saved yet".into()
+                }
+                (StepRunKind::Figure, _) => "The figure isn't saved yet".into(),
+                _ => "The figures drawn again aren't saved yet".to_string(),
+            };
+            let error = format!("{what}: {why} Sandhill tries again when you open this project.");
             self.update_quick(|q| {
                 over(q);
-                if opened {
-                    q.step_open = Some(place);
+                if opened && place.is_some() {
+                    q.step_open = place;
                 }
-                q.error = Some(error.clone());
                 q.runs.keeps(&error, opened);
             });
-            if let Some(id) = id {
+            self.guided_undone(error.clone());
+            if let Some(id) = own {
                 ai_work::failed(self, id, &error);
             }
             return self.guided_load_owed();
@@ -460,24 +593,27 @@ impl Workbench {
         self.update_quick(|q| {
             over(q);
             q.made = true;
-            if opened {
-                q.step_open = Some(place);
+            if opened && place.is_some() {
+                q.step_open = place;
             }
         });
-        self.guide.figures.invalidate(place);
         let compared = (run.clone(), end.clone());
+        let first = run.first.is_some();
         match how {
             StepRunHow::Finished => {
-                if place == GuidedStepId::Samples {
+                if place == Some(GuidedStepId::Samples) {
                     self.guide.links.update(|l| l.reread_matrices = false);
                     // The samples just read, with their cells and genes, in R.
                     self.guided_sync_samples(false);
                 }
-                if !opened {
+                if let Some(place) = place
+                    && !opened
+                {
                     self.sc_step_kept(place);
                 }
-                self.guided_take_tables(end.tables, place, &run.id);
-                if let Some(id) = id {
+                let took = end.took_ms as i64;
+                self.guided_take_tables(end.tables, &run.id);
+                if let Some(id) = own {
                     let ended = self
                         .guided_analysis()
                         .map_or(Ok(()), |a| step_result::ended(&a, id));
@@ -487,62 +623,89 @@ impl Workbench {
                         }),
                         Ok(()) => {
                             let name = ai_work::name_in(self, id);
-                            let took = end.took_ms as i64;
                             self.notice.notice(finished_notice(name, took));
                             ai_work::finished(self, id);
                         }
                         Err(why) => ai_work::failed(self, id, &why),
                     }
                 }
+                if run.kind == StepRunKind::Cutoffs
+                    && !opened
+                    && let Some(place) = place
+                {
+                    let name = ai_work::name_in(self, place);
+                    self.notice.notice(finished_notice(name, took));
+                }
+                if let Some((_, file)) = end.figures.first()
+                    && run.kind == StepRunKind::Figure
+                {
+                    self.guided_view_drawn(file);
+                }
             }
             StepRunHow::Stopped => {
-                if let Some(step) = id {
+                if let Some(step) = own {
                     let after_ms = end.took_ms as i64;
                     let halted = Halted {
                         step,
                         after_ms,
                         together: !end.straight,
+                        tables: first,
                     };
                     self.update_quick(|q| q.halted = Some(halted));
                     ai_work::failed(self, step, STOPPED);
+                } else if !run.kind.is_step() {
+                    if self.guided_asked_figure().is_some() {
+                        self.signal.inner().saving.set(None);
+                    }
+                    self.notice.notice(undone(run.kind, first, "Stopped"));
                 }
             }
             StepRunHow::Failed => {
                 let error = end
                     .error
                     .unwrap_or_else(|| "The step did not finish.".into());
+                let asked = self.with_quick_untracked(|q| q.runs.figure.is_some());
                 self.update_quick(|q| {
-                    q.missing_packages = end
-                        .problem
-                        .as_ref()
-                        .map(|p| p.missing_packages.clone())
-                        .unwrap_or_default();
-                    q.problem = end.problem.clone();
-                    q.error = Some(error.clone());
-                    q.runs.keeps(&error, opened);
+                    if asked != Some(true) {
+                        q.missing_packages = end
+                            .problem
+                            .as_ref()
+                            .map(|p| p.missing_packages.clone())
+                            .unwrap_or_default();
+                        q.problem = end.problem.clone();
+                        q.runs.keeps(&error, opened);
+                    }
                 });
-                if let Some(id) = id {
+                self.guided_undone(error.clone());
+                if let Some(id) = own {
                     ai_work::failed(self, id, &error);
                 }
             }
             StepRunHow::KernelEnded | StepRunHow::Unfinished => {
                 let language = self.guided_language();
+                let lost = how == StepRunHow::Unfinished;
                 self.update_quick(|q| {
-                    if how == StepRunHow::KernelEnded
-                        && q.loaded_in.as_deref() == Some(&run.session)
-                    {
+                    if !lost && q.loaded_in.as_deref() == Some(&run.session) {
                         q.loaded_in = None;
                         q.rerun = None;
                     }
                     q.stopped = Some(Stopped {
                         language,
-                        step: Some(place),
+                        step: place.filter(|_| run.kind.is_step()),
                         at_ms: opened.then_some(at_ms),
-                        lost: how == StepRunHow::Unfinished,
+                        lost,
+                        tables: first,
                     });
                 });
-                if let Some(id) = id {
+                if let Some(id) = own {
                     ai_work::failed(self, id, SESSION_ENDED);
+                }
+                if !run.kind.is_step() {
+                    let what = if lost { "was interrupted" } else { "stopped" };
+                    let what = format!("{} {what}", language.label());
+                    let error = undone(run.kind, first, &what);
+                    self.update_quick(|q| q.runs.keeps(&error, opened));
+                    self.guided_undone(error);
                 }
             }
         }
@@ -553,16 +716,35 @@ impl Workbench {
             self.guided_seen(run.id.clone());
         }
         // Last: what follows it is a run of its own.
-        self.bench_compared(&compared.0, &compared.1);
+        if run.kind.is_step() {
+            self.bench_compared(&compared.0, &compared.1);
+        }
+    }
+
+    /// Says what went wrong: in the Signal of a figure asked for there, on
+    /// the page of anything else.
+    fn guided_undone(&self, error: String) {
+        if self.guided_asked_figure().is_some() {
+            self.signal.inner().saving.set(Some(Saving::Failed(error)));
+        } else {
+            self.update_quick(|q| q.error = Some(error.clone()));
+        }
+    }
+
+    /// The figure that this window asked for in the Signal, once.
+    pub(super) fn guided_asked_figure(&self) -> Option<Asked> {
+        let mut asked = None;
+        self.update_quick(|q| asked = q.runs.figure.take());
+        asked
     }
 
     /// The tables a run made, which are on the project's list already.
-    fn guided_take_tables(&self, tables: Vec<QuickTable>, place: GuidedStepId, run: &str) {
+    fn guided_take_tables(&self, tables: Vec<QuickTable>, run: &str) {
         if tables.is_empty() {
             return;
         }
         self.update_quick(|q| {
-            let number = q.analysis.as_ref().and_then(|a| written(a, place, run));
+            let number = q.analysis.as_ref().and_then(|a| written(a, run));
             q.card.written = q.card.written.max(number);
             for table in tables {
                 card::merge(&mut q.card, &table);
@@ -675,10 +857,43 @@ impl Workbench {
     }
 }
 
-/// The number that `run` wrote its result under, once the record has it.
-fn written(analysis: &GuidedAnalysis, place: GuidedStepId, run: &str) -> Option<u64> {
-    let written = step_result::step(analysis, place)?.written.as_ref()?;
-    (written.run.as_deref() == Some(run)).then_some(written.number)
+/// The step whose page a run is on; none for figures of several steps, or
+/// one from the Signal.
+fn place(run: &StepRun) -> Option<GuidedStepId> {
+    match run.kind {
+        StepRunKind::Step => Some(run.step.unwrap_or(GuidedStepId::Samples)),
+        StepRunKind::Cutoffs => run.step,
+        StepRunKind::Redraw | StepRunKind::Figure => None,
+    }
+}
+
+/// What became of figures that change by themselves, or of new cutoffs,
+/// when `what` happened to them ("R stopped"): `first` when the cutoffs
+/// were in, with their own figures.
+fn undone(kind: StepRunKind, first: bool, what: &str) -> String {
+    let when = if what == "Stopped" {
+        ""
+    } else {
+        match kind {
+            StepRunKind::Figure => " before the figure was drawn",
+            StepRunKind::Cutoffs if !first => " before the new cutoffs were in",
+            _ => " while the figures were drawn again",
+        }
+    };
+    let stays = match kind {
+        StepRunKind::Figure => "The figure wasn’t kept.",
+        StepRunKind::Cutoffs if !first => "The cutoffs and the figures stay as they were.",
+        _ => "The figures not drawn yet stay as they were.",
+    };
+    format!("{what}{when}. {stays}")
+}
+
+/// The number of the write that a run left under `mark`, once the record
+/// has it.
+fn written(analysis: &GuidedAnalysis, mark: &str) -> Option<u64> {
+    let mut all = analysis.steps.iter().filter_map(|s| s.written.as_ref());
+    let written = all.find(|written| written.run.as_deref() == Some(mark))?;
+    Some(written.number)
 }
 
 /// The run that the Guide followed is over.
@@ -703,10 +918,13 @@ mod tests {
             id: id.into(),
             session: "r".into(),
             step: Some(GuidedStepId::Quality),
+            kind: Default::default(),
             words: "Checking cell quality…".into(),
+            phase: None,
             elapsed_ms: 1000,
             stopping: false,
             requests: Vec::new(),
+            first: None,
             end: unwritten.map(|unwritten| StepRunEnd {
                 how: StepRunHow::Finished,
                 ago_ms: 0,
@@ -715,6 +933,7 @@ mod tests {
                 problem: None,
                 blot_figure: None,
                 tables: Vec::new(),
+                figures: Vec::new(),
                 unwritten: unwritten.map(str::to_owned),
                 straight: false,
             }),
@@ -771,8 +990,9 @@ mod tests {
                 started_ms: 0,
                 words: "Checking cell quality…".into(),
                 session: Some("r".into()),
-                run: true,
+                kind: StepRunKind::Step,
                 carried,
+                first: false,
             })
         };
         let mut q = Quick {
@@ -796,5 +1016,26 @@ mod tests {
         assert_eq!(q.busy.as_deref(), Some("Checking cell quality…"));
         over(&mut q);
         assert_eq!(q.busy, None);
+    }
+
+    #[test]
+    fn what_changes_by_itself_says_what_stays() {
+        let says = |kind, first, what| undone(kind, first, what);
+        assert_eq!(
+            says(StepRunKind::Cutoffs, false, "Stopped"),
+            "Stopped. The cutoffs and the figures stay as they were."
+        );
+        let again = "Stopped. The figures not drawn yet stay as they were.";
+        assert_eq!(says(StepRunKind::Cutoffs, true, "Stopped"), again);
+        assert_eq!(says(StepRunKind::Redraw, false, "Stopped"), again);
+        assert_eq!(
+            says(StepRunKind::Figure, false, "R stopped"),
+            "R stopped before the figure was drawn. The figure wasn’t kept."
+        );
+        assert_eq!(
+            says(StepRunKind::Redraw, false, "R was interrupted"),
+            "R was interrupted while the figures were drawn again. The figures not drawn yet \
+             stay as they were."
+        );
     }
 }

@@ -222,6 +222,12 @@ pub fn changed(before: &GuidedStep, after: &GuidedStep) -> bool {
         || finished(before.status) && !finished(after.status)
 }
 
+/// What a step's record names as its run while only the first part of it is
+/// there: the tables of a run whose figures come after them.
+pub fn tables_mark(run: &str) -> String {
+    format!("{run}-tables")
+}
+
 /// Puts back the steps of `stored` that a run wrote after the window that
 /// saves `analysis` had read it. One of them is out of date when that window
 /// changed a step before it.
@@ -238,6 +244,10 @@ pub fn keep_written(analysis: &mut GuidedAnalysis, stored: &GuidedAnalysis) {
         *saved = kept.clone();
         if earlier_changed && finished(saved.status) {
             saved.status = GuidedStatus::OutOfDate;
+        }
+        // New cutoffs can bring the project's colours with them.
+        if saved.id == GuidedStepId::Changed {
+            analysis.figure_colours.clone_from(&stored.figure_colours);
         }
     }
 }
@@ -562,5 +572,29 @@ mod tests {
         assert!(kept(GuidedKind::Rtqpcr, r, CompareGroups));
         assert!(!kept(GuidedKind::Rtqpcr, r, ReferenceGenes));
         assert!(!kept(GuidedKind::WesternBlot, r, Normalise));
+    }
+
+    /// Single-cell's Quality check when no cell passes: it ran, saved
+    /// nothing, and its failed check says why.
+    #[test]
+    fn a_run_that_saved_nothing_says_which_check_failed() {
+        let id = GuidedStepId::Quality;
+        let text = "No cells pass these cutoffs.";
+        let mut analysis: GuidedAnalysis = serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": "single-cell", "name": "Cells", "inputs": [],
+            "steps": [{"id": id, "status": "not-run", "checks": [
+                {"outcome": "pass", "text": "Three samples."},
+                {"outcome": "fail", "text": text},
+            ]}],
+        }))
+        .unwrap();
+        assert_eq!(ended(&analysis, id).unwrap_err(), text);
+        analysis.steps[0].status = GuidedStatus::OutOfDate;
+        assert_eq!(
+            ended(&analysis, id).unwrap_err(),
+            "The step did not finish."
+        );
+        analysis.steps[0].status = GuidedStatus::Warning;
+        assert_eq!(ended(&analysis, id), Ok(()));
     }
 }

@@ -44,6 +44,21 @@ pub fn slow_steps(w: &World) {
     );
 }
 
+/// The step waits only as it puts a figure into its place, the one with
+/// `name` in its file's: the figures before it are drawn, and the tables
+/// are in the project.
+pub fn slow_figure(w: &World, name: &str) {
+    r_holds(
+        w,
+        &format!(
+            "held <- bquote(if (any(grepl({name:?}, to, fixed = TRUE))) .(held))\n  \
+             library(methods)\n  \
+             invisible(suppressMessages(trace(\"file.rename\", held, print = FALSE, \
+             where = baseenv())))"
+        ),
+    );
+}
+
 /// R itself waits as it starts, before it answers anything.
 pub fn r_waits_to_start(w: &World) {
     r_holds(w, "eval(held)");

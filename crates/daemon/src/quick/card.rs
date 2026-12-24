@@ -4,7 +4,7 @@
 
 use sandhill_proto::{
     GeneIds, Known, QuickCard, QuickCardTable, QuickComparison, QuickDifferentialTable,
-    QuickFactor, QuickSettings, QuickTable, QuickValues,
+    QuickFactor, QuickSettings, QuickTable, QuickValues, StepRunFirst,
 };
 
 /// A table's facts as recognised, all marked Found.
@@ -43,10 +43,16 @@ pub fn keep_written(card: &mut QuickCard, stored: &QuickCard) {
         return;
     }
     card.written = stored.written;
+    // New cutoffs, and the gene sets that Pathways copied.
+    card.cutoffs = stored.cutoffs;
+    card.enrichment.gmt.clone_from(&stored.enrichment.gmt);
     for table in &stored.tables {
-        let known = |t: &QuickCardTable| t.file == table.file && t.sheet == table.sheet;
-        if !card.tables.iter().any(known) {
-            card.tables.push(table.clone());
+        let known = |t: &&mut QuickCardTable| t.file == table.file && t.sheet == table.sheet;
+        match card.tables.iter_mut().find(known) {
+            // What a run says of its own results.
+            Some(known) if table.differential.is_some() => known.clone_from(table),
+            Some(_) => {}
+            None => card.tables.push(table.clone()),
         }
     }
     if card.organism.is_none() {
@@ -76,6 +82,24 @@ pub fn put_differential(
     match card.tables.iter_mut().find(there) {
         Some(known) => *known = made,
         None => card.tables.push(made),
+    }
+}
+
+/// What the first part of a run in two put into the project: the same for
+/// the background program that writes the card and for a window that has
+/// it open.
+pub fn take_first(card: &mut QuickCard, first: &StepRunFirst) {
+    for output in &first.differential {
+        put_differential(card, output, first.gene_ids);
+    }
+    for table in &first.tables {
+        merge(card, table);
+    }
+    if let Some(cutoffs) = first.cutoffs {
+        card.cutoffs = cutoffs;
+    }
+    if first.gmt.is_some() {
+        card.enrichment.gmt.clone_from(&first.gmt);
     }
 }
 

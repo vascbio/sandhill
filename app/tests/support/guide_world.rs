@@ -169,11 +169,17 @@ pub fn try_call(socket: &Path, request: Call) -> Result<Value, String> {
 
 /// The daemon with a signed-in Codex stand-in, and the analysis.
 pub fn world(signed_in: bool) -> Option<World> {
-    world_with("codex", signed_in, &Study::BulkRnaseq)
+    world_with("codex", signed_in, &Study::BulkRnaseq { changes: false })
 }
 
 pub fn claude_world() -> Option<World> {
-    world_with("claude", true, &Study::BulkRnaseq)
+    world_with("claude", true, &Study::BulkRnaseq { changes: false })
+}
+
+/// The same with 60 of its 200 genes higher or lower in one group, so that
+/// Find changed genes has a heatmap to draw as well.
+pub fn changed_world() -> Option<World> {
+    world_with("claude", true, &Study::BulkRnaseq { changes: true })
 }
 
 /// A Bulk ATAC-seq analysis of 200 made-up human regions, its peaks found
@@ -220,7 +226,10 @@ pub fn cell_reads_world(agent: &str) -> Option<World> {
 
 /// Which analysis a world holds.
 pub enum Study {
-    BulkRnaseq,
+    /// Whether any gene differs between its groups.
+    BulkRnaseq {
+        changes: bool,
+    },
     CellReads,
     /// PBMC3k's matrix, the Guide's language, and OmicVerse's Python.
     Cells(PathBuf, GuidedLanguage, Option<PathBuf>),
@@ -324,7 +333,7 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
     let isolated_r = std::env::var_os("SANDHILL_TEST_R_LIBS");
     let library = match study {
         Study::Peaks(_) => Some(peaks_library(&r, &root, &home)?),
-        Study::BulkRnaseq | Study::CellReads | Study::Bench(_) | Study::Cells(..) => None,
+        Study::BulkRnaseq { .. } | Study::CellReads | Study::Bench(_) | Study::Cells(..) => None,
     };
     let reader = matches!(study, Study::Bench(_)).then(|| {
         // The immunofluorescence comparison runs R beside the kernels.
@@ -406,7 +415,7 @@ pub fn world_with(agent: &str, signed_in: bool, study: &Study) -> Option<World> 
     let socket = state.join("sandhilld.sock");
     let project = match study {
         Study::Peaks(chip) => peaks_analysis(&socket, &lab, chip.as_ref()),
-        Study::BulkRnaseq => rna_analysis(agent, &socket, &lab),
+        Study::BulkRnaseq { changes } => rna_analysis(agent, *changes, &socket, &lab),
         Study::Bench(make) => make(&socket, &lab),
         Study::CellReads => cell_reads(&socket, &lab),
         Study::Cells(matrix, language, omicverse) => {
@@ -685,7 +694,7 @@ fn peaks_analysis(socket: &Path, lab: &Path, chip: Option<&ChipChoice>) -> Strin
     project
 }
 
-fn rna_analysis(agent: &str, socket: &Path, lab: &Path) -> String {
+fn rna_analysis(agent: &str, changes: bool, socket: &Path, lab: &Path) -> String {
     let counts = lab.join("LNCaP_R1881_counts.csv");
     let mut table = format!("gene,{}\n", SAMPLES.join(","));
     for i in 0..200 {
@@ -694,7 +703,21 @@ fn rna_analysis(agent: &str, socket: &Path, lab: &Path) -> String {
         } else {
             [10, 12, 11, 30, 28, 31]
         };
-        let [a, b, c, d, e, f] = counts;
+        let [mut a, mut b, mut c, mut d, mut e, mut f] = counts;
+        if changes {
+            // As real counts do, some genes vary more within a group than
+            // others; the changed ones are eight times higher in one group.
+            [a, b, c, d, e, f] = [0, 1, 2, 3, 4, 5].map(|at| {
+                let (mean, spread) = (60 + 37 * (i % 23), 2 + 4 * (i % 11));
+                let apart = (i * 7919 + at * 104_729) % 101;
+                mean * (5000 + spread * (apart - 50)) / 5000
+            });
+            match i {
+                0..30 => [d, e, f] = [d, e, f].map(|n| 8 * n),
+                30..60 => [a, b, c] = [a, b, c].map(|n| 8 * n),
+                _ => {}
+            }
+        }
         table.push_str(&format!("ENSG{:011},{a},{b},{c},{d},{e},{f}\n", i + 1));
     }
     std::fs::write(&counts, table).unwrap();

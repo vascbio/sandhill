@@ -282,9 +282,6 @@ pub struct Quick {
     pub busy: Option<String>,
     /// The last thing that went wrong here, whatever it was of.
     pub error: Option<String>,
-    /// What went wrong as the Guide's run kept its results, which `error`
-    /// says too: only this makes the run a failed one (`run_failed`).
-    pub run_error: Option<String>,
     pub missing_packages: Vec<String>,
     /// Why the last guided run stopped, as the daemon said it.
     pub problem: Option<sandhill_proto::QuickProblem>,

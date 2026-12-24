@@ -14,7 +14,7 @@ use anyhow::{Context, Result, bail, ensure};
 use sandhill_proto::{
     GuideChangeRow, GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStep, GuidedStepId,
     QuickProblem, QuickRequest, QuickResult, QuickTable, StepRun, StepRunEnd, StepRunHow,
-    StepRunStart,
+    StepRunKind, StepRunStart, StepRunWork,
 };
 use serde::{Deserialize, Serialize};
 
@@ -22,21 +22,25 @@ use super::answer::{Adds, Said, Whose, in_words, read};
 use super::guided::Change;
 use super::number::{self, There};
 use super::staged::Stage;
-use super::{blots, card, folder, guided, record, step_choices, step_kept, step_result};
+use super::{blots, card, folder, guided, record, run, step_choices, step_kept, step_result};
 use crate::files::write_atomic;
+
+mod parts;
+
+use parts::First;
 
 const FILE: &str = "run.json";
 /// 2: what a run makes is kept beside the results until its end (`staged`).
 /// An older Sandhill would write the record and leave the files there, so
-/// it must not go on with one.
-const VERSION: u32 = 2;
+/// it must not go on with one. 3: a run can have two parts, and change only
+/// figures (`parts`).
+const VERSION: u32 = 3;
 
 /// R says so before it draws; the figures after it need them too.
 const MISSING: &str = "Missing R packages:";
 
 /// Whether the daemon carries `step` of an analysis of this kind; `None`
-/// is the reading of single-cell's samples. The windows carry the others,
-/// with more than one part (phase 4 of the plan).
+/// is the reading of single-cell's samples.
 pub fn carries(kind: GuidedKind, step: Option<GuidedStepId>) -> bool {
     use GuidedStepId::*;
     let Some(id) = step else {
@@ -47,7 +51,7 @@ pub fn carries(kind: GuidedKind, step: Option<GuidedStepId>) -> bool {
             id,
             Samples | Quality | Normalise | Clusters | Markers | Names | Compare | Pathways
         ),
-        _ => step_kept::keeps(kind, id),
+        _ => step_kept::keeps(kind, id) || step_kept::two_parts(kind, id),
     }
 }
 
@@ -85,8 +89,13 @@ pub(crate) struct RunFile {
     kind: GuidedKind,
     pub started_ms: i64,
     pub start: StepRunStart,
-    /// The steps up to this one as they were when Run was pressed.
+    /// The steps up to this one, or to the last one whose figures it draws
+    /// again, as they were when Run was pressed.
     before: Vec<GuidedStep>,
+    /// The rest of the analysis then, for the figures that follow a step's
+    /// tables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    analysis: Option<Box<GuidedAnalysis>>,
     /// A bench Guide's tables that the run reads, by what they held then:
     /// the analyst's answers write them again without a run.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -111,6 +120,9 @@ pub(crate) struct RunFile {
     /// The finished requests' results, in order.
     #[serde(default)]
     answers: Vec<Answer>,
+    /// The first of its two parts, if it has two and that one is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first: Option<First>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<End>,
 }
@@ -158,6 +170,18 @@ pub(crate) const TWO_AT_ONCE: &str =
     "the project was open by two paths, and a run that began later went on in the other window";
 
 impl End {
+    fn new(how: StepRunHow, at_ms: i64) -> Self {
+        Self {
+            how,
+            at_ms,
+            error: None,
+            problem: None,
+            blot_figure: None,
+            unsaved: None,
+            kept: false,
+        }
+    }
+
     /// How the windows and an agent hear of it.
     fn shown(&self) -> StepRunHow {
         match self.unsaved {
@@ -208,19 +232,13 @@ pub(crate) enum Next {
 
 impl RunFile {
     pub fn new(project: String, start: StepRunStart, now_ms: i64) -> Result<Self> {
-        let analysis = guided::read(Path::new(&project))?;
-        let id = start.step.unwrap_or(GuidedStepId::Samples);
-        let at = analysis.steps.iter().position(|step| step.id == id);
-        let at = at.with_context(|| format!("{} is not a step of this analysis.", id.label()))?;
-        if start.requests.is_empty() || !carries(analysis.kind, start.step) {
-            bail!("{} can't run in the background yet.", id.label());
-        }
+        let mut analysis = guided::read(Path::new(&project))?;
         let reads = if analysis.kind.bench() {
             read_now(Path::new(&project), &start.requests)
         } else {
             BTreeMap::new()
         };
-        Ok(RunFile {
+        let mut file = RunFile {
             version: VERSION,
             id: uuid::Uuid::new_v4().simple().to_string(),
             number: number::of(Path::new(&project)),
@@ -230,14 +248,29 @@ impl RunFile {
             start,
             reads,
             staged: None,
-            before: analysis.steps[..=at].to_vec(),
+            before: analysis.steps.clone(),
+            analysis: None,
             stop: false,
             closed: false,
             token: None,
             again: false,
             answers: Vec::new(),
+            first: None,
             end: None,
-        })
+        };
+        let id = file.place();
+        let redrawn = file.redrawn();
+        let last = |step: &GuidedStep| step.id == id || redrawn.contains(&step.id);
+        let last = analysis.steps.iter().rposition(last);
+        let last =
+            last.with_context(|| format!("{} is not a step of this analysis.", id.label()))?;
+        file.carried(&analysis)?;
+        file.before.truncate(last + 1);
+        if file.work().is_step() && file.two_parts() {
+            analysis.steps.clear();
+            file.analysis = Some(Box::new(analysis));
+        }
+        Ok(file)
     }
 
     pub fn read(dir: &Path) -> Result<Self> {
@@ -252,6 +285,9 @@ impl RunFile {
     /// History has it.
     pub fn gives_way(&self, why: &str) -> Result<()> {
         let end = self.end.as_ref();
+        if !self.work().is_step() {
+            return Ok(());
+        }
         if end.map_or(self.stop, |end| end.how != StepRunHow::Finished) {
             return Ok(());
         }
@@ -307,9 +343,22 @@ impl RunFile {
         self.token = Some(token);
     }
 
-    /// The step whose place in the record the run has.
+    /// The step whose place in the record the run has: of several, the
+    /// first.
     fn place(&self) -> GuidedStepId {
-        self.start.step.unwrap_or(GuidedStepId::Samples)
+        let first = match &self.start.work {
+            StepRunWork::Step | StepRunWork::Cutoffs { .. } => self.start.step,
+            StepRunWork::Redraw { steps } => {
+                let mut all = self.before.iter().map(|step| step.id);
+                all.find(|id| steps.contains(id))
+            }
+            StepRunWork::Figure => Some(GuidedStepId::Changed),
+        };
+        first.unwrap_or(GuidedStepId::Samples)
+    }
+
+    fn root(&self) -> &Path {
+        Path::new(&self.project)
     }
 
     /// The one order in which a run goes on, for the daemon that started it
@@ -318,6 +367,9 @@ impl RunFile {
     pub fn next(&self, seen: Seen) -> Next {
         if self.answers.last().is_some_and(|last| last.adds.is_some()) {
             return Next::Record;
+        }
+        if self.first_waits() {
+            return Next::Write;
         }
         if let Some(end) = &self.end {
             return if end.kept { Next::Nothing } else { Next::Write };
@@ -331,7 +383,7 @@ impl RunFile {
         if let (Some(_), Some((said, at_ms))) = (&self.token, seen.said) {
             return Next::Take(said, at_ms);
         }
-        let Some(request) = self.start.requests.get(self.answers.len()) else {
+        let Some(request) = self.request() else {
             return Next::End(StepRunHow::Finished);
         };
         if seen.kernel == Kernel::Gone {
@@ -354,7 +406,14 @@ impl RunFile {
 
     /// The request that R or Python is at, or that is next.
     pub fn request(&self) -> Option<&QuickRequest> {
-        self.start.requests.get(self.answers.len())
+        self.requests()
+            .nth(self.answers.len())
+            .map(|(_, asks)| asks)
+    }
+
+    /// The step that this request is for.
+    pub fn step(&self) -> Option<GuidedStepId> {
+        self.requests().nth(self.answers.len())?.0
     }
 
     /// Reads what R or Python said to the request it was at, and gives its
@@ -371,7 +430,7 @@ impl RunFile {
         match read(request, whose, said) {
             Ok(result) => self.took(whose, result, at_ms),
             Err(err) => {
-                self.refused(in_words(format!("{err:#}")), false, at_ms);
+                self.refused(in_words(format!("{err:#}")), false, at_ms)?;
                 Ok(None)
             }
         }
@@ -392,7 +451,13 @@ impl RunFile {
     ) -> Result<Option<QuickResult>> {
         if let Some(problem) = result.problem {
             let missing = problem.message.starts_with(MISSING);
-            self.refused(problem, missing, at_ms);
+            self.refused(problem, missing, at_ms)?;
+            return Ok(None);
+        }
+        if self.draws_alone() && result.figures.is_empty() {
+            let why = result.sentence;
+            let why = why.unwrap_or_else(|| "R drew no picture.".to_owned());
+            self.refused(in_words(why), false, at_ms)?;
             return Ok(None);
         }
         if self.stop {
@@ -404,7 +469,7 @@ impl RunFile {
         if let Some(stage) = self.stage()
             && let Err(err) = stage.check(request, &result)
         {
-            self.refused(in_words(format!("{err:#}")), false, at_ms);
+            self.refused(in_words(format!("{err:#}")), false, at_ms)?;
             return Ok(None);
         }
         // Said once, above the first of the run's lines.
@@ -417,42 +482,58 @@ impl RunFile {
             author.filter(|_| self.answers.is_empty()),
             at_ms,
         )?;
-        self.goes_on(result.clone(), adds, at_ms);
+        self.goes_on(result.clone(), adds, at_ms)?;
         Ok(Some(result))
     }
 
     /// The request it was at has its answer.
-    fn goes_on(&mut self, result: QuickResult, adds: Option<Adds>, at_ms: i64) {
+    fn goes_on(&mut self, result: QuickResult, adds: Option<Adds>, at_ms: i64) -> Result<()> {
         self.token = None;
         self.again = false;
         self.answers.push(Answer { result, adds });
-        if self.answers.len() == self.start.requests.len() {
-            self.ended(StepRunHow::Finished, at_ms);
+        if self.answers.len() < self.requests().count() {
+            return Ok(());
         }
+        if self.first.is_none() && self.two_parts() && self.undrawn().next().is_none() {
+            return self.first_done(at_ms);
+        }
+        self.ended(StepRunHow::Finished, at_ms);
+        Ok(())
     }
 
     /// The request it was at couldn't be done. A step's figure leaves the
     /// others to be drawn, unless they lack the same packages.
-    pub fn refused(&mut self, mut problem: QuickProblem, missing: bool, at_ms: i64) {
+    pub fn refused(&mut self, mut problem: QuickProblem, missing: bool, at_ms: i64) -> Result<()> {
         if let Some(stage) = self.stage().filter(|_| !missing)
             && let Some(full) = stage.full(&problem.message)
         {
             problem.message = full;
         }
-        let figure =
-            self.start.step.is_some() && matches!(self.request(), Some(QuickRequest::Plot { .. }));
-        if missing || !figure {
+        let step = self.step();
+        let request = self.request().cloned();
+        let figure = step
+            .zip(request)
+            .filter(|(_, request)| matches!(request, QuickRequest::Plot { .. }));
+        // Those drawn again are of several steps, and stand by themselves.
+        let missing = missing && self.work() != StepRunKind::Redraw;
+        let Some((step, request)) = figure.filter(|_| !missing) else {
             self.ends(StepRunHow::Failed, Some(problem), at_ms);
-        } else if !self.stop {
+            return Ok(());
+        };
+        if !self.stop {
             if let Some(stage) = self.stage() {
                 stage.drop_halves();
+                if let Some(file) = run::figure_file_of(self.root(), step, &request)? {
+                    stage.drop_file(&file);
+                }
             }
             let result = QuickResult {
                 problem: Some(problem),
                 ..QuickResult::default()
             };
-            self.goes_on(result, None, at_ms);
+            self.goes_on(result, None, at_ms)?;
         }
+        Ok(())
     }
 
     /// Puts the last answer's lines into `steps.R`.
@@ -485,6 +566,9 @@ impl RunFile {
             }
             end.kept = true;
         }
+        if let Some(first) = &mut self.first {
+            first.kept = true;
+        }
         // Lines for a script that isn't there.
         for answer in &mut self.answers {
             answer.adds = None;
@@ -499,7 +583,8 @@ impl RunFile {
     /// Whether its R or Python has something left to be asked.
     pub fn asks_more(&self) -> bool {
         let asked = self.answers.len() + usize::from(self.token.is_some());
-        self.end.is_none() && asked < self.start.requests.len()
+        let more = self.two_parts() && self.first.is_none();
+        self.end.is_none() && (more || asked < self.requests().count())
     }
 
     /// Whether the analyst or an agent asked for it: single-cell's samples
@@ -525,18 +610,15 @@ impl RunFile {
             all.missing_packages.dedup();
             all
         });
+        let how = if problem.is_some() {
+            StepRunHow::Failed
+        } else {
+            how
+        };
         self.end = Some(End {
-            how: if problem.is_some() {
-                StepRunHow::Failed
-            } else {
-                how
-            },
-            at_ms: at_ms.max(self.started_ms),
             error: problem.as_ref().map(|problem| problem.message.clone()),
             problem,
-            blot_figure: None,
-            unsaved: None,
-            kept: false,
+            ..End::new(how, at_ms.max(self.started_ms))
         });
     }
 
@@ -550,6 +632,7 @@ impl RunFile {
     /// closing, may have been noted here meanwhile.
     pub fn keep_from(&mut self, written: Self) {
         self.answers = written.answers;
+        self.first = written.first;
         self.end = written.end;
     }
 
@@ -557,10 +640,17 @@ impl RunFile {
     /// and the steps after it; then the tables on the card. Each part is
     /// there once, however often this is asked again.
     pub fn write(&mut self) -> Result<()> {
+        if self.first_waits() {
+            return self.write_first();
+        }
         let end = self.end.as_ref().context("the run goes on")?;
         let root = Path::new(&self.project);
         let (mut blot_figure, mut unsaved) = (None, None);
         match end.how {
+            StepRunHow::Finished if self.work() == StepRunKind::Figure => {
+                unsaved = self.write_figure()?;
+            }
+            _ if !self.work().is_step() => unsaved = self.write_drawn()?,
             StepRunHow::Finished => {
                 let number = self.write_step(end)?;
                 unsaved = number.is_none().then_some(RAN_SINCE);
@@ -614,26 +704,13 @@ impl RunFile {
             {
                 return Ok(Change::none(Some(written.number)));
             }
-            let before = self.before.last().context("the run file has no step")?;
-            if runs(now) > runs(before) || now.last_run_ms != before.last_run_ms {
-                if end.how == StepRunHow::Finished {
-                    step_result::unsaved_line(analysis, place, self.line(end), RAN_SINCE);
-                    let now_ms = crate::journal::now_ms();
-                    step_result::mark_written(analysis, place, None, now_ms);
-                }
-                return Ok(Change {
-                    saves: end.how == StepRunHow::Finished,
-                    ..Change::none(None)
-                });
+            if self.ran_since(now)? {
+                return Ok(self.gone_by(analysis, end));
             }
             let mut files = None;
             // The numbers of such a step stand whatever R does.
             let figures_only = step_kept::figures_only(self.kind, place);
-            let changed = self.before.iter().any(|before| {
-                step_result::step(analysis, before.id)
-                    .is_some_and(|now| step_result::changed(before, now))
-            });
-            let outdated = changed || self.reads_changed();
+            let outdated = self.outdated(analysis);
             match end.how {
                 // Drawn from what isn't there any more: the page offers to
                 // draw it anew.
@@ -671,13 +748,29 @@ impl RunFile {
                 made: Some(number),
                 saves: true,
                 files,
+                takes: Vec::new(),
             })
         })
     }
 
+    /// The step has run again since: a result that isn't kept is said in
+    /// History.
+    fn gone_by(&self, analysis: &mut GuidedAnalysis, end: &End) -> Change<Option<u64>> {
+        let saves = end.how == StepRunHow::Finished && self.work().is_step();
+        if saves {
+            step_result::unsaved_line(analysis, self.place(), self.line(end), RAN_SINCE);
+            let now_ms = crate::journal::now_ms();
+            step_result::mark_written(analysis, self.place(), None, now_ms);
+        }
+        Change {
+            saves,
+            ..Change::none(None)
+        }
+    }
+
     /// The run in History.
     fn line(&self, end: &End) -> step_result::Line {
-        let before = self.before.last();
+        let before = self.itself();
         step_result::Line {
             at_ms: end.at_ms,
             took_ms: self.took_ms(end),
@@ -692,14 +785,20 @@ impl RunFile {
         let Some(stage) = self.stage() else {
             return Ok(None);
         };
-        for (request, answer) in self.start.requests.iter().zip(&self.answers) {
-            stage.check(request, &answer.result)?;
+        for (request, result) in self.part() {
+            stage.check(request, result)?;
         }
         Ok(Some(stage).filter(Stage::begun))
     }
 
     /// The step's result, as its Guide makes it.
     fn keep(&self, analysis: &mut GuidedAnalysis) -> Result<()> {
+        if self.two_parts() {
+            let (requests, results) = self.part().map(|(r, a)| (r.clone(), a.clone())).unzip();
+            let drawn = step_kept::Drawn::of(self.place(), requests, results);
+            step_kept::keep_drawn(analysis, self.place(), drawn);
+            return Ok(());
+        }
         let mut results = self.answers.iter().map(|answer| answer.result.clone());
         if self.kind != GuidedKind::SingleCell {
             let requests = self.start.requests.clone();
@@ -726,6 +825,14 @@ impl RunFile {
         let changed = if self.kind == GuidedKind::SingleCell {
             let asked = before.requests.last().zip(after.last());
             asked.map(|(before, after)| step_choices::changed_choices(before, after))
+        } else if let Some((before, after)) =
+            step_kept::ran_with(&before.requests).zip(step_kept::ran_with(after))
+        {
+            let chosen = self.start.changes.clone();
+            Some(step_choices::with_chosen(
+                chosen,
+                step_choices::changed_design(before, after),
+            ))
         } else {
             let compared = step_kept::compared(&before.requests).zip(step_kept::compared(after));
             compared.map(|(before, after)| after.rows_since(before))
@@ -799,15 +906,8 @@ impl RunFile {
     /// be put into the project now.
     pub fn state(&self, now_ms: i64, unwritten: Option<String>) -> StepRun {
         let since = |ms: i64| (now_ms - ms).max(0) as u64;
-        let stuck = End {
-            how: StepRunHow::Finished,
-            at_ms: now_ms.max(self.started_ms),
-            error: None,
-            problem: None,
-            blot_figure: None,
-            unsaved: None,
-            kept: false,
-        };
+        let stuck = End::new(StepRunHow::Finished, now_ms.max(self.started_ms));
+        let progress = self.progress();
         let end = match (&self.end, &unwritten) {
             (Some(end), None) => Some(end).filter(|end| end.kept),
             (end, Some(_)) => Some(end.as_ref().unwrap_or(&stuck)),
@@ -817,16 +917,19 @@ impl RunFile {
             id: self.id.clone(),
             session: self.start.session.clone(),
             step: self.start.step,
-            words: self.start.words.clone(),
+            kind: self.work(),
+            words: progress.words,
+            phase: progress.phase.filter(|_| end.is_none()),
             elapsed_ms: since(self.started_ms),
             stopping: self.stop && end.is_none(),
             // The page goes on showing what a run without a result was
             // asked for.
             requests: if end.is_some_and(|end| end.shown() != StepRunHow::Finished) {
-                self.start.requests.clone()
+                self.asked()
             } else {
                 Vec::new()
             },
+            first: self.first_kept(),
             end: end.map(|end| StepRunEnd {
                 how: end.shown(),
                 ago_ms: since(end.at_ms),
@@ -839,9 +942,26 @@ impl RunFile {
                 } else {
                     Vec::new()
                 },
+                figures: if unwritten.is_none() {
+                    self.drew()
+                } else {
+                    Vec::new()
+                },
                 unwritten,
                 straight: self.staged.is_none(),
             }),
+        }
+    }
+}
+
+impl RunFile {
+    /// What the step's page shows that it runs with. Once its tables are in
+    /// the record, that says it; and new cutoffs or figures are no choices.
+    pub fn asked(&self) -> Vec<QuickRequest> {
+        if self.work().is_step() && self.first_kept().is_none() {
+            self.start.requests.clone()
+        } else {
+            Vec::new()
         }
     }
 }
@@ -884,6 +1004,8 @@ mod tests {
     use super::super::staged;
     use super::*;
 
+    mod parts;
+
     fn saves() -> Change<()> {
         Change {
             saves: true,
@@ -902,6 +1024,9 @@ mod tests {
         Cells,
         Bulk,
         Bench,
+        /// Runs of more than one result: what each is asked for is said as
+        /// it starts (`parts`).
+        Parts,
     }
 
     impl Of {
@@ -909,6 +1034,7 @@ mod tests {
             match self {
                 Of::Cells => GuidedKind::SingleCell,
                 Of::Bulk => GuidedKind::BulkRnaseq,
+                Of::Parts => GuidedKind::BulkAtacseq,
                 Of::Bench => GuidedKind::Rtqpcr,
             }
         }
@@ -918,6 +1044,7 @@ mod tests {
                 Of::Cells => GuidedStepId::Markers,
                 Of::Bulk => GuidedStepId::Quality,
                 Of::Bench => GuidedStepId::CompareGroups,
+                Of::Parts => GuidedStepId::Changed,
             }
         }
 
@@ -925,7 +1052,7 @@ mod tests {
             match self {
                 Of::Cells => GuidedStepId::Names,
                 Of::Bulk => GuidedStepId::Changed,
-                Of::Bench => GuidedStepId::Report,
+                Of::Bench | Of::Parts => GuidedStepId::Report,
             }
         }
 
@@ -970,6 +1097,7 @@ mod tests {
                     },
                     plot(QuickPlot::Pca),
                 ],
+                Of::Parts => Vec::new(),
             }
         }
     }
@@ -989,7 +1117,7 @@ mod tests {
                 std::fs::write(&counts, "gene\ta\tb\nTP53\t3\t4\n").unwrap();
                 Some(counts)
             }
-            Of::Bench => None,
+            Of::Bench | Of::Parts => None,
         };
         let parent = dir.to_string_lossy();
         let project = match project {
@@ -1038,7 +1166,7 @@ mod tests {
                 model: None,
                 conversation: Default::default(),
             }),
-            changes: Vec::new(),
+            ..Default::default()
         }
     }
 
@@ -1131,8 +1259,12 @@ mod tests {
         fn new(of: Of) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let project = analysis(of, dir.path());
+            Self::begins(of, dir, project, start(of, 0))
+        }
+
+        fn begins(of: Of, dir: tempfile::TempDir, project: String, start: StepRunStart) -> Self {
             let record = guided::read(Path::new(&project)).unwrap();
-            let mut file = RunFile::new(project.clone(), start(of, 0), 1).unwrap();
+            let mut file = RunFile::new(project.clone(), start, 1).unwrap();
             file.stages(|id| Stage::name(dir.path(), id));
             let sim = Self {
                 of,
@@ -1150,18 +1282,22 @@ mod tests {
         }
 
         fn again(&mut self, run: usize) {
+            self.starts(run, start(self.of, run));
+        }
+
+        fn starts(&mut self, run: usize, start: StepRunStart) {
             self.now += 1;
             self.alive = true;
             self.sent.clear();
             self.run = run;
-            self.file = RunFile::new(self.project.clone(), start(self.of, run), self.now).unwrap();
+            self.file = RunFile::new(self.project.clone(), start, self.now).unwrap();
             self.file.stages(|id| Stage::name(self.dir.path(), id));
             self.save();
         }
 
         /// R writes what it was asked for, to the end or not.
         fn writes(&mut self, to_the_end: bool) {
-            let file = self.file.request().and_then(made);
+            let makes = self.file.request().and_then(|request| self.makes(request));
             let Some(stage) = self.file.stage() else {
                 return;
             };
@@ -1169,15 +1305,22 @@ mod tests {
                 return;
             }
             stage.begin().unwrap();
-            if let Some(file) = file {
+            if let Some((file, mut what)) = makes {
                 let at = stage.results().with_file_name(&file);
                 std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-                let mut what = whole(self.run);
                 if file.ends_with(".png") {
                     what.extend(b"IEND\xaeB`\x82");
                 }
                 what.truncate(what.len() - usize::from(!to_the_end));
                 std::fs::write(at, what).unwrap();
+            }
+        }
+
+        /// The file that R makes, and what is in it.
+        fn makes(&self, request: &QuickRequest) -> Option<(String, Vec<u8>)> {
+            match self.of {
+                Of::Parts => parts::makes(self, request),
+                _ => Some((made(request)?, whole(self.run))),
             }
         }
 
@@ -1198,7 +1341,10 @@ mod tests {
         fn seen(&mut self) -> Seen {
             let (alive, now) = (self.alive, self.now);
             let at = self.at().copied();
-            let reply = self.file.request().map(reply);
+            let reply = self.file.request().map(|request| match self.of {
+                Of::Parts => parts::reply(self, request),
+                _ => reply(request),
+            });
             Seen {
                 kernel: match at {
                     _ if !alive => Kernel::Gone,
@@ -1253,12 +1399,8 @@ mod tests {
                     Next::Record => self.file.record().unwrap(),
                     Next::Write if killed == Killed::Between => {
                         // Before, among or after the files and the record.
-                        staged::tests::ends_after(Some(now as usize % 9));
-                        let end = self.file.end.clone().unwrap();
-                        let shown = matches!(end.how, StepRunHow::Finished | StepRunHow::Stopped);
-                        if shown || self.file.puts_away(&end) {
-                            let _ = self.file.write_step(&end);
-                        }
+                        staged::tests::ends_after(Some(now as usize % 15));
+                        let _ = self.file.write();
                         staged::tests::ends_after(None);
                     }
                     Next::Write => self.file.write().unwrap(),
@@ -1418,7 +1560,7 @@ mod tests {
                             lacks || refused || begun.len() == requests.len()
                         );
                         let away = match of {
-                            Of::Cells => false,
+                            Of::Cells | Of::Parts => false,
                             Of::Bulk => lacks || !undrawn.is_empty(),
                             Of::Bench => true,
                         };

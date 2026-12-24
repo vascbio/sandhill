@@ -1347,27 +1347,15 @@ pub(crate) struct FigureTarget {
     pub(crate) export: Option<(String, f64, f64, u32)>,
 }
 
-/// Live Guide plots and Explore's differential heatmap save figures.
-/// Replay does not, and requests cannot supply their own PNG directory.
-pub(crate) fn figure_target(
-    folder: &Path,
-    step: Option<GuidedStepId>,
+/// What the figure that `request` draws in `step` is called: the prefix of
+/// its file's name, and for a plot the rest of the name and its label.
+fn figure_names(
+    figure_step: GuidedStepId,
     request: &QuickRequest,
-) -> Result<Option<FigureTarget>> {
+) -> Option<(&'static str, Option<(String, String)>)> {
     use GuidedStepId as Step;
     use QuickPlot as Plot;
 
-    let Some(figure_step) = step.or_else(|| {
-        matches!(
-            request,
-            QuickRequest::Plot {
-                plot: Plot::ResultsHeatmap, settings, ..
-            } if settings.expression_table.is_some() && settings.comparison.is_some()
-        )
-        .then_some(Step::Changed)
-    }) else {
-        return Ok(None);
-    };
     let (prefix, plot) = match (figure_step, request) {
         (Step::Quality, QuickRequest::Plot { plot, .. }) => {
             let info = match plot {
@@ -1376,7 +1364,7 @@ pub(crate) fn figure_target(
                 Plot::Pca => ("pca", "PCA"),
                 Plot::Correlation => ("sample-correlation", "Sample correlation"),
                 Plot::VariableHeatmap => ("variable-heatmap", "Heatmap of variable features"),
-                _ => return Ok(None),
+                _ => return None,
             };
             ("quality-check", Some(info))
         }
@@ -1390,7 +1378,7 @@ pub(crate) fn figure_target(
                 Plot::SignalView | Plot::SignalTop if settings.regions => {
                     ("signal", sandhill_proto::SIGNAL_TOP_LABEL)
                 }
-                _ => return Ok(None),
+                _ => return None,
             };
             let prefix = if settings.regions {
                 "find-changed-regions"
@@ -1406,7 +1394,7 @@ pub(crate) fn figure_target(
                 Plot::GseaVolcano => ("gsea-volcano", "Volcano plot"),
                 Plot::GseaRidge => ("gsea-ridge", "Ridge plot"),
                 Plot::GseaBar => ("gsea-bar", "Bar plot"),
-                _ => return Ok(None),
+                _ => return None,
             };
             ("pathways", Some(info))
         }
@@ -1415,7 +1403,7 @@ pub(crate) fn figure_target(
             let info = match plot {
                 Plot::QpcrReferenceCq => ("cq-by-group", "Each reference gene, by group"),
                 Plot::QpcrStability => ("stability", "How steady each one is against the others"),
-                _ => return Ok(None),
+                _ => return None,
             };
             ("reference-genes", Some(info))
         }
@@ -1428,7 +1416,7 @@ pub(crate) fn figure_target(
                     "The housekeeping protein against total protein",
                 ),
                 Plot::BlotLinear => ("linear-range", "Each antibody against the amount loaded"),
-                _ => return Ok(None),
+                _ => return None,
             };
             ("normalise", Some(info))
         }
@@ -1439,7 +1427,7 @@ pub(crate) fn figure_target(
                 Plot::QpcrByGroup if blot => ("by-group", "Each protein, by group"),
                 Plot::QpcrByGroup => ("by-group", "Each target, by group"),
                 Plot::QpcrFoldChanges => ("fold-changes", "Every fold change with its interval"),
-                _ => return Ok(None),
+                _ => return None,
             };
             ("compare-groups", Some(info))
         }
@@ -1465,20 +1453,8 @@ pub(crate) fn figure_target(
             Step::Pathways,
             QuickRequest::ScPathways { .. } | QuickRequest::ScPathwaysPython { .. },
         ) => ("pathways", None),
-        _ => return Ok(None),
+        _ => return None,
     };
-    if step.is_some() {
-        let analysis = guided::read(folder)?;
-        if !analysis
-            .kind
-            .steps_in(analysis.language)
-            .contains(&figure_step)
-        {
-            bail!("This analysis has no {} step.", figure_step.label());
-        }
-    }
-    let directory = sc_output_dir(&folder.canonicalize()?, FIGURES, FIGURES)?;
-    fs::create_dir_all(&directory).with_context(|| format!("Could not create {FIGURES}."))?;
     let plot = plot.map(|(name, label)| {
         let (name, label) = match request {
             // A figure saved from the Signal is named after what it shows,
@@ -1515,12 +1491,70 @@ pub(crate) fn figure_target(
         };
         (name, label)
     });
+    Some((prefix, plot))
+}
+
+/// The label of the figure that `request` draws in `step`, before it is
+/// drawn: "Volcano".
+pub fn saved_label(step: GuidedStepId, request: &QuickRequest) -> Option<String> {
+    figure_names(step, request)?.1.map(|(_, label)| label)
+}
+
+/// Live Guide plots and Explore's differential heatmap save figures.
+/// Replay does not, and requests cannot supply their own PNG directory.
+pub(crate) fn figure_target(
+    folder: &Path,
+    step: Option<GuidedStepId>,
+    request: &QuickRequest,
+) -> Result<Option<FigureTarget>> {
+    use GuidedStepId as Step;
+    use QuickPlot as Plot;
+
+    let Some(figure_step) = step.or_else(|| {
+        matches!(
+            request,
+            QuickRequest::Plot {
+                plot: Plot::ResultsHeatmap, settings, ..
+            } if settings.expression_table.is_some() && settings.comparison.is_some()
+        )
+        .then_some(Step::Changed)
+    }) else {
+        return Ok(None);
+    };
+    let Some((prefix, plot)) = figure_names(figure_step, request) else {
+        return Ok(None);
+    };
+    if step.is_some() {
+        let analysis = guided::read(folder)?;
+        if !analysis
+            .kind
+            .steps_in(analysis.language)
+            .contains(&figure_step)
+        {
+            bail!("This analysis has no {} step.", figure_step.label());
+        }
+    }
+    let directory = sc_output_dir(&folder.canonicalize()?, FIGURES, FIGURES)?;
+    fs::create_dir_all(&directory).with_context(|| format!("Could not create {FIGURES}."))?;
     Ok(Some(FigureTarget {
         directory,
         prefix,
         plot,
         relative: None,
         export: None,
+    }))
+}
+
+/// The file that `request` draws its figure of `step` into, in the project.
+pub(crate) fn figure_file_of(
+    folder: &Path,
+    step: GuidedStepId,
+    request: &QuickRequest,
+) -> Result<Option<String>> {
+    let target = figure_target(folder, Some(step), request)?;
+    Ok(target.and_then(|target| {
+        let (name, _) = target.plot?;
+        Some(format!("{FIGURES}/{}-{name}.png", target.prefix))
     }))
 }
 

@@ -7,8 +7,9 @@
 use sandhill_proto::{
     ATAC_NEARBY_FILE, BLOT_DISPLAY_WARNING, BLOTS_COMPARE, GuidedAnalysis, GuidedCheck,
     GuidedFigure, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId,
-    ImageComparison, QPCR_FOLD_CHANGES, QuickComparison, QuickCutoffs, QuickDifferentialTable,
-    QuickEnrichSettings, QuickPlot, QuickRequest, QuickResult, qpcr_lasting_warnings,
+    ImageComparison, QPCR_FOLD_CHANGES, QuickComparison, QuickCutoffs, QuickDeSettings,
+    QuickDifferentialTable, QuickEnrichSettings, QuickPlot, QuickRequest, QuickResult,
+    qpcr_lasting_warnings,
 };
 use serde_json::Value;
 
@@ -39,6 +40,20 @@ pub fn figures_only(kind: GuidedKind, id: GuidedStepId) -> bool {
 /// A bench Guide's Compare groups, which is all R's.
 pub fn compares(kind: GuidedKind, id: GuidedStepId) -> bool {
     kind.bench() && id == GuidedStepId::CompareGroups
+}
+
+/// The steps of the Guides from counts with tables first, and then the
+/// figures drawn from them.
+pub fn two_parts(kind: GuidedKind, id: GuidedStepId) -> bool {
+    bulk(kind) && matches!(id, GuidedStepId::Changed | GuidedStepId::Pathways)
+}
+
+/// The settings that these requests find changed genes or regions with.
+pub fn ran_with(requests: &[QuickRequest]) -> Option<&QuickDeSettings> {
+    requests.iter().find_map(|request| match request {
+        QuickRequest::Differential { settings, .. } => Some(&**settings),
+        _ => None,
+    })
 }
 
 /// The comparison that these requests of a bench Guide's Compare groups
@@ -306,13 +321,6 @@ pub fn enrich_runs(
     })
 }
 
-/// The analysis's own copy of the gene sets that Pathways was given, which
-/// later runs use.
-pub fn kept_gmt(results: &[QuickResult]) -> Option<String> {
-    let mut kept = results.iter().filter_map(|r| r.facts["gmt"].as_str());
-    kept.next_back().map(str::to_owned)
-}
-
 /// A step's figures drawn from its tables, and what they count.
 pub struct Drawn {
     requests: Vec<QuickRequest>,
@@ -374,7 +382,7 @@ pub fn keep_drawn(analysis: &mut GuidedAnalysis, id: GuidedStepId, drawn: Drawn)
 /// again. Its open tables of changed genes were made again with them; they
 /// are no part of the record.
 pub fn keep_recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs, mut drawn: Drawn) {
-    recut(analysis, cutoffs);
+    take_cutoffs(analysis, cutoffs);
     let table = |r: &QuickRequest| {
         matches!(
             r,
@@ -412,8 +420,15 @@ pub fn report_out_of_date(analysis: &mut GuidedAnalysis) {
 /// over-representation (GSEA ranks every gene, cutoffs or not), and the
 /// report when it was written.
 pub fn recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs) -> Vec<QuickRequest> {
-    let Some(changed) = step_mut(analysis, GuidedStepId::Changed).filter(|s| finished(s.status))
-    else {
+    let changed = step_mut(analysis, GuidedStepId::Changed);
+    if changed.is_none_or(|changed| !finished(changed.status)) {
+        return Vec::new();
+    }
+    take_cutoffs(analysis, cutoffs)
+}
+
+fn take_cutoffs(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs) -> Vec<QuickRequest> {
+    let Some(changed) = step_mut(analysis, GuidedStepId::Changed) else {
         return Vec::new();
     };
     for request in &mut changed.requests {

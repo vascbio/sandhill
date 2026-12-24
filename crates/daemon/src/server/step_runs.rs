@@ -228,8 +228,10 @@ impl Daemon {
                 "A step is running in this analysis. Wait for it, or stop it first."
             );
             let state = earlier.state();
+            let same = state.step == start.step && start.work.kind().is_step();
             if let Some(why) = state.end.and_then(|end| end.unwritten)
-                && state.step != start.step
+                && state.kind.is_step()
+                && !same
             {
                 let step = earlier.file.lock().unwrap().name();
                 bail!("{step} finished, but its result isn't saved yet: {why}");
@@ -436,6 +438,8 @@ impl Daemon {
         let mut events = self.listen(&session);
         let mut interrupted = false;
         let mut looked_again = false;
+        // What the windows know of how far it is.
+        let mut told = run.file.lock().unwrap().progress();
         // The lock on the release's gene table, while R makes it.
         let mut gene_table = self.hold_gene_table(run, &root).await;
         // Where the request's time goes, as for one that a window waits for.
@@ -450,6 +454,14 @@ impl Daemon {
                 if stopping {
                     self.tell_step_run(run);
                 }
+            }
+            let progress = run.file.lock().unwrap().progress();
+            if progress != told {
+                // Told as it ends, too.
+                if run.file.lock().unwrap().end.is_none() {
+                    self.tell_step_run(run);
+                }
+                told = progress;
             }
             let (sent, seen) = self.look(run, &session)?;
             let next = run.file.lock().unwrap().next(seen);
@@ -489,7 +501,7 @@ impl Daemon {
                         file.sends(token.clone());
                         (file.answer_file(&run.dir), file.stage())
                     })?;
-                    let step = run.file.lock().unwrap().start.step;
+                    let step = run.file.lock().unwrap().step();
                     let name = crate::quick::run::timing_name(&request);
                     let stages = stages.insert(self.timings.start(name));
                     let sending = async {
@@ -539,7 +551,7 @@ impl Daemon {
                         }
                         Err(err) => {
                             let problem = in_words(format!("{err:#}"));
-                            run.change(|file| file.refused(problem, false, now()))?;
+                            run.change(|file| file.refused(problem, false, now()))??;
                         }
                     }
                 }
@@ -750,7 +762,7 @@ impl Daemon {
         }
         self.retry(&run).await;
         let mut state = run.state();
-        state.requests = run.file.lock().unwrap().start.requests.clone();
+        state.requests = run.file.lock().unwrap().asked();
         Ok(serde_json::to_value(state)?)
     }
 

@@ -2169,6 +2169,14 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             ));
         }
     }
+    // Not while a run is at them.
+    if q.work.as_ref().is_none_or(|work| !work.stoppable()) {
+        body = body.children(super::undrawn::line(&s.analysis, step).map(|said| {
+            line(said, p.muted)
+                .max_w(|| px(look::reading_measure()))
+                .test_id("figures-left")
+        }));
+    }
     // The Install asked for beside it, as it goes and how it ended; it
     // stays once the line has gone ("Installed. Run the step again.").
     body = body.child(crate::missing_packages::guide_progress(&s.wb, id));
@@ -4138,6 +4146,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     let running = running_line.as_ref().map(|_| FooterRunning {
         since: (!stopping).then(|| work.map(|w| w.started_ms)).flatten(),
         last_ms: work
+            .filter(|w| w.kind.is_step())
             .and_then(|w| w.step)
             .and_then(|step_id| super::step(analysis, step_id))
             .and_then(|s| s.last_run_ms)
@@ -4148,7 +4157,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     let asking = (q.stop == super::running::Stop::Asked)
         .then(|| work.filter(|w| w.stoppable()))
         .flatten()
-        .map(|w| super::running::stop_question(&w.words));
+        .map(super::running::Work::stop_question);
     let halted = halted.filter(|_| running.is_none());
     let (message, mark, color) = if let Some(problem) = &problem {
         (problem.clone(), "warning", p.warn)

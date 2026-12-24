@@ -35,6 +35,8 @@ pub struct Stopped {
     /// It was interrupted while the background program was away: the step
     /// left no answer, though the kernel may still be there (`carried`).
     pub lost: bool,
+    /// Its new tables were in the project already: figures were drawn.
+    pub tables: bool,
 }
 
 impl Stopped {
@@ -64,7 +66,14 @@ impl Stopped {
     pub fn page(self) -> String {
         let language = self.language.label();
         let samples = self.step == Some(GuidedStepId::Samples);
-        if self.lost {
+        if self.tables {
+            let stopped = if self.lost {
+                "was interrupted"
+            } else {
+                "stopped"
+            };
+            format!("{language} {stopped} while the figures were drawn. The new tables are saved.")
+        } else if self.lost {
             let (what, again) = if samples {
                 ("your samples were read", "Read them again.")
             } else {
@@ -102,6 +111,8 @@ pub struct Halted {
     pub after_ms: i64,
     /// Its files change together, at its end.
     pub together: bool,
+    /// Its new tables were in the project already: figures were drawn.
+    pub tables: bool,
 }
 
 impl Halted {
@@ -120,6 +131,13 @@ impl Halted {
 
     /// The step's page: what stopping did to its files.
     pub fn page(self) -> String {
+        if self.tables {
+            return format!(
+                "You stopped this step after {}, while its figures were drawn. Its new tables \
+                 are saved.",
+                crate::units::duration(self.after_ms)
+            );
+        }
         let files = if self.together {
             "Nothing already saved was changed. What it had made before counts as out of \
              date until you run it again."
@@ -207,6 +225,7 @@ impl Workbench {
                     step: None,
                     at_ms: None,
                     lost: false,
+                    tables: false,
                 });
             });
         }
@@ -233,6 +252,7 @@ impl Workbench {
                     step: None,
                     at_ms: None,
                     lost: false,
+                    tables: false,
                 });
             });
             return self.guided_halted();
@@ -262,6 +282,7 @@ impl Workbench {
                 step,
                 at_ms: None,
                 lost: false,
+                tables: false,
             });
         });
     }
@@ -425,9 +446,11 @@ impl Workbench {
                 q.halted = Some(Halted {
                     step,
                     after_ms,
-                    together: false,
+                    // Nothing of it had begun.
+                    together: true,
+                    tables: false,
                 });
-                halted = Some((step, after_ms, work.run));
+                halted = Some((step, after_ms, work.kind.is_step()));
             }
         });
         let (id, after_ms, own_run) = halted?;
@@ -468,6 +491,7 @@ mod tests {
             step: Some(step),
             at_ms: None,
             lost: false,
+            tables: false,
         }
     }
 
@@ -532,6 +556,7 @@ mod tests {
             step: GuidedStepId::Changed,
             after_ms: 72_000,
             together: false,
+            tables: false,
         };
         assert_eq!(
             halted.footer(),
@@ -550,6 +575,15 @@ mod tests {
             together.page(),
             "You stopped this step after 1m 12s, before it finished. Nothing already saved \
              was changed. What it had made before counts as out of date until you run it again."
+        );
+        let tables = Halted {
+            tables: true,
+            ..together
+        };
+        assert_eq!(
+            tables.page(),
+            "You stopped this step after 1m 12s, while its figures were drawn. Its new tables \
+             are saved."
         );
         assert!(halted.shows_on(GuidedStepId::Changed));
         assert!(!halted.shows_on(GuidedStepId::Pathways));
@@ -579,6 +613,7 @@ mod tests {
             step: None,
             at_ms: None,
             lost: false,
+            tables: false,
         };
         assert!(!between.shows_on(GuidedStepId::Quality));
     }

@@ -20,17 +20,16 @@ pub use sandhill_daemon::quick::figure_choices::{
 use sandhill_proto::{
     Call, FigureOption, GuidedAnalysis, GuidedFigure, GuidedStepId, QuickColours, QuickCutoffs,
     QuickFactor, QuickFactorPalette, QuickFigure, QuickPlot, QuickRequest, QuickResult,
-    QuickSettings, figure_options, parse_names,
+    QuickSettings, StepRunWork, figure_options, parse_names,
 };
 
+use super::carried::Handed;
 use super::{comparison_label, finished, report_out_of_date, step, step_mut};
 use crate::guide::figures;
 use crate::workbench::Workbench;
 
 /// How often a waiting preview looks whether R is free.
 const WAIT: Duration = Duration::from_millis(400);
-/// Figures drawn again after Options…, counted by those drawn (Q927).
-pub const REDRAW_PHASE: &str = "Drawing the figures again";
 
 /// Which colour a swatch sets: a change colour, or the `n`-th group's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -461,15 +460,16 @@ pub fn redraws(analysis: &GuidedAnalysis, panel: &Panel) -> Vec<(GuidedStepId, Q
             }
             if changed {
                 use_current_label_rule(*plot, &mut settings);
-                out.push((
-                    step.id,
-                    QuickRequest::Plot {
-                        plot: *plot,
-                        table: table.clone(),
-                        settings,
-                        output: output.clone(),
-                    },
-                ));
+                let again = QuickRequest::Plot {
+                    plot: *plot,
+                    table: table.clone(),
+                    settings,
+                    output: output.clone(),
+                };
+                // Drawn like that already.
+                if again != *request {
+                    out.push((step.id, again));
+                }
             }
         }
     }
@@ -1089,20 +1089,18 @@ impl Workbench {
         self.task(async move {
             match call.await {
                 Ok(kept) => {
-                    let mut again = Vec::new();
                     // One turn: the page under the dialog is drawn once,
                     // where it was scrolled to (nsh #6188).
                     batch(|| {
                         wb.guided_update(|analysis| {
                             apply_keep(analysis, &panel, &kept);
-                            again = redraws(analysis, &panel);
                         });
                         wb.guide.options.set(None);
                     });
                     // The kept picture read again, the old one shown
                     // until it comes: the page stays where it was.
                     wb.refresh_guide_figures(panel.step);
-                    wb.guided_redraw_figures(again);
+                    wb.guided_redraw_figures(panel);
                 }
                 Err(err) => wb.guide.options.update(|o| {
                     if let Some(p) = o.as_mut() {
@@ -1114,77 +1112,40 @@ impl Workbench {
         });
     }
 
-    /// Draws `figures` again in their steps, one after another, saying
-    /// "Drawing the figures again: 2 of 3…" (a counted phase in the footer),
-    /// and records each as drawn.
-    pub fn guided_redraw_figures(&self, figures: Vec<(GuidedStepId, QuickRequest)>) {
-        if figures.is_empty() {
-            return;
-        }
-        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+    /// Draws the figures again that `panel`'s options or colours change,
+    /// once the Guide is free: the background program puts them in their
+    /// places together, each with what it was drawn with.
+    fn guided_redraw_figures(&self, panel: Panel) {
+        let Some(project) = self.project_path() else {
             return;
         };
-        let Some(session) = self.with_quick_untracked(|q| q.loaded_in.clone()).flatten() else {
-            return;
-        };
-        let total = figures.len();
         let wb = self.clone();
-        self.update_quick(|q| {
-            crate::quick::guided::running::begin(q, &session, "Drawing the figures again…");
-        });
         self.task(async move {
-            let mut drawn = Vec::new();
-            let mut failed = None;
-            for (at, (id, request)) in figures.into_iter().enumerate() {
-                wb.update_quick(|q| {
-                    q.busy = Some(format!("Drawing the figures again: {} of {total}…", at + 1));
-                    // Counted, with its thin bar, by the figures drawn
-                    // (Juanjose, 2026-12-07, Q927).
-                    q.phase = (total > 1).then(|| {
-                        crate::quick::guided::running::Phase::new(
-                            REDRAW_PHASE,
-                            at as u64,
-                            total as u64,
-                        )
-                    });
+            loop {
+                let ours = wb.project_path().as_ref() == Some(&project);
+                let state = wb.with_quick_untracked(|q| {
+                    let ready = q.loaded_in.is_some() && !q.closing;
+                    (ready, q.busy.is_some() || q.guide_draft.is_some())
                 });
-                let run = daemon
-                    .call::<QuickResult>(Call::QuickRun {
-                        session: session.clone(),
-                        project: project.clone(),
-                        request: request.clone(),
-                        guided_step: Some(id),
-                    })
-                    .await;
-                match run {
-                    Ok(result) if result.problem.is_none() && !result.figures.is_empty() => {
-                        drawn.push((id, request));
-                    }
-                    Ok(result) => {
-                        failed = result.sentence.or(result.problem.map(|p| p.message));
-                    }
-                    Err(err) => failed = Some(format!("{err:#}")),
+                match state {
+                    Some((true, false)) if ours => break,
+                    Some((true, true)) if ours => timer(WAIT).await,
+                    // The page says which are to be drawn again.
+                    _ => return,
                 }
             }
-            wb.guided_update(|analysis| {
-                for (id, request) in &drawn {
-                    if let Some(step) = step_mut(analysis, *id) {
-                        for recorded in &mut step.requests {
-                            if same_request(recorded, request) {
-                                *recorded = request.clone();
-                            }
-                        }
-                    }
-                }
-            });
-            let steps: std::collections::HashSet<GuidedStepId> =
-                drawn.iter().map(|(id, _)| *id).collect();
-            for id in steps {
-                wb.guide.figures.invalidate(id);
+            // As they are now: a step may have run in between.
+            let figures = wb.guided_analysis().map(|a| redraws(&a, &panel));
+            let figures = figures.unwrap_or_default();
+            if figures.is_empty() {
+                return;
             }
-            wb.update_quick(|q| {
-                q.busy = None;
-                q.error = failed;
+            let (steps, requests) = figures.into_iter().unzip();
+            wb.guided_hand_over(Handed {
+                step: None,
+                words: "Drawing the figures again…".into(),
+                requests,
+                work: StepRunWork::Redraw { steps },
             });
         });
     }

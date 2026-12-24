@@ -1,8 +1,11 @@
 //! The choices a single-cell step's request holds, in its page's words, and
 //! which of them a run changed, for its line in the step's History
-//! (`docs/design/ai-guide-plan.md`, “Single-cell, in R and Python”).
+//! (`docs/design/ai-guide-plan.md`, “Single-cell, in R and Python”); and
+//! the same for Find changed genes and regions.
 
-use sandhill_proto::{GuideChangeRow, QuickRequest, ScPathwayLibrary};
+use sandhill_proto::{
+    GuideChangeRow, QuickDeSettings, QuickNormalise, QuickRequest, ScPathwayLibrary,
+};
 use serde_json::Value;
 
 /// The gene sets of R's Pathways, as its page lists them.
@@ -141,6 +144,60 @@ pub fn changed_choices(before: &QuickRequest, after: &QuickRequest) -> Vec<Guide
             })
         })
         .collect()
+}
+
+/// Find changed regions' choice of library sizes, and its answers, as its
+/// page and History name them.
+pub const NORMALISE_BY: &str = "Normalise by";
+
+pub const fn normalise_name(chosen: QuickNormalise) -> &'static str {
+    match chosen {
+        QuickNormalise::Spike => "E. coli spike-in",
+        QuickNormalise::Library => "Usable fragments",
+        QuickNormalise::Regions => "Reads in regions",
+    }
+}
+
+/// What a run by hand of Find changed genes or regions chose otherwise
+/// than the run before it, for its line in History.
+pub fn changed_design(before: &QuickDeSettings, after: &QuickDeSettings) -> Vec<GuideChangeRow> {
+    let mut rows = sandhill_proto::GuideChanges {
+        method: Some(after.method),
+        batch: Some(after.batch.clone()),
+        cores: None,
+    }
+    .rows(Some(before));
+    if let (Some(from), Some(to)) = (before.normalise, after.normalise)
+        && from != to
+    {
+        rows.push(GuideChangeRow {
+            label: NORMALISE_BY.into(),
+            from: Some(normalise_name(from).into()),
+            to: normalise_name(to).into(),
+        });
+    }
+    if before.design.formula != after.design.formula {
+        rows.push(GuideChangeRow {
+            label: "Design".into(),
+            from: Some(before.design.formula.clone()),
+            to: after.design.formula.clone(),
+        });
+    }
+    rows
+}
+
+/// History's rows of a run asked for with choices: the ones the card
+/// said, and Normalise by, which a card can't say because it is the
+/// analyst's own.
+pub fn with_chosen(
+    mut chosen: Vec<GuideChangeRow>,
+    changed: Vec<GuideChangeRow>,
+) -> Vec<GuideChangeRow> {
+    if chosen.is_empty() {
+        return changed;
+    }
+    chosen.extend(changed.into_iter().filter(|row| row.label == NORMALISE_BY));
+    chosen
 }
 
 #[cfg(test)]
@@ -391,5 +448,50 @@ mod tests {
             let label = listed.iter().find(|row| row["library"] == id).unwrap();
             assert_eq!(label["label"], library_name(library));
         }
+    }
+
+    /// History's row for how the regions were normalised: only when both
+    /// runs say it, and it changed.
+    #[test]
+    fn history_says_a_changed_normalising_in_the_steps_words() {
+        let ran = |normalise: Option<&str>| -> QuickDeSettings {
+            serde_json::from_value(serde_json::json!({
+                "method": "deseq2",
+                "design": {"formula": "~ group", "factors": []},
+                "gene": "region",
+                "samples": [],
+                "outputs": [],
+                "normalized": "regions_normalized",
+                "directory": "results",
+                "normalise": normalise,
+            }))
+            .unwrap()
+        };
+        let rows = |before, after| changed_design(&ran(before), &ran(after));
+        assert_eq!(rows(Some("library"), Some("library")), []);
+        // Bulk RNA-seq's runs say nothing of it.
+        assert_eq!(rows(None, None), []);
+        assert_eq!(
+            rows(Some("library"), Some("regions")),
+            [GuideChangeRow {
+                label: "Normalise by".into(),
+                from: Some("Usable fragments".into()),
+                to: "Reads in regions".into(),
+            }]
+        );
+        // The card's own rows stay as it said them, with this one after.
+        let said = GuideChangeRow {
+            label: "Method".into(),
+            from: Some("DESeq2".into()),
+            to: "limma-voom".into(),
+        };
+        let spike = rows(Some("library"), Some("spike"));
+        assert_eq!(spike[0].to, "E. coli spike-in");
+        assert_eq!(
+            with_chosen(vec![said.clone()], spike.clone()),
+            [said.clone(), spike[0].clone()]
+        );
+        assert_eq!(with_chosen(Vec::new(), spike.clone()), spike);
+        assert_eq!(with_chosen(vec![said.clone()], Vec::new()), [said]);
     }
 }

@@ -9,7 +9,7 @@ use sandhill_proto::client::ClientError;
 use sandhill_proto::{
     AppRequest, Call, GuideApproved, GuideAuthor, GuideChangeRow, GuideHistory, GuideNotebook,
     GuideNotebookState, GuideReportFigure, GuideRunCard, GuidedAnalysis, GuidedKind, GuidedStatus,
-    GuidedStepId, QuickDeSettings,
+    GuidedStepId,
 };
 use serde_json::{Value, json};
 
@@ -37,7 +37,6 @@ pub(crate) struct Work {
     figures: Vec<GuideReportFigure>,
     removing: Option<String>,
     notebook_run: Option<(String, Vec<String>, i64)>,
-    before_changed: Option<QuickDeSettings>,
 }
 
 /// Where this window is with the approved card's next step. Only one
@@ -50,8 +49,6 @@ enum Takes {
     Asks,
     /// The step is this window's to start.
     Starts(GuidedStepId),
-    /// This window sends the step's requests itself.
-    Sends(GuidedStepId),
     /// Another window's, or it couldn't start: nothing more until the
     /// background program says something new.
     Leaves,
@@ -67,12 +64,10 @@ impl Work {
     fn hears(&mut self, card: Option<GuideApproved>) {
         self.heard += 1;
         let next = card.as_ref().and_then(GuideApproved::next);
-        let runs = card.as_ref().and_then(|card| card.runs);
         self.takes = match self.takes {
             // Its answer says more.
             Takes::Asks => Takes::Asks,
             Takes::Starts(step) if next == Some(step) => Takes::Starts(step),
-            Takes::Sends(step) if [next, runs].contains(&Some(step)) => Takes::Sends(step),
             _ => Takes::Nothing,
         };
         self.approved = card;
@@ -87,9 +82,9 @@ impl Work {
         Some((card.id.clone(), card.next()?))
     }
 
-    /// The approved step that is this window's to start, or that it sends.
+    /// The approved step that is this window's to start.
     fn starts(&self, step: GuidedStepId) -> Option<&GuideApproved> {
-        let ours = [Takes::Starts(step), Takes::Sends(step)].contains(&self.takes);
+        let ours = self.takes == Takes::Starts(step);
         self.approved.as_ref().filter(|_| ours)
     }
 }
@@ -154,94 +149,6 @@ fn revision(wb: &Workbench) -> Revision {
 fn cells_problem(wb: &Workbench, id: GuidedStepId) -> Option<String> {
     let shown = super::view::shown(wb).filter(super::view::Shown::single_cell)?;
     single_cell::agent::problem(&shown, id)
-}
-
-/// This window sends the requests of `step` itself: an approved card's step
-/// is its own until it says how that ended.
-pub(super) fn sends(wb: &Workbench, step: GuidedStepId) {
-    wb.guide.ai_work.update(|work| {
-        if work.takes == Takes::Starts(step) {
-            work.takes = Takes::Sends(step);
-        }
-    });
-}
-
-pub(super) fn before_run(wb: &Workbench, step: Option<GuidedStepId>) {
-    if step == Some(GuidedStepId::Changed) {
-        let previous = wb
-            .with_quick_untracked(|quick| quick.analysis.as_ref().and_then(ai::ran_with).cloned())
-            .flatten();
-        wb.guide
-            .ai_work
-            .update(|work| work.before_changed = previous);
-    }
-}
-
-pub(super) fn history_changes(
-    wb: &Workbench,
-    step: GuidedStepId,
-    chosen: Vec<GuideChangeRow>,
-) -> Vec<GuideChangeRow> {
-    if step != GuidedStepId::Changed {
-        return chosen;
-    }
-    let before = wb
-        .guide
-        .ai_work
-        .with_untracked(|work| work.before_changed.clone());
-    let after = wb
-        .with_quick_untracked(|quick| quick.analysis.as_ref().and_then(ai::ran_with).cloned())
-        .flatten();
-    let (Some(before), Some(after)) = (before, after) else {
-        return chosen;
-    };
-    with_chosen(chosen, changed_choices(before, after))
-}
-
-/// History's rows of a run asked for with choices: the ones the card
-/// said, and Normalise by, which a card can't say because it is the
-/// analyst's own.
-fn with_chosen(
-    mut chosen: Vec<GuideChangeRow>,
-    changed: Vec<GuideChangeRow>,
-) -> Vec<GuideChangeRow> {
-    if chosen.is_empty() {
-        return changed;
-    }
-    chosen.extend(
-        changed
-            .into_iter()
-            .filter(|row| row.label == atac_steps::NORMALISE_BY),
-    );
-    chosen
-}
-
-/// What a run by hand of Find changed genes or regions chose otherwise
-/// than the run before it, for its line in History.
-fn changed_choices(before: QuickDeSettings, after: QuickDeSettings) -> Vec<GuideChangeRow> {
-    let mut rows = sandhill_proto::GuideChanges {
-        method: Some(after.method),
-        batch: Some(after.batch),
-        cores: None,
-    }
-    .rows(Some(&before));
-    if let (Some(from), Some(to)) = (before.normalise, after.normalise)
-        && from != to
-    {
-        rows.push(GuideChangeRow {
-            label: atac_steps::NORMALISE_BY.into(),
-            from: Some(atac_steps::normalise_name(from).into()),
-            to: atac_steps::normalise_name(to).into(),
-        });
-    }
-    if before.design.formula != after.design.formula {
-        rows.push(GuideChangeRow {
-            label: "Design".into(),
-            from: Some(before.design.formula),
-            to: after.design.formula,
-        });
-    }
-    rows
 }
 
 pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
@@ -1487,12 +1394,6 @@ mod tests {
         // It began: a later run of the step by hand isn't the agent's.
         work.hears(Some(card(Some(clusters), &[])));
         assert!(work.starts(clusters).is_none() && work.busy());
-        // One that this window sends is the agent's until it has ended.
-        work.takes = Takes::Sends(clusters);
-        for card in [card(None, &[clusters]), card(Some(clusters), &[])] {
-            work.hears(Some(card));
-            assert!(work.starts(clusters).is_some() && work.next().is_none());
-        }
         work.hears(Some(card(None, &[GuidedStepId::Markers])));
         assert!(work.starts(clusters).is_none() && work.next().is_some());
         work.takes = Takes::Leaves;
@@ -1524,50 +1425,5 @@ mod tests {
         assert_eq!(result["status"], "not_answered");
         assert_eq!(answers.len(), 2);
         assert!(left(&mut work).is_empty());
-    }
-
-    /// History's row for how the regions were normalised: only when both
-    /// runs say it, and it changed.
-    #[test]
-    fn history_says_a_changed_normalising_in_the_steps_words() {
-        let ran = |normalise: Option<&str>| -> QuickDeSettings {
-            serde_json::from_value(json!({
-                "method": "deseq2",
-                "design": {"formula": "~ group", "factors": []},
-                "gene": "region",
-                "samples": [],
-                "outputs": [],
-                "normalized": "regions_normalized",
-                "directory": "results",
-                "normalise": normalise,
-            }))
-            .unwrap()
-        };
-        let rows = |before, after| changed_choices(ran(before), ran(after));
-        assert_eq!(rows(Some("library"), Some("library")), []);
-        // Bulk RNA-seq's runs say nothing of it.
-        assert_eq!(rows(None, None), []);
-        assert_eq!(
-            rows(Some("library"), Some("regions")),
-            [GuideChangeRow {
-                label: "Normalise by".into(),
-                from: Some("Usable fragments".into()),
-                to: "Reads in regions".into(),
-            }]
-        );
-        // The card's own rows stay as it said them, with this one after.
-        let said = GuideChangeRow {
-            label: "Method".into(),
-            from: Some("DESeq2".into()),
-            to: "limma-voom".into(),
-        };
-        let spike = rows(Some("library"), Some("spike"));
-        assert_eq!(spike[0].to, "E. coli spike-in");
-        assert_eq!(
-            with_chosen(vec![said.clone()], spike.clone()),
-            [said.clone(), spike[0].clone()]
-        );
-        assert_eq!(with_chosen(Vec::new(), spike.clone()), spike);
-        assert_eq!(with_chosen(vec![said.clone()], Vec::new()), [said]);
     }
 }

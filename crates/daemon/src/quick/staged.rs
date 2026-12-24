@@ -52,6 +52,9 @@ static IN_USE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 #[derive(Serialize, Deserialize)]
 struct Ready {
     files: Vec<String>,
+    /// The project's own that go: they show what `files` replaces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    takes: Vec<String>,
     /// The record that the new one is made from, by what it held.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     record: Option<String>,
@@ -548,10 +551,25 @@ impl Stage {
         Ok(files)
     }
 
+    /// Only `files` go into their places; what else is here isn't wanted.
+    pub fn keep_only(&self, files: &[&str]) {
+        for (file, at) in self.files().unwrap_or_default() {
+            if !files.contains(&&*file) {
+                let _ = fs::remove_file(at);
+            }
+        }
+    }
+
+    /// What there is here of `file`, which isn't wanted.
+    pub fn drop_file(&self, file: &str) {
+        let _ = fs::remove_file(self.file(file));
+    }
+
     /// Puts everything that is here into its place, and `record` over the
-    /// analysis's. The caller holds the record's lock and has had the files
-    /// looked at ([`Stage::check`]).
-    pub fn publish(&self, record: Option<&[u8]>) -> Result<()> {
+    /// analysis's; the project's files in `takes` that aren't here go. The
+    /// caller holds the record's lock and has had the files looked at
+    /// ([`Stage::check`]).
+    pub fn publish(&self, record: Option<&[u8]>, takes: Vec<String>) -> Result<()> {
         let files = self.files()?;
         for (file, at) in &files {
             settled(at, &self.root.join(file))
@@ -570,6 +588,7 @@ impl Stage {
         };
         let ready = Ready {
             files: files.into_iter().map(|(file, _)| file).collect(),
+            takes,
             record: before,
         };
         step()?;
@@ -581,7 +600,7 @@ impl Stage {
     pub fn publish_alone(&self) -> Result<()> {
         if self.begun() {
             let _lock = guided::record_lock(&self.root)?;
-            self.publish(None)?;
+            self.publish(None, Vec::new())?;
         }
         Ok(())
     }
@@ -688,6 +707,15 @@ fn settle(root: &Path, dir: &Path) -> Result<()> {
     for file in &ready.files {
         if let Some(from) = found(&homes, file) {
             put(&from, &root.join(file))?;
+        }
+    }
+    for file in ready.takes.iter().filter(|f| !ready.files.contains(f)) {
+        step()?;
+        match fs::remove_file(root.join(file)) {
+            Err(err) if err.kind() != ErrorKind::NotFound => {
+                return Err(err).with_context(|| format!("{file} can't be taken away"));
+            }
+            _ => {}
         }
     }
     if let Some(before) = ready.record {
@@ -1208,7 +1236,7 @@ pub(super) mod tests {
 
             let mut ends = ends.into_iter();
             LEFT.set(ends.next().unwrap_or(usize::MAX));
-            let written = stage.publish(with_record.then_some(b"the new record".as_slice()));
+            let written = stage.publish(with_record.then_some(b"the new record".as_slice()), Vec::new());
             // Or it ended once all was in place, with only its folder left.
             let ready = written.is_ok()
                 || stage.dir.join(READY).is_file()
@@ -1241,7 +1269,9 @@ pub(super) mod tests {
         assert!(home.starts_with(data.path().canonicalize().unwrap()));
         assert!(home.join(NAMES[0]).is_file());
         LEFT.set(6);
-        stage.publish(Some(b"the new record")).unwrap_err();
+        stage
+            .publish(Some(b"the new record"), Vec::new())
+            .unwrap_err();
         LEFT.set(usize::MAX);
         let (there, away) = (data.path().join("data"), data.path().join("away"));
         fs::rename(&there, &away).unwrap();
@@ -1274,7 +1304,9 @@ pub(super) mod tests {
         let stage = stage(&root);
         makes(&stage, NAMES[0], "new");
         LEFT.set(5);
-        stage.publish(Some(b"the new record")).unwrap_err();
+        stage
+            .publish(Some(b"the new record"), Vec::new())
+            .unwrap_err();
         LEFT.set(usize::MAX);
         assert!(stage.dir.join(READY).is_file());
         fs::remove_file(root.join(RESULTS)).unwrap();
@@ -1408,7 +1440,9 @@ pub(super) mod tests {
         // Two files and the record looked at, all of it said to be ready,
         // and the first file moved.
         LEFT.set(6);
-        stage.publish(Some(b"the new record")).unwrap_err();
+        stage
+            .publish(Some(b"the new record"), Vec::new())
+            .unwrap_err();
         LEFT.set(usize::MAX);
         assert_eq!(held(&root)[NAMES[1]], "new");
         assert_eq!(held(&root)[NAMES[0]], "old");
@@ -1427,7 +1461,7 @@ pub(super) mod tests {
         write(&stage.dir.join(NAMES[0]), "new");
         write(&stage.dir.join(NAMES[4]), "new");
         let before = held(&root);
-        let why = format!("{:#}", stage.publish(Some(b"new")).unwrap_err());
+        let why = format!("{:#}", stage.publish(Some(b"new"), Vec::new()).unwrap_err());
         assert!(why.contains("summary.csv isn't a file"), "{why}");
         assert_eq!(held(&root), before);
         // What a link led to stays as it is.
@@ -1441,7 +1475,7 @@ pub(super) mod tests {
         let mut locked = fs::metadata(root.join(NAMES[0])).unwrap().permissions();
         locked.set_readonly(true);
         fs::set_permissions(root.join(NAMES[0]), locked).unwrap();
-        stage.publish(Some(b"new")).unwrap_err();
+        stage.publish(Some(b"new"), Vec::new()).unwrap_err();
         assert_eq!(held(&root), before);
         stage.discard();
         assert!(!root.join(STAGED).exists());

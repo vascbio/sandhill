@@ -67,7 +67,8 @@ fn changed_running(since_ms: i64) -> Quick {
             started_ms: now_ms() - since_ms,
             words: "Finding changed genes…".into(),
             session: Some(SESSION.into()),
-            run: true,
+            kind: sandhill_proto::StepRunKind::Step,
+            first: false,
             carried: false,
         }),
         ..Quick::default()
@@ -223,6 +224,7 @@ fn a_stopped_step_says_after_how_long() {
             step: GuidedStepId::Changed,
             after_ms: 72_000,
             together: false,
+            tables: false,
         }),
         ..changed_running(0)
     });
@@ -246,7 +248,8 @@ fn work_of_no_step_has_no_stop() {
             started_ms: now_ms() - 12_000,
             words: "Starting R…".into(),
             session: None,
-            run: false,
+            kind: sandhill_proto::StepRunKind::Step,
+            first: false,
             carried: false,
         }),
         ..changed_running(72_000)

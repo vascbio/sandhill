@@ -10,18 +10,19 @@ use std::rc::Rc;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedCheck, GuidedKind, GuidedLeftOut, GuidedOutcome,
     GuidedReportWritten, GuidedStatus, GuidedStepId, Known, QuickCardTable, QuickComparison,
-    QuickCutoffs, QuickPlot, QuickRequest, QuickResult,
+    QuickCutoffs, QuickPlot, QuickRequest, QuickResult, StepRunKind, StepRunWork,
 };
 
 use sandhill_daemon::quick::figure_choices::{apply_factors_all, carry_options};
+use sandhill_daemon::quick::step_figures;
 use sandhill_daemon::quick::step_run::reads_input;
-use sandhill_daemon::quick::{step_figures, step_kept, step_result};
 
+use super::carried::Handed;
 use super::links;
 use super::running::{Stop, Work};
 use super::*;
+use crate::quick::factors;
 use crate::quick::pathways::{enrich_request, enrich_runs, typed_choices};
-use crate::quick::{add_differential_table, factors};
 use crate::workbench::Workbench;
 
 /// A run about to go to the Guide's R or Python.
@@ -32,9 +33,6 @@ pub(super) struct Begun {
     /// The Guide's latest run, by number: what comes back of an earlier one
     /// is dropped.
     pub run_no: u64,
-    author: Option<sandhill_proto::GuideAuthor>,
-    /// Not a step's figures after its tables.
-    first_batch: bool,
 }
 
 /// Whether a run can begin.
@@ -44,12 +42,6 @@ pub(super) enum Begin {
     /// ([`Workbench::guided_begin_again`]).
     Again,
     No,
-}
-
-struct Recut {
-    cutoffs: QuickCutoffs,
-    panel: Option<figure_options::Panel>,
-    elsewhere: Vec<(GuidedStepId, QuickRequest)>,
 }
 
 /// Refresh Changed genes tables that are already open or were made in
@@ -103,27 +95,6 @@ enum DraftSave {
     Replaced,
 }
 
-/// Shows what went wrong. While a run is keeping its results, its requests
-/// done, that is the run's own error too.
-fn run_failed(q: &mut Quick, error: String) {
-    if q.work.is_some() && q.running.is_none() {
-        q.run_error = Some(error.clone());
-    }
-    q.error = Some(error);
-}
-
-/// Whether the run that just ended finished `id`, or why not
-/// (`step_result::ended`). Other things can go wrong in the window while a
-/// step runs (a card that couldn't be saved, a suggestion that couldn't be
-/// recorded): `error` shows them, and they say nothing of the run.
-fn run_ended(q: &Quick, id: GuidedStepId) -> Result<(), String> {
-    match (&q.run_error, &q.analysis) {
-        (Some(error), _) => Err(error.clone()),
-        (None, Some(analysis)) => step_result::ended(analysis, id),
-        (None, None) => Err("The step did not finish.".into()),
-    }
-}
-
 fn finish_draft(
     q: &mut Quick,
     draft: &Rc<RefCell<GuidedAnalysis>>,
@@ -146,7 +117,7 @@ fn finish_draft(
             if saved_step {
                 q.analysis = Some(draft.borrow().clone());
             }
-            run_failed(q, format!("The analysis can't be saved: {err:#}"));
+            q.error = Some(format!("The analysis can't be saved: {err:#}"));
             DraftSave::Failed
         }
     };
@@ -439,24 +410,24 @@ impl Workbench {
         });
     }
 
-    /// Runs `requests` one after another in the project's R session, then
-    /// `done` with what each returned. The first failure stops them and
-    /// shows in the Guide. Requests that read the original inputs check
-    /// first that they are where the links say.
+    /// Runs `requests` that belong to no step one after another in the
+    /// project's R session, then `done` with what each returned: a table
+    /// opened, a plot drawn into the Plots tab. The first failure stops
+    /// them and shows in the Guide, and closing ends them. Requests that
+    /// read the original inputs check first that they are where the links
+    /// say. A step's go to the background program (`carried`).
     pub fn guided_run(
         &self,
-        step_id: Option<GuidedStepId>,
         busy: &str,
         requests: Vec<QuickRequest>,
-        done: impl AsyncFnOnce(&Workbench, Vec<QuickRequest>, Vec<QuickResult>) + 'static,
+        done: impl AsyncFnOnce(&Workbench, Vec<QuickResult>) + 'static,
     ) {
-        let begun = match self.guided_begin(step_id, busy, false) {
+        let begun = match self.guided_begin(None, busy, None) {
             Begin::Go(begun) => begun,
             Begin::Again => {
                 let again = busy.to_string();
-                return self.guided_begin_again(step_id, move |wb| {
-                    wb.guided_run(step_id, &again, requests, done);
-                });
+                return self
+                    .guided_begin_again(None, move |wb| wb.guided_run(&again, requests, done));
             }
             Begin::No => return,
         };
@@ -470,12 +441,7 @@ impl Workbench {
             project,
             session,
             run_no,
-            author,
-            first_batch,
         } = begun;
-        if let Some(id) = step_id.filter(|_| first_batch) {
-            super::ai_work::sends(self, id);
-        }
         let wb = self.clone();
         self.task(async move {
             let inputs = if check_inputs {
@@ -486,13 +452,7 @@ impl Workbench {
             let blocked = inputs.as_ref().is_some_and(links::blocked);
             let mut results = Vec::new();
             let mut failed = None;
-            let mut missing = Vec::new();
             let mut stopped = None;
-            let mut figure_errors = Vec::new();
-            let stopping = |wb: &Workbench| {
-                wb.with_quick_untracked(|q| q.stop == Stop::Stopping)
-                    .unwrap_or(false)
-            };
             let ours = |wb: &Workbench| {
                 wb.project_path().as_deref() == Some(&project)
                     && wb
@@ -501,71 +461,34 @@ impl Workbench {
                         })
                         .unwrap_or(false)
             };
-            if !blocked {
-                for (at, request) in requests.iter().enumerate() {
-                    // Stop between two requests, or the project closing:
-                    // the next doesn't start.
-                    if stopping(&wb) || !ours(&wb) {
-                        break;
-                    }
-                    // What the requests count by themselves (Pathways'
-                    // comparisons), with its thin bar.
-                    if let Some(phase) = super::running::counted_phase(step_id, &requests, at) {
-                        wb.update_quick(|q| q.phase = Some(phase));
-                    }
-                    let figure = step_id.is_some() && matches!(request, QuickRequest::Plot { .. });
-                    let call = match step_id.filter(|_| at == 0 && first_batch) {
-                        Some(step) => Call::GuideRunTemplate {
-                            session: session.clone(),
-                            project: project.clone(),
-                            step,
-                            request: request.clone(),
-                            author: author.clone(),
-                        },
-                        None => Call::QuickRun {
-                            session: session.clone(),
-                            project: project.clone(),
-                            request: request.clone(),
-                            guided_step: step_id,
-                        },
-                    };
-                    let run = daemon.call::<QuickResult>(call);
-                    match run.await {
-                        Ok(result) => {
-                            if let Some(problem) = result.problem {
-                                if figure && !problem.message.starts_with("Missing R packages:") {
-                                    missing.extend(problem.missing_packages);
-                                    figure_errors.push(problem.message);
-                                    continue;
-                                }
-                                failed = Some(problem.message.clone());
-                                missing.extend(problem.missing_packages.iter().cloned());
-                                stopped = Some(problem);
-                                break;
-                            }
-                            results.push(result);
-                        }
-                        Err(err) => {
-                            if figure {
-                                figure_errors.push(crate::quick::plain_error(&err));
-                                continue;
-                            }
-                            failed = Some(crate::quick::plain_error(&err));
+            for request in requests.into_iter().filter(|_| !blocked) {
+                // The project closing: the next doesn't start.
+                if !ours(&wb) {
+                    break;
+                }
+                let run = daemon.call::<QuickResult>(Call::QuickRun {
+                    session: session.clone(),
+                    project: project.clone(),
+                    request,
+                    guided_step: None,
+                });
+                match run.await {
+                    Ok(result) => {
+                        if let Some(problem) = result.problem {
+                            failed = Some(problem.message.clone());
+                            stopped = Some(problem);
                             break;
                         }
+                        results.push(result);
+                    }
+                    Err(err) => {
+                        failed = Some(crate::quick::plain_error(&err));
+                        break;
                     }
                 }
             }
-            let figures_failed = !figure_errors.is_empty();
-            if figures_failed {
-                figure_errors.extend(failed.take());
-                failed = Some(figure_errors.join(" "));
-                missing.sort();
-                missing.dedup();
-            }
-            // Its kernel stopped: the step says so instead of the
-            // daemon's error, unless the session's end already did. A stop
-            // that ended R says that it was stopped (`guided_stopped`).
+            // Its kernel stopped: that is said instead of the daemon's
+            // error, unless the session's end already did.
             if failed.is_some() && wb.guided_session_gone(&session).await {
                 if ours(&wb) {
                     let step = wb
@@ -578,116 +501,25 @@ impl Workbench {
             if !ours(&wb) {
                 return;
             }
-            // Stopped from the footer: the interrupted request came back
-            // as an error, the next one never started, or the last ended
-            // just before. The step says it was stopped.
-            if stopping(&wb) {
-                wb.guided_halted();
-                return;
-            }
             wb.update_quick(|q| {
+                q.busy = None;
                 q.progress = None;
                 q.phase = None;
                 q.running = None;
-                if blocked || failed.is_some() {
-                    q.busy = None;
-                    q.work = None;
-                    q.stop = Stop::No;
+                q.work = None;
+                q.stop = Stop::No;
+                q.made |= !blocked;
+                if let Some(problem) = &stopped {
+                    q.missing_packages.clone_from(&problem.missing_packages);
                 }
+                q.problem = stopped;
+                q.error.clone_from(&failed);
             });
             if let Some(inputs) = inputs {
                 wb.guide.links.update(|l| l.update(inputs));
             }
-            if blocked {
-                if let Some(id) = step_id {
-                    super::ai_work::failed(
-                        &wb,
-                        id,
-                        "The Guide needs its input files before it can run.",
-                    );
-                }
-                return;
-            }
-            wb.update_quick(|q| q.made = true);
-            if let Some(id) = step_id {
-                wb.guide.figures.invalidate(id);
-                if figures_failed || failed.is_some() && !missing.is_empty() {
-                    wb.guided_update(|analysis| incomplete_bulk_step(analysis, id));
-                }
-            }
-            match failed {
-                Some(err) => {
-                    if let Some(id) = step_id {
-                        super::ai_work::failed(&wb, id, &err);
-                    }
-                    wb.update_quick(|q| {
-                        q.error = Some(err);
-                        q.missing_packages = missing;
-                        q.problem = stopped;
-                    });
-                }
-                None => {
-                    done(&wb, requests, results).await;
-                    if wb.project_path().as_deref() != Some(&project) {
-                        return;
-                    }
-                    // Stop as the results were being kept.
-                    if stopping(&wb)
-                        && wb.with_quick_untracked(|q| q.running.is_none()) == Some(true)
-                    {
-                        wb.guided_halted();
-                        return;
-                    }
-                    let mut ended = None;
-                    wb.update_quick(|q| {
-                        // A completion can already have started drawing its
-                        // plots: the step's work goes on in that run.
-                        if q.running.is_none() && q.guide_draft.is_none() {
-                            q.busy = None;
-                            ended = q.work.take();
-                            q.stop = Stop::No;
-                        }
-                    });
-                    let took = ended
-                        .as_ref()
-                        .filter(|work| work.step.is_some() && work.step == step_id)
-                        .map(|work| crate::workbench::now_ms() - work.started_ms);
-                    // The step's "last time" is its own Run's, not a redraw's.
-                    let own_run = ended.is_some_and(|work| work.run);
-                    let outcome = step_id
-                        .and_then(|id| wb.with_quick_untracked(|q| run_ended(q, id)))
-                        .unwrap_or_else(|| Err("The step did not finish.".into()));
-                    if let (Some(id), Some(took)) = (step_id, took)
-                        && outcome.is_ok()
-                    {
-                        // In the settled format ("1m 52s", not "112 s"), and
-                        // kept for the next run's "last time".
-                        let name = wb
-                            .guided_analysis()
-                            .map_or(id.label(), |analysis| id.label_in(analysis.kind));
-                        wb.notice.notice(finished_notice(name, took));
-                        if own_run {
-                            let (author, changes) = super::ai_work::attribution(&wb, id);
-                            let changes = super::ai_work::history_changes(&wb, id, changes);
-                            let line = step_result::Line {
-                                at_ms: crate::workbench::now_ms(),
-                                took_ms: took,
-                                author,
-                                changes,
-                            };
-                            wb.guided_update(|analysis| {
-                                step_result::ran(analysis, id, line.clone());
-                            });
-                            super::ai_work::finished(&wb, id);
-                        }
-                    } else if let Some(id) = step_id
-                        && wb.with_quick_untracked(|q| q.work.is_none()) == Some(true)
-                    {
-                        let error = outcome.err();
-                        let error = error.as_deref().unwrap_or("The step did not finish.");
-                        super::ai_work::failed(&wb, id, error);
-                    }
-                }
+            if !blocked && failed.is_none() {
+                done(&wb, results).await;
             }
         });
     }
@@ -707,7 +539,7 @@ impl Workbench {
         } else {
             "R isn't ready yet. Wait for the tables to load."
         };
-        self.update_quick(|q| run_failed(q, waiting.into()));
+        self.update_quick(|q| q.error = Some(waiting.into()));
     }
 
     /// Run on a step whose R or Python has stopped: that starts again, and
@@ -743,7 +575,7 @@ impl Workbench {
         &self,
         step_id: Option<GuidedStepId>,
         busy: &str,
-        carried: bool,
+        carried: Option<StepRunKind>,
     ) -> Begin {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return Begin::No;
@@ -751,88 +583,65 @@ impl Workbench {
         if self.guide.links.with_untracked(|l| l.locating.is_some()) {
             return Begin::No;
         }
-        let Some((loaded, running, stopping)) = self.with_quick_untracked(|q| {
+        let Some((loaded, running)) = self.with_quick_untracked(|q| {
             (
                 q.loaded_in.clone(),
                 q.busy.is_some() || q.sheet.reading() || q.guide_draft.is_some() || q.closing,
-                // Stop came between a step's runs (its tables saved, its
-                // figures next): the next one doesn't start.
-                q.stop == Stop::Stopping
-                    && step_id.is_some()
-                    && q.work.as_ref().is_some_and(|w| w.step == step_id),
             )
         }) else {
             return Begin::No;
         };
-        if stopping {
-            self.guided_halted();
-            return Begin::No;
-        }
         if running {
             return Begin::No;
         }
         let Some(session) = loaded else {
             return Begin::Again;
         };
-        if let Some(problem) = step_id.and_then(|id| self.guided_groups_problem(id)) {
-            self.update_quick(|q| run_failed(q, problem.into()));
+        let kind = carried.unwrap_or_default();
+        if let Some(problem) = step_id
+            .filter(|_| kind.is_step())
+            .and_then(|id| self.guided_groups_problem(id))
+        {
+            self.update_quick(|q| q.error = Some(problem.into()));
             return Begin::No;
         }
         let busy = busy.to_string();
-        let now = crate::workbench::now_ms();
-        let first_batch = self
-            .with_quick_untracked(|q| !q.work.as_ref().is_some_and(|w| w.step == step_id))
-            == Some(true);
-        let author = step_id
-            .filter(|_| first_batch)
-            .and_then(|id| super::ai_work::attribution(self, id).0);
-        if first_batch {
-            super::ai_work::before_run(self, step_id);
-        }
         let mut run_no = 0;
+        let mut running = None;
         self.update_quick(|q| {
             q.run_no += 1;
             run_no = q.run_no;
-            // A step's next run (its figures after its tables) keeps the
-            // step's start and words; anything else starts anew.
-            match q.work.as_mut() {
-                Some(work) if step_id.is_some() && work.step == step_id => {
-                    work.session = Some(session.clone());
-                }
-                _ => {
-                    q.work = Some(Work {
-                        step: step_id,
-                        started_ms: now,
-                        words: busy.clone(),
-                        session: Some(session.clone()),
-                        run: true,
-                        carried,
-                    });
-                    q.stop = Stop::No;
-                }
-            }
+            q.work = Some(Work {
+                step: step_id,
+                started_ms: crate::workbench::now_ms(),
+                words: busy.clone(),
+                session: Some(session.clone()),
+                kind,
+                carried: carried.is_some(),
+                first: false,
+            });
+            q.stop = Stop::No;
             super::carried::clear_words(q);
-            if carried {
+            if carried.is_some() {
                 q.runs.id = None;
             }
             q.busy = Some(busy);
-            q.running = Some((session.clone(), step_id.or(q.step_open)));
-            // A step that runs again makes its figures anew: its figure's
+            let changes = matches!(kind, StepRunKind::Redraw | StepRunKind::Figure);
+            running = step_id.or(q.step_open).filter(|_| !changes);
+            q.running = Some((session.clone(), running));
+        });
+        if let Some(step) = running {
+            // A step that runs again, or takes new cutoffs, makes its
+            // figures anew: its figure's
             // options dialog closes rather than keep a preview of the old.
-            let running = step_id.or(q.step_open);
-            if self
-                .guide
-                .options
-                .with_untracked(|o| o.as_ref().is_some_and(|p| Some(p.step) == running))
-            {
+            let of_it = |o: &Option<figure_options::Panel>| {
+                o.as_ref().is_some_and(|panel| panel.step == step)
+            };
+            if self.guide.options.with_untracked(of_it) {
                 self.guide.options.set(None);
             }
-        });
-        // What the step's Install said goes with its run (`missing_packages`).
-        if let Some(step) = self
-            .with_quick_untracked(|q| q.running.as_ref().and_then(|(_, step)| *step))
-            .flatten()
-        {
+            // What the step's Install said goes with its run
+            // (`missing_packages`).
             crate::missing_packages::guide_ran(self, step);
         }
         Begin::Go(Begun {
@@ -840,8 +649,6 @@ impl Workbench {
             project,
             session,
             run_no,
-            author,
-            first_batch,
         })
     }
 
@@ -884,7 +691,7 @@ impl Workbench {
             return self.quick_fail("The count table hasn't loaded yet.");
         };
         requests.push(request);
-        self.guided_run(None, "Drawing the plot...", requests, async |_, _, _| {});
+        self.guided_run("Drawing the plot...", requests, async |_, _| {});
     }
 
     /// Gene symbols added to or taken from the count table: the steps that
@@ -1031,7 +838,7 @@ impl Workbench {
         .flatten()
     }
 
-    /// Step 3: Find Changed Genes, then draw the plots for each comparison.
+    /// Step 3: Find Changed Genes; its plots for each comparison follow.
     pub fn guided_run_changed(&self) {
         if self.guided_starts_again(Some(GuidedStepId::Changed), Self::guided_run_changed) {
             return;
@@ -1068,54 +875,10 @@ impl Workbench {
                 q.open = None;
             }
         });
-        let gene_ids = usable(&table.gene_ids);
-        // The figures' options, before the run replaces the requests
-        // (`figure_options::carry_options`).
-        let (earlier, _) = self.guided_figure_options_before(GuidedStepId::Changed);
-        self.guided_run(
+        self.guided_carry(
             Some(GuidedStepId::Changed),
             "Finding changed genes…",
             requests,
-            async move |wb, requests, mut results| {
-                let result = results.pop().unwrap_or_default();
-                let compared = step_kept::compared_tables(&result);
-                let made = result.differential.clone();
-                let checks = wb.guided_sample_checks();
-                if !wb
-                    .guided_commit(|analysis| {
-                        step_kept::keep_changed(analysis, requests, result, checks);
-                        // The step finishes when its figures are ready.
-                        if let Some(step) = step_mut(analysis, GuidedStepId::Changed) {
-                            step.status = GuidedStatus::NotRun;
-                        }
-                    })
-                    .await
-                {
-                    return;
-                }
-                wb.update_quick(|q| {
-                    for output in made {
-                        add_differential_table(q, output, gene_ids);
-                    }
-                });
-                wb.quick_save_card();
-                let plots = wb
-                    .with_quick_untracked(|q| {
-                        let analysis = q.analysis.as_ref()?;
-                        Some(step_figures::changed_figures(
-                            analysis, &q.card, &earlier, &compared,
-                        ))
-                    })
-                    .flatten()
-                    .unwrap_or_default();
-                if plots.is_empty() {
-                    wb.update_quick(|q| {
-                        run_failed(q, "No figures could be prepared for the comparison.".into());
-                    });
-                    return;
-                }
-                wb.guided_plots_into(GuidedStepId::Changed, plots, true);
-            },
         );
     }
 
@@ -1136,94 +899,6 @@ impl Workbench {
         })
         .flatten()
         .unwrap_or_default()
-    }
-
-    /// Draws each plot request and records them as the
-    /// step's `plot` requests, so the report draws them too; with
-    /// `step_sentence`, what they say becomes the step's sentence. One run
-    /// for them all: a second can't start while the first draws.
-    pub fn guided_plots_into(
-        &self,
-        id: GuidedStepId,
-        requests: Vec<QuickRequest>,
-        finish_step: bool,
-    ) {
-        self.guided_plots_into_run(id, requests, finish_step, None);
-    }
-
-    fn guided_plots_into_run(
-        &self,
-        id: GuidedStepId,
-        requests: Vec<QuickRequest>,
-        finish_step: bool,
-        cutoff_edit: Option<Recut>,
-    ) {
-        if requests.is_empty() {
-            return;
-        }
-        // Figures drawn again after Change… (`finish_step` off) start no
-        // step run of their own: the step's "last time" stays its Run's.
-        let redraw = !finish_step
-            && self
-                .with_quick_untracked(|q| q.work.as_ref().is_none_or(|w| w.step != Some(id)))
-                .unwrap_or(false);
-        self.guided_run(
-            Some(id),
-            if cutoff_edit.is_some() {
-                "Updating changed genes and figures…"
-            } else {
-                "Drawing the plots…"
-            },
-            requests,
-            async move |wb, requests, results| {
-                let drawn = step_kept::Drawn::of(id, requests, results);
-                let shown = drawn.said.clone();
-                if wb
-                    .guided_commit(|analysis| {
-                        let Some(edit) = &cutoff_edit else {
-                            return step_kept::keep_drawn(analysis, id, drawn);
-                        };
-                        if let Some(panel) = &edit.panel {
-                            figure_options::prepare_cutoff_options(analysis, panel);
-                        }
-                        step_kept::keep_recut(analysis, edit.cutoffs, drawn);
-                    })
-                    .await
-                {
-                    wb.update_quick(|q| {
-                        q.sentence = shown;
-                        if let Some(edit) = &cutoff_edit {
-                            q.card.cutoffs = edit.cutoffs;
-                        }
-                    });
-                    if let Some(edit) = cutoff_edit {
-                        wb.quick_save_card();
-                        if let Some(session) =
-                            wb.with_quick_untracked(|q| q.loaded_in.clone()).flatten()
-                        {
-                            wb.side.data.finished(wb, &session);
-                        }
-                        if !edit.elsewhere.is_empty() {
-                            let later = wb.clone();
-                            let project = wb.project_path();
-                            wb.task(async move {
-                                nsh_core::prelude::timer(std::time::Duration::ZERO).await;
-                                if later.project_path() == project {
-                                    later.guided_redraw_figures(edit.elsewhere);
-                                }
-                            });
-                        }
-                    }
-                }
-            },
-        );
-        if redraw {
-            self.update_quick(|q| {
-                if let Some(work) = q.work.as_mut().filter(|w| w.step == Some(id)) {
-                    work.run = false;
-                }
-            });
-        }
     }
 
     /// New cutoffs from the Changed genes step: kept on the card for the
@@ -1250,10 +925,11 @@ impl Workbench {
         if same && panel.is_none() {
             return;
         }
-        let mut elsewhere = Vec::new();
+        let (mut elsewhere, mut colours) = (Vec::new(), None);
         let mut requests = self.guided_analysis().map_or_else(Vec::new, |mut draft| {
             if let Some(panel) = &panel {
                 elsewhere = figure_options::prepare_cutoff_options(&mut draft, panel);
+                colours.clone_from(&draft.figure_colours);
             }
             recut(&mut draft, cutoffs)
         });
@@ -1267,16 +943,16 @@ impl Workbench {
         }
         step_figures::label_as_now(&mut requests);
         self.with_quick_untracked(|q| apply_factors_all(&mut requests, factors(&q.card)));
-        self.guided_plots_into_run(
-            GuidedStepId::Changed,
+        self.guided_hand_over(Handed {
+            step: Some(GuidedStepId::Changed),
+            words: "Updating changed genes and figures…".into(),
             requests,
-            false,
-            Some(Recut {
+            work: StepRunWork::Cutoffs {
                 cutoffs,
-                panel,
-                elsewhere,
-            }),
-        );
+                colours,
+                then: elsewhere,
+            },
+        });
     }
 
     /// The results tables step 3 wrote, one per comparison in its order, as
@@ -1402,38 +1078,10 @@ impl Workbench {
                 q.open = None;
             }
         });
-        let (earlier, _) = self.guided_figure_options_before(GuidedStepId::Pathways);
-        self.guided_run(
+        self.guided_carry(
             Some(GuidedStepId::Pathways),
             "Finding enriched pathways…",
             requests,
-            async move |wb, requests, results| {
-                let plots = wb
-                    .guided_analysis()
-                    .map(|a| step_figures::pathway_figures(&a, &earlier, &requests, &results))
-                    .unwrap_or_default();
-                let gmt = step_kept::kept_gmt(&results);
-                if !wb
-                    .guided_commit(|analysis| {
-                        step_kept::keep_enriched(analysis, requests, &results);
-                        if let Some(step) = step_mut(analysis, GuidedStepId::Pathways) {
-                            step.status = if plots.is_empty() {
-                                GuidedStatus::Done
-                            } else {
-                                GuidedStatus::NotRun
-                            };
-                        }
-                    })
-                    .await
-                {
-                    return;
-                }
-                if let Some(gmt) = gmt {
-                    wb.update_quick(|q| q.card.enrichment.gmt = Some(gmt));
-                }
-                wb.quick_add_tables(results.into_iter().flat_map(|r| r.tables));
-                wb.guided_plots_into(GuidedStepId::Pathways, plots, true);
-            },
         );
     }
 
@@ -1478,8 +1126,9 @@ impl Workbench {
                 started_ms: now,
                 words: words.into(),
                 session: None,
-                run: false,
+                kind: StepRunKind::Step,
                 carried: false,
+                first: false,
             });
             q.halted = None;
         });
@@ -1624,93 +1273,6 @@ mod tests {
             finished_notice("Find clusters", 3_725_000),
             "Find clusters finished in 1h 02m"
         );
-    }
-
-    /// Whatever else went wrong meanwhile, a run is judged by its own end:
-    /// the step's result kept, or why it couldn't be. A step that ran again
-    /// is still marked finished from the time before when it couldn't be.
-    #[test]
-    fn a_run_is_judged_by_its_own_errors() {
-        let id = GuidedStepId::Quality;
-        let other = "The suggestion couldn't be recorded: disk full";
-        for status in [
-            GuidedStatus::NotRun,
-            GuidedStatus::Done,
-            GuidedStatus::Warning,
-            GuidedStatus::OutOfDate,
-        ] {
-            let mut analysis = GuidedAnalysis {
-                figure_colours: None,
-                version: 1,
-                kind: GuidedKind::BulkRnaseq,
-                language: GuidedLanguage::R,
-                name: "TP53 expression".into(),
-                inputs: Vec::new(),
-                reads: None,
-                imaging: None,
-                qpcr: None,
-                blots: None,
-                geo_symbol_package: None,
-                steps: vec![GuidedStep::new(id)],
-                report_file: None,
-                report_sha256: None,
-                design: None,
-            };
-            analysis.steps[0].status = status;
-            let work = Work {
-                step: Some(id),
-                started_ms: 0,
-                words: "Checking the samples…".into(),
-                session: None,
-                run: true,
-                carried: false,
-            };
-            let mut q = Quick {
-                analysis: Some(analysis),
-                work: Some(work),
-                running: Some(("r".into(), Some(id))),
-                ..Quick::default()
-            };
-            let kept = finished(status);
-
-            // During its requests, any error is something else's.
-            run_failed(&mut q, other.into());
-            assert_eq!(q.error.as_deref(), Some(other));
-            assert_eq!(run_ended(&q, id).is_ok(), kept, "{status:?}");
-            if !kept {
-                assert_eq!(run_ended(&q, id).unwrap_err(), "The step did not finish.");
-            }
-
-            // Its results couldn't be kept, and then something else failed.
-            q.running = None;
-            run_failed(&mut q, "The analysis can't be saved: disk full".into());
-            q.error = Some(other.into());
-            assert_eq!(
-                run_ended(&q, id).unwrap_err(),
-                "The analysis can't be saved: disk full"
-            );
-        }
-    }
-
-    /// Quality check in single-cell when no cell passes: it ran, saved
-    /// nothing, and its failed check says why.
-    #[test]
-    fn a_run_that_saved_nothing_says_which_check_failed() {
-        let id = GuidedStepId::Quality;
-        let text = "No cells pass these cutoffs.";
-        let analysis = serde_json::from_value(serde_json::json!({
-            "version": 1, "kind": "single-cell", "name": "Cells", "inputs": [],
-            "steps": [{"id": id, "status": "not-run", "checks": [
-                {"outcome": "pass", "text": "Three samples."},
-                {"outcome": "fail", "text": text},
-            ]}],
-        }))
-        .unwrap();
-        let q = Quick {
-            analysis: Some(analysis),
-            ..Quick::default()
-        };
-        assert_eq!(run_ended(&q, id).unwrap_err(), text);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! sent, and a counted phase ("Choosing a resolution", 9 of 14) from the
 //! scripts' `SANDHILL_QUICK_PROGRESS` lines.
 
-use sandhill_proto::GuidedStepId;
+use sandhill_proto::{GuidedStepId, StepRunKind};
 
 use crate::quick::Quick;
 
@@ -24,20 +24,57 @@ pub struct Work {
     /// The Guide's session its requests run in, while they can be stopped
     /// there; `None` for work Stop can't reach (the report, R starting).
     pub session: Option<String>,
-    /// Started by the step's own Run, so its time is the step's "last
-    /// time"; not for its figures drawn again after Change…
-    pub run: bool,
+    /// The step's own Run, whose time is its "last time", or what is
+    /// changed after one: its cutoffs, its figures drawn again.
+    pub kind: StepRunKind,
     /// The background program carries it to its end, whether the project
     /// stays open or not (`carried`).
     pub carried: bool,
+    /// The first of its two parts is in the project: a step's tables, or
+    /// new cutoffs with the figures that show them. Figures are left.
+    pub first: bool,
 }
 
 impl Work {
-    /// Whether the footer offers Stop: a step's run in the Guide's session.
+    /// Whether the footer offers Stop: a step's run in the Guide's
+    /// session, or figures drawn again there.
     pub fn stoppable(&self) -> bool {
-        self.step.is_some() && self.session.is_some()
+        self.session.is_some() && (self.step.is_some() || !self.kind.is_step())
+    }
+
+    /// What it does, without its dots or count: "Finding changed genes".
+    fn name(&self) -> &str {
+        match self.kind {
+            StepRunKind::Redraw => REDRAW,
+            StepRunKind::Cutoffs if self.first => REDRAW,
+            _ => plain(&self.words),
+        }
+    }
+
+    /// The footer's Stop question, from what it does, with what Stop
+    /// leaves: "Stop finding changed genes? It will need to run again."
+    pub fn stop_question(&self) -> String {
+        let what = match lower_first(self.name()) {
+            what if what.is_empty() => "this step".into(),
+            what => what,
+        };
+        let leaves = match (self.kind, self.first) {
+            (StepRunKind::Step, false) => "It will need to run again.",
+            (StepRunKind::Step, true) => {
+                "Its new tables stay, and it will need to run again for the figures."
+            }
+            (StepRunKind::Cutoffs, false) => "The cutoffs and the figures stay as they are.",
+            (StepRunKind::Cutoffs, true) | (StepRunKind::Redraw, _) => {
+                "Those not drawn yet stay as they are."
+            }
+            (StepRunKind::Figure, _) => "It won’t be kept.",
+        };
+        format!("Stop {what}? {leaves}")
     }
 }
+
+/// What drawing figures again is called.
+const REDRAW: &str = "Drawing the figures again";
 
 /// Stop, from the footer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -104,39 +141,6 @@ pub fn progress_phase(text: &str) -> Option<Phase> {
     })
 }
 
-/// The bulk Guides' Pathways, counted by the app (Q927): one load and one
-/// enrichment per comparison.
-pub const PATHWAYS_PHASE: &str = "Finding enriched pathways";
-
-/// What a step's requests count by themselves, `done` of them finished:
-/// Pathways by the comparisons enriched, when there are two or more (one
-/// would be a bar of one).
-pub fn counted_phase(
-    step: Option<GuidedStepId>,
-    requests: &[sandhill_proto::QuickRequest],
-    done: usize,
-) -> Option<Phase> {
-    if step != Some(GuidedStepId::Pathways) {
-        return None;
-    }
-    let enrich = |r: &&sandhill_proto::QuickRequest| {
-        matches!(r, sandhill_proto::QuickRequest::Enrich { .. })
-    };
-    let total = requests.iter().filter(enrich).count() as u64;
-    let finished = requests.iter().take(done).filter(enrich).count() as u64;
-    (total > 1).then(|| Phase::new(PATHWAYS_PHASE, finished, total))
-}
-
-/// The footer's Stop question, from the step's busy line: "Finding changed
-/// genes…" asks "Stop finding changed genes? It will need to run again."
-pub fn stop_question(words: &str) -> String {
-    let what = match lower_first(plain(words)) {
-        what if what.is_empty() => "this step".into(),
-        what => what,
-    };
-    format!("Stop {what}? It will need to run again.")
-}
-
 /// A busy line without its dots: "Finding changed genes…".
 fn plain(words: &str) -> &str {
     words
@@ -164,8 +168,9 @@ pub(crate) fn begin(q: &mut Quick, session: &str, words: impl Into<String>) {
         started_ms: crate::workbench::now_ms(),
         words,
         session: Some(session.to_owned()),
-        run: false,
+        kind: StepRunKind::Step,
         carried: false,
+        first: false,
     });
 }
 
@@ -235,12 +240,10 @@ pub fn at_work(q: &Quick) -> Option<AtWork> {
             goes_on: false,
         });
     };
+    let step = work.step.filter(|_| work.kind.is_step());
     Some(AtWork {
-        name: work
-            .step
-            .map_or(plain(&work.words), |id| label(id))
-            .to_string(),
-        step: work.step.is_some(),
+        name: step.map_or(work.name(), label).to_string(),
+        step: step.is_some(),
         goes_on: work.carried,
     })
 }
@@ -268,8 +271,9 @@ pub fn follow_busy(q: &mut Quick, now_ms: i64) {
                 started_ms: now_ms,
                 words: q.busy.clone().unwrap_or_default(),
                 session: None,
-                run: false,
+                kind: StepRunKind::Step,
                 carried: false,
+                first: false,
             });
         }
         Some(work) if !working && work.step.is_none() => q.work = None,
@@ -329,70 +333,58 @@ mod tests {
         assert!(!phase.goes_on_in("Checking shuffled data: 1 of 14 tried…"));
     }
 
-    /// Pathways counts its comparisons: a load and an enrichment each.
-    #[test]
-    fn pathways_count_the_comparisons_enriched() {
-        use sandhill_proto::QuickRequest;
-        let load = |name: &str| QuickRequest::Load {
-            file: format!("results/{name}.tsv"),
-            sheet: None,
-            name: name.into(),
-        };
-        let enrich = |name: &str| QuickRequest::Enrich {
-            table: name.into(),
-            settings: Box::new(sandhill_proto::QuickEnrichSettings {
-                gene: "gene".into(),
-                ids: sandhill_proto::GeneIds::Ensembl,
-                organism: "human".into(),
-                fc: "log2FoldChange".into(),
-                padj: "padj".into(),
-                pvalue: Some("pvalue".into()),
-                cutoffs: sandhill_proto::QuickCutoffs::default(),
-                choices: sandhill_proto::QuickEnrichChoices::default(),
-                comparison: None,
-                object: format!("{name}_go"),
-                tables: vec![format!("{name}_go_terms")],
-                directory: "results".into(),
-                regions: None,
-            }),
-        };
-        let two = vec![
-            load("de_tgfb"),
-            enrich("de_tgfb"),
-            load("de_tgfb_late"),
-            enrich("de_tgfb_late"),
-        ];
-        let at = |done| counted_phase(Some(GuidedStepId::Pathways), &two, done);
-        assert_eq!(at(0), Some(Phase::new(PATHWAYS_PHASE, 0, 2)));
-        assert_eq!(at(1), Some(Phase::new(PATHWAYS_PHASE, 0, 2)));
-        assert_eq!(at(2), Some(Phase::new(PATHWAYS_PHASE, 1, 2)));
-        assert_eq!(at(3), Some(Phase::new(PATHWAYS_PHASE, 1, 2)));
-        // Another step, or one comparison: nothing to count.
-        assert_eq!(counted_phase(Some(GuidedStepId::Changed), &two, 2), None);
-        assert_eq!(counted_phase(None, &two, 2), None);
-        assert_eq!(
-            counted_phase(Some(GuidedStepId::Pathways), &two[..2], 1),
-            None
-        );
+    fn work(step: Option<GuidedStepId>, kind: StepRunKind, words: &str) -> Work {
+        Work {
+            step,
+            started_ms: 0,
+            words: words.into(),
+            session: Some("s".into()),
+            kind,
+            carried: true,
+            first: false,
+        }
     }
 
+    /// Stop asks with the work's own words, and says what it leaves.
     #[test]
-    fn stop_asks_with_the_steps_own_words() {
+    fn stop_asks_with_the_works_own_words() {
+        let changed = Some(GuidedStepId::Changed);
+        let asks = |kind, words, first| {
+            let mut work = work(changed, kind, words);
+            work.first = first;
+            work.stop_question()
+        };
+        let step = |words| asks(StepRunKind::Step, words, false);
         assert_eq!(
-            stop_question("Finding changed genes…"),
+            step("Finding changed genes…"),
             "Stop finding changed genes? It will need to run again."
         );
         assert_eq!(
-            stop_question("Drawing the plot..."),
+            step("Drawing the plot..."),
             "Stop drawing the plot? It will need to run again."
         );
+        assert_eq!(step(""), "Stop this step? It will need to run again.");
         assert_eq!(
-            stop_question("Checking the samples…"),
-            "Stop checking the samples? It will need to run again."
+            asks(StepRunKind::Step, "Drawing the plots…", true),
+            "Stop drawing the plots? Its new tables stay, and it will need to run again for the \
+             figures."
         );
         assert_eq!(
-            stop_question(""),
-            "Stop this step? It will need to run again."
+            asks(
+                StepRunKind::Cutoffs,
+                "Updating changed genes and figures…",
+                false
+            ),
+            "Stop updating changed genes and figures? The cutoffs and the figures stay as they \
+             are."
+        );
+        let again = "Stop drawing the figures again? Those not drawn yet stay as they are.";
+        let counted = "Drawing the figures again: 2 of 3…";
+        assert_eq!(asks(StepRunKind::Cutoffs, counted, true), again);
+        assert_eq!(asks(StepRunKind::Redraw, counted, false), again);
+        assert_eq!(
+            asks(StepRunKind::Figure, "Drawing Signal at KLK3…", false),
+            "Stop drawing Signal at KLK3? It won’t be kept."
         );
     }
 
@@ -405,8 +397,9 @@ mod tests {
                     started_ms: 0,
                     words: words.into(),
                     session: session.map(str::to_owned),
-                    run: step.is_some(),
+                    kind: StepRunKind::Step,
                     carried,
+                    first: false,
                 }),
                 ..Quick::default()
             })
@@ -437,6 +430,20 @@ mod tests {
         assert_eq!(
             genes.closing("PBMC"),
             "Sandhill is finding changed genes. Closing stops it, and it will need to run again."
+        );
+        // What is changed after a step's run isn't the step.
+        let drawing = Quick {
+            work: Some(super::tests::work(
+                None,
+                StepRunKind::Redraw,
+                "Drawing the figures again: 2 of 3…",
+            )),
+            ..Quick::default()
+        };
+        assert_eq!(
+            at_work(&drawing).unwrap().closing("PBMC"),
+            "Sandhill is drawing the figures again and goes on after you close. Its result will \
+             be here when you open PBMC again."
         );
         // The report's writing goes on; R starting and tables being read
         // are no loss.
@@ -487,17 +494,15 @@ mod tests {
 
     #[test]
     fn only_a_steps_run_in_the_guides_session_can_stop() {
-        let work = |step, session: Option<&str>| Work {
-            step,
-            started_ms: 0,
-            words: String::new(),
-            session: session.map(str::to_owned),
-            run: true,
-            carried: false,
+        let changed = Some(GuidedStepId::Changed);
+        assert!(work(changed, StepRunKind::Step, "").stoppable());
+        assert!(work(None, StepRunKind::Redraw, "").stoppable());
+        assert!(!work(None, StepRunKind::Step, "").stoppable());
+        let writes = Work {
+            session: None,
+            ..work(Some(GuidedStepId::Report), StepRunKind::Step, "")
         };
-        assert!(work(Some(GuidedStepId::Changed), Some("s")).stoppable());
-        assert!(!work(None, Some("s")).stoppable());
-        assert!(!work(Some(GuidedStepId::Report), None).stoppable());
+        assert!(!writes.stoppable());
     }
 
     proptest! {

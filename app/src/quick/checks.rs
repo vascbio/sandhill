@@ -1178,8 +1178,9 @@ pub fn guided_running_session() -> Quick {
             started_ms: crate::workbench::now_ms() - 72_000,
             words,
             session: Some(session),
-            run: true,
+            kind: sandhill_proto::StepRunKind::Step,
             carried: false,
+            first: false,
         }),
         ..Quick::default()
     }

@@ -566,6 +566,6 @@ fn draw_figure(
         originals: stage.named(&uncropped.originals),
     });
     blots.revision += 1;
-    stage.publish(Some(&serde_json::to_vec_pretty(&analysis)?))?;
+    stage.publish(Some(&serde_json::to_vec_pretty(&analysis)?), Vec::new())?;
     Ok(*analysis.blots.context("read Western blot analysis")?)
 }

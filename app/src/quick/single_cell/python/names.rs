@@ -194,13 +194,12 @@ impl Workbench {
             return;
         }
         self.guided_run(
-            None,
             "Checking the local SCSA database…",
             vec![QuickRequest::ScSuggestScsa {
                 input: SC_PYTHON_CLUSTERED.into(),
                 species: None,
             }],
-            async |wb, _, mut results| {
+            async |wb, mut results| {
                 let Some(result) = results.pop() else {
                     return;
                 };

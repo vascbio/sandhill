@@ -530,6 +530,7 @@ fn start_elsewhere(app: &mut Headless, w: &World, session: &str) -> StepRun {
                 requests: vec![request],
                 author: None,
                 changes: Vec::new(),
+                ..Default::default()
             }),
         },
     );
